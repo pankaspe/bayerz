@@ -7,3 +7,4 @@ zig-out/
 
 # Local working notes for Claude, kept only on the author's machine.
 CLAUDE.md
+tools/references/
