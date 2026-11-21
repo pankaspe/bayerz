@@ -21,6 +21,12 @@
 
 ---
 
+> [!NOTE]
+> **Zero external libraries. Every line is pure Zig, written to modern standards.**
+> RAW decoders, colour science, demosaicing, tone mapping, image encoders, the Vulkan
+> bindings, the Wayland client and the GUI toolkit are all our own code. Below Bayerz there is
+> only the operating system and your GPU driver: nothing to audit but this repository.
+
 ## Why Bayerz
 
 Most RAW developers grew for decades by stacking modules, libraries and options. Bayerz starts
@@ -33,9 +39,9 @@ again from zero with three goals:
 - **Nothing you do not need.** A small set of modules, in one fixed and correct order, each done
   in depth: scene-referred colour, AgX tone mapping, colour calibration, colour equalizer,
   parametric masks, denoise, sharpening. Powerful does not have to mean complicated.
-- **Every line is ours.** Zero third-party libraries. RAW decoders, colour science, encoders,
-  Wayland client, GUI toolkit, Vulkan bindings: written in Zig for this program. Only the
-  operating system and the GPU driver sit underneath.
+- **Every line is ours, colour science included.** Camera colour matrices, chromatic
+  adaptation, AgX, colour equalizer: implemented in Zig from the published science, not
+  wrapped from someone else's library. What you see is exactly what our code computed.
 
 ## Performance first
 
@@ -66,6 +72,8 @@ compared, same files and same machine, against **darktable**, **LightCraft**, **
   and drawn masks.
 - 🔜 **Edits are plain text** (`0.6.0`): one readable, diffable sidecar per photo
   (`IMG.ORF.bz`), with named variants ("natural", "punchy") you can compare.
+- 🔜 **Batch export tuned to your machine** (`0.6.0`): many files develop at once, with
+  concurrency sized to your CPU cores, RAM and GPU so no stage becomes the bottleneck.
 
 ## Security by design
 
@@ -112,24 +120,6 @@ test (details in the changelog). Highlights:
 
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
-## Roadmap
-
-| Version | Phase | Status |
-|---|---|---|
-| 0.1.0 | Foundations: build, test infrastructure, core types, CLI | ✅ done |
-| 0.2.0 | Reading RAW: TIFF/EXIF, OM-1 ORF, DNG, camera data | 🔨 next |
-| 0.3.0 | Isolation: sandboxed decoder | 🔜 |
-| 0.4.0 | First image: demosaic, colour, AgX, PNG/JPEG/TIFF export | 🔜 |
-| 0.5.0 | GPU backend (Vulkan compute) | 🔜 |
-| 0.6.0 | Edits as data, `compare`, MCP server | 🔜 |
-| 0.7.0 | Distribution: signed releases, `bayerz update`, `install.sh` | 🔜 |
-| 0.8.0 | Core modules | 🔜 |
-| 0.9.0 – 0.11.0 | Wayland, UI toolkit, darkroom | 🔜 |
-| **1.0.0** | **First release** | 🔜 |
-
-Details: [`design_doc/roadmap.md`](design_doc/roadmap.md) ·
-architecture: [`design_doc/architecture.md`](design_doc/architecture.md).
-
 ## Build from source
 
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
@@ -152,6 +142,11 @@ zig build bench                     # against this machine's baseline
 ```
 
 Prebuilt, signed binaries for Linux, Windows and macOS come with the distribution phase (`0.7.0`).
+
+## Documentation
+
+[Architecture](design_doc/architecture.md) · [Roadmap](design_doc/roadmap.md) ·
+[Benchmarks](design_doc/benchmarks.md) · [Changelog](CHANGELOG.md)
 
 ## License
 

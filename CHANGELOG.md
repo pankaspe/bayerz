@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+### Changed
+- README: roadmap table removed (linked instead); prominent "zero external libraries, pure
+  Zig" note, colour science included; batch export listed.
+- Architecture §7b: batch export with controlled, hardware-sized parallelism.
+- Roadmap: new step 0.5.6 Batch export; `bayerz mcp` becomes 0.5.7.
+
 ## [0.1.0] - 2026-11-21
 
 Phase 0 (foundations) complete, after an independent review of all its code.
