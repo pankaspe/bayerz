@@ -79,9 +79,8 @@ Not like for like: each program prints different things (exiftool all tags, exiv
 | exiv2 0.28.9 | 9.5 ms | **faster than Bayerz**: reads only what it needs |
 | exiftool 13.57 | 126.8 ms | Perl start-up and every tag decoded |
 
-To do: read only the parts of the file that are needed. Not with `mmap` in the main process (a
-file truncated while mapped kills it with SIGBUS): the sandboxed helper (Phase 2) is where the
-file gets mapped.
+To do (roadmap 0.1.7): read only the byte ranges that are needed, with `pread`. Not with
+`mmap` in the main process: a file truncated while mapped kills it with SIGBUS.
 
 Next optimisation candidate for Huffman: a combined table resolving code *and* extra bits in
 one lookup when they fit in 11 bits (as the author's earlier C++ decoder did).

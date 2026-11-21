@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+### Changed
+- Roadmap: new step 0.1.7 "On-demand reading" (`pread`, target: `bayerz info` faster than
+  exiv2); dump and previews become 0.1.8. Colour math: fast approximations tested against
+  exact references with a stated error. Encoders: complete for every pixel format written.
+  `compare`: result shape, ignore regions, benchmark against odiff. Batch export:
+  interruptible, unfinished files listed. Phase 2: parsers keep runtime safety in release
+  builds, as the architecture requires.
+
 ## [0.1.3] - 2026-11-21
 
 ### Added
