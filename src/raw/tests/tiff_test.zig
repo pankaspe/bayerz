@@ -8,9 +8,9 @@ const Endian = std.builtin.Endian;
 const core = @import("bz_core");
 const Diagnostic = core.Diagnostic;
 const limits = core.limits;
-const ByteSource = @import("ByteSource.zig");
-const Tiff = @import("Tiff.zig");
-const Builder = @import("testing.zig").TiffBuilder;
+const ByteSource = @import("../ByteSource.zig");
+const Tiff = @import("../Tiff.zig");
+const Builder = @import("../testing.zig").TiffBuilder;
 const tag = Tiff.tag;
 
 /// Private tags for value types no standard tag in the list uses.

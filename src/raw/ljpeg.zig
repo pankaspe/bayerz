@@ -233,5 +233,5 @@ fn unsupported(diag: ?*Diagnostic, reason: []const u8, offset: ?u64) error{Unsup
 }
 
 test {
-    _ = @import("ljpeg_test.zig");
+    _ = @import("tests/ljpeg_test.zig");
 }

@@ -6,9 +6,9 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const core = @import("bz_core");
 const Diagnostic = core.Diagnostic;
-const orf = @import("orf.zig");
-const Metadata = @import("Metadata.zig");
-const raw_testing = @import("testing.zig");
+const orf = @import("../orf.zig");
+const Metadata = @import("../Metadata.zig");
+const raw_testing = @import("../testing.zig");
 
 fn roundTrip(pixels: []const u16, width: u32, height: u32) !void {
     const stream = try raw_testing.olympusCompress(testing.allocator, pixels, width, height);

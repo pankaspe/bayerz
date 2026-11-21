@@ -225,5 +225,5 @@ fn fail(err: anytype, diag: ?*Diagnostic, reason: []const u8) @TypeOf(err) {
 }
 
 test {
-    _ = @import("load_test.zig");
+    _ = @import("tests/load_test.zig");
 }

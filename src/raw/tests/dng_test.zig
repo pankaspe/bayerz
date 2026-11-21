@@ -6,9 +6,9 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const core = @import("bz_core");
 const Diagnostic = core.Diagnostic;
-const Tiff = @import("Tiff.zig");
-const dng = @import("dng.zig");
-const raw_testing = @import("testing.zig");
+const Tiff = @import("../Tiff.zig");
+const dng = @import("../dng.zig");
+const raw_testing = @import("../testing.zig");
 const Builder = raw_testing.TiffBuilder;
 const T = Tiff.tag;
 

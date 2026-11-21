@@ -177,5 +177,5 @@ comptime {
 }
 
 test {
-    _ = @import("exif_test.zig");
+    _ = @import("tests/exif_test.zig");
 }

@@ -167,5 +167,5 @@ inline fn predict(west: u16, north: u16, north_west: u16) i64 {
 }
 
 test {
-    _ = @import("orf_test.zig");
+    _ = @import("tests/orf_test.zig");
 }

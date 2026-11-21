@@ -5,11 +5,11 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const core = @import("bz_core");
 const Diagnostic = core.Diagnostic;
-const Tiff = @import("Tiff.zig");
-const Exif = @import("Exif.zig");
-const Metadata = @import("Metadata.zig");
-const olympus = @import("olympus.zig");
-const raw_testing = @import("testing.zig");
+const Tiff = @import("../Tiff.zig");
+const Exif = @import("../Exif.zig");
+const Metadata = @import("../Metadata.zig");
+const olympus = @import("../olympus.zig");
+const raw_testing = @import("../testing.zig");
 const Builder = raw_testing.TiffBuilder;
 const om1 = raw_testing.om1;
 

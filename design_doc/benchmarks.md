@@ -80,8 +80,8 @@ re-measured three times. Baseline saved at 0.1.7.
 | 0.1.3 | 1063 (12 extensions) | 1057 | 9377 (maker notes included) | 0 | 0 | 109.9 s, 176 MiB/s; all 1024 ORF/ORI with a complete Olympus maker note |
 | 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
 | 0.1.5 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 287.0 s (`safe`), 1024 ORF/ORI + 6 DNG decoded, all identical to LibRaw |
-| 0.1.7 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 298.4 s (`safe`); every TIFF-like file also read on demand: metadata and IFD tree identical, median 64 KiB read per file, most 128 KiB |
 | 0.1.6 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 315.1 s (`safe`, partly cold cache), all 1030 through `raw.load`: every ORF/ORI with pattern, levels, image area, white balance; all 1030 with a colour calibration (1024 from the camera database, 6 from the DNG). Load (decode + values) median 159.1 ms (`safe`) |
+| 0.1.7 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 298.4 s (`safe`); every TIFF-like file also read on demand: metadata and IFD tree identical, median 64 KiB read per file, most 128 KiB |
 
 #### ORF decoding (from 0.1.4)
 

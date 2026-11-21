@@ -778,5 +778,5 @@ pub fn expectUniqueTags(comptime Tags: type) void {
 }
 
 test {
-    _ = @import("tiff_test.zig");
+    _ = @import("tests/tiff_test.zig");
 }

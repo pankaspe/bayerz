@@ -469,5 +469,5 @@ fn fail(err: anytype, diag: ?*Diagnostic, reason: []const u8, offset: ?u64) @Typ
 }
 
 test {
-    _ = @import("dng_test.zig");
+    _ = @import("tests/dng_test.zig");
 }

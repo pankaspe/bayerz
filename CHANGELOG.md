@@ -6,6 +6,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+### Changed
+- `src/raw`: test files moved to `src/raw/tests/`; each module still pulls its tests in.
+
 ## [0.1.7] - 2026-11-21
 
 ### Added

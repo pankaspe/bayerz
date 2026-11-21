@@ -227,5 +227,5 @@ comptime {
 }
 
 test {
-    _ = @import("olympus_test.zig");
+    _ = @import("tests/olympus_test.zig");
 }

@@ -6,8 +6,8 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const core = @import("bz_core");
 const Diagnostic = core.Diagnostic;
-const ljpeg = @import("ljpeg.zig");
-const raw_testing = @import("testing.zig");
+const ljpeg = @import("../ljpeg.zig");
+const raw_testing = @import("../testing.zig");
 
 /// Noise over the whole range (every difference size) with a smooth band (small ones).
 fn source(gpa: Allocator, width: u16, height: u16, components: u8, bits: u8, seed: u64) ![]u16 {
