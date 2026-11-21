@@ -1,0 +1,152 @@
+//! EXIF metadata: the camera fields of IFD0 and the shooting data of the EXIF IFD. Values are
+//! kept as stored (fractions, codes); presentation is the caller's business. Texts are views
+//! of the file.
+
+const std = @import("std");
+const Tiff = @import("Tiff.zig");
+const Fraction = Tiff.Fraction;
+const Exif = @This();
+
+/// Longest text kept from a field; longer ones are not read.
+pub const max_text = 256;
+
+make: ?[]const u8 = null,
+model: ?[]const u8 = null,
+software: ?[]const u8 = null,
+artist: ?[]const u8 = null,
+copyright: ?[]const u8 = null,
+/// 1 to 8, as TIFF defines it.
+orientation: ?u16 = null,
+/// "YYYY:MM:DD HH:MM:SS".
+date_time_original: ?[]const u8 = null,
+/// "+HH:MM".
+offset_time_original: ?[]const u8 = null,
+/// Seconds.
+exposure_time: ?Fraction = null,
+f_number: ?Fraction = null,
+iso: ?u32 = null,
+/// EV.
+exposure_bias: ?Fraction = null,
+/// Millimetres.
+focal_length: ?Fraction = null,
+focal_length_35mm: ?u16 = null,
+exposure_program: ?u16 = null,
+metering_mode: ?u16 = null,
+flash: ?u16 = null,
+white_balance: ?u16 = null,
+body_serial_number: ?[]const u8 = null,
+lens_make: ?[]const u8 = null,
+lens_model: ?[]const u8 = null,
+lens_serial_number: ?[]const u8 = null,
+/// The EXIF IFD, when there is a readable one.
+exif_ifd: ?Tiff.Ifd = null,
+/// The maker note, when the EXIF IFD has one whose bytes are in the file.
+maker_note: ?MakerNote = null,
+
+/// Where a maker note is.
+pub const MakerNote = struct {
+    /// Its offset in the container's source.
+    offset: u64,
+    bytes: []const u8,
+};
+
+/// Reads the fields of `ifd0` and of the EXIF IFD it points to. Missing or malformed fields
+/// are left null; a broken EXIF pointer only loses the EXIF IFD's fields.
+pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
+    const T = Tiff.tag;
+    var e: Exif = .{
+        .make = ifd0.text(T.make, max_text),
+        .model = ifd0.text(T.model, max_text),
+        .software = ifd0.text(T.software, max_text),
+        .artist = ifd0.text(T.artist, max_text),
+        .copyright = ifd0.text(T.copyright, max_text),
+        .orientation = int(u16, ifd0, T.orientation),
+    };
+    const at = ifd0.int(T.exif_ifd) orelse return e;
+    const x = t.ifd(at, null) catch return e;
+    e.exif_ifd = x;
+    e.date_time_original = x.text(tag.date_time_original, max_text);
+    e.offset_time_original = x.text(tag.offset_time_original, max_text);
+    e.exposure_time = x.fraction(tag.exposure_time);
+    e.f_number = x.fraction(tag.f_number);
+    e.iso = int(u32, x, tag.iso);
+    e.exposure_bias = x.fraction(tag.exposure_bias);
+    e.focal_length = x.fraction(tag.focal_length);
+    e.focal_length_35mm = int(u16, x, tag.focal_length_35mm);
+    e.exposure_program = int(u16, x, tag.exposure_program);
+    e.metering_mode = int(u16, x, tag.metering_mode);
+    e.flash = int(u16, x, tag.flash);
+    e.white_balance = int(u16, x, tag.white_balance);
+    e.body_serial_number = x.text(tag.body_serial_number, max_text);
+    e.lens_make = x.text(tag.lens_make, max_text);
+    e.lens_model = x.text(tag.lens_model, max_text);
+    e.lens_serial_number = x.text(tag.lens_serial_number, max_text);
+    if (x.find(tag.maker_note)) |note| {
+        if (!note.isInline()) {
+            if (x.data(note, std.math.maxInt(u64))) |bytes| e.maker_note = .{ .offset = note.offset, .bytes = bytes };
+        }
+    }
+    return e;
+}
+
+fn int(comptime T: type, ifd: Tiff.Ifd, t: u16) ?T {
+    return std.math.cast(T, ifd.int(t) orelse return null);
+}
+
+/// Tag numbers of the EXIF IFD.
+pub const tag = struct {
+    pub const exposure_time: u16 = 0x829A;
+    pub const f_number: u16 = 0x829D;
+    pub const exposure_program: u16 = 0x8822;
+    pub const iso: u16 = 0x8827;
+    pub const exif_version: u16 = 0x9000;
+    pub const date_time_original: u16 = 0x9003;
+    pub const date_time_digitized: u16 = 0x9004;
+    pub const offset_time: u16 = 0x9010;
+    pub const offset_time_original: u16 = 0x9011;
+    pub const offset_time_digitized: u16 = 0x9012;
+    pub const shutter_speed_value: u16 = 0x9201;
+    pub const aperture_value: u16 = 0x9202;
+    pub const brightness_value: u16 = 0x9203;
+    pub const exposure_bias: u16 = 0x9204;
+    pub const max_aperture_value: u16 = 0x9205;
+    pub const metering_mode: u16 = 0x9207;
+    pub const light_source: u16 = 0x9208;
+    pub const flash: u16 = 0x9209;
+    pub const focal_length: u16 = 0x920A;
+    pub const maker_note: u16 = 0x927C;
+    pub const user_comment: u16 = 0x9286;
+    pub const sub_sec_time: u16 = 0x9290;
+    pub const sub_sec_time_original: u16 = 0x9291;
+    pub const sub_sec_time_digitized: u16 = 0x9292;
+    pub const flashpix_version: u16 = 0xA000;
+    pub const color_space: u16 = 0xA001;
+    pub const pixel_x_dimension: u16 = 0xA002;
+    pub const pixel_y_dimension: u16 = 0xA003;
+    pub const file_source: u16 = 0xA300;
+    pub const scene_type: u16 = 0xA301;
+    pub const custom_rendered: u16 = 0xA401;
+    pub const exposure_mode: u16 = 0xA402;
+    pub const white_balance: u16 = 0xA403;
+    pub const digital_zoom_ratio: u16 = 0xA404;
+    pub const focal_length_35mm: u16 = 0xA405;
+    pub const scene_capture_type: u16 = 0xA406;
+    pub const gain_control: u16 = 0xA407;
+    pub const contrast: u16 = 0xA408;
+    pub const saturation: u16 = 0xA409;
+    pub const sharpness: u16 = 0xA40A;
+    pub const subject_distance_range: u16 = 0xA40C;
+    pub const body_serial_number: u16 = 0xA431;
+    pub const lens_specification: u16 = 0xA432;
+    pub const lens_make: u16 = 0xA433;
+    pub const lens_model: u16 = 0xA434;
+    pub const lens_serial_number: u16 = 0xA435;
+};
+
+comptime {
+    Tiff.expectUniqueTags(tag);
+}
+
+test {
+    _ = @import("exif_test.zig");
+}

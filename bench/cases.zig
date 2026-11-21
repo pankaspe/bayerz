@@ -8,7 +8,7 @@ const core = @import("bz_core");
 const raw = @import("bz_raw");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -224,8 +224,8 @@ pub const TiffWalk = struct {
 
     const Reader = struct {
         sum: f64 = 0,
-        pub fn visit(r: *Reader, ifd: raw.Tiff.Ifd, depth: u8) void {
-            _ = depth;
+        pub fn visit(r: *Reader, ifd: raw.Tiff.Ifd, place: raw.Tiff.Place) void {
+            _ = place;
             for (0..ifd.len()) |k| {
                 const e = ifd.entry(@intCast(k));
                 if (ifd.intsOf(e, 64)) |v| for (0..v.len()) |i| {
@@ -242,13 +242,40 @@ pub const TiffWalk = struct {
         var reader: Reader = .{};
         for (0..repeat) |_| {
             const t = raw.Tiff.open(.init(c.file), .{}, null) catch unreachable;
-            const r = t.walk(&reader, null);
+            const r = t.walk(&reader, .{}, null);
             std.debug.assert(r.visited == 4);
         }
         std.mem.doNotOptimizeAway(reader.sum);
     }
 
     pub fn deinit(c: *TiffWalk, gpa: Allocator) void {
+        gpa.free(c.file);
+    }
+};
+
+/// Reads the metadata of an OM-1-shaped ORF (container, EXIF, maker note and its summary),
+/// 10 000 times: the parsing cost of `bayerz info`, without the file read.
+pub const Om1Metadata = struct {
+    pub const name = "raw.om1_metadata_10k";
+    const repeat = 10_000;
+    file: []u8,
+
+    pub fn init(gpa: Allocator, io: std.Io) !Om1Metadata {
+        _ = io;
+        return .{ .file = try raw.testing.omSystemOrf(gpa) };
+    }
+
+    pub fn run(c: *Om1Metadata) void {
+        var sum: u64 = 0;
+        for (0..repeat) |_| {
+            const m = raw.Metadata.read(.init(c.file), null) catch unreachable;
+            const s = m.olympus_note.?.summary();
+            sum +%= s.wb_rb_levels.?[0] + m.exif.iso.?;
+        }
+        std.mem.doNotOptimizeAway(sum);
+    }
+
+    pub fn deinit(c: *Om1Metadata, gpa: Allocator) void {
         gpa.free(c.file);
     }
 };

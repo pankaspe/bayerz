@@ -15,7 +15,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.1.2`. Now working on `0.1.3` (Phase 1: reading RAW files — EXIF and Olympus maker notes).**
+> **Status: pre-alpha. Latest release: `v0.1.3`. Now working on `0.1.4` (Phase 1: reading RAW files — the OM-1 ORF decoder).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -52,18 +52,20 @@ what this program does. The **z** is for **Zig**, the language every line of it 
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.2`.
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.3`.
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
 | | Bayerz today |
 |---|---|
-| Executable size (stripped) | **518 KiB** |
-| Startup (`bayerz --version`) | **0.75 ms** |
+| Executable size (stripped) | **662 KiB** |
+| Startup (`bayerz --version`) | **0.77 ms** |
 | 20 MP colour matrix + log encode, CPU, 16 threads | **63.9 ms** (7.4× over 1 thread) |
 | 20 MP per-pixel pass, CPU, 1 thread | **22.8 ms** (≈ 28 GB/s: RAM-bound) |
 | 20 MP of 12-bit sensor fields, bit-level read | **15.1 ms** (1.3 G reads/s) |
-| 20 M lossless-JPEG Huffman differences | **96.9 ms** |
+| 20 M lossless-JPEG Huffman differences | **96.2 ms** |
 | TIFF container: open + read a whole IFD tree (118 entries) | **2.4 µs** |
+| OM-1 metadata: EXIF + maker note, parsed | **0.9 µs** |
+| `bayerz info` on a 17 MB OM-1 ORF, whole process | **17.2 ms** (exiv2: 9.5 ms; we still read the whole file) |
 | Third-party dependencies | **0** |
 
 The numbers that matter most to photographers (time to open a RAW, slider-to-screen latency,
@@ -96,7 +98,8 @@ A RAW file is untrusted input: decoders are where photo software gets crashed or
   included), exit codes are stable and documented: scripts and agents never parse free text.
 - 🔜 **Sandboxed decoding** (`0.3.0`). RAW files are parsed in a separate, static, libc-free
   process (`bayerz-decode`) caged by seccomp, landlock and resource limits. A malicious or
-  broken file can at worst kill that helper, never the application or your system.
+  broken file can at worst kill that helper, never the application or your system. Until
+  then, `bayerz info` reads files in its own process.
 - 🔜 **Signed updates** (`0.7.0`). `bayerz update` and `install.sh` install nothing unless its
   Ed25519 signature checks out against the key built into Bayerz (minisign-compatible, so you
   can verify releases yourself). No silent auto-update, atomic replacement, one-command
@@ -109,23 +112,40 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.1.2","zig":"0.17.1"}
+{"version":"0.1.3","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
 
-🔜 Coming: `info`, `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between
-variants), `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
+✅ **`bayerz info`** tells what a RAW file says about itself, for people or (with `--json`) for
+programs, with exact fractions and coded values named:
 
-## What's new in 0.1.2
+```console
+$ bayerz info _8310007.ORF
+Camera         OM Digital Solutions OM-1, serial BJM000001
+Lens           OLYMPUS M.12-100mm F4.0, serial ACC000001
+Exposure       1/2000 s, f/5.6, ISO 200, +0.7 EV, 25 mm
+White balance  manual; as shot: red ×2.195, blue ×1.844
+Black levels   255 254 254 255
+Image area     5184 × 3888 at (12, 12)
+...
+```
 
-- **TIFF container**: the structure inside DNG, ORF, NEF, ARW, CR2, RW2 and most other RAW
-  formats, read without copying or allocating anything. Classic TIFF and BigTIFF, both byte
-  orders, Olympus and Panasonic headers, maker notes. Every count, offset and size is checked;
-  loops, absurd sizes and broken links are refused or reported, never followed. A whole IFD
-  tree is read in **2.4 µs**.
-- Tested on **1 057 real RAW files** from ten camera makers (zero failures, zero leaks), on every
-  truncation and single-byte corruption of its test files, and with a million fuzzed inputs.
+`bayerz info --structure` lists every IFD and entry of the file and of its maker note, with
+offsets and the anomalies found: a tool to look inside a RAW file.
+
+🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
+`preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
+
+## What's new in 0.1.3
+
+- **`bayerz info`**: camera, lens, exposure, as-shot white balance, black levels, colour
+  matrix and image area of OM System / Olympus files, read from EXIF and the maker note.
+  `--structure` shows the whole IFD tree. Text and JSON.
+- **Checked against exiftool** on the author's archive: **27 049 values on 1 057 RAW files,
+  all identical**. (Not read yet: what a Panasonic RW2 keeps only in its embedded JPEG.)
+- Text from a file is shown as plain UTF-8 without control characters: a crafted RAW file
+  cannot send escape sequences to your terminal.
 
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -134,7 +154,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.1.2 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.1.3 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

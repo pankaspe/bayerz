@@ -125,15 +125,34 @@ pub fn build(b: *std.Build) void {
     const MemcheckCase = struct {
         exe: *std.Build.Step.Compile,
         args: []const []const u8,
+        /// Append the synthetic ORF's path after `args`.
+        fixture: bool = false,
         exit_code: u8 = 0,
         stderr_match: ?[]const u8 = null,
     };
+    // A synthetic OM-1 ORF, written at build time, for the commands that read a file.
+    const make_fixture = b.addExecutable(.{
+        .name = "make-fixture",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/make_fixture.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "bz_raw", .module = raw }},
+        }),
+    });
+    const fixture = b.addRunArtifact(make_fixture).addOutputFileArg("om1.orf");
     const memcheck_cases = [_]MemcheckCase{
         .{ .exe = bayerz, .args = &.{"--version"} },
         .{ .exe = bayerz, .args = &.{"--help"} },
         .{ .exe = bayerz, .args = &.{ "--json", "help" } },
         .{ .exe = bayerz, .args = &.{ "version", "--json" } },
         .{ .exe = bayerz, .args = &.{"verison"}, .exit_code = 2, .stderr_match = "did you mean 'version'" },
+        .{ .exe = bayerz, .args = &.{"info"}, .fixture = true },
+        .{ .exe = bayerz, .args = &.{ "--json", "info" }, .fixture = true },
+        .{ .exe = bayerz, .args = &.{ "info", "--structure" }, .fixture = true },
+        .{ .exe = bayerz, .args = &.{ "--json", "info", "--structure" }, .fixture = true },
+        .{ .exe = bayerz, .args = &.{ "info", "build.zig" }, .exit_code = 4, .stderr_match = "not a format Bayerz reads yet" },
+        .{ .exe = bayerz, .args = &.{ "info", "/nonexistent.orf" }, .exit_code = 1, .stderr_match = "no such file" },
         .{ .exe = decode, .args = &.{"--version"} },
     };
     for (memcheck_cases) |case| {
@@ -142,6 +161,7 @@ pub fn build(b: *std.Build) void {
         run.addArgs(&.{ "--quiet", "--leak-check=full", "--show-leak-kinds=all", "--errors-for-leak-kinds=all", "--error-exitcode=99" });
         run.addArtifactArg(case.exe);
         run.addArgs(case.args);
+        if (case.fixture) run.addFileArg(fixture);
         run.expectExitCode(case.exit_code);
         if (case.stderr_match) |text| run.expectStdErrMatch(text);
         run.has_side_effects = true;
@@ -188,7 +208,7 @@ pub fn build(b: *std.Build) void {
     run_bench.has_side_effects = true;
     b.step("bench", "Run benchmarks against this machine's baseline (-- --save to store)").dependOn(&run_bench.step);
 
-    const fmt_paths: []const std.Build.LazyPath = &.{ b.path("build.zig"), b.path("build.zig.zon"), b.path("src"), b.path("tools"), b.path("bench") };
+    const fmt_paths: []const std.Build.LazyPath = &.{ b.path("build.zig"), b.path("build.zig.zon"), b.path("src"), b.path("tools"), b.path("bench"), b.path("tests") };
     b.step("fmt", "Format all sources").dependOn(&b.addFmt(.{ .paths = fmt_paths }).step);
     b.step("fmt-check", "Check formatting").dependOn(&b.addFmt(.{ .paths = fmt_paths, .check = true }).step);
 }

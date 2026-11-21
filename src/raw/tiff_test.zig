@@ -73,7 +73,7 @@ fn exercise(gpa: Allocator, bytes: []const u8) !void {
     if (c.stop != .end) try testing.expect(d.reason.len != 0);
 
     var v: Exercise = .{ .gpa = gpa };
-    const r = t.walk(&v, &d);
+    const r = t.walk(&v, .{}, &d);
     try testing.expect(r.visited == v.visited);
     try testing.expect(r.visited <= limits.max_ifd_tree);
     return v.failed orelse {};
@@ -84,8 +84,8 @@ const Exercise = struct {
     visited: u16 = 0,
     failed: ?Allocator.Error = null,
 
-    pub fn visit(v: *Exercise, ifd: Tiff.Ifd, depth: u8) void {
-        std.debug.assert(depth <= limits.max_ifd_depth);
+    pub fn visit(v: *Exercise, ifd: Tiff.Ifd, place: Tiff.Place) void {
+        std.debug.assert(place.depth <= limits.max_ifd_depth);
         v.visited += 1;
         for (0..ifd.len()) |k| {
             const e = ifd.entry(@intCast(k));
@@ -116,8 +116,8 @@ const Exercise = struct {
 const Depths = struct {
     per_depth: [limits.max_ifd_depth + 1]u16 = @splat(0),
 
-    pub fn visit(v: *Depths, _: Tiff.Ifd, depth: u8) void {
-        v.per_depth[depth] += 1;
+    pub fn visit(v: *Depths, _: Tiff.Ifd, place: Tiff.Place) void {
+        v.per_depth[place.depth] += 1;
     }
 };
 
@@ -171,7 +171,7 @@ test "classic and BigTIFF, both byte orders: every value type, inline and out of
 
         // The tree: IFD0, IFD1 at depth 0; the SubIFD and EXIF IFD at depth 1.
         var depths: Depths = .{};
-        const r = t.walk(&depths, null);
+        const r = t.walk(&depths, .{}, null);
         try testing.expect(r.clean());
         try testing.expectEqual(4, r.visited);
         try testing.expectEqual(2, depths.per_depth[0]);
@@ -378,7 +378,7 @@ test "chains: end, loops, the length limit, the buffer, a broken link" {
     c = t.chain(buf[0..0], null);
     try testing.expectEqual(0, c.ifds.len);
     var depths: Depths = .{};
-    const r = t.walk(&depths, &d);
+    const r = t.walk(&depths, .{}, &d);
     try testing.expectEqual(limits.max_ifd_chain, r.visited);
     try testing.expectEqual(1, r.cut);
 
@@ -437,7 +437,7 @@ test "walk: loops through child tags, unreadable pointers, depth and tree limits
         std.mem.writeInt(u32, file[list + 4 ..][0..4], @intCast(sub), .little);
 
         var depths: Depths = .{};
-        const r = t.walk(&depths, &d);
+        const r = t.walk(&depths, .{}, &d);
         try testing.expectEqual(2, r.visited);
         try testing.expectEqual(2, r.revisits); // sub → IFD0, and the second SubIFD entry
         try testing.expectEqual(2, r.invalid); // EXIF as ASCII, GPS into the void
@@ -457,7 +457,7 @@ test "walk: loops through child tags, unreadable pointers, depth and tree limits
         const file = try b.finish();
         defer gpa.free(file);
         var depths: Depths = .{};
-        const r = (try Tiff.open(.init(file), .{}, null)).walk(&depths, &d);
+        const r = (try Tiff.open(.init(file), .{}, null)).walk(&depths, .{}, &d);
         try testing.expectEqual(limits.max_ifd_depth + 1, r.visited);
         try testing.expectEqual(1, r.cut);
         try testing.expectEqualStrings("ifd tree too deep", d.reason);
@@ -481,7 +481,7 @@ test "walk: loops through child tags, unreadable pointers, depth and tree limits
         const file = try b.finish();
         defer gpa.free(file);
         var depths: Depths = .{};
-        const r = (try Tiff.open(.init(file), .{}, null)).walk(&depths, &d);
+        const r = (try Tiff.open(.init(file), .{}, null)).walk(&depths, .{}, &d);
         try testing.expectEqual(limits.max_ifd_tree, r.visited);
         try testing.expect(r.cut >= 1);
         try testing.expectEqualStrings("ifd tree over limit", d.reason);
@@ -501,7 +501,7 @@ test "headless containers (maker notes) and the RW2 layout" {
     const ifd0 = try t.ifd(t.first_ifd, null);
     try testing.expectEqualStrings("OM Digital Solutions\x00", ifd0.bytes(tag.make, 64).?);
     var depths: Depths = .{};
-    try testing.expectEqual(4, t.walk(&depths, null).visited);
+    try testing.expectEqual(4, t.walk(&depths, .{}, null).visited);
 
     // RW2: TIFF's structure with magic 0x55 and Panasonic's own tags in IFD0 (sensor borders).
     var b: Builder = try .initMagic(gpa, .little, "IIU\x00");

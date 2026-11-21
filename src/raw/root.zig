@@ -10,6 +10,12 @@ pub const bit_reader = @import("bit_reader.zig");
 pub const Huffman = @import("Huffman.zig");
 /// The TIFF container shared by TIFF-based formats.
 pub const Tiff = @import("Tiff.zig");
+/// EXIF metadata.
+pub const Exif = @import("Exif.zig");
+/// Olympus and OM System maker notes.
+pub const olympus = @import("olympus.zig");
+/// Everything a file says about itself, without decoding pixels.
+pub const Metadata = @import("Metadata.zig");
 /// Test helpers: synthetic files (tests and test tools only).
 pub const testing = @import("testing.zig");
 

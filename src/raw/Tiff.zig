@@ -213,8 +213,26 @@ pub fn chain(t: Tiff, buf: []Ifd, diag: ?*Diagnostic) Chain {
     return .{ .ifds = buf[0..n], .stop = .end };
 }
 
-/// Tags whose values are offsets of further IFDs, followed by `walk`.
+/// The standard tags whose values are offsets of further IFDs.
 pub const child_tags = [_]u16{ tag.sub_ifds, tag.exif_ifd, tag.gps_ifd, tag.interop_ifd };
+
+/// Where `walk` found an IFD.
+pub const Place = struct {
+    /// 0 for the main chain, +1 per pointer followed.
+    depth: u8,
+    /// The pointer tag that led here; 0 for the main chain.
+    via: u16,
+    /// Which of that tag's offsets (SubIFDs can be several).
+    pointer: u8,
+    /// Position in its chain (0 for the IFD the pointer names).
+    index: u8,
+};
+
+/// What `walk` follows.
+pub const WalkOptions = struct {
+    /// Tags whose values are IFD offsets.
+    child_tags: []const u16 = &child_tags,
+};
 
 /// What `walk` found.
 pub const WalkResult = struct {
@@ -237,12 +255,12 @@ pub const WalkResult = struct {
     }
 };
 
-/// Visits every IFD once: the main chain, then depth-first what `child_tags` point to, within
-/// the `core.limits` IFD limits. `visitor` has `fn visit(visitor, ifd: Ifd, depth: u8) void`.
+/// Visits every IFD once: the main chain, then depth-first what the child tags point to,
+/// within the `core.limits` IFD limits. `visitor` has `fn visit(visitor, Ifd, Place) void`.
 /// Never fails: anomalies are counted, the first one is described in `diag`.
-pub fn walk(t: Tiff, visitor: anytype, diag: ?*Diagnostic) WalkResult {
-    var w: Walker(@TypeOf(visitor)) = .{ .tiff = t, .visitor = visitor, .diag = diag };
-    w.chainFrom(t.first_ifd, 0);
+pub fn walk(t: Tiff, visitor: anytype, options: WalkOptions, diag: ?*Diagnostic) WalkResult {
+    var w: Walker(@TypeOf(visitor)) = .{ .tiff = t, .visitor = visitor, .options = options, .diag = diag };
+    w.chainFrom(t.first_ifd, .{ .depth = 0, .via = 0, .pointer = 0, .index = 0 });
     return w.result;
 }
 
@@ -251,6 +269,7 @@ fn Walker(comptime Visitor: type) type {
         const Self = @This();
         tiff: Tiff,
         visitor: Visitor,
+        options: WalkOptions,
         diag: ?*Diagnostic,
         seen: [limits.max_ifd_tree]u64 = undefined,
         result: WalkResult = .{},
@@ -260,7 +279,8 @@ fn Walker(comptime Visitor: type) type {
         }
 
         // Recursion is bounded by limits.max_ifd_depth.
-        fn chainFrom(w: *Self, start: u64, depth: u8) void {
+        fn chainFrom(w: *Self, start: u64, first: Place) void {
+            const depth = first.depth;
             var at = start;
             var n: u8 = 0;
             while (at != 0) : (n += 1) {
@@ -287,8 +307,10 @@ fn Walker(comptime Visitor: type) type {
                 };
                 w.seen[w.result.visited] = at;
                 w.result.visited += 1;
-                w.visitor.visit(found, depth);
-                for (child_tags) |child| {
+                var place = first;
+                place.index = n;
+                w.visitor.visit(found, place);
+                for (w.options.child_tags) |child| {
                     const entry = found.find(child) orelse continue;
                     if (depth + 1 > limits.max_ifd_depth) {
                         w.note(.{ .reason = "ifd tree too deep", .offset = at, .value = child, .expected = limits.max_ifd_depth });
@@ -300,7 +322,9 @@ fn Walker(comptime Visitor: type) type {
                         w.result.invalid += 1;
                         continue;
                     };
-                    for (0..offsets.len()) |k| w.chainFrom(offsets.get(k), depth + 1);
+                    for (0..offsets.len()) |k| {
+                        w.chainFrom(offsets.get(k), .{ .depth = depth + 1, .via = child, .pointer = @intCast(k), .index = 0 });
+                    }
                 }
                 at = found.next;
             }
@@ -487,6 +511,34 @@ pub const Ifd = struct {
         return v.get(0);
     }
 
+    /// The text of the entry with `t` (ASCII, or UNDEFINED used as text), at most `max_bytes`:
+    /// up to the first NUL, trailing spaces removed. Null when absent, empty or not text.
+    pub fn text(i: Ifd, t: u16, max_bytes: u64) ?[]const u8 {
+        const e = i.find(t) orelse return null;
+        if (e.type != .ascii and e.type != .undef) return null;
+        const d = i.data(e, max_bytes) orelse return null;
+        const end = std.mem.indexOfScalar(u8, d, 0) orelse d.len;
+        const trimmed = std.mem.trimEnd(u8, d[0..end], " \t");
+        return if (trimmed.len == 0) null else trimmed;
+    }
+
+    /// The first value of the entry with `t` as a fraction, exactly as stored (RATIONAL,
+    /// SRATIONAL; an integer gives n/1). Null when absent or of another type.
+    pub fn fraction(i: Ifd, t: u16) ?Fraction {
+        const e = i.find(t) orelse return null;
+        const one = i.first(e) orelse return null;
+        const en = i.tiff.endian;
+        return switch (e.type) {
+            .rational => .{ .numerator = std.mem.readInt(u32, one[0..4], en), .denominator = std.mem.readInt(u32, one[4..8], en) },
+            .srational => .{ .numerator = std.mem.readInt(i32, one[0..4], en), .denominator = std.mem.readInt(i32, one[4..8], en) },
+            else => {
+                if (!e.type.isInteger()) return null;
+                if (e.type.isSigned()) return .{ .numerator = readSigned(one, en), .denominator = 1 };
+                return .{ .numerator = std.math.cast(i64, readUnsigned(one, en)) orelse return null, .denominator = 1 };
+            },
+        };
+    }
+
     /// The bytes of `e`'s first value; null when there is none or it is not in the source.
     fn first(i: Ifd, e: Entry) ?[]const u8 {
         const size = e.type.size();
@@ -495,6 +547,49 @@ pub const Ifd = struct {
         return i.tiff.src.slice(e.offset, size) catch null;
     }
 };
+
+/// A RATIONAL or SRATIONAL as stored; the denominator may be 0.
+pub const Fraction = struct {
+    numerator: i64,
+    denominator: i64,
+
+    /// The value; 0 when the denominator is 0.
+    pub fn value(f: Fraction) f64 {
+        if (f.denominator == 0) return 0;
+        return @as(f64, @floatFromInt(f.numerator)) / @as(f64, @floatFromInt(f.denominator));
+    }
+};
+
+/// The name of `t` among the `pub const` tag numbers of `Tags` (`tag`, `Exif.tag`, ...).
+pub fn tagName(comptime Tags: type, t: u16) ?[]const u8 {
+    inline for (@typeInfo(Tags).@"struct".decl_names) |name| {
+        if (@field(Tags, name) == t) return name;
+    }
+    return null;
+}
+
+/// The TIFF name of a type ("SHORT"), or null for an unknown one.
+pub fn typeName(t: Type) ?[]const u8 {
+    return switch (t) {
+        .byte => "BYTE",
+        .ascii => "ASCII",
+        .short => "SHORT",
+        .long => "LONG",
+        .rational => "RATIONAL",
+        .sbyte => "SBYTE",
+        .undef => "UNDEFINED",
+        .sshort => "SSHORT",
+        .slong => "SLONG",
+        .srational => "SRATIONAL",
+        .float => "FLOAT",
+        .double => "DOUBLE",
+        .ifd => "IFD",
+        .long8 => "LONG8",
+        .slong8 => "SLONG8",
+        .ifd8 => "IFD8",
+        _ => null,
+    };
+}
 
 fn isNumeric(t: Type) bool {
     return t.isInteger() or t == .rational or t == .srational or t == .float or t == .double;
@@ -596,6 +691,7 @@ pub const tag = struct {
     pub const bits_per_sample: u16 = 258;
     pub const compression: u16 = 259;
     pub const photometric: u16 = 262;
+    pub const image_description: u16 = 270;
     pub const make: u16 = 271;
     pub const model: u16 = 272;
     pub const strip_offsets: u16 = 273;
@@ -603,7 +699,13 @@ pub const tag = struct {
     pub const samples_per_pixel: u16 = 277;
     pub const rows_per_strip: u16 = 278;
     pub const strip_byte_counts: u16 = 279;
+    pub const x_resolution: u16 = 282;
+    pub const y_resolution: u16 = 283;
     pub const planar_configuration: u16 = 284;
+    pub const resolution_unit: u16 = 296;
+    pub const software: u16 = 305;
+    pub const date_time: u16 = 306;
+    pub const artist: u16 = 315;
     pub const predictor: u16 = 317;
     pub const color_map: u16 = 320;
     pub const tile_width: u16 = 322;
@@ -614,8 +716,10 @@ pub const tag = struct {
     pub const extra_samples: u16 = 338;
     pub const sample_format: u16 = 339;
     pub const jpeg_tables: u16 = 347;
+    pub const xmp: u16 = 700;
     pub const cfa_repeat_pattern_dim: u16 = 33421;
     pub const cfa_pattern: u16 = 33422;
+    pub const copyright: u16 = 33432;
     pub const exif_ifd: u16 = 34665;
     pub const gps_ifd: u16 = 34853;
     pub const interop_ifd: u16 = 40965;
@@ -651,11 +755,15 @@ pub const tag = struct {
 };
 
 comptime {
-    // Each tag number is defined once.
-    const names = @typeInfo(tag).@"struct".decl_names;
-    @setEvalBranchQuota(names.len * names.len * 4);
+    expectUniqueTags(tag);
+}
+
+/// Compile error when two names of `Tags` share a tag number (a copy-paste error).
+pub fn expectUniqueTags(comptime Tags: type) void {
+    const names = @typeInfo(Tags).@"struct".decl_names;
+    @setEvalBranchQuota(names.len * names.len * 4 + 1000);
     for (names, 0..) |a, i| for (names[i + 1 ..]) |b| {
-        if (@field(tag, a) == @field(tag, b)) @compileError("tag defined twice: " ++ a ++ ", " ++ b);
+        if (@field(Tags, a) == @field(Tags, b)) @compileError("tag defined twice: " ++ a ++ ", " ++ b);
     };
 }
 

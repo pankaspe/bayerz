@@ -1,0 +1,116 @@
+//! Tests of `Exif` and `Metadata`.
+
+const std = @import("std");
+const testing = std.testing;
+const core = @import("bz_core");
+const Tiff = @import("Tiff.zig");
+const Exif = @import("Exif.zig");
+const Metadata = @import("Metadata.zig");
+const raw_testing = @import("testing.zig");
+const Builder = raw_testing.TiffBuilder;
+const om1 = raw_testing.om1;
+
+test "an OM-1 file: camera, shooting data, maker note" {
+    const file = try raw_testing.omSystemOrf(testing.allocator);
+    defer testing.allocator.free(file);
+    const m = try Metadata.read(.init(file), null);
+    try testing.expectEqual(.orf, m.tiff.kind);
+    const e = m.exif;
+    try testing.expectEqualStrings(om1.make, e.make.?);
+    try testing.expectEqualStrings(om1.model, e.model.?);
+    try testing.expectEqualStrings(om1.software, e.software.?);
+    try testing.expectEqual(8, e.orientation.?);
+    try testing.expectEqualStrings(om1.date_time_original, e.date_time_original.?);
+    try testing.expectEqualStrings(om1.offset_time_original, e.offset_time_original.?);
+    try testing.expectEqual(Tiff.Fraction{ .numerator = 1, .denominator = 2000 }, e.exposure_time.?);
+    try testing.expectEqual(5.6, e.f_number.?.value());
+    try testing.expectEqual(200, e.iso.?);
+    try testing.expectEqual(Tiff.Fraction{ .numerator = 7, .denominator = 10 }, e.exposure_bias.?);
+    try testing.expectEqual(25.0, e.focal_length.?.value());
+    try testing.expectEqual(3, e.exposure_program.?);
+    try testing.expectEqual(3, e.metering_mode.?);
+    try testing.expectEqual(16, e.flash.?);
+    try testing.expectEqual(1, e.white_balance.?);
+    try testing.expectEqualStrings(om1.lens_model, e.lens_model.?);
+    try testing.expectEqual(null, e.artist);
+    try testing.expectEqual(null, e.focal_length_35mm);
+    try testing.expect(std.mem.startsWith(u8, e.maker_note.?.bytes, "OM SYSTEM"));
+    try testing.expect(m.olympus_note != null);
+    try testing.expectEqual(null, m.maker_note_problem);
+}
+
+test "texts: up to the first NUL, trailing spaces dropped, empty is absent" {
+    var b: Builder = try .init(testing.allocator, .big, false);
+    defer b.deinit();
+    const at = try b.ifd(&.{
+        .{ .tag = Tiff.tag.make, .value = .{ .ascii = "Maker  \x00junk" } },
+        .{ .tag = Tiff.tag.model, .value = .{ .ascii = "   \x00" } },
+        .{ .tag = Tiff.tag.software, .value = .{ .ascii = "no terminator" } },
+        .{ .tag = Tiff.tag.artist, .value = .{ .shorts = &.{65} } }, // not text
+        .{ .tag = Tiff.tag.copyright, .value = .{ .ascii = &(@as([Exif.max_text + 1]u8, @splat('x'))) } },
+    });
+    b.setFirstIfd(at);
+    const file = try b.finish();
+    defer testing.allocator.free(file);
+    const t = try Tiff.open(.init(file), .{}, null);
+    const e = Exif.read(t, try t.ifd(at, null));
+    try testing.expectEqualStrings("Maker", e.make.?);
+    try testing.expectEqual(null, e.model);
+    try testing.expectEqualStrings("no terminator", e.software.?);
+    try testing.expectEqual(null, e.artist);
+    try testing.expectEqual(null, e.copyright); // longer than max_text
+    try testing.expectEqual(null, e.exif_ifd);
+}
+
+test "a broken EXIF pointer loses only the EXIF fields; odd value types" {
+    var b: Builder = try .init(testing.allocator, .little, false);
+    defer b.deinit();
+    const exif = try b.ifd(&.{
+        .{ .tag = Exif.tag.iso, .value = .{ .longs = &.{70000} } },
+        .{ .tag = Exif.tag.exposure_time, .value = .{ .shorts = &.{2} } }, // integer: 2/1
+        .{ .tag = Exif.tag.f_number, .value = .{ .ascii = "f/2\x00" } }, // not a number
+        .{ .tag = Exif.tag.exposure_bias, .value = .{ .srationals = &.{.{ -1, 0 }} } }, // kept as stored
+        .{ .tag = Exif.tag.flash, .value = .{ .longs = &.{70000} } }, // over u16: dropped
+        .{ .tag = Exif.tag.maker_note, .value = .{ .undef = "tiny" } }, // inline: not a maker note
+    });
+    const ifd0 = try b.ifd(&.{
+        .{ .tag = Tiff.tag.model, .value = .{ .ascii = "M\x00" } },
+        .{ .tag = Tiff.tag.exif_ifd, .value = .{ .longs = &.{@intCast(exif)} } },
+    });
+    b.setFirstIfd(ifd0);
+    const file = try b.finish();
+    defer testing.allocator.free(file);
+
+    const m = try Metadata.read(.init(file), null);
+    try testing.expectEqual(70000, m.exif.iso.?);
+    try testing.expectEqual(Tiff.Fraction{ .numerator = 2, .denominator = 1 }, m.exif.exposure_time.?);
+    try testing.expectEqual(null, m.exif.f_number);
+    try testing.expectEqual(Tiff.Fraction{ .numerator = -1, .denominator = 0 }, m.exif.exposure_bias.?);
+    try testing.expectEqual(0, m.exif.exposure_bias.?.value());
+    try testing.expectEqual(null, m.exif.flash);
+    try testing.expectEqual(null, m.exif.maker_note);
+    try testing.expectEqual(null, m.olympus_note);
+
+    // The EXIF pointer into the void.
+    const t = try Tiff.open(.init(file), .{}, null);
+    const e = (try t.ifd(ifd0, null)).find(Tiff.tag.exif_ifd).?;
+    const field: usize = @intCast(@intFromPtr(e.field.ptr) - @intFromPtr(file.ptr));
+    std.mem.writeInt(u32, file[field..][0..4], 0xFFFF_0000, .little);
+    const broken = try Metadata.read(.init(file), null);
+    try testing.expectEqualStrings("M", broken.exif.model.?);
+    try testing.expectEqual(null, broken.exif.exif_ifd);
+    try testing.expectEqual(null, broken.exif.iso);
+}
+
+test "not a container, or a damaged first IFD" {
+    var d: core.Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.NotTiff, Metadata.read(.init("FUJIFILMCCD-RAW 0201"), &d));
+    try testing.expectError(error.InvalidIfd, Metadata.read(.init("IIRO\x08\x00\x00\x00\x00\x00"), &d));
+    try testing.expectEqualStrings("ifd has no entries", d.reason);
+}
+
+test "tag names come from the tag namespaces" {
+    try testing.expectEqualStrings("lens_model", Tiff.tagName(Exif.tag, 0xA434).?);
+    try testing.expectEqualStrings("exif_ifd", Tiff.tagName(Tiff.tag, 0x8769).?);
+    try testing.expectEqual(null, Tiff.tagName(Exif.tag, 0x1234));
+}

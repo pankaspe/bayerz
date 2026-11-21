@@ -51,11 +51,12 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 
 #### RAW decoding primitives (from 0.1.1)
 
-| Case | What it measures | 0.1.1 | 0.1.2 |
-|---|---|---|---|
-| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms |
-| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms |
-| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) |
+| Case | What it measures | 0.1.1 | 0.1.2 | 0.1.3 |
+|---|---|---|---|---|
+| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms | 15.2 ms |
+| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms | 96.2 ms |
+| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) | 24.2 ms |
+| `raw.om1_metadata_10k` | 10 000 × container + EXIF + Olympus maker note + its summary, OM-1-shaped ORF | — | — | 9.08 ms (0.91 µs per file) |
 
 #### Corpus (from 0.1.2)
 
@@ -64,6 +65,23 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 | Version | Files | TIFF-like | IFDs walked | Failures | Leaks | Time |
 |---|---|---|---|---|---|---|
 | 0.1.2 | 1063 (12 extensions) | 1057 | 3229 | 0 | 0 | 225.6 s, 86 MiB/s (mostly cold cache: read-bound) |
+| 0.1.3 | 1063 (12 extensions) | 1057 | 9377 (maker notes included) | 0 | 0 | 109.9 s, 176 MiB/s; all 1024 ORF/ORI with a complete Olympus maker note |
+
+#### `bayerz info` (from 0.1.3)
+
+`hyperfine -N`, `-Doptimize=fast`, warm cache, `fotografia/test/_8310007.ORF` (OM-1, 17 MB).
+Not like for like: each program prints different things (exiftool all tags, exiv2 a summary).
+
+| Program | Time (mean) | Notes |
+|---|---|---|
+| `bayerz info` 0.1.3 | 17.2 ms | 16.7 ms of it is system time: the whole file is read into memory; parsing is ≈ 1 µs |
+| `bayerz --json info` 0.1.3 | 17.2 ms | |
+| exiv2 0.28.9 | 9.5 ms | **faster than Bayerz**: reads only what it needs |
+| exiftool 13.57 | 126.8 ms | Perl start-up and every tag decoded |
+
+To do: read only the parts of the file that are needed. Not with `mmap` in the main process (a
+file truncated while mapped kills it with SIGBUS): the sandboxed helper (Phase 2) is where the
+file gets mapped.
 
 Next optimisation candidate for Huffman: a combined table resolving code *and* extra bits in
 one lookup when they fit in 11 bits (as the author's earlier C++ decoder did).
@@ -81,12 +99,12 @@ What these numbers say (0.0.3):
 
 ### Executables
 
-| Metric | 0.0.2 | 0.1.0 |
-|---|---|---|
-| `bayerz` size, stripped | 494 KiB | 518 KiB |
-| `bayerz-decode` size, stripped | 538 KiB | 538 KiB |
-| `bayerz --version` startup (mean) | 0.74 ms | 0.75 ms |
-| `bayerz-decode --version` startup (mean) | 0.81 ms | — |
+| Metric | 0.0.2 | 0.1.0 | 0.1.3 |
+|---|---|---|---|
+| `bayerz` size, stripped | 494 KiB | 518 KiB | 662 KiB (now with the RAW reading code) |
+| `bayerz-decode` size, stripped | 538 KiB | 538 KiB | 538 KiB |
+| `bayerz --version` startup (mean) | 0.74 ms | 0.75 ms | 0.77 ms |
+| `bayerz-decode --version` startup (mean) | 0.81 ms | — | — |
 
 Note: the static, libc-free `bayerz-decode` starts slower than the dynamically linked `bayerz`,
 which is unexpected; to be investigated before the helper pool (0.2.3), where startup matters.

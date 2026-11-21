@@ -4,15 +4,14 @@
 //! Usage: corpus <dir> [--limit N]
 //! Exit code: 0 all good, 1 a leak or an unexpected failure, 2 usage error.
 //!
-//! A TIFF-like file must yield a valid IFD; its whole tree is walked and every entry read.
+//! A TIFF-like file must yield a valid IFD; its whole tree (maker note included) is walked
+//! and every entry read; an ORF must have a complete Olympus maker note.
 //! Other containers (RAF, X3F, ...) are counted, not failed. Tree anomalies are notes: real
 //! cameras write them.
 
 const std = @import("std");
 const core = @import("bz_core");
 const raw = @import("bz_raw");
-
-const max_file_size = 1 << 30;
 
 const Stats = struct {
     files: u32 = 0,
@@ -24,6 +23,8 @@ const Stats = struct {
     ifds: u32 = 0,
     /// Files whose IFD tree has anomalies.
     noted: u32 = 0,
+    /// Files with an Olympus maker note read in full.
+    olympus: u32 = 0,
 };
 
 /// What `checkFile` found in one file.
@@ -31,20 +32,39 @@ const Check = struct {
     /// The container's header, or null when the file is not TIFF-like.
     kind: ?raw.Tiff.Kind = null,
     walk: raw.Tiff.WalkResult = .{},
+    /// An Olympus maker note with every value Bayerz uses.
+    olympus: bool = false,
     /// The first anomaly, when there is one.
     diag: core.Diagnostic = .{ .reason = "" },
 };
 
-/// What the corpus checks on one file.
-fn checkFile(gpa: std.mem.Allocator, bytes: []const u8) !Check {
+/// What the corpus checks on one file. An Olympus file (ORF) must have a maker note with
+/// every value Bayerz uses.
+fn checkFile(gpa: std.mem.Allocator, bytes: []const u8, olympus_file: bool) !Check {
     _ = gpa;
     if (bytes.len == 0) return error.EmptyFile;
     var check: Check = .{};
     const t = raw.Tiff.open(.init(bytes), .{ .raw_magics = true }, null) catch return check;
     check.kind = t.kind;
     var reader: ReadEverything = .{};
-    check.walk = t.walk(&reader, &check.diag);
+    check.walk = t.walk(&reader, .{}, &check.diag);
     if (check.walk.visited == 0) return error.NoValidIfd;
+
+    const m = try raw.Metadata.read(.init(bytes), null);
+    if (m.maker_note_problem != null) return error.MakerNoteUnreadable;
+    if (m.olympus_note) |note| {
+        var d: core.Diagnostic = .{ .reason = "" };
+        const r = note.tiff.walk(&reader, .{ .child_tags = &raw.olympus.child_tags }, &d);
+        if (!r.clean() and check.walk.clean()) check.diag = d;
+        check.walk.visited += r.visited;
+        check.walk.revisits += r.revisits;
+        check.walk.invalid += r.invalid;
+        check.walk.cut += r.cut;
+        const s = note.summary();
+        check.olympus = s.serial_number != null and s.lens_model != null and s.wb_rb_levels != null and
+            s.black_levels != null and s.color_matrix != null and s.crop != null and s.preview != null;
+    }
+    if (olympus_file and !check.olympus) return error.OlympusMakerNoteIncomplete;
     return check;
 }
 
@@ -52,8 +72,8 @@ fn checkFile(gpa: std.mem.Allocator, bytes: []const u8) !Check {
 const ReadEverything = struct {
     sum: f64 = 0,
 
-    pub fn visit(r: *ReadEverything, ifd: raw.Tiff.Ifd, depth: u8) void {
-        _ = depth;
+    pub fn visit(r: *ReadEverything, ifd: raw.Tiff.Ifd, place: raw.Tiff.Place) void {
+        _ = place;
         for (0..ifd.len()) |k| {
             const e = ifd.entry(@intCast(k));
             if (ifd.data(e, 1 << 24)) |d| r.sum += @floatFromInt(d.len);
@@ -114,7 +134,7 @@ pub fn main(init: std.process.Init) !u8 {
         const s = &stats[extensionIndex(ext)];
         s.files += 1;
 
-        const bytes = entry.dir.readFileAlloc(io, entry.basename, gpa, .limited(max_file_size)) catch |err| {
+        const bytes = entry.dir.readFileAlloc(io, entry.basename, gpa, .limited64(core.limits.max_file_size)) catch |err| {
             s.failed += 1;
             try out.print("FAIL read  {s}: {t}\n", .{ entry.path, err });
             continue;
@@ -122,7 +142,8 @@ pub fn main(init: std.process.Init) !u8 {
         defer gpa.free(bytes);
         s.bytes += bytes.len;
 
-        const check = checkFile(gpa, bytes) catch |err| {
+        const olympus_file = std.ascii.eqlIgnoreCase(ext, "orf") or std.ascii.eqlIgnoreCase(ext, "ori");
+        const check = checkFile(gpa, bytes, olympus_file) catch |err| {
             s.failed += 1;
             try out.print("FAIL check {s}: {t}\n", .{ entry.path, err });
             continue;
@@ -130,6 +151,7 @@ pub fn main(init: std.process.Init) !u8 {
         if (check.kind != null) {
             s.tiff += 1;
             s.ifds += check.walk.visited;
+            if (check.olympus) s.olympus += 1;
         }
         if (!check.walk.clean()) {
             s.noted += 1;
@@ -139,20 +161,21 @@ pub fn main(init: std.process.Init) !u8 {
 
     const elapsed_ns: u64 = @intCast(start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
     var total: Stats = .{};
-    try out.writeAll("\nformat  files  failed   tiff   ifds  noted        MiB\n");
+    try out.writeAll("\nformat  files  failed   tiff   ifds  noted olympus        MiB\n");
     for (raw.file_extensions, stats) |ext, s| {
         if (s.files == 0) continue;
-        try out.print("{s:<6} {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>10.1}\n", .{ ext, s.files, s.failed, s.tiff, s.ifds, s.noted, mib(s.bytes) });
+        try out.print("{s:<6} {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>10.1}\n", .{ ext, s.files, s.failed, s.tiff, s.ifds, s.noted, s.olympus, mib(s.bytes) });
         total.files += s.files;
         total.failed += s.failed;
         total.bytes += s.bytes;
         total.tiff += s.tiff;
         total.ifds += s.ifds;
         total.noted += s.noted;
+        total.olympus += s.olympus;
     }
     const seconds = @as(f64, @floatFromInt(elapsed_ns)) / std.time.ns_per_s;
-    try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
-        total.files, total.failed, total.tiff, total.ifds, total.noted, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
+    try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
+        total.files, total.failed, total.tiff, total.ifds, total.noted, total.olympus, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
     });
 
     if (unreadable_dirs != 0) try out.print("unreadable directories: {d}\n", .{unreadable_dirs});

@@ -6,6 +6,40 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-21
+
+### Added
+- `bayerz info FILE [--json]`: camera, lens, capture settings, orientation and, for Olympus /
+  OM System files, serial numbers, as-shot white balance, black levels, colour matrix, image
+  area and the JPEG preview's location. Coded values come with their names.
+- `bayerz info --structure [--json]`: every IFD of the file and of the maker note, each entry
+  with its tag name, type, count, value and offset, and the anomalies found (IFDs reached
+  twice, invalid links, limits).
+- `raw.Exif`: the EXIF fields of IFD0 and the EXIF IFD, kept as stored (fractions, codes);
+  texts are views of the file. EXIF tag constants.
+- `raw.olympus`: Olympus / OM System maker notes in all three layouts ("OM SYSTEM",
+  "OLYMPUS", old "OLYMP"), their sub-IFDs and a summary of the values Bayerz uses.
+- `raw.Metadata`: container, EXIF and maker note in one read.
+- `Tiff`: `Ifd.text`, `Ifd.fraction`, `tagName` (names derived from the tag constants),
+  `typeName`; `walk` takes the child tags to follow and tells each IFD where it was found.
+- `raw.testing.omSystemOrf`: a synthetic ORF with the values of a real OM-1 file, used by
+  the tests, the fuzzer, the benchmark and the memcheck step (generated at build time).
+- Memcheck: `bayerz info` (summary, structure, JSON, errors) under valgrind.
+- Corpus gate: metadata and maker notes read on every file; every ORF must have a complete
+  Olympus maker note.
+- Benchmark `raw.om1_metadata_10k`.
+
+### Changed
+- Fuzz inputs are at most 1 KiB: the full fuzz run no longer takes most of an hour.
+- Text from a file is printed as valid UTF-8 without control characters, so a crafted file
+  cannot send escape sequences to the terminal or break the JSON output.
+- The CLI context carries the `std.Io` instance.
+
+### Verified
+- `bayerz info --json` against exiftool 13.57 on the author's archive: 27 049 values on
+  1 057 files identical. Not read yet: values a Panasonic RW2 keeps only in its embedded
+  JPEG (software, ISO, white balance mode).
+
 ## [0.1.2] - 2026-11-21
 
 ### Added

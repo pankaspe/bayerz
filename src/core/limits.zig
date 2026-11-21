@@ -10,6 +10,9 @@ pub const max_dimension: u32 = 65_535;
 /// pixel-shift high-resolution modes.
 pub const max_pixels: u64 = 200_000_000;
 
+/// Largest file read whole into memory (1 GiB). Larger than any RAW file.
+pub const max_file_size: u64 = 1 << 30;
+
 /// Most entries one TIFF IFD may have. Real files have tens; more is not an IFD.
 pub const max_ifd_entries: u16 = 4096;
 
