@@ -127,11 +127,13 @@ pub fn build(b: *std.Build) void {
     const memcheck_cases = [_]MemcheckCase{
         .{ .exe = bayerz, .args = &.{"--version"} },
         .{ .exe = bayerz, .args = &.{"--help"} },
-        .{ .exe = bayerz, .args = &.{"--unknown"}, .exit_code = 2, .stderr_match = "unknown argument" },
+        .{ .exe = bayerz, .args = &.{ "--json", "help" } },
+        .{ .exe = bayerz, .args = &.{ "version", "--json" } },
+        .{ .exe = bayerz, .args = &.{"verison"}, .exit_code = 2, .stderr_match = "did you mean 'version'" },
         .{ .exe = decode, .args = &.{"--version"} },
     };
     for (memcheck_cases) |case| {
-        const run = std.Build.Step.Run.create(b, b.fmt("memcheck {s} {s}", .{ case.exe.name, case.args[0] }));
+        const run = std.Build.Step.Run.create(b, b.fmt("memcheck {s} {s}", .{ case.exe.name, std.mem.join(b.allocator, " ", case.args) catch @panic("OOM") }));
         run.addFileArg(valgrind);
         run.addArgs(&.{ "--quiet", "--leak-check=full", "--show-leak-kinds=all", "--errors-for-leak-kinds=all", "--error-exitcode=99" });
         run.addArtifactArg(case.exe);

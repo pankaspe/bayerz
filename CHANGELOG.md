@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-11-21
+
+### Added
+- CLI command table (`cli/commands.zig`): commands declared once; dispatch and help derived.
+- `bayerz help [COMMAND]` generated from the table, global options and exit codes;
+  `bayerz help --json` describes the whole CLI for programs and AI agents.
+- `bayerz version` (`--json` adds the Zig version).
+- Global `--json`: one JSON document on stdout, errors as `{"error":{"code","message"}}`.
+- Stable exit codes 0–4 with documented meanings; `--` ends option parsing.
+- "Did you mean" suggestions for mistyped commands (edit distance with transpositions).
+- Memcheck covers `--json help`, `version --json` and a mistyped command.
+
+### Changed
+- `bayerz` with no arguments prints the help and exits with 0.
+- Architecture §10: the CLI contract.
+
 ## [0.0.3] - 2026-11-21
 
 ### Added
