@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+### Added
+- `design_doc/benchmarks.md`: benchmark rules, reference machine, history from 0.0.2,
+  plan for comparisons with darktable, RawTherapee, ansel and RapidRAW.
+
 ## [0.0.2] - 2026-11-21
 
 ### Added
