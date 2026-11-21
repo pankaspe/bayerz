@@ -1,7 +1,9 @@
 .{ .results = .{
-    .{ .name = "calibration.copy_64mib", .median_ns = 6941309 },
-    .{ .name = "kernel.scale_rgba_f32_20mp", .median_ns = 22770303 },
-    .{ .name = "kernel.scale_rgba_f32_20mp_mt", .median_ns = 27285305 },
-    .{ .name = "kernel.matrix_log_20mp", .median_ns = 475838939 },
-    .{ .name = "kernel.matrix_log_20mp_mt", .median_ns = 63897720 },
+    .{ .name = "calibration.copy_64mib", .median_ns = 6884362 },
+    .{ .name = "kernel.scale_rgba_f32_20mp", .median_ns = 22542756 },
+    .{ .name = "kernel.scale_rgba_f32_20mp_mt", .median_ns = 27380203 },
+    .{ .name = "kernel.matrix_log_20mp", .median_ns = 476562238 },
+    .{ .name = "kernel.matrix_log_20mp_mt", .median_ns = 66766058 },
+    .{ .name = "raw.bits_msb_12bit_20mp", .median_ns = 15168243 },
+    .{ .name = "raw.huffman_diff_20mp", .median_ns = 97566395 },
 } }

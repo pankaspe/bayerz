@@ -6,6 +6,24 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-21
+
+### Added
+- `raw.ByteSource`: bounded random access to a file's bytes with overflow-free u64 offsets,
+  sub-sources and a sequential `Cursor` (runtime byte order, as TIFF needs).
+- `raw.bit_reader.BitReader(options)`: one bit reader for every compressed format,
+  specialised at compile time (MSB/LSB order, JPEG byte stuffing with marker detection);
+  8-byte refill fast path; reading past the end yields zeros and `overrun()` reports it.
+- `raw.Huffman`: JPEG canonical Huffman tables validated on load, 11-bit direct lookup plus
+  the T.81 per-length search; `decodeDiff`/`extend` for lossless JPEG differences.
+- Tests against T.81 table K.3, round trips over 200 random tables with an independent
+  encoder, invalid tables and codes; fuzz targets for all three.
+- Benchmarks `raw.bits_msb_12bit_20mp` and `raw.huffman_diff_20mp`.
+
+### Changed
+- `CLAUDE.md` is no longer tracked (kept on the author's machine).
+- Roadmap: the darkroom file browser (0.10.5) shows RAW and DNG files only.
+
 ### Changed
 - README: roadmap table removed (linked instead); prominent "zero external libraries, pure
   Zig" note, colour science included; batch export listed.

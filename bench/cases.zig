@@ -5,9 +5,10 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const core = @import("bz_core");
+const raw = @import("bz_raw");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -100,3 +101,92 @@ pub const ScaleRgbaF32Parallel = PerPixel("kernel.scale_rgba_f32_20mp_mt", scale
 pub const MatrixLog = PerPixel("kernel.matrix_log_20mp", matrixLog, false);
 /// Arithmetic-bound per-pixel case, all threads.
 pub const MatrixLogParallel = PerPixel("kernel.matrix_log_20mp_mt", matrixLog, true);
+
+/// Reads 12-bit fields MSB-first over 30 MB (one 20 MP sensor at 12 bits): the raw bit
+/// throughput every MSB decoder (ORF, LJPEG, NEF) is built on.
+pub const BitsMsb12 = struct {
+    pub const name = "raw.bits_msb_12bit_20mp";
+    const count = width * height;
+    data: []u8,
+
+    pub fn init(gpa: Allocator, io: std.Io) !BitsMsb12 {
+        _ = io;
+        const data = try gpa.alloc(u8, count * 12 / 8);
+        var prng: std.Random.DefaultPrng = .init(1);
+        prng.random().bytes(data);
+        return .{ .data = data };
+    }
+
+    pub fn run(c: *BitsMsb12) void {
+        var r: raw.bit_reader.Msb = .init(c.data);
+        var sum: u32 = 0;
+        for (0..count) |_| sum +%= r.read(12);
+        std.mem.doNotOptimizeAway(sum);
+    }
+
+    pub fn deinit(c: *BitsMsb12, gpa: Allocator) void {
+        gpa.free(c.data);
+    }
+};
+
+/// Decodes 20 M lossless-JPEG differences (T.81 table K.3, JPEG stuffing): the inner loop of
+/// an LJPEG/DNG decoder for one 20 MP sensor.
+pub const HuffmanDiff = struct {
+    pub const name = "raw.huffman_diff_20mp";
+    const count = width * height;
+    const counts = [16]u8{ 0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0 };
+    const symbols = [_]u8{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+    data: []u8,
+    table: raw.Huffman,
+
+    pub fn init(gpa: Allocator, io: std.Io) !HuffmanDiff {
+        _ = io;
+        // Encode random small differences (typical of a smooth image) with canonical codes,
+        // stuffing a 0x00 after every 0xFF as JPEG does.
+        var code_of: [12]struct { code: u32, len: u5 } = undefined;
+        var code: u32 = 0;
+        var k: usize = 0;
+        for (counts, 1..) |n, len| {
+            for (0..n) |_| {
+                code_of[symbols[k]] = .{ .code = code, .len = @intCast(len) };
+                code += 1;
+                k += 1;
+            }
+            code <<= 1;
+        }
+        var out: std.ArrayList(u8) = .empty;
+        errdefer out.deinit(gpa);
+        var acc: u64 = 0;
+        var nbits: u6 = 0;
+        var prng: std.Random.DefaultPrng = .init(2);
+        const random = prng.random();
+        for (0..count) |_| {
+            const ssss: u5 = random.uintAtMost(u5, 6);
+            const c = code_of[ssss];
+            const extra: u32 = if (ssss == 0) 0 else random.uintLessThan(u32, @as(u32, 1) << ssss);
+            const bits = (@as(u64, c.code) << ssss) | extra;
+            const len: u6 = @as(u6, c.len) + ssss;
+            acc = (acc << len) | bits;
+            nbits += len;
+            while (nbits >= 8) {
+                nbits -= 8;
+                const byte: u8 = @truncate(acc >> nbits);
+                try out.append(gpa, byte);
+                if (byte == 0xFF) try out.append(gpa, 0x00);
+            }
+        }
+        if (nbits > 0) try out.append(gpa, @truncate(acc << @intCast(8 - nbits)));
+        return .{ .data = try out.toOwnedSlice(gpa), .table = raw.Huffman.init(&counts, &symbols) catch unreachable };
+    }
+
+    pub fn run(c: *HuffmanDiff) void {
+        var r: raw.bit_reader.Jpeg = .init(c.data);
+        var sum: i32 = 0;
+        for (0..count) |_| sum +%= c.table.decodeDiff(&r) catch unreachable;
+        std.mem.doNotOptimizeAway(sum);
+    }
+
+    pub fn deinit(c: *HuffmanDiff, gpa: Allocator) void {
+        gpa.free(c.data);
+    }
+};

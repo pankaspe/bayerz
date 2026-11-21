@@ -4,3 +4,6 @@ zig-out/
 *.ORI
 *.DNG
 *.dng
+
+# Local working notes for Claude, kept only on the author's machine.
+CLAUDE.md

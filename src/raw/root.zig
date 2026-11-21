@@ -2,6 +2,13 @@
 
 const std = @import("std");
 
+/// Bounded random access to a file's bytes.
+pub const ByteSource = @import("ByteSource.zig");
+/// Bit-level reading, specialised per format at compile time.
+pub const bit_reader = @import("bit_reader.zig");
+/// JPEG canonical Huffman decoding.
+pub const Huffman = @import("Huffman.zig");
+
 /// File extensions of the RAW formats Bayerz knows about, lowercase, without the dot.
 /// Single source for every tool that has to recognise a RAW file by name.
 pub const file_extensions = [_][]const u8{
@@ -26,4 +33,8 @@ test hasRawExtension {
     try std.testing.expect(!hasRawExtension("photo.jpg"));
     try std.testing.expect(!hasRawExtension("orf"));
     try std.testing.expect(!hasRawExtension(""));
+}
+
+test {
+    std.testing.refAllDecls(@This());
 }

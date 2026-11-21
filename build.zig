@@ -165,6 +165,7 @@ pub fn build(b: *std.Build) void {
     }
 
     // bench: always optimised; baselines per machine in bench/baselines/.
+    const fast_mods = engineModules(b, target, .fast);
     const bench_exe = b.addExecutable(.{
         .name = "bench",
         .root_module = b.createModule(.{
@@ -172,7 +173,10 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = .fast,
             .link_libc = true,
-            .imports = &.{.{ .name = "bz_core", .module = engineModules(b, target, .fast).core }},
+            .imports = &.{
+                .{ .name = "bz_core", .module = fast_mods.core },
+                .{ .name = "bz_raw", .module = fast_mods.raw },
+            },
         }),
     });
     const run_bench = b.addRunArtifact(bench_exe);

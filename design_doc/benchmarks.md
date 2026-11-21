@@ -49,6 +49,16 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 | `kernel.matrix_log_20mp` | 3×3 matrix + log2 per pixel, 1 thread | — | 475.8 ms |
 | `kernel.matrix_log_20mp_mt` | same, all threads | — | 63.9 ms (7.4×) |
 
+#### RAW decoding primitives (from 0.1.1)
+
+| Case | What it measures | 0.1.1 |
+|---|---|---|
+| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) |
+| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) |
+
+Next optimisation candidate for Huffman: a combined table resolving code *and* extra bits in
+one lookup when they fit in 11 bits (as the author's earlier C++ decoder did).
+
 What these numbers say (0.0.3):
 
 - **A trivial per-pixel kernel is bound by memory, not arithmetic.** One thread already moves
