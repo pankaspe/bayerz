@@ -23,8 +23,6 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 ### Changed
 - `CLAUDE.md` is no longer tracked (kept on the author's machine).
 - Roadmap: the darkroom file browser (0.10.5) shows RAW and DNG files only.
-
-### Changed
 - README: roadmap table removed (linked instead); prominent "zero external libraries, pure
   Zig" note, colour science included; batch export listed.
 - Architecture §7b: batch export with controlled, hardware-sized parallelism.
