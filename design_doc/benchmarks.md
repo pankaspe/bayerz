@@ -51,13 +51,19 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 
 #### RAW decoding primitives (from 0.1.1)
 
-| Case | What it measures | 0.1.1 | 0.1.2 | 0.1.3 | 0.1.4 |
-|---|---|---|---|---|---|
-| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms | 15.2 ms | 15.2 ms |
-| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms | 96.2 ms | 96.6 ms |
-| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) | 24.2 ms | 24.2 ms |
-| `raw.om1_metadata_10k` | 10 000 × container + EXIF + Olympus maker note + its summary, OM-1-shaped ORF | — | — | 9.08 ms (0.91 µs per file) | 9.07 ms |
-| `raw.orf_decompress_20mp` | Olympus decompression of 20 MP (5220 × 3912, synthetic smooth pattern with grain) | — | — | — | 129.2 ms (6.3 ns per sample) |
+| Case | What it measures | 0.1.1 | 0.1.2 | 0.1.3 | 0.1.4 | 0.1.5 |
+|---|---|---|---|---|---|---|
+| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms | 15.2 ms | 15.2 ms | 15.1 ms |
+| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms | 96.2 ms | 96.6 ms | 64-79 ms (one lookup for code + extra bits; see note) |
+| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) | 24.2 ms | 24.2 ms | 24.2 ms |
+| `raw.om1_metadata_10k` | 10 000 × container + EXIF + Olympus maker note + its summary, OM-1-shaped ORF | — | — | 9.08 ms (0.91 µs per file) | 9.07 ms | 9.4 ms |
+| `raw.orf_decompress_20mp` | Olympus decompression of 20 MP (5220 × 3912, synthetic smooth pattern with grain) | — | — | — | 129.2 ms (6.3 ns per sample) | 130.5 ms |
+| `raw.dng_ljpeg_24mp` | DNG, 5984 × 4000 CFA in one lossless JPEG strip, 14 bits: open + decode | — | — | — | — | 200 ms |
+
+Note (0.1.5): `raw.huffman_diff_20mp` measured 64 ms, then 79 ms once `raw.dng_ljpeg_24mp`
+was added to the same binary, with its own code unchanged (64 ms again when the new case is
+removed): the tight loop is sensitive to code layout. A regression reported on this case
+alone should be checked before it is believed.
 
 #### Corpus (from 0.1.2)
 
@@ -68,6 +74,7 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 | 0.1.2 | 1063 (12 extensions) | 1057 | 3229 | 0 | 0 | 225.6 s, 86 MiB/s (mostly cold cache: read-bound) |
 | 0.1.3 | 1063 (12 extensions) | 1057 | 9377 (maker notes included) | 0 | 0 | 109.9 s, 176 MiB/s; all 1024 ORF/ORI with a complete Olympus maker note |
 | 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
+| 0.1.5 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 287.0 s (`safe`), 1024 ORF/ORI + 6 DNG decoded, all identical to LibRaw |
 
 #### ORF decoding (from 0.1.4)
 
@@ -93,6 +100,25 @@ it yet. Several files at once scale with the cores (helper pool, batch export).
 Pixel-exactness: every sample of all 1 024 OM-1 files identical to LibRaw's (FNV-1a 64 of the
 samples, `zig build corpus -Dcorpus-fingerprints=true` against a small C program on LibRaw).
 
+#### DNG decoding (from 0.1.5)
+
+The 6 DNG files of the author's archive, data in memory. Bayerz: one decode each from
+`zig build corpus -Doptimize=fast -Dcorpus-fingerprints=true` (first run in the process:
+fresh memory, no warm-up). LibRaw 0.22.3 `libraw_unpack`: best of 15, file in the page cache.
+Samples identical to LibRaw's in every file.
+
+| File | Layout | Bayerz 0.1.5 | LibRaw | |
+|---|---|---|---|---|
+| Samsung SM-S908U1 (phone) | linear raw, 3 components, 1 lossless JPEG strip, 12 MP | 198.6 ms | 654.8 ms | 3.3× |
+| Leica M240 | CFA, 1 lossless JPEG strip, 24 MP | 149.2 ms | 510.7 ms | 3.4× |
+| Leica M8 | 8-bit + linearization table, 10 MP | 8.4 ms | 86.5 ms | 10× |
+| Samsung GX20 | 12-bit packed, 15 MP | 35.6 ms | 141.8 ms | 4.0× |
+| Canon 350D (converted) | lossless JPEG tiles of 256, 8 MP | 9.0 ms | 166.7 ms | 18× (tiles in parallel) |
+| DJI FC3170 | 16-bit, 48 MP | 65.7 ms | 183.2 ms | 2.8× |
+
+A single lossless JPEG strip has no restart points: it decodes on one core, like an ORF.
+Tiles and multiple strips decode in parallel.
+
 #### `bayerz info` (from 0.1.3)
 
 `hyperfine -N`, `-Doptimize=fast`, warm cache, `fotografia/test/_8310007.ORF` (OM-1, 17 MB).
@@ -108,8 +134,8 @@ Not like for like: each program prints different things (exiftool all tags, exiv
 To do (roadmap 0.1.7): read only the byte ranges that are needed, with `pread`. Not with
 `mmap` in the main process: a file truncated while mapped kills it with SIGBUS.
 
-Next optimisation candidate for Huffman: a combined table resolving code *and* extra bits in
-one lookup when they fit in 11 bits (as the author's earlier C++ decoder did).
+Done in 0.1.5: a combined table resolving code *and* extra bits in one lookup when they fit
+in 11 bits (as the author's earlier C++ decoder did).
 
 What these numbers say (0.0.3):
 

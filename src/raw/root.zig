@@ -20,6 +20,10 @@ pub const Metadata = @import("Metadata.zig");
 pub const SensorImage = @import("SensorImage.zig");
 /// Olympus ORF sensor data.
 pub const orf = @import("orf.zig");
+/// Lossless JPEG.
+pub const ljpeg = @import("ljpeg.zig");
+/// DNG sensor data.
+pub const dng = @import("dng.zig");
 /// Test helpers: synthetic files (tests and test tools only).
 pub const testing = @import("testing.zig");
 

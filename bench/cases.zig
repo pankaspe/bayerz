@@ -8,7 +8,7 @@ const core = @import("bz_core");
 const raw = @import("bz_raw");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -306,5 +306,37 @@ pub const OrfDecompress = struct {
     pub fn deinit(c: *OrfDecompress, gpa: Allocator) void {
         gpa.free(c.stream);
         gpa.free(c.out);
+    }
+};
+
+/// Decodes a 24 MP DNG whose CFA data is one lossless JPEG strip (5984 × 4000, 14 bits,
+/// predictor 1, as the Leica M240 writes it): the DNG path from container to samples.
+pub const DngLjpeg = struct {
+    pub const name = "raw.dng_ljpeg_24mp";
+    const w = 5984;
+    const h = 4000;
+    file: []u8,
+    raw: raw.dng.Raw,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !DngLjpeg {
+        const px = try raw.testing.sensorPattern(gpa, w, h, 3);
+        defer gpa.free(px);
+        for (px) |*p| p.* *= 4; // 14 bits
+        const file = try raw.testing.dngFile(gpa, px, .{ .width = w, .height = h, .bits = 14, .compression = .lossless_jpeg });
+        errdefer gpa.free(file);
+        const t = try raw.Tiff.open(.init(file), .{}, null);
+        return .{ .file = file, .raw = try raw.dng.open(t, null), .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *DngLjpeg) void {
+        var image = raw.dng.decode(c.gpa, c.io, c.raw, null) catch unreachable;
+        std.mem.doNotOptimizeAway(image.pixels.ptr);
+        image.deinit(c.gpa);
+    }
+
+    pub fn deinit(c: *DngLjpeg, gpa: Allocator) void {
+        gpa.free(c.file);
     }
 };

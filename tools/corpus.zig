@@ -2,12 +2,13 @@
 //! under a leak-checking allocator.
 //!
 //! Usage: corpus <dir> [--limit N] [--fingerprints]
-//! `--fingerprints` prints, per decoded file, "path width height fnv1a64" of its samples, to
-//! compare with a reference decoder.
+//! `--fingerprints` prints, per decoded file, "path width height fnv1a64 time" of its
+//! samples, to compare with a reference decoder.
 //! Exit code: 0 all good, 1 a leak or an unexpected failure, 2 usage error.
 //!
 //! A TIFF-like file must yield a valid IFD; its whole tree (maker note included) is walked
-//! and every entry read; an ORF must have a complete Olympus maker note and decode.
+//! and every entry read; an ORF must have a complete Olympus maker note and decode; a DNG
+//! must decode, or be a layout reported as not supported yet.
 //! Other containers (RAF, X3F, ...) are counted, not failed. Tree anomalies are notes: real
 //! cameras write them.
 
@@ -42,6 +43,8 @@ const Check = struct {
     sensor: ?struct { width: u32, height: u32, fingerprint: u64 } = null,
     /// Time to decode the sensor data, from bytes in memory.
     decode_ns: u64 = 0,
+    /// A layout Bayerz does not decode yet (reason in `diag`).
+    unsupported: bool = false,
     /// The first anomaly, when there is one.
     diag: core.Diagnostic = .{ .reason = "" },
 };
@@ -72,13 +75,22 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
             s.black_levels != null and s.color_matrix != null and s.crop != null and s.preview != null;
     }
     if (olympus_file and !check.olympus) return error.OlympusMakerNoteIncomplete;
-    if (olympus_file) {
-        const t0 = std.Io.Timestamp.now(io, .awake);
-        var image = try raw.orf.decode(gpa, m, null);
-        check.decode_ns = @intCast(t0.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
-        defer image.deinit(gpa);
-        check.sensor = .{ .width = image.width, .height = image.height, .fingerprint = image.fingerprint() };
-    }
+    const t0 = std.Io.Timestamp.now(io, .awake);
+    var image = if (olympus_file)
+        try raw.orf.decode(gpa, m, null)
+    else if (m.ifd0.find(raw.Tiff.tag.dng_version) != null) blk: {
+        const dng_raw = raw.dng.open(m.tiff, &check.diag) catch |err| switch (err) {
+            error.Unsupported => {
+                check.unsupported = true;
+                return check;
+            },
+            else => return err,
+        };
+        break :blk try raw.dng.decode(gpa, io, dng_raw, &check.diag);
+    } else return check;
+    defer image.deinit(gpa);
+    check.decode_ns = @intCast(t0.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
+    check.sensor = .{ .width = image.width, .height = image.height, .fingerprint = image.fingerprint() };
     return check;
 }
 
@@ -179,9 +191,10 @@ pub fn main(init: std.process.Init) !u8 {
             if (check.sensor) |sensor| {
                 s.decoded += 1;
                 if (decode_times.items.len < max_timed) try decode_times.append(init.gpa, check.decode_ns);
-                if (fingerprints) try out.print("{s}/{s} {d} {d} {x:0>16}\n", .{ args[1], entry.path, sensor.width, sensor.height, sensor.fingerprint });
+                if (fingerprints) try out.print("{s}/{s} {d} {d} {x:0>16} {d:.1}ms\n", .{ args[1], entry.path, sensor.width, sensor.height, sensor.fingerprint, ms(check.decode_ns) });
             }
         }
+        if (check.unsupported) try out.print("NOTE unsupported {s}: {f}\n", .{ entry.path, check.diag });
         if (!check.walk.clean()) {
             s.noted += 1;
             try out.print("NOTE tree  {s}: {f}\n", .{ entry.path, check.diag });

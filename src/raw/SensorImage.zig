@@ -1,13 +1,14 @@
-//! The sensor's samples as recorded: one value per photosite, row-major, the whole raw area
-//! (masked borders included). Black and white levels, crop, CFA and colour come with the
-//! camera database.
+//! The sensor's samples as recorded, row-major, the whole raw area (masked borders included).
+//! Black and white levels, crop, CFA and colour come with the camera database.
 
 const std = @import("std");
 const SensorImage = @This();
 
 width: u32,
 height: u32,
-/// `width * height` samples, owned (free with `deinit`).
+/// Values per photosite: 1 behind a colour filter array, 3 or 4 for linear raw.
+channels: u8 = 1,
+/// `width * height * channels` values, owned (free with `deinit`).
 pixels: []u16,
 
 /// Frees the samples.
@@ -16,9 +17,10 @@ pub fn deinit(s: *SensorImage, gpa: std.mem.Allocator) void {
     s.* = undefined;
 }
 
-/// The samples of row `y`.
+/// The values of row `y`.
 pub fn row(s: SensorImage, y: u32) []u16 {
-    return s.pixels[@as(usize, y) * s.width ..][0..s.width];
+    const n = @as(usize, s.width) * s.channels;
+    return s.pixels[y * n ..][0..n];
 }
 
 /// FNV-1a 64 of the samples, each as two little-endian bytes: a fingerprint to compare a

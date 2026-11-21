@@ -12,6 +12,12 @@ const Huffman = @This();
 /// Codes up to this length are decoded with one table lookup.
 pub const fast_bits = 11;
 
+const DiffEntry = packed struct(u32) {
+    /// Code length plus extra bits; 0 when they do not fit (or not a code).
+    length: u8,
+    diff: i24,
+};
+
 const FastEntry = packed struct(u16) {
     /// Code length; 0 when the code is longer than `fast_bits` (or not a code).
     length: u8,
@@ -19,6 +25,9 @@ const FastEntry = packed struct(u16) {
 };
 
 fast: [1 << fast_bits]FastEntry,
+/// For lossless JPEG differences: when a code and its extra bits fit in `fast_bits`, the
+/// difference and the bits they take, in one lookup; length 0 otherwise.
+fast_diff: [1 << fast_bits]DiffEntry,
 /// Per length 1..16: the largest code of that length, or -1 when there is none.
 max_code: [17]i32,
 /// Per length: index into `symbols` of the first code of that length, minus that code.
@@ -38,6 +47,7 @@ pub fn init(counts: *const [16]u8, symbols: []const u8) TableError!Huffman {
 
     var h: Huffman = .{
         .fast = @splat(.{ .length = 0, .symbol = 0 }),
+        .fast_diff = @splat(.{ .length = 0, .diff = 0 }),
         .max_code = @splat(-1),
         .offset = @splat(0),
         .symbols = @splat(0),
@@ -62,6 +72,17 @@ pub fn init(counts: *const [16]u8, symbols: []const u8) TableError!Huffman {
                     const first = c << shift;
                     const entry: FastEntry = .{ .length = @intCast(length), .symbol = symbols[index + i] };
                     @memset(h.fast[first..][0 .. @as(u32, 1) << shift], entry);
+                    // Code and extra bits within the lookup: the whole difference at once.
+                    const size = entry.symbol;
+                    if (size <= 15 and length + size <= fast_bits) {
+                        for (first..first + (@as(u32, 1) << shift)) |at| {
+                            const extra: u32 = if (size == 0) 0 else @intCast((at >> @intCast(fast_bits - length - size)) & ((@as(u32, 1) << @intCast(size)) - 1));
+                            h.fast_diff[at] = .{
+                                .length = @intCast(length + size),
+                                .diff = if (size == 0) 0 else @intCast(extend(extra, @intCast(size))),
+                            };
+                        }
+                    }
                 }
             }
             code += count;
@@ -99,6 +120,11 @@ fn decodeLong(h: *const Huffman, reader: anytype) DecodeError!u8 {
 /// giving the bit length `s`, then `s` bits, sign-extended as in T.81 F.2.2.1. Length 16 means
 /// 32768 with no extra bits (T.81 H.1.2.2).
 pub inline fn decodeDiff(h: *const Huffman, reader: anytype) DecodeError!i32 {
+    const quick = h.fast_diff[reader.peek(fast_bits)];
+    if (quick.length != 0) {
+        reader.skip(@intCast(quick.length));
+        return quick.diff;
+    }
     const s = try h.decode(reader);
     return switch (s) {
         0 => 0,

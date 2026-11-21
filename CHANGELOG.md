@@ -6,6 +6,39 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-21
+
+### Added
+- `raw.dng`: DNG sensor data. Finds the main raw image (IFD0 or a SubIFD, CFA or linear raw,
+  full resolution, the largest); reads uncompressed data at 8 and 16 bits and packed at any
+  depth from 1 to 15, and lossless JPEG; strips and tiles (tiles may overhang the image),
+  decoded in parallel; the linearization table applied. CFA pattern, black levels (repeat
+  pattern and per-row/column deltas), white levels, active area and default crop read as the
+  file states them, bad values replaced by the DNG defaults. Everything is checked before
+  anything is allocated, including a size plausible for each strip or tile.
+- `raw.ljpeg`: lossless JPEG (SOF3), 2 to 16 bits, 1 to 4 components, predictors 1 to 7,
+  point transform, restart intervals; strict: data that ends early is an error.
+- Verified: all 6 DNG files of the author's archive (Leica M8 8-bit with linearization,
+  Samsung GX20 12-bit packed, DJI 16-bit 48 MP, Leica M240 lossless JPEG, a Canon 350D
+  conversion in lossless JPEG tiles, a Samsung phone's linear raw in three components)
+  decode to exactly LibRaw 0.22.3's samples; 2.8 to 18 times faster than LibRaw on them.
+  The lossless JPEG decoder matches libjpeg-turbo 3.1.4's djpeg on its own cjpeg output for
+  every predictor, restarts, point transform, 8 to 16 bits, grey and RGB (one-off check).
+- `raw.testing.losslessJpeg` and `dngFile`: an encoder and a DNG writer independent of the
+  decoders, for round trips, the ported tests of the author's earlier C++ implementation,
+  mutations, allocation failure, fuzzing and the benchmark.
+- `SensorImage.channels` (3 for linear raw).
+- Corpus gate: DNG files decode (or are reported as not supported yet); fingerprints and
+  decode time per file. `tools/references/` (not tracked): the LibRaw programs used for the
+  comparisons.
+- Benchmark `raw.dng_ljpeg_24mp`.
+
+### Changed
+- `Huffman.decodeDiff`: code and extra bits resolved in one lookup when they fit in 11 bits;
+  `raw.huffman_diff_20mp` 96 → 64-79 ms (the case is sensitive to the code layout of the
+  benchmark binary: adding an unrelated case moved it from 64 to 79 ms).
+
+
 ## [0.1.4] - 2026-11-21
 
 ### Added

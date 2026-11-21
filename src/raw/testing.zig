@@ -430,3 +430,281 @@ pub fn sensorPattern(gpa: Allocator, width: u32, height: u32, seed: u64) Allocat
     }
     return px;
 }
+
+/// Lossless JPEG options for `losslessJpeg`.
+pub const LjpegOptions = struct {
+    width: u16,
+    height: u16,
+    components: u8 = 1,
+    precision: u8 = 16,
+    predictor: u3 = 1,
+    point_transform: u4 = 0,
+    /// Lines between restart markers; 0 for none.
+    restart_lines: u16 = 0,
+};
+
+/// Encodes `values` (`width * height * components`, components side by side, each below
+/// 2^(precision - point_transform)) as a lossless JPEG, written apart from `ljpeg` so that a
+/// shared mistake cannot hide. Two Huffman tables, used alternately by the components; the
+/// second has codes longer than 11 bits. Owned by the caller.
+pub fn losslessJpeg(gpa: Allocator, values: []const u16, o: LjpegOptions) Allocator.Error![]u8 {
+    const tables = [2]struct { counts: [16]u8, symbols: [17]u8 }{
+        .{ .counts = .{ 0, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, .symbols = .{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 } },
+        .{ .counts = .{ 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0 }, .symbols = .{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 } },
+    };
+    // Canonical codes (T.81 Annex C) of every symbol, per table.
+    var codes: [2][17]struct { code: u32, len: u6 } = undefined;
+    for (tables, 0..) |t, ti| {
+        var code: u32 = 0;
+        var k: usize = 0;
+        for (t.counts, 1..) |n, len| {
+            for (0..n) |_| {
+                codes[ti][t.symbols[k]] = .{ .code = code, .len = @intCast(len) };
+                code += 1;
+                k += 1;
+            }
+            code <<= 1;
+        }
+    }
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    const seg = struct {
+        fn be16(list: *std.ArrayList(u8), a: Allocator, v: usize) Allocator.Error!void {
+            try list.appendSlice(a, &.{ @intCast(v >> 8), @truncate(v) });
+        }
+    };
+    try out.appendSlice(gpa, &.{ 0xFF, 0xD8, 0xFF, 0xC4 });
+    try seg.be16(&out, gpa, 2 + 2 * (1 + 16 + 17));
+    for (tables, 0..) |t, ti| {
+        try out.append(gpa, @intCast(ti));
+        try out.appendSlice(gpa, &t.counts);
+        try out.appendSlice(gpa, &t.symbols);
+    }
+    try out.appendSlice(gpa, &.{ 0xFF, 0xC3 });
+    try seg.be16(&out, gpa, 8 + 3 * @as(usize, o.components));
+    try out.append(gpa, o.precision);
+    try seg.be16(&out, gpa, o.height);
+    try seg.be16(&out, gpa, o.width);
+    try out.append(gpa, o.components);
+    for (0..o.components) |c| try out.appendSlice(gpa, &.{ @intCast(c + 1), 0x11, 0 });
+    if (o.restart_lines != 0) {
+        try out.appendSlice(gpa, &.{ 0xFF, 0xDD, 0, 4 });
+        try seg.be16(&out, gpa, @as(usize, o.restart_lines) * o.width);
+    }
+    try out.appendSlice(gpa, &.{ 0xFF, 0xDA });
+    try seg.be16(&out, gpa, 6 + 2 * @as(usize, o.components));
+    try out.append(gpa, o.components);
+    for (0..o.components) |c| try out.appendSlice(gpa, &.{ @intCast(c + 1), @intCast((c % 2) << 4) });
+    try out.appendSlice(gpa, &.{ o.predictor, 0, o.point_transform });
+
+    var w: StuffedBits = .{ .gpa = gpa, .out = &out };
+    const comps: usize = o.components;
+    const line = @as(usize, o.width) * comps;
+    const initial: i32 = @as(i32, 1) << @intCast(o.precision - o.point_transform - 1);
+    var first = true;
+    var marker: u8 = 0;
+    for (0..o.height) |y| {
+        if (o.restart_lines != 0 and y != 0 and y % o.restart_lines == 0) {
+            try w.padWithOnes();
+            try out.appendSlice(gpa, &.{ 0xFF, 0xD0 + marker });
+            marker = (marker + 1) % 8;
+            first = true;
+        }
+        for (0..line) |i| {
+            const c = i % comps;
+            const x = i / comps;
+            const v: i32 = values[y * line + i];
+            const pred: i32 = if (x == 0)
+                (if (first) initial else values[(y - 1) * line + i])
+            else if (first or o.predictor == 1)
+                values[y * line + i - comps]
+            else blk: {
+                const a: i32 = values[y * line + i - comps];
+                const b: i32 = values[(y - 1) * line + i];
+                const cc: i32 = values[(y - 1) * line + i - comps];
+                break :blk switch (o.predictor) {
+                    2 => b,
+                    3 => cc,
+                    4 => a + b - cc,
+                    5 => a + @divFloor(b - cc, 2),
+                    6 => b + @divFloor(a - cc, 2),
+                    else => @divFloor(a + b, 2),
+                };
+            };
+            var d: i32 = @mod(v - pred, 65536);
+            if (d > 32768) d -= 65536;
+            const size: u6 = if (d == 0) 0 else @intCast(32 - @clz(@as(u32, @intCast(@abs(d)))));
+            const code = codes[c % 2][@min(size, 16)];
+            try w.put(code.code, code.len);
+            if (size > 0 and size < 16) {
+                const extra: u32 = @intCast(if (d > 0) d else d + (@as(i32, 1) << @intCast(size)) - 1);
+                try w.put(extra, size);
+            }
+        }
+        first = false;
+    }
+    try w.padWithOnes();
+    try out.appendSlice(gpa, &.{ 0xFF, 0xD9 });
+    return out.toOwnedSlice(gpa);
+}
+
+/// MSB-first bits with JPEG byte stuffing (0xFF is followed by 0x00).
+const StuffedBits = struct {
+    gpa: Allocator,
+    out: *std.ArrayList(u8),
+    acc: u32 = 0,
+    n: u6 = 0,
+
+    fn put(w: *StuffedBits, value: u32, bits: u6) Allocator.Error!void {
+        for (0..bits) |k| {
+            w.acc = (w.acc << 1) | ((value >> @intCast(bits - 1 - k)) & 1);
+            w.n += 1;
+            if (w.n == 8) {
+                const byte: u8 = @truncate(w.acc);
+                try w.out.append(w.gpa, byte);
+                if (byte == 0xFF) try w.out.append(w.gpa, 0x00);
+                w.acc = 0;
+                w.n = 0;
+            }
+        }
+    }
+
+    fn padWithOnes(w: *StuffedBits) Allocator.Error!void {
+        if (w.n > 0) try w.put(0xFF, 8 - w.n);
+    }
+};
+
+/// What `dngFile` writes.
+pub const DngOptions = struct {
+    width: u32,
+    height: u32,
+    bits: u5 = 16,
+    /// 1: a 2×2 RGGB colour filter array; 3: linear raw.
+    samples: u8 = 1,
+    compression: enum { none, lossless_jpeg } = .none,
+    /// Tile size; strips when null.
+    tile: ?[2]u32 = null,
+    rows_per_strip: ?u32 = null,
+    predictor: u3 = 1,
+    /// Lossless JPEG lines of half the chunk's width with twice the components, as some
+    /// converters write them.
+    split_lines: bool = false,
+    endian: Endian = .little,
+    /// More fields for the raw IFD (levels, linearization, areas...).
+    extra: []const TiffBuilder.Field = &.{},
+};
+
+/// A DNG: IFD0 a 16×16 RGB thumbnail with DNGVersion, its SubIFD the raw image holding
+/// `values` (`width * height * samples`, each below 2^bits). Owned by the caller.
+pub fn dngFile(gpa: Allocator, values: []const u16, o: DngOptions) (Allocator.Error || error{Unencodable})![]u8 {
+    var b: TiffBuilder = try .init(gpa, o.endian, false);
+    defer b.deinit();
+    const cw: u32 = if (o.tile) |t| t[0] else o.width;
+    const ch: u32 = if (o.tile) |t| t[1] else (o.rows_per_strip orelse o.height);
+    const across = (o.width + cw - 1) / cw;
+    const down = (o.height + ch - 1) / ch;
+    const s: usize = o.samples;
+
+    var offsets: std.ArrayList(u32) = .empty;
+    defer offsets.deinit(gpa);
+    var counts: std.ArrayList(u32) = .empty;
+    defer counts.deinit(gpa);
+    var chunk: std.ArrayList(u16) = .empty;
+    defer chunk.deinit(gpa);
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(gpa);
+    for (0..down) |dy| for (0..across) |dx| {
+        // The chunk's values; tiles overhanging the image are padded with zeros.
+        const rows: usize = if (o.tile != null) ch else @min(ch, o.height - dy * ch);
+        chunk.clearRetainingCapacity();
+        for (0..rows) |y| for (0..cw) |x| for (0..s) |c| {
+            const iy = dy * ch + y;
+            const ix = dx * cw + x;
+            try chunk.append(gpa, if (iy < o.height and ix < o.width) values[(iy * o.width + ix) * s + c] else 0);
+        };
+        bytes.clearRetainingCapacity();
+        switch (o.compression) {
+            .none => for (0..rows) |y| {
+                var bw: BitWriter = .{ .gpa = gpa };
+                defer bw.out.deinit(gpa);
+                for (chunk.items[y * cw * s ..][0 .. cw * s]) |v| switch (o.bits) {
+                    8 => try bw.out.append(gpa, @intCast(v)),
+                    16 => {
+                        var two: [2]u8 = undefined;
+                        std.mem.writeInt(u16, &two, v, o.endian);
+                        try bw.out.appendSlice(gpa, &two);
+                    },
+                    else => try bw.put(v, o.bits),
+                };
+                try bw.flush(); // every row starts on a byte
+                try bytes.appendSlice(gpa, bw.out.items);
+            },
+            .lossless_jpeg => {
+                const lines_split = o.split_lines and cw % 2 == 0;
+                const jpeg = try losslessJpeg(gpa, chunk.items, .{
+                    .width = @intCast(if (lines_split) cw / 2 else cw),
+                    .height = @intCast(rows),
+                    .components = @intCast(if (lines_split) s * 2 else s),
+                    .precision = @max(2, o.bits),
+                    .predictor = o.predictor,
+                });
+                defer gpa.free(jpeg);
+                try bytes.appendSlice(gpa, jpeg);
+            },
+        }
+        try offsets.append(gpa, @intCast(try b.blob(bytes.items)));
+        try counts.append(gpa, @intCast(bytes.items.len));
+    };
+
+    var fields: std.ArrayList(TiffBuilder.Field) = .empty;
+    defer fields.deinit(gpa);
+    const bits_values = [4]u16{ o.bits, o.bits, o.bits, o.bits };
+    try fields.appendSlice(gpa, &.{
+        .{ .tag = 254, .value = .{ .longs = &.{0} } },
+        .{ .tag = 256, .value = .{ .longs = &.{o.width} } },
+        .{ .tag = 257, .value = .{ .longs = &.{o.height} } },
+        .{ .tag = 258, .value = .{ .shorts = bits_values[0..s] } },
+        .{ .tag = 259, .value = .{ .shorts = &.{@as(u16, if (o.compression == .none) 1 else 7)} } },
+        .{ .tag = 262, .value = .{ .shorts = &.{@as(u16, if (o.samples == 1) 32803 else 34892)} } },
+        .{ .tag = 277, .value = .{ .shorts = &.{o.samples} } },
+    });
+    if (o.samples == 1) try fields.appendSlice(gpa, &.{
+        .{ .tag = 33421, .value = .{ .shorts = &.{ 2, 2 } } },
+        .{ .tag = 33422, .value = .{ .bytes = &.{ 0, 1, 1, 2 } } },
+    });
+    if (o.tile) |t| {
+        try fields.appendSlice(gpa, &.{
+            .{ .tag = 322, .value = .{ .longs = &.{t[0]} } },
+            .{ .tag = 323, .value = .{ .longs = &.{t[1]} } },
+            .{ .tag = 324, .value = .{ .longs = offsets.items } },
+            .{ .tag = 325, .value = .{ .longs = counts.items } },
+        });
+    } else {
+        try fields.appendSlice(gpa, &.{
+            .{ .tag = 273, .value = .{ .longs = offsets.items } },
+            .{ .tag = 278, .value = .{ .longs = &.{ch} } },
+            .{ .tag = 279, .value = .{ .longs = counts.items } },
+        });
+    }
+    try fields.appendSlice(gpa, o.extra);
+    const raw_ifd = try b.ifd(fields.items);
+
+    const thumb = try b.blob(&(@as([16 * 16 * 3]u8, @splat(128))));
+    const ifd0 = try b.ifd(&.{
+        .{ .tag = 254, .value = .{ .longs = &.{1} } },
+        .{ .tag = 256, .value = .{ .shorts = &.{16} } },
+        .{ .tag = 257, .value = .{ .shorts = &.{16} } },
+        .{ .tag = 258, .value = .{ .shorts = &.{ 8, 8, 8 } } },
+        .{ .tag = 259, .value = .{ .shorts = &.{1} } },
+        .{ .tag = 262, .value = .{ .shorts = &.{2} } },
+        .{ .tag = 271, .value = .{ .ascii = "Bayerz\x00" } },
+        .{ .tag = 273, .value = .{ .longs = &.{@intCast(thumb)} } },
+        .{ .tag = 277, .value = .{ .shorts = &.{3} } },
+        .{ .tag = 279, .value = .{ .longs = &.{16 * 16 * 3} } },
+        .{ .tag = 330, .value = .{ .ifds = &.{raw_ifd} } },
+        .{ .tag = 50706, .value = .{ .bytes = &.{ 1, 4, 0, 0 } } },
+    });
+    b.setFirstIfd(ifd0);
+    return b.finish();
+}
