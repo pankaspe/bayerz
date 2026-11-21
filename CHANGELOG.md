@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+### Changed
+- README: the "zero external libraries" note moved under "Why Bayerz"; new section on the
+  name (Bayer filter + Zig).
+- Roadmap: 0.10.5 becomes a minimal file opener; new Phase 11 "Image browser" (0.12.0,
+  RAW/DNG only) before 1.0.
+
 ## [0.1.1] - 2026-11-21
 
 ### Added

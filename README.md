@@ -21,12 +21,6 @@
 
 ---
 
-> [!NOTE]
-> **Zero external libraries. Every line is pure Zig, written to modern standards.**
-> RAW decoders, colour science, demosaicing, tone mapping, image encoders, the Vulkan
-> bindings, the Wayland client and the GUI toolkit are all our own code. Below Bayerz there is
-> only the operating system and your GPU driver: nothing to audit but this repository.
-
 ## Why Bayerz
 
 Most RAW developers grew for decades by stacking modules, libraries and options. Bayerz starts
@@ -42,6 +36,19 @@ again from zero with three goals:
 - **Every line is ours, colour science included.** Camera colour matrices, chromatic
   adaptation, AgX, colour equalizer: implemented in Zig from the published science, not
   wrapped from someone else's library. What you see is exactly what our code computed.
+
+> [!NOTE]
+> **Zero external libraries. Every line is pure Zig, written to modern standards.**
+> RAW decoders, colour science, demosaicing, tone mapping, image encoders, the Vulkan
+> bindings, the Wayland client and the GUI toolkit are all our own code. Below Bayerz there is
+> only the operating system and your GPU driver: nothing to audit but this repository.
+
+## The name
+
+**Bayer** + **z**. Almost every camera sensor sees the world through a *Bayer filter*: a
+mosaic of red, green and blue filters, one per photosite, invented by Bryce Bayer at Kodak in
+the 1970s. A RAW file is that mosaic, untouched, and turning it into a photograph is exactly
+what this program does. The **z** is for **Zig**, the language every line of it is written in.
 
 ## Performance first
 
