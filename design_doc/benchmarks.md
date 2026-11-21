@@ -51,19 +51,24 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 
 #### RAW decoding primitives (from 0.1.1)
 
-| Case | What it measures | 0.1.1 | 0.1.2 | 0.1.3 | 0.1.4 | 0.1.5 | 0.1.6 |
-|---|---|---|---|---|---|---|---|
-| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms | 15.2 ms | 15.2 ms | 15.1 ms | 15.1 ms |
-| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms | 96.2 ms | 96.6 ms | 64-79 ms (one lookup for code + extra bits; see note) | 79.8 ms |
-| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) | 24.2 ms | 24.2 ms | 24.2 ms | 23.5 ms |
-| `raw.om1_metadata_10k` | 10 000 × container + EXIF + Olympus maker note + its summary, OM-1-shaped ORF | — | — | 9.08 ms (0.91 µs per file) | 9.07 ms | 9.4 ms | 9.8 ms (EXIF CFA pattern and valid bits now read) |
-| `raw.orf_decompress_20mp` | Olympus decompression of 20 MP (5220 × 3912, synthetic smooth pattern with grain) | — | — | — | 129.2 ms (6.3 ns per sample) | 130.5 ms | 128.9 ms |
-| `raw.dng_ljpeg_24mp` | DNG, 5984 × 4000 CFA in one lossless JPEG strip, 14 bits: open + decode | — | — | — | — | 200 ms | 199.1 ms |
+| Case | What it measures | 0.1.1 | 0.1.2 | 0.1.3 | 0.1.4 | 0.1.5 | 0.1.6 | 0.1.7 |
+|---|---|---|---|---|---|---|---|---|
+| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms | 15.2 ms | 15.2 ms | 15.1 ms | 15.1 ms | 15.1 ms |
+| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms | 96.2 ms | 96.6 ms | 64-79 ms (one lookup for code + extra bits; see note) | 79.8 ms | 79.0 ms |
+| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) | 24.2 ms | 24.2 ms | 24.2 ms | 23.5 ms | 15.7 ms (see note) |
+| `raw.om1_metadata_10k` | 10 000 × container + EXIF + Olympus maker note + its summary, OM-1-shaped ORF | — | — | 9.08 ms (0.91 µs per file) | 9.07 ms | 9.4 ms | 9.8 ms (EXIF CFA pattern and valid bits now read) | 9.7 ms |
+| `raw.orf_decompress_20mp` | Olympus decompression of 20 MP (5220 × 3912, synthetic smooth pattern with grain) | — | — | — | 129.2 ms (6.3 ns per sample) | 130.5 ms | 128.9 ms | 130.1 ms |
+| `raw.dng_ljpeg_24mp` | DNG, 5984 × 4000 CFA in one lossless JPEG strip, 14 bits: open + decode | — | — | — | — | 200 ms | 199.1 ms | 200.8 ms |
 
 Note (0.1.5): `raw.huffman_diff_20mp` measured 64 ms, then 79 ms once `raw.dng_ljpeg_24mp`
 was added to the same binary, with its own code unchanged (64 ms again when the new case is
 removed): the tight loop is sensitive to code layout. A regression reported on this case
 alone should be checked before it is believed.
+
+Note (0.1.7): adding the pager branch to `ByteSource.slice` first made `raw.tiff_walk_10k`
+27.7 ms (+15 %); marking that branch unlikely (`@branchHint`) brought it to 15.7 ms, well
+under the 24 ms before. The parser's tight loops are sensitive to code layout; the case was
+re-measured three times. Baseline saved at 0.1.7.
 
 #### Corpus (from 0.1.2)
 
@@ -75,6 +80,7 @@ alone should be checked before it is believed.
 | 0.1.3 | 1063 (12 extensions) | 1057 | 9377 (maker notes included) | 0 | 0 | 109.9 s, 176 MiB/s; all 1024 ORF/ORI with a complete Olympus maker note |
 | 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
 | 0.1.5 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 287.0 s (`safe`), 1024 ORF/ORI + 6 DNG decoded, all identical to LibRaw |
+| 0.1.7 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 298.4 s (`safe`); every TIFF-like file also read on demand: metadata and IFD tree identical, median 64 KiB read per file, most 128 KiB |
 | 0.1.6 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 315.1 s (`safe`, partly cold cache), all 1030 through `raw.load`: every ORF/ORI with pattern, levels, image area, white balance; all 1030 with a colour calibration (1024 from the camera database, 6 from the DNG). Load (decode + values) median 159.1 ms (`safe`) |
 
 #### ORF decoding (from 0.1.4)
@@ -141,11 +147,14 @@ Not like for like: each program prints different things (exiftool all tags, exiv
 |---|---|---|
 | `bayerz info` 0.1.3 | 17.2 ms | 16.7 ms of it is system time: the whole file is read into memory; parsing is ≈ 1 µs |
 | `bayerz --json info` 0.1.3 | 17.2 ms | |
-| exiv2 0.28.9 | 9.5 ms | **faster than Bayerz**: reads only what it needs |
+| `bayerz info` 0.1.7 | **0.81 ms** (σ 0.07) | reads one 64 KiB block (`PagedFile`); process start alone is ≈ 0.72 ms. A video was playing during the run |
+| `bayerz --json info` 0.1.7 | **0.81 ms** | |
+| exiv2 0.28.9 | 9.5 ms | faster than Bayerz until 0.1.3; Bayerz 0.1.7 is 11.8× faster |
 | exiftool 13.57 | 126.8 ms | Perl start-up and every tag decoded |
 
-To do (roadmap 0.1.7): read only the byte ranges that are needed, with `pread`. Not with
-`mmap` in the main process: a file truncated while mapped kills it with SIGBUS.
+Done in 0.1.7: only the byte ranges needed are read, with `pread`, into a reserved region
+the size of the file (not `mmap` of the file: a file truncated while mapped kills the process
+with SIGBUS). `--structure` reads 256 KiB of the same file.
 
 Done in 0.1.5: a combined table resolving code *and* extra bits in one lookup when they fit
 in 11 bits (as the author's earlier C++ decoder did).

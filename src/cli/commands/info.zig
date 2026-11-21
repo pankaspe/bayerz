@@ -35,24 +35,40 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     }
     const file = path orelse return ctx.fail(.usage, "info: missing FILE", .{});
 
-    const bytes = std.Io.Dir.cwd().readFileAlloc(ctx.io, file, ctx.gpa, .limited64(core.limits.max_file_size)) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.StreamTooLong => return ctx.fail(.unsupported, "{s}: larger than {d} MiB", .{ file, core.limits.max_file_size >> 20 }),
+    // Only the parts of the file the metadata lives in are read.
+    const handle = std.Io.Dir.cwd().openFile(ctx.io, file, .{}) catch |err| switch (err) {
         error.FileNotFound => return ctx.fail(.failure, "{s}: no such file", .{file}),
+        else => return ctx.fail(.failure, "{s}: cannot open ({t})", .{ file, err }),
+    };
+    defer handle.close(ctx.io);
+    var paged = raw.PagedFile.init(ctx.gpa, ctx.io, handle) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.FileTooLarge => return ctx.fail(.unsupported, "{s}: larger than {d} MiB", .{ file, core.limits.max_file_size >> 20 }),
         else => return ctx.fail(.failure, "{s}: cannot read ({t})", .{ file, err }),
     };
-    defer ctx.gpa.free(bytes);
+    defer paged.deinit(ctx.gpa);
+    const src = paged.source();
 
     var diag: core.Diagnostic = .{ .reason = "" };
-    const m = raw.Metadata.read(.init(bytes), &diag) catch |err| switch (err) {
-        error.NotTiff => return ctx.fail(.unsupported, "{s}: not a format Bayerz reads yet: {f}", .{ file, diag }),
-        error.InvalidIfd => return ctx.fail(.invalid_input, "{s}: damaged: {f}", .{ file, diag }),
+    const m = raw.Metadata.read(src, &diag) catch |err| {
+        if (paged.read_failed) return ctx.fail(.failure, "{s}: read error", .{file});
+        return switch (err) {
+            error.NotTiff => ctx.fail(.unsupported, "{s}: not a format Bayerz reads yet: {f}", .{ file, diag }),
+            error.InvalidIfd => ctx.fail(.invalid_input, "{s}: damaged: {f}", .{ file, diag }),
+        };
     };
-    if (structure) {
-        if (ctx.json) try structureJson(ctx.out, m) else try structureText(ctx.out, m);
-    } else {
-        if (ctx.json) try summaryJson(ctx.out, file, bytes.len, m) else try summaryText(ctx.out, file, bytes.len, m);
-    }
+    // Values are read while the output is written: it is kept until it is known that every
+    // read succeeded, so a read error never leaves half an answer (or two JSON documents).
+    var buf: Writer.Allocating = .init(ctx.gpa);
+    defer buf.deinit();
+    const w = &buf.writer;
+    const written = if (structure)
+        (if (ctx.json) structureJson(w, m) else structureText(w, m))
+    else
+        (if (ctx.json) summaryJson(w, file, src.len(), m) else summaryText(w, file, src.len(), m));
+    written catch return error.OutOfMemory; // the only way writing to memory fails
+    if (paged.read_failed) return ctx.fail(.failure, "{s}: read error", .{file});
+    try ctx.out.writeAll(buf.written());
     return .ok;
 }
 
@@ -97,7 +113,7 @@ fn flashName(code: u16) []const u8 {
 
 // --- Summary ----------------------------------------------------------------------------
 
-fn summaryText(w: *Writer, file: []const u8, size: usize, m: raw.Metadata) Writer.Error!void {
+fn summaryText(w: *Writer, file: []const u8, size: u64, m: raw.Metadata) Writer.Error!void {
     const e = m.exif;
     const s: olympus.Summary = if (m.olympus_note) |n| n.summary() else .{};
     try row(w, "File", "{f}", .{text(file)});
@@ -214,7 +230,7 @@ const Millimetres = struct {
     }
 };
 
-fn summaryJson(out: *Writer, file: []const u8, size: usize, m: raw.Metadata) Writer.Error!void {
+fn summaryJson(out: *Writer, file: []const u8, size: u64, m: raw.Metadata) Writer.Error!void {
     const e = m.exif;
     const s: olympus.Summary = if (m.olympus_note) |n| n.summary() else .{};
     var j: std.json.Stringify = .{ .writer = out, .options = .{ .emit_nonportable_numbers_as_strings = true, .emit_null_optional_fields = false } };
@@ -490,14 +506,18 @@ fn textTree(w: *Writer, tree: Tree, diag: ?*core.Diagnostic) Writer.Error!Tiff.W
 
 /// How many values an entry shows.
 const shown_values = 8;
+/// How many characters of a text an entry shows.
+const shown_text = 48;
 
 fn writeValueText(w: *Writer, ifd: Tiff.Ifd, e: Tiff.Entry) Writer.Error!void {
     if (e.type.size() == 0) return w.writeAll("(unknown type)");
-    const data = ifd.data(e, std.math.maxInt(u64)) orelse return w.writeAll("(data outside the file)");
+    // Only what is shown is read: an entry may hold megabytes.
+    const shown_bytes: u64 = if (e.type == .ascii) shown_text + 1 else shown_values * e.type.size();
+    const data = ifd.prefix(e, shown_bytes) orelse return w.writeAll("(data outside the file)");
     switch (e.type) {
         .ascii => {
             const end = std.mem.indexOfScalar(u8, data, 0) orelse data.len;
-            const cut = @min(end, 48);
+            const cut = @min(end, shown_text);
             return w.print("\"{f}{s}\"", .{ text(data[0..cut]), if (cut < end) "…" else "" });
         },
         .undef, .byte => if (e.count > shown_values) return w.print("{d} bytes", .{e.count}),
@@ -625,21 +645,23 @@ fn jsonTree(out: *std.json.Stringify, tree: Tree, diag: ?*core.Diagnostic) Write
 /// for bytes, or `outside_file`.
 fn writeValueJson(j: *std.json.Stringify, ifd: Tiff.Ifd, e: Tiff.Entry) Writer.Error!void {
     if (e.type.size() == 0) return;
-    const data = ifd.data(e, std.math.maxInt(u64)) orelse return field(j, "outside_file", true);
+    const max_text = 1024;
+    const max_values = 16;
+    const data = ifd.prefix(e, if (e.type == .ascii) max_text else max_values * e.type.size()) orelse return field(j, "outside_file", true);
     switch (e.type) {
         .ascii => {
             const end = std.mem.indexOfScalar(u8, data, 0) orelse data.len;
-            return field(j, "text", text(data[0..@min(end, 1024)]));
+            return field(j, "text", text(data[0..end]));
         },
-        .undef, .byte => if (e.count > 16) return,
+        .undef, .byte => if (e.count > max_values) return,
         else => {},
     }
     try j.objectField("values");
     try j.beginArray();
-    const reals = ifd.realsOf(e, std.math.maxInt(u64));
-    for (0..@intCast(@min(e.count, 16))) |k| {
+    const reals: Tiff.Reals = .{ .data = data, .type = e.type, .endian = ifd.tiff.endian };
+    for (0..@intCast(@min(e.count, max_values))) |k| {
         if (e.type == .rational or e.type == .srational or e.type == .float or e.type == .double) {
-            const v = reals.?.get(k);
+            const v = reals.get(k);
             if (std.math.isFinite(v)) try j.write(v) else try j.write(null);
         } else {
             var buf: [24]u8 = undefined;

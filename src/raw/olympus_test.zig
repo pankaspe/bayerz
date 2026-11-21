@@ -48,7 +48,7 @@ test "both header styles, both byte orders" {
             });
             defer testing.allocator.free(note);
             const dummy: Tiff = .headless(.init(""), .little, 0);
-            const m = try olympus.open(dummy, .{ .offset = 1000, .bytes = note }, null);
+            const m = try olympus.open(dummy, .{ .offset = 1000, .src = .init(note) }, null);
             try testing.expectEqual(style, m.style);
             try testing.expectEqual(endian, m.tiff.endian);
             try testing.expectEqual(1000, m.base);
@@ -91,17 +91,17 @@ test "the old layout: offsets from the file's TIFF header" {
 test "not Olympus, broken headers, broken IFDs, values out of range" {
     const dummy: Tiff = .headless(.init(""), .little, 0);
     var d: Diagnostic = .{ .reason = "" };
-    try testing.expectError(error.NotOlympus, olympus.open(dummy, .{ .offset = 0, .bytes = "Nikon\x00\x02\x10\x00\x00" }, &d));
-    try testing.expectError(error.InvalidMakerNote, olympus.open(dummy, .{ .offset = 0, .bytes = "OM SYSTEM\x00\x00\x00II" }, &d));
+    try testing.expectError(error.NotOlympus, olympus.open(dummy, .{ .offset = 0, .src = .init("Nikon\x00\x02\x10\x00\x00") }, &d));
+    try testing.expectError(error.InvalidMakerNote, olympus.open(dummy, .{ .offset = 0, .src = .init("OM SYSTEM\x00\x00\x00II") }, &d));
     try testing.expectEqualStrings("maker note shorter than its header", d.reason);
-    try testing.expectError(error.InvalidMakerNote, olympus.open(dummy, .{ .offset = 0, .bytes = "OLYMPUS\x00XX\x03\x00\x00\x00\x00\x00" }, &d));
+    try testing.expectError(error.InvalidMakerNote, olympus.open(dummy, .{ .offset = 0, .src = .init("OLYMPUS\x00XX\x03\x00\x00\x00\x00\x00") }, &d));
     try testing.expectEqualStrings("no byte order mark in maker note", d.reason);
-    try testing.expectError(error.InvalidIfd, olympus.open(dummy, .{ .offset = 0, .bytes = "OLYMPUS\x00II\x03\x00\x00\x00" }, &d));
+    try testing.expectError(error.InvalidIfd, olympus.open(dummy, .{ .offset = 0, .src = .init("OLYMPUS\x00II\x03\x00\x00\x00") }, &d));
 
     // A good note with its preview pointing past its end, and the Equipment pointer broken.
     const note = try raw_testing.olympusNote(testing.allocator, .little, .om_system);
     defer testing.allocator.free(note);
-    var m = try olympus.open(dummy, .{ .offset = 0, .bytes = note }, null);
+    var m = try olympus.open(dummy, .{ .offset = 0, .src = .init(note) }, null);
     const settings = m.sub(olympus.tag.main.camera_settings).?;
     const start = settings.find(olympus.tag.camera_settings.preview_image_length).?;
     const field: usize = @intCast(@intFromPtr(start.field.ptr) - @intFromPtr(note.ptr));
@@ -109,7 +109,7 @@ test "not Olympus, broken headers, broken IFDs, values out of range" {
     const eq = m.main.find(olympus.tag.main.equipment).?;
     const eq_field: usize = @intCast(@intFromPtr(eq.field.ptr) - @intFromPtr(note.ptr));
     std.mem.writeInt(u32, note[eq_field..][0..4], 0xFFFF, .little);
-    m = try olympus.open(dummy, .{ .offset = 0, .bytes = note }, null);
+    m = try olympus.open(dummy, .{ .offset = 0, .src = .init(note) }, null);
     const s = m.summary();
     try testing.expectEqual(null, s.preview);
     try testing.expectEqual(null, s.serial_number);

@@ -574,3 +574,24 @@ test "fuzz: the container, its chain, its tree, every typed read" {
     for (&seeds, files) |*s, f| s.* = f;
     try core.testing.fuzzParser(exercise, &seeds);
 }
+
+test "prefix: the first bytes of an entry, only when all of it is in the file" {
+    var b: Builder = try .init(testing.allocator, .little, false);
+    defer b.deinit();
+    const at = try b.ifd(&.{
+        .{ .tag = 1, .value = .{ .ascii = "a long text, stored after the IFD\x00" } },
+        .{ .tag = 2, .value = .{ .shorts = &.{ 7, 8 } } }, // inline
+    });
+    b.setFirstIfd(at);
+    const file = try b.finish();
+    defer testing.allocator.free(file);
+    const t = try Tiff.open(.init(file), .{}, null);
+    const ifd = try t.ifd(t.first_ifd, null);
+    try testing.expectEqualStrings("a long", ifd.prefix(ifd.find(1).?, 6).?);
+    try testing.expectEqualStrings("a long text, stored after the IFD\x00", ifd.prefix(ifd.find(1).?, 1000).?);
+    try testing.expectEqualSlices(u8, &.{ 7, 0 }, ifd.prefix(ifd.find(2).?, 2).?);
+    // The text's end cut off the file: refused even for a prefix that is there.
+    const cut = try Tiff.open(.init(file[0 .. file.len - 1]), .{}, null);
+    const short = try cut.ifd(cut.first_ifd, null);
+    try testing.expectEqual(null, short.prefix(short.find(1).?, 6));
+}

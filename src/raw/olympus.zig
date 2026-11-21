@@ -69,10 +69,8 @@ pub const MakerNote = struct {
             if (cs.int(T.preview_image_valid) == 1) {
                 const start = cs.int(T.preview_image_start) orelse 0;
                 const length = cs.int(T.preview_image_length) orelse 0;
-                if (start != 0 and length != 0) {
-                    if (m.tiff.src.slice(start, length)) |_| {
-                        s.preview = .{ .offset = m.base + start, .length = length };
-                    } else |_| {}
+                if (start != 0 and length != 0 and m.tiff.src.contains(start, length)) {
+                    s.preview = .{ .offset = m.base + start, .length = length };
                 }
             }
         }
@@ -101,7 +99,8 @@ pub const Summary = struct {
 
 /// Opens the maker note `note` of the file container `file`.
 pub fn open(file: Tiff, note: Exif.MakerNote, diag: ?*Diagnostic) Error!MakerNote {
-    const b = note.bytes;
+    // The longest header, or the whole note when shorter.
+    const b = note.src.slice(0, @min(note.src.len(), 16)) catch &.{};
     const Layout = struct { style: Style, prefix: []const u8, header: u8 };
     const layouts = [_]Layout{
         .{ .style = .om_system, .prefix = "OM SYSTEM\x00\x00\x00", .header = 16 },
@@ -120,8 +119,8 @@ pub fn open(file: Tiff, note: Exif.MakerNote, diag: ?*Diagnostic) Error!MakerNot
         m.tiff.first_ifd = note.offset + layout.header;
         m.base = 0;
     } else {
-        if (b.len < layout.header) {
-            Diagnostic.set(diag, .{ .reason = "maker note shorter than its header", .offset = note.offset, .value = b.len, .expected = layout.header });
+        if (note.src.len() < layout.header) {
+            Diagnostic.set(diag, .{ .reason = "maker note shorter than its header", .offset = note.offset, .value = note.src.len(), .expected = layout.header });
             return error.InvalidMakerNote;
         }
         const mark = b[layout.prefix.len..][0..2];
@@ -133,7 +132,7 @@ pub fn open(file: Tiff, note: Exif.MakerNote, diag: ?*Diagnostic) Error!MakerNot
             Diagnostic.set(diag, .{ .reason = "no byte order mark in maker note", .offset = note.offset + layout.prefix.len });
             return error.InvalidMakerNote;
         };
-        m.tiff = Tiff.headless(.init(b), endian, layout.header);
+        m.tiff = Tiff.headless(note.src, endian, layout.header);
         m.base = note.offset;
     }
     m.main = m.tiff.ifd(m.tiff.first_ifd, diag) catch return error.InvalidIfd;

@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const Tiff = @import("Tiff.zig");
+const ByteSource = @import("ByteSource.zig");
 const Fraction = Tiff.Fraction;
 const Cfa = @import("SensorImage.zig").Cfa;
 const Exif = @This();
@@ -50,7 +51,8 @@ maker_note: ?MakerNote = null,
 pub const MakerNote = struct {
     /// Its offset in the container's source.
     offset: u64,
-    bytes: []const u8,
+    /// Its bytes, read only when sliced.
+    src: ByteSource,
 };
 
 /// Reads the fields of `ifd0` and of the EXIF IFD it points to. Missing or malformed fields
@@ -87,7 +89,9 @@ pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
     if (x.bytes(tag.cfa_pattern, 4 + Cfa.max_sites)) |b| e.cfa_pattern = parseCfa(b, t.endian);
     if (x.find(tag.maker_note)) |note| {
         if (!note.isInline()) {
-            if (x.data(note, std.math.maxInt(u64))) |bytes| e.maker_note = .{ .offset = note.offset, .bytes = bytes };
+            if (note.byteLen()) |n| if (t.src.sub(note.offset, n)) |src| {
+                e.maker_note = .{ .offset = note.offset, .src = src };
+            } else |_| {};
         }
     }
     return e;

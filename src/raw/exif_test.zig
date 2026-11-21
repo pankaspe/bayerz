@@ -34,7 +34,7 @@ test "an OM-1 file: camera, shooting data, maker note" {
     try testing.expectEqualStrings(om1.lens_model, e.lens_model.?);
     try testing.expectEqual(null, e.artist);
     try testing.expectEqual(null, e.focal_length_35mm);
-    try testing.expect(std.mem.startsWith(u8, e.maker_note.?.bytes, "OM SYSTEM"));
+    try testing.expect(e.maker_note.?.src.startsWith("OM SYSTEM"));
     try testing.expect(m.olympus_note != null);
     try testing.expectEqual(null, m.maker_note_problem);
 }

@@ -4,6 +4,8 @@ const std = @import("std");
 
 /// Bounded random access to a file's bytes.
 pub const ByteSource = @import("ByteSource.zig");
+/// A file read on demand, block by block.
+pub const PagedFile = @import("PagedFile.zig");
 /// Bit-level reading, specialised per format at compile time.
 pub const bit_reader = @import("bit_reader.zig");
 /// JPEG canonical Huffman decoding.

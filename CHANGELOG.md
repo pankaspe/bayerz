@@ -6,6 +6,32 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-11-21
+
+### Added
+- `raw.PagedFile`: a file read on demand. Its bytes live in a region as large as the file,
+  reserved but untouched (no RAM until used); the 64 KiB blocks a slice covers are read with
+  positional reads the first time, consecutive missing blocks in one read. Slices stay
+  zero-copy and valid, so parsers and decoders are unchanged. A short read (I/O error, file
+  truncated meanwhile) is an error, flagged so callers tell it from damage; never SIGBUS.
+- `ByteSource`: an optional pager; `contains` (bounds without reading); `sub` reads nothing
+  until sliced; `Error.ReadFailed`.
+- `Tiff.Ifd.prefix`: the first bytes of an entry, reading no more.
+- Corpus gate: every TIFF-like file is read a second time on demand; metadata and the whole
+  IFD tree must be identical to the whole-file reading; bytes needed are reported.
+
+### Changed
+- `bayerz info` reads only what it shows: one 64 KiB block of a 17 MB OM-1 ORF (256 KiB with
+  `--structure`, which shows at most 8 values or 48 characters of an entry and reads no
+  more). 0.81 ms per file, whole process, against 17.2 ms before and exiv2's 9.5 ms. Its
+  output is kept until every read succeeded: a read error never leaves half an answer or
+  two JSON documents.
+- `raw.tiff_walk_10k` 24.1 → 15.7 ms: the pager branch of `ByteSource.slice` is marked
+  unlikely (without the hint, the new branch cost +15 % on this case).
+- `Exif.MakerNote` is a sub-source (`src`) instead of bytes: the OM-1 maker note holds the
+  1.7 MB preview, no longer read to get at its IFDs. The preview's bounds are checked
+  without reading it.
+
 ## [0.1.6] - 2026-11-21
 
 ### Added

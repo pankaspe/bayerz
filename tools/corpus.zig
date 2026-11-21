@@ -10,6 +10,9 @@
 //! and every entry read; an ORF must have a complete Olympus maker note and load with its
 //! pattern, levels, image area and white balance; a DNG must load, or be a layout reported
 //! as not supported yet.
+//! Every TIFF-like file is read a second time on demand (`raw.PagedFile`): the metadata and
+//! the whole IFD tree must come out identical to the file read whole; the bytes the metadata
+//! needed are reported.
 //! Other containers (RAF, X3F, ...) are counted, not failed. Tree anomalies are notes: real
 //! cameras write them.
 
@@ -104,6 +107,45 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     return check;
 }
 
+/// Reads the file again through a `raw.PagedFile`: metadata, then the whole IFD tree, both
+/// identical to the whole-file reading of `bytes`. Returns the bytes the metadata needed.
+fn checkPaged(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, name: []const u8, bytes: []const u8) !u64 {
+    const file = try dir.openFile(io, name, .{});
+    defer file.close(io);
+    var paged: raw.PagedFile = try .init(gpa, io, file);
+    defer paged.deinit(gpa);
+    const src = paged.source();
+
+    const whole = raw.Metadata.read(.init(bytes), null) catch return 0;
+    const lazy = try raw.Metadata.read(src, null);
+    const a = try metadataText(gpa, whole);
+    defer gpa.free(a);
+    const b = try metadataText(gpa, lazy);
+    defer gpa.free(b);
+    if (!std.mem.eql(u8, a, b)) return error.PagedMetadataDiffers;
+    const needed = paged.bytes_read;
+
+    var r1: ReadEverything = .{};
+    var r2: ReadEverything = .{};
+    const w1 = whole.tiff.walk(&r1, .{}, null);
+    const w2 = lazy.tiff.walk(&r2, .{}, null);
+    if (w1.visited != w2.visited or r1.sum != r2.sum) return error.PagedTreeDiffers;
+    if (paged.read_failed) return error.PagedReadFailed;
+    return needed;
+}
+
+/// What `bayerz info` shows of a file, as text, to compare two readings of it.
+fn metadataText(gpa: std.mem.Allocator, m: raw.Metadata) ![]u8 {
+    const e = m.exif;
+    const s: raw.olympus.Summary = if (m.olympus_note) |n| n.summary() else .{};
+    return std.fmt.allocPrint(gpa, "{any}", .{.{
+        e.make,        e.model,         e.software,     e.date_time_original, e.exposure_time,
+        e.f_number,    e.iso,           e.focal_length, e.lens_model,         e.cfa_pattern,
+        e.orientation, s.serial_number, s.lens_model,   s.wb_rb_levels,       s.black_levels,
+        s.valid_bits,  s.color_matrix,  s.crop,         s.preview,            m.maker_note_problem != null,
+    }});
+}
+
 /// Reads every entry of every IFD with every typed accessor.
 const ReadEverything = struct {
     sum: f64 = 0,
@@ -161,6 +203,8 @@ pub fn main(init: std.process.Init) !u8 {
     const max_timed = 1 << 16;
     var decode_times: std.ArrayList(u64) = .empty;
     defer decode_times.deinit(init.gpa);
+    var paged_reads: std.ArrayList(u64) = .empty;
+    defer paged_reads.deinit(init.gpa);
 
     var seen: u32 = 0;
     var unreadable_dirs: u32 = 0;
@@ -195,6 +239,12 @@ pub fn main(init: std.process.Init) !u8 {
             continue;
         };
         if (check.kind != null) {
+            const paged = checkPaged(gpa, io, entry.dir, entry.basename, bytes) catch |err| {
+                s.failed += 1;
+                try out.print("FAIL paged {s}: {t}\n", .{ entry.path, err });
+                continue;
+            };
+            if (paged_reads.items.len < max_timed) try paged_reads.append(init.gpa, paged);
             s.tiff += 1;
             s.ifds += check.walk.visited;
             if (check.olympus) s.olympus += 1;
@@ -237,6 +287,12 @@ pub fn main(init: std.process.Init) !u8 {
         std.mem.sort(u64, decode_times.items, {}, std.sort.asc(u64));
         try out.print("load (decode + levels, areas, colour): median {d:.1} ms, fastest {d:.1} ms ({d} files, data in memory)\n", .{
             ms(decode_times.items[decode_times.items.len / 2]), ms(decode_times.items[0]), decode_times.items.len,
+        });
+    }
+    if (paged_reads.items.len != 0) {
+        std.mem.sort(u64, paged_reads.items, {}, std.sort.asc(u64));
+        try out.print("metadata read on demand: median {d} KiB per file, most {d} KiB ({d} files)\n", .{
+            paged_reads.items[paged_reads.items.len / 2] >> 10, paged_reads.items[paged_reads.items.len - 1] >> 10, paged_reads.items.len,
         });
     }
     if (unreadable_dirs != 0) try out.print("unreadable directories: {d}\n", .{unreadable_dirs});

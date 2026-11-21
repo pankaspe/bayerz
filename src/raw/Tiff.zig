@@ -463,6 +463,16 @@ pub const Ifd = struct {
         return i.tiff.src.slice(e.offset, n) catch null;
     }
 
+    /// The first `max_bytes` bytes of `e`'s values (all of them when fewer), when all its
+    /// values are in the source; null otherwise. Reads no more than it returns.
+    pub fn prefix(i: Ifd, e: Entry, max_bytes: u64) ?[]const u8 {
+        const n = e.byteLen() orelse return null;
+        const m = @min(n, max_bytes);
+        if (n <= e.field.len) return e.field[0..@intCast(m)];
+        if (!i.tiff.src.contains(e.offset, n)) return null;
+        return i.tiff.src.slice(e.offset, m) catch null;
+    }
+
     /// `data` of the entry with `t`.
     pub fn bytes(i: Ifd, t: u16, max_bytes: u64) ?[]const u8 {
         return i.data(i.find(t) orelse return null, max_bytes);

@@ -4,13 +4,20 @@
 
 const std = @import("std");
 const Endian = std.builtin.Endian;
+const PagedFile = @import("PagedFile.zig");
 const ByteSource = @This();
 
-/// The bytes; how they were obtained (read, mapped) is not this type's concern.
+/// The bytes: all of them, or, with a pager, a region the pager fills on demand.
 bytes: []const u8,
+/// Reads the bytes a slice covers before it is returned; null when they are all in memory.
+pager: ?*PagedFile = null,
 
-/// Reading outside the source.
-pub const Error = error{OutOfBounds};
+pub const Error = error{
+    /// Reading outside the source.
+    OutOfBounds,
+    /// The bytes are inside the source but could not be read from the file.
+    ReadFailed,
+};
 
 /// A source over `bytes`.
 pub fn init(bytes: []const u8) ByteSource {
@@ -26,18 +33,31 @@ pub fn len(src: ByteSource) u64 {
 pub fn slice(src: ByteSource, offset: u64, length: u64) Error![]const u8 {
     if (offset > src.bytes.len or length > src.bytes.len - offset) return error.OutOfBounds;
     // Both fit in usize: they are bounded by bytes.len.
+    if (src.pager) |p| {
+        @branchHint(.unlikely); // parsers slice often; most slices are of loaded bytes
+        // A sub-source's bytes start inside the pager's region.
+        const base = @intFromPtr(src.bytes.ptr) - @intFromPtr(p.region.ptr);
+        try p.load(base + @as(usize, @intCast(offset)), @intCast(length));
+    }
     return src.bytes[@intCast(offset)..][0..@intCast(length)];
+}
+
+/// Whether `length` bytes at `offset` lie within the source, without reading them.
+pub fn contains(src: ByteSource, offset: u64, length: u64) bool {
+    return offset <= src.bytes.len and length <= src.bytes.len - offset;
 }
 
 /// Everything from `offset` to the end.
 pub fn tail(src: ByteSource, offset: u64) Error![]const u8 {
     if (offset > src.bytes.len) return error.OutOfBounds;
-    return src.bytes[@intCast(offset)..];
+    return src.slice(offset, src.bytes.len - offset);
 }
 
 /// A source over `length` bytes at `offset`: offsets in it are relative to `offset`.
+/// Nothing is read until it is sliced.
 pub fn sub(src: ByteSource, offset: u64, length: u64) Error!ByteSource {
-    return .init(try src.slice(offset, length));
+    if (!src.contains(offset, length)) return error.OutOfBounds;
+    return .{ .bytes = src.bytes[@intCast(offset)..][0..@intCast(length)], .pager = src.pager };
 }
 
 /// The integer of type `T` at `offset`, in `endian` byte order.
@@ -48,7 +68,8 @@ pub fn int(src: ByteSource, comptime T: type, offset: u64, endian: Endian) Error
 
 /// Whether the source starts with `prefix`.
 pub fn startsWith(src: ByteSource, prefix: []const u8) bool {
-    return std.mem.startsWith(u8, src.bytes, prefix);
+    const head = src.slice(0, prefix.len) catch return false;
+    return std.mem.eql(u8, head, prefix);
 }
 
 /// A cursor at `offset`, reading forward in `endian` order.
@@ -102,6 +123,15 @@ test "slice is bounds-checked, including overflowing arguments" {
     try testing.expectError(error.OutOfBounds, src.slice(1, std.math.maxInt(u64)));
     try testing.expectError(error.OutOfBounds, src.tail(7));
     try testing.expectEqualStrings("ef", try src.tail(4));
+}
+
+test contains {
+    const src: ByteSource = .init("abcdef");
+    try testing.expect(src.contains(0, 6));
+    try testing.expect(src.contains(6, 0));
+    try testing.expect(!src.contains(5, 2));
+    try testing.expect(!src.contains(std.math.maxInt(u64), 1));
+    try testing.expect(!src.contains(1, std.math.maxInt(u64)));
 }
 
 test "int reads both byte orders" {
