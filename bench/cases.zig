@@ -8,7 +8,7 @@ const core = @import("bz_core");
 const raw = @import("bz_raw");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -188,5 +188,67 @@ pub const HuffmanDiff = struct {
 
     pub fn deinit(c: *HuffmanDiff, gpa: Allocator) void {
         gpa.free(c.data);
+    }
+};
+
+/// Opens a DNG-shaped TIFF (IFD0 with 40 entries, a raw SubIFD with 30, an EXIF IFD with 40,
+/// a second IFD) and walks its tree reading every entry as integers and reals, 10 000 times:
+/// the per-file cost of the container in `bayerz info` and the decoders.
+pub const TiffWalk = struct {
+    pub const name = "raw.tiff_walk_10k";
+    const repeat = 10_000;
+    file: []u8,
+
+    pub fn init(gpa: Allocator, io: std.Io) !TiffWalk {
+        _ = io;
+        const T = raw.Tiff;
+        var b: raw.testing.TiffBuilder = try .init(gpa, .little, false);
+        defer b.deinit();
+        var fields: [40]raw.testing.TiffBuilder.Field = undefined;
+        const neutral = [_][2]u32{ .{ 1, 2 }, .{ 1, 1 }, .{ 2, 3 } };
+        for (&fields, 0..) |*f, k| f.* = .{ .tag = @intCast(0xC000 + k), .value = switch (k % 4) {
+            0 => .{ .shorts = &.{ 12, 12, 12 } },
+            1 => .{ .longs = &.{5184} },
+            2 => .{ .rationals = &neutral },
+            else => .{ .ascii = "OM Digital Solutions\x00" },
+        } };
+        const sub = try b.ifd(fields[0..30]);
+        const exif = try b.ifd(&fields);
+        fields[0] = .{ .tag = T.tag.sub_ifds, .value = .{ .ifds = &.{sub} } };
+        fields[1] = .{ .tag = T.tag.exif_ifd, .value = .{ .longs = &.{@intCast(exif)} } };
+        const ifd0 = try b.ifd(&fields);
+        b.setNext(ifd0, try b.ifd(fields[2..10]));
+        b.setFirstIfd(ifd0);
+        return .{ .file = try b.finish() };
+    }
+
+    const Reader = struct {
+        sum: f64 = 0,
+        pub fn visit(r: *Reader, ifd: raw.Tiff.Ifd, depth: u8) void {
+            _ = depth;
+            for (0..ifd.len()) |k| {
+                const e = ifd.entry(@intCast(k));
+                if (ifd.intsOf(e, 64)) |v| for (0..v.len()) |i| {
+                    r.sum += @floatFromInt(v.get(i));
+                };
+                if (ifd.realsOf(e, 64)) |v| for (0..v.len()) |i| {
+                    r.sum += v.get(i);
+                };
+            }
+        }
+    };
+
+    pub fn run(c: *TiffWalk) void {
+        var reader: Reader = .{};
+        for (0..repeat) |_| {
+            const t = raw.Tiff.open(.init(c.file), .{}, null) catch unreachable;
+            const r = t.walk(&reader, null);
+            std.debug.assert(r.visited == 4);
+        }
+        std.mem.doNotOptimizeAway(reader.sum);
+    }
+
+    pub fn deinit(c: *TiffWalk, gpa: Allocator) void {
+        gpa.free(c.file);
     }
 };

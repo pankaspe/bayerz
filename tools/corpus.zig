@@ -1,13 +1,15 @@
 //! Corpus runner: walks a directory of real RAW files and runs Bayerz's reading code on each,
-//! under a leak-checking allocator (design_doc/architecture.md §12, "Corpus" gate).
+//! under a leak-checking allocator.
 //!
 //! Usage: corpus <dir> [--limit N]
 //! Exit code: 0 all good, 1 a leak or an unexpected failure, 2 usage error.
 //!
-//! Until the decoders exist (roadmap 0.1.x) a file is only read; `checkFile` is where the
-//! decoding is plugged in.
+//! A TIFF-like file must yield a valid IFD; its whole tree is walked and every entry read.
+//! Other containers (RAF, X3F, ...) are counted, not failed. Tree anomalies are notes: real
+//! cameras write them.
 
 const std = @import("std");
+const core = @import("bz_core");
 const raw = @import("bz_raw");
 
 const max_file_size = 1 << 30;
@@ -16,13 +18,55 @@ const Stats = struct {
     files: u32 = 0,
     failed: u32 = 0,
     bytes: u64 = 0,
+    /// Files read as a TIFF container.
+    tiff: u32 = 0,
+    /// IFDs visited in them.
+    ifds: u32 = 0,
+    /// Files whose IFD tree has anomalies.
+    noted: u32 = 0,
 };
 
-/// What the corpus checks on one file. Grows with the roadmap.
-fn checkFile(gpa: std.mem.Allocator, bytes: []const u8) !void {
+/// What `checkFile` found in one file.
+const Check = struct {
+    /// The container's header, or null when the file is not TIFF-like.
+    kind: ?raw.Tiff.Kind = null,
+    walk: raw.Tiff.WalkResult = .{},
+    /// The first anomaly, when there is one.
+    diag: core.Diagnostic = .{ .reason = "" },
+};
+
+/// What the corpus checks on one file.
+fn checkFile(gpa: std.mem.Allocator, bytes: []const u8) !Check {
     _ = gpa;
     if (bytes.len == 0) return error.EmptyFile;
+    var check: Check = .{};
+    const t = raw.Tiff.open(.init(bytes), .{ .raw_magics = true }, null) catch return check;
+    check.kind = t.kind;
+    var reader: ReadEverything = .{};
+    check.walk = t.walk(&reader, &check.diag);
+    if (check.walk.visited == 0) return error.NoValidIfd;
+    return check;
 }
+
+/// Reads every entry of every IFD with every typed accessor.
+const ReadEverything = struct {
+    sum: f64 = 0,
+
+    pub fn visit(r: *ReadEverything, ifd: raw.Tiff.Ifd, depth: u8) void {
+        _ = depth;
+        for (0..ifd.len()) |k| {
+            const e = ifd.entry(@intCast(k));
+            if (ifd.data(e, 1 << 24)) |d| r.sum += @floatFromInt(d.len);
+            if (ifd.intsOf(e, 1 << 20)) |v| for (0..v.len()) |i| {
+                r.sum += @floatFromInt(v.get(i));
+            };
+            if (ifd.realsOf(e, 1 << 20)) |v| for (0..v.len()) |i| {
+                r.sum += v.get(i);
+            };
+        }
+        std.mem.doNotOptimizeAway(r.sum);
+    }
+};
 
 pub fn main(init: std.process.Init) !u8 {
     const io = init.io;
@@ -78,25 +122,37 @@ pub fn main(init: std.process.Init) !u8 {
         defer gpa.free(bytes);
         s.bytes += bytes.len;
 
-        checkFile(gpa, bytes) catch |err| {
+        const check = checkFile(gpa, bytes) catch |err| {
             s.failed += 1;
             try out.print("FAIL check {s}: {t}\n", .{ entry.path, err });
+            continue;
         };
+        if (check.kind != null) {
+            s.tiff += 1;
+            s.ifds += check.walk.visited;
+        }
+        if (!check.walk.clean()) {
+            s.noted += 1;
+            try out.print("NOTE tree  {s}: {f}\n", .{ entry.path, check.diag });
+        }
     }
 
     const elapsed_ns: u64 = @intCast(start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
     var total: Stats = .{};
-    try out.writeAll("\nformat  files  failed        MiB\n");
+    try out.writeAll("\nformat  files  failed   tiff   ifds  noted        MiB\n");
     for (raw.file_extensions, stats) |ext, s| {
         if (s.files == 0) continue;
-        try out.print("{s:<6} {d:>6} {d:>7} {d:>10.1}\n", .{ ext, s.files, s.failed, mib(s.bytes) });
+        try out.print("{s:<6} {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>10.1}\n", .{ ext, s.files, s.failed, s.tiff, s.ifds, s.noted, mib(s.bytes) });
         total.files += s.files;
         total.failed += s.failed;
         total.bytes += s.bytes;
+        total.tiff += s.tiff;
+        total.ifds += s.ifds;
+        total.noted += s.noted;
     }
     const seconds = @as(f64, @floatFromInt(elapsed_ns)) / std.time.ns_per_s;
-    try out.print("total  {d:>6} {d:>7} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
-        total.files, total.failed, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
+    try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
+        total.files, total.failed, total.tiff, total.ifds, total.noted, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
     });
 
     if (unreadable_dirs != 0) try out.print("unreadable directories: {d}\n", .{unreadable_dirs});

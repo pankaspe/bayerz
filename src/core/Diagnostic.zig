@@ -1,6 +1,6 @@
-//! Why an operation on external data failed, in a form both people and programs can read
-//! (design_doc/architecture.md §10). Functions that can fail on bad input take an optional
-//! `*Diagnostic` and fill it before returning the error. No allocation: `reason` is static.
+//! Why an operation on external data failed, readable by people and programs. Functions
+//! that can fail on bad input take an optional `*Diagnostic` and fill it before returning
+//! the error. No allocation: `reason` is static.
 
 const std = @import("std");
 const Diagnostic = @This();

@@ -1,6 +1,6 @@
 //! Pixel-level SIMD helpers. A pixel is one `@Vector(4, f32)`: R, G, B and A, where A is
-//! padding or a mask value (design_doc/architecture.md §7). Every function here is plain Zig
-//! that also compiles to SPIR-V, so kernels can share it with the GPU.
+//! padding or a mask value. Everything here also compiles to SPIR-V, so kernels share it
+//! with the GPU.
 
 const std = @import("std");
 

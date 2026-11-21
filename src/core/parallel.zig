@@ -1,5 +1,4 @@
-//! Data parallelism on top of `std.Io` (design_doc/architecture.md §7, CPU backend).
-//! There is no thread pool of our own: the `Io` implementation owns the threads (with
+//! Data parallelism on top of `std.Io` (CPU backend). There is no thread pool of our own: the `Io` implementation owns the threads (with
 //! `std.Io.Threaded`, one per CPU), and work is handed to it as tasks of a `Group`.
 
 const std = @import("std");

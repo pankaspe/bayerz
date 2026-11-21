@@ -1,5 +1,5 @@
 //! Canonical Huffman decoding as defined by JPEG (ITU T.81 Annex C and F.2.2.3), the scheme of
-//! lossless JPEG and of several raw formats (design_doc/architecture.md §5.1).
+//! lossless JPEG and of several raw formats.
 //!
 //! A table comes from untrusted data: 16 counts (codes of length 1 to 16) and the symbols in
 //! code order. `init` rejects tables whose codes do not fit. Decoding uses a direct lookup on

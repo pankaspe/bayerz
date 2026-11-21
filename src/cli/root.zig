@@ -1,5 +1,4 @@
-//! bz_cli: the command-line front-end (design_doc/architecture.md §10).
-//! Contains no image logic: it parses arguments, dispatches to a command and reports the
+//! bz_cli: the command-line front-end. Contains no image logic: it parses arguments, dispatches to a command and reports the
 //! outcome. Commands, global options and exit codes are each declared once, as data; usage,
 //! help (text and JSON) and dispatch are derived from those declarations.
 

@@ -51,10 +51,19 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 
 #### RAW decoding primitives (from 0.1.1)
 
-| Case | What it measures | 0.1.1 |
-|---|---|---|
-| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) |
-| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) |
+| Case | What it measures | 0.1.1 | 0.1.2 |
+|---|---|---|---|
+| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms |
+| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms |
+| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) |
+
+#### Corpus (from 0.1.2)
+
+`zig build corpus -Dcorpus=/run/media/pankaspe/DATA/fotografia`, debug build, leak-checked.
+
+| Version | Files | TIFF-like | IFDs walked | Failures | Leaks | Time |
+|---|---|---|---|---|---|---|
+| 0.1.2 | 1063 (12 extensions) | 1057 | 3229 | 0 | 0 | 225.6 s, 86 MiB/s (mostly cold cache: read-bound) |
 
 Next optimisation candidate for Huffman: a combined table resolving code *and* extra bits in
 one lookup when they fit in 11 bits (as the author's earlier C++ decoder did).

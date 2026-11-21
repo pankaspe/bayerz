@@ -1,5 +1,5 @@
-//! Hard limits on what Bayerz accepts (design_doc/architecture.md §6). Every check against
-//! untrusted input uses these constants; none is repeated elsewhere.
+//! Hard limits on what Bayerz accepts. Every check against untrusted input uses these
+//! constants; none is repeated elsewhere.
 
 const std = @import("std");
 
@@ -9,6 +9,18 @@ pub const max_dimension: u32 = 65_535;
 /// Largest number of pixels of any image (200 MP). Covers every current sensor, including
 /// pixel-shift high-resolution modes.
 pub const max_pixels: u64 = 200_000_000;
+
+/// Most entries one TIFF IFD may have. Real files have tens; more is not an IFD.
+pub const max_ifd_entries: u16 = 4096;
+
+/// Most IFDs followed along one chain (the `next` links of a TIFF container).
+pub const max_ifd_chain: u8 = 64;
+
+/// Most IFDs visited in one TIFF tree (chains, SubIFDs, EXIF, GPS, interoperability).
+pub const max_ifd_tree: u16 = 256;
+
+/// Deepest nesting of IFDs followed in one TIFF tree (IFD0 is depth 0).
+pub const max_ifd_depth: u8 = 4;
 
 comptime {
     // Pixel counts are computed in u64 and used as usize indices: both must hold them.

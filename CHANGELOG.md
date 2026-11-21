@@ -6,7 +6,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-21
+
+### Added
+- `raw.Tiff`: the TIFF container shared by every TIFF-based format. Classic TIFF and
+  BigTIFF, Intel and Motorola byte order; ORF ("IIRO", "IIRS", "MMOR") and RW2 ("IIU\0")
+  headers only when asked (`raw_magics`); headless containers for maker notes. Zero copy, no
+  allocation: IFDs and values are views of the file.
+- IFD reading with limits: 1 to 4096 entries, entries and values range-checked, a source
+  cut right after the entries ends the chain (small EXIF blocks); inline values detected
+  without overflow, in both layouts.
+- `Tiff.chain`: the main IFD chain into a caller's buffer, at most 64 IFDs, with loop
+  detection and the reason it stopped. `Tiff.walk`: the whole IFD tree (chains, SubIFDs,
+  EXIF, GPS, interoperability), each IFD visited once, within limits of 256 IFDs and depth 4;
+  anomalies counted and the first one described in a `core.Diagnostic`.
+- Typed reads returning nothing on any mismatch: `ints`/`int` (unsigned, signed only when not
+  negative), `reals`/`real` (integers, RATIONAL, SRATIONAL with a zero denominator read as 0,
+  FLOAT, DOUBLE), `bytes`; all with a maximum count. Tag constants for TIFF, EXIF pointers
+  and DNG, each number defined once (checked at compile time).
+- `raw.testing.TiffBuilder`: synthetic TIFF/BigTIFF/ORF/RW2 files for tests, malformed
+  entries included.
+- Tests: every value type in both layouts and byte orders, header and IFD limits, overflowing
+  counts, chains and trees with loops and broken links, maker notes, RW2; every byte of the
+  sample files set to 0xFF and every truncation; allocation failure; fuzz target.
+- Limits `max_ifd_entries`, `max_ifd_chain`, `max_ifd_tree`, `max_ifd_depth` in `core.limits`.
+- Corpus gate: every file that starts like a TIFF container must yield a valid IFD; its whole
+  tree is walked and every entry read; other containers (RAF, X3F, ...) are counted.
+- Benchmark `raw.tiff_walk_10k`.
+
 ### Changed
+- Source comments are shorter and no longer point to design documents.
 - README: the "zero external libraries" note moved under "Why Bayerz"; new section on the
   name (Bayer filter + Zig).
 - Roadmap: 0.10.5 becomes a minimal file opener; new Phase 11 "Image browser" (0.12.0,

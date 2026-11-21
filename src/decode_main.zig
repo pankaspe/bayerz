@@ -1,5 +1,5 @@
-//! `bayerz-decode` entry point: the sandboxed decoder helper (design_doc/architecture.md §6).
-//! Static and libc-free. Until roadmap phase 2 it only reports its version.
+//! `bayerz-decode` entry point: the sandboxed decoder helper, static and libc-free.
+//! For now it only reports its version.
 
 const std = @import("std");
 const core = @import("bz_core");

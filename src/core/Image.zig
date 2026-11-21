@@ -1,6 +1,5 @@
 //! An RGBA `f32` image owned by its creator: linear, scene-referred, one `Pixel` per pixel,
-//! rows packed one after the other (design_doc/architecture.md §7).
-//! Pixels are 64-byte aligned: a cache line, and the widest SIMD register on x86.
+//! rows packed one after the other. Pixels are 64-byte aligned: a cache line, and the widest SIMD register on x86.
 //! A `View` is a non-owning window on a rectangle of an image.
 
 const std = @import("std");

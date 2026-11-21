@@ -1,4 +1,4 @@
-//! bz_raw: reading RAW files (design_doc/architecture.md §5).
+//! bz_raw: reading RAW files.
 
 const std = @import("std");
 
@@ -8,6 +8,10 @@ pub const ByteSource = @import("ByteSource.zig");
 pub const bit_reader = @import("bit_reader.zig");
 /// JPEG canonical Huffman decoding.
 pub const Huffman = @import("Huffman.zig");
+/// The TIFF container shared by TIFF-based formats.
+pub const Tiff = @import("Tiff.zig");
+/// Test helpers: synthetic files (tests and test tools only).
+pub const testing = @import("testing.zig");
 
 /// File extensions of the RAW formats Bayerz knows about, lowercase, without the dot.
 /// Single source for every tool that has to recognise a RAW file by name.

@@ -1,5 +1,5 @@
-//! Bit-level reading of compressed sensor data (design_doc/architecture.md §5.1). One
-//! implementation for every format, specialised at compile time by `Options`:
+//! Bit-level reading of compressed sensor data. One implementation for every format,
+//! specialised at compile time by `Options`:
 //!
 //! - `order = .msb`: bits taken from the most significant end of each byte (JPEG, LJPEG,
 //!   Olympus, Nikon, Canon); `.lsb`: from the least significant end (Panasonic, some Sony).

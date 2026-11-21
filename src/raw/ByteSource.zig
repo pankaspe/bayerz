@@ -1,7 +1,6 @@
-//! A bounded, read-only view of a file's bytes (design_doc/architecture.md §5.1). Every read is
-//! range-checked with overflow-free arithmetic: reading outside the file is an error, never
-//! undefined behaviour. Offsets are u64, as in the file formats, so a hostile 64-bit offset is
-//! rejected rather than truncated.
+//! A bounded, read-only view of a file's bytes. Every read is range-checked without
+//! overflow: reading outside the file is an error, never undefined behaviour. Offsets are
+//! u64, as in the file formats, so a hostile 64-bit offset is rejected, not truncated.
 
 const std = @import("std");
 const Endian = std.builtin.Endian;

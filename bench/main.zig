@@ -1,4 +1,4 @@
-//! Benchmark harness (design_doc/architecture.md §12, "Benchmarks" gate).
+//! Benchmark harness.
 //!
 //! Usage: bench <baselines-dir> [--save] [--tolerance PERCENT]
 //!

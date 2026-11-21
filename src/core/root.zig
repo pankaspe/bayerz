@@ -1,5 +1,4 @@
-//! bz_core: foundations shared by every other module (design_doc/architecture.md §3).
-//! Depends on std only.
+//! bz_core: foundations shared by every other module. Depends on std only.
 
 const std = @import("std");
 const build_options = @import("build_options");

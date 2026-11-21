@@ -1,4 +1,4 @@
-//! Test helpers for code that reads untrusted bytes (design_doc/architecture.md §12).
+//! Test helpers for code that reads untrusted bytes.
 //!
 //! A parser under test is any function `fn (Allocator, []const u8) anyerror!void` that parses
 //! the bytes, uses the result, frees everything, and returns an error for malformed input.

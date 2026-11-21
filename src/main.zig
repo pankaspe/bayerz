@@ -1,4 +1,4 @@
-//! `bayerz` entry point: CLI now, GUI later (design_doc/architecture.md §3).
+//! `bayerz` entry point: CLI now, GUI later.
 
 const std = @import("std");
 const core = @import("bz_core");

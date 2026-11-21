@@ -1,6 +1,5 @@
-//! Region of interest: what part of an image a pipeline stage must produce, and at what scale
-//! (design_doc/architecture.md §7). `rect` is in output coordinates, i.e. already scaled:
-//! full-image coordinates are `rect / scale`.
+//! Region of interest: what part of an image a pipeline stage must produce, and at what
+//! scale. `rect` is in output coordinates (already scaled): full-image ones are `rect / scale`.
 
 const std = @import("std");
 const Rect = @import("Rect.zig");

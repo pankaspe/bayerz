@@ -1,4 +1,4 @@
-//! Bayerz build. Module graph and dependency direction: design_doc/architecture.md §3.
+//! Bayerz build.
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
@@ -49,7 +49,7 @@ pub fn build(b: *std.Build) void {
     const raw = mods.raw;
     const cli = mods.cli;
 
-    // bayerz: CLI and GUI. Linked against the system libc because GPU drivers need it (§2).
+    // bayerz: CLI and GUI. Linked against the system libc because GPU drivers need it.
     const bayerz = b.addExecutable(.{
         .name = "bayerz",
         .root_module = b.createModule(.{
@@ -65,7 +65,7 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(bayerz);
 
-    // bayerz-decode: the sandboxed decoder. Static, no libc, only core + raw (§6).
+    // bayerz-decode: the sandboxed decoder. Static, no libc, only core + raw.
     const decode = b.addExecutable(.{
         .name = "bayerz-decode",
         .root_module = b.createModule(.{
@@ -102,7 +102,10 @@ pub fn build(b: *std.Build) void {
                 .root_source_file = b.path("tools/corpus.zig"),
                 .target = target,
                 .optimize = optimize,
-                .imports = &.{.{ .name = "bz_raw", .module = raw }},
+                .imports = &.{
+                    .{ .name = "bz_core", .module = core },
+                    .{ .name = "bz_raw", .module = raw },
+                },
             }),
         });
         const run_corpus = b.addRunArtifact(corpus_exe);
