@@ -77,7 +77,73 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
 
-    const fmt_paths: []const std.Build.LazyPath = &.{ b.path("build.zig"), b.path("build.zig.zon"), b.path("src") };
+    // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
+    const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");
+    if (b.option([]const u8, "corpus", "Directory of RAW files for the corpus step")) |corpus_path| {
+        const corpus_exe = b.addExecutable(.{
+            .name = "corpus",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/corpus.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "bz_raw", .module = raw }},
+            }),
+        });
+        const run_corpus = b.addRunArtifact(corpus_exe);
+        run_corpus.addArg(corpus_path);
+        if (b.option(u32, "corpus-limit", "Check at most this many files")) |limit| {
+            run_corpus.addArgs(&.{ "--limit", b.fmt("{d}", .{limit}) });
+        }
+        run_corpus.has_side_effects = true;
+        corpus_step.dependOn(&run_corpus.step);
+    } else {
+        corpus_step.dependOn(&b.addFail("corpus: pass -Dcorpus=PATH").step);
+    }
+
+    // memcheck: the executables under valgrind; any error or leak fails (exit code 99).
+    const memcheck_step = b.step("memcheck", "Run the executables under valgrind memcheck");
+    const valgrind = b.findProgramLazy(.{ .names = &.{"valgrind"} });
+    const MemcheckCase = struct {
+        exe: *std.Build.Step.Compile,
+        args: []const []const u8,
+        exit_code: u8 = 0,
+        stderr_match: ?[]const u8 = null,
+    };
+    const memcheck_cases = [_]MemcheckCase{
+        .{ .exe = bayerz, .args = &.{"--version"} },
+        .{ .exe = bayerz, .args = &.{"--help"} },
+        .{ .exe = bayerz, .args = &.{"--unknown"}, .exit_code = 2, .stderr_match = "unknown argument" },
+        .{ .exe = decode, .args = &.{"--version"} },
+    };
+    for (memcheck_cases) |case| {
+        const run = std.Build.Step.Run.create(b, b.fmt("memcheck {s} {s}", .{ case.exe.name, case.args[0] }));
+        run.addFileArg(valgrind);
+        run.addArgs(&.{ "--quiet", "--leak-check=full", "--show-leak-kinds=all", "--errors-for-leak-kinds=all", "--error-exitcode=99" });
+        run.addArtifactArg(case.exe);
+        run.addArgs(case.args);
+        run.expectExitCode(case.exit_code);
+        if (case.stderr_match) |text| run.expectStdErrMatch(text);
+        run.has_side_effects = true;
+        memcheck_step.dependOn(&run.step);
+    }
+
+    // bench: always optimised; baselines per machine in bench/baselines/.
+    const bench_exe = b.addExecutable(.{
+        .name = "bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("bench/main.zig"),
+            .target = target,
+            .optimize = .fast,
+            .link_libc = true,
+        }),
+    });
+    const run_bench = b.addRunArtifact(bench_exe);
+    run_bench.addDirectoryArg(b.path("bench/baselines"));
+    run_bench.addPassthruArgs();
+    run_bench.has_side_effects = true;
+    b.step("bench", "Run benchmarks against this machine's baseline (-- --save to store)").dependOn(&run_bench.step);
+
+    const fmt_paths: []const std.Build.LazyPath = &.{ b.path("build.zig"), b.path("build.zig.zon"), b.path("src"), b.path("tools"), b.path("bench") };
     b.step("fmt", "Format all sources").dependOn(&b.addFmt(.{ .paths = fmt_paths }).step);
     b.step("fmt-check", "Check formatting").dependOn(&b.addFmt(.{ .paths = fmt_paths, .check = true }).step);
 }

@@ -6,6 +6,26 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-11-21
+
+### Added
+- `core.testing`: `expectAllocationFailureSafe` (fails each allocation in turn; no leak, and
+  out-of-memory must be reported as such) and `fuzzParser` (byte-level fuzz target for any
+  parser; parse errors accepted, panics and leaks fail).
+- `core.ProcessAllocator`: executables in Debug exit with code 70 on any leak.
+- `raw.file_extensions` / `raw.hasRawExtension`: the single list of known RAW extensions.
+- `zig build corpus -Dcorpus=PATH [-Dcorpus-limit=N]`: runs the reading code on every RAW
+  file under PATH with a leak-checking allocator, with a per-format report.
+- `zig build memcheck`: the executables under valgrind, with expected exit codes and stderr.
+- `zig build bench`: benchmark harness with per-machine baselines in `bench/baselines/`,
+  median of up to 31 runs, fails on regressions over 5 %; first cases: memory-bandwidth
+  calibration and a 20 MP RGBA f32 per-pixel kernel.
+
+### Changed
+- `cli.run` takes an allocator.
+- Architecture §12: gate commands updated to Zig 0.17 optimize modes (`-Doptimize=safe`);
+  fuzzing requires the LLVM backend.
+
 ## [0.0.1] - 2026-11-21
 
 ### Added

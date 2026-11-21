@@ -1,0 +1,1 @@
+.{ .results = .{ .{ .name = "calibration.copy_64mib", .median_ns = 7224431 }, .{ .name = "kernel.scale_rgba_f32_20mp", .median_ns = 22351737 } } }

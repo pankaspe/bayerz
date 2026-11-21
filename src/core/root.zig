@@ -4,6 +4,12 @@
 const std = @import("std");
 const build_options = @import("build_options");
 
+/// Test helpers for parsers and encoders. Reference only from tests.
+pub const testing = @import("testing.zig");
+
+/// Leak-checking process allocator for executables.
+pub const ProcessAllocator = @import("ProcessAllocator.zig");
+
 /// Bayerz version, as declared in build.zig.zon.
 pub const version: []const u8 = build_options.version;
 
@@ -17,4 +23,8 @@ test "version is a valid semantic version" {
         semantic_version.minor,
         semantic_version.patch,
     }));
+}
+
+test {
+    std.testing.refAllDecls(@This());
 }

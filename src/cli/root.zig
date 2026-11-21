@@ -9,6 +9,7 @@ pub const ExitCode = enum(u8) {
     ok = 0,
     /// The command line could not be understood.
     usage = 2,
+    // 70 is reserved: a Debug build that leaked memory (core.ProcessAllocator.exit_code_leak).
 };
 
 const usage_text =
@@ -20,7 +21,8 @@ const usage_text =
 
 /// Runs the CLI with `args` (without the program name). Normal output goes to `out`,
 /// diagnostics to `err`. Returns the exit code; only write failures are errors.
-pub fn run(args: []const []const u8, out: *std.Io.Writer, err: *std.Io.Writer) std.Io.Writer.Error!ExitCode {
+pub fn run(gpa: std.mem.Allocator, args: []const []const u8, out: *std.Io.Writer, err: *std.Io.Writer) std.Io.Writer.Error!ExitCode {
+    _ = gpa; // used by the commands added from roadmap 0.1.3 on
     if (args.len == 0) {
         try out.writeAll(usage_text);
         return .ok;
@@ -44,7 +46,7 @@ fn expectRun(args: []const []const u8, code: ExitCode, out_expected: []const u8,
     var err_buf: [1024]u8 = undefined;
     var out: std.Io.Writer = .fixed(&out_buf);
     var err: std.Io.Writer = .fixed(&err_buf);
-    try std.testing.expectEqual(code, try run(args, &out, &err));
+    try std.testing.expectEqual(code, try run(std.testing.allocator, args, &out, &err));
     try std.testing.expectEqualStrings(out_expected, out.buffered());
     try std.testing.expect(std.mem.indexOf(u8, err.buffered(), err_contains) != null);
 }

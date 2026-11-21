@@ -1,7 +1,29 @@
-//! bz_raw: reading RAW files (design_doc/architecture.md §5). Empty until roadmap step 0.1.1.
+//! bz_raw: reading RAW files (design_doc/architecture.md §5).
 
 const std = @import("std");
 
-test {
-    std.testing.refAllDecls(@This());
+/// File extensions of the RAW formats Bayerz knows about, lowercase, without the dot.
+/// Single source for every tool that has to recognise a RAW file by name.
+pub const file_extensions = [_][]const u8{
+    "orf", "ori", "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "raf",
+    "rw2", "raw", "pef", "srw", "3fr", "iiq", "x3f", "erf", "mrw", "kdc", "rwl",
+};
+
+/// Whether `path` ends in one of `file_extensions`, ignoring case.
+pub fn hasRawExtension(path: []const u8) bool {
+    const ext = std.Io.Dir.path.extension(path);
+    if (ext.len < 2) return false;
+    for (file_extensions) |known| {
+        if (std.ascii.eqlIgnoreCase(ext[1..], known)) return true;
+    }
+    return false;
+}
+
+test hasRawExtension {
+    try std.testing.expect(hasRawExtension("/photos/_8310007.ORF"));
+    try std.testing.expect(hasRawExtension("a.b/IMG.dng"));
+    try std.testing.expect(!hasRawExtension("_8310007.ORF.xmp"));
+    try std.testing.expect(!hasRawExtension("photo.jpg"));
+    try std.testing.expect(!hasRawExtension("orf"));
+    try std.testing.expect(!hasRawExtension(""));
 }
