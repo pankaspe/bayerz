@@ -6,8 +6,28 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-11-21
+
+### Added
+- `bayerz dump FILE -o OUT`: the sensor's samples as recorded, whole sensor, as a 16-bit PGM
+  (PPM for linear raw); full scale is the smallest 2^k - 1 holding every sample. `--preview`:
+  the largest embedded JPEG, byte for byte. The output is written to a temporary file that
+  replaces OUT once complete, so a failure leaves nothing behind; OUT may not be the input.
+  OM-1: 0.2 s for 20 MP, samples identical to LibRaw's.
+- `raw.previews`: the embedded JPEGs of a file, largest first: JPEGInterchangeFormat pairs
+  and single JPEG strips in any IFD (CR2, NEF, ARW, SRW, DNG previews), the Olympus maker
+  note's preview. Each must be a baseline or progressive JPEG (lossless JPEG is sensor data,
+  as in CR2), measured from its frame header; only those few bytes are read. On the author's
+  archive the largest one of every such file is byte for byte exiftool's.
+- `bz_codec`, the encoders module: `pnm` (16-bit PGM and PPM).
+- `bayerz info` lists every embedded preview (text) or `previews` (JSON); replaces the
+  Olympus-only `preview_jpeg`.
+- Corpus gate: every ORF must have a preview; previews found on demand must match.
+- Memcheck runs `dump` (sensor, preview, refused input) on synthetic files.
+
 ### Changed
 - `src/raw`: test files moved to `src/raw/tests/`; each module still pulls its tests in.
+- CLI tests share their helpers in `src/cli/testing.zig`.
 
 ## [0.1.7] - 2026-11-21
 

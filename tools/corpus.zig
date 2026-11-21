@@ -7,7 +7,8 @@
 //! Exit code: 0 all good, 1 a leak or an unexpected failure, 2 usage error.
 //!
 //! A TIFF-like file must yield a valid IFD; its whole tree (maker note included) is walked
-//! and every entry read; an ORF must have a complete Olympus maker note and load with its
+//! and every entry read; an ORF must have a complete Olympus maker note, an embedded JPEG
+//! preview, and load with its
 //! pattern, levels, image area and white balance; a DNG must load, or be a layout reported
 //! as not supported yet.
 //! Every TIFF-like file is read a second time on demand (`raw.PagedFile`): the metadata and
@@ -36,6 +37,8 @@ const Stats = struct {
     decoded: u32 = 0,
     /// Decoded files with a colour calibration (from the file or the camera database).
     colour: u32 = 0,
+    /// Files with an embedded JPEG preview.
+    preview: u32 = 0,
 };
 
 /// What `checkFile` found in one file.
@@ -49,6 +52,8 @@ const Check = struct {
     sensor: ?struct { width: u32, height: u32, fingerprint: u64 } = null,
     /// Time to decode the sensor data, from bytes in memory.
     decode_ns: u64 = 0,
+    /// The largest embedded JPEG's size, when there is one.
+    preview: ?[2]u16 = null,
     /// Where the colour calibrations came from.
     color: raw.SensorImage.Color.Source = .none,
     /// A layout Bayerz does not decode yet (reason in `diag`).
@@ -83,6 +88,8 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
             s.black_levels != null and s.color_matrix != null and s.crop != null and s.preview != null;
     }
     if (olympus_file and !check.olympus) return error.OlympusMakerNoteIncomplete;
+    if (raw.previews.find(m).largest()) |p| check.preview = .{ p.width, p.height };
+    if (olympus_file and check.preview == null) return error.OrfWithoutPreview;
     const t0 = std.Io.Timestamp.now(io, .awake);
     const is_dng = m.ifd0.find(raw.Tiff.tag.dng_version) != null;
     if (!olympus_file and !is_dng) return check;
@@ -139,10 +146,11 @@ fn metadataText(gpa: std.mem.Allocator, m: raw.Metadata) ![]u8 {
     const e = m.exif;
     const s: raw.olympus.Summary = if (m.olympus_note) |n| n.summary() else .{};
     return std.fmt.allocPrint(gpa, "{any}", .{.{
-        e.make,        e.model,         e.software,     e.date_time_original, e.exposure_time,
-        e.f_number,    e.iso,           e.focal_length, e.lens_model,         e.cfa_pattern,
-        e.orientation, s.serial_number, s.lens_model,   s.wb_rb_levels,       s.black_levels,
-        s.valid_bits,  s.color_matrix,  s.crop,         s.preview,            m.maker_note_problem != null,
+        e.make,                       e.model,         e.software,     e.date_time_original, e.exposure_time,
+        e.f_number,                   e.iso,           e.focal_length, e.lens_model,         e.cfa_pattern,
+        e.orientation,                s.serial_number, s.lens_model,   s.wb_rb_levels,       s.black_levels,
+        s.valid_bits,                 s.color_matrix,  s.crop,         s.preview,            m.maker_note_problem != null,
+        raw.previews.find(m).slice(),
     }});
 }
 
@@ -248,6 +256,7 @@ pub fn main(init: std.process.Init) !u8 {
             s.tiff += 1;
             s.ifds += check.walk.visited;
             if (check.olympus) s.olympus += 1;
+            if (check.preview != null) s.preview += 1;
             if (check.sensor) |sensor| {
                 s.decoded += 1;
                 if (check.color != .none) s.colour += 1;
@@ -264,10 +273,10 @@ pub fn main(init: std.process.Init) !u8 {
 
     const elapsed_ns: u64 = @intCast(start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
     var total: Stats = .{};
-    try out.writeAll("\nformat  files  failed   tiff   ifds  noted olympus decoded colour        MiB\n");
+    try out.writeAll("\nformat  files  failed   tiff   ifds  noted olympus decoded colour preview        MiB\n");
     for (raw.file_extensions, stats) |ext, s| {
         if (s.files == 0) continue;
-        try out.print("{s:<6} {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>6} {d:>10.1}\n", .{ ext, s.files, s.failed, s.tiff, s.ifds, s.noted, s.olympus, s.decoded, s.colour, mib(s.bytes) });
+        try out.print("{s:<6} {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>6} {d:>7} {d:>10.1}\n", .{ ext, s.files, s.failed, s.tiff, s.ifds, s.noted, s.olympus, s.decoded, s.colour, s.preview, mib(s.bytes) });
         total.files += s.files;
         total.failed += s.failed;
         total.bytes += s.bytes;
@@ -277,10 +286,11 @@ pub fn main(init: std.process.Init) !u8 {
         total.olympus += s.olympus;
         total.decoded += s.decoded;
         total.colour += s.colour;
+        total.preview += s.preview;
     }
     const seconds = @as(f64, @floatFromInt(elapsed_ns)) / std.time.ns_per_s;
-    try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>6} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
-        total.files, total.failed, total.tiff, total.ifds, total.noted, total.olympus, total.decoded, total.colour, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
+    try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>6} {d:>7} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
+        total.files, total.failed, total.tiff, total.ifds, total.noted, total.olympus, total.decoded, total.colour, total.preview, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
     });
 
     if (decode_times.items.len != 0) {

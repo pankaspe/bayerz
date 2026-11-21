@@ -173,7 +173,10 @@ fn summaryText(w: *Writer, file: []const u8, size: u64, m: raw.Metadata) Writer.
     if (s.black_levels) |b| try row(w, "Black levels", "{d} {d} {d} {d}", .{ b[0], b[1], b[2], b[3] });
     if (s.crop) |c| try row(w, "Image area", "{d} × {d} at ({d}, {d})", .{ c.width, c.height, c.left, c.top });
     if (s.color_matrix) |c| try row(w, "Colour matrix", "{d} {d} {d} / {d} {d} {d} / {d} {d} {d} (÷256)", .{ c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8] });
-    if (s.preview) |p| try row(w, "Preview", "JPEG, {d} bytes at 0x{x}", .{ p.length, p.offset });
+    const list = raw.previews.find(m);
+    for (list.slice(), 0..) |p, k| {
+        try row(w, if (k == 0) "Previews" else "", "JPEG {d} × {d}, {d} bytes at 0x{x}", .{ p.width, p.height, p.length, p.offset });
+    }
     if (m.maker_note_problem) |d| try row(w, "Warning", "maker note unreadable: {f}", .{d});
 }
 
@@ -286,9 +289,10 @@ fn summaryJson(out: *Writer, file: []const u8, size: u64, m: raw.Metadata) Write
         if (s.black_levels) |b| try field(&j, "black_levels", b);
         if (s.color_matrix) |c| try field(&j, "color_matrix_x256", c);
         if (s.crop) |c| try field(&j, "image_area", c);
-        if (s.preview) |p| try field(&j, "preview_jpeg", p);
         try j.endObject();
     }
+    const list = raw.previews.find(m);
+    if (list.len != 0) try field(&j, "previews", list.slice());
     if (m.maker_note_problem) |d| {
         try j.objectField("warnings");
         try j.beginArray();
@@ -677,55 +681,11 @@ fn writeValueJson(j: *std.json.Stringify, ifd: Tiff.Ifd, e: Tiff.Entry) Writer.E
 
 const testing = std.testing;
 
-/// The output of one `bayerz` run.
-const Run = struct {
-    code: cli.ExitCode,
-    out: std.Io.Writer.Allocating,
-    err: std.Io.Writer.Allocating,
-
-    fn deinit(r: *Run) void {
-        r.out.deinit();
-        r.err.deinit();
-    }
-};
-
-fn runCli(args: []const []const u8) !Run {
-    var r: Run = .{ .code = .ok, .out = .init(testing.allocator), .err = .init(testing.allocator) };
-    errdefer r.deinit();
-    r.code = try cli.run(testing.allocator, testing.io, args, &r.out.writer, &r.err.writer);
-    return r;
-}
-
-/// A temporary directory with `name` holding `bytes`; `path` is relative to the cwd.
-const Fixture = struct {
-    tmp: testing.TmpDir,
-    path_buf: [128]u8 = undefined,
-    path: []const u8 = "",
-
-    fn init(f: *Fixture, name: []const u8, bytes: []const u8) !void {
-        f.tmp = testing.tmpDir(.{});
-        errdefer f.tmp.cleanup();
-        try f.tmp.dir.writeFile(testing.io, .{ .sub_path = name, .data = bytes });
-        f.path = try std.fmt.bufPrint(&f.path_buf, ".zig-cache/tmp/{s}/{s}", .{ &f.tmp.sub_path, name });
-    }
-
-    fn deinit(f: *Fixture) void {
-        f.tmp.cleanup();
-    }
-};
-
-fn om1File(f: *Fixture) !void {
-    const bytes = try raw.testing.omSystemOrf(testing.allocator);
-    defer testing.allocator.free(bytes);
-    try f.init("om1.orf", bytes);
-}
-
-fn expectContains(haystack: []const u8, needle: []const u8) !void {
-    if (std.mem.indexOf(u8, haystack, needle) == null) {
-        std.debug.print("missing: \"{s}\"\nin:\n{s}\n", .{ needle, haystack });
-        return error.TestExpectedSubstring;
-    }
-}
+const cli_testing = @import("../testing.zig");
+const runCli = cli_testing.runCli;
+const Fixture = cli_testing.Fixture;
+const expectContains = cli_testing.expectContains;
+const om1File = cli_testing.om1File;
 
 test "info: the summary of an OM-1 file, as text" {
     var f: Fixture = .{ .tmp = undefined };
@@ -748,7 +708,7 @@ test "info: the summary of an OM-1 file, as text" {
     try expectContains(out, "Black levels   255 254 254 255\n");
     try expectContains(out, "Image area     5184 × 3888 at (12, 12)\n");
     try expectContains(out, "Colour matrix  380 -96 -28 / -40 344 -48 / 4 -64 316 (÷256)\n");
-    try expectContains(out, "Preview        JPEG, ");
+    try expectContains(out, "Previews       JPEG 3200 × 2400, ");
     try testing.expectEqualStrings("", r.err.written());
 }
 
@@ -772,6 +732,9 @@ test "info: the summary as JSON" {
     try testing.expectEqual(562, o.get("wb_rb_levels").?.array.items[0].integer);
     try testing.expectEqual(-96, o.get("color_matrix_x256").?.array.items[1].integer);
     try testing.expectEqual(5184, o.get("image_area").?.object.get("width").?.integer);
+    const preview = root.get("previews").?.array.items[0].object;
+    try testing.expectEqual(3200, preview.get("width").?.integer);
+    try testing.expectEqual(2400, preview.get("height").?.integer);
     try testing.expectEqual(null, root.get("warnings"));
     try testing.expectEqualStrings("", r.err.written());
 }

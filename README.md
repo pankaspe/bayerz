@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.1.7`. Now working on `0.1.8` (Phase 1: reading RAW files — dump & previews).**
+> **Status: pre-alpha. Latest release: `v0.1.8`. Now closing Phase 1 (reading RAW files) with an independent code review, then `0.2.0`.**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -53,12 +53,12 @@ a **z** for **Zig**.
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.7`.
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.8`.
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
 | | Bayerz today |
 |---|---|
-| Executable size (stripped) | **663 KiB** |
+| Executable size (stripped) | **799 KiB** |
 | Startup (`bayerz --version`) | **0.72 ms** |
 | 20 MP colour matrix + log encode, CPU, 16 threads | **63.9 ms** (7.4× over 1 thread) |
 | 20 MP per-pixel pass, CPU, 1 thread | **22.8 ms** (≈ 28 GB/s: RAM-bound) |
@@ -121,7 +121,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.1.7","zig":"0.17.1"}
+{"version":"0.1.8","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -143,17 +143,27 @@ Image area     5184 × 3888 at (12, 12)
 `bayerz info --structure` lists every IFD and entry of the file and of its maker note, with
 offsets and the anomalies found: a tool to look inside a RAW file.
 
+✅ **`bayerz dump`** writes what is inside a RAW file to a file you can open anywhere: the
+sensor's samples as a 16-bit PGM, untouched, or with `--preview` the largest JPEG the camera
+embedded, byte for byte. The output appears only once complete, and never over the RAW file.
+
+```console
+$ bayerz dump _8310007.ORF -o sensor.pgm
+sensor.pgm: PGM, 5220 × 3912, 1 channel, 16-bit, full scale 4095
+$ bayerz dump _8310007.ORF --preview -o preview.jpg
+preview.jpg: JPEG, 3200 × 2400, 1025512 bytes
+```
+
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.1.7
+## What's new in 0.1.8
 
-- **`bayerz info` reads only what it shows**: 64 KiB of a 17 MB OM-1 file, in **0.81 ms**
-  for the whole process, **11.8× faster than exiv2** (it took 17.2 ms before).
-- Files are read on demand, block by block, without mapping them into memory: a file
-  truncated while it is being read gives a clear error, never a crash.
-- Checked on all 1 057 TIFF-like files of the author's archive: metadata and IFD trees read
-  on demand are identical to reading the whole file.
+- **`bayerz dump`**: the raw sensor data as a 16-bit PGM (a 20 MP OM-1 file in **0.2 s**, every
+  sample identical to LibRaw's), or the embedded JPEG preview with `--preview`.
+- **Embedded previews found in any RAW file Bayerz can open**: on the author's archive, the
+  largest preview of every NEF, CR2, ARW, SRW, DNG and ORF is byte for byte the one exiftool
+  extracts. `bayerz info` lists them all, with their size.
 
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -162,7 +172,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.1.7 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.1.8 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

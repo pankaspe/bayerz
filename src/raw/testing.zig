@@ -234,7 +234,8 @@ pub const om1 = struct {
     pub const crop = [4]u32{ 12, 12, 5184, 3888 };
     /// EXIF CFAPattern, little-endian: 2 × 2, RGGB.
     pub const cfa_pattern = "\x02\x00\x02\x00\x00\x01\x01\x02";
-    pub const preview = "\xff\xd8 a JPEG preview \xff\xd9";
+    /// A JPEG's header, 3200 × 2400 baseline (the OM-1's preview size), and its end.
+    pub const preview = "\xff\xd8\xff\xc0\x00\x11\x08\x09\x60\x0c\x80\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01\xff\xd9";
 };
 
 /// A small ORF shaped like an OM-1 file: "IIRO" header, IFD0 with the camera fields, an EXIF

@@ -8,6 +8,7 @@ const manifest = @import("build.zig.zon");
 const EngineModules = struct {
     core: *std.Build.Module,
     raw: *std.Build.Module,
+    codec: *std.Build.Module,
     cli: *std.Build.Module,
 };
 
@@ -28,6 +29,12 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = optimize,
         .imports = &.{.{ .name = "bz_core", .module = core }},
     });
+    const codec = b.createModule(.{
+        .root_source_file = b.path("src/codec/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "bz_core", .module = core }},
+    });
     const cli = b.createModule(.{
         .root_source_file = b.path("src/cli/root.zig"),
         .target = target,
@@ -35,9 +42,10 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .imports = &.{
             .{ .name = "bz_core", .module = core },
             .{ .name = "bz_raw", .module = raw },
+            .{ .name = "bz_codec", .module = codec },
         },
     });
-    return .{ .core = core, .raw = raw, .cli = cli };
+    return .{ .core = core, .raw = raw, .codec = codec, .cli = cli };
 }
 
 pub fn build(b: *std.Build) void {
@@ -87,7 +95,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, cli, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.codec, cli, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -146,8 +154,11 @@ pub fn build(b: *std.Build) void {
     const MemcheckCase = struct {
         exe: *std.Build.Step.Compile,
         args: []const []const u8,
-        /// Append the synthetic ORF's path after `args`.
-        fixture: bool = false,
+        /// Append a synthetic ORF's path after `args`: the OM-1 one (metadata and preview) or a
+        /// small one with sensor data.
+        fixture: enum { none, om1, sensor } = .none,
+        /// Then "-o" and a path in the cache, named so.
+        output: ?[]const u8 = null,
         exit_code: u8 = 0,
         stderr_match: ?[]const u8 = null,
     };
@@ -161,19 +172,24 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "bz_raw", .module = raw }},
         }),
     });
-    const fixture = b.addRunArtifact(make_fixture).addOutputFileArg("om1.orf");
+    const make_fixtures = b.addRunArtifact(make_fixture);
+    const fixture = make_fixtures.addOutputFileArg("om1.orf");
+    const sensor_fixture = make_fixtures.addOutputFileArg("sensor.orf");
     const memcheck_cases = [_]MemcheckCase{
         .{ .exe = bayerz, .args = &.{"--version"} },
         .{ .exe = bayerz, .args = &.{"--help"} },
         .{ .exe = bayerz, .args = &.{ "--json", "help" } },
         .{ .exe = bayerz, .args = &.{ "version", "--json" } },
         .{ .exe = bayerz, .args = &.{"verison"}, .exit_code = 2, .stderr_match = "did you mean 'version'" },
-        .{ .exe = bayerz, .args = &.{"info"}, .fixture = true },
-        .{ .exe = bayerz, .args = &.{ "--json", "info" }, .fixture = true },
-        .{ .exe = bayerz, .args = &.{ "info", "--structure" }, .fixture = true },
-        .{ .exe = bayerz, .args = &.{ "--json", "info", "--structure" }, .fixture = true },
+        .{ .exe = bayerz, .args = &.{"info"}, .fixture = .om1 },
+        .{ .exe = bayerz, .args = &.{ "--json", "info" }, .fixture = .om1 },
+        .{ .exe = bayerz, .args = &.{ "info", "--structure" }, .fixture = .om1 },
+        .{ .exe = bayerz, .args = &.{ "--json", "info", "--structure" }, .fixture = .om1 },
         .{ .exe = bayerz, .args = &.{ "info", "build.zig" }, .exit_code = 4, .stderr_match = "not a format Bayerz reads yet" },
         .{ .exe = bayerz, .args = &.{ "info", "/nonexistent.orf" }, .exit_code = 1, .stderr_match = "no such file" },
+        .{ .exe = bayerz, .args = &.{"dump"}, .fixture = .sensor, .output = "sensor.pgm" },
+        .{ .exe = bayerz, .args = &.{ "--json", "dump", "--preview" }, .fixture = .om1, .output = "preview.jpg" },
+        .{ .exe = bayerz, .args = &.{"dump"}, .fixture = .om1, .output = "none.pgm", .exit_code = 4, .stderr_match = "not supported yet" },
         .{ .exe = decode, .args = &.{"--version"} },
     };
     for (memcheck_cases) |case| {
@@ -182,7 +198,15 @@ pub fn build(b: *std.Build) void {
         run.addArgs(&.{ "--quiet", "--leak-check=full", "--show-leak-kinds=all", "--errors-for-leak-kinds=all", "--error-exitcode=99" });
         run.addArtifactArg(case.exe);
         run.addArgs(case.args);
-        if (case.fixture) run.addFileArg(fixture);
+        switch (case.fixture) {
+            .none => {},
+            .om1 => run.addFileArg(fixture),
+            .sensor => run.addFileArg(sensor_fixture),
+        }
+        if (case.output) |name| {
+            run.addArg("-o");
+            _ = run.addOutputFileArg(name);
+        }
         run.expectExitCode(case.exit_code);
         if (case.stderr_match) |text| run.expectStdErrMatch(text);
         run.has_side_effects = true;

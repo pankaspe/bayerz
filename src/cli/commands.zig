@@ -21,6 +21,7 @@ pub const Command = struct {
 /// Every command, in help order.
 pub const list = [_]Command{
     @import("commands/info.zig").command,
+    @import("commands/dump.zig").command,
     @import("commands/help.zig").command,
     @import("commands/version.zig").command,
 };

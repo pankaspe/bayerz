@@ -26,6 +26,8 @@ pub const CameraDb = @import("CameraDb.zig");
 pub const loader = @import("load.zig");
 /// Reads a RAW file: see `loader.load`.
 pub const load = loader.load;
+/// Embedded JPEG thumbnails and previews.
+pub const previews = @import("previews.zig");
 /// Olympus ORF sensor data.
 pub const orf = @import("orf.zig");
 /// Lossless JPEG.
