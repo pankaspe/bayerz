@@ -3,28 +3,32 @@
 const std = @import("std");
 const manifest = @import("build.zig.zon");
 
-pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
+/// The library modules, built for one optimize mode. Called once for the main build and once
+/// more for tools that always run optimised (bench), so the graph is described only here.
+const EngineModules = struct {
+    core: *std.Build.Module,
+    raw: *std.Build.Module,
+    cli: *std.Build.Module,
+};
 
+fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) EngineModules {
     // The version is defined once, in build.zig.zon, and handed to the code from here.
     const build_options = b.addOptions();
     build_options.addOption([]const u8, "version", manifest.version);
-    const options_mod = build_options.createModule();
 
-    const core = b.addModule("bz_core", .{
+    const core = b.createModule(.{
         .root_source_file = b.path("src/core/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "build_options", .module = options_mod }},
+        .imports = &.{.{ .name = "build_options", .module = build_options.createModule() }},
     });
-    const raw = b.addModule("bz_raw", .{
+    const raw = b.createModule(.{
         .root_source_file = b.path("src/raw/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "bz_core", .module = core }},
     });
-    const cli = b.addModule("bz_cli", .{
+    const cli = b.createModule(.{
         .root_source_file = b.path("src/cli/root.zig"),
         .target = target,
         .optimize = optimize,
@@ -33,6 +37,17 @@ pub fn build(b: *std.Build) void {
             .{ .name = "bz_raw", .module = raw },
         },
     });
+    return .{ .core = core, .raw = raw, .cli = cli };
+}
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const mods = engineModules(b, target, optimize);
+    const core = mods.core;
+    const raw = mods.raw;
+    const cli = mods.cli;
 
     // bayerz: CLI and GUI. Linked against the system libc because GPU drivers need it (§2).
     const bayerz = b.addExecutable(.{
@@ -135,6 +150,7 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = .fast,
             .link_libc = true,
+            .imports = &.{.{ .name = "bz_core", .module = engineModules(b, target, .fast).core }},
         }),
     });
     const run_bench = b.addRunArtifact(bench_exe);

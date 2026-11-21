@@ -1,12 +1,18 @@
 //! Benchmark cases. Each case is a type with:
-//!   `name: []const u8`, `init(gpa) !Case`, `run(*Case) void`, `deinit(*Case, gpa) void`.
+//!   `name: []const u8`, `init(gpa, io) !Case`, `run(*Case) void`, `deinit(*Case, gpa) void`.
 //! `run` is the measured part and must keep its result observable (`doNotOptimizeAway`).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const core = @import("bz_core");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32 };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel };
+
+/// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
+const width = 5184;
+const height = 3888;
+const gain: core.Pixel = .{ 1.0001, 1.0001, 1.0001, 1.0 };
 
 /// Memory bandwidth calibration: tells a slower machine state apart from a code regression.
 pub const Copy64MiB = struct {
@@ -14,7 +20,8 @@ pub const Copy64MiB = struct {
     src: []u8,
     dst: []u8,
 
-    pub fn init(gpa: Allocator) !Copy64MiB {
+    pub fn init(gpa: Allocator, io: std.Io) !Copy64MiB {
+        _ = io;
         const src = try gpa.alloc(u8, 64 << 20);
         errdefer gpa.free(src);
         const dst = try gpa.alloc(u8, 64 << 20);
@@ -33,25 +40,58 @@ pub const Copy64MiB = struct {
     }
 };
 
-/// One RGBA f32 multiply per pixel over a 20 MP image, single thread: the floor every
-/// per-pixel CPU kernel is measured against.
-pub const ScaleRgbaF32 = struct {
-    pub const name = "kernel.scale_rgba_f32_20mp";
-    pixels: []@Vector(4, f32),
+/// A per-pixel kernel over a 20 MP image, on one thread or on every CPU through
+/// `core.parallel.forRange` (bands of rows). One generic, so every per-pixel case is
+/// measured the same way.
+fn PerPixel(comptime case_name: []const u8, comptime kernel: fn (core.Pixel) core.Pixel, comptime threaded: bool) type {
+    return struct {
+        const Self = @This();
+        pub const name = case_name;
+        image: core.Image,
+        io: std.Io,
 
-    pub fn init(gpa: Allocator) !ScaleRgbaF32 {
-        const pixels = try gpa.alloc(@Vector(4, f32), 5184 * 3888);
-        @memset(pixels, @splat(0.5));
-        return .{ .pixels = pixels };
-    }
+        pub fn init(gpa: Allocator, io: std.Io) !Self {
+            const image = try core.Image.init(gpa, width, height);
+            image.view().fill(.{ 0.18, 0.5, 0.9, 1.0 });
+            return .{ .image = image, .io = io };
+        }
 
-    pub fn run(c: *ScaleRgbaF32) void {
-        const gain: @Vector(4, f32) = .{ 1.0001, 1.0001, 1.0001, 1.0 };
-        for (c.pixels) |*p| p.* *= gain;
-        std.mem.doNotOptimizeAway(c.pixels.ptr);
-    }
+        fn band(image: *const core.Image, begin: usize, end: usize) void {
+            for (begin..end) |y| {
+                for (image.row(@intCast(y))) |*p| p.* = kernel(p.*);
+            }
+        }
 
-    pub fn deinit(c: *ScaleRgbaF32, gpa: Allocator) void {
-        gpa.free(c.pixels);
-    }
-};
+        pub fn run(c: *Self) void {
+            if (threaded) {
+                core.parallel.forRange(c.io, height, core.parallel.suggestGrain(height, 16), &c.image, band) catch unreachable;
+            } else {
+                band(&c.image, 0, height);
+            }
+            std.mem.doNotOptimizeAway(c.image.pixels.ptr);
+        }
+
+        pub fn deinit(c: *Self, gpa: Allocator) void {
+            c.image.deinit(gpa);
+        }
+    };
+}
+
+/// One multiply per pixel: bound by memory bandwidth, not by arithmetic.
+fn scale(p: core.Pixel) core.Pixel {
+    return p * gain;
+}
+
+/// A 3×3 colour matrix followed by a log2 encoding per channel, roughly the arithmetic of an
+/// input-colour + AgX-style stage: bound by arithmetic, the shape most real modules have.
+fn matrixLog(p: core.Pixel) core.Pixel {
+    const m = [3]core.Pixel{ .{ 0.6, 0.3, 0.1, 0 }, .{ 0.2, 0.7, 0.1, 0 }, .{ 0.1, 0.1, 0.8, 0 } };
+    const rgb: core.Pixel = .{ core.simd.dot3(m[0], p), core.simd.dot3(m[1], p), core.simd.dot3(m[2], p), 1 };
+    const encoded = @log2(@max(rgb, core.simd.splat(1e-6))) * core.simd.splat(1.0 / 16.0) + core.simd.splat(0.75);
+    return core.simd.withAlpha(core.simd.clamp(encoded, 0, 1), p[3]);
+}
+
+pub const ScaleRgbaF32 = PerPixel("kernel.scale_rgba_f32_20mp", scale, false);
+pub const ScaleRgbaF32Parallel = PerPixel("kernel.scale_rgba_f32_20mp_mt", scale, true);
+pub const MatrixLog = PerPixel("kernel.matrix_log_20mp", matrixLog, false);
+pub const MatrixLogParallel = PerPixel("kernel.matrix_log_20mp_mt", matrixLog, true);

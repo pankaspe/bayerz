@@ -6,11 +6,28 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-11-21
+
 ### Added
+- `core.Image`: owned RGBA f32 image, 64-byte aligned, size checked against `core.limits`;
+  `Image.View` for non-owning, bounds-checked windows (`subView`, `fill`, `copyFrom`).
+- `core.Rect` (overflow-free geometry: `intersect`, `contains`, `area`) and `core.Roi`
+  (region + scale, `fit`, `validate`).
+- `core.Diagnostic`: allocation-free error details (reason, offset, value, expected) with a
+  one-line text form and JSON output.
+- `core.limits`: the single source of size limits (65 535 px per side, 200 MP).
+- `core.simd`: `Pixel` (`@Vector(4, f32)`), `splat`, `dot3`, `clamp`, `lerp`, `withAlpha`.
+- `core.parallel.forRange` / `suggestGrain`: data parallelism on `std.Io` tasks (no thread
+  pool of our own).
+- Benchmarks: per-pixel cases generated from one generic; new multi-threaded and
+  arithmetic-bound (`matrix_log`) cases.
 - `design_doc/benchmarks.md`: benchmark rules, reference machine, history from 0.0.2,
   plan for comparisons with darktable, LightCraft, RawTherapee, ansel and RapidRAW.
 
 ### Changed
+- `build.zig`: the library module graph is described once (`engineModules`) and instantiated
+  per optimize mode; `bench` links `bz_core` built with `-Doptimize=fast`.
+- Architecture §7: CPU stages are memory-bound; fuse cheap operations and process tiles.
 - Roadmap: `info --structure` (0.1.3); canonical sidecar serialisation, snapshots/variants,
   `compare`, and `bayerz mcp` before 1.0 (phase 5); new phase 6 "Distribution" (signed
   releases, `bayerz update`, `install.sh`, build from source); later phases renumbered;

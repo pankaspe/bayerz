@@ -37,16 +37,28 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 
 ## History (reference machine)
 
-### Micro-benchmarks — single thread, CPU
+### Micro-benchmarks — CPU
 
-| Case | What it measures | 0.0.2 |
-|---|---|---|
-| `calibration.copy_64mib` | memory bandwidth (memcpy 64 MiB) | 7.22 ms (≈ 8.7 GiB/s) |
-| `kernel.scale_rgba_f32_20mp` | one RGBA f32 multiply per pixel, 20 MP, 1 thread | 22.35 ms (≈ 900 Mpx/s) |
+20 MP = 5184 × 3888 (OM-1 sensor), RGBA f32. "mt" = all 16 threads via `core.parallel.forRange`.
 
-The second case is the floor for any per-pixel CPU kernel: it is bound by memory bandwidth
-(20 MP × 16 B read + write ≈ 640 MB). The GPU backend (phase 4) and multi-threading (0.0.3)
-are measured against it.
+| Case | What it measures | 0.0.2 | 0.0.3 |
+|---|---|---|---|
+| `calibration.copy_64mib` | memory bandwidth (memcpy 64 MiB) | 7.22 ms | 6.94 ms |
+| `kernel.scale_rgba_f32_20mp` | 1 multiply per pixel, 1 thread | 22.35 ms | 22.77 ms |
+| `kernel.scale_rgba_f32_20mp_mt` | same, all threads | — | 27.29 ms |
+| `kernel.matrix_log_20mp` | 3×3 matrix + log2 per pixel, 1 thread | — | 475.8 ms |
+| `kernel.matrix_log_20mp_mt` | same, all threads | — | 63.9 ms (7.4×) |
+
+What these numbers say (0.0.3):
+
+- **A trivial per-pixel kernel is bound by memory, not arithmetic.** One thread already moves
+  ≈ 28 GB/s (640 MB read + written in 22.8 ms), close to what dual-channel DDR4 sustains in
+  practice. More threads only contend for the same bandwidth (27.3 ms, slower). Consequence for
+  the pipeline: fuse cheap operations into one pass and work on cache-sized tiles (see
+  architecture §7); and the GPU (≈ 280 GB/s on the RX 6650 XT) is where such stages belong.
+- **A kernel with real arithmetic scales with threads**: 7.4× on 8 cores / 16 threads.
+- **`@log2` on vectors is scalarised** (a libm call per lane): ≈ 24 ns per pixel on one thread.
+  A vectorised polynomial log2/exp2 in `core.simd` is needed before AgX (0.3.5).
 
 ### Executables
 

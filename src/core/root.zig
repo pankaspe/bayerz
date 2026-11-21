@@ -4,11 +4,20 @@
 const std = @import("std");
 const build_options = @import("build_options");
 
-/// Test helpers for parsers and encoders. Reference only from tests.
-pub const testing = @import("testing.zig");
+pub const Image = @import("Image.zig");
+pub const Rect = @import("Rect.zig");
+pub const Roi = @import("Roi.zig");
+pub const Diagnostic = @import("Diagnostic.zig");
+pub const limits = @import("limits.zig");
+pub const simd = @import("simd.zig");
+pub const Pixel = simd.Pixel;
+pub const parallel = @import("parallel.zig");
 
 /// Leak-checking process allocator for executables.
 pub const ProcessAllocator = @import("ProcessAllocator.zig");
+
+/// Test helpers for parsers and encoders. Reference only from tests.
+pub const testing = @import("testing.zig");
 
 /// Bayerz version, as declared in build.zig.zon.
 pub const version: []const u8 = build_options.version;

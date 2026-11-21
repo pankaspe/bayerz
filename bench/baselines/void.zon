@@ -1,1 +1,7 @@
-.{ .results = .{ .{ .name = "calibration.copy_64mib", .median_ns = 7224431 }, .{ .name = "kernel.scale_rgba_f32_20mp", .median_ns = 22351737 } } }
+.{ .results = .{
+    .{ .name = "calibration.copy_64mib", .median_ns = 6941309 },
+    .{ .name = "kernel.scale_rgba_f32_20mp", .median_ns = 22770303 },
+    .{ .name = "kernel.scale_rgba_f32_20mp_mt", .median_ns = 27285305 },
+    .{ .name = "kernel.matrix_log_20mp", .median_ns = 475838939 },
+    .{ .name = "kernel.matrix_log_20mp_mt", .median_ns = 63897720 },
+} }

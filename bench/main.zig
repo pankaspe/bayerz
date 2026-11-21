@@ -95,7 +95,7 @@ pub fn main(init: std.process.Init) !u8 {
 }
 
 fn measure(comptime Case: type, io: std.Io, gpa: std.mem.Allocator) !u64 {
-    var c = try Case.init(gpa);
+    var c = try Case.init(gpa, io);
     defer c.deinit(gpa);
     for (0..warmup_runs) |_| c.run();
 
