@@ -315,3 +315,118 @@ pub fn olympusNote(gpa: Allocator, comptime endian: Endian, style: enum { om_sys
     b.setField(main, 3, processing);
     return b.finish();
 }
+
+/// Olympus-compresses `pixels` (12-bit, `width * height`), 7-byte header included: the
+/// inverse of `orf.decompress`, written separately from it so that a shared mistake cannot
+/// hide. Fails with `error.Unencodable` on samples the format cannot express. Owned by the
+/// caller.
+pub fn olympusCompress(gpa: Allocator, pixels: []const u16, width: u32, height: u32) (Allocator.Error || error{Unencodable})![]u8 {
+    var w: BitWriter = .{ .gpa = gpa };
+    errdefer w.out.deinit(gpa);
+    try w.out.appendNTimes(gpa, 0, 7);
+    for (0..height) |y| {
+        var magnitude: [2]i64 = .{ 0, 0 };
+        var average: [2]i64 = .{ 0, 0 };
+        var run: [2]i64 = .{ 0, 0 };
+        for (0..width) |x| {
+            const p = x & 1;
+            const i: u6 = if (run[p] < 3) 2 else 0;
+            var nbits: u6 = 2 + i;
+            while (nbits + i < 16 and (@as(u64, @as(u16, @truncate(@as(u64, @bitCast(magnitude[p]))))) >> @intCast(nbits + i)) != 0) nbits += 1;
+
+            const at = y * width + x;
+            const pred: i64 = if (y < 2 and x < 2) 0 else if (y < 2) pixels[at - 2] else if (x < 2) pixels[at - 2 * width] else blk: {
+                const west: i64 = pixels[at - 2];
+                const north: i64 = pixels[at - 2 * width];
+                const nw: i64 = pixels[at - 2 * width - 2];
+                const between = (west < nw and nw < north) or (north < nw and nw < west);
+                if (between) break :blk if (@abs(west - nw) > 32 or @abs(north - nw) > 32) west + north - nw else (west + north) >> 1;
+                break :blk if (@abs(west - nw) > @abs(north - nw)) west else north;
+            };
+            const v = @as(i64, pixels[at]) - pred;
+            const low: u64 = @intCast(v & 3);
+            const d = v >> 2;
+            const t = d - average[p];
+            const negative = t < 0;
+            const mag: i64 = if (negative) -t - 1 else t;
+            const high: u64 = @intCast(mag >> @intCast(nbits));
+            try w.put(@as(u64, if (negative) 4 else 0) | low, 3);
+            if (high < 12) {
+                try w.put(1, @intCast(high + 1));
+            } else {
+                if ((high << 1) >> @intCast(16 - nbits) != 0) return error.Unencodable;
+                try w.put(0, 12);
+                try w.put(high << 1, @intCast(16 - nbits));
+            }
+            try w.put(@intCast(mag & ((@as(i64, 1) << @intCast(nbits)) - 1)), @intCast(nbits));
+            magnitude[p] = mag;
+            const diff = (if (negative) ~mag else mag) + average[p];
+            average[p] = (diff * 3 + average[p]) >> 5;
+            run[p] = if (mag > 16) 0 else run[p] + 1;
+        }
+    }
+    try w.flush();
+    return w.out.toOwnedSlice(gpa);
+}
+
+/// MSB-first bit writer for the test encoders.
+const BitWriter = struct {
+    gpa: Allocator,
+    out: std.ArrayList(u8) = .empty,
+    acc: u64 = 0,
+    n: u6 = 0,
+
+    fn put(w: *BitWriter, value: u64, bits: u6) Allocator.Error!void {
+        for (0..bits) |k| {
+            const bit = (value >> @intCast(bits - 1 - k)) & 1;
+            w.acc = (w.acc << 1) | bit;
+            w.n += 1;
+            if (w.n == 8) {
+                try w.out.append(w.gpa, @truncate(w.acc));
+                w.acc = 0;
+                w.n = 0;
+            }
+        }
+    }
+
+    fn flush(w: *BitWriter) Allocator.Error!void {
+        if (w.n > 0) try w.put(0, 8 - w.n);
+    }
+};
+
+/// A small ORF with Olympus-compressed sensor data: `omSystemOrf`'s metadata layout with
+/// the given sensor size and samples in one strip. Owned by the caller.
+pub fn compressedOrf(gpa: Allocator, pixels: []const u16, width: u32, height: u32) (Allocator.Error || error{Unencodable})![]u8 {
+    const stream = try olympusCompress(gpa, pixels, width, height);
+    defer gpa.free(stream);
+    var b: TiffBuilder = try .initMagic(gpa, .little, "IIRO");
+    defer b.deinit();
+    const strip = try b.blob(stream);
+    const ifd0 = try b.ifd(&.{
+        .{ .tag = 0x0100, .value = .{ .longs = &.{width} } },
+        .{ .tag = 0x0101, .value = .{ .longs = &.{height} } },
+        .{ .tag = 0x0102, .value = .{ .shorts = &.{16} } },
+        .{ .tag = 0x0103, .value = .{ .shorts = &.{1} } },
+        .{ .tag = 0x010F, .value = .{ .ascii = om1.make ++ "\x00" } },
+        .{ .tag = 0x0110, .value = .{ .ascii = om1.model ++ "\x00" } },
+        .{ .tag = 0x0111, .value = .{ .longs = &.{@intCast(strip)} } },
+        .{ .tag = 0x0117, .value = .{ .longs = &.{@intCast(stream.len)} } },
+    });
+    b.setFirstIfd(ifd0);
+    return b.finish();
+}
+
+/// Plausible sensor samples: a smooth gradient with a fixed pseudo-random grain, 12-bit.
+/// Owned by the caller.
+pub fn sensorPattern(gpa: Allocator, width: u32, height: u32, seed: u64) Allocator.Error![]u16 {
+    const px = try gpa.alloc(u16, @as(usize, width) * height);
+    var prng: std.Random.DefaultPrng = .init(seed);
+    const random = prng.random();
+    for (px, 0..) |*p, k| {
+        const x = k % width;
+        const y = k / width;
+        const base = 256 + (x * 7 + y * 3) % 3000 + (x & 1) * 400;
+        p.* = @intCast(@min(4095, base + random.uintLessThan(u32, 64)));
+    }
+    return px;
+}

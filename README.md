@@ -15,7 +15,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.1.3`. Now working on `0.1.4` (Phase 1: reading RAW files — the OM-1 ORF decoder).**
+> **Status: pre-alpha. Latest release: `v0.1.4`. Now working on `0.1.5` (Phase 1: reading RAW files — the DNG decoder).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -52,7 +52,7 @@ what this program does. The **z** is for **Zig**, the language every line of it 
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.3`.
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.4`.
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
 | | Bayerz today |
@@ -65,6 +65,7 @@ Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 | 20 M lossless-JPEG Huffman differences | **96.2 ms** |
 | TIFF container: open + read a whole IFD tree (118 entries) | **2.4 µs** |
 | OM-1 metadata: EXIF + maker note, parsed | **0.9 µs** |
+| OM-1 sensor data (20 MP, Olympus compressed), decoded, one core | **148 ms** (LibRaw: 370 ms) |
 | `bayerz info` on a 17 MB OM-1 ORF, whole process | **17.2 ms** (exiv2: 9.5 ms; we still read the whole file) |
 | Third-party dependencies | **0** |
 
@@ -75,8 +76,9 @@ compared, same files and same machine, against **darktable**, **LightCraft**, **
 
 ## Made for your RAW files
 
-- 🔜 **OM System OM-1 (ORF) and DNG first** (`0.2.0`), decoded by our own code and validated
-  pixel by pixel. More cameras follow, one format at a time, each one tested on real files.
+- ✅ **OM System OM-1 (ORF)** decoded by our own code, identical pixel by pixel to LibRaw on
+  1 024 real files. 🔜 **DNG** next (`0.1.5`). More cameras follow, one format at a time,
+  each one tested on real files.
 - 🔜 **Scene-referred, linear float pipeline** in a wide gamut (linear Rec.2020), with **AgX**
   tone mapping (`0.4.0`).
 - 🔜 **The modules photographers actually use** (`0.8.0`): highlight reconstruction, colour
@@ -112,7 +114,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.1.3","zig":"0.17.1"}
+{"version":"0.1.4","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -137,15 +139,14 @@ offsets and the anomalies found: a tool to look inside a RAW file.
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.1.3
+## What's new in 0.1.4
 
-- **`bayerz info`**: camera, lens, exposure, as-shot white balance, black levels, colour
-  matrix and image area of OM System / Olympus files, read from EXIF and the maker note.
-  `--structure` shows the whole IFD tree. Text and JSON.
-- **Checked against exiftool** on the author's archive: **27 049 values on 1 057 RAW files,
-  all identical**. (Not read yet: what a Panasonic RW2 keeps only in its embedded JPEG.)
-- Text from a file is shown as plain UTF-8 without control characters: a crafted RAW file
-  cannot send escape sequences to your terminal.
+- **OM-1 RAW files decoded by our own code**: the Olympus compressed sensor data, 20 MP in
+  **148 ms** on one core, **2.5× faster than LibRaw** (370 ms) on the same machine.
+- **Pixel-exact**: every sample of all **1 024 OM-1 files** of the author's archive is
+  identical to LibRaw's decode.
+- A small crafted file cannot make it reserve memory for a huge image: the size is checked
+  against limits and against the data actually there first. Fuzzed with a million inputs.
 
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -154,7 +155,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.1.3 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.1.4 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

@@ -8,7 +8,7 @@ const core = @import("bz_core");
 const raw = @import("bz_raw");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -277,5 +277,34 @@ pub const Om1Metadata = struct {
 
     pub fn deinit(c: *Om1Metadata, gpa: Allocator) void {
         gpa.free(c.file);
+    }
+};
+
+/// Decompresses 20 MP of Olympus-compressed sensor data (the OM-1's 5220 × 3912, a smooth
+/// pattern with grain): the decode step of every ORF.
+pub const OrfDecompress = struct {
+    pub const name = "raw.orf_decompress_20mp";
+    const w = 5220;
+    const h = 3912;
+    stream: []u8,
+    out: []u16,
+
+    pub fn init(gpa: Allocator, io: std.Io) !OrfDecompress {
+        _ = io;
+        const px = try raw.testing.sensorPattern(gpa, w, h, 1);
+        defer gpa.free(px);
+        const stream = try raw.testing.olympusCompress(gpa, px, w, h);
+        errdefer gpa.free(stream);
+        return .{ .stream = stream, .out = try gpa.alloc(u16, w * h) };
+    }
+
+    pub fn run(c: *OrfDecompress) void {
+        raw.orf.decompress(c.stream[7..], w, h, c.out) catch unreachable;
+        std.mem.doNotOptimizeAway(c.out.ptr);
+    }
+
+    pub fn deinit(c: *OrfDecompress, gpa: Allocator) void {
+        gpa.free(c.stream);
+        gpa.free(c.out);
     }
 };

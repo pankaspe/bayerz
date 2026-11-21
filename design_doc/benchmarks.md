@@ -51,12 +51,13 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 
 #### RAW decoding primitives (from 0.1.1)
 
-| Case | What it measures | 0.1.1 | 0.1.2 | 0.1.3 |
-|---|---|---|---|---|
-| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms | 15.2 ms |
-| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms | 96.2 ms |
-| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) | 24.2 ms |
-| `raw.om1_metadata_10k` | 10 000 × container + EXIF + Olympus maker note + its summary, OM-1-shaped ORF | — | — | 9.08 ms (0.91 µs per file) |
+| Case | What it measures | 0.1.1 | 0.1.2 | 0.1.3 | 0.1.4 |
+|---|---|---|---|---|---|
+| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms | 15.2 ms | 15.2 ms |
+| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms | 96.2 ms | 96.6 ms |
+| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) | 24.2 ms | 24.2 ms |
+| `raw.om1_metadata_10k` | 10 000 × container + EXIF + Olympus maker note + its summary, OM-1-shaped ORF | — | — | 9.08 ms (0.91 µs per file) | 9.07 ms |
+| `raw.orf_decompress_20mp` | Olympus decompression of 20 MP (5220 × 3912, synthetic smooth pattern with grain) | — | — | — | 129.2 ms (6.3 ns per sample) |
 
 #### Corpus (from 0.1.2)
 
@@ -66,6 +67,27 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 |---|---|---|---|---|---|---|
 | 0.1.2 | 1063 (12 extensions) | 1057 | 3229 | 0 | 0 | 225.6 s, 86 MiB/s (mostly cold cache: read-bound) |
 | 0.1.3 | 1063 (12 extensions) | 1057 | 9377 (maker notes included) | 0 | 0 | 109.9 s, 176 MiB/s; all 1024 ORF/ORI with a complete Olympus maker note |
+| 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
+
+#### ORF decoding (from 0.1.4)
+
+OM-1 files of the author's archive, data already in memory, one thread. Bayerz from
+`zig build corpus` (median over the files); LibRaw 0.22.3 `libraw_unpack` (C, `zig cc -O2`),
+best of 15 on `_8310007.ORF`, file in the page cache.
+
+| Decoder | Time per 20 MP file | Notes |
+|---|---|---|
+| Bayerz 0.1.4, `-Doptimize=fast` | **148.5 ms** median, 143.1 ms fastest (61 files) | |
+| Bayerz 0.1.4, `-Doptimize=safe` | 161.2 ms median (1 024 files) | runtime safety checks cost ≈ 9 % here |
+| LibRaw 0.22.3 | 370.2 ms | includes reading 16 MB from the page cache (≈ 5 ms) |
+
+How the hot loop got there (synthetic benchmark): straightforward port 363 ms → one 32-bit
+window per sample, plain-bit count from `@clz`, borders out of the loop, column pairs: 215 ms
+→ prediction without branches: 129 ms. 32-bit arithmetic instead of 64: −1 %, not kept.
+The stream has no restart points, so one file decodes on one core; files decode in parallel.
+
+Pixel-exactness: every sample of all 1 024 OM-1 files identical to LibRaw's (FNV-1a 64 of the
+samples, `zig build corpus -Dcorpus-fingerprints=true` against a small C program on LibRaw).
 
 #### `bayerz info` (from 0.1.3)
 

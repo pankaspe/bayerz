@@ -113,6 +113,9 @@ pub fn build(b: *std.Build) void {
         if (corpus_limit) |limit| {
             run_corpus.addArgs(&.{ "--limit", b.fmt("{d}", .{limit}) });
         }
+        if (b.option(bool, "corpus-fingerprints", "Corpus step: print a fingerprint of each decoded sensor") orelse false) {
+            run_corpus.addArg("--fingerprints");
+        }
         run_corpus.has_side_effects = true;
         corpus_step.dependOn(&run_corpus.step);
     } else {

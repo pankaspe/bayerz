@@ -1,11 +1,13 @@
 //! Corpus runner: walks a directory of real RAW files and runs Bayerz's reading code on each,
 //! under a leak-checking allocator.
 //!
-//! Usage: corpus <dir> [--limit N]
+//! Usage: corpus <dir> [--limit N] [--fingerprints]
+//! `--fingerprints` prints, per decoded file, "path width height fnv1a64" of its samples, to
+//! compare with a reference decoder.
 //! Exit code: 0 all good, 1 a leak or an unexpected failure, 2 usage error.
 //!
 //! A TIFF-like file must yield a valid IFD; its whole tree (maker note included) is walked
-//! and every entry read; an ORF must have a complete Olympus maker note.
+//! and every entry read; an ORF must have a complete Olympus maker note and decode.
 //! Other containers (RAF, X3F, ...) are counted, not failed. Tree anomalies are notes: real
 //! cameras write them.
 
@@ -25,6 +27,8 @@ const Stats = struct {
     noted: u32 = 0,
     /// Files with an Olympus maker note read in full.
     olympus: u32 = 0,
+    /// Files whose sensor data was decoded.
+    decoded: u32 = 0,
 };
 
 /// What `checkFile` found in one file.
@@ -34,14 +38,17 @@ const Check = struct {
     walk: raw.Tiff.WalkResult = .{},
     /// An Olympus maker note with every value Bayerz uses.
     olympus: bool = false,
+    /// The decoded sensor's size and fingerprint, for the files Bayerz decodes.
+    sensor: ?struct { width: u32, height: u32, fingerprint: u64 } = null,
+    /// Time to decode the sensor data, from bytes in memory.
+    decode_ns: u64 = 0,
     /// The first anomaly, when there is one.
     diag: core.Diagnostic = .{ .reason = "" },
 };
 
 /// What the corpus checks on one file. An Olympus file (ORF) must have a maker note with
 /// every value Bayerz uses.
-fn checkFile(gpa: std.mem.Allocator, bytes: []const u8, olympus_file: bool) !Check {
-    _ = gpa;
+fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file: bool) !Check {
     if (bytes.len == 0) return error.EmptyFile;
     var check: Check = .{};
     const t = raw.Tiff.open(.init(bytes), .{ .raw_magics = true }, null) catch return check;
@@ -65,6 +72,13 @@ fn checkFile(gpa: std.mem.Allocator, bytes: []const u8, olympus_file: bool) !Che
             s.black_levels != null and s.color_matrix != null and s.crop != null and s.preview != null;
     }
     if (olympus_file and !check.olympus) return error.OlympusMakerNoteIncomplete;
+    if (olympus_file) {
+        const t0 = std.Io.Timestamp.now(io, .awake);
+        var image = try raw.orf.decode(gpa, m, null);
+        check.decode_ns = @intCast(t0.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
+        defer image.deinit(gpa);
+        check.sensor = .{ .width = image.width, .height = image.height, .fingerprint = image.fingerprint() };
+    }
     return check;
 }
 
@@ -97,11 +111,17 @@ pub fn main(init: std.process.Init) !u8 {
     const out = &out_file.interface;
     defer out.flush() catch {};
 
-    if (args.len != 2 and args.len != 4) return usage(out);
+    if (args.len < 2) return usage(out);
     var limit: u32 = std.math.maxInt(u32);
-    if (args.len == 4) {
-        if (!std.mem.eql(u8, args[2], "--limit")) return usage(out);
-        limit = std.fmt.parseInt(u32, args[3], 10) catch return usage(out);
+    var fingerprints = false;
+    var a: usize = 2;
+    while (a < args.len) : (a += 1) {
+        if (std.mem.eql(u8, args[a], "--fingerprints")) {
+            fingerprints = true;
+        } else if (std.mem.eql(u8, args[a], "--limit") and a + 1 < args.len) {
+            a += 1;
+            limit = std.fmt.parseInt(u32, args[a], 10) catch return usage(out);
+        } else return usage(out);
     }
 
     // The code under test always gets a leak-checking allocator, whatever the build mode.
@@ -115,6 +135,10 @@ pub fn main(init: std.process.Init) !u8 {
     defer dir.close(io);
     var walker = try dir.walk(init.gpa);
     defer walker.deinit();
+
+    const max_timed = 1 << 16;
+    var decode_times: std.ArrayList(u64) = .empty;
+    defer decode_times.deinit(init.gpa);
 
     var seen: u32 = 0;
     var unreadable_dirs: u32 = 0;
@@ -143,7 +167,7 @@ pub fn main(init: std.process.Init) !u8 {
         s.bytes += bytes.len;
 
         const olympus_file = std.ascii.eqlIgnoreCase(ext, "orf") or std.ascii.eqlIgnoreCase(ext, "ori");
-        const check = checkFile(gpa, bytes, olympus_file) catch |err| {
+        const check = checkFile(gpa, io, bytes, olympus_file) catch |err| {
             s.failed += 1;
             try out.print("FAIL check {s}: {t}\n", .{ entry.path, err });
             continue;
@@ -152,6 +176,11 @@ pub fn main(init: std.process.Init) !u8 {
             s.tiff += 1;
             s.ifds += check.walk.visited;
             if (check.olympus) s.olympus += 1;
+            if (check.sensor) |sensor| {
+                s.decoded += 1;
+                if (decode_times.items.len < max_timed) try decode_times.append(init.gpa, check.decode_ns);
+                if (fingerprints) try out.print("{s}/{s} {d} {d} {x:0>16}\n", .{ args[1], entry.path, sensor.width, sensor.height, sensor.fingerprint });
+            }
         }
         if (!check.walk.clean()) {
             s.noted += 1;
@@ -161,10 +190,10 @@ pub fn main(init: std.process.Init) !u8 {
 
     const elapsed_ns: u64 = @intCast(start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
     var total: Stats = .{};
-    try out.writeAll("\nformat  files  failed   tiff   ifds  noted olympus        MiB\n");
+    try out.writeAll("\nformat  files  failed   tiff   ifds  noted olympus decoded        MiB\n");
     for (raw.file_extensions, stats) |ext, s| {
         if (s.files == 0) continue;
-        try out.print("{s:<6} {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>10.1}\n", .{ ext, s.files, s.failed, s.tiff, s.ifds, s.noted, s.olympus, mib(s.bytes) });
+        try out.print("{s:<6} {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>10.1}\n", .{ ext, s.files, s.failed, s.tiff, s.ifds, s.noted, s.olympus, s.decoded, mib(s.bytes) });
         total.files += s.files;
         total.failed += s.failed;
         total.bytes += s.bytes;
@@ -172,12 +201,19 @@ pub fn main(init: std.process.Init) !u8 {
         total.ifds += s.ifds;
         total.noted += s.noted;
         total.olympus += s.olympus;
+        total.decoded += s.decoded;
     }
     const seconds = @as(f64, @floatFromInt(elapsed_ns)) / std.time.ns_per_s;
-    try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
-        total.files, total.failed, total.tiff, total.ifds, total.noted, total.olympus, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
+    try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
+        total.files, total.failed, total.tiff, total.ifds, total.noted, total.olympus, total.decoded, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
     });
 
+    if (decode_times.items.len != 0) {
+        std.mem.sort(u64, decode_times.items, {}, std.sort.asc(u64));
+        try out.print("sensor decode: median {d:.1} ms, fastest {d:.1} ms ({d} files, data in memory)\n", .{
+            ms(decode_times.items[decode_times.items.len / 2]), ms(decode_times.items[0]), decode_times.items.len,
+        });
+    }
     if (unreadable_dirs != 0) try out.print("unreadable directories: {d}\n", .{unreadable_dirs});
     const leaked = debug_allocator.deinit() == .leak;
     if (leaked) try out.writeAll("LEAK detected (details above)\n");
@@ -193,11 +229,15 @@ fn extensionIndex(ext: []const u8) usize {
     unreachable; // callers filter with raw.hasRawExtension
 }
 
+fn ms(ns: u64) f64 {
+    return @as(f64, @floatFromInt(ns)) / std.time.ns_per_ms;
+}
+
 fn mib(bytes: u64) f64 {
     return @as(f64, @floatFromInt(bytes)) / (1024 * 1024);
 }
 
 fn usage(out: *std.Io.Writer) !u8 {
-    try out.writeAll("Usage: corpus <dir> [--limit N]\n");
+    try out.writeAll("Usage: corpus <dir> [--limit N] [--fingerprints]\n");
     return 2;
 }

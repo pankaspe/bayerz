@@ -6,6 +6,23 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-11-21
+
+### Added
+- `raw.orf`: the Olympus compressed sensor data of the OM-1 (and the E-M series that share
+  the format), 12-bit, pixel-exact: all 1 024 OM-1 files of the author's archive decode to
+  exactly LibRaw 0.22.3's samples (FNV-1a fingerprint of every sample). 148 ms median per
+  20 MP file, LibRaw 370 ms on the same machine.
+- `raw.SensorImage`: the decoded samples (width, height, row access, fingerprint).
+- Before allocating, the decoder checks the size against the limits and the data against the
+  fewest bits a sample can take (6): a small file cannot ask for 200 MP.
+- `raw.testing.olympusCompress`: an Olympus encoder written apart from the decoder, for round
+  trips (smooth, random and extreme values, sizes from 1×1 to 131×7), truncations, garbage, fuzzing
+  and the benchmark; `compressedOrf`, `sensorPattern`.
+- Corpus gate: every ORF must decode; `-Dcorpus-fingerprints=true` prints each sensor's
+  fingerprint for comparison with a reference decoder; median decode time reported.
+- Benchmark `raw.orf_decompress_20mp`.
+
 ### Changed
 - Roadmap: new step 0.1.7 "On-demand reading" (`pread`, target: `bayerz info` faster than
   exiv2); dump and previews become 0.1.8. Colour math: fast approximations tested against
@@ -13,6 +30,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
   `compare`: result shape, ignore regions, benchmark against odiff. Batch export:
   interruptible, unfinished files listed. Phase 2: parsers keep runtime safety in release
   builds, as the architecture requires.
+- Roadmap 0.1.4: only the compressed layout is decoded, the only one the OM-1 writes;
+  uncompressed and packed ORF layouts wait for sample files (refused as unsupported).
 
 ## [0.1.3] - 2026-11-21
 

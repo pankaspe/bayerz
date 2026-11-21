@@ -16,6 +16,10 @@ pub const Exif = @import("Exif.zig");
 pub const olympus = @import("olympus.zig");
 /// Everything a file says about itself, without decoding pixels.
 pub const Metadata = @import("Metadata.zig");
+/// Sensor samples as recorded.
+pub const SensorImage = @import("SensorImage.zig");
+/// Olympus ORF sensor data.
+pub const orf = @import("orf.zig");
 /// Test helpers: synthetic files (tests and test tools only).
 pub const testing = @import("testing.zig");
 
