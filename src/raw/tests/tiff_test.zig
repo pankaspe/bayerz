@@ -595,3 +595,36 @@ test "prefix: the first bytes of an entry, only when all of it is in the file" {
     const short = try cut.ifd(cut.first_ifd, null);
     try testing.expectEqual(null, short.prefix(short.find(1).?, 6));
 }
+
+test "walk: hundreds of thousands of pointer attempts are counted, never overflow" {
+    // 200 IFDs, each with 6 pointer tags of 64 offsets to one shared IFD: 76 800 revisits,
+    // more than 16 bits hold.
+    const gpa = testing.allocator;
+    var b: Builder = try .init(gpa, .little, false);
+    defer b.deinit();
+    const shared = try b.ifd(&.{.{ .tag = 1, .value = .{ .shorts = &.{0} } }});
+    const back: [64]u64 = @splat(shared);
+    const pointer_tags = [_]u16{ 0xF000, 0xF001, 0xF002, 0xF003, 0xF004, 0xF005 };
+    var fields: [pointer_tags.len]Builder.Field = undefined;
+    for (&fields, pointer_tags) |*f, t| f.* = .{ .tag = t, .value = .{ .ifds = &back } };
+    var children: [200]u64 = undefined;
+    for (&children) |*c| c.* = try b.ifd(&fields);
+    // IFD0 points to the 200, 64 per tag.
+    var top: [4]Builder.Field = undefined;
+    for (&top, 0..) |*f, k| f.* = .{ .tag = pointer_tags[k], .value = .{ .ifds = children[k * 64 .. @min(children.len, (k + 1) * 64)] } };
+    b.setFirstIfd(try b.ifd(&top));
+    const file = try b.finish();
+    defer gpa.free(file);
+
+    const t = try Tiff.open(.init(file), .{}, null);
+    const Count = struct {
+        n: u32 = 0,
+        pub fn visit(c: *@This(), _: Tiff.Ifd, _: Tiff.Place) void {
+            c.n += 1;
+        }
+    };
+    var count: Count = .{};
+    const r = t.walk(&count, .{ .child_tags = &pointer_tags }, null);
+    try testing.expect(r.revisits + r.cut > std.math.maxInt(u16));
+    try testing.expectEqual(@as(u32, r.visited), count.n);
+}

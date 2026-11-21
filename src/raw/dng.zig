@@ -118,7 +118,8 @@ pub fn open(t: Tiff, diag: ?*Diagnostic) Error!Raw {
     const width = ifd.int(T.image_width) orelse 0;
     const height = ifd.int(T.image_length) orelse 0;
     if (width == 0 or height == 0 or width > limits.max_dimension or height > limits.max_dimension or width * height > limits.max_pixels) {
-        Diagnostic.set(diag, .{ .reason = "dng raw size out of limits", .offset = ifd.offset, .value = width * height });
+        // Values may be 64-bit (LONG8): the product only for the reason, saturated.
+        Diagnostic.set(diag, .{ .reason = "dng raw size out of limits", .offset = ifd.offset, .value = width *| height });
         return error.InvalidData;
     }
     const cfa = ifd.int(T.photometric) == photometric_cfa;
@@ -184,7 +185,8 @@ fn readCfa(ifd: Tiff.Ifd, diag: ?*Diagnostic) Error!SensorImage.Cfa {
     if (dims.len() != 2) return fail(error.InvalidData, diag, "dng cfa without its pattern size", ifd.offset);
     const h = dims.get(0);
     const w = dims.get(1);
-    if (w == 0 or h == 0 or w * h > SensorImage.Cfa.max_sites) return fail(error.InvalidData, diag, "dng cfa pattern size out of limits", ifd.offset);
+    const max = SensorImage.Cfa.max_sites;
+    if (w == 0 or h == 0 or w > max or h > max or w * h > max) return fail(error.InvalidData, diag, "dng cfa pattern size out of limits", ifd.offset);
     const pattern = ifd.ints(T.cfa_pattern, w * h) orelse return fail(error.InvalidData, diag, "dng cfa without its pattern", ifd.offset);
     if (pattern.len() != w * h) return fail(error.InvalidData, diag, "dng cfa pattern of the wrong size", ifd.offset);
     const planes = ifd.ints(T.cfa_plane_color, 8);
@@ -338,13 +340,21 @@ pub fn decode(gpa: Allocator, io: std.Io, raw: Raw, diag: ?*Diagnostic) Error!Se
     errdefer gpa.free(image.pixels);
 
     const chunks = raw.chunks.count();
-    const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), chunks, 1);
     // Lossless JPEG tiles decode into a scratch tile, one per range of chunks.
     const tile_samples: usize = if (raw.compression == .lossless_jpeg and raw.chunks.tiled)
         @as(usize, raw.chunks.width) * raw.chunks.height * raw.samples
     else
         0;
+    var grain = core.parallel.suggestGrain(core.parallel.cpuCount(), chunks, 1);
+    // Tiles may overhang the image, so a few large tiles could ask for several images' worth
+    // of scratch: fewer ranges then, so that all scratch together is at most the image (or
+    // one tile, itself no larger than the image rounded up to 16).
+    if (tile_samples != 0) {
+        const most_ranges = @max(1, samples / tile_samples);
+        grain = @max(grain, std.math.divCeil(usize, chunks, most_ranges) catch unreachable);
+    }
     const scratch = try gpa.alloc(u16, tile_samples * (std.math.divCeil(usize, chunks, grain) catch unreachable));
+    std.debug.assert(scratch.len <= @max(samples, tile_samples));
     defer gpa.free(scratch);
 
     const Job = struct {

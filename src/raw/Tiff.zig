@@ -238,12 +238,13 @@ pub const WalkOptions = struct {
 pub const WalkResult = struct {
     /// IFDs visited.
     visited: u16 = 0,
-    /// IFD offsets reached a second time (loops, or one IFD linked from two places).
-    revisits: u16 = 0,
+    /// IFD offsets reached a second time (loops, or one IFD linked from two places). Counted
+    /// per pointer followed, so many more than IFDs: saturating, like `invalid` and `cut`.
+    revisits: u32 = 0,
     /// Offsets that were not valid IFDs, and child tags that were not readable offsets.
-    invalid: u16 = 0,
+    invalid: u32 = 0,
     /// Chains or branches not followed because a limit was reached.
-    cut: u16 = 0,
+    cut: u32 = 0,
 
     /// Whether nothing unusual was found.
     pub fn clean(r: WalkResult) bool {
@@ -251,7 +252,7 @@ pub const WalkResult = struct {
     }
 
     fn anomalies(r: WalkResult) u32 {
-        return @as(u32, r.revisits) + r.invalid + r.cut;
+        return r.revisits +| r.invalid +| r.cut;
     }
 };
 
@@ -286,23 +287,23 @@ fn Walker(comptime Visitor: type) type {
             while (at != 0) : (n += 1) {
                 if (n == limits.max_ifd_chain) {
                     w.note(.{ .reason = "ifd chain over limit", .offset = at, .expected = limits.max_ifd_chain });
-                    w.result.cut += 1;
+                    w.result.cut +|= 1;
                     return;
                 }
                 if (w.result.visited == limits.max_ifd_tree) {
                     w.note(.{ .reason = "ifd tree over limit", .offset = at, .expected = limits.max_ifd_tree });
-                    w.result.cut += 1;
+                    w.result.cut +|= 1;
                     return;
                 }
                 if (std.mem.indexOfScalar(u64, w.seen[0..w.result.visited], at) != null) {
                     w.note(.{ .reason = "ifd reached twice", .offset = at });
-                    w.result.revisits += 1;
+                    w.result.revisits +|= 1;
                     return;
                 }
                 var d: Diagnostic = .{ .reason = "" };
                 const found = w.tiff.ifd(at, &d) catch {
                     w.note(d);
-                    w.result.invalid += 1;
+                    w.result.invalid +|= 1;
                     return;
                 };
                 w.seen[w.result.visited] = at;
@@ -314,12 +315,12 @@ fn Walker(comptime Visitor: type) type {
                     const entry = found.find(child) orelse continue;
                     if (depth + 1 > limits.max_ifd_depth) {
                         w.note(.{ .reason = "ifd tree too deep", .offset = at, .value = child, .expected = limits.max_ifd_depth });
-                        w.result.cut += 1;
+                        w.result.cut +|= 1;
                         continue;
                     }
                     const offsets = found.intsOf(entry, limits.max_ifd_chain) orelse {
                         w.note(.{ .reason = "ifd pointer tag unreadable", .offset = at, .value = child });
-                        w.result.invalid += 1;
+                        w.result.invalid +|= 1;
                         continue;
                     };
                     for (0..offsets.len()) |k| {

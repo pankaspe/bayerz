@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.1.8`. Now closing Phase 1 (reading RAW files) with an independent code review, then `0.2.0`.**
+> **Status: pre-alpha. Latest release: `v0.2.0` (Phase 1, reading RAW files, complete). Now working on Phase 2 (sandboxed decoding), `0.2.1`.**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -121,7 +121,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.1.8","zig":"0.17.1"}
+{"version":"0.2.0","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -157,7 +157,15 @@ preview.jpg: JPEG, 3200 × 2400, 1025512 bytes
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.1.8
+## What's new in 0.2.0
+
+**Phase 1, reading RAW files, is complete**: OM-1 ORF and DNG decoded pixel-exact with LibRaw,
+levels, areas, colour and previews read, files read on demand, `bayerz info` and
+`bayerz dump`. Before closing it, an independent review of all its code built hostile files
+to break it: it found two crashes (counters and 64-bit sizes) and four smaller problems. All
+are fixed, each with a test that fails without the fix.
+
+### 0.1.8
 
 - **`bayerz dump`**: the raw sensor data as a 16-bit PGM (a 20 MP OM-1 file in **0.2 s**, every
   sample identical to LibRaw's), or the embedded JPEG preview with `--preview`.
@@ -172,7 +180,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.1.8 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.2.0 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

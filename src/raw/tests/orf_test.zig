@@ -152,3 +152,20 @@ test "fuzz: the decompressor on any stream" {
         }
     }.parse, &.{seed});
 }
+
+test "64-bit sizes (LONG8) are refused, never multiplied past 64 bits" {
+    const gpa = testing.allocator;
+    var b: raw_testing.TiffBuilder = try .initMagic(gpa, .little, "IIRO");
+    defer b.deinit();
+    const huge = [_]u64{1 << 40};
+    b.setFirstIfd(try b.ifd(&.{
+        .{ .tag = 0x0100, .value = .{ .long8s = &huge } },
+        .{ .tag = 0x0101, .value = .{ .long8s = &huge } },
+    }));
+    const file = try b.finish();
+    defer gpa.free(file);
+    var d: Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.InvalidData, orf.decode(gpa, try Metadata.read(.init(file), null), &d));
+    try testing.expectEqualStrings("sensor size out of limits", d.reason);
+    try testing.expectEqual(std.math.maxInt(u64), d.value.?);
+}

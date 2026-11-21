@@ -61,10 +61,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var diag: core.Diagnostic = .{ .reason = "" };
     if (preview) {
         const m = raw.Metadata.read(src, &diag) catch |err| return readFailure(ctx, &paged, file, err, diag);
-        const p = raw.previews.find(m).largest() orelse {
-            if (paged.read_failed) return ctx.fail(.failure, "{s}: read error", .{file});
-            return ctx.fail(.unsupported, "{s}: no embedded JPEG preview", .{file});
-        };
+        const found = largestPreview(m, &paged) catch return ctx.fail(.failure, "{s}: read error", .{file});
+        const p = found orelse return ctx.fail(.unsupported, "{s}: no embedded JPEG preview", .{file});
         const bytes = src.slice(p.offset, p.length) catch return ctx.fail(.failure, "{s}: read error", .{file});
         if (try writeOut(ctx, out, .{ .bytes = bytes })) |code| return code;
         return report(ctx, out, .{ .kind = "preview", .format = "JPEG", .width = p.width, .height = p.height, .bytes = p.length });
@@ -89,6 +87,14 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         .channels = image.channels,
         .maxval = maxval,
     });
+}
+
+/// The largest embedded JPEG. A read failure while looking is an error: the candidate it hid
+/// may have been the largest, so a smaller one is never taken for it.
+fn largestPreview(m: raw.Metadata, paged: *const raw.PagedFile) error{ReadFailed}!?raw.previews.Preview {
+    const p = raw.previews.find(m).largest();
+    if (paged.read_failed) return error.ReadFailed;
+    return p;
 }
 
 /// Why the input could not be read: an I/O failure, or what the parser said.
@@ -147,11 +153,11 @@ fn writeOut(ctx: *const cli.Context, out: []const u8, c: Content) cli.Error!?cli
 /// One line, or with `--json` one JSON document, saying what was written.
 fn report(ctx: *const cli.Context, out: []const u8, what: anytype) cli.Error!cli.ExitCode {
     if (ctx.json) {
-        try std.json.Stringify.value(.{ .output = out, .written = what }, .{}, ctx.out);
+        try std.json.Stringify.value(.{ .output = cli.text(out), .written = what }, .{}, ctx.out);
         try ctx.out.writeByte('\n');
         return .ok;
     }
-    try ctx.out.print("{s}: {s}, {d} × {d}", .{ out, what.format, what.width, what.height });
+    try ctx.out.print("{f}: {s}, {d} × {d}", .{ cli.text(out), what.format, what.width, what.height });
     if (@hasField(@TypeOf(what), "maxval")) {
         try ctx.out.print(", {d} channel{s}, 16-bit, full scale {d}\n", .{ what.channels, if (what.channels == 1) "" else "s", what.maxval });
     } else {
@@ -265,4 +271,59 @@ test "dump: what is refused, and nothing is left behind" {
     defer r.deinit();
     try testing.expectEqual(.unsupported, r.code);
     try expectContains(r.err.written(), "no embedded JPEG preview");
+}
+
+test "dump --preview: a read failure while looking is an error, not a smaller preview" {
+    const gpa = testing.allocator;
+    // IFD0 in the first block with a small JPEG; IFD1, after 70 KB, with the large one.
+    const small = "\xff\xd8\xff\xc0\x00\x11\x08\x00\x10\x00\x10\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01\xff\xd9";
+    const large = raw.testing.om1.preview;
+    var b: raw.testing.TiffBuilder = try .init(gpa, .little, false);
+    defer b.deinit();
+    const small_at = try b.blob(small);
+    const ifd0 = try b.ifd(&.{
+        .{ .tag = raw.Tiff.tag.jpeg_interchange_format, .value = .{ .longs = &.{@intCast(small_at)} } },
+        .{ .tag = raw.Tiff.tag.jpeg_interchange_format_length, .value = .{ .longs = &.{small.len} } },
+    });
+    _ = try b.blob(&(@as([70_000]u8, @splat(0))));
+    const large_at = try b.blob(large);
+    const ifd1 = try b.ifd(&.{
+        .{ .tag = raw.Tiff.tag.jpeg_interchange_format, .value = .{ .longs = &.{@intCast(large_at)} } },
+        .{ .tag = raw.Tiff.tag.jpeg_interchange_format_length, .value = .{ .longs = &.{large.len} } },
+    });
+    b.setNext(ifd0, ifd1);
+    b.setFirstIfd(ifd0);
+    const bytes = try b.finish();
+    defer gpa.free(bytes);
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "f.tif", .data = bytes });
+    for ([_]bool{ false, true }) |truncate| {
+        const file = try tmp.dir.openFile(testing.io, "f.tif", .{ .mode = .read_write });
+        defer file.close(testing.io);
+        var paged: raw.PagedFile = try .init(gpa, testing.io, file);
+        defer paged.deinit(gpa);
+        const m = try raw.Metadata.read(paged.source(), null);
+        if (truncate) {
+            try file.setLength(testing.io, raw.PagedFile.block_size);
+            try testing.expectError(error.ReadFailed, largestPreview(m, &paged));
+        } else {
+            try testing.expectEqual(3200, (try largestPreview(m, &paged)).?.width);
+        }
+    }
+}
+
+test "dump --json: an output path that is not UTF-8 is still a JSON string" {
+    var f: Fixture = .{ .tmp = undefined };
+    try cli_testing.om1File(&f);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    const out = try sibling(&f, &buf, "bad\xff.jpg");
+    var r = try runCli(&.{ "--json", "dump", f.path, "--preview", "-o", out });
+    defer r.deinit();
+    try testing.expectEqual(.ok, r.code);
+    const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, r.out.written(), .{});
+    defer parsed.deinit();
+    try expectContains(parsed.value.object.get("output").?.string, "bad\u{FFFD}.jpg");
 }

@@ -326,40 +326,8 @@ fn coded(j: *std.json.Stringify, name: []const u8, code: u16, n: ?[]const u8) Wr
     try j.endObject();
 }
 
-// --- Text from the file -------------------------------------------------------------------
-
-/// Bytes from a file or the command line, written as valid UTF-8 without control characters
-/// (U+FFFD instead): a crafted file must not drive the terminal, nor break the JSON.
-const Text = struct {
-    bytes: []const u8,
-
-    pub fn format(t: Text, w: *Writer) Writer.Error!void {
-        var i: usize = 0;
-        while (i < t.bytes.len) {
-            const len = std.unicode.utf8ByteSequenceLength(t.bytes[i]) catch 0;
-            const ok = len != 0 and i + len <= t.bytes.len;
-            const cp: u21 = if (ok) std.unicode.utf8Decode(t.bytes[i..][0..len]) catch 0xFFFD else 0xFFFD;
-            const control = cp < 0x20 or cp == 0x7F or (cp >= 0x80 and cp < 0xA0);
-            if (ok and cp != 0xFFFD and !control) try w.writeAll(t.bytes[i..][0..len]) else try w.writeAll("\u{FFFD}");
-            i += if (ok and cp != 0xFFFD) len else 1;
-        }
-    }
-
-    /// As a JSON string.
-    pub fn jsonStringify(t: Text, j: *std.json.Stringify) Writer.Error!void {
-        var buf: [3 * 1024]u8 = undefined;
-        var fixed: Writer = .fixed(&buf);
-        // Longer texts are cut; texts from files are at most `Exif.max_text` bytes anyway.
-        t.format(&fixed) catch {};
-        var clean = fixed.buffered();
-        while (clean.len > 0 and !std.unicode.utf8ValidateSlice(clean)) clean = clean[0 .. clean.len - 1];
-        try j.write(clean);
-    }
-};
-
-fn text(bytes: []const u8) Text {
-    return .{ .bytes = bytes };
-}
+const Text = cli.Text;
+const text = cli.text;
 
 // --- Structure ------------------------------------------------------------------------------
 
@@ -459,10 +427,10 @@ fn structureText(w: *Writer, m: raw.Metadata) Writer.Error!void {
     if (m.olympus_note) |note| {
         try w.print("\nmaker_note: {s}, at 0x{x}, {s}-endian\n", .{ @tagName(note.style), note.base, @tagName(note.tiff.endian) });
         const r = try textTree(w, noteTree(note), if (total.clean()) &first else null);
-        total.visited += r.visited;
-        total.revisits += r.revisits;
-        total.invalid += r.invalid;
-        total.cut += r.cut;
+        total.visited +|= r.visited;
+        total.revisits +|= r.revisits;
+        total.invalid +|= r.invalid;
+        total.cut +|= r.cut;
     }
     if (m.maker_note_problem) |d| try w.print("\nmaker note unreadable: {f}\n", .{d});
     if (total.clean()) {
@@ -573,10 +541,10 @@ fn structureJson(out: *Writer, m: raw.Metadata) Writer.Error!void {
         try j.objectField("ifds");
         const r = try jsonTree(&j, noteTree(note), if (total.clean()) &first else null);
         try j.endObject();
-        total.visited += r.visited;
-        total.revisits += r.revisits;
-        total.invalid += r.invalid;
-        total.cut += r.cut;
+        total.visited +|= r.visited;
+        total.revisits +|= r.revisits;
+        total.invalid +|= r.invalid;
+        total.cut +|= r.cut;
     }
     if (m.maker_note_problem) |d| try field(&j, "maker_note_problem", d);
     try j.objectField("anomalies");

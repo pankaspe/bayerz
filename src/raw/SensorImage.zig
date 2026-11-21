@@ -13,7 +13,8 @@ height: u32,
 channels: u8 = 1,
 /// `width * height * channels` values, owned (free with `deinit`).
 pixels: []u16,
-/// The colour filter pattern; null for linear raw.
+/// The colour filter pattern, repeating from the top-left corner of the whole raw area (not of
+/// the active area: unlike black levels); null for linear raw.
 cfa: ?Cfa = null,
 black: Black = .{},
 /// Per channel (one value per CFA colour behind a CFA: index 0); the level of a full site.

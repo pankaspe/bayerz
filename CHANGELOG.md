@@ -6,6 +6,33 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-21
+
+Phase 1 (reading RAW files) complete, after an independent review of all its code.
+
+### Fixed
+- An IFD tree with many pointer tags (a crafted maker note: 189 IFDs of 6 tags × 64 offsets)
+  overflowed the 16-bit counters of `Tiff.walk` and crashed `bayerz info --structure`. The
+  anomaly counters are 32-bit and saturate, as are the totals in `info` and the corpus tool.
+- Sizes stored as 64-bit integers (LONG8, accepted in classic TIFF too) overflowed a product
+  computed only for the error message (DNG and ORF sensor size: `bayerz dump` crashed on
+  2^40 × 2^40) and the DNG CFA pattern size check (2^33 × 2^33). Products are saturated, the
+  pattern sides checked one by one first.
+- `bayerz dump --preview`: a read error while looking for previews could drop the largest
+  and write a smaller one with success; it is now a read error.
+- DNG lossless JPEG tiles overhanging the image by almost a tile each way could ask for up to
+  4 images' worth of scratch memory; fewer tiles decode at once then, so scratch never
+  exceeds the image (or one tile).
+- `bayerz --json dump`: an output path that is not UTF-8 came out as an array of numbers; it
+  is a string, invalid bytes as U+FFFD (the sanitising `Text` of `info` now lives in the CLI
+  root, shared).
+- `PagedFile` takes its region from the caller's allocator, like every other allocation
+  (it used the page allocator directly); memory use unchanged.
+
+### Changed
+- `SensorImage.cfa` documents its origin: the whole raw area's corner, as DNG defines
+  CFAPattern (black levels count from the active area's). Tested with an odd active area.
+
 ## [0.1.8] - 2026-11-21
 
 ### Added

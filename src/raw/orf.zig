@@ -33,7 +33,7 @@ pub fn decode(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage
     const width = ifd.int(T.image_width) orelse return invalid(diag, "no image width", null);
     const height = ifd.int(T.image_length) orelse return invalid(diag, "no image length", null);
     if (width == 0 or height == 0 or width > limits.max_dimension or height > limits.max_dimension or width * height > limits.max_pixels) {
-        Diagnostic.set(diag, .{ .reason = "sensor size out of limits", .value = width * height, .expected = limits.max_pixels });
+        Diagnostic.set(diag, .{ .reason = "sensor size out of limits", .value = width *| height, .expected = limits.max_pixels });
         return error.InvalidData;
     }
     const offsets = ifd.ints(T.strip_offsets, 1) orelse return unsupported(diag, "not one strip of sensor data", null);

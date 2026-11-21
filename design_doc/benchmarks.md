@@ -81,6 +81,7 @@ re-measured three times. Baseline saved at 0.1.7.
 | 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
 | 0.1.5 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 287.0 s (`safe`), 1024 ORF/ORI + 6 DNG decoded, all identical to LibRaw |
 | 0.1.6 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 315.1 s (`safe`, partly cold cache), all 1030 through `raw.load`: every ORF/ORI with pattern, levels, image area, white balance; all 1030 with a colour calibration (1024 from the camera database, 6 from the DNG). Load (decode + values) median 159.1 ms (`safe`) |
+| 0.2.0 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 321.5 s (`safe`), after the Phase 1 review fixes: same results as 0.1.8 |
 | 0.1.8 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 296.2 s (`safe`); embedded JPEG previews found in 1045 files (every ORF/ORI, CR2, NEF, ARW, SRW, 5 of 6 DNG), the same when read on demand; most read on demand 320 KiB |
 | 0.1.7 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 298.4 s (`safe`); every TIFF-like file also read on demand: metadata and IFD tree identical, median 64 KiB read per file, most 128 KiB |
 
@@ -152,7 +153,7 @@ and decodes on one core, a tiled DNG on all of them.
 Note (0.1.8): `calibration.copy_64mib` measured 6.94-7.03 ms against a 6.61 ms baseline
 (+5 to +6 %), with 6.67-7.02 ms in earlier runs of the same day on unchanged code: it is a
 64 MiB `memcpy`, no Bayerz code, and a video was playing. Recorded as machine noise; the
-baseline is kept.
+baseline is kept. Again at 0.2.0 (7.00 ms, +5.9 %), video playing; every other case within 5 %.
 
 #### `bayerz info` (from 0.1.3)
 

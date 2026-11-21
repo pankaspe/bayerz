@@ -273,3 +273,45 @@ test "fuzz: DNG" {
     defer for (files) |f| gpa.free(f);
     try core.testing.fuzzParser(decodeAny, &.{ files[0], files[1], files[2] });
 }
+
+test "64-bit sizes (LONG8) are refused, never multiplied past 64 bits" {
+    const gpa = testing.allocator;
+    const huge: u64 = 1 << 40;
+    const Case = struct { dims: []const u64, pattern_dim: []const u64, reason: []const u8 };
+    const cases = [_]Case{
+        .{ .dims = &.{ huge, huge }, .pattern_dim = &.{ 2, 2 }, .reason = "dng raw size out of limits" },
+        .{ .dims = &.{ 16, 16 }, .pattern_dim = &.{ 1 << 33, 1 << 33 }, .reason = "dng cfa pattern size out of limits" },
+    };
+    for (cases) |c| {
+        var b: Builder = try .init(gpa, .little, false);
+        defer b.deinit();
+        const strip = try b.blob(&(@as([512]u8, @splat(0))));
+        b.setFirstIfd(try b.ifd(&.{
+            .{ .tag = T.new_subfile_type, .value = .{ .longs = &.{0} } },
+            .{ .tag = T.image_width, .value = .{ .long8s = c.dims[0..1] } },
+            .{ .tag = T.image_length, .value = .{ .long8s = c.dims[1..2] } },
+            .{ .tag = T.bits_per_sample, .value = .{ .shorts = &.{16} } },
+            .{ .tag = T.photometric, .value = .{ .shorts = &.{dng.photometric_cfa} } },
+            .{ .tag = T.strip_offsets, .value = .{ .longs = &.{@intCast(strip)} } },
+            .{ .tag = T.strip_byte_counts, .value = .{ .longs = &.{512} } },
+            .{ .tag = T.cfa_repeat_pattern_dim, .value = .{ .long8s = c.pattern_dim } },
+            .{ .tag = T.cfa_pattern, .value = .{ .bytes = &.{ 0, 1, 1, 2 } } },
+            .{ .tag = T.dng_version, .value = .{ .bytes = &.{ 1, 4, 0, 0 } } },
+        }));
+        const file = try b.finish();
+        defer gpa.free(file);
+        var d: Diagnostic = .{ .reason = "" };
+        try testing.expectError(error.InvalidData, openFile(file, &d));
+        try testing.expectEqualStrings(c.reason, d.reason);
+    }
+}
+
+test "lossless JPEG tiles overhanging nearly twice: scratch stays within the image, samples right" {
+    const gpa = testing.allocator;
+    // 17 × 17 in 16 × 16 tiles: 4 tiles of 256 samples cover 32 × 32 for 289 samples.
+    const want = try sites(gpa, 17, 17, 1, 12);
+    defer gpa.free(want);
+    const file = try raw_testing.dngFile(gpa, want, .{ .width = 17, .height = 17, .bits = 12, .compression = .lossless_jpeg, .tile = .{ 16, 16 } });
+    defer gpa.free(file);
+    _ = try expectDecodes(file, want);
+}

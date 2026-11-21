@@ -79,10 +79,10 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
         var d: core.Diagnostic = .{ .reason = "" };
         const r = note.tiff.walk(&reader, .{ .child_tags = &raw.olympus.child_tags }, &d);
         if (!r.clean() and check.walk.clean()) check.diag = d;
-        check.walk.visited += r.visited;
-        check.walk.revisits += r.revisits;
-        check.walk.invalid += r.invalid;
-        check.walk.cut += r.cut;
+        check.walk.visited +|= r.visited;
+        check.walk.revisits +|= r.revisits;
+        check.walk.invalid +|= r.invalid;
+        check.walk.cut +|= r.cut;
         const s = note.summary();
         check.olympus = s.serial_number != null and s.lens_model != null and s.wb_rb_levels != null and
             s.black_levels != null and s.color_matrix != null and s.crop != null and s.preview != null;

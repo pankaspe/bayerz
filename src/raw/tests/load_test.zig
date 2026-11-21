@@ -320,3 +320,23 @@ test "fuzz: load" {
     defer for (files) |f| gpa.free(f);
     try core.testing.fuzzParser(loadAny, &.{ files[0], files[1] });
 }
+
+test "DNG: the CFA pattern starts at the raw area's corner, black levels at the active area's" {
+    const gpa = testing.allocator;
+    const v = try values(gpa, 6, 6);
+    defer gpa.free(v);
+    // An active area at an odd origin (1, 1).
+    const file = try raw_testing.dngFile(gpa, v, .{ .width = 6, .height = 6, .bits = 14, .extra = &.{
+        .{ .tag = T.active_area, .value = .{ .longs = &.{ 1, 1, 5, 5 } } },
+        .{ .tag = T.black_level_repeat_dim, .value = .{ .shorts = &.{ 2, 2 } } },
+        .{ .tag = T.black_level, .value = .{ .shorts = &.{ 10, 20, 30, 40 } } },
+    } });
+    defer gpa.free(file);
+    var image = try load(gpa, file, null);
+    defer image.deinit(gpa);
+    // Stored RGGB, applied from the sensor's (0, 0): the active area's corner is blue.
+    try testing.expectEqual(@as(u8, 0), image.cfa.?.at(0, 0));
+    try testing.expectEqual(@as(u8, 2), image.cfa.?.at(image.active_area.x, image.active_area.y));
+    // Black levels count from the active area's corner.
+    try testing.expectEqual(@as(f32, 10), image.black.at(0, 0, 0, 1));
+}

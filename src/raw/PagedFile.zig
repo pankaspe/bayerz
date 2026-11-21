@@ -35,21 +35,24 @@ pub const block_size = 64 * 1024;
 
 pub const InitError = error{FileTooLarge} || std.Io.File.LengthError || Allocator.Error;
 
-/// A `PagedFile` over `file` (open for reading; still owned by the caller, who closes it
+/// A `PagedFile` over `file`. The region the size of the file comes from `gpa`, which should
+/// hand large allocations straight to the system (every `std.heap` allocator does), or the
+/// whole file's worth of memory is touched. (open for reading; still owned by the caller, who closes it
 /// after `deinit`). Nothing is read yet.
 pub fn init(gpa: Allocator, io: std.Io, file: std.Io.File) InitError!PagedFile {
     const size = try file.length(io);
     if (size > core.limits.max_file_size) return error.FileTooLarge;
     const n: usize = @intCast(size);
-    const region = try std.heap.page_allocator.alloc(u8, n);
-    errdefer std.heap.page_allocator.free(region);
+    // A large allocation: allocators map it from the system, untouched until it is read into.
+    const region = try gpa.alloc(u8, n);
+    errdefer gpa.free(region);
     const loaded: std.DynamicBitSetUnmanaged = try .initEmpty(gpa, std.math.divCeil(usize, n, block_size) catch unreachable);
     return .{ .io = io, .file = file, .region = region, .loaded = loaded };
 }
 
 /// Frees the region and the block table; the file stays open.
 pub fn deinit(p: *PagedFile, gpa: Allocator) void {
-    std.heap.page_allocator.free(p.region);
+    gpa.free(p.region);
     p.loaded.deinit(gpa);
     p.* = undefined;
 }
