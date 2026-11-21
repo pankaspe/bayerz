@@ -47,6 +47,7 @@ pub const MakerNote = struct {
             if (ip.ints(T.black_level2, 4)) |v| {
                 if (v.len() == 4) s.black_levels = .{ v.get(0), v.get(1), v.get(2), v.get(3) };
             }
+            s.valid_bits = ip.int(T.valid_bits);
             if (ip.find(T.color_matrix)) |e| {
                 // Stored as SHORT, meant as signed.
                 if (e.type == .short or e.type == .sshort) if (ip.data(e, 18)) |d| if (d.len == 18) {
@@ -86,8 +87,10 @@ pub const Summary = struct {
     lens_serial_number: ?[]const u8 = null,
     /// As-shot white balance: red and blue multipliers, 256 = the green one.
     wb_rb_levels: ?[2]u64 = null,
-    /// Per CFA position, in sensor values.
+    /// Per colour, in the order R, G (on the red rows), G (on the blue rows), B; sensor values.
     black_levels: ?[4]u64 = null,
+    /// Bits of a sample that carry data.
+    valid_bits: ?u64 = null,
     /// Camera colour matrix, 256 = 1.0, rows summing to 256.
     color_matrix: ?[9]i16 = null,
     /// The recorded image area in sensor pixels.
@@ -208,6 +211,7 @@ pub const tag = struct {
         pub const wb_rb_levels: u16 = 0x0100;
         pub const color_matrix: u16 = 0x0200;
         pub const black_level2: u16 = 0x0600;
+        pub const valid_bits: u16 = 0x0611;
         pub const sensor_calibration: u16 = 0x0805;
         pub const crop_left: u16 = 0x0612;
         pub const crop_top: u16 = 0x0613;

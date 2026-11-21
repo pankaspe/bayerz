@@ -51,14 +51,14 @@ Numbers here are meant to be shown publicly, so they follow strict rules.
 
 #### RAW decoding primitives (from 0.1.1)
 
-| Case | What it measures | 0.1.1 | 0.1.2 | 0.1.3 | 0.1.4 | 0.1.5 |
-|---|---|---|---|---|---|---|
-| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms | 15.2 ms | 15.2 ms | 15.1 ms |
-| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms | 96.2 ms | 96.6 ms | 64-79 ms (one lookup for code + extra bits; see note) |
-| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) | 24.2 ms | 24.2 ms | 24.2 ms |
-| `raw.om1_metadata_10k` | 10 000 × container + EXIF + Olympus maker note + its summary, OM-1-shaped ORF | — | — | 9.08 ms (0.91 µs per file) | 9.07 ms | 9.4 ms |
-| `raw.orf_decompress_20mp` | Olympus decompression of 20 MP (5220 × 3912, synthetic smooth pattern with grain) | — | — | — | 129.2 ms (6.3 ns per sample) | 130.5 ms |
-| `raw.dng_ljpeg_24mp` | DNG, 5984 × 4000 CFA in one lossless JPEG strip, 14 bits: open + decode | — | — | — | — | 200 ms |
+| Case | What it measures | 0.1.1 | 0.1.2 | 0.1.3 | 0.1.4 | 0.1.5 | 0.1.6 |
+|---|---|---|---|---|---|---|---|
+| `raw.bits_msb_12bit_20mp` | 20 M reads of 12 bits, MSB-first (30 MB) | 15.1 ms (1.3 G reads/s) | 15.1 ms | 15.2 ms | 15.2 ms | 15.1 ms | 15.1 ms |
+| `raw.huffman_diff_20mp` | 20 M lossless-JPEG differences, table K.3, stuffing | 97.6 ms (4.8 ns each) | 96.9 ms | 96.2 ms | 96.6 ms | 64-79 ms (one lookup for code + extra bits; see note) | 79.8 ms |
+| `raw.tiff_walk_10k` | 10 000 × open + walk a DNG-shaped TIFF (4 IFDs, 118 entries, every entry read as ints and reals) | — | 24.4 ms (2.4 µs per file) | 24.2 ms | 24.2 ms | 24.2 ms | 23.5 ms |
+| `raw.om1_metadata_10k` | 10 000 × container + EXIF + Olympus maker note + its summary, OM-1-shaped ORF | — | — | 9.08 ms (0.91 µs per file) | 9.07 ms | 9.4 ms | 9.8 ms (EXIF CFA pattern and valid bits now read) |
+| `raw.orf_decompress_20mp` | Olympus decompression of 20 MP (5220 × 3912, synthetic smooth pattern with grain) | — | — | — | 129.2 ms (6.3 ns per sample) | 130.5 ms | 128.9 ms |
+| `raw.dng_ljpeg_24mp` | DNG, 5984 × 4000 CFA in one lossless JPEG strip, 14 bits: open + decode | — | — | — | — | 200 ms | 199.1 ms |
 
 Note (0.1.5): `raw.huffman_diff_20mp` measured 64 ms, then 79 ms once `raw.dng_ljpeg_24mp`
 was added to the same binary, with its own code unchanged (64 ms again when the new case is
@@ -75,6 +75,7 @@ alone should be checked before it is believed.
 | 0.1.3 | 1063 (12 extensions) | 1057 | 9377 (maker notes included) | 0 | 0 | 109.9 s, 176 MiB/s; all 1024 ORF/ORI with a complete Olympus maker note |
 | 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
 | 0.1.5 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 287.0 s (`safe`), 1024 ORF/ORI + 6 DNG decoded, all identical to LibRaw |
+| 0.1.6 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 315.1 s (`safe`, partly cold cache), all 1030 through `raw.load`: every ORF/ORI with pattern, levels, image area, white balance; all 1030 with a colour calibration (1024 from the camera database, 6 from the DNG). Load (decode + values) median 159.1 ms (`safe`) |
 
 #### ORF decoding (from 0.1.4)
 
@@ -119,6 +120,18 @@ Samples identical to LibRaw's in every file.
 A single lossless JPEG strip has no restart points: it decodes on one core, like an ORF.
 Tiles and multiple strips decode in parallel.
 
+From 0.1.6, an Adobe-written DNG: `fotografia/test/_8310007.ORF` (OM-1) converted by Adobe
+DNG Converter 19.0 (`-c`, lossless JPEG tiles of 256 × 256, 20 MP). Its samples are identical
+to those of the ORF through `raw.orf`, and to LibRaw's. Bayerz: median of 5 processes,
+`-Doptimize=fast`. LibRaw: best of 15, three runs.
+
+| File | Bayerz 0.1.6 | LibRaw 0.22.3 | |
+|---|---|---|---|
+| OM-1, Adobe DNG, lossless JPEG tiles | 16.9 ms | 435.0 ms | 26× (tiles in parallel) |
+
+The same 20 MP decode from the ORF takes ≈ 148 ms: Olympus' stream has no restart points
+and decodes on one core, a tiled DNG on all of them.
+
 #### `bayerz info` (from 0.1.3)
 
 `hyperfine -N`, `-Doptimize=fast`, warm cache, `fotografia/test/_8310007.ORF` (OM-1, 17 MB).
@@ -150,12 +163,12 @@ What these numbers say (0.0.3):
 
 ### Executables
 
-| Metric | 0.0.2 | 0.1.0 | 0.1.3 |
-|---|---|---|---|
-| `bayerz` size, stripped | 494 KiB | 518 KiB | 662 KiB (now with the RAW reading code) |
-| `bayerz-decode` size, stripped | 538 KiB | 538 KiB | 538 KiB |
-| `bayerz --version` startup (mean) | 0.74 ms | 0.75 ms | 0.77 ms |
-| `bayerz-decode --version` startup (mean) | 0.81 ms | — | — |
+| Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 |
+|---|---|---|---|---|
+| `bayerz` size, stripped | 494 KiB | 518 KiB | 662 KiB (now with the RAW reading code) | 663 KiB |
+| `bayerz-decode` size, stripped | 538 KiB | 538 KiB | 538 KiB | 538 KiB |
+| `bayerz --version` startup (mean) | 0.74 ms | 0.75 ms | 0.77 ms | 0.72 ms (σ 0.07; a video was playing) |
+| `bayerz-decode --version` startup (mean) | 0.81 ms | — | — | — |
 
 Note: the static, libc-free `bayerz-decode` starts slower than the dynamically linked `bayerz`,
 which is unexpected; to be investigated before the helper pool (0.2.3), where startup matters.

@@ -16,8 +16,14 @@ pub const Exif = @import("Exif.zig");
 pub const olympus = @import("olympus.zig");
 /// Everything a file says about itself, without decoding pixels.
 pub const Metadata = @import("Metadata.zig");
-/// Sensor samples as recorded.
+/// A decoded RAW file: samples, levels, areas, pattern, colour.
 pub const SensorImage = @import("SensorImage.zig");
+/// Per-model camera data.
+pub const CameraDb = @import("CameraDb.zig");
+/// From a RAW file to a complete `SensorImage`.
+pub const loader = @import("load.zig");
+/// Reads a RAW file: see `loader.load`.
+pub const load = loader.load;
 /// Olympus ORF sensor data.
 pub const orf = @import("orf.zig");
 /// Lossless JPEG.

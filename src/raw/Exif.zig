@@ -5,6 +5,7 @@
 const std = @import("std");
 const Tiff = @import("Tiff.zig");
 const Fraction = Tiff.Fraction;
+const Cfa = @import("SensorImage.zig").Cfa;
 const Exif = @This();
 
 /// Longest text kept from a field; longer ones are not read.
@@ -38,6 +39,8 @@ body_serial_number: ?[]const u8 = null,
 lens_make: ?[]const u8 = null,
 lens_model: ?[]const u8 = null,
 lens_serial_number: ?[]const u8 = null,
+/// The sensor's colour filter pattern.
+cfa_pattern: ?Cfa = null,
 /// The EXIF IFD, when there is a readable one.
 exif_ifd: ?Tiff.Ifd = null,
 /// The maker note, when the EXIF IFD has one whose bytes are in the file.
@@ -81,12 +84,33 @@ pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
     e.lens_make = x.text(tag.lens_make, max_text);
     e.lens_model = x.text(tag.lens_model, max_text);
     e.lens_serial_number = x.text(tag.lens_serial_number, max_text);
+    if (x.bytes(tag.cfa_pattern, 4 + Cfa.max_sites)) |b| e.cfa_pattern = parseCfa(b, t.endian);
     if (x.find(tag.maker_note)) |note| {
         if (!note.isInline()) {
             if (x.data(note, std.math.maxInt(u64))) |bytes| e.maker_note = .{ .offset = note.offset, .bytes = bytes };
         }
     }
     return e;
+}
+
+/// EXIF's CFAPattern: two 16-bit repeat counts (columns, rows), then one colour code per
+/// site. Some cameras write the counts in the other byte order: whichever order makes the
+/// sizes add up is taken.
+pub fn parseCfa(b: []const u8, endian: std.builtin.Endian) ?Cfa {
+    if (b.len < 5) return null;
+    const other: std.builtin.Endian = if (endian == .little) .big else .little;
+    for ([_]std.builtin.Endian{ endian, other }) |e| {
+        const w = std.mem.readInt(u16, b[0..2], e);
+        const h = std.mem.readInt(u16, b[2..4], e);
+        if (w == 0 or h == 0 or @as(u32, w) * h > Cfa.max_sites or b.len != 4 + @as(u32, w) * h) continue;
+        var c: Cfa = .{ .width = @intCast(w), .height = @intCast(h), .colors = @splat(0) };
+        for (b[4..], 0..) |colour, k| {
+            if (colour > Cfa.max_color) return null;
+            c.colors[k] = colour;
+        }
+        return c;
+    }
+    return null;
 }
 
 fn int(comptime T: type, ifd: Tiff.Ifd, t: u16) ?T {
@@ -125,6 +149,7 @@ pub const tag = struct {
     pub const pixel_y_dimension: u16 = 0xA003;
     pub const file_source: u16 = 0xA300;
     pub const scene_type: u16 = 0xA301;
+    pub const cfa_pattern: u16 = 0xA302;
     pub const custom_rendered: u16 = 0xA401;
     pub const exposure_mode: u16 = 0xA402;
     pub const white_balance: u16 = 0xA403;

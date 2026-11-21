@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.1.5`. Now working on `0.1.6` (Phase 1: reading RAW files — camera database).**
+> **Status: pre-alpha. Latest release: `v0.1.6`. Now working on `0.1.7` (Phase 1: reading RAW files — on-demand reading).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -53,21 +53,22 @@ a **z** for **Zig**.
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.5`.
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.6`.
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
 | | Bayerz today |
 |---|---|
-| Executable size (stripped) | **662 KiB** |
-| Startup (`bayerz --version`) | **0.77 ms** |
+| Executable size (stripped) | **663 KiB** |
+| Startup (`bayerz --version`) | **0.72 ms** |
 | 20 MP colour matrix + log encode, CPU, 16 threads | **63.9 ms** (7.4× over 1 thread) |
 | 20 MP per-pixel pass, CPU, 1 thread | **22.8 ms** (≈ 28 GB/s: RAM-bound) |
 | 20 MP of 12-bit sensor fields, bit-level read | **15.1 ms** (1.3 G reads/s) |
 | 20 M lossless-JPEG Huffman differences | **64-79 ms** |
 | TIFF container: open + read a whole IFD tree (118 entries) | **2.4 µs** |
-| OM-1 metadata: EXIF + maker note, parsed | **0.9 µs** |
+| OM-1 metadata: EXIF + maker note, parsed | **1.0 µs** |
 | OM-1 sensor data (20 MP, Olympus compressed), decoded, one core | **148 ms** (LibRaw: 370 ms) |
 | DNG sensor data, 6 real files from 4 makers, decoded | **2.8× to 18× faster than LibRaw** |
+| OM-1 photo as an Adobe DNG (20 MP, tiled), decoded | **16.9 ms** (LibRaw: 435 ms) |
 | `bayerz info` on a 17 MB OM-1 ORF, whole process | **17.2 ms** (exiv2: 9.5 ms; we still read the whole file) |
 | Third-party dependencies | **0** |
 
@@ -81,6 +82,10 @@ compared, same files and same machine, against **darktable**, **LightCraft**, **
 - ✅ **OM System OM-1 (ORF) and DNG** decoded by our own code, identical pixel by pixel to
   LibRaw on 1 030 real files. More cameras follow, one format at a time, each one tested on
   real files.
+- ✅ **What the file says comes first.** Black and white levels, image area, colour filter
+  pattern, white balance and colour matrices are read from the file itself; a small built-in
+  camera database fills only what the file does not state (for the OM-1: its colour
+  matrices). Every source is listed in [`THIRD_PARTY.md`](THIRD_PARTY.md).
 - 🔜 **Scene-referred, linear float pipeline** in a wide gamut (linear Rec.2020), with **AgX**
   tone mapping (`0.4.0`).
 - 🔜 **The modules photographers actually use** (`0.8.0`): highlight reconstruction, colour
@@ -116,7 +121,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.1.5","zig":"0.17.1"}
+{"version":"0.1.6","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -141,15 +146,21 @@ offsets and the anomalies found: a tool to look inside a RAW file.
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.1.5
+## What's new in 0.1.6
 
-- **DNG files decoded by our own code**: uncompressed, packed and lossless-JPEG data, strips
-  and tiles, colour filter arrays and linear raw (phones), linearization tables. Every DNG of
-  the author's archive, from four makers, is **identical pixel by pixel to LibRaw**, and
-  decodes **2.8× to 18× faster** (tiles decode in parallel on every core).
-- The lossless JPEG decoder also matches libjpeg-turbo on all seven predictors, restart
-  markers and point transforms.
-- Faster Huffman decoding (one table lookup for code and value): −20 to −33 %.
+- **A RAW file now opens complete**: samples plus black and white levels, active area, crop,
+  colour filter pattern, as-shot white balance and colour calibration, all checked before any
+  pixel memory is allocated. All 1 024 OM-1 files of the author's archive load with every
+  value read from the file.
+- **Camera database**, built into the program and checked at compile time: a bad entry does
+  not build. It holds only what files leave out; for the OM-1, the two colour matrices
+  (tungsten and daylight). The matrix the OM-1 writes in its files changes with the white
+  balance set on the camera: it is how the camera renders its JPEG, not a measure of the
+  sensor.
+- `zig build camera-entry -- FILE.dng` writes a database entry from a DNG converted from
+  your own photos.
+- Cross-check: the OM-1 reference file converted to DNG by Adobe DNG Converter decodes, with
+  our DNG decoder, to exactly the same samples as our ORF decoder and LibRaw.
 
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -158,7 +169,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.1.5 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.1.6 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

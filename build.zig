@@ -122,6 +122,24 @@ pub fn build(b: *std.Build) void {
         corpus_step.dependOn(&b.addFail("corpus: pass -Dcorpus=PATH").step);
     }
 
+    // camera-entry: the camera database entry of the camera that took a DNG.
+    const camera_entry = b.addExecutable(.{
+        .name = "camera-entry",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/camera_entry.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "bz_core", .module = core },
+                .{ .name = "bz_raw", .module = raw },
+            },
+        }),
+    });
+    const run_camera_entry = b.addRunArtifact(camera_entry);
+    run_camera_entry.addPassthruArgs();
+    b.step("camera-entry", "Print the camera database entry of a DNG (-- FILE.dng)").dependOn(&run_camera_entry.step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = camera_entry.root_module })).step);
+
     // memcheck: the executables under valgrind; any error or leak fails (exit code 99).
     const memcheck_step = b.step("memcheck", "Run the executables under valgrind memcheck");
     const valgrind = b.findProgramLazy(.{ .names = &.{"valgrind"} });

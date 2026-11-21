@@ -1,0 +1,229 @@
+//! From a RAW file to a complete `SensorImage`: the format's decoder for the samples, the
+//! file's own values for levels, areas, pattern and colour, the camera database for what the
+//! file does not state. Every value is checked before the samples are allocated.
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const core = @import("bz_core");
+const Diagnostic = core.Diagnostic;
+const Rect = core.Rect;
+const ByteSource = @import("ByteSource.zig");
+const Tiff = @import("Tiff.zig");
+const Exif = @import("Exif.zig");
+const Metadata = @import("Metadata.zig");
+const SensorImage = @import("SensorImage.zig");
+const CameraDb = @import("CameraDb.zig");
+const orf = @import("orf.zig");
+const dng = @import("dng.zig");
+
+const T = Tiff.tag;
+const Color = SensorImage.Color;
+const Matrix = SensorImage.Matrix;
+
+/// Why a file could not be read.
+pub const Error = error{
+    /// Not a format, a layout or a camera Bayerz reads (yet).
+    Unsupported,
+    /// Damaged, or values that cannot be right.
+    InvalidData,
+    /// The task group was canceled.
+    Canceled,
+} || Allocator.Error;
+
+/// Reads the RAW file in `src`. The caller owns the result (`deinit`).
+pub fn load(gpa: Allocator, io: std.Io, src: ByteSource, diag: ?*Diagnostic) Error!SensorImage {
+    const m = Metadata.read(src, diag) catch |err| switch (err) {
+        error.NotTiff => return error.Unsupported,
+        error.InvalidIfd => return error.InvalidData,
+    };
+    return fromMetadata(gpa, io, m, diag);
+}
+
+/// `load`, for a file whose metadata is already read.
+pub fn fromMetadata(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    if (m.ifd0.find(T.dng_version) != null) return fromDng(gpa, io, m, diag);
+    if (m.tiff.kind == .orf) return fromOrf(gpa, m, diag);
+    return fail(error.Unsupported, diag, "format not read yet");
+}
+
+fn fromOrf(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    const note = m.olympus_note orelse return fail(error.Unsupported, diag, "orf without an olympus maker note");
+    const s = note.summary();
+    const cfa = m.exif.cfa_pattern orelse return fail(error.Unsupported, diag, "orf without a colour filter pattern");
+    if (!cfa.isBayer()) return fail(error.Unsupported, diag, "orf colour filter pattern not bayer");
+    const black = s.black_levels orelse return fail(error.Unsupported, diag, "orf without black levels");
+    // The decoder yields 12 bits; fewer when the camera says so.
+    const bits: u5 = if (s.valid_bits) |b| (if (b >= 1 and b <= 12) @intCast(b) else 12) else 12;
+    const white: f32 = @floatFromInt((@as(u32, 1) << bits) - 1);
+    for (black) |b| if (@as(f32, @floatFromInt(b)) >= white) {
+        Diagnostic.set(diag, .{ .reason = "orf black level not below white", .value = b, .expected = @intFromFloat(white) });
+        return error.InvalidData;
+    };
+
+    var image = try orf.decode(gpa, m, diag);
+    errdefer image.deinit(gpa);
+    image.cfa = cfa;
+    // The camera lists the levels by colour (R, G on red rows, G on blue rows, B); the image
+    // by pattern position.
+    const levels = try gpa.alloc(f32, 4);
+    for (0..2) |y| for (0..2) |x| {
+        const red_row = cfa.at(0, @intCast(y)) == 0 or cfa.at(1, @intCast(y)) == 0;
+        const index: usize = switch (cfa.at(@intCast(x), @intCast(y))) {
+            0 => 0,
+            1 => if (red_row) 1 else 2,
+            else => 3,
+        };
+        levels[y * 2 + x] = @floatFromInt(black[index]);
+    };
+    image.black = .{ .rows = 2, .columns = 2, .levels = levels };
+    image.white = @splat(white);
+    image.active_area = .sized(image.width, image.height);
+    image.crop = image.active_area;
+    if (s.crop) |c| {
+        const r: Rect = .{ .x = narrow(c.left), .y = narrow(c.top), .width = narrow(c.width), .height = narrow(c.height) };
+        if (!r.isEmpty() and image.active_area.contains(r)) image.crop = r;
+    }
+    if (s.wb_rb_levels) |wb| {
+        if (wb[0] != 0 and wb[1] != 0) image.color.as_shot_neutral = .{
+            256.0 / @as(f64, @floatFromInt(wb[0])), 1, 256.0 / @as(f64, @floatFromInt(wb[1])),
+        };
+    }
+    fromDatabase(&image.color, m.exif);
+    return image;
+}
+
+fn fromDng(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    const r = try dng.open(m.tiff, diag);
+    const a = r.active;
+    for (0..r.samples) |c| {
+        const b = r.black;
+        for (0..b.rows) |y| for (0..b.columns) |x| {
+            if (b.level(@intCast(y), @intCast(x), @intCast(c), r.samples) >= r.white[c]) {
+                return fail(error.InvalidData, diag, "dng black level not below white");
+            }
+        };
+    }
+
+    var image = try dng.decode(gpa, io, r, diag);
+    errdefer image.deinit(gpa);
+    image.cfa = r.cfa;
+    for (&image.white, r.white) |*w, v| w.* = @floatCast(v);
+    image.active_area = .{ .x = a.left, .y = a.top, .width = a.right - a.left, .height = a.bottom - a.top };
+    // The crop may be fractional: rounded to whole sites, within the active area.
+    const cx: u32 = @intFromFloat(@round(r.crop.x));
+    const cy: u32 = @intFromFloat(@round(r.crop.y));
+    image.crop = .{
+        .x = a.left + cx,
+        .y = a.top + cy,
+        .width = @min(@as(u32, @intFromFloat(@round(r.crop.width))), image.active_area.width - cx),
+        .height = @min(@as(u32, @intFromFloat(@round(r.crop.height))), image.active_area.height - cy),
+    };
+    image.black = try copyBlack(gpa, r);
+    image.color = dngColor(m.ifd0);
+    fromDatabase(&image.color, m.exif);
+    return image;
+}
+
+/// `v`, or 0 when it does not fit (an empty rectangle, then refused).
+fn narrow(v: u64) u32 {
+    return std.math.cast(u32, v) orelse 0;
+}
+
+fn copyBlack(gpa: Allocator, r: dng.Raw) Allocator.Error!SensorImage.Black {
+    const b = r.black;
+    var out: SensorImage.Black = .{ .rows = b.rows, .columns = b.columns };
+    errdefer {
+        gpa.free(out.levels);
+        gpa.free(out.delta_h);
+        gpa.free(out.delta_v);
+    }
+    if (b.levels != null) {
+        out.levels = try gpa.alloc(f32, @as(usize, b.rows) * b.columns * r.samples);
+        for (0..b.rows) |y| for (0..b.columns) |x| for (0..r.samples) |c| {
+            out.levels[(y * b.columns + x) * r.samples + c] = @floatCast(b.level(@intCast(y), @intCast(x), @intCast(c), r.samples));
+        };
+    }
+    if (b.delta_h) |d| out.delta_h = try copyReals(gpa, d);
+    if (b.delta_v) |d| out.delta_v = try copyReals(gpa, d);
+    return out;
+}
+
+fn copyReals(gpa: Allocator, v: Tiff.Reals) Allocator.Error![]f32 {
+    const out = try gpa.alloc(f32, v.len());
+    for (out, 0..) |*o, k| o.* = @floatCast(v.get(k));
+    return out;
+}
+
+/// The colour tags of a DNG's IFD0, each dropped when implausible. Only cameras of three
+/// colours have calibrations here.
+pub fn dngColor(ifd0: Tiff.Ifd) Color {
+    var c: Color = .{};
+    var n: usize = 0;
+    const sets = [2][4]u16{
+        .{ T.color_matrix1, T.forward_matrix1, T.camera_calibration1, T.calibration_illuminant1 },
+        .{ T.color_matrix2, T.forward_matrix2, T.camera_calibration2, T.calibration_illuminant2 },
+    };
+    for (sets) |set| {
+        const cm = matrix(ifd0, set[0]) orelse continue;
+        const illuminant = std.math.cast(u16, ifd0.int(set[3]) orelse 0) orelse 0;
+        c.calibrations[n] = .{
+            .illuminant = @fromBackingInt(@intCast(illuminant)),
+            .color_matrix = cm,
+            .forward_matrix = matrix(ifd0, set[1]),
+            .camera_calibration = matrix(ifd0, set[2]),
+        };
+        n += 1;
+    }
+    if (n != 0) c.source = .file;
+    if (positive(3, ifd0, T.analog_balance)) |v| c.analog_balance = v;
+    c.as_shot_neutral = positive(3, ifd0, T.as_shot_neutral);
+    if (positive(2, ifd0, T.as_shot_white_xy)) |xy| {
+        if (xy[0] < 1 and xy[1] < 1) c.as_shot_white_xy = xy;
+    }
+    const baseline = (ifd0.real(T.baseline_exposure) orelse 0) + (ifd0.real(T.baseline_exposure_offset) orelse 0);
+    if (std.math.isFinite(baseline) and @abs(baseline) <= max_baseline_exposure) c.baseline_exposure = baseline;
+    return c;
+}
+
+/// Largest default exposure change taken as real, in stops.
+const max_baseline_exposure = 16;
+
+fn matrix(ifd: Tiff.Ifd, t: u16) ?Matrix {
+    const v = ifd.reals(t, 9) orelse return null;
+    if (v.len() != 9) return null;
+    var m: Matrix = undefined;
+    for (&m, 0..) |*x, k| x.* = v.get(k);
+    return if (CameraDb.plausible(m)) m else null;
+}
+
+/// `n` values of `t`, each finite, above 0 and at most 100; null otherwise.
+fn positive(comptime n: usize, ifd: Tiff.Ifd, t: u16) ?[n]f64 {
+    const v = ifd.reals(t, n) orelse return null;
+    if (v.len() != n) return null;
+    var out: [n]f64 = undefined;
+    for (&out, 0..) |*x, k| {
+        x.* = v.get(k);
+        if (!std.math.isFinite(x.*) or x.* <= 0 or x.* > 100) return null;
+    }
+    return out;
+}
+
+fn fromDatabase(color: *Color, exif: Exif) void {
+    fillFrom(color, CameraDb.find(exif.make orelse return, exif.model orelse return) orelse return);
+}
+
+/// `camera`'s calibrations, when the file has none.
+pub fn fillFrom(color: *Color, camera: *const CameraDb.Camera) void {
+    if (color.source != .none or camera.calibrations.len == 0) return;
+    for (camera.calibrations, 0..) |cal, k| color.calibrations[k] = cal;
+    color.source = .database;
+}
+
+fn fail(err: anytype, diag: ?*Diagnostic, reason: []const u8) @TypeOf(err) {
+    Diagnostic.set(diag, .{ .reason = reason });
+    return err;
+}
+
+test {
+    _ = @import("load_test.zig");
+}

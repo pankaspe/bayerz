@@ -45,7 +45,7 @@ pub const Raw = struct {
     bits: u5,
     compression: Compression,
     /// The colour filter pattern; null for linear raw.
-    cfa: ?Cfa,
+    cfa: ?SensorImage.Cfa,
     /// Stored value → linear value; null for none.
     linearization: ?Tiff.Ints,
     black: Black,
@@ -65,19 +65,6 @@ pub const Area = struct { top: u32, left: u32, bottom: u32, right: u32 };
 
 /// The default crop, relative to the active area (DNG allows fractions).
 pub const Crop = struct { x: f64, y: f64, width: f64, height: f64 };
-
-/// A repeating colour filter pattern: per site, row by row, 0 red, 1 green, 2 blue (3 cyan,
-/// 4 magenta, 5 yellow, 6 white).
-pub const Cfa = struct {
-    width: u8,
-    height: u8,
-    colors: [64]u8,
-
-    /// The colour at (x, y).
-    pub fn at(c: Cfa, x: u32, y: u32) u8 {
-        return c.colors[(y % c.height) * c.width + x % c.width];
-    }
-};
 
 /// Black levels: a repeating pattern of rows × columns × samples, and optional deltas per
 /// column and per row of the active area.
@@ -192,20 +179,20 @@ const MainFinder = struct {
     }
 };
 
-fn readCfa(ifd: Tiff.Ifd, diag: ?*Diagnostic) Error!Cfa {
+fn readCfa(ifd: Tiff.Ifd, diag: ?*Diagnostic) Error!SensorImage.Cfa {
     const dims = ifd.ints(T.cfa_repeat_pattern_dim, 2) orelse return fail(error.InvalidData, diag, "dng cfa without its pattern size", ifd.offset);
     if (dims.len() != 2) return fail(error.InvalidData, diag, "dng cfa without its pattern size", ifd.offset);
     const h = dims.get(0);
     const w = dims.get(1);
-    if (w == 0 or h == 0 or w * h > 64) return fail(error.InvalidData, diag, "dng cfa pattern size out of limits", ifd.offset);
+    if (w == 0 or h == 0 or w * h > SensorImage.Cfa.max_sites) return fail(error.InvalidData, diag, "dng cfa pattern size out of limits", ifd.offset);
     const pattern = ifd.ints(T.cfa_pattern, w * h) orelse return fail(error.InvalidData, diag, "dng cfa without its pattern", ifd.offset);
     if (pattern.len() != w * h) return fail(error.InvalidData, diag, "dng cfa pattern of the wrong size", ifd.offset);
     const planes = ifd.ints(T.cfa_plane_color, 8);
-    var c: Cfa = .{ .width = @intCast(w), .height = @intCast(h), .colors = @splat(0) };
+    var c: SensorImage.Cfa = .{ .width = @intCast(w), .height = @intCast(h), .colors = @splat(0) };
     for (0..w * h) |k| {
         const index = pattern.get(k);
         const colour = if (planes) |p| (if (index < p.len()) p.get(index) else 7) else (if (index < 3) index else 7);
-        if (colour > 6) return fail(error.InvalidData, diag, "dng cfa colour unknown", ifd.offset);
+        if (colour > SensorImage.Cfa.max_color) return fail(error.InvalidData, diag, "dng cfa colour unknown", ifd.offset);
         c.colors[k] = @intCast(colour);
     }
     if ((ifd.int(T.cfa_layout) orelse 1) != 1) return fail(error.Unsupported, diag, "dng cfa not a rectangular grid", ifd.offset);

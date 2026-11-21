@@ -1,7 +1,10 @@
-//! The sensor's samples as recorded, row-major, the whole raw area (masked borders included).
-//! Black and white levels, crop, CFA and colour come with the camera database.
+//! A decoded RAW file: the sensor's samples as recorded, row-major, the whole raw area (masked
+//! borders included), and what developing them needs: levels, areas, colour filter pattern
+//! and colour calibration.
 
 const std = @import("std");
+const core = @import("bz_core");
+const Rect = core.Rect;
 const SensorImage = @This();
 
 width: u32,
@@ -10,10 +13,21 @@ height: u32,
 channels: u8 = 1,
 /// `width * height * channels` values, owned (free with `deinit`).
 pixels: []u16,
+/// The colour filter pattern; null for linear raw.
+cfa: ?Cfa = null,
+black: Black = .{},
+/// Per channel (one value per CFA colour behind a CFA: index 0); the level of a full site.
+white: [4]f32 = @splat(65535),
+/// The photosites that saw light.
+active_area: Rect = .{},
+/// The image the camera meant, within the active area.
+crop: Rect = .{},
+color: Color = .{},
 
-/// Frees the samples.
+/// Frees the samples and the black level tables.
 pub fn deinit(s: *SensorImage, gpa: std.mem.Allocator) void {
     gpa.free(s.pixels);
+    s.black.deinit(gpa);
     s.* = undefined;
 }
 
@@ -32,4 +46,160 @@ pub fn fingerprint(s: SensorImage) u64 {
         h = (h ^ (v >> 8)) *% 0x100000001b3;
     }
     return h;
+}
+
+/// A repeating colour filter pattern: per site, row by row, 0 red, 1 green, 2 blue (3 cyan,
+/// 4 magenta, 5 yellow, 6 white).
+pub const Cfa = struct {
+    width: u8,
+    height: u8,
+    colors: [64]u8,
+
+    /// Most sites a pattern may have.
+    pub const max_sites = 64;
+    /// The highest colour code.
+    pub const max_color = 6;
+
+    /// The colour at (x, y).
+    pub fn at(c: Cfa, x: u32, y: u32) u8 {
+        return c.colors[(y % c.height) * c.width + x % c.width];
+    }
+
+    /// Whether the pattern is a 2×2 Bayer pattern: two greens on a diagonal, one red, one blue.
+    pub fn isBayer(c: Cfa) bool {
+        if (c.width != 2 or c.height != 2) return false;
+        const p = c.colors;
+        return (p[0] == 1 and p[3] == 1 and p[1] + p[2] == 2 and p[1] != 1) or
+            (p[1] == 1 and p[2] == 1 and p[0] + p[3] == 2 and p[0] != 1);
+    }
+
+    /// The pattern named by four letters of R, G, B ("RGGB"), at comptime.
+    pub fn bayer(comptime name: *const [4]u8) Cfa {
+        var c: Cfa = .{ .width = 2, .height = 2, .colors = @splat(0) };
+        inline for (name, 0..) |letter, k| c.colors[k] = switch (letter) {
+            'R' => 0,
+            'G' => 1,
+            'B' => 2,
+            else => @compileError("a Bayer pattern is made of R, G and B"),
+        };
+        return c;
+    }
+};
+
+/// Black levels: a pattern of rows × columns × channels repeating from the active area's
+/// top-left corner, plus optional deltas per column and per row of the active area.
+pub const Black = struct {
+    rows: u8 = 1,
+    columns: u8 = 1,
+    /// `rows * columns * channels` values; empty means 0. Owned.
+    levels: []f32 = &.{},
+    /// One per column of the active area, or empty. Owned.
+    delta_h: []f32 = &.{},
+    /// One per row of the active area, or empty. Owned.
+    delta_v: []f32 = &.{},
+
+    /// The level at (x, y) of the active area, channel `c` of `channels`.
+    pub fn at(b: Black, x: u32, y: u32, c: u8, channels: u8) f32 {
+        var v: f32 = 0;
+        if (b.levels.len != 0) v = b.levels[((y % b.rows) * b.columns + x % b.columns) * channels + c];
+        if (b.delta_h.len != 0) v += b.delta_h[x];
+        if (b.delta_v.len != 0) v += b.delta_v[y];
+        return v;
+    }
+
+    /// The highest level of the pattern, deltas left out.
+    pub fn max(b: Black) f32 {
+        var m: f32 = 0;
+        for (b.levels) |l| m = @max(m, l);
+        return m;
+    }
+
+    fn deinit(b: *Black, gpa: std.mem.Allocator) void {
+        gpa.free(b.levels);
+        gpa.free(b.delta_h);
+        gpa.free(b.delta_v);
+        b.* = .{};
+    }
+};
+
+/// A 3×3 matrix, row by row.
+pub const Matrix = [9]f64;
+
+/// A light source, as EXIF and DNG code it.
+pub const Illuminant = enum(u16) {
+    unknown = 0,
+    daylight = 1,
+    fluorescent = 2,
+    tungsten = 3,
+    flash = 4,
+    fine_weather = 9,
+    cloudy_weather = 10,
+    shade = 11,
+    daylight_fluorescent = 12,
+    day_white_fluorescent = 13,
+    cool_white_fluorescent = 14,
+    white_fluorescent = 15,
+    warm_white_fluorescent = 16,
+    standard_a = 17,
+    standard_b = 18,
+    standard_c = 19,
+    d55 = 20,
+    d65 = 21,
+    d75 = 22,
+    d50 = 23,
+    iso_studio_tungsten = 24,
+    other = 255,
+    _,
+};
+
+/// How the camera's colours relate to XYZ under one illuminant (DNG's colour model).
+pub const Calibration = struct {
+    illuminant: Illuminant,
+    /// XYZ → camera.
+    color_matrix: Matrix,
+    /// White-balanced camera → XYZ D50; null when there is none.
+    forward_matrix: ?Matrix = null,
+    /// This unit's deviation from the model's matrices; null for none (the identity).
+    camera_calibration: ?Matrix = null,
+};
+
+/// The colour information of a shot.
+pub const Color = struct {
+    /// One or two calibrations; none when neither the file nor the camera database has one.
+    calibrations: [2]?Calibration = .{ null, null },
+    /// Where the calibrations come from.
+    source: Source = .none,
+    /// Per channel gain applied before the calibrations.
+    analog_balance: [3]f64 = @splat(1),
+    /// The camera values of a neutral grey as shot (the inverse of white balance multipliers).
+    as_shot_neutral: ?[3]f64 = null,
+    /// The white as shot, as CIE xy, when given instead of a neutral.
+    as_shot_white_xy: ?[2]f64 = null,
+    /// How many stops to brighten the image by default.
+    baseline_exposure: f64 = 0,
+
+    pub const Source = enum { none, file, database };
+};
+
+test "cfa" {
+    const rggb: Cfa = .bayer("RGGB");
+    try std.testing.expect(rggb.isBayer());
+    try std.testing.expectEqual(@as(u8, 2), rggb.at(3, 5));
+    try std.testing.expect(Cfa.bayer("GBRG").isBayer());
+    try std.testing.expect(Cfa.bayer("BGGR").isBayer());
+    try std.testing.expect(Cfa.bayer("GRBG").isBayer());
+    try std.testing.expect(!Cfa.bayer("RGBG").isBayer());
+    try std.testing.expect(!Cfa.bayer("GGRB").isBayer());
+    try std.testing.expect(!Cfa.bayer("RRGB").isBayer());
+}
+
+test "black levels" {
+    var levels = [_]f32{ 1, 2, 3, 4 };
+    var dh = [_]f32{ 10, 20, 30 };
+    var dv = [_]f32{ 100, 200 };
+    const b: Black = .{ .rows = 2, .columns = 2, .levels = &levels, .delta_h = &dh, .delta_v = &dv };
+    try std.testing.expectEqual(@as(f32, 1 + 10 + 100), b.at(0, 0, 0, 1));
+    try std.testing.expectEqual(@as(f32, 3 + 30 + 200), b.at(2, 1, 0, 1));
+    try std.testing.expectEqual(@as(f32, 4), b.max());
+    try std.testing.expectEqual(@as(f32, 0), (Black{}).at(5, 5, 0, 1));
 }

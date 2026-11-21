@@ -1,0 +1,322 @@
+//! Tests of `load`: ORF and DNG files built by `testing`, values from the file, from the
+//! camera database, and what is refused.
+
+const std = @import("std");
+const testing = std.testing;
+const Allocator = std.mem.Allocator;
+const core = @import("bz_core");
+const Diagnostic = core.Diagnostic;
+const Tiff = @import("Tiff.zig");
+const Metadata = @import("Metadata.zig");
+const SensorImage = @import("SensorImage.zig");
+const CameraDb = @import("CameraDb.zig");
+const olympus = @import("olympus.zig");
+const loader = @import("load.zig");
+const raw_testing = @import("testing.zig");
+const om1 = raw_testing.om1;
+const T = Tiff.tag;
+
+fn load(gpa: Allocator, file: []const u8, diag: ?*Diagnostic) loader.Error!SensorImage {
+    return loader.load(gpa, testing.io, .init(file), diag);
+}
+
+/// Where in `file` the value field of `ifd`'s entry `t` is.
+fn fieldAt(file: []const u8, ifd: Tiff.Ifd, t: u16) usize {
+    const e = ifd.find(t).?;
+    return @intFromPtr(e.field.ptr) - @intFromPtr(file.ptr);
+}
+
+fn imageProcessing(file: []const u8) Tiff.Ifd {
+    const m = Metadata.read(.init(file), null) catch unreachable;
+    return m.olympus_note.?.sub(olympus.tag.main.image_processing).?;
+}
+
+test "an OM-1 ORF: levels, areas, pattern and white balance from the file" {
+    const gpa = testing.allocator;
+    const w = 64;
+    const h = 48;
+    const px = try raw_testing.sensorPattern(gpa, w, h, 7);
+    defer gpa.free(px);
+    const file = try raw_testing.compressedOrf(gpa, px, w, h);
+    defer gpa.free(file);
+
+    var image = try load(gpa, file, null);
+    defer image.deinit(gpa);
+    try testing.expectEqualSlices(u16, px, image.pixels);
+    try testing.expect(image.cfa.?.isBayer());
+    try testing.expectEqualSlices(u8, &.{ 0, 1, 1, 2 }, image.cfa.?.colors[0..4]);
+    // R, G, G, B by position, as the camera lists them by colour for RGGB.
+    try testing.expectEqualSlices(f32, &.{ 255, 254, 254, 255 }, image.black.levels);
+    try testing.expectEqual(@as(f32, 4095), image.white[0]);
+    try testing.expectEqual(core.Rect.sized(w, h), image.active_area);
+    try testing.expectEqual(core.Rect{ .x = 2, .y = 2, .width = w - 4, .height = h - 4 }, image.crop);
+    const n = image.color.as_shot_neutral.?;
+    try testing.expectApproxEqRel(256.0 / 562.0, n[0], 1e-12);
+    try testing.expectEqual(1, n[1]);
+    try testing.expectApproxEqRel(256.0 / 472.0, n[2], 1e-12);
+    const known = CameraDb.find(om1.make, om1.model).?.calibrations.len != 0;
+    try testing.expectEqual(@as(SensorImage.Color.Source, if (known) .database else .none), image.color.source);
+}
+
+test "ORF: black levels follow the pattern's colours" {
+    const gpa = testing.allocator;
+    const px = try raw_testing.sensorPattern(gpa, 16, 8, 8);
+    defer gpa.free(px);
+    const file = try raw_testing.compressedOrf(gpa, px, 16, 8);
+    defer gpa.free(file);
+    const m = try Metadata.read(.init(file), null);
+    const cfa_at = fieldAt(file, m.exif.exif_ifd.?, 0xA302);
+    const at: usize = std.mem.readInt(u32, file[cfa_at..][0..4], .little);
+    // Levels R 255, Gr 254, Gb 254, B 255 made distinct: R 1, Gr 2, Gb 3, B 4.
+    const black_at: usize = std.mem.readInt(u32, file[fieldAt(file, imageProcessing(file), olympus.tag.image_processing.black_level2)..][0..4], .little) +
+        @as(usize, @intCast(m.olympus_note.?.base));
+    for (0..4) |k| std.mem.writeInt(u16, file[black_at + 2 * k ..][0..2], @intCast(k + 1), .little);
+
+    const cases = [_]struct { pattern: [4]u8, want: [4]f32 }{
+        .{ .pattern = .{ 0, 1, 1, 2 }, .want = .{ 1, 2, 3, 4 } }, // RGGB
+        .{ .pattern = .{ 2, 1, 1, 0 }, .want = .{ 4, 3, 2, 1 } }, // BGGR
+        .{ .pattern = .{ 1, 0, 2, 1 }, .want = .{ 2, 1, 4, 3 } }, // GRBG
+        .{ .pattern = .{ 1, 2, 0, 1 }, .want = .{ 3, 4, 1, 2 } }, // GBRG
+    };
+    for (cases) |c| {
+        @memcpy(file[at + 4 ..][0..4], &c.pattern);
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        try testing.expectEqualSlices(f32, &c.want, image.black.levels);
+    }
+}
+
+test "ORF: what is refused, and why" {
+    const gpa = testing.allocator;
+    const px = try raw_testing.sensorPattern(gpa, 4, 4, 9);
+    defer gpa.free(px);
+    const file = try raw_testing.compressedOrf(gpa, px, 4, 4);
+    defer gpa.free(file);
+    var d: Diagnostic = .{ .reason = "" };
+
+    // Too small for the OM-1's image area: the whole sensor instead.
+    {
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(core.Rect.sized(4, 4), image.crop);
+    }
+    // Fewer valid bits: a lower white, and black levels at or over it are refused.
+    const bits_at = fieldAt(file, imageProcessing(file), olympus.tag.image_processing.valid_bits);
+    std.mem.writeInt(u16, file[bits_at..][0..2], 9, .little);
+    {
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(@as(f32, 511), image.white[3]);
+    }
+    std.mem.writeInt(u16, file[bits_at..][0..2], 8, .little);
+    var failing: std.testing.FailingAllocator = .init(gpa, .{ .fail_index = 0 });
+    try testing.expectError(error.InvalidData, load(failing.allocator(), file, &d));
+    try testing.expectEqualStrings("orf black level not below white", d.reason);
+    try testing.expect(!failing.has_induced_failure); // refused before allocating
+    std.mem.writeInt(u16, file[bits_at..][0..2], 0, .little); // nonsense: 12
+    {
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(@as(f32, 4095), image.white[0]);
+    }
+
+    // A pattern that is not Bayer, then none.
+    const m = try Metadata.read(.init(file), null);
+    const cfa_field = fieldAt(file, m.exif.exif_ifd.?, 0xA302);
+    const cfa_at: usize = std.mem.readInt(u32, file[cfa_field..][0..4], .little);
+    file[cfa_at + 4] = 1;
+    try testing.expectError(error.Unsupported, load(gpa, file, &d));
+    try testing.expectEqualStrings("orf colour filter pattern not bayer", d.reason);
+    file[cfa_at] = 9; // sizes that do not add up
+    try testing.expectError(error.Unsupported, load(gpa, file, &d));
+    try testing.expectEqualStrings("orf without a colour filter pattern", d.reason);
+}
+
+test "ORF: no maker note, not a RAW file" {
+    const gpa = testing.allocator;
+    var d: Diagnostic = .{ .reason = "" };
+    var b: raw_testing.TiffBuilder = try .initMagic(gpa, .little, "IIRO");
+    defer b.deinit();
+    b.setFirstIfd(try b.ifd(&.{.{ .tag = T.image_width, .value = .{ .longs = &.{8} } }}));
+    const bare = try b.finish();
+    defer gpa.free(bare);
+    try testing.expectError(error.Unsupported, load(gpa, bare, &d));
+    try testing.expectEqualStrings("orf without an olympus maker note", d.reason);
+
+    var p: raw_testing.TiffBuilder = try .init(gpa, .big, false);
+    defer p.deinit();
+    p.setFirstIfd(try p.ifd(&.{.{ .tag = T.image_width, .value = .{ .longs = &.{8} } }}));
+    const plain = try p.finish();
+    defer gpa.free(plain);
+    try testing.expectError(error.Unsupported, load(gpa, plain, &d));
+    try testing.expectEqualStrings("format not read yet", d.reason);
+    try testing.expectError(error.Unsupported, load(gpa, "not a raw file", null));
+}
+
+const cm1 = [9][2]i32{ .{ 9488, 10000 }, .{ -3984, 10000 }, .{ -714, 10000 }, .{ -2887, 10000 }, .{ 10945, 10000 }, .{ 2229, 10000 }, .{ -137, 10000 }, .{ 960, 10000 }, .{ 5786, 10000 } };
+const cm2 = [9][2]i32{ .{ 1, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 2, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 3, 1 } };
+const fm1 = [9][2]i32{ .{ 7, 10 }, .{ 2, 10 }, .{ 1, 10 }, .{ 3, 10 }, .{ 6, 10 }, .{ 1, 10 }, .{ 0, 1 }, .{ 1, 10 }, .{ 7, 10 } };
+
+fn values(gpa: Allocator, w: u32, h: u32) ![]u16 {
+    const v = try gpa.alloc(u16, @as(usize, w) * h);
+    for (v, 0..) |*x, k| x.* = @intCast(1000 + k % 3000);
+    return v;
+}
+
+fn colourDng(gpa: Allocator, ifd0: []const raw_testing.TiffBuilder.Field) ![]u8 {
+    const v = try values(gpa, 12, 10);
+    defer gpa.free(v);
+    return raw_testing.dngFile(gpa, v, .{ .width = 12, .height = 10, .bits = 14, .ifd0_extra = ifd0, .extra = &.{
+        .{ .tag = T.black_level_repeat_dim, .value = .{ .shorts = &.{ 2, 2 } } },
+        .{ .tag = T.black_level, .value = .{ .shorts = &.{ 510, 512, 511, 513 } } },
+        .{ .tag = T.black_level_delta_h, .value = .{ .srationals = &.{ .{ 1, 2 }, .{ -1, 2 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 } } } },
+        .{ .tag = T.white_level, .value = .{ .shorts = &.{15000} } },
+        .{ .tag = T.active_area, .value = .{ .longs = &.{ 1, 2, 9, 10 } } },
+        .{ .tag = T.default_crop_origin, .value = .{ .rationals = &.{ .{ 3, 2 }, .{ 1, 1 } } } },
+        .{ .tag = T.default_crop_size, .value = .{ .rationals = &.{ .{ 13, 2 }, .{ 6, 1 } } } },
+    } });
+}
+
+test "DNG: levels, areas and colour from the file" {
+    const gpa = testing.allocator;
+    const file = try colourDng(gpa, &.{
+        .{ .tag = T.model, .value = .{ .ascii = "Test\x00" } },
+        .{ .tag = T.color_matrix1, .value = .{ .srationals = &cm1 } },
+        .{ .tag = T.color_matrix2, .value = .{ .srationals = &cm2 } },
+        .{ .tag = T.analog_balance, .value = .{ .rationals = &.{ .{ 1, 1 }, .{ 1, 1 }, .{ 11, 10 } } } },
+        .{ .tag = T.as_shot_neutral, .value = .{ .rationals = &.{ .{ 4, 10 }, .{ 1, 1 }, .{ 6, 10 } } } },
+        .{ .tag = T.baseline_exposure, .value = .{ .srationals = &.{.{ -1, 2 }} } },
+        .{ .tag = T.calibration_illuminant1, .value = .{ .shorts = &.{17} } },
+        .{ .tag = T.calibration_illuminant2, .value = .{ .shorts = &.{21} } },
+        .{ .tag = T.forward_matrix1, .value = .{ .srationals = &fm1 } },
+        .{ .tag = T.baseline_exposure_offset, .value = .{ .srationals = &.{.{ 1, 4 }} } },
+    });
+    defer gpa.free(file);
+    var image = try load(gpa, file, null);
+    defer image.deinit(gpa);
+
+    try testing.expectEqualSlices(u8, &.{ 0, 1, 1, 2 }, image.cfa.?.colors[0..4]);
+    try testing.expectEqual(2, image.black.rows);
+    try testing.expectEqualSlices(f32, &.{ 510, 512, 511, 513 }, image.black.levels);
+    try testing.expectEqual(8, image.black.delta_h.len);
+    try testing.expectEqual(@as(f32, 510.5), image.black.at(0, 0, 0, 1));
+    try testing.expectEqual(@as(f32, 511.5), image.black.at(1, 0, 0, 1));
+    try testing.expectEqual(@as(f32, 15000), image.white[0]);
+    try testing.expectEqual(core.Rect{ .x = 2, .y = 1, .width = 8, .height = 8 }, image.active_area);
+    // Origin 1.5 → 2, size 6.5 → 7: clipped to the 6 columns left in the active area.
+    try testing.expectEqual(core.Rect{ .x = 4, .y = 2, .width = 6, .height = 6 }, image.crop);
+
+    const c = image.color;
+    try testing.expectEqual(.file, c.source);
+    const a = c.calibrations[0].?;
+    try testing.expectEqual(.standard_a, a.illuminant);
+    try testing.expectEqual(0.9488, a.color_matrix[0]);
+    try testing.expectEqual(-0.0714, a.color_matrix[2]);
+    try testing.expectEqual(0.7, a.forward_matrix.?[0]);
+    try testing.expectEqual(null, a.camera_calibration);
+    const d65 = c.calibrations[1].?;
+    try testing.expectEqual(.d65, d65.illuminant);
+    try testing.expectEqual(3, d65.color_matrix[8]);
+    try testing.expectEqual(null, d65.forward_matrix);
+    try testing.expectEqual([3]f64{ 1, 1, 1.1 }, c.analog_balance);
+    try testing.expectEqual([3]f64{ 0.4, 1, 0.6 }, c.as_shot_neutral.?);
+    try testing.expectEqual(null, c.as_shot_white_xy);
+    try testing.expectEqual(-0.25, c.baseline_exposure);
+}
+
+test "DNG: implausible colour values are dropped" {
+    const gpa = testing.allocator;
+    var singular = cm2;
+    singular[8] = .{ 0, 1 };
+    const file = try colourDng(gpa, &.{
+        .{ .tag = T.color_matrix1, .value = .{ .srationals = &singular } },
+        .{ .tag = T.color_matrix2, .value = .{ .srationals = cm2[0..8] } }, // 8 values
+        .{ .tag = T.analog_balance, .value = .{ .rationals = &.{ .{ 1, 1 }, .{ 0, 1 }, .{ 1, 1 } } } },
+        .{ .tag = T.as_shot_neutral, .value = .{ .rationals = &.{ .{ 4, 10 }, .{ 1, 1 } } } },
+        .{ .tag = T.as_shot_white_xy, .value = .{ .rationals = &.{ .{ 3127, 10000 }, .{ 3290, 10000 } } } },
+        .{ .tag = T.baseline_exposure, .value = .{ .srationals = &.{.{ 100, 1 }} } },
+    });
+    defer gpa.free(file);
+    var image = try load(gpa, file, null);
+    defer image.deinit(gpa);
+    const c = image.color;
+    try testing.expectEqual(.none, c.source);
+    try testing.expectEqual(null, c.calibrations[0]);
+    try testing.expectEqual([3]f64{ 1, 1, 1 }, c.analog_balance);
+    try testing.expectEqual(null, c.as_shot_neutral);
+    try testing.expectEqual([2]f64{ 0.3127, 0.329 }, c.as_shot_white_xy.?);
+    try testing.expectEqual(0, c.baseline_exposure);
+}
+
+test "DNG: a black level at or over white is refused before allocating" {
+    const gpa = testing.allocator;
+    const v = try values(gpa, 4, 4);
+    defer gpa.free(v);
+    const file = try raw_testing.dngFile(gpa, v, .{ .width = 4, .height = 4, .bits = 12, .extra = &.{
+        .{ .tag = T.black_level, .value = .{ .shorts = &.{4095} } },
+    } });
+    defer gpa.free(file);
+    var d: Diagnostic = .{ .reason = "" };
+    var failing: std.testing.FailingAllocator = .init(gpa, .{ .fail_index = 0 });
+    try testing.expectError(error.InvalidData, load(failing.allocator(), file, &d));
+    try testing.expectEqualStrings("dng black level not below white", d.reason);
+    try testing.expect(!failing.has_induced_failure);
+}
+
+test "camera database: fills calibrations only when the file has none" {
+    const cal: SensorImage.Calibration = .{ .illuminant = .d65, .color_matrix = .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 } };
+    const camera: CameraDb.Camera = .{ .make = "M", .model = "X", .source = "test", .calibrations = &.{cal} };
+    var c: SensorImage.Color = .{};
+    loader.fillFrom(&c, &camera);
+    try testing.expectEqual(.database, c.source);
+    try testing.expectEqual(cal, c.calibrations[0].?);
+    try testing.expectEqual(null, c.calibrations[1]);
+
+    var from_file: SensorImage.Color = .{ .source = .file };
+    from_file.calibrations[0] = .{ .illuminant = .standard_a, .color_matrix = cal.color_matrix };
+    loader.fillFrom(&from_file, &camera);
+    try testing.expectEqual(.file, from_file.source);
+    try testing.expectEqual(.standard_a, from_file.calibrations[0].?.illuminant);
+
+    var none: SensorImage.Color = .{};
+    loader.fillFrom(&none, &.{ .make = "M", .model = "Y", .source = "test" });
+    try testing.expectEqual(.none, none.source);
+}
+
+fn loadAny(gpa: Allocator, bytes: []const u8) !void {
+    var image = loader.load(gpa, testing.io, .init(bytes), null) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return,
+    };
+    image.deinit(gpa);
+}
+
+fn smallFiles(gpa: Allocator) ![2][]u8 {
+    const px = try raw_testing.sensorPattern(gpa, 8, 6, 10);
+    defer gpa.free(px);
+    const orf_file = try raw_testing.compressedOrf(gpa, px, 8, 6);
+    errdefer gpa.free(orf_file);
+    const dng_file = try colourDng(gpa, &.{.{ .tag = T.color_matrix1, .value = .{ .srationals = &cm1 } }});
+    return .{ orf_file, dng_file };
+}
+
+test "allocation failure" {
+    const gpa = testing.allocator;
+    const files = try smallFiles(gpa);
+    defer for (files) |f| gpa.free(f);
+    for (files) |f| try core.testing.expectAllocationFailureSafe(loadAny, f);
+}
+
+test "a file cut anywhere: refused or read, never further" {
+    const gpa = testing.allocator;
+    const files = try smallFiles(gpa);
+    defer for (files) |f| gpa.free(f);
+    for (files) |f| for (0..f.len) |cut| try loadAny(gpa, f[0..cut]);
+}
+
+test "fuzz: load" {
+    const gpa = testing.allocator;
+    const files = try smallFiles(gpa);
+    defer for (files) |f| gpa.free(f);
+    try core.testing.fuzzParser(loadAny, &.{ files[0], files[1] });
+}

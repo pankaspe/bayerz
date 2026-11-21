@@ -229,14 +229,23 @@ pub const om1 = struct {
     pub const wb_rb_levels = [4]u16{ 562, 472, 256, 256 };
     pub const black_levels = [4]u16{ 255, 254, 254, 255 };
     pub const color_matrix = [9]i16{ 380, -96, -28, -40, 344, -48, 4, -64, 316 };
+    pub const valid_bits = 12;
+    /// Left, top, width, height.
+    pub const crop = [4]u32{ 12, 12, 5184, 3888 };
+    /// EXIF CFAPattern, little-endian: 2 × 2, RGGB.
+    pub const cfa_pattern = "\x02\x00\x02\x00\x00\x01\x01\x02";
     pub const preview = "\xff\xd8 a JPEG preview \xff\xd9";
 };
 
 /// A small ORF shaped like an OM-1 file: "IIRO" header, IFD0 with the camera fields, an EXIF
 /// IFD whose maker note ("OM SYSTEM" style) has Equipment, CameraSettings and
-/// ImageProcessing IFDs. Owned by the caller.
+/// ImageProcessing IFDs. No sensor data. Owned by the caller.
 pub fn omSystemOrf(gpa: Allocator) Allocator.Error![]u8 {
-    const note = try olympusNote(gpa, .little, .om_system);
+    return orfFile(gpa, null, 5220, 3912, om1.crop);
+}
+
+fn orfFile(gpa: Allocator, stream: ?[]const u8, width: u32, height: u32, crop: [4]u32) Allocator.Error![]u8 {
+    const note = try olympusNoteWith(gpa, .little, .om_system, crop);
     defer gpa.free(note);
 
     var b: TiffBuilder = try .initMagic(gpa, .little, "IIRO");
@@ -253,25 +262,48 @@ pub fn omSystemOrf(gpa: Allocator) Allocator.Error![]u8 {
         .{ .tag = 0x9209, .value = .{ .shorts = &.{16} } },
         .{ .tag = 0x920A, .value = .{ .rationals = &.{.{ 250, 10 }} } },
         .{ .tag = 0x927C, .value = .{ .undef = note } },
+        .{ .tag = 0xA302, .value = .{ .undef = om1.cfa_pattern } },
         .{ .tag = 0xA403, .value = .{ .shorts = &.{1} } },
         .{ .tag = 0xA434, .value = .{ .ascii = om1.lens_model ++ "\x00" } },
     });
-    const ifd0 = try b.ifd(&.{
-        .{ .tag = 0x0100, .value = .{ .longs = &.{5220} } },
-        .{ .tag = 0x0101, .value = .{ .longs = &.{3912} } },
+    const strip: u64 = if (stream) |d| try b.blob(d) else 0;
+    var fields: std.ArrayList(TiffBuilder.Field) = .empty;
+    defer fields.deinit(gpa);
+    try fields.appendSlice(gpa, &.{
+        .{ .tag = 0x0100, .value = .{ .longs = &.{width} } },
+        .{ .tag = 0x0101, .value = .{ .longs = &.{height} } },
+    });
+    if (stream != null) try fields.appendSlice(gpa, &.{
+        .{ .tag = 0x0102, .value = .{ .shorts = &.{16} } },
+        .{ .tag = 0x0103, .value = .{ .shorts = &.{1} } },
+    });
+    try fields.appendSlice(gpa, &.{
         .{ .tag = 0x010F, .value = .{ .ascii = om1.make ++ "\x00" } },
         .{ .tag = 0x0110, .value = .{ .ascii = om1.model ++ "\x00" } },
+    });
+    if (stream) |d| try fields.appendSlice(gpa, &.{
+        .{ .tag = 0x0111, .value = .{ .longs = &.{@intCast(strip)} } },
         .{ .tag = 0x0112, .value = .{ .shorts = &.{8} } },
+        .{ .tag = 0x0117, .value = .{ .longs = &.{@intCast(d.len)} } },
+    }) else try fields.append(gpa, .{ .tag = 0x0112, .value = .{ .shorts = &.{8} } });
+    try fields.appendSlice(gpa, &.{
         .{ .tag = 0x0131, .value = .{ .ascii = om1.software ++ "\x00" } },
         .{ .tag = 0x8769, .value = .{ .longs = &.{@intCast(exif)} } },
     });
+    const ifd0 = try b.ifd(fields.items);
     b.setFirstIfd(ifd0);
     return b.finish();
 }
 
 /// The maker note of `omSystemOrf`, in either byte order, with an "OM SYSTEM" (16-byte) or
 /// "OLYMPUS" (12-byte) header. Owned by the caller.
-pub fn olympusNote(gpa: Allocator, comptime endian: Endian, style: enum { om_system, olympus }) Allocator.Error![]u8 {
+pub fn olympusNote(gpa: Allocator, comptime endian: Endian, style: NoteStyle) Allocator.Error![]u8 {
+    return olympusNoteWith(gpa, endian, style, om1.crop);
+}
+
+pub const NoteStyle = enum { om_system, olympus };
+
+fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, crop: [4]u32) Allocator.Error![]u8 {
     const mark = if (endian == .little) "II" else "MM";
     const header = switch (style) {
         .om_system => "OM SYSTEM\x00\x00\x00" ++ mark ++ "\x04\x00",
@@ -305,10 +337,11 @@ pub fn olympusNote(gpa: Allocator, comptime endian: Endian, style: enum { om_sys
         .{ .tag = 0x0100, .value = .{ .shorts = &om1.wb_rb_levels } },
         .{ .tag = 0x0200, .value = .{ .shorts = &matrix } },
         .{ .tag = 0x0600, .value = .{ .shorts = &om1.black_levels } },
-        .{ .tag = 0x0612, .value = .{ .shorts = &.{ 12, 0 } } },
-        .{ .tag = 0x0613, .value = .{ .shorts = &.{ 12, 0 } } },
-        .{ .tag = 0x0614, .value = .{ .longs = &.{5184} } },
-        .{ .tag = 0x0615, .value = .{ .longs = &.{3888} } },
+        .{ .tag = 0x0611, .value = .{ .shorts = &.{ om1.valid_bits, 0 } } },
+        .{ .tag = 0x0612, .value = .{ .shorts = &.{ @intCast(crop[0]), 0 } } },
+        .{ .tag = 0x0613, .value = .{ .shorts = &.{ @intCast(crop[1]), 0 } } },
+        .{ .tag = 0x0614, .value = .{ .longs = &.{crop[2]} } },
+        .{ .tag = 0x0615, .value = .{ .longs = &.{crop[3]} } },
     });
     b.setField(main, 1, equipment);
     b.setField(main, 2, settings);
@@ -394,26 +427,14 @@ const BitWriter = struct {
     }
 };
 
-/// A small ORF with Olympus-compressed sensor data: `omSystemOrf`'s metadata layout with
-/// the given sensor size and samples in one strip. Owned by the caller.
+/// A small ORF with Olympus-compressed sensor data: `omSystemOrf`'s metadata with the given
+/// sensor size, the samples in one strip and an image area 2 sites in from each edge (the
+/// OM-1's when the sensor is too small for it). Owned by the caller.
 pub fn compressedOrf(gpa: Allocator, pixels: []const u16, width: u32, height: u32) (Allocator.Error || error{Unencodable})![]u8 {
     const stream = try olympusCompress(gpa, pixels, width, height);
     defer gpa.free(stream);
-    var b: TiffBuilder = try .initMagic(gpa, .little, "IIRO");
-    defer b.deinit();
-    const strip = try b.blob(stream);
-    const ifd0 = try b.ifd(&.{
-        .{ .tag = 0x0100, .value = .{ .longs = &.{width} } },
-        .{ .tag = 0x0101, .value = .{ .longs = &.{height} } },
-        .{ .tag = 0x0102, .value = .{ .shorts = &.{16} } },
-        .{ .tag = 0x0103, .value = .{ .shorts = &.{1} } },
-        .{ .tag = 0x010F, .value = .{ .ascii = om1.make ++ "\x00" } },
-        .{ .tag = 0x0110, .value = .{ .ascii = om1.model ++ "\x00" } },
-        .{ .tag = 0x0111, .value = .{ .longs = &.{@intCast(strip)} } },
-        .{ .tag = 0x0117, .value = .{ .longs = &.{@intCast(stream.len)} } },
-    });
-    b.setFirstIfd(ifd0);
-    return b.finish();
+    const crop: [4]u32 = if (width > 4 and height > 4) .{ 2, 2, width - 4, height - 4 } else om1.crop;
+    return orfFile(gpa, stream, width, height, crop);
 }
 
 /// Plausible sensor samples: a smooth gradient with a fixed pseudo-random grain, 12-bit.
@@ -593,6 +614,8 @@ pub const DngOptions = struct {
     endian: Endian = .little,
     /// More fields for the raw IFD (levels, linearization, areas...).
     extra: []const TiffBuilder.Field = &.{},
+    /// More fields for IFD0 (colour, camera model...).
+    ifd0_extra: []const TiffBuilder.Field = &.{},
 };
 
 /// A DNG: IFD0 a 16×16 RGB thumbnail with DNGVersion, its SubIFD the raw image holding
@@ -691,7 +714,8 @@ pub fn dngFile(gpa: Allocator, values: []const u16, o: DngOptions) (Allocator.Er
     const raw_ifd = try b.ifd(fields.items);
 
     const thumb = try b.blob(&(@as([16 * 16 * 3]u8, @splat(128))));
-    const ifd0 = try b.ifd(&.{
+    fields.clearRetainingCapacity();
+    try fields.appendSlice(gpa, &.{
         .{ .tag = 254, .value = .{ .longs = &.{1} } },
         .{ .tag = 256, .value = .{ .shorts = &.{16} } },
         .{ .tag = 257, .value = .{ .shorts = &.{16} } },
@@ -705,6 +729,8 @@ pub fn dngFile(gpa: Allocator, values: []const u16, o: DngOptions) (Allocator.Er
         .{ .tag = 330, .value = .{ .ifds = &.{raw_ifd} } },
         .{ .tag = 50706, .value = .{ .bytes = &.{ 1, 4, 0, 0 } } },
     });
+    try fields.appendSlice(gpa, o.ifd0_extra);
+    const ifd0 = try b.ifd(fields.items);
     b.setFirstIfd(ifd0);
     return b.finish();
 }

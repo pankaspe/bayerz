@@ -114,3 +114,28 @@ test "tag names come from the tag namespaces" {
     try testing.expectEqualStrings("exif_ifd", Tiff.tagName(Tiff.tag, 0x8769).?);
     try testing.expectEqual(null, Tiff.tagName(Exif.tag, 0x1234));
 }
+
+test "CFA pattern: sizes in either byte order, then one colour per site" {
+    const rggb = Exif.parseCfa("\x02\x00\x02\x00\x00\x01\x01\x02", .little).?;
+    try testing.expectEqual(2, rggb.width);
+    try testing.expectEqualSlices(u8, &.{ 0, 1, 1, 2 }, rggb.colors[0..4]);
+    // Big-endian sizes in a little-endian file, as some cameras write them.
+    const swapped = Exif.parseCfa("\x00\x02\x00\x02\x01\x02\x00\x01", .little).?;
+    try testing.expectEqualSlices(u8, &.{ 1, 2, 0, 1 }, swapped.colors[0..4]);
+    const wide = Exif.parseCfa("\x00\x03\x00\x01\x00\x01\x02", .big).?;
+    try testing.expectEqual(3, wide.width);
+    try testing.expectEqual(1, wide.height);
+    try testing.expectEqual(null, Exif.parseCfa("\x02\x00\x02\x00\x00\x01\x01", .little)); // short
+    try testing.expectEqual(null, Exif.parseCfa("\x02\x00\x02\x00\x00\x01\x01\x07", .little)); // colour 7
+    try testing.expectEqual(null, Exif.parseCfa("\x00\x00\x02\x00\x00\x01", .little)); // no columns
+    const nine: [4 + 81]u8 = .{ 9, 0, 9, 0 } ++ @as([81]u8, @splat(0));
+    try testing.expectEqual(null, Exif.parseCfa(&nine, .little)); // too many sites
+    try testing.expectEqual(null, Exif.parseCfa("", .little));
+}
+
+test "an OM-1 file's CFA pattern" {
+    const file = try raw_testing.omSystemOrf(testing.allocator);
+    defer testing.allocator.free(file);
+    const m = try Metadata.read(.init(file), null);
+    try testing.expectEqualSlices(u8, &.{ 0, 1, 1, 2 }, m.exif.cfa_pattern.?.colors[0..4]);
+}

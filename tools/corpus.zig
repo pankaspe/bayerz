@@ -7,8 +7,9 @@
 //! Exit code: 0 all good, 1 a leak or an unexpected failure, 2 usage error.
 //!
 //! A TIFF-like file must yield a valid IFD; its whole tree (maker note included) is walked
-//! and every entry read; an ORF must have a complete Olympus maker note and decode; a DNG
-//! must decode, or be a layout reported as not supported yet.
+//! and every entry read; an ORF must have a complete Olympus maker note and load with its
+//! pattern, levels, image area and white balance; a DNG must load, or be a layout reported
+//! as not supported yet.
 //! Other containers (RAF, X3F, ...) are counted, not failed. Tree anomalies are notes: real
 //! cameras write them.
 
@@ -30,6 +31,8 @@ const Stats = struct {
     olympus: u32 = 0,
     /// Files whose sensor data was decoded.
     decoded: u32 = 0,
+    /// Decoded files with a colour calibration (from the file or the camera database).
+    colour: u32 = 0,
 };
 
 /// What `checkFile` found in one file.
@@ -43,6 +46,8 @@ const Check = struct {
     sensor: ?struct { width: u32, height: u32, fingerprint: u64 } = null,
     /// Time to decode the sensor data, from bytes in memory.
     decode_ns: u64 = 0,
+    /// Where the colour calibrations came from.
+    color: raw.SensorImage.Color.Source = .none,
     /// A layout Bayerz does not decode yet (reason in `diag`).
     unsupported: bool = false,
     /// The first anomaly, when there is one.
@@ -76,21 +81,26 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     }
     if (olympus_file and !check.olympus) return error.OlympusMakerNoteIncomplete;
     const t0 = std.Io.Timestamp.now(io, .awake);
-    var image = if (olympus_file)
-        try raw.orf.decode(gpa, m, null)
-    else if (m.ifd0.find(raw.Tiff.tag.dng_version) != null) blk: {
-        const dng_raw = raw.dng.open(m.tiff, &check.diag) catch |err| switch (err) {
-            error.Unsupported => {
-                check.unsupported = true;
-                return check;
-            },
-            else => return err,
-        };
-        break :blk try raw.dng.decode(gpa, io, dng_raw, &check.diag);
-    } else return check;
+    const is_dng = m.ifd0.find(raw.Tiff.tag.dng_version) != null;
+    if (!olympus_file and !is_dng) return check;
+    var image = raw.loader.fromMetadata(gpa, io, m, &check.diag) catch |err| switch (err) {
+        error.Unsupported => if (is_dng) {
+            check.unsupported = true;
+            return check;
+        } else return err,
+        else => return err,
+    };
     defer image.deinit(gpa);
     check.decode_ns = @intCast(t0.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
     check.sensor = .{ .width = image.width, .height = image.height, .fingerprint = image.fingerprint() };
+    if (olympus_file) {
+        if (image.cfa == null or image.black.levels.len != 4 or image.crop.isEmpty() or
+            image.crop.area() == image.active_area.area() or image.color.as_shot_neutral == null)
+        {
+            return error.OrfValuesIncomplete;
+        }
+    }
+    check.color = image.color.source;
     return check;
 }
 
@@ -190,6 +200,7 @@ pub fn main(init: std.process.Init) !u8 {
             if (check.olympus) s.olympus += 1;
             if (check.sensor) |sensor| {
                 s.decoded += 1;
+                if (check.color != .none) s.colour += 1;
                 if (decode_times.items.len < max_timed) try decode_times.append(init.gpa, check.decode_ns);
                 if (fingerprints) try out.print("{s}/{s} {d} {d} {x:0>16} {d:.1}ms\n", .{ args[1], entry.path, sensor.width, sensor.height, sensor.fingerprint, ms(check.decode_ns) });
             }
@@ -203,10 +214,10 @@ pub fn main(init: std.process.Init) !u8 {
 
     const elapsed_ns: u64 = @intCast(start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
     var total: Stats = .{};
-    try out.writeAll("\nformat  files  failed   tiff   ifds  noted olympus decoded        MiB\n");
+    try out.writeAll("\nformat  files  failed   tiff   ifds  noted olympus decoded colour        MiB\n");
     for (raw.file_extensions, stats) |ext, s| {
         if (s.files == 0) continue;
-        try out.print("{s:<6} {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>10.1}\n", .{ ext, s.files, s.failed, s.tiff, s.ifds, s.noted, s.olympus, s.decoded, mib(s.bytes) });
+        try out.print("{s:<6} {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>6} {d:>10.1}\n", .{ ext, s.files, s.failed, s.tiff, s.ifds, s.noted, s.olympus, s.decoded, s.colour, mib(s.bytes) });
         total.files += s.files;
         total.failed += s.failed;
         total.bytes += s.bytes;
@@ -215,15 +226,16 @@ pub fn main(init: std.process.Init) !u8 {
         total.noted += s.noted;
         total.olympus += s.olympus;
         total.decoded += s.decoded;
+        total.colour += s.colour;
     }
     const seconds = @as(f64, @floatFromInt(elapsed_ns)) / std.time.ns_per_s;
-    try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
-        total.files, total.failed, total.tiff, total.ifds, total.noted, total.olympus, total.decoded, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
+    try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>6} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
+        total.files, total.failed, total.tiff, total.ifds, total.noted, total.olympus, total.decoded, total.colour, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
     });
 
     if (decode_times.items.len != 0) {
         std.mem.sort(u64, decode_times.items, {}, std.sort.asc(u64));
-        try out.print("sensor decode: median {d:.1} ms, fastest {d:.1} ms ({d} files, data in memory)\n", .{
+        try out.print("load (decode + levels, areas, colour): median {d:.1} ms, fastest {d:.1} ms ({d} files, data in memory)\n", .{
             ms(decode_times.items[decode_times.items.len / 2]), ms(decode_times.items[0]), decode_times.items.len,
         });
     }

@@ -1,0 +1,20 @@
+// Per-model data for what a camera's files do not state. Values read from a file always win.
+// Make and model exactly as the camera writes them in EXIF (case and trailing spaces ignored).
+// Entries are produced by `zig build camera-entry -- FILE.dng`; sources in THIRD_PARTY.md.
+.{
+    .{
+        .make = "OM Digital Solutions",
+        .model = "OM-1",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.1345, -0.6856, 0.0888, -0.2931, 1.0978, 0.224, 0.0075, 0.0408, 0.7003 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9488, -0.3984, -0.0714, -0.2887, 1.0945, 0.2229, -0.0137, 0.096, 0.5786 },
+            },
+        },
+    },
+}

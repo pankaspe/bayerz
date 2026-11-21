@@ -6,6 +6,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-11-21
+
+### Added
+- `raw.load`: from a RAW file to a complete `SensorImage`. The file's own values first,
+  the camera database only for what the file does not state; everything checked before the
+  samples are allocated (a black level at or over white is refused).
+  - ORF: CFA pattern from EXIF, black levels from the maker note (listed by colour, placed
+    by pattern position), white from the maker note's valid bits, image area, as-shot
+    white balance.
+  - DNG: CFA, black levels (pattern and deltas), white, active area, default crop (rounded
+    to whole sites), and colour: up to two calibrations (illuminant, colour and forward
+    matrices, camera calibration), analog balance, as-shot neutral or white xy, baseline
+    exposure. Implausible values are dropped (non-finite, out of range, singular matrices).
+- `SensorImage`: `cfa`, `black` (owned tables), `white`, `active_area`, `crop`, `color`.
+- `raw.CameraDb`: per-model data in `src/raw/cameras.zon`, embedded and validated at
+  compile time (no duplicates, plausible invertible matrices). The OM-1 entry: colour
+  matrices for standard A and D65, from Adobe DNG Converter 19.0 (the camera's own matrix
+  changes with the white balance set on the camera: a rendering, not a calibration).
+- `zig build camera-entry -- FILE.dng`: prints the database entry of the camera that took a
+  DNG: colour matrices only (no forward matrices, part of the converter's profile; no
+  camera calibration, which belongs to one unit).
+- `THIRD_PARTY.md`: the third-party data in Bayerz, its origin and terms.
+- Verified: the OM-1 reference file converted by Adobe DNG Converter decodes, through
+  `raw.dng`, to exactly the samples of `raw.orf` and LibRaw; its levels, areas, pattern and
+  white balance match what `raw.load` reads from the ORF, except white (Adobe: 4000; the
+  file's valid bits: 4095, where the sensor's values do clip; noted for 0.7.1).
+- `Exif.cfa_pattern` (either byte order of its sizes), Olympus `valid_bits`.
+- Corpus gate: files go through `raw.load`; every ORF must yield pattern, levels, image area
+  and white balance; a "colour" column counts files with a calibration.
+
 ### Changed
 - README: a wordmark (Bayer + a Zig-orange superscript z, light and dark variants in
   `assets/`); the "Made in Italy" badge removed; the name explained in two lines under
