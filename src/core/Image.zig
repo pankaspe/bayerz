@@ -10,12 +10,17 @@ const Rect = @import("Rect.zig");
 const Pixel = @import("simd.zig").Pixel;
 const Image = @This();
 
+/// Alignment of the pixel buffer.
 pub const alignment: std.mem.Alignment = .@"64";
 
+/// Width in pixels, at least 1.
 width: u32,
+/// Height in pixels, at least 1.
 height: u32,
+/// `width` × `height` pixels, row after row.
 pixels: []align(alignment.toByteUnits()) Pixel,
 
+/// Why `init` failed.
 pub const InitError = error{ ImageTooLarge, EmptyImage } || Allocator.Error;
 
 /// A new image with undefined contents. Fails on an empty size or one over `limits`.
@@ -29,6 +34,7 @@ pub fn init(gpa: Allocator, width: u32, height: u32) InitError!Image {
     return .{ .width = width, .height = height, .pixels = pixels };
 }
 
+/// Frees the pixels; `gpa` must be the allocator given to `init`.
 pub fn deinit(img: *Image, gpa: Allocator) void {
     gpa.free(img.pixels);
     img.* = undefined;
@@ -47,6 +53,7 @@ pub fn at(img: Image, x: u32, y: u32) *Pixel {
     return &img.row(y)[x];
 }
 
+/// The whole image as a rectangle at the origin.
 pub fn bounds(img: Image) Rect {
     return .sized(img.width, img.height);
 }
@@ -63,24 +70,32 @@ pub fn subView(img: Image, rect: Rect) error{OutOfBounds}!View {
 
 /// A non-owning window on a rectangle of pixels; rows are `stride` pixels apart.
 pub const View = struct {
+    /// Width in pixels; 0 for an empty view.
     width: u32,
+    /// Height in pixels; 0 for an empty view.
     height: u32,
+    /// Distance between the starts of two rows, in pixels.
     stride: u32,
+    /// The first pixel of the view.
     pixels: [*]Pixel,
 
+    /// Row `y`, `width` pixels.
     pub fn row(v: View, y: u32) []Pixel {
         std.debug.assert(y < v.height);
         const start = @as(usize, y) * v.stride;
         return v.pixels[start..][0..v.width];
     }
 
+    /// The pixel at (`x`, `y`).
     pub fn at(v: View, x: u32, y: u32) *Pixel {
         std.debug.assert(x < v.width);
         return &v.row(y)[x];
     }
 
-    /// A view on `rect` of this view.
+    /// A view on `rect` of this view. An empty `rect` gives an empty view (0 × 0) at this
+    /// view's origin, wherever `rect` is: the pointer never leaves the image.
     pub fn subView(v: View, rect: Rect) error{OutOfBounds}!View {
+        if (rect.isEmpty()) return .{ .width = 0, .height = 0, .stride = v.stride, .pixels = v.pixels };
         if (!Rect.sized(v.width, v.height).contains(rect)) return error.OutOfBounds;
         const offset = @as(usize, rect.y) * v.stride + rect.x;
         return .{ .width = rect.width, .height = rect.height, .stride = v.stride, .pixels = v.pixels + offset };
@@ -91,10 +106,19 @@ pub const View = struct {
         for (0..v.height) |y| @memset(v.row(@intCast(y)), value);
     }
 
-    /// Copies `src` into this view; sizes must match.
+    /// Copies `src` into this view; sizes must match. The views may overlap (two windows on
+    /// the same image): rows are moved in the order that never overwrites unread pixels.
     pub fn copyFrom(dst: View, src: View) error{SizeMismatch}!void {
         if (dst.width != src.width or dst.height != src.height) return error.SizeMismatch;
-        for (0..dst.height) |y| @memcpy(dst.row(@intCast(y)), src.row(@intCast(y)));
+        if (@intFromPtr(dst.pixels) > @intFromPtr(src.pixels)) {
+            var y = dst.height;
+            while (y > 0) {
+                y -= 1;
+                @memmove(dst.row(y), src.row(y));
+            }
+        } else {
+            for (0..dst.height) |y| @memmove(dst.row(@intCast(y)), src.row(@intCast(y)));
+        }
     }
 };
 
@@ -132,6 +156,39 @@ test "sub views address the right pixels" {
     try testing.expectEqual(@as(f32, 3 * 4 - 1 + 2), sum);
     try testing.expectEqual(splat(2), img.at(3, 2).*);
     try testing.expectEqual(splat(0), img.at(5, 1).*);
+}
+
+test "copyFrom handles overlapping views in both directions" {
+    var img = try init(testing.allocator, 8, 3);
+    defer img.deinit(testing.allocator);
+    for (img.pixels, 0..) |*p, i| p.* = splat(@floatFromInt(i));
+    const original = try testing.allocator.dupe(Pixel, img.pixels);
+    defer testing.allocator.free(original);
+
+    // Shift right and down by one: destination after source in memory.
+    const src = try img.subView(.{ .x = 0, .y = 0, .width = 6, .height = 2 });
+    const dst = try img.subView(.{ .x = 1, .y = 1, .width = 6, .height = 2 });
+    try dst.copyFrom(src);
+    for (0..2) |y| for (0..6) |x| {
+        try testing.expectEqual(original[y * 8 + x], img.pixels[(y + 1) * 8 + x + 1]);
+    };
+
+    // And back: destination before source.
+    @memcpy(img.pixels, original);
+    try src.copyFrom(dst);
+    for (0..2) |y| for (0..6) |x| {
+        try testing.expectEqual(original[(y + 1) * 8 + x + 1], img.pixels[y * 8 + x]);
+    };
+}
+
+test "empty sub views stay inside the image" {
+    var img = try init(testing.allocator, 4, 4);
+    defer img.deinit(testing.allocator);
+    const v = try img.subView(.{ .x = 1_000_000, .y = 1_000_000, .width = 0, .height = 3 });
+    try testing.expectEqual(@as(u32, 0), v.width);
+    try testing.expectEqual(@as(u32, 0), v.height);
+    try testing.expectEqual(@intFromPtr(img.pixels.ptr), @intFromPtr(v.pixels));
+    v.fill(splat(1)); // no rows: touches nothing
 }
 
 test "sub views are bounds-checked" {

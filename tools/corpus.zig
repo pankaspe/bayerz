@@ -53,7 +53,15 @@ pub fn main(init: std.process.Init) !u8 {
     defer walker.deinit();
 
     var seen: u32 = 0;
-    while (try walker.next(io)) |entry| {
+    var unreadable_dirs: u32 = 0;
+    while (true) {
+        // An unreadable directory is reported and skipped; the walk goes on with the rest.
+        const next = walker.next(io) catch |err| {
+            unreadable_dirs += 1;
+            try out.print("FAIL walk  (a directory under {s}): {t}\n", .{ args[1], err });
+            continue;
+        };
+        const entry = next orelse break;
         if (seen == limit) break;
         if (entry.kind != .file or !raw.hasRawExtension(entry.basename)) continue;
         seen += 1;
@@ -91,10 +99,12 @@ pub fn main(init: std.process.Init) !u8 {
         total.files, total.failed, mib(total.bytes), seconds, mib(total.bytes) / @max(seconds, 1e-9),
     });
 
+    if (unreadable_dirs != 0) try out.print("unreadable directories: {d}\n", .{unreadable_dirs});
     const leaked = debug_allocator.deinit() == .leak;
     if (leaked) try out.writeAll("LEAK detected (details above)\n");
-    try out.print("result: {s}\n", .{if (leaked or total.failed != 0) "FAIL" else "OK"});
-    return if (leaked or total.failed != 0) 1 else 0;
+    const ok = !leaked and total.failed == 0 and unreadable_dirs == 0;
+    try out.print("result: {s}\n", .{if (ok) "OK" else "FAIL"});
+    return if (ok) 0 else 1;
 }
 
 fn extensionIndex(ext: []const u8) usize {

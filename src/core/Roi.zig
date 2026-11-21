@@ -6,11 +6,13 @@ const std = @import("std");
 const Rect = @import("Rect.zig");
 const Roi = @This();
 
+/// The region, in output (scaled) coordinates.
 rect: Rect,
 /// Output pixels per full-resolution pixel, in (0, 1]. 1 is full resolution.
 scale: f32 = 1,
 
-pub const Error = error{InvalidScale};
+/// Why a Roi is invalid.
+pub const Error = error{ InvalidScale, EmptyTarget };
 
 /// The whole image at full resolution.
 pub fn full(width: u32, height: u32) Roi {
@@ -18,7 +20,9 @@ pub fn full(width: u32, height: u32) Roi {
 }
 
 /// The whole image scaled to fit in `max_width` × `max_height`, never enlarged.
-pub fn fit(width: u32, height: u32, max_width: u32, max_height: u32) Roi {
+/// A zero-sized target has no valid scale: `error.EmptyTarget`.
+pub fn fit(width: u32, height: u32, max_width: u32, max_height: u32) Error!Roi {
+    if (max_width == 0 or max_height == 0) return error.EmptyTarget;
     if (width == 0 or height == 0) return full(width, height);
     const sx = @as(f64, @floatFromInt(max_width)) / @as(f64, @floatFromInt(width));
     const sy = @as(f64, @floatFromInt(max_height)) / @as(f64, @floatFromInt(height));
@@ -41,16 +45,21 @@ fn scaledLength(length: u32, s: f64) u32 {
 }
 
 test fit {
-    const r = fit(5184, 3888, 1000, 1000);
+    const r = try fit(5184, 3888, 1000, 1000);
     try std.testing.expectEqual(@as(u32, 1000), r.rect.width);
     try std.testing.expectEqual(@as(u32, 750), r.rect.height);
     try std.testing.expectApproxEqAbs(@as(f32, 1000.0 / 5184.0), r.scale, 1e-6);
 
-    const small = fit(100, 50, 1000, 1000); // never enlarged
+    const small = try fit(100, 50, 1000, 1000); // never enlarged
     try std.testing.expectEqual(Roi.full(100, 50), small);
 
-    const thin = fit(10000, 1, 100, 100); // never below one pixel
+    const thin = try fit(10000, 1, 100, 100); // never below one pixel
     try std.testing.expectEqual(@as(u32, 1), thin.rect.height);
+
+    try std.testing.expectError(error.EmptyTarget, fit(100, 100, 0, 50));
+    try std.testing.expectError(error.EmptyTarget, fit(100, 100, 50, 0));
+    // Every successful fit is valid.
+    try (try fit(65535, 3, 1, 1)).validate();
 }
 
 test validate {

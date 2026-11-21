@@ -36,9 +36,10 @@ pub fn format(d: Diagnostic, w: *std.Io.Writer) std.Io.Writer.Error!void {
     try w.writeByte(')');
 }
 
-/// A JSON object for programs; absent fields are left out.
+/// A JSON object for programs; absent fields are left out. Integers beyond 2^53 (which a
+/// JSON reader using doubles would round) are written as strings.
 pub fn writeJson(d: Diagnostic, w: *std.Io.Writer) std.Io.Writer.Error!void {
-    try std.json.Stringify.value(d, .{ .emit_null_optional_fields = false }, w);
+    try std.json.Stringify.value(d, .{ .emit_null_optional_fields = false, .emit_nonportable_numbers_as_strings = true }, w);
 }
 
 test format {
@@ -61,6 +62,10 @@ test writeJson {
     var w: std.Io.Writer = .fixed(&buf);
     try (Diagnostic{ .reason = "truncated", .offset = 16 }).writeJson(&w);
     try std.testing.expectEqualStrings("{\"reason\":\"truncated\",\"offset\":16}", w.buffered());
+
+    w = .fixed(&buf);
+    try (Diagnostic{ .reason = "huge", .value = std.math.maxInt(u64) }).writeJson(&w);
+    try std.testing.expectEqualStrings("{\"reason\":\"huge\",\"value\":\"18446744073709551615\"}", w.buffered());
 }
 
 test set {

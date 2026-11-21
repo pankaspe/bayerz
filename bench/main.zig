@@ -45,6 +45,8 @@ pub fn main(init: std.process.Init) !u8 {
         } else if (std.mem.eql(u8, args[i], "--tolerance") and i + 1 < args.len) {
             i += 1;
             tolerance = std.fmt.parseFloat(f64, args[i]) catch return usage(out);
+            // NaN would turn every comparison false and silence the gate.
+            if (!(tolerance >= 0 and tolerance <= 1000)) return usage(out);
         } else return usage(out);
     }
 

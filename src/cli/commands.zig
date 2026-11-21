@@ -4,7 +4,9 @@
 const std = @import("std");
 const cli = @import("root.zig");
 
+/// One `bayerz` command.
 pub const Command = struct {
+    /// What the user types: `bayerz <name>`.
     name: []const u8,
     /// One line, lowercase, no final period: shown in the command list.
     summary: []const u8,
@@ -12,9 +14,11 @@ pub const Command = struct {
     usage: []const u8,
     /// Longer text for `bayerz help <command>`; may be empty.
     description: []const u8,
+    /// Runs the command; returns its exit code.
     run: *const fn (ctx: *const cli.Context) cli.Error!cli.ExitCode,
 };
 
+/// Every command, in help order.
 pub const list = [_]Command{
     @import("commands/help.zig").command,
     @import("commands/version.zig").command,
@@ -28,6 +32,7 @@ comptime {
     }
 }
 
+/// The command called `name`, if any.
 pub fn byName(name: []const u8) ?Command {
     for (list) |c| {
         if (std.mem.eql(u8, c.name, name)) return c;

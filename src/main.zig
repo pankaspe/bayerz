@@ -16,8 +16,11 @@ pub fn main(init: std.process.Init) !u8 {
     var out_file: std.Io.File.Writer = .init(.stdout(), init.io, &out_buf);
     var err_file: std.Io.File.Writer = .init(.stderr(), init.io, &err_buf);
 
-    const code = try cli.run(gpa, args[1..], &out_file.interface, &err_file.interface);
-    try out_file.interface.flush();
-    try err_file.interface.flush();
+    // A closed stdout or stderr (e.g. `bayerz ... | head`) is a plain failure: no stack trace,
+    // nothing written to stderr behind the back of a `--json` caller.
+    const failure = @backingInt(cli.ExitCode.failure);
+    const code = cli.run(gpa, args[1..], &out_file.interface, &err_file.interface) catch return failure;
+    out_file.interface.flush() catch return failure;
+    err_file.interface.flush() catch return failure;
     return @backingInt(code);
 }

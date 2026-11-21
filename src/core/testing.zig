@@ -9,7 +9,8 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-/// The shape of a parser under test.
+/// The shape of a parser under test. `anyerror` is deliberate here, and only here: these
+/// helpers accept any parser, whatever its error set, and `std.testing.fuzz` requires it.
 pub const ParseFn = fn (gpa: Allocator, bytes: []const u8) anyerror!void;
 
 /// Largest input a fuzz iteration generates.
@@ -37,10 +38,6 @@ pub fn fuzzParser(comptime parse: ParseFn, corpus: []const []const u8) !void {
 /// (`error.SwallowedOutOfMemoryError`): out-of-memory must be reported as such.
 /// Use it on representative inputs, valid and malformed.
 pub fn expectAllocationFailureSafe(comptime parse: ParseFn, bytes: []const u8) !void {
-    return checkAllocationFailures(std.testing.allocator, parse, bytes);
-}
-
-fn checkAllocationFailures(backing: Allocator, comptime parse: ParseFn, bytes: []const u8) !void {
     const Wrapper = struct {
         fn run(gpa: Allocator, input: []const u8) !void {
             parse(gpa, input) catch |err| switch (err) {
@@ -49,7 +46,7 @@ fn checkAllocationFailures(backing: Allocator, comptime parse: ParseFn, bytes: [
             };
         }
     };
-    return std.testing.checkAllAllocationFailures(backing, Wrapper.run, .{bytes});
+    return std.testing.checkAllAllocationFailures(std.testing.allocator, Wrapper.run, .{bytes});
 }
 
 // --- Self-tests, on a toy parser: a count byte followed by that many length-prefixed strings.

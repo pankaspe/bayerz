@@ -6,8 +6,40 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-21
+
+Phase 0 (foundations) complete, after an independent review of all its code.
+
 ### Added
 - `README.md`: project presentation, status, measured performance, security, roadmap, build.
+- `tests/leak_probe.zig`, run by `zig build memcheck`: proves a leak exits with code 70.
+- `reserved_exit_codes` (70) listed in `bayerz help` and `help --json`; compile-time checks
+  that exit codes ascend and never reuse a reserved code.
+
+### Fixed
+- `--json` errors were not valid strings (an array of numbers) when an argument was not
+  UTF-8 or a long message was cut inside a character; invalid bytes now become U+FFFD.
+- `Image.View.copyFrom` panicked (safe) or was undefined behaviour (fast) on overlapping
+  views; it now moves rows in a safe order.
+- `Roi.fit` returned a Roi with scale 0 for a zero-sized target; it now fails with
+  `error.EmptyTarget`.
+- `Image.View.subView` of an empty rectangle far outside the image produced a pointer outside
+  the allocation; it now returns an empty view at the origin.
+- Leak checking was off in `-Doptimize=safe` builds; it now covers debug and safe.
+- `parallel.suggestGrain` could return 0; it now takes the CPU count as a parameter (no
+  syscall per call) and is at least 1.
+- `bayerz --version COMMAND` silently ignored `--version`; it is now a usage error.
+- A closed stdout made `bayerz` print a stack trace on stderr; it now exits with code 1.
+- The corpus run stopped at the first unreadable directory; it now reports and continues.
+- `zig build bench -- --tolerance nan` silently disabled the regression gate; rejected now.
+- `-Dcorpus-limit` was only declared together with `-Dcorpus`.
+- `core.Diagnostic` JSON: integers beyond 2^53 are written as strings.
+
+### Changed
+- CLI: global options declared once (each names the flag it sets); arguments copied to an
+  exactly-sized allocation (no 4096-argument limit); help builds option text at compile time.
+- `bayerz-decode` uses `core.ProcessAllocator` and its own named exit codes.
+- Doc comments on every public declaration; `build.zig.zon` lists `tools`, `bench`, `tests`.
 
 ## [0.0.4] - 2026-11-21
 

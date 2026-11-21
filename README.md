@@ -15,7 +15,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Now working on `0.1.0` (Phase 0: foundations). Latest release: `v0.0.4`.**
+> **Status: pre-alpha. Latest release: `v0.1.0` (Phase 0, foundations, done). Now working on `0.1.1` (Phase 1: reading RAW files).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -39,13 +39,13 @@ again from zero with three goals:
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.0.4`.
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.0`.
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
 | | Bayerz today |
 |---|---|
-| Executable size (stripped) | **515 KiB** |
-| Startup (`bayerz --version`) | **0.74 ms** |
+| Executable size (stripped) | **518 KiB** |
+| Startup (`bayerz --version`) | **0.75 ms** |
 | 20 MP colour matrix + log encode, CPU, 16 threads | **63.9 ms** (7.4× over 1 thread) |
 | 20 MP per-pixel pass, CPU, 1 thread | **22.8 ms** (≈ 28 GB/s: RAM-bound) |
 | Third-party dependencies | **0** |
@@ -72,8 +72,8 @@ compared, same files and same machine, against **darktable**, **LightCraft**, **
 A RAW file is untrusted input: decoders are where photo software gets crashed or exploited.
 
 - ✅ **Memory discipline enforced by the build.** Every test runs on a leak-checking
-  allocator; parsers are tested failing each allocation in turn; Debug executables exit with
-  code 70 on any leak; fuzzing and valgrind are release gates.
+  allocator; parsers are tested failing each allocation in turn; executables built with safety
+  checks exit with code 70 on any leak; fuzzing and valgrind are release gates.
 - ✅ **A strict CLI contract.** With `--json`, stdout carries exactly one JSON document (errors
   included), exit codes are stable and documented: scripts and agents never parse free text.
 - 🔜 **Sandboxed decoding** (`0.3.0`). RAW files are parsed in a separate, static, libc-free
@@ -91,7 +91,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.0.4","zig":"0.17.1"}
+{"version":"0.1.0","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -99,11 +99,16 @@ $ bayerz --json frobnicate
 🔜 Coming: `info`, `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between
 variants), `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.0.4
+## What's new in 0.1.0
 
-- CLI command table: commands, options and exit codes declared once; help (text and JSON) is
-  generated from it.
-- Global `--json` with structured errors; "did you mean" suggestions for mistyped commands.
+Phase 0 is complete: build, test infrastructure, core types and CLI. Before tagging, an
+independent review of all the code found 3 bugs and a dozen risks; all are fixed, each with a
+test (details in the changelog). Highlights:
+
+- `--json` output is now valid JSON for *any* bytes on the command line.
+- Leak checking also covers optimised builds with safety checks, and a deliberately leaking
+  probe proves it on every memcheck run.
+- 46 unit tests, 1 M fuzz runs, valgrind, and a corpus of 239 real RAW files (200 OM-1) pass.
 
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -111,8 +116,8 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
 | Version | Phase | Status |
 |---|---|---|
-| 0.1.0 | Foundations: build, test infrastructure, core types, CLI | 🔨 closing |
-| 0.2.0 | Reading RAW: TIFF/EXIF, OM-1 ORF, DNG, camera data | 🔜 |
+| 0.1.0 | Foundations: build, test infrastructure, core types, CLI | ✅ done |
+| 0.2.0 | Reading RAW: TIFF/EXIF, OM-1 ORF, DNG, camera data | 🔨 next |
 | 0.3.0 | Isolation: sandboxed decoder | 🔜 |
 | 0.4.0 | First image: demosaic, colour, AgX, PNG/JPEG/TIFF export | 🔜 |
 | 0.5.0 | GPU backend (Vulkan compute) | 🔜 |
@@ -130,7 +135,7 @@ architecture: [`design_doc/architecture.md`](design_doc/architecture.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.0.4 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.1.0 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

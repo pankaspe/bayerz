@@ -30,11 +30,17 @@ pub fn forRange(
     try group.await(io);
 }
 
-/// A grain that splits `len` items into about four ranges per CPU, at least `min_grain` each:
-/// enough ranges to balance uneven work, few enough that task overhead stays small.
-pub fn suggestGrain(len: usize, min_grain: usize) usize {
-    const cpus = std.Thread.getCpuCount() catch 1;
-    return @max(min_grain, std.math.divCeil(usize, len, cpus * 4) catch unreachable);
+/// A grain that splits `len` items into about four ranges per CPU, at least `min_grain`
+/// (and at least 1) each: enough ranges to balance uneven work, few enough that task
+/// overhead stays small. `cpus` is the parallelism available; see `cpuCount`.
+pub fn suggestGrain(cpus: usize, len: usize, min_grain: usize) usize {
+    const ranges = @max(cpus, 1) * 4;
+    return @max(1, min_grain, std.math.divCeil(usize, len, ranges) catch unreachable);
+}
+
+/// Number of CPUs to plan work for (1 if unknown). A system call: call it once and keep it.
+pub fn cpuCount() usize {
+    return std.Thread.getCpuCount() catch 1;
 }
 
 const testing = std.testing;
@@ -69,11 +75,13 @@ test "forRange matches the serial result" {
         }
     };
     const ctx: Ctx = .{ .data = data };
-    try forRange(testing.io, n, suggestGrain(n, 1024), &ctx, Ctx.run);
+    try forRange(testing.io, n, suggestGrain(cpuCount(), n, 1024), &ctx, Ctx.run);
     for (data, 0..) |d, i| try testing.expectEqual(@as(f32, @floatFromInt(i)) * 2 + 1, d);
 }
 
 test suggestGrain {
-    try testing.expect(suggestGrain(10, 64) == 64);
-    try testing.expect(suggestGrain(1 << 30, 1) >= 1);
+    try testing.expectEqual(@as(usize, 64), suggestGrain(8, 10, 64));
+    try testing.expectEqual(@as(usize, 1), suggestGrain(8, 0, 0)); // never 0
+    try testing.expectEqual(@as(usize, 1), suggestGrain(0, 0, 0));
+    try testing.expectEqual(@as(usize, 32), suggestGrain(8, 1024, 1));
 }

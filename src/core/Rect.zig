@@ -4,9 +4,13 @@
 const std = @import("std");
 const Rect = @This();
 
+/// Left column.
 x: u32 = 0,
+/// Top row.
 y: u32 = 0,
+/// Width in pixels.
 width: u32 = 0,
+/// Height in pixels.
 height: u32 = 0,
 
 /// A rectangle at the origin.
@@ -24,10 +28,12 @@ pub fn bottom(r: Rect) u64 {
     return @as(u64, r.y) + r.height;
 }
 
+/// Number of pixels.
 pub fn area(r: Rect) u64 {
     return @as(u64, r.width) * r.height;
 }
 
+/// Whether the rectangle has no pixels.
 pub fn isEmpty(r: Rect) bool {
     return r.width == 0 or r.height == 0;
 }

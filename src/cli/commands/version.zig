@@ -5,6 +5,7 @@ const builtin = @import("builtin");
 const core = @import("bz_core");
 const cli = @import("../root.zig");
 
+/// The `version` command.
 pub const command: cli.commands.Command = .{
     .name = "version",
     .summary = "print the version",

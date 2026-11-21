@@ -4,13 +4,21 @@
 const std = @import("std");
 const build_options = @import("build_options");
 
+/// Owned RGBA f32 image and views on it.
 pub const Image = @import("Image.zig");
+/// Pixel rectangle.
 pub const Rect = @import("Rect.zig");
+/// Region of interest: rectangle + scale.
 pub const Roi = @import("Roi.zig");
+/// Structured error details for external data.
 pub const Diagnostic = @import("Diagnostic.zig");
+/// Size limits on untrusted input.
 pub const limits = @import("limits.zig");
+/// Pixel-level SIMD helpers.
 pub const simd = @import("simd.zig");
+/// One RGBA pixel (`simd.Pixel`).
 pub const Pixel = simd.Pixel;
+/// Data parallelism on `std.Io`.
 pub const parallel = @import("parallel.zig");
 
 /// Leak-checking process allocator for executables.

@@ -62,12 +62,12 @@ What these numbers say (0.0.3):
 
 ### Executables
 
-| Metric | 0.0.2 |
-|---|---|
-| `bayerz` size, `-Doptimize=fast` / stripped | 3.7 MiB / 494 KiB |
-| `bayerz-decode` size, `-Doptimize=fast` / stripped | 3.9 MiB / 538 KiB |
-| `bayerz --version` startup (mean) | 0.74 ms |
-| `bayerz-decode --version` startup (mean) | 0.81 ms |
+| Metric | 0.0.2 | 0.1.0 |
+|---|---|---|
+| `bayerz` size, stripped | 494 KiB | 518 KiB |
+| `bayerz-decode` size, stripped | 538 KiB | 538 KiB |
+| `bayerz --version` startup (mean) | 0.74 ms | 0.75 ms |
+| `bayerz-decode --version` startup (mean) | 0.81 ms | — |
 
 Note: the static, libc-free `bayerz-decode` starts slower than the dynamically linked `bayerz`,
 which is unexpected; to be investigated before the helper pool (0.2.3), where startup matters.

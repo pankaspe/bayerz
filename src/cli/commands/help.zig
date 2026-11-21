@@ -5,6 +5,7 @@ const core = @import("bz_core");
 const cli = @import("../root.zig");
 const commands = cli.commands;
 
+/// The `help` command.
 pub const command: commands.Command = .{
     .name = "help",
     .summary = "show help for bayerz or for one command",
@@ -43,8 +44,9 @@ fn overview(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try jw.objectField("exit_codes");
         try jw.beginArray();
         for (cli.exit_codes) |code| {
-            try jw.write(.{ .code = @backingInt(code), .name = @tagName(code), .meaning = code.meaning() });
+            try jw.write(.{ .code = @backingInt(code), .name = @tagName(code), .meaning = code.meaning(), .reserved = false });
         }
+        for (cli.reserved_exit_codes) |r| try jw.write(.{ .code = r.code, .name = "reserved", .meaning = r.meaning, .reserved = true });
         try jw.endArray();
         try jw.endObject();
         try w.writeByte('\n');
@@ -54,16 +56,10 @@ fn overview(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     try w.print("bayerz {s}: RAW photo developer\n\nUsage: bayerz [OPTIONS] COMMAND [ARGS]\n\nCommands:\n", .{core.version});
     for (commands.list) |c| try w.print("  {s:<10} {s}\n", .{ c.name, c.summary });
     try w.writeAll("\nOptions:\n");
-    for (cli.global_options) |o| {
-        var buf: [32]u8 = undefined;
-        const flags = if (o.short) |s|
-            std.fmt.bufPrint(&buf, "{s}, {s}", .{ s, o.long }) catch unreachable
-        else
-            std.fmt.bufPrint(&buf, "    {s}", .{o.long}) catch unreachable;
-        try w.print("  {s:<16} {s}\n", .{ flags, o.help });
-    }
+    inline for (cli.global_options) |o| try w.print("  {s:<16} {s}\n", .{ comptime o.display(), o.help });
     try w.writeAll("\nExit codes:\n");
     for (cli.exit_codes) |code| try w.print("  {d:<3} {s}\n", .{ @backingInt(code), code.meaning() });
+    for (cli.reserved_exit_codes) |r| try w.print("  {d:<3} {s}\n", .{ r.code, r.meaning });
     try w.writeAll("\nRun 'bayerz help COMMAND' for details on a command.\n");
     return .ok;
 }

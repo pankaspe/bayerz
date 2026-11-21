@@ -8,6 +8,7 @@ const core = @import("bz_core");
 const Writer = std.Io.Writer;
 const Allocator = std.mem.Allocator;
 
+/// The command table.
 pub const commands = @import("commands.zig");
 
 /// Process exit codes. Stable: scripts and agents rely on them. Adding one requires a
@@ -18,8 +19,8 @@ pub const ExitCode = enum(u8) {
     usage = 2,
     invalid_input = 3,
     unsupported = 4,
-    // 70 is reserved: a Debug build that leaked memory (core.ProcessAllocator.exit_code_leak).
 
+    /// One line for the help: what the code means.
     pub fn meaning(code: ExitCode) []const u8 {
         return switch (code) {
             .ok => "success",
@@ -40,17 +41,58 @@ pub const exit_codes: []const ExitCode = blk: {
     break :blk &final;
 };
 
-/// A global option, accepted anywhere before `--`.
-pub const GlobalOption = struct {
-    short: ?[]const u8,
-    long: []const u8,
-    help: []const u8,
+/// An exit code Bayerz never returns on purpose, documented in the help all the same.
+pub const ReservedExitCode = struct {
+    code: u8,
+    meaning: []const u8,
 };
 
+/// Exit codes reserved for conditions outside a command's control.
+pub const reserved_exit_codes = [_]ReservedExitCode{
+    .{ .code = core.ProcessAllocator.exit_code_leak, .meaning = "a build with safety checks leaked memory (a bug in Bayerz)" },
+};
+
+comptime {
+    // exit_codes is declared in ascending order, and reserved codes are never reused.
+    for (exit_codes[1..], exit_codes[0 .. exit_codes.len - 1]) |code, previous| {
+        if (@backingInt(code) <= @backingInt(previous)) @compileError("ExitCode values must ascend");
+    }
+    for (reserved_exit_codes) |reserved| {
+        for (exit_codes) |code| {
+            if (@backingInt(code) == reserved.code) @compileError("ExitCode reuses a reserved exit code");
+        }
+    }
+}
+
+/// A global option, accepted anywhere before `--`.
+pub const GlobalOption = struct {
+    /// Short form ("-h"), if any.
+    short: ?[]const u8,
+    /// Long form ("--help").
+    long: []const u8,
+    /// One line for the help.
+    help: []const u8,
+    /// The `Flags` field the option sets.
+    flag: std.meta.FieldEnum(Flags),
+
+    /// "-h, --help" or "    --json", for aligned help output.
+    pub fn display(comptime o: GlobalOption) []const u8 {
+        return if (o.short) |s| s ++ ", " ++ o.long else "    " ++ o.long;
+    }
+};
+
+/// The global options, in help order.
 pub const global_options = [_]GlobalOption{
-    .{ .short = null, .long = "--json", .help = "machine-readable output: exactly one JSON document on stdout" },
-    .{ .short = "-h", .long = "--help", .help = "show help (for a command when one is given)" },
-    .{ .short = "-V", .long = "--version", .help = "print the version" },
+    .{ .short = null, .long = "--json", .help = "machine-readable output: exactly one JSON document on stdout", .flag = .json },
+    .{ .short = "-h", .long = "--help", .help = "show help (for a command when one is given)", .flag = .help },
+    .{ .short = "-V", .long = "--version", .help = "print the version", .flag = .version },
+};
+
+/// Which global options were given.
+pub const Flags = struct {
+    json: bool = false,
+    help: bool = false,
+    version: bool = false,
 };
 
 /// Errors a command may return besides its exit code.
@@ -59,7 +101,9 @@ pub const Error = Writer.Error || Allocator.Error;
 /// What a command receives.
 pub const Context = struct {
     gpa: Allocator,
+    /// Normal output (stdout).
     out: *Writer,
+    /// Human diagnostics (stderr); unused with `--json`.
     err: *Writer,
     /// `--json` was given: write one JSON document to `out`, nothing to `err`.
     json: bool,
@@ -67,15 +111,19 @@ pub const Context = struct {
     args: []const []const u8,
 
     /// Reports a failure and returns `code`: a line on `err`, or with `--json` an error
-    /// document on `out`: `{"error":{"code":"usage","message":"..."}}`.
+    /// document on `out`: `{"error":{"code":"usage","message":"..."}}`. The message is
+    /// truncated to 1 KiB; in JSON, bytes that are not valid UTF-8 become U+FFFD, so the
+    /// document is always valid whatever the user typed.
     pub fn fail(ctx: *const Context, code: ExitCode, comptime fmt: []const u8, args: anytype) Writer.Error!ExitCode {
         std.debug.assert(code != .ok);
         var buf: [1024]u8 = undefined;
         var w: Writer = .fixed(&buf);
-        w.print(fmt, args) catch {}; // a message longer than the buffer is truncated
+        w.print(fmt, args) catch {}; // a longer message is truncated
         const message = w.buffered();
         if (ctx.json) {
-            try std.json.Stringify.value(.{ .@"error" = .{ .code = @tagName(code), .message = message } }, .{}, ctx.out);
+            var clean_buf: [buf.len * 3]u8 = undefined; // each byte becomes at most 3 (U+FFFD)
+            const clean = toValidUtf8(message, &clean_buf);
+            try std.json.Stringify.value(.{ .@"error" = .{ .code = @tagName(code), .message = clean } }, .{}, ctx.out);
             try ctx.out.writeByte('\n');
         } else {
             try ctx.err.print("bayerz: {s}\n", .{message});
@@ -84,29 +132,53 @@ pub const Context = struct {
     }
 };
 
+/// Copies `bytes` into `out`, replacing every byte that is not part of a valid UTF-8 sequence
+/// (including a sequence cut short at the end) with U+FFFD. `out` must be 3 × `bytes.len`.
+fn toValidUtf8(bytes: []const u8, out: []u8) []const u8 {
+    std.debug.assert(out.len >= bytes.len * 3);
+    const replacement = "\u{FFFD}";
+    var i: usize = 0;
+    var n: usize = 0;
+    while (i < bytes.len) {
+        const len = std.unicode.utf8ByteSequenceLength(bytes[i]) catch 0;
+        if (len != 0 and i + len <= bytes.len and std.unicode.utf8ValidateSlice(bytes[i..][0..len])) {
+            @memcpy(out[n..][0..len], bytes[i..][0..len]);
+            n += len;
+            i += len;
+        } else {
+            @memcpy(out[n..][0..replacement.len], replacement);
+            n += replacement.len;
+            i += 1;
+        }
+    }
+    return out[0..n];
+}
+
 /// Runs the CLI with `args` (without the program name). Normal output goes to `out`,
 /// human diagnostics to `err`. Returns the exit code; only write failures are errors.
 pub fn run(gpa: Allocator, args: []const []const u8, out: *Writer, err: *Writer) Writer.Error!ExitCode {
-    var parsed: Parsed = .{};
-    var rest_buf: [max_args][]const u8 = undefined;
-    const ctx_args = parse(args, &parsed, &rest_buf) catch {
-        const ctx: Context = .{ .gpa = gpa, .out = out, .err = err, .json = parsed.json, .args = &.{} };
-        return ctx.fail(.usage, "too many arguments (at most {d})", .{max_args});
-    };
+    var flags: Flags = .{};
+    var ctx: Context = .{ .gpa = gpa, .out = out, .err = err, .json = false, .args = &.{} };
+    const rest = gpa.alloc([]const u8, args.len) catch return ctx.fail(.failure, "out of memory", .{});
+    defer gpa.free(rest);
+    ctx.args = parse(args, &flags, rest);
+    ctx.json = flags.json;
 
-    var ctx: Context = .{ .gpa = gpa, .out = out, .err = err, .json = parsed.json, .args = ctx_args };
-    if (parsed.version and ctx_args.len == 0) return dispatch(&ctx, commands.byName("version").?);
-    if (ctx_args.len == 0) return dispatch(&ctx, commands.byName("help").?); // plain `bayerz`
+    if (flags.version) {
+        if (ctx.args.len != 0) return ctx.fail(.usage, "--version takes no command; use 'bayerz version'", .{});
+        return dispatch(&ctx, commands.byName("version").?);
+    }
+    if (ctx.args.len == 0) return dispatch(&ctx, commands.byName("help").?); // plain `bayerz`
 
-    const name = ctx_args[0];
-    ctx.args = ctx_args[1..];
+    const name = ctx.args[0];
+    ctx.args = ctx.args[1..];
     const command = commands.byName(name) orelse {
         if (commands.closest(name)) |guess| {
             return ctx.fail(.usage, "unknown command '{s}'; did you mean '{s}'? (bayerz help)", .{ name, guess.name });
         }
         return ctx.fail(.usage, "unknown command '{s}' (bayerz help)", .{name});
     };
-    if (parsed.help) {
+    if (flags.help) {
         ctx.args = &.{command.name};
         return dispatch(&ctx, commands.byName("help").?);
     }
@@ -120,53 +192,29 @@ fn dispatch(ctx: *const Context, command: commands.Command) Writer.Error!ExitCod
     };
 }
 
-/// More arguments than this are refused; no command needs them.
-const max_args = 4096;
-
-const Parsed = struct {
-    json: bool = false,
-    help: bool = false,
-    version: bool = false,
-};
-
-/// Removes global options (before `--`) from `args` into `parsed`; returns the rest.
-fn parse(args: []const []const u8, parsed: *Parsed, buf: *[max_args][]const u8) error{TooManyArguments}![]const []const u8 {
+/// Moves global options (before `--`) from `args` into `flags`; the other arguments are
+/// copied to `rest`, which must be as long as `args`. Returns the used part of `rest`.
+fn parse(args: []const []const u8, flags: *Flags, rest: [][]const u8) []const []const u8 {
     var n: usize = 0;
     var options_done = false;
-    for (args) |arg| {
+    next: for (args) |arg| {
         if (!options_done) {
             if (std.mem.eql(u8, arg, "--")) {
                 options_done = true;
                 continue;
             }
-            if (matchGlobal(arg)) |long| {
-                if (std.mem.eql(u8, long, "--json")) parsed.json = true;
-                if (std.mem.eql(u8, long, "--help")) parsed.help = true;
-                if (std.mem.eql(u8, long, "--version")) parsed.version = true;
-                continue;
+            inline for (global_options) |o| {
+                const short_match = if (o.short) |s| std.mem.eql(u8, arg, s) else false;
+                if (short_match or std.mem.eql(u8, arg, o.long)) {
+                    @field(flags, @tagName(o.flag)) = true;
+                    continue :next;
+                }
             }
         }
-        if (n == max_args) return error.TooManyArguments;
-        buf[n] = arg;
+        rest[n] = arg;
         n += 1;
     }
-    return buf[0..n];
-}
-
-fn matchGlobal(arg: []const u8) ?[]const u8 {
-    for (global_options) |o| {
-        if (std.mem.eql(u8, arg, o.long)) return o.long;
-        if (o.short) |s| if (std.mem.eql(u8, arg, s)) return o.long;
-    }
-    return null;
-}
-
-comptime {
-    // parse() handles exactly the options declared in global_options.
-    for (global_options) |o| {
-        if (!(std.mem.eql(u8, o.long, "--json") or std.mem.eql(u8, o.long, "--help") or std.mem.eql(u8, o.long, "--version")))
-            @compileError("global option without a handler in parse(): " ++ o.long);
-    }
+    return rest[0..n];
 }
 
 // --- Tests ---------------------------------------------------------------------------------
@@ -224,6 +272,7 @@ test "help lists every command, option and exit code" {
         for (commands.list) |c| try testing.expect(std.mem.indexOf(u8, r.out, c.name) != null);
         for (global_options) |o| try testing.expect(std.mem.indexOf(u8, r.out, o.long) != null);
         for (exit_codes) |code| try testing.expect(std.mem.indexOf(u8, r.out, code.meaning()) != null);
+        for (reserved_exit_codes) |c| try testing.expect(std.mem.indexOf(u8, r.out, c.meaning) != null);
     }
 }
 
@@ -236,7 +285,7 @@ test "help --json is a complete machine-readable description" {
     const root = parsed.value.object;
     try testing.expectEqual(commands.list.len, root.get("commands").?.array.items.len);
     try testing.expectEqual(global_options.len, root.get("global_options").?.array.items.len);
-    try testing.expectEqual(exit_codes.len, root.get("exit_codes").?.array.items.len);
+    try testing.expectEqual(exit_codes.len + reserved_exit_codes.len, root.get("exit_codes").?.array.items.len);
 }
 
 test "help for one command, both ways" {
@@ -281,6 +330,69 @@ test "commands reject unexpected arguments" {
     var r: Run = undefined;
     try runForTest(&r, &.{ "version", "extra" });
     try testing.expectEqual(ExitCode.usage, r.code);
+}
+
+test "JSON errors stay valid JSON for any argument bytes" {
+    var r: Run = undefined;
+    // Not UTF-8 at all.
+    try runForTest(&r, &.{ "--json", "\xffx" });
+    try testing.expectEqual(ExitCode.usage, r.code);
+    var parsed = try expectJson(r.out);
+    var message = parsed.value.object.get("error").?.object.get("message").?.string;
+    try testing.expectEqualStrings("unknown command '\u{FFFD}x' (bayerz help)", message);
+    parsed.deinit();
+
+    // Valid UTF-8, but long enough to be cut in the middle of a character.
+    const long: [1200]u8 = @bitCast(@as([600][2]u8, @splat("é".*)));
+    try runForTest(&r, &.{ "--json", &long });
+    parsed = try expectJson(r.out);
+    defer parsed.deinit();
+    message = parsed.value.object.get("error").?.object.get("message").?.string;
+    try testing.expect(std.unicode.utf8ValidateSlice(message));
+    try testing.expect(message.len <= 1024 + 2);
+}
+
+test toValidUtf8 {
+    var buf: [64]u8 = undefined;
+    try testing.expectEqualStrings("abc", toValidUtf8("abc", &buf));
+    try testing.expectEqualStrings("é", toValidUtf8("é", &buf));
+    try testing.expectEqualStrings("a\u{FFFD}", toValidUtf8("a\xc3", &buf)); // cut sequence
+    try testing.expectEqualStrings("\u{FFFD}\u{FFFD}", toValidUtf8("\xff\xfe", &buf));
+    try testing.expectEqualStrings("\u{FFFD}", toValidUtf8("\xed\xa0\x80"[0..1], &buf));
+}
+
+test "--version with a command is a usage error" {
+    var r: Run = undefined;
+    try runForTest(&r, &.{ "--version", "help" });
+    try testing.expectEqual(ExitCode.usage, r.code);
+    try testing.expectEqualStrings("", r.out);
+}
+
+test "help for one command in JSON" {
+    var r: Run = undefined;
+    try runForTest(&r, &.{ "--json", "help", "version" });
+    try testing.expectEqual(ExitCode.ok, r.code);
+    const parsed = try expectJson(r.out);
+    defer parsed.deinit();
+    try testing.expectEqualStrings("version", parsed.value.object.get("name").?.string);
+}
+
+test "options after -- and repeated options" {
+    var r: Run = undefined;
+    try runForTest(&r, &.{ "--json", "--json", "version" });
+    try testing.expectEqual(ExitCode.ok, r.code);
+    try runForTest(&r, &.{ "version", "--", "--json" });
+    try testing.expectEqual(ExitCode.usage, r.code); // "--json" is now an argument of version
+}
+
+test "out of memory is reported, not crashed on" {
+    var failing: std.testing.FailingAllocator = .init(testing.allocator, .{ .fail_index = 0 });
+    var out_buf: [256]u8 = undefined;
+    var err_buf: [256]u8 = undefined;
+    var out: Writer = .fixed(&out_buf);
+    var err: Writer = .fixed(&err_buf);
+    try testing.expectEqual(ExitCode.failure, try run(failing.allocator(), &.{"version"}, &out, &err));
+    try testing.expectEqualStrings("bayerz: out of memory\n", err.buffered());
 }
 
 test {

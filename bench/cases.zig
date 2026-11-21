@@ -49,11 +49,12 @@ fn PerPixel(comptime case_name: []const u8, comptime kernel: fn (core.Pixel) cor
         pub const name = case_name;
         image: core.Image,
         io: std.Io,
+        grain: usize,
 
         pub fn init(gpa: Allocator, io: std.Io) !Self {
             const image = try core.Image.init(gpa, width, height);
             image.view().fill(.{ 0.18, 0.5, 0.9, 1.0 });
-            return .{ .image = image, .io = io };
+            return .{ .image = image, .io = io, .grain = core.parallel.suggestGrain(core.parallel.cpuCount(), height, 16) };
         }
 
         fn band(image: *const core.Image, begin: usize, end: usize) void {
@@ -64,7 +65,7 @@ fn PerPixel(comptime case_name: []const u8, comptime kernel: fn (core.Pixel) cor
 
         pub fn run(c: *Self) void {
             if (threaded) {
-                core.parallel.forRange(c.io, height, core.parallel.suggestGrain(height, 16), &c.image, band) catch unreachable;
+                core.parallel.forRange(c.io, height, c.grain, &c.image, band) catch unreachable;
             } else {
                 band(&c.image, 0, height);
             }
@@ -91,7 +92,11 @@ fn matrixLog(p: core.Pixel) core.Pixel {
     return core.simd.withAlpha(core.simd.clamp(encoded, 0, 1), p[3]);
 }
 
+/// Memory-bound per-pixel case, one thread.
 pub const ScaleRgbaF32 = PerPixel("kernel.scale_rgba_f32_20mp", scale, false);
+/// Memory-bound per-pixel case, all threads.
 pub const ScaleRgbaF32Parallel = PerPixel("kernel.scale_rgba_f32_20mp_mt", scale, true);
+/// Arithmetic-bound per-pixel case, one thread.
 pub const MatrixLog = PerPixel("kernel.matrix_log_20mp", matrixLog, false);
+/// Arithmetic-bound per-pixel case, all threads.
 pub const MatrixLogParallel = PerPixel("kernel.matrix_log_20mp_mt", matrixLog, true);

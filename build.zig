@@ -94,6 +94,7 @@ pub fn build(b: *std.Build) void {
 
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");
+    const corpus_limit = b.option(u32, "corpus-limit", "Corpus step: check at most this many files");
     if (b.option([]const u8, "corpus", "Directory of RAW files for the corpus step")) |corpus_path| {
         const corpus_exe = b.addExecutable(.{
             .name = "corpus",
@@ -106,7 +107,7 @@ pub fn build(b: *std.Build) void {
         });
         const run_corpus = b.addRunArtifact(corpus_exe);
         run_corpus.addArg(corpus_path);
-        if (b.option(u32, "corpus-limit", "Check at most this many files")) |limit| {
+        if (corpus_limit) |limit| {
             run_corpus.addArgs(&.{ "--limit", b.fmt("{d}", .{limit}) });
         }
         run_corpus.has_side_effects = true;
@@ -142,6 +143,25 @@ pub fn build(b: *std.Build) void {
         if (case.stderr_match) |text| run.expectStdErrMatch(text);
         run.has_side_effects = true;
         memcheck_step.dependOn(&run.step);
+    }
+
+    // The leak check itself is checked: a program that leaks must exit with 70
+    // (core.ProcessAllocator.exit_code_leak) whenever runtime safety is on.
+    if (optimize == .debug or optimize == .safe) {
+        const probe = b.addExecutable(.{
+            .name = "leak-probe",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tests/leak_probe.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "bz_core", .module = core }},
+            }),
+        });
+        const run_probe = b.addRunArtifact(probe);
+        run_probe.expectExitCode(70);
+        run_probe.expectStdErrMatch("leaked");
+        run_probe.has_side_effects = true;
+        memcheck_step.dependOn(&run_probe.step);
     }
 
     // bench: always optimised; baselines per machine in bench/baselines/.
