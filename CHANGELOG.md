@@ -6,6 +6,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+### Added
+- `README.md`: project presentation, status, measured performance, security, roadmap, build.
+
 ## [0.0.4] - 2026-11-21
 
 ### Added

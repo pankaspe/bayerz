@@ -1,0 +1,154 @@
+<h1 align="center">Bayerz</h1>
+
+<p align="center">
+  <b>A RAW developer built for speed, written in Zig from the bytes up.</b><br>
+  Made in Italy 🇮🇹 by a photographer who writes low-level code, for photographers.
+</p>
+
+<p align="center">
+  <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
+  <img alt="Vulkan compute" src="https://img.shields.io/badge/GPU-Vulkan%20compute-ac162c?style=flat-square&logo=vulkan&logoColor=white">
+  <img alt="Wayland native" src="https://img.shields.io/badge/Linux-Wayland%20native-ffbc00?style=flat-square&logo=wayland&logoColor=black">
+  <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-zero-2ea44f?style=flat-square">
+  <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
+  <img alt="Made in Italy" src="https://img.shields.io/badge/made%20in-Italy-009246?style=flat-square">
+</p>
+
+> [!IMPORTANT]
+> **Status: pre-alpha. Now working on `0.1.0` (Phase 0: foundations). Latest release: `v0.0.4`.**
+> Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
+> every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
+
+---
+
+## Why Bayerz
+
+Most RAW developers grew for decades by stacking modules, libraries and options. Bayerz starts
+again from zero with three goals:
+
+- **Extreme performance.** The GPU is the primary engine (Vulkan compute): your photo stays in
+  video memory for the whole pipeline. The CPU is the fallback for older machines *and* the
+  reference every GPU result is tested against. Every pixel kernel is written once, in Zig, and
+  compiled for both.
+- **Nothing you do not need.** A small set of modules, in one fixed and correct order, each done
+  in depth: scene-referred colour, AgX tone mapping, colour calibration, colour equalizer,
+  parametric masks, denoise, sharpening. Powerful does not have to mean complicated.
+- **Every line is ours.** Zero third-party libraries. RAW decoders, colour science, encoders,
+  Wayland client, GUI toolkit, Vulkan bindings: written in Zig for this program. Only the
+  operating system and the GPU driver sit underneath.
+
+## Performance first
+
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.0.4`.
+Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
+
+| | Bayerz today |
+|---|---|
+| Executable size (stripped) | **515 KiB** |
+| Startup (`bayerz --version`) | **0.74 ms** |
+| 20 MP colour matrix + log encode, CPU, 16 threads | **63.9 ms** (7.4× over 1 thread) |
+| 20 MP per-pixel pass, CPU, 1 thread | **22.8 ms** (≈ 28 GB/s: RAM-bound) |
+| Third-party dependencies | **0** |
+
+The numbers that matter most to photographers (time to open a RAW, slider-to-screen latency,
+full-size export, batch export) come with the first end-to-end render (`0.4.0`). They will be
+compared, same files and same machine, against **darktable**, **LightCraft**, **RawTherapee**,
+**ansel** and **RapidRAW**, and published here, including any case where Bayerz is slower.
+
+## Made for your RAW files
+
+- 🔜 **OM System OM-1 (ORF) and DNG first** (`0.2.0`), decoded by our own code and validated
+  pixel by pixel. More cameras follow, one format at a time, each one tested on real files.
+- 🔜 **Scene-referred, linear float pipeline** in a wide gamut (linear Rec.2020), with **AgX**
+  tone mapping (`0.4.0`).
+- 🔜 **The modules photographers actually use** (`0.8.0`): highlight reconstruction, colour
+  calibration (CAT16), colour equalizer, local contrast, denoise, sharpening, crop, parametric
+  and drawn masks.
+- 🔜 **Edits are plain text** (`0.6.0`): one readable, diffable sidecar per photo
+  (`IMG.ORF.bz`), with named variants ("natural", "punchy") you can compare.
+
+## Security by design
+
+A RAW file is untrusted input: decoders are where photo software gets crashed or exploited.
+
+- ✅ **Memory discipline enforced by the build.** Every test runs on a leak-checking
+  allocator; parsers are tested failing each allocation in turn; Debug executables exit with
+  code 70 on any leak; fuzzing and valgrind are release gates.
+- ✅ **A strict CLI contract.** With `--json`, stdout carries exactly one JSON document (errors
+  included), exit codes are stable and documented: scripts and agents never parse free text.
+- 🔜 **Sandboxed decoding** (`0.3.0`). RAW files are parsed in a separate, static, libc-free
+  process (`bayerz-decode`) caged by seccomp, landlock and resource limits. A malicious or
+  broken file can at worst kill that helper, never the application or your system.
+- 🔜 **Signed updates** (`0.7.0`). `bayerz update` and `install.sh` install nothing unless its
+  Ed25519 signature checks out against the key built into Bayerz (minisign-compatible, so you
+  can verify releases yourself). No silent auto-update, atomic replacement, one-command
+  rollback.
+
+## Built for AI agents too
+
+Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
+
+```console
+$ bayerz help --json        # every command, option and exit code, as JSON
+$ bayerz version --json
+{"version":"0.0.4","zig":"0.17.1"}
+$ bayerz --json frobnicate
+{"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
+```
+
+🔜 Coming: `info`, `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between
+variants), `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
+
+## What's new in 0.0.4
+
+- CLI command table: commands, options and exit codes declared once; help (text and JSON) is
+  generated from it.
+- Global `--json` with structured errors; "did you mean" suggestions for mistyped commands.
+
+Full history: [`CHANGELOG.md`](CHANGELOG.md).
+
+## Roadmap
+
+| Version | Phase | Status |
+|---|---|---|
+| 0.1.0 | Foundations: build, test infrastructure, core types, CLI | 🔨 closing |
+| 0.2.0 | Reading RAW: TIFF/EXIF, OM-1 ORF, DNG, camera data | 🔜 |
+| 0.3.0 | Isolation: sandboxed decoder | 🔜 |
+| 0.4.0 | First image: demosaic, colour, AgX, PNG/JPEG/TIFF export | 🔜 |
+| 0.5.0 | GPU backend (Vulkan compute) | 🔜 |
+| 0.6.0 | Edits as data, `compare`, MCP server | 🔜 |
+| 0.7.0 | Distribution: signed releases, `bayerz update`, `install.sh` | 🔜 |
+| 0.8.0 | Core modules | 🔜 |
+| 0.9.0 – 0.11.0 | Wayland, UI toolkit, darkroom | 🔜 |
+| **1.0.0** | **First release** | 🔜 |
+
+Details: [`design_doc/roadmap.md`](design_doc/roadmap.md) ·
+architecture: [`design_doc/architecture.md`](design_doc/architecture.md).
+
+## Build from source
+
+Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
+
+```sh
+git clone --branch v0.0.4 https://github.com/pankaspe/bayerz.git
+cd bayerz
+zig build -Doptimize=fast           # binaries in zig-out/bin/
+./zig-out/bin/bayerz --version
+```
+
+Quality gates, as run before every release:
+
+```sh
+zig build test                      # unit tests, leak-checked
+zig build test -Doptimize=safe      # same, optimised with safety checks
+zig build memcheck                  # executables under valgrind
+zig build test -Doptimize=safe --fuzz=1M
+zig build bench                     # against this machine's baseline
+```
+
+Prebuilt, signed binaries for Linux, Windows and macOS come with the distribution phase (`0.7.0`).
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). Bayerz stays free: anyone who distributes it, or offers it as a
+network service, must share their changes.
