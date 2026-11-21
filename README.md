@@ -1,4 +1,9 @@
-<h1 align="center">Bayerz</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg">
+    <img alt="Bayerz" src="assets/wordmark-light.svg" width="222">
+  </picture>
+</h1>
 
 <p align="center">
   <b>A RAW developer built for speed, written in Zig from the bytes up.</b><br>
@@ -11,7 +16,6 @@
   <img alt="Wayland native" src="https://img.shields.io/badge/Linux-Wayland%20native-ffbc00?style=flat-square&logo=wayland&logoColor=black">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-zero-2ea44f?style=flat-square">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Made in Italy" src="https://img.shields.io/badge/made%20in-Italy-009246?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -37,18 +41,15 @@ again from zero with three goals:
   adaptation, AgX, colour equalizer: implemented in Zig from the published science, not
   wrapped from someone else's library. What you see is exactly what our code computed.
 
+**The name**: the *Bayer filter*, the mosaic of colour filters in front of almost every camera
+sensor (a RAW file is that mosaic, and turning it into a photograph is what Bayerz does), plus
+a **z** for **Zig**.
+
 > [!NOTE]
 > **Zero external libraries. Every line is pure Zig, written to modern standards.**
 > RAW decoders, colour science, demosaicing, tone mapping, image encoders, the Vulkan
 > bindings, the Wayland client and the GUI toolkit are all our own code. Below Bayerz there is
 > only the operating system and your GPU driver: nothing to audit but this repository.
-
-## The name
-
-**Bayer** + **z**. Almost every camera sensor sees the world through a *Bayer filter*: a
-mosaic of red, green and blue filters, one per photosite, invented by Bryce Bayer at Kodak in
-the 1970s. A RAW file is that mosaic, untouched, and turning it into a photograph is exactly
-what this program does. The **z** is for **Zig**, the language every line of it is written in.
 
 ## Performance first
 

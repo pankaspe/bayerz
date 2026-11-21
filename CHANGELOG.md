@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+### Changed
+- README: a wordmark (Bayer + a Zig-orange superscript z, light and dark variants in
+  `assets/`); the "Made in Italy" badge removed; the name explained in two lines under
+  "Why Bayerz".
+
 ## [0.1.5] - 2026-11-21
 
 ### Added
