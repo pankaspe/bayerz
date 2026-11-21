@@ -85,6 +85,10 @@ How the hot loop got there (synthetic benchmark): straightforward port 363 ms �
 window per sample, plain-bit count from `@clz`, borders out of the loop, column pairs: 215 ms
 → prediction without branches: 129 ms. 32-bit arithmetic instead of 64: −1 %, not kept.
 The stream has no restart points, so one file decodes on one core; files decode in parallel.
+Measured split (0.1.4): reading the bit stream is 99 ms of the 129, rebuilding samples from
+predictions 30 ms. Only the second part could move to other threads (even and odd rows are
+independent), so a second core would bring one file to ≈ 100 ms at best (−23 %): not worth
+it yet. Several files at once scale with the cores (helper pool, batch export).
 
 Pixel-exactness: every sample of all 1 024 OM-1 files identical to LibRaw's (FNV-1a 64 of the
 samples, `zig build corpus -Dcorpus-fingerprints=true` against a small C program on LibRaw).
