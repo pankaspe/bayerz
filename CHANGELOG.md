@@ -8,7 +8,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ### Added
 - `design_doc/benchmarks.md`: benchmark rules, reference machine, history from 0.0.2,
-  plan for comparisons with darktable, RawTherapee, ansel and RapidRAW.
+  plan for comparisons with darktable, LightCraft, RawTherapee, ansel and RapidRAW.
+
+### Changed
+- Roadmap: `info --structure` (0.1.3); canonical sidecar serialisation, snapshots/variants,
+  `compare`, and `bayerz mcp` before 1.0 (phase 5); new phase 6 "Distribution" (signed
+  releases, `bayerz update`, `install.sh`, build from source); later phases renumbered;
+  GUI update button (0.10.7).
 
 ## [0.0.2] - 2026-11-21
 

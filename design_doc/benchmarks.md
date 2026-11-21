@@ -70,7 +70,8 @@ Planned from 0.3.7 (first end-to-end render) and repeated at every minor version
 
 | Program | Version | Headless? | Notes |
 |---|---|---|---|
-| darktable | 5.6.0 | `darktable-cli` | Scene-referred + AgX: the closest pipeline to ours. Primary reference. |
+| darktable | 5.6.0 | `darktable-cli` | Scene-referred + AgX: the closest pipeline to ours. Primary reference for quality. |
+| LightCraft | — | `lightcraft-cli` | Pure Rust, own RAW decoders, wgpu GPU pipeline checked against CPU. Closest in architecture; primary reference for speed. Published claims (Apple M4 Pro, 24 MP): slider update ~4 ms, full-size export ~0.3 s. Compressed ORF (OM-1) not decoded as of 2026-11. |
 | RawTherapee | — | `rawtherapee-cli` | Not installed yet. |
 | ansel | — | CLI (darktable fork) | Not installed yet. |
 | RapidRAW | — | GUI only (Tauri + wgpu) | Timed through the GUI export, if feasible. |
@@ -84,7 +85,7 @@ Planned from 0.3.7 (first end-to-end render) and repeated at every minor version
 | Preview | RAW → 2048 px long edge |
 | Batch | 100 ORF files → JPEG, wall time, all cores/GPU |
 | Peak memory | Max RSS during full render |
-| Interactive | Time from a parameter change to the updated preview (GUI, from 0.10.0) |
+| Interactive | Time from a parameter change to the updated preview (GUI, from 0.11.0) |
 
 ### Input set
 
