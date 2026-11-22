@@ -57,10 +57,12 @@ pub fn handle(gpa: Allocator, io: std.Io, packet: []const u8, file: ?std.Io.File
 }
 
 fn decode(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File, memory: Memory) Answer {
-    var paged = raw.PagedFile.init(gpa, io, file) catch |err| return switch (err) {
+    // The length through the descriptor alone: the sandbox allows no call that takes a path.
+    const end = linux.lseek(file.handle, 0, linux.SEEK.END);
+    if (linux.errno(end) != .SUCCESS) return refuse(id, .read_failed, "file length unknown");
+    var paged = raw.PagedFile.initSized(gpa, io, file, end) catch |err| return switch (err) {
         error.OutOfMemory => refuse(id, .out_of_memory, "out of memory"),
         error.FileTooLarge => refuse(id, .too_large, "file larger than any raw file"),
-        else => refuse(id, .read_failed, "file length unknown"),
     };
     defer paged.deinit(gpa);
 

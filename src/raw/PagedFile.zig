@@ -40,7 +40,11 @@ pub const InitError = error{FileTooLarge} || std.Io.File.LengthError || Allocato
 /// whole file's worth of memory is touched. (open for reading; still owned by the caller, who closes it
 /// after `deinit`). Nothing is read yet.
 pub fn init(gpa: Allocator, io: std.Io, file: std.Io.File) InitError!PagedFile {
-    const size = try file.length(io);
+    return initSized(gpa, io, file, try file.length(io));
+}
+
+/// `init`, for a file whose length the caller found (`size`); reads past the real end fail.
+pub fn initSized(gpa: Allocator, io: std.Io, file: std.Io.File, size: u64) (error{FileTooLarge} || Allocator.Error)!PagedFile {
     if (size > core.limits.max_file_size) return error.FileTooLarge;
     const n: usize = @intCast(size);
     // A large allocation: allocators map it from the system, untouched until it is read into.

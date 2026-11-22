@@ -24,16 +24,22 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = optimize,
         .imports = &.{.{ .name = "build_options", .module = build_options.createModule() }},
     });
+    // Code that reads untrusted bytes keeps its runtime safety checks (bounds, overflow) in
+    // every build: a release build trades speed for nothing else.
+    const untrusted_optimize: std.builtin.OptimizeMode = switch (optimize) {
+        .fast, .small => .safe,
+        else => optimize,
+    };
     const raw = b.createModule(.{
         .root_source_file = b.path("src/raw/root.zig"),
         .target = target,
-        .optimize = optimize,
+        .optimize = untrusted_optimize,
         .imports = &.{.{ .name = "bz_core", .module = core }},
     });
     const isolate = b.createModule(.{
         .root_source_file = b.path("src/isolate/root.zig"),
         .target = target,
-        .optimize = optimize,
+        .optimize = untrusted_optimize,
         .imports = &.{
             .{ .name = "bz_core", .module = core },
             .{ .name = "bz_raw", .module = raw },
@@ -145,6 +151,8 @@ pub fn build(b: *std.Build) void {
         });
         const run_corpus = b.addRunArtifact(corpus_exe);
         run_corpus.addArg(corpus_path);
+        run_corpus.addArg("--helper");
+        run_corpus.addArtifactArg(decode);
         if (corpus_limit) |limit| {
             run_corpus.addArgs(&.{ "--limit", b.fmt("{d}", .{limit}) });
         }

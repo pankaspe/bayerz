@@ -1,6 +1,7 @@
-//! `bayerz-decode --serve` as a real process: files decoded through it arrive as `raw.load`
-//! reads them, its payloads cross the process boundary in sealed shared memory, and it exits
-//! cleanly (no leak: exit code 0, not 70) when its channel closes.
+//! `bayerz-decode` as a real process. `--serve`: files decoded through it, in its sandbox,
+//! arrive as `raw.load` reads them, its payloads cross the process boundary in sealed shared
+//! memory, and it exits cleanly (no leak: exit code 0, not 70) when its channel closes.
+//! `--check`: every forbidden action kills it.
 
 const std = @import("std");
 const testing = std.testing;
@@ -67,6 +68,15 @@ test "decoding through bayerz-decode --serve" {
     try expectSame(&iso, orf);
     try expectSame(&iso, orf);
 
+    // Lossless JPEG tiles decode on several threads: threads must work in the sandbox.
+    const w = 512;
+    const ht = 384;
+    const v = try raw.testing.sensorPattern(gpa, w, ht, 2);
+    defer gpa.free(v);
+    const dng = try raw.testing.dngFile(gpa, v, .{ .width = w, .height = ht, .bits = 12, .compression = .lossless_jpeg, .tile = .{ 64, 64 } });
+    defer gpa.free(dng);
+    try expectSame(&iso, dng);
+
     // A failure keeps its kind and reason across the process boundary.
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -89,4 +99,29 @@ test "a helper not started on a socket fails, not hangs" {
     defer file.close(testing.io);
     var child = try std.process.spawn(testing.io, .{ .argv = &.{ options.helper, "--serve" }, .stdin = .{ .file = file } });
     try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, try child.wait(testing.io));
+}
+
+fn runCheck(name: []const u8) !std.process.Child.Term {
+    var child = try std.process.spawn(testing.io, .{ .argv = &.{ options.helper, "--check", name }, .stderr = .ignore });
+    return child.wait(testing.io);
+}
+
+test "the sandbox kills the helper on any forbidden call" {
+    for ([_][]const u8{ "open", "stat", "socket", "exec", "fork", "exec_memory", "write_channel", "signal" }) |name| {
+        const term = try runCheck(name);
+        testing.expectEqual(std.process.Child.Term{ .signal = .SYS }, term) catch |err| {
+            std.debug.print("check {s}: {f}\n", .{ name, term });
+            return err;
+        };
+    }
+}
+
+test "each layer holds alone, and what the helper does is allowed" {
+    for ([_][]const u8{ "landlock", "limits", "allowed" }) |name| {
+        const term = try runCheck(name);
+        testing.expectEqual(std.process.Child.Term{ .exited = 0 }, term) catch |err| {
+            std.debug.print("check {s}: {f}\n", .{ name, term });
+            return err;
+        };
+    }
 }

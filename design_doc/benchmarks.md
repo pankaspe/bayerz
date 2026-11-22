@@ -81,6 +81,7 @@ re-measured three times. Baseline saved at 0.1.7.
 | 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
 | 0.1.5 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 287.0 s (`safe`), 1024 ORF/ORI + 6 DNG decoded, all identical to LibRaw |
 | 0.1.6 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 315.1 s (`safe`, partly cold cache), all 1030 through `raw.load`: every ORF/ORI with pattern, levels, image area, white balance; all 1030 with a colour calibration (1024 from the camera database, 6 from the DNG). Load (decode + values) median 159.1 ms (`safe`) |
+| 0.2.2 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 621.4 s (`safe`, 31 MiB/s, read-bound); the second decode of all 1030 files through the sandboxed helper process (landlock + seccomp): identical, helper exited 0. Load median 159.3 ms in memory, 217.7 ms through the sandboxed helper |
 | 0.2.1 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 604.6 s (`safe`, 32 MiB/s: cold cache, read-bound); every one of the 1030 decoded files decoded again through a helper on a socket pair: header and samples identical. Load median 157.6 ms in memory, 213.0 ms through the helper from the file |
 | 0.2.0 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 321.5 s (`safe`), after the Phase 1 review fixes: same results as 0.1.8 |
 | 0.1.8 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 296.2 s (`safe`); embedded JPEG previews found in 1045 files (every ORF/ORI, CR2, NEF, ARW, SRW, 5 of 6 DNG), the same when read on demand; most read on demand 320 KiB |
@@ -174,6 +175,27 @@ pays for fresh pages; transparent huge pages for shmem are off on this machine
 (`shmem_enabled = never`). Decoding straight into the memfd would save the copy and the
 helper's own buffer (≈ 28 ms), not the page cost. The 0.2.3 target (< 2 %) needs payload
 memory reused across requests: a design decision for 0.2.3.
+
+#### Runtime safety in release builds (0.2.2)
+
+From 0.2.2 the code that reads untrusted bytes (`bz_raw`, `bz_isolate`) keeps its bounds and
+overflow checks in `fast` builds. `zig build bench`, same machine and day, before (0.2.1,
+everything `fast`) and after; baseline saved after.
+
+| Case | `fast` | parsers `safe` | Cost |
+|---|---|---|---|
+| `raw.bits_msb_12bit_20mp` | 15.07 ms | 16.32 ms | +8 % |
+| `raw.huffman_diff_20mp` | 79.7 ms | 86.5 ms | +8 % |
+| `raw.tiff_walk_10k` | 15.6 ms | 37.6 ms | +140 % in this binary; +19 % alone (see note) |
+| `raw.om1_metadata_10k` | 9.82 ms | 9.86 ms | 0 % |
+| `raw.orf_decompress_20mp` | 130.3 ms | 143.8 ms | +10 % |
+| `raw.dng_ljpeg_24mp` | 200.6 ms | 206.0 ms | +3 % |
+| `raw.load_om1_20mp_file` | 160.0 ms | 171.5 ms | **+7 %** (a whole 20 MP ORF load) |
+| `isolate.helper_om1_20mp` | 203.4 ms | 215.8 ms | +6 % |
+
+Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
+same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts
+46 % more instructions with the checks. Per file it is microseconds (a 10 000-file loop).
 
 #### `bayerz info` (from 0.1.3)
 

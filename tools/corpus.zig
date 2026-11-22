@@ -1,7 +1,7 @@
 //! Corpus runner: walks a directory of real RAW files and runs Bayerz's reading code on each,
 //! under a leak-checking allocator.
 //!
-//! Usage: corpus <dir> [--limit N] [--fingerprints]
+//! Usage: corpus <dir> --helper PATH [--limit N] [--fingerprints]
 //! `--fingerprints` prints, per decoded file, "path width height fnv1a64 time" of its
 //! samples, to compare with a reference decoder.
 //! Exit code: 0 all good, 1 a leak or an unexpected failure, 2 usage error.
@@ -15,8 +15,9 @@
 //! the whole IFD tree must come out identical to the file read whole; the bytes the metadata
 //! needed are reported.
 //! Every decoded file is decoded once more through the isolation protocol, from the file, by
-//! a helper on a socket pair with the payload in sealed shared memory: the image must come out
-//! identical, samples and every value.
+//! the sandboxed helper process (`bayerz-decode --serve`, path given by `--helper`) with the
+//! payload in sealed shared memory: the image must come out identical, samples and every
+//! value, and the helper must end cleanly (exit code 0: no leak, never killed).
 //! Other containers (RAF, X3F, ...) are counted, not failed. Tree anomalies are notes: real
 //! cameras write them.
 
@@ -163,10 +164,6 @@ fn checkIsolated(gpa: std.mem.Allocator, io: std.Io, iso: *isolate.Isolation, di
     return ns;
 }
 
-fn serveThread(gpa: std.mem.Allocator, io: std.Io, channel: isolate.Channel) void {
-    isolate.helper.serve(gpa, io, channel) catch |err| std.debug.panic("helper: {t}", .{err});
-}
-
 /// What `bayerz info` shows of a file, as text, to compare two readings of it.
 fn metadataText(gpa: std.mem.Allocator, m: raw.Metadata) ![]u8 {
     const e = m.exif;
@@ -212,10 +209,14 @@ pub fn main(init: std.process.Init) !u8 {
     if (args.len < 2) return usage(out);
     var limit: u32 = std.math.maxInt(u32);
     var fingerprints = false;
+    var helper_path: ?[]const u8 = null;
     var a: usize = 2;
     while (a < args.len) : (a += 1) {
         if (std.mem.eql(u8, args[a], "--fingerprints")) {
             fingerprints = true;
+        } else if (std.mem.eql(u8, args[a], "--helper") and a + 1 < args.len) {
+            a += 1;
+            helper_path = args[a];
         } else if (std.mem.eql(u8, args[a], "--limit") and a + 1 < args.len) {
             a += 1;
             limit = std.fmt.parseInt(u32, args[a], 10) catch return usage(out);
@@ -242,15 +243,21 @@ pub fn main(init: std.process.Init) !u8 {
     var isolated_times: std.ArrayList(u64) = .empty;
     defer isolated_times.deinit(init.gpa);
 
-    // A helper on its own thread, as `bayerz-decode` will run in its own process.
+    // The sandboxed helper, one process for the whole run.
     const ends = try isolate.Channel.pair();
-    const helper_thread = try std.Thread.spawn(.{}, serveThread, .{ gpa, io, ends[1] });
+    var helper = std.process.spawn(io, .{
+        .argv = &.{ helper_path orelse return usage(out), "--serve" },
+        .stdin = .{ .file = .{ .handle = ends[1].fd, .flags = .{ .nonblocking = false } } },
+    }) catch |err| {
+        try out.print("FAIL helper: cannot start ({t})\n", .{err});
+        return 1;
+    };
+    ends[1].close();
     var iso: isolate.Isolation = .init(.{ .helper = ends[0] });
     var helper_running = true;
     defer if (helper_running) {
         ends[0].close();
-        helper_thread.join();
-        ends[1].close();
+        helper.kill(io);
     };
 
     var seen: u32 = 0;
@@ -352,19 +359,20 @@ pub fn main(init: std.process.Init) !u8 {
     }
     if (isolated_times.items.len != 0) {
         std.mem.sort(u64, isolated_times.items, {}, std.sort.asc(u64));
-        try out.print("load through the helper (from the file): median {d:.1} ms, fastest {d:.1} ms ({d} files)\n", .{
+        try out.print("load through the sandboxed helper (from the file): median {d:.1} ms, fastest {d:.1} ms ({d} files)\n", .{
             ms(isolated_times.items[isolated_times.items.len / 2]), ms(isolated_times.items[0]), isolated_times.items.len,
         });
     }
     if (unreadable_dirs != 0) try out.print("unreadable directories: {d}\n", .{unreadable_dirs});
-    // The helper's allocations are checked too: it is stopped first.
+    // The helper ends when its channel closes: exit code 0, or it leaked (70) or was killed.
     ends[0].close();
-    helper_thread.join();
-    ends[1].close();
     helper_running = false;
+    const helper_end = try helper.wait(io);
+    const helper_clean = helper_end.success();
+    if (!helper_clean) try out.print("FAIL helper: {f}\n", .{helper_end});
     const leaked = debug_allocator.deinit() == .leak;
     if (leaked) try out.writeAll("LEAK detected (details above)\n");
-    const ok = !leaked and total.failed == 0 and unreadable_dirs == 0;
+    const ok = !leaked and helper_clean and total.failed == 0 and unreadable_dirs == 0;
     try out.print("result: {s}\n", .{if (ok) "OK" else "FAIL"});
     return if (ok) 0 else 1;
 }
@@ -385,6 +393,6 @@ fn mib(bytes: u64) f64 {
 }
 
 fn usage(out: *std.Io.Writer) !u8 {
-    try out.writeAll("Usage: corpus <dir> [--limit N] [--fingerprints]\n");
+    try out.writeAll("Usage: corpus <dir> --helper PATH [--limit N] [--fingerprints]\n");
     return 2;
 }

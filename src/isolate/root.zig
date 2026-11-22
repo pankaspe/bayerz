@@ -12,6 +12,8 @@ pub const SharedMemory = @import("SharedMemory.zig");
 pub const Channel = @import("Channel.zig");
 /// The helper's side: answering requests.
 pub const helper = @import("helper.zig");
+/// The helper's cage (Linux): limits, landlock, seccomp.
+pub const sandbox = @import("sandbox.zig");
 /// Bayerz's side: asking, and checking the answers.
 pub const Isolation = @import("Isolation.zig");
 

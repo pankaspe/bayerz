@@ -6,6 +6,33 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-22
+
+### Added
+- The helper's sandbox (`isolate.sandbox`), entered by `bayerz-decode --serve` before any
+  thread starts: inherited descriptors closed (but the channel and stderr); limits on
+  address space, file size and open files, no core dumps; `no_new_privs`; landlock with
+  every right of the kernel's ABI handled and none granted (no filesystem, no TCP, no
+  signals or abstract sockets outside); seccomp allowlist of the calls the helper makes,
+  measured with strace on real files, any other killing the process. Arguments checked:
+  channel calls on descriptor 0 only, `write` on stderr only, `clone` for threads only,
+  never executable memory, `fcntl` only to seal, no call that takes a path. A helper that
+  cannot enter its sandbox does not serve (exit code 3).
+- `bayerz-decode --check NAME`: enters the sandbox and tries a forbidden action (open or stat
+  a file, open a socket, exec, fork, executable memory, write to the channel, signal another
+  process); tests require each one to be killed with SIGSYS, landlock and the limits to hold
+  alone, and threads and sealed payloads to work.
+- `raw.PagedFile.initSized`, for a file whose length the caller knows (the helper seeks).
+
+### Changed
+- `bz_raw` and `bz_isolate` keep runtime safety checks in `fast` and `small` builds (they are
+  compiled `safe`). Measured cost: +7 % on a whole 20 MP ORF load, +8-10 % in the hot
+  decoders; benchmark baseline saved with it.
+- Corpus gate: the second decode of every file goes through the sandboxed helper process
+  (not a thread); the helper must exit 0 at the end (no leak, never killed).
+- Tests: the real-process test now runs sandboxed, including a tiled lossless JPEG DNG that
+  decodes on several threads.
+
 ## [0.2.1] - 2026-11-22
 
 ### Added
