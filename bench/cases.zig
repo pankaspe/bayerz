@@ -6,9 +6,10 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const core = @import("bz_core");
 const raw = @import("bz_raw");
+const isolate = @import("bz_isolate");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Helper };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -338,5 +339,97 @@ pub const DngLjpeg = struct {
 
     pub fn deinit(c: *DngLjpeg, gpa: Allocator) void {
         gpa.free(c.file);
+    }
+};
+
+/// An OM-1-sized ORF (20 MP) in a memory file, read as from disk: on demand, through a file
+/// descriptor. Shared by the two cases below, so they differ only in the path taken.
+const Om1File = struct {
+    const w = 5220;
+    const h = 3912;
+    file: std.Io.File,
+
+    fn init(gpa: Allocator) !Om1File {
+        const px = try raw.testing.sensorPattern(gpa, w, h, 5);
+        defer gpa.free(px);
+        const bytes = try raw.testing.compressedOrf(gpa, px, w, h);
+        defer gpa.free(bytes);
+        const linux = std.os.linux;
+        const rc = linux.memfd_create("bench-orf", linux.MFD.CLOEXEC);
+        if (linux.errno(rc) != .SUCCESS) return error.SystemResources;
+        const fd: linux.fd_t = @intCast(rc);
+        errdefer _ = linux.close(fd);
+        if (linux.write(fd, bytes.ptr, bytes.len) != bytes.len) return error.SystemResources;
+        return .{ .file = .{ .handle = fd, .flags = .{ .nonblocking = false } } };
+    }
+
+    fn deinit(f: *Om1File) void {
+        _ = std.os.linux.close(f.file.handle);
+    }
+};
+
+/// Loads the 20 MP ORF from its file in this process: file read on demand, decode, levels,
+/// areas, colour. The reference for the isolated path.
+pub const Om1LoadFile = struct {
+    pub const name = "raw.load_om1_20mp_file";
+    orf: Om1File,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !Om1LoadFile {
+        return .{ .orf = try .init(gpa), .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *Om1LoadFile) void {
+        var paged = raw.PagedFile.init(c.gpa, c.io, c.orf.file) catch unreachable;
+        defer paged.deinit(c.gpa);
+        var image = raw.load(c.gpa, c.io, paged.source(), null) catch unreachable;
+        std.mem.doNotOptimizeAway(image.pixels.ptr);
+        image.deinit(c.gpa);
+    }
+
+    pub fn deinit(c: *Om1LoadFile, gpa: Allocator) void {
+        _ = gpa;
+        c.orf.deinit();
+    }
+};
+
+/// The same load through a helper on a socket pair (a thread here; a process in Bayerz):
+/// request, decode, payload copied into sealed shared memory, reply checked, payload mapped.
+/// Minus `raw.load_om1_20mp_file`, the cost of the protocol.
+pub const Om1Helper = struct {
+    pub const name = "isolate.helper_om1_20mp";
+    orf: Om1File,
+    io: std.Io,
+    gpa: Allocator,
+    ends: [2]isolate.Channel,
+    thread: std.Thread,
+    iso: isolate.Isolation,
+
+    pub fn init(gpa: Allocator, io: std.Io) !Om1Helper {
+        var orf: Om1File = try .init(gpa);
+        errdefer orf.deinit();
+        const ends = try isolate.Channel.pair();
+        errdefer for (ends) |e| e.close();
+        const thread = try std.Thread.spawn(.{}, serve, .{ gpa, io, ends[1] });
+        return .{ .orf = orf, .io = io, .gpa = gpa, .ends = ends, .thread = thread, .iso = .init(.{ .helper = ends[0] }) };
+    }
+
+    fn serve(gpa: Allocator, io: std.Io, channel: isolate.Channel) void {
+        isolate.helper.serve(gpa, io, channel) catch unreachable;
+    }
+
+    pub fn run(c: *Om1Helper) void {
+        var d = c.iso.decode(c.gpa, c.io, c.orf.file, null) catch unreachable;
+        std.mem.doNotOptimizeAway(d.image.pixels.ptr);
+        d.deinit(c.gpa);
+    }
+
+    pub fn deinit(c: *Om1Helper, gpa: Allocator) void {
+        _ = gpa;
+        c.ends[0].close();
+        c.thread.join();
+        c.ends[1].close();
+        c.orf.deinit();
     }
 };

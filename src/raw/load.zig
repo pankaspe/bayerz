@@ -41,9 +41,15 @@ pub fn load(gpa: Allocator, io: std.Io, src: ByteSource, diag: ?*Diagnostic) Err
 
 /// `load`, for a file whose metadata is already read.
 pub fn fromMetadata(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
-    if (m.ifd0.find(T.dng_version) != null) return fromDng(gpa, io, m, diag);
-    if (m.tiff.kind == .orf) return fromOrf(gpa, m, diag);
-    return fail(error.Unsupported, diag, "format not read yet");
+    var image = if (m.ifd0.find(T.dng_version) != null)
+        try fromDng(gpa, io, m, diag)
+    else if (m.tiff.kind == .orf)
+        try fromOrf(gpa, m, diag)
+    else
+        return fail(error.Unsupported, diag, "format not read yet");
+    errdefer image.deinit(gpa);
+    try image.validate(diag);
+    return image;
 }
 
 fn fromOrf(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
@@ -181,12 +187,9 @@ pub fn dngColor(ifd0: Tiff.Ifd) Color {
         if (xy[0] < 1 and xy[1] < 1) c.as_shot_white_xy = xy;
     }
     const baseline = (ifd0.real(T.baseline_exposure) orelse 0) + (ifd0.real(T.baseline_exposure_offset) orelse 0);
-    if (std.math.isFinite(baseline) and @abs(baseline) <= max_baseline_exposure) c.baseline_exposure = baseline;
+    if (std.math.isFinite(baseline) and @abs(baseline) <= Color.max_baseline_exposure) c.baseline_exposure = baseline;
     return c;
 }
-
-/// Largest default exposure change taken as real, in stops.
-const max_baseline_exposure = 16;
 
 fn matrix(ifd: Tiff.Ifd, t: u16) ?Matrix {
     const v = ifd.reals(t, 9) orelse return null;

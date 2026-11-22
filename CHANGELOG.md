@@ -6,6 +6,47 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-22
+
+### Added
+- `bz_isolate`, the isolation module: how Bayerz reads a RAW file through a helper and takes
+  back only checked results.
+  - `wire`: fixed-layout encoding of plain Zig types (little-endian, field order, no
+    padding); a type's size and a hash of its layout are computed at compile time.
+  - `protocol`: the `Request` (id, kind, the file's descriptor) and `Reply` (id, status,
+    diagnostic, image header) messages; each is a magic plus the layout hash, so a helper from
+    another build is told apart (`WrongVersion`) with no version number to maintain. The
+    image's samples and black tables travel as a payload in sealed shared memory.
+  - `SharedMemory`: memfd payloads sealed against shrinking, growing and writing before they
+    are sent; the receiver refuses any descriptor without those seals or of another size, and
+    maps it copy-on-write, without a copy.
+  - `Channel`: a `SOCK_SEQPACKET` socket pair carrying one descriptor per packet; oversized
+    packets, extra descriptors or other control data are refused, their descriptors closed.
+  - `helper.handle` / `helper.serve`: the helper's side; every failure is a reply with its
+    status and reason.
+  - `Isolation`: Bayerz's side, backends `helper` (a channel) and `in_process` (same messages,
+    payload on the heap). A helper that is gone or breaks the protocol is `HelperFailed`,
+    with the reason; file failures keep their kind (`Unsupported`, `InvalidData`, ...) and
+    the helper's diagnostic, its text checked to be printable ASCII.
+- `bayerz-decode --serve`: answers requests on its standard input (a socket), exits 0 when
+  the other end closes. Not sandboxed yet (0.2.2).
+- `SensorImage.validate`: the one definition of a valid image (sizes, table lengths, areas,
+  level and colour ranges); `raw.load` checks its results with it, the receiver of a reply too.
+- `core.limits.max_samples` (was a `max_pixels * 3` in the DNG reader).
+- Tests: protocol round trips and every check on receipt; a hostile helper (wrong id or
+  layout, garbage, payload missing or unsealed or of another size or not memory, an image
+  that breaks a promise, control codes in a reason) refused without a descriptor leak; the
+  real `bayerz-decode --serve` process; allocation failure through the whole in-process path;
+  fuzz targets for `wire` and for replies with their payloads.
+- Corpus gate: every decoded file is decoded again through a helper on a socket pair: samples
+  and every value identical.
+- Benchmarks: `raw.load_om1_20mp_file` and `isolate.helper_om1_20mp` (the same file, directly
+  and through a helper).
+
+### Fixed
+- Found while writing the protocol's tests: an image header with hostile dimensions
+  (2^32 × 2^32 × 255) overflowed the payload size computation; dimensions are bounded first.
+
 ## [0.2.0] - 2026-11-21
 
 Phase 1 (reading RAW files) complete, after an independent review of all its code.

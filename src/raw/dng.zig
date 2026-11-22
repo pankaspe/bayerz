@@ -125,7 +125,7 @@ pub fn open(t: Tiff, diag: ?*Diagnostic) Error!Raw {
     const cfa = ifd.int(T.photometric) == photometric_cfa;
     const samples = ifd.int(T.samples_per_pixel) orelse 1;
     if (samples == 0 or samples > 4 or (cfa and samples != 1)) return fail(error.Unsupported, diag, "dng samples per pixel not read here", ifd.offset);
-    if (width * height * samples > limits.max_pixels * 3) return fail(error.InvalidData, diag, "dng raw size out of limits", ifd.offset);
+    if (width * height * samples > limits.max_samples) return fail(error.InvalidData, diag, "dng raw size out of limits", ifd.offset);
 
     const bits_list = ifd.ints(T.bits_per_sample, 4) orelse return fail(error.InvalidData, diag, "dng without bits per sample", ifd.offset);
     const bits = bits_list.get(0);

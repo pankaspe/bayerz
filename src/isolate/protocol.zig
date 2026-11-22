@@ -1,0 +1,260 @@
+//! The messages between Bayerz and its decoder helper. Each is one packet of a fixed size,
+//! defined by its Zig type (`wire`): a magic, the hash of the layout, then the body. A request
+//! travels with the file to read (a descriptor); a successful reply with a sealed shared
+//! memory region, the payload: the samples, then the black level tables, in this machine's
+//! byte order (both ends run on it).
+//!
+//! The receiving side checks everything: the packet's size, magic and layout, every field,
+//! the payload's size against the header, and the image against `SensorImage.validate`. A
+//! helper that sends anything else is broken or hostile, and its reply is refused.
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const core = @import("bz_core");
+const raw = @import("bz_raw");
+const Diagnostic = core.Diagnostic;
+const SensorImage = raw.SensorImage;
+const wire = @import("wire.zig");
+
+/// Why a packet is not a message of this protocol.
+pub const Error = error{
+    /// The other end speaks another version of the protocol (a helper from another build).
+    WrongVersion,
+    /// Wrong size, wrong magic, or a field no message can hold.
+    InvalidMessage,
+};
+
+/// What the helper is asked to do.
+pub const Kind = enum(u8) {
+    /// Read the file into a `SensorImage`.
+    decode,
+};
+
+/// A request from Bayerz to the helper. Comes with the file's descriptor, open for reading.
+pub const Request = Message("BZRQ", struct {
+    /// Chosen by the requester, echoed in the reply.
+    id: u32,
+    kind: Kind,
+});
+
+/// How a request ended.
+pub const Status = enum(u8) {
+    ok,
+    /// Not a format, layout or camera read yet.
+    unsupported,
+    /// Damaged, or values that cannot be right.
+    invalid_data,
+    /// The file could not be read (I/O error, or it got shorter).
+    read_failed,
+    /// Larger than any RAW file Bayerz accepts.
+    too_large,
+    /// The helper ran out of memory.
+    out_of_memory,
+    /// The request itself was malformed.
+    bad_request,
+};
+
+/// The helper's answer. With status `ok` it comes with the payload; else `diagnostic` says
+/// why, when the reader said, and `image` is zero.
+pub const Reply = Message("BZRP", struct {
+    id: u32,
+    status: Status,
+    diagnostic: WireDiagnostic,
+    image: Header,
+});
+
+/// A `Diagnostic` with its reason as text: printable ASCII, cut to `max_reason` bytes.
+pub const WireDiagnostic = struct {
+    /// 0 when there is no diagnostic.
+    reason_len: u8 = 0,
+    reason: [max_reason]u8 = @splat(0),
+    offset: ?u64 = null,
+    value: ?u64 = null,
+    expected: ?u64 = null,
+
+    /// Longest reason carried; longer ones are cut.
+    pub const max_reason = 128;
+
+    /// `d`'s values; a reason byte that is not printable ASCII becomes '?'.
+    pub fn from(d: Diagnostic) WireDiagnostic {
+        var w: WireDiagnostic = .{ .offset = d.offset, .value = d.value, .expected = d.expected };
+        const n = @min(d.reason.len, max_reason);
+        w.reason_len = @intCast(n);
+        for (w.reason[0..n], d.reason[0..n]) |*o, c| o.* = if (printable(c)) c else '?';
+        return w;
+    }
+
+    /// The diagnostic, its reason copied into `buf`; null when there is none. Refuses text
+    /// that `from` cannot produce: what reaches a terminal is plain text, never control codes.
+    pub fn toDiagnostic(w: WireDiagnostic, buf: *[max_reason]u8) Error!?Diagnostic {
+        if (w.reason_len > max_reason) return error.InvalidMessage;
+        const text = w.reason[0..w.reason_len];
+        for (text) |c| if (!printable(c)) return error.InvalidMessage;
+        if (!std.mem.allEqual(u8, w.reason[w.reason_len..], 0)) return error.InvalidMessage;
+        if (w.reason_len == 0) {
+            if (w.offset != null or w.value != null or w.expected != null) return error.InvalidMessage;
+            return null;
+        }
+        @memcpy(buf[0..text.len], text);
+        return .{ .reason = buf[0..text.len], .offset = w.offset, .value = w.value, .expected = w.expected };
+    }
+
+    fn printable(c: u8) bool {
+        return c >= 0x20 and c < 0x7f;
+    }
+};
+
+/// A `SensorImage` without its arrays: those travel in the payload, their lengths here.
+pub const Header = struct {
+    width: u32 = 0,
+    height: u32 = 0,
+    channels: u8 = 0,
+    cfa: ?SensorImage.Cfa = null,
+    black_rows: u8 = 0,
+    black_columns: u8 = 0,
+    black_levels: u32 = 0,
+    black_delta_h: u32 = 0,
+    black_delta_v: u32 = 0,
+    white: [4]f32 = @splat(0),
+    active_area: core.Rect = .{},
+    crop: core.Rect = .{},
+    color: SensorImage.Color = .{},
+
+    /// `s` without its arrays.
+    pub fn of(s: SensorImage) Header {
+        return .{
+            .width = s.width,
+            .height = s.height,
+            .channels = s.channels,
+            .cfa = s.cfa,
+            .black_rows = s.black.rows,
+            .black_columns = s.black.columns,
+            .black_levels = @intCast(s.black.levels.len),
+            .black_delta_h = @intCast(s.black.delta_h.len),
+            .black_delta_v = @intCast(s.black.delta_v.len),
+            .white = s.white,
+            .active_area = s.active_area,
+            .crop = s.crop,
+            .color = s.color,
+        };
+    }
+
+    /// Where each array lies in the payload; null when the lengths are beyond any image's,
+    /// so the sizes below never overflow.
+    pub fn layout(h: Header) ?Layout {
+        const limits = core.limits;
+        if (h.width > limits.max_dimension or h.height > limits.max_dimension) return null;
+        const samples = @as(u64, h.width) * h.height * h.channels;
+        if (samples > limits.max_samples) return null;
+        // A table can be no longer than the active area's side; the image check does the rest.
+        const max_table = limits.max_dimension * @as(u64, 4);
+        if (h.black_levels > max_table or h.black_delta_h > max_table or h.black_delta_v > max_table) return null;
+        const pixels = samples * @sizeOf(u16);
+        const levels = std.mem.alignForward(u64, pixels, @alignOf(f32));
+        const delta_h = levels + @as(u64, h.black_levels) * @sizeOf(f32);
+        const delta_v = delta_h + @as(u64, h.black_delta_h) * @sizeOf(f32);
+        const end = delta_v + @as(u64, h.black_delta_v) * @sizeOf(f32);
+        return .{
+            .samples = @intCast(samples),
+            .levels = @intCast(levels),
+            .delta_h = @intCast(delta_h),
+            .delta_v = @intCast(delta_v),
+            .size = @intCast(end),
+        };
+    }
+};
+
+/// Byte offsets of the arrays in a payload.
+pub const Layout = struct {
+    /// Samples at offset 0.
+    samples: usize,
+    levels: usize,
+    delta_h: usize,
+    delta_v: usize,
+    /// Bytes of the whole payload.
+    size: usize,
+};
+
+/// A message type: `magic`, the layout hash of `Body`, then `Body`.
+pub fn Message(comptime magic: *const [4]u8, comptime Body: type) type {
+    return struct {
+        /// The body's fields.
+        pub const Fields = Body;
+        /// Bytes of one message.
+        pub const size = 8 + wire.size(Body);
+        /// Changes whenever the body's layout does.
+        pub const layout = wire.layoutHash(Body);
+
+        /// The message carrying `body`.
+        pub fn encode(body: Body) [size]u8 {
+            var out: [size]u8 = undefined;
+            out[0..4].* = magic.*;
+            std.mem.writeInt(u32, out[4..8], layout, .little);
+            wire.encode(Body, body, out[8..]);
+            return out;
+        }
+
+        /// The body of the message in `packet`, which must be exactly one message.
+        pub fn decode(packet: []const u8) Error!Body {
+            if (packet.len != size or !std.mem.eql(u8, packet[0..4], magic)) return error.InvalidMessage;
+            if (std.mem.readInt(u32, packet[4..8], .little) != layout) return error.WrongVersion;
+            return wire.decode(Body, packet[8..size]);
+        }
+    };
+}
+
+/// Writes `s`'s arrays into `payload`, which is `Header.of(s).layout().?.size` bytes.
+pub fn writePayload(s: SensorImage, payload: []u8) void {
+    const l = Header.of(s).layout().?;
+    std.debug.assert(payload.len == l.size);
+    @memcpy(payload[0 .. l.samples * 2], std.mem.sliceAsBytes(s.pixels));
+    @memset(payload[l.samples * 2 .. l.levels], 0);
+    @memcpy(payload[l.levels..l.delta_h], std.mem.sliceAsBytes(s.black.levels));
+    @memcpy(payload[l.delta_h..l.delta_v], std.mem.sliceAsBytes(s.black.delta_h));
+    @memcpy(payload[l.delta_v..l.size], std.mem.sliceAsBytes(s.black.delta_v));
+}
+
+/// The image a reply describes. Its samples are a view of `payload`, which must outlive it
+/// and be aligned for u16; the black tables are copied, owned by the caller (`freeTables`).
+/// The image has passed `SensorImage.validate`.
+pub fn readImage(gpa: Allocator, h: Header, payload: []align(@alignOf(u16)) u8, diag: ?*Diagnostic) (Error || Allocator.Error)!SensorImage {
+    const l = h.layout() orelse return error.InvalidMessage;
+    if (payload.len != l.size) return error.InvalidMessage;
+    if (!std.mem.allEqual(u8, payload[l.samples * 2 .. l.levels], 0)) return error.InvalidMessage;
+    var s: SensorImage = .{
+        .width = h.width,
+        .height = h.height,
+        .channels = h.channels,
+        .pixels = @ptrCast(payload[0 .. l.samples * 2]),
+        .cfa = h.cfa,
+        .black = .{ .rows = h.black_rows, .columns = h.black_columns },
+        .white = h.white,
+        .active_area = h.active_area,
+        .crop = h.crop,
+        .color = h.color,
+    };
+    errdefer freeTables(gpa, &s);
+    s.black.levels = try copyTable(gpa, payload[l.levels..l.delta_h]);
+    s.black.delta_h = try copyTable(gpa, payload[l.delta_h..l.delta_v]);
+    s.black.delta_v = try copyTable(gpa, payload[l.delta_v..l.size]);
+    s.validate(diag) catch return error.InvalidMessage;
+    return s;
+}
+
+/// Frees the black tables of an image from `readImage`; the samples are the payload's.
+pub fn freeTables(gpa: Allocator, s: *SensorImage) void {
+    gpa.free(s.black.levels);
+    gpa.free(s.black.delta_h);
+    gpa.free(s.black.delta_v);
+    s.black = .{};
+}
+
+fn copyTable(gpa: Allocator, bytes: []const u8) Allocator.Error![]f32 {
+    const out = try gpa.alloc(f32, bytes.len / @sizeOf(f32));
+    @memcpy(std.mem.sliceAsBytes(out), bytes);
+    return out;
+}
+
+test {
+    _ = @import("tests/protocol_test.zig");
+}

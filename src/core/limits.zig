@@ -10,6 +10,10 @@ pub const max_dimension: u32 = 65_535;
 /// pixel-shift high-resolution modes.
 pub const max_pixels: u64 = 200_000_000;
 
+/// Most values one image may hold, all channels counted: linear raw with three per pixel at
+/// the largest size.
+pub const max_samples: u64 = max_pixels * 3;
+
 /// Largest file read whole into memory (1 GiB). Larger than any RAW file.
 pub const max_file_size: u64 = 1 << 30;
 

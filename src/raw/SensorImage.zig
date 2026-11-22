@@ -5,6 +5,8 @@
 const std = @import("std");
 const core = @import("bz_core");
 const Rect = core.Rect;
+const Diagnostic = core.Diagnostic;
+const CameraDb = @import("CameraDb.zig");
 const SensorImage = @This();
 
 width: u32,
@@ -47,6 +49,71 @@ pub fn fingerprint(s: SensorImage) u64 {
         h = (h ^ (v >> 8)) *% 0x100000001b3;
     }
     return h;
+}
+
+/// Checks every promise this type makes: sizes within limits, `pixels` and the black tables
+/// as long as their layout says, areas within the sensor, levels and colour values finite and
+/// in range. `raw.load` returns only images that pass; an image from anywhere else (another
+/// process) must pass before it is used.
+pub fn validate(s: SensorImage, diag: ?*Diagnostic) error{InvalidData}!void {
+    const limits = core.limits;
+    if (s.width == 0 or s.height == 0 or s.width > limits.max_dimension or s.height > limits.max_dimension or
+        @as(u64, s.width) * s.height > limits.max_pixels) return invalid(diag, "image size out of limits", @as(u64, s.width) * s.height);
+    if (s.channels == 0 or s.channels > 4) return invalid(diag, "image channels not 1 to 4", s.channels);
+    const samples = @as(u64, s.width) * s.height * s.channels;
+    if (samples > limits.max_samples) return invalid(diag, "image samples out of limits", samples);
+    if (s.pixels.len != samples) return invalid(diag, "image samples not width by height by channels", s.pixels.len);
+
+    if (s.cfa) |c| {
+        if (s.channels != 1) return invalid(diag, "colour filter pattern on linear raw", s.channels);
+        const sites = @as(u32, c.width) * c.height;
+        if (c.width == 0 or c.height == 0 or sites > Cfa.max_sites) return invalid(diag, "colour filter pattern size", sites);
+        for (c.colors[0..sites]) |color| if (color > Cfa.max_color) return invalid(diag, "colour filter colour", color);
+    }
+
+    const sensor: Rect = .sized(s.width, s.height);
+    if (s.active_area.isEmpty() or !sensor.contains(s.active_area)) return invalid(diag, "active area outside the sensor", null);
+    if (s.crop.isEmpty() or !s.active_area.contains(s.crop)) return invalid(diag, "crop outside the active area", null);
+
+    const b = s.black;
+    if (b.rows == 0 or b.columns == 0) return invalid(diag, "black level pattern size", null);
+    if (b.levels.len != 0 and b.levels.len != @as(usize, b.rows) * b.columns * s.channels) return invalid(diag, "black levels not rows by columns by channels", b.levels.len);
+    if (b.delta_h.len != 0 and b.delta_h.len != s.active_area.width) return invalid(diag, "black level column deltas not one per column", b.delta_h.len);
+    if (b.delta_v.len != 0 and b.delta_v.len != s.active_area.height) return invalid(diag, "black level row deltas not one per row", b.delta_v.len);
+    if (!within(b.levels, 0, max_level)) return invalid(diag, "black level out of range", null);
+    if (!within(b.delta_h, -max_level, max_level) or !within(b.delta_v, -max_level, max_level)) return invalid(diag, "black level delta out of range", null);
+    for (s.white) |w| if (!(w > 0 and w <= max_level)) return invalid(diag, "white level out of range", null);
+
+    const c = s.color;
+    if ((c.calibrations[0] == null) != (c.source == .none)) return invalid(diag, "colour calibration source", null);
+    if (c.calibrations[0] == null and c.calibrations[1] != null) return invalid(diag, "second colour calibration without a first", null);
+    for (c.calibrations) |maybe| if (maybe) |cal| {
+        const ok = CameraDb.plausible(cal.color_matrix) and
+            (if (cal.forward_matrix) |m| CameraDb.plausible(m) else true) and
+            (if (cal.camera_calibration) |m| CameraDb.plausible(m) else true);
+        if (!ok) return invalid(diag, "colour matrix implausible", null);
+    };
+    for (c.analog_balance) |v| if (!positive(v)) return invalid(diag, "analog balance not positive", null);
+    if (c.as_shot_neutral) |n| for (n) |v| if (!positive(v)) return invalid(diag, "as-shot neutral not positive", null);
+    if (c.as_shot_white_xy) |xy| for (xy) |v| if (!(v > 0 and v < 1)) return invalid(diag, "as-shot white out of range", null);
+    if (!(@abs(c.baseline_exposure) <= Color.max_baseline_exposure)) return invalid(diag, "baseline exposure out of range", null);
+}
+
+/// Highest sample value, white level and black level.
+pub const max_level: f32 = 65535;
+
+fn within(values: []const f32, min: f32, max: f32) bool {
+    for (values) |v| if (!(v >= min and v <= max)) return false;
+    return true;
+}
+
+fn positive(v: f64) bool {
+    return std.math.isFinite(v) and v > 0;
+}
+
+fn invalid(diag: ?*Diagnostic, reason: []const u8, value: ?u64) error{InvalidData} {
+    Diagnostic.set(diag, .{ .reason = reason, .value = value });
+    return error.InvalidData;
 }
 
 /// A repeating colour filter pattern: per site, row by row, 0 red, 1 green, 2 blue (3 cyan,
@@ -180,6 +247,9 @@ pub const Color = struct {
     baseline_exposure: f64 = 0,
 
     pub const Source = enum { none, file, database };
+
+    /// Largest default exposure change taken as real, in stops.
+    pub const max_baseline_exposure = 16;
 };
 
 test "cfa" {
@@ -203,4 +273,8 @@ test "black levels" {
     try std.testing.expectEqual(@as(f32, 3 + 30 + 200), b.at(2, 1, 0, 1));
     try std.testing.expectEqual(@as(f32, 4), b.max());
     try std.testing.expectEqual(@as(f32, 0), (Black{}).at(5, 5, 0, 1));
+}
+
+test {
+    _ = @import("tests/sensor_image_test.zig");
 }

@@ -81,6 +81,7 @@ re-measured three times. Baseline saved at 0.1.7.
 | 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
 | 0.1.5 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 287.0 s (`safe`), 1024 ORF/ORI + 6 DNG decoded, all identical to LibRaw |
 | 0.1.6 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 315.1 s (`safe`, partly cold cache), all 1030 through `raw.load`: every ORF/ORI with pattern, levels, image area, white balance; all 1030 with a colour calibration (1024 from the camera database, 6 from the DNG). Load (decode + values) median 159.1 ms (`safe`) |
+| 0.2.1 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 604.6 s (`safe`, 32 MiB/s: cold cache, read-bound); every one of the 1030 decoded files decoded again through a helper on a socket pair: header and samples identical. Load median 157.6 ms in memory, 213.0 ms through the helper from the file |
 | 0.2.0 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 321.5 s (`safe`), after the Phase 1 review fixes: same results as 0.1.8 |
 | 0.1.8 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 296.2 s (`safe`); embedded JPEG previews found in 1045 files (every ORF/ORI, CR2, NEF, ARW, SRW, 5 of 6 DNG), the same when read on demand; most read on demand 320 KiB |
 | 0.1.7 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 298.4 s (`safe`); every TIFF-like file also read on demand: metadata and IFD tree identical, median 64 KiB read per file, most 128 KiB |
@@ -155,6 +156,25 @@ Note (0.1.8): `calibration.copy_64mib` measured 6.94-7.03 ms against a 6.61 ms b
 64 MiB `memcpy`, no Bayerz code, and a video was playing. Recorded as machine noise; the
 baseline is kept. Again at 0.2.0 (7.00 ms, +5.9 %), video playing; every other case within 5 %.
 
+#### Isolation protocol (from 0.2.1)
+
+`zig build bench` (`-Doptimize=fast`). The same synthetic OM-1-sized ORF (5220 × 3912, 20 MP)
+in a memory file, read through a file descriptor; the helper is a thread on a socket pair
+(a process from 0.2.3: same messages, same shared memory).
+
+| Case | What it measures | 0.2.1 |
+|---|---|---|
+| `raw.load_om1_20mp_file` | read on demand + decode + levels, areas, colour, in this process | 160.0 ms |
+| `isolate.helper_om1_20mp` | the same through a helper: request, decode, samples copied into a sealed memfd, reply checked, payload mapped | 203.4 ms (+43 ms, +27 %) |
+
+Where the 43 ms go (scratch measurement, 40 MB, 4 KiB pages): populating fresh shared
+memory (shmem) pages 30 ms, against 20 ms for anonymous memory; the copy itself 4 ms;
+freeing the shmem pages 9 ms. A sealed payload cannot be written again, so every request
+pays for fresh pages; transparent huge pages for shmem are off on this machine
+(`shmem_enabled = never`). Decoding straight into the memfd would save the copy and the
+helper's own buffer (≈ 28 ms), not the page cost. The 0.2.3 target (< 2 %) needs payload
+memory reused across requests: a design decision for 0.2.3.
+
 #### `bayerz info` (from 0.1.3)
 
 `hyperfine -N`, `-Doptimize=fast`, warm cache, `fotografia/test/_8310007.ORF` (OM-1, 17 MB).
@@ -189,12 +209,12 @@ What these numbers say (0.0.3):
 
 ### Executables
 
-| Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 |
-|---|---|---|---|---|---|
-| `bayerz` size, stripped | 494 KiB | 518 KiB | 662 KiB (now with the RAW reading code) | 663 KiB | 799 KiB (`dump`, previews, the PNM encoder) |
-| `bayerz-decode` size, stripped | 538 KiB | 538 KiB | 538 KiB | 538 KiB | — |
-| `bayerz --version` startup (mean) | 0.74 ms | 0.75 ms | 0.77 ms | 0.72 ms (σ 0.07; a video was playing) | — |
-| `bayerz-decode --version` startup (mean) | 0.81 ms | — | — | — | — |
+| Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 |
+|---|---|---|---|---|---|---|
+| `bayerz` size, stripped | 494 KiB | 518 KiB | 662 KiB (now with the RAW reading code) | 663 KiB | 799 KiB (`dump`, previews, the PNM encoder) | 803 KiB |
+| `bayerz-decode` size, stripped | 538 KiB | 538 KiB | 538 KiB | 538 KiB | — | 676 KiB (now the decoders and the protocol) |
+| `bayerz --version` startup (mean) | 0.74 ms | 0.75 ms | 0.77 ms | 0.72 ms (σ 0.07; a video was playing) | — | — |
+| `bayerz-decode --version` startup (mean) | 0.81 ms | — | — | — | — | — |
 
 Note: the static, libc-free `bayerz-decode` starts slower than the dynamically linked `bayerz`,
 which is unexpected; to be investigated before the helper pool (0.2.3), where startup matters.

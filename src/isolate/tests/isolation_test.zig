@@ -1,0 +1,340 @@
+//! Tests of `Isolation`: files read through each backend arrive as `raw.load` reads them;
+//! failures keep their reason; a hostile helper's answers are refused without a leak.
+
+const std = @import("std");
+const testing = std.testing;
+const Allocator = std.mem.Allocator;
+const linux = std.os.linux;
+const core = @import("bz_core");
+const raw = @import("bz_raw");
+const protocol = @import("../protocol.zig");
+const helper = @import("../helper.zig");
+const Channel = @import("../Channel.zig");
+const SharedMemory = @import("../SharedMemory.zig");
+const Isolation = @import("../Isolation.zig");
+const T = raw.Tiff.tag;
+const Reply = protocol.Reply;
+
+/// A file in a temporary directory, open for reading.
+const TmpFile = struct {
+    tmp: testing.TmpDir,
+    file: std.Io.File,
+
+    fn init(f: *TmpFile, bytes: []const u8) !void {
+        f.tmp = testing.tmpDir(.{});
+        errdefer f.tmp.cleanup();
+        try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "f", .data = bytes });
+        f.file = try f.tmp.dir.openFile(testing.io, "f", .{});
+    }
+
+    fn deinit(f: *TmpFile) void {
+        f.file.close(testing.io);
+        f.tmp.cleanup();
+    }
+};
+
+fn orfFile(gpa: Allocator) ![]u8 {
+    const px = try raw.testing.sensorPattern(gpa, 64, 48, 3);
+    defer gpa.free(px);
+    return raw.testing.compressedOrf(gpa, px, 64, 48);
+}
+
+/// A DNG with every black table and two calibrations.
+fn dngFile(gpa: Allocator) ![]u8 {
+    const w = 12;
+    const h = 10;
+    const v = try gpa.alloc(u16, w * h);
+    defer gpa.free(v);
+    for (v, 0..) |*x, k| x.* = @intCast(1000 + k * 7 % 3000);
+    const cm1 = [9][2]i32{ .{ 9, 10 }, .{ -3, 10 }, .{ -1, 10 }, .{ -4, 10 }, .{ 12, 10 }, .{ 2, 10 }, .{ -1, 10 }, .{ 2, 10 }, .{ 6, 10 } };
+    const cm2 = [9][2]i32{ .{ 8, 10 }, .{ -2, 10 }, .{ -1, 10 }, .{ -4, 10 }, .{ 13, 10 }, .{ 1, 10 }, .{ 0, 1 }, .{ 1, 10 }, .{ 7, 10 } };
+    return raw.testing.dngFile(gpa, v, .{
+        .width = w,
+        .height = h,
+        .bits = 14,
+        .ifd0_extra = &.{
+            .{ .tag = T.color_matrix1, .value = .{ .srationals = &cm1 } },
+            .{ .tag = T.color_matrix2, .value = .{ .srationals = &cm2 } },
+            .{ .tag = T.calibration_illuminant1, .value = .{ .shorts = &.{17} } },
+            .{ .tag = T.calibration_illuminant2, .value = .{ .shorts = &.{21} } },
+            .{ .tag = T.as_shot_neutral, .value = .{ .rationals = &.{ .{ 4, 10 }, .{ 1, 1 }, .{ 6, 10 } } } },
+        },
+        .extra = &.{
+            .{ .tag = T.black_level_repeat_dim, .value = .{ .shorts = &.{ 2, 2 } } },
+            .{ .tag = T.black_level, .value = .{ .shorts = &.{ 510, 512, 511, 513 } } },
+            .{ .tag = T.black_level_delta_h, .value = .{ .srationals = &.{ .{ 1, 2 }, .{ -1, 2 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 3, 1 } } } },
+            .{ .tag = T.black_level_delta_v, .value = .{ .srationals = &.{ .{ 1, 4 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ 0, 1 }, .{ -1, 4 } } } },
+            .{ .tag = T.white_level, .value = .{ .shorts = &.{15000} } },
+            .{ .tag = T.active_area, .value = .{ .longs = &.{ 1, 2, 9, 10 } } },
+        },
+    });
+}
+
+/// Decodes `bytes` through `iso` and checks the image is what `raw.load` reads.
+fn expectSameAsLoad(iso: *Isolation, bytes: []const u8) !void {
+    const gpa = testing.allocator;
+    var want = try raw.load(gpa, testing.io, .init(bytes), null);
+    defer want.deinit(gpa);
+    var f: TmpFile = undefined;
+    try f.init(bytes);
+    defer f.deinit();
+
+    var got = try iso.decode(gpa, testing.io, f.file, null);
+    defer got.deinit(gpa);
+    const g = got.image;
+    try testing.expectEqualSlices(u16, want.pixels, g.pixels);
+    try testing.expectEqualSlices(f32, want.black.levels, g.black.levels);
+    try testing.expectEqualSlices(f32, want.black.delta_h, g.black.delta_h);
+    try testing.expectEqualSlices(f32, want.black.delta_v, g.black.delta_v);
+    try testing.expectEqual(want.black.rows, g.black.rows);
+    try testing.expectEqual(want.black.columns, g.black.columns);
+    try testing.expectEqual(want.cfa, g.cfa);
+    try testing.expectEqual(want.white, g.white);
+    try testing.expectEqual(want.active_area, g.active_area);
+    try testing.expectEqual(want.crop, g.crop);
+    try testing.expectEqualDeep(want.color, g.color);
+    // Writable, and the writes stay here.
+    got.image.pixels[0] +%= 1;
+}
+
+test "in process: files arrive as raw.load reads them" {
+    const gpa = testing.allocator;
+    var iso: Isolation = .init(.in_process);
+    const orf = try orfFile(gpa);
+    defer gpa.free(orf);
+    try expectSameAsLoad(&iso, orf);
+    const dng = try dngFile(gpa);
+    defer gpa.free(dng);
+    try expectSameAsLoad(&iso, dng);
+}
+
+fn serveThread(channel: Channel) void {
+    helper.serve(testing.allocator, testing.io, channel) catch |err| std.debug.panic("helper: {t}", .{err});
+}
+
+test "through a helper on a socket: requests in turn, shared memory, then a clean end" {
+    const gpa = testing.allocator;
+    const ends = try Channel.pair();
+    const thread = try std.Thread.spawn(.{}, serveThread, .{ends[1]});
+    {
+        defer ends[0].close();
+        var iso: Isolation = .init(.{ .helper = ends[0] });
+        const orf = try orfFile(gpa);
+        defer gpa.free(orf);
+        const dng = try dngFile(gpa);
+        defer gpa.free(dng);
+        try expectSameAsLoad(&iso, orf);
+        // Counted once both ends have done one request (thread pools start lazily).
+        const before = openDescriptors();
+        try expectSameAsLoad(&iso, dng);
+        try expectSameAsLoad(&iso, orf);
+        try testing.expectEqual(before, openDescriptors());
+
+        // A failure arrives with its reason.
+        var f: TmpFile = undefined;
+        try f.init("not a raw file at all");
+        var diag: core.Diagnostic = .{ .reason = "" };
+        try testing.expectError(error.Unsupported, iso.decode(gpa, testing.io, f.file, &diag));
+        f.deinit();
+        try testing.expect(diag.reason.len != 0);
+        try testing.expectEqual(before, openDescriptors());
+    }
+    // Closing our end ends the helper's loop.
+    thread.join();
+    ends[1].close();
+}
+
+test "in process: failures keep their status and reason" {
+    const gpa = testing.allocator;
+    var iso: Isolation = .init(.in_process);
+    const orf = try orfFile(gpa);
+    defer gpa.free(orf);
+
+    var want: core.Diagnostic = .{ .reason = "" };
+    const truncated = orf[0 .. orf.len - 100];
+    try testing.expectError(error.InvalidData, raw.load(gpa, testing.io, .init(truncated), &want));
+
+    var f: TmpFile = undefined;
+    try f.init(truncated);
+    defer f.deinit();
+    var diag: core.Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.InvalidData, iso.decode(gpa, testing.io, f.file, &diag));
+    try testing.expectEqualStrings(want.reason, diag.reason);
+    try testing.expectEqual(want.offset, diag.offset);
+    // The text is a copy, not the helper's memory.
+    try testing.expect(diag.reason.ptr != want.reason.ptr);
+}
+
+fn decodeInProcess(gpa: Allocator, bytes: []const u8) !void {
+    var f: TmpFile = undefined;
+    try f.init(bytes);
+    defer f.deinit();
+    var iso: Isolation = .init(.in_process);
+    var d = try iso.decode(gpa, testing.io, f.file, null);
+    d.deinit(gpa);
+}
+
+test "every allocation failure is clean, and reported as out of memory" {
+    const gpa = testing.allocator;
+    const dng = try dngFile(gpa);
+    defer gpa.free(dng);
+    try core.testing.expectAllocationFailureSafe(decodeInProcess, dng);
+}
+
+// --- A hostile helper: its answer is queued before the request is sent, so no thread is
+// needed; what it sends is all that matters.
+
+const Hostile = struct {
+    ends: [2]Channel,
+    iso: Isolation,
+    file: TmpFile,
+
+    fn init(h: *Hostile) !void {
+        h.ends = try Channel.pair();
+        h.iso = .init(.{ .helper = h.ends[0] });
+        try h.file.init("x");
+    }
+
+    fn deinit(h: *Hostile) void {
+        h.file.deinit();
+        for (h.ends) |e| e.close();
+    }
+
+    /// Sends `reply` (and `fd`) from the helper's end, then decodes: must fail as the
+    /// helper's fault with `reason`, and leave no descriptor open.
+    fn expectRefused(h: *Hostile, reply: []const u8, fd: ?linux.fd_t, reason: []const u8) !void {
+        const before = openDescriptors();
+        try h.ends[1].send(reply, fd);
+        if (fd) |f| _ = linux.close(f);
+        var diag: core.Diagnostic = .{ .reason = "" };
+        try testing.expectError(error.HelperFailed, h.iso.decode(testing.allocator, testing.io, h.file.file, &diag));
+        try testing.expectEqualStrings(reason, diag.reason);
+        // Drain the request it sent, closing the file descriptor that came with it.
+        var buf: [protocol.Request.size + 1]u8 = undefined;
+        const req = try h.ends[1].receive(&buf);
+        _ = linux.close(req.fd.?);
+        try testing.expectEqual(before - @intFromBool(fd != null), openDescriptors());
+    }
+
+    /// The id of the next request.
+    fn id(h: *const Hostile) u32 {
+        return h.iso.next_id;
+    }
+};
+
+fn sealed(s: raw.SensorImage, size: usize) !linux.fd_t {
+    var m: SharedMemory = try .create(size);
+    errdefer m.deinit();
+    if (size == protocol.Header.of(s).layout().?.size) protocol.writePayload(s, m.bytes);
+    return m.seal();
+}
+
+fn sampleImage(px: []u16) raw.SensorImage {
+    return .{ .width = 4, .height = 2, .pixels = px, .cfa = .bayer("RGGB"), .active_area = .sized(4, 2), .crop = .sized(4, 2) };
+}
+
+test "a hostile helper: every malformed answer is refused, nothing leaks" {
+    var h: Hostile = undefined;
+    try h.init();
+    defer h.deinit();
+    var px: [8]u16 = @splat(9);
+    const s = sampleImage(&px);
+    const size = protocol.Header.of(s).layout().?.size;
+
+    // The image is fine, the id is not.
+    try h.expectRefused(&Reply.encode(.{ .id = h.id() + 1, .status = .ok, .diagnostic = .{}, .image = .of(s) }), try sealed(s, size), "helper answered another request");
+
+    // Another protocol version.
+    var other = Reply.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .image = .of(s) });
+    other[5] ^= 1;
+    try h.expectRefused(&other, try sealed(s, size), "helper speaks another protocol version");
+
+    // Garbage of the right size.
+    var garbage: [Reply.size]u8 = @splat(0xff);
+    @memcpy(garbage[0..8], other[0..8]);
+    garbage[5] ^= 1;
+    try h.expectRefused(&garbage, null, "helper sent a malformed reply");
+
+    // A packet that is not a reply's size.
+    try h.expectRefused("short", null, "helper sent a malformed reply");
+
+    // Success without a payload, failure with one.
+    try h.expectRefused(&Reply.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .image = .of(s) }), null, "helper reply and payload do not match");
+    try h.expectRefused(&Reply.encode(.{ .id = h.id(), .status = .unsupported, .diagnostic = .{}, .image = .{} }), try sealed(s, size), "helper reply and payload do not match");
+
+    // A payload that could still change under us, or of the wrong size.
+    const open: SharedMemory = try .create(size);
+    protocol.writePayload(s, open.bytes);
+    SharedMemory.unmap(open.bytes);
+    try h.expectRefused(&Reply.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .image = .of(s) }), open.fd, "helper payload not a sealed region of its size");
+    try h.expectRefused(&Reply.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .image = .of(s) }), try sealed(s, size + 2), "helper payload not a sealed region of its size");
+
+    // A payload that is not memory at all: the file it was asked to read.
+    const file_fd = linux.fcntl(h.file.file.handle, linux.F.DUPFD_CLOEXEC, 0);
+    try h.expectRefused(&Reply.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .image = .of(s) }), @intCast(file_fd), "helper payload not a sealed region of its size");
+
+    // Sizes no image has.
+    var huge: protocol.Header = .of(s);
+    huge.width = 70_000;
+    try h.expectRefused(&Reply.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .image = huge }), try sealed(s, size), "helper reply out of limits");
+
+    // An image that breaks a promise: a crop outside the sensor.
+    var bad: protocol.Header = .of(s);
+    bad.crop = .{ .x = 3, .y = 0, .width = 4, .height = 2 };
+    try h.expectRefused(&Reply.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .image = bad }), try sealed(s, size), "helper sent an invalid image");
+
+    // A reason with terminal control codes.
+    var wd: protocol.WireDiagnostic = .from(.{ .reason = "ok" });
+    wd.reason[0] = 0x1b;
+    try h.expectRefused(&Reply.encode(.{ .id = h.id(), .status = .invalid_data, .diagnostic = wd, .image = .{} }), null, "helper sent a malformed diagnostic");
+
+    // A helper that refuses what it was sent.
+    try h.expectRefused(&Reply.encode(.{ .id = h.id(), .status = .bad_request, .diagnostic = .from(.{ .reason = "malformed request" }), .image = .{} }), null, "malformed request");
+}
+
+test "a helper that is gone" {
+    const ends = try Channel.pair();
+    defer ends[0].close();
+    ends[1].close();
+    var iso: Isolation = .init(.{ .helper = ends[0] });
+    var f: TmpFile = undefined;
+    try f.init("x");
+    defer f.deinit();
+    var diag: core.Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.HelperFailed, iso.decode(testing.allocator, testing.io, f.file, &diag));
+    try testing.expectEqualStrings("helper gone", diag.reason);
+}
+
+test "a helper sent a malformed request answers so, and keeps serving" {
+    const gpa = testing.allocator;
+    const ends = try Channel.pair();
+    const thread = try std.Thread.spawn(.{}, serveThread, .{ends[1]});
+    defer {
+        ends[0].close();
+        thread.join();
+        ends[1].close();
+    }
+    var buf: [Reply.size + 1]u8 = undefined;
+    for ([_][]const u8{ "nonsense", &protocol.Request.encode(.{ .id = 5, .kind = .decode }) }) |packet| {
+        try ends[0].send(packet, null);
+        const r = try ends[0].receive(&buf);
+        try testing.expectEqual(null, r.fd);
+        const reply = try Reply.decode(r.bytes);
+        try testing.expectEqual(protocol.Status.bad_request, reply.status);
+    }
+    // Still serving.
+    var iso: Isolation = .init(.{ .helper = ends[0] });
+    const orf = try orfFile(gpa);
+    defer gpa.free(orf);
+    try expectSameAsLoad(&iso, orf);
+}
+
+/// How many descriptors this process has open.
+fn openDescriptors() usize {
+    var n: usize = 0;
+    var fd: linux.fd_t = 0;
+    while (fd < 1024) : (fd += 1) {
+        if (linux.errno(linux.fcntl(fd, linux.F.GETFD, 0)) == .SUCCESS) n += 1;
+    }
+    return n;
+}

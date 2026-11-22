@@ -8,6 +8,7 @@ const manifest = @import("build.zig.zon");
 const EngineModules = struct {
     core: *std.Build.Module,
     raw: *std.Build.Module,
+    isolate: *std.Build.Module,
     codec: *std.Build.Module,
     cli: *std.Build.Module,
 };
@@ -29,6 +30,15 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = optimize,
         .imports = &.{.{ .name = "bz_core", .module = core }},
     });
+    const isolate = b.createModule(.{
+        .root_source_file = b.path("src/isolate/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_raw", .module = raw },
+        },
+    });
     const codec = b.createModule(.{
         .root_source_file = b.path("src/codec/root.zig"),
         .target = target,
@@ -45,7 +55,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_codec", .module = codec },
         },
     });
-    return .{ .core = core, .raw = raw, .codec = codec, .cli = cli };
+    return .{ .core = core, .raw = raw, .isolate = isolate, .codec = codec, .cli = cli };
 }
 
 pub fn build(b: *std.Build) void {
@@ -73,7 +83,7 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(bayerz);
 
-    // bayerz-decode: the sandboxed decoder. Static, no libc, only core + raw.
+    // bayerz-decode: the sandboxed decoder. Static, no libc, only core + raw + isolate.
     const decode = b.addExecutable(.{
         .name = "bayerz-decode",
         .root_module = b.createModule(.{
@@ -83,7 +93,7 @@ pub fn build(b: *std.Build) void {
             .link_libc = false,
             .imports = &.{
                 .{ .name = "bz_core", .module = core },
-                .{ .name = "bz_raw", .module = raw },
+                .{ .name = "bz_isolate", .module = mods.isolate },
             },
         }),
     });
@@ -95,10 +105,26 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.codec, cli, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.isolate, mods.codec, cli, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
+
+    // The helper as a real process: its tests get the path of the binary just built.
+    const helper_options = b.addOptions();
+    helper_options.addOptionPath("helper", decode.getEmittedBin());
+    const helper_test = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/helper_process_test.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_raw", .module = raw },
+            .{ .name = "bz_isolate", .module = mods.isolate },
+            .{ .name = "options", .module = helper_options.createModule() },
+        },
+    }) });
+    test_step.dependOn(&b.addRunArtifact(helper_test).step);
 
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");
@@ -113,6 +139,7 @@ pub fn build(b: *std.Build) void {
                 .imports = &.{
                     .{ .name = "bz_core", .module = core },
                     .{ .name = "bz_raw", .module = raw },
+                    .{ .name = "bz_isolate", .module = mods.isolate },
                 },
             }),
         });
@@ -244,6 +271,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "bz_core", .module = fast_mods.core },
                 .{ .name = "bz_raw", .module = fast_mods.raw },
+                .{ .name = "bz_isolate", .module = fast_mods.isolate },
             },
         }),
     });

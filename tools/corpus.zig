@@ -14,12 +14,17 @@
 //! Every TIFF-like file is read a second time on demand (`raw.PagedFile`): the metadata and
 //! the whole IFD tree must come out identical to the file read whole; the bytes the metadata
 //! needed are reported.
+//! Every decoded file is decoded once more through the isolation protocol, from the file, by
+//! a helper on a socket pair with the payload in sealed shared memory: the image must come out
+//! identical, samples and every value.
 //! Other containers (RAF, X3F, ...) are counted, not failed. Tree anomalies are notes: real
 //! cameras write them.
 
 const std = @import("std");
 const core = @import("bz_core");
 const raw = @import("bz_raw");
+const isolate = @import("bz_isolate");
+const ImageHeader = isolate.protocol.Header;
 
 const Stats = struct {
     files: u32 = 0,
@@ -49,7 +54,7 @@ const Check = struct {
     /// An Olympus maker note with every value Bayerz uses.
     olympus: bool = false,
     /// The decoded sensor's size and fingerprint, for the files Bayerz decodes.
-    sensor: ?struct { width: u32, height: u32, fingerprint: u64 } = null,
+    sensor: ?struct { width: u32, height: u32, fingerprint: u64, header: [isolate.wire.size(ImageHeader)]u8 } = null,
     /// Time to decode the sensor data, from bytes in memory.
     decode_ns: u64 = 0,
     /// The largest embedded JPEG's size, when there is one.
@@ -102,7 +107,8 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     };
     defer image.deinit(gpa);
     check.decode_ns = @intCast(t0.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
-    check.sensor = .{ .width = image.width, .height = image.height, .fingerprint = image.fingerprint() };
+    check.sensor = .{ .width = image.width, .height = image.height, .fingerprint = image.fingerprint(), .header = undefined };
+    isolate.wire.encode(ImageHeader, .of(image), &check.sensor.?.header);
     if (olympus_file) {
         if (image.cfa == null or image.black.levels.len != 4 or image.crop.isEmpty() or
             image.crop.area() == image.active_area.area() or image.color.as_shot_neutral == null)
@@ -139,6 +145,26 @@ fn checkPaged(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, name: []const
     if (w1.visited != w2.visited or r1.sum != r2.sum) return error.PagedTreeDiffers;
     if (paged.read_failed) return error.PagedReadFailed;
     return needed;
+}
+
+/// Decodes the file again through `iso`: the image must be the one read directly. Returns the
+/// time it took.
+fn checkIsolated(gpa: std.mem.Allocator, io: std.Io, iso: *isolate.Isolation, dir: std.Io.Dir, name: []const u8, fingerprint: u64, header: []const u8) !u64 {
+    const file = try dir.openFile(io, name, .{});
+    defer file.close(io);
+    const t0 = std.Io.Timestamp.now(io, .awake);
+    var d = try iso.decode(gpa, io, file, null);
+    const ns: u64 = @intCast(t0.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
+    defer d.deinit(gpa);
+    var got: [isolate.wire.size(ImageHeader)]u8 = undefined;
+    isolate.wire.encode(ImageHeader, .of(d.image), &got);
+    if (!std.mem.eql(u8, header, &got)) return error.IsolatedValuesDiffer;
+    if (d.image.fingerprint() != fingerprint) return error.IsolatedSamplesDiffer;
+    return ns;
+}
+
+fn serveThread(gpa: std.mem.Allocator, io: std.Io, channel: isolate.Channel) void {
+    isolate.helper.serve(gpa, io, channel) catch |err| std.debug.panic("helper: {t}", .{err});
 }
 
 /// What `bayerz info` shows of a file, as text, to compare two readings of it.
@@ -213,6 +239,19 @@ pub fn main(init: std.process.Init) !u8 {
     defer decode_times.deinit(init.gpa);
     var paged_reads: std.ArrayList(u64) = .empty;
     defer paged_reads.deinit(init.gpa);
+    var isolated_times: std.ArrayList(u64) = .empty;
+    defer isolated_times.deinit(init.gpa);
+
+    // A helper on its own thread, as `bayerz-decode` will run in its own process.
+    const ends = try isolate.Channel.pair();
+    const helper_thread = try std.Thread.spawn(.{}, serveThread, .{ gpa, io, ends[1] });
+    var iso: isolate.Isolation = .init(.{ .helper = ends[0] });
+    var helper_running = true;
+    defer if (helper_running) {
+        ends[0].close();
+        helper_thread.join();
+        ends[1].close();
+    };
 
     var seen: u32 = 0;
     var unreadable_dirs: u32 = 0;
@@ -262,6 +301,12 @@ pub fn main(init: std.process.Init) !u8 {
                 if (check.color != .none) s.colour += 1;
                 if (decode_times.items.len < max_timed) try decode_times.append(init.gpa, check.decode_ns);
                 if (fingerprints) try out.print("{s}/{s} {d} {d} {x:0>16} {d:.1}ms\n", .{ args[1], entry.path, sensor.width, sensor.height, sensor.fingerprint, ms(check.decode_ns) });
+                const t = checkIsolated(gpa, io, &iso, entry.dir, entry.basename, sensor.fingerprint, &sensor.header) catch |err| {
+                    s.failed += 1;
+                    try out.print("FAIL isolated {s}: {t}\n", .{ entry.path, err });
+                    continue;
+                };
+                if (isolated_times.items.len < max_timed) try isolated_times.append(init.gpa, t);
             }
         }
         if (check.unsupported) try out.print("NOTE unsupported {s}: {f}\n", .{ entry.path, check.diag });
@@ -305,7 +350,18 @@ pub fn main(init: std.process.Init) !u8 {
             paged_reads.items[paged_reads.items.len / 2] >> 10, paged_reads.items[paged_reads.items.len - 1] >> 10, paged_reads.items.len,
         });
     }
+    if (isolated_times.items.len != 0) {
+        std.mem.sort(u64, isolated_times.items, {}, std.sort.asc(u64));
+        try out.print("load through the helper (from the file): median {d:.1} ms, fastest {d:.1} ms ({d} files)\n", .{
+            ms(isolated_times.items[isolated_times.items.len / 2]), ms(isolated_times.items[0]), isolated_times.items.len,
+        });
+    }
     if (unreadable_dirs != 0) try out.print("unreadable directories: {d}\n", .{unreadable_dirs});
+    // The helper's allocations are checked too: it is stopped first.
+    ends[0].close();
+    helper_thread.join();
+    ends[1].close();
+    helper_running = false;
     const leaked = debug_allocator.deinit() == .leak;
     if (leaked) try out.writeAll("LEAK detected (details above)\n");
     const ok = !leaked and total.failed == 0 and unreadable_dirs == 0;
