@@ -2,7 +2,7 @@
 
 All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
-uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc/roadmap.md`).
+uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadmap.md`).
 
 ## [Unreleased]
 
@@ -40,7 +40,7 @@ libjpeg-turbo, zlib, ImageMagick and libtiff) and these points, all fixed here:
 - The 64-byte leak the JPEG fuzz target reported with two threads is, by the standard library's
   source, a race in `std.Io.Threaded`: a group's task signals that the group is done and only then
   frees its own memory, so a test (or the leak check at exit) can run in between. It is not the
-  codec. The fuzz target keeps one thread. See `buglog.md`.
+  codec. The fuzz target keeps one thread. See `docs/buglog.md`.
 
 
 ## [0.3.8] - 2026-11-22
@@ -74,14 +74,14 @@ libjpeg-turbo, zlib, ImageMagick and libtiff) and these points, all fixed here:
 ### Added
 - `tools/make_charts.py`: draws the README's three charts (a RAW to a JPEG against darktable-cli,
   reading RAW data against LibRaw and exiv2, writing a 20 MP picture) as SVG
-  in a light and a dark variant, from the measured numbers of `design_doc/benchmarks.md`.
+  in a light and a dark variant, from the measured numbers of `docs/benchmarks.md`.
 - Roadmap: 0.3.8 Orientation (the render of a rotated shot comes out sideways).
 
 ### Changed
 - README: the logo and the charts switch between light and dark with GitHub's
   `#gh-light-mode-only` / `#gh-dark-mode-only` image fragments instead of a `<picture>` element,
   which GitHub's mobile app does not show; the README is cut to the salient points (the numbers table is gone: it lives in
-  `design_doc/benchmarks.md`; only the latest "What's new" stays, the rest is here).
+  `docs/benchmarks.md`; only the latest "What's new" stays, the rest is here).
 
 ## [0.3.7] - 2026-11-22
 
@@ -109,7 +109,7 @@ libjpeg-turbo, zlib, ImageMagick and libtiff) and these points, all fixed here:
 ### Measured
 - OM-1 ORF, 20 MP, whole process: 784 ms to JPEG, 894 ms to PNG, 1.02 s to 16-bit TIFF
   (`dump` of the sensor alone: 272 ms). darktable-cli 5.6 with its default settings: 3.60 s
-  to a JPEG (a different pipeline and area: not like for like, see `design_doc/benchmarks.md`).
+  to a JPEG (a different pipeline and area: not like for like, see `docs/benchmarks.md`).
 - Against the camera's own JPEG of the same shot (reduced to 1296 × 972): ΔE 2000 mean 3.9,
   median 1.8, 95th percentile 17; the render is 3.5 L* darker on average. The camera applies
   its own look; the 95th percentile is the clipped highlights.
@@ -268,7 +268,7 @@ libjpeg-turbo, zlib, ImageMagick and libtiff) and these points, all fixed here:
 
 ### Changed
 - Benchmark baseline replaced (new cases; `raw.bits_msb_12bit_20mp` reads 16.2 ms against
-  15.07 since 0.3.0 with unchanged code: code layout, see `design_doc/benchmarks.md`).
+  15.07 since 0.3.0 with unchanged code: code layout, see `docs/benchmarks.md`).
 
 ## [0.3.0] - 2026-11-22
 
@@ -331,7 +331,7 @@ Closes Phase 2: an independent review of the isolation code, every finding fixed
   but made every helper fail to start).
 - Benchmark baseline replaced: the one saved at 0.2.3 came from a disturbed run (a 15 ms
   case stored as 39.5 ms). The new one is a clean run checked against a second and against
-  history; see the note in `design_doc/benchmarks.md`.
+  history; see the note in `docs/benchmarks.md`.
 
 ## [0.2.3] - 2026-11-22
 
@@ -763,7 +763,7 @@ Phase 0 (foundations) complete, after an independent review of all its code.
   pool of our own).
 - Benchmarks: per-pixel cases generated from one generic; new multi-threaded and
   arithmetic-bound (`matrix_log`) cases.
-- `design_doc/benchmarks.md`: benchmark rules, reference machine, history from 0.0.2,
+- `docs/benchmarks.md`: benchmark rules, reference machine, history from 0.0.2,
   plan for comparisons with darktable, LightCraft, RawTherapee, ansel and RapidRAW.
 
 ### Changed
@@ -814,9 +814,9 @@ Phase 0 (foundations) complete, after an independent review of all its code.
 ## [0.0.0] - 2026-11-21
 
 ### Added
-- Project idea (`design_doc/idea.md`).
-- Architecture (`design_doc/architecture.md`): principles, module layout, RAW reading layers,
+- Project idea (`docs/idea.md`).
+- Architecture (`docs/architecture.md`): principles, module layout, RAW reading layers,
   process isolation, pixel pipeline, comptime-derived parameters, CLI, memory discipline,
   quality gates, versioning.
-- Roadmap (`design_doc/roadmap.md`) from 0.0.1 to 1.0.0.
+- Roadmap (`docs/roadmap.md`) from 0.0.1 to 1.0.0.
 - License: AGPL-3.0-or-later.

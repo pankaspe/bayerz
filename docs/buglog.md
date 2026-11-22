@@ -34,7 +34,7 @@ _Nothing open._
 ### PNG and TIFF files are 2 % larger than libpng at level 6
 - On a 20 MP photograph the default level gives 15.44 MB against 15.12 MB from ImageMagick,
   and is about 100 times faster. `best` is 14.46 MB. This is the speed/size trade of the
-  default chain length (16), measured and recorded in `design_doc/benchmarks.md`.
+  default chain length (16), measured and recorded in `docs/benchmarks.md`.
 
 ### valgrind reports "possibly lost" thread state in any command that uses threads
 - Seen 0.3.7 (`bayerz render` under memcheck): 288 bytes per parked `std.Io.Threaded` worker,

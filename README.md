@@ -45,7 +45,7 @@ for **Zig**.
 ## Performance
 
 Measured on a Ryzen 7 5700G with 16 threads, CPU only, release build; method and every number in
-[`design_doc/benchmarks.md`](design_doc/benchmarks.md). For someone who edits photos: opening and
+[`docs/benchmarks.md`](docs/benchmarks.md). For someone who edits photos: opening and
 exporting is where a RAW developer makes you wait, and the same input always gives the same output,
 byte for byte, on any number of cores.
 
@@ -133,8 +133,8 @@ macOS come with the distribution phase (`0.7.0`).
 
 ## Documentation
 
-[Architecture](design_doc/architecture.md) · [Roadmap](design_doc/roadmap.md) ·
-[Benchmarks](design_doc/benchmarks.md) · [Changelog](CHANGELOG.md)
+[Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) ·
+[Benchmarks](docs/benchmarks.md) · [Changelog](CHANGELOG.md)
 
 ## License
 

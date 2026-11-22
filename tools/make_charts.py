@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draws the README's charts as SVG, in a light and a dark variant each (assets/chart-*.svg).
-The numbers are the measured ones of design_doc/benchmarks.md (reference machine, Ryzen 7 5700G,
+The numbers are the measured ones of docs/benchmarks.md (reference machine, Ryzen 7 5700G,
 16 threads); change them there first, then here. Standard library only.
 
 Usage: python3 tools/make_charts.py
