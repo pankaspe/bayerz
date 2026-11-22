@@ -203,6 +203,24 @@ pub fn build(b: *std.Build) void {
         corpus_step.dependOn(&b.addFail("corpus: pass -Dcorpus=PATH").step);
     }
 
+    // demosaic-eval: demosaicing quality on real photographs.
+    const demosaic_eval = b.addExecutable(.{
+        .name = "demosaic-eval",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/demosaic_eval.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "bz_core", .module = core },
+                .{ .name = "bz_raw", .module = raw },
+                .{ .name = "bz_kernels", .module = mods.kernels },
+            },
+        }),
+    });
+    const run_demosaic_eval = b.addRunArtifact(demosaic_eval);
+    run_demosaic_eval.addPassthruArgs();
+    b.step("demosaic-eval", "Measure demosaicing on real photos (-- FILE...)").dependOn(&run_demosaic_eval.step);
+
     // camera-entry: the camera database entry of the camera that took a DNG.
     const camera_entry = b.addExecutable(.{
         .name = "camera-entry",

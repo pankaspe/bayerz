@@ -248,6 +248,18 @@ mosaic (`kernel.white_balance_20mp_mt`): 6.1 ms. A first version of the normalis
 following the black pattern's phase) took 63.5 ms on one thread; the vector path for patterns
 1, 2 or 4 columns wide made it 52 ms with fresh memory, 5.9 ms without.
 
+0.3.3 (demosaic, a 20 MP RGGB mosaic with structure, into a kept image): `rcd` takes 66 ms on
+16 threads and 487 ms on one (24 ns per pixel; 7.3× over one thread); bilinear 122 ms on 16
+(the floor of quality, written simply: not tuned); the half-size `superpixel` 8.4 ms. Into fresh
+memory the 320 MB of output cost page faults on top (247 ms in the corpus, in a `safe` build).
+Quality, on real photographs (`zig build demosaic-eval`, truth: the half-size superpixel
+mosaiced again; sRGB PSNR and mean ΔE 2000), 6 files (OM-1 ORF and 5 DNGs from 5 makers): over
+every pixel `rcd` 40.8 dB, ΔE 1.67, bilinear 38.1 dB, ΔE 1.87; over the pixels with detail
+(the truth changes by more than 0.04 to a neighbour; 1 to 29 % of the pixels) `rcd` 34.2 dB,
+ΔE 3.53, bilinear 30.5 dB, ΔE 4.51. On one noisy file (DJI_0068) `rcd` is 0.1 dB under
+bilinear over all pixels (42.68 against 42.78) and better on detail: a truth made by averaging
+rewards smoothing. Not yet compared with darktable's or LibRaw's demosaicers.
+
 Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
 same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts
 46 % more instructions with the checks. Per file it is microseconds (a 10 000-file loop).

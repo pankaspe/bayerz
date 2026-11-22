@@ -6,6 +6,28 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-11-22
+
+### Added
+- `kernels.demosaic.rcd` / `rcdInto`: Bayer demosaic in the manner of ratio corrected
+  demosaicing (Sanz Rodríguez), written from the published description: a low-pass of the
+  mosaic corrects, by a ratio, the green each neighbour offers a red or blue site; four
+  estimates are weighted by their gradients and blended between vertical and horizontal by a
+  direction statistic; red and blue follow as colour differences from green, each neighbour
+  counting as much as its green resembles the site's. The direction statistic and the
+  weights are Bayerz's own, so the output is not that program's bit for bit. All four Bayer
+  phases; tiles of 64 × 64 with a 6-pixel halo (mirrored at the edges, keeping the phase), so
+  the work stays in cache; a tile's size does not change a pixel (tested bit for bit).
+- `kernels.demosaic.superpixel`: half-size RGB for thumbnails (each 2 × 2 cell a pixel).
+- `kernels.demosaic.bilinear`: the floor every quality check is measured against.
+- `tools/demosaic_eval.zig` (`zig build demosaic-eval -- [--crop PREFIX] FILES`): demosaic
+  quality on real photographs, against a half-size superpixel truth mosaiced again: PSNR of
+  sRGB and mean ΔE 2000, over all pixels and over the detail ones; `--crop` writes a crop of
+  both results to look at.
+- Corpus gate: every Bayer file is demosaiced, every value must be finite.
+- Benchmarks: `kernel.demosaic_rcd_20mp` (+ `_mt`), `kernel.demosaic_bilinear_20mp_mt`,
+  `kernel.superpixel_20mp_mt`.
+
 ## [0.3.2] - 2026-11-22
 
 ### Added

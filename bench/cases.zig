@@ -11,7 +11,7 @@ const isolate = @import("bz_isolate");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -239,6 +239,106 @@ pub const WhiteBalanceMosaic = struct {
     }
 
     pub fn deinit(c: *WhiteBalanceMosaic, gpa: Allocator) void {
+        c.mosaic.deinit(gpa);
+    }
+};
+
+/// A 20 MP mosaic with structure (stripes, a gradient): not that it matters for the time.
+fn mosaic(gpa: Allocator) !kernels.Mosaic {
+    const samples = try gpa.alloc(f32, width * height);
+    for (samples, 0..) |*v, i| {
+        const x = i % width;
+        const y = i / width;
+        v.* = 0.1 + 0.6 * @as(f32, @floatFromInt((x / 7 + y / 11) % 5)) / 5 + 0.2 * @as(f32, @floatFromInt(x)) / width;
+    }
+    return .{ .width = width, .height = height, .samples = samples, .cfa = .bayer("RGGB") };
+}
+
+/// Demosaic of a 20 MP mosaic into a kept image, all threads.
+pub const DemosaicRcd = struct {
+    pub const name = "kernel.demosaic_rcd_20mp_mt";
+    mosaic: kernels.Mosaic,
+    out: core.Image,
+    io: std.Io,
+
+    pub fn init(gpa: Allocator, io: std.Io) !DemosaicRcd {
+        return .{ .mosaic = try mosaic(gpa), .out = try core.Image.init(gpa, width, height), .io = io };
+    }
+
+    pub fn run(c: *DemosaicRcd) void {
+        kernels.demosaic.rcdInto(c.io, c.mosaic, c.out) catch unreachable;
+        std.mem.doNotOptimizeAway(c.out.pixels.ptr);
+    }
+
+    pub fn deinit(c: *DemosaicRcd, gpa: Allocator) void {
+        c.out.deinit(gpa);
+        c.mosaic.deinit(gpa);
+    }
+};
+
+/// The same on one thread.
+pub const DemosaicRcdOne = struct {
+    pub const name = "kernel.demosaic_rcd_20mp";
+    mosaic: kernels.Mosaic,
+    out: core.Image,
+    threaded: std.Io.Threaded,
+
+    pub fn init(gpa: Allocator, io: std.Io) !DemosaicRcdOne {
+        _ = io;
+        return .{ .mosaic = try mosaic(gpa), .out = try core.Image.init(gpa, width, height), .threaded = .init_single_threaded };
+    }
+
+    pub fn run(c: *DemosaicRcdOne) void {
+        kernels.demosaic.rcdInto(c.threaded.io(), c.mosaic, c.out) catch unreachable;
+        std.mem.doNotOptimizeAway(c.out.pixels.ptr);
+    }
+
+    pub fn deinit(c: *DemosaicRcdOne, gpa: Allocator) void {
+        c.out.deinit(gpa);
+        c.mosaic.deinit(gpa);
+    }
+};
+
+/// The floor of quality, for scale: bilinear on a 20 MP mosaic, all threads, fresh memory.
+pub const DemosaicBilinear = struct {
+    pub const name = "kernel.demosaic_bilinear_20mp_mt";
+    mosaic: kernels.Mosaic,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !DemosaicBilinear {
+        return .{ .mosaic = try mosaic(gpa), .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *DemosaicBilinear) void {
+        var img = kernels.demosaic.bilinear(c.gpa, c.io, c.mosaic) catch unreachable;
+        std.mem.doNotOptimizeAway(img.pixels.ptr);
+        img.deinit(c.gpa);
+    }
+
+    pub fn deinit(c: *DemosaicBilinear, gpa: Allocator) void {
+        c.mosaic.deinit(gpa);
+    }
+};
+
+/// Half-size RGB for thumbnails from a 20 MP mosaic, all threads.
+pub const Superpixel = struct {
+    pub const name = "kernel.superpixel_20mp_mt";
+    mosaic: kernels.Mosaic,
+    out: core.Image,
+    io: std.Io,
+
+    pub fn init(gpa: Allocator, io: std.Io) !Superpixel {
+        return .{ .mosaic = try mosaic(gpa), .out = try core.Image.init(gpa, width / 2, height / 2), .io = io };
+    }
+
+    pub fn run(c: *Superpixel) void {
+        kernels.demosaic.superpixel(c.io, c.mosaic, c.out) catch unreachable;
+        std.mem.doNotOptimizeAway(c.out.pixels.ptr);
+    }
+
+    pub fn deinit(c: *Superpixel, gpa: Allocator) void {
+        c.out.deinit(gpa);
         c.mosaic.deinit(gpa);
     }
 };

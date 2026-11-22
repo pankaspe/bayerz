@@ -7,6 +7,9 @@ pub const prepare = @import("prepare.zig");
 /// The sensor's colour filter pattern made neutral: per-colour multipliers.
 pub const white_balance = @import("white_balance.zig");
 
+/// From the mosaic to RGB.
+pub const demosaic = @import("demosaic.zig");
+
 pub const Mosaic = prepare.Mosaic;
 pub const normalize = prepare.normalize;
 pub const normalizeInto = prepare.normalizeInto;

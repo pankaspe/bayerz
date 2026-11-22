@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.3.2` (Phase 3: colour math, raw prepare, white balance). Next: demosaic (`0.3.3`).**
+> **Status: pre-alpha. Latest release: `v0.3.3` (Phase 3: colour math, raw prepare, white balance, demosaic). Next: input colour and exposure (`0.3.4`).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -53,7 +53,7 @@ a **z** for **Zig**.
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.2`
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.3`
 (release build; RAW parsers keep their safety checks).
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
@@ -64,6 +64,7 @@ Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 | 20 MP colour matrix + log encode, CPU, 16 threads | **63.9 ms** (7.4× over 1 thread) |
 | 20 MP colour matrix + sRGB curve (the output stage), CPU, 16 threads | **38 ms** (277 ms on 1 thread) |
 | 20 MP sensor to normalised light (black and white levels), CPU, bound by memory | **6.1 ms** (into a kept buffer; 18.9 ms with fresh memory) |
+| 20 MP Bayer demosaic to RGB, CPU, 16 threads | **66 ms** (487 ms on 1 thread) |
 | log2 on a 20 MP image, vectorised vs the compiler's per-lane `@log2` | **3.2× faster** (148 vs 475 ms, with the matrix) |
 | 20 MP per-pixel pass, CPU, 1 thread | **22.8 ms** (≈ 28 GB/s: RAM-bound) |
 | 20 MP of 12-bit sensor fields, bit-level read | **15.1 ms** (1.3 G reads/s) |
@@ -132,7 +133,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.3.2","zig":"0.17.1"}
+{"version":"0.3.3","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -168,7 +169,24 @@ preview.jpg: JPEG, 3200 × 2400, 1025512 bytes
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.3.2
+## What's new in 0.3.3
+
+**Demosaicing**: the mosaic becomes an RGB image.
+
+- A demosaic in the manner of ratio corrected demosaicing: green from neighbours put at the
+  right level by a ratio of low-passes, weighted by their gradients; red and blue as colour
+  differences from green, each neighbour counting as much as its green resembles the site's.
+  Written from the published description, with our own direction statistic and weights: it is
+  not that program's output bit for bit.
+- **66 ms for 20 MP** on 16 threads (487 ms on one), in tiles that stay in cache.
+- **Better than bilinear where there is detail**: on real photographs (an OM-1 file and DNGs
+  from 5 makers), 34.2 dB against 30.5 dB over the pixels with detail, ΔE 2000 3.5 against 4.5.
+  Over all pixels the gap is smaller (40.8 against 38.1 dB), and on one noisy file it is a
+  tenth of a dB the other way. Not yet compared with other programs' demosaicers.
+- A half-size **superpixel** path for thumbnails: 8.4 ms for 20 MP.
+- `zig build demosaic-eval` measures it on your own photographs and can save crops to look at.
+
+### 0.3.2
 
 **The first pixel stages: from the sensor's numbers to light.** A new module, `bz_kernels`,
 holds the pixel math as plain functions, with a CPU driver that is the reference for the GPU
@@ -247,7 +265,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.3.2 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.3.3 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

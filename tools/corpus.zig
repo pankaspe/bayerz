@@ -74,6 +74,7 @@ const Check = struct {
     /// multipliers, and the mean of the normalised samples.
     prepared: bool = false,
     prepare_ns: u64 = 0,
+    demosaic_ns: u64 = 0,
     balanced: bool = false,
     mean: f64 = 0,
     /// A layout Bayerz does not decode yet (reason in `diag`).
@@ -136,7 +137,7 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     return check;
 }
 
-/// Raw prepare and white balance on a decoded Bayer sensor: every value must come out finite.
+/// Raw prepare, white balance and demosaic on a decoded Bayer sensor: every value must come out finite.
 fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *Check) !void {
     const t0 = std.Io.Timestamp.now(io, .awake);
     var mosaic = try kernels.normalize(gpa, io, image, image.active_area);
@@ -152,6 +153,14 @@ fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *C
         try m.apply(io, &mosaic);
         for (mosaic.samples) |v| if (!std.math.isFinite(v)) return error.BalancedNotFinite;
         check.balanced = true;
+    }
+    const t1 = std.Io.Timestamp.now(io, .awake);
+    var rgb = try kernels.demosaic.rcd(gpa, io, mosaic);
+    defer rgb.deinit(gpa);
+    check.demosaic_ns = @intCast(t1.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
+    for (rgb.pixels) |p| {
+        const v: [4]f32 = p;
+        for (v) |x| if (!std.math.isFinite(x)) return error.DemosaicNotFinite;
     }
     check.prepared = true;
 }
@@ -294,6 +303,8 @@ pub fn main(init: std.process.Init) !u8 {
     defer decode_times.deinit(init.gpa);
     var prepare_times: std.ArrayList(u64) = .empty;
     defer prepare_times.deinit(init.gpa);
+    var demosaic_times: std.ArrayList(u64) = .empty;
+    defer demosaic_times.deinit(init.gpa);
     var paged_reads: std.ArrayList(u64) = .empty;
     defer paged_reads.deinit(init.gpa);
     var isolated_times: std.ArrayList(u64) = .empty;
@@ -356,6 +367,7 @@ pub fn main(init: std.process.Init) !u8 {
                 s.prepared += 1;
                 if (check.balanced) s.balanced += 1;
                 if (prepare_times.items.len < max_timed) try prepare_times.append(init.gpa, check.prepare_ns);
+                if (demosaic_times.items.len < max_timed) try demosaic_times.append(init.gpa, check.demosaic_ns);
                 if (!(check.mean > 0.001 and check.mean < 0.9)) try out.print("NOTE prepare {s}: mean {d:.4}\n", .{ entry.path, check.mean });
             }
             if (check.sensor) |sensor| {
@@ -413,6 +425,12 @@ pub fn main(init: std.process.Init) !u8 {
         std.mem.sort(u64, prepare_times.items, {}, std.sort.asc(u64));
         try out.print("raw prepare time: median {d:.1} ms, fastest {d:.1} ms ({d} files)\n", .{
             ms(prepare_times.items[prepare_times.items.len / 2]), ms(prepare_times.items[0]), prepare_times.items.len,
+        });
+    }
+    if (demosaic_times.items.len != 0) {
+        std.mem.sort(u64, demosaic_times.items, {}, std.sort.asc(u64));
+        try out.print("demosaic (rcd, into fresh memory): median {d:.1} ms, fastest {d:.1} ms ({d} files)\n", .{
+            ms(demosaic_times.items[demosaic_times.items.len / 2]), ms(demosaic_times.items[0]), demosaic_times.items.len,
         });
     }
     if (paged_reads.items.len != 0) {
