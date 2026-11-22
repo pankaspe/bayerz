@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const core = @import("bz_core");
+const describe = @import("bz_describe");
 const Writer = std.Io.Writer;
 const Allocator = std.mem.Allocator;
 
@@ -141,39 +142,10 @@ pub const Context = struct {
     }
 };
 
-/// Bytes from a file or the command line, written as valid UTF-8 without control characters
-/// (U+FFFD instead): a crafted file must not drive the terminal, nor break the JSON.
-pub const Text = struct {
-    bytes: []const u8,
-
-    pub fn format(t: Text, w: *Writer) Writer.Error!void {
-        var i: usize = 0;
-        while (i < t.bytes.len) {
-            const len = std.unicode.utf8ByteSequenceLength(t.bytes[i]) catch 0;
-            const ok = len != 0 and i + len <= t.bytes.len;
-            const cp: u21 = if (ok) std.unicode.utf8Decode(t.bytes[i..][0..len]) catch 0xFFFD else 0xFFFD;
-            const control = cp < 0x20 or cp == 0x7F or (cp >= 0x80 and cp < 0xA0);
-            if (ok and cp != 0xFFFD and !control) try w.writeAll(t.bytes[i..][0..len]) else try w.writeAll("\u{FFFD}");
-            i += if (ok and cp != 0xFFFD) len else 1;
-        }
-    }
-
-    /// As a JSON string.
-    pub fn jsonStringify(t: Text, j: *std.json.Stringify) Writer.Error!void {
-        var buf: [3 * 1024]u8 = undefined;
-        var fixed: Writer = .fixed(&buf);
-        // Longer texts are cut; texts from files are at most 256 bytes, paths 1 KiB.
-        t.format(&fixed) catch {};
-        var clean = fixed.buffered();
-        while (clean.len > 0 and !std.unicode.utf8ValidateSlice(clean)) clean = clean[0 .. clean.len - 1];
-        try j.write(clean);
-    }
-};
-
-/// `bytes` as a `Text`.
-pub fn text(bytes: []const u8) Text {
-    return .{ .bytes = bytes };
-}
+/// Bytes from a file or the command line, as valid UTF-8 without control characters.
+pub const Text = describe.Text;
+/// `bytes` as `Text`.
+pub const text = describe.text;
 
 /// Copies `bytes` into `out`, replacing every byte that is not part of a valid UTF-8 sequence
 /// (including a sequence cut short at the end) with U+FFFD. `out` must be 3 × `bytes.len`.

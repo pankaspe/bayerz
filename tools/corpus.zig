@@ -18,6 +18,9 @@
 //! the sandboxed helper process (`bayerz-decode --serve`, path given by `--helper`) with the
 //! payload in sealed shared memory: the image must come out identical, samples and every
 //! value, and the helper must end cleanly (exit code 0: no leak, never killed).
+//! Every TIFF-like file is also described by the helper (summary and structure, text and
+//! JSON) and its preview found there: each document must be byte for byte the one written
+//! here from the file read whole, and pass the checks Bayerz applies to what a helper sends.
 //! Other containers (RAF, X3F, ...) are counted, not failed. Tree anomalies are notes: real
 //! cameras write them.
 
@@ -25,6 +28,7 @@ const std = @import("std");
 const core = @import("bz_core");
 const raw = @import("bz_raw");
 const isolate = @import("bz_isolate");
+const describe = @import("bz_describe");
 const ImageHeader = isolate.protocol.Header;
 
 const Stats = struct {
@@ -164,6 +168,25 @@ fn checkIsolated(gpa: std.mem.Allocator, io: std.Io, pool: *isolate.Pool, dir: s
     return ns;
 }
 
+/// Describes the file through `pool` in every form, and finds its preview there: each must be
+/// what this process writes from the file read whole.
+fn checkDescribed(gpa: std.mem.Allocator, io: std.Io, pool: *isolate.Pool, dir: std.Io.Dir, name: []const u8, bytes: []const u8) !void {
+    const m = raw.Metadata.read(.init(bytes), null) catch return;
+    const file = try dir.openFile(io, name, .{});
+    defer file.close(io);
+    for ([_]isolate.Isolation.Describe{ .{}, .{ .json = true }, .{ .structure = true }, .{ .structure = true, .json = true } }) |o| {
+        var want: std.Io.Writer.Allocating = .init(gpa);
+        defer want.deinit();
+        describe.write(&want.writer, .{ .structure = o.structure, .json = o.json }, bytes.len, m) catch return error.OutOfMemory;
+        var doc = try pool.describe(gpa, file, o, null);
+        defer doc.deinit(gpa);
+        if (!std.mem.eql(u8, want.written(), doc.bytes)) return error.DescriptionDiffers;
+    }
+    const want = raw.previews.find(m).largest();
+    const got = try pool.preview(gpa, file, null);
+    if (!std.meta.eql(want, got)) return error.PreviewDiffers;
+}
+
 /// What `bayerz info` shows of a file, as text, to compare two readings of it.
 fn metadataText(gpa: std.mem.Allocator, m: raw.Metadata) ![]u8 {
     const e = m.exif;
@@ -281,6 +304,11 @@ pub fn main(init: std.process.Init) !u8 {
             continue;
         };
         if (check.kind != null) {
+            checkDescribed(gpa, io, &pool, entry.dir, entry.basename, bytes) catch |err| {
+                s.failed += 1;
+                try out.print("FAIL described {s}: {t}\n", .{ entry.path, err });
+                continue;
+            };
             const paged = checkPaged(gpa, io, entry.dir, entry.basename, bytes) catch |err| {
                 s.failed += 1;
                 try out.print("FAIL paged {s}: {t}\n", .{ entry.path, err });

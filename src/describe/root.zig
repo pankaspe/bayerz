@@ -1,0 +1,692 @@
+//! bz_describe: what a RAW file says about itself, as text and JSON for people and programs
+//! (`bayerz info`). Written by the helper, which parses the file; checked by Bayerz before it
+//! shows a byte of it (`check`).
+
+const std = @import("std");
+const core = @import("bz_core");
+const raw = @import("bz_raw");
+const Writer = std.Io.Writer;
+const Tiff = raw.Tiff;
+const Fraction = Tiff.Fraction;
+const olympus = raw.olympus;
+
+/// What to describe, and how.
+pub const Options = struct {
+    /// The IFD tree instead of the summary.
+    structure: bool = false,
+    json: bool = false,
+};
+
+/// Largest document written or accepted (a hostile tree of 256 IFDs of 4096 entries would
+/// take more; real files take kilobytes).
+pub const max_document = 32 << 20;
+
+/// Writes the description of `m` (a file of `size` bytes) to `w`. The summary has no file
+/// name: the caller, who knows it, adds it (`fileRow`, `withFile`).
+pub fn write(w: *Writer, options: Options, size: u64, m: raw.Metadata) Writer.Error!void {
+    if (options.structure) {
+        return if (options.json) structureJson(w, m) else structureText(w, m);
+    }
+    return if (options.json) summaryJson(w, null, size, m) else summaryText(w, null, size, m);
+}
+
+pub const CheckError = error{InvalidDocument} || std.mem.Allocator.Error;
+
+/// Checks a document received from the helper before it is shown: at most `max_document`
+/// bytes of valid UTF-8, no control character but newlines (no terminal escape can pass), and
+/// with `json`, one valid JSON value whose escapes encode no control character either.
+pub fn check(gpa: std.mem.Allocator, bytes: []const u8, json: bool) CheckError!void {
+    if (bytes.len > max_document or !std.unicode.utf8ValidateSlice(bytes)) return error.InvalidDocument;
+    var it: std.unicode.Utf8Iterator = .{ .bytes = bytes, .i = 0 };
+    while (it.nextCodepoint()) |cp| {
+        if (cp != '\n' and isControl(cp)) return error.InvalidDocument;
+    }
+    if (!json) return;
+    if (!try std.json.validate(gpa, bytes)) return error.InvalidDocument;
+    // Escapes: only quote, backslash, slash, and \u of a character that is no control.
+    var k: usize = 0;
+    while (std.mem.indexOfScalarPos(u8, bytes, k, '\\')) |at| {
+        if (at + 1 >= bytes.len) return error.InvalidDocument;
+        switch (bytes[at + 1]) {
+            '"', '\\', '/' => k = at + 2,
+            'u' => {
+                if (at + 6 > bytes.len) return error.InvalidDocument;
+                const cp = std.fmt.parseInt(u16, bytes[at + 2 .. at + 6], 16) catch return error.InvalidDocument;
+                if (isControl(cp)) return error.InvalidDocument;
+                k = at + 6;
+            },
+            else => return error.InvalidDocument,
+        }
+    }
+}
+
+fn isControl(cp: u21) bool {
+    return cp < 0x20 or cp == 0x7F or (cp >= 0x80 and cp < 0xA0);
+}
+
+/// A checked JSON summary (an object) with `"file"` added as its first field, written to `w`.
+pub fn withFile(w: *Writer, file: []const u8, summary: []const u8) Writer.Error!void {
+    std.debug.assert(summary.len >= 2 and summary[0] == '{');
+    try w.writeAll("{\"file\":");
+    try std.json.Stringify.value(text(file), .{}, w);
+    const rest = std.mem.trimStart(u8, summary[1..], " \n");
+    if (rest.len == 0 or rest[0] != '}') try w.writeByte(',');
+    try w.writeAll(summary[1..]);
+}
+
+/// Bytes from a file or the command line, written as valid UTF-8 without control characters
+/// (U+FFFD instead): a crafted file must not drive the terminal, nor break the JSON.
+pub const Text = struct {
+    bytes: []const u8,
+
+    pub fn format(t: Text, w: *Writer) Writer.Error!void {
+        var i: usize = 0;
+        while (i < t.bytes.len) {
+            const len = std.unicode.utf8ByteSequenceLength(t.bytes[i]) catch 0;
+            const ok = len != 0 and i + len <= t.bytes.len;
+            const cp: u21 = if (ok) std.unicode.utf8Decode(t.bytes[i..][0..len]) catch 0xFFFD else 0xFFFD;
+            const control = cp < 0x20 or cp == 0x7F or (cp >= 0x80 and cp < 0xA0);
+            if (ok and cp != 0xFFFD and !control) try w.writeAll(t.bytes[i..][0..len]) else try w.writeAll("\u{FFFD}");
+            i += if (ok and cp != 0xFFFD) len else 1;
+        }
+    }
+
+    /// As a JSON string.
+    pub fn jsonStringify(t: Text, j: *std.json.Stringify) Writer.Error!void {
+        var buf: [3 * 1024]u8 = undefined;
+        var fixed: Writer = .fixed(&buf);
+        // Longer texts are cut; texts from files are at most 256 bytes, paths 1 KiB.
+        t.format(&fixed) catch {};
+        var clean = fixed.buffered();
+        while (clean.len > 0 and !std.unicode.utf8ValidateSlice(clean)) clean = clean[0 .. clean.len - 1];
+        try j.write(clean);
+    }
+};
+
+/// `bytes` as a `Text`.
+pub fn text(bytes: []const u8) Text {
+    return .{ .bytes = bytes };
+}
+
+// --- Labels: one table per coded EXIF field, shared by text and JSON. ---------------------
+
+const Label = struct { code: u16, name: []const u8 };
+
+const exposure_programs = [_]Label{
+    .{ .code = 0, .name = "not defined" },      .{ .code = 1, .name = "manual" },
+    .{ .code = 2, .name = "program" },          .{ .code = 3, .name = "aperture priority" },
+    .{ .code = 4, .name = "shutter priority" }, .{ .code = 5, .name = "creative" },
+    .{ .code = 6, .name = "action" },           .{ .code = 7, .name = "portrait" },
+    .{ .code = 8, .name = "landscape" },
+};
+const metering_modes = [_]Label{
+    .{ .code = 0, .name = "unknown" },                 .{ .code = 1, .name = "average" },
+    .{ .code = 2, .name = "centre-weighted average" }, .{ .code = 3, .name = "spot" },
+    .{ .code = 4, .name = "multi-spot" },              .{ .code = 5, .name = "multi-segment" },
+    .{ .code = 6, .name = "partial" },                 .{ .code = 255, .name = "other" },
+};
+const white_balances = [_]Label{ .{ .code = 0, .name = "auto" }, .{ .code = 1, .name = "manual" } };
+const orientations = [_]Label{
+    .{ .code = 1, .name = "normal" },
+    .{ .code = 2, .name = "mirrored horizontally" },
+    .{ .code = 3, .name = "rotated 180°" },
+    .{ .code = 4, .name = "mirrored vertically" },
+    .{ .code = 5, .name = "mirrored horizontally, rotated 270° CW" },
+    .{ .code = 6, .name = "rotated 90° CW" },
+    .{ .code = 7, .name = "mirrored horizontally, rotated 90° CW" },
+    .{ .code = 8, .name = "rotated 270° CW" },
+};
+
+fn label(table: []const Label, code: u16) ?[]const u8 {
+    for (table) |l| if (l.code == code) return l.name;
+    return null;
+}
+
+fn flashName(code: u16) []const u8 {
+    if (code & 0x20 != 0) return "no flash function";
+    return if (code & 1 != 0) "fired" else "did not fire";
+}
+
+// --- Summary ----------------------------------------------------------------------------
+
+/// The summary as text, one row per line; `file` is the first row when given.
+pub fn summaryText(w: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) Writer.Error!void {
+    const e = m.exif;
+    const s: olympus.Summary = if (m.olympus_note) |n| n.summary() else .{};
+    if (file) |f| try fileRow(w, f);
+    try row(w, "Format", "{s}, {s}-endian, {d} bytes", .{ containerName(m.tiff.kind), @tagName(m.tiff.endian), size });
+    if (e.make != null or e.model != null) {
+        try w.print("{s:<15}", .{"Camera"});
+        if (e.make) |v| try w.print("{f}", .{text(v)});
+        if (e.model) |v| try w.print("{s}{f}", .{ if (e.make != null) " " else "", text(v) });
+        if (s.serial_number orelse e.body_serial_number) |v| try w.print(", serial {f}", .{text(v)});
+        try w.writeByte('\n');
+    }
+    if (e.software) |v| try row(w, "Software", "{f}", .{text(v)});
+    if (s.lens_model orelse e.lens_model) |v| {
+        try w.print("{s:<15}{f}", .{ "Lens", text(v) });
+        if (s.lens_serial_number orelse e.lens_serial_number) |sn| try w.print(", serial {f}", .{text(sn)});
+        try w.writeByte('\n');
+    }
+    if (e.date_time_original) |v| {
+        try w.print("{s:<15}{f}", .{ "Taken", text(v) });
+        if (e.offset_time_original) |o| try w.print(" {f}", .{text(o)});
+        try w.writeByte('\n');
+    }
+    if (e.exposure_time != null or e.f_number != null or e.iso != null) {
+        try w.print("{s:<15}", .{"Exposure"});
+        var sep: []const u8 = "";
+        if (e.exposure_time) |v| {
+            try w.print("{f}", .{Seconds{ .f = v }});
+            sep = ", ";
+        }
+        if (e.f_number) |v| {
+            try w.print("{s}f/{d:.1}", .{ sep, v.value() });
+            sep = ", ";
+        }
+        if (e.iso) |v| {
+            try w.print("{s}ISO {d}", .{ sep, v });
+            sep = ", ";
+        }
+        if (e.exposure_bias) |v| {
+            try w.print("{s}{f}", .{ sep, Ev{ .f = v } });
+            sep = ", ";
+        }
+        if (e.focal_length) |v| try w.print("{s}{f}", .{ sep, Millimetres{ .f = v } });
+        try w.writeByte('\n');
+    }
+    if (e.exposure_program) |v| try row(w, "Program", "{s}", .{label(&exposure_programs, v) orelse "unknown"});
+    if (e.metering_mode) |v| try row(w, "Metering", "{s}", .{label(&metering_modes, v) orelse "unknown"});
+    if (e.flash) |v| try row(w, "Flash", "{s}", .{flashName(v)});
+    if (e.white_balance != null or s.wb_rb_levels != null) {
+        try w.print("{s:<15}", .{"White balance"});
+        if (e.white_balance) |v| try w.print("{s}", .{label(&white_balances, v) orelse "unknown"});
+        if (s.wb_rb_levels) |l| try w.print("{s}as shot: red ×{d:.3}, blue ×{d:.3}", .{
+            if (e.white_balance != null) "; " else "", asMultiplier(l[0]), asMultiplier(l[1]),
+        });
+        try w.writeByte('\n');
+    }
+    if (e.orientation) |v| try row(w, "Orientation", "{s}", .{label(&orientations, v) orelse "unknown"});
+    if (s.black_levels) |b| try row(w, "Black levels", "{d} {d} {d} {d}", .{ b[0], b[1], b[2], b[3] });
+    if (s.crop) |c| try row(w, "Image area", "{d} × {d} at ({d}, {d})", .{ c.width, c.height, c.left, c.top });
+    if (s.color_matrix) |c| try row(w, "Colour matrix", "{d} {d} {d} / {d} {d} {d} / {d} {d} {d} (÷256)", .{ c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8] });
+    const list = raw.previews.find(m);
+    for (list.slice(), 0..) |p, k| {
+        try row(w, if (k == 0) "Previews" else "", "JPEG {d} × {d}, {d} bytes at 0x{x}", .{ p.width, p.height, p.length, p.offset });
+    }
+    if (m.maker_note_problem) |d| try row(w, "Warning", "maker note unreadable: {f}", .{d});
+}
+
+/// The row naming the file, the first of a summary.
+pub fn fileRow(w: *Writer, file: []const u8) Writer.Error!void {
+    try row(w, "File", "{f}", .{text(file)});
+}
+
+fn row(w: *Writer, name: []const u8, comptime fmt: []const u8, args: anytype) Writer.Error!void {
+    try w.print("{s:<15}" ++ fmt ++ "\n", .{name} ++ args);
+}
+
+fn containerName(kind: Tiff.Kind) []const u8 {
+    return switch (kind) {
+        .tiff => "TIFF",
+        .big_tiff => "BigTIFF",
+        .orf => "ORF",
+        .rw2 => "RW2",
+        .headless => "TIFF",
+    };
+}
+
+fn asMultiplier(level: u64) f64 {
+    return @as(f64, @floatFromInt(level)) / 256.0;
+}
+
+/// "1/2000 s", "2.5 s"; the stored fraction when it is not a duration.
+const Seconds = struct {
+    f: Fraction,
+    pub fn format(s: Seconds, w: *Writer) Writer.Error!void {
+        const n = s.f.numerator;
+        const d = s.f.denominator;
+        if (n <= 0 or d <= 0) return w.print("{d}/{d}", .{ n, d });
+        if (@rem(d, n) == 0) {
+            const q = @divExact(d, n);
+            return if (q == 1) w.writeAll("1 s") else w.print("1/{d} s", .{q});
+        }
+        return w.print("{d} s", .{s.f.value()});
+    }
+};
+
+/// "+0.7 EV", "0 EV".
+const Ev = struct {
+    f: Fraction,
+    pub fn format(e: Ev, w: *Writer) Writer.Error!void {
+        const v = e.f.value();
+        if (v == 0) return w.writeAll("0 EV");
+        return w.print("{s}{d:.1} EV", .{ if (v > 0) "+" else "", v });
+    }
+};
+
+/// "25 mm", "12.5 mm".
+const Millimetres = struct {
+    f: Fraction,
+    pub fn format(m: Millimetres, w: *Writer) Writer.Error!void {
+        const v = m.f.value();
+        if (v == @round(v)) return w.print("{d:.0} mm", .{v});
+        return w.print("{d:.1} mm", .{v});
+    }
+};
+
+/// The summary as one JSON object and a newline; `"file"` is its first field when given.
+pub fn summaryJson(out: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) Writer.Error!void {
+    const e = m.exif;
+    const s: olympus.Summary = if (m.olympus_note) |n| n.summary() else .{};
+    var j: std.json.Stringify = .{ .writer = out, .options = .{ .emit_nonportable_numbers_as_strings = true, .emit_null_optional_fields = false } };
+    try j.beginObject();
+    if (file) |f| try field(&j, "file", text(f));
+    try j.objectField("format");
+    try j.write(.{ .container = containerName(m.tiff.kind), .byte_order = @tagName(m.tiff.endian), .size = size });
+
+    try j.objectField("camera");
+    try j.beginObject();
+    try optText(&j, "make", e.make);
+    try optText(&j, "model", e.model);
+    try optText(&j, "serial_number", s.serial_number orelse e.body_serial_number);
+    try optText(&j, "software", e.software);
+    try j.endObject();
+
+    try j.objectField("lens");
+    try j.beginObject();
+    try optText(&j, "make", e.lens_make);
+    try optText(&j, "model", s.lens_model orelse e.lens_model);
+    try optText(&j, "serial_number", s.lens_serial_number orelse e.lens_serial_number);
+    try j.endObject();
+
+    try j.objectField("capture");
+    try j.beginObject();
+    try optText(&j, "date_time_original", e.date_time_original);
+    try optText(&j, "offset_time_original", e.offset_time_original);
+    if (e.exposure_time) |v| try fractionField(&j, "exposure_time_s", v);
+    if (e.f_number) |v| try fractionField(&j, "f_number", v);
+    if (e.iso) |v| try field(&j, "iso", v);
+    if (e.exposure_bias) |v| try fractionField(&j, "exposure_bias_ev", v);
+    if (e.focal_length) |v| try fractionField(&j, "focal_length_mm", v);
+    if (e.focal_length_35mm) |v| try field(&j, "focal_length_35mm", v);
+    if (e.exposure_program) |v| try coded(&j, "exposure_program", v, label(&exposure_programs, v));
+    if (e.metering_mode) |v| try coded(&j, "metering_mode", v, label(&metering_modes, v));
+    if (e.flash) |v| {
+        try j.objectField("flash");
+        try j.write(.{ .code = v, .fired = v & 1 != 0, .name = flashName(v) });
+    }
+    if (e.white_balance) |v| try coded(&j, "white_balance", v, label(&white_balances, v));
+    if (e.orientation) |v| try coded(&j, "orientation", v, label(&orientations, v));
+    try j.endObject();
+
+    if (m.olympus_note) |note| {
+        try j.objectField("olympus");
+        try j.beginObject();
+        try field(&j, "style", @tagName(note.style));
+        if (s.wb_rb_levels) |l| {
+            try field(&j, "wb_rb_levels", l);
+            try j.objectField("as_shot_multipliers");
+            try j.write(.{ .red = asMultiplier(l[0]), .green = 1.0, .blue = asMultiplier(l[1]) });
+        }
+        if (s.black_levels) |b| try field(&j, "black_levels", b);
+        if (s.color_matrix) |c| try field(&j, "color_matrix_x256", c);
+        if (s.crop) |c| try field(&j, "image_area", c);
+        try j.endObject();
+    }
+    const list = raw.previews.find(m);
+    if (list.len != 0) try field(&j, "previews", list.slice());
+    if (m.maker_note_problem) |d| {
+        try j.objectField("warnings");
+        try j.beginArray();
+        try j.write(.{ .what = "maker note unreadable", .diagnostic = d });
+        try j.endArray();
+    }
+    try j.endObject();
+    try out.writeByte('\n');
+}
+
+fn field(j: *std.json.Stringify, name: []const u8, v: anytype) Writer.Error!void {
+    try j.objectField(name);
+    try j.write(v);
+}
+
+fn optText(j: *std.json.Stringify, name: []const u8, v: ?[]const u8) Writer.Error!void {
+    if (v) |t| try field(j, name, text(t));
+}
+
+/// A fraction as `{"value":0.0005,"numerator":1,"denominator":2000}`: exact and convenient.
+fn fractionField(j: *std.json.Stringify, name: []const u8, f: Fraction) Writer.Error!void {
+    try j.objectField(name);
+    try j.write(.{ .value = f.value(), .numerator = f.numerator, .denominator = f.denominator });
+}
+
+fn coded(j: *std.json.Stringify, name: []const u8, code: u16, n: ?[]const u8) Writer.Error!void {
+    try j.objectField(name);
+    try j.beginObject();
+    try field(j, "code", code);
+    if (n) |v| try field(j, "name", v);
+    try j.endObject();
+}
+
+// --- Structure ------------------------------------------------------------------------------
+
+/// Tag names for the entries of one IFD.
+const Names = *const fn (u16) ?[]const u8;
+
+fn namesOf(comptime Tags: type) Names {
+    return struct {
+        fn f(t: u16) ?[]const u8 {
+            return Tiff.tagName(Tags, t);
+        }
+    }.f;
+}
+
+fn exifNames(t: u16) ?[]const u8 {
+    return Tiff.tagName(raw.Exif.tag, t) orelse Tiff.tagName(Tiff.tag, t);
+}
+
+fn noNames(_: u16) ?[]const u8 {
+    return null;
+}
+
+/// Which names an IFD's entries have, from the tag that led to it.
+fn mainNames(via: u16) Names {
+    return switch (via) {
+        0, Tiff.tag.sub_ifds => namesOf(Tiff.tag),
+        Tiff.tag.exif_ifd => exifNames,
+        else => noNames,
+    };
+}
+
+fn makerNames(via: u16) Names {
+    const T = olympus.tag;
+    return switch (via) {
+        0 => namesOf(T.main),
+        T.main.equipment => namesOf(T.equipment),
+        T.main.camera_settings => namesOf(T.camera_settings),
+        T.main.raw_development, T.main.raw_development2 => namesOf(T.raw_development),
+        T.main.image_processing => namesOf(T.image_processing),
+        T.main.focus_info => namesOf(T.focus_info),
+        else => noNames,
+    };
+}
+
+/// One tree of IFDs to print: the file's, or a maker note's.
+const Tree = struct {
+    tiff: Tiff,
+    /// Added to offsets so that they are offsets in the file.
+    base: u64,
+    /// Path prefix ("" or "maker_note/").
+    prefix: []const u8,
+    names: *const fn (u16) Names,
+    /// Names of the pointer tags of the parent IFDs.
+    pointer_names: Names,
+    options: Tiff.WalkOptions,
+};
+
+fn fileTree(m: raw.Metadata) Tree {
+    return .{ .tiff = m.tiff, .base = 0, .prefix = "", .names = mainNames, .pointer_names = namesOf(Tiff.tag), .options = .{} };
+}
+
+fn noteTree(note: olympus.MakerNote) Tree {
+    return .{ .tiff = note.tiff, .base = note.base, .prefix = "maker_note/", .names = makerNames, .pointer_names = namesOf(olympus.tag.main), .options = .{ .child_tags = &olympus.child_tags } };
+}
+
+/// The path of an IFD ("IFD0/exif_ifd", "IFD0/sub_ifds[1]", "IFD1"), built as the walk goes
+/// down: `walk` visits depth-first, so the labels of the ancestors are those last set.
+const Path = struct {
+    labels: [core.limits.max_ifd_depth + 1][40]u8 = undefined,
+    lens: [core.limits.max_ifd_depth + 1]usize = @splat(0),
+
+    fn set(p: *Path, tree: Tree, place: Tiff.Place) void {
+        var w: Writer = .fixed(&p.labels[place.depth]);
+        if (place.via == 0) {
+            w.print("IFD{d}", .{place.index}) catch {};
+        } else {
+            if (tree.pointer_names(place.via)) |n| w.writeAll(n) catch {} else w.print("0x{x:0>4}", .{place.via}) catch {};
+            if (place.via == Tiff.tag.sub_ifds and tree.prefix.len == 0) w.print("[{d}]", .{place.pointer}) catch {};
+            if (place.index > 0) w.print(".next{d}", .{place.index}) catch {};
+        }
+        p.lens[place.depth] = w.end;
+    }
+
+    fn write(p: *const Path, w: *Writer, prefix: []const u8, depth: u8) Writer.Error!void {
+        try w.writeAll(prefix);
+        for (0..@as(usize, depth) + 1) |d| {
+            if (d > 0) try w.writeByte('/');
+            try w.writeAll(p.labels[d][0..p.lens[d]]);
+        }
+    }
+};
+
+/// Every IFD and entry, with offsets and the anomalies found, as text.
+pub fn structureText(w: *Writer, m: raw.Metadata) Writer.Error!void {
+    try w.print("{s}, {s}-endian, first IFD at 0x{x}\n", .{ containerName(m.tiff.kind), @tagName(m.tiff.endian), m.tiff.first_ifd });
+    var first: core.Diagnostic = .{ .reason = "" };
+    var total: Tiff.WalkResult = try textTree(w, fileTree(m), &first);
+    if (m.olympus_note) |note| {
+        try w.print("\nmaker_note: {s}, at 0x{x}, {s}-endian\n", .{ @tagName(note.style), note.base, @tagName(note.tiff.endian) });
+        const r = try textTree(w, noteTree(note), if (total.clean()) &first else null);
+        total.visited +|= r.visited;
+        total.revisits +|= r.revisits;
+        total.invalid +|= r.invalid;
+        total.cut +|= r.cut;
+    }
+    if (m.maker_note_problem) |d| try w.print("\nmaker note unreadable: {f}\n", .{d});
+    if (total.clean()) {
+        try w.print("\n{d} IFDs, no anomalies\n", .{total.visited});
+    } else {
+        try w.print("\n{d} IFDs; anomalies: {d} reached twice, {d} invalid, {d} cut by limits; first: {f}\n", .{ total.visited, total.revisits, total.invalid, total.cut, first });
+    }
+}
+
+fn textTree(w: *Writer, tree: Tree, diag: ?*core.Diagnostic) Writer.Error!Tiff.WalkResult {
+    const Printer = struct {
+        w: *Writer,
+        tree: Tree,
+        path: Path = .{},
+        failed: ?Writer.Error = null,
+
+        pub fn visit(p: *@This(), ifd: Tiff.Ifd, place: Tiff.Place) void {
+            p.print(ifd, place) catch |err| {
+                p.failed = err;
+            };
+        }
+
+        fn print(p: *@This(), ifd: Tiff.Ifd, place: Tiff.Place) Writer.Error!void {
+            if (p.failed != null) return;
+            p.path.set(p.tree, place);
+            try p.path.write(p.w, p.tree.prefix, place.depth);
+            try p.w.print(" at 0x{x}: {d} {s}", .{ p.tree.base + ifd.offset, ifd.len(), if (ifd.len() == 1) "entry" else "entries" });
+            if (ifd.next_cut) try p.w.writeAll(", data ends before the next-IFD link");
+            try p.w.writeByte('\n');
+            const names = p.tree.names(place.via);
+            for (0..ifd.len()) |k| {
+                const e = ifd.entry(@intCast(k));
+                try p.w.print("  0x{x:0>4} {s:<28} {s:<9} {d:>7}  ", .{ e.tag, names(e.tag) orelse "", Tiff.typeName(e.type) orelse "?", e.count });
+                try writeValueText(p.w, ifd, e);
+                if (!e.isInline() and e.byteLen() != null) try p.w.print("  @0x{x}", .{p.tree.base + e.offset});
+                try p.w.writeByte('\n');
+            }
+        }
+    };
+    var printer: Printer = .{ .w = w, .tree = tree };
+    const r = tree.tiff.walk(&printer, tree.options, diag);
+    if (printer.failed) |err| return err;
+    return r;
+}
+
+/// How many values an entry shows.
+const shown_values = 8;
+/// How many characters of a text an entry shows.
+const shown_text = 48;
+
+fn writeValueText(w: *Writer, ifd: Tiff.Ifd, e: Tiff.Entry) Writer.Error!void {
+    if (e.type.size() == 0) return w.writeAll("(unknown type)");
+    // Only what is shown is read: an entry may hold megabytes.
+    const shown_bytes: u64 = if (e.type == .ascii) shown_text + 1 else shown_values * e.type.size();
+    const data = ifd.prefix(e, shown_bytes) orelse return w.writeAll("(data outside the file)");
+    switch (e.type) {
+        .ascii => {
+            const end = std.mem.indexOfScalar(u8, data, 0) orelse data.len;
+            const cut = @min(end, shown_text);
+            return w.print("\"{f}{s}\"", .{ text(data[0..cut]), if (cut < end) "…" else "" });
+        },
+        .undef, .byte => if (e.count > shown_values) return w.print("{d} bytes", .{e.count}),
+        else => {},
+    }
+    const n: usize = @intCast(@min(e.count, shown_values));
+    for (0..n) |k| {
+        if (k > 0) try w.writeByte(' ');
+        try writeOne(w, ifd.tiff.endian, e.type, data, k);
+    }
+    if (e.count > shown_values) try w.writeAll(" …");
+}
+
+fn writeOne(w: *Writer, endian: std.builtin.Endian, t: Tiff.Type, data: []const u8, k: usize) Writer.Error!void {
+    const size = t.size();
+    const one = data[k * size ..][0..size];
+    switch (t) {
+        .rational => try w.print("{d}/{d}", .{ std.mem.readInt(u32, one[0..4], endian), std.mem.readInt(u32, one[4..8], endian) }),
+        .srational => try w.print("{d}/{d}", .{ std.mem.readInt(i32, one[0..4], endian), std.mem.readInt(i32, one[4..8], endian) }),
+        .float => try w.print("{d}", .{@as(f32, @bitCast(std.mem.readInt(u32, one[0..4], endian)))}),
+        .double => try w.print("{d}", .{@as(f64, @bitCast(std.mem.readInt(u64, one[0..8], endian)))}),
+        .sbyte => try w.print("{d}", .{@as(i8, @bitCast(one[0]))}),
+        .sshort => try w.print("{d}", .{std.mem.readInt(i16, one[0..2], endian)}),
+        .slong => try w.print("{d}", .{std.mem.readInt(i32, one[0..4], endian)}),
+        .slong8 => try w.print("{d}", .{std.mem.readInt(i64, one[0..8], endian)}),
+        else => try w.print("{d}", .{switch (size) {
+            1 => @as(u64, one[0]),
+            2 => std.mem.readInt(u16, one[0..2], endian),
+            4 => std.mem.readInt(u32, one[0..4], endian),
+            else => std.mem.readInt(u64, one[0..8], endian),
+        }}),
+    }
+}
+
+/// `structureText` as one JSON object and a newline.
+pub fn structureJson(out: *Writer, m: raw.Metadata) Writer.Error!void {
+    var j: std.json.Stringify = .{ .writer = out, .options = .{ .emit_nonportable_numbers_as_strings = true, .emit_null_optional_fields = false } };
+    try j.beginObject();
+    try j.objectField("container");
+    try j.write(.{ .kind = containerName(m.tiff.kind), .byte_order = @tagName(m.tiff.endian), .first_ifd = m.tiff.first_ifd });
+    var first: core.Diagnostic = .{ .reason = "" };
+    try j.objectField("ifds");
+    var total = try jsonTree(&j, fileTree(m), &first);
+    if (m.olympus_note) |note| {
+        try j.objectField("maker_note");
+        try j.beginObject();
+        try field(&j, "style", @tagName(note.style));
+        try field(&j, "offset", note.base);
+        try field(&j, "byte_order", @tagName(note.tiff.endian));
+        try j.objectField("ifds");
+        const r = try jsonTree(&j, noteTree(note), if (total.clean()) &first else null);
+        try j.endObject();
+        total.visited +|= r.visited;
+        total.revisits +|= r.revisits;
+        total.invalid +|= r.invalid;
+        total.cut +|= r.cut;
+    }
+    if (m.maker_note_problem) |d| try field(&j, "maker_note_problem", d);
+    try j.objectField("anomalies");
+    try j.beginObject();
+    try field(&j, "reached_twice", total.revisits);
+    try field(&j, "invalid", total.invalid);
+    try field(&j, "cut_by_limits", total.cut);
+    if (!total.clean()) try field(&j, "first", first);
+    try j.endObject();
+    try j.endObject();
+    try out.writeByte('\n');
+}
+
+fn jsonTree(out: *std.json.Stringify, tree: Tree, diag: ?*core.Diagnostic) Writer.Error!Tiff.WalkResult {
+    const Printer = struct {
+        j: *std.json.Stringify,
+        tree: Tree,
+        path: Path = .{},
+        failed: ?Writer.Error = null,
+
+        pub fn visit(p: *@This(), ifd: Tiff.Ifd, place: Tiff.Place) void {
+            p.print(ifd, place) catch |err| {
+                p.failed = err;
+            };
+        }
+
+        fn print(p: *@This(), ifd: Tiff.Ifd, place: Tiff.Place) Writer.Error!void {
+            if (p.failed != null) return;
+            const j = p.j;
+            p.path.set(p.tree, place);
+            var buf: [256]u8 = undefined;
+            var pw: Writer = .fixed(&buf);
+            p.path.write(&pw, p.tree.prefix, place.depth) catch {};
+            try j.beginObject();
+            try field(j, "path", pw.buffered());
+            try field(j, "offset", p.tree.base + ifd.offset);
+            try field(j, "next", if (ifd.next == 0) 0 else p.tree.base + ifd.next);
+            if (ifd.next_cut) try field(j, "next_cut", true);
+            try j.objectField("entries");
+            try j.beginArray();
+            const names = p.tree.names(place.via);
+            for (0..ifd.len()) |k| {
+                const e = ifd.entry(@intCast(k));
+                try j.beginObject();
+                try field(j, "tag", e.tag);
+                if (names(e.tag)) |n| try field(j, "name", n);
+                try field(j, "type", Tiff.typeName(e.type) orelse "unknown");
+                if (Tiff.typeName(e.type) == null) try field(j, "type_code", @backingInt(e.type));
+                try field(j, "count", e.count);
+                if (e.byteLen()) |n| {
+                    try field(j, "size", n);
+                    if (!e.isInline()) try field(j, "offset", p.tree.base + e.offset);
+                }
+                try writeValueJson(j, ifd, e);
+                try j.endObject();
+            }
+            try j.endArray();
+            try j.endObject();
+        }
+    };
+    try out.beginArray();
+    var printer: Printer = .{ .j = out, .tree = tree };
+    const r = tree.tiff.walk(&printer, tree.options, diag);
+    if (printer.failed) |err| return err;
+    try out.endArray();
+    return r;
+}
+
+/// JSON values of an entry: `text` for ASCII, `values` (at most 16) for numbers, nothing
+/// for bytes, or `outside_file`.
+fn writeValueJson(j: *std.json.Stringify, ifd: Tiff.Ifd, e: Tiff.Entry) Writer.Error!void {
+    if (e.type.size() == 0) return;
+    const max_text = 1024;
+    const max_values = 16;
+    const data = ifd.prefix(e, if (e.type == .ascii) max_text else max_values * e.type.size()) orelse return field(j, "outside_file", true);
+    switch (e.type) {
+        .ascii => {
+            const end = std.mem.indexOfScalar(u8, data, 0) orelse data.len;
+            return field(j, "text", text(data[0..end]));
+        },
+        .undef, .byte => if (e.count > max_values) return,
+        else => {},
+    }
+    try j.objectField("values");
+    try j.beginArray();
+    const reals: Tiff.Reals = .{ .data = data, .type = e.type, .endian = ifd.tiff.endian };
+    for (0..@intCast(@min(e.count, max_values))) |k| {
+        if (e.type == .rational or e.type == .srational or e.type == .float or e.type == .double) {
+            const v = reals.get(k);
+            if (std.math.isFinite(v)) try j.write(v) else try j.write(null);
+        } else {
+            var buf: [24]u8 = undefined;
+            var w: Writer = .fixed(&buf);
+            writeOne(&w, ifd.tiff.endian, e.type, data, k) catch unreachable;
+            try j.print("{s}", .{w.buffered()});
+        }
+    }
+    try j.endArray();
+}
+
+test {
+    _ = @import("tests/describe_test.zig");
+}

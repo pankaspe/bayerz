@@ -81,6 +81,7 @@ re-measured three times. Baseline saved at 0.1.7.
 | 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
 | 0.1.5 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 287.0 s (`safe`), 1024 ORF/ORI + 6 DNG decoded, all identical to LibRaw |
 | 0.1.6 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 315.1 s (`safe`, partly cold cache), all 1030 through `raw.load`: every ORF/ORI with pattern, levels, image area, white balance; all 1030 with a colour calibration (1024 from the camera database, 6 from the DNG). Load (decode + values) median 159.1 ms (`safe`) |
+| 0.2.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 591.7 s (`safe`); every TIFF-like file also described by the helper (summary and structure, text and JSON) and its preview found there: all byte for byte the in-process ones. Load median 158.2 ms in memory, 157.1 ms through the sandboxed helper |
 | 0.2.3 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 559.3 s (`safe`); second decode of all 1030 files through `isolate.Pool` (sandboxed process): identical, helper exited 0. Load median 160.0 ms in memory, **157.1 ms through the sandboxed helper from the file** |
 | 0.2.2 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 621.4 s (`safe`, 31 MiB/s, read-bound); the second decode of all 1030 files through the sandboxed helper process (landlock + seccomp): identical, helper exited 0. Load median 159.3 ms in memory, 217.7 ms through the sandboxed helper |
 | 0.2.1 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 604.6 s (`safe`, 32 MiB/s: cold cache, read-bound); every one of the 1030 decoded files decoded again through a helper on a socket pair: header and samples identical. Load median 157.6 ms in memory, 213.0 ms through the helper from the file |
@@ -152,6 +153,14 @@ and decodes on one core, a tiled DNG on all of them.
 |---|---|---|
 | `bayerz dump FILE -o OUT.pgm` | 203.5 ms | read + decode (≈ 148 ms, one core) + 40 MB PGM written |
 | `bayerz dump FILE --preview -o OUT.jpg` | 2.3 ms | 1 MB JPEG copied; mostly system time |
+
+Note (0.2.4): the baseline saved at 0.2.3 came from a disturbed run (`raw.bits_msb_12bit_20mp`
+39.5 ms for a case that has measured 15.1 ms since 0.1.1) and was replaced; a `--save` run
+at 0.2.4 was disturbed too (`kernel.scale_rgba_f32_20mp` 26.8 ms). The 0.2.4 baseline is a
+clean run checked against a second one and against history. `kernel.scale_rgba_f32_20mp`
+(one thread, memory-bound) moved 21.3-26.8 ms between runs on unchanged code the same day:
+its baseline is the median of those runs, 22.0 ms. Rule kept since: compare a saved baseline
+with the previous run before committing it.
 
 Note (0.1.8): `calibration.copy_64mib` measured 6.94-7.03 ms against a 6.61 ms baseline
 (+5 to +6 %), with 6.67-7.02 ms in earlier runs of the same day on unchanged code: it is a
@@ -230,7 +239,9 @@ Not like for like: each program prints different things (exiftool all tags, exiv
 | `bayerz --json info` 0.1.3 | 17.2 ms | |
 | `bayerz info` 0.1.7 | **0.81 ms** (σ 0.07) | reads one 64 KiB block (`PagedFile`); process start alone is ≈ 0.72 ms. A video was playing during the run |
 | `bayerz --json info` 0.1.7 | **0.81 ms** | |
-| exiv2 0.28.9 | 9.5 ms | faster than Bayerz until 0.1.3; Bayerz 0.1.7 is 11.8× faster |
+| `bayerz info` 0.2.4 | **2.1 ms** (σ 0.1) | the file parsed in the sandboxed helper: starting it (static, 0.84 ms for `bayerz-decode --version`) and entering its sandbox cost ≈ 1.3 ms more than 0.1.7, in process |
+| `bayerz --json info` 0.2.4 | **2.1 ms** | |
+| exiv2 0.28.9 | 9.5 ms (9.4 ms at 0.2.4) | faster than Bayerz until 0.1.3; Bayerz 0.1.7 is 11.8× faster, 0.2.4 (sandboxed) 4.5× |
 | exiftool 13.57 | 126.8 ms | Perl start-up and every tag decoded |
 
 Done in 0.1.7: only the byte ranges needed are read, with `pread`, into a reserved region
@@ -253,11 +264,11 @@ What these numbers say (0.0.3):
 
 ### Executables
 
-| Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 |
-|---|---|---|---|---|---|---|
-| `bayerz` size, stripped | 494 KiB | 518 KiB | 662 KiB (now with the RAW reading code) | 663 KiB | 799 KiB (`dump`, previews, the PNM encoder) | 803 KiB |
-| `bayerz-decode` size, stripped | 538 KiB | 538 KiB | 538 KiB | 538 KiB | — | 676 KiB (now the decoders and the protocol) |
-| `bayerz --version` startup (mean) | 0.74 ms | 0.75 ms | 0.77 ms | 0.72 ms (σ 0.07; a video was playing) | — | — |
+| Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |
+|---|---|---|---|---|---|---|---|
+| `bayerz` size, stripped | 494 KiB | 518 KiB | 662 KiB (now with the RAW reading code) | 663 KiB | 799 KiB (`dump`, previews, the PNM encoder) | 803 KiB | 843 KiB (pool, checks; parsers `safe`) |
+| `bayerz-decode` size, stripped | 538 KiB | 538 KiB | 538 KiB | 538 KiB | — | 676 KiB (now the decoders and the protocol) | 795 KiB (sandbox, describe; parsers `safe`) |
+| `bayerz --version` startup (mean) | 0.74 ms | 0.75 ms | 0.77 ms | 0.72 ms (σ 0.07; a video was playing) | — | — | 0.79 ms |
 | `bayerz-decode --version` startup (mean) | 0.81 ms | — | — | — | — | — |
 
 Note: the static, libc-free `bayerz-decode` starts slower than the dynamically linked `bayerz`,

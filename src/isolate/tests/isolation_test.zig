@@ -12,6 +12,7 @@ const helper = @import("../helper.zig");
 const Channel = @import("../Channel.zig");
 const SharedMemory = @import("../SharedMemory.zig");
 const Isolation = @import("../Isolation.zig");
+const describe_ = @import("bz_describe");
 const T = raw.Tiff.tag;
 const Reply = protocol.Reply;
 
@@ -203,11 +204,25 @@ const Hostile = struct {
     /// Sends `reply` (and `fd`) from the helper's end, then decodes: must fail as the
     /// helper's fault with `reason`, and leave no descriptor open.
     fn expectRefused(h: *Hostile, reply: []const u8, fd: ?linux.fd_t, reason: []const u8) !void {
+        return h.expectRefusedBy(.decode, reply, fd, reason);
+    }
+
+    const Ask = union(enum) { decode, describe: protocol.Describe, preview };
+
+    /// `expectRefused`, the request being `ask`.
+    fn expectRefusedBy(h: *Hostile, ask: Ask, reply: []const u8, fd: ?linux.fd_t, reason: []const u8) !void {
         const before = openDescriptors();
         try h.ends[1].send(reply, fd);
         if (fd) |f| _ = linux.close(f);
         var report: Isolation.Report = .{};
-        try testing.expectError(error.HelperFailed, h.iso.decode(testing.allocator, testing.io, h.file.file, &report));
+        const gpa = testing.allocator;
+        const io = testing.io;
+        const f = h.file.file;
+        switch (ask) {
+            .decode => try testing.expectError(error.HelperFailed, h.iso.decode(gpa, io, f, &report)),
+            .describe => |o| try testing.expectError(error.HelperFailed, h.iso.describe(gpa, io, f, o, &report)),
+            .preview => try testing.expectError(error.HelperFailed, h.iso.preview(gpa, io, f, &report)),
+        }
         try testing.expectEqualStrings(reason, report.diagnostic.reason);
         // Drain the request it sent, closing the file descriptor that came with it.
         var buf: [protocol.Request.size + 1]u8 = undefined;
@@ -337,4 +352,118 @@ fn openDescriptors() usize {
         if (linux.errno(linux.fcntl(fd, linux.F.GETFD, 0)) == .SUCCESS) n += 1;
     }
     return n;
+}
+
+test "dump --preview: a read failure while looking is an error, not a smaller preview" {
+    const gpa = testing.allocator;
+    // IFD0 in the first block with a small JPEG; IFD1, after 70 KB, with the large one.
+    const small = "\xff\xd8\xff\xc0\x00\x11\x08\x00\x10\x00\x10\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01\xff\xd9";
+    const large = raw.testing.om1.preview;
+    var b: raw.testing.TiffBuilder = try .init(gpa, .little, false);
+    defer b.deinit();
+    const small_at = try b.blob(small);
+    const ifd0 = try b.ifd(&.{
+        .{ .tag = raw.Tiff.tag.jpeg_interchange_format, .value = .{ .longs = &.{@intCast(small_at)} } },
+        .{ .tag = raw.Tiff.tag.jpeg_interchange_format_length, .value = .{ .longs = &.{small.len} } },
+    });
+    _ = try b.blob(&(@as([70_000]u8, @splat(0))));
+    const large_at = try b.blob(large);
+    const ifd1 = try b.ifd(&.{
+        .{ .tag = raw.Tiff.tag.jpeg_interchange_format, .value = .{ .longs = &.{@intCast(large_at)} } },
+        .{ .tag = raw.Tiff.tag.jpeg_interchange_format_length, .value = .{ .longs = &.{large.len} } },
+    });
+    b.setNext(ifd0, ifd1);
+    b.setFirstIfd(ifd0);
+    const bytes = try b.finish();
+    defer gpa.free(bytes);
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "f.tif", .data = bytes });
+    for ([_]bool{ false, true }) |truncate| {
+        const file = try tmp.dir.openFile(testing.io, "f.tif", .{ .mode = .read_write });
+        defer file.close(testing.io);
+        var paged: raw.PagedFile = try .init(gpa, testing.io, file);
+        defer paged.deinit(gpa);
+        const m = try raw.Metadata.read(paged.source(), null);
+        if (truncate) {
+            try file.setLength(testing.io, raw.PagedFile.block_size);
+            try testing.expectError(error.ReadFailed, helper.largestPreview(m, &paged));
+        } else {
+            try testing.expectEqual(3200, (try helper.largestPreview(m, &paged)).?.width);
+        }
+    }
+}
+
+/// A sealed memfd holding `bytes`.
+fn sealedBytes(bytes: []const u8) !linux.fd_t {
+    var m: SharedMemory = try .create(bytes.len);
+    errdefer m.deinit();
+    @memcpy(m.bytes, bytes);
+    return m.seal();
+}
+
+test "a hostile helper: documents and previews it makes up are refused" {
+    var h: Hostile = undefined;
+    try h.init();
+    defer h.deinit();
+    const D = protocol.DescribeReply;
+    const V = protocol.PreviewReply;
+    const text: Hostile.Ask = .{ .describe = .{} };
+    const json: Hostile.Ask = .{ .describe = .{ .json = true } };
+
+    // A terminal escape in the text.
+    const evil = "Camera  \x1b]0;owned\x07\n";
+    try h.expectRefusedBy(text, &D.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .len = evil.len }), try sealedBytes(evil), "helper sent an invalid document");
+    // JSON that is not, or that hides a control character in an escape.
+    const broken = "{\"a\":";
+    try h.expectRefusedBy(json, &D.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .len = broken.len }), try sealedBytes(broken), "helper sent an invalid document");
+    const escaped = "{\"a\":\"\\u001b[2J\"}";
+    try h.expectRefusedBy(json, &D.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .len = escaped.len }), try sealedBytes(escaped), "helper sent an invalid document");
+    // Lengths that do not hold.
+    try h.expectRefusedBy(text, &D.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .len = 0 }), try sealedBytes("x"), "helper document out of limits");
+    try h.expectRefusedBy(text, &D.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .len = 1 << 30 }), try sealedBytes("x"), "helper document out of limits");
+    try h.expectRefusedBy(text, &D.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .len = 3 }), try sealedBytes("x\n"), "helper payload not a sealed region of its size");
+    try h.expectRefusedBy(text, &D.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .len = 2 }), null, "helper reply and payload do not match");
+    // A reply of another kind: longer than this kind's, or of its size but another magic.
+    try h.expectRefusedBy(text, &Reply.encode(.{ .id = h.id(), .status = .unsupported, .diagnostic = .{}, .image = .{} }), null, "helper sent a malformed packet");
+    var other = D.encode(.{ .id = h.id(), .status = .unsupported, .diagnostic = .{}, .len = 0 });
+    other[3] = 'X';
+    try h.expectRefusedBy(text, &other, null, "helper sent a malformed reply");
+
+    // A preview past the end of the file ("x": one byte), or with a payload it never has.
+    try h.expectRefusedBy(.preview, &V.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .preview = .{ .offset = 0, .length = 1 << 20, .width = 1, .height = 1 } }), null, "helper preview outside the file");
+    try h.expectRefusedBy(.preview, &V.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .preview = .{ .offset = std.math.maxInt(u64), .length = 4, .width = 1, .height = 1 } }), null, "helper preview outside the file");
+    try h.expectRefusedBy(.preview, &V.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .preview = null }), try sealedBytes("x"), "helper reply and payload do not match");
+}
+
+test "in process: a description and a preview are what the code writes and finds" {
+    const gpa = testing.allocator;
+    const orf = try raw.testing.omSystemOrf(gpa);
+    defer gpa.free(orf);
+    var f: TmpFile = undefined;
+    try f.init(orf);
+    defer f.deinit();
+    var iso: Isolation = .init(.in_process);
+    const m = try raw.Metadata.read(.init(orf), null);
+    for ([_]protocol.Describe{ .{}, .{ .json = true }, .{ .structure = true }, .{ .structure = true, .json = true } }) |o| {
+        var want: std.Io.Writer.Allocating = .init(gpa);
+        defer want.deinit();
+        try describe_.write(&want.writer, .{ .structure = o.structure, .json = o.json }, orf.len, m);
+        var doc = try iso.describe(gpa, testing.io, f.file, o, null);
+        defer doc.deinit(gpa);
+        try testing.expectEqualStrings(want.written(), doc.bytes);
+    }
+    const p = (try iso.preview(gpa, testing.io, f.file, null)).?;
+    try testing.expectEqual(raw.previews.find(m).largest().?, p);
+    try testing.expectEqualSlices(u8, raw.testing.om1.preview, orf[@intCast(p.offset)..][0..@intCast(p.length)]);
+
+    // A file that is no RAW keeps its reason.
+    var other: TmpFile = undefined;
+    try other.init("plain text");
+    defer other.deinit();
+    var report: Isolation.Report = .{};
+    try testing.expectError(error.Unsupported, iso.describe(gpa, testing.io, other.file, .{}, &report));
+    try testing.expect(report.diagnostic.reason.len != 0);
+    try testing.expectError(error.Unsupported, iso.preview(gpa, testing.io, other.file, &report));
 }

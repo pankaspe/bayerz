@@ -8,6 +8,7 @@ const manifest = @import("build.zig.zon");
 const EngineModules = struct {
     core: *std.Build.Module,
     raw: *std.Build.Module,
+    describe: *std.Build.Module,
     isolate: *std.Build.Module,
     codec: *std.Build.Module,
     cli: *std.Build.Module,
@@ -36,6 +37,16 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = untrusted_optimize,
         .imports = &.{.{ .name = "bz_core", .module = core }},
     });
+    // Runs in the helper on what it parsed, and in Bayerz on what the helper sent.
+    const describe = b.createModule(.{
+        .root_source_file = b.path("src/describe/root.zig"),
+        .target = target,
+        .optimize = untrusted_optimize,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_raw", .module = raw },
+        },
+    });
     const isolate = b.createModule(.{
         .root_source_file = b.path("src/isolate/root.zig"),
         .target = target,
@@ -43,6 +54,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .imports = &.{
             .{ .name = "bz_core", .module = core },
             .{ .name = "bz_raw", .module = raw },
+            .{ .name = "bz_describe", .module = describe },
         },
     });
     const codec = b.createModule(.{
@@ -58,11 +70,12 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .imports = &.{
             .{ .name = "bz_core", .module = core },
             .{ .name = "bz_raw", .module = raw },
+            .{ .name = "bz_describe", .module = describe },
             .{ .name = "bz_isolate", .module = isolate },
             .{ .name = "bz_codec", .module = codec },
         },
     });
-    return .{ .core = core, .raw = raw, .isolate = isolate, .codec = codec, .cli = cli };
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .codec = codec, .cli = cli };
 }
 
 pub fn build(b: *std.Build) void {
@@ -112,7 +125,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.isolate, mods.codec, cli, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.codec, cli, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -139,6 +152,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "bz_core", .module = core },
             .{ .name = "bz_raw", .module = raw },
             .{ .name = "bz_isolate", .module = mods.isolate },
+            .{ .name = "bz_describe", .module = mods.describe },
             .{ .name = "options", .module = helper_options.createModule() },
         },
     }) });
@@ -158,6 +172,7 @@ pub fn build(b: *std.Build) void {
                     .{ .name = "bz_core", .module = core },
                     .{ .name = "bz_raw", .module = raw },
                     .{ .name = "bz_isolate", .module = mods.isolate },
+                    .{ .name = "bz_describe", .module = mods.describe },
                 },
             }),
         });
@@ -232,7 +247,7 @@ pub fn build(b: *std.Build) void {
         .{ .exe = bayerz, .args = &.{ "--json", "info" }, .fixture = .om1 },
         .{ .exe = bayerz, .args = &.{ "info", "--structure" }, .fixture = .om1 },
         .{ .exe = bayerz, .args = &.{ "--json", "info", "--structure" }, .fixture = .om1 },
-        .{ .exe = bayerz, .args = &.{ "info", "build.zig" }, .exit_code = 4, .stderr_match = "not a format Bayerz reads yet" },
+        .{ .exe = bayerz, .args = &.{ "info", "build.zig" }, .exit_code = 4, .stderr_match = "not supported yet" },
         .{ .exe = bayerz, .args = &.{ "info", "/nonexistent.orf" }, .exit_code = 1, .stderr_match = "no such file" },
         .{ .exe = bayerz, .args = &.{"dump"}, .fixture = .sensor, .output = "sensor.pgm" },
         .{ .exe = bayerz, .args = &.{ "--json", "dump", "--preview" }, .fixture = .om1, .output = "preview.jpg" },

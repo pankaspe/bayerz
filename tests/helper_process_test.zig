@@ -8,6 +8,7 @@ const std = @import("std");
 const testing = std.testing;
 const raw = @import("bz_raw");
 const isolate = @import("bz_isolate");
+const describe = @import("bz_describe");
 const options = @import("options");
 
 const Helper = struct {
@@ -254,4 +255,28 @@ test "a helper that cannot start is reported, and the pool stays usable" {
         try testing.expectError(error.HelperUnavailable, pool.decode(testing.allocator, f.file, &report));
         try testing.expectEqualStrings("cannot start the helper", report.diagnostic.reason);
     }
+}
+
+test "descriptions and previews through the sandboxed helper are the ones written here" {
+    const gpa = testing.allocator;
+    var pool: isolate.Pool = try .init(gpa, testing.io, .{ .argv = &.{ options.helper, "--serve" }, .size = 1 });
+    defer pool.deinit();
+    const orf = try raw.testing.omSystemOrf(gpa);
+    defer gpa.free(orf);
+    var f: TmpFile = undefined;
+    try f.init(orf);
+    defer f.deinit();
+    const m = try raw.Metadata.read(.init(orf), null);
+    for ([_]isolate.Isolation.Describe{ .{}, .{ .json = true }, .{ .structure = true }, .{ .structure = true, .json = true } }) |o| {
+        var want: std.Io.Writer.Allocating = .init(gpa);
+        defer want.deinit();
+        try describe.write(&want.writer, .{ .structure = o.structure, .json = o.json }, orf.len, m);
+        var doc = try pool.describe(gpa, f.file, o, null);
+        defer doc.deinit(gpa);
+        try testing.expectEqualStrings(want.written(), doc.bytes);
+        try testing.expect(doc.memory == .mapped);
+    }
+    const p = (try pool.preview(gpa, f.file, null)).?;
+    try testing.expectEqual(raw.previews.find(m).largest().?, p);
+    try testing.expect(pool.stop());
 }

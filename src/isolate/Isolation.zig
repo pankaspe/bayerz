@@ -10,6 +10,7 @@ const Allocator = std.mem.Allocator;
 const linux = std.os.linux;
 const core = @import("bz_core");
 const raw = @import("bz_raw");
+const describe_ = @import("bz_describe");
 const Diagnostic = core.Diagnostic;
 const protocol = @import("protocol.zig");
 const helper = @import("helper.zig");
@@ -24,6 +25,11 @@ backend: Backend,
 next_id: u32 = 1,
 /// How long the helper may take to answer, in milliseconds; null: no limit.
 timeout_ms: ?u32 = null,
+
+/// What a description holds and how it is written.
+pub const Describe = protocol.Describe;
+/// An embedded JPEG's place in the file.
+pub const Preview = protocol.Preview;
 
 pub const Backend = union(enum) {
     in_process,
@@ -71,41 +77,61 @@ pub const Decoded = struct {
     image: raw.SensorImage,
     memory: Memory,
 
-    const Memory = union(enum) {
+    pub const Memory = union(enum) {
         mapped: []align(std.heap.page_size_min) u8,
         heap: []align(std.heap.page_size_min) u8,
     };
 
     pub fn deinit(d: *Decoded, gpa: Allocator) void {
         d.image.deinitTables(gpa);
-        switch (d.memory) {
-            .mapped => |m| SharedMemory.unmap(m),
-            .heap => |h| gpa.free(h),
-        }
+        free(gpa, d.memory);
         d.* = undefined;
     }
 };
 
-/// Reads the RAW file `file` (open for reading; stays the caller's). On failure `report`,
-/// when given, says why.
-pub fn decode(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, report: ?*Report) Error!Decoded {
-    const id = iso.next_id;
+/// A reply of type `M` and what came with it.
+fn Exchange(comptime M: type) type {
+    return struct {
+        reply: M.Fields,
+        payload: Payload,
+
+        const Payload = union(enum) {
+            none,
+            /// A descriptor received: the caller's to close.
+            fd: linux.fd_t,
+            /// The in-process helper's payload: the caller's to free.
+            heap: []align(std.heap.page_size_min) u8,
+        };
+
+        fn release(x: @This(), gpa: Allocator) void {
+            switch (x.payload) {
+                .none => {},
+                .fd => |fd| _ = linux.close(fd),
+                .heap => |h| gpa.free(h),
+            }
+        }
+    };
+}
+
+/// Sends `request` about `file`, receives the reply of type `M` and checks its id.
+fn exchange(iso: *Isolation, comptime M: type, gpa: Allocator, io: std.Io, fields: Request.Fields, file: std.Io.File, report: ?*Report) Error!Exchange(M) {
+    var body = fields;
+    body.id = iso.next_id;
     iso.next_id +%= 1;
-    const request = Request.encode(.{ .id = id, .kind = .decode });
+    const request = Request.encode(body);
     switch (iso.backend) {
         .in_process => {
             var answer = helper.handle(gpa, io, &request, file, .heap);
+            const payload: Exchange(M).Payload = if (answer.payload) |p| .{ .heap = p.heap } else .none;
             errdefer if (answer.payload) |*p| p.deinit(gpa);
-            const payload: ?[]align(std.heap.page_size_min) u8 = if (answer.payload) |p| p.heap else null;
-            const image = try accept(gpa, id, &answer.reply, payload, report);
-            return .{ .image = image, .memory = .{ .heap = payload.? } };
+            return .{ .reply = try decodeReply(M, answer.reply(), body.id, report), .payload = payload };
         },
         .helper => |channel| {
             channel.send(&request, file.handle) catch |err| return switch (err) {
                 error.Closed => gone(report),
                 else => failed(report, "cannot send to the helper"),
             };
-            var buf: [Reply.size + 1]u8 = undefined;
+            var buf: [M.size + 1]u8 = undefined;
             const packet = channel.receiveWithin(&buf, iso.timeout_ms) catch |err| return switch (err) {
                 error.Closed => gone(report),
                 error.TimedOut => {
@@ -115,34 +141,107 @@ pub fn decode(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, re
                 error.InvalidPacket => failed(report, "helper sent a malformed packet"),
                 error.SystemResources => failed(report, "cannot receive from the helper"),
             };
-            defer if (packet.fd) |fd| {
+            errdefer if (packet.fd) |fd| {
                 _ = linux.close(fd);
             };
-            const reply = try decodeReply(packet.bytes, id, report);
-            if ((reply.status == .ok) != (packet.fd != null)) return failed(report, "helper reply and payload do not match");
-            if (reply.status != .ok) return failure(reply, report);
-            const layout = reply.image.layout() orelse return failed(report, "helper reply out of limits");
-            const mapped = SharedMemory.receive(packet.fd.?, layout.size) catch |err| switch (err) {
-                error.InvalidRegion => return failed(report, "helper payload not a sealed region of its size"),
-                error.SystemResources => return error.OutOfMemory,
-            };
-            errdefer SharedMemory.unmap(mapped);
-            const image = try readImage(gpa, reply.image, mapped, report);
-            return .{ .image = image, .memory = .{ .mapped = mapped } };
+            return .{ .reply = try decodeReply(M, packet.bytes, body.id, report), .payload = if (packet.fd) |fd| .{ .fd = fd } else .none };
         },
     }
 }
 
-/// The image of reply `packet`, with `payload` (present when the status is ok).
-fn accept(gpa: Allocator, id: u32, packet: []const u8, payload: ?[]align(std.heap.page_size_min) u8, report: ?*Report) Error!raw.SensorImage {
-    const reply = try decodeReply(packet, id, report);
-    if ((reply.status == .ok) != (payload != null)) return failed(report, "helper reply and payload do not match");
-    if (reply.status != .ok) return failure(reply, report);
-    return readImage(gpa, reply.image, payload.?, report);
+/// The payload of an exchange whose status needs one (`ok`) and only then, mapped; null
+/// for a failure status (whose error the report then holds).
+fn payloadOf(comptime M: type, x: Exchange(M), size: usize, report: ?*Report) Error!Decoded.Memory {
+    const has = x.payload != .none;
+    if ((x.reply.status == .ok) != has) return failed(report, "helper reply and payload do not match");
+    if (x.reply.status != .ok) return failure(x.reply.status, x.reply.diagnostic, report);
+    return switch (x.payload) {
+        .none => unreachable,
+        .heap => |h| if (h.len == size) .{ .heap = h } else failed(report, "helper payload not of its size"),
+        .fd => |fd| .{ .mapped = SharedMemory.receive(fd, size) catch |err| switch (err) {
+            error.InvalidRegion => return failed(report, "helper payload not a sealed region of its size"),
+            error.SystemResources => return error.OutOfMemory,
+        } },
+    };
 }
 
-fn decodeReply(packet: []const u8, id: u32, report: ?*Report) Error!Reply.Fields {
-    const reply = Reply.decode(packet) catch |err| return failed(report, switch (err) {
+/// Reads the RAW file `file` (open for reading; stays the caller's). On failure `report`,
+/// when given, says why.
+pub fn decode(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, report: ?*Report) Error!Decoded {
+    const x = try iso.exchange(Reply, gpa, io, .{ .id = 0, .kind = .decode }, file, report);
+    var memory: ?Decoded.Memory = null;
+    defer if (memory == null or x.payload == .fd) closeFd(x);
+    errdefer if (memory) |m| free(gpa, m) else x.release(gpa);
+    const size = if (x.reply.status == .ok)
+        (x.reply.image.layout() orelse return failed(report, "helper reply out of limits")).size
+    else
+        0;
+    memory = try payloadOf(Reply, x, size, report);
+    const image = try readImage(gpa, x.reply.image, bytesOf(memory.?), report);
+    return .{ .image = image, .memory = memory.? };
+}
+
+/// A description of a file (`bayerz info`), checked: text or JSON as asked, nothing a
+/// terminal would take as a command.
+pub const Document = struct {
+    bytes: []const u8,
+    memory: Decoded.Memory,
+
+    pub fn deinit(d: *Document, gpa: Allocator) void {
+        free(gpa, d.memory);
+        d.* = undefined;
+    }
+};
+
+/// Describes the file `file` (see `bz_describe`). The document is checked before it is
+/// returned (`bz_describe.check`).
+pub fn describe(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, options: protocol.Describe, report: ?*Report) Error!Document {
+    const x = try iso.exchange(protocol.DescribeReply, gpa, io, .{ .id = 0, .kind = .describe, .describe = options }, file, report);
+    var memory: ?Decoded.Memory = null;
+    defer if (memory == null or x.payload == .fd) closeFd(x);
+    errdefer if (memory) |m| free(gpa, m) else x.release(gpa);
+    if (x.reply.status == .ok and (x.reply.len == 0 or x.reply.len > describe_.max_document)) return failed(report, "helper document out of limits");
+    memory = try payloadOf(protocol.DescribeReply, x, x.reply.len, report);
+    const bytes = bytesOf(memory.?);
+    describe_.check(gpa, bytes, options.json) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.InvalidDocument => return failed(report, "helper sent an invalid document"),
+    };
+    return .{ .bytes = bytes, .memory = memory.? };
+}
+
+/// Where the largest JPEG embedded in `file` lies, or null when there is none. The range is
+/// checked against the file's length; its bytes are the caller's to copy, without parsing.
+pub fn preview(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, report: ?*Report) Error!?protocol.Preview {
+    const x = try iso.exchange(protocol.PreviewReply, gpa, io, .{ .id = 0, .kind = .preview }, file, report);
+    defer x.release(gpa);
+    if (x.payload != .none) return failed(report, "helper reply and payload do not match");
+    if (x.reply.status != .ok) return failure(x.reply.status, x.reply.diagnostic, report);
+    const p = x.reply.preview orelse return null;
+    const len = file.length(io) catch return error.ReadFailed;
+    if (p.length < 4 or p.offset > len or p.length > len - p.offset) return failed(report, "helper preview outside the file");
+    return p;
+}
+
+fn closeFd(x: anytype) void {
+    if (x.payload == .fd) _ = linux.close(x.payload.fd);
+}
+
+fn bytesOf(m: Decoded.Memory) []align(std.heap.page_size_min) u8 {
+    return switch (m) {
+        .mapped, .heap => |b| b,
+    };
+}
+
+fn free(gpa: Allocator, m: Decoded.Memory) void {
+    switch (m) {
+        .mapped => |b| SharedMemory.unmap(b),
+        .heap => |h| gpa.free(h),
+    }
+}
+
+fn decodeReply(comptime M: type, packet: []const u8, id: u32, report: ?*Report) Error!M.Fields {
+    const reply = M.decode(packet) catch |err| return failed(report, switch (err) {
         error.WrongVersion => "helper speaks another protocol version",
         error.InvalidMessage => "helper sent a malformed reply",
     });
@@ -162,13 +261,13 @@ fn readImage(gpa: Allocator, h: protocol.Header, payload: []align(std.heap.page_
     };
 }
 
-/// The error a reply with a failure status stands for, its diagnostic copied for the caller.
-fn failure(reply: Reply.Fields, report: ?*Report) Error {
+/// The error a failure status stands for, its diagnostic copied for the caller.
+fn failure(status: protocol.Status, diagnostic: protocol.WireDiagnostic, report: ?*Report) Error {
     var scratch: [protocol.WireDiagnostic.max_reason]u8 = undefined;
     const text = if (report) |r| &r.text else &scratch;
-    const d = reply.diagnostic.toDiagnostic(text) catch return failed(report, "helper sent a malformed diagnostic");
+    const d = diagnostic.toDiagnostic(text) catch return failed(report, "helper sent a malformed diagnostic");
     if (report) |r| r.diagnostic = d orelse .{ .reason = "" };
-    return switch (reply.status) {
+    return switch (status) {
         .ok => unreachable,
         .unsupported => error.Unsupported,
         .invalid_data => error.InvalidData,

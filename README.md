@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.2.3` (Phase 2, sandboxed decoding: the helper pool). Now working on metadata through the helper, `0.2.4`.**
+> **Status: pre-alpha. Latest release: `v0.2.4` (Phase 2, sandboxed decoding: every file read in the sandbox). Next: closing Phase 2 with an independent review, `0.3.0`.**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -53,13 +53,14 @@ a **z** for **Zig**.
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.1.8`.
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.2.4`
+(release build; RAW parsers keep their safety checks).
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
 | | Bayerz today |
 |---|---|
-| Executable size (stripped) | **799 KiB** |
-| Startup (`bayerz --version`) | **0.72 ms** |
+| Executable size (stripped) | **843 KiB** (`bayerz`) + **795 KiB** (`bayerz-decode`, the sandboxed decoder) |
+| Startup (`bayerz --version`) | **0.79 ms** |
 | 20 MP colour matrix + log encode, CPU, 16 threads | **63.9 ms** (7.4× over 1 thread) |
 | 20 MP per-pixel pass, CPU, 1 thread | **22.8 ms** (≈ 28 GB/s: RAM-bound) |
 | 20 MP of 12-bit sensor fields, bit-level read | **15.1 ms** (1.3 G reads/s) |
@@ -67,9 +68,10 @@ Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 | TIFF container: open + read a whole IFD tree (118 entries) | **1.6 µs** |
 | OM-1 metadata: EXIF + maker note, parsed | **1.0 µs** |
 | OM-1 sensor data (20 MP, Olympus compressed), decoded, one core | **148 ms** (LibRaw: 370 ms) |
+| A whole 20 MP OM-1 file loaded through the sandboxed decoder | **167 ms**, as fast as without the sandbox (170 ms) |
 | DNG sensor data, 6 real files from 4 makers, decoded | **2.8× to 18× faster than LibRaw** |
 | OM-1 photo as an Adobe DNG (20 MP, tiled), decoded | **16.9 ms** (LibRaw: 435 ms) |
-| `bayerz info` on a 17 MB OM-1 ORF, whole process | **0.81 ms**, reading 64 KiB of it (exiv2: 9.5 ms) |
+| `bayerz info` on a 17 MB OM-1 ORF, whole process, file parsed in the sandbox | **2.1 ms**, reading 64 KiB of it (exiv2: 9.4 ms) |
 | Third-party dependencies | **0** |
 
 The numbers that matter most to photographers (time to open a RAW, slider-to-screen latency,
@@ -107,14 +109,14 @@ A RAW file is untrusted input: decoders are where photo software gets crashed or
   included), exit codes are stable and documented: scripts and agents never parse free text.
 - ✅ **Parsers keep their safety checks in release builds.** Every read of a RAW file is
   bounds- and overflow-checked even in the fastest build; it costs 7 % on a 20 MP load.
-- 🔜 **Sandboxed decoding** (`0.3.0`). RAW files are parsed in a separate, static, libc-free
-  process (`bayerz-decode`) caged by seccomp, landlock and resource limits. A malicious or
-  broken file can at worst kill that helper, never the application or your system. Done:
-  the protocol (0.2.1), the cage (0.2.2: no filesystem, no network, no new processes, no
-  executable memory; any other system call kills the helper, and the tests prove it), and
-  the pool (0.2.3: warm helpers, timeouts, crash recovery, **at no cost**: a 20 MP file
-  through the sandbox is as fast as in process). `bayerz dump` decodes through it. Still in
-  process until 0.2.4: `bayerz info` and `dump --preview` (metadata).
+- ✅ **Sandboxed decoding.** RAW files are parsed only in a separate, static, libc-free
+  process (`bayerz-decode`) caged by seccomp, landlock and resource limits: no filesystem, no
+  network, no new processes, no executable memory, any other system call kills it (the tests
+  prove each). A malicious or broken file can at worst kill that helper, never the
+  application or your system. Everything it sends back is checked first: images against
+  every promise of their type, text and JSON for terminal escapes, preview ranges against the
+  file. Warm helpers make it free for images (a 20 MP file: as fast as in process); `bayerz
+  info` pays ≈ 1.3 ms to start one. Phase 2 closes with an independent review (`0.3.0`).
 - 🔜 **Signed updates** (`0.7.0`). `bayerz update` and `install.sh` install nothing unless its
   Ed25519 signature checks out against the key built into Bayerz (minisign-compatible, so you
   can verify releases yourself). No silent auto-update, atomic replacement, one-command
@@ -127,7 +129,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.2.3","zig":"0.17.1"}
+{"version":"0.2.4","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -163,7 +165,22 @@ preview.jpg: JPEG, 3200 × 2400, 1025512 bytes
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.2.3
+## What's new in 0.2.4
+
+**Bayerz no longer parses a RAW file itself.** `bayerz info` (summary and `--structure`, text
+and JSON) and `bayerz dump --preview` now run in the sandboxed helper too, like `dump`:
+
+- The helper writes the description; Bayerz prints it only after checking it: valid UTF-8,
+  no control character (so no terminal escape, even one hidden in a JSON `\u001b`), valid
+  JSON. The file's name is added by Bayerz: the helper never sees it.
+- For a preview the helper only says where the JPEG lies; Bayerz checks the range and the JPEG
+  marker and copies the bytes as they are.
+- On the author's archive every description and preview through the helper is byte for byte
+  the one computed in process.
+- Cost: `bayerz info` takes 2.1 ms instead of 0.81 ms (starting the sandboxed helper), still
+  4.5× faster than exiv2.
+
+### 0.2.3
 
 **Sandboxed decoding costs nothing.** `bayerz dump` now decodes every file in a sandboxed
 helper process, kept warm by a pool:
@@ -177,23 +194,6 @@ helper process, kept warm by a pool:
 - **Shared by threads**: several helpers decode several files at once (ready for batch
   export).
 
-### 0.2.2
-
-**The decoder helper is caged.** `bayerz-decode --serve` enters its sandbox before it reads a
-single byte, and never leaves it:
-
-- **Landlock**: no file can be opened, no TCP connection made, no signal sent outside.
-- **Seccomp**: only the ~30 system calls the helper actually makes (measured with strace on
-  real files), several with their arguments checked: threads but never a new process,
-  memory but never executable, the socket and stderr but no other descriptor, no call that
-  takes a path. Anything else kills it on the spot.
-- **Limits** on memory, file size and open descriptors; no core dumps.
-- **Proven by tests**: `bayerz-decode --check open|stat|socket|exec|fork|exec_memory|...`
-  tries each forbidden thing, and the tests require the kernel to kill it. Every decodable
-  file of the author's archive goes through the sandboxed helper, identical sample for sample.
-- **Parsers keep their safety checks in release builds** (bounds, overflow): +7 % on a 20 MP
-  load, measured and accepted.
-
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Build from source
@@ -201,7 +201,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.2.3 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.2.4 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

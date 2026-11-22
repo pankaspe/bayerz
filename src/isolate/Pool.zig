@@ -22,7 +22,7 @@ changed: std.Io.Condition = .init,
 slots: []Slot,
 
 pub const Options = struct {
-    /// The helper's command line, `.{ path, "--serve" }`.
+    /// The helper's command line, `.{ path, "--serve" }` (copied by `init`).
     argv: []const []const u8,
     /// Most helpers alive at once: the files decoded at the same time.
     size: u16,
@@ -48,17 +48,36 @@ pub const Error = error{
 pub const Decoded = Isolation.Decoded;
 pub const Report = Isolation.Report;
 
-/// A pool of at most `options.size` helpers; none started yet. `options.argv` must outlive it.
+/// A pool of at most `options.size` helpers; none started yet. `options.argv` is copied.
 pub fn init(gpa: Allocator, io: std.Io, options: Options) Allocator.Error!Pool {
     std.debug.assert(options.size >= 1);
     const slots = try gpa.alloc(Slot, options.size);
+    errdefer gpa.free(slots);
     @memset(slots, .{});
-    return .{ .gpa = gpa, .io = io, .options = options, .slots = slots };
+    var copy = options;
+    copy.argv = try dupeArgv(gpa, options.argv);
+    return .{ .gpa = gpa, .io = io, .options = copy, .slots = slots };
+}
+
+fn dupeArgv(gpa: Allocator, argv: []const []const u8) Allocator.Error![]const []const u8 {
+    const out = try gpa.alloc([]const u8, argv.len);
+    var n: usize = 0;
+    errdefer {
+        for (out[0..n]) |a| gpa.free(a);
+        gpa.free(out);
+    }
+    for (argv) |a| {
+        out[n] = try gpa.dupe(u8, a);
+        n += 1;
+    }
+    return out;
 }
 
 /// Stops every helper and frees the pool. No request may be running.
 pub fn deinit(pool: *Pool) void {
     _ = pool.stop();
+    for (pool.options.argv) |a| pool.gpa.free(a);
+    pool.gpa.free(pool.options.argv);
     pool.gpa.free(pool.slots);
     pool.* = undefined;
 }
@@ -83,10 +102,50 @@ pub fn stop(pool: *Pool) bool {
 
 /// Reads the RAW file `file` through a helper. See `Isolation.decode`.
 pub fn decode(pool: *Pool, gpa: Allocator, file: std.Io.File, report: ?*Report) Error!Decoded {
+    const Op = struct {
+        gpa: Allocator,
+        file: std.Io.File,
+        report: ?*Report,
+        fn run(o: @This(), iso: *Isolation, io: std.Io) Isolation.Error!Decoded {
+            return iso.decode(o.gpa, io, o.file, o.report);
+        }
+    };
+    return pool.call(Decoded, report, Op{ .gpa = gpa, .file = file, .report = report });
+}
+
+/// Describes `file` through a helper. See `Isolation.describe`.
+pub fn describe(pool: *Pool, gpa: Allocator, file: std.Io.File, options: Isolation.Describe, report: ?*Report) Error!Isolation.Document {
+    const Op = struct {
+        gpa: Allocator,
+        file: std.Io.File,
+        options: Isolation.Describe,
+        report: ?*Report,
+        fn run(o: @This(), iso: *Isolation, io: std.Io) Isolation.Error!Isolation.Document {
+            return iso.describe(o.gpa, io, o.file, o.options, o.report);
+        }
+    };
+    return pool.call(Isolation.Document, report, Op{ .gpa = gpa, .file = file, .options = options, .report = report });
+}
+
+/// Finds the largest JPEG embedded in `file` through a helper. See `Isolation.preview`.
+pub fn preview(pool: *Pool, gpa: Allocator, file: std.Io.File, report: ?*Report) Error!?Isolation.Preview {
+    const Op = struct {
+        gpa: Allocator,
+        file: std.Io.File,
+        report: ?*Report,
+        fn run(o: @This(), iso: *Isolation, io: std.Io) Isolation.Error!?Isolation.Preview {
+            return iso.preview(o.gpa, io, o.file, o.report);
+        }
+    };
+    return pool.call(?Isolation.Preview, report, Op{ .gpa = gpa, .file = file, .report = report });
+}
+
+/// Runs `op` on an idle helper; a helper that failed is replaced (see the top).
+fn call(pool: *Pool, comptime T: type, report: ?*Report, op: anytype) Error!T {
     const slot = try pool.acquire(report);
-    if (slot.iso.decode(gpa, pool.io, file, report)) |d| {
+    if (op.run(&slot.iso, pool.io)) |v| {
         pool.release(slot);
-        return d;
+        return v;
     } else |err| switch (err) {
         error.HelperGone => {
             // It is dying or dead: reap it, and say how it ended.

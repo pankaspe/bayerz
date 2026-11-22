@@ -6,6 +6,39 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-11-22
+
+### Added
+- `bz_describe`: what a file says about itself as text and JSON (the summary and the IFD
+  tree of `bayerz info`, moved out of the CLI), and `check`, which a document from a helper
+  must pass before it is shown: at most 32 MiB of UTF-8, no control character but newlines,
+  for JSON one valid value whose escapes encode no control character. `withFile`, `fileRow`
+  add the file's name, which the helper never sees. Fuzz target and allocation-failure test.
+- Protocol: requests `describe` (structure, json) and `preview`, with replies
+  `DescribeReply` (a document in a sealed memfd) and `PreviewReply` (offset, length, size:
+  no bytes). `Isolation.describe` / `.preview`, `Pool.describe` / `.preview`.
+- CLI: `reading.zig`, the one place commands read files through (helper or, in tests, in
+  process) and turn failures into exit codes.
+- Tests: hostile helpers sending documents with escapes (plain or hidden in JSON `\u`),
+  invalid JSON, lengths out of limits or not matching their memory, replies of another
+  kind, previews outside the file; descriptions and previews through the real sandboxed
+  process equal to those written in process.
+- Corpus gate: every TIFF-like file is described by the helper in all four forms and its
+  preview found there, each byte for byte the one written in process.
+
+### Changed
+- `bayerz info` and `bayerz dump --preview` parse the file in the sandboxed helper: Bayerz no
+  longer parses RAW files itself. `bayerz info` takes 2.1 ms (0.81 ms in process), exiv2
+  9.4 ms. The preview's bytes are copied from the file after checking its range and its JPEG
+  marker.
+- "not supported yet" is the one wording for an unsupported file (`info` said "not a format
+  Bayerz reads yet").
+- `Pool.init` copies `argv` (it kept the caller's slice: a temporary array crashed nothing
+  but made every helper fail to start).
+- Benchmark baseline replaced: the one saved at 0.2.3 came from a disturbed run (a 15 ms
+  case stored as 39.5 ms). The new one is a clean run checked against a second and against
+  history; see the note in `design_doc/benchmarks.md`.
+
 ## [0.2.3] - 2026-11-22
 
 ### Added

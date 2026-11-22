@@ -12,6 +12,7 @@ const Allocator = std.mem.Allocator;
 const linux = std.os.linux;
 const core = @import("bz_core");
 const raw = @import("bz_raw");
+const describe_ = @import("bz_describe");
 const protocol = @import("protocol.zig");
 const Channel = @import("Channel.zig");
 const SharedMemory = @import("SharedMemory.zig");
@@ -43,10 +44,22 @@ pub const Payload = union(enum) {
     }
 };
 
-/// A reply, and its payload when the status is `ok`.
+/// A reply, and its payload when there is one.
 pub const Answer = struct {
-    reply: [Reply.size]u8,
+    buf: [protocol.max_reply]u8 = undefined,
+    len: usize = 0,
     payload: ?Payload = null,
+
+    /// The reply's bytes.
+    pub fn reply(a: *const Answer) []const u8 {
+        return a.buf[0..a.len];
+    }
+
+    fn of(comptime M: type, fields: M.Fields) Answer {
+        var a: Answer = .{ .len = M.size };
+        a.buf[0..M.size].* = M.encode(fields);
+        return a;
+    }
 };
 
 /// Answers the request in `packet`, about `file` (the descriptor that came with it; not
@@ -56,19 +69,132 @@ pub fn handle(gpa: Allocator, io: std.Io, packet: []const u8, file: ?std.Io.File
         error.WrongVersion => "request of another protocol version",
         error.InvalidMessage => "malformed request",
     });
-    const f = file orelse return refuse(request.id, .bad_request, "request without a file");
+    const f = file orelse {
+        const why: core.Diagnostic = .{ .reason = "request without a file" };
+        return switch (request.kind) {
+            .decode => failAs(Reply, request.id, .bad_request, why),
+            .describe => failAs(protocol.DescribeReply, request.id, .bad_request, why),
+            .preview => failAs(protocol.PreviewReply, request.id, .bad_request, why),
+        };
+    };
     return switch (request.kind) {
         .decode => decode(gpa, io, request.id, f, memory),
+        .describe => describe(gpa, io, request.id, request.describe, f, memory),
+        .preview => preview(gpa, io, request.id, f),
     };
 }
 
-fn decode(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File, memory: Memory) Answer {
-    // The length through the descriptor alone: the sandbox allows no call that takes a path.
+/// The file's length through the descriptor alone: the sandbox allows no call that takes a
+/// path.
+fn fileLength(file: std.Io.File) ?u64 {
     const end = linux.lseek(file.handle, 0, linux.SEEK.END);
-    if (linux.errno(end) != .SUCCESS) return refuse(id, .read_failed, "file length unknown");
-    var paged = raw.PagedFile.initSized(gpa, io, file, end) catch |err| return switch (err) {
-        error.OutOfMemory => refuse(id, .out_of_memory, "out of memory"),
-        error.FileTooLarge => refuse(id, .too_large, "file larger than any raw file"),
+    return if (linux.errno(end) == .SUCCESS) end else null;
+}
+
+/// The file's metadata, or the answer saying why there is none (as a reply of type `M`).
+fn metadata(comptime M: type, paged: *raw.PagedFile, id: u32) union(enum) { ok: raw.Metadata, answer: Answer } {
+    var diag: core.Diagnostic = .{ .reason = "" };
+    const m = raw.Metadata.read(paged.source(), &diag) catch |err| {
+        if (paged.read_failed) return .{ .answer = failAs(M, id, .read_failed, .{ .reason = "read error" }) };
+        return .{ .answer = failAs(M, id, switch (err) {
+            error.NotTiff => .unsupported,
+            error.InvalidIfd => .invalid_data,
+        }, diag) };
+    };
+    return .{ .ok = m };
+}
+
+fn openPaged(comptime M: type, gpa: Allocator, io: std.Io, id: u32, file: std.Io.File) union(enum) { ok: raw.PagedFile, answer: Answer } {
+    const len = fileLength(file) orelse return .{ .answer = failAs(M, id, .read_failed, .{ .reason = "file length unknown" }) };
+    const paged = raw.PagedFile.initSized(gpa, io, file, len) catch |err| return .{ .answer = switch (err) {
+        error.OutOfMemory => failAs(M, id, .out_of_memory, .{ .reason = "out of memory" }),
+        error.FileTooLarge => failAs(M, id, .too_large, .{ .reason = "file larger than any raw file" }),
+    } };
+    return .{ .ok = paged };
+}
+
+fn describe(gpa: Allocator, io: std.Io, id: u32, options: protocol.Describe, file: std.Io.File, memory: Memory) Answer {
+    const M = protocol.DescribeReply;
+    var paged = switch (openPaged(M, gpa, io, id, file)) {
+        .ok => |p| p,
+        .answer => |a| return a,
+    };
+    defer paged.deinit(gpa);
+    const m = switch (metadata(M, &paged, id)) {
+        .ok => |v| v,
+        .answer => |a| return a,
+    };
+    // Values are read while the document is written: it counts only if every read succeeded.
+    var doc: std.Io.Writer.Allocating = .init(gpa);
+    defer doc.deinit();
+    describe_.write(&doc.writer, .{ .structure = options.structure, .json = options.json }, paged.region.len, m) catch
+        return failAs(M, id, .out_of_memory, .{ .reason = "out of memory" });
+    if (paged.read_failed) return failAs(M, id, .read_failed, .{ .reason = "read error" });
+    const text = doc.written();
+    if (text.len > describe_.max_document) return failAs(M, id, .invalid_data, .{ .reason = "description too large", .value = text.len, .expected = describe_.max_document });
+    const payload: Payload = switch (memory) {
+        .shared => .{ .shared = sealedCopy(text) catch return failAs(M, id, .out_of_memory, .{ .reason = "shared memory unavailable" }) },
+        .heap => blk: {
+            const bytes = gpa.alignedAlloc(u8, .fromByteUnits(page), text.len) catch
+                return failAs(M, id, .out_of_memory, .{ .reason = "out of memory for the payload" });
+            @memcpy(bytes, text);
+            break :blk .{ .heap = bytes };
+        },
+    };
+    var a: Answer = .of(M, .{ .id = id, .status = .ok, .diagnostic = .{}, .len = @intCast(text.len) });
+    a.payload = payload;
+    return a;
+}
+
+/// A sealed memfd holding a copy of `bytes`.
+fn sealedCopy(bytes: []const u8) (SharedMemory.CreateError || error{SystemResources})!linux.fd_t {
+    var m: SharedMemory = try .create(bytes.len);
+    errdefer m.deinit();
+    @memcpy(m.bytes, bytes);
+    return m.seal();
+}
+
+fn preview(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File) Answer {
+    const M = protocol.PreviewReply;
+    var paged = switch (openPaged(M, gpa, io, id, file)) {
+        .ok => |p| p,
+        .answer => |a| return a,
+    };
+    defer paged.deinit(gpa);
+    const m = switch (metadata(M, &paged, id)) {
+        .ok => |v| v,
+        .answer => |a| return a,
+    };
+    const found = largestPreview(m, &paged) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+    return .of(M, .{ .id = id, .status = .ok, .diagnostic = .{}, .preview = found });
+}
+
+/// The largest embedded JPEG. A read failure while looking is an error: the candidate it hid
+/// may have been the largest, so a smaller one is never taken for it.
+pub fn largestPreview(m: raw.Metadata, paged: *const raw.PagedFile) error{ReadFailed}!?raw.previews.Preview {
+    const p = raw.previews.find(m).largest();
+    if (paged.read_failed) return error.ReadFailed;
+    return p;
+}
+
+fn failAs(comptime M: type, id: u32, status: protocol.Status, diag: core.Diagnostic) Answer {
+    var fields: M.Fields = undefined;
+    fields.id = id;
+    fields.status = status;
+    fields.diagnostic = .from(diag);
+    switch (M) {
+        Reply => fields.image = .{},
+        protocol.DescribeReply => fields.len = 0,
+        protocol.PreviewReply => fields.preview = null,
+        else => @compileError("not a reply"),
+    }
+    return .of(M, fields);
+}
+
+fn decode(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File, memory: Memory) Answer {
+    var paged = switch (openPaged(Reply, gpa, io, id, file)) {
+        .ok => |p| p,
+        .answer => |a| return a,
     };
     defer paged.deinit(gpa);
 
@@ -105,18 +231,18 @@ fn decode(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File, memory: Memory
             break :blk .{ .heap = bytes };
         },
     };
-    return .{
-        .reply = Reply.encode(.{ .id = id, .status = .ok, .diagnostic = .{}, .image = header }),
-        .payload = payload,
-    };
+    var a: Answer = .of(Reply, .{ .id = id, .status = .ok, .diagnostic = .{}, .image = header });
+    a.payload = payload;
+    return a;
 }
 
+/// A decode reply with a failure status.
 fn refuse(id: u32, status: protocol.Status, reason: []const u8) Answer {
-    return fail(id, status, .{ .reason = reason });
+    return failAs(Reply, id, status, .{ .reason = reason });
 }
 
 fn fail(id: u32, status: protocol.Status, diag: core.Diagnostic) Answer {
-    return .{ .reply = Reply.encode(.{ .id = id, .status = status, .diagnostic = .from(diag), .image = .{} }) };
+    return failAs(Reply, id, status, diag);
 }
 
 /// The memory file the next payload is decoded into: created ahead, its pages populated by a
@@ -244,7 +370,7 @@ fn sendAnswer(channel: Channel, answer: Answer) ServeError!void {
     defer if (fd) |f| {
         _ = linux.close(f);
     };
-    channel.send(&answer.reply, fd) catch |err| switch (err) {
+    channel.send(answer.reply(), fd) catch |err| switch (err) {
         // The requester is gone: nothing to answer; the next receive ends the loop.
         error.Closed => {},
         else => return error.SystemResources,

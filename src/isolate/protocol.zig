@@ -26,8 +26,12 @@ pub const Error = error{
 
 /// What the helper is asked to do.
 pub const Kind = enum(u8) {
-    /// Read the file into a `SensorImage`.
+    /// Read the file into a `SensorImage`: answered by a `Reply`.
     decode,
+    /// Describe what the file says about itself (`bayerz info`): a `DescribeReply`.
+    describe,
+    /// Find the largest embedded JPEG: a `PreviewReply`.
+    preview,
 };
 
 /// A request from Bayerz to the helper. Comes with the file's descriptor, open for reading.
@@ -35,7 +39,40 @@ pub const Request = Message("BZRQ", struct {
     /// Chosen by the requester, echoed in the reply.
     id: u32,
     kind: Kind,
+    /// For `describe`; ignored otherwise.
+    describe: Describe = .{},
 });
+
+/// What a description holds and how it is written.
+pub const Describe = struct {
+    /// The IFD tree instead of the summary.
+    structure: bool = false,
+    json: bool = false,
+};
+
+/// The answer to `describe`. With status `ok` it comes with the document as payload, `len`
+/// bytes (at most `bz_describe.max_document`) of text or JSON.
+pub const DescribeReply = Message("BZRD", struct {
+    id: u32,
+    status: Status,
+    diagnostic: WireDiagnostic,
+    len: u32,
+});
+
+/// The answer to `preview`: where the largest embedded JPEG lies in the file, if any. Its
+/// bytes are not sent: Bayerz copies them from the file itself, without parsing them.
+pub const PreviewReply = Message("BZRV", struct {
+    id: u32,
+    status: Status,
+    diagnostic: WireDiagnostic,
+    preview: ?Preview,
+});
+
+/// An embedded JPEG: where its bytes are in the file, and its size.
+pub const Preview = raw.previews.Preview;
+
+/// Bytes of the longest reply of any kind.
+pub const max_reply = @max(Reply.size, DescribeReply.size, PreviewReply.size);
 
 /// How a request ended.
 pub const Status = enum(u8) {

@@ -71,7 +71,7 @@ test "a packet of the wrong size, magic or layout is refused" {
     packet[4] +%= 1;
     try testing.expectError(error.WrongVersion, Request.decode(&packet));
     packet[4] -%= 1;
-    packet[8 + 4] = 1; // not a Kind
+    packet[8 + 4] = 9; // not a Kind
     try testing.expectError(error.InvalidMessage, Request.decode(&packet));
 }
 

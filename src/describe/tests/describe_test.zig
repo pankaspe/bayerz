@@ -1,0 +1,106 @@
+//! Tests of `bz_describe`: what the documents look like, what `check` refuses, and that a
+//! summary with its file name added is still one valid JSON document.
+
+const std = @import("std");
+const testing = std.testing;
+const core = @import("bz_core");
+const raw = @import("bz_raw");
+const describe = @import("../root.zig");
+
+fn written(gpa: std.mem.Allocator, options: describe.Options, file: []const u8) ![]u8 {
+    const m = try raw.Metadata.read(.init(file), null);
+    var w: std.Io.Writer.Allocating = .init(gpa);
+    errdefer w.deinit();
+    try describe.write(&w.writer, options, file.len, m);
+    return w.toOwnedSlice();
+}
+
+test "every kind of document passes its own check" {
+    const gpa = testing.allocator;
+    const file = try raw.testing.omSystemOrf(gpa);
+    defer gpa.free(file);
+    for ([_]describe.Options{ .{}, .{ .json = true }, .{ .structure = true }, .{ .structure = true, .json = true } }) |o| {
+        const doc = try written(gpa, o, file);
+        defer gpa.free(doc);
+        try describe.check(gpa, doc, o.json);
+        // The summary has no file name: the caller adds it.
+        if (!o.structure) try testing.expect(std.mem.indexOf(u8, doc, "File") == null and std.mem.indexOf(u8, doc, "\"file\"") == null);
+    }
+}
+
+test "a summary with its file name is one valid JSON document, the name first" {
+    const gpa = testing.allocator;
+    const file = try raw.testing.omSystemOrf(gpa);
+    defer gpa.free(file);
+    const doc = try written(gpa, .{ .json = true }, file);
+    defer gpa.free(doc);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    // A name a terminal would act on, and bytes that are no UTF-8.
+    try describe.withFile(&out.writer, "a\x1b[2J\xff.orf", doc);
+    const parsed = try std.json.parseFromSlice(std.json.Value, gpa, out.written(), .{});
+    defer parsed.deinit();
+    try testing.expectEqualStrings("a\u{FFFD}[2J\u{FFFD}.orf", parsed.value.object.get("file").?.string);
+    try testing.expect(std.mem.startsWith(u8, out.written(), "{\"file\":"));
+    try testing.expect(parsed.value.object.get("camera") != null);
+
+    // An empty object gets no stray comma.
+    out.clearRetainingCapacity();
+    try describe.withFile(&out.writer, "x", "{}\n");
+    try testing.expectEqualStrings("{\"file\":\"x\"}\n", out.written());
+}
+
+test "check refuses what no honest helper writes" {
+    const gpa = testing.allocator;
+    const bad_text = [_][]const u8{
+        "Camera \x1b[31mred\n", // escape sequence
+        "tab\there\n", // control character
+        "carriage\r\n",
+        "csi \xc2\x9b2J\n", // U+009B, a one-character escape
+        "\xff\xfe\n", // not UTF-8
+        "del\x7f\n",
+    };
+    for (bad_text) |t| try testing.expectError(error.InvalidDocument, describe.check(gpa, t, false));
+    try describe.check(gpa, "Camera  OM-1 × 2 ÷ 3 \u{FFFD}\n", false);
+
+    const bad_json = [_][]const u8{
+        "{\"a\":1", // not JSON
+        "{\"a\":1}{\"b\":2}", // two documents
+        "{\"a\":\"\\u001b[2J\"}", // an escaped control character
+        "{\"a\":\"\\u009b\"}",
+        "{\"a\":\"x\\ny\"}", // \n escape: never written
+        "{\"a\":\"x\\ty\"}",
+    };
+    for (bad_json) |j| try testing.expectError(error.InvalidDocument, describe.check(gpa, j, true));
+    try describe.check(gpa, "{\"a\":\"\\\"quoted\\\" \\\\ \\/ \\u00e9\",\"b\":[1,2.5,null,true]}\n", true);
+
+    // Too large.
+    const huge = try gpa.alloc(u8, describe.max_document + 1);
+    defer gpa.free(huge);
+    @memset(huge, 'x');
+    try testing.expectError(error.InvalidDocument, describe.check(gpa, huge, false));
+}
+
+fn checkFuzz(gpa: std.mem.Allocator, bytes: []const u8) !void {
+    const json = bytes.len > 0 and bytes[0] & 1 == 1;
+    const doc = if (bytes.len > 0) bytes[1..] else bytes;
+    describe.check(gpa, doc, json) catch |err| return err;
+    // What passes shows no control character, and a JSON object stays valid with a name.
+    var it: std.unicode.Utf8Iterator = .{ .bytes = doc, .i = 0 };
+    while (it.nextCodepoint()) |cp| try testing.expect(cp == '\n' or !(cp < 0x20 or cp == 0x7F or (cp >= 0x80 and cp < 0xA0)));
+    if (json and doc.len >= 2 and doc[0] == '{') {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        // Writing to memory fails only for want of memory.
+        describe.withFile(&out.writer, "f", doc) catch return error.OutOfMemory;
+        try testing.expect(try std.json.validate(gpa, out.written()));
+    }
+}
+
+test "check: allocation failures are clean" {
+    try core.testing.expectAllocationFailureSafe(checkFuzz, "\x01{\"a\":[1,{\"b\":\"c\"}]}");
+}
+
+test "fuzz check" {
+    try core.testing.fuzzParser(checkFuzz, &.{ "\x01{\"a\":1}", "\x00Camera  OM-1\n", "\x01{}\n" });
+}

@@ -40,6 +40,6 @@ pub fn main(init: std.process.Init) !u8 {
         defer if (out) |o| {
             _ = linux.close(o);
         };
-        channel.send(&answer.reply, out) catch return 1;
+        channel.send(answer.reply(), out) catch return 1;
     }
 }
