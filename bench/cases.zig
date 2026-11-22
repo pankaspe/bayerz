@@ -11,7 +11,7 @@ const isolate = @import("bz_isolate");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -340,6 +340,31 @@ pub const Superpixel = struct {
     pub fn deinit(c: *Superpixel, gpa: Allocator) void {
         c.out.deinit(gpa);
         c.mosaic.deinit(gpa);
+    }
+};
+
+/// Input colour (a 3 × 3 matrix) on a 20 MP RGB image in place, all threads.
+pub const InputColor = struct {
+    pub const name = "kernel.input_color_20mp_mt";
+    image: core.Image,
+    io: std.Io,
+    kernel: core.Mat3.Kernel,
+
+    pub fn init(gpa: Allocator, io: std.Io) !InputColor {
+        const image = try core.Image.init(gpa, width, height);
+        image.view().fill(.{ 0.18, 0.5, 0.9, 1.0 });
+        // A matrix that changes the values little, so repeated runs stay in range.
+        const m: core.Mat3 = .{ .rows = .{ .{ 1.0001, 0, -0.0001 }, .{ 0, 1, 0 }, .{ -0.0001, 0, 1.0001 } } };
+        return .{ .image = image, .io = io, .kernel = m.kernel() };
+    }
+
+    pub fn run(c: *InputColor) void {
+        kernels.input_color.apply(c.io, c.image, c.kernel) catch unreachable;
+        std.mem.doNotOptimizeAway(c.image.pixels.ptr);
+    }
+
+    pub fn deinit(c: *InputColor, gpa: Allocator) void {
+        c.image.deinit(gpa);
     }
 };
 

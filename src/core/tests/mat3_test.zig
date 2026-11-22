@@ -54,3 +54,10 @@ test "the pixel form agrees with the f64 matrix, and leaves A alone" {
     for (0..3) |i| try testing.expectApproxEqAbs(@as(f32, @floatCast(want[i])), got[i], 1e-6);
     try testing.expectEqual(@as(f32, 0.5), got[3]);
 }
+
+test "scaling" {
+    const s = sample.scale(0.5);
+    try testing.expectEqual(@as(f64, 1), s.rows[0][0]);
+    try testing.expectEqual(@as(f64, -0.5), s.rows[0][1]);
+    try testing.expectEqual(sample.apply(.{ 1, 2, 3 })[2] * 0.5, s.apply(.{ 1, 2, 3 })[2]);
+}

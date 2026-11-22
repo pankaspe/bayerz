@@ -39,6 +39,15 @@ pub fn apply(m: Mat3, v: [3]f64) [3]f64 {
     return r;
 }
 
+/// Every entry times `k`.
+pub fn scale(m: Mat3, k: f64) Mat3 {
+    var r = m;
+    for (&r.rows) |*row| for (row) |*x| {
+        x.* *= k;
+    };
+    return r;
+}
+
 pub fn transpose(m: Mat3) Mat3 {
     var r: Mat3 = undefined;
     for (0..3) |i| for (0..3) |j| {

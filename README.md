@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.3.3` (Phase 3: colour math, raw prepare, white balance, demosaic). Next: input colour and exposure (`0.3.4`).**
+> **Status: pre-alpha. Latest release: `v0.3.4` (Phase 3: colour math, raw prepare, white balance, demosaic, input colour). Next: AgX tone mapping (`0.3.5`).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -53,7 +53,7 @@ a **z** for **Zig**.
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.3`
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.4`
 (release build; RAW parsers keep their safety checks).
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
@@ -133,7 +133,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.3.3","zig":"0.17.1"}
+{"version":"0.3.4","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -169,7 +169,24 @@ preview.jpg: JPEG, 3200 × 2400, 1025512 bytes
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.3.3
+## What's new in 0.3.4
+
+**From the camera's colours to a working space.** The camera is described as DNG describes
+it, and Bayerz turns that into one matrix to linear Rec.2020:
+
+- With two calibration illuminants the matrices are blended by the colour temperature of the
+  shot's own white, found from the shot's neutral by iterating, as the DNG model prescribes.
+  The file's forward matrices are used when it has them; else its colour matrices (or the
+  camera database's).
+- A file that gives only a white point gets its white balance from its matrices.
+- A grey the sensor records at level *v* comes out as *v*: exposure does not depend on a
+  matrix's arbitrary scale. Nothing is clipped, so out-of-gamut colours stay (negative) for
+  later stages.
+- An exposure stage (2^EV). The matrix on a 20 MP image costs 26 ms, bound by memory.
+- Checked on the author's archive: every file with a calibration gives a colour matrix and
+  finite values. Not yet compared with another program's colour (that is `0.3.7`).
+
+### 0.3.3
 
 **Demosaicing**: the mosaic becomes an RGB image.
 
@@ -265,7 +282,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.3.3 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.3.4 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

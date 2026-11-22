@@ -7,6 +7,10 @@ pub const prepare = @import("prepare.zig");
 /// The sensor's colour filter pattern made neutral: per-colour multipliers.
 pub const white_balance = @import("white_balance.zig");
 
+/// From the balanced camera's RGB to the working space.
+pub const input_color = @import("input_color.zig");
+/// Linear light times 2^EV.
+pub const exposure = @import("exposure.zig");
 /// From the mosaic to RGB.
 pub const demosaic = @import("demosaic.zig");
 

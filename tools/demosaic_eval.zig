@@ -10,7 +10,7 @@
 //!
 //! Usage: demosaic-eval [--crop PREFIX] FILE...
 //! `--crop` also writes, for each file, a crop of the whole sensor's centre (full size, white
-//! balanced, sRGB, brightened) as PREFIX-N-rcd.ppm and PREFIX-N-bilinear.ppm, to look at.
+//! balanced, camera to Rec.2020 to sRGB, brightened) as PREFIX-N-rcd.ppm and PREFIX-N-bilinear.ppm, to look at.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -96,8 +96,14 @@ fn evaluate(gpa: std.mem.Allocator, io: std.Io, path: []const u8, crop: ?[]const
     if (crop) |prefix| {
         var floor_whole = try kernels.demosaic.bilinear(gpa, io, mosaic);
         defer floor_whole.deinit(gpa);
-        try writeCrop(gpa, io, whole, prefix, "rcd");
-        try writeCrop(gpa, io, floor_whole, prefix, "bilinear");
+        // Camera RGB to sRGB, when the file gives enough to tell: else the camera's own RGB.
+        var to_srgb: ?core.Mat3 = null;
+        if (kernels.input_color.derive(image.color, .rec2020, .cat16)) |input| {
+            const out_of_working = core.color.Primaries.srgb.xyzToRgb().?.mul(core.color.Primaries.rec2020.rgbToXyz().?);
+            to_srgb = out_of_working.mul(input.matrix);
+        } else |_| {}
+        try writeCrop(gpa, io, whole, prefix, "rcd", to_srgb);
+        try writeCrop(gpa, io, floor_whole, prefix, "bilinear", to_srgb);
     }
 
     // The truth, and the mosaic made from it.
@@ -170,15 +176,18 @@ fn score(truth: core.Image, got: core.Image) Scored {
 
 /// 400 × 300 of the image's centre as a binary PPM, sRGB-encoded after a gain that puts the
 /// crop's mean at 0.18.
-fn writeCrop(gpa: std.mem.Allocator, io: std.Io, img: core.Image, prefix: []const u8, name: []const u8) !void {
+fn writeCrop(gpa: std.mem.Allocator, io: std.Io, img: core.Image, prefix: []const u8, name: []const u8, matrix: ?core.Mat3) !void {
     const w: u32 = @min(400, img.width);
     const h: u32 = @min(300, img.height);
     const x0 = (img.width - w) / 2;
     const y0 = (img.height - h) / 2;
+    const kernel: ?core.Mat3.Kernel = if (matrix) |m| m.kernel() else null;
     var mean: f64 = 0;
     for (0..h) |y| for (0..w) |x| {
-        const p: [4]f32 = img.row(@intCast(y0 + y))[x0 + x];
-        mean += (p[0] + p[1] + p[2]) / 3;
+        var p: core.Pixel = img.row(@intCast(y0 + y))[x0 + x];
+        if (kernel) |k| p = k.apply(p);
+        const v: [4]f32 = p;
+        mean += (v[0] + v[1] + v[2]) / 3;
     };
     const gain: f32 = @floatCast(0.18 / @max(mean / (@as(f64, w) * h), 1e-6));
     const path = try std.fmt.allocPrint(gpa, "{s}-{s}.ppm", .{ prefix, name });
@@ -187,7 +196,8 @@ fn writeCrop(gpa: std.mem.Allocator, io: std.Io, img: core.Image, prefix: []cons
     defer bytes.deinit(gpa);
     try bytes.print(gpa, "P6\n{d} {d}\n255\n", .{ w, h });
     for (0..h) |y| for (0..w) |x| {
-        const p: core.Pixel = img.row(@intCast(y0 + y))[x0 + x];
+        var p: core.Pixel = img.row(@intCast(y0 + y))[x0 + x];
+        if (kernel) |k| p = k.apply(p);
         const e: [4]f32 = core.transfer.srgbEncode(clip(p * core.simd.splat(gain)));
         for (0..3) |k| try bytes.append(gpa, @intFromFloat(@round(e[k] * 255)));
     };

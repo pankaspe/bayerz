@@ -145,3 +145,24 @@ test "ΔE 2000 of a colour with itself is zero, and grows as they part" {
         last = d;
     }
 }
+
+test "the correlated temperature of the standard illuminants" {
+    try testing.expectApproxEqAbs(@as(f64, 6504), color.correlatedTemperature(color.illuminant.d65), 30);
+    try testing.expectApproxEqAbs(@as(f64, 5003), color.correlatedTemperature(color.illuminant.d50), 30);
+    try testing.expectApproxEqAbs(@as(f64, 2856), color.correlatedTemperature(.{ .x = 0.44757, .y = 0.40745 }), 30); // A
+    try testing.expectApproxEqAbs(@as(f64, 5454), color.correlatedTemperature(color.illuminant.e), 60);
+}
+
+test "the temperature is always a number in range" {
+    for ([_]color.Xy{ .{ .x = 0, .y = 0 }, .{ .x = 0.3, .y = 0.1858 }, .{ .x = 0.9, .y = 0.9 }, .{ .x = 0.1, .y = 0.8 }, .{ .x = std.math.nan(f64), .y = 0.3 } }) |c| {
+        const t = color.correlatedTemperature(c);
+        try testing.expect(t >= 2000 and t <= 12500);
+    }
+}
+
+test "chromaticity of a tristimulus" {
+    const xy = color.xyOf(color.xyzOf(color.illuminant.d65, 0.7)).?;
+    try testing.expectApproxEqAbs(color.illuminant.d65.x, xy.x, 1e-12);
+    try testing.expectApproxEqAbs(color.illuminant.d65.y, xy.y, 1e-12);
+    try testing.expectEqual(@as(?color.Xy, null), color.xyOf(.{ 0, 0, 0 }));
+}

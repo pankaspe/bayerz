@@ -53,6 +53,10 @@ const Stats = struct {
     /// Bayer files normalised, and those that also give white balance multipliers.
     prepared: u32 = 0,
     balanced: u32 = 0,
+    /// Input colour derived; of those, with forward matrices, and from a white point alone.
+    input: u32 = 0,
+    forward: u32 = 0,
+    from_white: u32 = 0,
 };
 
 /// What `checkFile` found in one file.
@@ -75,6 +79,8 @@ const Check = struct {
     prepared: bool = false,
     prepare_ns: u64 = 0,
     demosaic_ns: u64 = 0,
+    /// Input colour was derived: from the forward matrices, and from the white point (no neutral).
+    input: ?struct { forward: bool, from_white: bool } = null,
     balanced: bool = false,
     mean: f64 = 0,
     /// A layout Bayerz does not decode yet (reason in `diag`).
@@ -161,6 +167,17 @@ fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *C
     for (rgb.pixels) |p| {
         const v: [4]f32 = p;
         for (v) |x| if (!std.math.isFinite(x)) return error.DemosaicNotFinite;
+    }
+    // Input colour: every file that has a calibration must give a matrix, and every value
+    // developed with it must be finite.
+    if (image.color.source != .none) {
+        const input = try kernels.input_color.derive(image.color, .rec2020, .cat16);
+        try kernels.input_color.apply(io, rgb, input.kernel());
+        for (rgb.pixels) |p| {
+            const v: [4]f32 = p;
+            for (v) |x| if (!std.math.isFinite(x)) return error.InputColorNotFinite;
+        }
+        check.input = .{ .forward = input.forward, .from_white = image.color.as_shot_neutral == null };
     }
     check.prepared = true;
 }
@@ -366,6 +383,11 @@ pub fn main(init: std.process.Init) !u8 {
             if (check.prepared) {
                 s.prepared += 1;
                 if (check.balanced) s.balanced += 1;
+                if (check.input) |i| {
+                    s.input += 1;
+                    if (i.forward) s.forward += 1;
+                    if (i.from_white) s.from_white += 1;
+                }
                 if (prepare_times.items.len < max_timed) try prepare_times.append(init.gpa, check.prepare_ns);
                 if (demosaic_times.items.len < max_timed) try demosaic_times.append(init.gpa, check.demosaic_ns);
                 if (!(check.mean > 0.001 and check.mean < 0.9)) try out.print("NOTE prepare {s}: mean {d:.4}\n", .{ entry.path, check.mean });
@@ -408,6 +430,9 @@ pub fn main(init: std.process.Init) !u8 {
         total.preview += s.preview;
         total.prepared += s.prepared;
         total.balanced += s.balanced;
+        total.input += s.input;
+        total.forward += s.forward;
+        total.from_white += s.from_white;
     }
     const seconds = @as(f64, @floatFromInt(elapsed_ns)) / std.time.ns_per_s;
     try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>6} {d:>7} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
@@ -421,6 +446,7 @@ pub fn main(init: std.process.Init) !u8 {
         });
     }
     try out.print("raw prepare: {d} Bayer files normalised, {d} with white balance multipliers\n", .{ total.prepared, total.balanced });
+    try out.print("input colour: {d} files ({d} through forward matrices, {d} from a white point alone)\n", .{ total.input, total.forward, total.from_white });
     if (prepare_times.items.len != 0) {
         std.mem.sort(u64, prepare_times.items, {}, std.sort.asc(u64));
         try out.print("raw prepare time: median {d:.1} ms, fastest {d:.1} ms ({d} files)\n", .{

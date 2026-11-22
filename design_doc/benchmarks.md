@@ -260,6 +260,9 @@ every pixel `rcd` 40.8 dB, ΔE 1.67, bilinear 38.1 dB, ΔE 1.87; over the pixels
 bilinear over all pixels (42.68 against 42.78) and better on detail: a truth made by averaging
 rewards smoothing. Not yet compared with darktable's or LibRaw's demosaicers.
 
+0.3.4 (input colour): the 3 × 3 matrix on a 20 MP RGB image in place (`kernel.input_color_20mp_mt`)
+takes 26 ms on 16 threads: memory-bound like the other single-pass cases (`scale_rgba` 22.7 ms).
+
 Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
 same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts
 46 % more instructions with the checks. Per file it is microseconds (a 10 000-file loop).

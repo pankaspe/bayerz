@@ -6,6 +6,30 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-11-22
+
+### Added
+- `kernels.input_color.derive`: from a shot's colour data to the matrix that takes the
+  white-balanced camera RGB to linear working-space RGB (Rec.2020 by default), after the DNG
+  model. With two calibration illuminants the matrices are blended by the inverse of the
+  colour temperature of the shot's white, which is found from the neutral by iterating (the
+  matrix depends on the white, the white on the matrix); each matrix is used alone beyond its
+  own illuminant, and the order of the calibrations does not matter. The analog balance and a
+  unit's camera calibration are part of the camera. The file's forward matrices are used when
+  every calibration has one (balanced camera to XYZ under D50, then adapted to the working
+  white); else the colour matrices, adapting the shot's white directly. CAT16 or Bradford.
+- The white balance multipliers come out of it too, so a file that gives only a white point
+  (`as_shot_white_xy`) gets them from its matrices. The matrix is scaled so that a
+  white-balanced neutral of 1 comes out as 1: a grey the sensor records at level v comes out
+  as v, whatever the matrix's own scale. Nothing is clipped.
+- `Input.withExposure(ev)`, `input_color.apply` (the matrix on an image, in place) and
+  `kernels.exposure` (linear light times 2^EV).
+- `core.color.correlatedTemperature` (McCamy), `core.color.xyOf`, `Mat3.scale`.
+- Corpus gate: every file with a calibration must give an input colour, and every value
+  developed with it must be finite; reports how many files go through forward matrices or a
+  white point alone. `demosaic-eval --crop` now writes sRGB colour crops.
+- Benchmark: `kernel.input_color_20mp_mt`.
+
 ## [0.3.3] - 2026-11-22
 
 ### Added

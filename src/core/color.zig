@@ -20,6 +20,25 @@ pub fn xyzOf(c: Xy, luminance: f64) Xyz {
     return .{ c.x * luminance / c.y, luminance, (1 - c.x - c.y) * luminance / c.y };
 }
 
+/// The chromaticity of `xyz`; null for a colour with no light.
+pub fn xyOf(xyz: Xyz) ?Xy {
+    const sum = xyz[0] + xyz[1] + xyz[2];
+    if (!(sum > 0)) return null;
+    return .{ .x = xyz[0] / sum, .y = xyz[1] / sum };
+}
+
+/// The correlated colour temperature of `c` in kelvin, by McCamy's cubic: good to a few kelvin
+/// from 2000 K to 12500 K near the Planckian locus, which is where the light of a photograph
+/// lies; the answer is clamped to that range, so it is always finite.
+pub fn correlatedTemperature(c: Xy) f64 {
+    const denominator = c.y - 0.1858;
+    // On the vertical through the epicentre the cubic has no meaning: read it as very cool.
+    if (@abs(denominator) < 1e-9) return 12500;
+    const n = (c.x - 0.3320) / denominator;
+    const t = ((-449 * n + 3525) * n - 6823.3) * n + 5520.33;
+    return std.math.clamp(if (std.math.isFinite(t)) t else 6500, 2000, 12500);
+}
+
 /// Standard illuminants (2° observer) as chromaticities.
 pub const illuminant = struct {
     pub const d50: Xy = .{ .x = 0.3457, .y = 0.3585 };
