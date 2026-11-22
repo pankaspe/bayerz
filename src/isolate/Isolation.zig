@@ -1,7 +1,7 @@
 //! How Bayerz reads a RAW file without parsing it itself: it asks a helper, and checks the
 //! answer. Backends:
-//! - `helper`: a channel to a helper process (`bayerz-decode`); the image arrives in a sealed
-//!   shared memory region, mapped here without a copy.
+//! - `helper`: a channel to one helper process (`bayerz-decode`); the image arrives in a
+//!   sealed shared memory region, mapped here without a copy. `Pool` runs several.
 //! - `in_process`: the helper's code runs here, on the same messages; the fallback where no
 //!   sandbox exists, and the way tests exercise the protocol.
 
@@ -22,8 +22,8 @@ const Isolation = @This();
 backend: Backend,
 /// Id of the next request.
 next_id: u32 = 1,
-/// The text of the last diagnostic from the helper.
-reason: [protocol.WireDiagnostic.max_reason]u8 = undefined,
+/// How long the helper may take to answer, in milliseconds; null: no limit.
+timeout_ms: ?u32 = null,
 
 pub const Backend = union(enum) {
     in_process,
@@ -40,10 +40,25 @@ pub const Error = error{
     ReadFailed,
     /// Larger than any RAW file.
     FileTooLarge,
-    /// The helper is gone, refused the request, or answered outside the protocol; the
-    /// diagnostic says which. Never a reason to trust the file less or more: ask again.
+    /// The helper is gone: it closed its end, or died (a crash, or its sandbox killed it).
+    HelperGone,
+    /// The helper did not answer in time.
+    TimedOut,
+    /// The helper refused the request, or answered outside the protocol; the report says
+    /// which. A helper that did is not to be asked again.
     HelperFailed,
 } || Allocator.Error;
+
+/// Why a request failed. The reason may be text from the helper: it is kept here, valid as
+/// long as the report.
+pub const Report = struct {
+    diagnostic: Diagnostic = .{ .reason = "" },
+    text: [protocol.WireDiagnostic.max_reason]u8 = undefined,
+
+    fn set(r: ?*Report, reason: []const u8) void {
+        if (r) |x| x.diagnostic = .{ .reason = reason };
+    }
+};
 
 pub fn init(backend: Backend) Isolation {
     return .{ .backend = backend };
@@ -62,7 +77,7 @@ pub const Decoded = struct {
     };
 
     pub fn deinit(d: *Decoded, gpa: Allocator) void {
-        protocol.freeTables(gpa, &d.image);
+        d.image.deinitTables(gpa);
         switch (d.memory) {
             .mapped => |m| SharedMemory.unmap(m),
             .heap => |h| gpa.free(h),
@@ -71,9 +86,9 @@ pub const Decoded = struct {
     }
 };
 
-/// Reads the RAW file `file` (open for reading; stays the caller's). On failure `diag`, when
-/// given, says why; its reason is valid until the next call on `iso`.
-pub fn decode(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, diag: ?*Diagnostic) Error!Decoded {
+/// Reads the RAW file `file` (open for reading; stays the caller's). On failure `report`,
+/// when given, says why.
+pub fn decode(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, report: ?*Report) Error!Decoded {
     const id = iso.next_id;
     iso.next_id +%= 1;
     const request = Request.encode(.{ .id = id, .kind = .decode });
@@ -82,71 +97,77 @@ pub fn decode(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, di
             var answer = helper.handle(gpa, io, &request, file, .heap);
             errdefer if (answer.payload) |*p| p.deinit(gpa);
             const payload: ?[]align(std.heap.page_size_min) u8 = if (answer.payload) |p| p.heap else null;
-            const image = try iso.accept(gpa, id, &answer.reply, payload, diag);
+            const image = try accept(gpa, id, &answer.reply, payload, report);
             return .{ .image = image, .memory = .{ .heap = payload.? } };
         },
         .helper => |channel| {
-            channel.send(&request, file.handle) catch |err| return helperFailed(diag, switch (err) {
-                error.Closed => "helper gone",
-                else => "cannot send to the helper",
-            });
+            channel.send(&request, file.handle) catch |err| return switch (err) {
+                error.Closed => gone(report),
+                else => failed(report, "cannot send to the helper"),
+            };
             var buf: [Reply.size + 1]u8 = undefined;
-            const packet = channel.receive(&buf) catch |err| return helperFailed(diag, switch (err) {
-                error.Closed => "helper gone",
-                error.InvalidPacket => "helper sent a malformed packet",
-                error.SystemResources => "cannot receive from the helper",
-            });
+            const packet = channel.receiveWithin(&buf, iso.timeout_ms) catch |err| return switch (err) {
+                error.Closed => gone(report),
+                error.TimedOut => {
+                    Report.set(report, "helper did not answer in time");
+                    return error.TimedOut;
+                },
+                error.InvalidPacket => failed(report, "helper sent a malformed packet"),
+                error.SystemResources => failed(report, "cannot receive from the helper"),
+            };
             defer if (packet.fd) |fd| {
                 _ = linux.close(fd);
             };
-            const reply = try decodeReply(packet.bytes, id, diag);
-            if ((reply.status == .ok) != (packet.fd != null)) return helperFailed(diag, "helper reply and payload do not match");
-            if (reply.status != .ok) return iso.failure(reply, diag);
-            const layout = reply.image.layout() orelse return helperFailed(diag, "helper reply out of limits");
+            const reply = try decodeReply(packet.bytes, id, report);
+            if ((reply.status == .ok) != (packet.fd != null)) return failed(report, "helper reply and payload do not match");
+            if (reply.status != .ok) return failure(reply, report);
+            const layout = reply.image.layout() orelse return failed(report, "helper reply out of limits");
             const mapped = SharedMemory.receive(packet.fd.?, layout.size) catch |err| switch (err) {
-                error.InvalidRegion => return helperFailed(diag, "helper payload not a sealed region of its size"),
+                error.InvalidRegion => return failed(report, "helper payload not a sealed region of its size"),
                 error.SystemResources => return error.OutOfMemory,
             };
             errdefer SharedMemory.unmap(mapped);
-            const image = try readImage(gpa, reply.image, mapped, diag);
+            const image = try readImage(gpa, reply.image, mapped, report);
             return .{ .image = image, .memory = .{ .mapped = mapped } };
         },
     }
 }
 
 /// The image of reply `packet`, with `payload` (present when the status is ok).
-fn accept(iso: *Isolation, gpa: Allocator, id: u32, packet: []const u8, payload: ?[]align(std.heap.page_size_min) u8, diag: ?*Diagnostic) Error!raw.SensorImage {
-    const reply = try decodeReply(packet, id, diag);
-    if ((reply.status == .ok) != (payload != null)) return helperFailed(diag, "helper reply and payload do not match");
-    if (reply.status != .ok) return iso.failure(reply, diag);
-    return readImage(gpa, reply.image, payload.?, diag);
+fn accept(gpa: Allocator, id: u32, packet: []const u8, payload: ?[]align(std.heap.page_size_min) u8, report: ?*Report) Error!raw.SensorImage {
+    const reply = try decodeReply(packet, id, report);
+    if ((reply.status == .ok) != (payload != null)) return failed(report, "helper reply and payload do not match");
+    if (reply.status != .ok) return failure(reply, report);
+    return readImage(gpa, reply.image, payload.?, report);
 }
 
-fn decodeReply(packet: []const u8, id: u32, diag: ?*Diagnostic) Error!Reply.Fields {
-    const reply = Reply.decode(packet) catch |err| return helperFailed(diag, switch (err) {
+fn decodeReply(packet: []const u8, id: u32, report: ?*Report) Error!Reply.Fields {
+    const reply = Reply.decode(packet) catch |err| return failed(report, switch (err) {
         error.WrongVersion => "helper speaks another protocol version",
         error.InvalidMessage => "helper sent a malformed reply",
     });
-    if (reply.id != id) return helperFailed(diag, "helper answered another request");
+    if (reply.id != id) return failed(report, "helper answered another request");
     return reply;
 }
 
-fn readImage(gpa: Allocator, h: protocol.Header, payload: []align(std.heap.page_size_min) u8, diag: ?*Diagnostic) Error!raw.SensorImage {
+fn readImage(gpa: Allocator, h: protocol.Header, payload: []align(std.heap.page_size_min) u8, report: ?*Report) Error!raw.SensorImage {
     var why: Diagnostic = .{ .reason = "" };
     return protocol.readImage(gpa, h, payload, &why) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         error.InvalidMessage, error.WrongVersion => {
             // The helper's image breaks a promise: say which, as the helper's fault.
-            Diagnostic.set(diag, .{ .reason = "helper sent an invalid image", .value = why.value });
+            if (report) |r| r.diagnostic = .{ .reason = "helper sent an invalid image", .value = why.value };
             return error.HelperFailed;
         },
     };
 }
 
 /// The error a reply with a failure status stands for, its diagnostic copied for the caller.
-fn failure(iso: *Isolation, reply: Reply.Fields, diag: ?*Diagnostic) Error {
-    const d = reply.diagnostic.toDiagnostic(&iso.reason) catch return helperFailed(diag, "helper sent a malformed diagnostic");
-    if (d) |v| Diagnostic.set(diag, v);
+fn failure(reply: Reply.Fields, report: ?*Report) Error {
+    var scratch: [protocol.WireDiagnostic.max_reason]u8 = undefined;
+    const text = if (report) |r| &r.text else &scratch;
+    const d = reply.diagnostic.toDiagnostic(text) catch return failed(report, "helper sent a malformed diagnostic");
+    if (report) |r| r.diagnostic = d orelse .{ .reason = "" };
     return switch (reply.status) {
         .ok => unreachable,
         .unsupported => error.Unsupported,
@@ -158,9 +179,14 @@ fn failure(iso: *Isolation, reply: Reply.Fields, diag: ?*Diagnostic) Error {
     };
 }
 
-fn helperFailed(diag: ?*Diagnostic, reason: []const u8) Error {
-    Diagnostic.set(diag, .{ .reason = reason });
+fn failed(report: ?*Report, reason: []const u8) Error {
+    Report.set(report, reason);
     return error.HelperFailed;
+}
+
+fn gone(report: ?*Report) Error {
+    Report.set(report, "helper gone");
+    return error.HelperGone;
 }
 
 test {

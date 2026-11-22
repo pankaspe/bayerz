@@ -334,10 +334,15 @@ fn checkPlausible(raw: Raw, diag: ?*Diagnostic) Error!void {
 /// Decodes the sensor data of `raw`, chunks in parallel through `io`. Every allocation is
 /// made here, before the parallel work. The caller owns the result.
 pub fn decode(gpa: Allocator, io: std.Io, raw: Raw, diag: ?*Diagnostic) Error!SensorImage {
+    return decodeInto(gpa, gpa, io, raw, diag);
+}
+
+/// `decode`, with the samples from `pixels` (the rest from `gpa`).
+pub fn decodeInto(gpa: Allocator, pixels: Allocator, io: std.Io, raw: Raw, diag: ?*Diagnostic) Error!SensorImage {
     const samples = @as(usize, raw.width) * raw.height * raw.samples;
     var image: SensorImage = .{ .width = raw.width, .height = raw.height, .channels = raw.samples, .pixels = undefined };
-    image.pixels = try gpa.alloc(u16, samples);
-    errdefer gpa.free(image.pixels);
+    image.pixels = try pixels.alloc(u16, samples);
+    errdefer pixels.free(image.pixels);
 
     const chunks = raw.chunks.count();
     // Lossless JPEG tiles decode into a scratch tile, one per range of chunks.

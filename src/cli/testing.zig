@@ -21,7 +21,7 @@ pub const Run = struct {
 pub fn runCli(args: []const []const u8) !Run {
     var r: Run = .{ .code = .ok, .out = .init(testing.allocator), .err = .init(testing.allocator) };
     errdefer r.deinit();
-    r.code = try cli.run(testing.allocator, testing.io, args, &r.out.writer, &r.err.writer);
+    r.code = try cli.run(testing.allocator, testing.io, .in_process, args, &r.out.writer, &r.err.writer);
     return r;
 }
 

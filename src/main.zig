@@ -19,7 +19,10 @@ pub fn main(init: std.process.Init) !u8 {
     // A closed stdout or stderr (e.g. `bayerz ... | head`) is a plain failure: no stack trace,
     // nothing written to stderr behind the back of a `--json` caller.
     const failure = @backingInt(cli.ExitCode.failure);
-    const code = cli.run(gpa, init.io, args[1..], &out_file.interface, &err_file.interface) catch return failure;
+    // RAW files are decoded by sandboxed helpers: `bayerz-decode`, installed next to `bayerz`.
+    const dir = std.process.executableDirPathAlloc(init.io, init.arena.allocator()) catch return failure;
+    const helper = std.Io.Dir.path.join(init.arena.allocator(), &.{ dir, "bayerz-decode" }) catch return failure;
+    const code = cli.run(gpa, init.io, .{ .helper = helper }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;
     err_file.interface.flush() catch return failure;
     return @backingInt(code);

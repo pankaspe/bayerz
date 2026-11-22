@@ -133,10 +133,10 @@ test "through a helper on a socket: requests in turn, shared memory, then a clea
         // A failure arrives with its reason.
         var f: TmpFile = undefined;
         try f.init("not a raw file at all");
-        var diag: core.Diagnostic = .{ .reason = "" };
-        try testing.expectError(error.Unsupported, iso.decode(gpa, testing.io, f.file, &diag));
+        var report: Isolation.Report = .{};
+        try testing.expectError(error.Unsupported, iso.decode(gpa, testing.io, f.file, &report));
         f.deinit();
-        try testing.expect(diag.reason.len != 0);
+        try testing.expect(report.diagnostic.reason.len != 0);
         try testing.expectEqual(before, openDescriptors());
     }
     // Closing our end ends the helper's loop.
@@ -157,12 +157,12 @@ test "in process: failures keep their status and reason" {
     var f: TmpFile = undefined;
     try f.init(truncated);
     defer f.deinit();
-    var diag: core.Diagnostic = .{ .reason = "" };
-    try testing.expectError(error.InvalidData, iso.decode(gpa, testing.io, f.file, &diag));
-    try testing.expectEqualStrings(want.reason, diag.reason);
-    try testing.expectEqual(want.offset, diag.offset);
+    var report: Isolation.Report = .{};
+    try testing.expectError(error.InvalidData, iso.decode(gpa, testing.io, f.file, &report));
+    try testing.expectEqualStrings(want.reason, report.diagnostic.reason);
+    try testing.expectEqual(want.offset, report.diagnostic.offset);
     // The text is a copy, not the helper's memory.
-    try testing.expect(diag.reason.ptr != want.reason.ptr);
+    try testing.expect(report.diagnostic.reason.ptr != want.reason.ptr);
 }
 
 fn decodeInProcess(gpa: Allocator, bytes: []const u8) !void {
@@ -206,9 +206,9 @@ const Hostile = struct {
         const before = openDescriptors();
         try h.ends[1].send(reply, fd);
         if (fd) |f| _ = linux.close(f);
-        var diag: core.Diagnostic = .{ .reason = "" };
-        try testing.expectError(error.HelperFailed, h.iso.decode(testing.allocator, testing.io, h.file.file, &diag));
-        try testing.expectEqualStrings(reason, diag.reason);
+        var report: Isolation.Report = .{};
+        try testing.expectError(error.HelperFailed, h.iso.decode(testing.allocator, testing.io, h.file.file, &report));
+        try testing.expectEqualStrings(reason, report.diagnostic.reason);
         // Drain the request it sent, closing the file descriptor that came with it.
         var buf: [protocol.Request.size + 1]u8 = undefined;
         const req = try h.ends[1].receive(&buf);
@@ -300,9 +300,9 @@ test "a helper that is gone" {
     var f: TmpFile = undefined;
     try f.init("x");
     defer f.deinit();
-    var diag: core.Diagnostic = .{ .reason = "" };
-    try testing.expectError(error.HelperFailed, iso.decode(testing.allocator, testing.io, f.file, &diag));
-    try testing.expectEqualStrings("helper gone", diag.reason);
+    var report: Isolation.Report = .{};
+    try testing.expectError(error.HelperGone, iso.decode(testing.allocator, testing.io, f.file, &report));
+    try testing.expectEqualStrings("helper gone", report.diagnostic.reason);
 }
 
 test "a helper sent a malformed request answers so, and keeps serving" {

@@ -150,11 +150,11 @@ fn checkPaged(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, name: []const
 
 /// Decodes the file again through `iso`: the image must be the one read directly. Returns the
 /// time it took.
-fn checkIsolated(gpa: std.mem.Allocator, io: std.Io, iso: *isolate.Isolation, dir: std.Io.Dir, name: []const u8, fingerprint: u64, header: []const u8) !u64 {
+fn checkIsolated(gpa: std.mem.Allocator, io: std.Io, pool: *isolate.Pool, dir: std.Io.Dir, name: []const u8, fingerprint: u64, header: []const u8) !u64 {
     const file = try dir.openFile(io, name, .{});
     defer file.close(io);
     const t0 = std.Io.Timestamp.now(io, .awake);
-    var d = try iso.decode(gpa, io, file, null);
+    var d = try pool.decode(gpa, file, null);
     const ns: u64 = @intCast(t0.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
     defer d.deinit(gpa);
     var got: [isolate.wire.size(ImageHeader)]u8 = undefined;
@@ -243,22 +243,10 @@ pub fn main(init: std.process.Init) !u8 {
     var isolated_times: std.ArrayList(u64) = .empty;
     defer isolated_times.deinit(init.gpa);
 
-    // The sandboxed helper, one process for the whole run.
-    const ends = try isolate.Channel.pair();
-    var helper = std.process.spawn(io, .{
-        .argv = &.{ helper_path orelse return usage(out), "--serve" },
-        .stdin = .{ .file = .{ .handle = ends[1].fd, .flags = .{ .nonblocking = false } } },
-    }) catch |err| {
-        try out.print("FAIL helper: cannot start ({t})\n", .{err});
-        return 1;
-    };
-    ends[1].close();
-    var iso: isolate.Isolation = .init(.{ .helper = ends[0] });
-    var helper_running = true;
-    defer if (helper_running) {
-        ends[0].close();
-        helper.kill(io);
-    };
+    // The sandboxed helper, warm for the whole run (restarted if a file kills it).
+    var pool: isolate.Pool = try .init(gpa, io, .{ .argv = &.{ helper_path orelse return usage(out), "--serve" }, .size = 1, .stderr = .inherit });
+    var pool_open = true;
+    defer if (pool_open) pool.deinit();
 
     var seen: u32 = 0;
     var unreadable_dirs: u32 = 0;
@@ -308,7 +296,7 @@ pub fn main(init: std.process.Init) !u8 {
                 if (check.color != .none) s.colour += 1;
                 if (decode_times.items.len < max_timed) try decode_times.append(init.gpa, check.decode_ns);
                 if (fingerprints) try out.print("{s}/{s} {d} {d} {x:0>16} {d:.1}ms\n", .{ args[1], entry.path, sensor.width, sensor.height, sensor.fingerprint, ms(check.decode_ns) });
-                const t = checkIsolated(gpa, io, &iso, entry.dir, entry.basename, sensor.fingerprint, &sensor.header) catch |err| {
+                const t = checkIsolated(gpa, io, &pool, entry.dir, entry.basename, sensor.fingerprint, &sensor.header) catch |err| {
                     s.failed += 1;
                     try out.print("FAIL isolated {s}: {t}\n", .{ entry.path, err });
                     continue;
@@ -365,11 +353,11 @@ pub fn main(init: std.process.Init) !u8 {
     }
     if (unreadable_dirs != 0) try out.print("unreadable directories: {d}\n", .{unreadable_dirs});
     // The helper ends when its channel closes: exit code 0, or it leaked (70) or was killed.
-    ends[0].close();
-    helper_running = false;
-    const helper_end = try helper.wait(io);
-    const helper_clean = helper_end.success();
-    if (!helper_clean) try out.print("FAIL helper: {f}\n", .{helper_end});
+    const helper_clean = pool.stop();
+    if (!helper_clean) try out.writeAll("FAIL helper: did not end cleanly\n");
+    // Its memory is checked with the rest, just below.
+    pool.deinit();
+    pool_open = false;
     const leaked = debug_allocator.deinit() == .leak;
     if (leaked) try out.writeAll("LEAK detected (details above)\n");
     const ok = !leaked and helper_clean and total.failed == 0 and unreadable_dirs == 0;

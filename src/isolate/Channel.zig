@@ -77,6 +77,15 @@ pub const Packet = struct {
 /// Receives one packet into `buf`; `buf` should be one byte longer than the longest packet
 /// expected, so a longer one shows. Blocks until a packet arrives.
 pub fn receive(c: Channel, buf: []u8) Error!Packet {
+    return c.receiveWithin(buf, null) catch |err| switch (err) {
+        error.TimedOut => unreachable, // no timeout
+        else => |e| e,
+    };
+}
+
+/// `receive`, giving up after `timeout_ms` milliseconds (never, when null).
+pub fn receiveWithin(c: Channel, buf: []u8, timeout_ms: ?u32) (Error || error{TimedOut})!Packet {
+    if (timeout_ms) |ms| try c.wait(ms);
     var control: Control = .{};
     var iov = [1]std.posix.iovec{.{ .base = buf.ptr, .len = buf.len }};
     var msg: linux.msghdr = .{
@@ -106,6 +115,21 @@ pub fn receive(c: Channel, buf: []u8) Error!Packet {
     // An empty packet with nothing attached is how a closed socket reads.
     if (rc == 0 and fds.len == 0) return error.Closed;
     return .{ .bytes = buf[0..rc], .fd = if (fds.len == 1) fds[0] else null };
+}
+
+/// Waits until a packet (or the end) can be read, for at most `ms` milliseconds.
+fn wait(c: Channel, ms: u32) (Error || error{TimedOut})!void {
+    var ts: linux.timespec = .{ .sec = @intCast(ms / 1000), .nsec = @intCast(@as(u64, ms % 1000) * std.time.ns_per_ms) };
+    var fds = [1]linux.pollfd{.{ .fd = c.fd, .events = linux.POLL.IN }};
+    while (true) {
+        // ppoll leaves the time not spent in `ts` when a signal interrupts it.
+        const rc = linux.ppoll(&fds, 1, &ts, null);
+        switch (linux.errno(rc)) {
+            .SUCCESS => return if (rc == 0) error.TimedOut else {},
+            .INTR => continue,
+            else => return error.SystemResources,
+        }
+    }
 }
 
 /// Room for one control message of up to `max_fds` descriptors. Received descriptors beyond
@@ -210,6 +234,15 @@ test "more than one descriptor is refused, and none leaks" {
     var buf: [8]u8 = undefined;
     try testing.expectError(error.InvalidPacket, ends[1].receive(&buf));
     try testing.expectEqual(before, openDescriptors());
+}
+
+test "a receive gives up after its timeout" {
+    const ends = try pair();
+    defer for (ends) |e| e.close();
+    var buf: [8]u8 = undefined;
+    try testing.expectError(error.TimedOut, ends[1].receiveWithin(&buf, 20));
+    try ends[0].send("late", null);
+    try testing.expectEqualStrings("late", (try ends[1].receiveWithin(&buf, 1000)).bytes);
 }
 
 test "a closed end reads as closed" {

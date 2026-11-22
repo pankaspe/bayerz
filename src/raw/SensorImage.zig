@@ -34,6 +34,11 @@ pub fn deinit(s: *SensorImage, gpa: std.mem.Allocator) void {
     s.* = undefined;
 }
 
+/// Frees the black level tables only, for an image whose samples belong elsewhere.
+pub fn deinitTables(s: *SensorImage, gpa: std.mem.Allocator) void {
+    s.black.deinit(gpa);
+}
+
 /// The values of row `y`.
 pub fn row(s: SensorImage, y: u32) []u16 {
     const n = @as(usize, s.width) * s.channels;

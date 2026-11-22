@@ -340,3 +340,24 @@ test "DNG: the CFA pattern starts at the raw area's corner, black levels at the 
     // Black levels count from the active area's corner.
     try testing.expectEqual(@as(f32, 10), image.black.at(0, 0, 0, 1));
 }
+
+test "loadInto: the samples come from their own allocator, everything else from gpa" {
+    const gpa = testing.allocator;
+    const w = 32;
+    const h = 24;
+    const px = try raw_testing.sensorPattern(gpa, w, h, 4);
+    defer gpa.free(px);
+    const orf = try raw_testing.compressedOrf(gpa, px, w, h);
+    defer gpa.free(orf);
+    const dng = try colourDng(gpa, &.{});
+    defer gpa.free(dng);
+
+    for ([_][]const u8{ orf, dng }) |file| {
+        var buf: [w * h * 2 + 64]u8 align(16) = undefined;
+        var fixed: std.heap.FixedBufferAllocator = .init(&buf);
+        var image = try loader.loadInto(gpa, fixed.allocator(), testing.io, .init(file), null);
+        defer image.deinitTables(gpa);
+        const start = @intFromPtr(&buf);
+        try testing.expect(@intFromPtr(image.pixels.ptr) >= start and @intFromPtr(image.pixels.ptr) < start + buf.len);
+    }
+}

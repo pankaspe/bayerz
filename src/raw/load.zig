@@ -32,27 +32,43 @@ pub const Error = error{
 
 /// Reads the RAW file in `src`. The caller owns the result (`deinit`).
 pub fn load(gpa: Allocator, io: std.Io, src: ByteSource, diag: ?*Diagnostic) Error!SensorImage {
+    return loadInto(gpa, gpa, io, src, diag);
+}
+
+/// `load`, with the samples allocated from `pixels`, the one allocation of that size (the
+/// rest from `gpa`). Free with `deinitTables(gpa)` and `pixels.free(image.pixels)`.
+pub fn loadInto(gpa: Allocator, pixels: Allocator, io: std.Io, src: ByteSource, diag: ?*Diagnostic) Error!SensorImage {
     const m = Metadata.read(src, diag) catch |err| switch (err) {
         error.NotTiff => return error.Unsupported,
         error.InvalidIfd => return error.InvalidData,
     };
-    return fromMetadata(gpa, io, m, diag);
+    return fromMetadataInto(gpa, pixels, io, m, diag);
 }
 
 /// `load`, for a file whose metadata is already read.
 pub fn fromMetadata(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    return fromMetadataInto(gpa, gpa, io, m, diag);
+}
+
+/// `loadInto`, for a file whose metadata is already read.
+pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     var image = if (m.ifd0.find(T.dng_version) != null)
-        try fromDng(gpa, io, m, diag)
+        try fromDng(gpa, pixels, io, m, diag)
     else if (m.tiff.kind == .orf)
-        try fromOrf(gpa, m, diag)
+        try fromOrf(gpa, pixels, m, diag)
     else
         return fail(error.Unsupported, diag, "format not read yet");
-    errdefer image.deinit(gpa);
+    errdefer discard(&image, gpa, pixels);
     try image.validate(diag);
     return image;
 }
 
-fn fromOrf(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+fn discard(image: *SensorImage, gpa: Allocator, pixels: Allocator) void {
+    pixels.free(image.pixels);
+    image.deinitTables(gpa);
+}
+
+fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     const note = m.olympus_note orelse return fail(error.Unsupported, diag, "orf without an olympus maker note");
     const s = note.summary();
     const cfa = m.exif.cfa_pattern orelse return fail(error.Unsupported, diag, "orf without a colour filter pattern");
@@ -66,8 +82,8 @@ fn fromOrf(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
         return error.InvalidData;
     };
 
-    var image = try orf.decode(gpa, m, diag);
-    errdefer image.deinit(gpa);
+    var image = try orf.decode(pixels, m, diag);
+    errdefer discard(&image, gpa, pixels);
     image.cfa = cfa;
     // The camera lists the levels by colour (R, G on red rows, G on blue rows, B); the image
     // by pattern position.
@@ -98,7 +114,7 @@ fn fromOrf(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     return image;
 }
 
-fn fromDng(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+fn fromDng(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     const r = try dng.open(m.tiff, diag);
     const a = r.active;
     for (0..r.samples) |c| {
@@ -110,8 +126,8 @@ fn fromDng(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!Se
         };
     }
 
-    var image = try dng.decode(gpa, io, r, diag);
-    errdefer image.deinit(gpa);
+    var image = try dng.decodeInto(gpa, pixels, io, r, diag);
+    errdefer discard(&image, gpa, pixels);
     image.cfa = r.cfa;
     for (&image.white, r.white) |*w, v| w.* = @floatCast(v);
     image.active_area = .{ .x = a.left, .y = a.top, .width = a.right - a.left, .height = a.bottom - a.top };

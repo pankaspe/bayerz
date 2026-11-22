@@ -16,6 +16,8 @@ pub const helper = @import("helper.zig");
 pub const sandbox = @import("sandbox.zig");
 /// Bayerz's side: asking, and checking the answers.
 pub const Isolation = @import("Isolation.zig");
+/// Warm helper processes, timeouts, crash recovery.
+pub const Pool = @import("Pool.zig");
 
 test {
     std.testing.refAllDecls(@This());

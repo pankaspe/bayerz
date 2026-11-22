@@ -81,6 +81,7 @@ re-measured three times. Baseline saved at 0.1.7.
 | 0.1.4 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 285.3 s (`safe`), all 1024 ORF/ORI decoded, identical to LibRaw |
 | 0.1.5 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 287.0 s (`safe`), 1024 ORF/ORI + 6 DNG decoded, all identical to LibRaw |
 | 0.1.6 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 315.1 s (`safe`, partly cold cache), all 1030 through `raw.load`: every ORF/ORI with pattern, levels, image area, white balance; all 1030 with a colour calibration (1024 from the camera database, 6 from the DNG). Load (decode + values) median 159.1 ms (`safe`) |
+| 0.2.3 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 559.3 s (`safe`); second decode of all 1030 files through `isolate.Pool` (sandboxed process): identical, helper exited 0. Load median 160.0 ms in memory, **157.1 ms through the sandboxed helper from the file** |
 | 0.2.2 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 621.4 s (`safe`, 31 MiB/s, read-bound); the second decode of all 1030 files through the sandboxed helper process (landlock + seccomp): identical, helper exited 0. Load median 159.3 ms in memory, 217.7 ms through the sandboxed helper |
 | 0.2.1 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 604.6 s (`safe`, 32 MiB/s: cold cache, read-bound); every one of the 1030 decoded files decoded again through a helper on a socket pair: header and samples identical. Load median 157.6 ms in memory, 213.0 ms through the helper from the file |
 | 0.2.0 | 1063 (12 extensions) | 1057 | 9377 | 0 | 0 | 321.5 s (`safe`), after the Phase 1 review fixes: same results as 0.1.8 |
@@ -175,6 +176,27 @@ pays for fresh pages; transparent huge pages for shmem are off on this machine
 (`shmem_enabled = never`). Decoding straight into the memfd would save the copy and the
 helper's own buffer (≈ 28 ms), not the page cost. The 0.2.3 target (< 2 %) needs payload
 memory reused across requests: a design decision for 0.2.3.
+
+#### Helper pool (0.2.3)
+
+The isolated path as Bayerz runs it: `isolate.Pool` with one warm, sandboxed
+`bayerz-decode` process (built `fast`, parsers `safe`, like the in-process case), the same
+20 MP ORF in a memory file. `zig build bench`.
+
+| Case | 0.2.3 | |
+|---|---|---|
+| `raw.load_om1_20mp_file` (in process) | 167.7 ms | |
+| `isolate.pool_om1_20mp` (through the pool) | **166.2 ms** | **−0.9 %**: the target was < +2 % |
+| same, gate run (quiet machine) | 165.4 ms vs 169.4 ms | −2.4 % |
+
+How: the samples are decoded straight into the payload's memory file, and the next file's
+pages are populated by a helper thread ahead of the request. Split, real process, same
+build (scratch measurement): in process 152.7 ms load + 5.2 ms free; through the helper
+148.5 ms request + 8.4 ms release (unmapping shared pages costs more than freeing private
+ones, the decode itself finds its pages ready).
+
+The helper-thread case of 0.2.1/0.2.2 (189.8 ms with these changes) understated the gain: a
+thread shares the address space, so the two sides contend on its memory map locks.
 
 #### Runtime safety in release builds (0.2.2)
 

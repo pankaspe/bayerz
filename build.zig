@@ -58,6 +58,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .imports = &.{
             .{ .name = "bz_core", .module = core },
             .{ .name = "bz_raw", .module = raw },
+            .{ .name = "bz_isolate", .module = isolate },
             .{ .name = "bz_codec", .module = codec },
         },
     });
@@ -117,8 +118,19 @@ pub fn build(b: *std.Build) void {
     }
 
     // The helper as a real process: its tests get the path of the binary just built.
+    const fake_helper = b.addExecutable(.{
+        .name = "fake-helper",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/fake_helper.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = false,
+            .imports = &.{.{ .name = "bz_isolate", .module = mods.isolate }},
+        }),
+    });
     const helper_options = b.addOptions();
     helper_options.addOptionPath("helper", decode.getEmittedBin());
+    helper_options.addOptionPath("fake_helper", fake_helper.getEmittedBin());
     const helper_test = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("tests/helper_process_test.zig"),
         .target = target,
@@ -227,11 +239,15 @@ pub fn build(b: *std.Build) void {
         .{ .exe = bayerz, .args = &.{"dump"}, .fixture = .om1, .output = "none.pgm", .exit_code = 4, .stderr_match = "not supported yet" },
         .{ .exe = decode, .args = &.{"--version"} },
     };
+    // Both executables in one directory, as installed: `bayerz` finds `bayerz-decode` there.
+    const side_by_side = b.addWriteFiles();
+    _ = side_by_side.addCopyFile(bayerz.getEmittedBin(), "bayerz");
+    _ = side_by_side.addCopyFile(decode.getEmittedBin(), "bayerz-decode");
     for (memcheck_cases) |case| {
         const run = std.Build.Step.Run.create(b, b.fmt("memcheck {s} {s}", .{ case.exe.name, std.mem.join(b.allocator, " ", case.args) catch @panic("OOM") }));
         run.addFileArg(valgrind);
         run.addArgs(&.{ "--quiet", "--leak-check=full", "--show-leak-kinds=all", "--errors-for-leak-kinds=all", "--error-exitcode=99" });
-        run.addArtifactArg(case.exe);
+        run.addFileArg(side_by_side.getDirectory().path(b, case.exe.name));
         run.addArgs(case.args);
         switch (case.fixture) {
             .none => {},
@@ -269,6 +285,22 @@ pub fn build(b: *std.Build) void {
 
     // bench: always optimised; baselines per machine in bench/baselines/.
     const fast_mods = engineModules(b, target, .fast);
+    // The helper as Bayerz ships it, for the pool case.
+    const bench_helper = b.addExecutable(.{
+        .name = "bayerz-decode",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/decode_main.zig"),
+            .target = target,
+            .optimize = .fast,
+            .link_libc = false,
+            .imports = &.{
+                .{ .name = "bz_core", .module = fast_mods.core },
+                .{ .name = "bz_isolate", .module = fast_mods.isolate },
+            },
+        }),
+    });
+    const bench_options = b.addOptions();
+    bench_options.addOptionPath("helper", bench_helper.getEmittedBin());
     const bench_exe = b.addExecutable(.{
         .name = "bench",
         .root_module = b.createModule(.{
@@ -280,6 +312,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "bz_core", .module = fast_mods.core },
                 .{ .name = "bz_raw", .module = fast_mods.raw },
                 .{ .name = "bz_isolate", .module = fast_mods.isolate },
+                .{ .name = "bench_options", .module = bench_options.createModule() },
             },
         }),
     });

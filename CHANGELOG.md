@@ -6,6 +6,40 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-22
+
+### Added
+- `isolate.Pool`: warm `bayerz-decode --serve` helpers, started when first needed up to a
+  size, shared by threads. A request has a timeout (default 60 s); a helper that times out is
+  killed, one that dies (`HelperCrashed`, with "killed by its sandbox" when seccomp did) or
+  breaks the protocol is reaped and replaced on the next request; the failure is that
+  request's only. `Pool.stop` reports whether every helper exited cleanly (no leak).
+- `bayerz dump` decodes sensor data through the pool: `bayerz-decode` is looked for next to
+  `bayerz`. A file that kills the decoder is reported as invalid input ("the decoder died
+  reading it"), never a crash of `bayerz`.
+- `raw.loadInto` / `fromMetadataInto` / `dng.decodeInto`: the samples from their own
+  allocator; `SensorImage.deinitTables`.
+- `Channel.receiveWithin` (timeout), `Isolation.timeout_ms`, `Isolation.Report` (the reason
+  of a failure, its text owned by the caller: safe with several threads).
+- Tests: the pool keeps one warm helper, six threads share three helpers, and a fake helper
+  that crashes (killed by its sandbox), hangs or answers garbage costs that request only,
+  the next file decoding on a new helper; a helper that cannot start is reported.
+
+### Changed
+- The helper decodes the samples straight into the payload's memory file (no copy, no
+  buffer of its own) and prepares the next file as soon as it replies, a thread populating
+  its pages while it waits or decodes. A 20 MP ORF through the pool: 166.2 ms, against
+  167.7 ms in process (was +27 % at 0.2.1).
+- `Isolation` errors: `HelperGone` (channel closed) and `TimedOut` apart from `HelperFailed`.
+- The corpus gate decodes through the pool; memcheck runs the executables side by side, as
+  installed, so `bayerz dump` finds its helper.
+- Benchmark `isolate.helper_om1_20mp` (a helper thread, which shares the address space and
+  so its locks) replaced by `isolate.pool_om1_20mp` (the real, sandboxed process).
+
+### Fixed
+- `Isolation` kept the last reason text in the instance: two threads sharing it could see
+  each other's; it now lives in the caller's `Report`.
+
 ## [0.2.2] - 2026-11-22
 
 ### Added

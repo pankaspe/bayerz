@@ -5,6 +5,7 @@ const std = @import("std");
 const core = @import("bz_core");
 const raw = @import("bz_raw");
 const codec = @import("bz_codec");
+const isolate = @import("bz_isolate");
 const cli = @import("../root.zig");
 const Writer = std.Io.Writer;
 
@@ -50,6 +51,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     };
     defer handle.close(ctx.io);
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, "dump: OUT is FILE itself", .{});
+    if (!preview) return dumpSensor(ctx, handle, file, out);
+
     var paged = raw.PagedFile.init(ctx.gpa, ctx.io, handle) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.FileTooLarge => return ctx.fail(.unsupported, "{s}: larger than {d} MiB", .{ file, core.limits.max_file_size >> 20 }),
@@ -59,26 +62,35 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     const src = paged.source();
 
     var diag: core.Diagnostic = .{ .reason = "" };
-    if (preview) {
-        const m = raw.Metadata.read(src, &diag) catch |err| return readFailure(ctx, &paged, file, err, diag);
-        const found = largestPreview(m, &paged) catch return ctx.fail(.failure, "{s}: read error", .{file});
-        const p = found orelse return ctx.fail(.unsupported, "{s}: no embedded JPEG preview", .{file});
-        const bytes = src.slice(p.offset, p.length) catch return ctx.fail(.failure, "{s}: read error", .{file});
-        if (try writeOut(ctx, out, .{ .bytes = bytes })) |code| return code;
-        return report(ctx, out, .{ .kind = "preview", .format = "JPEG", .width = p.width, .height = p.height, .bytes = p.length });
-    }
+    const m = raw.Metadata.read(src, &diag) catch |err| return readFailure(ctx, &paged, file, err, diag);
+    const found = largestPreview(m, &paged) catch return ctx.fail(.failure, "{s}: read error", .{file});
+    const p = found orelse return ctx.fail(.unsupported, "{s}: no embedded JPEG preview", .{file});
+    const bytes = src.slice(p.offset, p.length) catch return ctx.fail(.failure, "{s}: read error", .{file});
+    if (try writeOut(ctx, out, .{ .bytes = bytes })) |code| return code;
+    return report(ctx, out, .{ .kind = "preview", .format = "JPEG", .width = p.width, .height = p.height, .bytes = p.length });
+}
 
-    var image = raw.load(ctx.gpa, ctx.io, src, &diag) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.Canceled => return ctx.fail(.failure, "{s}: canceled", .{file}),
-        else => |e| return readFailure(ctx, &paged, file, e, diag),
-    };
-    defer image.deinit(ctx.gpa);
+/// The sensor's samples, decoded by a sandboxed helper (or in process, where configured).
+fn dumpSensor(ctx: *const cli.Context, handle: std.Io.File, file: []const u8, out: []const u8) cli.Error!cli.ExitCode {
+    var why: isolate.Pool.Report = .{};
+    var decoded = switch (ctx.decoder) {
+        .in_process => blk: {
+            var iso: isolate.Isolation = .init(.in_process);
+            break :blk iso.decode(ctx.gpa, ctx.io, handle, &why);
+        },
+        .helper => |path| blk: {
+            var pool: isolate.Pool = try .init(ctx.gpa, ctx.io, .{ .argv = &.{ path, "--serve" }, .size = 1 });
+            defer pool.deinit();
+            break :blk pool.decode(ctx.gpa, handle, &why);
+        },
+    } catch |err| return decodeFailure(ctx, file, err, why.diagnostic);
+    defer decoded.deinit(ctx.gpa);
+    const image = &decoded.image;
     if (image.channels != 1 and image.channels != 3) {
         return ctx.fail(.unsupported, "{s}: {d} values per site; dump writes 1 or 3", .{ file, image.channels });
     }
     const maxval = codec.pnm.maxvalFor(std.mem.max(u16, image.pixels));
-    if (try writeOut(ctx, out, .{ .image = .{ .image = &image, .maxval = maxval } })) |code| return code;
+    if (try writeOut(ctx, out, .{ .image = .{ .image = image, .maxval = maxval } })) |code| return code;
     return report(ctx, out, .{
         .kind = "sensor",
         .format = if (image.channels == 1) "PGM" else "PPM",
@@ -87,6 +99,21 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         .channels = image.channels,
         .maxval = maxval,
     });
+}
+
+/// Why a file could not be decoded: what the reader said, or what happened to the helper.
+fn decodeFailure(ctx: *const cli.Context, file: []const u8, err: isolate.Pool.Error, d: core.Diagnostic) cli.Error!cli.ExitCode {
+    return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.Unsupported => ctx.fail(.unsupported, "{s}: not supported yet: {f}", .{ file, d }),
+        error.FileTooLarge => ctx.fail(.unsupported, "{s}: larger than {d} MiB", .{ file, core.limits.max_file_size >> 20 }),
+        error.InvalidData => ctx.fail(.invalid_input, "{s}: damaged: {f}", .{ file, d }),
+        error.ReadFailed => ctx.fail(.failure, "{s}: read error", .{file}),
+        // The file made the decoder die: damaged, or built to attack it.
+        error.HelperCrashed => ctx.fail(.invalid_input, "{s}: the decoder died reading it ({s})", .{ file, d.reason }),
+        error.TimedOut => ctx.fail(.failure, "{s}: the decoder took too long", .{file}),
+        error.HelperUnavailable, error.HelperGone, error.HelperFailed => ctx.fail(.failure, "{s}: decoder failure: {s}", .{ file, d.reason }),
+    };
 }
 
 /// The largest embedded JPEG. A read failure while looking is an error: the candidate it hid

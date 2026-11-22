@@ -7,9 +7,10 @@ const Allocator = std.mem.Allocator;
 const core = @import("bz_core");
 const raw = @import("bz_raw");
 const isolate = @import("bz_isolate");
+const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Helper };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -394,42 +395,31 @@ pub const Om1LoadFile = struct {
     }
 };
 
-/// The same load through a helper on a socket pair (a thread here; a process in Bayerz):
-/// request, decode, payload copied into sealed shared memory, reply checked, payload mapped.
-/// Minus `raw.load_om1_20mp_file`, the cost of the protocol.
-pub const Om1Helper = struct {
-    pub const name = "isolate.helper_om1_20mp";
+/// The same load through `isolate.Pool`: a warm, sandboxed `bayerz-decode` process (built
+/// `fast` like this benchmark): request, decode straight into a prepared memory file, reply
+/// checked, payload mapped, then released. Against `raw.load_om1_20mp_file`: the cost of
+/// isolation.
+pub const Om1Pool = struct {
+    pub const name = "isolate.pool_om1_20mp";
     orf: Om1File,
-    io: std.Io,
     gpa: Allocator,
-    ends: [2]isolate.Channel,
-    thread: std.Thread,
-    iso: isolate.Isolation,
+    pool: isolate.Pool,
 
-    pub fn init(gpa: Allocator, io: std.Io) !Om1Helper {
+    pub fn init(gpa: Allocator, io: std.Io) !Om1Pool {
         var orf: Om1File = try .init(gpa);
         errdefer orf.deinit();
-        const ends = try isolate.Channel.pair();
-        errdefer for (ends) |e| e.close();
-        const thread = try std.Thread.spawn(.{}, serve, .{ gpa, io, ends[1] });
-        return .{ .orf = orf, .io = io, .gpa = gpa, .ends = ends, .thread = thread, .iso = .init(.{ .helper = ends[0] }) };
+        return .{ .orf = orf, .gpa = gpa, .pool = try .init(gpa, io, .{ .argv = &.{ bench_options.helper, "--serve" }, .size = 1 }) };
     }
 
-    fn serve(gpa: Allocator, io: std.Io, channel: isolate.Channel) void {
-        isolate.helper.serve(gpa, io, channel) catch unreachable;
-    }
-
-    pub fn run(c: *Om1Helper) void {
-        var d = c.iso.decode(c.gpa, c.io, c.orf.file, null) catch unreachable;
+    pub fn run(c: *Om1Pool) void {
+        var d = c.pool.decode(c.gpa, c.orf.file, null) catch unreachable;
         std.mem.doNotOptimizeAway(d.image.pixels.ptr);
         d.deinit(c.gpa);
     }
 
-    pub fn deinit(c: *Om1Helper, gpa: Allocator) void {
+    pub fn deinit(c: *Om1Pool, gpa: Allocator) void {
         _ = gpa;
-        c.ends[0].close();
-        c.thread.join();
-        c.ends[1].close();
+        c.pool.deinit();
         c.orf.deinit();
     }
 };

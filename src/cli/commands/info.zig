@@ -833,7 +833,7 @@ test "info: out of memory at any point is reported, nothing leaks" {
         defer out.deinit();
         var err: std.Io.Writer.Allocating = .init(testing.allocator);
         defer err.deinit();
-        const code = try cli.run(failing.allocator(), testing.io, &.{ "info", f.path }, &out.writer, &err.writer);
+        const code = try cli.run(failing.allocator(), testing.io, .in_process, &.{ "info", f.path }, &out.writer, &err.writer);
         if (!failing.has_induced_failure) {
             try testing.expectEqual(.ok, code);
             break;

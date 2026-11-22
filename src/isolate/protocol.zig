@@ -206,8 +206,15 @@ pub fn Message(comptime magic: *const [4]u8, comptime Body: type) type {
 /// Writes `s`'s arrays into `payload`, which is `Header.of(s).layout().?.size` bytes.
 pub fn writePayload(s: SensorImage, payload: []u8) void {
     const l = Header.of(s).layout().?;
-    std.debug.assert(payload.len == l.size);
     @memcpy(payload[0 .. l.samples * 2], std.mem.sliceAsBytes(s.pixels));
+    writeTables(s, payload);
+}
+
+/// `writePayload` for a payload that already holds the samples (decoded into it): writes the
+/// rest, never reading `s.pixels`.
+pub fn writeTables(s: SensorImage, payload: []u8) void {
+    const l = Header.of(s).layout().?;
+    std.debug.assert(payload.len == l.size);
     @memset(payload[l.samples * 2 .. l.levels], 0);
     @memcpy(payload[l.levels..l.delta_h], std.mem.sliceAsBytes(s.black.levels));
     @memcpy(payload[l.delta_h..l.delta_v], std.mem.sliceAsBytes(s.black.delta_h));

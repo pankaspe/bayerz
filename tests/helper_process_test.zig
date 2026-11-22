@@ -1,7 +1,8 @@
 //! `bayerz-decode` as a real process. `--serve`: files decoded through it, in its sandbox,
 //! arrive as `raw.load` reads them, its payloads cross the process boundary in sealed shared
 //! memory, and it exits cleanly (no leak: exit code 0, not 70) when its channel closes.
-//! `--check`: every forbidden action kills it.
+//! `--check`: every forbidden action kills it. `isolate.Pool`: warm helpers shared by threads,
+//! and a helper that crashes, hangs or talks nonsense costs its request only.
 
 const std = @import("std");
 const testing = std.testing;
@@ -83,9 +84,9 @@ test "decoding through bayerz-decode --serve" {
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "bad", .data = orf[0 .. orf.len - 100] });
     const bad = try tmp.dir.openFile(testing.io, "bad", .{});
     defer bad.close(testing.io);
-    var diag: @import("bz_core").Diagnostic = .{ .reason = "" };
-    try testing.expectError(error.InvalidData, iso.decode(gpa, testing.io, bad, &diag));
-    try testing.expect(diag.reason.len != 0);
+    var report: isolate.Isolation.Report = .{};
+    try testing.expectError(error.InvalidData, iso.decode(gpa, testing.io, bad, &report));
+    try testing.expect(report.diagnostic.reason.len != 0);
 
     stopped = true;
     try h.stop();
@@ -123,5 +124,134 @@ test "each layer holds alone, and what the helper does is allowed" {
             std.debug.print("check {s}: {f}\n", .{ name, term });
             return err;
         };
+    }
+}
+
+/// A file in a temporary directory, open for reading.
+const TmpFile = struct {
+    tmp: testing.TmpDir,
+    file: std.Io.File,
+
+    fn init(f: *TmpFile, bytes: []const u8) !void {
+        f.tmp = testing.tmpDir(.{});
+        errdefer f.tmp.cleanup();
+        try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "f", .data = bytes });
+        f.file = try f.tmp.dir.openFile(testing.io, "f", .{});
+    }
+
+    fn deinit(f: *TmpFile) void {
+        f.file.close(testing.io);
+        f.tmp.cleanup();
+    }
+};
+
+fn smallOrf(gpa: std.mem.Allocator, seed: u64) ![]u8 {
+    const px = try raw.testing.sensorPattern(gpa, 64, 48, seed);
+    defer gpa.free(px);
+    return raw.testing.compressedOrf(gpa, px, 64, 48);
+}
+
+fn expectDecodes(pool: *isolate.Pool, file: std.Io.File, want: []const u16) !void {
+    var d = try pool.decode(testing.allocator, file, null);
+    defer d.deinit(testing.allocator);
+    try testing.expectEqualSlices(u16, want, d.image.pixels);
+}
+
+test "a pool keeps its helper warm" {
+    const gpa = testing.allocator;
+    var pool: isolate.Pool = try .init(gpa, testing.io, .{ .argv = &.{ options.helper, "--serve" }, .size = 2 });
+    defer pool.deinit();
+    const orf = try smallOrf(gpa, 1);
+    defer gpa.free(orf);
+    var want = try raw.load(gpa, testing.io, .init(orf), null);
+    defer want.deinit(gpa);
+    var f: TmpFile = undefined;
+    try f.init(orf);
+    defer f.deinit();
+
+    try expectDecodes(&pool, f.file, want.pixels);
+    const first = pool.slots[0].child.id;
+    for (0..5) |_| try expectDecodes(&pool, f.file, want.pixels);
+    // One request at a time: the same process answered them all.
+    try testing.expectEqual(first, pool.slots[0].child.id);
+    try testing.expectEqual(.empty, pool.slots[1].state);
+}
+
+const Shared = struct {
+    pool: *isolate.Pool,
+    file: std.Io.File,
+    want: []const u16,
+    failures: std.atomic.Value(u32) = .init(0),
+
+    fn run(s: *Shared) void {
+        for (0..4) |_| expectDecodes(s.pool, s.file, s.want) catch {
+            _ = s.failures.fetchAdd(1, .monotonic);
+        };
+    }
+};
+
+test "threads share a pool: every file decoded right, at most size helpers" {
+    const gpa = testing.allocator;
+    var pool: isolate.Pool = try .init(gpa, testing.io, .{ .argv = &.{ options.helper, "--serve" }, .size = 3 });
+    defer pool.deinit();
+    const orf = try smallOrf(gpa, 2);
+    defer gpa.free(orf);
+    var want = try raw.load(gpa, testing.io, .init(orf), null);
+    defer want.deinit(gpa);
+    var f: TmpFile = undefined;
+    try f.init(orf);
+    defer f.deinit();
+
+    var shared: Shared = .{ .pool = &pool, .file = f.file, .want = want.pixels };
+    var threads: [6]std.Thread = undefined;
+    for (&threads) |*t| t.* = try std.Thread.spawn(.{}, Shared.run, .{&shared});
+    for (threads) |t| t.join();
+    try testing.expectEqual(@as(u32, 0), shared.failures.load(.monotonic));
+    for (pool.slots) |slot| try testing.expect(slot.state != .busy);
+}
+
+test "a helper that crashes, hangs or talks nonsense costs its request only" {
+    const gpa = testing.allocator;
+    var pool: isolate.Pool = try .init(gpa, testing.io, .{ .argv = &.{options.fake_helper}, .size = 1, .timeout_ms = 300 });
+    defer pool.deinit();
+    const orf = try smallOrf(gpa, 3);
+    defer gpa.free(orf);
+    var want = try raw.load(gpa, testing.io, .init(orf), null);
+    defer want.deinit(gpa);
+    var good: TmpFile = undefined;
+    try good.init(orf);
+    defer good.deinit();
+
+    const cases = [_]struct { head: []const u8, err: isolate.Pool.Error, reason: []const u8 }{
+        .{ .head = "CRASH", .err = error.HelperCrashed, .reason = "helper killed by its sandbox (a forbidden system call)" },
+        .{ .head = "HANG!", .err = error.TimedOut, .reason = "helper did not answer in time" },
+        .{ .head = "GARBG", .err = error.HelperFailed, .reason = "helper sent a malformed reply" },
+    };
+    try expectDecodes(&pool, good.file, want.pixels);
+    for (cases) |c| {
+        const before = pool.slots[0].child.id;
+        var bad: TmpFile = undefined;
+        try bad.init(c.head);
+        defer bad.deinit();
+        var report: isolate.Pool.Report = .{};
+        try testing.expectError(c.err, pool.decode(gpa, bad.file, &report));
+        try testing.expectEqualStrings(c.reason, report.diagnostic.reason);
+        try testing.expectEqual(.empty, pool.slots[0].state);
+        // The next file gets a new helper, and decodes.
+        try expectDecodes(&pool, good.file, want.pixels);
+        try testing.expect(pool.slots[0].child.id != before);
+    }
+}
+
+test "a helper that cannot start is reported, and the pool stays usable" {
+    var pool: isolate.Pool = try .init(testing.allocator, testing.io, .{ .argv = &.{"/nonexistent/bayerz-decode"}, .size = 1 });
+    defer pool.deinit();
+    var f: TmpFile = undefined;
+    try f.init("x");
+    defer f.deinit();
+    for (0..2) |_| {
+        var report: isolate.Pool.Report = .{};
+        try testing.expectError(error.HelperUnavailable, pool.decode(testing.allocator, f.file, &report));
+        try testing.expectEqualStrings("cannot start the helper", report.diagnostic.reason);
     }
 }
