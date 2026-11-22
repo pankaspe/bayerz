@@ -8,3 +8,6 @@ zig-out/
 # Local working notes for Claude, kept only on the author's machine.
 CLAUDE.md
 tools/references/
+
+# Helper scripts for the charts and the logo, kept only on the author's machine.
+tools/*.py

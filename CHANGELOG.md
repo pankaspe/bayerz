@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+### Changed
+- The Python scripts that draw the README's charts and the logo (`tools/make_charts.py`,
+  `tools/make_logo.py`) are no longer tracked: they stay on the author's machine. The SVGs they
+  produce, `assets/chart-*.svg` and `assets/logo.svg`, are in the repository.
+
 ### Added
 - The first mark of the project, `assets/logo.svg` (drawn by `tools/make_logo.py`, paths only, no
   font): a B in a rounded square in orange outline, open at the top right, with a small z
