@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="212" viewBox="0 0 800 212" role="img" aria-label="A 20 MP RAW, developed to a JPEG" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>A 20 MP RAW, developed to a JPEG</title>
+<text x="24" y="38" font-size="20" font-weight="700" fill="#f0f6fc">A 20 MP RAW, developed to a JPEG</text>
+<text x="24" y="66" font-size="13" fill="#9198a1">Whole process, cold start, same OM-1 file. Shorter is faster.</text>
+<text x="24" y="100" font-size="14" fill="#f0f6fc">Bayerz 0.3.7</text>
+<rect x="292" y="84" width="380" height="22" rx="4" fill="#21262d"/>
+<rect x="292" y="84" width="82.8" height="22" rx="4" fill="#F7A41D"/>
+<text x="684" y="100" font-size="14" font-weight="700" fill="#f0f6fc">0.78 s</text>
+<text x="24" y="134" font-size="14" fill="#f0f6fc">darktable-cli 5.6 (defaults)</text>
+<rect x="292" y="118" width="380" height="22" rx="4" fill="#21262d"/>
+<rect x="292" y="118" width="380.0" height="22" rx="4" fill="#6e7681"/>
+<text x="684" y="134" font-size="14" font-weight="400" fill="#f0f6fc">3.6 s</text>
+<text x="24" y="174" font-size="12" fill="#9198a1">Not the same pipeline: darktable has more modules and its own look, and writes the whole</text>
+<text x="24" y="192" font-size="12" fill="#9198a1">sensor area. Bayerz is CPU only here. Ryzen 7 5700G, 16 threads.</text>
+</svg>

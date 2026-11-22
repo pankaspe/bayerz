@@ -1,8 +1,6 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg">
-    <img alt="Bayerz" src="assets/wordmark-light.svg" width="222">
-  </picture>
+  <img alt="Bayerz" src="assets/wordmark-light.svg#gh-light-mode-only" width="222">
+  <img alt="Bayerz" src="assets/wordmark-dark.svg#gh-dark-mode-only" width="222">
 </h1>
 
 <p align="center">
@@ -19,7 +17,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.3.7` (Phase 3 complete: `bayerz render` develops a RAW to PNG, TIFF or JPEG on the CPU). Next: the GPU backend (Phase 4).**
+> **Status: pre-alpha. Latest release: `v0.3.7` (Phase 3 complete: `bayerz render` develops a RAW to PNG, TIFF or JPEG on the CPU). Next: image orientation (`0.3.8`), then the GPU backend (Phase 4).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -56,6 +54,31 @@ a **z** for **Zig**.
 Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.7`
 (release build; RAW parsers keep their safety checks).
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
+
+**What this means if you edit photos.** Opening and exporting is where a RAW developer makes
+you wait. Today Bayerz develops a 20 MP file to a finished JPEG in under a second on the CPU
+alone, before any GPU work, and it reads RAW data several times faster than the library most
+tools use. The same input always gives the same output, byte for byte, whatever the number of
+cores. What it cannot do yet (edits, a window, most cameras) is listed further down, plainly.
+
+<p align="center">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.78 s, darktable-cli 3.6 s" src="assets/chart-render-light.svg#gh-light-mode-only" width="720">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.78 s, darktable-cli 3.6 s" src="assets/chart-render-dark.svg#gh-dark-mode-only" width="720">
+</p>
+<p align="center">
+  <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode-light.svg#gh-light-mode-only" width="720">
+  <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode-dark.svg#gh-dark-mode-only" width="720">
+</p>
+<p align="center">
+  <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export-light.svg#gh-light-mode-only" width="720">
+  <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export-dark.svg#gh-dark-mode-only" width="720">
+</p>
+<p align="center">
+  <img alt="Where 20 MP spends its time, stage by stage" src="assets/chart-stages-light.svg#gh-light-mode-only" width="720">
+  <img alt="Where 20 MP spends its time, stage by stage" src="assets/chart-stages-dark.svg#gh-dark-mode-only" width="720">
+</p>
+
+The full table, for the numbers behind the charts and the rest:
 
 | | Bayerz today |
 |---|---|
@@ -182,7 +205,7 @@ $ bayerz render _8310007.ORF -o photo.tif --ev 0.7
 photo.tif: tiff, 5184 × 3888, 16-bit, 88769260 bytes
 ```
 
-It is the CPU reference chain: no edits yet, no orientation, no lens correction, and files
+It is the CPU reference chain: no edits yet, no orientation (`0.3.8`), no lens correction, and files
 the camera database knows no matrix for are refused (exit code 4) with the reason.
 
 🔜 Coming: `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
@@ -199,7 +222,7 @@ the camera database knows no matrix for are refused (exit code 4) with the reaso
   darker (L* -3.5). Clipped lights still turn pink: highlight reconstruction (`0.7.1`).
 - The output is the same bytes in debug, safe and fast builds (golden tests), and all 1029
   Bayer files of the corpus that have a colour matrix develop to values in range.
-- Not yet: image orientation (the OM-1 test shot comes out sideways), edits, GPU.
+- Not yet: image orientation (the OM-1 test shot comes out sideways: `0.3.8`), edits, GPU.
 
 ### 0.3.6
 

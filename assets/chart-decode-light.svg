@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="422" viewBox="0 0 800 422" role="img" aria-label="Reading the RAW data" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Reading the RAW data</title>
+<text x="24" y="38" font-size="20" font-weight="700" fill="#1f2328">Reading the RAW data</text>
+<text x="24" y="66" font-size="13" fill="#656d76">Same files, same machine, pixel-identical to LibRaw. Shorter is faster.</text>
+<text x="24" y="96" font-size="14" font-weight="600" fill="#1f2328">OM-1 ORF, 20 MP, Olympus compressed (one core)</text>
+<text x="24" y="124" font-size="14" fill="#1f2328">Bayerz</text>
+<rect x="292" y="108" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="108" width="152.0" height="22" rx="4" fill="#F7A41D"/>
+<text x="684" y="124" font-size="14" font-weight="700" fill="#1f2328">148 ms</text>
+<text x="24" y="158" font-size="14" fill="#1f2328">LibRaw 0.22</text>
+<rect x="292" y="142" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="142" width="380.0" height="22" rx="4" fill="#9aa4af"/>
+<text x="684" y="158" font-size="14" font-weight="400" fill="#1f2328">370 ms</text>
+<text x="24" y="198" font-size="14" font-weight="600" fill="#1f2328">The same shot as an Adobe DNG, tiled (one core)</text>
+<text x="24" y="226" font-size="14" fill="#1f2328">Bayerz</text>
+<rect x="292" y="210" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="210" width="14.8" height="22" rx="4" fill="#F7A41D"/>
+<text x="684" y="226" font-size="14" font-weight="700" fill="#1f2328">16.9 ms</text>
+<text x="24" y="260" font-size="14" fill="#1f2328">LibRaw 0.22</text>
+<rect x="292" y="244" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="244" width="380.0" height="22" rx="4" fill="#9aa4af"/>
+<text x="684" y="260" font-size="14" font-weight="400" fill="#1f2328">435 ms</text>
+<text x="24" y="300" font-size="14" font-weight="600" fill="#1f2328">Metadata of a 17 MB ORF, whole process</text>
+<text x="24" y="328" font-size="14" fill="#1f2328">bayerz info</text>
+<rect x="292" y="312" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="312" width="84.9" height="22" rx="4" fill="#F7A41D"/>
+<text x="684" y="328" font-size="14" font-weight="700" fill="#1f2328">2.1 ms</text>
+<text x="24" y="362" font-size="14" fill="#1f2328">exiv2</text>
+<rect x="292" y="346" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="346" width="380.0" height="22" rx="4" fill="#9aa4af"/>
+<text x="684" y="362" font-size="14" font-weight="400" fill="#1f2328">9.4 ms</text>
+<text x="24" y="402" font-size="12" fill="#656d76">Bars compare the two rows of each group. DNG from 4 makers: 2.8x to 18x faster than LibRaw.</text>
+</svg>

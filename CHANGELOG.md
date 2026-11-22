@@ -6,6 +6,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+### Added
+- `tools/make_charts.py`: draws the README's four charts (a RAW to a JPEG against darktable-cli,
+  reading RAW data against LibRaw and exiv2, writing a 20 MP picture, the time by stage) as SVG
+  in a light and a dark variant, from the measured numbers of `design_doc/benchmarks.md`.
+- Roadmap: 0.3.8 Orientation (the render of a rotated shot comes out sideways).
+
+### Changed
+- README: the logo and the charts switch between light and dark with GitHub's
+  `#gh-light-mode-only` / `#gh-dark-mode-only` image fragments instead of a `<picture>` element,
+  which GitHub's mobile app does not show; a paragraph on what the numbers mean for someone who
+  edits photos.
+
 ## [0.3.7] - 2026-11-22
 
 ### Added

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="280" viewBox="0 0 800 280" role="img" aria-label="Writing a 20 MP picture" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Writing a 20 MP picture</title>
+<text x="24" y="38" font-size="20" font-weight="700" fill="#1f2328">Writing a 20 MP picture</text>
+<text x="24" y="66" font-size="13" fill="#656d76">All 16 cores, into memory. The file is the same bytes on one core or sixteen.</text>
+<text x="24" y="100" font-size="14" fill="#1f2328">JPEG, quality 90</text>
+<rect x="292" y="84" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="84" width="46.6" height="22" rx="4" fill="#F7A41D"/>
+<text x="684" y="100" font-size="14" font-weight="700" fill="#1f2328">22 ms</text>
+<text x="24" y="134" font-size="14" fill="#1f2328">TIFF, 16-bit, Deflate</text>
+<rect x="292" y="118" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="118" width="174.9" height="22" rx="4" fill="#F7A41D"/>
+<text x="684" y="134" font-size="14" font-weight="700" fill="#1f2328">81 ms</text>
+<text x="24" y="168" font-size="14" fill="#1f2328">PNG, 16-bit</text>
+<rect x="292" y="152" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="152" width="231.0" height="22" rx="4" fill="#F7A41D"/>
+<text x="684" y="168" font-size="14" font-weight="700" fill="#1f2328">107 ms</text>
+<text x="24" y="202" font-size="14" fill="#1f2328">PNG, 8-bit</text>
+<rect x="292" y="186" width="380" height="22" rx="4" fill="#eaeef2"/>
+<rect x="292" y="186" width="380.0" height="22" rx="4" fill="#F7A41D"/>
+<text x="684" y="202" font-size="14" font-weight="700" fill="#1f2328">176 ms</text>
+<text x="24" y="242" font-size="12" fill="#656d76">Our own encoders. For scale: ImageMagick (libpng, one core) wrote the same 8-bit photo</text>
+<text x="24" y="260" font-size="12" fill="#656d76">in 5.2 s, whole process, to a file 2 % smaller. Decoded by libjpeg-turbo and ImageMagick.</text>
+</svg>
