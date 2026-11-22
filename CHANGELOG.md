@@ -6,6 +6,34 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-11-22
+
+### Added
+- `core.Orientation`: the eight values of the EXIF / DNG orientation tag, with the size of the
+  turned picture and where each pixel lands; tested on a 3 × 2 picture for all eight and for
+  one-to-one placement on a larger one.
+- `SensorImage.orientation`, set by the ORF and DNG loaders from the file's tag (upright when it
+  has none or a value outside 1 to 8), carried by the helper protocol (an orientation outside
+  1 to 8 in a reply is refused; the layout hash changed with the new field).
+- `bayerz render` writes the picture upright: `Raster.quantize` takes the orientation and writes
+  each sample at its turned place, a pixel column at a time for quarter turns so the writes stay
+  together; no second image in memory. The OM-1 test shot (Orientation 8) comes out 3888 × 5184
+  and its ΔE against the camera JPEG is as before (median 1.82), without `-auto-orient`.
+- Golden tests: the render of a fixed DNG with orientations 1, 3, 6 and 8, same bytes in debug,
+  safe and fast builds; the unturned one equals the 0.3.7 golden file.
+
+### Fixed
+- The intermittent `isolation_test` (descriptor count) is explained and fixed: the test's helper
+  is a thread of the test process, which closes its copies of the file and of the payload after
+  it has sent its reply, so counts taken right after a reply moved by two. The baseline is now
+  taken when the count stops changing and the final count is awaited (up to 2 s; a real leak
+  does not settle); a failure prints what each new or missing descriptor points to. 0 failures
+  in 192 runs under load, against 11 to 27 before.
+
+### Changed
+- Render time of the OM-1 file (20 MP, to JPEG): 831 ms, 45 ms of it the turn (784 ms at 0.3.7).
+
+
 ### Added
 - `tools/make_charts.py`: draws the README's three charts (a RAW to a JPEG against darktable-cli,
   reading RAW data against LibRaw and exiv2, writing a 20 MP picture) as SVG

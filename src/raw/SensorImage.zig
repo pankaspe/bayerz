@@ -26,6 +26,8 @@ active_area: Rect = .{},
 /// The image the camera meant, within the active area.
 crop: Rect = .{},
 color: Color = .{},
+/// How the camera was held: the turn that makes the picture stand upright.
+orientation: core.Orientation = .normal,
 
 /// Frees the samples and the black level tables.
 pub fn deinit(s: *SensorImage, gpa: std.mem.Allocator) void {

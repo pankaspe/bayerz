@@ -17,7 +17,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.3.7`. Next: image orientation (`0.3.8`), then the GPU backend.**
+> **Status: pre-alpha. Latest release: `v0.3.8` (Phase 3). Next: the review that closes the phase (`0.4.0`), then the GPU backend.**
 > Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; it has no edits and no
 > window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -46,8 +46,8 @@ exporting is where a RAW developer makes you wait, and the same input always giv
 byte for byte, on any number of cores.
 
 <p align="center">
-  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.78 s, darktable-cli 3.6 s" src="assets/chart-render-light.svg#gh-light-mode-only" width="720">
-  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.78 s, darktable-cli 3.6 s" src="assets/chart-render-dark.svg#gh-dark-mode-only" width="720">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.83 s, darktable-cli 3.6 s" src="assets/chart-render-light.svg#gh-light-mode-only" width="720">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.83 s, darktable-cli 3.6 s" src="assets/chart-render-dark.svg#gh-dark-mode-only" width="720">
 </p>
 <p align="center">
   <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode-light.svg#gh-light-mode-only" width="720">
@@ -100,24 +100,23 @@ photo.jpg: jpeg, 5184 × 3888, 8-bit, 1796931 bytes
 $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
 ```
 
-`render` is the CPU reference chain: no edits, no orientation (`0.3.8`), no lens correction; a file
+`render` is the CPU reference chain: no edits and no lens correction; a file
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.3.7
+## What's new in 0.3.8
 
-**The first photo.** `bayerz render` runs everything built so far: a 20 MP RAW becomes a JPEG in
-0.78 s. Against the camera's own JPEG of the shot the median ΔE 2000 is 1.8 (clipped lights still
-turn pink until highlight reconstruction, `0.7.1`), the files are the same bytes in every build, and
-all 1 029 Bayer files of the test corpus develop to values in range. Not yet: orientation (the
-OM-1 test shot comes out sideways), edits, GPU. Earlier versions: [changelog](CHANGELOG.md).
+**Upright pictures.** The camera records the sensor as it is and notes how it was held; `render` now
+reads that note (EXIF and DNG, through the sandboxed decoder like everything else) and writes the
+picture standing: the OM-1 portrait comes out 3888 × 5184 and matches the camera's own JPEG as
+before (median ΔE 2000 1.8), at a cost of about 45 ms on 20 MP. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.3.7 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.3.8 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

@@ -25,12 +25,6 @@ what to do if it shows again.
 - **If it shows again:** fuzz with `threads = 2` and a `DebugAllocator` with stack traces on;
   try making the JPEG tasks allocation-free (a size pass, or bands in a coordinator-owned pool).
 
-### `isolation_test` "through a helper on a socket" counted the wrong number of descriptors
-- **Seen:** before 0.3.x, once (8 expected, 6 found), then passed six runs in a row.
-- **Area:** `src/isolate`, test counting every open descriptor of the process.
-- **Status:** intermittent, cause not found.
-- **If it shows again:** investigate, do not rerun.
-
 ## Not bugs, but they look like it
 
 ### Benchmarks that move without a code change
@@ -57,10 +51,18 @@ what to do if it shows again.
 - Valgrind also warns "Can't handle line info entry" on the debug build; its messages go to a
   log file in the cache because a build Run step fails on any stderr.
 
-### `bayerz render` does not rotate the picture
-- The OM-1 test shot has Orientation 8 and comes out sideways. Known, not done: orientation
-  belongs to geometry (Phase 7); compare against the camera's JPEG after `-auto-orient`.
-
 ## Solved
 
-_Nothing yet._
+### `isolation_test` counted the wrong number of descriptors (seen before 0.3.x, again 0.3.8)
+- **Cause:** the helper of that test is a thread of the test process. It closes its copies of the
+  file (a deleted temporary file) and of the payload (`memfd:bayerz-payload`) after it has sent
+  the reply; the test counted descriptors right after the reply, and took its baseline the same
+  way, so counts were off by two, in either direction. Found by running 24 copies of the test
+  binary at once (it never failed alone in 60 runs) with a report of what each descriptor
+  points to.
+- **Fix (0.3.8):** a baseline taken when the count stops changing, then wait for it to come
+  back (up to 2 s). 0 failures in 192 runs under the same load.
+
+### `bayerz render` did not turn the picture (0.3.7)
+- The OM-1 test shot has Orientation 8 and came out sideways. Fixed at 0.3.8 (`core.Orientation`,
+  `SensorImage.orientation`, applied in `Raster.quantize`).

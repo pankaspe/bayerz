@@ -126,10 +126,11 @@ test "through a helper on a socket: requests in turn, shared memory, then a clea
         defer gpa.free(dng);
         try expectSameAsLoad(&iso, orf);
         // Counted once both ends have done one request (thread pools start lazily).
-        const before = openDescriptors();
+        const before = try quiescentDescriptors();
+        const before_list: Descriptors = .take();
         try expectSameAsLoad(&iso, dng);
         try expectSameAsLoad(&iso, orf);
-        try testing.expectEqual(before, openDescriptors());
+        try expectDescriptorsSettle(before, &before_list);
 
         // A failure arrives with its reason.
         var f: TmpFile = undefined;
@@ -138,7 +139,7 @@ test "through a helper on a socket: requests in turn, shared memory, then a clea
         try testing.expectError(error.Unsupported, iso.decode(gpa, testing.io, f.file, &report));
         f.deinit();
         try testing.expect(report.diagnostic.reason.len != 0);
-        try testing.expectEqual(before, openDescriptors());
+        try expectDescriptorsSettle(before, &before_list);
     }
     // Closing our end ends the helper's loop.
     thread.join();
@@ -371,6 +372,77 @@ fn openDescriptors() usize {
     }
     return n;
 }
+
+/// The number of open descriptors once it stops changing (20 ms without a change, at most 2 s):
+/// the baseline to compare with, taken when the helper has closed what it was done with.
+fn quiescentDescriptors() !usize {
+    var last = openDescriptors();
+    var steady: usize = 0;
+    for (0..1000) |_| {
+        try std.Io.sleep(testing.io, .fromMilliseconds(2), .awake);
+        const now = openDescriptors();
+        steady = if (now == last) steady + 1 else 0;
+        last = now;
+        if (steady == 10) break;
+    }
+    return last;
+}
+
+/// The helper of a test may be a thread of this process: it closes its copies of the file and
+/// of the payload after it has sent its reply, so the count of open descriptors settles a
+/// moment after the reply arrives. Waits (up to 2 s) for it to be `before`; a leak does not
+/// settle, and is reported with what is open.
+fn expectDescriptorsSettle(before: usize, before_list: *const Descriptors) !void {
+    for (0..400) |_| {
+        if (before == openDescriptors()) return;
+        try std.Io.sleep(testing.io, .fromMilliseconds(5), .awake);
+    }
+    const now: Descriptors = .take();
+    before_list.report(&now);
+    return error.DescriptorsLeaked;
+}
+
+/// What each open descriptor points to (as /proc says), for a report when the count moved.
+const Descriptors = struct {
+    target: [64][96]u8 = undefined,
+    len: [64]usize = @splat(0),
+    fds: [64]linux.fd_t = undefined,
+    count: usize = 0,
+
+    fn take() Descriptors {
+        var d: Descriptors = .{};
+        var fd: linux.fd_t = 0;
+        while (fd < 1024 and d.count < d.fds.len) : (fd += 1) {
+            if (linux.errno(linux.fcntl(fd, linux.F.GETFD, 0)) != .SUCCESS) continue;
+            var buf: [32]u8 = undefined;
+            const text = std.fmt.bufPrint(&buf, "/proc/self/fd/{d}", .{fd}) catch unreachable;
+            buf[text.len] = 0;
+            const path: [*:0]const u8 = @ptrCast(&buf);
+            const n = linux.readlink(path, &d.target[d.count], d.target[d.count].len);
+            d.len[d.count] = if (linux.errno(n) == .SUCCESS) n else 0;
+            d.fds[d.count] = fd;
+            d.count += 1;
+        }
+        return d;
+    }
+
+    fn name(d: *const Descriptors, i: usize) []const u8 {
+        return d.target[i][0..d.len[i]];
+    }
+
+    /// Prints what is open in `now` and was not (or pointed elsewhere) in `before`, and the reverse.
+    fn report(before: *const Descriptors, now: *const Descriptors) void {
+        std.debug.print("open descriptors changed: {d} then {d}\n", .{ before.count, now.count });
+        for ([2]struct { *const Descriptors, *const Descriptors, []const u8 }{ .{ now, before, "new" }, .{ before, now, "gone" } }) |pair| {
+            for (0..pair[0].count) |i| {
+                const same = for (0..pair[1].count) |j| {
+                    if (pair[1].fds[j] == pair[0].fds[i] and std.mem.eql(u8, pair[1].name(j), pair[0].name(i))) break true;
+                } else false;
+                if (!same) std.debug.print("  {s}: fd {d} -> {s}\n", .{ pair[2], pair[0].fds[i], pair[0].name(i) });
+            }
+        }
+    }
+};
 
 test "dump --preview: a read failure while looking is an error, not a smaller preview" {
     const gpa = testing.allocator;

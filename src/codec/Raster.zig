@@ -90,13 +90,15 @@ pub const Owned = struct {
 pub const QuantizeError = error{ InvalidRaster, OutOfMemory, Canceled };
 
 /// Rounds an image of encoded values in [0, 1] (what `kernels.agx` gives) to whole samples
-/// of the given depth. Values outside [0, 1] and NaN are clamped (NaN becomes 0). For
-/// `.grey` the channels are weighed with Rec. 709 luma (on the encoded values). The alpha lane is
-/// ignored. Free with `Owned.deinit`.
-pub fn quantize(gpa: Allocator, io: std.Io, image: core.Image, bits: Depth, channels: Channels) QuantizeError!Owned {
+/// of the given depth, turned by `orientation` so the result stands upright (its size is the
+/// image's, swapped for a quarter turn). Values outside [0, 1] and NaN are clamped (NaN becomes
+/// 0). For `.grey` the channels are weighed with Rec. 709 luma (on the encoded values). The
+/// alpha lane is ignored. Free with `Owned.deinit`.
+pub fn quantize(gpa: Allocator, io: std.Io, image: core.Image, bits: Depth, channels: Channels, orientation: core.Orientation) QuantizeError!Owned {
     const n_channels = channels.count();
-    const count = @as(usize, image.width) * image.height * n_channels;
-    var owned: Owned = .{ .width = image.width, .height = image.height, .channels = channels, .samples = switch (bits) {
+    const size = orientation.size(image.width, image.height);
+    const count = @as(usize, size[0]) * size[1] * n_channels;
+    var owned: Owned = .{ .width = size[0], .height = size[1], .channels = channels, .samples = switch (bits) {
         .@"8" => .{ .@"8" = try gpa.alloc(u8, count) },
         .@"16" => .{ .@"16" = try gpa.alloc(u16, count) },
     } };
@@ -105,32 +107,53 @@ pub fn quantize(gpa: Allocator, io: std.Io, image: core.Image, bits: Depth, chan
         image: core.Image,
         owned: *Owned,
         channels: usize,
+        orientation: core.Orientation,
+
+        /// The samples of `p` at pixel `at` of the output.
+        inline fn put(c: *const @This(), comptime tag: Depth, dst: anytype, at: usize, p: core.Pixel) void {
+            const T = @typeInfo(@TypeOf(dst)).pointer.child;
+            const full: f32 = if (tag == .@"8") 255 else 65535;
+            const v = @min(@max(p, core.simd.splat(0)), core.simd.splat(1)) * core.simd.splat(full) + core.simd.splat(0.5);
+            if (c.channels == 3) {
+                dst[at * 3 + 0] = @intFromFloat(v[0]);
+                dst[at * 3 + 1] = @intFromFloat(v[1]);
+                dst[at * 3 + 2] = @intFromFloat(v[2]);
+            } else {
+                // Luma of the clamped values; the +0.5 is already in `v`.
+                const luma = (v[0] - 0.5) * 0.2126 + (v[1] - 0.5) * 0.7152 + (v[2] - 0.5) * 0.0722 + 0.5;
+                dst[at] = @as(T, @intFromFloat(luma));
+            }
+        }
+
         fn run(c: *const @This(), begin: usize, end: usize) void {
-            for (begin..end) |y| {
-                const px = c.image.row(@intCast(y));
-                const base = y * px.len * c.channels;
-                switch (c.owned.samples) {
-                    inline else => |dst, tag| {
-                        const T = @typeInfo(@TypeOf(dst)).pointer.child;
-                        const full: f32 = if (tag == .@"8") 255 else 65535;
-                        for (px, 0..) |p, x| {
-                            const v = @min(@max(p, core.simd.splat(0)), core.simd.splat(1)) * core.simd.splat(full) + core.simd.splat(0.5);
-                            if (c.channels == 3) {
-                                dst[base + x * 3 + 0] = @intFromFloat(v[0]);
-                                dst[base + x * 3 + 1] = @intFromFloat(v[1]);
-                                dst[base + x * 3 + 2] = @intFromFloat(v[2]);
-                            } else {
-                                // Luma of the clamped values; the +0.5 is already in `v`.
-                                const luma = (v[0] - 0.5) * 0.2126 + (v[1] - 0.5) * 0.7152 + (v[2] - 0.5) * 0.0722 + 0.5;
-                                dst[base + x] = @as(T, @intFromFloat(luma));
+            const w = c.image.width;
+            const h = c.image.height;
+            const out_w: usize = c.orientation.size(w, h)[0];
+            switch (c.owned.samples) {
+                inline else => |dst, tag| {
+                    if (!c.orientation.swapsAxes()) {
+                        for (begin..end) |y| {
+                            const px = c.image.row(@intCast(y));
+                            for (px, 0..) |p, x| {
+                                const to = c.orientation.map(@intCast(x), @intCast(y), w, h);
+                                c.put(tag, dst, @as(usize, to[1]) * out_w + to[0], p);
                             }
                         }
-                    },
-                }
+                    } else {
+                        // A quarter turn writes down columns: take the band's rows a pixel
+                        // column at a time, so each step lands next to the last one.
+                        for (0..w) |x| {
+                            for (begin..end) |y| {
+                                const to = c.orientation.map(@intCast(x), @intCast(y), w, h);
+                                c.put(tag, dst, @as(usize, to[1]) * out_w + to[0], c.image.row(@intCast(y))[x]);
+                            }
+                        }
+                    }
+                },
             }
         }
     };
-    const ctx: Ctx = .{ .image = image, .owned = &owned, .channels = n_channels };
+    const ctx: Ctx = .{ .image = image, .owned = &owned, .channels = n_channels, .orientation = orientation };
     try core.parallel.forRange(io, image.height, core.parallel.suggestGrain(core.parallel.cpuCount(), image.height, 16), &ctx, Ctx.run);
     return owned;
 }
@@ -159,17 +182,42 @@ test "quantize rounds, clamps and weighs" {
     img.pixels[1] = .{ -3, 7, std.math.nan(f32), 0 };
     img.pixels[2] = .{ 1, 1, 1, 0 };
 
-    var rgb8 = try quantize(testing.allocator, testing.io, img, .@"8", .rgb);
+    var rgb8 = try quantize(testing.allocator, testing.io, img, .@"8", .rgb, .normal);
     defer rgb8.deinit(testing.allocator);
     try testing.expectEqualSlices(u8, &.{ 0, 128, 255, 0, 255, 0, 255, 255, 255 }, rgb8.samples.@"8");
 
-    var rgb16 = try quantize(testing.allocator, testing.io, img, .@"16", .rgb);
+    var rgb16 = try quantize(testing.allocator, testing.io, img, .@"16", .rgb, .normal);
     defer rgb16.deinit(testing.allocator);
     try testing.expectEqualSlices(u16, &.{ 0, 32768, 65535, 0, 65535, 0, 65535, 65535, 65535 }, rgb16.samples.@"16");
     try rgb16.raster().validate();
 
-    var grey = try quantize(testing.allocator, testing.io, img, .@"8", .grey);
+    var grey = try quantize(testing.allocator, testing.io, img, .@"8", .grey, .normal);
     defer grey.deinit(testing.allocator);
     // 0.7152 * 0.5 + 0.0722 = 0.4298 -> 110; 0.7152 -> 182; white stays white.
     try testing.expectEqualSlices(u8, &.{ 110, 182, 255 }, grey.samples.@"8");
+}
+
+test "quantize turns the picture upright, every orientation, wide enough to be cut in bands" {
+    // 40 x 33 pixels whose red value is the column, green the row: any misplaced pixel shows.
+    const w = 40;
+    const h = 33;
+    var img = try core.Image.init(testing.allocator, w, h);
+    defer img.deinit(testing.allocator);
+    for (0..h) |y| for (0..w) |x| {
+        img.row(@intCast(y))[x] = .{ @as(f32, @floatFromInt(x)) / 255.0, @as(f32, @floatFromInt(y)) / 255.0, 0, 1 };
+    };
+    for (std.enums.values(core.Orientation)) |o| {
+        var out = try quantize(testing.allocator, testing.io, img, .@"8", .rgb, o);
+        defer out.deinit(testing.allocator);
+        const size = o.size(w, h);
+        try testing.expectEqual(size[0], out.width);
+        try testing.expectEqual(size[1], out.height);
+        try out.raster().validate();
+        for (0..h) |y| for (0..w) |x| {
+            const to = o.map(@intCast(x), @intCast(y), w, h);
+            const at = (@as(usize, to[1]) * out.width + to[0]) * 3;
+            try testing.expectEqual(@as(u8, @intCast(x)), out.samples.@"8"[at]);
+            try testing.expectEqual(@as(u8, @intCast(y)), out.samples.@"8"[at + 1]);
+        };
+    }
 }

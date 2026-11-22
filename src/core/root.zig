@@ -9,6 +9,8 @@ pub const Image = @import("Image.zig");
 pub const Rect = @import("Rect.zig");
 /// Region of interest: rectangle + scale.
 pub const Roi = @import("Roi.zig");
+/// The eight turns and mirrors of the EXIF orientation tag.
+pub const Orientation = @import("Orientation.zig").Orientation;
 /// Structured error details for external data.
 pub const Diagnostic = @import("Diagnostic.zig");
 /// Size limits on untrusted input.

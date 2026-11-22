@@ -68,7 +68,7 @@ chart(
     "A 20 MP RAW, developed to a JPEG",
     "Whole process, cold start, same OM-1 file. Shorter is faster.",
     [(None, [
-        ("Bayerz 0.3.7", 0.784, "0.78 s", True),
+        ("Bayerz 0.3.8", 0.831, "0.83 s", True),
         ("darktable-cli 5.6 (defaults)", 3.60, "3.6 s", False),
     ])],
     [

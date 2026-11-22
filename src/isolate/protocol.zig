@@ -153,6 +153,7 @@ pub const Header = struct {
     active_area: core.Rect = .{},
     crop: core.Rect = .{},
     color: SensorImage.Color = .{},
+    orientation: core.Orientation = .normal,
 
     /// `s` without its arrays.
     pub fn of(s: SensorImage) Header {
@@ -170,6 +171,7 @@ pub const Header = struct {
             .active_area = s.active_area,
             .crop = s.crop,
             .color = s.color,
+            .orientation = s.orientation,
         };
     }
 
@@ -273,6 +275,7 @@ pub fn readImage(gpa: Allocator, h: Header, payload: []align(@alignOf(u16)) u8, 
         .active_area = h.active_area,
         .crop = h.crop,
         .color = h.color,
+        .orientation = h.orientation,
     };
     errdefer freeTables(gpa, &s);
     s.black.levels = try copyTable(gpa, payload[l.levels..l.delta_h]);

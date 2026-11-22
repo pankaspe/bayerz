@@ -361,3 +361,22 @@ test "loadInto: the samples come from their own allocator, everything else from 
         try testing.expect(@intFromPtr(image.pixels.ptr) >= start and @intFromPtr(image.pixels.ptr) < start + buf.len);
     }
 }
+
+test "DNG: the orientation of the file, upright when absent or not 1 to 8" {
+    const gpa = testing.allocator;
+    const cases = [_]struct { tag_value: ?u16, want: core.Orientation }{
+        .{ .tag_value = null, .want = .normal },
+        .{ .tag_value = 1, .want = .normal },
+        .{ .tag_value = 6, .want = .rotate_90_cw },
+        .{ .tag_value = 8, .want = .rotate_270_cw },
+        .{ .tag_value = 0, .want = .normal },
+        .{ .tag_value = 9, .want = .normal },
+    };
+    for (cases) |c| {
+        const file = try colourDng(gpa, if (c.tag_value) |v| &.{.{ .tag = T.orientation, .value = .{ .shorts = &.{v} } }} else &.{});
+        defer gpa.free(file);
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(c.want, image.orientation);
+    }
+}

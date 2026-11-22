@@ -100,7 +100,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         else => return ctx.fail(.failure, "{s}: cannot develop ({t})", .{ file, err }),
     };
     defer developed.deinit(ctx.gpa);
-    var picture = codec.Raster.quantize(ctx.gpa, ctx.io, developed, bits, .rgb) catch |err| switch (err) {
+    var picture = codec.Raster.quantize(ctx.gpa, ctx.io, developed, bits, .rgb, decoded.image.orientation) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return ctx.fail(.failure, "{s}: cannot develop ({t})", .{ file, err }),
     };
@@ -173,10 +173,11 @@ const T = raw.Tiff.tag;
 const cm_d65 = [9][2]i32{ .{ 9488, 10000 }, .{ -3984, 10000 }, .{ -714, 10000 }, .{ -2887, 10000 }, .{ 10945, 10000 }, .{ 2229, 10000 }, .{ -137, 10000 }, .{ 960, 10000 }, .{ 5786, 10000 } };
 
 /// A 24 × 16 RGGB DNG with a colour matrix and a neutral: everything `render` needs.
-fn developableDng(gpa: std.mem.Allocator, with_color: bool, samples: u8) ![]u8 {
+fn developableDng(gpa: std.mem.Allocator, with_color: bool, samples: u8, orientation: ?u16) ![]u8 {
     const v = try gpa.alloc(u16, @as(usize, 24) * 16 * samples);
     defer gpa.free(v);
     for (v, 0..) |*x, k| x.* = @intCast(300 + (k * 37) % 2500);
+    const turn = [_]raw.testing.TiffBuilder.Field{.{ .tag = T.orientation, .value = .{ .shorts = &.{orientation orelse 1} } }};
     const color = [_]raw.testing.TiffBuilder.Field{
         .{ .tag = T.color_matrix1, .value = .{ .srationals = &cm_d65 } },
         .{ .tag = T.calibration_illuminant1, .value = .{ .shorts = &.{21} } },
@@ -187,7 +188,7 @@ fn developableDng(gpa: std.mem.Allocator, with_color: bool, samples: u8) ![]u8 {
         .height = 16,
         .bits = 12,
         .samples = samples,
-        .ifd0_extra = if (with_color) &color else &.{},
+        .ifd0_extra = if (with_color) (if (orientation != null) &(color ++ turn) else &color) else &.{},
         .extra = &.{.{ .tag = T.white_level, .value = .{ .shorts = &.{4095} } }},
     });
 }
@@ -199,7 +200,7 @@ fn sibling(f: *const Fixture, buf: []u8, name: []const u8) ![]const u8 {
 
 test "render: PNG, TIFF and JPEG from a DNG, by extension; --json" {
     const gpa = testing.allocator;
-    const dng = try developableDng(gpa, true, 1);
+    const dng = try developableDng(gpa, true, 1, null);
     defer gpa.free(dng);
     var f: Fixture = .{ .tmp = undefined };
     try f.init("shot.dng", dng);
@@ -238,17 +239,17 @@ test "render: PNG, TIFF and JPEG from a DNG, by extension; --json" {
 
 test "render: what is refused, and nothing is left behind" {
     const gpa = testing.allocator;
-    const dng = try developableDng(gpa, true, 1);
+    const dng = try developableDng(gpa, true, 1, null);
     defer gpa.free(dng);
     var f: Fixture = .{ .tmp = undefined };
     try f.init("shot.dng", dng);
     defer f.deinit();
-    const plain = try developableDng(gpa, false, 1);
+    const plain = try developableDng(gpa, false, 1, null);
     defer gpa.free(plain);
     var g: Fixture = .{ .tmp = undefined };
     try g.init("plain.dng", plain);
     defer g.deinit();
-    const linear = try developableDng(gpa, true, 3);
+    const linear = try developableDng(gpa, true, 3, null);
     defer gpa.free(linear);
     var h: Fixture = .{ .tmp = undefined };
     try h.init("linear.dng", linear);
@@ -287,7 +288,7 @@ test "render: what is refused, and nothing is left behind" {
 // encoder changes what it computes: then the new files are looked at, and these updated.
 test "golden: the render of a fixed DNG is the same bytes in every build" {
     const gpa = testing.allocator;
-    const dng = try developableDng(gpa, true, 1);
+    const dng = try developableDng(gpa, true, 1, null);
     defer gpa.free(dng);
     var f: Fixture = .{ .tmp = undefined };
     try f.init("shot.dng", dng);
@@ -304,6 +305,38 @@ test "golden: the render of a fixed DNG is the same bytes in every build" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         const bytes = try f.tmp.dir.readFileAlloc(testing.io, c.name, gpa, .unlimited);
+        defer gpa.free(bytes);
+        try testing.expectEqual(c.crc, std.hash.Crc32.hash(bytes));
+    }
+}
+
+// Also golden: the CRC of each is the file of that orientation, and the first is the unturned render above.
+test "golden: render: the picture comes out upright, whatever way the camera was held" {
+    const gpa = testing.allocator;
+    // Orientations 5 to 8 swap the sides of the 24 x 16 sensor image; 1 to 4 keep them.
+    const cases = [_]struct { tag: u16, width: i64, height: i64, crc: u32 }{
+        .{ .tag = 1, .width = 24, .height = 16, .crc = 0x5e841065 },
+        .{ .tag = 3, .width = 24, .height = 16, .crc = 0xa7560c25 },
+        .{ .tag = 6, .width = 16, .height = 24, .crc = 0x77c13dae },
+        .{ .tag = 8, .width = 16, .height = 24, .crc = 0x407832a7 },
+    };
+    for (cases) |c| {
+        const dng = try developableDng(gpa, true, 1, c.tag);
+        defer gpa.free(dng);
+        var f: Fixture = .{ .tmp = undefined };
+        try f.init("shot.dng", dng);
+        defer f.deinit();
+        var buf: [256]u8 = undefined;
+        const out = try sibling(&f, &buf, "o.png");
+        var r = try runCli(&.{ "--json", "render", f.path, "-o", out, "--ev", "0.5" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const parsed = try std.json.parseFromSlice(std.json.Value, gpa, r.out.written(), .{});
+        defer parsed.deinit();
+        const written = parsed.value.object.get("written").?.object;
+        try testing.expectEqual(c.width, written.get("width").?.integer);
+        try testing.expectEqual(c.height, written.get("height").?.integer);
+        const bytes = try f.tmp.dir.readFileAlloc(testing.io, "o.png", gpa, .unlimited);
         defer gpa.free(bytes);
         try testing.expectEqual(c.crc, std.hash.Crc32.hash(bytes));
     }

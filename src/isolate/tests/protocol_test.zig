@@ -32,6 +32,7 @@ const Sample = struct {
             .white = .{ 4095, 4000, 4095, 4000 },
             .active_area = .{ .x = 1, .y = 1, .width = 4, .height = 3 },
             .crop = .{ .x = 1, .y = 1, .width = 3, .height = 2 },
+            .orientation = .rotate_270_cw,
             .color = .{
                 .calibrations = .{
                     .{ .illuminant = .standard_a, .color_matrix = .{ 1, 0.1, 0, 0, 1, 0, 0, 0, 1 }, .forward_matrix = .{ 0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5 } },
@@ -98,6 +99,7 @@ test "an image travels whole: header, payload and back" {
     try testing.expectEqual(s.white, back.white);
     try testing.expectEqual(s.active_area, back.active_area);
     try testing.expectEqual(s.crop, back.crop);
+    try testing.expectEqual(core.Orientation.rotate_270_cw, back.orientation);
     try testing.expectEqualDeep(s.color, back.color);
     // The samples are the payload's, not a copy.
     try testing.expectEqual(@intFromPtr(payload.ptr), @intFromPtr(back.pixels.ptr));
@@ -236,4 +238,16 @@ test "fuzz replies" {
 test "the reply fits a fuzz input with a small payload" {
     try testing.expect(Reply.size + 6 * 4 * 2 + 11 * 4 <= core.testing.max_fuzz_input);
     _ = wire;
+}
+
+test "an orientation outside 1 to 8 in a reply is refused" {
+    var sample: Sample = .{};
+    const s = sample.image();
+    var packet = Reply.encode(.{ .id = 7, .status = .ok, .diagnostic = .{}, .image = .of(s) });
+    // The orientation is a byte of the image header: the one with the value 8.
+    const at = std.mem.lastIndexOfScalar(u8, &packet, 8) orelse return error.TestUnexpectedResult;
+    for ([_]u8{ 0, 9, 255 }) |bad| {
+        packet[at] = bad;
+        try testing.expectError(error.InvalidMessage, Reply.decode(&packet));
+    }
 }

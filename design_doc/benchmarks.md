@@ -310,7 +310,8 @@ code layout, as for `raw.tiff_walk_10k`. The baseline saved with this version ha
 | `bayerz dump ... -o x.pgm` (decode + write the sensor) | 272 ms |
 | `darktable-cli _8310007.ORF x.jpg --core --library :memory:` (5.6, default settings) | 3.60 s ± 0.04 |
 
-Not like for like, and not claimed as such: darktable's default pipeline has more modules and
+From 0.3.8 the same command also turns the picture upright (OM-1 shot, Orientation 8): `x.jpg`
+in 831 ms ± 15, 45 ms of it the turn. Not like for like, and not claimed as such: darktable's default pipeline has more modules and
 its own look, and writes the whole 5208 × 3912 sensor area (Bayerz writes the camera's
 5184 × 3888 crop); whether it used OpenCL on this machine was not checked. The Bayerz
 figure is the CPU reference chain; the GPU backend (Phase 4) is not started. The comparable
@@ -318,7 +319,8 @@ numbers, on the same file and the same output, come with the benchmark set of Ph
 
 Fidelity against the camera's JPEG of the same shot (`zig build delta-e`, both reduced to
 972 × 1296, 8-bit): ΔE 2000 mean 3.90, median 1.82, 95th percentile 17.3, mean L* difference
--3.51. The darktable export in the reference set is an edited picture with another framing,
+-3.51. Since 0.3.8 the render is compared as it comes, upright, with no `-auto-orient` on our side (its
+camera JPEG still needs one: the file says Orientation 8). The darktable export in the reference set is an edited picture with another framing,
 so it is not a reference for this: it is left out on purpose. A flat AgX base look differs
 from a camera's contrast curve; the tail is the clipped highlights (pink: highlight
 reconstruction, 0.7.1).

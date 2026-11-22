@@ -111,6 +111,7 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
         };
     }
     fromDatabase(&image.color, m.exif);
+    image.orientation = orientationOf(m.exif);
     return image;
 }
 
@@ -143,7 +144,13 @@ fn fromDng(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
     image.black = try copyBlack(gpa, r);
     image.color = dngColor(m.ifd0);
     fromDatabase(&image.color, m.exif);
+    image.orientation = orientationOf(m.exif);
     return image;
+}
+
+/// The file's orientation tag; upright when it has none or a value outside 1 to 8.
+fn orientationOf(e: Exif) core.Orientation {
+    return core.Orientation.fromTag(e.orientation orelse return .normal) orelse .normal;
 }
 
 /// `v`, or 0 when it does not fit (an empty rectangle, then refused).
