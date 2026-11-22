@@ -10,22 +10,15 @@ what to do if it shows again.
 
 ## Open
 
-### JPEG fuzz target leaks 64 bytes with more than one thread
-- **Seen:** 2026-11-22, 0.3.6, `zig build test -Doptimize=safe --fuzz=200K`, twice.
-- **Area:** `src/codec/jpeg.zig` (fuzz target `fuzz: any samples give a decodable file`).
-- **What:** the test exits with code 1 after `leaked [len: 64, align: 8]`, empty stack trace;
-  the input is saved in `.zig-cache/f/crash`. The target ran `encode` with `threads = 2`.
-- **Tried:** the saved input alone, and 3000 random inputs of the same shape, in a plain
-  `safe` test with 2 threads: no leak. The determinism test (1, 2, 5, 16 threads) is clean.
-  With `threads = 1` in the target, 100K fuzz runs: clean. PNG and TIFF targets (2 threads)
-  show nothing.
-- **Status:** not explained. The JPEG writer is the only encoder that calls `gpa` from its
-  tasks (each band copies its bits to an exact-size buffer); the target now uses 1 thread.
-- **Suspects:** `gpa` used from several threads; `Io` task memory when the fuzzer stops a run.
-- **If it shows again:** fuzz with `threads = 2` and a `DebugAllocator` with stack traces on;
-  try making the JPEG tasks allocation-free (a size pass, or bands in a coordinator-owned pool).
+_Nothing open._
 
 ## Not bugs, but they look like it
+
+### Golden CRCs rest on `exp2` of f64
+- `Input.withExposure` uses `std.math.exp2`, which can lower to libm; the result is cast to f32,
+  so a last-bit difference between libm versions almost never changes a file. The CRCs were
+  equal in debug, safe and fast builds. If a golden fails on another machine with no code
+  change, look here first.
 
 ### Benchmarks that move without a code change
 - `raw.tiff_walk_10k`, `raw.huffman_diff_20mp`, `raw.bits_msb_12bit_20mp`,
@@ -52,6 +45,17 @@ what to do if it shows again.
   log file in the cache because a build Run step fails on any stderr.
 
 ## Solved
+
+### JPEG fuzz target leaked 64 bytes with more than one thread (seen 0.3.6, explained 0.4.0)
+- **Cause (from the standard library's source, not reproduced):** in `std/Io/Threaded.zig`,
+  `Group.Task.start` signals that the group has finished (`fetchSub`, futex wake) and only then
+  calls `task.destroy` on the task's own allocation. The thread awaiting the group can return and
+  the test's leak check can run before the worker frees it. The allocation is the task header plus
+  the 16-byte argument tuple of `forWorkers` (a pointer and an index): about 64 bytes, align 8, no
+  useful stack trace, only with more than one thread. It was never the encoder.
+- **Handling:** the fuzz target keeps `threads = 1`; the same race could in principle hit the
+  exit-70 leak check of `ProcessAllocator` if a process ended right after its last `await`.
+  Seen again with a different size or alignment, it is something else.
 
 ### `isolation_test` counted the wrong number of descriptors (seen before 0.3.x, again 0.3.8)
 - **Cause:** the helper of that test is a thread of the test process. It closes its copies of the

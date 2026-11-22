@@ -296,7 +296,7 @@ test "golden: the render of a fixed DNG is the same bytes in every build" {
     var buf: [256]u8 = undefined;
     const cases = [_]struct { name: []const u8, crc: u32 }{
         .{ .name = "g.png", .crc = 0x5e841065 },
-        .{ .name = "g.tif", .crc = 0xaba1298f },
+        .{ .name = "g.tif", .crc = 0x52e9d75e },
         .{ .name = "g.jpg", .crc = 0x605b4e21 },
     };
     for (cases) |c| {

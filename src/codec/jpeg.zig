@@ -518,6 +518,10 @@ const Band = struct {
 pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Options) Error!void {
     try raster.validate();
     try options.color.validate();
+    switch (options.color) {
+        .icc => |icc| if (icc.data.len > max_icc) return error.InvalidProfile,
+        else => {},
+    }
     if (options.quality < 1 or options.quality > 100) return error.InvalidQuality;
     const g = Geometry.init(raster, options.subsampling, @max(options.band_pixels, 1));
 
@@ -647,6 +651,10 @@ fn writeHuffman(w: *Writer, class_and_id: u8, spec: Spec) Writer.Error!void {
     try w.writeAll(&spec.counts);
     try w.writeAll(spec.symbols[0..spec.n]);
 }
+
+/// The largest profile APP2 segments can carry: 255 pieces of 65 519 bytes (the piece count is
+/// one byte).
+const max_icc = 255 * 65519;
 
 /// The profile in as many APP2 segments as it takes (65 519 bytes each at most).
 fn writeIcc(w: *Writer, profile: []const u8) Writer.Error!void {
@@ -1112,6 +1120,30 @@ test "an ICC profile is embedded, in pieces if long" {
     const d = try decode(gpa, file);
     defer d.deinit(gpa);
     try testing.expectEqual(@as(usize, 150_000), d.icc_len);
+}
+
+test "an ICC profile too long for APP2 segments is refused, the longest one is not" {
+    const gpa = testing.allocator;
+    var pic = try testPicture(gpa, 8, 8, .rgb, .@"8", 1);
+    defer pic.deinit(gpa);
+    for ([_]usize{ max_icc + 1, max_icc }) |len| {
+        const profile = try gpa.alloc(u8, len);
+        defer gpa.free(profile);
+        @memset(profile, 0);
+        std.mem.writeInt(u32, profile[0..4], @intCast(len), .big);
+        profile[36..40].* = "acsp".*;
+        var out: Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        const result = encode(gpa, testing.io, &out.writer, pic.raster(), .{ .color = .{ .icc = .{ .data = profile } } });
+        if (len > max_icc) {
+            try testing.expectError(error.InvalidProfile, result);
+        } else {
+            try result;
+            const d = try decode(gpa, out.written());
+            defer d.deinit(gpa);
+            try testing.expectEqual(len, d.icc_len);
+        }
+    }
 }
 
 test "refused: quality out of range, bad raster" {

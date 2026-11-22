@@ -38,6 +38,8 @@ pub const Color = union(enum) {
         const name = icc.description;
         if (name.len == 0 or name.len > 79) return error.InvalidProfile;
         for (name) |ch| if (ch < 32 or ch > 126) return error.InvalidProfile;
+        // PNG's rules for a profile name: no space at either end, none after another.
+        if (name[0] == ' ' or name[name.len - 1] == ' ' or std.mem.indexOf(u8, name, "  ") != null) return error.InvalidProfile;
     }
 };
 
@@ -56,6 +58,10 @@ test "validate" {
     try (Color{ .srgb = {} }).validate();
     try std.testing.expectError(error.InvalidProfile, (Color{ .icc = .{ .data = good[0..100] } }).validate());
     try std.testing.expectError(error.InvalidProfile, (Color{ .icc = .{ .data = good, .description = "" } }).validate());
+    for ([_][]const u8{ " a", "a ", "a  b" }) |bad| {
+        try std.testing.expectError(error.InvalidProfile, (Color{ .icc = .{ .data = good, .description = bad } }).validate());
+    }
+    try (Color{ .icc = .{ .data = good, .description = "sRGB IEC61966 2.1" } }).validate();
     buf[36] = 'x';
     try std.testing.expectError(error.InvalidProfile, (Color{ .icc = .{ .data = good } }).validate());
 }

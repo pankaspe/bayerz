@@ -42,12 +42,16 @@ const tag = struct {
     const samples_per_pixel = 277;
     const rows_per_strip = 278;
     const strip_byte_counts = 279;
+    const x_resolution = 282;
+    const y_resolution = 283;
     const planar_configuration = 284;
+    const resolution_unit = 296;
     const predictor = 317;
     const icc_profile = 34675;
 };
 const type_short = 3;
 const type_long = 4;
+const type_rational = 5;
 const type_undefined = 7;
 
 pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Options) Error!void {
@@ -100,6 +104,8 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     var pos: u64 = 8;
     const bits_offset = pos;
     if (spp > 1) pos += 2 * spp;
+    const resolution_offset = pos; // 72 / 1, shared by both directions
+    pos += 8;
     const icc_offset = pos;
     pos += even(icc.len);
     for (job.out) |*s| {
@@ -110,7 +116,7 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     const table_offset = pos; // strip offsets, then strip byte counts
     if (strips > 1) pos += 8 * strips;
     const ifd_offset = pos;
-    const entry_count: u16 = 10 + @as(u16, @intFromBool(compressed)) + @as(u16, @intFromBool(icc.len != 0));
+    const entry_count: u16 = 13 + @as(u16, @intFromBool(compressed)) + @as(u16, @intFromBool(icc.len != 0));
     pos += 2 + 12 * @as(u64, entry_count) + 4;
     if (pos > std.math.maxInt(u32)) return error.TooLarge;
 
@@ -123,6 +129,8 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
         for (0..spp) |k| std.mem.writeInt(u16, bits[k * 2 ..][0..2], @backingInt(raster.depth()), .little);
         try w.writeAll(bits[0 .. 2 * spp]);
     }
+    try writeInt(w, u32, 72);
+    try writeInt(w, u32, 1);
     try w.writeAll(icc);
     try padTo(w, icc.len);
     for (job.out, 0..) |*s, i| {
@@ -149,7 +157,10 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     try entry(w, tag.samples_per_pixel, type_short, 1, @intCast(spp));
     try entry(w, tag.rows_per_strip, type_long, 1, @intCast(strip_rows));
     try entry(w, tag.strip_byte_counts, type_long, @intCast(strips), if (strips > 1) @intCast(table_offset + 4 * strips) else @intCast(job.out[0].size));
+    try entry(w, tag.x_resolution, type_rational, 1, @intCast(resolution_offset));
+    try entry(w, tag.y_resolution, type_rational, 1, @intCast(resolution_offset));
     try entry(w, tag.planar_configuration, type_short, 1, 1);
+    try entry(w, tag.resolution_unit, type_short, 1, 2); // inches
     if (compressed) try entry(w, tag.predictor, type_short, 1, 2);
     if (icc.len != 0) try entry(w, tag.icc_profile, type_undefined, @intCast(icc.len), @intCast(icc_offset));
     try writeInt(w, u32, 0); // no next directory
@@ -319,7 +330,7 @@ fn decode(gpa: Allocator, file: []const u8) !Decoded {
         const raw_value = std.mem.readInt(u32, e[8..12], .little);
         try testing.expect(id > last_tag); // sorted, as the specification asks
         last_tag = id;
-        const size: usize = n * @as(usize, if (kind == type_short) 2 else if (kind == type_long) 4 else 1);
+        const size: usize = n * @as(usize, if (kind == type_short) 2 else if (kind == type_long) 4 else if (kind == type_rational) 8 else 1);
         // The data of the entry: inline in the entry, or at an even offset.
         const data: []const u8 = if (size <= 4) e[8..][0..size] else blk: {
             try testing.expect(raw_value % 2 == 0);
@@ -342,6 +353,11 @@ fn decode(gpa: Allocator, file: []const u8) !Decoded {
             tag.samples_per_pixel => d.spp = @intCast(first),
             tag.rows_per_strip => d.rows_per_strip = first,
             tag.strip_byte_counts => counts = data,
+            tag.x_resolution, tag.y_resolution => {
+                try testing.expectEqual(@as(u32, 72), std.mem.readInt(u32, data[0..4], .little));
+                try testing.expectEqual(@as(u32, 1), std.mem.readInt(u32, data[4..8], .little));
+            },
+            tag.resolution_unit => try testing.expectEqual(@as(u32, 2), first),
             tag.planar_configuration => try testing.expectEqual(@as(u32, 1), first),
             tag.predictor => d.predictor = @intCast(first),
             tag.icc_profile => d.icc_len = n,

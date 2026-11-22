@@ -159,6 +159,8 @@ fn modelOf(c: SensorImage.Color) Error!Model {
 
 /// How far the white's estimate may move between two rounds of the iteration and stop.
 const converged = 1e-9;
+/// The most a white balance multiplier may be, or the least its reciprocal.
+const max_gain = 1024.0;
 const max_rounds = 40;
 
 /// The input colour of a shot, for the working space `working` (adapting the shot's white to
@@ -189,7 +191,11 @@ pub fn derive(c: SensorImage.Color, working: color.Primaries, cat: color.Cat) Er
 
     // White balance: green over each, so a neutral comes out equal in all three.
     var gain: [3]f64 = undefined;
-    for (&gain, neutral) |*g, v| g.* = neutral[1] / v;
+    for (&gain, neutral) |*g, v| {
+        g.* = neutral[1] / v;
+        // Cameras need 1 to about 10; far beyond that is a corrupt neutral, not a light.
+        if (!(g.* >= 1.0 / max_gain and g.* <= max_gain)) return error.Singular;
+    }
     const unbalance = Mat3.diagonal(.{ 1 / gain[0], 1 / gain[1], 1 / gain[2] });
 
     const at_white = model.at(color.correlatedTemperature(white));

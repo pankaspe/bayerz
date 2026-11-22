@@ -587,7 +587,8 @@ const Dynamic = struct {
         d.header_bits = header;
         var body: u64 = 0;
         for (s.lit_freq[0..286], d.lit_lens) |f, l| body += @as(u64, f) * l;
-        // The symbols `ensureTwo` invented are not in the real tally.
+        // The distance tally is the real one (`ensureTwo` worked on a copy); the literal tally
+        // may hold one invented symbol, a few bits too many in this estimate, never in the output.
         for (s.dist_freq, d.dist_lens) |f, l| body += @as(u64, f) * l;
         d.body_bits = body;
     }

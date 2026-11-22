@@ -206,6 +206,18 @@ test "what it refuses" {
     try testing.expectError(error.Singular, input_color.derive(absurd, .rec2020, .cat16));
 }
 
+test "a neutral that would give absurd multipliers is refused, a strong real one is not" {
+    var c = colorOf(calibration(.d65, om1_d65), null);
+    for ([_][3]f64{ .{ 1e-30, 1, 1 }, .{ 1, 1, 1e-30 }, .{ 1e30, 1, 1 }, .{ 1, 1, 1e-4 }, .{ 1e-4, 1, 1 } }) |n| {
+        c.as_shot_neutral = n;
+        try testing.expectError(error.Singular, input_color.derive(c, .rec2020, .cat16));
+    }
+    // Tungsten light on a daylight-balanced sensor: a blue multiplier of about 6.
+    c.as_shot_neutral = .{ 0.9, 1, 0.16 };
+    const i = try input_color.derive(c, .rec2020, .cat16);
+    try testing.expect(i.multipliers.rgb[2] > 5 and i.multipliers.rgb[2] < 7);
+}
+
 test "the neutral of the OM-1 calibration of the database" {
     const entry = raw.CameraDb.find("OM Digital Solutions", "OM-1").?;
     var c: SensorImage.Color = .{ .source = .database };

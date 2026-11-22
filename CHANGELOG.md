@@ -6,6 +6,37 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-22
+
+Phase 3 closed: from a RAW file to a PNG, TIFF or JPEG on the CPU. An independent review of the
+phase's code (`kernels`, `codec`, `core`, `render`, the orientation path) found no defect in the
+deflate, PNG, TIFF, JPEG, demosaic and colour code (huffman limits checked on 200 000 random
+tables at three limits; 64 adversarial JPEGs and 3001 × 1201 PNG/TIFF round trips through
+libjpeg-turbo, zlib, ImageMagick and libtiff) and these points, all fixed here:
+
+### Fixed
+- JPEG: an ICC profile over 255 × 65 519 bytes (the most APP2 segments can number) panicked in
+  safe builds and wrote a wrong segment count in fast builds. It is now refused
+  (`InvalidProfile`); the longest one that fits is written and read back (tests for both).
+- PNG: an ICC profile name with a space at either end or two in a row (the PNG rules forbid
+  all three) is refused.
+- TIFF: the three tags TIFF 6.0 lists as required for RGB and grey pictures, XResolution,
+  YResolution (72/1) and ResolutionUnit (inch), are written. libtiff now shows
+  `Resolution: 72, 72 pixels/inch`; the pixels read back identical, and the golden TIFF
+  changed with it.
+- Input colour: a neutral that gives a white balance multiplier outside 1/1024 to 1024 (a
+  corrupt file: 1e-30 gave infinite multipliers and a black or garbage picture) is refused with
+  `Singular`; a tungsten shot (blue multiplier near 6) is still accepted.
+- A comment in the deflate block sizing said the invented symbols were not counted; for the
+  literals they are (a few bits too many in the estimate, never in the output).
+
+### Explained
+- The 64-byte leak the JPEG fuzz target reported with two threads is, by the standard library's
+  source, a race in `std.Io.Threaded`: a group's task signals that the group is done and only then
+  frees its own memory, so a test (or the leak check at exit) can run in between. It is not the
+  codec. The fuzz target keeps one thread. See `buglog.md`.
+
+
 ## [0.3.8] - 2026-11-22
 
 ### Added
