@@ -178,6 +178,12 @@ fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *C
             for (v) |x| if (!std.math.isFinite(x)) return error.InputColorNotFinite;
         }
         check.input = .{ .forward = input.forward, .from_white = image.color.as_shot_neutral == null };
+        // The last stage: tone mapped to sRGB, every value in [0, 1].
+        try kernels.agx.apply(io, rgb);
+        for (rgb.pixels) |p| {
+            const v: [4]f32 = p;
+            for (v) |x| if (!(x >= 0 and x <= 1)) return error.AgxOutOfRange;
+        }
     }
     check.prepared = true;
 }

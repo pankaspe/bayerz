@@ -11,7 +11,7 @@ const isolate = @import("bz_isolate");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -367,6 +367,15 @@ pub const InputColor = struct {
         c.image.deinit(gpa);
     }
 };
+
+/// AgX and the output transform to sRGB on every pixel of a 20 MP image: the real arithmetic
+/// of the last stage, on one thread and on all.
+pub const Agx = PerPixel("kernel.agx_srgb_20mp", core_agx, false);
+pub const AgxParallel = PerPixel("kernel.agx_srgb_20mp_mt", core_agx, true);
+
+fn core_agx(p: core.Pixel) core.Pixel {
+    return kernels.agx.toSrgb(p);
+}
 
 /// Reads 12-bit fields MSB-first over 30 MB (one 20 MP sensor at 12 bits): the raw bit
 /// throughput every MSB decoder (ORF, LJPEG, NEF) is built on.

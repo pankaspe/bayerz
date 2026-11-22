@@ -10,7 +10,7 @@
 //!
 //! Usage: demosaic-eval [--crop PREFIX] FILE...
 //! `--crop` also writes, for each file, a crop of the whole sensor's centre (full size, white
-//! balanced, camera to Rec.2020 to sRGB, brightened) as PREFIX-N-rcd.ppm and PREFIX-N-bilinear.ppm, to look at.
+//! balanced, camera to Rec.2020 to sRGB, brightened) as PREFIX-N-rcd.ppm, PREFIX-N-bilinear.ppm and PREFIX-N-rcd-agx.ppm (tone mapped), to look at.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -98,12 +98,15 @@ fn evaluate(gpa: std.mem.Allocator, io: std.Io, path: []const u8, crop: ?[]const
         defer floor_whole.deinit(gpa);
         // Camera RGB to sRGB, when the file gives enough to tell: else the camera's own RGB.
         var to_srgb: ?core.Mat3 = null;
+        var to_working: ?core.Mat3 = null;
         if (kernels.input_color.derive(image.color, .rec2020, .cat16)) |input| {
             const out_of_working = core.color.Primaries.srgb.xyzToRgb().?.mul(core.color.Primaries.rec2020.rgbToXyz().?);
             to_srgb = out_of_working.mul(input.matrix);
+            to_working = input.matrix;
         } else |_| {}
-        try writeCrop(gpa, io, whole, prefix, "rcd", to_srgb);
-        try writeCrop(gpa, io, floor_whole, prefix, "bilinear", to_srgb);
+        try writeCrop(gpa, io, whole, prefix, "rcd", to_srgb, false);
+        try writeCrop(gpa, io, floor_whole, prefix, "bilinear", to_srgb, false);
+        try writeCrop(gpa, io, whole, prefix, "rcd-agx", to_working, true);
     }
 
     // The truth, and the mosaic made from it.
@@ -174,9 +177,9 @@ fn score(truth: core.Image, got: core.Image) Scored {
     return r;
 }
 
-/// 400 × 300 of the image's centre as a binary PPM, sRGB-encoded after a gain that puts the
-/// crop's mean at 0.18.
-fn writeCrop(gpa: std.mem.Allocator, io: std.Io, img: core.Image, prefix: []const u8, name: []const u8, matrix: ?core.Mat3) !void {
+/// 400 × 300 of the image's centre as a binary PPM, sRGB-encoded (or AgX tone mapped, when
+/// `matrix` takes it to Rec.2020) after a gain that puts the crop's mean at 0.18.
+fn writeCrop(gpa: std.mem.Allocator, io: std.Io, img: core.Image, prefix: []const u8, name: []const u8, matrix: ?core.Mat3, tone_map: bool) !void {
     const w: u32 = @min(400, img.width);
     const h: u32 = @min(300, img.height);
     const x0 = (img.width - w) / 2;
@@ -198,7 +201,8 @@ fn writeCrop(gpa: std.mem.Allocator, io: std.Io, img: core.Image, prefix: []cons
     for (0..h) |y| for (0..w) |x| {
         var p: core.Pixel = img.row(@intCast(y0 + y))[x0 + x];
         if (kernel) |k| p = k.apply(p);
-        const e: [4]f32 = core.transfer.srgbEncode(clip(p * core.simd.splat(gain)));
+        const scaled = p * core.simd.splat(gain);
+        const e: [4]f32 = if (tone_map) kernels.agx.toSrgb(scaled) else core.transfer.srgbEncode(clip(scaled));
         for (0..3) |k| try bytes.append(gpa, @intFromFloat(@round(e[k] * 255)));
     };
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bytes.items });

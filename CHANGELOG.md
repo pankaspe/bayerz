@@ -6,6 +6,27 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-11-22
+
+### Added
+- `kernels.agx`: AgX tone mapping and the output transform to sRGB, in the analytic form
+  (constants in THIRD_PARTY.md): scene-referred linear Rec.2020 in, sRGB-encoded values in
+  [0, 1] out. `formImage` insets the primaries (so bright saturated lights go toward white),
+  takes the light to a log scale over 16.5 stops around an 18 % grey (10 below, 6.5 above),
+  shapes it with a polynomial sigmoid and puts the primaries back out; `display` undoes the
+  2.2 gamma, goes to sRGB primaries (what does not fit is clipped) and applies sRGB's curve;
+  `toSrgb` is both; `apply` runs it on an image in place. Alpha is kept. Default look only.
+- `agx.exact`: the same chain in f64, the reference the tests measure the pixel form against:
+  largest difference 1.5e-5 in the sRGB-encoded value (stated 2e-5; an 8-bit step is 3.9e-3)
+  over 200 000 inputs, neutrals from 2^-18 to 2^12 and saturated colours, in gamut or not.
+- Tests of what can be checked of the constants (the exposure range is log2(0.18) − 10 to
+  + 6.5, both matrices keep white white, the sigmoid runs from 0 to 1) and of behaviour (a
+  grey stays grey and rises with the light, 18 % grey lands near the middle, bright saturated
+  light goes toward white, negative, huge and zero inputs stay finite and in range).
+- Corpus gate: every Bayer file with a calibration goes through input colour and AgX; every
+  value must be in [0, 1]. `demosaic-eval --crop` also writes a tone mapped crop.
+- Benchmarks: `kernel.agx_srgb_20mp` (+ `_mt`).
+
 ## [0.3.4] - 2026-11-22
 
 ### Added

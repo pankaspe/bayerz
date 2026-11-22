@@ -263,6 +263,13 @@ rewards smoothing. Not yet compared with darktable's or LibRaw's demosaicers.
 0.3.4 (input colour): the 3 × 3 matrix on a 20 MP RGB image in place (`kernel.input_color_20mp_mt`)
 takes 26 ms on 16 threads: memory-bound like the other single-pass cases (`scale_rgba` 22.7 ms).
 
+0.3.5 (AgX and the output transform to sRGB, on a 20 MP RGBA image in place): 1.20 s on one
+thread (60 ns per pixel) and 138-144 ms on 16. It is arithmetic, not memory: three `log2`, two
+`exp2`, three matrices and the divisions of the log, per pixel, in 4-lane vectors. The CPU
+backend is the reference; this is the kind of stage the GPU is for. (The same code built for
+the native CPU is no faster: the default target already is.) A run that read 3-8 % slow on
+memory-bound cases came with `calibration.copy_64mib` 3-5 % slow: the machine, not the code.
+
 Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
 same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts
 46 % more instructions with the checks. Per file it is microseconds (a 10 000-file loop).

@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.3.4` (Phase 3: colour math, raw prepare, white balance, demosaic, input colour). Next: AgX tone mapping (`0.3.5`).**
+> **Status: pre-alpha. Latest release: `v0.3.5` (Phase 3: everything up to AgX tone mapping). Next: the encoders (`0.3.6`).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -53,7 +53,7 @@ a **z** for **Zig**.
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.4`
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.5`
 (release build; RAW parsers keep their safety checks).
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
@@ -65,6 +65,7 @@ Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 | 20 MP colour matrix + sRGB curve (the output stage), CPU, 16 threads | **38 ms** (277 ms on 1 thread) |
 | 20 MP sensor to normalised light (black and white levels), CPU, bound by memory | **6.1 ms** (into a kept buffer; 18.9 ms with fresh memory) |
 | 20 MP Bayer demosaic to RGB, CPU, 16 threads | **66 ms** (487 ms on 1 thread) |
+| 20 MP AgX tone mapping to sRGB (CPU reference), 16 threads | **138 ms** (1.2 s on 1 thread: it is arithmetic) |
 | log2 on a 20 MP image, vectorised vs the compiler's per-lane `@log2` | **3.2× faster** (148 vs 475 ms, with the matrix) |
 | 20 MP per-pixel pass, CPU, 1 thread | **22.8 ms** (≈ 28 GB/s: RAM-bound) |
 | 20 MP of 12-bit sensor fields, bit-level read | **15.1 ms** (1.3 G reads/s) |
@@ -133,7 +134,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.3.4","zig":"0.17.1"}
+{"version":"0.3.5","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -169,7 +170,23 @@ preview.jpg: JPEG, 3200 × 2400, 1025512 bytes
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.3.4
+## What's new in 0.3.5
+
+**Tone mapping: scene light to a picture.** AgX, in its analytic form, then the output transform
+to sRGB:
+
+- Bright saturated lights go toward white instead of clipping into flat yellow or green,
+  and the shadows open, from 16.5 stops of range around an 18 % grey. This is AgX's base look,
+  flat by design; looks that add contrast are not part of this version.
+- The constants are the published AgX ones (see `THIRD_PARTY.md`); we check what can be checked
+  (the range, white staying white, the sigmoid's ends), and the fast pixel form stays within
+  1.5e-5 of an f64 reference in the sRGB value: a sixth of a 16-bit step, 260 times under an
+  8-bit one.
+- 138 ms for 20 MP on 16 threads (the CPU reference; arithmetic-bound, a job for the GPU).
+- Lamps with a pink centre are the sensor's clipped light multiplied by the white balance:
+  highlight reconstruction (`0.7.1`) will deal with it.
+
+### 0.3.4
 
 **From the camera's colours to a working space.** The camera is described as DNG describes
 it, and Bayerz turns that into one matrix to linear Rec.2020:
@@ -282,7 +299,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.3.4 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.3.5 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

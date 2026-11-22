@@ -23,3 +23,17 @@ with where it comes from and under what terms.
 | Camera | Source |
 |---|---|
 | OM Digital Solutions OM-1 | Adobe DNG Converter 19.0 (Windows) |
+
+## AgX tone mapping constants — `src/kernels/agx.zig`
+
+- **What:** the numbers of the analytic form of AgX: the inset and outset matrices (about
+  Rec.2020), the 6th-degree polynomial that stands for AgX's sigmoid, and the exposure range
+  (10 stops below and 6.5 above an 18 % grey: −12.47393 to 4.026069 EV).
+- **From:** AgX, by Troy Sobotka, as published in its analytic approximation, e.g. in the
+  `AgXToneMapping` of three.js (MIT licence). The values were typed from that published form;
+  no code was copied. The tests check what can be checked of them: both matrices keep white
+  white (rows sum to 1), the exposure range is exactly log2(0.18) − 10 to + 6.5, the
+  polynomial runs from 0 to 1.
+- **Not included:** the OpenColorIO configuration or LUTs that Blender ships, or any look
+  (punchy, golden…). This is the default look only; it is an approximation of the LUT form.
+- **Terms:** AgX is published under the MIT licence; three.js too.

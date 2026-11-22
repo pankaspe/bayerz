@@ -9,6 +9,8 @@ pub const white_balance = @import("white_balance.zig");
 
 /// From the balanced camera's RGB to the working space.
 pub const input_color = @import("input_color.zig");
+/// AgX tone mapping and the output transform to sRGB.
+pub const agx = @import("agx.zig");
 /// Linear light times 2^EV.
 pub const exposure = @import("exposure.zig");
 /// From the mosaic to RGB.
