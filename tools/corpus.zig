@@ -184,6 +184,13 @@ fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *C
             const v: [4]f32 = p;
             for (v) |x| if (!(x >= 0 and x <= 1)) return error.AgxOutOfRange;
         }
+        // The same chain as `bayerz render` runs, on the camera's crop.
+        var developed = try kernels.develop.develop(gpa, io, image, .{});
+        defer developed.deinit(gpa);
+        for (developed.pixels) |p| {
+            const v: [4]f32 = p;
+            for (v[0..3]) |x| if (!(x >= 0 and x <= 1)) return error.DevelopOutOfRange;
+        }
     }
     check.prepared = true;
 }

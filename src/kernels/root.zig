@@ -16,6 +16,9 @@ pub const exposure = @import("exposure.zig");
 /// From the mosaic to RGB.
 pub const demosaic = @import("demosaic.zig");
 
+/// The whole chain on one image.
+pub const develop = @import("develop.zig");
+
 pub const Mosaic = prepare.Mosaic;
 pub const normalize = prepare.normalize;
 pub const normalizeInto = prepare.normalizeInto;

@@ -6,6 +6,37 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-11-22
+
+### Added
+- `bayerz render FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100]
+  [--ev STOPS]`: the first command that develops a photo. The camera's crop, white balance as
+  shot, demosaic, camera colour to linear Rec.2020, AgX to sRGB, then PNG (8 or 16 bits, marked
+  sRGB), TIFF (16-bit by default) or JPEG; the format follows the extension. The RAW file is
+  decoded in the sandbox like every other command; OUT appears only once complete and never
+  over FILE. `--json` reports format, size, bits and bytes. Files with no colour matrix, linear
+  raw and non-Bayer patterns are refused with exit code 4 and a reason.
+- `kernels.develop`: that chain as one function on one decoded image (the CPU reference every
+  backend will be compared with); the exposure change is folded into the colour matrix, so it
+  costs no pass.
+- Golden tests: the PNG, TIFF and JPEG of a fixed synthetic DNG must match their stored CRC-32,
+  and do so identically in debug, safe and fast builds. `zig build golden` runs them.
+- `zig build delta-e -- A.ppm B.ppm`: ΔE 2000 (mean, median, 95th percentile) and the mean L*
+  difference between two pictures.
+- Corpus gate: every Bayer file with a colour calibration goes through `develop` as well and
+  every value must come out in [0, 1] (1029 files).
+- memcheck: a developable DNG fixture and the cases `render` to PNG and JPEG; a suppression
+  for the thread state glibc allocates for the parked workers of `std.Io.Threaded` (the one
+  exact path, `tests/valgrind.supp`), and valgrind's own messages go to a log file.
+
+### Measured
+- OM-1 ORF, 20 MP, whole process: 784 ms to JPEG, 894 ms to PNG, 1.02 s to 16-bit TIFF
+  (`dump` of the sensor alone: 272 ms). darktable-cli 5.6 with its default settings: 3.60 s
+  to a JPEG (a different pipeline and area: not like for like, see `design_doc/benchmarks.md`).
+- Against the camera's own JPEG of the same shot (reduced to 1296 × 972): ΔE 2000 mean 3.9,
+  median 1.8, 95th percentile 17; the render is 3.5 L* darker on average. The camera applies
+  its own look; the 95th percentile is the clipped highlights.
+
 ## [0.3.6] - 2026-11-22
 
 ### Added

@@ -22,6 +22,7 @@ pub const Command = struct {
 pub const list = [_]Command{
     @import("commands/info.zig").command,
     @import("commands/dump.zig").command,
+    @import("commands/render.zig").command,
     @import("commands/help.zig").command,
     @import("commands/version.zig").command,
 };
@@ -91,5 +92,5 @@ test editDistance {
 
 test closest {
     try std.testing.expectEqualStrings("help", closest("hlep").?.name);
-    try std.testing.expect(closest("render") == null);
+    try std.testing.expect(closest("develop") == null);
 }

@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.3.6` (Phase 3: everything up to the encoders: PNG, TIFF, JPEG). Next: `bayerz render` (`0.3.7`).**
+> **Status: pre-alpha. Latest release: `v0.3.7` (Phase 3 complete: `bayerz render` develops a RAW to PNG, TIFF or JPEG on the CPU). Next: the GPU backend (Phase 4).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -53,7 +53,7 @@ a **z** for **Zig**.
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.6`
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.7`
 (release build; RAW parsers keep their safety checks).
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
@@ -66,6 +66,7 @@ Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 | 20 MP sensor to normalised light (black and white levels), CPU, bound by memory | **6.1 ms** (into a kept buffer; 18.9 ms with fresh memory) |
 | 20 MP Bayer demosaic to RGB, CPU, 16 threads | **66 ms** (487 ms on 1 thread) |
 | 20 MP AgX tone mapping to sRGB (CPU reference), 16 threads | **138 ms** (1.2 s on 1 thread: it is arithmetic) |
+| **A whole OM-1 RAW (20 MP) developed to a JPEG**, process and all, CPU, 16 threads | **784 ms** (PNG 894 ms, 16-bit TIFF 1.02 s; darktable-cli 5.6 at its defaults: 3.6 s, a different pipeline) |
 | 20 MP 16-bit RGB written as PNG (own deflate), 16 threads | **107 ms** (ImageMagick's libpng: seconds, one thread) |
 | 20 MP 16-bit RGB written as TIFF (Deflate), 16 threads | **81 ms** |
 | 20 MP RGB written as JPEG (q90, tables made for the image), 16 threads | **21.6 ms** (110 ms on 1 thread) |
@@ -137,7 +138,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.3.6","zig":"0.17.1"}
+{"version":"0.3.7","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -170,10 +171,37 @@ $ bayerz dump _8310007.ORF --preview -o preview.jpg
 preview.jpg: JPEG, 3200 × 2400, 1025512 bytes
 ```
 
-🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
+✅ **`bayerz render`** develops a RAW file with the default look (white balance as shot, our
+demosaic, camera colour to linear Rec.2020, AgX to sRGB) into a PNG, TIFF or JPEG, in the
+format of the file name you give it:
+
+```console
+$ bayerz render _8310007.ORF -o photo.jpg
+photo.jpg: jpeg, 5184 × 3888, 8-bit, 1796931 bytes
+$ bayerz render _8310007.ORF -o photo.tif --ev 0.7
+photo.tif: tiff, 5184 × 3888, 16-bit, 88769260 bytes
+```
+
+It is the CPU reference chain: no edits yet, no orientation, no lens correction, and files
+the camera database knows no matrix for are refused (exit code 4) with the reason.
+
+🔜 Coming: `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.3.6
+## What's new in 0.3.7
+
+**The first photo.** `bayerz render` runs everything built so far, end to end:
+
+- A 20 MP OM-1 RAW becomes a JPEG in **0.78 s** (process and all, 16 threads, CPU only); the
+  same file takes 3.6 s in darktable-cli at its defaults, a different pipeline we do not
+  claim to equal (benchmarks file).
+- Against the camera's own JPEG of the shot: median ΔE 2000 of 1.8, 3.9 on average, a little
+  darker (L* -3.5). Clipped lights still turn pink: highlight reconstruction (`0.7.1`).
+- The output is the same bytes in debug, safe and fast builds (golden tests), and all 1029
+  Bayer files of the corpus that have a colour matrix develop to values in range.
+- Not yet: image orientation (the OM-1 test shot comes out sideways), edits, GPU.
+
+### 0.3.6
 
 **Writing pictures: PNG, TIFF and JPEG, all our own code.**
 
@@ -316,7 +344,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.3.6 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.3.7 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

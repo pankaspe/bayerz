@@ -82,6 +82,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_raw", .module = raw },
             .{ .name = "bz_describe", .module = describe },
             .{ .name = "bz_isolate", .module = isolate },
+            .{ .name = "bz_kernels", .module = kernels },
             .{ .name = "bz_codec", .module = codec },
         },
     });
@@ -139,6 +140,10 @@ pub fn build(b: *std.Build) void {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
+
+    // golden: the renders of fixed inputs must be the same bytes (the tests named golden).
+    const golden_step = b.step("golden", "Run the golden tests: renders of fixed inputs match their stored hashes");
+    golden_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cli, .filters = &.{"golden"} })).step);
 
     // The helper as a real process: its tests get the path of the binary just built.
     const fake_helper = b.addExecutable(.{
@@ -238,6 +243,20 @@ pub fn build(b: *std.Build) void {
     run_encode_eval.addPassthruArgs();
     b.step("encode-eval", "Measure the encoders on a PGM/PPM (-- IN.ppm OUTDIR)").dependOn(&run_encode_eval.step);
 
+    // delta-e: the ΔE 2000 between two PPM pictures.
+    const delta_e = b.addExecutable(.{
+        .name = "delta-e",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/delta_e.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "bz_core", .module = core }},
+        }),
+    });
+    const run_delta_e = b.addRunArtifact(delta_e);
+    run_delta_e.addPassthruArgs();
+    b.step("delta-e", "ΔE 2000 between two PPM pictures (-- A.ppm B.ppm)").dependOn(&run_delta_e.step);
+
     // camera-entry: the camera database entry of the camera that took a DNG.
     const camera_entry = b.addExecutable(.{
         .name = "camera-entry",
@@ -264,7 +283,7 @@ pub fn build(b: *std.Build) void {
         args: []const []const u8,
         /// Append a synthetic ORF's path after `args`: the OM-1 one (metadata and preview) or a
         /// small one with sensor data.
-        fixture: enum { none, om1, sensor } = .none,
+        fixture: enum { none, om1, sensor, dng } = .none,
         /// Then "-o" and a path in the cache, named so.
         output: ?[]const u8 = null,
         exit_code: u8 = 0,
@@ -283,6 +302,7 @@ pub fn build(b: *std.Build) void {
     const make_fixtures = b.addRunArtifact(make_fixture);
     const fixture = make_fixtures.addOutputFileArg("om1.orf");
     const sensor_fixture = make_fixtures.addOutputFileArg("sensor.orf");
+    const dng_fixture = make_fixtures.addOutputFileArg("shot.dng");
     const memcheck_cases = [_]MemcheckCase{
         .{ .exe = bayerz, .args = &.{"--version"} },
         .{ .exe = bayerz, .args = &.{"--help"} },
@@ -298,6 +318,9 @@ pub fn build(b: *std.Build) void {
         .{ .exe = bayerz, .args = &.{"dump"}, .fixture = .sensor, .output = "sensor.pgm" },
         .{ .exe = bayerz, .args = &.{ "--json", "dump", "--preview" }, .fixture = .om1, .output = "preview.jpg" },
         .{ .exe = bayerz, .args = &.{"dump"}, .fixture = .om1, .output = "none.pgm", .exit_code = 4, .stderr_match = "not supported yet" },
+        .{ .exe = bayerz, .args = &.{"render"}, .fixture = .dng, .output = "shot.png" },
+        .{ .exe = bayerz, .args = &.{ "--json", "render", "--quality", "80" }, .fixture = .dng, .output = "shot.jpg" },
+        .{ .exe = bayerz, .args = &.{"render"}, .fixture = .om1, .output = "none.tif", .exit_code = 4, .stderr_match = "not supported yet" },
         .{ .exe = decode, .args = &.{"--version"} },
     };
     // Both executables in one directory, as installed: `bayerz` finds `bayerz-decode` there.
@@ -308,12 +331,17 @@ pub fn build(b: *std.Build) void {
         const run = std.Build.Step.Run.create(b, b.fmt("memcheck {s} {s}", .{ case.exe.name, std.mem.join(b.allocator, " ", case.args) catch @panic("OOM") }));
         run.addFileArg(valgrind);
         run.addArgs(&.{ "--quiet", "--leak-check=full", "--show-leak-kinds=all", "--errors-for-leak-kinds=all", "--error-exitcode=99" });
+        // Valgrind's own messages go to a file in the cache: a Run step fails on any stderr, and
+        // the debug info reader warns about lines it cannot handle. Errors still end in exit code 99.
+        _ = run.addPrefixedOutputFileArg("--log-file=", "valgrind.log");
+        run.addPrefixedFileArg("--suppressions=", b.path("tests/valgrind.supp"));
         run.addFileArg(side_by_side.getDirectory().path(b, case.exe.name));
         run.addArgs(case.args);
         switch (case.fixture) {
             .none => {},
             .om1 => run.addFileArg(fixture),
             .sensor => run.addFileArg(sensor_fixture),
+            .dng => run.addFileArg(dng_fixture),
         }
         if (case.output) |name| {
             run.addArg("-o");

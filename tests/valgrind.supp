@@ -1,0 +1,14 @@
+# The worker threads of std.Io.Threaded are still parked when the process ends, so the thread
+# state glibc allocated for them (the TLS block of their stacks) is "possibly lost". Only this
+# exact path is suppressed: pthread_create -> allocate_dtv -> calloc.
+{
+   glibc-thread-tls-of-live-worker
+   Memcheck:Leak
+   match-leak-kinds: possible
+   fun:calloc
+   fun:calloc
+   fun:allocate_dtv
+   fun:_dl_allocate_tls
+   fun:allocate_stack
+   fun:pthread_create*
+}

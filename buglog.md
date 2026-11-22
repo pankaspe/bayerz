@@ -49,6 +49,18 @@ what to do if it shows again.
   and is about 100 times faster. `best` is 14.46 MB. This is the speed/size trade of the
   default chain length (16), measured and recorded in `design_doc/benchmarks.md`.
 
+### valgrind reports "possibly lost" thread state in any command that uses threads
+- Seen 0.3.7 (`bayerz render` under memcheck): 288 bytes per parked `std.Io.Threaded` worker,
+  `pthread_create` -> `allocate_dtv`: glibc's TLS block of a stack still in use at exit. It
+  is not ours; `tests/valgrind.supp` suppresses that exact path. If a *different* leak is ever
+  reported next to it, it is real.
+- Valgrind also warns "Can't handle line info entry" on the debug build; its messages go to a
+  log file in the cache because a build Run step fails on any stderr.
+
+### `bayerz render` does not rotate the picture
+- The OM-1 test shot has Orientation 8 and comes out sideways. Known, not done: orientation
+  belongs to geometry (Phase 7); compare against the camera's JPEG after `-auto-orient`.
+
 ## Solved
 
 _Nothing yet._

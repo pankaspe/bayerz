@@ -300,6 +300,29 @@ measured the same way on the previous commit alongside: the second reads +5.0 % 
 faults, the machine), the first 10.4 ms there against 12.0 ms here with `raw` untouched:
 code layout, as for `raw.tiff_walk_10k`. The baseline saved with this version has the 12.0 ms.
 
+0.3.7 (`bayerz render`, OM-1 ORF `_8310007.ORF`, 20 MP, `hyperfine -N`, release build, 16 threads):
+
+| Command | Time |
+|---|---|
+| `bayerz render _8310007.ORF -o x.jpg` (q90, 4:4:4) | 784 ms ± 11 |
+| `bayerz render ... -o x.png` (8-bit) | 894 ms ± 5 |
+| `bayerz render ... -o x.tif` (16-bit, Deflate) | 1.02 s ± 0.01 |
+| `bayerz dump ... -o x.pgm` (decode + write the sensor) | 272 ms |
+| `darktable-cli _8310007.ORF x.jpg --core --library :memory:` (5.6, default settings) | 3.60 s ± 0.04 |
+
+Not like for like, and not claimed as such: darktable's default pipeline has more modules and
+its own look, and writes the whole 5208 × 3912 sensor area (Bayerz writes the camera's
+5184 × 3888 crop); whether it used OpenCL on this machine was not checked. The Bayerz
+figure is the CPU reference chain; the GPU backend (Phase 4) is not started. The comparable
+numbers, on the same file and the same output, come with the benchmark set of Phase 4.
+
+Fidelity against the camera's JPEG of the same shot (`zig build delta-e`, both reduced to
+972 × 1296, 8-bit): ΔE 2000 mean 3.90, median 1.82, 95th percentile 17.3, mean L* difference
+-3.51. The darktable export in the reference set is an edited picture with another framing,
+so it is not a reference for this: it is left out on purpose. A flat AgX base look differs
+from a camera's contrast curve; the tail is the clipped highlights (pink: highlight
+reconstruction, 0.7.1).
+
 Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
 same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts
 46 % more instructions with the checks. Per file it is microseconds (a 10 000-file loop).
