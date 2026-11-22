@@ -27,6 +27,7 @@
 const std = @import("std");
 const core = @import("bz_core");
 const raw = @import("bz_raw");
+const kernels = @import("bz_kernels");
 const isolate = @import("bz_isolate");
 const describe = @import("bz_describe");
 const ImageHeader = isolate.protocol.Header;
@@ -49,6 +50,9 @@ const Stats = struct {
     colour: u32 = 0,
     /// Files with an embedded JPEG preview.
     preview: u32 = 0,
+    /// Bayer files normalised, and those that also give white balance multipliers.
+    prepared: u32 = 0,
+    balanced: u32 = 0,
 };
 
 /// What `checkFile` found in one file.
@@ -66,6 +70,12 @@ const Check = struct {
     preview: ?[2]u16 = null,
     /// Where the colour calibrations came from.
     color: raw.SensorImage.Color.Source = .none,
+    /// Raw prepare ran (a Bayer file): its time, whether the file gives white balance
+    /// multipliers, and the mean of the normalised samples.
+    prepared: bool = false,
+    prepare_ns: u64 = 0,
+    balanced: bool = false,
+    mean: f64 = 0,
     /// A layout Bayerz does not decode yet (reason in `diag`).
     unsupported: bool = false,
     /// The first anomaly, when there is one.
@@ -122,7 +132,28 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
         }
     }
     check.color = image.color.source;
+    if (image.cfa) |cfa| if (cfa.isBayer() and image.channels == 1) try prepare(gpa, io, image, &check);
     return check;
+}
+
+/// Raw prepare and white balance on a decoded Bayer sensor: every value must come out finite.
+fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *Check) !void {
+    const t0 = std.Io.Timestamp.now(io, .awake);
+    var mosaic = try kernels.normalize(gpa, io, image, image.active_area);
+    defer mosaic.deinit(gpa);
+    check.prepare_ns = @intCast(t0.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
+    var sum: f64 = 0;
+    for (mosaic.samples) |v| {
+        if (!std.math.isFinite(v)) return error.PreparedNotFinite;
+        sum += v;
+    }
+    check.mean = sum / @as(f64, @floatFromInt(mosaic.samples.len));
+    if (kernels.Multipliers.asShot(image.color)) |m| {
+        try m.apply(io, &mosaic);
+        for (mosaic.samples) |v| if (!std.math.isFinite(v)) return error.BalancedNotFinite;
+        check.balanced = true;
+    }
+    check.prepared = true;
 }
 
 /// Reads the file again through a `raw.PagedFile`: metadata, then the whole IFD tree, both
@@ -261,6 +292,8 @@ pub fn main(init: std.process.Init) !u8 {
     const max_timed = 1 << 16;
     var decode_times: std.ArrayList(u64) = .empty;
     defer decode_times.deinit(init.gpa);
+    var prepare_times: std.ArrayList(u64) = .empty;
+    defer prepare_times.deinit(init.gpa);
     var paged_reads: std.ArrayList(u64) = .empty;
     defer paged_reads.deinit(init.gpa);
     var isolated_times: std.ArrayList(u64) = .empty;
@@ -319,6 +352,12 @@ pub fn main(init: std.process.Init) !u8 {
             s.ifds += check.walk.visited;
             if (check.olympus) s.olympus += 1;
             if (check.preview != null) s.preview += 1;
+            if (check.prepared) {
+                s.prepared += 1;
+                if (check.balanced) s.balanced += 1;
+                if (prepare_times.items.len < max_timed) try prepare_times.append(init.gpa, check.prepare_ns);
+                if (!(check.mean > 0.001 and check.mean < 0.9)) try out.print("NOTE prepare {s}: mean {d:.4}\n", .{ entry.path, check.mean });
+            }
             if (check.sensor) |sensor| {
                 s.decoded += 1;
                 if (check.color != .none) s.colour += 1;
@@ -355,6 +394,8 @@ pub fn main(init: std.process.Init) !u8 {
         total.decoded += s.decoded;
         total.colour += s.colour;
         total.preview += s.preview;
+        total.prepared += s.prepared;
+        total.balanced += s.balanced;
     }
     const seconds = @as(f64, @floatFromInt(elapsed_ns)) / std.time.ns_per_s;
     try out.print("total  {d:>6} {d:>7} {d:>6} {d:>6} {d:>6} {d:>7} {d:>7} {d:>6} {d:>7} {d:>10.1}   {d:.1} s, {d:.0} MiB/s\n", .{
@@ -365,6 +406,13 @@ pub fn main(init: std.process.Init) !u8 {
         std.mem.sort(u64, decode_times.items, {}, std.sort.asc(u64));
         try out.print("load (decode + levels, areas, colour): median {d:.1} ms, fastest {d:.1} ms ({d} files, data in memory)\n", .{
             ms(decode_times.items[decode_times.items.len / 2]), ms(decode_times.items[0]), decode_times.items.len,
+        });
+    }
+    try out.print("raw prepare: {d} Bayer files normalised, {d} with white balance multipliers\n", .{ total.prepared, total.balanced });
+    if (prepare_times.items.len != 0) {
+        std.mem.sort(u64, prepare_times.items, {}, std.sort.asc(u64));
+        try out.print("raw prepare time: median {d:.1} ms, fastest {d:.1} ms ({d} files)\n", .{
+            ms(prepare_times.items[prepare_times.items.len / 2]), ms(prepare_times.items[0]), prepare_times.items.len,
         });
     }
     if (paged_reads.items.len != 0) {

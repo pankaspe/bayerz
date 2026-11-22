@@ -1,0 +1,17 @@
+//! bz_kernels: the pixel math of the pipeline, written as plain functions on arrays and
+//! vectors, with a CPU driver (bands of rows over `core.parallel`) that is the reference
+//! every other backend is tested against.
+
+/// From the sensor's samples to normalised light: black and white levels.
+pub const prepare = @import("prepare.zig");
+/// The sensor's colour filter pattern made neutral: per-colour multipliers.
+pub const white_balance = @import("white_balance.zig");
+
+pub const Mosaic = prepare.Mosaic;
+pub const normalize = prepare.normalize;
+pub const normalizeInto = prepare.normalizeInto;
+pub const Multipliers = white_balance.Multipliers;
+
+test {
+    @import("std").testing.refAllDecls(@This());
+}

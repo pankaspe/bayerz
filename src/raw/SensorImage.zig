@@ -146,6 +146,16 @@ pub const Cfa = struct {
             (p[1] == 1 and p[2] == 1 and p[0] + p[3] == 2 and p[0] != 1);
     }
 
+    /// The pattern as seen from (`dx`, `dy`): site (x, y) of the result is site (x + dx, y + dy)
+    /// of this one. For an image cut out of the sensor at that offset.
+    pub fn shifted(c: Cfa, dx: u32, dy: u32) Cfa {
+        var r = c;
+        for (0..c.height) |y| for (0..c.width) |x| {
+            r.colors[y * c.width + x] = c.colors[((y + dy) % c.height) * c.width + (x + dx) % c.width];
+        };
+        return r;
+    }
+
     /// The pattern named by four letters of R, G, B ("RGGB"), at comptime.
     pub fn bayer(comptime name: *const [4]u8) Cfa {
         var c: Cfa = .{ .width = 2, .height = 2, .colors = @splat(0) };
@@ -267,6 +277,19 @@ test "cfa" {
     try std.testing.expect(!Cfa.bayer("RGBG").isBayer());
     try std.testing.expect(!Cfa.bayer("GGRB").isBayer());
     try std.testing.expect(!Cfa.bayer("RRGB").isBayer());
+}
+
+test "a cut-out sees the pattern from its corner" {
+    const c: Cfa = .bayer("RGGB");
+    for (0..4) |dy| for (0..4) |dx| {
+        const s = c.shifted(@intCast(dx), @intCast(dy));
+        for (0..6) |y| for (0..6) |x| try std.testing.expectEqual(c.at(@intCast(x + dx), @intCast(y + dy)), s.at(@intCast(x), @intCast(y)));
+    };
+    try std.testing.expect(c.shifted(1, 0).isBayer());
+    try std.testing.expectEqual(c, c.shifted(2, 4));
+    // Sizes that are not a power of two, and an offset near the top of the range.
+    const w: Cfa = .{ .width = 3, .height = 1, .colors = .{ 0, 1, 2 } ++ @as([61]u8, @splat(0)) };
+    try std.testing.expectEqual(@as(u8, 1), w.shifted(std.math.maxInt(u32), 0).at(1, 0)); // (1 + 2^32 - 1) % 3 = 1
 }
 
 test "black levels" {

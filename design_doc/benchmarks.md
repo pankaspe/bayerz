@@ -239,6 +239,15 @@ curve, `kernel.matrix_srgb_20mp`) takes 277 ms on one thread (13.7 ns per pixel,
 38 ms on 16 threads. Baseline replaced: three new cases, and `raw.bits_msb_12bit_20mp` at 16.2 ms
 (+7 %, since 0.3.0, same code; the 0.2.4 commit measured alongside gave 15.07 ms).
 
+0.3.2 (raw prepare, white balance; a synthetic 20 MP RGGB sensor, 12 bits): normalising to f32
+(`kernel.prepare_normalize_20mp`) takes 6.1 ms on one thread and 6.9 ms on 16: it is bound by
+memory (40 MB read, 80 MB written ≈ 20 GB/s), so threads do not help. With fresh memory every
+time (`..._fresh_20mp_mt`) it is 18.9 ms: the 80 MB of page faults cost three times the
+kernel, which is why `normalizeInto` writes into a kept buffer. As-shot white balance of the
+mosaic (`kernel.white_balance_20mp_mt`): 6.1 ms. A first version of the normaliser (scalar loop
+following the black pattern's phase) took 63.5 ms on one thread; the vector path for patterns
+1, 2 or 4 columns wide made it 52 ms with fresh memory, 5.9 ms without.
+
 Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
 same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts
 46 % more instructions with the checks. Per file it is microseconds (a 10 000-file loop).

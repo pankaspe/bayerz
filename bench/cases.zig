@@ -6,11 +6,12 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const core = @import("bz_core");
 const raw = @import("bz_raw");
+const kernels = @import("bz_kernels");
 const isolate = @import("bz_isolate");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -126,6 +127,121 @@ pub const MatrixFastLog = PerPixel("kernel.matrix_fastlog_20mp", matrixFastLog, 
 pub const MatrixSrgb = PerPixel("kernel.matrix_srgb_20mp", matrixSrgb, false);
 /// Colour matrix + sRGB encode, all threads.
 pub const MatrixSrgbParallel = PerPixel("kernel.matrix_srgb_20mp_mt", matrixSrgb, true);
+
+/// A 20 MP OM-1-like sensor: RGGB, black level per colour, white 4095.
+fn sensor(gpa: Allocator) !raw.SensorImage {
+    const pixels = try gpa.alloc(u16, width * height);
+    errdefer gpa.free(pixels);
+    var prng: std.Random.DefaultPrng = .init(3);
+    for (pixels) |*p| p.* = 250 + prng.random().uintLessThan(u16, 3500);
+    const levels = try gpa.dupe(f32, &.{ 254, 255, 255, 254 });
+    return .{
+        .width = width,
+        .height = height,
+        .pixels = pixels,
+        .cfa = .bayer("RGGB"),
+        .black = .{ .rows = 2, .columns = 2, .levels = levels },
+        .white = @splat(4095),
+        .active_area = .sized(width, height),
+        .crop = .sized(width, height),
+    };
+}
+
+/// Raw prepare of a 20 MP sensor (black and white normalisation to f32) into a kept buffer,
+/// all threads: the kernel, without the page faults of fresh memory.
+pub const PrepareNormalize = struct {
+    pub const name = "kernel.prepare_normalize_20mp_mt";
+    image: raw.SensorImage,
+    out: []f32,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !PrepareNormalize {
+        const out = try gpa.alloc(f32, width * height);
+        return .{ .image = try sensor(gpa), .out = out, .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *PrepareNormalize) void {
+        const cfa = kernels.normalizeInto(c.gpa, c.io, c.image, c.image.active_area, c.out) catch unreachable;
+        std.mem.doNotOptimizeAway(cfa);
+        std.mem.doNotOptimizeAway(c.out.ptr);
+    }
+
+    pub fn deinit(c: *PrepareNormalize, gpa: Allocator) void {
+        gpa.free(c.out);
+        c.image.deinit(gpa);
+    }
+};
+
+/// The same on one thread (an `Io` that runs the bands one after the other).
+pub const PrepareNormalizeOne = struct {
+    pub const name = "kernel.prepare_normalize_20mp";
+    image: raw.SensorImage,
+    out: []f32,
+    gpa: Allocator,
+    threaded: std.Io.Threaded,
+
+    pub fn init(gpa: Allocator, io: std.Io) !PrepareNormalizeOne {
+        _ = io;
+        const out = try gpa.alloc(f32, width * height);
+        return .{ .image = try sensor(gpa), .out = out, .gpa = gpa, .threaded = .init_single_threaded };
+    }
+
+    pub fn run(c: *PrepareNormalizeOne) void {
+        const cfa = kernels.normalizeInto(c.gpa, c.threaded.io(), c.image, c.image.active_area, c.out) catch unreachable;
+        std.mem.doNotOptimizeAway(cfa);
+        std.mem.doNotOptimizeAway(c.out.ptr);
+    }
+
+    pub fn deinit(c: *PrepareNormalizeOne, gpa: Allocator) void {
+        gpa.free(c.out);
+        c.image.deinit(gpa);
+    }
+};
+
+/// With fresh memory every time (what a one-shot `normalize` costs), all threads.
+pub const PrepareNormalizeFresh = struct {
+    pub const name = "kernel.prepare_normalize_fresh_20mp_mt";
+    image: raw.SensorImage,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !PrepareNormalizeFresh {
+        return .{ .image = try sensor(gpa), .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *PrepareNormalizeFresh) void {
+        var m = kernels.normalize(c.gpa, c.io, c.image, c.image.active_area) catch unreachable;
+        std.mem.doNotOptimizeAway(m.samples.ptr);
+        m.deinit(c.gpa);
+    }
+
+    pub fn deinit(c: *PrepareNormalizeFresh, gpa: Allocator) void {
+        c.image.deinit(gpa);
+    }
+};
+
+/// As-shot white balance of a 20 MP mosaic, all threads.
+pub const WhiteBalanceMosaic = struct {
+    pub const name = "kernel.white_balance_20mp_mt";
+    mosaic: kernels.Mosaic,
+    io: std.Io,
+
+    pub fn init(gpa: Allocator, io: std.Io) !WhiteBalanceMosaic {
+        const samples = try gpa.alloc(f32, width * height);
+        @memset(samples, 0.5);
+        return .{ .mosaic = .{ .width = width, .height = height, .samples = samples, .cfa = .bayer("RGGB") }, .io = io };
+    }
+
+    pub fn run(c: *WhiteBalanceMosaic) void {
+        (kernels.Multipliers{ .rgb = .{ 2.0, 1.0, 1.5 } }).apply(c.io, &c.mosaic) catch unreachable;
+        std.mem.doNotOptimizeAway(c.mosaic.samples.ptr);
+    }
+
+    pub fn deinit(c: *WhiteBalanceMosaic, gpa: Allocator) void {
+        c.mosaic.deinit(gpa);
+    }
+};
 
 /// Reads 12-bit fields MSB-first over 30 MB (one 20 MP sensor at 12 bits): the raw bit
 /// throughput every MSB decoder (ORF, LJPEG, NEF) is built on.

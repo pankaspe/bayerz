@@ -10,6 +10,7 @@ const EngineModules = struct {
     raw: *std.Build.Module,
     describe: *std.Build.Module,
     isolate: *std.Build.Module,
+    kernels: *std.Build.Module,
     codec: *std.Build.Module,
     cli: *std.Build.Module,
 };
@@ -57,6 +58,15 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_describe", .module = describe },
         },
     });
+    const kernels = b.createModule(.{
+        .root_source_file = b.path("src/kernels/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_raw", .module = raw },
+        },
+    });
     const codec = b.createModule(.{
         .root_source_file = b.path("src/codec/root.zig"),
         .target = target,
@@ -75,7 +85,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_codec", .module = codec },
         },
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .codec = codec, .cli = cli };
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .cli = cli };
 }
 
 pub fn build(b: *std.Build) void {
@@ -125,7 +135,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.codec, cli, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, cli, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -171,6 +181,7 @@ pub fn build(b: *std.Build) void {
                 .imports = &.{
                     .{ .name = "bz_core", .module = core },
                     .{ .name = "bz_raw", .module = raw },
+                    .{ .name = "bz_kernels", .module = mods.kernels },
                     .{ .name = "bz_isolate", .module = mods.isolate },
                     .{ .name = "bz_describe", .module = mods.describe },
                 },
@@ -326,6 +337,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "bz_core", .module = fast_mods.core },
                 .{ .name = "bz_raw", .module = fast_mods.raw },
+                .{ .name = "bz_kernels", .module = fast_mods.kernels },
                 .{ .name = "bz_isolate", .module = fast_mods.isolate },
                 .{ .name = "bench_options", .module = bench_options.createModule() },
             },

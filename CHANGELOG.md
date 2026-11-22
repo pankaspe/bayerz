@@ -6,6 +6,29 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-22
+
+### Added
+- `bz_kernels`, the module for pixel math written once as plain functions, with a CPU driver
+  (bands of rows) that is the reference for other backends.
+- `kernels.normalize` / `normalizeInto` (raw prepare): the sensor's u16 samples of the active
+  area (or a part of it) become f32, 0 at the black level and 1 at the white level. The black
+  pattern, its row and column deltas and the white level are honoured; the pattern counts from
+  the active area's corner whatever part is asked for. Nothing is clipped: below black stays
+  negative, above white stays above 1, for highlight reconstruction to find. `normalizeInto`
+  writes into a buffer kept from frame to frame. Linear raw (no colour filter array) is
+  refused as `NotMosaic` for now.
+- `kernels.Multipliers` (white balance): `asShot` makes the as-shot neutral grey come out
+  grey (green is 1; null when the file gives only a white point, which needs the colour
+  matrices); `apply` multiplies each site by its colour's multiplier, whatever the pattern's
+  phase; colours other than red, green and blue are left alone.
+- `SensorImage.Cfa.shifted`: the pattern as seen from a cut-out's corner.
+- Corpus gate: every Bayer file is normalised and balanced, every value must be finite;
+  reports how many files give multipliers and the time (1029 Bayer files of the author's
+  archive, all with multipliers).
+- Benchmarks: `kernel.prepare_normalize_20mp` (+ `_mt`, `_fresh_..._mt`) and
+  `kernel.white_balance_20mp_mt`.
+
 ## [0.3.1] - 2026-11-22
 
 ### Added
