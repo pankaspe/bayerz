@@ -1,0 +1,54 @@
+# Bug log
+
+Anomalous behaviour, strange cases and open questions: things seen once, or not explained, or
+explained only partly. A line here is a lead, not a verdict. When one is solved, move it to
+"Solved" with the cause and the commit; when one is not reproducible after a real attempt, say
+so and leave it open.
+
+Entry format: **title**, date and version seen, area, what happened, what was tried, status,
+what to do if it shows again.
+
+## Open
+
+### JPEG fuzz target leaks 64 bytes with more than one thread
+- **Seen:** 2026-11-22, 0.3.6, `zig build test -Doptimize=safe --fuzz=200K`, twice.
+- **Area:** `src/codec/jpeg.zig` (fuzz target `fuzz: any samples give a decodable file`).
+- **What:** the test exits with code 1 after `leaked [len: 64, align: 8]`, empty stack trace;
+  the input is saved in `.zig-cache/f/crash`. The target ran `encode` with `threads = 2`.
+- **Tried:** the saved input alone, and 3000 random inputs of the same shape, in a plain
+  `safe` test with 2 threads: no leak. The determinism test (1, 2, 5, 16 threads) is clean.
+  With `threads = 1` in the target, 100K fuzz runs: clean. PNG and TIFF targets (2 threads)
+  show nothing.
+- **Status:** not explained. The JPEG writer is the only encoder that calls `gpa` from its
+  tasks (each band copies its bits to an exact-size buffer); the target now uses 1 thread.
+- **Suspects:** `gpa` used from several threads; `Io` task memory when the fuzzer stops a run.
+- **If it shows again:** fuzz with `threads = 2` and a `DebugAllocator` with stack traces on;
+  try making the JPEG tasks allocation-free (a size pass, or bands in a coordinator-owned pool).
+
+### `isolation_test` "through a helper on a socket" counted the wrong number of descriptors
+- **Seen:** before 0.3.x, once (8 expected, 6 found), then passed six runs in a row.
+- **Area:** `src/isolate`, test counting every open descriptor of the process.
+- **Status:** intermittent, cause not found.
+- **If it shows again:** investigate, do not rerun.
+
+## Not bugs, but they look like it
+
+### Benchmarks that move without a code change
+- `raw.tiff_walk_10k`, `raw.huffman_diff_20mp`, `raw.bits_msb_12bit_20mp`,
+  `raw.om1_metadata_10k` change with code layout. At 0.3.6 `om1_metadata` read 10.4 ms on the
+  previous commit and 12.0 ms with the encoders added, `raw` untouched. Prove it by measuring
+  the previous commit alongside (`git stash -u`).
+- Memory-bound cases (`prepare_normalize_fresh`, `scale_rgba`) move with the machine: when
+  `calibration.copy_64mib` itself reads +3-5 %, rerun first. A video playing or streaming
+  disturbs them (seen 0.3.5 and 0.3.6): ask for it to be stopped before a baseline run.
+- `zig build bench` runs every case (about 2 minutes): run it in the background, never together
+  with another heavy job.
+
+### PNG and TIFF files are 2 % larger than libpng at level 6
+- On a 20 MP photograph the default level gives 15.44 MB against 15.12 MB from ImageMagick,
+  and is about 100 times faster. `best` is 14.46 MB. This is the speed/size trade of the
+  default chain length (16), measured and recorded in `design_doc/benchmarks.md`.
+
+## Solved
+
+_Nothing yet._
