@@ -227,6 +227,9 @@ test "a helper that crashes, hangs or talks nonsense costs its request only" {
         .{ .head = "CRASH", .err = error.HelperCrashed, .reason = "helper killed by its sandbox (a forbidden system call)" },
         .{ .head = "HANG!", .err = error.TimedOut, .reason = "helper did not answer in time" },
         .{ .head = "GARBG", .err = error.HelperFailed, .reason = "helper sent a malformed reply" },
+        // Gone from the channel, alive in fact: the pool must not wait for it.
+        .{ .head = "CLOSE", .err = error.HelperCrashed, .reason = "helper crashed" },
+        .{ .head = "EMPTY", .err = error.HelperCrashed, .reason = "helper crashed" },
     };
     try expectDecodes(&pool, good.file, want.pixels);
     for (cases) |c| {
@@ -242,6 +245,32 @@ test "a helper that crashes, hangs or talks nonsense costs its request only" {
         try expectDecodes(&pool, good.file, want.pixels);
         try testing.expect(pool.slots[0].child.id != before);
     }
+}
+
+test "stopping a helper that ignores its channel closing kills it, and says it was not clean" {
+    const gpa = testing.allocator;
+    var pool: isolate.Pool = try .init(gpa, testing.io, .{ .argv = &.{options.fake_helper}, .size = 1, .stop_grace_ms = 50 });
+    defer pool.deinit();
+    var deaf: TmpFile = undefined;
+    try deaf.init("DEAF! not a RAW file");
+    defer deaf.deinit();
+    // The helper answers (a refusal: the file is no RAW) and stays warm.
+    try testing.expect(std.meta.isError(pool.decode(gpa, deaf.file, null)));
+    try testing.expectEqual(.idle, pool.slots[0].state);
+    try testing.expect(!pool.stop());
+    try testing.expectEqual(.empty, pool.slots[0].state);
+}
+
+test "a helper that cannot enter its sandbox is not the file's fault" {
+    const gpa = testing.allocator;
+    var pool: isolate.Pool = try .init(gpa, testing.io, .{ .argv = &.{options.fake_helper}, .size = 1 });
+    defer pool.deinit();
+    var bad: TmpFile = undefined;
+    try bad.init("NOBOX");
+    defer bad.deinit();
+    var report: isolate.Pool.Report = .{};
+    try testing.expectError(error.HelperUnavailable, pool.decode(gpa, bad.file, &report));
+    try testing.expectEqualStrings("helper cannot enter its sandbox", report.diagnostic.reason);
 }
 
 test "a helper that cannot start is reported, and the pool stays usable" {
@@ -279,4 +308,26 @@ test "descriptions and previews through the sandboxed helper are the ones writte
     const p = (try pool.preview(gpa, f.file, null)).?;
     try testing.expectEqual(raw.previews.find(m).largest().?, p);
     try testing.expect(pool.stop());
+}
+
+test "a helper killed while idle is replaced, the next file is not blamed" {
+    const gpa = testing.allocator;
+    var pool: isolate.Pool = try .init(gpa, testing.io, .{ .argv = &.{ options.helper, "--serve" }, .size = 1 });
+    defer pool.deinit();
+    const orf = try smallOrf(gpa, 3);
+    defer gpa.free(orf);
+    var want = try raw.load(gpa, testing.io, .init(orf), null);
+    defer want.deinit(gpa);
+    var f: TmpFile = undefined;
+    try f.init(orf);
+    defer f.deinit();
+
+    try expectDecodes(&pool, f.file, want.pixels);
+    const pid = pool.slots[0].child.id.?;
+    _ = std.os.linux.kill(pid, .KILL);
+    // Until it is a zombie its channel may still look alive.
+    var info: std.os.linux.siginfo_t = undefined;
+    _ = std.os.linux.waitid(.PID, pid, &info, std.os.linux.W.EXITED | std.os.linux.W.NOWAIT, null);
+    try expectDecodes(&pool, f.file, want.pixels);
+    try testing.expect(pool.slots[0].child.id.? != pid);
 }

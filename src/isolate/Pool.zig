@@ -11,6 +11,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Isolation = @import("Isolation.zig");
 const Channel = @import("Channel.zig");
+const sandbox = @import("sandbox.zig");
 const Pool = @This();
 
 gpa: Allocator,
@@ -28,6 +29,8 @@ pub const Options = struct {
     size: u16,
     /// How long one request may take, in milliseconds.
     timeout_ms: u32 = 60_000,
+    /// How long a helper whose channel closed has to exit before it is killed.
+    stop_grace_ms: u32 = 2000,
     /// Where the helpers' stderr goes (only a crash writes there).
     stderr: enum { ignore, inherit } = .ignore,
 };
@@ -91,7 +94,7 @@ pub fn stop(pool: *Pool) bool {
         .empty => {},
         .idle => {
             s.iso.backend.helper.close();
-            const term = s.child.wait(pool.io) catch null;
+            const term = pool.reap(&s.child, pool.options.stop_grace_ms);
             if (term == null or !term.?.success()) clean = false;
             s.state = .empty;
         },
@@ -149,9 +152,11 @@ fn call(pool: *Pool, comptime T: type, report: ?*Report, op: anytype) Error!T {
     } else |err| switch (err) {
         error.HelperGone => {
             // It is dying or dead: reap it, and say how it ended.
-            const term = slot.child.wait(pool.io) catch null;
+            const term = pool.reap(&slot.child, 0);
             pool.discard(slot);
             if (report) |r| r.diagnostic = .{ .reason = ending(term) };
+            // Not the file's doing: no helper can be had on this machine.
+            if (term) |t| if (t == .exited and t.exited == sandbox.exit_no_sandbox) return error.HelperUnavailable;
             return error.HelperCrashed;
         },
         error.TimedOut, error.HelperFailed => {
@@ -167,11 +172,35 @@ fn call(pool: *Pool, comptime T: type, report: ?*Report, op: anytype) Error!T {
     }
 }
 
+/// How often `reap` looks whether the helper has exited, in microseconds.
+const poll_us = 50;
+
+/// Whether the process `pid` has ended (still unreaped).
+fn hasExited(pid: std.process.Child.Id) bool {
+    const linux = std.os.linux;
+    var info: linux.siginfo_t = std.mem.zeroes(linux.siginfo_t);
+    const rc = linux.waitid(.PID, pid, &info, linux.W.EXITED | linux.W.NOHANG | linux.W.NOWAIT, null);
+    return linux.errno(rc) != .SUCCESS or info.fields.common.first.piduid.pid != 0;
+}
+
+/// Waits for `child` to end, without trusting it to: a helper that closed its channel but
+/// lives on would block the wait forever. It gets `grace_ms` to exit by itself, then is
+/// killed (the kill leaves the status of one already dead).
+fn reap(pool: *Pool, child: *std.process.Child, grace_ms: u32) ?std.process.Child.Term {
+    const linux = std.os.linux;
+    const pid = child.id.?;
+    const step: linux.timespec = .{ .sec = 0, .nsec = poll_us * std.time.ns_per_us };
+    var left: u64 = @as(u64, grace_ms) * std.time.us_per_ms / poll_us;
+    while (left > 0 and !hasExited(pid)) : (left -= 1) _ = linux.nanosleep(&step, null);
+    _ = linux.kill(pid, .KILL);
+    return child.wait(pool.io) catch null;
+}
+
 fn ending(term: ?std.process.Child.Term) []const u8 {
     const t = term orelse return "helper died";
     return switch (t) {
         .signal => |sig| if (sig == .SYS) "helper killed by its sandbox (a forbidden system call)" else "helper crashed",
-        .exited => "helper exited",
+        .exited => |code| if (code == sandbox.exit_no_sandbox) "helper cannot enter its sandbox" else "helper exited",
         else => "helper died",
     };
 }
@@ -186,6 +215,12 @@ fn acquire(pool: *Pool, report: ?*Report) Error!*Slot {
             .idle => {
                 s.state = .busy;
                 pool.mutex.unlock(io);
+                // One that died while idle (killed from outside) is not the next file's fault.
+                if (hasExited(s.child.id.?)) {
+                    _ = pool.reap(&s.child, 0);
+                    s.iso.backend.helper.close();
+                    pool.start(s) catch return pool.unavailable(s, report);
+                }
                 return s;
             },
             .empty => free = free orelse s,
@@ -198,12 +233,14 @@ fn acquire(pool: *Pool, report: ?*Report) Error!*Slot {
         pool.changed.waitUncancelable(io, &pool.mutex);
     };
     pool.mutex.unlock(io);
-    pool.start(slot) catch {
-        pool.empty(slot);
-        if (report) |r| r.diagnostic = .{ .reason = "cannot start the helper" };
-        return error.HelperUnavailable;
-    };
+    pool.start(slot) catch return pool.unavailable(slot, report);
     return slot;
+}
+
+fn unavailable(pool: *Pool, slot: *Slot, report: ?*Report) error{HelperUnavailable} {
+    pool.empty(slot);
+    if (report) |r| r.diagnostic = .{ .reason = "cannot start the helper" };
+    return error.HelperUnavailable;
 }
 
 /// Starts a helper in `slot` (marked busy, empty until now).

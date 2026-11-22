@@ -128,10 +128,7 @@ pub const WireDiagnostic = struct {
         const text = w.reason[0..w.reason_len];
         for (text) |c| if (!printable(c)) return error.InvalidMessage;
         if (!std.mem.allEqual(u8, w.reason[w.reason_len..], 0)) return error.InvalidMessage;
-        if (w.reason_len == 0) {
-            if (w.offset != null or w.value != null or w.expected != null) return error.InvalidMessage;
-            return null;
-        }
+        if (w.reason_len == 0 and w.offset == null and w.value == null and w.expected == null) return null;
         @memcpy(buf[0..text.len], text);
         return .{ .reason = buf[0..text.len], .offset = w.offset, .value = w.value, .expected = w.expected };
     }

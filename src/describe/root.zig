@@ -60,8 +60,11 @@ pub fn check(gpa: std.mem.Allocator, bytes: []const u8, json: bool) CheckError!v
     }
 }
 
+/// A character no honest description holds: C0, DEL, C1, and those that reorder or break
+/// displayed text (bidirectional marks and overrides, line and paragraph separators).
 fn isControl(cp: u21) bool {
-    return cp < 0x20 or cp == 0x7F or (cp >= 0x80 and cp < 0xA0);
+    return cp < 0x20 or cp == 0x7F or (cp >= 0x80 and cp < 0xA0) or cp == 0x061C or
+        cp == 0x200E or cp == 0x200F or (cp >= 0x2028 and cp <= 0x202E) or (cp >= 0x2066 and cp <= 0x2069);
 }
 
 /// A checked JSON summary (an object) with `"file"` added as its first field, written to `w`.
@@ -85,7 +88,7 @@ pub const Text = struct {
             const len = std.unicode.utf8ByteSequenceLength(t.bytes[i]) catch 0;
             const ok = len != 0 and i + len <= t.bytes.len;
             const cp: u21 = if (ok) std.unicode.utf8Decode(t.bytes[i..][0..len]) catch 0xFFFD else 0xFFFD;
-            const control = cp < 0x20 or cp == 0x7F or (cp >= 0x80 and cp < 0xA0);
+            const control = isControl(cp);
             if (ok and cp != 0xFFFD and !control) try w.writeAll(t.bytes[i..][0..len]) else try w.writeAll("\u{FFFD}");
             i += if (ok and cp != 0xFFFD) len else 1;
         }

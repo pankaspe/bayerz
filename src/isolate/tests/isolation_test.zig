@@ -182,6 +182,24 @@ test "every allocation failure is clean, and reported as out of memory" {
     try core.testing.expectAllocationFailureSafe(decodeInProcess, dng);
 }
 
+fn describeInProcess(gpa: Allocator, bytes: []const u8) !void {
+    var f: TmpFile = undefined;
+    try f.init(bytes);
+    defer f.deinit();
+    var iso: Isolation = .init(.in_process);
+    for ([_]protocol.Describe{ .{}, .{ .json = true }, .{ .structure = true, .json = true } }) |o| {
+        var doc = try iso.describe(gpa, testing.io, f.file, o, null);
+        doc.deinit(gpa);
+    }
+}
+
+test "every allocation failure while describing is clean" {
+    const gpa = testing.allocator;
+    const dng = try dngFile(gpa);
+    defer gpa.free(dng);
+    try core.testing.expectAllocationFailureSafe(describeInProcess, dng);
+}
+
 // --- A hostile helper: its answer is queued before the request is sent, so no thread is
 // needed; what it sends is all that matters.
 

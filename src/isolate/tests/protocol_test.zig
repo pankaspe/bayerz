@@ -177,8 +177,12 @@ test "a diagnostic as text: printable, cut, and checked on receipt" {
     bad = w;
     bad.reason_len = protocol.WireDiagnostic.max_reason + 1;
     try testing.expectError(error.InvalidMessage, bad.toDiagnostic(&buf));
-    bad = .{ .value = 1 }; // values without a reason
-    try testing.expectError(error.InvalidMessage, bad.toDiagnostic(&buf));
+
+    // Values without a reason are what `from` writes for an empty reason: they round-trip.
+    const bare = (try protocol.WireDiagnostic.from(.{ .reason = "", .offset = 5, .value = 1 }).toDiagnostic(&buf)).?;
+    try testing.expectEqualStrings("", bare.reason);
+    try testing.expectEqual(@as(?u64, 5), bare.offset);
+    try testing.expectEqual(@as(?u64, 1), bare.value);
 }
 
 /// A reply packet followed by a payload, as one input: what a hostile helper controls.

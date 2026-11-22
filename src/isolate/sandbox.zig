@@ -38,6 +38,9 @@ pub const Layers = struct {
 /// Descriptor the helper serves on.
 pub const channel_fd: linux.fd_t = 0;
 
+/// The exit code of a helper that could not enter its sandbox (it does not serve unconfined).
+pub const exit_no_sandbox: u8 = 3;
+
 /// Closes every descriptor but the channel and stderr, then enters `layers`. Call before
 /// any other thread exists: landlock binds only the calling thread.
 pub fn enter(layers: Layers) Error!Report {

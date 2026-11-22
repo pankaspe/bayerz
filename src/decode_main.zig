@@ -18,7 +18,7 @@ const ExitCode = enum(u8) {
     failure = 1,
     usage = 2,
     /// The sandbox could not be entered: the helper does not serve unconfined.
-    no_sandbox = 3,
+    no_sandbox = sandbox.exit_no_sandbox,
 };
 
 pub fn main(init: std.process.Init) !u8 {

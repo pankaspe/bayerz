@@ -60,7 +60,9 @@ pub fn receive(fd: linux.fd_t, size: usize) ReceiveError![]align(std.heap.page_s
     const end = linux.lseek(fd, 0, linux.SEEK.END);
     if (linux.errno(end) != .SUCCESS or end != size) return error.InvalidRegion;
     return map(fd, size, .{ .READ = true, .WRITE = true }, .PRIVATE) catch |err| switch (err) {
-        error.OutOfMemory, error.SystemResources => error.SystemResources,
+        error.OutOfMemory => error.SystemResources,
+        // Not ENOMEM: a region that cannot be mapped (a huge-page file, say) is the sender's.
+        error.SystemResources => error.InvalidRegion,
     };
 }
 

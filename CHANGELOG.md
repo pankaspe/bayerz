@@ -6,6 +6,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-22
+
+Closes Phase 2: an independent review of the isolation code, every finding fixed with a test.
+
+### Fixed
+- A descriptor received from the helper was closed twice when its reply was refused (a failure
+  status or a header out of limits with a payload attached): with several threads the second
+  close could hit another thread's descriptor. It now has one owner, and a close that fails
+  with `EBADF` is a bug that stops the process (the hostile-helper tests catch the old code).
+- A helper that closed its channel (or sent an empty packet) but stayed alive made the pool
+  wait for it forever, past the timeout; so did stopping a pool whose helper ignored its
+  channel closing. The pool now kills it (the status of one already dead is kept), and
+  `Pool.stop` gives a helper `stop_grace_ms` (2 s) to exit by itself first.
+- A helper killed while idle (the OOM killer, say) made the next, unrelated file fail as
+  "the decoder died reading it": it is now replaced before the request.
+- A helper that cannot enter its sandbox (exit code 3) was reported as a crash on the file;
+  it is now `HelperUnavailable`: "helper cannot enter its sandbox".
+- A sealed region that cannot be mapped for a reason other than lack of memory (a huge-page
+  file) is the helper's fault, not `OutOfMemory`.
+- `WireDiagnostic.toDiagnostic` refused what `from` writes for an empty reason with values.
+- `check` and `Text` let through characters that reorder or break displayed text:
+  bidirectional marks and overrides (U+061C, U+200E/F, U+202A-202E, U+2066-2069) and the line
+  and paragraph separators (U+2028/9), also as JSON `\u` escapes.
+
+### Added
+- The CLI warns on stderr when the helper did not exit cleanly (a leak in a build with safety
+  checks, or a kill).
+- Tests: fake helper modes `CLOSE`, `EMPTY`, `DEAF!`, `NOBOX`; a helper killed while idle;
+  allocation failures while describing.
+
 ## [0.2.4] - 2026-11-22
 
 ### Added

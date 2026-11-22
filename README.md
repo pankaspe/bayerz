@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.2.4` (Phase 2, sandboxed decoding: every file read in the sandbox). Next: closing Phase 2 with an independent review, `0.3.0`.**
+> **Status: pre-alpha. Latest release: `v0.3.0` (Phase 2 closed: sandboxed decoding, independently reviewed). Next: Phase 3, the first image, starting with the colour math (`0.3.1`).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -53,7 +53,7 @@ a **z** for **Zig**.
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.2.4`
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.0`
 (release build; RAW parsers keep their safety checks).
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
@@ -129,7 +129,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.2.4","zig":"0.17.1"}
+{"version":"0.3.0","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -165,7 +165,21 @@ preview.jpg: JPEG, 3200 × 2400, 1025512 bytes
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.2.4
+## What's new in 0.3.0
+
+**Phase 2 is closed: the sandbox code was reviewed independently, and every finding fixed
+with a test.** What the review found and is now closed:
+
+- A descriptor a hostile helper sent could be closed twice, hitting another thread's file.
+- A helper that closed its channel but stayed alive could hang Bayerz past the timeout; now
+  it is killed.
+- A helper killed while idle no longer makes the next file look damaged, and a machine whose
+  kernel cannot sandbox the helper says so instead of blaming the file.
+- Text that reorders what a terminal shows (bidirectional overrides, line separators) is
+  refused in descriptions, as control codes already were.
+- Cost: none measured on `bayerz info` (2.1 ms before and after).
+
+### 0.2.4
 
 **Bayerz no longer parses a RAW file itself.** `bayerz info` (summary and `--structure`, text
 and JSON) and `bayerz dump --preview` now run in the sandboxed helper too, like `dump`:
@@ -201,7 +215,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.2.4 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.3.0 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

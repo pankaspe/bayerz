@@ -224,6 +224,14 @@ everything `fast`) and after; baseline saved after.
 | `raw.load_om1_20mp_file` | 160.0 ms | 171.5 ms | **+7 %** (a whole 20 MP ORF load) |
 | `isolate.helper_om1_20mp` | 203.4 ms | 215.8 ms | +6 % |
 
+0.3.0 (isolation review; `src/raw` and `src/core` unchanged): `raw.bits_msb_12bit_20mp` reads
+16.1 ms against 15.07 (+7 %, three runs; one disturbed run read 35.8 ms), while the same
+benchmark on the 0.2.4 commit, run alongside, reads 15.07 ms. The code of that loop is
+identical: it is layout (the bench binary links the changed pool), so the baseline was not
+replaced. `kernel.matrix_log_20mp_mt` swings 63.8-68.3 ms between runs of the same binary.
+`isolate.pool_om1_20mp` 169.7-170.7 ms (+2 %), `raw.load_om1_20mp_file` +0.5 %. `bayerz info`
+2.1 ms before and after (`hyperfine -N --warmup 50 --runs 500`).
+
 Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
 same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts
 46 % more instructions with the checks. Per file it is microseconds (a 10 000-file loop).

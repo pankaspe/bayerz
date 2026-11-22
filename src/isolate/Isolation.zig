@@ -106,7 +106,7 @@ fn Exchange(comptime M: type) type {
         fn release(x: @This(), gpa: Allocator) void {
             switch (x.payload) {
                 .none => {},
-                .fd => |fd| _ = linux.close(fd),
+                .fd => |fd| closeDescriptor(fd),
                 .heap => |h| gpa.free(h),
             }
         }
@@ -141,9 +141,7 @@ fn exchange(iso: *Isolation, comptime M: type, gpa: Allocator, io: std.Io, field
                 error.InvalidPacket => failed(report, "helper sent a malformed packet"),
                 error.SystemResources => failed(report, "cannot receive from the helper"),
             };
-            errdefer if (packet.fd) |fd| {
-                _ = linux.close(fd);
-            };
+            errdefer if (packet.fd) |fd| closeDescriptor(fd);
             return .{ .reply = try decodeReply(M, packet.bytes, body.id, report), .payload = if (packet.fd) |fd| .{ .fd = fd } else .none };
         },
     }
@@ -170,8 +168,8 @@ fn payloadOf(comptime M: type, x: Exchange(M), size: usize, report: ?*Report) Er
 pub fn decode(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, report: ?*Report) Error!Decoded {
     const x = try iso.exchange(Reply, gpa, io, .{ .id = 0, .kind = .decode }, file, report);
     var memory: ?Decoded.Memory = null;
-    defer if (memory == null or x.payload == .fd) closeFd(x);
-    errdefer if (memory) |m| free(gpa, m) else x.release(gpa);
+    defer closeFd(x); // the descriptor is closed here, once; a mapping outlives it
+    errdefer if (memory) |m| free(gpa, m) else if (x.payload == .heap) x.release(gpa);
     const size = if (x.reply.status == .ok)
         (x.reply.image.layout() orelse return failed(report, "helper reply out of limits")).size
     else
@@ -198,8 +196,8 @@ pub const Document = struct {
 pub fn describe(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, options: protocol.Describe, report: ?*Report) Error!Document {
     const x = try iso.exchange(protocol.DescribeReply, gpa, io, .{ .id = 0, .kind = .describe, .describe = options }, file, report);
     var memory: ?Decoded.Memory = null;
-    defer if (memory == null or x.payload == .fd) closeFd(x);
-    errdefer if (memory) |m| free(gpa, m) else x.release(gpa);
+    defer closeFd(x); // the descriptor is closed here, once; a mapping outlives it
+    errdefer if (memory) |m| free(gpa, m) else if (x.payload == .heap) x.release(gpa);
     if (x.reply.status == .ok and (x.reply.len == 0 or x.reply.len > describe_.max_document)) return failed(report, "helper document out of limits");
     memory = try payloadOf(protocol.DescribeReply, x, x.reply.len, report);
     const bytes = bytesOf(memory.?);
@@ -224,7 +222,13 @@ pub fn preview(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, r
 }
 
 fn closeFd(x: anytype) void {
-    if (x.payload == .fd) _ = linux.close(x.payload.fd);
+    if (x.payload == .fd) closeDescriptor(x.payload.fd);
+}
+
+/// A descriptor the helper sent us has one owner; closing it twice would close whatever
+/// another thread opened under the same number meanwhile, so a second close is a bug.
+fn closeDescriptor(fd: linux.fd_t) void {
+    if (linux.errno(linux.close(fd)) == .BADF) unreachable;
 }
 
 fn bytesOf(m: Decoded.Memory) []align(std.heap.page_size_min) u8 {

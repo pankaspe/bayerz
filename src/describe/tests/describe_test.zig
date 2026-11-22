@@ -59,6 +59,11 @@ test "check refuses what no honest helper writes" {
         "csi \xc2\x9b2J\n", // U+009B, a one-character escape
         "\xff\xfe\n", // not UTF-8
         "del\x7f\n",
+        "Model \u{202E}1-MO\n", // right-to-left override: reorders what is shown
+        "isolate \u{2066}x\u{2069}\n",
+        "mark \u{200F}\n",
+        "arabic mark \u{061C}\n",
+        "line\u{2028}sep\n",
     };
     for (bad_text) |t| try testing.expectError(error.InvalidDocument, describe.check(gpa, t, false));
     try describe.check(gpa, "Camera  OM-1 × 2 ÷ 3 \u{FFFD}\n", false);
@@ -68,6 +73,7 @@ test "check refuses what no honest helper writes" {
         "{\"a\":1}{\"b\":2}", // two documents
         "{\"a\":\"\\u001b[2J\"}", // an escaped control character
         "{\"a\":\"\\u009b\"}",
+        "{\"a\":\"\\u202e\"}", // an escaped override
         "{\"a\":\"x\\ny\"}", // \n escape: never written
         "{\"a\":\"x\\ty\"}",
     };
@@ -103,4 +109,11 @@ test "check: allocation failures are clean" {
 
 test "fuzz check" {
     try core.testing.fuzzParser(checkFuzz, &.{ "\x01{\"a\":1}", "\x00Camera  OM-1\n", "\x01{}\n" });
+}
+
+test "text from a file loses what reorders or drives a terminal" {
+    var buf: [64]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try w.print("{f}", .{describe.text("OM\u{202E}-1\x1b\u{2028}\u{061C}é")});
+    try testing.expectEqualStrings("OM\u{FFFD}-1\u{FFFD}\u{FFFD}\u{FFFD}é", w.buffered());
 }

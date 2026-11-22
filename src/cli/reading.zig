@@ -23,7 +23,7 @@ pub fn decode(ctx: *const cli.Context, file: std.Io.File, report: *Report) Error
         },
         .helper => |path| {
             var pool = try startPool(ctx, path);
-            defer pool.deinit();
+            defer finish(ctx, &pool);
             return pool.decode(ctx.gpa, file, report);
         },
     };
@@ -38,7 +38,7 @@ pub fn describe(ctx: *const cli.Context, file: std.Io.File, options: Describe, r
         },
         .helper => |path| {
             var pool = try startPool(ctx, path);
-            defer pool.deinit();
+            defer finish(ctx, &pool);
             return pool.describe(ctx.gpa, file, options, report);
         },
     };
@@ -53,13 +53,19 @@ pub fn preview(ctx: *const cli.Context, file: std.Io.File, report: *Report) Erro
         },
         .helper => |path| {
             var pool = try startPool(ctx, path);
-            defer pool.deinit();
+            defer finish(ctx, &pool);
             return pool.preview(ctx.gpa, file, report);
         },
     };
 }
 
 /// One helper: a command reads one file.
+/// Stops the helper; one that leaked or had to be killed is worth a line.
+fn finish(ctx: *const cli.Context, pool: *isolate.Pool) void {
+    if (!pool.stop() and !ctx.json) ctx.err.print("bayerz: warning: the decoder did not exit cleanly\n", .{}) catch {};
+    pool.deinit();
+}
+
 fn startPool(ctx: *const cli.Context, path: []const u8) error{OutOfMemory}!isolate.Pool {
     return isolate.Pool.init(ctx.gpa, ctx.io, .{ .argv = &.{ path, "--serve" }, .size = 1 });
 }
