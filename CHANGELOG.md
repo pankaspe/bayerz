@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+### Added
+- The first mark of the project, `assets/logo.svg` (drawn by `tools/make_logo.py`, paths only, no
+  font): a B in a rounded square in orange outline, open at the top right, with a small z
+  stepping out of the opening. One transparent file, orange reads on light and dark pages.
+  Shown above the wordmark in the README. To be revisited.
+
 ## [0.4.0] - 2026-11-22
 
 Phase 3 closed: from a RAW file to a PNG, TIFF or JPEG on the CPU. An independent review of the

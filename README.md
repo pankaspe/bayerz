@@ -1,3 +1,7 @@
+<p align="center">
+  <img alt="Bayerz logo: a B in a rounded square open at the corner, with a small z" src="assets/logo.svg" width="112">
+</p>
+
 <h1 align="center">
   <img alt="Bayerz" src="assets/wordmark-light.svg#gh-light-mode-only" width="222">
   <img alt="Bayerz" src="assets/wordmark-dark.svg#gh-dark-mode-only" width="222">
