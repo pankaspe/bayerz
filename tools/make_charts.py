@@ -113,21 +113,3 @@ chart(
         "in 5.2 s, whole process, to a file 2 % smaller. Decoded by libjpeg-turbo and ImageMagick.",
     ],
 )
-
-chart(
-    "stages",
-    "Where 20 MP spends its time",
-    "Each stage measured alone, 16 threads, CPU reference. Shorter is faster.",
-    [(None, [
-        ("Read the RAW (in the sandbox)", 168, "168 ms", True),
-        ("Black and white levels", 6.5, "6.5 ms", True),
-        ("Demosaic", 66, "66 ms", True),
-        ("Camera colour to Rec.2020", 27, "27 ms", True),
-        ("AgX tone mapping to sRGB", 138, "138 ms", True),
-        ("Write the JPEG", 22, "22 ms", True),
-    ])],
-    [
-        "The whole command takes 784 ms: it also pays for memory and conversions the stages",
-        "do not. AgX is arithmetic, a job for the GPU (Phase 4).",
-    ],
-)
