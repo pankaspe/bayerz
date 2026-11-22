@@ -37,3 +37,22 @@ with where it comes from and under what terms.
 - **Not included:** the OpenColorIO configuration or LUTs that Blender ships, or any look
   (punchy, golden…). This is the default look only; it is an approximation of the LUT form.
 - **Terms:** AgX is published under the MIT licence; three.js too.
+
+## JPEG example tables — `src/codec/jpeg_tables.zig`
+
+- **What:** the two example quantization tables and the four example Huffman tables of baseline
+  JPEG (ITU-T T.81, Annex K), and the zigzag order. The tables are the starting point every
+  JPEG encoder scales or replaces; with the standard Huffman tables off (the default makes
+  tables for the image) they are what the file carries.
+- **From:** read out of a JPEG file made by libjpeg at quality 50, where the quantization
+  tables are the unscaled ones, with a script; the Huffman tables are the same ones every
+  libjpeg file carries. No code was copied. The quality scaling is the published formula.
+- **Terms:** the tables are published in the standard and are in every JPEG file; no licence
+  is stated for them.
+
+## sRGB chromaticities in PNG — `src/codec/png.zig`
+
+- **What:** the `gAMA` (45455) and `cHRM` values the PNG specification gives next to an `sRGB`
+  chunk, for readers that know the one and not the other.
+- **From:** the PNG specification (W3C), which lists them as the values to write with sRGB.
+- **Terms:** published constants of a standard.

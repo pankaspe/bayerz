@@ -5,6 +5,27 @@ const std = @import("std");
 /// Netpbm: 16-bit greyscale (PGM) and RGB (PPM).
 pub const pnm = @import("pnm.zig");
 
+/// Length-limited Huffman codes.
+pub const huffman = @import("huffman.zig");
+/// Deflate and zlib compression.
+pub const deflate = @import("deflate.zig");
+
+/// A picture ready to be written, and the rounding of an image to one.
+pub const Raster = @import("Raster.zig");
+/// How a written picture names its colours.
+pub const Color = @import("color.zig").Color;
+/// PNG writer.
+pub const png = @import("png.zig");
+/// Baseline JPEG writer.
+pub const jpeg = @import("jpeg.zig");
+/// TIFF writer.
+pub const tiff = @import("tiff.zig");
+comptime {
+    _ = @import("png_filter.zig");
+    _ = @import("jpeg_tables.zig");
+    _ = @import("jpeg_dct.zig");
+}
+
 test {
     std.testing.refAllDecls(@This());
 }

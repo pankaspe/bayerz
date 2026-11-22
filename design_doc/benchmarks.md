@@ -270,6 +270,36 @@ backend is the reference; this is the kind of stage the GPU is for. (The same co
 the native CPU is no faster: the default target already is.) A run that read 3-8 % slow on
 memory-bound cases came with `calibration.copy_64mib` 3-5 % slow: the machine, not the code.
 
+0.3.6 (encoders, 20 MP RGB written to a writer that drops the bytes; `zig build bench`, 16 threads
+unless stated; the picture is synthetic, smooth fields with edges and grain):
+
+| Case | Time |
+|---|---|
+| `codec.png_rgb16_20mp` (default level, adaptive filters, 16-bit) | 107 ms |
+| `codec.png_rgb8_20mp` | 176 ms |
+| `codec.tiff_rgb16_20mp` (Deflate + predictor) | 81 ms |
+| `codec.jpeg_rgb8_20mp` (q90, 4:4:4, tables made for the image: two passes) | 21.6 ms |
+| `codec.jpeg_rgb8_20mp_1t` (same, one thread) | 110 ms |
+| `codec.deflate_default_16mib` (one thread, bytes like filtered rows) | 295 ms (57 MB/s) |
+
+On a real photograph (`zig build encode-eval`, the OM-1 camera JPEG decoded to 20 MP, 8-bit):
+PNG default 15.44 MB in 150 ms on 16 threads (about 1.0 s on one), `best` 14.46 MB,
+`fast` 16.06 MB in 56 ms; ImageMagick's libpng at level 6 gave 15.12 MB and took 5.2 s for the
+whole process (it includes reading the PPM; one thread), level 9 14.24 MB. JPEG q90 4:4:4: 1.90 MB
+with our tables made for the image (27 ms), against 1.93 MB from libjpeg-turbo's `cjpeg
+-optimize`; decoded by `djpeg` the PSNR is 46.55 dB. A 16-bit 3 MP darktable export:
+PNG 16.82 MB (ImageMagick level 9: 16.83 MB), TIFF Deflate 17.00 MB (libtiff zip: 17.06 MB),
+both identical pixel for pixel when read back by ImageMagick. The files do not depend on the
+number of threads, so these sizes hold for one thread too.
+
+Skipping ahead in runs without a match (`skip_shift`) cut PNG time 2.5× at the cost of 0.01 %
+in size on a noisy 16-bit photograph; the default chain length (16) costs 2 % in size against
+40 and saves 40 % of the time on a smooth 8-bit one. The cases that moved in this run
+(`raw.om1_metadata_10k` +6 to +23 %, `kernel.prepare_normalize_fresh_20mp_mt` +5 %) were
+measured the same way on the previous commit alongside: the second reads +5.0 % there too (page
+faults, the machine), the first 10.4 ms there against 12.0 ms here with `raw` untouched:
+code layout, as for `raw.tiff_walk_10k`. The baseline saved with this version has the 12.0 ms.
+
 Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
 same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts
 46 % more instructions with the checks. Per file it is microseconds (a 10 000-file loop).

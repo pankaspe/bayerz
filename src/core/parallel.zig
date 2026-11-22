@@ -29,6 +29,24 @@ pub fn forRange(
     try group.await(io);
 }
 
+/// Runs `func(context, worker)` once for each `worker` in [0, `workers`), concurrently when
+/// the `Io` allows it. For work that pulls its own pieces from a shared counter and keeps
+/// per-worker scratch memory: the caller allocates `workers` scratch areas first, so the tasks
+/// themselves never allocate.
+pub fn forWorkers(
+    io: Io,
+    workers: usize,
+    context: anytype,
+    comptime func: fn (@TypeOf(context), usize) void,
+) Io.Cancelable!void {
+    if (workers == 0) return;
+    if (workers == 1) return func(context, 0);
+    var group: Io.Group = .init;
+    for (1..workers) |w| group.async(io, func, .{ context, w });
+    func(context, 0);
+    try group.await(io);
+}
+
 /// A grain that splits `len` items into about four ranges per CPU, at least `min_grain`
 /// (and at least 1) each: enough ranges to balance uneven work, few enough that task
 /// overhead stays small. `cpus` is the parallelism available; see `cpuCount`.
@@ -58,6 +76,21 @@ test "forRange covers every item exactly once" {
         const ctx: Ctx = .{ .hits = hits };
         try forRange(testing.io, len, 64, &ctx, Ctx.run);
         for (hits) |h| try testing.expectEqual(@as(u32, 1), h.load(.monotonic));
+    }
+}
+
+test "forWorkers runs every worker once" {
+    const Ctx = struct {
+        hits: []std.atomic.Value(u32),
+        fn run(ctx: *const @This(), worker: usize) void {
+            _ = ctx.hits[worker].fetchAdd(1, .monotonic);
+        }
+    };
+    for ([_]usize{ 0, 1, 2, 9 }) |workers| {
+        var hits: [9]std.atomic.Value(u32) = @splat(.init(0));
+        const ctx: Ctx = .{ .hits = hits[0..] };
+        try forWorkers(testing.io, workers, &ctx, Ctx.run);
+        for (hits, 0..) |h, w| try testing.expectEqual(@as(u32, @intFromBool(w < workers)), h.load(.monotonic));
     }
 }
 

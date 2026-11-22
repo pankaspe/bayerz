@@ -1,8 +1,10 @@
 //! Netpbm binary images with 16-bit samples: PGM (P5, one channel) and PPM (P6, three).
 //! The simplest lossless format every image tool reads; Bayerz writes raw sensor data in it.
+//! Samples are 8 or 16 bits; the 16-bit form is the one `write` takes.
 
 const std = @import("std");
 const Writer = std.Io.Writer;
+const Raster = @import("Raster.zig");
 
 pub const Error = error{
     /// Not 1 or 3 channels, a size of 0, or fewer samples than the size says.
@@ -36,6 +38,18 @@ pub fn write(w: *Writer, width: u32, height: u32, channels: u8, maxval: u16, sam
     }
 }
 
+/// A `Raster` of either depth: 8-bit samples as maxval 255, 16-bit as 65535.
+pub fn writeRaster(w: *Writer, r: Raster) Error!void {
+    r.validate() catch return error.Unsupported;
+    switch (r.samples) {
+        .@"16" => |s| try write(w, r.width, r.height, @intCast(r.channels.count()), 65535, s),
+        .@"8" => |s| {
+            try w.print("{s}\n{d} {d}\n255\n", .{ if (r.channels == .rgb) "P6" else "P5", r.width, r.height });
+            try w.writeAll(s);
+        },
+    }
+}
+
 /// The smallest `2^k - 1` that holds `largest`, at least 511 (so samples always take 2 bytes).
 pub fn maxvalFor(largest: u16) u16 {
     const bits = @max(9, 16 - @as(u5, @intCast(@clz(largest))));
@@ -53,6 +67,17 @@ test "a 16-bit PGM and PPM, byte for byte" {
     out.clearRetainingCapacity();
     try write(&out.writer, 1, 1, 3, 65535, &.{ 1, 2, 0xffff });
     try testing.expectEqualSlices(u8, "P6\n1 1\n65535\n\x00\x01\x00\x02\xff\xff", out.written());
+}
+
+test "a raster of either depth" {
+    var out: Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try writeRaster(&out.writer, .{ .width = 2, .height = 1, .channels = .grey, .samples = .{ .@"8" = &.{ 7, 255 } } });
+    try testing.expectEqualSlices(u8, "P5\n2 1\n255\n\x07\xff", out.written());
+    out.clearRetainingCapacity();
+    try writeRaster(&out.writer, .{ .width = 1, .height = 1, .channels = .rgb, .samples = .{ .@"16" = &.{ 1, 2, 0xffff } } });
+    try testing.expectEqualSlices(u8, "P6\n1 1\n65535\n\x00\x01\x00\x02\xff\xff", out.written());
+    try testing.expectError(error.Unsupported, writeRaster(&out.writer, .{ .width = 3, .height = 1, .channels = .grey, .samples = .{ .@"8" = &.{1} } }));
 }
 
 test "more samples than one chunk" {

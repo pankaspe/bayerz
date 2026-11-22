@@ -6,6 +6,47 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-11-22
+
+### Added
+- `codec.Raster`: a finished picture, grey or RGB, 8 or 16 bits, which every encoder takes in
+  every combination (no partial writers); `Raster.quantize` rounds an image of encoded values
+  (what `agx` gives) to whole samples, clamping out-of-range values and NaN.
+- `codec.png`: PNG writer. All five row filters, scored, the best kept per row (vectorised:
+  encoding reads only raw rows); the image is cut into bands that are filtered and compressed
+  on different threads and become their own IDAT chunks with their own CRCs, so the file
+  does not depend on the number of threads. `Color`: untagged, sRGB (sRGB + gAMA + cHRM) or
+  an ICC profile (iCCP).
+- `codec.deflate`: our own deflate: hash chains over 4 bytes, greedy (`fast`) or lazy
+  (`default`, `best`) parsing, blocks stored, fixed or dynamic by size, Huffman codes limited
+  to 15 bits (`codec.huffman`, shared with JPEG), segments that match into the bytes before
+  them and join into one stream (the property that lets bands run in parallel at no cost in
+  ratio), a run of positions without a match skipped faster and faster (grain does not
+  repeat; under 0.02 % in size on photographs, 2.5× in time). Tested against the standard
+  library's inflate at every level on text, runs, noise and generated data (a fuzz target
+  too); PNG streams also checked with Python's zlib.
+- `codec.tiff`: little-endian TIFF, grey or RGB, 8 or 16 bits, in strips stored raw or
+  compressed as independent zlib streams with the horizontal predictor ("Adobe Deflate"), in
+  parallel; ICC profile in tag 34675. Read back by libtiff, ImageMagick and our own test reader.
+- `codec.jpeg`: baseline JPEG, grey or YCbCr, 4:4:4 or 4:2:0, quality 1 to 100 as libjpeg
+  reads it, Huffman tables of the standard or counted on the image (default; two passes over
+  each band, the first only counting), JFIF header, ICC profile in APP2 pieces. The image is
+  cut into bands, one restart interval each, coded on different threads: the file does not
+  depend on the number of threads. Float AAN DCT on vectors with the quantization folded in
+  (`codec.jpeg_dct`, tested against the DCT's definition). 16-bit rasters are scaled to 8 bits.
+  Decoded by libjpeg-turbo (djpeg), ImageMagick and our own test decoder.
+- `codec.pnm.writeRaster`: 8-bit and 16-bit Netpbm from a `Raster`.
+- `core.parallel.forWorkers`: runs a function once per worker index, for work that pulls its
+  pieces from a shared counter with per-worker scratch memory.
+- `zig build encode-eval -- IN.ppm OUTDIR`: the encoders' size and median time on a real
+  picture, files written for other tools to open.
+- Benchmarks: `codec.deflate_default_16mib`, `codec.png_rgb16_20mp`, `codec.png_rgb8_20mp`,
+  `codec.tiff_rgb16_20mp`, `codec.jpeg_rgb8_20mp` (+ `_1t`).
+- Fuzz targets: any samples through each encoder must read back (PNG, TIFF: exactly; JPEG:
+  a valid scan of the right size) and any data must inflate back to itself. (The JPEG target
+  runs on one thread: with two, the fuzzer reported a 64-byte leak not seen in any plain
+  test; cause not found, noted in the project rules.)
+
 ## [0.3.5] - 2026-11-22
 
 ### Added

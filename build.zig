@@ -221,6 +221,23 @@ pub fn build(b: *std.Build) void {
     run_demosaic_eval.addPassthruArgs();
     b.step("demosaic-eval", "Measure demosaicing on real photos (-- FILE...)").dependOn(&run_demosaic_eval.step);
 
+    // encode-eval: the encoders' size and speed on a real picture.
+    const encode_eval = b.addExecutable(.{
+        .name = "encode-eval",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/encode_eval.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "bz_core", .module = core },
+                .{ .name = "bz_codec", .module = mods.codec },
+            },
+        }),
+    });
+    const run_encode_eval = b.addRunArtifact(encode_eval);
+    run_encode_eval.addPassthruArgs();
+    b.step("encode-eval", "Measure the encoders on a PGM/PPM (-- IN.ppm OUTDIR)").dependOn(&run_encode_eval.step);
+
     // camera-entry: the camera database entry of the camera that took a DNG.
     const camera_entry = b.addExecutable(.{
         .name = "camera-entry",
@@ -357,6 +374,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "bz_raw", .module = fast_mods.raw },
                 .{ .name = "bz_kernels", .module = fast_mods.kernels },
                 .{ .name = "bz_isolate", .module = fast_mods.isolate },
+                .{ .name = "bz_codec", .module = fast_mods.codec },
                 .{ .name = "bench_options", .module = bench_options.createModule() },
             },
         }),

@@ -8,10 +8,11 @@ const core = @import("bz_core");
 const raw = @import("bz_raw");
 const kernels = @import("bz_kernels");
 const isolate = @import("bz_isolate");
+const codec = @import("bz_codec");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -694,5 +695,130 @@ pub const Om1Pool = struct {
         _ = gpa;
         c.pool.deinit();
         c.orf.deinit();
+    }
+};
+
+/// A 20 MP picture like a photograph in its statistics: smooth fields with edges and grain,
+/// so the encoders see runs, small differences and noise, not a gradient they would crush.
+fn photoRaster(gpa: Allocator, comptime depth: codec.Raster.Depth) !codec.Raster.Owned {
+    const n = @as(usize, width) * height * 3;
+    var prng = std.Random.DefaultPrng.init(42);
+    const rand = prng.random();
+    const T = if (depth == .@"8") u8 else u16;
+    const max: f32 = if (depth == .@"8") 255 else 65535;
+    const samples = try gpa.alloc(T, n);
+    errdefer gpa.free(samples);
+    for (0..height) |y| {
+        const fy: f32 = @floatFromInt(y);
+        for (0..width) |x| {
+            const fx: f32 = @floatFromInt(x);
+            const field = 0.5 + 0.25 * @sin(fx / 230.0) + 0.2 * @cos(fy / 170.0 - fx / 410.0);
+            const edge: f32 = if ((x / 300 + y / 200) % 2 == 0) 0.08 else 0;
+            for (0..3) |c| {
+                const grain = (rand.float(f32) - 0.5) * 0.02;
+                const v = (field + edge + grain + 0.03 * @as(f32, @floatFromInt(c))) * max;
+                samples[(y * width + x) * 3 + c] = @intFromFloat(std.math.clamp(v, 0, max));
+            }
+        }
+    }
+    return .{
+        .width = width,
+        .height = height,
+        .channels = .rgb,
+        .samples = if (depth == .@"8") .{ .@"8" = samples } else .{ .@"16" = samples },
+    };
+}
+
+/// Encodes a 20 MP RGB picture into a writer that drops the bytes; the encoder's own memory is
+/// part of the time, as it is in use.
+fn Encode(comptime case_name: []const u8, comptime depth: codec.Raster.Depth, comptime encodeFn: fn (Allocator, std.Io, *std.Io.Writer, codec.Raster) anyerror!void) type {
+    return struct {
+        const Self = @This();
+        pub const name = case_name;
+        picture: codec.Raster.Owned,
+        gpa: Allocator,
+        io: std.Io,
+
+        pub fn init(gpa: Allocator, io: std.Io) !Self {
+            return .{ .picture = try photoRaster(gpa, depth), .gpa = gpa, .io = io };
+        }
+
+        pub fn run(c: *Self) void {
+            var sink: std.Io.Writer.Discarding = .init(&.{});
+            encodeFn(c.gpa, c.io, &sink.writer, c.picture.raster()) catch unreachable;
+            std.mem.doNotOptimizeAway(sink.fullCount());
+        }
+
+        pub fn deinit(c: *Self, gpa: Allocator) void {
+            c.picture.deinit(gpa);
+        }
+    };
+}
+
+fn pngDefault(gpa: Allocator, io: std.Io, w: *std.Io.Writer, r: codec.Raster) anyerror!void {
+    try codec.png.encode(gpa, io, w, r, .{ .color = .srgb });
+}
+
+fn tiffDefault(gpa: Allocator, io: std.Io, w: *std.Io.Writer, r: codec.Raster) anyerror!void {
+    try codec.tiff.encode(gpa, io, w, r, .{});
+}
+
+fn jpegDefault(gpa: Allocator, io: std.Io, w: *std.Io.Writer, r: codec.Raster) anyerror!void {
+    try codec.jpeg.encode(gpa, io, w, r, .{});
+}
+
+fn jpegOneThread(gpa: Allocator, io: std.Io, w: *std.Io.Writer, r: codec.Raster) anyerror!void {
+    try codec.jpeg.encode(gpa, io, w, r, .{ .threads = 1 });
+}
+
+/// PNG, 16-bit RGB, default level, all CPUs: filtering, compression and checksums.
+pub const PngRgb16 = Encode("codec.png_rgb16_20mp", .@"16", pngDefault);
+/// The same for 8 bits.
+pub const PngRgb8 = Encode("codec.png_rgb8_20mp", .@"8", pngDefault);
+/// TIFF, 16-bit RGB, Deflate with the predictor, all CPUs.
+pub const TiffRgb16 = Encode("codec.tiff_rgb16_20mp", .@"16", tiffDefault);
+/// JPEG, 8-bit RGB, quality 90, 4:4:4, optimized tables, all CPUs.
+pub const JpegRgb8 = Encode("codec.jpeg_rgb8_20mp", .@"8", jpegDefault);
+/// The same on one thread.
+pub const JpegRgb8One = Encode("codec.jpeg_rgb8_20mp_1t", .@"8", jpegOneThread);
+
+/// Deflate at the default level on one thread: 16 MiB of filtered-photograph-like bytes (small
+/// differences around zero with some noise), in segments as the PNG writer cuts them.
+pub const DeflateDefault = struct {
+    pub const name = "codec.deflate_default_16mib";
+    data: []u8,
+    out: []u8,
+    scratch: *codec.deflate.Scratch,
+
+    pub fn init(gpa: Allocator, io: std.Io) !DeflateDefault {
+        _ = io;
+        const data = try gpa.alloc(u8, 16 << 20);
+        errdefer gpa.free(data);
+        var prng = std.Random.DefaultPrng.init(7);
+        const rand = prng.random();
+        for (data, 0..) |*b, i| {
+            const smooth: i32 = @intFromFloat(6 * @sin(@as(f32, @floatFromInt(i / 3)) / 90.0));
+            b.* = @bitCast(@as(i8, @intCast(smooth + rand.intRangeAtMost(i32, -3, 3))));
+        }
+        const out = try gpa.alloc(u8, codec.deflate.boundSize(1 << 20));
+        errdefer gpa.free(out);
+        return .{ .data = data, .out = out, .scratch = try codec.deflate.Scratch.create(gpa) };
+    }
+
+    pub fn run(c: *DeflateDefault) void {
+        const segment = 1 << 20;
+        var total: usize = 0;
+        var start: usize = 0;
+        while (start < c.data.len) : (start += segment) {
+            const from = start -| 32768;
+            total += codec.deflate.compress(c.scratch, .default, c.out, c.data[from .. start + segment], start - from, false);
+        }
+        std.mem.doNotOptimizeAway(total);
+    }
+
+    pub fn deinit(c: *DeflateDefault, gpa: Allocator) void {
+        gpa.free(c.data);
+        gpa.free(c.out);
+        c.scratch.destroy(gpa);
     }
 };
