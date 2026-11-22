@@ -232,6 +232,13 @@ replaced. `kernel.matrix_log_20mp_mt` swings 63.8-68.3 ms between runs of the sa
 `isolate.pool_om1_20mp` 169.7-170.7 ms (+2 %), `raw.load_om1_20mp_file` +0.5 %. `bayerz info`
 2.1 ms before and after (`hyperfine -N --warmup 50 --runs 500`).
 
+0.3.1 (colour math, vectorised log2/exp2/pow): the same matrix + log2 kernel, `kernel.matrix_log_20mp`
+(`@log2`, scalarised on vectors) 475 ms and `kernel.matrix_fastlog_20mp` (`core.fastmath.log2`)
+148 ms, one thread, 20 MP: **3.2×**. The output stage (Rec.2020 → sRGB matrix and the sRGB
+curve, `kernel.matrix_srgb_20mp`) takes 277 ms on one thread (13.7 ns per pixel, two `pow`) and
+38 ms on 16 threads. Baseline replaced: three new cases, and `raw.bits_msb_12bit_20mp` at 16.2 ms
+(+7 %, since 0.3.0, same code; the 0.2.4 commit measured alongside gave 15.07 ms).
+
 Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
 same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts
 46 % more instructions with the checks. Per file it is microseconds (a 10 000-file loop).

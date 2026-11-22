@@ -17,6 +17,14 @@ pub const limits = @import("limits.zig");
 pub const simd = @import("simd.zig");
 /// One RGBA pixel (`simd.Pixel`).
 pub const Pixel = simd.Pixel;
+/// 3×3 matrices.
+pub const Mat3 = @import("Mat3.zig");
+/// Vectorised log2, exp2 and pow with stated errors.
+pub const fastmath = @import("fastmath.zig");
+/// Transfer functions (sRGB, BT.709/2020, power) with exact references.
+pub const transfer = @import("transfer.zig");
+/// Colour science: primaries, adaptation (CAT16), Lab, ΔE 2000.
+pub const color = @import("color.zig");
 /// Data parallelism on `std.Io`.
 pub const parallel = @import("parallel.zig");
 

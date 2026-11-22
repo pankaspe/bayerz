@@ -19,7 +19,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.3.0` (Phase 2 closed: sandboxed decoding, independently reviewed). Next: Phase 3, the first image, starting with the colour math (`0.3.1`).**
+> **Status: pre-alpha. Latest release: `v0.3.1` (Phase 3 begins: the colour math). Next: raw prepare and white balance (`0.3.2`).**
 > Bayerz cannot develop photos yet. This page says plainly what exists today and what is planned:
 > every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -53,7 +53,7 @@ a **z** for **Zig**.
 
 ## Performance first
 
-Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.0`
+Measured on the reference machine (Ryzen 7 5700G, Radeon RX 6650 XT, Linux), version `0.3.1`
 (release build; RAW parsers keep their safety checks).
 Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 
@@ -62,6 +62,8 @@ Full method and history: [`design_doc/benchmarks.md`](design_doc/benchmarks.md).
 | Executable size (stripped) | **843 KiB** (`bayerz`) + **795 KiB** (`bayerz-decode`, the sandboxed decoder) |
 | Startup (`bayerz --version`) | **0.79 ms** |
 | 20 MP colour matrix + log encode, CPU, 16 threads | **63.9 ms** (7.4× over 1 thread) |
+| 20 MP colour matrix + sRGB curve (the output stage), CPU, 16 threads | **38 ms** (277 ms on 1 thread) |
+| log2 on a 20 MP image, vectorised vs the compiler's per-lane `@log2` | **3.2× faster** (148 vs 475 ms, with the matrix) |
 | 20 MP per-pixel pass, CPU, 1 thread | **22.8 ms** (≈ 28 GB/s: RAM-bound) |
 | 20 MP of 12-bit sensor fields, bit-level read | **15.1 ms** (1.3 G reads/s) |
 | 20 M lossless-JPEG Huffman differences | **64-79 ms** |
@@ -116,7 +118,7 @@ A RAW file is untrusted input: decoders are where photo software gets crashed or
   application or your system. Everything it sends back is checked first: images against
   every promise of their type, text and JSON for terminal escapes, preview ranges against the
   file. Warm helpers make it free for images (a 20 MP file: as fast as in process); `bayerz
-  info` pays ≈ 1.3 ms to start one. Phase 2 closes with an independent review (`0.3.0`).
+  info` pays ≈ 1.3 ms to start one. The code was reviewed independently at `0.3.0`, every finding fixed with a test.
 - 🔜 **Signed updates** (`0.7.0`). `bayerz update` and `install.sh` install nothing unless its
   Ed25519 signature checks out against the key built into Bayerz (minisign-compatible, so you
   can verify releases yourself). No silent auto-update, atomic replacement, one-command
@@ -129,7 +131,7 @@ Everything the GUI will do, the CLI does. Bayerz describes itself to programs:
 ```console
 $ bayerz help --json        # every command, option and exit code, as JSON
 $ bayerz version --json
-{"version":"0.3.0","zig":"0.17.1"}
+{"version":"0.3.1","zig":"0.17.1"}
 $ bayerz --json frobnicate
 {"error":{"code":"usage","message":"unknown command 'frobnicate' (bayerz help)"}}
 ```
@@ -165,7 +167,21 @@ preview.jpg: JPEG, 3200 × 2400, 1025512 bytes
 🔜 Coming: `render`, `edit`, `analyze`, `compare` (ΔE 2000 and clipping between variants),
 `preview`, and an MCP server (`bayerz mcp`, `0.6.0`).
 
-## What's new in 0.3.0
+## What's new in 0.3.1
+
+**The colour math the pipeline will stand on**, in the dependency-free core, each piece
+tested against the standards' own numbers:
+
+- RGB↔XYZ matrices derived from primaries (sRGB, Rec.2020, Display P3, Adobe RGB, ProPhoto),
+  checked against IEC 61966-2-1, BT.2020 and BT.2407.
+- Chromatic adaptation: CAT16 (the one Bayerz uses) and Bradford, with a degree of adaptation.
+- CIE Lab and **ΔE 2000**, checked against the published test pairs (for `compare`, later).
+- Vectorised `log2`/`exp2`/`pow`: **3.2× faster** than the compiler's per-lane `@log2` on a
+  matrix + log pass over 20 MP, within 1.003 ulp (`log2`) and 7e-8 relative (`exp2`) of the
+  exact function over the whole range.
+- sRGB, BT.709/2020 and power transfer curves, within 2.4e-7 of the exact ones.
+
+### 0.3.0
 
 **Phase 2 is closed: the sandbox code was reviewed independently, and every finding fixed
 with a test.** What the review found and is now closed:
@@ -215,7 +231,7 @@ Full history: [`CHANGELOG.md`](CHANGELOG.md).
 Requires **Zig 0.17.1** exactly (enforced by `build.zig.zon`). Nothing else.
 
 ```sh
-git clone --branch v0.3.0 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.3.1 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz --version

@@ -6,6 +6,31 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `design_doc
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-22
+
+### Added
+- `core.Mat3`: 3×3 f64 matrices (multiply, inverse that refuses singular or non-finite
+  ones, transpose), usable at compile time, and `Mat3.Kernel`, the same matrix as three
+  column vectors applying to a pixel in three fused multiply-adds (A left alone).
+- `core.fastmath`: `log2`, `exp2` and `pow` on f32 vectors of any length, in SIMD
+  registers (arithmetic, bit casts and selects only). Measured against the exact f64
+  function over every binade of the domain: `log2` within 1.003 ulp (stated 1.1), `exp2`
+  relative 7.0e-8 (stated 1.2e-7). The tests keep the measured errors under the stated ones.
+- `core.transfer`: sRGB, BT.709/2020 and power curves, both ways, with an exact f64
+  reference each; measured worst error 2.4e-7 on [0, 1] (stated 3e-7). Negative values keep
+  their sign, alpha is untouched.
+- `core.color`: chromaticities, standard illuminants (D50, D65, E), RGB primaries (sRGB,
+  Rec.2020, Display P3, Adobe RGB, ProPhoto) and the RGB↔XYZ matrices derived from them
+  (null for degenerate primaries), chromatic adaptation with CAT16 and Bradford and a degree
+  of adaptation, `rgbToRgb`, CIE Lab, and CIEDE2000. Tests against the standards' matrices
+  (IEC 61966-2-1, BT.2020, Display P3, BT.2407 for Rec.709→Rec.2020, Lindbloom's Bradford)
+  and 17 of the published ΔE 2000 test pairs.
+- Benchmarks: `kernel.matrix_fastlog_20mp`, `kernel.matrix_srgb_20mp` (+ `_mt`).
+
+### Changed
+- Benchmark baseline replaced (new cases; `raw.bits_msb_12bit_20mp` reads 16.2 ms against
+  15.07 since 0.3.0 with unchanged code: code layout, see `design_doc/benchmarks.md`).
+
 ## [0.3.0] - 2026-11-22
 
 Closes Phase 2: an independent review of the isolation code, every finding fixed with a test.

@@ -10,7 +10,7 @@ const isolate = @import("bz_isolate");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -95,6 +95,22 @@ fn matrixLog(p: core.Pixel) core.Pixel {
     return core.simd.withAlpha(core.simd.clamp(encoded, 0, 1), p[3]);
 }
 
+/// `matrixLog` with `core.fastmath.log2` in place of `@log2` (scalarised on vectors).
+fn matrixFastLog(p: core.Pixel) core.Pixel {
+    const m = [3]core.Pixel{ .{ 0.6, 0.3, 0.1, 0 }, .{ 0.2, 0.7, 0.1, 0 }, .{ 0.1, 0.1, 0.8, 0 } };
+    const rgb: core.Pixel = .{ core.simd.dot3(m[0], p), core.simd.dot3(m[1], p), core.simd.dot3(m[2], p), 1 };
+    const encoded = core.fastmath.log2(@max(rgb, core.simd.splat(1e-6))) * core.simd.splat(1.0 / 16.0) + core.simd.splat(0.75);
+    return core.simd.withAlpha(core.simd.clamp(encoded, 0, 1), p[3]);
+}
+
+/// The output stage of the pipeline: linear Rec.2020 to sRGB primaries (a 3×3 matrix), then
+/// the sRGB transfer curve.
+const rec2020_to_srgb = (core.color.rgbToRgb(.rec2020, .srgb, .cat16) orelse unreachable).kernel();
+
+fn matrixSrgb(p: core.Pixel) core.Pixel {
+    return core.transfer.srgbEncode(core.simd.clamp(rec2020_to_srgb.apply(p), 0, 1));
+}
+
 /// Memory-bound per-pixel case, one thread.
 pub const ScaleRgbaF32 = PerPixel("kernel.scale_rgba_f32_20mp", scale, false);
 /// Memory-bound per-pixel case, all threads.
@@ -103,6 +119,13 @@ pub const ScaleRgbaF32Parallel = PerPixel("kernel.scale_rgba_f32_20mp_mt", scale
 pub const MatrixLog = PerPixel("kernel.matrix_log_20mp", matrixLog, false);
 /// Arithmetic-bound per-pixel case, all threads.
 pub const MatrixLogParallel = PerPixel("kernel.matrix_log_20mp_mt", matrixLog, true);
+
+/// `matrixLog` with the vectorised log2, one thread.
+pub const MatrixFastLog = PerPixel("kernel.matrix_fastlog_20mp", matrixFastLog, false);
+/// Colour matrix + sRGB encode (the output stage), one thread.
+pub const MatrixSrgb = PerPixel("kernel.matrix_srgb_20mp", matrixSrgb, false);
+/// Colour matrix + sRGB encode, all threads.
+pub const MatrixSrgbParallel = PerPixel("kernel.matrix_srgb_20mp_mt", matrixSrgb, true);
 
 /// Reads 12-bit fields MSB-first over 30 MB (one 20 MP sensor at 12 bits): the raw bit
 /// throughput every MSB decoder (ORF, LJPEG, NEF) is built on.
