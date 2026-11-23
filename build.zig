@@ -362,6 +362,28 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     }) })).step);
 
+    // gpu-diff: the developing chain on the CPU and on the GPU, stage by stage, on one RAW file.
+    const gpu_diff = b.addExecutable(.{
+        .name = "gpu-diff",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/gpu_diff.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "bz_core", .module = core },
+                .{ .name = "bz_raw", .module = raw },
+                .{ .name = "bz_kernels", .module = mods.kernels },
+                .{ .name = "bz_codec", .module = mods.codec },
+                .{ .name = "bz_gpu", .module = mods.gpu },
+            },
+        }),
+    });
+    const run_gpu_diff = b.addRunArtifact(gpu_diff);
+    run_gpu_diff.addPassthruArgs();
+    b.step("gpu-diff", "Compare the CPU and GPU chains stage by stage (-- FILE [--region X,Y,W,H] [--worst N] [--device N] [--ev STOPS])").dependOn(&run_gpu_diff.step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = gpu_diff.root_module })).step);
+
     // memcheck: the executables under valgrind; any error or leak fails (exit code 99). Renders
     // run on the CPU: the GPU driver's own code (Mesa) is not clean under valgrind.
     const memcheck_step = b.step("memcheck", "Run the executables under valgrind memcheck");

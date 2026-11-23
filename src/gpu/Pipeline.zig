@@ -21,6 +21,27 @@ pub const Error = Context.Error || kernels.develop.Error;
 
 pub const Options = kernels.develop.Options;
 
+/// The stages of the chain, in order; `developUpTo` stops after one.
+pub const Stage = enum { normalize, white_balance, demosaic, input_color, agx };
+
+/// What a stage leaves: the mosaic (one `f32` per site) up to white balance, then the picture.
+pub const Output = union(enum) {
+    mosaic: []f32,
+    picture: core.Image,
+
+    pub fn deinit(o: *Output, gpa: Allocator) void {
+        switch (o.*) {
+            .mosaic => |m| gpa.free(m),
+            .picture => |*i| i.deinit(gpa),
+        }
+        o.* = undefined;
+    }
+};
+
+fn reaches(last: Stage, stage: Stage) bool {
+    return @backingInt(last) >= @backingInt(stage);
+}
+
 context: *Context,
 normalize: Kernel,
 white_balance: Kernel,
@@ -79,7 +100,7 @@ const Work = struct {
 
 /// Records the whole chain for `image` and runs it; the developed picture is in `work.picture`
 /// when it returns (linear RGBA f32 turned to sRGB-encoded values, size `area`).
-fn run(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Options, work: *Work) Error!void {
+fn run(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Options, last: Stage, work: *Work) Error!void {
     const c = p.context;
     const cfa = image.cfa orelse return error.NotMosaic;
     if (!cfa.isBayer()) return error.NotBayer;
@@ -124,19 +145,23 @@ fn run(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Options, w
     var r = try c.record();
     errdefer r.deinit();
     try r.dispatch(&p.normalize, 0, std.mem.asBytes(&inputs.push), groups);
+    if (!reaches(last, .white_balance)) return r.submit();
     const balance: kernels.white_balance.Push = .{
         .factors = kernels.white_balance.bayerFactors(input.multipliers, mosaic_cfa),
         .width = area.width,
         .height = area.height,
     };
     try r.dispatch(&p.white_balance, 0, std.mem.asBytes(&balance), groups);
+    if (!reaches(last, .demosaic)) return r.submit();
     const mosaic: kernels.Mosaic = .{ .width = area.width, .height = area.height, .samples = &.{}, .cfa = mosaic_cfa };
     for (0..kernels.demosaic.Push.passes) |pass| {
         const push = kernels.demosaic.Push.init(mosaic, @intCast(pass));
         try r.dispatch(&p.demosaic, 0, std.mem.asBytes(&push), groups);
     }
+    if (!reaches(last, .input_color)) return r.submit();
     const colour = kernels.input_color.Push.init(input.withExposure(options.ev).kernel(), count);
     try r.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
+    if (!reaches(last, .agx)) return r.submit();
     const tone: kernels.agx.Push = .{ .count = count };
     try r.dispatch(&p.agx, 0, std.mem.asBytes(&tone), groups);
     try r.submit();
@@ -144,20 +169,34 @@ fn run(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Options, w
 
 /// The picture developed to sRGB-encoded values in [0, 1], in a new image the caller frees.
 pub fn develop(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Options) Error!core.Image {
+    const out = try p.developUpTo(gpa, image, options, .agx);
+    return out.picture;
+}
+
+/// The chain run as far as `last`, and what that stage left (for finding which stage two
+/// backends part ways at). Free with `Output.deinit`.
+pub fn developUpTo(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Options, last: Stage) Error!Output {
     var work: Work = undefined;
-    try p.run(gpa, image, options, &work);
+    try p.run(gpa, image, options, last, &work);
     defer work.deinit(p.context);
+    const n: usize = @intCast(image.crop.area());
+    if (!reaches(last, .demosaic)) {
+        const mosaic = try gpa.alloc(f32, n);
+        errdefer gpa.free(mosaic);
+        try p.context.download(work.mosaic, 0, std.mem.sliceAsBytes(mosaic));
+        return .{ .mosaic = mosaic };
+    }
     var out = try core.Image.init(gpa, image.crop.width, image.crop.height);
     errdefer out.deinit(gpa);
     try p.context.download(work.picture, 0, std.mem.sliceAsBytes(out.pixels));
-    return out;
+    return .{ .picture = out };
 }
 
 /// The picture developed, turned upright by the image's orientation and quantised on the
 /// device: only the samples come back.
 pub fn render(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Options, depth: codec.Raster.Depth, channels: codec.Raster.Channels) Error!codec.Raster.Owned {
     var work: Work = undefined;
-    try p.run(gpa, image, options, &work);
+    try p.run(gpa, image, options, .agx, &work);
     defer work.deinit(p.context);
     const c = p.context;
     const bits: u32 = if (depth == .@"8") 8 else 16;

@@ -19,9 +19,12 @@ what to do if it shows again.
   difference of 1 and about 1e-5 of the samples. So it is not the file's fault in general: it is the
   device (reassociation, division and fused ops, NaN in `@min`/`@max`, denormals) or something
   the synthetic tests do not reach. Differences of 255 smell of a NaN or an infinity taking a
-  different path. Not investigated: a stage-by-stage comparison on the real file, on that machine
-  (the same file `_1090016.ORF` is not on the dev machine), is the way; it needs a diagnostic tool
-  (compare each stage's planes between backends, report the worst positions and values).
+  different path. `zig build gpu-diff -- FILE` compares the chain stage by stage (added after this
+  entry). On the dev machine, the OM-1 test file: normalize and white balance equal, demosaic the
+  first stage to differ (28 values over 1e-6, at most 3.1e-4 at 3301,1007: a handful of pixels where
+  the CPU and GPU take another branch of the direction logic), 498 values over 1e-6 after AgX, and
+  268 of 60 million 8-bit samples one step apart; the quantise kernel alone is bit for bit the CPU's.
+  Round 2 on the laptop (step 6 of its instructions) will say whether Intel differs earlier or more.
 
 ### One test run failed once on the laptop (seen 2026-11-23, not reproduced)
 - `zig build test` (debug) there: the 36-test suite (the gpu tests) reported `35 pass, 1 fail`, test

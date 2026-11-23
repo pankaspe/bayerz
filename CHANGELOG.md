@@ -4,6 +4,21 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadmap.md`).
 
+## [Unreleased]
+
+### Added
+- `zig build gpu-diff -- FILE [--region X,Y,W,H] [--worst N] [--device N] [--ev STOPS]`
+  (`tools/gpu_diff.zig`): runs the developing chain on one RAW file on the CPU and on the GPU, stage
+  by stage, and reports for each stage the largest absolute and relative difference, how many values
+  differ by more than 1e-6 ... 1e-1, the NaNs and infinities on each side, and the worst positions
+  with both values and the input the stage was given; then the 8-bit samples: the CPU's
+  quantisation of both float pictures, and of the GPU's own quantisation kernel. `--region` cuts the
+  picture down to save memory on a small machine. Made to find where the two backends part ways on
+  another vendor's device (see the bug log).
+- `bz_gpu.Pipeline.developUpTo(gpa, image, options, stage)` runs the chain as far as a stage
+  (`normalize`, `white_balance`, `demosaic`, `input_color`, `agx`) and returns what it left
+  (`Output`: the mosaic, or the picture).
+
 ## [0.5.0] - 2026-11-23
 
 Phase 4 closed: the GPU backend, from the SPIR-V toolchain to `bayerz render` on the device. An

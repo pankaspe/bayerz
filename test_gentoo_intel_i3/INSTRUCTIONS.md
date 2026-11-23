@@ -116,6 +116,26 @@ This writes `bench/baselines/<hostname>.zon` (a per-machine baseline). Copy that
 `/tmp/bench.txt` into `test_gentoo_intel_i3/`, and leave the repository otherwise untouched. The
 `gpu.*` cases print "unsupported" when there is no usable GPU; that is not an error.
 
+### 6. Where do the CPU and GPU pictures part ways? (round 2; skip if the first report has none)
+
+The first report found the two pictures differ in 1.29 % of the 8-bit samples on this machine (a
+few by 255), against about 0.001 % (never more than 1) on the AMD machine. A diagnostic tool now
+compares the chain stage by stage on one RAW file. Pull the latest `main` first (`git pull`), then:
+
+```sh
+zig build gpu-diff -Doptimize=fast -- FILE --worst 8 2>&1 | tee test_gentoo_intel_i3/gpu-diff-FULL.txt
+```
+
+If the machine runs out of memory (the picture is 20 MP and the GPU shares the RAM), rerun on a part
+of the picture, away from the borders and then including a corner:
+`-- FILE --region 1000,1000,1500,1000 --worst 8` and `-- FILE --region 0,0,1500,1000 --worst 8`
+(the region is in the developed picture's coordinates). Put every output in the report, in
+full: the table of stages, the worst positions, the "first stage with a difference" line and the
+three 8-bit comparisons. Also run it once with the author's other RAW files, if there are any.
+On the AMD machine the table shows normalize and white balance equal, demosaic differing at about
+30 values by up to 3e-4, and 268 samples of 60 million differing by 1; compare yours with that,
+and say which stage first differs by much more, and whether NaN or Inf counts are not zero.
+
 ## The report
 
 Write it to `test_gentoo_intel_i3/report-YYYY-MM-DD.md` (today's date), with these sections, in
