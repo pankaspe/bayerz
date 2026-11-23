@@ -142,6 +142,8 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .root_source_file = b.path("src/cli/root.zig"),
         .target = target,
         .optimize = optimize,
+        // The GPU backend opens Vulkan with the system's dlopen.
+        .link_libc = true,
         .imports = &.{
             .{ .name = "bz_core", .module = core },
             .{ .name = "bz_raw", .module = raw },
@@ -149,6 +151,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_isolate", .module = isolate },
             .{ .name = "bz_kernels", .module = kernels },
             .{ .name = "bz_codec", .module = codec },
+            .{ .name = "bz_gpu", .module = gpu },
         },
     });
     return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .cli = cli };
@@ -359,7 +362,8 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     }) })).step);
 
-    // memcheck: the executables under valgrind; any error or leak fails (exit code 99).
+    // memcheck: the executables under valgrind; any error or leak fails (exit code 99). Renders
+    // run on the CPU: the GPU driver's own code (Mesa) is not clean under valgrind.
     const memcheck_step = b.step("memcheck", "Run the executables under valgrind memcheck");
     const valgrind = b.findProgramLazy(.{ .names = &.{"valgrind"} });
     const MemcheckCase = struct {
@@ -402,9 +406,9 @@ pub fn build(b: *std.Build) void {
         .{ .exe = bayerz, .args = &.{"dump"}, .fixture = .sensor, .output = "sensor.pgm" },
         .{ .exe = bayerz, .args = &.{ "--json", "dump", "--preview" }, .fixture = .om1, .output = "preview.jpg" },
         .{ .exe = bayerz, .args = &.{"dump"}, .fixture = .om1, .output = "none.pgm", .exit_code = 4, .stderr_match = "not supported yet" },
-        .{ .exe = bayerz, .args = &.{"render"}, .fixture = .dng, .output = "shot.png" },
-        .{ .exe = bayerz, .args = &.{ "--json", "render", "--quality", "80" }, .fixture = .dng, .output = "shot.jpg" },
-        .{ .exe = bayerz, .args = &.{"render"}, .fixture = .om1, .output = "none.tif", .exit_code = 4, .stderr_match = "not supported yet" },
+        .{ .exe = bayerz, .args = &.{ "render", "--backend", "cpu" }, .fixture = .dng, .output = "shot.png" },
+        .{ .exe = bayerz, .args = &.{ "--json", "render", "--backend", "cpu", "--quality", "80" }, .fixture = .dng, .output = "shot.jpg" },
+        .{ .exe = bayerz, .args = &.{ "render", "--backend", "cpu" }, .fixture = .om1, .output = "none.tif", .exit_code = 4, .stderr_match = "not supported yet" },
         .{ .exe = decode, .args = &.{"--version"} },
     };
     // Both executables in one directory, as installed: `bayerz` finds `bayerz-decode` there.

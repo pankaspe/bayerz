@@ -46,6 +46,13 @@ what to do if it shows again.
 - `zig build bench` runs every case (about 2 minutes): run it in the background, never together
   with another heavy job.
 
+### valgrind reports errors inside the GPU driver (0.4.6)
+- `bayerz render` on the GPU under memcheck: dozens of "conditional jump depends on
+  uninitialised value" inside `libvulkan_radeon.so` (Mesa), from `vkEnumeratePhysicalDevices`
+  and `vkCreateDevice`. Not ours; the `memcheck` step renders with `--backend cpu`. The GPU
+  path's own leaks are caught by the leak-checking allocator of the debug and safe builds and
+  by the `bz_gpu` tests (`std.testing.allocator`).
+
 ### PNG and TIFF files are 2 % larger than libpng at level 6
 - On a 20 MP photograph the default level gives 15.44 MB against 15.12 MB from ImageMagick,
   and is about 100 times faster. `best` is 14.46 MB. This is the speed/size trade of the

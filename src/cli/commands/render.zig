@@ -6,6 +6,7 @@ const std = @import("std");
 const core = @import("bz_core");
 const kernels = @import("bz_kernels");
 const codec = @import("bz_codec");
+const gpu = @import("bz_gpu");
 const reading = @import("../reading.zig");
 const cli = @import("../root.zig");
 
@@ -13,20 +14,26 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "render",
     .summary = "develop a RAW file to a PNG, TIFF or JPEG",
-    .usage = "FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--ev STOPS]",
+    .usage = "FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--ev STOPS] [--backend auto|gpu|cpu] [--device N]",
     .description = "Develops the picture the camera meant (its crop) with the default look: " ++
         "white balance as shot, demosaic, camera colour to linear Rec.2020, AgX tone mapping " ++
         "to sRGB. The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless " ++
         "--format says otherwise. --depth is 8 or 16 bits (16 by default for TIFF, else 8; " ++
         "JPEG is always 8). --quality is JPEG's, 90 by default. --ev changes the exposure by " ++
         "that many stops (-10 to 10) before tone mapping. The result is marked sRGB where the " ++
-        "format has a way to say so (PNG). OUT is replaced only once it is complete; it may " ++
+        "format has a way to say so (PNG). --backend says where the picture is developed: the " ++
+        "GPU (Vulkan), the CPU, or auto (the default: the GPU if there is a suitable one, " ++
+        "else the CPU, and the CPU when the GPU fails). The two give the same picture to within " ++
+        "a step of 8 bits, not the same bytes. --device N picks the N-th device Vulkan lists " ++
+        "instead of the best one. OUT is replaced only once it is complete; it may " ++
         "not be FILE itself. Files with no colour matrix, linear raw and patterns that are " ++
         "not Bayer are not supported yet.",
     .run = run,
 };
 
 const Format = enum { png, tiff, jpeg };
+
+const Backend = enum { auto, gpu, cpu };
 
 fn formatOfExtension(path: []const u8) ?Format {
     const ext = std.fs.path.extension(path);
@@ -43,11 +50,14 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var depth: ?codec.Raster.Depth = null;
     var quality: u8 = 90;
     var ev: f32 = 0;
+    var backend: Backend = .auto;
+    var device: ?usize = null;
     var k: usize = 0;
     while (k < ctx.args.len) : (k += 1) {
         const arg = ctx.args[k];
         if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--format") or std.mem.eql(u8, arg, "--depth") or
-            std.mem.eql(u8, arg, "--quality") or std.mem.eql(u8, arg, "--ev"))
+            std.mem.eql(u8, arg, "--quality") or std.mem.eql(u8, arg, "--ev") or
+            std.mem.eql(u8, arg, "--backend") or std.mem.eql(u8, arg, "--device"))
         {
             k += 1;
             if (k == ctx.args.len) return ctx.fail(.usage, "render: {s} needs a value", .{arg});
@@ -62,6 +72,12 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             } else if (std.mem.eql(u8, arg, "--quality")) {
                 quality = std.fmt.parseInt(u8, value, 10) catch 0;
                 if (quality < 1 or quality > 100) return ctx.fail(.usage, "render: --quality is 1 to 100, not '{s}'", .{value});
+            } else if (std.mem.eql(u8, arg, "--backend")) {
+                backend = std.meta.stringToEnum(Backend, value) orelse
+                    return ctx.fail(.usage, "render: --backend is auto, gpu or cpu, not '{s}'", .{value});
+            } else if (std.mem.eql(u8, arg, "--device")) {
+                device = std.fmt.parseInt(usize, value, 10) catch
+                    return ctx.fail(.usage, "render: --device is a number (0 is the first), not '{s}'", .{value});
             } else {
                 ev = std.fmt.parseFloat(f32, value) catch std.math.nan(f32);
                 if (!(ev >= -10 and ev <= 10)) return ctx.fail(.usage, "render: --ev is -10 to 10 stops, not '{s}'", .{value});
@@ -91,20 +107,38 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var decoded = reading.decode(ctx, handle, &why) catch |err| return reading.fail(ctx, file, err, why.diagnostic);
     defer decoded.deinit(ctx.gpa);
 
-    var developed = kernels.develop.develop(ctx.gpa, ctx.io, decoded.image, .{ .ev = ev }) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.NotMosaic => return ctx.fail(.unsupported, "{s}: linear raw is not supported yet", .{file}),
-        error.NotBayer => return ctx.fail(.unsupported, "{s}: the colour filter pattern is not Bayer", .{file}),
-        error.NoCalibration => return ctx.fail(.unsupported, "{s}: no colour matrix for this camera", .{file}),
-        error.NoWhitePoint, error.Singular => return ctx.fail(.unsupported, "{s}: the colour data cannot be used ({t})", .{ file, err }),
-        else => return ctx.fail(.failure, "{s}: cannot develop ({t})", .{ file, err }),
-    };
-    defer developed.deinit(ctx.gpa);
-    var picture = codec.Raster.quantize(ctx.gpa, ctx.io, developed, bits, .rgb, decoded.image.orientation) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return ctx.fail(.failure, "{s}: cannot develop ({t})", .{ file, err }),
-    };
-    defer picture.deinit(ctx.gpa);
+    // Where the picture is developed: the GPU unless told otherwise, and when it cannot, the CPU.
+    var used: Backend = .cpu;
+    var device_name: [256]u8 = undefined;
+    var device_len: usize = 0;
+    var fallback: ?[]const u8 = null;
+    var gpu_picture: ?codec.Raster.Owned = null;
+    if (backend != .cpu) {
+        if (renderOnGpu(ctx, decoded.image, ev, bits, device, &device_name, &device_len)) |p| {
+            gpu_picture = p;
+            used = .gpu;
+        } else |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            if (isImageProblem(err)) return developFailure(ctx, file, err);
+            if (backend == .gpu) return ctx.fail(.failure, "{s}: the GPU cannot develop it ({t})", .{ file, err });
+            fallback = @errorName(err);
+            // No Vulkan, or no device that suits, is how many machines are: not worth a warning.
+            if (!ctx.json and !isNoGpu(err)) try ctx.err.print("bayerz: warning: the GPU failed ({t}); developing on the CPU\n", .{err});
+        }
+    }
+    var cpu_developed: ?core.Image = null;
+    defer if (cpu_developed) |*d| d.deinit(ctx.gpa);
+    var cpu_picture: ?codec.Raster.Owned = null;
+    defer if (cpu_picture) |*q| q.deinit(ctx.gpa);
+    defer if (gpu_picture) |*q| q.deinit(ctx.gpa);
+    if (used == .cpu) {
+        cpu_developed = kernels.develop.develop(ctx.gpa, ctx.io, decoded.image, .{ .ev = ev }) catch |err| return developFailure(ctx, file, err);
+        cpu_picture = codec.Raster.quantize(ctx.gpa, ctx.io, cpu_developed.?, bits, .rgb, decoded.image.orientation) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return ctx.fail(.failure, "{s}: cannot develop ({t})", .{ file, err }),
+        };
+    }
+    const picture = if (used == .gpu) &gpu_picture.? else &cpu_picture.?;
 
     var atomic = cwd.createFileAtomic(ctx.io, out, .{ .replace = true }) catch |err|
         return ctx.fail(.failure, "{s}: cannot create ({t})", .{ out, err });
@@ -136,12 +170,63 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             .height = raster.height,
             .bits = @backingInt(bits),
             .bytes = size,
+            .backend = @tagName(used),
+            .device = if (used == .gpu) cli.text(device_name[0..device_len]) else null,
+            .fallback = fallback,
         } }, .{}, ctx.out);
         try ctx.out.writeByte('\n');
     } else {
-        try ctx.out.print("{f}: {s}, {d} × {d}, {d}-bit, {d} bytes\n", .{ cli.text(out), name, raster.width, raster.height, @backingInt(bits), size });
+        try ctx.out.print("{f}: {s}, {d} × {d}, {d}-bit, {d} bytes ({s}", .{ cli.text(out), name, raster.width, raster.height, @backingInt(bits), size, @tagName(used) });
+        if (used == .gpu) try ctx.out.print(": {f}", .{cli.text(device_name[0..device_len])});
+        try ctx.out.writeAll(")\n");
     }
     return .ok;
+}
+
+/// Develops on the GPU, to the samples of the output. The name of the device goes in `name`.
+fn renderOnGpu(
+    ctx: *const cli.Context,
+    image: raw.SensorImage,
+    ev: f32,
+    bits: codec.Raster.Depth,
+    device: ?usize,
+    name: *[256]u8,
+    name_len: *usize,
+) gpu.Pipeline.Error!codec.Raster.Owned {
+    var context = try gpu.Context.init(ctx.gpa, .{ .device_index = device });
+    defer context.deinit();
+    const device_name = context.deviceName();
+    name_len.* = @min(device_name.len, name.len);
+    @memcpy(name[0..name_len.*], device_name[0..name_len.*]);
+    var pipeline = try gpu.Pipeline.init(&context);
+    defer pipeline.deinit();
+    return pipeline.render(ctx.gpa, image, .{ .ev = ev }, bits, .rgb);
+}
+
+/// Whether `err` says the picture cannot be developed (the same on any backend), not that the
+/// GPU failed.
+fn isImageProblem(err: anyerror) bool {
+    const names = @typeInfo(kernels.develop.Error).error_set.error_names orelse return false;
+    for (names) |n| {
+        if (std.mem.eql(u8, n, @errorName(err))) return true;
+    }
+    return false;
+}
+
+/// Whether `err` is that this machine has no usable GPU (rather than a GPU that failed).
+fn isNoGpu(err: anyerror) bool {
+    return err == error.LoaderNotFound or err == error.NoDevice or err == error.IncompatibleDriver;
+}
+
+fn developFailure(ctx: *const cli.Context, file: []const u8, err: anyerror) cli.Error!cli.ExitCode {
+    return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.NotMosaic => ctx.fail(.unsupported, "{s}: linear raw is not supported yet", .{file}),
+        error.NotBayer => ctx.fail(.unsupported, "{s}: the colour filter pattern is not Bayer", .{file}),
+        error.NoCalibration => ctx.fail(.unsupported, "{s}: no colour matrix for this camera", .{file}),
+        error.NoWhitePoint, error.Singular => ctx.fail(.unsupported, "{s}: the colour data cannot be used ({t})", .{ file, err }),
+        else => ctx.fail(.failure, "{s}: cannot develop ({t})", .{ file, err }),
+    };
 }
 
 /// Whether `out` names the file `file` (when `out` exists).
@@ -269,6 +354,8 @@ test "render: what is refused, and nothing is left behind" {
         .{ .args = &.{ "render", f.path, "-o", out, "--quality", "0" }, .code = .usage, .says = "--quality is 1 to 100" },
         .{ .args = &.{ "render", f.path, "-o", out, "--ev", "nan" }, .code = .usage, .says = "--ev is -10 to 10" },
         .{ .args = &.{ "render", f.path, "-o", out, "--ev", "11" }, .code = .usage, .says = "--ev is -10 to 10" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--backend", "vulkan" }, .code = .usage, .says = "--backend is auto, gpu or cpu" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--device", "-1" }, .code = .usage, .says = "--device is a number" },
         .{ .args = &.{ "render", f.path, "-o", "x.jpg", "--depth", "16" }, .code = .usage, .says = "JPEG has 8 bits only" },
         .{ .args = &.{ "render", g.path, "-o", out }, .code = .unsupported, .says = "no colour matrix" },
         .{ .args = &.{ "render", h.path, "-o", out }, .code = .unsupported, .says = "linear raw" },
@@ -301,7 +388,7 @@ test "golden: the render of a fixed DNG is the same bytes in every build" {
     };
     for (cases) |c| {
         const out = try sibling(&f, &buf, c.name);
-        var r = try runCli(&.{ "render", f.path, "-o", out, "--ev", "0.5" });
+        var r = try runCli(&.{ "render", f.path, "-o", out, "--ev", "0.5", "--backend", "cpu" });
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         const bytes = try f.tmp.dir.readFileAlloc(testing.io, c.name, gpa, .unlimited);
@@ -328,7 +415,7 @@ test "golden: render: the picture comes out upright, whatever way the camera was
         defer f.deinit();
         var buf: [256]u8 = undefined;
         const out = try sibling(&f, &buf, "o.png");
-        var r = try runCli(&.{ "--json", "render", f.path, "-o", out, "--ev", "0.5" });
+        var r = try runCli(&.{ "--json", "render", f.path, "-o", out, "--ev", "0.5", "--backend", "cpu" });
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         const parsed = try std.json.parseFromSlice(std.json.Value, gpa, r.out.written(), .{});
@@ -339,5 +426,85 @@ test "golden: render: the picture comes out upright, whatever way the camera was
         const bytes = try f.tmp.dir.readFileAlloc(testing.io, "o.png", gpa, .unlimited);
         defer gpa.free(bytes);
         try testing.expectEqual(c.crc, std.hash.Crc32.hash(bytes));
+    }
+}
+
+/// Whether this machine has a GPU Bayerz can use.
+fn gpuPresent() bool {
+    var c = gpu.Context.init(testing.allocator, .{ .validation = false }) catch return false;
+    c.deinit();
+    return true;
+}
+
+test "render: the backend is chosen, said, and falls back" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    const out = try sibling(&f, &buf, "b.png");
+
+    // The CPU, asked for: said so, and the GPU not touched.
+    {
+        var r = try runCli(&.{ "render", f.path, "-o", out, "--backend", "cpu" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), " bytes (cpu)\n");
+    }
+    // A device that does not exist: `gpu` refuses, `auto` develops on the CPU and says why.
+    {
+        var r = try runCli(&.{ "render", f.path, "-o", out, "--backend", "gpu", "--device", "99" });
+        defer r.deinit();
+        try testing.expectEqual(.failure, r.code);
+        try expectContains(r.err.written(), "the GPU cannot develop it");
+    }
+    {
+        var r = try runCli(&.{ "--json", "render", f.path, "-o", out, "--device", "99" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const parsed = try std.json.parseFromSlice(std.json.Value, gpa, r.out.written(), .{});
+        defer parsed.deinit();
+        const written = parsed.value.object.get("written").?.object;
+        try testing.expectEqualStrings("cpu", written.get("backend").?.string);
+        try testing.expectEqualStrings("NoDevice", written.get("fallback").?.string);
+    }
+    if (!gpuPresent()) return error.SkipZigTest;
+    // The GPU: the same picture's size and format, the device named.
+    {
+        var r = try runCli(&.{ "--json", "render", f.path, "-o", out, "--backend", "gpu" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const parsed = try std.json.parseFromSlice(std.json.Value, gpa, r.out.written(), .{});
+        defer parsed.deinit();
+        const written = parsed.value.object.get("written").?.object;
+        try testing.expectEqualStrings("gpu", written.get("backend").?.string);
+        try testing.expect(written.get("device").?.string.len > 0);
+        try testing.expectEqual(24, written.get("width").?.integer);
+        try testing.expectEqual(16, written.get("height").?.integer);
+        try testing.expectEqual(.null, written.get("fallback").?);
+        const bytes = try f.tmp.dir.readFileAlloc(testing.io, "b.png", gpa, .unlimited);
+        defer gpa.free(bytes);
+        try testing.expectEqualStrings("\x89PNG", bytes[0..4]);
+    }
+    // Auto, with a device present, uses it; and a file that cannot be developed is refused the
+    // same way on either backend.
+    {
+        var r = try runCli(&.{ "render", f.path, "-o", out });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), " bytes (gpu: ");
+    }
+    const plain = try developableDng(gpa, false, 1, null);
+    defer gpa.free(plain);
+    var g: Fixture = .{ .tmp = undefined };
+    try g.init("plain.dng", plain);
+    defer g.deinit();
+    inline for (.{ "gpu", "auto", "cpu" }) |name| {
+        var r = try runCli(&.{ "render", g.path, "-o", out, "--backend", name });
+        defer r.deinit();
+        try testing.expectEqual(.unsupported, r.code);
+        try expectContains(r.err.written(), "no colour matrix");
     }
 }

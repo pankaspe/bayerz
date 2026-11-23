@@ -21,7 +21,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.4.5` (the whole developing chain runs on the GPU; Phase 3 closed: RAW to PNG, TIFF or JPEG on the CPU). Next: using it from `bayerz render` (Phase 4).**
+> **Status: pre-alpha. Latest release: `v0.4.6` (`bayerz render` develops on the GPU, or on the CPU when there is none). Next: the Phase 4 review, then edits as data (0.6.0).**
 > Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; it has no edits and no
 > window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -50,8 +50,8 @@ exporting is where a RAW developer makes you wait, and the same input always giv
 byte for byte, on any number of cores.
 
 <p align="center">
-  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.83 s, darktable-cli 3.6 s" src="assets/chart-render-light.svg#gh-light-mode-only" width="720">
-  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.83 s, darktable-cli 3.6 s" src="assets/chart-render-dark.svg#gh-dark-mode-only" width="720">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render-light.svg#gh-light-mode-only" width="720">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render-dark.svg#gh-dark-mode-only" width="720">
 </p>
 <p align="center">
   <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode-light.svg#gh-light-mode-only" width="720">
@@ -100,22 +100,24 @@ scripts never parse free text. `bayerz help --json` describes every command to a
 $ bayerz info _8310007.ORF          # what the file says: camera, lens, exposure, WB, levels, area...
 $ bayerz dump _8310007.ORF -o sensor.pgm        # the sensor's samples; --preview: the embedded JPEG
 $ bayerz render _8310007.ORF -o photo.jpg       # develop: white balance, demosaic, colour, AgX
-photo.jpg: jpeg, 5184 × 3888, 8-bit, 1796931 bytes
+photo.jpg: jpeg, 5184 × 3888, 8-bit, 1796931 bytes (gpu: AMD Radeon RX 6650 XT (RADV NAVI23))
+$ bayerz render _8310007.ORF -o photo.jpg --backend cpu   # gpu | cpu | auto (the default)
 $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
 ```
 
-`render` is the CPU reference chain: no edits and no lens correction; a file
+`render` develops on the GPU when there is a suitable one (Vulkan) and on the CPU otherwise, or when
+the GPU fails; the two pictures are the same to within a step of 8 bits, not the same bytes. No edits
+and no lens correction yet; a file
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.4.5
+## What's new in 0.4.6
 
-**The whole developing chain on the GPU.** Normalisation, white balance, demosaicing, colour, AgX
-tone mapping and the final rounding to 8 or 16 bit all run on the graphics card as kernels written
-in Zig, each one tested against the CPU kernel it replaces (they agree to a few millionths; the
-last rounding to within one step). On a 20 MP picture the chain takes 111 ms against 481 ms on 16
-CPU threads, transfers included. `bayerz render` does not use it yet (next version). Earlier
-versions: [changelog](CHANGELOG.md).
+**`bayerz render` develops on the GPU.** By default it uses the graphics card (Vulkan) when there
+is one and the CPU when there is not, or when the card fails halfway; `--backend gpu|cpu` forces
+one. A 20 MP OM-1 file to a JPEG: 0.44 s on the GPU, 0.82 s on the CPU (a quarter of it is the file's
+decoding, which stays on the CPU). On that file the two pictures show no colour difference
+(ΔE 2000 0.00 at the median and the 95th percentile). Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 

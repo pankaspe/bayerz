@@ -228,6 +228,27 @@ single-thread case is the same on both (473 vs 475 ms), and `raw.tiff_walk_10k` 
 other way on the older commit (+6.3 %). It is code layout, as at 0.3.0: the baseline was
 saved with these numbers.
 
+#### `bayerz render` on the GPU and on the CPU (0.4.6)
+
+`hyperfine -N --warmup 3 --runs 15`, the OM-1 file `_8310007.ORF` (20 MP, 5184 × 3888), output
+to a file in the scratch directory, page cache warm, `zig build -Doptimize=fast`, RX 6650 XT and
+Ryzen 7 5700G, no other load.
+
+| Command | Time | |
+|---|---|---|
+| `render … -o x.jpg --backend cpu` | **822 ms** ± 10 | |
+| `render … -o x.jpg --backend gpu` | **441 ms** ± 2 | **1.87×** faster |
+| `render … -o x.png --backend cpu` | 922 ms ± 7 | |
+| `render … -o x.png --backend gpu` | 560 ms ± 11 | 1.65× faster |
+
+Where the 441 ms go (a timer in the process, three runs): the device and queue 18 ms, the pipelines
+1–2 ms, the whole GPU render 141 ms (40 MB of raw samples up, the chain, 60 MB of samples back);
+the rest is the file's decoding in the helper (about 167 ms, `raw.load_om1_20mp_file`), the
+JPEG encode (23 ms) and the process. The chain alone is 3× faster than the CPU's on the GPU; the
+program is now bound by what the GPU does not do. GPU and CPU pictures of that file: ΔE 2000
+mean, median and 95th percentile 0.00 (`delta-e`), no pixel differing by more than 0.5 %
+(`magick compare -fuzz 0.5%`).
+
 #### The whole chain on the CPU and on the GPU (0.4.5)
 
 `zig build bench`, a synthetic 20 MP sensor image (5184 × 3888, black levels, a crop of 4 pixels

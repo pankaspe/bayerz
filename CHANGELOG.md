@@ -4,6 +4,31 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadmap.md`).
 
+## [0.4.6] - 2026-11-23
+
+`bayerz render` develops on the GPU.
+
+### Added
+- `--backend auto|gpu|cpu` (auto by default) and `--device N`. `gpu` uses the device or fails
+  (exit 1); `cpu` never touches Vulkan; `auto` uses the GPU when a suitable one exists and the
+  CPU otherwise, and also when the GPU fails on the way: then a warning goes to stderr (none
+  when the machine simply has no Vulkan or no device that suits). A file that cannot be
+  developed (no colour matrix, linear raw, not Bayer) is refused the same way on every backend.
+- The result line says where the picture was developed (`... bytes (gpu: AMD Radeon RX 6650 XT
+  (RADV NAVI23))`), and `--json` adds `backend`, `device` and `fallback` (the name of the error
+  that sent `auto` to the CPU, or null).
+- Tests: the backend flag's errors; `cpu` named; a device that does not exist (`gpu` refuses,
+  `auto` develops on the CPU and says why); the GPU render (skipped without a GPU) and `auto`
+  choosing it; the same refusals on the three backends.
+- On the OM-1 file, GPU and CPU pictures: ΔE 2000 mean, median and 95th percentile 0.00; no
+  pixel differs by more than 0.5 %.
+
+### Changed
+- The golden tests ask for `--backend cpu`: the GPU's files are within a step, not the same
+  bytes.
+- `bz_cli` links libc (it opens Vulkan with `dlopen`).
+- The README's render chart shows the GPU and the CPU.
+
 ## [0.4.5] - 2026-11-23
 
 The whole Phase 3 chain on the GPU, each stage tested against the CPU kernel it replaces.
