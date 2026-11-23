@@ -62,6 +62,11 @@ output, byte for byte, on any number of cores (the GPU's pictures agree to withi
   <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export-dark.svg#gh-dark-mode-only" width="49%">
 </p>
 
+It is also tested on a second, much smaller machine, a Gentoo laptop (Intel i3-8145U, UHD 620
+integrated graphics): the GPU backend works there too and agrees with the CPU path (0.001 % of the 8-bit
+samples a step apart), but it is only 14 % faster than that laptop's four CPU threads (2.5 s against
+2.9 s for the developing chain of a 20 MP picture); the picture's trips through memory cost more there.
+
 Slider-to-screen latency and batch export come with the GPU backend; they will be compared, same
 files and same machine, with darktable, LightCraft, RawTherapee, ansel and RapidRAW, including every
 case where Bayerz is slower.
