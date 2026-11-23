@@ -247,7 +247,7 @@ On that machine the GPU chain is only 14 % faster than its own CPU chain, and on
 UHD 620 takes as long as the same on the 4 CPU threads (55 vs 54 ms for `scale`). `render` of an OM-1
 file to PNG took 4.7 s on either backend (single runs). The transfers are slow though the memory is
 shared: a staging copy each way, where a unified-memory device could write the buffer directly. The
-pictures differ more than on AMD: see the bug log.
+pictures agree as they do on AMD: `gpu-diff` finds 744 of 60 million 8-bit samples a step apart (one by 2); an earlier "1.29 %" was a comparison of the bytes of 16-bit TIFFs (see the bug log).
 
 #### `bayerz render` on the GPU and on the CPU (0.4.6)
 

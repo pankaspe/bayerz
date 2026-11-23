@@ -94,7 +94,9 @@ The JSON says `backend`, `device` and, when `auto` went to the CPU, `fallback` (
 error). (The first run, `report-2026-11-23.md`, showed that the author's expectation here was wrong: Mesa
 ANV reports 2^31-1 workgroups in x, so the UHD 620 is accepted and used. Report whichever happens.)
 
-If the GPU *was* used, compare the two pictures (if ImageMagick is installed):
+If the GPU *was* used, compare the two pictures (render both with `--depth 8`: TIFF is 16-bit by
+default, and comparing the *bytes* of 16-bit samples makes a one-step difference look like 255; the
+first report made that mistake)  (if ImageMagick is installed):
 `magick compare -metric AE -fuzz 0.5% /tmp/cpu.png /tmp/gpu.png null:` (0 means no pixel differs by
 more than 0.5 %), and note the file sizes.
 

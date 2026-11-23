@@ -10,21 +10,16 @@ what to do if it shows again.
 
 ## Open
 
-### CPU and GPU pictures differ much more on Intel than on AMD (seen 2026-11-23, laptop)
-- On the Gentoo laptop (i3-8145U, UHD 620, Mesa 26.1.8 ANV; report in
-  `test_gentoo_intel_i3/report-2026-11-23.md`) all 36 gpu tests pass, so every stage agrees with its
-  CPU kernel within the stated tolerances on synthetic data, yet the same OM-1 file rendered to 8-bit
-  TIFF on both backends differs in 1.29 % of the samples (98.5 % of those by one step, a handful
-  by 2 to 14, **a few by 255**). On the dev machine (RADV), five other real OM-1 photos give a maximum
-  difference of 1 and about 1e-5 of the samples. So it is not the file's fault in general: it is the
-  device (reassociation, division and fused ops, NaN in `@min`/`@max`, denormals) or something
-  the synthetic tests do not reach. Differences of 255 smell of a NaN or an infinity taking a
-  different path. `zig build gpu-diff -- FILE` compares the chain stage by stage (added after this
-  entry). On the dev machine, the OM-1 test file: normalize and white balance equal, demosaic the
-  first stage to differ (28 values over 1e-6, at most 3.1e-4 at 3301,1007: a handful of pixels where
-  the CPU and GPU take another branch of the direction logic), 498 values over 1e-6 after AgX, and
-  268 of 60 million 8-bit samples one step apart; the quantise kernel alone is bit for bit the CPU's.
-  Round 2 on the laptop (step 6 of its instructions) will say whether Intel differs earlier or more.
+### GPU demosaic differs from the CPU's at a few dozen values on real photos (seen 2026-11-23, both machines)
+- `zig build gpu-diff` on a 20 MP OM-1 file: normalize and white balance equal; demosaic is the first
+  stage to differ, at 22 to 28 values out of 80 million over 1e-6, at most 3.1e-4 on the AMD machine
+  (the test file) and 4.3e-3 on the Intel one (another file), always in a few neighbouring pixels
+  (a 3 × 3 patch); after AgX a few hundred values over 1e-6; as 8-bit samples 268 (AMD) and 744
+  (Intel UHD 620) of 60 million one step apart (the Intel one by 2 at the worst pixel). The kernel
+  tests on synthetic mosaics agree to 5e-7, so it takes real data to reach it: most likely a branch
+  (the direction statistic's `>=`, the clamp of the green to its neighbours) that the CPU and the
+  device take differently on a near tie. Harmless to the picture; not chased. To chase it: find the
+  pixel with `gpu-diff --region`, and compare the planes of the passes.
 
 ### One test run failed once on the laptop (seen 2026-11-23, not reproduced)
 - `zig build test` (debug) there: the 36-test suite (the gpu tests) reported `35 pass, 1 fail`, test
@@ -150,3 +145,11 @@ what to do if it shows again.
   kernels that round to integers allow one step; the float kernels agree to a few ulps.
 - Dispatches are one-dimensional: devices that allow fewer than 2^20 workgroups in x are
   skipped at selection.
+
+### "CPU and GPU pictures differ in 1.29 % of the samples, a few by 255" on the laptop (2026-11-23, not a bug)
+- The first laptop report compared two TIFFs "as 8-bit samples": 120 932 352 of them, which is
+  twice the 60 466 176 samples of the picture, because `render` writes 16-bit TIFFs by default and
+  the comparison read their *bytes*. A 16-bit sample one step apart differs in its low byte, and by
+  255 when the step crosses a byte boundary (0x0100 against 0x00FF). Run properly (`gpu-diff`, 8-bit,
+  same file, same machine) the UHD 620 gives 744 differing samples of 60 million (0.001 %), by 1 but
+  for one by 2: the same as the AMD machine. Compare 8-bit renders (`--depth 8`) or `gpu-diff`.
