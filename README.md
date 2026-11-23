@@ -21,7 +21,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.4.6` (`bayerz render` develops on the GPU, or on the CPU when there is none). Next: the Phase 4 review, then edits as data (0.6.0).**
+> **Status: pre-alpha. Latest release: `v0.5.0` (Phase 4 closed: `bayerz render` develops on the GPU, or on the CPU when there is none). Next: edits as data (0.6.0).**
 > Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; it has no edits and no
 > window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -111,13 +111,14 @@ and no lens correction yet; a file
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.4.6
+## What's new in 0.5.0
 
-**`bayerz render` develops on the GPU.** By default it uses the graphics card (Vulkan) when there
-is one and the CPU when there is not, or when the card fails halfway; `--backend gpu|cpu` forces
-one. A 20 MP OM-1 file to a JPEG: 0.44 s on the GPU, 0.82 s on the CPU (a quarter of it is the file's
-decoding, which stays on the CPU). On that file the two pictures show no colour difference
-(ΔE 2000 0.00 at the median and the 95th percentile). Earlier versions: [changelog](CHANGELOG.md).
+**Phase 4 closed: the GPU backend.** `bayerz render` develops on the graphics card (Vulkan) when there
+is one and on the CPU when there is not, or when the card fails; a 20 MP OM-1 file to a JPEG takes
+0.44 s on the GPU and 0.82 s on the CPU, with no visible difference in the picture. An independent
+review of the phase found, and this release fixes, a wrong picture from the GPU for files over 67
+million pixels (now sent to the CPU), a double free after a failed submit, and device limits that
+were not checked. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 

@@ -4,6 +4,40 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadmap.md`).
 
+## [0.5.0] - 2026-11-23
+
+Phase 4 closed: the GPU backend, from the SPIR-V toolchain to `bayerz render` on the device. An
+independent review of the phase's code (the GPU module, the entry points, the SPIR-V build, the
+generator, the backend code of `render`) found no defect in the arithmetic, the barriers, the
+demosaic's passes, the quantisation, the Vulkan usage or the error paths of the memory manager
+(all read against the CPU kernels and run under the validation layer), and these points, all
+fixed here with a test:
+
+### Fixed
+- Pictures over 2^26 pixels (a 100 MP medium-format file is valid; the limit is 200 MP) came
+  out wrong from the GPU with no error: the entry points' buffers are declared with 2^26 pixels,
+  and nothing refused a larger crop. First wrong pixel: index 67 108 864. Now
+  `kernels.gpu_max_pixels` is the one number the buffers and the check share; a bigger crop is
+  refused with `TooLarge` before anything is made on the device, and `render --backend auto`
+  develops it on the CPU. The workgroup requirement (2^20) now says what it is for.
+- A submit that failed (out of device memory, device lost) freed the command buffer twice:
+  `submit` gives the recording back itself and the caller's `errdefer` did too. `Recording.deinit`
+  now does nothing on a recording already given back.
+- Buffers over `maxStorageBufferRange` or `maxMemoryAllocationSize` were made anyway (a device
+  with the minimum 128 MiB would have run with an invalid descriptor): `Buffer.init` refuses
+  them with `TooLarge`, which `auto` also answers with the CPU. The context reads both limits
+  (the second from Vulkan 1.1's properties).
+- The memory manager gave back an empty shared block when the only other block of its type was a
+  dedicated one, so the next small buffer allocated again. It keeps it.
+- A CLI test asserted the fallback reason `NoDevice` on machines with no Vulkan at all; it now
+  asserts it only where there is a GPU.
+
+### Added
+- Tests: a recording given back twice and after a submit (the layer sees no double free); a
+  crop over the limit refused by `develop` and by `render`, nothing reserved on the device;
+  buffers over the device's limits refused; the memory manager keeping its shared block; what
+  `render` takes for an image problem and what for a GPU failure.
+
 ## [0.4.6] - 2026-11-23
 
 `bayerz render` develops on the GPU.

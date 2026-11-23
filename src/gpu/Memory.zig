@@ -98,8 +98,13 @@ pub fn free(m: *Memory, c: *const Context, a: Allocation) void {
     b.live -= 1;
     if (b.live > 0) return;
     const list = &m.blocks[b.type_index];
-    // An empty block is kept unless it is dedicated or another block of the type can take over.
-    if (!b.dedicated and list.items.len == 1) return;
+    // An empty shared block is kept unless another shared block of the type can take over (a
+    // dedicated block cannot: it goes with its buffer).
+    if (!b.dedicated) {
+        var others: usize = 0;
+        for (list.items) |x| others += @intFromBool(x != b and !x.dedicated);
+        if (others == 0) return;
+    }
     for (list.items, 0..) |x, i| {
         if (x == b) {
             _ = list.swapRemove(i);

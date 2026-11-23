@@ -10,6 +10,15 @@ what to do if it shows again.
 
 ## Open
 
+### NaN on the device (0.5.0, review)
+- `core.quantize.scaled` clamps with `@min` and `@max`; on the CPU a NaN becomes 0. On the GPU
+  they are `FMin` and `FMax` of GLSL.std.450, whose result for a NaN the specification leaves
+  open. RADV gives the CPU's samples (tested with NaN and infinities), other vendors may not. AgX's
+  output has no NaN for finite input, so this matters only for a hostile picture. Check on
+  another vendor's device when there is one.
+- `Kernel.bind` rewrites a descriptor set a submitted recording may still use: safe while every
+  `submit` waits on its fence; revisit when submits become asynchronous (batch export).
+
 ### Zig's SPIR-V backend crashes in release modes (seen 0.4.1, upstream)
 - `zig build-obj -target spirv64-vulkan -ofmt=spirv -OReleaseFast` (and `-OReleaseSafe`)
   segfaults on any kernel, an empty `export fn main() callconv(.{ .spirv_kernel = ... }) void {}`

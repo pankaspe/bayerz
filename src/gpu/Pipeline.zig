@@ -83,6 +83,8 @@ fn run(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Options, w
     const c = p.context;
     const cfa = image.cfa orelse return error.NotMosaic;
     if (!cfa.isBayer()) return error.NotBayer;
+    // Past this the kernels would index beyond their buffers; the caller develops it elsewhere.
+    if (image.crop.area() > kernels.gpu_max_pixels) return error.TooLarge;
     const input = try kernels.input_color.derive(image.color, .rec2020, .cat16);
     const area = image.crop;
     const inputs = try kernels.prepare.gpuInputs(gpa, image, area);

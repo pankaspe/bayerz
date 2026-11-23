@@ -14,7 +14,7 @@ const Recording = @This();
 
 context: *const Context,
 buffer: vk.CommandBuffer,
-/// Not yet submitted: `deinit` has a command buffer to give back.
+/// The command buffer is still ours: not yet submitted, not yet given back.
 open: bool,
 
 pub fn begin(c: *const Context) Context.Error!Recording {
@@ -30,11 +30,14 @@ pub fn begin(c: *const Context) Context.Error!Recording {
     return .{ .context = c, .buffer = buffer, .open = true };
 }
 
-/// Gives the command buffer back without running it (after an error), or after `submit`.
+/// Gives the command buffer back without running it (after an error). Harmless on a recording
+/// already submitted or given back, so an `errdefer` may stand next to `submit`, which gives it
+/// back itself.
 pub fn deinit(r: *Recording) void {
+    if (!r.open) return;
     const c = r.context;
     c.device.commands.freeCommandBuffers(c.device.handle, c.pool, 1, @ptrCast(&r.buffer));
-    r.* = undefined;
+    r.open = false;
 }
 
 /// Runs `kernel` with its descriptor set number `set` (see `Kernel.bind`) over `groups`

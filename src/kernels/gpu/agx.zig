@@ -3,7 +3,7 @@
 const core = @import("bz_core");
 const k = @import("bz_kernels");
 
-const Buffer = extern struct { pixels: [1 << 26]core.Pixel };
+const Buffer = extern struct { pixels: [k.gpu_max_pixels]core.Pixel };
 
 const push = @extern(*addrspace(.push_constant) const k.agx.Push, .{ .name = "push" });
 const image = @extern(*addrspace(.storage_buffer) Buffer, .{

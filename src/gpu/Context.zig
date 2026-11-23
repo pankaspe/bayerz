@@ -7,6 +7,7 @@ const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const vk = @import("vk.zig");
 const loading = @import("loader.zig");
+const kernels = @import("bz_kernels");
 const Memory = @import("Memory.zig");
 const Buffer = @import("Buffer.zig");
 const Recording = @import("Recording.zig");
@@ -28,6 +29,8 @@ pub const Error = loading.Error || Allocator.Error || error{
     EmptyBuffer,
     /// A transfer reaches past the end of its buffer.
     OutOfRange,
+    /// A picture or a buffer over what the kernels address or what the device allows.
+    TooLarge,
 };
 
 pub const Options = struct {
@@ -37,8 +40,9 @@ pub const Options = struct {
     device_index: ?usize = null,
 };
 
-/// Workgroups in one dimension a device must allow: 2^26 invocations of 64, a 1 GP picture.
-const max_groups: u32 = 1 << 20;
+/// Workgroups in one dimension a device must allow: one invocation per pixel of the largest
+/// picture (`kernels.gpu_max_pixels`, 2^26) in workgroups of 64.
+const max_groups: u32 = kernels.gpu_max_pixels / kernels.workgroup;
 
 const validation_layer = "VK_LAYER_KHRONOS_validation";
 const debug_extension = "VK_EXT_debug_utils";
@@ -57,6 +61,9 @@ queue_family: u32,
 pool: vk.CommandPool,
 /// The validation layer is on.
 validation: bool,
+/// The largest storage buffer and the largest single allocation the device allows.
+max_buffer: u64,
+max_allocation: u64,
 /// Where buffers get their memory.
 memory: Memory,
 /// Host memory that uploads go through, and cached memory that downloads come back through,
@@ -186,6 +193,8 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
         .queue_family = choice.family,
         .pool = pool,
         .validation = has_layer,
+        .max_buffer = choice.properties.limits.max_storage_buffer_range,
+        .max_allocation = choice.max_allocation,
         .memory = Memory.init(gpa),
         .staging = null,
         .readback = null,
@@ -299,6 +308,7 @@ const Choice = struct {
     physical: vk.PhysicalDevice,
     properties: vk.PhysicalDeviceProperties,
     family: u32,
+    max_allocation: u64,
 };
 
 fn pickDevice(gpa: Allocator, instance: loading.Instance, index: ?usize) Error!Choice {
@@ -328,8 +338,8 @@ fn suitable(gpa: Allocator, instance: loading.Instance, d: vk.PhysicalDevice) Er
     var props: vk.PhysicalDeviceProperties = undefined;
     instance.commands.getPhysicalDeviceProperties(d, &props);
     if (props.api_version < loading.api_version_1_2) return null;
-    // The kernels cover a picture with one dimension of workgroups: 20 MP is 320 000 of them
-    // (the specification promises 65 535; every desktop driver gives far more).
+    // The kernels cover a picture with one dimension of workgroups: a 2^26-pixel picture is
+    // 2^20 of them (the specification promises 65 535; desktop drivers give far more).
     if (props.limits.max_compute_work_group_count[0] < max_groups) return null;
 
     var features12: vk.PhysicalDeviceVulkan12Features = .{};
@@ -342,8 +352,13 @@ fn suitable(gpa: Allocator, instance: loading.Instance, d: vk.PhysicalDevice) Er
     const families = try gpa.alloc(vk.QueueFamilyProperties, count);
     defer gpa.free(families);
     instance.commands.getPhysicalDeviceQueueFamilyProperties(d, &count, families.ptr);
+    // The largest single allocation: Vulkan 1.1's properties.
+    var props11 = std.mem.zeroes(vk.PhysicalDeviceVulkan11Properties);
+    props11.s_type = .physical_device_vulkan_1_1_properties; // zeroes wiped the structure type
+    var props2: vk.PhysicalDeviceProperties2 = .{ .p_next = &props11, .properties = undefined };
+    instance.commands.getPhysicalDeviceProperties2(d, &props2);
     for (families[0..count], 0..) |f, i| {
-        if (f.queue_flags.compute) return .{ .physical = d, .properties = props, .family = @intCast(i) };
+        if (f.queue_flags.compute) return .{ .physical = d, .properties = props, .family = @intCast(i), .max_allocation = props11.max_memory_allocation_size };
     }
     return null;
 }

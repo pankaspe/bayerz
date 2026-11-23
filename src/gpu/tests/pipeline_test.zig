@@ -109,3 +109,20 @@ test "a file that cannot be developed is refused before the device is touched" {
     odd.cfa = .bayer("RGBG");
     try testing.expectError(error.NotBayer, pipeline.develop(testing.allocator, odd, .{}));
 }
+
+test "a picture over the kernels' limit is refused before anything is made on the device" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c);
+    defer pipeline.deinit();
+    // A crop of 2^26 + 1 pixels: the sensor's samples are not even needed to say no.
+    var image = try photoSensor(testing.allocator, 66, 40, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    image.crop = .{ .x = 0, .y = 0, .width = 8200, .height = 8200 };
+    try testing.expect(image.crop.area() > kernels.gpu_max_pixels);
+    const reserved = c.memory.reserved;
+    try testing.expectError(error.TooLarge, pipeline.develop(testing.allocator, image, .{}));
+    try testing.expectError(error.TooLarge, pipeline.render(testing.allocator, image, .{}, .@"8", .rgb));
+    try testing.expectEqual(reserved, c.memory.reserved);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

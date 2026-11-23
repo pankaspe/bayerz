@@ -468,7 +468,10 @@ test "render: the backend is chosen, said, and falls back" {
         defer parsed.deinit();
         const written = parsed.value.object.get("written").?.object;
         try testing.expectEqualStrings("cpu", written.get("backend").?.string);
-        try testing.expectEqualStrings("NoDevice", written.get("fallback").?.string);
+        // The reason is named: NoDevice here, LoaderNotFound or IncompatibleDriver on a machine
+        // with no Vulkan or no driver.
+        try testing.expect(written.get("fallback").?.string.len > 0);
+        if (gpuPresent()) try testing.expectEqualStrings("NoDevice", written.get("fallback").?.string);
     }
     if (!gpuPresent()) return error.SkipZigTest;
     // The GPU: the same picture's size and format, the device named.
@@ -507,4 +510,14 @@ test "render: the backend is chosen, said, and falls back" {
         try testing.expectEqual(.unsupported, r.code);
         try expectContains(r.err.written(), "no colour matrix");
     }
+}
+
+test "render: what the GPU cannot take is not what the file cannot be" {
+    // A picture too large for the device falls back to the CPU; a file that cannot be developed does not.
+    try testing.expect(!isImageProblem(error.TooLarge));
+    try testing.expect(!isImageProblem(error.OutOfDeviceMemory));
+    try testing.expect(!isImageProblem(error.DeviceLost));
+    try testing.expect(isImageProblem(error.NoCalibration));
+    try testing.expect(isImageProblem(error.NotBayer));
+    try testing.expect(isImageProblem(error.InvalidData));
 }

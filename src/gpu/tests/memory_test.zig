@@ -19,6 +19,8 @@ fn openOrSkip() !Context {
 test "device memory is shared, and given back" {
     var c = try openOrSkip();
     defer c.deinit();
+    // What the device said it allows is known (zero would refuse every buffer).
+    try testing.expect(c.max_buffer >= 1 << 27 and c.max_allocation >= 1 << 27);
     const usage: vk.BufferUsageFlags = .{ .storage_buffer = true };
     // Many small buffers: far fewer allocations than buffers.
     var small: [200]Buffer = undefined;
@@ -153,5 +155,45 @@ test "fill and copy between device buffers" {
     try testing.expectEqual(word[0], out[8]);
     try testing.expectEqual(word[3], out[8 + 99]);
     try testing.expectEqual(@as(u8, 0), out[8 + 100]);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "an empty shared block is kept when the only other block is a dedicated one" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const usage: vk.BufferUsageFlags = .{ .storage_buffer = true };
+    var small = try Buffer.init(&c, 64 << 10, usage, .device);
+    var big = try Buffer.init(&c, Memory.dedicated_over + (1 << 20), usage, .device);
+    defer big.deinit(&c);
+    const both = c.memory.reserved;
+    small.deinit(&c);
+    // The shared block is empty, and not given back: a dedicated one cannot serve the next small request.
+    try testing.expectEqual(both, c.memory.reserved);
+    var again = try Buffer.init(&c, 64 << 10, usage, .device);
+    defer again.deinit(&c);
+    try testing.expectEqual(both, c.memory.reserved);
+}
+
+test "buffers over what the device or the kernels address are refused, not made" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const usage: vk.BufferUsageFlags = .{ .storage_buffer = true };
+    try testing.expectError(error.TooLarge, Buffer.init(&c, c.max_buffer + 4, usage, .device));
+    try testing.expectError(error.TooLarge, Buffer.init(&c, c.max_allocation + 4, .{ .transfer_src = true }, .host));
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "a recording given back twice, or after submit, is given back once" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    var r = try c.record();
+    r.deinit();
+    r.deinit();
+    var s = try c.record();
+    try s.submit();
+    s.deinit(); // the errdefer next to a submit
+    // The pool still serves, and the layer saw no handle freed twice.
+    var t = try c.record();
+    try t.submit();
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }

@@ -24,6 +24,8 @@ bytes: []u8,
 
 pub fn init(c: *Context, size: u64, usage: vk.BufferUsageFlags, location: Location) Context.Error!Buffer {
     if (size == 0) return error.EmptyBuffer;
+    // A descriptor covers a buffer whole, and a buffer has one allocation: both have limits.
+    if (size > c.max_allocation or (usage.storage_buffer and size > c.max_buffer)) return error.TooLarge;
     const cmd = &c.device.commands;
     const dev = c.device.handle;
     var flags = usage;
