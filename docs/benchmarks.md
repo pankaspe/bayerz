@@ -228,6 +228,27 @@ single-thread case is the same on both (473 vs 475 ms), and `raw.tiff_walk_10k` 
 other way on the older commit (+6.3 %). It is code layout, as at 0.3.0: the baseline was
 saved with these numbers.
 
+#### A second machine: Intel i3-8145U with a UHD 620 (v0.5.0 + 3 commits, 2026-11-23)
+
+Gentoo laptop, 2 cores / 4 threads, 3.7 GiB of RAM shared with the GPU (Mesa 26.1.8 ANV, one 1.85 GiB
+heap), measured by a second Claude Code session; the full report, with the commands, is
+`test_gentoo_intel_i3/report-2026-11-23.md`. Single `zig build bench` run, machine idle; the
+baseline file is that machine's own. Not the reference machine: shown to see how the numbers move.
+
+| Case | i3 + UHD 620 | reference machine |
+|---|---|---|
+| `calibration.copy_64mib` | 14.9 ms | 6.8 ms |
+| `kernel.develop_20mp` (CPU chain) | 2 912 ms (4 threads) | 481 ms (16 threads) |
+| `gpu.render_20mp` (GPU chain, with transfers) | 2 493 ms | 111 ms |
+| `gpu.exposure_20mp` (one kernel, on the card) | 55.5 ms | 3.0 ms |
+| `gpu.upload_20mp` / `gpu.download_20mp` | 175 / 169 ms | 70 / 80 ms |
+
+On that machine the GPU chain is only 14 % faster than its own CPU chain, and one kernel on the
+UHD 620 takes as long as the same on the 4 CPU threads (55 vs 54 ms for `scale`). `render` of an OM-1
+file to PNG took 4.7 s on either backend (single runs). The transfers are slow though the memory is
+shared: a staging copy each way, where a unified-memory device could write the buffer directly. The
+pictures differ more than on AMD: see the bug log.
+
 #### `bayerz render` on the GPU and on the CPU (0.4.6)
 
 `hyperfine -N --warmup 3 --runs 15`, the OM-1 file `_8310007.ORF` (20 MP, 5184 × 3888), output

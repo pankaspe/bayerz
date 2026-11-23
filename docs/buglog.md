@@ -10,6 +10,26 @@ what to do if it shows again.
 
 ## Open
 
+### CPU and GPU pictures differ much more on Intel than on AMD (seen 2026-11-23, laptop)
+- On the Gentoo laptop (i3-8145U, UHD 620, Mesa 26.1.8 ANV; report in
+  `test_gentoo_intel_i3/report-2026-11-23.md`) all 36 gpu tests pass, so every stage agrees with its
+  CPU kernel within the stated tolerances on synthetic data, yet the same OM-1 file rendered to 8-bit
+  TIFF on both backends differs in 1.29 % of the samples (98.5 % of those by one step, a handful
+  by 2 to 14, **a few by 255**). On the dev machine (RADV), five other real OM-1 photos give a maximum
+  difference of 1 and about 1e-5 of the samples. So it is not the file's fault in general: it is the
+  device (reassociation, division and fused ops, NaN in `@min`/`@max`, denormals) or something
+  the synthetic tests do not reach. Differences of 255 smell of a NaN or an infinity taking a
+  different path. Not investigated: a stage-by-stage comparison on the real file, on that machine
+  (the same file `_1090016.ORF` is not on the dev machine), is the way; it needs a diagnostic tool
+  (compare each stage's planes between backends, report the worst positions and values).
+
+### One test run failed once on the laptop (seen 2026-11-23, not reproduced)
+- `zig build test` (debug) there: the 36-test suite (the gpu tests) reported `35 pass, 1 fail`, test
+  name lost to `tail`; 25 sequential and 20 parallel runs of the same binary afterwards all passed.
+  The machine was compiling at the time, with 3.7 GiB of RAM and a GPU that shares it (one 1.85 GiB
+  heap). Likely a memory-pressure failure (an allocation or an `OutOfDeviceMemory`) or a timing
+  assumption; unknown. If it shows again, save the whole output.
+
 ### NaN on the device (0.5.0, review)
 - `core.quantize.scaled` clamps with `@min` and `@max`; on the CPU a NaN becomes 0. On the GPU
   they are `FMin` and `FMax` of GLSL.std.450, whose result for a NaN the specification leaves

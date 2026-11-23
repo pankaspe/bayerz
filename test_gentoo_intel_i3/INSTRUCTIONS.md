@@ -91,9 +91,8 @@ $B render FILE -o /tmp/gpu.png --backend gpu --device 0 --json; echo "exit $?"
 ```
 
 The JSON says `backend`, `device` and, when `auto` went to the CPU, `fallback` (the name of the
-error). **Expected on an Intel integrated GPU**: the GPU is refused, because Bayerz requires 2^20
-workgroups in one dimension and Mesa ANV reports 65 535. The error would then be `NoDevice`.
-That is a known, planned fix; do not try to fix it, just confirm it with the numbers from step 1.
+error). (The first run, `report-2026-11-23.md`, showed that the author's expectation here was wrong: Mesa
+ANV reports 2^31-1 workgroups in x, so the UHD 620 is accepted and used. Report whichever happens.)
 
 If the GPU *was* used, compare the two pictures (if ImageMagick is installed):
 `magick compare -metric AE -fuzz 0.5% /tmp/cpu.png /tmp/gpu.png null:` (0 means no pixel differs by
