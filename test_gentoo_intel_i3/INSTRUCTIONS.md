@@ -36,8 +36,7 @@ Work from the repository root. Record every command you run and its exit code.
 ### 0. The machine
 
 Collect: `git rev-parse HEAD` and `git describe --tags`; `zig version`; `uname -a`;
-`lscpu | head -20`; `free -h`; the Mesa version (`vulkaninfo --summary` if installed, else
-`pacman`-style equivalents: `equery list mesa vulkan-loader`); `ls /usr/share/vulkan/icd.d
+`lscpu | head -20`; `free -h`; the Mesa version (`vulkaninfo --summary` if installed, and `equery list mesa vulkan-loader`); `ls /usr/share/vulkan/icd.d
 /etc/vulkan/icd.d 2>&1`; `echo $VK_ICD_FILENAMES $VK_LAYER_PATH`.
 
 If `vulkaninfo` is missing, say so (package `dev-util/vulkan-tools`) and carry on.
