@@ -16,6 +16,9 @@ pub const exposure = @import("exposure.zig");
 /// From the mosaic to RGB.
 pub const demosaic = @import("demosaic.zig");
 
+/// The GPU entry points compiled to SPIR-V, as aligned bytes (built by `build.zig`).
+pub const spirv = @import("bz_spirv");
+
 /// The whole chain on one image.
 pub const develop = @import("develop.zig");
 
@@ -26,4 +29,5 @@ pub const Multipliers = white_balance.Multipliers;
 
 test {
     @import("std").testing.refAllDecls(@This());
+    _ = @import("tests/spirv_test.zig");
 }

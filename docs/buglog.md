@@ -10,7 +10,20 @@ what to do if it shows again.
 
 ## Open
 
-_Nothing open._
+### Zig's SPIR-V backend crashes in release modes (seen 0.4.1, upstream)
+- `zig build-obj -target spirv64-vulkan -ofmt=spirv -OReleaseFast` (and `-OReleaseSafe`)
+  segfaults on any kernel, an empty `export fn main() callconv(.{ .spirv_kernel = ... }) void {}`
+  included; `-OReleaseSmall` picks the LLVM backend, which has no `spirv_kernel`. Debug works,
+  so `build.zig` builds the SPIR-V objects in Debug.
+- Open: whether Debug output costs speed (the driver's compiler optimises the module; measure
+  at 0.4.5 with the first real kernels). Retry the release modes on a newer Zig.
+
+### The SPIR-V from Zig asks for physical storage buffer addressing (seen 0.4.1)
+- The module declares `Shader`, `Int64`, `PhysicalStorageBufferAddresses` and the
+  `PhysicalStorageBuffer64` addressing model even though the buffer is a plain `StorageBuffer`
+  variable. RADV accepts it with the `bufferDeviceAddress` feature off and on; the validation
+  layers (0.4.3) may not. `spirv-val` is not installed here. If a driver refuses it, enable
+  the feature (Vulkan 1.2) and say so in the device selection.
 
 ## Not bugs, but they look like it
 

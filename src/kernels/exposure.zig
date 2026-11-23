@@ -9,21 +9,35 @@ pub fn gain(ev: f32) f32 {
     return std.math.exp2(ev);
 }
 
+/// What the GPU entry point receives as push constants.
+pub const Push = extern struct {
+    /// `gain(ev)`.
+    factor: f32,
+    /// Pixels in the buffer.
+    count: u32,
+};
+
+/// One pixel scaled by `factor` (alpha untouched). The CPU driver and the GPU entry point
+/// both call this.
+pub inline fn pixel(p: core.Pixel, factor: f32) core.Pixel {
+    return core.simd.withAlpha(p * core.simd.splat(factor), p[3]);
+}
+
 /// Scales the colour of every pixel of `image` by `gain(ev)`, in place (alpha untouched).
 pub fn apply(io: std.Io, image: core.Image, ev: f32) error{Canceled}!void {
-    const ctx: Context = .{ .image = image, .factor = core.simd.splat(gain(ev)) };
+    const ctx: Context = .{ .image = image, .factor = gain(ev) };
     const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), image.height, 16);
     try core.parallel.forRange(io, image.height, grain, &ctx, band);
 }
 
 const Context = struct {
     image: core.Image,
-    factor: core.Pixel,
+    factor: f32,
 };
 
 fn band(c: *const Context, begin: usize, end: usize) void {
     for (begin..end) |y| {
-        for (c.image.row(@intCast(y))) |*p| p.* = core.simd.withAlpha(p.* * c.factor, p[3]);
+        for (c.image.row(@intCast(y))) |*p| p.* = pixel(p.*, c.factor);
     }
 }
 

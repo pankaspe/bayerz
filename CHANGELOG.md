@@ -4,9 +4,28 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadmap.md`).
 
-## [Unreleased]
+## [0.4.1] - 2026-11-23
+
+The SPIR-V toolchain: `zig build` compiles the GPU entry points to SPIR-V with Zig's own
+backend and embeds them; nothing external. Exposure goes first, as the proof.
+
+### Added
+- `src/kernels/gpu/NAME.zig`: a GPU entry point, one invocation per pixel, calling the same
+  function (`exposure.pixel`) as the CPU driver. `build.zig` builds each one for
+  `spirv64-vulkan` from the same kernel modules, copies the blobs next to a generated root and
+  hands them to `bz_kernels` as `spirv.NAME` (aligned bytes, ready for `vkCreateShaderModule`).
+  To add a kernel: write its entry point and add its name to `gpu_kernels` in `build.zig`.
+- A test reads the exposure blob as SPIR-V (magic, version, `Shader` capability and not
+  `Kernel`, one `GLCompute` entry named `main`, local size 64×1×1, descriptor set 0 binding 0).
+- Checked outside the repo: RADV (RX 6650 XT) builds a compute pipeline from the blob, with and
+  without the `bufferDeviceAddress` feature enabled.
 
 ### Changed
+- `exposure.apply` calls `exposure.pixel`; the output is bit for bit the same (golden tests).
+- The SPIR-V objects are built in Debug: Zig 0.17.1's SPIR-V backend crashes in every release
+  mode, even on an empty kernel (see `docs/buglog.md`).
+
+### Changed (earlier, unreleased)
 - The Python scripts that draw the README's charts and the logo (`tools/make_charts.py`,
   `tools/make_logo.py`) are no longer tracked: they stay on the author's machine. The SVGs they
   produce, `assets/chart-*.svg` and `assets/logo.svg`, are in the repository.

@@ -21,7 +21,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.4.0` (Phase 3 closed: RAW to PNG, TIFF or JPEG on the CPU). Next: the GPU backend (Phase 4).**
+> **Status: pre-alpha. Latest release: `v0.4.1` (the SPIR-V toolchain; Phase 3 closed: RAW to PNG, TIFF or JPEG on the CPU). Next: Vulkan bindings (Phase 4).**
 > Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; it has no edits and no
 > window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -108,20 +108,19 @@ $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.4.0
+## What's new in 0.4.1
 
-**Phase 3 closed.** The whole CPU chain, from a RAW file to a PNG, TIFF or JPEG (`bayerz render`), is
-done and was reviewed independently before this tag: the review found no defect in the encoders,
-demosaic and colour code, and a handful of edge cases, now fixed (an oversized ICC profile in a JPEG,
-a corrupt white balance, a few spec details such as the TIFF resolution tags). The CPU result is
-now the reference the GPU backend will be tested against. Earlier versions: [changelog](CHANGELOG.md).
+**The GPU's first step.** `zig build` now compiles the GPU kernels to SPIR-V with Zig's own
+backend (no shader compiler, no files at run time) and embeds them. Exposure is the first: the
+GPU entry point calls the very function the CPU runs, and the AMD driver accepts the result as a
+compute pipeline. Vulkan itself comes next. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.4.0 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.4.1 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

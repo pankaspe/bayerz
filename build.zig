@@ -15,7 +15,44 @@ const EngineModules = struct {
     cli: *std.Build.Module,
 };
 
-fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) EngineModules {
+/// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
+const gpu_kernels = [_][]const u8{"exposure"};
+
+/// Compiles every GPU entry point to SPIR-V with Zig's own backend (no external compiler) and
+/// wraps the blobs in a module of aligned byte slices. The entry points import the same
+/// kernel modules as the CPU build, here built for the SPIR-V target.
+fn spirvModule(b: *std.Build) *std.Build.Module {
+    const target = b.resolveTargetQuery(.{ .cpu_arch = .spirv64, .os_tag = .vulkan, .ofmt = .spirv });
+    // Debug on purpose: Zig 0.17.1's SPIR-V backend crashes in every release mode, even on an
+    // empty kernel (docs/buglog.md). Debug output is what the driver's compiler optimises.
+    const mods = engineModules(b, target, .Debug, false);
+    const files = b.addWriteFiles();
+    var root: std.Io.Writer.Allocating = .init(b.allocator);
+    for (gpu_kernels) |name| {
+        const obj = b.addObject(.{
+            .name = name,
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(b.fmt("src/kernels/gpu/{s}.zig", .{name})),
+                .target = target,
+                .optimize = .Debug,
+                .imports = &.{
+                    .{ .name = "bz_core", .module = mods.core },
+                    .{ .name = "bz_kernels", .module = mods.kernels },
+                },
+            }),
+        });
+        _ = files.addCopyFile(obj.getEmittedBin(), b.fmt("{s}.spv", .{name}));
+        root.writer.print(
+            \\const {0s}_bytes align(4) = @embedFile("{0s}.spv").*;
+            \\pub const {0s}: []align(4) const u8 = &{0s}_bytes;
+            \\
+        , .{name}) catch @panic("OOM");
+    }
+    const root_file = files.add("root.zig", root.written());
+    return b.createModule(.{ .root_source_file = root_file });
+}
+
+fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, with_spirv: bool) EngineModules {
     // The version is defined once, in build.zig.zon, and handed to the code from here.
     const build_options = b.addOptions();
     build_options.addOption([]const u8, "version", manifest.version);
@@ -67,6 +104,8 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_raw", .module = raw },
         },
     });
+    // The SPIR-V build of the kernels needs the kernels, so it is made one level up only.
+    if (with_spirv) kernels.addImport("bz_spirv", spirvModule(b));
     const codec = b.createModule(.{
         .root_source_file = b.path("src/codec/root.zig"),
         .target = target,
@@ -93,7 +132,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const mods = engineModules(b, target, optimize);
+    const mods = engineModules(b, target, optimize, true);
     const core = mods.core;
     const raw = mods.raw;
     const cli = mods.cli;
@@ -373,7 +412,7 @@ pub fn build(b: *std.Build) void {
     }
 
     // bench: always optimised; baselines per machine in bench/baselines/.
-    const fast_mods = engineModules(b, target, .fast);
+    const fast_mods = engineModules(b, target, .fast, true);
     // The helper as Bayerz ships it, for the pool case.
     const bench_helper = b.addExecutable(.{
         .name = "bayerz-decode",
