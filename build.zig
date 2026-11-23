@@ -12,6 +12,7 @@ const EngineModules = struct {
     isolate: *std.Build.Module,
     kernels: *std.Build.Module,
     codec: *std.Build.Module,
+    gpu: *std.Build.Module,
     cli: *std.Build.Module,
 };
 
@@ -112,6 +113,13 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = optimize,
         .imports = &.{.{ .name = "bz_core", .module = core }},
     });
+    // Vulkan: loaded at run time with the system's dlopen, which needs libc.
+    const gpu = b.createModule(.{
+        .root_source_file = b.path("src/gpu/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
     const cli = b.createModule(.{
         .root_source_file = b.path("src/cli/root.zig"),
         .target = target,
@@ -125,7 +133,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_codec", .module = codec },
         },
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .cli = cli };
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .cli = cli };
 }
 
 pub fn build(b: *std.Build) void {
@@ -175,7 +183,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, cli, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, cli, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -313,6 +321,20 @@ pub fn build(b: *std.Build) void {
     run_camera_entry.addPassthruArgs();
     b.step("camera-entry", "Print the camera database entry of a DNG (-- FILE.dng)").dependOn(&run_camera_entry.step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = camera_entry.root_module })).step);
+
+    // vk-gen: the Vulkan bindings (src/gpu/vk.zig) from the Khronos registry.
+    const vk_gen = b.addExecutable(.{
+        .name = "vk-gen",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/vk_gen.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_vk_gen = b.addRunArtifact(vk_gen);
+    run_vk_gen.addPassthruArgs();
+    b.step("vk-gen", "Generate the Vulkan bindings (-- VK.XML src/gpu/vk.zig [--c-check OUT.c])").dependOn(&run_vk_gen.step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = vk_gen.root_module })).step);
 
     // memcheck: the executables under valgrind; any error or leak fails (exit code 99).
     const memcheck_step = b.step("memcheck", "Run the executables under valgrind memcheck");

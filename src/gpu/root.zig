@@ -1,0 +1,19 @@
+//! bz_gpu: Vulkan, with nothing but the system's loader. `vk` holds the bindings, generated
+//! from the Khronos registry; `Loader` opens the loader at run time and builds instances and
+//! devices with their command tables.
+
+/// The bindings (`tools/vk_gen.zig` writes this file).
+pub const vk = @import("vk.zig");
+
+const loader = @import("loader.zig");
+pub const Loader = loader.Loader;
+pub const Instance = loader.Instance;
+pub const Device = loader.Device;
+pub const Error = loader.Error;
+pub const makeApiVersion = loader.makeApiVersion;
+pub const api_version_1_2 = loader.api_version_1_2;
+
+test {
+    _ = @import("tests/layout_test.zig");
+    _ = @import("tests/loader_test.zig");
+}

@@ -4,6 +4,26 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadmap.md`).
 
+## [0.4.2] - 2026-11-23
+
+Vulkan bindings of our own, and the loader opened at run time. Nothing is linked: a machine with
+no Vulkan still runs (on the CPU).
+
+### Added
+- `tools/vk_gen.zig` (`zig build vk-gen -- vk.xml src/gpu/vk.zig [--c-check OUT.c]`) reads the
+  Khronos registry and writes `src/gpu/vk.zig`: the 66 commands the renderer will use (list in
+  the generator) and every type they reach: structures with their `sType` filled in and zero
+  or null defaults, handles (`enum(usize)` and `enum(u64)`, `null_handle`), enumerations
+  (`i32`, open), flags (`packed struct(u32)` of bools, so `.{ .storage_buffer = true }`),
+  function pointers, and the failure codes of `VkResult` as an error set with `check`.
+  Same registry in, same file out. A small XML reader (`tools/vk_xml.zig`) does the parsing.
+- `bz_gpu` (`src/gpu`): `Loader.open()` loads `libvulkan.so.1` with `dlopen`, `createInstance`
+  and `createDevice` fill a table of commands each (extension commands are optional fields).
+- Tests: the size and every member offset of all 60 generated structures against what the C
+  compiler lays out from the official headers (the table is `src/gpu/tests/layout.zon`);
+  `check`; flags as integers; the loader making a real instance and listing the devices
+  (skipped without a Vulkan loader).
+
 ## [0.4.1] - 2026-11-23
 
 The SPIR-V toolchain: `zig build` compiles the GPU entry points to SPIR-V with Zig's own

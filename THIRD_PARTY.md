@@ -24,6 +24,16 @@ with where it comes from and under what terms.
 |---|---|
 | OM Digital Solutions OM-1 | Adobe DNG Converter 19.0 (Windows) |
 
+## Vulkan registry — `src/gpu/vk.zig`, `src/gpu/tests/layout.zon`
+
+- **What:** the Vulkan API description (`vk.xml`, Vulkan-Headers tag `v1.4.363`) is read by
+  `tools/vk_gen.zig`, which writes the bindings; the sizes and offsets in `layout.zon` were
+  made by compiling a generated C program against the official `vulkan_core.h` of the same
+  tag. The registry and the headers are not in the repository; only what the generator wrote.
+- **From:** the Khronos Group, <https://github.com/KhronosGroup/Vulkan-Headers>.
+- **Terms:** `vk.xml` is licensed Apache-2.0 OR MIT (stated in its header). No code of the
+  headers or of any binding library was copied.
+
 ## AgX tone mapping constants — `src/kernels/agx.zig`
 
 - **What:** the numbers of the analytic form of AgX: the inset and outset matrices (about
