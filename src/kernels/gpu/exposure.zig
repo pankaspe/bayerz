@@ -11,7 +11,7 @@ const image = @extern(*addrspace(.storage_buffer) Buffer, .{
     .decoration = .{ .descriptor = .{ .set = 0, .binding = 0 } },
 });
 
-export fn main() callconv(.{ .spirv_kernel = .{ .x = 64, .y = 1, .z = 1 } }) void {
-    const i = @workGroupId(0) * 64 + @workItemId(0);
+export fn main() callconv(.{ .spirv_kernel = .{ .x = k.workgroup, .y = 1, .z = 1 } }) void {
+    const i = @workGroupId(0) * k.workgroup + @workItemId(0);
     if (i < push.count) image.pixels[i] = k.exposure.pixel(image.pixels[i], push.factor);
 }

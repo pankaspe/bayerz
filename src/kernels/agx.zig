@@ -64,7 +64,8 @@ pub fn formImage(p: Pixel) Pixel {
     const stops = fastmath.log2(@max(inner, simd.splat(1e-10)));
     const t = simd.clamp((stops - simd.splat(@floatCast(min_ev))) * simd.splat(@floatCast(1 / (max_ev - min_ev))), 0, 1);
     var c = simd.splat(@floatCast(sigmoid[0]));
-    inline for (sigmoid[1..]) |k| c = @mulAdd(Pixel, c, t, simd.splat(@floatCast(k)));
+    // By index: a slice of the table cannot be built on the GPU.
+    inline for (1..sigmoid.len) |i| c = @mulAdd(Pixel, c, t, simd.splat(@floatCast(sigmoid[i])));
     return outset_kernel.apply(simd.withAlpha(c, p[3]));
 }
 
@@ -79,6 +80,12 @@ pub fn display(p: Pixel) Pixel {
 pub fn toSrgb(p: Pixel) Pixel {
     return display(formImage(p));
 }
+
+/// What the GPU entry point receives as push constants.
+pub const Push = extern struct {
+    /// Pixels in the buffer.
+    count: u32,
+};
 
 /// `toSrgb` on every pixel of `image`, in place.
 pub fn apply(io: std.Io, image: core.Image) error{Canceled}!void {

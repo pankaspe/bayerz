@@ -35,6 +35,21 @@ pub const Multipliers = struct {
     }
 };
 
+/// What the GPU entry point receives as push constants: a 2 × 2 Bayer mosaic's multipliers per
+/// site (row by row), and its width.
+pub const Push = extern struct {
+    factors: [4]f32,
+    width: u32,
+    height: u32,
+};
+
+/// The factors of the four sites of a Bayer pattern.
+pub fn bayerFactors(m: Multipliers, cfa: raw.SensorImage.Cfa) [4]f32 {
+    var f: [4]f32 = undefined;
+    for (&f, cfa.colors[0..4]) |*o, color| o.* = if (color < 3) m.rgb[color] else 1;
+    return f;
+}
+
 const Context = struct {
     mosaic: *const Mosaic,
     rgb: [3]f32,

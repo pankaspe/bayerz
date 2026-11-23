@@ -21,7 +21,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.4.4` (pictures live on the GPU; Phase 3 closed: RAW to PNG, TIFF or JPEG on the CPU). Next: the whole CPU chain as GPU kernels (Phase 4).**
+> **Status: pre-alpha. Latest release: `v0.4.5` (the whole developing chain runs on the GPU; Phase 3 closed: RAW to PNG, TIFF or JPEG on the CPU). Next: using it from `bayerz render` (Phase 4).**
 > Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; it has no edits and no
 > window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -108,19 +108,21 @@ $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.4.4
+## What's new in 0.4.5
 
-**Pictures live on the GPU.** A 20 MP picture goes to the graphics card in 70 ms and comes back in
-81 ms, and in between several kernels can run one after the other without it leaving the card. The
-first kernel, exposure, takes 3 ms on the card for a 20 MP picture. Memory is managed in a few big
-blocks, not one allocation per buffer. Earlier versions: [changelog](CHANGELOG.md).
+**The whole developing chain on the GPU.** Normalisation, white balance, demosaicing, colour, AgX
+tone mapping and the final rounding to 8 or 16 bit all run on the graphics card as kernels written
+in Zig, each one tested against the CPU kernel it replaces (they agree to a few millionths; the
+last rounding to within one step). On a 20 MP picture the chain takes 111 ms against 481 ms on 16
+CPU threads, transfers included. `bayerz render` does not use it yet (next version). Earlier
+versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.4.4 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.4.5 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

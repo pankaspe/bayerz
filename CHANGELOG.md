@@ -4,6 +4,36 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadmap.md`).
 
+## [0.4.5] - 2026-11-23
+
+The whole Phase 3 chain on the GPU, each stage tested against the CPU kernel it replaces.
+
+### Added
+- GPU entry points (`src/kernels/gpu/`): `normalize` (u16 samples, black pattern with
+  deltas, crop), `white_balance`, `demosaic` (RCD in six passes over whole planes, with the
+  CPU's formulas term for term, the borders read through a mirrored coordinate), `input_color`,
+  `agx` and `quantize` (8 or 16 bit, RGB or luma, turned upright, packed in words). Their push
+  constant structures and shared pixel functions live next to the CPU kernels
+  (`prepare.site`, `agx.toSrgb`, `Mat3.Kernel.apply`, `core.quantize`).
+- `bz_gpu.Pipeline`: `init(context)` makes the six kernels once; `develop` gives the picture as
+  a `core.Image`, `render` gives quantised `Raster.Owned` samples, only they come back. 
+- `core.Orientation.unmap` (the inverse of `map`), `core.quantize` (the arithmetic `Raster`
+  shares with the device).
+- Tests, all with the validation layer on and no error: normalisation equal to the CPU's bit for
+  bit (with and without black levels, with deltas, cropped); white balance bit for bit in the four
+  Bayer orders; input colour within 2e-6 relative; AgX within 5.3e-6 of the CPU (the stated
+  error of the pixel form is 2e-5); demosaic within 4.8e-7 over four patterns and five sizes
+  (2 × 2 and 3 × 17 included); quantisation within one step in at most 0.5 % of the samples,
+  all eight orientations; the whole chain within 1.2e-6 and, as samples, within one 8-bit or
+  sixteen 16-bit steps. `spirv-val` accepts all seven blobs.
+- Bench cases `kernel.develop_20mp` (the chain on the CPU) and `gpu.render_20mp` (the same to
+  8-bit RGB on the device, upload and download included).
+- A device must allow 2^20 workgroups in one dimension (the specification promises 65 535).
+
+### Changed
+- `agx.formImage` indexes its polynomial instead of slicing it (a slice cannot be made on
+  the GPU); same result.
+
 ## [0.4.4] - 2026-11-23
 
 GPU memory: pictures live on the device and stay there between kernels.

@@ -113,15 +113,14 @@ pub fn quantize(gpa: Allocator, io: std.Io, image: core.Image, bits: Depth, chan
         inline fn put(c: *const @This(), comptime tag: Depth, dst: anytype, at: usize, p: core.Pixel) void {
             const T = @typeInfo(@TypeOf(dst)).pointer.child;
             const full: f32 = if (tag == .@"8") 255 else 65535;
-            const v = @min(@max(p, core.simd.splat(0)), core.simd.splat(1)) * core.simd.splat(full) + core.simd.splat(0.5);
+            const v = core.quantize.scaled(p, full);
             if (c.channels == 3) {
                 dst[at * 3 + 0] = @intFromFloat(v[0]);
                 dst[at * 3 + 1] = @intFromFloat(v[1]);
                 dst[at * 3 + 2] = @intFromFloat(v[2]);
             } else {
                 // Luma of the clamped values; the +0.5 is already in `v`.
-                const luma = (v[0] - 0.5) * 0.2126 + (v[1] - 0.5) * 0.7152 + (v[2] - 0.5) * 0.0722 + 0.5;
-                dst[at] = @as(T, @intFromFloat(luma));
+                dst[at] = @as(T, @intFromFloat(core.quantize.luma(v)));
             }
         }
 

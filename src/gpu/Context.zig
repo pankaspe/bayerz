@@ -37,6 +37,9 @@ pub const Options = struct {
     device_index: ?usize = null,
 };
 
+/// Workgroups in one dimension a device must allow: 2^26 invocations of 64, a 1 GP picture.
+const max_groups: u32 = 1 << 20;
+
 const validation_layer = "VK_LAYER_KHRONOS_validation";
 const debug_extension = "VK_EXT_debug_utils";
 
@@ -325,6 +328,9 @@ fn suitable(gpa: Allocator, instance: loading.Instance, d: vk.PhysicalDevice) Er
     var props: vk.PhysicalDeviceProperties = undefined;
     instance.commands.getPhysicalDeviceProperties(d, &props);
     if (props.api_version < loading.api_version_1_2) return null;
+    // The kernels cover a picture with one dimension of workgroups: 20 MP is 320 000 of them
+    // (the specification promises 65 535; every desktop driver gives far more).
+    if (props.limits.max_compute_work_group_count[0] < max_groups) return null;
 
     var features12: vk.PhysicalDeviceVulkan12Features = .{};
     var features2: vk.PhysicalDeviceFeatures2 = .{ .p_next = &features12, .features = .{} };

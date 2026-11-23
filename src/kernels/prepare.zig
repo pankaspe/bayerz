@@ -52,6 +52,77 @@ pub fn normalize(gpa: Allocator, io: std.Io, image: SensorImage, area: Rect) Err
     return .{ .width = area.width, .height = area.height, .samples = samples, .cfa = cfa };
 }
 
+/// One normalised site: `v` is the raw sample as a float. Both the CPU's scalar path and the GPU
+/// entry point use it.
+pub inline fn site(v: f32, black: f32, scale: f32) f32 {
+    return (v - black) * scale;
+}
+
+/// What the GPU entry point receives as push constants (one invocation per site of the area).
+pub const Push = extern struct {
+    /// The area's size.
+    width: u32,
+    height: u32,
+    /// The width of the whole image the samples are in.
+    stride: u32,
+    /// Where the area starts in the image, and where the active area does.
+    area_x: u32,
+    area_y: u32,
+    active_x: u32,
+    active_y: u32,
+    /// The black pattern: `rows` × `columns` levels.
+    rows: u32,
+    columns: u32,
+    /// Offsets into the parameters of the deltas per column and per row, or `no_deltas`.
+    delta_h: u32,
+    delta_v: u32,
+};
+
+pub const no_deltas: u32 = std.math.maxInt(u32);
+
+/// What the GPU needs to normalise `area` of `image`: the push constants, and the parameter
+/// array they point into (levels, scales, then the column and row deltas), in `gpa`.
+pub const GpuInputs = struct {
+    push: Push,
+    params: []f32,
+};
+
+pub fn gpuInputs(gpa: Allocator, image: SensorImage, area: Rect) Error!GpuInputs {
+    try image.validate(null);
+    if (image.cfa == null or image.channels != 1) return error.NotMosaic;
+    if (area.isEmpty() or !image.active_area.contains(area)) return error.OutOfBounds;
+    const have_levels = image.black.levels.len != 0;
+    const levels: []const f32 = if (have_levels) image.black.levels else &[_]f32{0};
+    const dh = image.black.delta_h;
+    const dv = image.black.delta_v;
+    const params = try gpa.alloc(f32, 2 * levels.len + dh.len + dv.len);
+    errdefer gpa.free(params);
+    @memcpy(params[0..levels.len], levels);
+    for (params[levels.len..][0..levels.len], levels) |*s, level| {
+        const span = image.white[0] - level;
+        if (!(span > 0)) return error.InvalidData;
+        s.* = 1 / span;
+    }
+    @memcpy(params[2 * levels.len ..][0..dh.len], dh);
+    @memcpy(params[2 * levels.len + dh.len ..][0..dv.len], dv);
+    return .{
+        .push = .{
+            .width = area.width,
+            .height = area.height,
+            .stride = image.width,
+            .area_x = area.x,
+            .area_y = area.y,
+            .active_x = image.active_area.x,
+            .active_y = image.active_area.y,
+            .rows = if (have_levels) image.black.rows else 1,
+            .columns = if (have_levels) image.black.columns else 1,
+            .delta_h = if (dh.len != 0) @intCast(2 * levels.len) else no_deltas,
+            .delta_v = if (dv.len != 0) @intCast(2 * levels.len + dh.len) else no_deltas,
+        },
+        .params = params,
+    };
+}
+
 /// `normalize` into `out`, which must hold exactly `area.area()` values (a buffer kept from
 /// one frame to the next costs no page faults). Returns the pattern as seen from `area`.
 pub fn normalizeInto(gpa: Allocator, io: std.Io, image: SensorImage, area: Rect, out: []f32) Error!Cfa {
@@ -145,7 +216,7 @@ fn bandScalar(c: *const Context, begin: usize, end: usize) void {
             const at = r.pattern + phase;
             var black = c.levels[at] + r.dv;
             if (delta_h.len != 0) black += delta_h[r.first + i];
-            o.* = (@as(f32, @floatFromInt(v)) - black) * c.scale[at];
+            o.* = site(@floatFromInt(v), black, c.scale[at]);
             phase += 1;
             if (phase == c.columns) phase = 0;
         }

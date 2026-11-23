@@ -77,13 +77,38 @@ const Context = struct {
     tiles_x: usize,
 };
 
+/// What the GPU entry point receives as push constants. The GPU does the work in six
+/// passes over the whole picture, planes in memory instead of a tile's scratch; `pass` says
+/// which (the same formulas, in the same order).
+pub const Push = extern struct {
+    width: u32,
+    height: u32,
+    /// The colours of the four sites of the 2 × 2 pattern, one per byte, row by row.
+    colors: u32,
+    pass: u32,
+
+    /// The passes, in order: low-pass; direction; its smoothing; green; red and blue along
+    /// diagonals; red and blue at green sites, and the output.
+    pub const passes = 6;
+
+    pub fn init(mosaic: Mosaic, pass: u32) Push {
+        const c = mosaic.cfa.colors;
+        return .{
+            .width = mosaic.width,
+            .height = mosaic.height,
+            .colors = @as(u32, c[0]) | @as(u32, c[1]) << 8 | @as(u32, c[2]) << 16 | @as(u32, c[3]) << 24,
+            .pass = pass,
+        };
+    }
+};
+
 /// The value that makes a division by a tiny sum safe, for values that run from 0 to 1.
-const eps: f32 = 1e-5;
+pub const eps: f32 = 1e-5;
 
 /// Below this (squared) difference of green two neighbours count as alike: a floor of noise,
 /// so that flat noisy areas average their neighbours instead of favouring those that happen
 /// to match. Chosen on real photographs (`demosaic-eval`); 1e-4 to 2e-3 give nearly the same.
-const weight_floor: f32 = 5e-4;
+pub const weight_floor: f32 = 5e-4;
 
 /// `i` mirrored into [0, n): about the first and last pixel, so a pixel keeps the parity of
 /// its coordinate and with it its colour. Any `i`, however far.

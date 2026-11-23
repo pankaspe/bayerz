@@ -37,6 +37,21 @@ pub const Orientation = enum(u8) {
         return if (o.swapsAxes()) .{ height, width } else .{ width, height };
     }
 
+    /// Which pixel of a `width` × `height` picture lands at (`x`, `y`) of the upright one: the
+    /// inverse of `map`.
+    pub fn unmap(o: Orientation, x: u32, y: u32, width: u32, height: u32) [2]u32 {
+        return switch (o) {
+            .normal => .{ x, y },
+            .mirror_horizontal => .{ width - 1 - x, y },
+            .rotate_180 => .{ width - 1 - x, height - 1 - y },
+            .mirror_vertical => .{ x, height - 1 - y },
+            .transpose => .{ y, x },
+            .rotate_90_cw => .{ y, height - 1 - x },
+            .transverse => .{ width - 1 - y, height - 1 - x },
+            .rotate_270_cw => .{ width - 1 - y, x },
+        };
+    }
+
     /// Where the pixel (`x`, `y`) of a `width` × `height` picture lands in the upright one.
     pub fn map(o: Orientation, x: u32, y: u32, width: u32, height: u32) [2]u32 {
         return switch (o) {
@@ -73,6 +88,18 @@ fn turned(o: Orientation, out: []u8) []const u8 {
         n += dims[0];
     }
     return out[0..n];
+}
+
+test "unmap undoes map, for every orientation and shape" {
+    for (std.enums.values(Orientation)) |o| {
+        for ([_][2]u32{ .{ 1, 1 }, .{ 3, 2 }, .{ 2, 5 }, .{ 7, 7 } }) |size| {
+            for (0..size[1]) |y| for (0..size[0]) |x| {
+                const to = o.map(@intCast(x), @intCast(y), size[0], size[1]);
+                const back = o.unmap(to[0], to[1], size[0], size[1]);
+                try testing.expectEqual([2]u32{ @intCast(x), @intCast(y) }, back);
+            };
+        }
+    }
 }
 
 test "the eight orientations of a 3 x 2 picture" {

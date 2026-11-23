@@ -1,0 +1,389 @@
+//! Every GPU kernel against the CPU one it shares its pixel function with: the same inputs,
+//! the results compared within a stated tolerance (the device's fused multiply-adds, divisions
+//! and rounding are its own).
+
+const std = @import("std");
+const testing = std.testing;
+const core = @import("bz_core");
+const raw = @import("bz_raw");
+const kernels = @import("bz_kernels");
+const codec = @import("bz_codec");
+const Context = @import("../Context.zig");
+const Buffer = @import("../Buffer.zig");
+const Kernel = @import("../Kernel.zig");
+
+pub fn openOrSkip() !Context {
+    return Context.init(testing.allocator, .{ .validation = true }) catch |e| switch (e) {
+        error.LoaderNotFound, error.NoDevice, error.IncompatibleDriver => return error.SkipZigTest,
+        else => return e,
+    };
+}
+
+/// Pixels spread over what the pipeline sees: greys from 2^-18 to 2^12, saturated colours at
+/// many levels, and random mixes, alpha varied.
+fn testPixels(gpa: std.mem.Allocator, random_count: usize) ![]core.Pixel {
+    var list: std.ArrayList(core.Pixel) = .empty;
+    errdefer list.deinit(gpa);
+    var e: f32 = -18;
+    while (e <= 12) : (e += 0.125) {
+        const v = std.math.exp2(e);
+        try list.append(gpa, .{ v, v, v, 1 });
+        try list.append(gpa, .{ v, 0, 0, 0.5 });
+        try list.append(gpa, .{ 0, v, 0, 0.5 });
+        try list.append(gpa, .{ 0, 0, v, 0.5 });
+        try list.append(gpa, .{ v, v * 0.3, v * 0.05, 1 });
+        try list.append(gpa, .{ v * 0.1, v, v * 0.6, 1 });
+    }
+    // Outside the picture's range: zero, negative, huge.
+    try list.append(gpa, .{ 0, 0, 0, 1 });
+    try list.append(gpa, .{ -0.5, 0.2, -3, 1 });
+    try list.append(gpa, .{ 1e6, 1e6, 1e6, 1 });
+    var prng: std.Random.DefaultPrng = .init(0xA6C5);
+    const rng = prng.random();
+    for (0..random_count) |_| {
+        var p: [4]f32 = undefined;
+        for (p[0..3]) |*v| v.* = std.math.exp2(rng.float(f32) * 24 - 14);
+        p[3] = rng.float(f32);
+        try list.append(gpa, p);
+    }
+    return list.toOwnedSlice(gpa);
+}
+
+/// The largest difference of any lane between two lists of pixels.
+pub fn maxDifference(a: []const core.Pixel, b: []const core.Pixel) f32 {
+    var worst: f32 = 0;
+    for (a, b) |x, y| {
+        const d: [4]f32 = @abs(x - y);
+        for (d) |v| worst = @max(worst, v);
+    }
+    return worst;
+}
+
+/// Runs a one-buffer, in-place pixel kernel on `pixels` and returns what the device made.
+fn runInPlace(c: *Context, spirv: []align(4) const u8, push: anytype, pixels: []const core.Pixel) ![]core.Pixel {
+    const bytes = std.mem.sliceAsBytes(pixels);
+    var buffer = try Buffer.init(c, bytes.len, .{ .storage_buffer = true }, .device);
+    defer buffer.deinit(c);
+    try c.upload(buffer, 0, bytes);
+    var kernel = try Kernel.init(c, spirv, .{ .buffers = 1, .push_bytes = @sizeOf(@TypeOf(push)) });
+    defer kernel.deinit(c);
+    try kernel.bind(c, 0, &.{buffer});
+    try kernel.dispatch(c, std.mem.asBytes(&push), .{ @intCast((pixels.len + 63) / 64), 1, 1 });
+    const out = try testing.allocator.alloc(core.Pixel, pixels.len);
+    errdefer testing.allocator.free(out);
+    try c.download(buffer, 0, std.mem.sliceAsBytes(out));
+    return out;
+}
+
+test "AgX: the device and the CPU agree" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const input = try testPixels(testing.allocator, 20000);
+    defer testing.allocator.free(input);
+    const got = try runInPlace(&c, kernels.spirv.agx, kernels.agx.Push{ .count = @intCast(input.len) }, input);
+    defer testing.allocator.free(got);
+    const want = try testing.allocator.dupe(core.Pixel, input);
+    defer testing.allocator.free(want);
+    for (want) |*p| p.* = kernels.agx.toSrgb(p.*);
+    const worst = maxDifference(got, want);
+    try testing.expect(worst <= kernels.agx.max_absolute_error);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+/// A device buffer holding `bytes`.
+fn deviceBuffer(c: *Context, bytes: []const u8) !Buffer {
+    // Whole words, and never empty.
+    const size = @max(std.mem.alignForward(usize, bytes.len, 4), 4);
+    var b = try Buffer.init(c, size, .{ .storage_buffer = true }, .device);
+    errdefer b.deinit(c);
+    try c.upload(b, 0, bytes);
+    return b;
+}
+
+/// An empty device buffer of `size` bytes.
+fn emptyBuffer(c: *Context, size: usize) !Buffer {
+    return Buffer.init(c, @max(size, 4), .{ .storage_buffer = true }, .device);
+}
+
+/// Runs a kernel once over `items` invocations, with these buffers bound in order.
+fn run(c: *Context, spirv: []align(4) const u8, buffers: []const Buffer, push: anytype, items: u32) !void {
+    var kernel = try Kernel.init(c, spirv, .{ .buffers = @intCast(buffers.len), .push_bytes = @sizeOf(@TypeOf(push)) });
+    defer kernel.deinit(c);
+    try kernel.bind(c, 0, buffers);
+    try kernel.dispatch(c, std.mem.asBytes(&push), .{ kernels.groupsFor(items), 1, 1 });
+}
+
+fn downloadAs(c: *Context, comptime T: type, b: Buffer, n: usize) ![]T {
+    const out = try testing.allocator.alloc(T, n);
+    errdefer testing.allocator.free(out);
+    try c.download(b, 0, std.mem.sliceAsBytes(out));
+    return out;
+}
+
+/// A sensor with a black pattern of 2 × 4, deltas per column and per row, an active area inside
+/// the raw area and a crop inside that: every offset the normalisation has.
+pub fn testSensor(gpa: std.mem.Allocator, width: u32, height: u32, seed: u64) !raw.SensorImage {
+    const pixels = try gpa.alloc(u16, @as(usize, width) * height);
+    errdefer gpa.free(pixels);
+    var prng: std.Random.DefaultPrng = .init(seed);
+    for (pixels) |*p| p.* = prng.random().uintAtMost(u16, 4095);
+    const active: core.Rect = .{ .x = 4, .y = 2, .width = width - 6, .height = height - 5 };
+    const levels = try gpa.dupe(f32, &.{ 250, 252, 255, 249, 251, 253, 248, 256 });
+    errdefer gpa.free(levels);
+    const dh = try gpa.alloc(f32, active.width);
+    errdefer gpa.free(dh);
+    for (dh, 0..) |*d, i| d.* = @as(f32, @floatFromInt(i % 5)) * 0.25 - 0.5;
+    const dv = try gpa.alloc(f32, active.height);
+    for (dv, 0..) |*d, i| d.* = @as(f32, @floatFromInt(i % 7)) * 0.5 - 1;
+    return .{
+        .width = width,
+        .height = height,
+        .pixels = pixels,
+        .cfa = .bayer("RGGB"),
+        .black = .{ .rows = 2, .columns = 4, .levels = levels, .delta_h = dh, .delta_v = dv },
+        .white = .{ 4095, 4095, 4095, 4095 },
+        .active_area = active,
+        .crop = .{ .x = active.x + 3, .y = active.y + 1, .width = active.width - 7, .height = active.height - 4 },
+    };
+}
+
+test "normalise: the device and the CPU give the same bits" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    var image = try testSensor(testing.allocator, 203, 101, 11);
+    defer image.deinit(testing.allocator);
+    var want = try kernels.normalize(testing.allocator, testing.io, image, image.crop);
+    defer want.deinit(testing.allocator);
+
+    const inputs = try kernels.prepare.gpuInputs(testing.allocator, image, image.crop);
+    defer testing.allocator.free(inputs.params);
+    var samples = try deviceBuffer(&c, std.mem.sliceAsBytes(image.pixels));
+    defer samples.deinit(&c);
+    var params = try deviceBuffer(&c, std.mem.sliceAsBytes(inputs.params));
+    defer params.deinit(&c);
+    const n = image.crop.area();
+    var out = try emptyBuffer(&c, @intCast(n * 4));
+    defer out.deinit(&c);
+    try run(&c, kernels.spirv.normalize, &.{ samples, out, params }, inputs.push, @intCast(n));
+    const got = try downloadAs(&c, f32, out, @intCast(n));
+    defer testing.allocator.free(got);
+    try testing.expectEqualSlices(f32, want.samples, got);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "normalise: a sensor with no black levels, and the whole active area" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    var image = try testSensor(testing.allocator, 66, 34, 5);
+    defer image.deinit(testing.allocator);
+    testing.allocator.free(image.black.levels);
+    testing.allocator.free(image.black.delta_h);
+    testing.allocator.free(image.black.delta_v);
+    image.black = .{};
+    var want = try kernels.normalize(testing.allocator, testing.io, image, image.active_area);
+    defer want.deinit(testing.allocator);
+    const inputs = try kernels.prepare.gpuInputs(testing.allocator, image, image.active_area);
+    defer testing.allocator.free(inputs.params);
+    var samples = try deviceBuffer(&c, std.mem.sliceAsBytes(image.pixels));
+    defer samples.deinit(&c);
+    var params = try deviceBuffer(&c, std.mem.sliceAsBytes(inputs.params));
+    defer params.deinit(&c);
+    const n: usize = @intCast(image.active_area.area());
+    var out = try emptyBuffer(&c, n * 4);
+    defer out.deinit(&c);
+    try run(&c, kernels.spirv.normalize, &.{ samples, out, params }, inputs.push, @intCast(n));
+    const got = try downloadAs(&c, f32, out, n);
+    defer testing.allocator.free(got);
+    try testing.expectEqualSlices(f32, want.samples, got);
+}
+
+test "white balance: the device and the CPU give the same bits, for every Bayer order" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const m: kernels.Multipliers = .{ .rgb = .{ 2.1, 1, 1.6 } };
+    inline for (.{ "RGGB", "GRBG", "GBRG", "BGGR" }) |order| {
+        const w = 37;
+        const h = 22;
+        var mosaic: kernels.Mosaic = .{ .width = w, .height = h, .samples = try testing.allocator.alloc(f32, w * h), .cfa = .bayer(order) };
+        defer mosaic.deinit(testing.allocator);
+        var prng: std.Random.DefaultPrng = .init(3);
+        for (mosaic.samples) |*v| v.* = prng.random().float(f32) * 1.5 - 0.1;
+        var buffer = try deviceBuffer(&c, std.mem.sliceAsBytes(mosaic.samples));
+        defer buffer.deinit(&c);
+        try m.apply(testing.io, &mosaic);
+        const push: kernels.white_balance.Push = .{ .factors = kernels.white_balance.bayerFactors(m, mosaic.cfa), .width = w, .height = h };
+        try run(&c, kernels.spirv.white_balance, &.{buffer}, push, w * h);
+        const got = try downloadAs(&c, f32, buffer, w * h);
+        defer testing.allocator.free(got);
+        try testing.expectEqualSlices(f32, mosaic.samples, got);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "input colour: the device and the CPU agree" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const input = try testPixels(testing.allocator, 5000);
+    defer testing.allocator.free(input);
+    const matrix: core.Mat3 = .{ .rows = .{
+        .{ 1.7, -0.5, -0.2 },
+        .{ -0.3, 1.4, -0.1 },
+        .{ 0.05, -0.45, 1.4 },
+    } };
+    const k = matrix.kernel();
+    var buffer = try deviceBuffer(&c, std.mem.sliceAsBytes(input));
+    defer buffer.deinit(&c);
+    try run(&c, kernels.spirv.input_color, &.{buffer}, kernels.input_color.Push.init(k, @intCast(input.len)), @intCast(input.len));
+    const got = try downloadAs(&c, core.Pixel, buffer, input.len);
+    defer testing.allocator.free(got);
+    const want = try testing.allocator.dupe(core.Pixel, input);
+    defer testing.allocator.free(want);
+    for (want) |*p| p.* = k.apply(p.*);
+    // Relative: the inputs run over thirty stops.
+    for (want, got) |w, g| {
+        const wa: [4]f32 = w;
+        const ga: [4]f32 = g;
+        for (wa, ga) |a, b| try testing.expectApproxEqRel(a, b, 2e-6);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+/// A mosaic of something like a photograph: smooth shading, a few edges, a fine pattern and
+/// noise, as a camera behind a colour filter array would record it.
+pub fn testMosaic(gpa: std.mem.Allocator, w: u32, h: u32, order: *const [4]u8, seed: u64) !kernels.Mosaic {
+    var m: kernels.Mosaic = .{ .width = w, .height = h, .samples = try gpa.alloc(f32, @as(usize, w) * h), .cfa = undefined };
+    errdefer m.deinit(gpa);
+    m.cfa = switch (order[0]) {
+        'R' => if (order[1] == 'G') .bayer("RGGB") else unreachable,
+        'G' => if (order[1] == 'R') .bayer("GRBG") else .bayer("GBRG"),
+        else => .bayer("BGGR"),
+    };
+    var prng: std.Random.DefaultPrng = .init(seed);
+    const rng = prng.random();
+    for (0..h) |y| for (0..w) |x| {
+        const fx: f32 = @floatFromInt(x);
+        const fy: f32 = @floatFromInt(y);
+        const shade = 0.3 + 0.4 * (fx / @as(f32, @floatFromInt(w))) + 0.2 * @sin(fy * 0.07);
+        const edge: f32 = if (@mod(fx + fy * 0.5, 41) < 9) 0.25 else 0;
+        const fine: f32 = if (@mod(fx, 6) < 3) 0.08 else -0.04;
+        const color: f32 = switch (m.cfa.at(@intCast(x), @intCast(y))) {
+            0 => 1.0,
+            1 => 0.8,
+            else => 0.55,
+        };
+        m.samples[y * w + x] = (shade + edge + fine) * color + (rng.float(f32) - 0.5) * 0.02;
+    };
+    return m;
+}
+
+/// The device's demosaic of `mosaic`: six passes in one recording over planes that never leave it.
+fn gpuDemosaic(c: *Context, mosaic: kernels.Mosaic) ![]core.Pixel {
+    const n = @as(usize, mosaic.width) * mosaic.height;
+    var cfa = try deviceBuffer(c, std.mem.sliceAsBytes(mosaic.samples));
+    defer cfa.deinit(c);
+    // Low-pass, direction, vertical share, green, red, blue.
+    var planes: [6]Buffer = undefined;
+    var made: usize = 0;
+    defer for (planes[0..made]) |*p| p.deinit(c);
+    for (&planes) |*p| {
+        p.* = try emptyBuffer(c, n * 4);
+        made += 1;
+    }
+    var out = try emptyBuffer(c, n * @sizeOf(core.Pixel));
+    defer out.deinit(c);
+    var kernel = try Kernel.init(c, kernels.spirv.demosaic, .{ .buffers = 8, .push_bytes = @sizeOf(kernels.demosaic.Push) });
+    defer kernel.deinit(c);
+    try kernel.bind(c, 0, &.{ cfa, planes[0], planes[1], planes[2], planes[3], planes[4], planes[5], out });
+    var r = try c.record();
+    errdefer r.deinit();
+    for (0..kernels.demosaic.Push.passes) |pass| {
+        const push = kernels.demosaic.Push.init(mosaic, @intCast(pass));
+        try r.dispatch(&kernel, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(@intCast(n)), 1, 1 });
+    }
+    try r.submit();
+    return downloadAs(c, core.Pixel, out, n);
+}
+
+/// How the device's picture differs from the CPU's: the largest difference, and how many
+/// values differ by more than `loose`.
+const Comparison = struct { worst: f32, beyond: usize, total: usize };
+
+fn compare(a: []const core.Pixel, b: []const core.Pixel, loose: f32) Comparison {
+    var r: Comparison = .{ .worst = 0, .beyond = 0, .total = a.len * 4 };
+    for (a, b) |x, y| {
+        const d: [4]f32 = @abs(x - y);
+        for (d) |v| {
+            r.worst = @max(r.worst, v);
+            if (v > loose) r.beyond += 1;
+        }
+    }
+    return r;
+}
+
+test "demosaic: the device and the CPU agree, for every pattern and size" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const sizes = [_][2]u32{ .{ 37, 29 }, .{ 130, 71 }, .{ 2, 2 }, .{ 3, 17 }, .{ 200, 130 } };
+    inline for (.{ "RGGB", "GRBG", "GBRG", "BGGR" }) |order| {
+        for (sizes) |size| {
+            var mosaic = try testMosaic(testing.allocator, size[0], size[1], order, size[0] * 31 + size[1]);
+            defer mosaic.deinit(testing.allocator);
+            var want = try kernels.demosaic.rcd(testing.allocator, testing.io, mosaic);
+            defer want.deinit(testing.allocator);
+            const got = try gpuDemosaic(&c, mosaic);
+            defer testing.allocator.free(got);
+            const r = compare(want.pixels, got, 1e-4);
+            // Measured: at most 4.8e-7, a few ulps (the device fuses and divides its own way).
+            try testing.expect(r.worst <= 2e-6);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "quantise: the device and the CPU give the same samples, turned every way" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    for ([_][2]u32{ .{ 7, 5 }, .{ 67, 41 }, .{ 1, 9 } }) |size| {
+        var image = try core.Image.init(testing.allocator, size[0], size[1]);
+        defer image.deinit(testing.allocator);
+        var prng: std.Random.DefaultPrng = .init(size[0] * 977 + size[1]);
+        const rng = prng.random();
+        for (image.pixels) |*p| {
+            // Mostly inside [0, 1], some outside, some exactly on a rounding boundary.
+            p.* = .{ rng.float(f32) * 1.4 - 0.2, rng.float(f32), @as(f32, @floatFromInt(rng.uintLessThan(u32, 511))) / 510, 0.5 };
+        }
+        var buffer = try deviceBuffer(&c, std.mem.sliceAsBytes(image.pixels));
+        defer buffer.deinit(&c);
+        for (std.enums.values(core.Orientation)) |orientation| {
+            for ([_]u32{ 8, 16 }) |bits| {
+                for ([_]codec.Raster.Channels{ .rgb, .grey }) |channels| {
+                    var want = try codec.Raster.quantize(testing.allocator, testing.io, image, if (bits == 8) .@"8" else .@"16", channels, orientation);
+                    defer want.deinit(testing.allocator);
+                    const push = kernels.quantize.Push.init(size[0], size[1], orientation, bits, @intCast(channels.count()));
+                    var out = try emptyBuffer(&c, push.words() * 4);
+                    defer out.deinit(&c);
+                    try run(&c, kernels.spirv.quantize, &.{ buffer, out }, push, push.words());
+                    const got = try downloadAs(&c, u8, out, push.bytes());
+                    defer testing.allocator.free(got);
+                    // Within one step, and rarely that: only samples on a rounding boundary can
+                    // fall either side, the device fusing multiply and add where the CPU does not.
+                    var off_by_one: usize = 0;
+                    switch (want.samples) {
+                        .@"8" => |w| for (w, got) |a, b| {
+                            try testing.expect(@abs(@as(i32, a) - b) <= 1);
+                            off_by_one += @intFromBool(a != b);
+                        },
+                        .@"16" => |w| for (w, 0..) |a, q| {
+                            const b = std.mem.readInt(u16, got[q * 2 ..][0..2], .little);
+                            try testing.expect(@abs(@as(i32, a) - b) <= 1);
+                            off_by_one += @intFromBool(a != b);
+                        },
+                    }
+                    try testing.expect(off_by_one * 200 <= want.width * want.height * channels.count());
+                    try testing.expectEqual(want.width, orientation.size(size[0], size[1])[0]);
+                }
+            }
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

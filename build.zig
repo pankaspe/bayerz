@@ -17,7 +17,7 @@ const EngineModules = struct {
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
-const gpu_kernels = [_][]const u8{"exposure"};
+const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "input_color", "demosaic", "quantize" };
 
 /// Compiles every GPU entry point to SPIR-V with Zig's own backend (no external compiler) and
 /// wraps the blobs in a module of aligned byte slices. The entry points import the same
@@ -133,7 +133,9 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .link_libc = true,
         .imports = &.{
             .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_raw", .module = raw },
             .{ .name = "bz_kernels", .module = kernels },
+            .{ .name = "bz_codec", .module = codec },
         },
     });
     const cli = b.createModule(.{

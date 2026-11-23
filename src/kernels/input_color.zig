@@ -231,6 +231,18 @@ pub fn derive(c: SensorImage.Color, working: color.Primaries, cat: color.Cat) Er
     };
 }
 
+/// What the GPU entry point receives as push constants.
+pub const Push = extern struct {
+    /// The matrix as `Mat3.Kernel` holds it: three columns of four.
+    cols: [3][4]f32,
+    /// Pixels in the buffer.
+    count: u32,
+
+    pub fn init(k: Mat3.Kernel, count: u32) Push {
+        return .{ .cols = .{ k.cols[0], k.cols[1], k.cols[2] }, .count = count };
+    }
+};
+
 /// Applies `k` to every pixel of `image`, in place (alpha untouched).
 pub fn apply(io: std.Io, image: core.Image, k: Mat3.Kernel) error{Canceled}!void {
     const ctx: Context = .{ .image = image, .kernel = k };

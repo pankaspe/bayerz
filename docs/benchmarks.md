@@ -228,6 +228,20 @@ single-thread case is the same on both (473 vs 475 ms), and `raw.tiff_walk_10k` 
 other way on the older commit (+6.3 %). It is code layout, as at 0.3.0: the baseline was
 saved with these numbers.
 
+#### The whole chain on the CPU and on the GPU (0.4.5)
+
+`zig build bench`, a synthetic 20 MP sensor image (5184 × 3888, black levels, a crop of 4 pixels
+all round, a calibration), RX 6650 XT and Ryzen 7 5700G. Validation layer off.
+
+| Case | 0.4.5 | |
+|---|---|---|
+| `kernel.develop_20mp` (CPU: normalise, white balance, RCD, input colour, AgX; 16 threads) | **481 ms** | to sRGB-encoded `f32` |
+| `gpu.render_20mp` (GPU: the same stages, quantised to 8-bit RGB) | **111 ms** | 4.3× faster, with the 40 MB of raw samples up and the 60 MB of samples back |
+
+Not like for like in two ways: the GPU case includes the transfers and the quantisation (the CPU
+case does not quantise), and the picture is synthetic. The real figure, a file to a JPEG, is for
+0.4.6, when `bayerz render` can use the device. The 111 ms are not split by stage yet.
+
 #### Runtime safety in release builds (0.2.2)
 
 From 0.2.2 the code that reads untrusted bytes (`bz_raw`, `bz_isolate`) keeps its bounds and

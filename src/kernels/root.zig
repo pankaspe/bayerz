@@ -19,8 +19,19 @@ pub const demosaic = @import("demosaic.zig");
 /// The GPU entry points compiled to SPIR-V, as aligned bytes (built by `build.zig`).
 pub const spirv = @import("bz_spirv");
 
+/// Output quantisation on the GPU.
+pub const quantize = @import("quantize.zig");
+
 /// The whole chain on one image.
 pub const develop = @import("develop.zig");
+
+/// Invocations in a workgroup of every GPU entry point (one dimension).
+pub const workgroup = 64;
+
+/// The workgroups that cover `count` items.
+pub fn groupsFor(count: u32) u32 {
+    return (count + workgroup - 1) / workgroup;
+}
 
 pub const Mosaic = prepare.Mosaic;
 pub const normalize = prepare.normalize;

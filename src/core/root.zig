@@ -23,6 +23,8 @@ pub const Pixel = simd.Pixel;
 pub const Mat3 = @import("Mat3.zig");
 /// Vectorised log2, exp2 and pow with stated errors.
 pub const fastmath = @import("fastmath.zig");
+/// Encoded values to whole samples (shared by the encoders and the GPU).
+pub const quantize = @import("quantize.zig");
 /// Transfer functions (sRGB, BT.709/2020, power) with exact references.
 pub const transfer = @import("transfer.zig");
 /// Colour science: primaries, adaptation (CAT16), Lab, ΔE 2000.

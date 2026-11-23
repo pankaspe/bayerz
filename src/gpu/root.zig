@@ -18,6 +18,8 @@ pub const Buffer = @import("Buffer.zig");
 pub const Image = @import("Image.zig");
 /// A list of commands: kernels and copies, run in order.
 pub const Recording = @import("Recording.zig");
+/// The developing chain on the device.
+pub const Pipeline = @import("Pipeline.zig");
 /// Device memory shared out of a few big blocks.
 pub const Memory = @import("Memory.zig");
 /// A compute pipeline made from SPIR-V.
@@ -31,4 +33,6 @@ test {
     _ = @import("block_allocator.zig");
     _ = @import("tests/compute_test.zig");
     _ = @import("tests/memory_test.zig");
+    _ = @import("tests/kernels_test.zig");
+    _ = @import("tests/pipeline_test.zig");
 }

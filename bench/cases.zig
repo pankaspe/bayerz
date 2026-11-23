@@ -13,7 +13,7 @@ const gpu = @import("bz_gpu");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -924,5 +924,89 @@ pub const GpuExposure = struct {
         c.kernel.deinit(&c.context);
         c.image.deinit(&c.context);
         c.context.deinit();
+    }
+};
+
+/// A 20 MP sensor recording something with structure, and a calibration: what both developing
+/// chains are timed on.
+fn syntheticSensor(gpa: Allocator) !raw.SensorImage {
+    const pixels = try gpa.alloc(u16, @as(usize, width) * height);
+    errdefer gpa.free(pixels);
+    for (0..height) |y| for (0..width) |x| {
+        const shade = (x * 3 + y * 5) % 3000;
+        const edge: usize = if ((x / 64 + y / 64) % 2 == 0) 600 else 0;
+        const noise = (x * 2654435761 ^ y * 40503) % 64;
+        pixels[y * width + x] = @intCast(250 + shade + edge + noise);
+    };
+    const levels = try gpa.dupe(f32, &.{ 250, 250, 250, 250 });
+    return .{
+        .width = width,
+        .height = height,
+        .pixels = pixels,
+        .cfa = .bayer("RGGB"),
+        .black = .{ .rows = 2, .columns = 2, .levels = levels },
+        .white = .{ 4095, 4095, 4095, 4095 },
+        .active_area = .sized(width, height),
+        .crop = .{ .x = 4, .y = 4, .width = width - 8, .height = height - 8 },
+        .color = .{
+            .calibrations = .{ .{ .illuminant = .d65, .color_matrix = .{ 1.2, -0.1, -0.1, -0.2, 1.3, -0.1, 0, -0.2, 1.2 } }, null },
+            .source = .file,
+            .as_shot_neutral = .{ 0.55, 1, 0.7 },
+        },
+    };
+}
+
+/// The whole chain on the CPU, from the sensor's samples to sRGB-encoded values.
+pub const DevelopCpu = struct {
+    pub const name = "kernel.develop_20mp";
+    sensor: raw.SensorImage,
+    io: std.Io,
+
+    pub fn init(gpa: Allocator, io: std.Io) !DevelopCpu {
+        return .{ .sensor = try syntheticSensor(gpa), .io = io };
+    }
+
+    pub fn run(c: *DevelopCpu) void {
+        var out = kernels.develop.develop(std.heap.page_allocator, c.io, c.sensor, .{}) catch unreachable;
+        std.mem.doNotOptimizeAway(out.pixels.ptr);
+        out.deinit(std.heap.page_allocator);
+    }
+
+    pub fn deinit(c: *DevelopCpu, gpa: Allocator) void {
+        c.sensor.deinit(gpa);
+    }
+};
+
+/// The same chain on the GPU to 8-bit RGB samples: raw samples up, six kernel stages and the
+/// quantisation on the device, 60 MB of samples back.
+pub const DevelopGpu = struct {
+    pub const name = "gpu.render_20mp";
+    sensor: raw.SensorImage,
+    context: *gpu.Context,
+    pipeline: gpu.Pipeline,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !DevelopGpu {
+        _ = io;
+        const context = try gpa.create(gpu.Context);
+        errdefer gpa.destroy(context);
+        context.* = try gpuContext(gpa);
+        errdefer context.deinit();
+        var pipeline = try gpu.Pipeline.init(context);
+        errdefer pipeline.deinit();
+        return .{ .sensor = try syntheticSensor(gpa), .context = context, .pipeline = pipeline, .gpa = gpa };
+    }
+
+    pub fn run(c: *DevelopGpu) void {
+        var out = c.pipeline.render(std.heap.page_allocator, c.sensor, .{}, .@"8", .rgb) catch unreachable;
+        std.mem.doNotOptimizeAway(out.samples.@"8".ptr);
+        out.deinit(std.heap.page_allocator);
+    }
+
+    pub fn deinit(c: *DevelopGpu, gpa: Allocator) void {
+        c.sensor.deinit(gpa);
+        c.pipeline.deinit();
+        c.context.deinit();
+        gpa.destroy(c.context);
     }
 };

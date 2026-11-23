@@ -92,3 +92,22 @@ what to do if it shows again.
   makes it valid; `tools/spirv_fix.zig` does it in the build. Found only once the validation
   layer ran (0.4.3): a driver accepting a module proves little. Check new kernels the same way
   (`spirv-val --target-env vulkan1.2 blob.spv`, or the layer through the tests).
+
+### GPU surprises of 0.4.5 (all worked around, kept here for the next kernel)
+- **Run-time indexing of push constants reads wrong on RADV**: `push.factors[(y & 1) * 2 + (x & 1)]`
+  returned element 0 whatever the index (white balance applied the red factor to every site).
+  The validation layer says nothing. Choose among constant indices instead (`if`/`else`).
+- **Copying an array out of the push constants needs SPIR-V 1.4**: whole-structure reads, and
+  making a vector of an array (`const v: Pixel = push.cols[0]`), emit `OpCopyLogical`, which the
+  validator refuses below 1.4 (and 1.4 changes the entry point's interface rules). Read lane by
+  lane.
+- **`@intCast` between `u32` and `i32` is broken in the SPIR-V backend of Zig 0.17.1**: the
+  unsigned value is stored in the signed variable without a conversion (`spirv-val`: "OpStore
+  type does not match"). Use `@bitCast` (values below 2^31).
+- **Vectors in `extern struct`** are refused on the CPU target; push structures use arrays of
+  `f32` and the entry point makes the vectors.
+- **The device is not bit for bit**: it fuses `a * b + c` and reassociates where the CPU does
+  not, even around an explicit `@mulAdd`; a grey 16-bit sample came out one step off. Tests of
+  kernels that round to integers allow one step; the float kernels agree to a few ulps.
+- Dispatches are one-dimensional: devices that allow fewer than 2^20 workgroups in x are
+  skipped at selection.
