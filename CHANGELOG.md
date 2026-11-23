@@ -4,6 +4,35 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadmap.md`).
 
+## [0.4.3] - 2026-11-23
+
+The first kernel runs on the GPU: headless compute through our own bindings. The exposure kernel,
+built by `zig build` to SPIR-V, gives on the device the same bits as the CPU function.
+
+### Added
+- `bz_gpu.Context`: a Vulkan 1.2 instance (with `VK_LAYER_KHRONOS_validation` and the debug
+  messenger when asked, by default in debug builds, and when the layer is installed; a layer
+  that cannot be loaded is dropped with the error logged), the best device (discrete before
+  integrated before virtual, one that has 64-bit integers and buffer addresses, which the
+  kernels' SPIR-V declares; `device_index` to force one), one compute queue and a command pool.
+  Validation errors and warnings are counted (`validationErrors()`), and logged as errors.
+- `bz_gpu.Buffer`: a host-visible, coherent, mapped buffer. `bz_gpu.Kernel`: shader module,
+  set layout, pipeline layout, compute pipeline and a descriptor set from a SPIR-V blob and
+  its shape (buffers, push constant bytes); `bind`, and `dispatch` (record, submit, fence,
+  wait; a barrier makes the writes visible to the host).
+- Tests: a context and its memory types; a buffer; the exposure kernel over 1000 pixels (not a
+  multiple of the workgroup, so the guard runs) equal bit for bit to `exposure.pixel`, with zero
+  validation errors and warnings; wrong push size and wrong buffer count refused.
+- `tools/spirv_fix.zig`, run by `build.zig` on every blob (see Fixed).
+- The generator makes every pointer to an array optional in commands too (a count of zero).
+
+### Fixed
+- The SPIR-V from 0.4.1 was not valid: Zig writes version 1.0 and uses the `StorageBuffer`
+  class, which 1.0 allows only with an extension the module does not declare. `spirv-val` and
+  the Khronos validation layer refused it, RADV did not notice. The build now raises the
+  version word to 1.3 (nothing else changes) and the module validates for Vulkan 1.2. The
+  blob test checks the version.
+
 ## [0.4.2] - 2026-11-23
 
 Vulkan bindings of our own, and the loader opened at run time. Nothing is linked: a machine with

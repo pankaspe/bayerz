@@ -1,0 +1,282 @@
+//! A Vulkan device for compute, with no window: an instance (with the validation layer and
+//! debug messages when asked and present), the best suited physical device, one compute queue
+//! and a command pool. Buffers and kernels are made from it (`Buffer.zig`, `Kernel.zig`).
+
+const std = @import("std");
+const builtin = @import("builtin");
+const Allocator = std.mem.Allocator;
+const vk = @import("vk.zig");
+const loading = @import("loader.zig");
+
+const Context = @This();
+
+pub const Error = loading.Error || Allocator.Error || error{
+    /// No device can run Bayerz's kernels (Vulkan 1.2 with 64-bit integers and buffer addresses).
+    NoDevice,
+    /// The device has no memory of the kind asked for.
+    NoMemoryType,
+    /// A kernel asked for more buffers than the descriptor pool of a kernel holds.
+    TooManyBuffers,
+    /// The push constants given are not the size the kernel was made with.
+    WrongPushSize,
+};
+
+pub const Options = struct {
+    /// Turn on the validation layer and print its messages. Default: in Debug builds.
+    validation: bool = builtin.mode == .debug,
+    /// Use the n-th device the loader lists instead of the best one.
+    device_index: ?usize = null,
+};
+
+const validation_layer = "VK_LAYER_KHRONOS_validation";
+const debug_extension = "VK_EXT_debug_utils";
+
+gpa: Allocator,
+loader: loading.Loader,
+instance: loading.Instance,
+debug: *DebugState,
+messenger: vk.DebugUtilsMessengerEXT,
+physical: vk.PhysicalDevice,
+properties: vk.PhysicalDeviceProperties,
+memory_properties: vk.PhysicalDeviceMemoryProperties,
+device: loading.Device,
+queue: vk.Queue,
+queue_family: u32,
+pool: vk.CommandPool,
+/// The validation layer is on.
+validation: bool,
+
+/// What the debug messenger counts, from whatever thread the driver calls it.
+const DebugState = struct {
+    errors: std.atomic.Value(u32) = .init(0),
+    warnings: std.atomic.Value(u32) = .init(0),
+};
+
+fn onMessage(
+    severity: vk.DebugUtilsMessageSeverityFlagBitsEXT,
+    _: vk.DebugUtilsMessageTypeFlagsEXT,
+    data: *const vk.DebugUtilsMessengerCallbackDataEXT,
+    user: ?*anyopaque,
+) callconv(.c) vk.Bool32 {
+    const state: *DebugState = @ptrCast(@alignCast(user.?));
+    const text = data.p_message orelse "(no message)";
+    if (severity.@"error") {
+        _ = state.errors.fetchAdd(1, .monotonic);
+        std.log.err("vulkan: {s}", .{text});
+    } else if (severity.warning) {
+        _ = state.warnings.fetchAdd(1, .monotonic);
+        std.log.warn("vulkan: {s}", .{text});
+    }
+    return .false;
+}
+
+pub fn init(gpa: Allocator, options: Options) Error!Context {
+    var l = try loading.Loader.open();
+    errdefer l.close();
+
+    var has_layer = options.validation and try hasLayer(gpa, l, validation_layer);
+    const has_debug = options.validation and try hasInstanceExtension(gpa, l, debug_extension);
+    const layers = [_]?[*:0]const u8{validation_layer};
+    const extensions = [_]?[*:0]const u8{debug_extension};
+    const app: vk.ApplicationInfo = .{ .p_application_name = "bayerz", .api_version = loading.api_version_1_2 };
+
+    const debug = try gpa.create(DebugState);
+    errdefer gpa.destroy(debug);
+    debug.* = .{};
+    // Asking for debug messages at creation too, so the messages about the instance's own
+    // creation are not lost.
+    const messenger_info: vk.DebugUtilsMessengerCreateInfoEXT = .{
+        .message_severity = .{ .warning = true, .@"error" = true },
+        .message_type = .{ .general = true, .validation = true, .performance = true },
+        .pfn_user_callback = onMessage,
+        .p_user_data = debug,
+    };
+    var instance = while (true) {
+        const made = l.createInstance(&.{
+            .p_next = if (has_debug) &messenger_info else null,
+            .p_application_info = &app,
+            .enabled_layer_count = @intFromBool(has_layer),
+            .pp_enabled_layer_names = &layers,
+            .enabled_extension_count = @intFromBool(has_debug),
+            .pp_enabled_extension_names = &extensions,
+        });
+        // A layer that is listed but cannot be loaded (a library built for another C library)
+        // is not a reason to stop: go on without it.
+        break made catch |e| if (e == error.LayerNotPresent and has_layer) {
+            has_layer = false;
+            continue;
+        } else return e;
+    };
+    errdefer instance.destroy();
+
+    var messenger: vk.DebugUtilsMessengerEXT = .null_handle;
+    if (has_debug) {
+        if (instance.commands.createDebugUtilsMessengerEXT) |create| {
+            _ = try vk.check(create(instance.handle, &messenger_info, null, &messenger));
+        }
+    }
+    errdefer if (messenger != .null_handle) instance.commands.destroyDebugUtilsMessengerEXT.?(instance.handle, messenger, null);
+
+    const choice = try pickDevice(gpa, instance, options.device_index);
+
+    // The kernels are compiled with 64-bit integers and buffer addresses in their capabilities:
+    // the device must be asked for both.
+    var features12: vk.PhysicalDeviceVulkan12Features = .{ .buffer_device_address = .true };
+    const features2: vk.PhysicalDeviceFeatures2 = .{
+        .p_next = &features12,
+        .features = .{ .shader_int64 = .true },
+    };
+    const priority = [_]f32{1};
+    const queue_info: vk.DeviceQueueCreateInfo = .{
+        .queue_family_index = choice.family,
+        .queue_count = 1,
+        .p_queue_priorities = &priority,
+    };
+    var device = try instance.createDevice(choice.physical, &.{
+        .p_next = &features2,
+        .queue_create_info_count = 1,
+        .p_queue_create_infos = @ptrCast(&queue_info),
+    });
+    errdefer device.destroy();
+
+    var queue: vk.Queue = .null_handle;
+    device.commands.getDeviceQueue(device.handle, choice.family, 0, &queue);
+    var pool: vk.CommandPool = .null_handle;
+    _ = try vk.check(device.commands.createCommandPool(device.handle, &.{
+        .flags = .{ .transient = true, .reset_command_buffer = true },
+        .queue_family_index = choice.family,
+    }, null, &pool));
+    errdefer device.commands.destroyCommandPool(device.handle, pool, null);
+
+    var memory_properties: vk.PhysicalDeviceMemoryProperties = undefined;
+    instance.commands.getPhysicalDeviceMemoryProperties(choice.physical, &memory_properties);
+
+    return .{
+        .gpa = gpa,
+        .loader = l,
+        .instance = instance,
+        .debug = debug,
+        .messenger = messenger,
+        .physical = choice.physical,
+        .properties = choice.properties,
+        .memory_properties = memory_properties,
+        .device = device,
+        .queue = queue,
+        .queue_family = choice.family,
+        .pool = pool,
+        .validation = has_layer,
+    };
+}
+
+pub fn deinit(c: *Context) void {
+    c.device.commands.destroyCommandPool(c.device.handle, c.pool, null);
+    c.device.destroy();
+    if (c.messenger != .null_handle) c.instance.commands.destroyDebugUtilsMessengerEXT.?(c.instance.handle, c.messenger, null);
+    c.instance.destroy();
+    c.loader.close();
+    c.gpa.destroy(c.debug);
+    c.* = undefined;
+}
+
+/// The device's name.
+pub fn deviceName(c: *const Context) []const u8 {
+    return std.mem.sliceTo(&c.properties.device_name, 0);
+}
+
+/// Errors the validation layer reported since the context was made (always 0 without it).
+pub fn validationErrors(c: *const Context) u32 {
+    return c.debug.errors.load(.monotonic);
+}
+
+/// Warnings the validation layer reported since the context was made.
+pub fn validationWarnings(c: *const Context) u32 {
+    return c.debug.warnings.load(.monotonic);
+}
+
+/// Waits until the device has finished everything it was given.
+pub fn waitIdle(c: *const Context) Error!void {
+    _ = try vk.check(c.device.commands.deviceWaitIdle(c.device.handle));
+}
+
+/// The index of a memory type that `type_bits` allows and that has all of `required`.
+pub fn findMemoryType(c: *const Context, type_bits: u32, required: vk.MemoryPropertyFlags) Error!u32 {
+    const want: u32 = @bitCast(required);
+    const props = &c.memory_properties;
+    for (props.memory_types[0..props.memory_type_count], 0..) |t, i| {
+        if (type_bits & (@as(u32, 1) << @intCast(i)) == 0) continue;
+        if (@as(u32, @bitCast(t.property_flags)) & want == want) return @intCast(i);
+    }
+    return error.NoMemoryType;
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const Choice = struct {
+    physical: vk.PhysicalDevice,
+    properties: vk.PhysicalDeviceProperties,
+    family: u32,
+};
+
+fn pickDevice(gpa: Allocator, instance: loading.Instance, index: ?usize) Error!Choice {
+    const devices = try instance.physicalDevices(gpa);
+    defer gpa.free(devices);
+    var best: ?Choice = null;
+    var best_score: u32 = 0;
+    for (devices, 0..) |d, i| {
+        if (index) |only| if (only != i) continue;
+        const choice = (try suitable(gpa, instance, d)) orelse continue;
+        const score: u32 = switch (choice.properties.device_type) {
+            .discrete_gpu => 4,
+            .integrated_gpu => 3,
+            .virtual_gpu => 2,
+            else => 1,
+        };
+        if (score > best_score) {
+            best = choice;
+            best_score = score;
+        }
+    }
+    return best orelse error.NoDevice;
+}
+
+/// The device with its compute queue family, or null if it cannot run the kernels.
+fn suitable(gpa: Allocator, instance: loading.Instance, d: vk.PhysicalDevice) Error!?Choice {
+    var props: vk.PhysicalDeviceProperties = undefined;
+    instance.commands.getPhysicalDeviceProperties(d, &props);
+    if (props.api_version < loading.api_version_1_2) return null;
+
+    var features12: vk.PhysicalDeviceVulkan12Features = .{};
+    var features2: vk.PhysicalDeviceFeatures2 = .{ .p_next = &features12, .features = .{} };
+    instance.commands.getPhysicalDeviceFeatures2(d, &features2);
+    if (features2.features.shader_int64 != .true or features12.buffer_device_address != .true) return null;
+
+    var count: u32 = 0;
+    instance.commands.getPhysicalDeviceQueueFamilyProperties(d, &count, null);
+    const families = try gpa.alloc(vk.QueueFamilyProperties, count);
+    defer gpa.free(families);
+    instance.commands.getPhysicalDeviceQueueFamilyProperties(d, &count, families.ptr);
+    for (families[0..count], 0..) |f, i| {
+        if (f.queue_flags.compute) return .{ .physical = d, .properties = props, .family = @intCast(i) };
+    }
+    return null;
+}
+
+fn hasLayer(gpa: Allocator, l: loading.Loader, name: []const u8) Error!bool {
+    var count: u32 = 0;
+    _ = try vk.check(l.base.enumerateInstanceLayerProperties(&count, null));
+    const list = try gpa.alloc(vk.LayerProperties, count);
+    defer gpa.free(list);
+    _ = try vk.check(l.base.enumerateInstanceLayerProperties(&count, list.ptr));
+    for (list[0..count]) |p| if (std.mem.eql(u8, std.mem.sliceTo(&p.layer_name, 0), name)) return true;
+    return false;
+}
+
+fn hasInstanceExtension(gpa: Allocator, l: loading.Loader, name: []const u8) Error!bool {
+    var count: u32 = 0;
+    _ = try vk.check(l.base.enumerateInstanceExtensionProperties(null, &count, null));
+    const list = try gpa.alloc(vk.ExtensionProperties, count);
+    defer gpa.free(list);
+    _ = try vk.check(l.base.enumerateInstanceExtensionProperties(null, &count, list.ptr));
+    for (list[0..count]) |p| if (std.mem.eql(u8, std.mem.sliceTo(&p.extension_name, 0), name)) return true;
+    return false;
+}

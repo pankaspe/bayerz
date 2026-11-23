@@ -648,7 +648,10 @@ const Generator = struct {
                 .member => if (many or sentinel or std.mem.eql(u8, d.name, "pNext")) {
                     optional = true;
                 },
-                .param => {},
+                // An array with a count of zero is not looked at, whatever the registry says.
+                .param => if (many or sentinel) {
+                    optional = true;
+                },
                 // What a callback is given or returns may be null; a pointer to a structure
                 // is not.
                 .callback => if (is_void) {

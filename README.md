@@ -21,7 +21,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.4.2` (own Vulkan bindings; Phase 3 closed: RAW to PNG, TIFF or JPEG on the CPU). Next: the first GPU compute (Phase 4).**
+> **Status: pre-alpha. Latest release: `v0.4.3` (the first kernel runs on the GPU; Phase 3 closed: RAW to PNG, TIFF or JPEG on the CPU). Next: GPU memory (Phase 4).**
 > Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; it has no edits and no
 > window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -108,12 +108,12 @@ $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.4.2
+## What's new in 0.4.3
 
-**Vulkan, written by us.** A small tool reads the Khronos registry and writes the Vulkan bindings
-Bayerz needs, no library involved; their layout is checked against the official C headers. The
-Vulkan loader is opened at run time, so a machine without it simply uses the CPU. Last release
-(0.4.1): the GPU kernels are compiled to SPIR-V by `zig build` itself. Earlier versions:
+**The first kernel runs on the GPU.** Bayerz opens Vulkan by itself, picks the best device and runs
+the exposure kernel, compiled to SPIR-V by `zig build`: the result equals the CPU's bit for bit, and
+the Khronos validation layer reports nothing. That check also caught a real defect in the
+0.4.1 shaders (valid for the AMD driver, not for the specification), now fixed. Earlier versions:
 [changelog](CHANGELOG.md).
 
 ## Build from source
@@ -121,7 +121,7 @@ Vulkan loader is opened at run time, so a machine without it simply uses the CPU
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.4.2 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.4.3 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

@@ -26,7 +26,16 @@ fn spirvModule(b: *std.Build) *std.Build.Module {
     const target = b.resolveTargetQuery(.{ .cpu_arch = .spirv64, .os_tag = .vulkan, .ofmt = .spirv });
     // Debug on purpose: Zig 0.17.1's SPIR-V backend crashes in every release mode, even on an
     // empty kernel (docs/buglog.md). Debug output is what the driver's compiler optimises.
-    const mods = engineModules(b, target, .Debug, false);
+    const mods = engineModules(b, target, .debug, false);
+    // Runs on the build machine, whatever the target.
+    const fixer = b.addExecutable(.{
+        .name = "spirv-fix",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/spirv_fix.zig"),
+            .target = b.graph.host,
+            .optimize = .safe,
+        }),
+    });
     const files = b.addWriteFiles();
     var root: std.Io.Writer.Allocating = .init(b.allocator);
     for (gpu_kernels) |name| {
@@ -35,14 +44,17 @@ fn spirvModule(b: *std.Build) *std.Build.Module {
             .root_module = b.createModule(.{
                 .root_source_file = b.path(b.fmt("src/kernels/gpu/{s}.zig", .{name})),
                 .target = target,
-                .optimize = .Debug,
+                .optimize = .debug,
                 .imports = &.{
                     .{ .name = "bz_core", .module = mods.core },
                     .{ .name = "bz_kernels", .module = mods.kernels },
                 },
             }),
         });
-        _ = files.addCopyFile(obj.getEmittedBin(), b.fmt("{s}.spv", .{name}));
+        const fix = b.addRunArtifact(fixer);
+        fix.addFileArg(obj.getEmittedBin());
+        const fixed = fix.addOutputFileArg(b.fmt("{s}.spv", .{name}));
+        _ = files.addCopyFile(fixed, b.fmt("{s}.spv", .{name}));
         root.writer.print(
             \\const {0s}_bytes align(4) = @embedFile("{0s}.spv").*;
             \\pub const {0s}: []align(4) const u8 = &{0s}_bytes;
@@ -119,6 +131,10 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_kernels", .module = kernels },
+        },
     });
     const cli = b.createModule(.{
         .root_source_file = b.path("src/cli/root.zig"),
@@ -335,6 +351,11 @@ pub fn build(b: *std.Build) void {
     run_vk_gen.addPassthruArgs();
     b.step("vk-gen", "Generate the Vulkan bindings (-- VK.XML src/gpu/vk.zig [--c-check OUT.c])").dependOn(&run_vk_gen.step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = vk_gen.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/spirv_fix.zig"),
+        .target = target,
+        .optimize = optimize,
+    }) })).step);
 
     // memcheck: the executables under valgrind; any error or leak fails (exit code 99).
     const memcheck_step = b.step("memcheck", "Run the executables under valgrind memcheck");

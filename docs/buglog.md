@@ -83,3 +83,10 @@ what to do if it shows again.
 ### `bayerz render` did not turn the picture (0.3.7)
 - The OM-1 test shot has Orientation 8 and came out sideways. Fixed at 0.3.8 (`core.Orientation`,
   `SensorImage.orientation`, applied in `Raster.quantize`).
+
+### Zig's SPIR-V is version 1.0 but needs 1.3 (seen and fixed 0.4.3)
+- The 0.4.1 blob passed on RADV and was invalid: `spirv-val --target-env vulkan1.2` said
+  "operand StorageBuffer(12) requires one of these extensions". Raising the version word to 1.3
+  makes it valid; `tools/spirv_fix.zig` does it in the build. Found only once the validation
+  layer ran (0.4.3): a driver accepting a module proves little. Check new kernels the same way
+  (`spirv-val --target-env vulkan1.2 blob.spv`, or the layer through the tests).

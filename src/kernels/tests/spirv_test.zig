@@ -24,7 +24,7 @@ fn summarize(bytes: []align(4) const u8) !Summary {
     try testing.expect(bytes.len % 4 == 0 and bytes.len > 20);
     const words: []const u32 = @ptrCast(bytes);
     try testing.expectEqual(@as(u32, 0x07230203), words[0]);
-    try testing.expect(words[1] <= 0x00010500); // at most SPIR-V 1.5, Vulkan 1.2's
+    try testing.expect(words[1] >= 0x00010300 and words[1] <= 0x00010500); // 1.3 to 1.5: Vulkan 1.1 to 1.2
     var s: Summary = .{};
     var set: ?u32 = null;
     var binding: ?u32 = null;

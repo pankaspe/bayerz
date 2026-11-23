@@ -10,10 +10,17 @@ pub const Loader = loader.Loader;
 pub const Instance = loader.Instance;
 pub const Device = loader.Device;
 pub const Error = loader.Error;
+/// A Vulkan device for compute.
+pub const Context = @import("Context.zig");
+/// A host-visible buffer.
+pub const Buffer = @import("Buffer.zig");
+/// A compute pipeline made from SPIR-V.
+pub const Kernel = @import("Kernel.zig");
 pub const makeApiVersion = loader.makeApiVersion;
 pub const api_version_1_2 = loader.api_version_1_2;
 
 test {
     _ = @import("tests/layout_test.zig");
     _ = @import("tests/loader_test.zig");
+    _ = @import("tests/compute_test.zig");
 }
