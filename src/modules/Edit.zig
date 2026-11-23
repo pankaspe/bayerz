@@ -1,0 +1,269 @@
+//! An edit: how the modules are used on one picture. A list of instances, each a module with its
+//! parameters (and, for a module that takes them, a mask and an opacity), always kept in
+//! pipeline order; and the named masks any instance may use. It owns all its memory.
+//!
+//! An instance is named in keys as `module` (its unnamed instance) or `module:name`; a key
+//! for a parameter adds `.field`: `exposure.ev`, `exposure:sky.ev`.
+
+const std = @import("std");
+const core = @import("bz_core");
+const pipe = @import("bz_pipe");
+const modules = @import("root.zig");
+const Allocator = std.mem.Allocator;
+const Diagnostic = core.Diagnostic;
+const Component = pipe.mask.Component;
+const Id = modules.Id;
+const Params = modules.Params;
+const Edit = @This();
+
+instances: std.ArrayList(Instance) = .empty,
+masks: std.ArrayList(NamedMask) = .empty,
+
+pub const Instance = struct {
+    /// Empty for the module's unnamed instance.
+    name: []const u8,
+    params: Params,
+    /// Where it acts; empty: the whole picture.
+    mask: []const Component = &.{},
+    /// How much of its effect is kept, 0 to 1.
+    opacity: f32 = 1,
+
+    pub fn id(i: Instance) Id {
+        return std.meta.activeTag(i.params);
+    }
+};
+
+pub const NamedMask = struct {
+    name: []const u8,
+    components: []const Component,
+};
+
+/// The most instances and named masks an edit may have.
+pub const max_instances = 128;
+pub const max_masks = 64;
+
+pub const Error = error{
+    OutOfMemory,
+    /// A key that is not `module[:instance][.field]`.
+    InvalidKey,
+    UnknownModule,
+    /// A name given to the instance of a module that has only one.
+    NotRepeatable,
+    TooMany,
+    /// A mask on a module that takes none, or a reference to a mask the edit lacks.
+    InvalidMask,
+    /// An instance or a named mask whose name is taken, or out of order.
+    InvalidEdit,
+} || pipe.param.Error;
+
+/// The parts of a key.
+pub const Key = struct {
+    module: Id,
+    /// Empty for the unnamed instance.
+    instance: []const u8,
+    /// Empty when the key names an instance only.
+    field: []const u8,
+};
+
+/// Splits `text` into its parts, checking the module and the instance's name.
+pub fn parseKey(text: []const u8, diag: ?*Diagnostic) Error!Key {
+    const dot = std.mem.indexOfScalar(u8, text, '.');
+    const head = text[0 .. dot orelse text.len];
+    const field = if (dot) |d| text[d + 1 ..] else "";
+    if (dot != null and field.len == 0) return fail(diag, "empty parameter name", error.InvalidKey);
+    const colon = std.mem.indexOfScalar(u8, head, ':');
+    const module_name = head[0 .. colon orelse head.len];
+    const instance = if (colon) |c| head[c + 1 ..] else "";
+    const id = modules.byName(module_name) orelse return fail(diag, "unknown module", error.UnknownModule);
+    if (colon != null) {
+        if (!modules.info(id).repeatable) return fail(diag, "module has one instance only", error.NotRepeatable);
+        if (!pipe.validName(instance)) return fail(diag, "instance name not of 1 to 32 a-z 0-9 _ -, from a letter", error.InvalidKey);
+    }
+    return .{ .module = id, .instance = instance, .field = field };
+}
+
+fn fail(diag: ?*Diagnostic, reason: []const u8, err: Error) Error {
+    Diagnostic.set(diag, .{ .reason = reason });
+    return err;
+}
+
+pub fn deinit(e: *Edit, gpa: Allocator) void {
+    for (e.instances.items) |i| {
+        gpa.free(i.name);
+        freeComponents(gpa, i.mask);
+    }
+    e.instances.deinit(gpa);
+    for (e.masks.items) |m| {
+        gpa.free(m.name);
+        freeComponents(gpa, m.components);
+    }
+    e.masks.deinit(gpa);
+    e.* = undefined;
+}
+
+/// The instance of module `id` called `name` (empty: the unnamed one).
+pub fn find(e: *const Edit, id: Id, name: []const u8) ?*Instance {
+    for (e.instances.items) |*i| {
+        if (i.id() == id and std.mem.eql(u8, i.name, name)) return i;
+    }
+    return null;
+}
+
+/// The named mask called `name`.
+pub fn findMask(e: *const Edit, name: []const u8) ?*NamedMask {
+    for (e.masks.items) |*m| {
+        if (std.mem.eql(u8, m.name, name)) return m;
+    }
+    return null;
+}
+
+/// Sets one parameter: `key` is `module[:instance].field`, `value` its text. The instance is
+/// added (with its defaults) when the edit lacks it. Nothing changes on error.
+pub fn set(e: *Edit, gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Diagnostic) Error!void {
+    const k = try parseKey(key, diag);
+    if (k.field.len == 0) return fail(diag, "key names no parameter", error.InvalidKey);
+    var params = if (e.find(k.module, k.instance)) |i| i.params else modules.defaults(k.module);
+    switch (params) {
+        inline else => |*p| try pipe.param.set(@TypeOf(p.*), p, k.field, value, diag),
+    }
+    const i = try e.instanceFor(gpa, k, diag);
+    i.params = params;
+}
+
+/// Gives instance `key` (`module[:instance]`) a mask and an opacity, adding the instance when
+/// the edit lacks it. References to named masks must name masks of the edit.
+pub fn setInstanceMask(e: *Edit, gpa: Allocator, key: []const u8, components: []const Component, opacity: f32, diag: ?*Diagnostic) Error!void {
+    const k = try parseKey(key, diag);
+    if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
+    if (!modules.info(k.module).masks) return fail(diag, "module takes no mask", error.InvalidMask);
+    if (!(opacity >= 0 and opacity <= 1)) return fail(diag, "opacity out of 0 to 1", error.OutOfRange);
+    try e.checkComponents(components, true, diag);
+    const copy = try dupeComponents(gpa, components);
+    errdefer freeComponents(gpa, copy);
+    const i = try e.instanceFor(gpa, k, diag);
+    freeComponents(gpa, i.mask);
+    i.mask = copy;
+    i.opacity = opacity + 0.0;
+}
+
+/// Adds or replaces the named mask `name`. A named mask cannot refer to another.
+pub fn setMask(e: *Edit, gpa: Allocator, name: []const u8, components: []const Component, diag: ?*Diagnostic) Error!void {
+    if (!pipe.validName(name)) return fail(diag, "mask name not of 1 to 32 a-z 0-9 _ -, from a letter", error.InvalidKey);
+    try e.checkComponents(components, false, diag);
+    const copy = try dupeComponents(gpa, components);
+    errdefer freeComponents(gpa, copy);
+    if (e.findMask(name)) |m| {
+        freeComponents(gpa, m.components);
+        m.components = copy;
+        return;
+    }
+    if (e.masks.items.len == max_masks) return fail(diag, "too many named masks", error.TooMany);
+    const owned = try gpa.dupe(u8, name);
+    errdefer gpa.free(owned);
+    try e.masks.append(gpa, .{ .name = owned, .components = copy });
+}
+
+/// The instance `k` names, added with its defaults where it belongs when missing.
+fn instanceFor(e: *Edit, gpa: Allocator, k: Key, diag: ?*Diagnostic) Error!*Instance {
+    if (e.find(k.module, k.instance)) |i| return i;
+    if (e.instances.items.len == max_instances) return fail(diag, "too many instances", error.TooMany);
+    const name = try gpa.dupe(u8, k.instance);
+    errdefer gpa.free(name);
+    // After every instance of this module and of those before it: pipeline order, and the
+    // user's order among the instances of one module.
+    var at: usize = 0;
+    for (e.instances.items, 0..) |i, n| {
+        if (@backingInt(i.id()) <= @backingInt(k.module)) at = n + 1;
+    }
+    try e.instances.insert(gpa, at, .{ .name = name, .params = modules.defaults(k.module) });
+    return &e.instances.items[at];
+}
+
+fn checkComponents(e: *const Edit, components: []const Component, allow_named: bool, diag: ?*Diagnostic) Error!void {
+    pipe.mask.check(components, allow_named) catch return fail(diag, "malformed mask", error.InvalidMask);
+    for (components) |c| switch (c.source) {
+        .named => |n| if (e.findMask(n) == null) return fail(diag, "no named mask of that name", error.InvalidMask),
+        else => {},
+    };
+}
+
+/// Whether the edit is well formed as a whole: instances in pipeline order, names valid and
+/// distinct, one instance at most (unnamed) of a module that is not repeatable, values in range,
+/// masks only where a module takes them and naming masks that exist. What every way of
+/// changing an edit keeps true; for edits read from elsewhere.
+pub fn check(e: *const Edit, diag: ?*Diagnostic) Error!void {
+    if (e.instances.items.len > max_instances or e.masks.items.len > max_masks)
+        return fail(diag, "too many instances or masks", error.TooMany);
+    for (e.masks.items, 0..) |m, n| {
+        if (!pipe.validName(m.name)) return fail(diag, "invalid mask name", error.InvalidEdit);
+        for (e.masks.items[0..n]) |o| if (std.mem.eql(u8, o.name, m.name)) return fail(diag, "two masks of one name", error.InvalidEdit);
+        try e.checkComponents(m.components, false, diag);
+    }
+    for (e.instances.items, 0..) |i, n| {
+        const id = i.id();
+        const about = modules.info(id);
+        if (n > 0 and @backingInt(e.instances.items[n - 1].id()) > @backingInt(id)) return fail(diag, "instances out of pipeline order", error.InvalidEdit);
+        if (i.name.len != 0 and (!about.repeatable or !pipe.validName(i.name))) return fail(diag, "invalid instance name", error.InvalidEdit);
+        for (e.instances.items[0..n]) |o| {
+            if (o.id() == id and std.mem.eql(u8, o.name, i.name)) return fail(diag, "two instances of one name", error.InvalidEdit);
+        }
+        switch (i.params) {
+            inline else => |p| pipe.param.check(@TypeOf(p), p) catch return fail(diag, "parameter out of range", error.OutOfRange),
+        }
+        if (!(i.opacity >= 0 and i.opacity <= 1)) return fail(diag, "opacity out of 0 to 1", error.OutOfRange);
+        if (!about.masks and (i.mask.len != 0 or i.opacity != 1)) return fail(diag, "module takes no mask", error.InvalidMask);
+        try e.checkComponents(i.mask, true, diag);
+    }
+}
+
+/// A hash of what changes the picture: the instances in order, each with the named masks it
+/// uses. Masks no instance uses, and the order masks were defined in, change nothing.
+pub fn hash(e: *const Edit) u64 {
+    var h: std.hash.Wyhash = .init(0);
+    for (e.instances.items) |i| e.hashInstance(i, &h);
+    return h.final();
+}
+
+/// Feeds instance `i` to `h`: module, name, parameters, opacity and its mask, with the content
+/// of every named mask it refers to (so changing that mask changes the hash of its users).
+pub fn hashInstance(e: *const Edit, i: Instance, h: *std.hash.Wyhash) void {
+    h.update(@tagName(i.id()));
+    h.update(":");
+    h.update(i.name);
+    h.update("{");
+    switch (i.params) {
+        inline else => |p| pipe.param.hash(@TypeOf(p), p, h),
+    }
+    h.update(std.mem.asBytes(&@as(u32, @bitCast(i.opacity + 0.0))));
+    for (i.mask) |c| {
+        pipe.mask.hash(&.{c}, h);
+        if (c.source == .named) {
+            const m = e.findMask(c.source.named) orelse continue; // `check` refuses it
+            h.update("(");
+            pipe.mask.hash(m.components, h);
+            h.update(")");
+        }
+    }
+    h.update("}");
+}
+
+fn dupeComponents(gpa: Allocator, components: []const Component) Allocator.Error![]const Component {
+    if (components.len == 0) return &.{};
+    const out = try gpa.dupe(Component, components);
+    var done: usize = 0;
+    errdefer {
+        for (out[0..done]) |c| if (c.source == .named) gpa.free(c.source.named);
+        gpa.free(out);
+    }
+    for (out) |*c| {
+        if (c.source == .named) c.source.named = try gpa.dupe(u8, c.source.named);
+        done += 1;
+    }
+    return out;
+}
+
+fn freeComponents(gpa: Allocator, components: []const Component) void {
+    if (components.len == 0) return;
+    for (components) |c| if (c.source == .named) gpa.free(c.source.named);
+    gpa.free(components);
+}

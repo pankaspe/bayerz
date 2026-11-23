@@ -21,7 +21,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.5.0` (Phase 4 closed: `bayerz render` develops on the GPU, or on the CPU when there is none). Next: edits as data (0.6.0).**
+> **Status: pre-alpha. Latest release: `v0.5.1` (the module interface: edits as lists of module instances, `render --set`). Next: sidecars, then masks (0.6.0).**
 > Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; it has no edits and no
 > window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -116,21 +116,19 @@ and no lens correction yet; a file
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.5.0
+## What's new in 0.5.1
 
-**Phase 4 closed: the GPU backend.** `bayerz render` develops on the graphics card (Vulkan) when there
-is one and on the CPU when there is not, or when the card fails; a 20 MP OM-1 file to a JPEG takes
-0.44 s on the GPU and 0.82 s on the CPU, with no visible difference in the picture. An independent
-review of the phase found, and this release fixes, a wrong picture from the GPU for files over 67
-million pixels (now sent to the CPU), a double free after a failed submit, and device limits that
-were not checked. Earlier versions: [changelog](CHANGELOG.md).
+**Edits as data begin.** Every module declares its parameters once, and parsing, checking and
+hashing follow from that. An edit is a list of module instances: one module can appear several
+times, each instance with its own name (`--set exposure:sky.ev=-0.5`), ready for the masks that
+will give each one its own part of the picture. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.4.5 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.5.1 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

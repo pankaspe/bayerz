@@ -1,0 +1,77 @@
+//! bz_modules: the processing modules, one file each, in pipeline order, and the edit that
+//! says how they are used on one picture.
+
+const std = @import("std");
+const pipe = @import("bz_pipe");
+
+/// Every module, in the order the pipeline runs them.
+pub const list = .{
+    @import("demosaic.zig"),
+    @import("exposure.zig"),
+    @import("agx.zig"),
+};
+
+/// A module, by name.
+pub const Id = blk: {
+    var names: [list.len][:0]const u8 = undefined;
+    for (list, 0..) |M, i| {
+        names[i] = M.name;
+        for (names[0..i]) |n| if (std.mem.eql(u8, n, M.name)) @compileError("two modules named " ++ M.name);
+    }
+    const Tag = std.math.IntFittingRange(0, list.len - 1);
+    break :blk @Enum(Tag, .exhaustive, &names, &std.simd.iota(Tag, list.len));
+};
+
+/// The parameters of any module, tagged by which.
+pub const Params = blk: {
+    var names: [list.len][:0]const u8 = undefined;
+    var types: [list.len]type = undefined;
+    for (list, 0..) |M, i| {
+        names[i] = M.name;
+        types[i] = M.Params;
+    }
+    const attrs: [list.len]std.builtin.Type.Union.FieldAttributes = @splat(.{});
+    break :blk @Union(.auto, Id, &names, &types, &attrs);
+};
+
+/// What each module declares, indexed by `Id`.
+pub const infos: [list.len]pipe.Info = blk: {
+    var out: [list.len]pipe.Info = undefined;
+    for (list, 0..) |M, i| out[i] = pipe.info(M);
+    break :blk out;
+};
+
+pub fn info(id: Id) pipe.Info {
+    return infos[@backingInt(id)];
+}
+
+/// The module called `name`, if any.
+pub fn byName(name: []const u8) ?Id {
+    return std.meta.stringToEnum(Id, name);
+}
+
+/// Module `id`'s defaults.
+pub fn defaults(id: Id) Params {
+    switch (id) {
+        inline else => |tag| return @unionInit(Params, @tagName(tag), .{}),
+    }
+}
+
+pub const Edit = @import("Edit.zig");
+/// What the fixed chain of the kernels needs from an edit.
+pub const plan = @import("plan.zig");
+
+test {
+    std.testing.refAllDecls(@This());
+    _ = @import("tests/edit_test.zig");
+}
+
+test "the registry" {
+    try std.testing.expectEqual(Id.exposure, byName("exposure").?);
+    try std.testing.expectEqual(null, byName("exposures"));
+    try std.testing.expectEqualStrings("demosaic", info(.demosaic).name);
+    try std.testing.expect(info(.exposure).masks and info(.exposure).repeatable);
+    try std.testing.expect(!info(.agx).masks and !info(.agx).repeatable);
+    try std.testing.expectEqual(@as(f32, 0), defaults(.exposure).exposure.ev);
+    try std.testing.expectEqualStrings("ev", info(.exposure).fields[0].name);
+}

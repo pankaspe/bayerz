@@ -1,0 +1,77 @@
+//! bz_pipe: what a processing module is. A module is a Zig file that declares
+//!
+//! ```
+//! pub const name = "exposure";      // lowercase letters and `_`
+//! pub const doc = "...";            // one line
+//! pub const section: Section = .base;
+//! pub const masks = true;           // takes a mask and an opacity
+//! pub const repeatable = true;      // several instances in one edit
+//! pub const Params = struct { ... pub const meta = .{ ... }; };
+//! ```
+//!
+//! and everything else (parsing, checking, hashing, listing) is derived from that. A module
+//! that is not repeatable runs once, with its defaults unless the edit sets them; a repeatable
+//! one runs once per instance the edit has, and not at all without one.
+
+const std = @import("std");
+
+/// A module's parameters: description, parsing, checks, hash.
+pub const param = @import("param.zig");
+/// Masks as data.
+pub const mask = @import("mask.zig");
+
+/// Where a module is listed (the GUI's sidebar, `bayerz modules`, the MCP server).
+pub const Section = enum { base, tone, color_grading, detail, retouch, geometry, effects };
+
+/// A module as its declarations describe it.
+pub const Info = struct {
+    name: []const u8,
+    doc: []const u8,
+    section: Section,
+    masks: bool,
+    repeatable: bool,
+    fields: []const param.Field,
+};
+
+/// The description of module `M`, checked: a mistake in its declarations is a compile error.
+pub fn info(comptime M: type) Info {
+    comptime {
+        for (.{ "name", "doc", "section", "masks", "repeatable", "Params" }) |d| {
+            if (!@hasDecl(M, d)) @compileError(@typeName(M) ++ " does not declare " ++ d);
+        }
+        if (M.name.len == 0 or M.name.len > max_name) @compileError("module name of 1 to 32 characters: " ++ M.name);
+        for (M.name) |c| if (!(std.ascii.isLower(c) or c == '_')) @compileError("module name of lowercase letters and _: " ++ M.name);
+        if (M.doc.len == 0) @compileError(M.name ++ " has no doc");
+        return .{
+            .name = M.name,
+            .doc = M.doc,
+            .section = M.section,
+            .masks = M.masks,
+            .repeatable = M.repeatable,
+            .fields = param.fields(M.Params),
+        };
+    }
+}
+
+/// Longest name of a module, an instance or a named mask.
+pub const max_name = 32;
+
+/// Whether `name` may name an instance or a mask: 1 to 32 of lowercase letters, digits, `_`
+/// and `-`, starting with a letter.
+pub fn validName(name: []const u8) bool {
+    if (name.len == 0 or name.len > max_name or !std.ascii.isLower(name[0])) return false;
+    for (name) |c| if (!(std.ascii.isLower(c) or std.ascii.isDigit(c) or c == '_' or c == '-')) return false;
+    return true;
+}
+
+test validName {
+    try std.testing.expect(validName("sky"));
+    try std.testing.expect(validName("face-2_left"));
+    for ([_][]const u8{ "", "Sky", "2sky", "-a", "a b", "a.b", "a:b", "a=b", "é", &@as([max_name + 1]u8, @splat('a')) }) |bad| {
+        try std.testing.expect(!validName(bad));
+    }
+}
+
+test {
+    std.testing.refAllDecls(@This());
+}

@@ -6,7 +6,32 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-23
+
+Phase 5 begins: edits as data. The module interface and the edit that uses it.
+
 ### Added
+- `bz_pipe` (`src/pipe/`): what a module is. A module declares `name`, `doc`, `section`, `masks`,
+  `repeatable` and a `Params` struct whose `meta` gives each field its range, unit and doc;
+  `pipe.info` checks all of it at compile time, and `pipe.param` derives from it parsing a value
+  (plain decimals only: no `nan`, `inf`, hex or `_`; range checked; `-0` stored as 0), checking,
+  clamping, a canonical hash (field names with values, enums by tag) and the field list.
+  `pipe.mask`: masks as data, ahead of their kernels: parametric ranges (a trapezoid on luminance,
+  R, G, B, hue (circular, may run past 360) or chroma, with invert), a linear gradient, an ellipse,
+  and references to named masks, combined in order by add, intersect or subtract; `check` refuses
+  malformed ones.
+- `bz_modules` (`src/modules/`): `demosaic`, `exposure` and `agx` declared on the interface, in
+  pipeline order, with the `Id` enum and the `Params` union generated from the list. `Edit`: a list
+  of instances kept in pipeline order (a repeatable module, exposure, may appear several times,
+  each instance named, in the user's order) and named masks owned by the edit. Keys
+  `module[:instance].field`; `set`, `setInstanceMask`, `setMask` change nothing on error; `check`
+  for edits from elsewhere; `hash` covers what changes the picture, a named mask counted in each
+  instance that uses it (unused masks and their order change nothing). Limits: 128 instances, 64
+  named masks, 32 components a mask. Fuzz target and allocation-failure tests on `key=value` lines.
+  `modules.plan` turns an edit into the fixed chain's options: exposures without a mask add up
+  (opacity blends their factor), one with a mask is refused until the mask kernels exist.
+- `bayerz render --set KEY=VALUE` (repeatable): `exposure.ev=0.7`, `exposure:sky.ev=-0.5`.
+  `--ev STOPS` is now `--set exposure.ev=STOPS`; the same edit gives the same bytes either way.
 - `zig build gpu-diff -- FILE [--region X,Y,W,H] [--worst N] [--device N] [--ev STOPS]`
   (`tools/gpu_diff.zig`): runs the developing chain on one RAW file on the CPU and on the GPU, stage
   by stage, and reports for each stage the largest absolute and relative difference, how many values
@@ -18,6 +43,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 - `bz_gpu.Pipeline.developUpTo(gpa, image, options, stage)` runs the chain as far as a stage
   (`normalize`, `white_balance`, `demosaic`, `input_color`, `agx`) and returns what it left
   (`Output`: the mosaic, or the picture).
+
+### Changed
+- Planned with the author: module instances, named masks, hue and chroma ranges, explicit
+  combining operations and image-guided edges for masks; gradient and ellipse moved forward to
+  0.5.9 (roadmap, architecture).
 
 ## [0.5.0] - 2026-11-23
 

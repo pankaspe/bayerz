@@ -7,6 +7,7 @@ const core = @import("bz_core");
 const kernels = @import("bz_kernels");
 const codec = @import("bz_codec");
 const gpu = @import("bz_gpu");
+const modules = @import("bz_modules");
 const reading = @import("../reading.zig");
 const cli = @import("../root.zig");
 
@@ -14,13 +15,16 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "render",
     .summary = "develop a RAW file to a PNG, TIFF or JPEG",
-    .usage = "FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--ev STOPS] [--backend auto|gpu|cpu] [--device N]",
+    .usage = "FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--ev STOPS] [--set KEY=VALUE]... [--backend auto|gpu|cpu] [--device N]",
     .description = "Develops the picture the camera meant (its crop) with the default look: " ++
         "white balance as shot, demosaic, camera colour to linear Rec.2020, AgX tone mapping " ++
         "to sRGB. The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless " ++
         "--format says otherwise. --depth is 8 or 16 bits (16 by default for TIFF, else 8; " ++
-        "JPEG is always 8). --quality is JPEG's, 90 by default. --ev changes the exposure by " ++
-        "that many stops (-10 to 10) before tone mapping. The result is marked sRGB where the " ++
+        "JPEG is always 8). --quality is JPEG's, 90 by default. --set sets a module's " ++
+        "parameter, MODULE.PARAM=VALUE or, for one more instance of a module that can repeat, " ++
+        "MODULE:NAME.PARAM=VALUE (exposure:sky.ev=-0.5); instances of a module apply in the " ++
+        "order they are named. --ev STOPS is --set exposure.ev=STOPS: the exposure changed " ++
+        "by that many stops (-10 to 10) before tone mapping. The result is marked sRGB where the " ++
         "format has a way to say so (PNG). --backend says where the picture is developed: the " ++
         "GPU (Vulkan), the CPU, or auto (the default: the GPU if there is a suitable one, " ++
         "else the CPU, and the CPU when the GPU fails). The two give the same picture to within " ++
@@ -49,14 +53,15 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var format: ?Format = null;
     var depth: ?codec.Raster.Depth = null;
     var quality: u8 = 90;
-    var ev: f32 = 0;
+    var edit: modules.Edit = .{};
+    defer edit.deinit(ctx.gpa);
     var backend: Backend = .auto;
     var device: ?usize = null;
     var k: usize = 0;
     while (k < ctx.args.len) : (k += 1) {
         const arg = ctx.args[k];
         if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--format") or std.mem.eql(u8, arg, "--depth") or
-            std.mem.eql(u8, arg, "--quality") or std.mem.eql(u8, arg, "--ev") or
+            std.mem.eql(u8, arg, "--quality") or std.mem.eql(u8, arg, "--ev") or std.mem.eql(u8, arg, "--set") or
             std.mem.eql(u8, arg, "--backend") or std.mem.eql(u8, arg, "--device"))
         {
             k += 1;
@@ -78,9 +83,19 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             } else if (std.mem.eql(u8, arg, "--device")) {
                 device = std.fmt.parseInt(usize, value, 10) catch
                     return ctx.fail(.usage, "render: --device is a number (0 is the first), not '{s}'", .{value});
+            } else if (std.mem.eql(u8, arg, "--set")) {
+                const eq = std.mem.indexOfScalar(u8, value, '=') orelse
+                    return ctx.fail(.usage, "render: --set takes KEY=VALUE, not '{f}'", .{cli.text(value)});
+                var why: core.Diagnostic = .{ .reason = "invalid" };
+                edit.set(ctx.gpa, value[0..eq], value[eq + 1 ..], &why) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return ctx.fail(.usage, "render: --set {f}: {s}", .{ cli.text(value), why.reason }),
+                };
             } else {
-                ev = std.fmt.parseFloat(f32, value) catch std.math.nan(f32);
-                if (!(ev >= -10 and ev <= 10)) return ctx.fail(.usage, "render: --ev is -10 to 10 stops, not '{s}'", .{value});
+                edit.set(ctx.gpa, "exposure.ev", value, null) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return ctx.fail(.usage, "render: --ev is -10 to 10 stops, not '{f}'", .{cli.text(value)}),
+                };
             }
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
             return ctx.fail(.usage, "render: unknown option '{s}'", .{arg});
@@ -94,6 +109,9 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         return ctx.fail(.usage, "render: cannot tell the format from '{f}': name it with --format", .{cli.text(out)});
     if (fmt == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, "render: JPEG has 8 bits only", .{});
     const bits: codec.Raster.Depth = depth orelse if (fmt == .tiff) .@"16" else .@"8";
+    const options = modules.plan.options(&edit) catch |err| switch (err) {
+        error.MasksUnsupported => return ctx.fail(.unsupported, "render: masks are not supported yet", .{}),
+    };
 
     const cwd = std.Io.Dir.cwd();
     const handle = cwd.openFile(ctx.io, file, .{}) catch |err| switch (err) {
@@ -114,7 +132,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var fallback: ?[]const u8 = null;
     var gpu_picture: ?codec.Raster.Owned = null;
     if (backend != .cpu) {
-        if (renderOnGpu(ctx, decoded.image, ev, bits, device, &device_name, &device_len)) |p| {
+        if (renderOnGpu(ctx, decoded.image, options, bits, device, &device_name, &device_len)) |p| {
             gpu_picture = p;
             used = .gpu;
         } else |err| {
@@ -132,7 +150,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     defer if (cpu_picture) |*q| q.deinit(ctx.gpa);
     defer if (gpu_picture) |*q| q.deinit(ctx.gpa);
     if (used == .cpu) {
-        cpu_developed = kernels.develop.develop(ctx.gpa, ctx.io, decoded.image, .{ .ev = ev }) catch |err| return developFailure(ctx, file, err);
+        cpu_developed = kernels.develop.develop(ctx.gpa, ctx.io, decoded.image, options) catch |err| return developFailure(ctx, file, err);
         cpu_picture = codec.Raster.quantize(ctx.gpa, ctx.io, cpu_developed.?, bits, .rgb, decoded.image.orientation) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return ctx.fail(.failure, "{s}: cannot develop ({t})", .{ file, err }),
@@ -187,7 +205,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 fn renderOnGpu(
     ctx: *const cli.Context,
     image: raw.SensorImage,
-    ev: f32,
+    options: kernels.develop.Options,
     bits: codec.Raster.Depth,
     device: ?usize,
     name: *[256]u8,
@@ -200,7 +218,7 @@ fn renderOnGpu(
     @memcpy(name[0..name_len.*], device_name[0..name_len.*]);
     var pipeline = try gpu.Pipeline.init(&context);
     defer pipeline.deinit();
-    return pipeline.render(ctx.gpa, image, .{ .ev = ev }, bits, .rgb);
+    return pipeline.render(ctx.gpa, image, options, bits, .rgb);
 }
 
 /// Whether `err` says the picture cannot be developed (the same on any backend), not that the
@@ -354,6 +372,11 @@ test "render: what is refused, and nothing is left behind" {
         .{ .args = &.{ "render", f.path, "-o", out, "--quality", "0" }, .code = .usage, .says = "--quality is 1 to 100" },
         .{ .args = &.{ "render", f.path, "-o", out, "--ev", "nan" }, .code = .usage, .says = "--ev is -10 to 10" },
         .{ .args = &.{ "render", f.path, "-o", out, "--ev", "11" }, .code = .usage, .says = "--ev is -10 to 10" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--set", "exposure.ev" }, .code = .usage, .says = "--set takes KEY=VALUE" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--set", "exposur.ev=1" }, .code = .usage, .says = "unknown module" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--set", "exposure.stops=1" }, .code = .usage, .says = "unknown parameter" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--set", "exposure:sky.ev=12" }, .code = .usage, .says = "out of range" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--set", "agx:x.ev=1" }, .code = .usage, .says = "one instance only" },
         .{ .args = &.{ "render", f.path, "-o", out, "--backend", "vulkan" }, .code = .usage, .says = "--backend is auto, gpu or cpu" },
         .{ .args = &.{ "render", f.path, "-o", out, "--device", "-1" }, .code = .usage, .says = "--device is a number" },
         .{ .args = &.{ "render", f.path, "-o", "x.jpg", "--depth", "16" }, .code = .usage, .says = "JPEG has 8 bits only" },
@@ -369,6 +392,39 @@ test "render: what is refused, and nothing is left behind" {
         try expectContains(r.err.written(), c.says);
     }
     try testing.expectError(error.FileNotFound, f.tmp.dir.access(testing.io, "out.png", .{}));
+}
+
+test "render: --ev, --set and instances that add up to it give the same file" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    const ways = [_][]const []const u8{
+        &.{ "--ev", "0.5" },
+        &.{ "--set", "exposure.ev=0.5" },
+        &.{ "--set", "exposure:a.ev=0.25", "--set", "exposure:b.ev=0.25" },
+        &.{ "--ev", "3", "--set", "exposure.ev=1", "--set", "exposure:x.ev=-0.5" },
+    };
+    var first: ?[]u8 = null;
+    defer if (first) |b| gpa.free(b);
+    for (ways) |extra| {
+        const out = try sibling(&f, &buf, "w.png");
+        var args: std.ArrayList([]const u8) = .empty;
+        defer args.deinit(gpa);
+        try args.appendSlice(gpa, &.{ "render", f.path, "-o", out, "--backend", "cpu" });
+        try args.appendSlice(gpa, extra);
+        var r = try runCli(args.items);
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const bytes = try f.tmp.dir.readFileAlloc(testing.io, "w.png", gpa, .unlimited);
+        if (first) |a| {
+            defer gpa.free(bytes);
+            try testing.expectEqualSlices(u8, a, bytes);
+        } else first = bytes;
+    }
 }
 
 // The files of a fixed render, by CRC-32. They change when a stage of the pipeline or an
