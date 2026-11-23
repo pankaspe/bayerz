@@ -485,6 +485,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "bz_kernels", .module = fast_mods.kernels },
                 .{ .name = "bz_isolate", .module = fast_mods.isolate },
                 .{ .name = "bz_codec", .module = fast_mods.codec },
+                .{ .name = "bz_gpu", .module = fast_mods.gpu },
                 .{ .name = "bench_options", .module = bench_options.createModule() },
             },
         }),

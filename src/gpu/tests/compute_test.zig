@@ -19,8 +19,8 @@ test "a context names its device and finds host memory" {
     var c = try openOrSkip();
     defer c.deinit();
     try testing.expect(c.deviceName().len > 0);
-    _ = try c.findMemoryType(std.math.maxInt(u32), .{ .host_visible = true, .host_coherent = true });
-    try testing.expectError(error.NoMemoryType, c.findMemoryType(0, .{ .host_visible = true }));
+    _ = try c.findMemoryType(std.math.maxInt(u32), .{ .host_visible = true, .host_coherent = true }, .{});
+    try testing.expectError(error.NoMemoryType, c.findMemoryType(0, .{ .host_visible = true }, .{}));
     try c.waitIdle();
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
@@ -28,7 +28,7 @@ test "a context names its device and finds host memory" {
 test "a buffer is mapped and zero-sized views are empty" {
     var c = try openOrSkip();
     defer c.deinit();
-    var b = try Buffer.init(&c, 4096, .{ .storage_buffer = true });
+    var b = try Buffer.init(&c, 4096, .{ .storage_buffer = true }, .host);
     defer b.deinit(&c);
     @memset(b.bytes, 7);
     try testing.expectEqual(@as(usize, 4096), b.bytes.len);
@@ -41,7 +41,7 @@ test "the exposure kernel runs on the device" {
     var c = try openOrSkip();
     defer c.deinit();
     const count: u32 = 1000; // not a multiple of the workgroup: the guard is exercised
-    var buffer = try Buffer.init(&c, @as(u64, count) * @sizeOf(core.Pixel), .{ .storage_buffer = true });
+    var buffer = try Buffer.init(&c, @as(u64, count) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .host);
     defer buffer.deinit(&c);
     const pixels = buffer.items(core.Pixel);
     for (pixels, 0..) |*p, i| {
@@ -53,7 +53,7 @@ test "the exposure kernel runs on the device" {
 
     var kernel = try Kernel.init(&c, kernels.spirv.exposure, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.exposure.Push) });
     defer kernel.deinit(&c);
-    try kernel.bind(&c, &.{buffer});
+    try kernel.bind(&c, 0, &.{buffer});
     const push: kernels.exposure.Push = .{ .factor = kernels.exposure.gain(1.5), .count = count };
     try kernel.dispatch(&c, std.mem.asBytes(&push), .{ (count + 63) / 64, 1, 1 });
 
@@ -74,5 +74,6 @@ test "a kernel of the wrong shape is refused before it runs" {
     defer c.deinit();
     var kernel = try Kernel.init(&c, kernels.spirv.exposure, .{ .buffers = 1, .push_bytes = 8 });
     defer kernel.deinit(&c);
-    try testing.expectError(error.TooManyBuffers, kernel.bind(&c, &.{}));
+    try testing.expectError(error.TooManyBuffers, kernel.bind(&c, 0, &.{}));
+    try testing.expectError(error.NoSuchSet, kernel.bind(&c, 3, &.{}));
 }

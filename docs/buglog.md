@@ -34,6 +34,8 @@ what to do if it shows again.
   change, look here first.
 
 ### Benchmarks that move without a code change
+- 0.4.4: `kernel.matrix_log_20mp_mt` 68.7 ms against 61.8 ms on the 0.4.3 commit, the same
+  day, no CPU kernel touched, `matrix_log_20mp` (one thread) unchanged: layout again.
 - `raw.tiff_walk_10k`, `raw.huffman_diff_20mp`, `raw.bits_msb_12bit_20mp`,
   `raw.om1_metadata_10k` change with code layout. At 0.3.6 `om1_metadata` read 10.4 ms on the
   previous commit and 12.0 ms with the encoders added, `raw` untouched. Prove it by measuring

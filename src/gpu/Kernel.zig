@@ -6,6 +6,7 @@ const std = @import("std");
 const vk = @import("vk.zig");
 const Context = @import("Context.zig");
 const Buffer = @import("Buffer.zig");
+const Recording = @import("Recording.zig");
 
 const Kernel = @This();
 
@@ -14,6 +15,9 @@ pub const Description = struct {
     buffers: u32,
     /// Bytes of push constants (a multiple of 4).
     push_bytes: u32,
+    /// Descriptor sets: one per distinct group of buffers the kernel will be run with in the
+    /// same recording (a kernel run twice on different buffers needs two).
+    sets: u32 = 1,
 };
 
 module: vk.ShaderModule,
@@ -21,8 +25,10 @@ set_layout: vk.DescriptorSetLayout,
 layout: vk.PipelineLayout,
 pipeline: vk.Pipeline,
 pool: vk.DescriptorPool,
-set: vk.DescriptorSet,
+/// `description.sets` descriptor sets, all of the same layout.
+sets: []vk.DescriptorSet,
 description: Description,
+gpa: std.mem.Allocator,
 
 pub fn init(c: *const Context, spirv: []align(4) const u8, description: Description) Context.Error!Kernel {
     const cmd = &c.device.commands;
@@ -69,20 +75,25 @@ pub fn init(c: *const Context, spirv: []align(4) const u8, description: Descript
     _ = try vk.check(cmd.createComputePipelines(dev, .null_handle, 1, @ptrCast(&create), null, @ptrCast(&pipeline)));
     errdefer cmd.destroyPipeline(dev, pipeline, null);
 
-    const pool_size: vk.DescriptorPoolSize = .{ .type = .storage_buffer, .descriptor_count = description.buffers };
+    if (description.sets == 0 or description.buffers > max_buffers) return error.TooManyBuffers;
+    const pool_size: vk.DescriptorPoolSize = .{ .type = .storage_buffer, .descriptor_count = description.buffers * description.sets };
     var pool: vk.DescriptorPool = .null_handle;
     _ = try vk.check(cmd.createDescriptorPool(dev, &.{
-        .max_sets = 1,
+        .max_sets = description.sets,
         .pool_size_count = 1,
         .p_pool_sizes = @ptrCast(&pool_size),
     }, null, &pool));
     errdefer cmd.destroyDescriptorPool(dev, pool, null);
-    var set: vk.DescriptorSet = .null_handle;
+    const layouts = try gpa.alloc(vk.DescriptorSetLayout, description.sets);
+    defer gpa.free(layouts);
+    @memset(layouts, set_layout);
+    const sets = try gpa.alloc(vk.DescriptorSet, description.sets);
+    errdefer gpa.free(sets);
     _ = try vk.check(cmd.allocateDescriptorSets(dev, &.{
         .descriptor_pool = pool,
-        .descriptor_set_count = 1,
-        .p_set_layouts = @ptrCast(&set_layout),
-    }, @ptrCast(&set)));
+        .descriptor_set_count = description.sets,
+        .p_set_layouts = layouts.ptr,
+    }, sets.ptr));
 
     return .{
         .module = module,
@@ -90,8 +101,9 @@ pub fn init(c: *const Context, spirv: []align(4) const u8, description: Descript
         .layout = layout,
         .pipeline = pipeline,
         .pool = pool,
-        .set = set,
+        .sets = sets,
         .description = description,
+        .gpa = gpa,
     };
 }
 
@@ -103,19 +115,21 @@ pub fn deinit(k: *Kernel, c: *const Context) void {
     cmd.destroyPipelineLayout(dev, k.layout, null);
     cmd.destroyDescriptorSetLayout(dev, k.set_layout, null);
     cmd.destroyShaderModule(dev, k.module, null);
+    k.gpa.free(k.sets);
     k.* = undefined;
 }
 
-/// Points binding i at `buffers[i]`, whole. The kernel must not be running.
-pub fn bind(k: *Kernel, c: *const Context, buffers: []const Buffer) Context.Error!void {
+/// Points binding i of descriptor set `set` at `buffers[i]`, whole. The set must not be in a
+/// recording that has not run yet.
+pub fn bind(k: *Kernel, c: *const Context, set: u32, buffers: []const Buffer) Context.Error!void {
+    if (set >= k.sets.len) return error.NoSuchSet;
     if (buffers.len != k.description.buffers) return error.TooManyBuffers;
     var infos: [max_buffers]vk.DescriptorBufferInfo = undefined;
     var writes: [max_buffers]vk.WriteDescriptorSet = undefined;
-    if (buffers.len > max_buffers) return error.TooManyBuffers;
     for (buffers, 0..) |b, i| {
         infos[i] = .{ .buffer = b.handle, .offset = 0, .range = vk.whole_size };
         writes[i] = .{
-            .dst_set = k.set,
+            .dst_set = k.sets[set],
             .dst_binding = @intCast(i),
             .descriptor_count = 1,
             .descriptor_type = .storage_buffer,
@@ -127,38 +141,12 @@ pub fn bind(k: *Kernel, c: *const Context, buffers: []const Buffer) Context.Erro
 
 const max_buffers = 8;
 
-/// Runs the kernel over `groups` workgroups and waits for it to finish. `push` is the push
-/// constants, as bytes.
+/// Runs the kernel once, on set 0, and waits for it to finish: a recording of one command.
 pub fn dispatch(k: *const Kernel, c: *const Context, push: []const u8, groups: [3]u32) Context.Error!void {
-    if (push.len != k.description.push_bytes) return error.WrongPushSize;
-    const cmd = &c.device.commands;
-    const dev = c.device.handle;
-
-    var buffer: vk.CommandBuffer = .null_handle;
-    _ = try vk.check(cmd.allocateCommandBuffers(dev, &.{
-        .command_pool = c.pool,
-        .level = .primary,
-        .command_buffer_count = 1,
-    }, @ptrCast(&buffer)));
-    defer cmd.freeCommandBuffers(dev, c.pool, 1, @ptrCast(&buffer));
-
-    _ = try vk.check(cmd.beginCommandBuffer(buffer, &.{ .flags = .{ .one_time_submit = true } }));
-    cmd.cmdBindPipeline(buffer, .compute, k.pipeline);
-    cmd.cmdBindDescriptorSets(buffer, .compute, k.layout, 0, 1, @ptrCast(&k.set), 0, null);
-    if (push.len > 0) cmd.cmdPushConstants(buffer, k.layout, .{ .compute = true }, 0, @intCast(push.len), push.ptr);
-    cmd.cmdDispatch(buffer, groups[0], groups[1], groups[2]);
-    // What the kernel wrote is for the host to read next.
-    const barrier: vk.MemoryBarrier = .{
-        .src_access_mask = .{ .shader_write = true },
-        .dst_access_mask = .{ .host_read = true },
+    var r = try Recording.begin(c);
+    r.dispatch(k, 0, push, groups) catch |e| {
+        r.deinit();
+        return e;
     };
-    cmd.cmdPipelineBarrier(buffer, .{ .compute_shader = true }, .{ .host = true }, .{}, 1, @ptrCast(&barrier), 0, null, 0, null);
-    _ = try vk.check(cmd.endCommandBuffer(buffer));
-
-    var fence: vk.Fence = .null_handle;
-    _ = try vk.check(cmd.createFence(dev, &.{}, null, &fence));
-    defer cmd.destroyFence(dev, fence, null);
-    const submit: vk.SubmitInfo = .{ .command_buffer_count = 1, .p_command_buffers = @ptrCast(&buffer) };
-    _ = try vk.check(cmd.queueSubmit(c.queue, 1, @ptrCast(&submit), fence));
-    _ = try vk.check(cmd.waitForFences(dev, 1, @ptrCast(&fence), .true, std.math.maxInt(u64)));
+    try r.submit();
 }

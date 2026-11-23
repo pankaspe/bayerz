@@ -12,8 +12,14 @@ pub const Device = loader.Device;
 pub const Error = loader.Error;
 /// A Vulkan device for compute.
 pub const Context = @import("Context.zig");
-/// A host-visible buffer.
+/// A buffer, on the host or on the device.
 pub const Buffer = @import("Buffer.zig");
+/// A picture on the device.
+pub const Image = @import("Image.zig");
+/// A list of commands: kernels and copies, run in order.
+pub const Recording = @import("Recording.zig");
+/// Device memory shared out of a few big blocks.
+pub const Memory = @import("Memory.zig");
 /// A compute pipeline made from SPIR-V.
 pub const Kernel = @import("Kernel.zig");
 pub const makeApiVersion = loader.makeApiVersion;
@@ -22,5 +28,7 @@ pub const api_version_1_2 = loader.api_version_1_2;
 test {
     _ = @import("tests/layout_test.zig");
     _ = @import("tests/loader_test.zig");
+    _ = @import("block_allocator.zig");
     _ = @import("tests/compute_test.zig");
+    _ = @import("tests/memory_test.zig");
 }

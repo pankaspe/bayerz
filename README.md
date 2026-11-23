@@ -21,7 +21,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.4.3` (the first kernel runs on the GPU; Phase 3 closed: RAW to PNG, TIFF or JPEG on the CPU). Next: GPU memory (Phase 4).**
+> **Status: pre-alpha. Latest release: `v0.4.4` (pictures live on the GPU; Phase 3 closed: RAW to PNG, TIFF or JPEG on the CPU). Next: the whole CPU chain as GPU kernels (Phase 4).**
 > Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; it has no edits and no
 > window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -108,20 +108,19 @@ $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.4.3
+## What's new in 0.4.4
 
-**The first kernel runs on the GPU.** Bayerz opens Vulkan by itself, picks the best device and runs
-the exposure kernel, compiled to SPIR-V by `zig build`: the result equals the CPU's bit for bit, and
-the Khronos validation layer reports nothing. That check also caught a real defect in the
-0.4.1 shaders (valid for the AMD driver, not for the specification), now fixed. Earlier versions:
-[changelog](CHANGELOG.md).
+**Pictures live on the GPU.** A 20 MP picture goes to the graphics card in 70 ms and comes back in
+81 ms, and in between several kernels can run one after the other without it leaving the card. The
+first kernel, exposure, takes 3 ms on the card for a 20 MP picture. Memory is managed in a few big
+blocks, not one allocation per buffer. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.4.3 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.4.4 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

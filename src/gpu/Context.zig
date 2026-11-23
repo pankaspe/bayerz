@@ -7,6 +7,9 @@ const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const vk = @import("vk.zig");
 const loading = @import("loader.zig");
+const Memory = @import("Memory.zig");
+const Buffer = @import("Buffer.zig");
+const Recording = @import("Recording.zig");
 
 const Context = @This();
 
@@ -19,6 +22,12 @@ pub const Error = loading.Error || Allocator.Error || error{
     TooManyBuffers,
     /// The push constants given are not the size the kernel was made with.
     WrongPushSize,
+    /// A kernel has no descriptor set of that number.
+    NoSuchSet,
+    /// Vulkan has no buffers of size 0.
+    EmptyBuffer,
+    /// A transfer reaches past the end of its buffer.
+    OutOfRange,
 };
 
 pub const Options = struct {
@@ -45,6 +54,15 @@ queue_family: u32,
 pool: vk.CommandPool,
 /// The validation layer is on.
 validation: bool,
+/// Where buffers get their memory.
+memory: Memory,
+/// Host memory that uploads go through, and cached memory that downloads come back through,
+/// each made when first needed.
+staging: ?Buffer,
+readback: ?Buffer,
+
+/// The size of the staging buffer: bigger transfers go through it in pieces.
+pub const staging_size: u64 = 32 << 20;
 
 /// What the debug messenger counts, from whatever thread the driver calls it.
 const DebugState = struct {
@@ -165,10 +183,16 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
         .queue_family = choice.family,
         .pool = pool,
         .validation = has_layer,
+        .memory = Memory.init(gpa),
+        .staging = null,
+        .readback = null,
     };
 }
 
 pub fn deinit(c: *Context) void {
+    if (c.staging) |*s| s.deinit(c);
+    if (c.readback) |*s| s.deinit(c);
+    c.memory.deinit(c);
     c.device.commands.destroyCommandPool(c.device.handle, c.pool, null);
     c.device.destroy();
     if (c.messenger != .null_handle) c.instance.commands.destroyDebugUtilsMessengerEXT.?(c.instance.handle, c.messenger, null);
@@ -198,15 +222,72 @@ pub fn waitIdle(c: *const Context) Error!void {
     _ = try vk.check(c.device.commands.deviceWaitIdle(c.device.handle));
 }
 
-/// The index of a memory type that `type_bits` allows and that has all of `required`.
-pub fn findMemoryType(c: *const Context, type_bits: u32, required: vk.MemoryPropertyFlags) Error!u32 {
+/// The index of a memory type that `type_bits` allows, that has all of `required` and none of
+/// `avoid`.
+pub fn findMemoryType(c: *const Context, type_bits: u32, required: vk.MemoryPropertyFlags, avoid: vk.MemoryPropertyFlags) Error!u32 {
     const want: u32 = @bitCast(required);
+    const unwanted: u32 = @bitCast(avoid);
     const props = &c.memory_properties;
     for (props.memory_types[0..props.memory_type_count], 0..) |t, i| {
         if (type_bits & (@as(u32, 1) << @intCast(i)) == 0) continue;
-        if (@as(u32, @bitCast(t.property_flags)) & want == want) return @intCast(i);
+        const have: u32 = @bitCast(t.property_flags);
+        if (have & want == want and have & unwanted == 0) return @intCast(i);
     }
     return error.NoMemoryType;
+}
+
+/// Starts a list of commands for the device.
+pub fn record(c: *const Context) Error!Recording {
+    return Recording.begin(c);
+}
+
+fn stagingBuffer(c: *Context) Error!*Buffer {
+    if (c.staging == null) c.staging = try Buffer.init(c, staging_size, .{ .transfer_src = true, .transfer_dst = true }, .host);
+    return &c.staging.?;
+}
+
+fn readbackBuffer(c: *Context) Error!*Buffer {
+    if (c.readback == null) c.readback = try Buffer.init(c, staging_size, .{ .transfer_dst = true }, .readback);
+    return &c.readback.?;
+}
+
+/// Writes `data` into `dst` at `offset`. A device buffer is filled by copies through the staging
+/// buffer; returns when the data is there.
+pub fn upload(c: *Context, dst: Buffer, offset: u64, data: []const u8) Error!void {
+    if (offset + data.len > dst.size) return error.OutOfRange;
+    if (dst.location != .device) {
+        @memcpy(dst.bytes[@intCast(offset)..][0..data.len], data);
+        return;
+    }
+    const stage = try c.stagingBuffer();
+    var done: usize = 0;
+    while (done < data.len) {
+        const n: usize = @intCast(@min(stage.size, data.len - done));
+        @memcpy(stage.bytes[0..n], data[done..][0..n]);
+        var r = try c.record();
+        r.copy(stage.*, 0, dst, offset + done, n);
+        try r.submit();
+        done += n;
+    }
+}
+
+/// Reads `out.len` bytes of `src` from `offset`, waiting for whatever the device was doing.
+pub fn download(c: *Context, src: Buffer, offset: u64, out: []u8) Error!void {
+    if (offset + out.len > src.size) return error.OutOfRange;
+    if (src.location != .device) {
+        @memcpy(out, src.bytes[@intCast(offset)..][0..out.len]);
+        return;
+    }
+    const stage = try c.readbackBuffer();
+    var done: usize = 0;
+    while (done < out.len) {
+        const n: usize = @intCast(@min(stage.size, out.len - done));
+        var r = try c.record();
+        r.copy(src, offset + done, stage.*, 0, n);
+        try r.submit();
+        @memcpy(out[done..][0..n], stage.bytes[0..n]);
+        done += n;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

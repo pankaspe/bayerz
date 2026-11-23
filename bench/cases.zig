@@ -9,10 +9,11 @@ const raw = @import("bz_raw");
 const kernels = @import("bz_kernels");
 const isolate = @import("bz_isolate");
 const codec = @import("bz_codec");
+const gpu = @import("bz_gpu");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -820,5 +821,108 @@ pub const DeflateDefault = struct {
         gpa.free(c.data);
         gpa.free(c.out);
         c.scratch.destroy(gpa);
+    }
+};
+
+/// A device for the GPU cases; a machine with none skips them (`error.Unsupported`).
+fn gpuContext(gpa: Allocator) !gpu.Context {
+    return gpu.Context.init(gpa, .{ .validation = false }) catch |e| switch (e) {
+        error.LoaderNotFound, error.NoDevice, error.IncompatibleDriver => error.Unsupported,
+        else => e,
+    };
+}
+
+const image_bytes = @as(usize, width) * height * @sizeOf(core.Pixel);
+
+/// A 20 MP picture, host memory to device memory through the staging buffer.
+pub const GpuUpload = struct {
+    pub const name = "gpu.upload_20mp";
+    context: gpu.Context,
+    image: gpu.Image,
+    host: []u8,
+
+    pub fn init(gpa: Allocator, io: std.Io) !GpuUpload {
+        _ = io;
+        var context = try gpuContext(gpa);
+        errdefer context.deinit();
+        var image = try gpu.Image.init(&context, width, height);
+        errdefer image.deinit(&context);
+        const host = try gpa.alloc(u8, image_bytes);
+        @memset(host, 1);
+        return .{ .context = context, .image = image, .host = host };
+    }
+
+    pub fn run(c: *GpuUpload) void {
+        c.context.upload(c.image.buffer, 0, c.host) catch unreachable;
+    }
+
+    pub fn deinit(c: *GpuUpload, gpa: Allocator) void {
+        gpa.free(c.host);
+        c.image.deinit(&c.context);
+        c.context.deinit();
+    }
+};
+
+/// A 20 MP picture, device memory to host memory.
+pub const GpuDownload = struct {
+    pub const name = "gpu.download_20mp";
+    context: gpu.Context,
+    image: gpu.Image,
+    host: []u8,
+
+    pub fn init(gpa: Allocator, io: std.Io) !GpuDownload {
+        _ = io;
+        var context = try gpuContext(gpa);
+        errdefer context.deinit();
+        var image = try gpu.Image.init(&context, width, height);
+        errdefer image.deinit(&context);
+        const host = try gpa.alloc(u8, image_bytes);
+        @memset(host, 1);
+        try context.upload(image.buffer, 0, host);
+        return .{ .context = context, .image = image, .host = host };
+    }
+
+    pub fn run(c: *GpuDownload) void {
+        c.context.download(c.image.buffer, 0, c.host) catch unreachable;
+        std.mem.doNotOptimizeAway(c.host.ptr);
+    }
+
+    pub fn deinit(c: *GpuDownload, gpa: Allocator) void {
+        gpa.free(c.host);
+        c.image.deinit(&c.context);
+        c.context.deinit();
+    }
+};
+
+/// The exposure kernel over a 20 MP picture that is already on the device: submit, run, wait.
+pub const GpuExposure = struct {
+    pub const name = "gpu.exposure_20mp";
+    context: gpu.Context,
+    image: gpu.Image,
+    kernel: gpu.Kernel,
+
+    pub fn init(gpa: Allocator, io: std.Io) !GpuExposure {
+        _ = io;
+        var context = try gpuContext(gpa);
+        errdefer context.deinit();
+        var image = try gpu.Image.init(&context, width, height);
+        errdefer image.deinit(&context);
+        var kernel = try gpu.Kernel.init(&context, kernels.spirv.exposure, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.exposure.Push) });
+        errdefer kernel.deinit(&context);
+        try kernel.bind(&context, 0, &.{image.buffer});
+        return .{ .context = context, .image = image, .kernel = kernel };
+    }
+
+    pub fn run(c: *GpuExposure) void {
+        const count: u32 = width * height;
+        const push: kernels.exposure.Push = .{ .factor = 1.0001, .count = count };
+        c.kernel.dispatch(&c.context, std.mem.asBytes(&push), .{ (count + 63) / 64, 1, 1 }) catch unreachable;
+    }
+
+    pub fn deinit(c: *GpuExposure, gpa: Allocator) void {
+        _ = gpa;
+        c.kernel.deinit(&c.context);
+        c.image.deinit(&c.context);
+        c.context.deinit();
     }
 };

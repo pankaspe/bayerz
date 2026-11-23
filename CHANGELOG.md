@@ -4,6 +4,37 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadmap.md`).
 
+## [0.4.4] - 2026-11-23
+
+GPU memory: pictures live on the device and stay there between kernels.
+
+### Added
+- `bz_gpu.Memory`: device memory in blocks of 128 MiB per memory type, cut by a best-fit
+  allocator that merges freed ranges (`block_allocator.zig`, tested against 4000 random
+  allocations for overlap, alignment and full recovery, and against a failing allocator);
+  requests over 32 MiB get a block of their own, returned when freed. Buffers bind to
+  offsets in a shared block, so 200 buffers cost one `vkAllocateMemory`.
+- `Buffer.init(c, size, usage, location)` with `host` (mapped, for writing), `readback`
+  (mapped, cached, for reading back) and `device` (the card's own memory, not host-visible
+  when the card has such memory). `Context.upload` and `download` move bytes to and from a
+  device buffer through a 32 MiB staging buffer, in as many pieces as needed.
+- `bz_gpu.Image`: a `core.Image`'s pixels in a device buffer, `upload` and `download`.
+- `bz_gpu.Recording` (`ctx.record()`): `dispatch`, `copy` and `fill` in order, a barrier after
+  each, one `submit` that waits. A kernel can have several descriptor sets
+  (`Description.sets`, `bind(c, set, buffers)`), so one kernel runs twice on different
+  buffers in one recording. `Kernel.dispatch` is a recording of one command.
+- Bench cases `gpu.upload_20mp`, `gpu.download_20mp`, `gpu.exposure_20mp` (skipped, as
+  "unsupported", on a machine with no GPU); the baseline holds them.
+- Tests (with the validation layer: 0 errors, 0 warnings): memory sharing and release;
+  upload and download of 2 × staging + 12 345 random bytes, whole and a piece from the
+  middle; a 211 × 97 picture through the exposure kernel equal bit for bit to the CPU
+  `exposure.apply`, then three runs in one recording; fill and copy between device buffers.
+
+### Fixed
+- Reading memory back from the staging buffer took 1 040 ms for a 20 MP picture: host-visible
+  coherent memory is uncached on this card. Downloads now come through a cached `readback`
+  buffer: 81 ms.
+
 ## [0.4.3] - 2026-11-23
 
 The first kernel runs on the GPU: headless compute through our own bindings. The exposure kernel,

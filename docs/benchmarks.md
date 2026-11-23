@@ -207,6 +207,27 @@ ones, the decode itself finds its pages ready).
 The helper-thread case of 0.2.1/0.2.2 (189.8 ms with these changes) understated the gain: a
 thread shares the address space, so the two sides contend on its memory map locks.
 
+#### GPU transfers and the first kernel (0.4.4)
+
+`zig build bench`, `gpu.*` cases, RX 6650 XT (RADV), PCIe, a 20 MP picture of RGBA `f32`
+(5184 × 3888 × 16 = 322.5 MB). Validation layer off.
+
+| Case | 0.4.4 | |
+|---|---|---|
+| `gpu.upload_20mp` (host to device, through staging) | **70.3 ms** | 4.6 GB/s |
+| `gpu.download_20mp` (device to host, through the cached readback buffer) | **80.7 ms** | 4.0 GB/s |
+| `gpu.download_20mp`, first try (uncached staging) | 1 039.8 ms | 0.3 GB/s |
+| `gpu.exposure_20mp` (kernel on a picture already on the device, submit to fence) | **3.02 ms** | |
+| for scale: `kernel.scale_rgba_f32_20mp` (CPU, one thread / all 16) | 22.2 ms / 27.3 ms | not the same kernel: both multiply every pixel |
+
+A picture is worth sending when the chain does more than a multiplication: a transfer costs
+what 23 such GPU runs do. The measures of the whole pipeline come with 0.4.6.
+The 0.4.4 changes touch no CPU kernel, yet `kernel.matrix_log_20mp_mt` read 68.7 ms against
+61.8 ms on the 0.4.3 commit measured the same day (and 64.7 ms in the baseline): the
+single-thread case is the same on both (473 vs 475 ms), and `raw.tiff_walk_10k` went the
+other way on the older commit (+6.3 %). It is code layout, as at 0.3.0: the baseline was
+saved with these numbers.
+
 #### Runtime safety in release builds (0.2.2)
 
 From 0.2.2 the code that reads untrusted bytes (`bz_raw`, `bz_isolate`) keeps its bounds and

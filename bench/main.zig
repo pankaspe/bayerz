@@ -65,17 +65,23 @@ pub fn main(init: std.process.Init) !u8 {
     var regressions: u32 = 0;
     try out.print("{s:<32} {s:>12} {s:>12} {s:>8}\n", .{ "case", "median", "baseline", "delta" });
     inline for (cases.all, &results) |Case, *result| {
-        result.* = .{ .name = Case.name, .median_ns = try measure(Case, io, gpa) };
-        try out.print("{s:<32} {d:>9.3} ms", .{ Case.name, ms(result.median_ns) });
-        if (findResult(baseline, Case.name)) |base| {
-            const delta = (@as(f64, @floatFromInt(result.median_ns)) / @as(f64, @floatFromInt(base)) - 1.0) * 100.0;
-            const regressed = delta > tolerance;
-            if (regressed) regressions += 1;
-            var delta_buf: [32]u8 = undefined;
-            const delta_text = try std.fmt.bufPrint(&delta_buf, "{s}{d:.1}%", .{ if (delta >= 0) "+" else "-", @abs(delta) });
-            try out.print(" {d:>9.3} ms {s:>8}{s}\n", .{ ms(base), delta_text, if (regressed) "  REGRESSION" else "" });
+        // A case that cannot run on this machine (a GPU case with no GPU) reads 0 and is left out.
+        const median = measure(Case, io, gpa) catch |e| if (e == error.Unsupported) 0 else return e;
+        result.* = .{ .name = Case.name, .median_ns = median };
+        if (median == 0) {
+            try out.print("{s:<32} {s:>12}\n", .{ Case.name, "unsupported" });
         } else {
-            try out.writeAll("            —        —\n");
+            try out.print("{s:<32} {d:>9.3} ms", .{ Case.name, ms(result.median_ns) });
+            if (findResult(baseline, Case.name)) |base| {
+                const delta = (@as(f64, @floatFromInt(result.median_ns)) / @as(f64, @floatFromInt(base)) - 1.0) * 100.0;
+                const regressed = delta > tolerance;
+                if (regressed) regressions += 1;
+                var delta_buf: [32]u8 = undefined;
+                const delta_text = try std.fmt.bufPrint(&delta_buf, "{s}{d:.1}%", .{ if (delta >= 0) "+" else "-", @abs(delta) });
+                try out.print(" {d:>9.3} ms {s:>8}{s}\n", .{ ms(base), delta_text, if (regressed) "  REGRESSION" else "" });
+            } else {
+                try out.writeAll("            —        —\n");
+            }
         }
     }
 
@@ -132,7 +138,7 @@ fn loadBaseline(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, di
 fn findResult(baseline: ?Baseline, name: []const u8) ?u64 {
     const b = baseline orelse return null;
     for (b.results) |r| {
-        if (std.mem.eql(u8, r.name, name)) return r.median_ns;
+        if (r.median_ns != 0 and std.mem.eql(u8, r.name, name)) return r.median_ns;
     }
     return null;
 }
