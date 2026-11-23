@@ -44,22 +44,22 @@ for **Zig**.
 
 ## Performance
 
-Measured on a Ryzen 7 5700G with 16 threads, CPU only, release build; method and every number in
-[`docs/benchmarks.md`](docs/benchmarks.md). For someone who edits photos: opening and
-exporting is where a RAW developer makes you wait, and the same input always gives the same output,
-byte for byte, on any number of cores.
+Measured on a Ryzen 7 5700G (16 threads) and a Radeon RX 6650 XT (Vulkan), release build; method and
+every number in [`docs/benchmarks.md`](docs/benchmarks.md). For someone who edits photos: opening and
+exporting is where a RAW developer makes you wait, and on the CPU the same input always gives the same
+output, byte for byte, on any number of cores (the GPU's pictures agree to within a step of 8 bits).
 
 <p align="center">
-  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render-light.svg#gh-light-mode-only" width="720">
-  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render-dark.svg#gh-dark-mode-only" width="720">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render-light.svg#gh-light-mode-only" width="49%">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render-dark.svg#gh-dark-mode-only" width="49%">
+  <img alt="The GPU backend on a 20 MP picture: the chain 111 ms against 481 ms on the CPU; upload 70 ms, download 81 ms, one kernel 3 ms" src="assets/chart-gpu-light.svg#gh-light-mode-only" width="49%">
+  <img alt="The GPU backend on a 20 MP picture: the chain 111 ms against 481 ms on the CPU; upload 70 ms, download 81 ms, one kernel 3 ms" src="assets/chart-gpu-dark.svg#gh-dark-mode-only" width="49%">
 </p>
 <p align="center">
-  <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode-light.svg#gh-light-mode-only" width="720">
-  <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode-dark.svg#gh-dark-mode-only" width="720">
-</p>
-<p align="center">
-  <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export-light.svg#gh-light-mode-only" width="720">
-  <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export-dark.svg#gh-dark-mode-only" width="720">
+  <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode-light.svg#gh-light-mode-only" width="49%">
+  <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode-dark.svg#gh-dark-mode-only" width="49%">
+  <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export-light.svg#gh-light-mode-only" width="49%">
+  <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export-dark.svg#gh-dark-mode-only" width="49%">
 </p>
 
 Slider-to-screen latency and batch export come with the GPU backend; they will be compared, same

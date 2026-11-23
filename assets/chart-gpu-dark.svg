@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="390" viewBox="0 0 620 390" role="img" aria-label="The GPU backend, 20 MP" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>The GPU backend, 20 MP</title>
+<text x="20" y="38" font-size="20" font-weight="700" fill="#f0f6fc">The GPU backend, 20 MP</text>
+<text x="20" y="66" font-size="13" fill="#9198a1">Synthetic 20 MP picture, 16-bit raw in, 8-bit RGB out. Shorter is faster.</text>
+<text x="20" y="96" font-size="14" font-weight="600" fill="#f0f6fc">The developing chain, five kernels and the output</text>
+<text x="20" y="124" font-size="14" fill="#f0f6fc">Bayerz, GPU</text>
+<rect x="236" y="108" width="290" height="22" rx="4" fill="#21262d"/>
+<rect x="236" y="108" width="66.9" height="22" rx="4" fill="#F7A41D"/>
+<text x="538" y="124" font-size="14" font-weight="700" fill="#f0f6fc">111 ms</text>
+<text x="20" y="158" font-size="14" fill="#f0f6fc">Bayerz, CPU, 16 threads</text>
+<rect x="236" y="142" width="290" height="22" rx="4" fill="#21262d"/>
+<rect x="236" y="142" width="290.0" height="22" rx="4" fill="#F7A41D"/>
+<text x="538" y="158" font-size="14" font-weight="700" fill="#f0f6fc">481 ms</text>
+<text x="20" y="198" font-size="14" font-weight="600" fill="#f0f6fc">Moving a 322 MB picture, and one kernel on it</text>
+<text x="20" y="226" font-size="14" fill="#f0f6fc">exposure kernel, on the card</text>
+<rect x="236" y="210" width="290" height="22" rx="4" fill="#21262d"/>
+<rect x="236" y="210" width="10.7" height="22" rx="4" fill="#F7A41D"/>
+<text x="538" y="226" font-size="14" font-weight="700" fill="#f0f6fc">3.0 ms</text>
+<text x="20" y="260" font-size="14" fill="#f0f6fc">upload to the card</text>
+<rect x="236" y="244" width="290" height="22" rx="4" fill="#21262d"/>
+<rect x="236" y="244" width="250.6" height="22" rx="4" fill="#6e7681"/>
+<text x="538" y="260" font-size="14" font-weight="400" fill="#f0f6fc">70 ms</text>
+<text x="20" y="294" font-size="14" fill="#f0f6fc">download from the card</text>
+<rect x="236" y="278" width="290" height="22" rx="4" fill="#21262d"/>
+<rect x="236" y="278" width="290.0" height="22" rx="4" fill="#6e7681"/>
+<text x="538" y="294" font-size="14" font-weight="400" fill="#f0f6fc">81 ms</text>
+<text x="20" y="334" font-size="12" fill="#9198a1">The GPU time includes 40 MB of raw samples up and 60 MB of samples</text>
+<text x="20" y="352" font-size="12" fill="#9198a1">back. Transfers cost far more than a kernel: the picture stays on</text>
+<text x="20" y="370" font-size="12" fill="#9198a1">the card between stages. RX 6650 XT, Vulkan.</text>
+</svg>
