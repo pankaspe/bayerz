@@ -1,0 +1,129 @@
+# Instructions for the Claude Code session on the Gentoo laptop (Intel i3, 8th generation)
+
+You are a second Claude Code session, running on the author's laptop: Intel Core i3 (8th
+generation, 4 cores), integrated Intel GPU (Mesa ANV), Gentoo, Zig 0.17.1 already installed. Your
+job is to **run Bayerz's tests and benchmarks on this machine and write down exactly what
+happened**, so that the author can hand the result to the Claude session that develops Bayerz on
+the main machine (an AMD Ryzen 7 5700G with a Radeon RX 6650 XT, Void Linux). That session cannot
+see this laptop: your report is the only way it learns anything about it.
+
+## What Bayerz is, in five lines
+
+A RAW photo developer in pure Zig (no libraries). `bayerz render FILE -o OUT` develops a RAW
+file to PNG, TIFF or JPEG. It has a CPU path (the reference) and a GPU path (Vulkan compute,
+kernels written in Zig and compiled to SPIR-V by `zig build`). `--backend auto|gpu|cpu` chooses;
+`auto` uses the GPU if a suitable one exists and the CPU otherwise. The GPU path was written and
+tested on **one** machine, AMD RADV; this laptop is the first test on another vendor.
+
+## Rules
+
+- **Do not change any file of the repository** (no source, no docs, no build files). Do not fix
+  anything you find: report it. The only files you create are inside `test_gentoo_intel_i3/`
+  (and scratch files under `/tmp`). Do not commit or push unless the author asks you to.
+- Zig must be exactly **0.17.1** (`zig version`). Nothing else needs to be built or installed to
+  run the CPU path. Never use `pkill -f` (it kills your own shell); stop a background job by PID.
+- Benchmarks need a quiet machine: ask the author to stop video, streaming and heavy jobs before
+  the benchmark step, and run it in the background (it takes a few minutes).
+- Do **not** run `zig build corpus`, fuzzing (`--fuzz`), or anything that needs the author's
+  photo archive.
+- Keep raw command output in the report (trimmed only when it is very long: then keep the first
+  and last 40 lines and say you trimmed). Never summarise a failure without quoting it.
+
+## Steps
+
+Work from the repository root. Record every command you run and its exit code.
+
+### 0. The machine
+
+Collect: `git rev-parse HEAD` and `git describe --tags`; `zig version`; `uname -a`;
+`lscpu | head -20`; `free -h`; the Mesa version (`vulkaninfo --summary` if installed, else
+`pacman`-style equivalents: `equery list mesa vulkan-loader`); `ls /usr/share/vulkan/icd.d
+/etc/vulkan/icd.d 2>&1`; `echo $VK_ICD_FILENAMES $VK_LAYER_PATH`.
+
+If `vulkaninfo` is missing, say so (package `dev-util/vulkan-tools`) and carry on.
+
+### 1. The Vulkan facts the code depends on
+
+If `vulkaninfo` exists, save its full output to `test_gentoo_intel_i3/vulkaninfo.txt` and quote
+these lines in the report (they decide whether Bayerz accepts the device):
+
+```sh
+vulkaninfo 2>&1 | grep -iE "deviceName|apiVersion|driverName|driverInfo|deviceType|maxComputeWorkGroupCount|maxStorageBufferRange|maxMemoryAllocationSize|shaderInt64|bufferDeviceAddress |storageBuffer16BitAccess|maxComputeWorkGroupInvocations|memoryTypes|heapSize|DEVICE_LOCAL|HOST_VISIBLE"
+```
+
+### 2. Build and the tests
+
+```sh
+zig build 2>&1 | tail -20
+zig build test --summary all 2>&1 | tail -60
+zig build test -Doptimize=safe --summary all 2>&1 | tail -60
+zig build golden 2>&1 | tail -20
+zig build fmt-check 2>&1 | tail
+```
+
+Quote the build summary and any failure in full (the test name and its first 40 lines of output).
+`zig build memcheck` needs valgrind: run it only if valgrind is installed, and say that the
+GPU driver itself is known to be noisy under valgrind (the step renders on the CPU).
+
+### 3. Were the GPU tests run, or skipped?
+
+`zig build test` prints nothing about skipped tests. Run the GPU test binary yourself:
+
+```sh
+bin=$(grep -la "the whole chain to samples" .zig-cache/o/*/test | head -1)
+echo "$bin"; "$bin" 2>&1 | tail -50
+```
+
+The last lines say `N passed; M skipped; K failed`. **Skipped means "no usable GPU was found"**,
+which is itself the most important result on this machine: report it, with the reason from step 4.
+
+### 4. What the CLI says about the GPU
+
+You need one RAW file (an ORF or DNG). The author may have copied one for you (ask, and write down
+its name); if there is none, skip this step and say so.
+
+```sh
+zig build -Doptimize=fast 2>&1 | tail -5
+B=./zig-out/bin/bayerz
+$B render FILE -o /tmp/gpu.png --backend gpu --json; echo "exit $?"
+$B render FILE -o /tmp/auto.png --json;               echo "exit $?"
+$B render FILE -o /tmp/cpu.png --backend cpu --json;  echo "exit $?"
+$B render FILE -o /tmp/gpu.png --backend gpu --device 0 --json; echo "exit $?"
+```
+
+The JSON says `backend`, `device` and, when `auto` went to the CPU, `fallback` (the name of the
+error). **Expected on an Intel integrated GPU**: the GPU is refused, because Bayerz requires 2^20
+workgroups in one dimension and Mesa ANV reports 65 535. The error would then be `NoDevice`.
+That is a known, planned fix; do not try to fix it, just confirm it with the numbers from step 1.
+
+If the GPU *was* used, compare the two pictures (if ImageMagick is installed):
+`magick compare -metric AE -fuzz 0.5% /tmp/cpu.png /tmp/gpu.png null:` (0 means no pixel differs by
+more than 0.5 %), and note the file sizes.
+
+### 5. Timing (quiet machine, after asking the author)
+
+```sh
+which hyperfine && hyperfine -N --warmup 3 --runs 10 \
+  "$B render FILE -o /tmp/h.jpg --backend cpu" \
+  "$B render FILE -o /tmp/h.jpg --backend gpu"      # the second one only if step 4 used the GPU
+```
+
+Then the micro-benchmarks, in the background:
+
+```sh
+zig build bench -- --save > /tmp/bench.txt 2>&1     # a few minutes; wait for it to end
+```
+
+This writes `bench/baselines/<hostname>.zon` (a per-machine baseline). Copy that file and
+`/tmp/bench.txt` into `test_gentoo_intel_i3/`, and leave the repository otherwise untouched. The
+`gpu.*` cases print "unsupported" when there is no usable GPU; that is not an error.
+
+## The report
+
+Write it to `test_gentoo_intel_i3/report-YYYY-MM-DD.md` (today's date), with these sections, in
+this order: **Summary** (five lines: did it build, did the tests pass, was the GPU used, the
+main finding, what you could not do); **Machine** (step 0); **Vulkan facts** (step 1); **Build and
+tests** (step 2 and 3, with the exact pass/skip/fail counts); **CLI and the GPU** (step 4);
+**Timing** (step 5: the hyperfine lines and the benchmark table); **Anything odd** (a failure, a
+warning, a surprising number, something that behaved differently from what this file says).
+Finish by telling the author the file's path. Do not commit it.
