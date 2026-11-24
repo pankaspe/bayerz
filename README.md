@@ -20,7 +20,7 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.5.2` (sidecars: the edit kept next to the photo as plain text, with its history). Next: variants, CLI editing, then masks (0.6.0).**
+> **Status: pre-alpha. Latest release: `v0.5.3` (named variants of an edit in its sidecar: `bayerz variant`). Next: CLI editing, then masks (0.6.0).**
 > Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; its only edit so far is
 > exposure, and it has no window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
@@ -75,8 +75,8 @@ case where Bayerz is slower.
   ([`THIRD_PARTY.md`](THIRD_PARTY.md)).
 - 🔜 **The modules photographers use** (`0.8.0`): highlight reconstruction, colour calibration,
   colour equalizer, local contrast, denoise, sharpening, crop, parametric and drawn masks.
-- ✅ **Edits as plain text**: one readable, diffable sidecar per photo, with its history.
-  🔜 Named variants you can compare (`0.6.0`). 🔜 **Batch export tuned to your machine** (`0.6.0`).
+- ✅ **Edits as plain text**: one readable, diffable sidecar per photo, with its history and
+  named variants. 🔜 Comparing them (`0.6.0`). 🔜 **Batch export tuned to your machine** (`0.6.0`).
 
 ## Security by design
 
@@ -112,19 +112,19 @@ sidecar next to the file is used when present (`--edit SIDECAR`, `--no-sidecar`)
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.5.2
+## What's new in 0.5.3
 
-**Sidecars.** The edit of a photo lives next to it (`IMG.ORF.bz`), as plain text you can read,
-diff and keep in git: every change with its time, so nothing is lost, even edits made by hand.
-`bayerz render` uses it on its own; a broken sidecar is refused with its line and column.
-Earlier versions: [changelog](CHANGELOG.md).
+**Variants.** One photo, several edits: `bayerz variant IMG.ORF create punchy` copies the current
+edit (with its history) into a new named variant in the sidecar; `switch` and `delete` do what
+they say, and `render --variant natural` develops any of them. The sidecar (0.5.2) is plain text
+next to the photo, with every change and its time. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.5.2 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.5.3 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

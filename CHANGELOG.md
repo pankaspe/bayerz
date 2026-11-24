@@ -6,6 +6,28 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-11-24
+
+Variants: several named edits of one picture in its sidecar.
+
+### Added
+- Sidecar schema 2: `.current` and `.variants`, each variant named (`"natural"`, `"punchy"`)
+  with its own edit, base and history. Schema 1 files still read, as the one variant `default`,
+  and are written back as schema 2. `Sidecar.create` (a copy of another variant, history
+  included: a snapshot of it, made current), `select`, `delete` (never the last); at most 32
+  variants; names as instance names. `Sidecar.serialize` refuses a sidecar over 16 MiB, so
+  nothing is written that could not be read back.
+- `bayerz variant FILE [list | create NAME [--from VARIANT] | switch NAME | delete NAME]`: the
+  first command that writes a sidecar, created when needed and replaced only once complete
+  (atomic). The picture must exist; a sidecar that cannot be read is reported and left as it is.
+  `--json` for all of it.
+- `bayerz render --variant NAME`: develops that variant instead of the current one. The output
+  line and the JSON name the variant used.
+
+### Changed
+- `bz_edit`: what was `Sidecar` (an edit and its history) is now `Variant`; the sidecar's
+  reading and writing moved to `src/cli/sidecar.zig` for the commands that share them.
+
 ## [0.5.2] - 2026-11-24
 
 Sidecars: the edit of a picture kept next to it, as plain text.

@@ -4,6 +4,7 @@
 const std = @import("std");
 
 pub const Sidecar = @import("Sidecar.zig");
+pub const Variant = Sidecar.Variant;
 /// The part of ZON sidecars are written in.
 pub const zon = @import("zon.zig");
 
