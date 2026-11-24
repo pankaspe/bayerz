@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="264" viewBox="0 0 620 264" role="img" aria-label="A 20 MP RAW, developed to a JPEG" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>A 20 MP RAW, developed to a JPEG</title>
+<style>.text{fill:#1f2328}.muted{fill:#656d76}.other{fill:#9aa4af}.track{fill:#eaeef2}@media (prefers-color-scheme: dark){.text{fill:#f0f6fc}.muted{fill:#9198a1}.other{fill:#6e7681}.track{fill:#21262d}}</style>
+<text x="20" y="38" font-size="20" font-weight="700" class="text">A 20 MP RAW, developed to a JPEG</text>
+<text x="20" y="66" font-size="13" class="muted">Whole process, cold start, same OM-1 file. Shorter is faster.</text>
+<text x="20" y="100" font-size="14" class="text">Bayerz 0.4.6, GPU</text>
+<rect x="236" y="84" width="290" height="22" rx="4" class="track"/>
+<rect x="236" y="84" width="35.5" height="22" rx="4" fill="#F7A41D"/>
+<text x="538" y="100" font-size="14" font-weight="700" class="text">0.44 s</text>
+<text x="20" y="134" font-size="14" class="text">Bayerz 0.4.6, CPU only</text>
+<rect x="236" y="118" width="290" height="22" rx="4" class="track"/>
+<rect x="236" y="118" width="66.2" height="22" rx="4" fill="#F7A41D"/>
+<text x="538" y="134" font-size="14" font-weight="700" class="text">0.82 s</text>
+<text x="20" y="168" font-size="14" class="text">darktable-cli 5.6 (defaults)</text>
+<rect x="236" y="152" width="290" height="22" rx="4" class="track"/>
+<rect x="236" y="152" width="290.0" height="22" rx="4" class="other"/>
+<text x="538" y="168" font-size="14" font-weight="400" class="text">3.6 s</text>
+<text x="20" y="208" font-size="12" class="muted">Not the same pipeline: darktable has more modules and its own</text>
+<text x="20" y="226" font-size="12" class="muted">look, and writes the whole sensor area. Bayerz: RX 6650 XT (Vulkan)</text>
+<text x="20" y="244" font-size="12" class="muted">or Ryzen 7 5700G, 16 threads.</text>
+</svg>
