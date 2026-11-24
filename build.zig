@@ -15,6 +15,7 @@ const EngineModules = struct {
     gpu: *std.Build.Module,
     pipe: *std.Build.Module,
     modules: *std.Build.Module,
+    edit: *std.Build.Module,
     cli: *std.Build.Module,
 };
 
@@ -157,6 +158,17 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_pipe", .module = pipe },
         },
     });
+    // Sidecars: edits read back from files anyone may have written.
+    const edit = b.createModule(.{
+        .root_source_file = b.path("src/edit/root.zig"),
+        .target = target,
+        .optimize = untrusted_optimize,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_pipe", .module = pipe },
+            .{ .name = "bz_modules", .module = modules },
+        },
+    });
     const cli = b.createModule(.{
         .root_source_file = b.path("src/cli/root.zig"),
         .target = target,
@@ -173,9 +185,10 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_gpu", .module = gpu },
             .{ .name = "bz_pipe", .module = pipe },
             .{ .name = "bz_modules", .module = modules },
+            .{ .name = "bz_edit", .module = edit },
         },
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .cli = cli };
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .cli = cli };
 }
 
 pub fn build(b: *std.Build) void {
@@ -225,7 +238,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, cli, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, cli, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }

@@ -1,0 +1,16 @@
+//! bz_edit: edits kept next to their pictures. A sidecar (`IMG.ORF.bz`) holds the edit of one
+//! picture, its history and the version of the format, in ZON.
+
+const std = @import("std");
+
+pub const Sidecar = @import("Sidecar.zig");
+/// The part of ZON sidecars are written in.
+pub const zon = @import("zon.zig");
+
+/// The extension added to a picture's name for its sidecar.
+pub const extension = ".bz";
+
+test {
+    std.testing.refAllDecls(@This());
+    _ = @import("tests/sidecar_test.zig");
+}

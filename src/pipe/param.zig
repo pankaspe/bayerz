@@ -121,7 +121,7 @@ fn parseValue(comptime F: type, comptime m: anytype, text: []const u8, diag: ?*D
 
 /// A plain decimal number (an optional sign, digits, a point, an exponent); `nan`, `inf`, hex
 /// and `_` separators are refused, so the text means the same to people and to programs.
-fn parseNumber(text: []const u8) ?f32 {
+pub fn parseNumber(text: []const u8) ?f32 {
     if (text.len == 0 or text.len > 32) return null;
     for (text) |c| switch (c) {
         '0'...'9', '.', '+', '-', 'e', 'E' => {},

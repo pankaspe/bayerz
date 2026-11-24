@@ -20,9 +20,9 @@
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.5.1` (the module interface: edits as lists of module instances, `render --set`). Next: sidecars, then masks (0.6.0).**
-> Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; it has no edits and no
-> window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
+> **Status: pre-alpha. Latest release: `v0.5.2` (sidecars: the edit kept next to the photo as plain text, with its history). Next: variants, CLI editing, then masks (0.6.0).**
+> Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; its only edit so far is
+> exposure, and it has no window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
 
 ## Why Bayerz
 
@@ -75,8 +75,8 @@ case where Bayerz is slower.
   ([`THIRD_PARTY.md`](THIRD_PARTY.md)).
 - 🔜 **The modules photographers use** (`0.8.0`): highlight reconstruction, colour calibration,
   colour equalizer, local contrast, denoise, sharpening, crop, parametric and drawn masks.
-- 🔜 **Edits as plain text** (`0.6.0`): one readable, diffable sidecar per photo, with named
-  variants you can compare. 🔜 **Batch export tuned to your machine** (`0.6.0`).
+- ✅ **Edits as plain text**: one readable, diffable sidecar per photo, with its history.
+  🔜 Named variants you can compare (`0.6.0`). 🔜 **Batch export tuned to your machine** (`0.6.0`).
 
 ## Security by design
 
@@ -103,27 +103,28 @@ $ bayerz render _8310007.ORF -o photo.jpg       # develop: white balance, demosa
 photo.jpg: jpeg, 5184 × 3888, 8-bit, 1796931 bytes (gpu: AMD Radeon RX 6650 XT (RADV NAVI23))
 $ bayerz render _8310007.ORF -o photo.jpg --backend cpu   # gpu | cpu | auto (the default)
 $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
+$ bayerz render _8310007.ORF -o photo.jpg --set exposure:sky.ev=-0.5   # over _8310007.ORF.bz, if present
 ```
 
 `render` develops on the GPU when there is a suitable one (Vulkan) and on the CPU otherwise, or when
-the GPU fails; the two pictures are the same to within a step of 8 bits, not the same bytes. No edits
-and no lens correction yet; a file
+the GPU fails; the two pictures are the same to within a step of 8 bits, not the same bytes. The
+sidecar next to the file is used when present (`--edit SIDECAR`, `--no-sidecar`). No lens correction yet; a file
 with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
 `compare`, `preview` and an MCP server (`0.6.0`).
 
-## What's new in 0.5.1
+## What's new in 0.5.2
 
-**Edits as data begin.** Every module declares its parameters once, and parsing, checking and
-hashing follow from that. An edit is a list of module instances: one module can appear several
-times, each instance with its own name (`--set exposure:sky.ev=-0.5`), ready for the masks that
-will give each one its own part of the picture. Earlier versions: [changelog](CHANGELOG.md).
+**Sidecars.** The edit of a photo lives next to it (`IMG.ORF.bz`), as plain text you can read,
+diff and keep in git: every change with its time, so nothing is lost, even edits made by hand.
+`bayerz render` uses it on its own; a broken sidecar is refused with its line and column.
+Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.5.1 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.5.2 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

@@ -8,6 +8,7 @@ const kernels = @import("bz_kernels");
 const codec = @import("bz_codec");
 const gpu = @import("bz_gpu");
 const modules = @import("bz_modules");
+const edit_mod = @import("bz_edit");
 const reading = @import("../reading.zig");
 const cli = @import("../root.zig");
 
@@ -15,7 +16,7 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "render",
     .summary = "develop a RAW file to a PNG, TIFF or JPEG",
-    .usage = "FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--ev STOPS] [--set KEY=VALUE]... [--backend auto|gpu|cpu] [--device N]",
+    .usage = "FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--backend auto|gpu|cpu] [--device N]",
     .description = "Develops the picture the camera meant (its crop) with the default look: " ++
         "white balance as shot, demosaic, camera colour to linear Rec.2020, AgX tone mapping " ++
         "to sRGB. The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless " ++
@@ -24,7 +25,9 @@ pub const command: cli.commands.Command = .{
         "parameter, MODULE.PARAM=VALUE or, for one more instance of a module that can repeat, " ++
         "MODULE:NAME.PARAM=VALUE (exposure:sky.ev=-0.5); instances of a module apply in the " ++
         "order they are named. --ev STOPS is --set exposure.ev=STOPS: the exposure changed " ++
-        "by that many stops (-10 to 10) before tone mapping. The result is marked sRGB where the " ++
+        "by that many stops (-10 to 10) before tone mapping. The edit kept next to FILE " ++
+        "(FILE.bz, its sidecar) is used when there is one; --edit SIDECAR uses another, " ++
+        "--no-sidecar none; --set and --ev change it for this render only. The result is marked sRGB where the " ++
         "format has a way to say so (PNG). --backend says where the picture is developed: the " ++
         "GPU (Vulkan), the CPU, or auto (the default: the GPU if there is a suitable one, " ++
         "else the CPU, and the CPU when the GPU fails). The two give the same picture to within " ++
@@ -38,6 +41,9 @@ pub const command: cli.commands.Command = .{
 const Format = enum { png, tiff, jpeg };
 
 const Backend = enum { auto, gpu, cpu };
+
+/// A change from the command line: `--set KEY=VALUE` (`arg` is the whole of it) or `--ev`.
+const Change = struct { key: []const u8, value: []const u8, arg: ?[]const u8 };
 
 fn formatOfExtension(path: []const u8) ?Format {
     const ext = std.fs.path.extension(path);
@@ -55,6 +61,11 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var quality: u8 = 90;
     var edit: modules.Edit = .{};
     defer edit.deinit(ctx.gpa);
+    // --set and --ev, applied over the sidecar once it is read.
+    var sets: std.ArrayList(Change) = .empty;
+    defer sets.deinit(ctx.gpa);
+    var sidecar_path: ?[]const u8 = null;
+    var no_sidecar = false;
     var backend: Backend = .auto;
     var device: ?usize = null;
     var k: usize = 0;
@@ -62,7 +73,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         const arg = ctx.args[k];
         if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--format") or std.mem.eql(u8, arg, "--depth") or
             std.mem.eql(u8, arg, "--quality") or std.mem.eql(u8, arg, "--ev") or std.mem.eql(u8, arg, "--set") or
-            std.mem.eql(u8, arg, "--backend") or std.mem.eql(u8, arg, "--device"))
+            std.mem.eql(u8, arg, "--backend") or std.mem.eql(u8, arg, "--device") or std.mem.eql(u8, arg, "--edit"))
         {
             k += 1;
             if (k == ctx.args.len) return ctx.fail(.usage, "render: {s} needs a value", .{arg});
@@ -83,20 +94,19 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             } else if (std.mem.eql(u8, arg, "--device")) {
                 device = std.fmt.parseInt(usize, value, 10) catch
                     return ctx.fail(.usage, "render: --device is a number (0 is the first), not '{s}'", .{value});
-            } else if (std.mem.eql(u8, arg, "--set")) {
-                const eq = std.mem.indexOfScalar(u8, value, '=') orelse
-                    return ctx.fail(.usage, "render: --set takes KEY=VALUE, not '{f}'", .{cli.text(value)});
-                var why: core.Diagnostic = .{ .reason = "invalid" };
-                edit.set(ctx.gpa, value[0..eq], value[eq + 1 ..], &why) catch |err| switch (err) {
-                    error.OutOfMemory => return error.OutOfMemory,
-                    else => return ctx.fail(.usage, "render: --set {f}: {s}", .{ cli.text(value), why.reason }),
-                };
+            } else if (std.mem.eql(u8, arg, "--edit")) {
+                sidecar_path = value;
             } else {
-                edit.set(ctx.gpa, "exposure.ev", value, null) catch |err| switch (err) {
-                    error.OutOfMemory => return error.OutOfMemory,
-                    else => return ctx.fail(.usage, "render: --ev is -10 to 10 stops, not '{f}'", .{cli.text(value)}),
-                };
+                if (std.mem.eql(u8, arg, "--ev")) {
+                    try sets.append(ctx.gpa, .{ .key = "exposure.ev", .value = value, .arg = null });
+                } else {
+                    const eq = std.mem.indexOfScalar(u8, value, '=') orelse
+                        return ctx.fail(.usage, "render: --set takes KEY=VALUE, not '{f}'", .{cli.text(value)});
+                    try sets.append(ctx.gpa, .{ .key = value[0..eq], .value = value[eq + 1 ..], .arg = value });
+                }
             }
+        } else if (std.mem.eql(u8, arg, "--no-sidecar")) {
+            no_sidecar = true;
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
             return ctx.fail(.usage, "render: unknown option '{s}'", .{arg});
         } else if (path == null) {
@@ -109,6 +119,33 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         return ctx.fail(.usage, "render: cannot tell the format from '{f}': name it with --format", .{cli.text(out)});
     if (fmt == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, "render: JPEG has 8 bits only", .{});
     const bits: codec.Raster.Depth = depth orelse if (fmt == .tiff) .@"16" else .@"8";
+    if (no_sidecar and sidecar_path != null) return ctx.fail(.usage, "render: --edit and --no-sidecar together", .{});
+
+    // The edit: the sidecar's, then the command line's changes.
+    var default_path: ?[]u8 = null;
+    defer if (default_path) |d| ctx.gpa.free(d);
+    if (!no_sidecar and sidecar_path == null) {
+        default_path = try std.mem.concat(ctx.gpa, u8, &.{ file, edit_mod.extension });
+    }
+    var used_sidecar: ?[]const u8 = null;
+    if (!no_sidecar) {
+        const at = sidecar_path orelse default_path.?;
+        switch (try readSidecar(ctx, at, sidecar_path != null, &edit)) {
+            .none => {},
+            .used => used_sidecar = at,
+            .failed => |code| return code,
+        }
+    }
+    for (sets.items) |c| {
+        var why: core.Diagnostic = .{ .reason = "invalid" };
+        edit.set(ctx.gpa, c.key, c.value, &why) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => if (c.arg) |a|
+                return ctx.fail(.usage, "render: --set {f}: {s}", .{ cli.text(a), why.reason })
+            else
+                return ctx.fail(.usage, "render: --ev is -10 to 10 stops, not '{f}'", .{cli.text(c.value)}),
+        };
+    }
     const options = modules.plan.options(&edit) catch |err| switch (err) {
         error.MasksUnsupported => return ctx.fail(.unsupported, "render: masks are not supported yet", .{}),
     };
@@ -191,14 +228,50 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             .backend = @tagName(used),
             .device = if (used == .gpu) cli.text(device_name[0..device_len]) else null,
             .fallback = fallback,
+            .sidecar = if (used_sidecar) |u| cli.text(u) else null,
         } }, .{}, ctx.out);
         try ctx.out.writeByte('\n');
     } else {
         try ctx.out.print("{f}: {s}, {d} × {d}, {d}-bit, {d} bytes ({s}", .{ cli.text(out), name, raster.width, raster.height, @backingInt(bits), size, @tagName(used) });
         if (used == .gpu) try ctx.out.print(": {f}", .{cli.text(device_name[0..device_len])});
-        try ctx.out.writeAll(")\n");
+        try ctx.out.writeByte(')');
+        if (used_sidecar) |u| try ctx.out.print(", edit from {f}", .{cli.text(u)});
+        try ctx.out.writeByte('\n');
     }
     return .ok;
+}
+
+const SidecarRead = union(enum) {
+    /// No sidecar next to the file.
+    none,
+    used,
+    /// Reported; the command ends with this code.
+    failed: cli.ExitCode,
+};
+
+/// Reads the sidecar at `path` into `edit`. A sidecar named with --edit must exist; the one
+/// looked for next to the file may not.
+fn readSidecar(ctx: *const cli.Context, path: []const u8, named: bool, edit: *modules.Edit) cli.Error!SidecarRead {
+    const Sidecar = edit_mod.Sidecar;
+    const bytes = std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.gpa, .limited(Sidecar.max_bytes + 1)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.FileNotFound => return if (named) .{ .failed = try ctx.fail(.failure, "{f}: no such file", .{cli.text(path)}) } else .none,
+        error.StreamTooLong => return .{ .failed = try ctx.fail(.invalid_input, "{f}: sidecar over {d} bytes", .{ cli.text(path), Sidecar.max_bytes }) },
+        else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot read ({t})", .{ cli.text(path), err }) },
+    };
+    defer ctx.gpa.free(bytes);
+    var why: core.Diagnostic = .{ .reason = "invalid" };
+    var sidecar = Sidecar.parse(ctx.gpa, bytes, &why) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NewerSchema => return .{ .failed = try ctx.fail(.unsupported, "{f}: written by a newer Bayerz (format {d}; this one reads up to {d})", .{ cli.text(path), why.value orelse 0, Sidecar.schema }) },
+        else => {
+            const at = edit_mod.zon.position(bytes, why.offset orelse 0);
+            return .{ .failed = try ctx.fail(.invalid_input, "{f}:{d}:{d}: {s}", .{ cli.text(path), at.line, at.column, why.reason }) };
+        },
+    };
+    defer sidecar.deinit(ctx.gpa);
+    std.mem.swap(modules.Edit, edit, &sidecar.edit);
+    return .used;
 }
 
 /// Develops on the GPU, to the samples of the output. The name of the device goes in `name`.
@@ -425,6 +498,97 @@ test "render: --ev, --set and instances that add up to it give the same file" {
             try testing.expectEqualSlices(u8, a, bytes);
         } else first = bytes;
     }
+}
+
+test "render: the sidecar next to the file is used, --set changes it, --edit and --no-sidecar" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    var other_buf: [256]u8 = undefined;
+    const out = try sibling(&f, &buf, "s.png");
+    const other = try sibling(&f, &other_buf, "other.bz");
+    const half = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 0.5 } } } } }";
+    const two = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 2 } } } } }";
+
+    const Render = struct {
+        fn bytes(fx: *Fixture, args: []const []const u8, says: ?[]const u8) ![]u8 {
+            var all: std.ArrayList([]const u8) = .empty;
+            defer all.deinit(testing.allocator);
+            try all.appendSlice(testing.allocator, &.{ "render", fx.path, "-o" });
+            try all.appendSlice(testing.allocator, args);
+            try all.appendSlice(testing.allocator, &.{ "--backend", "cpu" });
+            var r = try runCli(all.items);
+            defer r.deinit();
+            try testing.expectEqual(.ok, r.code);
+            if (says) |text| try expectContains(r.out.written(), text) else try testing.expect(std.mem.indexOf(u8, r.out.written(), "edit from") == null);
+            return fx.tmp.dir.readFileAlloc(testing.io, "s.png", testing.allocator, .unlimited);
+        }
+    };
+    // Without a sidecar: the default look, and with half a stop.
+    const plain = try Render.bytes(&f, &.{out}, null);
+    defer gpa.free(plain);
+    const brighter = try Render.bytes(&f, &.{ out, "--ev", "0.5" }, null);
+    defer gpa.free(brighter);
+    try testing.expect(!std.mem.eql(u8, plain, brighter));
+
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.dng.bz", .data = half });
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "other.bz", .data = two });
+    const cases = [_]struct { args: []const []const u8, want: []const u8, says: ?[]const u8 }{
+        .{ .args = &.{out}, .want = brighter, .says = "), edit from .zig-cache/tmp/" },
+        .{ .args = &.{ out, "--set", "exposure.ev=0" }, .want = plain, .says = "shot.dng.bz\n" },
+        .{ .args = &.{ out, "--no-sidecar" }, .want = plain, .says = null },
+        .{ .args = &.{ out, "--edit", other, "--ev", "0.5" }, .want = brighter, .says = "other.bz\n" },
+    };
+    for (cases) |c| {
+        const got = try Render.bytes(&f, c.args, c.says);
+        defer gpa.free(got);
+        try testing.expectEqualSlices(u8, c.want, got);
+    }
+
+    // --json names it.
+    var r = try runCli(&.{ "--json", "render", f.path, "-o", out, "--backend", "cpu" });
+    defer r.deinit();
+    const parsed = try std.json.parseFromSlice(std.json.Value, gpa, r.out.written(), .{});
+    defer parsed.deinit();
+    try testing.expect(std.mem.endsWith(u8, parsed.value.object.get("written").?.object.get("sidecar").?.string, "/shot.dng.bz"));
+}
+
+test "render: sidecars that cannot be used" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    var missing_buf: [256]u8 = undefined;
+    const out = try sibling(&f, &buf, "s.png");
+    const missing = try sibling(&f, &missing_buf, "none.bz");
+    const cases = [_]struct { sidecar: []const u8, args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
+        .{ .sidecar = ".{\n    .schema = 1,\n    .edit = .{ .colour = 1 },\n}", .args = &.{}, .code = .invalid_input, .says = "shot.dng.bz:3:16: unknown field" },
+        .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 20 } } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:87: out of range" },
+        .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx }, .{ .module = .exposure } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:65: instances out of pipeline order" },
+        .{ .sidecar = ".{ .schema = 9, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 9; this one reads up to 1)" },
+        .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .unsupported, .says = "masks are not supported yet" },
+        .{ .sidecar = "", .args = &.{ "--edit", missing }, .code = .failure, .says = "none.bz: no such file" },
+        .{ .sidecar = "", .args = &.{ "--edit", missing, "--no-sidecar" }, .code = .usage, .says = "--edit and --no-sidecar together" },
+    };
+    for (cases) |c| {
+        try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.dng.bz", .data = c.sidecar });
+        var args: std.ArrayList([]const u8) = .empty;
+        defer args.deinit(gpa);
+        try args.appendSlice(gpa, &.{ "render", f.path, "-o", out, "--backend", "cpu" });
+        try args.appendSlice(gpa, c.args);
+        var r = try runCli(args.items);
+        defer r.deinit();
+        try testing.expectEqual(c.code, r.code);
+        try expectContains(r.err.written(), c.says);
+    }
+    try testing.expectError(error.FileNotFound, f.tmp.dir.access(testing.io, "s.png", .{}));
 }
 
 // The files of a fixed render, by CRC-32. They change when a stage of the pipeline or an

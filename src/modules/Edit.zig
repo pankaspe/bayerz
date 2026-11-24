@@ -101,6 +101,27 @@ pub fn deinit(e: *Edit, gpa: Allocator) void {
     e.* = undefined;
 }
 
+/// A copy of `e` that owns its own memory.
+pub fn clone(e: *const Edit, gpa: Allocator) Allocator.Error!Edit {
+    var out: Edit = .{};
+    errdefer out.deinit(gpa);
+    try out.instances.ensureTotalCapacity(gpa, e.instances.items.len);
+    for (e.instances.items) |i| {
+        const name = try gpa.dupe(u8, i.name);
+        errdefer gpa.free(name);
+        const mask = try dupeComponents(gpa, i.mask);
+        out.instances.appendAssumeCapacity(.{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity });
+    }
+    try out.masks.ensureTotalCapacity(gpa, e.masks.items.len);
+    for (e.masks.items) |m| {
+        const name = try gpa.dupe(u8, m.name);
+        errdefer gpa.free(name);
+        const components = try dupeComponents(gpa, m.components);
+        out.masks.appendAssumeCapacity(.{ .name = name, .components = components });
+    }
+    return out;
+}
+
 /// The instance of module `id` called `name` (empty: the unnamed one).
 pub fn find(e: *const Edit, id: Id, name: []const u8) ?*Instance {
     for (e.instances.items) |*i| {
@@ -247,7 +268,8 @@ pub fn hashInstance(e: *const Edit, i: Instance, h: *std.hash.Wyhash) void {
     h.update("}");
 }
 
-fn dupeComponents(gpa: Allocator, components: []const Component) Allocator.Error![]const Component {
+/// A copy of `components` owned by the caller (free with `freeComponents`).
+pub fn dupeComponents(gpa: Allocator, components: []const Component) Allocator.Error![]const Component {
     if (components.len == 0) return &.{};
     const out = try gpa.dupe(Component, components);
     var done: usize = 0;
@@ -262,7 +284,8 @@ fn dupeComponents(gpa: Allocator, components: []const Component) Allocator.Error
     return out;
 }
 
-fn freeComponents(gpa: Allocator, components: []const Component) void {
+/// Frees what `dupeComponents` returned.
+pub fn freeComponents(gpa: Allocator, components: []const Component) void {
     if (components.len == 0) return;
     for (components) |c| if (c.source == .named) gpa.free(c.source.named);
     gpa.free(components);

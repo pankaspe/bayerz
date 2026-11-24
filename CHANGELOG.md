@@ -6,6 +6,42 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-11-24
+
+Sidecars: the edit of a picture kept next to it, as plain text.
+
+### Added
+- `bz_edit` (`src/edit/`, built with safety checks in every mode, like the RAW parsers).
+  `Sidecar`: the edit, its history and the base the history starts from, in ZON (`IMG.ORF.bz`),
+  with a schema version (1). Writing is canonical: one field order, every parameter written
+  (defaults included, so a default changed later cannot change an old edit), numbers as the
+  shortest decimal that reads back to the same `f32` (exponent form when that would be long),
+  so a `git diff` of two sidecars shows only what changed. History: one entry per change, with
+  its time (`.at = "2026-11-24T10:12:00Z"`) and the change itself (`.set = "exposure.ev=0.7"`, a
+  mask given to an instance, a named mask, or `.replace` with a whole edit); replaying it on the
+  base gives the edit. A change made outside Bayerz (the file edited by hand) enters the
+  history as a `replace` before the next change, so nothing is lost; past 1 000 entries or 16
+  replaces the oldest fold into the base. `apply` changes nothing on error; `replay(n)` gives the
+  edit after n changes (for undo, later).
+- Reading treats a sidecar as untrusted: at most 16 MiB; our own reader of the ZON subset used
+  (fields, lists, plain ASCII strings without escapes, decimals, `.tags`, `true`/`false`, `//`
+  comments; nesting at most 16 deep; names, strings and numbers bounded); every field known and
+  given once (missing ones take their defaults), every value checked, the history replayed. A
+  newer schema is refused as such. Errors carry the offset: `render` reports `FILE:LINE:COLUMN:
+  reason`, at the instance or value at fault. Allocation-failure tests; fuzz target that also
+  checks that whatever is accepted is written back canonically (write, read, write: same bytes).
+- `bayerz render` uses the sidecar next to FILE (`FILE.bz`) when there is one; `--edit SIDECAR`
+  uses another, `--no-sidecar` none; `--set` and `--ev` change the edit for that render only. The
+  output line ends with `, edit from PATH`, the JSON gains `"sidecar"`. A sidecar that cannot be
+  used stops the render (exit 3, or 4 for a newer format or a mask, which the chain cannot apply
+  yet).
+- `Edit.clone`.
+
+### Changed
+- README: the wordmark and the four charts are single SVGs whose colours follow the viewer's
+  theme from inside the file (`prefers-color-scheme`), instead of light and dark pairs switched
+  by `#gh-*-mode-only` fragments, which GitHub's mobile app shows neither of.
+
 ## [0.5.1] - 2026-11-23
 
 Phase 5 begins: edits as data. The module interface and the edit that uses it.
