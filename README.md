@@ -7,7 +7,7 @@
 </h1>
 
 <p align="center">
-  <b>A fast and safe RAW developer for photographers.</b><br>
+  <b>A fast, safe, non-destructive RAW editor for photographers.</b><br>
   A free, open-source darkroom for Linux, made by a photographer.
 </p>
 
@@ -32,59 +32,58 @@
   applied in the right order: white balance, exposure, tone, colour, masks, noise, sharpening.
 - **Your computer stays safe.** A damaged or booby-trapped RAW file can't harm it: each file is
   opened in a sealed room with no access to anything else.
-- **Your originals are never touched.** Every change is saved in a small file next to the photo,
-  with its history, and you can keep several versions of the same picture.
+- **Non-destructive.** Your originals are never touched: every change is saved in a small file
+  next to the photo, with its history, and you can keep several versions of the same picture.
 
 **The name**: the *Bayer filter* is the grid of red, green and blue dots in front of almost every
 camera sensor. Turning that grid into a photograph is what Bayerz does.
 
 ## Performance
 
-Measured on a Ryzen 7 5700G (16 threads) and a Radeon RX 6650 XT (Vulkan), release build; method and
-every number in [`docs/benchmarks.md`](docs/benchmarks.md). For someone who edits photos: opening and
-exporting is where a RAW developer makes you wait, and on the CPU the same input always gives the same
-output, byte for byte, on any number of cores (the GPU's pictures agree to within a step of 8 bits).
+Measured on a Ryzen 7 5700G and a Radeon RX 6650 XT, same files and same machine for every program;
+method and every number in [`docs/benchmarks.md`](docs/benchmarks.md).
 
 <p align="center">
-  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render.svg" width="49%">
-  <img alt="The GPU backend on a 20 MP picture: the chain 111 ms against 481 ms on the CPU; upload 70 ms, download 81 ms, one kernel 3 ms" src="assets/chart-gpu.svg" width="49%">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render.svg" width="100%">
 </p>
 <p align="center">
   <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode.svg" width="49%">
   <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export.svg" width="49%">
 </p>
 
-It is also tested on a second, much smaller machine, a Gentoo laptop (Intel i3-8145U, UHD 620
-integrated graphics): the GPU backend works there too and agrees with the CPU path (0.001 % of the 8-bit
-samples a step apart), but it is only 14 % faster than that laptop's four CPU threads (2.5 s against
-2.9 s for the developing chain of a 20 MP picture); the picture's trips through memory cost more there.
+On the CPU the same photo always gives the same picture, byte for byte, on any number of cores; the
+graphics card's pictures agree with it to within one step of 8 bits. On a small laptop (Intel
+i3-8145U, integrated UHD 620) the graphics card works too, but is only 14 % faster than that
+laptop's own processor (2.5 s against 2.9 s for a 20 MP picture). Slider-to-screen latency and batch
+export will be compared with darktable, LightCraft, RawTherapee, ansel and RapidRAW, same files and
+same machine, including every case where Bayerz is slower.
 
-Slider-to-screen latency and batch export come with the GPU backend; they will be compared, same
-files and same machine, with darktable, LightCraft, RawTherapee, ansel and RapidRAW, including every
-case where Bayerz is slower.
+## Engine
 
-## Made for your RAW files
+Bayerz is made of small modules, each written from scratch in this repository (no external
+libraries, nothing to audit elsewhere) and each tested on its own.
 
-- ✅ **OM System OM-1 (ORF) and DNG**, decoded identically to LibRaw on 1 030 real files. More
-  cameras follow, one format at a time, each tested on real files.
-- ✅ **What the file says comes first**: levels, areas, filter pattern, white balance and colour
-  matrices are read from the file; a small camera database fills only what it does not state
-  ([`THIRD_PARTY.md`](THIRD_PARTY.md)).
-- 🔜 **The modules photographers use** (`0.8.0`): highlight reconstruction, colour calibration,
-  colour equalizer, local contrast, denoise, sharpening, crop, parametric and drawn masks.
-- ✅ **Edits as plain text**: one readable, diffable sidecar per photo, with its history and
-  named variants. 🔜 Comparing them (`0.6.0`). 🔜 **Batch export tuned to your machine** (`0.6.0`).
-
-## Security by design
-
-A RAW file is untrusted input; decoders are where photo software gets exploited.
-
-- ✅ **Sandboxed decoding.** RAW files are parsed only in a separate static process caged by
-  seccomp, landlock and resource limits (no filesystem, network or new processes); everything it
-  returns is checked first. A broken file can at worst kill that helper. Warm helpers make it free:
-  a 20 MP file loads as fast as in process. Reviewed independently at `0.3.0`.
-- ✅ **Safety checks stay on** in release builds for every RAW parser (7 % on a 20 MP load); every
-  test runs leak-checked, allocation failures are tested one by one, fuzzing and valgrind gate releases.
+- ✅ **RAW decoder.** OM System OM-1 (ORF) and DNG, decoded identically to LibRaw on 1 030 real
+  files. Levels, crop, filter pattern, white balance and colour matrices are read from the file; a
+  small camera database fills only what it does not state ([`THIRD_PARTY.md`](THIRD_PARTY.md)).
+  More cameras follow, one format at a time.
+- ✅ **Isolation.** A RAW file is untrusted input, and decoders are where photo software gets
+  exploited. Files are parsed only in a separate static process caged by seccomp, landlock and
+  resource limits (no filesystem, network or new processes); everything it returns is checked
+  first. A broken file can at worst kill that helper; warm helpers make it free. Reviewed
+  independently at `0.3.0`.
+- ✅ **Developing pipeline.** White balance, demosaic (RCD), camera colour, exposure and AgX tone
+  mapping, in one fixed order. It runs on the graphics card (Vulkan compute); the CPU is the
+  fallback and the reference every GPU result is tested against. Each pixel kernel is written once,
+  in Zig, for both.
+- ✅ **Encoders.** Own JPEG, TIFF (8 and 16-bit) and PNG writers.
+- ✅ **Edits.** The original is only ever read. Each photo gets one plain-text sidecar with every
+  change and its time, and named variants.
+- 🔜 **Modules** (`0.8.0`): highlight reconstruction, colour calibration, colour equalizer, local
+  contrast, denoise, sharpening, crop, parametric and drawn masks.
+- ✅ **Checks stay on.** Release builds keep safety checks in every RAW parser (7 % on a 20 MP
+  load); every test runs leak-checked, allocation failures are tested one by one, fuzzing and
+  valgrind gate releases.
 - 🔜 **Signed updates** (`0.7.0`): nothing installs unless its Ed25519 signature checks out; no
   silent auto-update, one-command rollback.
 
