@@ -12,9 +12,11 @@
 </p>
 
 <p align="center">
-  <img alt="Runs on Linux" src="https://img.shields.io/badge/runs%20on-Linux-c78a12?style=flat-square&logo=linux&logoColor=white">
-  <img alt="Free and open source" src="https://img.shields.io/badge/price-free%2C%20open%20source-2ea44f?style=flat-square">
-  <img alt="Uses your graphics card" src="https://img.shields.io/badge/speed-uses%20your%20graphics%20card-ac162c?style=flat-square">
+  <img alt="Linux Wayland" src="https://img.shields.io/badge/Linux-Wayland-ffbc00?style=flat-square&logo=wayland&logoColor=black">
+  <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
+  <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
+  <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
+  <img alt="Current version 0.5.3" src="https://img.shields.io/badge/version-0.5.3-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
