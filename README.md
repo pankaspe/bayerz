@@ -7,39 +7,36 @@
 </h1>
 
 <p align="center">
-  <b>A RAW developer built for speed, written in Zig from the bytes up.</b><br>
-  Made in Italy 🇮🇹 by a photographer who writes low-level code, for photographers.
+  <b>A fast and safe RAW developer for photographers.</b><br>
+  A free, open-source darkroom for Linux, made by a photographer.
 </p>
 
 <p align="center">
-  <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
-  <img alt="Vulkan compute" src="https://img.shields.io/badge/GPU-Vulkan%20compute-ac162c?style=flat-square&logo=vulkan&logoColor=white">
-  <img alt="Wayland native" src="https://img.shields.io/badge/Linux-Wayland%20native-ffbc00?style=flat-square&logo=wayland&logoColor=black">
-  <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-zero-2ea44f?style=flat-square">
-  <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
+  <img alt="Runs on Linux" src="https://img.shields.io/badge/runs%20on-Linux-c78a12?style=flat-square&logo=linux&logoColor=white">
+  <img alt="Free and open source" src="https://img.shields.io/badge/price-free%2C%20open%20source-2ea44f?style=flat-square">
+  <img alt="Uses your graphics card" src="https://img.shields.io/badge/speed-uses%20your%20graphics%20card-ac162c?style=flat-square">
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-alpha. Latest release: `v0.5.3` (named variants of an edit in its sidecar: `bayerz variant`). Next: CLI editing, then masks (0.6.0).**
-> Bayerz develops a RAW file to a PNG, TIFF or JPEG from the command line; its only edit so far is
-> exposure, and it has no window yet. Every feature below is marked ✅ done or 🔜 planned (with its roadmap version).
+> **Early days.** Bayerz already turns a RAW file into a JPEG, TIFF or PNG, from the terminal. It has
+> no window yet, and the only adjustment so far is exposure. Below, ✅ means it works today and 🔜
+> means it is planned.
+>
+> Current version: **`0.5.3`**.
 
 ## Why Bayerz
 
-Most RAW developers grew for decades by stacking modules, libraries and options. Bayerz starts
-again from zero:
+- **No waiting.** Your graphics card develops the photo: a 20-megapixel RAW becomes a JPEG in under
+  half a second on a mid-range card.
+- **Only what you need.** The tools photographers actually reach for, each done well and always
+  applied in the right order: white balance, exposure, tone, colour, masks, noise, sharpening.
+- **Your computer stays safe.** A damaged or booby-trapped RAW file can't harm it: each file is
+  opened in a sealed room with no access to anything else.
+- **Your originals are never touched.** Every change is saved in a small file next to the photo,
+  with its history, and you can keep several versions of the same picture.
 
-- **Extreme performance.** The GPU is the primary engine (Vulkan compute) and the CPU the fallback
-  *and* the reference every GPU result is tested against. Every pixel kernel is written once, in Zig.
-- **Nothing you do not need.** A small set of modules in one fixed, correct order, each done in
-  depth: scene-referred colour, AgX tone mapping, colour calibration, masks, denoise, sharpening.
-- **Every line is ours, colour science included.** RAW decoders, colour, demosaic, tone mapping,
-  encoders, and later Vulkan, Wayland and the GUI: pure Zig, zero external libraries, nothing to
-  audit but this repository.
-
-**The name**: the *Bayer filter*, the mosaic of colour filters in front of almost every camera
-sensor (a RAW file is that mosaic; turning it into a photograph is what Bayerz does), plus a **z**
-for **Zig**.
+**The name**: the *Bayer filter* is the grid of red, green and blue dots in front of almost every
+camera sensor. Turning that grid into a photograph is what Bayerz does.
 
 ## Performance
 
