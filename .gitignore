@@ -11,3 +11,5 @@ tools/references/
 
 # Helper scripts for the charts and the logo, kept only on the author's machine.
 tools/*.py
+
+site/

@@ -7,7 +7,7 @@
 </h1>
 
 <p align="center">
-  <b>A fast, safe, non-destructive RAW editor for photographers.</b><br>
+  <b>Fast. Safe. Non-destructive RAW editor for photographers.</b><br>
   A free, open-source darkroom for Linux, made by a photographer.
 </p>
 
