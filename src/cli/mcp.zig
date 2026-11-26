@@ -150,7 +150,7 @@ pub const tools = [_]Tool{
         .{ .name = "no_sidecar", .kind = .boolean, .doc = "Develop with no edit at all.", .to = .{ .flag = "--no-sidecar" } },
         backend_param,
     } },
-    .{ .name = "compare", .title = "Compare the original and the edit, or two variants", .command = "compare", .read_only = true, .params = &.{
+    .{ .name = "compare", .title = "Compare the original and the edit, or two variants", .command = "compare", .read_only = false, .params = &.{
         file_param,
         .{ .name = "variants", .kind = .strings, .doc = "None: original against the current variant; one: original against it; two: the first against the second.", .to = .positional },
         set_param,
@@ -172,7 +172,7 @@ pub const tools = [_]Tool{
         .{ .name = "no_sidecar", .kind = .boolean, .doc = "Develop with no edit at all.", .to = .{ .flag = "--no-sidecar" } },
         backend_param,
     } },
-    .{ .name = "preview", .title = "Look at a RAW file as developed", .command = "preview", .read_only = true, .image = true, .note = "The picture comes back in the result (JPEG); output also keeps it as a file.", .params = &.{
+    .{ .name = "preview", .title = "Look at a RAW file as developed", .command = "preview", .read_only = false, .image = true, .note = "The picture comes back in the result (JPEG); output also keeps it as a file.", .params = &.{
         file_param,
         .{ .name = "size", .kind = .integer, .doc = "The longest side in pixels (1568 by default).", .to = .{ .flag = "--size" } },
         .{ .name = "region", .kind = .string, .doc = "\"X,Y,W,H\": only that part of the upright picture.", .to = .{ .flag = "--region" } },
@@ -394,6 +394,11 @@ fn argvOf(a: Allocator, tool: *const Tool, arguments: std.json.ObjectMap, why: *
                 why.* = try std.fmt.allocPrint(a, "argument '{s}' of {s}: {s}", .{ p.name, tool.name, kindText(p.kind) });
                 return error.Invalid;
             },
+        };
+        // A word of its own that starts with '-' would be read as an option.
+        if (p.to != .flag) for (items.items) |item| if (item.len > 1 and item[0] == '-') {
+            why.* = try std.fmt.allocPrint(a, "argument '{s}' of {s}: a value starting with '-' would read as an option", .{ p.name, tool.name });
+            return error.Invalid;
         };
         switch (p.to) {
             .first => try first.appendSlice(a, items.items),
@@ -716,6 +721,18 @@ test "the protocol: initialize, ping, notifications, errors" {
     }
 }
 
+test "a tool that can write a file never says it is read-only" {
+    for (tools) |t| {
+        const writes = for (t.params) |p| {
+            if (std.mem.eql(u8, p.name, "output")) break true;
+        } else false;
+        if (writes and t.read_only) {
+            std.log.err("{s} writes a file but is read-only", .{t.name});
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
 test "tools/list: every tool, its command's help, a schema from the modules" {
     var s = testServer();
     var r = try ask(&s, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");
@@ -761,6 +778,9 @@ test "arguments become the command line, checked against the tool" {
         .{ .tool = "render", .json = "{\"files\":[\"a\"],\"output\":\"x\",\"format\":\"gif\"}", .want = "argument 'format' of render: not one of the choices" },
         .{ .tool = "render", .json = "{\"files\":[\"a\"],\"output\":\"x\",\"size\":2.5}", .want = "argument 'size' of render: expected a whole number" },
         .{ .tool = "edit_set", .json = "{\"file\":\"a\",\"changes\":{\"exposure.ev\":[1]}}", .want = "argument 'changes' of edit_set: expected an object of parameter keys to values" },
+        .{ .tool = "info", .json = "{\"file\":\"-o\"}", .want = "argument 'file' of info: a value starting with '-' would read as an option" },
+        .{ .tool = "preset_apply", .json = "{\"preset\":\"look\",\"files\":[\"a.orf\",\"--force\"]}", .want = "argument 'files' of preset_apply: a value starting with '-' would read as an option" },
+        .{ .tool = "preset_save", .json = "{\"name\":\"look\",\"file\":\"a.orf\",\"modules\":\"exposure\",\"force\":true}", .want = "--json preset save look a.orf --modules exposure --force" },
     };
     for (cases) |c| {
         const got = try argvText(c.tool, c.json);

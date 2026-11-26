@@ -144,7 +144,11 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                     errdefer ctx.gpa.free(text);
                     v.apply(ctx.gpa, .{ .set = text }, now, &why) catch |err| switch (err) {
                         error.OutOfMemory => return error.OutOfMemory,
-                        else => return ctx.fail(.usage, "edit set {f}={f}: {s}", .{ cli.text(key), cli.text(value), why.reason }),
+                        else => {
+                            // `errdefer` does not run on a reported failure (it returns a code).
+                            ctx.gpa.free(text);
+                            return ctx.fail(.usage, "edit set {f}={f}: {s}", .{ cli.text(key), cli.text(value), why.reason });
+                        },
                     };
                     try done.append(ctx.gpa, text);
                 }
@@ -165,7 +169,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             errdefer ctx.gpa.free(text);
             v.apply(ctx.gpa, .{ .set = text }, now, &why) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
-                else => return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(key), why.reason }),
+                else => {
+                    ctx.gpa.free(text);
+                    return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(key), why.reason });
+                },
             };
             try done.append(ctx.gpa, text);
         },
@@ -579,6 +586,26 @@ test "edit: off and on, shown by get, refused for the base and for instances the
         defer r.deinit();
         try testing.expectEqual(.usage, r.code);
         try expectContains(r.err.written(), c.says);
+    }
+}
+
+test "edit: a change refused after it was read frees what it held" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    // An edit already at the most instances: one more is refused by the edit, not by the
+    // words (the testing allocator reports a leak).
+    var w: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer w.deinit();
+    try w.writer.writeAll(".{ .schema = 4, .current = \"default\", .variants = .{ .{ .name = \"default\", .edit = .{ .instances = .{ ");
+    for (0..modules.Edit.max_instances) |i| try w.writer.print(".{{ .module = .exposure, .name = \"i{d}\" }}, ", .{i});
+    try w.writer.writeAll("} } } } }");
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data = w.written() });
+    for ([_][]const []const u8{ &.{ "set", "exposure:new.ev=1" }, &.{ "set", "exposure:new.enabled=false" } }) |args| {
+        var r = try runArgs(&f, args);
+        defer r.deinit();
+        try testing.expectEqual(.usage, r.code);
+        try expectContains(r.err.written(), "too many instances");
     }
 }
 

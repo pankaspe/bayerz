@@ -160,8 +160,11 @@ const Batch = struct {
     decoded: std.Io.Queue(Decoded),
     developed: std.Io.Queue(Developed),
     results: std.Io.Queue(usize),
+    /// Set when the command can no longer report (a write failed): stop as Ctrl-C does.
+    abort: std.atomic.Value(bool) = .init(false),
 
     fn stopping(b: *const Batch) bool {
+        if (b.abort.load(.acquire)) return true;
         return if (b.ctx.interrupt) |i| i.isRequested() else false;
     }
 
@@ -424,6 +427,9 @@ pub fn run(ctx: *const cli.Context, s: Settings) cli.Error!cli.ExitCode {
 
     var done: usize = 0;
     var failed: usize = 0;
+    // A failed write (a closed pipe, a full disk) stops the batch, but the stages still run on
+    // what this function owns: they are waited for before it returns.
+    var write_error: ?std.Io.Writer.Error = null;
     while (b.results.getOneUncancelable(io)) |i| {
         const job = &jobs[i];
         switch (job.state) {
@@ -431,18 +437,14 @@ pub fn run(ctx: *const cli.Context, s: Settings) cli.Error!cli.ExitCode {
             .failed => failed += 1,
             .pending => {},
         }
-        if (ctx.json) continue;
-        // Warnings of a file that was written, and the reason of one that was not.
-        if (job.text().len != 0) {
-            try job.report(ctx.err);
-            try ctx.err.flush();
-        }
-        if (job.state == .done) {
-            try ctx.out.print("{f}: {t}, {d} × {d}, {d} bytes ({t})\n", .{ cli.text(job.output), s.format, job.width, job.height, job.bytes, job.backend });
-            try ctx.out.flush();
-        }
+        if (ctx.json or write_error != null) continue;
+        reportJob(ctx, job, s) catch |err| {
+            write_error = err;
+            b.abort.store(true, .release);
+        };
     } else |_| {}
     group.await(io) catch {};
+    if (write_error) |err| return err;
     const seconds = @as(f64, @floatFromInt(start.untilNow(io, .awake).nanoseconds)) / 1e9;
     const interrupted = b.stopping();
     const not_done = s.files.len - done - failed;
@@ -490,7 +492,7 @@ pub fn run(ctx: *const cli.Context, s: Settings) cli.Error!cli.ExitCode {
                     try jw.objectField("code");
                     try jw.write(@tagName(j.code));
                     try jw.objectField("message");
-                    try jw.write(cli.text(std.mem.trimStart(u8, j.text(), "bayerz: ")));
+                    try jw.write(cli.text(withoutProgram(j.text())));
                 },
                 .pending => {},
             }
@@ -554,6 +556,24 @@ const BytesText = struct {
         try w.print("{d} MiB", .{b.n >> 20});
     }
 };
+
+/// `text` without the `bayerz: ` its lines for people start with.
+fn withoutProgram(text: []const u8) []const u8 {
+    const prefix = "bayerz: ";
+    return if (std.mem.startsWith(u8, text, prefix)) text[prefix.len..] else text;
+}
+
+/// The lines of a finished job: its warnings, or the reason it failed, and the file written.
+fn reportJob(ctx: *const cli.Context, job: *Job, s: Settings) std.Io.Writer.Error!void {
+    if (job.text().len != 0) {
+        try job.report(ctx.err);
+        try ctx.err.flush();
+    }
+    if (job.state == .done) {
+        try ctx.out.print("{f}: {t}, {d} × {d}, {d} bytes ({t})\n", .{ cli.text(job.output), s.format, job.width, job.height, job.bytes, job.backend });
+        try ctx.out.flush();
+    }
+}
 
 fn bytesText(n: u64) BytesText {
     return .{ .n = n };
@@ -672,6 +692,27 @@ test "batch: every file written, each with its own sidecar, the plan said, JSON 
         try testing.expectEqualStrings("done", files[2].object.get("status").?.string);
         try testing.expect(std.mem.endsWith(u8, files[2].object.get("output").?.string, "/png/c.png"));
     }
+}
+
+test "batch: an output that fails stops the batch, and its stages are waited for" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var path_buf: [128]u8 = undefined;
+    const dir = try threeFiles(&tmp, &path_buf);
+    var a: [8][]const u8 = undefined;
+    var store: [4][256]u8 = undefined;
+    const args = try args3(&a, &store, dir, "out");
+    // Room for the plan line and little more: a pipe closed early, a full disk.
+    var small: [200]u8 = undefined;
+    var out: std.Io.Writer = .fixed(&small);
+    var err: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer err.deinit();
+    try testing.expectError(error.WriteFailed, cli.run(testing.allocator, testing.io, .{ .decoder = .in_process }, args, &out, &err.writer));
+}
+
+test "batch: a message loses the program's name, never the start of a file's" {
+    try testing.expectEqualStrings("bear.ORF: no such file", withoutProgram("bayerz: bear.ORF: no such file"));
+    try testing.expectEqualStrings("bear.ORF: no such file", withoutProgram("bear.ORF: no such file"));
 }
 
 test "batch: a file that fails does not stop the others; names that clash stop all" {

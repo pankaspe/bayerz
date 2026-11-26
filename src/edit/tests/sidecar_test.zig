@@ -670,3 +670,33 @@ test "switches and presets in the history: written, read back, replayed, undone"
     try back.active().redo(gpa, 2);
     try testing.expect(back.active().edit.find(.exposure, "sky") != null);
 }
+
+test "presets fold like replaces: a sidecar given many stays within its limits" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    var p: modules.Edit = .{};
+    defer p.deinit(gpa);
+    try p.set(gpa, "exposure:look.ev", "0.5", null);
+    for (0..Variant.max_replaces + 5) |i| {
+        try v.apply(gpa, .{ .set = "exposure.ev=1" }, @intCast(1000 + 2 * i), null);
+        try v.apply(gpa, .{ .preset = .{ .name = "look", .edit = p } }, @intCast(1001 + 2 * i), null);
+    }
+    var held: usize = 0;
+    for (v.history.items) |e| held += @intFromBool(e.op == .preset or e.op == .replace);
+    try testing.expect(held <= Variant.max_replaces);
+    try testing.expect(try v.recorded(gpa));
+    const bytes = try s.serialize(gpa);
+    defer gpa.free(bytes);
+    var back = try Sidecar.parse(gpa, bytes, null);
+    defer back.deinit(gpa);
+    // A sidecar written by hand with more of them is refused.
+    var w: std.Io.Writer.Allocating = .init(gpa);
+    defer w.deinit();
+    try w.writer.writeAll(".{ .schema = 4, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ ");
+    for (0..Variant.max_replaces + 1) |_| try w.writer.writeAll(".{ .at = \"2026-01-30T00:00:00Z\", .preset = .{ .name = \"x\", .edit = .{ .instances = .{ .{ .module = .exposure } } } } }, ");
+    try w.writer.writeAll("} } } }");
+    var why: Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, w.written(), &why));
+    try testing.expectEqualStrings("too many replace or preset entries", why.reason);
+}

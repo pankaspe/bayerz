@@ -51,6 +51,8 @@ pub fn info(comptime M: type) Info {
         if (M.doc.len == 0) @compileError(M.name ++ " has no doc");
         if (@hasField(M.Params, enabled_field)) @compileError(M.name ++ ": `enabled` is every instance's switch, not a parameter");
         if (M.always_on and M.repeatable) @compileError(M.name ++ ": a module always on runs once");
+        // A sidecar's reader takes 64 fields per object at most (`zon.max_fields`).
+        if (@typeInfo(M.Params).@"struct".field_names.len > 64) @compileError(M.name ++ ": 64 parameters at most");
         return .{
             .name = M.name,
             .doc = M.doc,

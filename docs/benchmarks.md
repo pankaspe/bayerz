@@ -249,6 +249,49 @@ file to PNG took 4.7 s on either backend (single runs). The transfers are slow t
 shared: a staging copy each way, where a unified-memory device could write the buffer directly. The
 pictures agree as they do on AMD: `gpu-diff` finds 744 of 60 million 8-bit samples a step apart (one by 2); an earlier "1.29 %" was a comparison of the bytes of 16-bit TIFFs (see the bug log).
 
+#### The laptop at the close of 0.5.x (round 4, 2026-11-26)
+
+`test_gentoo_intel_i3/report-2026-11-26.md`: no hyperfine there, so a Python loop (warm-up 3, 10
+runs), `render _1090016.ORF -o x.jpg`, `-Doptimize=fast`. Its `zig build bench` did not build at
+that commit (fixed in 0.6.0): no bench table this round.
+
+| Command | GPU (UHD 620) | CPU (i3-8145U, 4 threads) |
+|---|---|---|
+| `render`, no edit | 3.18 s ± 0.04 | 2.17 s ± 0.06 |
+| `preview` | 0.66 s ± 0.01 | 0.51 s ± 0.00 |
+| `render` with three masked exposures (ranges + feather, gradient + blur, ellipse) | 5.47 s ± 0.05 | 10.20 s ± 0.12 |
+| batch of 8 copies (GPU; plan: 1 decoding, 2 waiting, memory limit 1.4 GiB) | 22.0 s (2.7 s each) | — |
+
+The GPU is slower there for a plain develop and twice as fast with masks (bug log).
+
+#### The close of 0.5.x (0.6.0, 2026-11-26, quiet machine)
+
+`zig build bench` twice, then `v0.5.0` built in a worktree and benched alongside on the same day
+(the rule for a suspected layout or machine effect). The baseline `void.zon` dated from 0.4.5.
+
+| Case | 0.4.5 baseline | v0.5.0 today | 0.6.0 today | Reading |
+|---|---|---|---|---|
+| `kernel.demosaic_bilinear_20mp_mt` | 118.7 ms | 123.7 ms | 124.7-126.2 ms | the machine is slower today (v0.5.0 too); +2 % between the two: noise |
+| `kernel.develop_20mp` (CPU chain) | 481.3 ms | 505.4 ms | 503.2-511.2 ms | likewise, +1 % |
+| `kernel.prepare_normalize_20mp_mt` | 6.50 ms | 6.62 ms | 6.53-6.90 ms | memory-bound, moves with the machine |
+| `gpu.render_20mp` | 111.0 ms | 123.0 ms | 60.4 ms | −51 %: the first half of the chain is kept between develops (0.5.6) |
+| `kernel.mask_ranges_20mp_mt` | — | — | 260-277 ms | luminance and hue ranges intersected, CPU, 16 threads |
+| `kernel.mask_feather12_20mp_mt` | — | — | 882-905 ms | the same with the guided filter |
+| `kernel.mask_blur4_20mp_mt` | — | — | 746-776 ms | the same with a blur |
+| `kernel.mask_shapes_20mp_mt` | — | — | 29.6-29.9 ms | a gradient less an ellipse: ~1.5 ns per pixel |
+| `analysis.tones_rgb16_20mp` | — | — | 117-119 ms | `analyze`'s measures |
+| `analysis.compare_rgb16_20mp` | — | — | 774-797 ms | `compare`'s ΔE 2000 per pixel (the CPU cost noted in the roadmap) |
+
+No regression is Phase 5's; the baseline was saved again after these runs (`--save`).
+
+**Batch export, 100 real OM-1 files** (20 MP each, from the photo archive, `--no-sidecar`, JPEG to
+tmpfs, `-Doptimize=fast`; hyperfine, 3 runs on the GPU, 1 on the CPU):
+
+| Backend | Plan chosen | Time | Per photo |
+|---|---|---|---|
+| GPU (RX 6650 XT) | 4 decoding, 8 waiting, 1 encoding; memory limit 6.9 GiB | 15.03 s ± 0.02 | 0.15 s |
+| CPU (Ryzen 7 5700G) | 1 decoding, 2 waiting, 1 encoding; memory limit 6.7 GiB | 58.7 s | 0.59 s |
+
 #### The cost of a mask (0.5.9, one-off; the machine was in use)
 
 `hyperfine -N --warmup 2 --runs 8`, `render _8310007.ORF -o o.jpg` (20 MP OM-1), `-Doptimize=fast`,

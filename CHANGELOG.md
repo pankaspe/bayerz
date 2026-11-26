@@ -6,6 +6,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-26
+
+Phase 5 closed: edits as data. Modules with typed parameters, edits kept in sidecars with
+history, undo and variants, masks drawn and parametric on the CPU and the GPU, analysis and
+comparison, batch export, presets, an MCP server; all of it from the command line.
+
+### Fixed (independent review of Phase 5, each with a test; details in `docs/buglog.md`)
+- A hostile sidecar or preset could hang the reader (fields checked pairwise for duplicates):
+  the ZON reader now takes 64 fields per object and 2 M values per document; a module may not
+  declare more than 64 parameters (compile-time check).
+- A batch whose output failed (a closed pipe, a full disk) returned before its stages, freeing
+  memory they still used: it now stops, drains, waits, then reports the error.
+- `preset` history entries now fold with `replace` ones (16 kept), so a sidecar stays writable.
+- MCP: `preview` and `compare` are no longer marked read-only (they can write a file); a
+  positional argument starting with `-` is refused.
+- `edit set` no longer leaks when the edit refuses a change; the batch's JSON message keeps the
+  start of a file name; shapes need a size of 0.0001 of the picture at least (no NaN weights).
+
+### Measured (the close's gates; `docs/benchmarks.md`)
+- Whole bench on a quiet machine, twice, with `v0.5.0` benched alongside: no regression is
+  Phase 5's; `gpu.render_20mp` −51 % (the kept base); new cases `kernel.mask_*` (with
+  `mask_shapes`, added now), `analysis.*`. Baseline saved again.
+- Batch of 100 real OM-1 files to JPEG: 15.0 s on the GPU (0.15 s per photo), 58.7 s on the CPU.
+- Fuzz 1M, corpus (1 063 files), golden, memcheck, tests in debug and safe.
+- The laptop (Intel UHD 620), round 4: builds, every test passes (42 GPU tests run, none
+  skipped), CPU and GPU pictures agree as on AMD, masks and shapes included; `render` is slower
+  there on the GPU than on the CPU without masks (3.2 s against 2.2 s) and twice as fast with them
+  (bug log, open); its bench did not build at that commit (the case fixed here) and is to be run
+  again.
+
 ## [0.5.11] - 2026-11-26
 
 Presets, and switching an adjustment off without losing it.

@@ -231,6 +231,7 @@ test "what is not a mask says why" {
         .{ "add gradient 0 0 9 1", .instance, "-4 to 4" },
         .{ "add ellipse 0.5 0.5 0.1", .instance, "X Y RX RY" },
         .{ "add ellipse 0.5 0.5 0 0.1", .instance, "radii above 0" },
+        .{ "add gradient 0 0 0.00001 0", .instance, "0.0001 apart" },
         .{ "add ellipse 0.5 0.5 0.1 0.1 angle 1 angle 2", .instance, "twice" },
         .{ "add ellipse 0.5 0.5 0.1 0.1 soft", .instance, "need a number" },
         .{ "add ellipse 0.5 0.5 0.1 0.1 soft -1", .instance, "feather of 0 to 4" },

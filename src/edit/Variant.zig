@@ -26,8 +26,14 @@ undone: usize = 0,
 
 /// The most entries kept; older ones are folded into the base.
 pub const max_history = 1000;
-/// The most `replace` entries kept (each holds a whole edit); older ones are folded likewise.
+/// The most entries holding a whole edit (`replace`, `preset`) kept; older ones are folded
+/// likewise, so a sidecar never grows past what can be written.
 pub const max_replaces = 16;
+
+/// Whether `op` holds a whole edit, counted against `max_replaces`.
+fn holdsEdit(op: Op) bool {
+    return op == .replace or op == .preset;
+}
 /// The latest time an entry may carry: 9999-12-31T23:59:59Z.
 pub const max_time: i64 = 253402300799;
 
@@ -113,11 +119,11 @@ fn commit(v: *Variant, gpa: Allocator, op: ?Op, at: i64, diag: ?*Diagnostic) Edi
 
     // What to fold: enough of the oldest entries to stay within both limits.
     var drop = (live + added) -| max_history;
-    var replaces = @as(usize, @intFromBool(replace != null)) + @intFromBool(owned != null and owned.? == .replace);
-    for (v.history.items[0..live]) |e| replaces += @intFromBool(e.op == .replace);
-    for (v.history.items[0..drop]) |e| replaces -= @intFromBool(e.op == .replace);
+    var replaces = @as(usize, @intFromBool(replace != null)) + @intFromBool(owned != null and holdsEdit(owned.?));
+    for (v.history.items[0..live]) |e| replaces += @intFromBool(holdsEdit(e.op));
+    for (v.history.items[0..drop]) |e| replaces -= @intFromBool(holdsEdit(e.op));
     while (replaces > max_replaces) : (drop += 1) {
-        replaces -= @intFromBool(v.history.items[drop].op == .replace);
+        replaces -= @intFromBool(holdsEdit(v.history.items[drop].op));
     }
     var base = try v.base.clone(gpa);
     errdefer base.deinit(gpa);
@@ -557,8 +563,8 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
         for (items) |item| {
             var entry = try r.entry(item);
             errdefer freeOp(gpa, &entry.op);
-            replaces += @intFromBool(entry.op == .replace);
-            if (replaces > max_replaces) return r.fail(item.offset, "too many replace entries", error.InvalidEdit);
+            replaces += @intFromBool(holdsEdit(entry.op));
+            if (replaces > max_replaces) return r.fail(item.offset, "too many replace or preset entries", error.InvalidEdit);
             var why: Diagnostic = .{ .reason = "invalid change" };
             applyOp(&replayed, gpa, entry.op, &why) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,

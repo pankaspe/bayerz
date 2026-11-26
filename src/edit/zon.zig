@@ -40,6 +40,12 @@ pub const max_depth = 16;
 pub const max_name = 64;
 pub const max_string = 256;
 pub const max_number = 64;
+/// The most fields of one object: what an edit's objects need, with room to spare. It also keeps
+/// a reader's check for fields given twice (quadratic in the count) cheap.
+pub const max_fields = 64;
+/// The most values in one document: the tree of a full 16 MiB sidecar fits, a flood of tiny
+/// values does not cost hundreds of megabytes.
+pub const max_values = 2 << 20;
 
 /// Reads `bytes` as one value. Every allocation is from `arena`; the tree points into `bytes`.
 pub fn parse(arena: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Node {
@@ -55,6 +61,7 @@ const Parser = struct {
     bytes: []const u8,
     pos: usize = 0,
     diag: ?*Diagnostic,
+    values: usize = 0,
 
     fn fail(p: *Parser, reason: []const u8) Error {
         Diagnostic.set(p.diag, .{ .reason = reason, .offset = p.pos });
@@ -78,6 +85,8 @@ const Parser = struct {
     }
 
     fn value(p: *Parser, depth: usize) Error!Node {
+        p.values += 1;
+        if (p.values > max_values) return p.fail("too many values");
         try p.skip();
         const start = p.pos;
         const c = p.peek(0) orelse return p.fail("expected a value, found the end");
@@ -129,6 +138,7 @@ const Parser = struct {
                 const n = try p.name();
                 try p.skip();
                 p.pos += 1; // '='
+                if (fields.items.len == max_fields) return p.fail("too many fields in one object");
                 const v = try p.value(depth);
                 try fields.append(p.arena, .{ .name = n, .offset = start, .node = v });
             } else {
@@ -304,4 +314,36 @@ test position {
     try testing.expectEqual(1, position(text, 3).column);
     try testing.expectEqual(4, position(text, 7).line);
     try testing.expectEqual(4, position(text, 99).line);
+}
+
+test "floods of fields or values are refused early" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // 200 000 distinct fields: refused at the 65th, long before a reader compares names.
+    var w: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer w.deinit();
+    try w.writer.writeAll(".{ ");
+    for (0..200_000) |i| try w.writer.print(".f{d} = 1, ", .{i});
+    try w.writer.writeAll("}");
+    var why: Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.Syntax, parse(a, w.written(), &why));
+    try testing.expectEqualStrings("too many fields in one object", why.reason);
+    // Millions of tiny values in lists.
+    w.clearRetainingCapacity();
+    try w.writer.writeAll(".{ ");
+    for (0..(max_values + 10) / 1000) |_| {
+        try w.writer.writeAll(".{ ");
+        for (0..1000) |_| try w.writer.writeAll("1,");
+        try w.writer.writeAll("}, ");
+    }
+    try w.writer.writeAll("}");
+    try testing.expectError(error.Syntax, parse(a, w.written(), &why));
+    try testing.expectEqualStrings("too many values", why.reason);
+    // 64 fields are fine.
+    w.clearRetainingCapacity();
+    try w.writer.writeAll(".{ ");
+    for (0..max_fields) |i| try w.writer.print(".f{d} = 1, ", .{i});
+    try w.writer.writeAll("}");
+    _ = try parse(a, w.written(), null);
 }

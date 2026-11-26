@@ -87,6 +87,9 @@ pub const max_components = 32;
 
 /// Positions of shapes may lie this far outside the picture (a gradient that starts off it).
 const max_position = 4;
+/// The smallest size of a shape, in fractions of the picture: far below a pixel, far above
+/// what would make its slopes overflow.
+const min_size = 1e-4;
 
 /// Whether `components` make a mask: each range's points in order and on its scale, each shape
 /// finite with radii above 0 and a gradient of some length. A reference to a named mask is
@@ -103,11 +106,12 @@ pub fn problem(components: []const Component, allow_named: bool) ?[]const u8 {
         .range => |r| if (rangeProblem(r)) |why| return why,
         .gradient => |g| {
             for (g.from ++ g.to) |v| if (!(@abs(v) <= max_position)) return "gradient positions are fractions of the picture, -4 to 4";
-            if (g.from[0] == g.to[0] and g.from[1] == g.to[1]) return "a gradient needs two different points";
+            // Closer than this, the gradient's slope would overflow (no pixel tells them apart).
+            if (!(@abs(g.to[0] - g.from[0]) >= min_size or @abs(g.to[1] - g.from[1]) >= min_size)) return "a gradient needs two different points (0.0001 apart at least)";
         },
         .ellipse => |e| {
             for (e.centre) |v| if (!(@abs(v) <= max_position)) return "ellipse centre is a fraction of the picture, -4 to 4";
-            for (e.radii) |v| if (!(v > 0 and v <= max_position)) return "ellipse radii above 0, up to 4";
+            for (e.radii) |v| if (!(v >= min_size and v <= max_position)) return "ellipse radii above 0 (0.0001 at least), up to 4";
             if (!(@abs(e.angle) <= 360)) return "ellipse angle of -360 to 360 degrees";
             if (!(e.feather >= 0 and e.feather <= max_position)) return "ellipse feather of 0 to 4";
         },
@@ -176,6 +180,9 @@ test "well formed masks pass, the rest is refused" {
         .{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0.5, 0.5 }, .to = .{ 0.5, 0.5 } } } },
         .{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 0 }, .to = .{ std.math.inf(f32), 0 } } } },
         .{ .op = .add, .source = .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0, 0.1 } } } },
+        // Tiny but not zero: their slopes would overflow to infinity and give NaN weights.
+        .{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 0 }, .to = .{ 1e-45, 0 } } } },
+        .{ .op = .add, .source = .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 1e-45, 0.1 } } } },
         .{ .op = .add, .source = .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.1, 0.1 }, .feather = -1 } } },
         .{ .op = .add, .source = .{ .named = "sky" } },
     };

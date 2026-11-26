@@ -14,7 +14,7 @@ const analysis = @import("bz_analysis");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -373,7 +373,7 @@ pub const InputColor = struct {
 
 /// A mask evaluated on a 20 MP picture, all threads: what one masked instance adds to a
 /// develop on the CPU (a luminance range and a hue range intersected; then refined).
-fn MaskCase(comptime case_name: []const u8, comptime refine: kernels.mask.Refine) type {
+fn MaskCase(comptime case_name: []const u8, comptime refine: kernels.mask.Refine, comptime shapes: bool) type {
     return struct {
         pub const name = case_name;
         const Self = @This();
@@ -393,11 +393,16 @@ fn MaskCase(comptime case_name: []const u8, comptime refine: kernels.mask.Refine
         }
 
         pub fn run(c: *Self) void {
-            const parts: []const kernels.mask.Part = &.{
+            const ranges: []const kernels.mask.Part = &.{
                 .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 40, 55, 100, 100 } } } },
                 .{ .op = .intersect, .source = .{ .range = .{ .channel = .hue, .points = .{ 180, 200, 260, 280 } } } },
             };
-            kernels.mask.evaluate(c.gpa, c.io, c.image, .{ .parts = parts, .refine = refine }, &.{}, 1, 1, c.out) catch unreachable;
+            const drawn: []const kernels.mask.Part = &.{
+                .{ .op = .add, .source = .{ .shape = .{ .gradient = .{ .from = .{ 0.5, 0.6 }, .to = .{ 0.5, 0.2 } } } } },
+                .{ .op = .subtract, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.4, 0.3 }, .radii = .{ 0.2, 0.1 }, .angle = 30 } } } },
+            };
+            const place = kernels.mask.Place.whole(width, height);
+            kernels.mask.evaluate(c.gpa, c.io, c.image, .{ .parts = if (shapes) drawn else ranges, .refine = refine }, &.{}, 1, place, c.out) catch unreachable;
             std.mem.doNotOptimizeAway(c.out.ptr);
         }
 
@@ -408,9 +413,11 @@ fn MaskCase(comptime case_name: []const u8, comptime refine: kernels.mask.Refine
     };
 }
 
-pub const MaskRange = MaskCase("kernel.mask_ranges_20mp_mt", .{});
-pub const MaskFeather = MaskCase("kernel.mask_feather12_20mp_mt", .{ .feather = 12 });
-pub const MaskBlur = MaskCase("kernel.mask_blur4_20mp_mt", .{ .blur = 4 });
+pub const MaskRange = MaskCase("kernel.mask_ranges_20mp_mt", .{}, false);
+pub const MaskFeather = MaskCase("kernel.mask_feather12_20mp_mt", .{ .feather = 12 }, false);
+pub const MaskBlur = MaskCase("kernel.mask_blur4_20mp_mt", .{ .blur = 4 }, false);
+/// A gradient less an ellipse: what drawn shapes cost.
+pub const MaskShapes = MaskCase("kernel.mask_shapes_20mp_mt", .{}, true);
 
 /// AgX and the output transform to sRGB on every pixel of a 20 MP image: the real arithmetic
 /// of the last stage, on one thread and on all.

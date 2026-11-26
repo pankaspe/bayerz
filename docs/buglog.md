@@ -10,6 +10,22 @@ what to do if it shows again.
 
 ## Open
 
+### On the laptop's Intel UHD 620, `render` is slower on the GPU than on the CPU (seen 0.6.0)
+- **Seen**: the laptop's round 4 (`test_gentoo_intel_i3/report-2026-11-26.md`, Python timing loop,
+  warm-up 3, 10 runs, `render` of `_1090016.ORF`, 20 MP, to JPEG): GPU 3.18 s ± 0.04, CPU
+  2.17 s ± 0.06; `preview` GPU 0.66 s, CPU 0.51 s. With masks the GPU wins (5.47 s against
+  10.20 s). `auto` picks the GPU there. The pictures agree as on AMD (744 of 60 M samples off by 1).
+- **Not comparable with round 1** (0.5.0): there the bench cases gave the GPU chain 2.49 s against
+  2.91 s for the CPU chain (chain only, no reading or writing), and `render` to PNG took 4.7 s on
+  either backend. Whether the GPU path got slower since is not known: the laptop's bench did not
+  build at round 4 (fixed since), so its `gpu.render_20mp` / `kernel.develop_20mp` are to be
+  measured again.
+- **Suspects** if it did: the base kept between develops (0.5.6) — `second` copies the 320 MB base
+  into a new buffer on every develop, and keeping it doubles the device memory, on a GPU whose
+  memory is the system's 3.7 GiB; transfers through staging although the memory is shared.
+- **Next**: the laptop's bench again; then perhaps let `auto` prefer the CPU for a plain develop on
+  an integrated GPU.
+
 ### GPU demosaic differs from the CPU's at a few dozen values on real photos (seen 2026-11-23, both machines)
 - `zig build gpu-diff` on a 20 MP OM-1 file: normalize and white balance equal; demosaic is the first
   stage to differ, at 22 to 28 values out of 80 million over 1e-6, at most 3.1e-4 on the AMD machine
@@ -102,6 +118,30 @@ what to do if it shows again.
   log file in the cache because a build Run step fails on any stderr.
 
 ## Solved
+
+### Phase 5 review (0.6.0): seven defects found by an independent read, all fixed with a test
+- **A hostile sidecar or preset could hang Bayerz for hours.** The reader checked an object's
+  fields for duplicates pairwise, before refusing unknown names: two million fields in a 16 MiB
+  sidecar meant ~10¹² comparisons. The ZON reader now takes 64 fields per object and 2 M values
+  per document (`zon.max_fields`, `max_values`; a module may not have more than 64 parameters,
+  checked at compile time).
+- **A batch could free memory under its running threads** when writing to stdout or stderr
+  failed (`render a b c -o out/ | head -1`, a full disk): the report loop returned before awaiting
+  the stages. It now stops the batch, drains, awaits, then returns the error.
+- **`preset` history entries were not folded**: each holds a whole edit, but only `replace`
+  counted against the 16 kept, so a few large presets could make a sidecar unsaveable for good.
+  Both now count (`Variant.holdsEdit`).
+- **MCP `preview` and `compare` said they were read-only** while their `output` writes a file;
+  and a positional argument starting with `-` became an option. Both fixed; a test checks that no
+  tool with `output` is read-only.
+- **`edit set` leaked its text when the edit refused the change** (`errdefer` does not run when a
+  command reports a failure and returns an exit code): debug builds then exited 70.
+- **The batch's JSON message lost the start of a file name** (`trimStart` takes a set of
+  characters, not a prefix: `bear.ORF` became `.ORF`).
+- **Shapes of a denormal size gave infinite slopes and NaN weights**: gradients need two points
+  0.0001 apart, ellipses radii of 0.0001 at least.
+- Lesson: `errdefer` after `return ctx.fail(...)` never runs; a bound on every container of an
+  untrusted format, not only on its bytes.
 
 ### `compare` reported ΔE ~20 for any change, even +0.01 EV (seen 0.5.5, fixed 0.5.9)
 - **Seen:** by the tester subagent at 0.5.9: a one-step change gave a large ΔE, and the GPU's
