@@ -7,6 +7,7 @@ const core = @import("bz_core");
 const kernels = @import("bz_kernels");
 const codec = @import("bz_codec");
 const gpu = @import("bz_gpu");
+const raw = @import("bz_raw");
 const reading = @import("reading.zig");
 const cli = @import("root.zig");
 
@@ -39,6 +40,51 @@ pub fn option(ctx: *const cli.Context, comptime name: []const u8, k: *usize, bac
     return .taken;
 }
 
+/// What part of the picture a command develops, and how large: in the upright picture's pixels.
+pub const Frame = struct {
+    /// Empty: all of it.
+    region: core.Rect = .{},
+    /// The longest side of the result; 0, or more than the region's: the region's own size
+    /// (never enlarged).
+    long_side: u32 = 0,
+};
+
+/// The kernels' view (in the sensor's orientation) of `frame` of `image`; `error.OutOfBounds`
+/// when the region is not within the upright picture.
+pub fn viewOf(image: raw.SensorImage, frame: Frame) error{OutOfBounds}!kernels.develop.View {
+    const o = image.orientation;
+    const w = image.crop.width;
+    const h = image.crop.height;
+    const upright = o.size(w, h);
+    const r: core.Rect = if (frame.region.isEmpty()) .sized(upright[0], upright[1]) else frame.region;
+    if (r.isEmpty() or r.right() > upright[0] or r.bottom() > upright[1]) return error.OutOfBounds;
+    const a = o.unmap(r.x, r.y, w, h);
+    const b = o.unmap(@intCast(r.right() - 1), @intCast(r.bottom() - 1), w, h);
+    const area: core.Rect = .{
+        .x = @min(a[0], b[0]),
+        .y = @min(a[1], b[1]),
+        .width = @max(a[0], b[0]) - @min(a[0], b[0]) + 1,
+        .height = @max(a[1], b[1]) - @min(a[1], b[1]) + 1,
+    };
+    var size: [2]u32 = .{ r.width, r.height };
+    const long = @max(r.width, r.height);
+    if (frame.long_side != 0 and frame.long_side < long) {
+        const f = @as(f64, @floatFromInt(frame.long_side)) / @as(f64, @floatFromInt(long));
+        for (&size) |*s| s.* = @max(1, @as(u32, @intFromFloat(@round(@as(f64, @floatFromInt(s.*)) * f))));
+    }
+    const sensor = o.size(size[0], size[1]);
+    return .{ .area = area, .width = sensor[0], .height = sensor[1] };
+}
+
+/// `X,Y,W,H`, whole numbers, W and H not 0.
+pub fn parseRect(text: []const u8) ?core.Rect {
+    var it = std.mem.splitScalar(u8, text, ',');
+    var v: [4]u32 = undefined;
+    for (&v) |*x| x.* = std.fmt.parseInt(u32, it.next() orelse return null, 10) catch return null;
+    if (it.next() != null or v[2] == 0 or v[3] == 0) return null;
+    return .{ .x = v[0], .y = v[1], .width = v[2], .height = v[3] };
+}
+
 const Gpu = struct {
     context: gpu.Context,
     pipeline: gpu.Pipeline,
@@ -59,8 +105,13 @@ pub const Session = struct {
     device_len: usize = 0,
     /// Why the GPU was given up for the CPU, when it was.
     fallback: ?[]const u8 = null,
+    /// Keep the CPU's base for a next develop: for commands that develop more than once.
+    keep: bool = false,
+    /// The CPU's last base, kept for the next develop of the same view (the GPU keeps its own).
+    cpu_base: ?struct { view: kernels.develop.Resolved, image: core.Image } = null,
 
     pub fn deinit(s: *Session) void {
+        if (s.cpu_base) |*b| b.image.deinit(s.ctx.gpa);
         if (s.gpu_state) |g| {
             g.pipeline.deinit();
             g.context.deinit();
@@ -77,9 +128,15 @@ pub const Session = struct {
 
     /// The picture with `options`, upright, RGB of `bits`; or the code of the failure reported.
     pub fn develop(s: *Session, options: kernels.develop.Options, bits: codec.Raster.Depth) cli.Error!Developed {
+        return s.developView(.{}, options, bits);
+    }
+
+    /// `develop` of `view` (in the sensor's orientation: see `viewOf`). The first half of the
+    /// chain is kept, so developing the same view again with other options costs only the second.
+    pub fn developView(s: *Session, view: kernels.develop.View, options: kernels.develop.Options, bits: codec.Raster.Depth) cli.Error!Developed {
         const ctx = s.ctx;
         if (s.backend != .cpu and s.fallback == null) {
-            if (s.onGpu(options, bits)) |p| {
+            if (s.onGpu(view, options, bits)) |p| {
                 s.used = .gpu;
                 return .{ .picture = p };
             } else |err| {
@@ -92,8 +149,28 @@ pub const Session = struct {
             }
         }
         s.used = .cpu;
-        var developed = kernels.develop.develop(ctx.gpa, ctx.io, s.decoded.image, options) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
+        const image = s.decoded.image;
+        if (!s.keep) {
+            var developed = kernels.develop.developView(ctx.gpa, ctx.io, image, view, options) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
+            defer developed.deinit(ctx.gpa);
+            return s.quantized(developed, bits);
+        }
+        const r = view.resolve(image) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
+        if (s.cpu_base) |*b| if (!b.view.eql(r)) {
+            b.image.deinit(ctx.gpa);
+            s.cpu_base = null;
+        };
+        if (s.cpu_base == null) {
+            const b = kernels.develop.base(ctx.gpa, ctx.io, image, view) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
+            s.cpu_base = .{ .view = r, .image = b };
+        }
+        var developed = kernels.develop.finish(ctx.gpa, ctx.io, image, s.cpu_base.?.image, options) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
         defer developed.deinit(ctx.gpa);
+        return s.quantized(developed, bits);
+    }
+
+    fn quantized(s: *Session, developed: core.Image, bits: codec.Raster.Depth) cli.Error!Developed {
+        const ctx = s.ctx;
         const p = codec.Raster.quantize(ctx.gpa, ctx.io, developed, bits, .rgb, s.decoded.image.orientation) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot develop ({t})", .{ cli.text(s.file), err }) },
@@ -101,7 +178,7 @@ pub const Session = struct {
         return .{ .picture = p };
     }
 
-    fn onGpu(s: *Session, options: kernels.develop.Options, bits: codec.Raster.Depth) gpu.Pipeline.Error!codec.Raster.Owned {
+    fn onGpu(s: *Session, view: kernels.develop.View, options: kernels.develop.Options, bits: codec.Raster.Depth) gpu.Pipeline.Error!codec.Raster.Owned {
         const g = s.gpu_state orelse blk: {
             const g = try s.ctx.gpa.create(Gpu);
             errdefer s.ctx.gpa.destroy(g);
@@ -114,7 +191,7 @@ pub const Session = struct {
             s.gpu_state = g;
             break :blk g;
         };
-        return g.pipeline.render(s.ctx.gpa, s.decoded.image, options, bits, .rgb);
+        return g.pipeline.renderView(s.ctx.gpa, s.decoded.image, view, options, bits, .rgb);
     }
 };
 
@@ -163,6 +240,7 @@ pub fn failure(ctx: *const cli.Context, file: []const u8, err: anyerror) cli.Err
         error.NotBayer => ctx.fail(.unsupported, "{f}: the colour filter pattern is not Bayer", .{cli.text(file)}),
         error.NoCalibration => ctx.fail(.unsupported, "{f}: no colour matrix for this camera", .{cli.text(file)}),
         error.NoWhitePoint, error.Singular => ctx.fail(.unsupported, "{f}: the colour data cannot be used ({t})", .{ cli.text(file), err }),
+        error.OutOfBounds => ctx.fail(.usage, "{f}: the region is not within the picture", .{cli.text(file)}),
         else => ctx.fail(.failure, "{f}: cannot develop ({t})", .{ cli.text(file), err }),
     };
 }
@@ -177,4 +255,65 @@ test "what the GPU cannot take is not what the file cannot be" {
     try testing.expect(isImageProblem(error.NoCalibration));
     try testing.expect(isImageProblem(error.NotBayer));
     try testing.expect(isImageProblem(error.InvalidData));
+}
+
+fn textured(gpa: std.mem.Allocator, orientation: core.Orientation) !raw.SensorImage {
+    const w = 90;
+    const h = 60;
+    const pixels = try gpa.alloc(u16, w * h);
+    var prng = std.Random.DefaultPrng.init(5);
+    for (pixels, 0..) |*v, i| v.* = @as(u16, if ((i % w) / 7 % 2 == 0) 1500 else 300) + prng.random().uintLessThan(u16, 500);
+    return .{
+        .width = w,
+        .height = h,
+        .pixels = pixels,
+        .cfa = .bayer("GRBG"),
+        .white = @splat(4095),
+        .active_area = .sized(w, h),
+        .crop = .{ .x = 3, .y = 2, .width = 80, .height = 52 },
+        .orientation = orientation,
+        .color = .{
+            .calibrations = .{ .{ .illuminant = .d65, .color_matrix = .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 } }, null },
+            .source = .file,
+            .as_shot_neutral = .{ 0.6, 1, 0.8 },
+        },
+    };
+}
+
+test "a region of the upright picture is that region of the whole, for every orientation" {
+    const gpa = testing.allocator;
+    const region: core.Rect = .{ .x = 7, .y = 5, .width = 23, .height = 17 };
+    for (std.enums.values(core.Orientation)) |o| {
+        const image = try textured(gpa, o);
+        defer gpa.free(image.pixels);
+        var whole = try kernels.develop.develop(gpa, testing.io, image, .{});
+        defer whole.deinit(gpa);
+        var all = try codec.Raster.quantize(gpa, testing.io, whole, .@"8", .rgb, o);
+        defer all.deinit(gpa);
+        const view = try viewOf(image, .{ .region = region });
+        var developed = try kernels.develop.developView(gpa, testing.io, image, view, .{});
+        defer developed.deinit(gpa);
+        var part = try codec.Raster.quantize(gpa, testing.io, developed, .@"8", .rgb, o);
+        defer part.deinit(gpa);
+        try testing.expectEqual(region.width, part.width);
+        try testing.expectEqual(region.height, part.height);
+        for (0..region.height) |y| {
+            const want = all.samples.@"8"[((region.y + y) * all.width + region.x) * 3 ..][0 .. region.width * 3];
+            try testing.expectEqualSlices(u8, want, part.samples.@"8"[y * region.width * 3 ..][0 .. region.width * 3]);
+        }
+    }
+}
+
+test "viewOf: the size follows the longest side, never enlarges, refuses what is outside" {
+    const gpa = testing.allocator;
+    const image = try textured(gpa, .rotate_90_cw);
+    defer gpa.free(image.pixels);
+    // Upright the picture is 52 × 80.
+    const v = try viewOf(image, .{ .long_side = 40 });
+    try testing.expectEqual(@as(u32, 40), v.width); // sensor: 80 wide
+    try testing.expectEqual(@as(u32, 26), v.height);
+    const same = try viewOf(image, .{ .long_side = 500 });
+    try testing.expectEqual(@as(u32, 80), same.width);
+    try testing.expectError(error.OutOfBounds, viewOf(image, .{ .region = .{ .x = 40, .y = 0, .width = 13, .height = 5 } }));
+    try testing.expectEqual(null, parseRect("1,2,3,0"));
 }

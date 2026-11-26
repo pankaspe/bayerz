@@ -387,3 +387,60 @@ test "quantise: the device and the CPU give the same samples, turned every way" 
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "superpixels: the device and the CPU give the same bits, for every Bayer order" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    inline for (.{ "RGGB", "GRBG", "GBRG", "BGGR" }) |order| {
+        for ([_][2]u32{ .{ 37, 29 }, .{ 2, 2 }, .{ 130, 71 } }) |size| {
+            var mosaic = try testMosaic(testing.allocator, size[0], size[1], order, size[0] + size[1]);
+            defer mosaic.deinit(testing.allocator);
+            var want = try core.Image.init(testing.allocator, size[0] / 2, size[1] / 2);
+            defer want.deinit(testing.allocator);
+            try kernels.demosaic.superpixel(testing.io, mosaic, want);
+            var src = try deviceBuffer(&c, std.mem.sliceAsBytes(mosaic.samples));
+            defer src.deinit(&c);
+            const n = want.width * want.height;
+            var out = try emptyBuffer(&c, n * @sizeOf(core.Pixel));
+            defer out.deinit(&c);
+            try run(&c, kernels.spirv.superpixel, &.{ src, out }, kernels.demosaic.SuperpixelPush.init(mosaic), n);
+            const got = try downloadAs(&c, core.Pixel, out, n);
+            defer testing.allocator.free(got);
+            // Sums of two values and a halving: exact on both.
+            try testing.expectEqualSlices(core.Pixel, want.pixels, got);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "scale: the device and the CPU agree, at whole and odd ratios, on a part" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    // Light in [0, 1], as a base holds.
+    const w = 61;
+    const h = 37;
+    var src_image = try core.Image.init(testing.allocator, w, h);
+    defer src_image.deinit(testing.allocator);
+    var prng: std.Random.DefaultPrng = .init(11);
+    for (src_image.pixels) |*px| px.* = .{ prng.random().float(f32), prng.random().float(f32), prng.random().float(f32), 1 };
+    var src = try deviceBuffer(&c, std.mem.sliceAsBytes(src_image.pixels));
+    defer src.deinit(&c);
+    for ([_]kernels.scale.Push{
+        .{ .stride = w, .x = 0, .y = 0, .src_width = w, .src_height = h, .width = w, .height = h },
+        .{ .stride = w, .x = 0, .y = 0, .src_width = 60, .src_height = 36, .width = 20, .height = 12 },
+        .{ .stride = w, .x = 0, .y = 0, .src_width = w, .src_height = h, .width = 17, .height = 11 },
+        .{ .stride = w, .x = 7, .y = 5, .src_width = 40, .src_height = 23, .width = 13, .height = 9 },
+        .{ .stride = w, .x = 3, .y = 2, .src_width = 20, .src_height = 20, .width = 20, .height = 20 },
+    }) |push| {
+        var want = try kernels.scale.part(testing.allocator, testing.io, src_image, push);
+        defer want.deinit(testing.allocator);
+        var out = try emptyBuffer(&c, push.count() * @sizeOf(core.Pixel));
+        defer out.deinit(&c);
+        try run(&c, kernels.spirv.scale, &.{ src, out }, push, push.count());
+        const got = try downloadAs(&c, core.Pixel, out, push.count());
+        defer testing.allocator.free(got);
+        const r = compare(want.pixels, got, 1e-5);
+        try testing.expect(r.worst <= 2e-6);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

@@ -10,32 +10,145 @@ const prepare = @import("prepare.zig");
 const demosaic = @import("demosaic.zig");
 const input_color = @import("input_color.zig");
 const agx = @import("agx.zig");
+const scale = @import("scale.zig");
 
 pub const Options = struct {
     /// Exposure change in stops, before tone mapping.
     ev: f32 = 0,
 };
 
-pub const Error = prepare.Error || demosaic.Error || input_color.Error;
+/// Which part of the camera's picture is developed, and at what size. In the sensor's own
+/// orientation (the picture is turned upright after).
+pub const View = struct {
+    /// Relative to the camera's picture (its `crop`); empty: all of it.
+    area: core.Rect = .{},
+    /// The size of the result, at most the area's; 0: the area's own.
+    width: u32 = 0,
+    height: u32 = 0,
+
+    /// The area and size `v` means for `image`, checked.
+    pub fn resolve(v: View, image: raw.SensorImage) error{OutOfBounds}!Resolved {
+        const crop = image.crop;
+        const area: core.Rect = if (v.area.isEmpty()) .sized(crop.width, crop.height) else v.area;
+        if (area.isEmpty() or area.right() > crop.width or area.bottom() > crop.height) return error.OutOfBounds;
+        const width = if (v.width == 0) area.width else v.width;
+        const height = if (v.height == 0) area.height else v.height;
+        if (width > area.width or height > area.height) return error.OutOfBounds;
+        const absolute: core.Rect = .{ .x = crop.x + area.x, .y = crop.y + area.y, .width = area.width, .height = area.height };
+        // Half the size or less: a superpixel per 2 × 2 cell, far cheaper than the demosaic.
+        const half = width * 2 <= area.width and height * 2 <= area.height and area.width >= 2 and area.height >= 2;
+        // Else the demosaic sees a margin of real neighbours around the area (within the
+        // camera's picture), so the part is the same as in the whole picture.
+        const developed: core.Rect = if (half) absolute else blk: {
+            const left = @min(margin, absolute.x - crop.x);
+            const top = @min(margin, absolute.y - crop.y);
+            const right = @min(margin, crop.right() - absolute.right());
+            const bottom = @min(margin, crop.bottom() - absolute.bottom());
+            break :blk .{ .x = absolute.x - left, .y = absolute.y - top, .width = @intCast(absolute.width + left + right), .height = @intCast(absolute.height + top + bottom) };
+        };
+        return .{ .area = absolute, .developed = developed, .width = width, .height = height, .half = half };
+    }
+};
+
+/// Neighbours the demosaic reads on each side, and more.
+pub const margin = 16;
+
+/// A view made concrete for one image, in the sensor's coordinates.
+pub const Resolved = struct {
+    /// The part of the picture asked for.
+    area: core.Rect,
+    /// What is normalised and demosaiced: the area, with a margin when demosaiced in full.
+    developed: core.Rect,
+    width: u32,
+    height: u32,
+    /// Superpixels instead of the demosaic.
+    half: bool,
+
+    pub fn eql(a: Resolved, b: Resolved) bool {
+        return std.meta.eql(a, b);
+    }
+};
+
+pub const Error = prepare.Error || demosaic.Error || input_color.Error || error{Canceled};
+
+/// What tells one image from another for a cache of its bases: its sizes, areas and levels, where
+/// its samples are, and a few thousand of them spread over the picture. Cheap (no pass over every
+/// sample) and, for two images alive at once, never the same.
+pub fn identity(image: raw.SensorImage) u64 {
+    var h: std.hash.Wyhash = .init(0);
+    h.update(std.mem.asBytes(&[_]u64{ image.width, image.height, image.channels, image.pixels.len, @intFromPtr(image.pixels.ptr) }));
+    h.update(std.mem.asBytes(&image.crop));
+    h.update(std.mem.asBytes(&image.white));
+    h.update(std.mem.sliceAsBytes(image.black.levels));
+    const step = @max(1, image.pixels.len / 4096);
+    var i: usize = 0;
+    while (i < image.pixels.len) : (i += step) h.update(std.mem.asBytes(&image.pixels[i]));
+    return h.final();
+}
 
 /// `image` (the camera's picture: its `crop`) developed to sRGB-encoded values in [0, 1], in a
 /// new image the caller frees. Fails on linear raw and on patterns that are not Bayer
 /// (`NotMosaic`, `NotBayer`), and on a file with no colour matrix (`NoCalibration`).
 pub fn develop(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, options: Options) Error!core.Image {
+    return developView(gpa, io, image, .{}, options);
+}
+
+/// `develop` of a view: a part of the picture, at a size.
+pub fn developView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
+    var rgb = try base(gpa, io, image, view);
+    errdefer rgb.deinit(gpa);
+    try finishInPlace(io, image, rgb, options);
+    return rgb;
+}
+
+/// The first half of the chain, what no edit changes yet: the view of `image` normalised,
+/// balanced, demosaiced (or made of superpixels) and scaled, in the camera's linear RGB. What a
+/// cache keeps: the second half (`finish`) starts from it.
+pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View) Error!core.Image {
     const cfa = image.cfa orelse return error.NotMosaic;
     if (!cfa.isBayer()) return error.NotBayer;
     // The colour first: it is cheap, and a file that cannot be developed says so before the
     // heavy stages run.
     const input = try input_color.derive(image.color, .rec2020, .cat16);
+    const r = try view.resolve(image);
 
-    var mosaic = try prepare.normalize(gpa, io, image, image.crop);
+    var mosaic = try prepare.normalize(gpa, io, image, r.developed);
     defer mosaic.deinit(gpa);
     try input.multipliers.apply(io, &mosaic);
-    var rgb = try demosaic.rcd(gpa, io, mosaic);
+    var rgb = if (r.half) blk: {
+        var half = try core.Image.init(gpa, mosaic.width / 2, mosaic.height / 2);
+        errdefer half.deinit(gpa);
+        try demosaic.superpixel(io, mosaic, half);
+        break :blk half;
+    } else try demosaic.rcd(gpa, io, mosaic);
+    // The demosaiced picture already is the result: the whole crop at its size.
+    const src: core.Rect = if (r.half)
+        .{ .x = 0, .y = 0, .width = rgb.width, .height = rgb.height }
+    else
+        .{ .x = r.area.x - r.developed.x, .y = r.area.y - r.developed.y, .width = r.area.width, .height = r.area.height };
+    if (src.x == 0 and src.y == 0 and src.width == rgb.width and src.height == rgb.height and r.width == rgb.width and r.height == rgb.height) return rgb;
+    defer rgb.deinit(gpa);
+    return scale.part(gpa, io, rgb, .{ .stride = rgb.width, .x = src.x, .y = src.y, .src_width = src.width, .src_height = src.height, .width = r.width, .height = r.height }) catch |err| switch (err) {
+        error.OutOfBounds => unreachable, // `resolve` keeps the part within
+        else => |e| return e,
+    };
+}
+
+/// The second half of the chain on a copy of `from` (what `base` gave; it is left as it is):
+/// input colour with the exposure, AgX. A new image the caller frees.
+pub fn finish(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, from: core.Image, options: Options) Error!core.Image {
+    var rgb = try core.Image.init(gpa, from.width, from.height);
     errdefer rgb.deinit(gpa);
+    @memcpy(rgb.pixels, from.pixels);
+    try finishInPlace(io, image, rgb, options);
+    return rgb;
+}
+
+/// `finish` in place, for a base used once.
+pub fn finishInPlace(io: std.Io, image: raw.SensorImage, rgb: core.Image, options: Options) Error!void {
+    const input = try input_color.derive(image.color, .rec2020, .cat16);
     try input_color.apply(io, rgb, input.withExposure(options.ev).kernel());
     try agx.apply(io, rgb);
-    return rgb;
 }
 
 const testing = std.testing;
@@ -120,4 +233,83 @@ test "failing allocations end cleanly" {
         }
     };
     try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{});
+}
+
+/// A textured picture (noise and edges), so a demosaic that read the wrong neighbours shows.
+fn texture(gpa: std.mem.Allocator, w: u32, h: u32) !raw.SensorImage {
+    var img = try greyPatch(gpa, 600);
+    gpa.free(img.pixels);
+    img.pixels = try gpa.alloc(u16, @as(usize, w) * h);
+    var prng = std.Random.DefaultPrng.init(7);
+    for (img.pixels, 0..) |*v, i| {
+        const edge: u16 = if ((i % w) / 9 % 2 == 0) 900 else 200;
+        v.* = edge + prng.random().uintLessThan(u16, 400);
+    }
+    img.width = w;
+    img.height = h;
+    img.active_area = .sized(w, h);
+    img.crop = .{ .x = 2, .y = 4, .width = w - 6, .height = h - 8 };
+    return img;
+}
+
+test "a part developed alone is that part of the whole, to the bit" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 120, 96);
+    defer img.deinit(gpa);
+    var whole = try develop(gpa, testing.io, img, .{ .ev = 0.5 });
+    defer whole.deinit(gpa);
+    // Inside, against an edge of the picture, and in a corner.
+    for ([_]core.Rect{
+        .{ .x = 30, .y = 21, .width = 40, .height = 33 },
+        .{ .x = 0, .y = 10, .width = 25, .height = 50 },
+        .{ .x = 90, .y = 70, .width = 24, .height = 18 },
+    }) |area| {
+        var part = try developView(gpa, testing.io, img, .{ .area = area }, .{ .ev = 0.5 });
+        defer part.deinit(gpa);
+        try testing.expectEqual(area.width, part.width);
+        for (0..area.height) |y| {
+            const want = whole.row(@intCast(area.y + y))[area.x..][0..area.width];
+            try testing.expectEqualSlices(core.Pixel, want, part.row(@intCast(y)));
+        }
+    }
+}
+
+test "a smaller view: superpixels at half size or less, the demosaic above" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 120, 96);
+    defer img.deinit(gpa);
+    const crop = img.crop;
+    const half = try (View{ .width = crop.width / 3, .height = crop.height / 3 }).resolve(img);
+    try testing.expect(half.half);
+    const near = try (View{ .width = crop.width - 10, .height = crop.height - 10 }).resolve(img);
+    try testing.expect(!near.half);
+    for ([_]View{ .{ .width = 30, .height = 21 }, .{ .width = crop.width - 10, .height = crop.height - 10 } }) |v| {
+        var small = try developView(gpa, testing.io, img, v, .{});
+        defer small.deinit(gpa);
+        try testing.expectEqual(v.width, small.width);
+        try testing.expectEqual(v.height, small.height);
+        for (small.pixels) |px| for (@as([4]f32, px)[0..3]) |c| try testing.expect(c >= 0 and c <= 1);
+    }
+    // Out of the picture, or larger than the area.
+    for ([_]View{
+        .{ .area = .{ .x = 100, .y = 0, .width = 20, .height = 10 } },
+        .{ .area = .{ .x = 0, .y = 0, .width = 10, .height = 10 }, .width = 11 },
+        .{ .width = crop.width + 1 },
+    }) |v| try testing.expectError(error.OutOfBounds, v.resolve(img));
+}
+
+test "base then finish is develop, and finish leaves the base as it was" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 64, 48);
+    defer img.deinit(gpa);
+    var b = try base(gpa, testing.io, img, .{});
+    defer b.deinit(gpa);
+    const copy = try gpa.dupe(core.Pixel, b.pixels);
+    defer gpa.free(copy);
+    var once = try develop(gpa, testing.io, img, .{ .ev = -1 });
+    defer once.deinit(gpa);
+    var a = try finish(gpa, testing.io, img, b, .{ .ev = -1 });
+    defer a.deinit(gpa);
+    try testing.expectEqualSlices(core.Pixel, once.pixels, a.pixels);
+    try testing.expectEqualSlices(core.Pixel, copy, b.pixels);
 }

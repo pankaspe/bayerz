@@ -126,3 +126,59 @@ test "a picture over the kernels' limit is refused before anything is made on th
     try testing.expectEqual(reserved, c.memory.reserved);
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "a view: a part and a smaller picture, as the CPU makes them" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 203, 101, "GBRG", .normal);
+    defer image.deinit(testing.allocator);
+    const crop = image.crop;
+    for ([_]Pipeline.View{
+        .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+        .{ .area = .{ .x = 0, .y = 0, .width = 70, .height = 40 }, .width = 50, .height = 30 },
+        .{ .width = crop.width / 3, .height = crop.height / 3 },
+    }) |view| {
+        var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .ev = 0.3 });
+        defer want.deinit(testing.allocator);
+        var got = try pipeline.developView(testing.allocator, image, view, .{ .ev = 0.3 });
+        defer got.deinit(testing.allocator);
+        try testing.expectEqual(want.width, got.width);
+        try testing.expectEqual(want.height, got.height);
+        try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-5);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "the base is kept: another exposure of the same view reuses it, another view does not" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 120, 80, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    var a = try pipeline.develop(testing.allocator, image, .{});
+    defer a.deinit(testing.allocator);
+    const kept = pipeline.cached.?.buffer.handle;
+    var b = try pipeline.develop(testing.allocator, image, .{ .ev = 1 });
+    defer b.deinit(testing.allocator);
+    try testing.expectEqual(kept, pipeline.cached.?.buffer.handle);
+    // The second picture is what a fresh pipeline makes.
+    var fresh = try Pipeline.init(&c);
+    defer fresh.deinit();
+    var want = try fresh.develop(testing.allocator, image, .{ .ev = 1 });
+    defer want.deinit(testing.allocator);
+    try testing.expectEqualSlices(core.Pixel, want.pixels, b.pixels);
+    // And the first was left as it was: developing it again gives it again.
+    var again = try pipeline.develop(testing.allocator, image, .{});
+    defer again.deinit(testing.allocator);
+    try testing.expectEqualSlices(core.Pixel, a.pixels, again.pixels);
+
+    var small = try pipeline.developView(testing.allocator, image, .{ .width = 30, .height = 20 }, .{});
+    defer small.deinit(testing.allocator);
+    try testing.expect(pipeline.cached.?.view.half);
+    pipeline.forget();
+    try testing.expectEqual(null, pipeline.cached);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

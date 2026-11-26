@@ -349,6 +349,45 @@ pub fn bilinear(gpa: Allocator, io: std.Io, mosaic: Mosaic) Error!Image {
     return out;
 }
 
+/// What the GPU superpixel entry point receives as push constants.
+pub const SuperpixelPush = extern struct {
+    /// The mosaic's width (its row length).
+    width: u32,
+    /// The result's size: the mosaic's halved, rounded down.
+    out_width: u32,
+    out_height: u32,
+    /// The colours of the four sites of the 2 × 2 pattern, one per byte, row by row.
+    colors: u32,
+
+    pub fn init(mosaic: Mosaic) SuperpixelPush {
+        const c = mosaic.cfa.colors;
+        return .{
+            .width = mosaic.width,
+            .out_width = mosaic.width / 2,
+            .out_height = mosaic.height / 2,
+            .colors = @as(u32, c[0]) | @as(u32, c[1]) << 8 | @as(u32, c[2]) << 16 | @as(u32, c[3]) << 24,
+        };
+    }
+};
+
+/// Pixel (`x`, `y`) of the half-size picture: the red and blue sample of its 2 × 2 cell and the
+/// mean of its two greens. `src.v[i]` is site `i` of the mosaic. No run-time indexing of an
+/// array (the GPU cannot): each site adds to the colour its pattern says.
+pub inline fn superpixelAt(src: anytype, width: u32, colors: u32, x: u32, y: u32) core.Pixel {
+    const top = 2 * y * width + 2 * x;
+    const bottom = top + width;
+    const sites = [4]u32{ top, top + 1, bottom, bottom + 1 };
+    var r: f32 = 0;
+    var greens: f32 = 0;
+    var b: f32 = 0;
+    inline for (sites, 0..) |i, s| {
+        const v = src.v[i];
+        const color = (colors >> (8 * s)) & 0xff;
+        if (color == 0) r += v else if (color == 1) greens += v else b += v;
+    }
+    return .{ r, greens / 2, b, 1 };
+}
+
 /// Half-size RGB for thumbnails: each 2 × 2 cell is one pixel, its red and blue sample and
 /// the mean of its two greens. `out` has the mosaic's size halved, rounded down.
 pub fn superpixel(io: std.Io, mosaic: Mosaic, out: Image) Error!void {
@@ -359,21 +398,10 @@ pub fn superpixel(io: std.Io, mosaic: Mosaic, out: Image) Error!void {
     try core.parallel.forRange(io, out.height, grain, &ctx, struct {
         fn band(c: *const Context, begin: usize, end: usize) void {
             const m = c.mosaic;
+            const p = SuperpixelPush.init(m.*);
+            const src: struct { v: []const f32 } = .{ .v = m.samples };
             for (begin..end) |y| {
-                const top = m.samples[2 * y * m.width ..][0..m.width];
-                const bottom = m.samples[(2 * y + 1) * m.width ..][0..m.width];
-                const row = c.out.row(@intCast(y));
-                for (row, 0..) |*px, x| {
-                    var p: [4]f32 = .{ 0, 0, 0, 1 };
-                    var greens: f32 = 0;
-                    inline for (.{ .{ top, 0, 0 }, .{ top, 1, 0 }, .{ bottom, 0, 1 }, .{ bottom, 1, 1 } }) |site| {
-                        const v = site[0][2 * x + site[1]];
-                        const color = m.cfa.colors[site[2] * 2 + site[1]];
-                        if (color == 1) greens += v else p[color] = v;
-                    }
-                    p[1] = greens / 2;
-                    px.* = p;
-                }
+                for (c.out.row(@intCast(y)), 0..) |*px, x| px.* = superpixelAt(src, p.width, p.colors, @intCast(x), @intCast(y));
             }
         }
     }.band);

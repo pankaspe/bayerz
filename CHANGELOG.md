@@ -6,6 +6,40 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-11-26
+
+Parts of the picture, small pictures, and the first half of the chain kept between develops.
+
+### Added
+- `kernels.scale`: a part of a picture at a smaller size, each pixel the mean of the area it
+  covers (box filter, exact at any ratio; area borders in whole numbers), CPU driver and GPU
+  entry point sharing `scale.pixel`. `kernels.demosaic.superpixelAt` shared by the CPU's
+  `superpixel` and a new GPU entry point (one pixel per 2 × 2 cell).
+- `kernels.develop.View` (a part of the camera's picture and a size, in the sensor's orientation)
+  and `Resolved`; `developView`; the chain split into `base` (normalise, white balance, demosaic
+  or superpixels at half size or less, the part cut and scaled: what no edit changes yet) and
+  `finish`/`finishInPlace` (input colour with the exposure, AgX). A part is developed with a
+  margin of 16 real neighbours (within the camera's picture), so it is the same pixels as in the
+  whole picture, to the bit (tested for every orientation). `develop.identity`: what tells one
+  image from another for a cache.
+- `bz_gpu.Pipeline`: `developView`, `renderView`; the last base stays in device memory and is
+  reused when the same view of the same image is developed again (`forget` frees it); the
+  first half's planes are freed before the second half runs.
+- `render --region X,Y,W,H` (in the upright picture) and `--size N` (longest side; never
+  enlarges). `bayerz preview`: `render` at 1568 px on the longest side and JPEG quality 85 by
+  default, every other option the same. The CLI session keeps the CPU's base when a command
+  develops twice (`compare`).
+- GPU tests: superpixels equal to the CPU's bit for bit; `scale` within 2e-6 at whole, odd and
+  identity ratios on a part; views and the kept base against the CPU (all clean under the
+  validation layer). `test_gentoo_intel_i3/INSTRUCTIONS.md` step 7 for the laptop.
+
+### Changed
+- `render`'s messages name the command that runs (`render` or `preview`).
+
+### Fixed
+- (Before release) the GPU's `scale` let a neighbour into the mean: the device's division is not
+  exact (buglog, GPU surprises).
+
 ## [0.5.5] - 2026-11-26
 
 Analysis from the command line: what the sensor clipped, the tones of the developed picture,

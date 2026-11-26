@@ -15,6 +15,8 @@ pub const agx = @import("agx.zig");
 pub const exposure = @import("exposure.zig");
 /// From the mosaic to RGB.
 pub const demosaic = @import("demosaic.zig");
+/// A part of a picture at a smaller size.
+pub const scale = @import("scale.zig");
 
 /// The GPU entry points compiled to SPIR-V, as aligned bytes (built by `build.zig`).
 pub const spirv = @import("bz_spirv");

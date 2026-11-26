@@ -71,7 +71,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 threshold = t.?;
             } else if (std.mem.eql(u8, arg, "--ignore")) {
                 if (ignore_count == max_ignore) return ctx.fail(.usage, "compare: {d} --ignore at most", .{max_ignore});
-                ignore[ignore_count] = parseRect(value) orelse
+                ignore[ignore_count] = developing.parseRect(value) orelse
                     return ctx.fail(.usage, "compare: --ignore is X,Y,W,H in pixels, not '{f}'", .{cli.text(value)});
                 ignore_count += 1;
             } else {
@@ -120,6 +120,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         .failed => |code| return code,
     };
     defer session.deinit();
+    // Two develops of one view: the second reuses the first half of the chain.
+    session.keep = true;
     var a = switch (try session.develop(before_options, .@"16")) {
         .picture => |p| p,
         .failed => |code| return code,
@@ -203,15 +205,6 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 fn side(ctx: *const cli.Context, s: ?*const edit.Sidecar, name: ?[]const u8, sets: []const []const u8, current: bool) cli.Error!sidecars.Chosen {
     if (name == null and !current) return sidecars.chooseEdit(ctx, "compare", null, null, sets);
     return sidecars.chooseEdit(ctx, "compare", s, name, sets);
-}
-
-/// `X,Y,W,H`, whole numbers, W and H not 0.
-fn parseRect(text: []const u8) ?Rect {
-    var it = std.mem.splitScalar(u8, text, ',');
-    var v: [4]u32 = undefined;
-    for (&v) |*x| x.* = std.fmt.parseInt(u32, it.next() orelse return null, 10) catch return null;
-    if (it.next() != null or v[2] == 0 or v[3] == 0) return null;
-    return .{ .x = v[0], .y = v[1], .width = v[2], .height = v[3] };
 }
 
 fn writePng(ctx: *const cli.Context, out: []const u8, raster: codec.Raster) cli.Error!?cli.ExitCode {
@@ -324,7 +317,8 @@ test "compare: what is refused" {
     }
 }
 
-test parseRect {
+test "parseRect" {
+    const parseRect = developing.parseRect;
     try testing.expectEqual(Rect{ .x = 1, .y = 2, .width = 3, .height = 4 }, parseRect("1,2,3,4").?);
     for ([_][]const u8{ "", "1,2,3", "1,2,3,4,5", "a,2,3,4", "1,2,0,4", "-1,2,3,4", "1, 2,3,4" }) |bad| {
         try testing.expectEqual(null, parseRect(bad));

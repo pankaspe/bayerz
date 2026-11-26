@@ -138,12 +138,34 @@ On the AMD machine the table shows normalize and white balance equal, demosaic d
 30 values by up to 3e-4, and 268 samples of 60 million differing by 1; compare yours with that,
 and say which stage first differs by much more, and whether NaN or Inf counts are not zero.
 
+### 7. Small pictures and parts of the picture (round 3, 0.5.6)
+
+0.5.6 added two GPU kernels (`superpixel`: one pixel per 2 × 2 cell of the sensor, used for
+pictures of half the size or less; `scale`: a part of the picture at a smaller size) and keeps the
+first half of the chain in GPU memory between two develops. The gpu tests of step 2 cover them;
+here the same on a real file. `git pull` first, rebuild with `-Doptimize=fast`, then:
+
+```sh
+$B preview FILE -o /tmp/pv-gpu.png --backend gpu --json; echo "exit $?"
+$B preview FILE -o /tmp/pv-cpu.png --backend cpu --json; echo "exit $?"
+$B render FILE -o /tmp/roi-gpu.png --region 1000,1500,800,600 --backend gpu --json; echo "exit $?"
+$B render FILE -o /tmp/roi-cpu.png --region 1000,1500,800,600 --backend cpu --json; echo "exit $?"
+$B compare FILE --set exposure.ev=0.5 --backend gpu --json; echo "exit $?"
+```
+
+The preview is 1568 pixels on its longest side. If ImageMagick is there, compare each pair as in
+step 4 (`magick compare -metric AE -fuzz 0.5% ...`). `compare` develops the file twice in one
+process (the second time only the second half of the chain runs): note its time, and whether the
+machine ran short of memory. With hyperfine (quiet machine, ask first):
+`hyperfine -N --warmup 2 --runs 5 "$B preview FILE -o /tmp/p.jpg --backend gpu" "$B preview FILE -o /tmp/p.jpg --backend cpu"`.
+
 ## The report
 
 Write it to `test_gentoo_intel_i3/report-YYYY-MM-DD.md` (today's date), with these sections, in
 this order: **Summary** (five lines: did it build, did the tests pass, was the GPU used, the
 main finding, what you could not do); **Machine** (step 0); **Vulkan facts** (step 1); **Build and
 tests** (step 2 and 3, with the exact pass/skip/fail counts); **CLI and the GPU** (step 4);
-**Timing** (step 5: the hyperfine lines and the benchmark table); **Anything odd** (a failure, a
+**Timing** (step 5: the hyperfine lines and the benchmark table); **Small pictures and parts**
+(step 7); **Anything odd** (a failure, a
 warning, a surprising number, something that behaved differently from what this file says).
 Finish by telling the author the file's path. Do not commit it.

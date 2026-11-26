@@ -16,7 +16,7 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "render",
     .summary = "develop a RAW file to a PNG, TIFF or JPEG",
-    .usage = "FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N]",
+    .usage = usage,
     .description = "Develops the picture the camera meant (its crop) with the default look: " ++
         "white balance as shot, demosaic, camera colour to linear Rec.2020, AgX tone mapping " ++
         "to sRGB. The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless " ++
@@ -33,11 +33,17 @@ pub const command: cli.commands.Command = .{
         "GPU (Vulkan), the CPU, or auto (the default: the GPU if there is a suitable one, " ++
         "else the CPU, and the CPU when the GPU fails). The two give the same picture to within " ++
         "a step of 8 bits, not the same bytes. --device N picks the N-th device Vulkan lists " ++
-        "instead of the best one. OUT is replaced only once it is complete; it may " ++
+        "instead of the best one. --region X,Y,W,H develops only that part of the upright " ++
+        "picture (the same pixels as in the whole one); --size N makes the longest side N " ++
+        "pixels (never larger than the picture), the light of each pixel the mean of the area " ++
+        "it covers. OUT is replaced only once it is complete; it may " ++
         "not be FILE itself. Files with no colour matrix, linear raw and patterns that are " ++
         "not Bayer are not supported yet.",
     .run = run,
 };
+
+/// The options of `render` and `preview`.
+pub const usage = "FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--size N] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N]";
 
 const Format = enum { png, tiff, jpeg };
 
@@ -55,11 +61,23 @@ fn formatOfExtension(path: []const u8) ?Format {
 }
 
 fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
+    return runAs(ctx, "render", .{});
+}
+
+/// What differs between `render` and `preview`.
+pub const Defaults = struct {
+    long_side: u32 = 0,
+    quality: u8 = 90,
+};
+
+/// The command, as `name`, with `defaults`.
+pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defaults) cli.Error!cli.ExitCode {
+    var frame: developing.Frame = .{ .long_side = defaults.long_side };
     var path: ?[]const u8 = null;
     var out_path: ?[]const u8 = null;
     var format: ?Format = null;
     var depth: ?codec.Raster.Depth = null;
-    var quality: u8 = 90;
+    var quality: u8 = defaults.quality;
     var edit: modules.Edit = .{};
     defer edit.deinit(ctx.gpa);
     // --set and --ev, applied over the sidecar once it is read.
@@ -76,56 +94,63 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--format") or std.mem.eql(u8, arg, "--depth") or
             std.mem.eql(u8, arg, "--quality") or std.mem.eql(u8, arg, "--ev") or std.mem.eql(u8, arg, "--set") or
             std.mem.eql(u8, arg, "--backend") or std.mem.eql(u8, arg, "--device") or std.mem.eql(u8, arg, "--edit") or
-            std.mem.eql(u8, arg, "--variant"))
+            std.mem.eql(u8, arg, "--variant") or std.mem.eql(u8, arg, "--region") or std.mem.eql(u8, arg, "--size"))
         {
             k += 1;
-            if (k == ctx.args.len) return ctx.fail(.usage, "render: {s} needs a value", .{arg});
+            if (k == ctx.args.len) return ctx.fail(.usage, name ++ ": {s} needs a value", .{arg});
             const value = ctx.args[k];
             if (std.mem.eql(u8, arg, "-o")) {
                 out_path = value;
             } else if (std.mem.eql(u8, arg, "--format")) {
                 format = std.meta.stringToEnum(Format, value) orelse
-                    return ctx.fail(.usage, "render: --format is png, tiff or jpeg, not '{s}'", .{value});
+                    return ctx.fail(.usage, name ++ ": --format is png, tiff or jpeg, not '{s}'", .{value});
             } else if (std.mem.eql(u8, arg, "--depth")) {
-                depth = if (std.mem.eql(u8, value, "8")) .@"8" else if (std.mem.eql(u8, value, "16")) .@"16" else return ctx.fail(.usage, "render: --depth is 8 or 16, not '{s}'", .{value});
+                depth = if (std.mem.eql(u8, value, "8")) .@"8" else if (std.mem.eql(u8, value, "16")) .@"16" else return ctx.fail(.usage, name ++ ": --depth is 8 or 16, not '{s}'", .{value});
             } else if (std.mem.eql(u8, arg, "--quality")) {
                 quality = std.fmt.parseInt(u8, value, 10) catch 0;
-                if (quality < 1 or quality > 100) return ctx.fail(.usage, "render: --quality is 1 to 100, not '{s}'", .{value});
+                if (quality < 1 or quality > 100) return ctx.fail(.usage, name ++ ": --quality is 1 to 100, not '{s}'", .{value});
             } else if (std.mem.eql(u8, arg, "--backend")) {
                 backend = std.meta.stringToEnum(Backend, value) orelse
-                    return ctx.fail(.usage, "render: --backend is auto, gpu or cpu, not '{s}'", .{value});
+                    return ctx.fail(.usage, name ++ ": --backend is auto, gpu or cpu, not '{s}'", .{value});
             } else if (std.mem.eql(u8, arg, "--device")) {
                 device = std.fmt.parseInt(usize, value, 10) catch
-                    return ctx.fail(.usage, "render: --device is a number (0 is the first), not '{s}'", .{value});
+                    return ctx.fail(.usage, name ++ ": --device is a number (0 is the first), not '{s}'", .{value});
             } else if (std.mem.eql(u8, arg, "--edit")) {
                 sidecar_path = value;
             } else if (std.mem.eql(u8, arg, "--variant")) {
                 variant = value;
+            } else if (std.mem.eql(u8, arg, "--region")) {
+                frame.region = developing.parseRect(value) orelse
+                    return ctx.fail(.usage, name ++ ": --region is X,Y,W,H in pixels, not '{f}'", .{cli.text(value)});
+            } else if (std.mem.eql(u8, arg, "--size")) {
+                frame.long_side = std.fmt.parseInt(u32, value, 10) catch 0;
+                if (frame.long_side == 0 or frame.long_side > core.limits.max_dimension)
+                    return ctx.fail(.usage, name ++ ": --size is the longest side in pixels, not '{f}'", .{cli.text(value)});
             } else {
                 if (std.mem.eql(u8, arg, "--ev")) {
                     try sets.append(ctx.gpa, .{ .key = "exposure.ev", .value = value, .arg = null });
                 } else {
                     const eq = std.mem.indexOfScalar(u8, value, '=') orelse
-                        return ctx.fail(.usage, "render: --set takes KEY=VALUE, not '{f}'", .{cli.text(value)});
+                        return ctx.fail(.usage, name ++ ": --set takes KEY=VALUE, not '{f}'", .{cli.text(value)});
                     try sets.append(ctx.gpa, .{ .key = value[0..eq], .value = value[eq + 1 ..], .arg = value });
                 }
             }
         } else if (std.mem.eql(u8, arg, "--no-sidecar")) {
             no_sidecar = true;
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
-            return ctx.fail(.usage, "render: unknown option '{s}'", .{arg});
+            return ctx.fail(.usage, name ++ ": unknown option '{s}'", .{arg});
         } else if (path == null) {
             path = arg;
-        } else return ctx.fail(.usage, "render takes one file", .{});
+        } else return ctx.fail(.usage, name ++ " takes one file", .{});
     }
-    const file = path orelse return ctx.fail(.usage, "render: missing FILE", .{});
-    const out = out_path orelse return ctx.fail(.usage, "render: missing -o OUT", .{});
+    const file = path orelse return ctx.fail(.usage, name ++ ": missing FILE", .{});
+    const out = out_path orelse return ctx.fail(.usage, name ++ ": missing -o OUT", .{});
     const fmt = format orelse formatOfExtension(out) orelse
-        return ctx.fail(.usage, "render: cannot tell the format from '{f}': name it with --format", .{cli.text(out)});
-    if (fmt == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, "render: JPEG has 8 bits only", .{});
+        return ctx.fail(.usage, name ++ ": cannot tell the format from '{f}': name it with --format", .{cli.text(out)});
+    if (fmt == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
     const bits: codec.Raster.Depth = depth orelse if (fmt == .tiff) .@"16" else .@"8";
-    if (no_sidecar and sidecar_path != null) return ctx.fail(.usage, "render: --edit and --no-sidecar together", .{});
-    if (no_sidecar and variant != null) return ctx.fail(.usage, "render: --variant and --no-sidecar together", .{});
+    if (no_sidecar and sidecar_path != null) return ctx.fail(.usage, name ++ ": --edit and --no-sidecar together", .{});
+    if (no_sidecar and variant != null) return ctx.fail(.usage, name ++ ": --variant and --no-sidecar together", .{});
 
     // The edit: the sidecar's, then the command line's changes.
     var default_path: ?[]u8 = null;
@@ -139,12 +164,12 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (!no_sidecar) {
         const at = sidecar_path orelse default_path.?;
         switch (try sidecars.load(ctx, at, sidecar_path != null)) {
-            .none => if (variant) |v| return ctx.fail(.usage, "render: no sidecar ({f}), so no variant '{f}'", .{ cli.text(at), cli.text(v) }),
+            .none => if (variant) |v| return ctx.fail(.usage, name ++ ": no sidecar ({f}), so no variant '{f}'", .{ cli.text(at), cli.text(v) }),
             .sidecar => |loaded| {
                 var sc = loaded;
                 defer sc.deinit(ctx.gpa);
                 const i = if (variant) |v| sc.find(v) orelse
-                    return ctx.fail(.usage, "render: {f} has no variant '{f}'", .{ cli.text(at), cli.text(v) }) else sc.current;
+                    return ctx.fail(.usage, name ++ ": {f} has no variant '{f}'", .{ cli.text(at), cli.text(v) }) else sc.current;
                 const chosen = &sc.variants.items[i];
                 std.mem.swap(modules.Edit, &edit, &chosen.variant.edit);
                 @memcpy(variant_buf[0..chosen.name.len], chosen.name);
@@ -159,23 +184,28 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         edit.set(ctx.gpa, c.key, c.value, &why) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => if (c.arg) |a|
-                return ctx.fail(.usage, "render: --set {f}: {s}", .{ cli.text(a), why.reason })
+                return ctx.fail(.usage, name ++ ": --set {f}: {s}", .{ cli.text(a), why.reason })
             else
-                return ctx.fail(.usage, "render: --ev is -10 to 10 stops, not '{f}'", .{cli.text(c.value)}),
+                return ctx.fail(.usage, name ++ ": --ev is -10 to 10 stops, not '{f}'", .{cli.text(c.value)}),
         };
     }
     const options = modules.plan.options(&edit) catch |err| switch (err) {
-        error.MasksUnsupported => return ctx.fail(.unsupported, "render: masks are not supported yet", .{}),
+        error.MasksUnsupported => return ctx.fail(.unsupported, name ++ ": masks are not supported yet", .{}),
     };
 
     const cwd = std.Io.Dir.cwd();
-    if (try sameFile(ctx, file, out)) return ctx.fail(.usage, "render: OUT is FILE itself", .{});
+    if (try sameFile(ctx, file, out)) return ctx.fail(.usage, name ++ ": OUT is FILE itself", .{});
     var session = switch (try developing.open(ctx, file, backend, device)) {
         .session => |opened| opened,
         .failed => |code| return code,
     };
     defer session.deinit();
-    var picture = switch (try session.develop(options, bits)) {
+    const view = developing.viewOf(session.decoded.image, frame) catch {
+        const o = session.decoded.image.orientation;
+        const size = o.size(session.decoded.image.crop.width, session.decoded.image.crop.height);
+        return ctx.fail(.usage, name ++ ": --region {d},{d},{d},{d} is outside the {d} × {d} picture", .{ frame.region.x, frame.region.y, frame.region.width, frame.region.height, size[0], size[1] });
+    };
+    var picture = switch (try session.developView(view, options, bits)) {
         .picture => |p| p,
         .failed => |code| return code,
     };
@@ -204,11 +234,11 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     const size = fw.pos;
     atomic.replace(ctx.io) catch |err| return ctx.fail(.failure, "{s}: cannot replace ({t})", .{ out, err });
 
-    const name = @tagName(fmt);
+    const format_name = @tagName(fmt);
     if (ctx.json) {
         try std.json.Stringify.value(.{ .output = cli.text(out), .written = .{
             .kind = "render",
-            .format = name,
+            .format = format_name,
             .width = raster.width,
             .height = raster.height,
             .bits = @backingInt(bits),
@@ -221,7 +251,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         } }, .{}, ctx.out);
         try ctx.out.writeByte('\n');
     } else {
-        try ctx.out.print("{f}: {s}, {d} × {d}, {d}-bit, {d} bytes ({s}", .{ cli.text(out), name, raster.width, raster.height, @backingInt(bits), size, @tagName(used) });
+        try ctx.out.print("{f}: {s}, {d} × {d}, {d}-bit, {d} bytes ({s}", .{ cli.text(out), format_name, raster.width, raster.height, @backingInt(bits), size, @tagName(used) });
         if (used == .gpu) try ctx.out.print(": {f}", .{cli.text(session.deviceName())});
         try ctx.out.writeByte(')');
         if (used_sidecar) |u| try ctx.out.print(", edit from {f} ({s})", .{ cli.text(u), used_variant });

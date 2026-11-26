@@ -152,6 +152,11 @@ what to do if it shows again.
   kernels that round to integers allow one step; the float kernels agree to a few ulps.
 - Dispatches are one-dimensional: devices that allow fewer than 2^20 workgroups in x are
   skipped at selection.
+- **Division is not exact on the device (seen 0.5.6, RADV)**: `61.0 / 61.0` is not 1 there, so
+  the `scale` kernel's area borders (`ox * src / dst`) fell a hair early and let a neighbour into
+  the mean with a weight of ~x·1e-7 (7e-6 off at the identity). Work out positions in whole
+  numbers (in units of `1 / dst`) and take one scalar reciprocal at the end; never derive an
+  index or a border from a float quotient.
 
 ### "CPU and GPU pictures differ in 1.29 % of the samples, a few by 255" on the laptop (2026-11-23, not a bug)
 - The first laptop report compared two TIFFs "as 8-bit samples": 120 932 352 of them, which is
