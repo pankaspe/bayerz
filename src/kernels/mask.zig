@@ -1,7 +1,8 @@
 //! Masks on pixels: where a module acts, as a weight in [0, 1] per pixel.
 //!
 //! A mask is parts combined in order, each a range on one channel of a picture (a trapezoid on
-//! luminance, R, G, B, hue or chroma) or a plane made before (a named mask). The weight starts
+//! luminance, R, G, B, hue or chroma), a shape drawn on it (a gradient, an ellipse) or a plane
+//! made before (a named mask). The weight starts
 //! at 0 when the first part adds and at 1 when it intersects or subtracts; each part's own
 //! weight `w` then combines into it: add `m + w − m·w`, intersect `m·w`, subtract `m·(1 − w)`.
 //! It is then refined: edges that follow the picture's (a guided filter guided by the
@@ -37,14 +38,112 @@ pub const Range = struct {
     invert: bool = false,
 };
 
+/// A shape on the upright picture: positions are fractions of its width and height (0, 0 the
+/// top left corner), lengths fractions of its longer side.
+pub const Shape = union(enum) {
+    /// No effect at `from`, full at `to` and beyond, eased between.
+    gradient: struct { from: [2]f32, to: [2]f32 },
+    /// Full inside, fading to none over `feather` (a fraction of the radii) outside; `angle` in
+    /// degrees, clockwise.
+    ellipse: struct { centre: [2]f32, radii: [2]f32, angle: f32 = 0, feather: f32 = 0.5 },
+};
+
 pub const Part = struct {
     op: Op,
     source: union(enum) {
         range: Range,
+        shape: Shape,
         /// A plane made before: the index of a named mask.
         plane: u32,
     },
 };
+
+/// The most parts a mask may have.
+pub const max_parts = 32;
+
+/// Where the pixels of a picture lie in the whole upright one: pixel (x, y) of the picture
+/// (its centre, x + ½, y + ½) is at (`m[0]`·x + `m[1]`·y + `m[2]`, `m[3]`·x + `m[4]`·y + `m[5]`)
+/// in pixels of the upright picture, whose size is `size`. A view that is a part, smaller, or in
+/// the sensor's orientation says so here; shapes then fall on the same spot of the photo.
+pub const Place = struct {
+    m: [6]f64,
+    size: [2]f64,
+    /// Pixels of the picture per pixel of the whole one at full size (radii of refinements).
+    scale: f32 = 1,
+
+    /// A picture that is the whole upright one.
+    pub fn whole(width: u32, height: u32) Place {
+        return .{ .m = .{ 1, 0, 0.5, 0, 1, 0.5 }, .size = .{ @floatFromInt(width), @floatFromInt(height) } };
+    }
+};
+
+/// A shape as a pixel evaluates it: two affine functions of the pixel's position (`a[0..3]`
+/// and `a[3..6]`), so the view's place and the shape's own geometry cost nothing per pixel.
+/// A gradient reads `t` = the first (0 at `from`, 1 at `to`); an ellipse the distance of
+/// (first, second) from 0, 1 on its edge.
+pub const Drawn = struct {
+    ellipse: bool,
+    a: [6]f32,
+    feather: f32,
+};
+
+/// `shape` for pixels placed by `place`.
+pub fn drawn(shape: Shape, place: Place) Drawn {
+    const m = place.m;
+    const w = place.size[0];
+    const h = place.size[1];
+    switch (shape) {
+        .gradient => |g| {
+            const fx = g.from[0] * w;
+            const fy = g.from[1] * h;
+            const dx = g.to[0] * w - fx;
+            const dy = g.to[1] * h - fy;
+            const len2 = dx * dx + dy * dy;
+            // t = (u − from)·d / |d|², u the upright position.
+            const gx = dx / len2;
+            const gy = dy / len2;
+            const a: [3]f64 = .{ gx * m[0] + gy * m[3], gx * m[1] + gy * m[4], gx * (m[2] - fx) + gy * (m[5] - fy) };
+            return .{ .ellipse = false, .a = .{ @floatCast(a[0]), @floatCast(a[1]), @floatCast(a[2]), 0, 0, 0 }, .feather = 0 };
+        },
+        .ellipse => |e| {
+            const long = @max(w, h);
+            const cx = e.centre[0] * w;
+            const cy = e.centre[1] * h;
+            const rx = e.radii[0] * long;
+            const ry = e.radii[1] * long;
+            // Into the ellipse's own frame: turned back by its angle, then over its radii.
+            const t = std.math.degreesToRadians(@as(f64, e.angle));
+            const c = @cos(t);
+            const sn = @sin(t);
+            const r: [2][2]f64 = .{ .{ c / rx, sn / rx }, .{ -sn / ry, c / ry } };
+            var a: [6]f32 = undefined;
+            for (0..2) |row| {
+                a[row * 3 + 0] = @floatCast(r[row][0] * m[0] + r[row][1] * m[3]);
+                a[row * 3 + 1] = @floatCast(r[row][0] * m[1] + r[row][1] * m[4]);
+                a[row * 3 + 2] = @floatCast(r[row][0] * (m[2] - cx) + r[row][1] * (m[5] - cy));
+            }
+            return .{ .ellipse = true, .a = a, .feather = e.feather };
+        },
+    }
+}
+
+/// 0 to 1 with an eased start and end.
+inline fn smooth(t: f32) f32 {
+    const c = std.math.clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+}
+
+/// The weight of a shape (as `drawn` makes it) at pixel (`x`, `y`).
+pub inline fn shapeWeight(ellipse: bool, a0: f32, a1: f32, a2: f32, a3: f32, a4: f32, a5: f32, feather: f32, x: u32, y: u32) f32 {
+    const fx: f32 = @floatFromInt(x);
+    const fy: f32 = @floatFromInt(y);
+    const u = @mulAdd(f32, a0, fx, @mulAdd(f32, a1, fy, a2));
+    if (!ellipse) return smooth(u);
+    const v = @mulAdd(f32, a3, fx, @mulAdd(f32, a4, fy, a5));
+    const r = @sqrt(u * u + v * v);
+    if (feather > 0) return 1 - smooth((r - 1) / feather);
+    return if (r <= 1) 1 else 0;
+}
 
 /// What is done to a combined mask, in this order. Radii are in pixels of the picture at its
 /// full size (a smaller view scales them).
@@ -278,9 +377,11 @@ pub fn blurRadius(sigma: f32, scale: f32) u32 {
 /// One part, one dispatch.
 pub const PartPush = extern struct {
     count: u32,
+    /// The picture's width: a shape needs each pixel's position.
+    width: u32,
     op: u32,
-    /// 0 a range on the picture, 1 the plane bound.
-    plane: u32,
+    /// What the part reads: one of `Source`.
+    source: u32,
     channel: u32,
     invert: u32,
     /// 1 when this is the mask's first part: it starts the mask instead of combining.
@@ -290,7 +391,28 @@ pub const PartPush = extern struct {
     p2: f32,
     p3: f32,
     prescale: f32,
+    /// A shape's `Drawn`.
+    a0: f32 = 0,
+    a1: f32 = 0,
+    a2: f32 = 0,
+    a3: f32 = 0,
+    a4: f32 = 0,
+    a5: f32 = 0,
+    feather: f32 = 0,
+
+    pub const Source = enum(u32) { range, plane, gradient, ellipse };
 };
+
+/// The weight of part `p` (a pointer to a `PartPush`: on the device the push constants, read
+/// field by field) at pixel `i`; `picture` and `plane` are indexable through `v`.
+pub inline fn partWeight(p: anytype, picture: anytype, plane: anytype, i: u32) f32 {
+    const source = p.source;
+    if (source == @backingInt(PartPush.Source.plane)) return plane.v[i];
+    if (source == @backingInt(PartPush.Source.range))
+        return rangeWeight(picture.v[i], p.prescale, @fromBackingInt(@intCast(p.channel)), p.p0, p.p1, p.p2, p.p3, p.invert != 0);
+    const width = p.width;
+    return shapeWeight(source == @backingInt(PartPush.Source.ellipse), p.a0, p.a1, p.a2, p.a3, p.a4, p.a5, p.feather, i % width, i / width);
+}
 
 /// What `mask_refine` does to a mask, its picture and a work plane, one pixel per invocation.
 pub const Mode = enum(u32) {
@@ -356,19 +478,25 @@ pub const ExposurePush = extern struct {
 const Pixels = struct { v: []Pixel };
 const Floats = struct { v: []f32 };
 
-/// Writes `mask` evaluated on `picture` (scaled by `prescale` when read) into `out`, one
-/// weight per pixel, then refines it at `scale` (pixels of `picture` per pixel of the full
-/// picture). `planes` are the named masks parts refer to. No parts: the whole picture.
-pub fn evaluate(gpa: Allocator, io: std.Io, picture: core.Image, mask: Mask, planes: []const []const f32, prescale: f32, scale: f32, out: []f32) (Allocator.Error || error{Canceled})!void {
+/// Writes `mask` evaluated on `picture` (scaled by `prescale` when read, placed in the whole
+/// picture by `place`) into `out`, one weight per pixel, then refines it at `place.scale`.
+/// `planes` are the named masks parts refer to. No parts: the whole picture.
+pub fn evaluate(gpa: Allocator, io: std.Io, picture: core.Image, mask: Mask, planes: []const []const f32, prescale: f32, place: Place, out: []f32) (Allocator.Error || error{Canceled})!void {
     std.debug.assert(out.len == picture.pixels.len);
-    const ctx: EvalContext = .{ .picture = picture, .parts = mask.parts, .planes = planes, .prescale = prescale, .out = out };
+    std.debug.assert(mask.parts.len <= max_parts);
+    var shapes: [max_parts]Drawn = undefined;
+    for (mask.parts, 0..) |part, n| if (part.source == .shape) {
+        shapes[n] = drawn(part.source.shape, place);
+    };
+    const ctx: EvalContext = .{ .picture = picture, .parts = mask.parts, .shapes = &shapes, .planes = planes, .prescale = prescale, .out = out };
     try rows(io, picture, &ctx, EvalContext.band);
-    try refine(gpa, io, picture, mask.refine, prescale, scale, out);
+    try refine(gpa, io, picture, mask.refine, prescale, place.scale, out);
 }
 
 const EvalContext = struct {
     picture: core.Image,
     parts: []const Part,
+    shapes: *const [max_parts]Drawn,
     planes: []const []const f32,
     prescale: f32,
     out: []f32,
@@ -378,10 +506,14 @@ const EvalContext = struct {
         for (begin * w..end * w) |i| {
             const p = c.picture.pixels[i];
             var m: f32 = if (c.parts.len == 0) 1 else start(c.parts[0].op);
-            for (c.parts) |part| {
+            for (c.parts, 0..) |part, n| {
                 const weight = switch (part.source) {
                     .range => |r| rangeWeight(p, c.prescale, r.channel, r.points[0], r.points[1], r.points[2], r.points[3], r.invert),
-                    .plane => |n| c.planes[n][i],
+                    .shape => blk: {
+                        const d = c.shapes[n];
+                        break :blk shapeWeight(d.ellipse, d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.feather, @intCast(i % w), @intCast(i / w));
+                    },
+                    .plane => |k| c.planes[k][i],
                 };
                 m = combine(m, weight, part.op);
             }

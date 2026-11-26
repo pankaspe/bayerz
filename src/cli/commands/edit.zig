@@ -27,8 +27,13 @@ pub const command: cli.commands.Command = .{
         "added when the edit lacks it, and the output says so): where it acts, as parts combined " ++
         "in order, each starting with add, intersect or subtract (a first part that intersects or " ++
         "subtracts starts from the whole picture), then a range, CHANNEL P0 P1 P2 P3 [invert] (no " ++
-        "effect up to P0, rising to full at P1, full to P2, none from P3), or mask NAME (a named " ++
-        "mask). CHANNEL: luminance, red, green or blue, read as light as they look in the finished " ++
+        "effect up to P0, rising to full at P1, full to P2, none from P3), a shape, or mask NAME " ++
+        "(a named mask). Shapes lie on the upright picture, positions as fractions of its width " ++
+        "and height (0 0 top left, 1 1 bottom right), sizes as fractions of its longer side: " ++
+        "gradient X1 Y1 X2 Y2, no effect at the first point, full at the second and beyond (a " ++
+        "graduated filter darkening the sky: add gradient 0.5 0.6 0.5 0.2); ellipse X Y RX RY " ++
+        "[angle DEGREES] [soft S], full inside, fading out over S times the radii (0.5 by default; " ++
+        "angle clockwise). CHANNEL: luminance, red, green or blue, read as light as they look in the finished " ++
         "picture, 0 black, about 53 a mid grey, 66 a stop brighter, 100 white (shadows: luminance " ++
         "0 0 25 35; highlights: luminance 65 75 100 100); hue in degrees, red about 30, yellow 110, " ++
         "green 140, cyan 195, blue 265, magenta 330, past 360 to wrap (340 350 400 410: magenta to " ++
@@ -491,6 +496,22 @@ test "edit: masks, each one change, undone like any other" {
         defer none.deinit();
         try expectContains(none.err.written(), "no such named mask");
     }
+}
+
+test "edit: gradients and ellipses, in words and back" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    var r = try runArgs(&f, &.{ "mask", "exposure:sky", "add", "gradient", "0.5", "0.6", "0.5", "0", "subtract", "ellipse", "0.3", "0.2", "0.1", "0.05", "angle", "20", "soft", "0.3" });
+    defer r.deinit();
+    try testing.expectEqual(.ok, r.code);
+    var g = try runCli(&.{ "get", f.path, "exposure:sky" });
+    defer g.deinit();
+    try expectContains(g.out.written(), "mask exposure:sky = add gradient 0.5 0.6 0.5 0 subtract ellipse 0.3 0.2 0.1 0.05 angle 20 soft 0.3\n");
+    var bad = try runArgs(&f, &.{ "mask", "exposure:sky", "add", "ellipse", "0.3", "0.2", "0", "0.05" });
+    defer bad.deinit();
+    try testing.expectEqual(.usage, bad.code);
+    try expectContains(bad.err.written(), "radii above 0");
 }
 
 test "edit: a negative value is a value, not an option" {

@@ -92,7 +92,7 @@ pub const tools = [_]Tool{
     .{ .name = "edit_mask", .title = "Give an instance of a picture's edit a mask", .command = "edit", .words = &.{"mask"}, .read_only = false, .note = "This tool is its mask action only: instance names the instance, mask its parts and settings in the words above.", .params = &.{
         file_param,
         .{ .name = "instance", .kind = .string, .doc = "The instance: module:name, or a module for its unnamed one (added when missing).", .to = .positional, .required = true },
-        .{ .name = "mask", .kind = .string, .doc = "The mask in words, as bayerz get prints it: \"add luminance 45 55 100 100 intersect mask sky feather 8 opacity 0.8\"; empty for the whole picture.", .to = .positional },
+        .{ .name = "mask", .kind = .string, .doc = "The mask in words, as bayerz get prints it: \"add luminance 45 55 100 100 intersect mask sky feather 8 opacity 0.8\", \"add gradient 0.5 0.6 0.5 0.2\", \"add ellipse 0.5 0.5 0.2 0.1 angle 30 soft 0.5\"; empty for the whole picture.", .to = .positional },
         variant_param,
     } },
     .{ .name = "edit_named_mask", .title = "Define a named mask of a picture's edit", .command = "edit", .words = &.{"named-mask"}, .read_only = false, .note = "This tool is its named-mask action only: name names the mask, mask its parts and settings in the words above.", .params = &.{

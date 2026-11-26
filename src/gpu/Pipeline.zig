@@ -307,14 +307,15 @@ fn second(p: *Pipeline, image: raw.SensorImage, b: *const Base, options: Options
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
     var masks: Masks = .{};
     defer masks.deinit(c);
-    if (reaches(last, .input_color)) try p.prepareStages(&masks, out, count, b.view.scale(), options);
+    const place = b.view.place(image);
+    if (reaches(last, .input_color)) try p.prepareStages(&masks, out, count, place.scale, options);
     var rec = try c.record();
     errdefer rec.deinit();
     rec.copy(b.buffer, 0, out, 0, bytes);
     if (reaches(last, .input_color)) {
         const colour = kernels.input_color.Push.init(input.withExposure(options.ev).kernel(), count);
         try rec.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
-        try p.recordStages(&rec, &masks, .{ .width = b.view.width, .height = b.view.height }, b.view.scale(), options);
+        try p.recordStages(&rec, &masks, .{ .width = b.view.width, .height = b.view.height }, place, options);
     }
     if (reaches(last, .agx)) {
         const tone: kernels.agx.Push = .{ .count = count };
@@ -391,19 +392,19 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
 }
 
 /// Records the named masks, then each stage, on the picture (after input colour).
-fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, size: Size, scale: f32, options: Options) Error!void {
+fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, size: Size, place: kmask.Place, options: Options) Error!void {
     if (options.stages.len == 0) return;
     const count = size.width * size.height;
     const prescale = 1 / kernels.exposure.gain(options.ev);
     for (options.named, 0..) |named, n| {
-        try p.recordMask(rec, m.named[n], named, size, @intCast(n), Sets.reading, @intCast(n), prescale, scale);
+        try p.recordMask(rec, m.named[n], named, size, @intCast(n), Sets.reading, @intCast(n), prescale, place);
     }
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
     for (options.stages) |s| switch (s) {
         .exposure => |e| {
             const factor = kernels.exposure.gain(e.ev);
             if (e.mask) |mk| {
-                try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, scale);
+                try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
                 const push: kmask.ExposurePush = .{ .count = count, .factor = factor, .opacity = e.opacity };
                 try rec.dispatch(&p.exposure_mask, 0, std.mem.asBytes(&push), groups);
             } else {
@@ -416,12 +417,13 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, size: Size, scal
 
 /// Records mask `mk` into `target`: its parts with set `own` (ranges) or `reading + n` (named mask
 /// `n`), then its refinement with set `refine_set`.
-fn recordMask(p: *Pipeline, rec: *Recording, target: Buffer, mk: kmask.Mask, size: Size, own: u32, reading: u32, refine_set: u32, prescale: f32, scale: f32) Error!void {
+fn recordMask(p: *Pipeline, rec: *Recording, target: Buffer, mk: kmask.Mask, size: Size, own: u32, reading: u32, refine_set: u32, prescale: f32, place: kmask.Place) Error!void {
+    const scale = place.scale;
     const count = size.width * size.height;
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
     if (mk.parts.len == 0) rec.fill(target, 0, @as(u64, count) * 4, @bitCast(@as(f32, 1)));
     for (mk.parts, 0..) |part, n| {
-        var push: kmask.PartPush = .{ .count = count, .op = @backingInt(part.op), .plane = 0, .channel = 0, .invert = 0, .first = @intFromBool(n == 0), .p0 = 0, .p1 = 0, .p2 = 0, .p3 = 0, .prescale = prescale };
+        var push: kmask.PartPush = .{ .count = count, .width = size.width, .op = @backingInt(part.op), .source = @backingInt(kmask.PartPush.Source.range), .channel = 0, .invert = 0, .first = @intFromBool(n == 0), .p0 = 0, .p1 = 0, .p2 = 0, .p3 = 0, .prescale = prescale };
         var set = own;
         switch (part.source) {
             .range => |r| {
@@ -432,8 +434,19 @@ fn recordMask(p: *Pipeline, rec: *Recording, target: Buffer, mk: kmask.Mask, siz
                 push.p2 = r.points[2];
                 push.p3 = r.points[3];
             },
+            .shape => |shape| {
+                const d = kmask.drawn(shape, place);
+                push.source = @backingInt(if (d.ellipse) kmask.PartPush.Source.ellipse else kmask.PartPush.Source.gradient);
+                push.a0 = d.a[0];
+                push.a1 = d.a[1];
+                push.a2 = d.a[2];
+                push.a3 = d.a[3];
+                push.a4 = d.a[4];
+                push.a5 = d.a[5];
+                push.feather = d.feather;
+            },
             .plane => |k| {
-                push.plane = 1;
+                push.source = @backingInt(kmask.PartPush.Source.plane);
                 set = reading + k;
             },
         }

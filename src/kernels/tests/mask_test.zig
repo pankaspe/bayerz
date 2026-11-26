@@ -190,9 +190,9 @@ test "a luminance range picks the bright half; no parts is the whole picture" {
     const out = try gpa.alloc(f32, img.pixels.len);
     defer gpa.free(out);
     const bright: []const mask.Part = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } }};
-    try mask.evaluate(gpa, testing.io, img, .{ .parts = bright }, &.{}, 1, 1, out);
+    try mask.evaluate(gpa, testing.io, img, .{ .parts = bright }, &.{}, 1, mask.Place.whole(img.width, img.height), out);
     for (0..10) |y| for (0..40) |x| try testing.expectEqual(@as(f32, if (x < 20) 0 else 1), out[y * 40 + x]);
-    try mask.evaluate(gpa, testing.io, img, .{ .parts = &.{} }, &.{}, 1, 1, out);
+    try mask.evaluate(gpa, testing.io, img, .{ .parts = &.{} }, &.{}, 1, mask.Place.whole(img.width, img.height), out);
     for (out) |v| try testing.expectEqual(@as(f32, 1), v);
 
     // A plane intersected: only where both are.
@@ -200,7 +200,7 @@ test "a luminance range picks the bright half; no parts is the whole picture" {
     defer gpa.free(plane);
     for (plane, 0..) |*v, i| v.* = if (i / 40 < 5) 1 else 0; // the top half
     const both: []const mask.Part = &.{ bright[0], .{ .op = .intersect, .source = .{ .plane = 0 } } };
-    try mask.evaluate(gpa, testing.io, img, .{ .parts = both }, &.{plane}, 1, 1, out);
+    try mask.evaluate(gpa, testing.io, img, .{ .parts = both }, &.{plane}, 1, mask.Place.whole(img.width, img.height), out);
     for (0..10) |y| for (0..40) |x| try testing.expectEqual(@as(f32, if (x >= 20 and y < 5) 1 else 0), out[y * 40 + x]);
 }
 
@@ -215,7 +215,7 @@ test "feather: the mask's edge moves to the picture's" {
     for (plane, 0..) |*v, i| v.* = if (i % 48 >= 24) 1 else 0;
     const out = try gpa.alloc(f32, img.pixels.len);
     defer gpa.free(out);
-    try mask.evaluate(gpa, testing.io, img, .{ .parts = parts, .refine = .{ .feather = 8 } }, &.{plane}, 1, 1, out);
+    try mask.evaluate(gpa, testing.io, img, .{ .parts = parts, .refine = .{ .feather = 8 } }, &.{plane}, 1, mask.Place.whole(img.width, img.height), out);
     const row = out[6 * 48 ..][0..48];
     // It now jumps where the picture does, and stays off on the dark side.
     try testing.expect(row[20] - row[19] > 0.3);
@@ -223,7 +223,7 @@ test "feather: the mask's edge moves to the picture's" {
     for (20..24) |x| try testing.expect(row[x] > 0.4);
     for (row) |v| try testing.expect(v >= 0 and v <= 1);
     // A blur alone spreads it evenly around its own edge instead.
-    try mask.evaluate(gpa, testing.io, img, .{ .parts = parts, .refine = .{ .blur = 3 } }, &.{plane}, 1, 1, out);
+    try mask.evaluate(gpa, testing.io, img, .{ .parts = parts, .refine = .{ .blur = 3 } }, &.{plane}, 1, mask.Place.whole(img.width, img.height), out);
     try testing.expect(out[6 * 48 + 21] < 0.25);
     try testing.expect(out[6 * 48 + 23] > 0.3 and out[6 * 48 + 23] < 0.5);
     try testing.expect(out[6 * 48 + 24] > 0.5 and out[6 * 48 + 24] < 0.7);
@@ -254,8 +254,85 @@ test "refining fails cleanly when memory runs out" {
             defer img.deinit(gpa);
             const out = try gpa.alloc(f32, img.pixels.len);
             defer gpa.free(out);
-            try mask.evaluate(gpa, testing.io, img, .{ .parts = &.{}, .refine = .{ .feather = 2, .blur = 1, .contrast = 0.5 } }, &.{}, 1, 1, out);
+            try mask.evaluate(gpa, testing.io, img, .{ .parts = &.{}, .refine = .{ .feather = 2, .blur = 1, .contrast = 0.5 } }, &.{}, 1, mask.Place.whole(img.width, img.height), out);
         }
     };
     try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{});
+}
+
+test "a gradient: nothing before its first point, all past its second, eased between" {
+    // A vertical gradient on a 10 × 100 picture, from y = 80 % up to y = 20 %.
+    const d = mask.drawn(.{ .gradient = .{ .from = .{ 0.5, 0.8 }, .to = .{ 0.5, 0.2 } } }, mask.Place.whole(10, 100));
+    const at = struct {
+        fn f(dd: mask.Drawn, x: u32, y: u32) f32 {
+            return mask.shapeWeight(dd.ellipse, dd.a[0], dd.a[1], dd.a[2], dd.a[3], dd.a[4], dd.a[5], dd.feather, x, y);
+        }
+    }.f;
+    try testing.expectEqual(@as(f32, 0), at(d, 5, 99));
+    try testing.expectEqual(@as(f32, 0), at(d, 0, 80));
+    try testing.expectEqual(@as(f32, 1), at(d, 9, 19));
+    try testing.expectEqual(@as(f32, 1), at(d, 5, 0));
+    // Half way is y = 50, between pixels 49 and 50 (centres 49.5 and 50.5).
+    try testing.expectApproxEqAbs(@as(f32, 0.5), (at(d, 3, 49) + at(d, 3, 50)) / 2, 1e-5);
+    // The same along a row, rising row by row.
+    var last: f32 = -1;
+    var y: u32 = 99;
+    while (y > 0) : (y -= 1) {
+        const v = at(d, 2, y);
+        try testing.expectEqual(v, at(d, 7, y));
+        try testing.expect(v >= last);
+        last = v;
+    }
+}
+
+test "an ellipse: full inside, gone past its soft edge, turned by its angle, round on any picture" {
+    const at = struct {
+        fn f(dd: mask.Drawn, x: u32, y: u32) f32 {
+            return mask.shapeWeight(dd.ellipse, dd.a[0], dd.a[1], dd.a[2], dd.a[3], dd.a[4], dd.a[5], dd.feather, x, y);
+        }
+    }.f;
+    // A circle of radius 0.1 of the longer side (20 px on 200 × 100), centred at (100, 50).
+    const circle = mask.drawn(.{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.1, 0.1 }, .feather = 0.5 } }, mask.Place.whole(200, 100));
+    try testing.expectEqual(@as(f32, 1), at(circle, 100, 50));
+    try testing.expectEqual(@as(f32, 1), at(circle, 117, 50));
+    try testing.expectEqual(@as(f32, 1), at(circle, 99, 67)); // as far up as across: round
+    try testing.expect(at(circle, 124, 50) > 0 and at(circle, 124, 50) < 1);
+    try testing.expectEqual(@as(f32, 0), at(circle, 131, 50)); // past 1.5 × the radius
+    try testing.expectEqual(@as(f32, 0), at(circle, 99, 81));
+    // A hard edge.
+    const hard = mask.drawn(.{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.1, 0.1 }, .feather = 0 } }, mask.Place.whole(200, 100));
+    try testing.expectEqual(@as(f32, 1), at(hard, 119, 49));
+    try testing.expectEqual(@as(f32, 0), at(hard, 121, 50));
+    // Long across, short up; turned a quarter clockwise it is long up instead.
+    const wide = mask.Shape{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.2, 0.05 }, .feather = 0 } };
+    const flat = mask.drawn(wide, mask.Place.whole(200, 200));
+    try testing.expectEqual(@as(f32, 1), at(flat, 130, 99));
+    try testing.expectEqual(@as(f32, 0), at(flat, 99, 130));
+    var turned = wide;
+    turned.ellipse.angle = 90;
+    const up = mask.drawn(turned, mask.Place.whole(200, 200));
+    try testing.expectEqual(@as(f32, 0), at(up, 130, 99));
+    try testing.expectEqual(@as(f32, 1), at(up, 99, 130));
+    // 45° clockwise: along the diagonal down to the right (y grows downwards).
+    turned.ellipse.angle = 45;
+    const diag = mask.drawn(turned, mask.Place.whole(200, 200));
+    try testing.expectEqual(@as(f32, 1), at(diag, 125, 125));
+    try testing.expectEqual(@as(f32, 0), at(diag, 125, 74));
+}
+
+test "shapes combine with ranges in a mask" {
+    const gpa = testing.allocator;
+    var img = try halves(gpa, 40, 10, 20);
+    defer img.deinit(gpa);
+    const out = try gpa.alloc(f32, img.pixels.len);
+    defer gpa.free(out);
+    // The bright half, less a hard circle on its middle.
+    const parts: []const mask.Part = &.{
+        .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } },
+        .{ .op = .subtract, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.75, 0.5 }, .radii = .{ 0.05, 0.05 }, .feather = 0 } } } },
+    };
+    try mask.evaluate(gpa, testing.io, img, .{ .parts = parts }, &.{}, 1, mask.Place.whole(40, 10), out);
+    try testing.expectEqual(@as(f32, 0), out[5 * 40 + 30]);
+    try testing.expectEqual(@as(f32, 1), out[5 * 40 + 37]);
+    try testing.expectEqual(@as(f32, 0), out[5 * 40 + 10]);
 }

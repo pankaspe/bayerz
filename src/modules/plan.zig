@@ -11,11 +11,7 @@ const Edit = @import("Edit.zig");
 const kmask = kernels.mask;
 const Stage = kernels.develop.Stage;
 
-pub const Error = error{
-    OutOfMemory,
-    /// A mask the chain cannot apply yet (drawn shapes).
-    MasksUnsupported,
-};
+pub const Error = error{OutOfMemory};
 
 /// The options for an edit, owning what they point to.
 pub const Plan = struct {
@@ -60,20 +56,6 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
     return plan;
 }
 
-/// The first instance whose mask has a drawn shape, its own or a named mask's: what `make`
-/// refuses with `MasksUnsupported`.
-pub fn drawn(e: *const Edit) ?Edit.Instance {
-    for (e.instances.items) |i| for (i.mask) |c| switch (c.source) {
-        .gradient, .ellipse => return i,
-        .named => |n| if (e.findMask(n)) |m| for (m.components) |mc| switch (mc.source) {
-            .gradient, .ellipse => return i,
-            else => {},
-        },
-        .range => {},
-    };
-    return null;
-}
-
 fn refineOf(r: pipe.mask.Refine) kmask.Refine {
     return .{ .feather = r.feather, .blur = r.blur, .contrast = r.contrast };
 }
@@ -102,7 +84,8 @@ fn maskOf(arena: std.mem.Allocator, e: *const Edit, components: []const pipe.mas
                         break :blk @intCast(named.items.len - 1);
                     },
                 },
-                .gradient, .ellipse => return error.MasksUnsupported,
+                .gradient => |g| .{ .shape = .{ .gradient = .{ .from = g.from, .to = g.to } } },
+                .ellipse => |el| .{ .shape = .{ .ellipse = .{ .centre = el.centre, .radii = el.radii, .angle = el.angle, .feather = el.feather } } },
             },
         };
     }
@@ -174,13 +157,25 @@ test "from the first masked instance on, stages in order; named masks once each"
     try testing.expectEqual(@as(u32, 0), o.stages[2].exposure.mask.?.parts[0].source.plane);
 }
 
-test "drawn shapes wait" {
+test "drawn shapes reach the kernels as they are" {
     const gpa = testing.allocator;
     var e: Edit = .{};
     defer e.deinit(gpa);
-    try e.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 0.5 }, .to = .{ 0, 0 } } } }}, .{}, 1, null);
-    try testing.expectError(error.MasksUnsupported, make(gpa, &e));
-    try testing.expectEqualStrings("sky", drawn(&e).?.name);
+    try e.setMask(gpa, "top", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 0.5 }, .to = .{ 0, 0 } } } }}, .{}, null);
+    try e.setInstanceMask(gpa, "exposure:sky", &.{
+        .{ .op = .add, .source = .{ .named = "top" } },
+        .{ .op = .subtract, .source = .{ .ellipse = .{ .centre = .{ 0.3, 0.4 }, .radii = .{ 0.1, 0.05 }, .angle = 30, .feather = 0.2 } } },
+    }, .{}, 1, null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    const g = p.options.named[0].parts[0].source.shape.gradient;
+    try testing.expectEqual([2]f32{ 0, 0.5 }, g.from);
+    try testing.expectEqual([2]f32{ 0, 0 }, g.to);
+    const el = p.options.stages[0].exposure.mask.?.parts[1].source.shape.ellipse;
+    try testing.expectEqual([2]f32{ 0.3, 0.4 }, el.centre);
+    try testing.expectEqual([2]f32{ 0.1, 0.05 }, el.radii);
+    try testing.expectEqual(@as(f32, 30), el.angle);
+    try testing.expectEqual(@as(f32, 0.2), el.feather);
 }
 
 test "planning fails cleanly when memory runs out" {

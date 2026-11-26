@@ -23,8 +23,8 @@ pub const Range = struct {
     invert: bool = false,
 };
 
-/// A linear gradient: no effect at `from`, full effect at `to` and beyond. Positions are
-/// fractions of the picture's width and height (0, 0 the top left corner).
+/// A linear gradient: no effect at `from`, full effect at `to` and beyond, eased between.
+/// Positions are fractions of the upright picture's width and height (0, 0 the top left corner).
 pub const Gradient = struct {
     from: [2]f32,
     to: [2]f32,

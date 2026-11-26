@@ -230,3 +230,44 @@ test "masks: every channel, named masks, every refinement, at full size and in v
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "drawn masks: gradients and ellipses agree with the CPU, in every view and orientation" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c);
+    defer pipeline.deinit();
+    const m = kernels.mask;
+    const named = [_]m.Mask{
+        .{ .parts = &.{.{ .op = .add, .source = .{ .shape = .{ .gradient = .{ .from = .{ 0.1, 0.9 }, .to = .{ 0.3, 0.2 } } } } }} },
+    };
+    const stages = [_]kernels.develop.Stage{
+        .{ .exposure = .{ .ev = -1.2, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .plane = 0 } },
+            .{ .op = .subtract, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.6, 0.4 }, .radii = .{ 0.25, 0.1 }, .angle = -35, .feather = 0.5 } } } },
+        } } } },
+        .{ .exposure = .{ .ev = 1.3, .opacity = 0.7, .mask = .{ .parts = &.{
+            .{ .op = .intersect, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.3, 0.7 }, .radii = .{ 0.15, 0.15 }, .feather = 0.8 } } } },
+        }, .refine = .{ .blur = 1.5 } } } },
+    };
+    const options: kernels.develop.Options = .{ .named = &named, .stages = &stages };
+    for ([_]core.Orientation{ .normal, .rotate_90_cw, .transverse }) |o| {
+        var image = try photoSensor(testing.allocator, 203, 101, "RGGB", o);
+        defer image.deinit(testing.allocator);
+        const crop = image.crop;
+        for ([_]Pipeline.View{
+            .{},
+            .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+            .{ .width = crop.width / 3, .height = crop.height / 3 },
+        }) |view| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, options);
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 5e-4);
+            var plain = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{});
+            defer plain.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, plain.pixels) > 0.05);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

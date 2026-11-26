@@ -19,7 +19,7 @@ pub const Options = struct {
     /// Exposure change in stops, folded into the input colour matrix.
     ev: f32 = 0,
     /// Masks evaluated once, on the picture after input colour read as it was before `ev`:
-    /// the same zone for every stage that uses them (their parts are ranges only).
+    /// the same zone for every stage that uses them (they use no other named mask).
     named: []const mask.Mask = &.{},
     /// What runs after input colour, in order.
     stages: []const Stage = &.{},
@@ -90,6 +90,39 @@ pub const Resolved = struct {
         return @as(f32, @floatFromInt(r.width)) / @as(f32, @floatFromInt(r.area.width));
     }
 
+    /// Where the result's pixels lie in the whole upright picture of `image`: for masks' shapes.
+    pub fn place(r: Resolved, image: raw.SensorImage) mask.Place {
+        const crop = image.crop;
+        const w: f64 = @floatFromInt(crop.width);
+        const h: f64 = @floatFromInt(crop.height);
+        // A result pixel's centre in the camera's picture, continuous: s = k·index + b.
+        const kx = @as(f64, @floatFromInt(r.area.width)) / @as(f64, @floatFromInt(r.width));
+        const ky = @as(f64, @floatFromInt(r.area.height)) / @as(f64, @floatFromInt(r.height));
+        const bx = @as(f64, @floatFromInt(r.area.x - crop.x)) + 0.5 * kx;
+        const by = @as(f64, @floatFromInt(r.area.y - crop.y)) + 0.5 * ky;
+        // Then turned upright: u = o[0]·sx + o[1]·sy + o[2], v = o[3]·sx + o[4]·sy + o[5] (the
+        // continuous form of `Orientation.map`).
+        const o: [6]f64 = switch (image.orientation) {
+            .normal => .{ 1, 0, 0, 0, 1, 0 },
+            .mirror_horizontal => .{ -1, 0, w, 0, 1, 0 },
+            .rotate_180 => .{ -1, 0, w, 0, -1, h },
+            .mirror_vertical => .{ 1, 0, 0, 0, -1, h },
+            .transpose => .{ 0, 1, 0, 1, 0, 0 },
+            .rotate_90_cw => .{ 0, -1, h, 1, 0, 0 },
+            .transverse => .{ 0, -1, h, -1, 0, w },
+            .rotate_270_cw => .{ 0, 1, 0, -1, 0, w },
+        };
+        const size = image.orientation.size(crop.width, crop.height);
+        return .{
+            .m = .{
+                o[0] * kx, o[1] * ky, o[0] * bx + o[1] * by + o[2],
+                o[3] * kx, o[4] * ky, o[3] * bx + o[4] * by + o[5],
+            },
+            .size = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) },
+            .scale = r.scale(),
+        };
+    }
+
     pub fn eql(a: Resolved, b: Resolved) bool {
         return std.meta.eql(a, b);
     }
@@ -124,7 +157,7 @@ pub fn developView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, v
     const r = try view.resolve(image);
     var rgb = try base(gpa, io, image, view);
     errdefer rgb.deinit(gpa);
-    try finishInPlace(gpa, io, image, rgb, r.scale(), options);
+    try finishInPlace(gpa, io, image, rgb, r.place(image), options);
     return rgb;
 }
 
@@ -168,21 +201,21 @@ pub fn finish(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, from: 
     var rgb = try core.Image.init(gpa, from.width, from.height);
     errdefer rgb.deinit(gpa);
     @memcpy(rgb.pixels, from.pixels);
-    try finishInPlace(gpa, io, image, rgb, r.scale(), options);
+    try finishInPlace(gpa, io, image, rgb, r.place(image), options);
     return rgb;
 }
 
-/// `finish` in place, for a base used once; `view_scale` is `Resolved.scale` of its view (the
-/// masks' radii shrink with it).
-pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, view_scale: f32, options: Options) Error!void {
+/// `finish` in place, for a base used once; `place` is `Resolved.place` of its view (where the
+/// masks' shapes fall, and how much their radii shrink).
+pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options) Error!void {
     const input = try input_color.derive(image.color, .rec2020, .cat16);
     try input_color.apply(io, rgb, input.withExposure(options.ev).kernel());
-    try stages(gpa, io, rgb, view_scale, options);
+    try stages(gpa, io, rgb, place, options);
     try agx.apply(io, rgb);
 }
 
 /// The named masks, then each stage, on `rgb` (after input colour).
-fn stages(gpa: std.mem.Allocator, io: std.Io, rgb: core.Image, view_scale: f32, options: Options) Error!void {
+fn stages(gpa: std.mem.Allocator, io: std.Io, rgb: core.Image, place: mask.Place, options: Options) Error!void {
     if (options.stages.len == 0) return;
     const n = rgb.pixels.len;
     const planes = try gpa.alloc([]f32, options.named.len);
@@ -194,13 +227,13 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, rgb: core.Image, view_scale: f32, 
     for (options.named, planes) |m, *plane| {
         plane.* = try gpa.alloc(f32, n);
         made += 1;
-        try mask.evaluate(gpa, io, rgb, m, &.{}, undo, view_scale, plane.*);
+        try mask.evaluate(gpa, io, rgb, m, &.{}, undo, place, plane.*);
     }
     const scratch: []f32 = if (options.masked()) try gpa.alloc(f32, n) else &.{};
     defer gpa.free(scratch);
     for (options.stages) |s| switch (s) {
         .exposure => |e| {
-            if (e.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, view_scale, scratch);
+            if (e.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
             try mask.applyExposure(io, rgb, if (e.mask != null) scratch else null, exposure.gain(e.ev), e.opacity);
         },
     };
@@ -367,4 +400,70 @@ test "base then finish is develop, and finish leaves the base as it was" {
     defer a.deinit(gpa);
     try testing.expectEqualSlices(core.Pixel, once.pixels, a.pixels);
     try testing.expectEqualSlices(core.Pixel, copy, b.pixels);
+}
+
+test "a view's place: each pixel where the upright picture has it, every orientation and view" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 40, 30);
+    defer img.deinit(gpa);
+    const crop = img.crop;
+    for (std.enums.values(core.Orientation)) |o| {
+        img.orientation = o;
+        // The whole picture: pixel (x, y)'s centre lands on that of the pixel `map` gives.
+        const p = (try (View{}).resolve(img)).place(img);
+        const up = o.size(crop.width, crop.height);
+        try testing.expectEqual([2]f64{ @floatFromInt(up[0]), @floatFromInt(up[1]) }, p.size);
+        for (0..crop.height) |y| for (0..crop.width) |x| {
+            const want = o.map(@intCast(x), @intCast(y), crop.width, crop.height);
+            const fx: f64 = @floatFromInt(x);
+            const fy: f64 = @floatFromInt(y);
+            try testing.expectApproxEqAbs(@as(f64, @floatFromInt(want[0])) + 0.5, p.m[0] * fx + p.m[1] * fy + p.m[2], 1e-9);
+            try testing.expectApproxEqAbs(@as(f64, @floatFromInt(want[1])) + 0.5, p.m[3] * fx + p.m[4] * fy + p.m[5], 1e-9);
+        };
+        // A part: its pixels are the whole's, shifted.
+        const area: core.Rect = .{ .x = 5, .y = 3, .width = 12, .height = 9 };
+        const q = (try (View{ .area = area }).resolve(img)).place(img);
+        const want = o.map(area.x + 2, area.y + 4, crop.width, crop.height);
+        try testing.expectApproxEqAbs(@as(f64, @floatFromInt(want[0])) + 0.5, q.m[0] * 2 + q.m[1] * 4 + q.m[2], 1e-9);
+        try testing.expectApproxEqAbs(@as(f64, @floatFromInt(want[1])) + 0.5, q.m[3] * 2 + q.m[4] * 4 + q.m[5], 1e-9);
+        // Smaller: a third of the size spans the same picture (corner to corner).
+        const r = try (View{ .width = crop.width / 3, .height = crop.height / 3 }).resolve(img);
+        const s = r.place(img);
+        const w: f64 = @floatFromInt(r.width);
+        const h: f64 = @floatFromInt(r.height);
+        const ends = [2][2]f64{ .{ s.m[0] * -0.5 + s.m[1] * -0.5 + s.m[2], s.m[3] * -0.5 + s.m[4] * -0.5 + s.m[5] }, .{ s.m[0] * (w - 0.5) + s.m[1] * (h - 0.5) + s.m[2], s.m[3] * (w - 0.5) + s.m[4] * (h - 0.5) + s.m[5] } };
+        for (0..2) |axis| {
+            try testing.expectApproxEqAbs(@as(f64, 0), @min(ends[0][axis], ends[1][axis]), 1e-9);
+            try testing.expectApproxEqAbs(s.size[axis], @max(ends[0][axis], ends[1][axis]), 1e-9);
+        }
+        try testing.expectApproxEqAbs(@as(f32, 1.0 / 3.0), s.scale, 0.01);
+    }
+}
+
+test "drawn masks: a part developed alone is that part of the whole" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 120, 96);
+    defer img.deinit(gpa);
+    img.orientation = .rotate_90_cw;
+    const drawn = [_]Stage{
+        .{ .exposure = .{ .ev = 1.5, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .shape = .{ .gradient = .{ .from = .{ 0.2, 0.9 }, .to = .{ 0.4, 0.1 } } } } },
+            .{ .op = .subtract, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.5, 0.4 }, .radii = .{ 0.2, 0.1 }, .angle = 25, .feather = 0.4 } } } },
+        } } } },
+    };
+    const options: Options = .{ .stages = &drawn };
+    var whole = try develop(gpa, testing.io, img, options);
+    defer whole.deinit(gpa);
+    var plain = try develop(gpa, testing.io, img, .{});
+    defer plain.deinit(gpa);
+    var moved: usize = 0;
+    for (whole.pixels, plain.pixels) |a, b| moved += @intFromBool(@reduce(.Max, @abs(a - b)) > 0.01);
+    try testing.expect(moved > whole.pixels.len / 10);
+    const area: core.Rect = .{ .x = 30, .y = 21, .width = 40, .height = 33 };
+    var part = try developView(gpa, testing.io, img, .{ .area = area }, options);
+    defer part.deinit(gpa);
+    for (0..area.height) |y| {
+        const want = whole.row(@intCast(area.y + y))[area.x..][0..area.width];
+        for (want, part.row(@intCast(y))) |a, b| try testing.expect(@reduce(.Max, @abs(a - b)) <= 1e-5);
+    }
 }

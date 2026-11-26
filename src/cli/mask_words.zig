@@ -6,9 +6,13 @@
 //! ```
 //!
 //! Parts start with `add`, `intersect` or `subtract`, then a channel and its four points (a
-//! trapezoid; `invert` after them flips it) or `mask NAME` (a named mask). Gradients and ellipses
-//! are written (a sidecar may hold them) but not read yet. The refinements and the opacity may
-//! come anywhere after the parts' words, once each. No parts: the whole picture.
+//! trapezoid; `invert` after them flips it), a shape, or `mask NAME` (a named mask). Shapes are
+//! on the upright picture, positions in fractions of its width and height (0 0 the top left
+//! corner, 1 1 the bottom right), sizes in fractions of its longer side:
+//! `gradient X1 Y1 X2 Y2` (no effect at the first point, full at the second and beyond) and
+//! `ellipse X Y RX RY [angle DEGREES] [soft S]` (full inside, fading out over S times the radii,
+//! 0.5 by default). The refinements and the opacity may come anywhere after the parts' words,
+//! once each. No parts: the whole picture.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -58,9 +62,30 @@ pub fn parse(gpa: std.mem.Allocator, words: []const []const u8, kind: Kind, diag
                 if (k == words.len) return fail(diag, "mask needs the name of a named mask");
                 k += 1;
                 break :blk .{ .named = words[k - 1] };
-            } else if (std.mem.eql(u8, what, "gradient") or std.mem.eql(u8, what, "ellipse")) {
-                return fail(diag, "gradients and ellipses are not supported yet (they come with version 0.5.10)");
-            } else return fail(diag, "a part reads luminance, red, green, blue, hue, chroma or mask NAME");
+            } else if (std.mem.eql(u8, what, "gradient")) blk: {
+                const v = try numbers(4, words, &k, diag, "a gradient needs four numbers: X1 Y1 X2 Y2");
+                break :blk .{ .gradient = .{ .from = v[0..2].*, .to = v[2..4].* } };
+            } else if (std.mem.eql(u8, what, "ellipse")) blk: {
+                const v = try numbers(4, words, &k, diag, "an ellipse needs four numbers: X Y RX RY");
+                var e: pipe.mask.Ellipse = .{ .centre = v[0..2].*, .radii = v[2..4].* };
+                var given: [2]bool = .{ false, false };
+                while (k < words.len) {
+                    const which = std.meta.stringToEnum(enum { angle, soft }, words[k]) orelse break;
+                    if (given[@backingInt(which)]) return fail(diag, "an ellipse's angle or soft given twice");
+                    given[@backingInt(which)] = true;
+                    k += 1;
+                    const n = (try numbers(1, words, &k, diag, "angle and soft need a number"))[0];
+                    switch (which) {
+                        .angle => e.angle = n,
+                        .soft => e.feather = n,
+                    }
+                }
+                break :blk .{ .ellipse = e };
+            } else return fail(diag, "a part reads luminance, red, green, blue, hue, chroma, gradient, ellipse or mask NAME");
+            switch (source) {
+                .gradient, .ellipse => if (pipe.mask.problem(&.{.{ .op = op, .source = source }}, false)) |why| return fail(diag, why),
+                else => {},
+            }
             if (list.items.len == pipe.mask.max_components) return fail(diag, "32 parts at most");
             try list.append(gpa, .{ .op = op, .source = source });
             continue;
@@ -120,7 +145,15 @@ pub fn write(w: *Writer, components: []const Component, refine: Refine, opacity:
             },
             .ellipse => |e| {
                 try w.writeAll("ellipse");
-                try floats(w, &(e.centre ++ e.radii ++ [2]f32{ e.angle, e.feather }));
+                try floats(w, &(e.centre ++ e.radii));
+                if (e.angle != 0) {
+                    try w.writeAll(" angle");
+                    try floats(w, &.{e.angle});
+                }
+                if (e.feather != (pipe.mask.Ellipse{ .centre = e.centre, .radii = e.radii }).feather) {
+                    try w.writeAll(" soft");
+                    try floats(w, &.{e.feather});
+                }
             },
         }
     }
@@ -171,6 +204,9 @@ test "masks in words, and back" {
     try roundTrip("add luminance 45 55 100 100 intersect hue 340 350 370 380 invert subtract mask sky feather 12 blur 4 contrast 0.3 opacity 0.8", .instance);
     try roundTrip("intersect chroma 20 30 100 100", .named);
     try roundTrip("opacity 0.5", .instance);
+    try roundTrip("add gradient 0.5 0 0.5 0.6 subtract ellipse 0.3 0.4 0.1 0.05 angle 30 soft 0.2 feather 8", .instance);
+    try roundTrip("add ellipse 0.5 0.5 0.2 0.2", .named);
+    try roundTrip("intersect ellipse 0.5 0.5 0.2 0.1 soft 0", .named);
     try roundTrip("", .instance);
     // Settings anywhere after the parts' words.
     const gpa = testing.allocator;
@@ -190,7 +226,14 @@ test "what is not a mask says why" {
         .{ "add luminance 1 2 3", .instance, "four numbers" },
         .{ "add luminance 1 2 x 4", .instance, "plain decimals" },
         .{ "add luminance 1 2 nan 4", .instance, "plain decimals" },
-        .{ "add gradient 0 0 1 1", .instance, "not supported yet" },
+        .{ "add gradient 0 0 1", .instance, "X1 Y1 X2 Y2" },
+        .{ "add gradient 0.5 0.5 0.5 0.5", .instance, "two different points" },
+        .{ "add gradient 0 0 9 1", .instance, "-4 to 4" },
+        .{ "add ellipse 0.5 0.5 0.1", .instance, "X Y RX RY" },
+        .{ "add ellipse 0.5 0.5 0 0.1", .instance, "radii above 0" },
+        .{ "add ellipse 0.5 0.5 0.1 0.1 angle 1 angle 2", .instance, "twice" },
+        .{ "add ellipse 0.5 0.5 0.1 0.1 soft", .instance, "need a number" },
+        .{ "add ellipse 0.5 0.5 0.1 0.1 soft -1", .instance, "feather of 0 to 4" },
         .{ "add sky", .instance, "a part reads" },
         .{ "add mask", .instance, "name of a named mask" },
         .{ "add mask sky", .named, "cannot use another" },
@@ -200,7 +243,6 @@ test "what is not a mask says why" {
         .{ "contrast -2", .instance, "-1 to 1" },
         .{ "opacity 2", .instance, "0 to 1" },
         .{ "invert", .instance, "expected add" },
-        .{ "add ellipse 1 2 3 4 5", .instance, "not supported yet" },
     };
     for (cases) |c| {
         const words = try split(gpa, c[0]);
@@ -245,5 +287,6 @@ test "fuzz mask words" {
         "add luminance 45 55 100 100 intersect hue 340 350 370 380 invert feather 3",
         "subtract mask sky opacity 0.5 contrast -0.2",
         "add chroma 10 20 100 100 blur 2",
+        "add gradient 0 0.2 0 0.8 intersect ellipse 0.5 0.5 0.3 0.2 angle -15 soft 0.4",
     });
 }

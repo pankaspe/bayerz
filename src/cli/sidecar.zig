@@ -154,13 +154,3 @@ pub fn chooseEdit(ctx: *const cli.Context, comptime command: []const u8, s: ?*co
     }
     return .{ .edit = e };
 }
-
-/// Refuses `e` for command `what`: one of its instances has a gradient or ellipse mask, which
-/// cannot be developed yet. Names the instance.
-pub fn refuseDrawn(ctx: *const cli.Context, what: []const u8, e: *const @import("bz_modules").Edit) cli.Error!cli.ExitCode {
-    const modules = @import("bz_modules");
-    var buf: [80]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    if (modules.plan.drawn(e)) |i| modules.Edit.writeKey(i, &w) catch {};
-    return ctx.fail(.unsupported, "{s}: {s} has a gradient or ellipse in its mask: drawn masks are not supported yet (version 0.5.10); give it another mask with bayerz edit FILE mask", .{ what, w.buffered() });
-}

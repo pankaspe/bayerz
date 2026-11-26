@@ -73,10 +73,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     };
     defer chosen.deinit(ctx.gpa);
     const variant_name: ?[]const u8 = if (s) |sc| sc.variants.items[sc.find(variant orelse sc.currentName()).?].name else null;
-    var plan = modules.plan.make(ctx.gpa, &chosen) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.MasksUnsupported => return sidecars.refuseDrawn(ctx, "analyze", &chosen),
-    };
+    var plan = try modules.plan.make(ctx.gpa, &chosen);
     defer plan.deinit();
     const options = plan.options;
 

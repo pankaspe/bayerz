@@ -233,10 +233,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         }
     }
     if (try applyChanges(ctx, name, &edit, sets.items)) |code| return code;
-    var plan = modules.plan.make(ctx.gpa, &edit) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.MasksUnsupported => return sidecars.refuseDrawn(ctx, name, &edit),
-    };
+    var plan = try modules.plan.make(ctx.gpa, &edit);
     defer plan.deinit();
     const options = plan.options;
 
@@ -543,6 +540,48 @@ test "render: an edit made with edit renders as --set does, and undone as none" 
     try testing.expect(!std.mem.eql(u8, pngs[0], pngs[2]));
 }
 
+test "render: a gradient acts on the upright picture's top half only, however the camera was held" {
+    const gpa = testing.allocator;
+    // Normal (24 × 16 upright) and turned a quarter (16 × 24 upright).
+    const cases = [_]struct { orientation: ?u16, top: []const u8, bottom: []const u8 }{
+        .{ .orientation = null, .top = "0,0,24,7", .bottom = "0,9,24,7" },
+        .{ .orientation = 6, .top = "0,0,16,11", .bottom = "0,13,16,11" },
+    };
+    for (cases) |c| {
+        const dng = try developableDng(gpa, true, 1, c.orientation);
+        defer gpa.free(dng);
+        var f: Fixture = .{ .tmp = undefined };
+        try f.init("shot.dng", dng);
+        defer f.deinit();
+        {
+            var r = try runCli(&.{ "edit", f.path, "mask", "exposure:top", "add", "gradient", "0.5", "0.5", "0.5", "0" });
+            defer r.deinit();
+            try testing.expectEqual(.ok, r.code);
+            var s2 = try runCli(&.{ "edit", f.path, "set", "exposure:top.ev=2" });
+            defer s2.deinit();
+            try testing.expectEqual(.ok, s2.code);
+        }
+        var buf: [256]u8 = undefined;
+        const out = try sibling(&f, &buf, "part.png");
+        var files: [4][]u8 = undefined;
+        var made: usize = 0;
+        defer for (files[0..made]) |b| gpa.free(b);
+        for ([_][]const u8{ c.top, c.bottom }) |region| for ([_]bool{ true, false }) |edited| {
+            var args: std.ArrayList([]const u8) = .empty;
+            defer args.deinit(gpa);
+            try args.appendSlice(gpa, &.{ "render", f.path, "-o", out, "--backend", "cpu", "--region", region });
+            if (!edited) try args.append(gpa, "--no-sidecar");
+            var r = try runCli(args.items);
+            defer r.deinit();
+            try testing.expectEqual(.ok, r.code);
+            files[made] = try f.tmp.dir.readFileAlloc(testing.io, "part.png", gpa, .unlimited);
+            made += 1;
+        };
+        try testing.expect(!std.mem.eql(u8, files[0], files[1]));
+        try testing.expectEqualSlices(u8, files[3], files[2]);
+    }
+}
+
 test "render: the sidecar next to the file is used, --set changes it, --edit and --no-sidecar" {
     const gpa = testing.allocator;
     const dng = try developableDng(gpa, true, 1, null);
@@ -654,7 +693,7 @@ test "render: sidecars that cannot be used" {
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 20 } } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:87: out of range" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx }, .{ .module = .exposure } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:65: instances out of pipeline order" },
         .{ .sidecar = ".{ .schema = 9, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 9; this one reads up to 3)" },
-        .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .unsupported, .says = "exposure has a gradient or ellipse in its mask" },
+        .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .invalid_input, .says = "a gradient needs two different points" },
         .{ .sidecar = "", .args = &.{ "--edit", missing }, .code = .failure, .says = "none.bz: no such file" },
         .{ .sidecar = "", .args = &.{ "--edit", missing, "--no-sidecar" }, .code = .usage, .says = "--edit and --no-sidecar together" },
     };

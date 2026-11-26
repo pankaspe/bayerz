@@ -240,13 +240,7 @@ const Batch = struct {
             job.failed(code);
             return null;
         }
-        job.plan = modules.plan.make(ctx.gpa, &e) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.MasksUnsupported => {
-                job.failed(try sidecars.refuseDrawn(ctx, job.input, &e));
-                return null;
-            },
-        };
+        job.plan = try modules.plan.make(ctx.gpa, &e);
 
         const handle = std.Io.Dir.cwd().openFile(ctx.io, job.input, .{}) catch |err| {
             job.failed(switch (err) {

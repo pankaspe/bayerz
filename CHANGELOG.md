@@ -6,6 +6,44 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-11-26
+
+Drawn masks: a gradient or an ellipse says where an adjustment acts, alone or with the ranges.
+
+### Added
+- Shapes in masks, on the CPU and the GPU: **gradient** (no effect at its first point, full at its
+  second and beyond, eased between) and **ellipse** (full inside, fading out over `soft` × its
+  radii, turned by `angle` degrees clockwise). Positions are fractions of the upright picture
+  (0 0 top left, 1 1 bottom right), sizes fractions of its longer side, so a circle stays round
+  and a shape stays on its spot of the photo whatever the camera's orientation, in a part
+  (`--region`) and at any size (`preview`). They combine with ranges and named masks by the same
+  add / intersect / subtract, and the refinements apply to them too.
+- `kernels.mask.Shape`, `Place` (where a view's pixels lie in the upright picture: part, size and
+  orientation as one affine map, `develop.Resolved.place`), `drawn` (a shape as two affine
+  functions of the pixel position, made once on the host) and `shapeWeight` (per pixel, shared by
+  the CPU and the GPU entry point `mask_part`, whose push constants gained the picture's width and
+  the shape's coefficients; `partWeight` reads them field by field).
+- Words: `gradient X1 Y1 X2 Y2` and `ellipse X Y RX RY [angle A] [soft S]` in `bayerz edit FILE
+  mask` / `named-mask`, printed back the same by `get`; checked as the sidecar checks them. `edit`'s
+  help and the MCP `edit_mask` description give examples.
+- Tests: gradient and ellipse weights (ends, middle, roundness on a wide picture, angle, hard and
+  soft edges), shapes combined with ranges, the place of every orientation and view against
+  `Orientation.map`, a part developed alone equal to that part of the whole with shapes (1e-5), the
+  device against the CPU with shapes in three orientations and three views, a rendered gradient
+  acting on the upright top half only (normal and turned files), words both ways and their
+  refusals; the fuzz target reads shapes.
+
+### Changed
+- `develop.finishInPlace` takes the view's `Place` instead of its scale; `kernels.mask.evaluate`
+  too. `modules.plan` no longer refuses shapes (`MasksUnsupported`, `plan.drawn` and
+  `sidecars.refuseDrawn` removed).
+
+### Not done (noted)
+- Fuzz and corpus run at the block's close (0.6.0) from now on, with the bench and the laptop:
+  this patch ran the quick gates (fmt-check, test debug and safe, golden, memcheck), `spirv-val`
+  on `mask_part` and the GPU tests under the validation layer (clean). The cost of a shape on the
+  GPU is not measured yet (bench at 0.6.0).
+
 ## [0.5.9] - 2026-11-26
 
 Parametric masks: an instance acts where its mask says, on the CPU and on the GPU.
