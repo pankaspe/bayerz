@@ -64,3 +64,40 @@ pub fn expectContains(haystack: []const u8, needle: []const u8) !void {
         return error.TestExpectedSubstring;
     }
 }
+
+const T = raw.Tiff.tag;
+
+const cm_d65 = [9][2]i32{ .{ 9488, 10000 }, .{ -3984, 10000 }, .{ -714, 10000 }, .{ -2887, 10000 }, .{ 10945, 10000 }, .{ 2229, 10000 }, .{ -137, 10000 }, .{ 960, 10000 }, .{ 5786, 10000 } };
+
+/// A 24 × 16 RGGB DNG with a colour matrix and a neutral: everything `render` needs.
+pub fn developableDng(gpa: std.mem.Allocator, with_color: bool, samples: u8, orientation: ?u16) ![]u8 {
+    const v = try gpa.alloc(u16, @as(usize, 24) * 16 * samples);
+    defer gpa.free(v);
+    for (v, 0..) |*x, k| x.* = @intCast(300 + (k * 37) % 2500);
+    const turn = [_]raw.testing.TiffBuilder.Field{.{ .tag = T.orientation, .value = .{ .shorts = &.{orientation orelse 1} } }};
+    const color = [_]raw.testing.TiffBuilder.Field{
+        .{ .tag = T.color_matrix1, .value = .{ .srationals = &cm_d65 } },
+        .{ .tag = T.calibration_illuminant1, .value = .{ .shorts = &.{21} } },
+        .{ .tag = T.as_shot_neutral, .value = .{ .rationals = &.{ .{ 5, 10 }, .{ 1, 1 }, .{ 7, 10 } } } },
+    };
+    return raw.testing.dngFile(gpa, v, .{
+        .width = 24,
+        .height = 16,
+        .bits = 12,
+        .samples = samples,
+        .ifd0_extra = if (with_color) (if (orientation != null) &(color ++ turn) else &color) else &.{},
+        .extra = &.{.{ .tag = T.white_level, .value = .{ .shorts = &.{4095} } }},
+    });
+}
+
+pub fn sibling(f: *const Fixture, buf: []u8, name: []const u8) ![]const u8 {
+    const dir = std.Io.Dir.path.dirname(f.path).?;
+    return std.fmt.bufPrint(buf, "{s}/{s}", .{ dir, name });
+}
+
+/// `f` holding a developable DNG, `shot.dng`.
+pub fn developableFile(f: *Fixture) !void {
+    const dng = try developableDng(testing.allocator, true, 1, null);
+    defer testing.allocator.free(dng);
+    try f.init("shot.dng", dng);
+}

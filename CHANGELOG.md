@@ -6,6 +6,41 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-11-26
+
+Analysis from the command line: what the sensor clipped, the tones of the developed picture,
+and how an edit changes it.
+
+### Added
+- `bz_analysis` (`src/analysis/`): `sensor.clipping` (the crop's photosites at or over the white
+  level, per colour), `tones.measure` (on a developed RGB raster: 256-bin histograms of R, G, B
+  and L*; pixels with a channel near white, ≥ 98 % of the scale, or near black, ≤ 2 %, and with
+  all three; L* mean, median, 1st and 99th percentiles), `difference.compare` (ΔE 2000 of every
+  pixel: mean, median, 95th percentile, largest; mean L* change; pixels over a threshold, their
+  share and bounding rectangle; rectangles to ignore; optional difference picture: dim grey
+  where the two agree, yellow to red where they differ, shaded by lightness). Parallel over
+  bands, partial results merged; ΔE through `core.color.deltaE2000` (f64) from a 16-bit sRGB
+  decoding table.
+- `bayerz analyze FILE [--variant NAME] [--set KEY=VALUE]... [--no-sidecar] [--backend]
+  [--device]`: the sensor's clipping and the picture's tones as developed with its edit; the
+  share of pixels per tenth of L* (bars on a terminal); `--json` with the histograms.
+- `bayerz compare FILE [A [B]] [--set KEY=VALUE]... [--threshold DE] [--ignore X,Y,W,H]...
+  [-o DIFF.png]`: the original against the current variant (or against A), or A against B;
+  `--set` changes the second side for this run. Reports match, ΔE, the pixels that differ and
+  where, lightness change, highlights and shadows before and after. Developed once each from
+  one decode (on the GPU when it can).
+- Bench cases `analysis.tones_rgb16_20mp`, `analysis.compare_rgb16_20mp` (measured with the
+  whole bench at 0.6.0: from now on benchmarks run at the end of each block, not per patch).
+
+### Changed
+- `src/cli/developing.zig`: decode once, develop many times, GPU with CPU fallback, failures
+  reported alike; `render` uses it (its output is unchanged). The test DNG builder moved to
+  `src/cli/testing.zig`.
+
+### Decided
+- Comparing with images made elsewhere (PNG/TIFF/JPEG readers) and the odiff benchmark moved
+  after 1.0, until needed: `compare` works on the RAW file itself, the original against its edit.
+
 ## [0.5.4] - 2026-11-26
 
 Editing from the command line: set, remove, undo, redo, and read every value back.

@@ -250,7 +250,7 @@ const Run = struct {
     code: ExitCode,
     out: []const u8,
     err: []const u8,
-    out_buf: [8192]u8 = undefined,
+    out_buf: [32768]u8 = undefined,
     err_buf: [2048]u8 = undefined,
 };
 

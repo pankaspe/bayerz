@@ -10,10 +10,11 @@ const kernels = @import("bz_kernels");
 const isolate = @import("bz_isolate");
 const codec = @import("bz_codec");
 const gpu = @import("bz_gpu");
+const analysis = @import("bz_analysis");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -1008,5 +1009,59 @@ pub const DevelopGpu = struct {
         c.pipeline.deinit();
         c.context.deinit();
         gpa.destroy(c.context);
+    }
+};
+
+/// The tones of a developed 20 MP picture (16-bit): what `analyze` measures.
+pub const AnalysisTones = struct {
+    pub const name = "analysis.tones_rgb16_20mp";
+    picture: codec.Raster.Owned,
+    gpa: Allocator,
+    io: std.Io,
+
+    pub fn init(gpa: Allocator, io: std.Io) !AnalysisTones {
+        return .{ .picture = try photoRaster(gpa, .@"16"), .gpa = gpa, .io = io };
+    }
+
+    pub fn run(c: *AnalysisTones) void {
+        const t = analysis.tones.measure(c.gpa, c.io, c.picture.raster()) catch unreachable;
+        std.mem.doNotOptimizeAway(t.mean);
+    }
+
+    pub fn deinit(c: *AnalysisTones, gpa: Allocator) void {
+        c.picture.deinit(gpa);
+    }
+};
+
+/// ΔE 2000 of every pixel of two 20 MP pictures (16-bit), with the difference picture: what
+/// `compare` measures.
+pub const AnalysisCompare = struct {
+    pub const name = "analysis.compare_rgb16_20mp";
+    a: codec.Raster.Owned,
+    b: codec.Raster.Owned,
+    heat: []u8,
+    gpa: Allocator,
+    io: std.Io,
+
+    pub fn init(gpa: Allocator, io: std.Io) !AnalysisCompare {
+        var a = try photoRaster(gpa, .@"16");
+        errdefer a.deinit(gpa);
+        var b = try photoRaster(gpa, .@"16");
+        errdefer b.deinit(gpa);
+        // A brighter second picture: every pixel differs.
+        for (b.samples.@"16") |*v| v.* +|= 3000;
+        const heat = try gpa.alloc(u8, @as(usize, width) * height * 3);
+        return .{ .a = a, .b = b, .heat = heat, .gpa = gpa, .io = io };
+    }
+
+    pub fn run(c: *AnalysisCompare) void {
+        const r = analysis.difference.compare(c.gpa, c.io, c.a.raster(), c.b.raster(), .{}, c.heat) catch unreachable;
+        std.mem.doNotOptimizeAway(r.mean);
+    }
+
+    pub fn deinit(c: *AnalysisCompare, gpa: Allocator) void {
+        c.a.deinit(gpa);
+        c.b.deinit(gpa);
+        gpa.free(c.heat);
     }
 };

@@ -115,3 +115,42 @@ pub fn jsonFloat(jw: *std.json.Stringify, v: f32) std.Io.Writer.Error!void {
     try @import("bz_pipe").param.writeFloat(jw.writer, v);
     jw.endWriteRaw();
 }
+
+/// An edit ready to develop with, or the code of the failure reported.
+pub const Chosen = union(enum) {
+    edit: @import("bz_modules").Edit,
+    failed: cli.ExitCode,
+};
+
+/// A copy of the edit of variant `name` (the current one when null) of `s`, or an empty edit
+/// when there is no sidecar (`s` null; then `name` must be null too), with `sets` (`KEY=VALUE`)
+/// applied over it.
+pub fn chooseEdit(ctx: *const cli.Context, comptime command: []const u8, s: ?*const Sidecar, name: ?[]const u8, sets: []const []const u8) cli.Error!Chosen {
+    const modules = @import("bz_modules");
+    var e: modules.Edit = .{};
+    errdefer e.deinit(ctx.gpa);
+    if (s) |sc| {
+        const i = switch (try pick(ctx, command, sc, name)) {
+            .index => |i| i,
+            .failed => |code| return .{ .failed = code },
+        };
+        e = try sc.variants.items[i].variant.edit.clone(ctx.gpa);
+    } else if (name) |n| {
+        return .{ .failed = try ctx.fail(.usage, command ++ ": no sidecar, so no variant '{f}'", .{cli.text(n)}) };
+    }
+    for (sets) |arg| {
+        const eq = std.mem.indexOfScalar(u8, arg, '=') orelse {
+            e.deinit(ctx.gpa);
+            return .{ .failed = try ctx.fail(.usage, command ++ ": --set takes KEY=VALUE, not '{f}'", .{cli.text(arg)}) };
+        };
+        var why: core.Diagnostic = .{ .reason = "invalid" };
+        e.set(ctx.gpa, arg[0..eq], arg[eq + 1 ..], &why) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                e.deinit(ctx.gpa);
+                return .{ .failed = try ctx.fail(.usage, command ++ ": --set {f}: {s}", .{ cli.text(arg), why.reason }) };
+            },
+        };
+    }
+    return .{ .edit = e };
+}

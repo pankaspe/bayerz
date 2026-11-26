@@ -9,7 +9,7 @@ const codec = @import("bz_codec");
 const gpu = @import("bz_gpu");
 const modules = @import("bz_modules");
 const sidecars = @import("../sidecar.zig");
-const reading = @import("../reading.zig");
+const developing = @import("../developing.zig");
 const cli = @import("../root.zig");
 
 /// The `render` command.
@@ -41,7 +41,7 @@ pub const command: cli.commands.Command = .{
 
 const Format = enum { png, tiff, jpeg };
 
-const Backend = enum { auto, gpu, cpu };
+const Backend = developing.Backend;
 
 /// A change from the command line: `--set KEY=VALUE` (`arg` is the whole of it) or `--ev`.
 const Change = struct { key: []const u8, value: []const u8, arg: ?[]const u8 };
@@ -169,49 +169,19 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     };
 
     const cwd = std.Io.Dir.cwd();
-    const handle = cwd.openFile(ctx.io, file, .{}) catch |err| switch (err) {
-        error.FileNotFound => return ctx.fail(.failure, "{s}: no such file", .{file}),
-        else => return ctx.fail(.failure, "{s}: cannot open ({t})", .{ file, err }),
-    };
-    defer handle.close(ctx.io);
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, "render: OUT is FILE itself", .{});
-
-    var why: reading.Report = .{};
-    var decoded = reading.decode(ctx, handle, &why) catch |err| return reading.fail(ctx, file, err, why.diagnostic);
-    defer decoded.deinit(ctx.gpa);
-
-    // Where the picture is developed: the GPU unless told otherwise, and when it cannot, the CPU.
-    var used: Backend = .cpu;
-    var device_name: [256]u8 = undefined;
-    var device_len: usize = 0;
-    var fallback: ?[]const u8 = null;
-    var gpu_picture: ?codec.Raster.Owned = null;
-    if (backend != .cpu) {
-        if (renderOnGpu(ctx, decoded.image, options, bits, device, &device_name, &device_len)) |p| {
-            gpu_picture = p;
-            used = .gpu;
-        } else |err| {
-            if (err == error.OutOfMemory) return error.OutOfMemory;
-            if (isImageProblem(err)) return developFailure(ctx, file, err);
-            if (backend == .gpu) return ctx.fail(.failure, "{s}: the GPU cannot develop it ({t})", .{ file, err });
-            fallback = @errorName(err);
-            // No Vulkan, or no device that suits, is how many machines are: not worth a warning.
-            if (!ctx.json and !isNoGpu(err)) try ctx.err.print("bayerz: warning: the GPU failed ({t}); developing on the CPU\n", .{err});
-        }
-    }
-    var cpu_developed: ?core.Image = null;
-    defer if (cpu_developed) |*d| d.deinit(ctx.gpa);
-    var cpu_picture: ?codec.Raster.Owned = null;
-    defer if (cpu_picture) |*q| q.deinit(ctx.gpa);
-    defer if (gpu_picture) |*q| q.deinit(ctx.gpa);
-    if (used == .cpu) {
-        cpu_developed = kernels.develop.develop(ctx.gpa, ctx.io, decoded.image, options) catch |err| return developFailure(ctx, file, err);
-        cpu_picture = codec.Raster.quantize(ctx.gpa, ctx.io, cpu_developed.?, bits, .rgb, decoded.image.orientation) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => return ctx.fail(.failure, "{s}: cannot develop ({t})", .{ file, err }),
-        };
-    }
-    const picture = if (used == .gpu) &gpu_picture.? else &cpu_picture.?;
+    var session = switch (try developing.open(ctx, file, backend, device)) {
+        .session => |opened| opened,
+        .failed => |code| return code,
+    };
+    defer session.deinit();
+    var picture = switch (try session.develop(options, bits)) {
+        .picture => |p| p,
+        .failed => |code| return code,
+    };
+    defer picture.deinit(ctx.gpa);
+    const used = session.used;
+    const fallback = session.fallback;
 
     var atomic = cwd.createFileAtomic(ctx.io, out, .{ .replace = true }) catch |err|
         return ctx.fail(.failure, "{s}: cannot create ({t})", .{ out, err });
@@ -244,7 +214,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             .bits = @backingInt(bits),
             .bytes = size,
             .backend = @tagName(used),
-            .device = if (used == .gpu) cli.text(device_name[0..device_len]) else null,
+            .device = if (used == .gpu) cli.text(session.deviceName()) else null,
             .fallback = fallback,
             .sidecar = if (used_sidecar) |u| cli.text(u) else null,
             .variant = if (used_sidecar != null) cli.text(used_variant) else null,
@@ -252,58 +222,12 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try ctx.out.writeByte('\n');
     } else {
         try ctx.out.print("{f}: {s}, {d} × {d}, {d}-bit, {d} bytes ({s}", .{ cli.text(out), name, raster.width, raster.height, @backingInt(bits), size, @tagName(used) });
-        if (used == .gpu) try ctx.out.print(": {f}", .{cli.text(device_name[0..device_len])});
+        if (used == .gpu) try ctx.out.print(": {f}", .{cli.text(session.deviceName())});
         try ctx.out.writeByte(')');
         if (used_sidecar) |u| try ctx.out.print(", edit from {f} ({s})", .{ cli.text(u), used_variant });
         try ctx.out.writeByte('\n');
     }
     return .ok;
-}
-
-/// Develops on the GPU, to the samples of the output. The name of the device goes in `name`.
-fn renderOnGpu(
-    ctx: *const cli.Context,
-    image: raw.SensorImage,
-    options: kernels.develop.Options,
-    bits: codec.Raster.Depth,
-    device: ?usize,
-    name: *[256]u8,
-    name_len: *usize,
-) gpu.Pipeline.Error!codec.Raster.Owned {
-    var context = try gpu.Context.init(ctx.gpa, .{ .device_index = device });
-    defer context.deinit();
-    const device_name = context.deviceName();
-    name_len.* = @min(device_name.len, name.len);
-    @memcpy(name[0..name_len.*], device_name[0..name_len.*]);
-    var pipeline = try gpu.Pipeline.init(&context);
-    defer pipeline.deinit();
-    return pipeline.render(ctx.gpa, image, options, bits, .rgb);
-}
-
-/// Whether `err` says the picture cannot be developed (the same on any backend), not that the
-/// GPU failed.
-fn isImageProblem(err: anyerror) bool {
-    const names = @typeInfo(kernels.develop.Error).error_set.error_names orelse return false;
-    for (names) |n| {
-        if (std.mem.eql(u8, n, @errorName(err))) return true;
-    }
-    return false;
-}
-
-/// Whether `err` is that this machine has no usable GPU (rather than a GPU that failed).
-fn isNoGpu(err: anyerror) bool {
-    return err == error.LoaderNotFound or err == error.NoDevice or err == error.IncompatibleDriver;
-}
-
-fn developFailure(ctx: *const cli.Context, file: []const u8, err: anyerror) cli.Error!cli.ExitCode {
-    return switch (err) {
-        error.OutOfMemory => error.OutOfMemory,
-        error.NotMosaic => ctx.fail(.unsupported, "{s}: linear raw is not supported yet", .{file}),
-        error.NotBayer => ctx.fail(.unsupported, "{s}: the colour filter pattern is not Bayer", .{file}),
-        error.NoCalibration => ctx.fail(.unsupported, "{s}: no colour matrix for this camera", .{file}),
-        error.NoWhitePoint, error.Singular => ctx.fail(.unsupported, "{s}: the colour data cannot be used ({t})", .{ file, err }),
-        else => ctx.fail(.failure, "{s}: cannot develop ({t})", .{ file, err }),
-    };
 }
 
 /// Whether `out` names the file `file` (when `out` exists).
@@ -332,33 +256,8 @@ const Fixture = cli_testing.Fixture;
 const expectContains = cli_testing.expectContains;
 const T = raw.Tiff.tag;
 
-const cm_d65 = [9][2]i32{ .{ 9488, 10000 }, .{ -3984, 10000 }, .{ -714, 10000 }, .{ -2887, 10000 }, .{ 10945, 10000 }, .{ 2229, 10000 }, .{ -137, 10000 }, .{ 960, 10000 }, .{ 5786, 10000 } };
-
-/// A 24 × 16 RGGB DNG with a colour matrix and a neutral: everything `render` needs.
-fn developableDng(gpa: std.mem.Allocator, with_color: bool, samples: u8, orientation: ?u16) ![]u8 {
-    const v = try gpa.alloc(u16, @as(usize, 24) * 16 * samples);
-    defer gpa.free(v);
-    for (v, 0..) |*x, k| x.* = @intCast(300 + (k * 37) % 2500);
-    const turn = [_]raw.testing.TiffBuilder.Field{.{ .tag = T.orientation, .value = .{ .shorts = &.{orientation orelse 1} } }};
-    const color = [_]raw.testing.TiffBuilder.Field{
-        .{ .tag = T.color_matrix1, .value = .{ .srationals = &cm_d65 } },
-        .{ .tag = T.calibration_illuminant1, .value = .{ .shorts = &.{21} } },
-        .{ .tag = T.as_shot_neutral, .value = .{ .rationals = &.{ .{ 5, 10 }, .{ 1, 1 }, .{ 7, 10 } } } },
-    };
-    return raw.testing.dngFile(gpa, v, .{
-        .width = 24,
-        .height = 16,
-        .bits = 12,
-        .samples = samples,
-        .ifd0_extra = if (with_color) (if (orientation != null) &(color ++ turn) else &color) else &.{},
-        .extra = &.{.{ .tag = T.white_level, .value = .{ .shorts = &.{4095} } }},
-    });
-}
-
-fn sibling(f: *const Fixture, buf: []u8, name: []const u8) ![]const u8 {
-    const dir = std.Io.Dir.path.dirname(f.path).?;
-    return std.fmt.bufPrint(buf, "{s}/{s}", .{ dir, name });
-}
+const developableDng = cli_testing.developableDng;
+const sibling = cli_testing.sibling;
 
 test "render: PNG, TIFF and JPEG from a DNG, by extension; --json" {
     const gpa = testing.allocator;
@@ -800,14 +699,4 @@ test "render: the backend is chosen, said, and falls back" {
         try testing.expectEqual(.unsupported, r.code);
         try expectContains(r.err.written(), "no colour matrix");
     }
-}
-
-test "render: what the GPU cannot take is not what the file cannot be" {
-    // A picture too large for the device falls back to the CPU; a file that cannot be developed does not.
-    try testing.expect(!isImageProblem(error.TooLarge));
-    try testing.expect(!isImageProblem(error.OutOfDeviceMemory));
-    try testing.expect(!isImageProblem(error.DeviceLost));
-    try testing.expect(isImageProblem(error.NoCalibration));
-    try testing.expect(isImageProblem(error.NotBayer));
-    try testing.expect(isImageProblem(error.InvalidData));
 }
