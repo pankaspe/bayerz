@@ -25,7 +25,7 @@ tested on **one** machine, AMD RADV; this laptop is the first test on another ve
 - Benchmarks need a quiet machine: ask the author to stop video, streaming and heavy jobs before
   the benchmark step, and run it in the background (it takes a few minutes).
 - Do **not** run `zig build corpus`, fuzzing (`--fuzz`), or anything that needs the author's
-  photo archive.
+  photo archive. Remove the files you made in `/tmp` at the end (`/tmp/m.ORF.bz` and the like).
 - Keep raw command output in the report (trimmed only when it is very long: then keep the first
   and last 40 lines and say you trimmed). Never summarise a failure without quoting it.
 
@@ -159,6 +159,63 @@ process (the second time only the second half of the chain runs): note its time,
 machine ran short of memory. With hyperfine (quiet machine, ask first):
 `hyperfine -N --warmup 2 --runs 5 "$B preview FILE -o /tmp/p.jpg --backend gpu" "$B preview FILE -o /tmp/p.jpg --backend cpu"`.
 
+### 8. Closing 0.5.x (round 4, 0.6.0): masks, shapes, batches, presets
+
+Since round 3 the GPU gained mask kernels (`mask_part`, `mask_refine`, `box`, `exposure_mask`:
+ranges on brightness and colour, a guided filter, blurs, and gradient / ellipse shapes placed on
+the upright picture), and the CLI gained batch export, `edit`, presets and switches. This round is
+the full check at the close of the 0.5 block. `git pull` first, then **redo steps 0, 2, 3 and 5
+in full** (tests in debug and safe, the GPU test counts, hyperfine and `zig build bench -- --save`
+on a quiet machine), and then:
+
+Work on a **copy** of the RAW file in `/tmp` (edits write a sidecar next to the picture; never
+leave one in the repository):
+
+```sh
+zig build -Doptimize=fast 2>&1 | tail -5
+B=./zig-out/bin/bayerz
+cp FILE /tmp/m.ORF            # keep the extension of FILE (ORF or DNG)
+$B edit /tmp/m.ORF named-mask sky add luminance 55 65 100 100 intersect hue 190 210 280 300
+$B edit /tmp/m.ORF mask exposure:sky add mask sky feather 20
+$B edit /tmp/m.ORF set exposure:sky.ev=-1
+$B edit /tmp/m.ORF mask exposure:top add gradient 0.5 0.5 0.5 0 blur 4
+$B edit /tmp/m.ORF set exposure:top.ev=-0.7
+$B edit /tmp/m.ORF mask exposure:spot add ellipse 0.5 0.6 0.15 0.1 angle 30 soft 0.6
+$B edit /tmp/m.ORF set exposure:spot.ev=1
+$B get /tmp/m.ORF
+$B render /tmp/m.ORF -o /tmp/mask-gpu.png --depth 8 --backend gpu --json; echo "exit $?"
+$B render /tmp/m.ORF -o /tmp/mask-cpu.png --depth 8 --backend cpu --json; echo "exit $?"
+$B preview /tmp/m.ORF -o /tmp/mpv-gpu.png --backend gpu; $B preview /tmp/m.ORF -o /tmp/mpv-cpu.png --backend cpu
+$B render /tmp/m.ORF -o /tmp/mroi-gpu.png --region 1000,1500,800,600 --backend gpu
+$B render /tmp/m.ORF -o /tmp/mroi-cpu.png --region 1000,1500,800,600 --backend cpu
+```
+
+Compare each GPU/CPU pair with `magick compare -metric AE -fuzz 0.5% A B null:` (if ImageMagick is
+there) and say whether the shapes landed in the same place (a darker top, a lighter oval). On the
+AMD machine the two agree to about 1.5e-4 (an 8-bit step is 3.9e-3). With hyperfine (quiet):
+`hyperfine -N --warmup 2 --runs 5 "$B render /tmp/m.ORF -o /tmp/h.jpg --backend gpu" "$B render /tmp/m.ORF -o /tmp/h.jpg --backend cpu"`,
+and the same two without the edit (`--no-sidecar`), so the cost of the masks shows.
+
+Then switching off and presets (these run on the CPU side only; a quick functional check):
+
+```sh
+$B edit /tmp/m.ORF off exposure:spot && $B get /tmp/m.ORF exposure:spot
+$B edit /tmp/m.ORF undo
+XDG_CONFIG_HOME=/tmp/bzcfg $B preset save look /tmp/m.ORF
+cp FILE /tmp/n.ORF && XDG_CONFIG_HOME=/tmp/bzcfg $B preset apply look /tmp/n.ORF && $B get /tmp/n.ORF
+```
+
+Then a batch on the GPU, which is where the shared 3.7 GiB of memory matters. Make eight copies of
+the file in `/tmp/batch/` (`for i in 1 2 3 4 5 6 7 8; do cp FILE /tmp/batch/p$i.ORF; done`), then:
+
+```sh
+/usr/bin/time -v $B render /tmp/batch/*.ORF -o /tmp/batch-out/ --backend gpu 2>&1 | tail -30
+```
+
+Quote the first line (the plan Bayerz chose: decoders, queue, memory limit), the "Elapsed" and
+"Maximum resident set size" lines, and whether all eight JPEGs were written. If it fails for lack
+of memory, rerun with `--jobs 1` and say so.
+
 ## The report
 
 Write it to `test_gentoo_intel_i3/report-YYYY-MM-DD.md` (today's date), with these sections, in
@@ -166,6 +223,6 @@ this order: **Summary** (five lines: did it build, did the tests pass, was the G
 main finding, what you could not do); **Machine** (step 0); **Vulkan facts** (step 1); **Build and
 tests** (step 2 and 3, with the exact pass/skip/fail counts); **CLI and the GPU** (step 4);
 **Timing** (step 5: the hyperfine lines and the benchmark table); **Small pictures and parts**
-(step 7); **Anything odd** (a failure, a
+(step 7); **Masks, batches, presets** (step 8); **Anything odd** (a failure, a
 warning, a surprising number, something that behaved differently from what this file says).
 Finish by telling the author the file's path. Do not commit it.
