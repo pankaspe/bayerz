@@ -133,6 +133,10 @@ pub const Setup = struct {
     terminal: bool = false,
     /// Ctrl-C (see `Interrupt`); null where there is none (tests may make their own).
     interrupt: ?*Interrupt = null,
+    /// Standard input, for a command that reads requests (`mcp`); null: none.
+    in: ?*std.Io.Reader = null,
+    /// Where a command may put a file for a moment (`TMPDIR`).
+    temp_dir: []const u8 = "/tmp",
 };
 
 /// What a command receives.
@@ -143,6 +147,8 @@ pub const Context = struct {
     /// `out` is a terminal (see `Setup`).
     terminal: bool = false,
     interrupt: ?*Interrupt = null,
+    in: ?*std.Io.Reader = null,
+    temp_dir: []const u8 = "/tmp",
     /// Normal output (stdout).
     out: *Writer,
     /// Human diagnostics (stderr); unused with `--json`.
@@ -205,7 +211,7 @@ fn toValidUtf8(bytes: []const u8, out: []u8) []const u8 {
 /// human diagnostics to `err`. Returns the exit code; only write failures are errors.
 pub fn run(gpa: Allocator, io: std.Io, setup: Setup, args: []const []const u8, out: *Writer, err: *Writer) Writer.Error!ExitCode {
     var flags: Flags = .{};
-    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .interrupt = setup.interrupt, .out = out, .err = err, .json = false, .args = &.{} };
+    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .interrupt = setup.interrupt, .in = setup.in, .temp_dir = setup.temp_dir, .out = out, .err = err, .json = false, .args = &.{} };
     const rest = gpa.alloc([]const u8, args.len) catch return ctx.fail(.failure, "out of memory", .{});
     defer gpa.free(rest);
     ctx.args = parse(args, &flags, rest);

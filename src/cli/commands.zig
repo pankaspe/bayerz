@@ -30,6 +30,7 @@ pub const list = [_]Command{
     @import("commands/modules.zig").command,
     @import("commands/analyze.zig").command,
     @import("commands/compare.zig").command,
+    @import("commands/mcp.zig").command,
     @import("commands/help.zig").command,
     @import("commands/version.zig").command,
 };

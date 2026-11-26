@@ -6,6 +6,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-11-26
+
+An MCP server: AI agents use Bayerz through the same commands as people.
+
+### Added
+- `bayerz mcp`: Model Context Protocol over stdio, JSON-RPC 2.0, one message per line
+  (`src/cli/mcp.zig`). `initialize` (protocol versions 2024-11-05 to 2025-11-25, the newest when
+  the client's is unknown; server instructions for agents), `ping`, `tools/list`, `tools/call`;
+  notifications get no answer, batches and non-objects are refused (-32600), unknown methods
+  -32601, bad params -32602.
+- Twelve tools, each a CLI command: `info`, `modules`, `get`, `edit_set`, `edit_remove`,
+  `edit_undo`, `edit_redo`, `variants`, `analyze`, `compare`, `render`, `preview`. A tool's
+  description is its command's summary and help; its input schema is declared once next to it
+  (`additionalProperties: false`; the `changes`/`set` object's description lists every module
+  parameter and range, generated from the modules); its arguments become the command's
+  (checked first: unknown, missing and mistyped arguments are a tool error that names them); the
+  command's `--json` document is the result (`structuredContent`), and a failing command is a
+  tool result with `isError` and its message. `preview` returns the JPEG inline (a passing file
+  in `TMPDIR`, removed after) as well as the document. Annotations: read-only tools say so.
+- `cli.Setup.in` (standard input) and `temp_dir` (`TMPDIR`, else `/tmp`).
+- Tests: the protocol's answers and errors, `tools/list` against the command table, the
+  argument-to-command-line mapping of every kind, real calls on a DNG (edit, read back, preview
+  decoded as JPEG, the passing file gone, a failure's message), the stdio loop (a last line
+  without newline, a line over 4 MiB), a fuzz target (any bytes: nothing or one line of JSON),
+  out of memory at every allocation of three requests (always one JSON answer, no leak).
+
+### Fixed
+- (Before release) the server took a command's in-memory output running out of memory for its
+  own stdout failing; it is now an "out of memory" answer.
+
 ## [0.5.7] - 2026-11-26
 
 Batch export: many RAW files at once, the machine kept busy and within its memory.

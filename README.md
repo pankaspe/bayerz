@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.5.7" src="https://img.shields.io/badge/version-0.5.7-8250df?style=flat-square">
+  <img alt="Current version 0.5.8" src="https://img.shields.io/badge/version-0.5.8-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -24,7 +24,7 @@
 > no window yet, and the only adjustment so far is exposure. Below, ✅ means it works today and 🔜
 > means it is planned.
 >
-> Current version: **`0.5.7`**.
+> Current version: **`0.5.8`**.
 
 ## Why Bayerz
 
@@ -92,7 +92,8 @@ libraries, nothing to audit elsewhere) and each tested on its own.
 ## Command line, for people and for agents
 
 With `--json`, stdout carries exactly one JSON document (errors included) and exit codes are stable:
-scripts never parse free text. `bayerz help --json` describes every command to a program.
+scripts never parse free text. `bayerz help --json` describes every command to a program, and
+`bayerz mcp` serves them to AI agents (Model Context Protocol), the picture included.
 
 ```console
 $ bayerz info _8310007.ORF          # what the file says: camera, lens, exposure, WB, levels, area...
@@ -111,21 +112,20 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 `render` develops on the GPU when there is a suitable one (Vulkan) and on the CPU otherwise, or when
 the GPU fails; the two pictures are the same to within a step of 8 bits, not the same bytes. The
 sidecar next to the file is used when present (`--edit SIDECAR`, `--no-sidecar`). No lens correction yet; a file
-with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: an MCP server and
-masks (`0.6.0`).
+with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: masks (`0.6.0`).
 
-## What's new in 0.5.7
+## What's new in 0.5.8
 
-**A whole shoot at once.** `bayerz render *.ORF -o export/` develops every photo with its own
-edit, several at a time: twelve 20 MP RAWs became JPEGs in 2.2 s on a mid-range graphics card.
-Ctrl-C keeps what is finished and lists the rest. Earlier versions: [changelog](CHANGELOG.md).
+**AI assistants can edit too.** `bayerz mcp` lets an assistant such as Claude use Bayerz directly
+(`claude mcp add bayerz -- bayerz mcp`): it reads the settings, changes them, looks at the result
+and measures it, through the same commands you type. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.5.7 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.5.8 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg
@@ -144,3 +144,8 @@ macOS come with the distribution phase (`0.7.0`).
 
 [AGPL-3.0-or-later](LICENSE). Bayerz stays free: anyone who distributes it, or offers it as a
 network service, must share their changes.
+
+## Credits
+
+Designed, photographed and directed by the author; written with [Claude Opus](https://www.anthropic.com/claude)
+(Anthropic) as AI co-pilot, every change reviewed and tested before release.
