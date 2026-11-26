@@ -1,0 +1,42 @@
+bench
++- run exe bench
+   +- compile exe bench fast native 3 errors
+bench/cases.zig:400:105: error: expected type 'mask.Place', found 'comptime_int'
+            kernels.mask.evaluate(c.gpa, c.io, c.image, .{ .parts = parts, .refine = refine }, &.{}, 1, 1, c.out) catch unreachable;
+                                                                                                        ^
+src/kernels/mask.zig:68:19: note: struct declared here
+pub const Place = struct {
+                  ^~~~~~
+src/kernels/mask.zig:484:129: note: parameter type declared here
+pub fn evaluate(gpa: Allocator, io: std.Io, picture: core.Image, mask: Mask, planes: []const []const f32, prescale: f32, place: Place, out: []f32) (Allocator.Error || error{Canceled})!void {
+                                                                                                                                ^~~~~
+referenced by:
+    measure__func_97: bench/main.zig:108:35
+    main: bench/main.zig:69:31
+    4 reference(s) hidden; use '-freference-trace=6' to see all references
+bench/cases.zig:400:105: error: expected type 'mask.Place', found 'comptime_int'
+            kernels.mask.evaluate(c.gpa, c.io, c.image, .{ .parts = parts, .refine = refine }, &.{}, 1, 1, c.out) catch unreachable;
+                                                                                                        ^
+src/kernels/mask.zig:68:19: note: struct declared here
+pub const Place = struct {
+                  ^~~~~~
+src/kernels/mask.zig:484:129: note: parameter type declared here
+pub fn evaluate(gpa: Allocator, io: std.Io, picture: core.Image, mask: Mask, planes: []const []const f32, prescale: f32, place: Place, out: []f32) (Allocator.Error || error{Canceled})!void {
+                                                                                                                                ^~~~~
+bench/cases.zig:400:105: error: expected type 'mask.Place', found 'comptime_int'
+            kernels.mask.evaluate(c.gpa, c.io, c.image, .{ .parts = parts, .refine = refine }, &.{}, 1, 1, c.out) catch unreachable;
+                                                                                                        ^
+src/kernels/mask.zig:68:19: note: struct declared here
+pub const Place = struct {
+                  ^~~~~~
+src/kernels/mask.zig:484:129: note: parameter type declared here
+pub fn evaluate(gpa: Allocator, io: std.Io, picture: core.Image, mask: Mask, planes: []const []const f32, prescale: f32, place: Place, out: []f32) (Allocator.Error || error{Canceled})!void {
+                                                                                                                                ^~~~~
+error: 3 compilation errors
+failed command: /home/pankaspe/.local/opt/zig-x86_64-linux-0.17.1/zig build-exe -Ofast --dep bz_core --dep bz_raw --dep bz_kernels --dep bz_isolate --dep bz_codec --dep bz_gpu --dep bz_analysis --dep bench_options -Mroot=bench/main.zig -Ofast --dep build_options -Mbz_core=src/core/root.zig -Osafe --dep bz_core -Mbz_raw=src/raw/root.zig -Ofast --dep bz_core --dep bz_raw --dep bz_spirv -Mbz_kernels=src/kernels/root.zig -Osafe --dep bz_core --dep bz_raw --dep bz_describe -Mbz_isolate=src/isolate/root.zig -Ofast --dep bz_core -Mbz_codec=src/codec/root.zig -Ofast --dep bz_core --dep bz_raw --dep bz_kernels --dep bz_codec -Mbz_gpu=src/gpu/root.zig -Ofast --dep bz_core --dep bz_raw --dep bz_codec -Mbz_analysis=src/analysis/root.zig -Mbench_options=.zig-cache/o/aae5fbd330a3db3fa63383bcba31eb0c/options.zig -Mbuild_options=.zig-cache/o/cce7b91601171a78bc2c55e1587b9fa0/options.zig -Mbz_spirv=.zig-cache/o/75fb3f2fdaa4eee34e472f6f3fa2dd9c/root.zig -Osafe --dep bz_core --dep bz_raw -Mbz_describe=src/describe/root.zig -lc --cache-dir .zig-cache --global-cache-dir /home/pankaspe/.cache/zig --build-root . --name bench --zig-lib-dir /home/pankaspe/.local/opt/zig-x86_64-linux-0.17.1/lib/ --listen=-
+
+Build Summary: 32/35 steps succeeded (1 failed)
+bench transitive failure
++- run exe bench transitive failure
+   +- compile exe bench fast native 3 errors
+
