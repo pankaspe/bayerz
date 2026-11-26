@@ -10,12 +10,13 @@ const gpu = @import("bz_gpu");
 const modules = @import("bz_modules");
 const sidecars = @import("../sidecar.zig");
 const developing = @import("../developing.zig");
+const batch = @import("../batch.zig");
 const cli = @import("../root.zig");
 
 /// The `render` command.
 pub const command: cli.commands.Command = .{
     .name = "render",
-    .summary = "develop a RAW file to a PNG, TIFF or JPEG",
+    .summary = "develop RAW files to PNG, TIFF or JPEG, one or many",
     .usage = usage,
     .description = "Develops the picture the camera meant (its crop) with the default look: " ++
         "white balance as shot, demosaic, camera colour to linear Rec.2020, AgX tone mapping " ++
@@ -36,21 +37,41 @@ pub const command: cli.commands.Command = .{
         "instead of the best one. --region X,Y,W,H develops only that part of the upright " ++
         "picture (the same pixels as in the whole one); --size N makes the longest side N " ++
         "pixels (never larger than the picture), the light of each pixel the mean of the area " ++
-        "it covers. OUT is replaced only once it is complete; it may " ++
+        "it covers. With several FILEs, or when OUT is a directory (or ends in /), each picture " ++
+        "goes into OUT as its name with the format's extension (JPEG unless --format says), each " ++
+        "with its own sidecar (or --edit's, or none): files are decoded, developed and written " ++
+        "side by side, as many at once as the machine allows (said in the first line; --jobs N " ++
+        "decoders, --memory-limit SIZE such as 4G, half the free memory by default). A file that " ++
+        "fails does not stop the others; Ctrl-C stops starting new ones, keeps the finished files " ++
+        "(each written whole or not at all) and lists the rest; a second Ctrl-C ends at once. " ++
+        "OUT is replaced only once it is complete; it may " ++
         "not be FILE itself. Files with no colour matrix, linear raw and patterns that are " ++
         "not Bayer are not supported yet.",
     .run = run,
 };
 
 /// The options of `render` and `preview`.
-pub const usage = "FILE -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--size N] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N]";
+pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--size N] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE]";
 
-const Format = enum { png, tiff, jpeg };
+pub const Format = enum {
+    png,
+    tiff,
+    jpeg,
+
+    /// The extension a batch gives its files.
+    pub fn extension(f: Format) []const u8 {
+        return switch (f) {
+            .png => ".png",
+            .tiff => ".tif",
+            .jpeg => ".jpg",
+        };
+    }
+};
 
 const Backend = developing.Backend;
 
 /// A change from the command line: `--set KEY=VALUE` (`arg` is the whole of it) or `--ev`.
-const Change = struct { key: []const u8, value: []const u8, arg: ?[]const u8 };
+pub const Change = struct { key: []const u8, value: []const u8, arg: ?[]const u8 };
 
 fn formatOfExtension(path: []const u8) ?Format {
     const ext = std.fs.path.extension(path);
@@ -73,7 +94,10 @@ pub const Defaults = struct {
 /// The command, as `name`, with `defaults`.
 pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defaults) cli.Error!cli.ExitCode {
     var frame: developing.Frame = .{ .long_side = defaults.long_side };
-    var path: ?[]const u8 = null;
+    var files: std.ArrayList([]const u8) = .empty;
+    defer files.deinit(ctx.gpa);
+    var jobs: ?u16 = null;
+    var memory_limit: ?u64 = null;
     var out_path: ?[]const u8 = null;
     var format: ?Format = null;
     var depth: ?codec.Raster.Depth = null;
@@ -94,7 +118,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--format") or std.mem.eql(u8, arg, "--depth") or
             std.mem.eql(u8, arg, "--quality") or std.mem.eql(u8, arg, "--ev") or std.mem.eql(u8, arg, "--set") or
             std.mem.eql(u8, arg, "--backend") or std.mem.eql(u8, arg, "--device") or std.mem.eql(u8, arg, "--edit") or
-            std.mem.eql(u8, arg, "--variant") or std.mem.eql(u8, arg, "--region") or std.mem.eql(u8, arg, "--size"))
+            std.mem.eql(u8, arg, "--variant") or std.mem.eql(u8, arg, "--region") or std.mem.eql(u8, arg, "--size") or
+            std.mem.eql(u8, arg, "--jobs") or std.mem.eql(u8, arg, "--memory-limit"))
         {
             k += 1;
             if (k == ctx.args.len) return ctx.fail(.usage, name ++ ": {s} needs a value", .{arg});
@@ -119,6 +144,13 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
                 sidecar_path = value;
             } else if (std.mem.eql(u8, arg, "--variant")) {
                 variant = value;
+            } else if (std.mem.eql(u8, arg, "--jobs")) {
+                const n = std.fmt.parseInt(u16, value, 10) catch 0;
+                if (n == 0 or n > 64) return ctx.fail(.usage, name ++ ": --jobs is 1 to 64, not '{f}'", .{cli.text(value)});
+                jobs = n;
+            } else if (std.mem.eql(u8, arg, "--memory-limit")) {
+                memory_limit = batch.parseSize(value) orelse
+                    return ctx.fail(.usage, name ++ ": --memory-limit is a size (4G, 512M), not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--region")) {
                 frame.region = developing.parseRect(value) orelse
                     return ctx.fail(.usage, name ++ ": --region is X,Y,W,H in pixels, not '{f}'", .{cli.text(value)});
@@ -139,19 +171,40 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             no_sidecar = true;
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
             return ctx.fail(.usage, name ++ ": unknown option '{s}'", .{arg});
-        } else if (path == null) {
-            path = arg;
-        } else return ctx.fail(.usage, name ++ " takes one file", .{});
+        } else try files.append(ctx.gpa, arg);
     }
-    const file = path orelse return ctx.fail(.usage, name ++ ": missing FILE", .{});
+    if (files.items.len == 0) return ctx.fail(.usage, name ++ ": missing FILE", .{});
     const out = out_path orelse return ctx.fail(.usage, name ++ ": missing -o OUT", .{});
+    if (no_sidecar and sidecar_path != null) return ctx.fail(.usage, name ++ ": --edit and --no-sidecar together", .{});
+    if (no_sidecar and variant != null) return ctx.fail(.usage, name ++ ": --variant and --no-sidecar together", .{});
+
+    // Many files, or a directory to write into: a batch.
+    if (files.items.len > 1 or std.mem.endsWith(u8, out, "/") or isDirectory(ctx, out)) {
+        if (!frame.region.isEmpty()) return ctx.fail(.usage, name ++ ": --region is for one file", .{});
+        const batch_format = format orelse .jpeg;
+        if (batch_format == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
+        return batch.run(ctx, .{
+            .files = files.items,
+            .out_dir = std.mem.trimEnd(u8, out, "/"),
+            .format = batch_format,
+            .bits = depth orelse if (batch_format == .tiff) .@"16" else .@"8",
+            .quality = quality,
+            .long_side = frame.long_side,
+            .changes = sets.items,
+            .sidecar = if (no_sidecar) .none else if (sidecar_path) |p| .{ .path = p } else .own,
+            .variant = variant,
+            .backend = backend,
+            .device = device,
+            .jobs = jobs,
+            .memory_limit = memory_limit,
+        });
+    }
+    if (jobs != null or memory_limit != null) return ctx.fail(.usage, name ++ ": --jobs and --memory-limit are for many files", .{});
+    const file = files.items[0];
     const fmt = format orelse formatOfExtension(out) orelse
         return ctx.fail(.usage, name ++ ": cannot tell the format from '{f}': name it with --format", .{cli.text(out)});
     if (fmt == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
     const bits: codec.Raster.Depth = depth orelse if (fmt == .tiff) .@"16" else .@"8";
-    if (no_sidecar and sidecar_path != null) return ctx.fail(.usage, name ++ ": --edit and --no-sidecar together", .{});
-    if (no_sidecar and variant != null) return ctx.fail(.usage, name ++ ": --variant and --no-sidecar together", .{});
-
     // The edit: the sidecar's, then the command line's changes.
     var default_path: ?[]u8 = null;
     defer if (default_path) |d| ctx.gpa.free(d);
@@ -179,21 +232,11 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             .failed => |code| return code,
         }
     }
-    for (sets.items) |c| {
-        var why: core.Diagnostic = .{ .reason = "invalid" };
-        edit.set(ctx.gpa, c.key, c.value, &why) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => if (c.arg) |a|
-                return ctx.fail(.usage, name ++ ": --set {f}: {s}", .{ cli.text(a), why.reason })
-            else
-                return ctx.fail(.usage, name ++ ": --ev is -10 to 10 stops, not '{f}'", .{cli.text(c.value)}),
-        };
-    }
+    if (try applyChanges(ctx, name, &edit, sets.items)) |code| return code;
     const options = modules.plan.options(&edit) catch |err| switch (err) {
         error.MasksUnsupported => return ctx.fail(.unsupported, name ++ ": masks are not supported yet", .{}),
     };
 
-    const cwd = std.Io.Dir.cwd();
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, name ++ ": OUT is FILE itself", .{});
     var session = switch (try developing.open(ctx, file, backend, device)) {
         .session => |opened| opened,
@@ -213,26 +256,11 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     const used = session.used;
     const fallback = session.fallback;
 
-    var atomic = cwd.createFileAtomic(ctx.io, out, .{ .replace = true }) catch |err|
-        return ctx.fail(.failure, "{s}: cannot create ({t})", .{ out, err });
-    defer atomic.deinit(ctx.io);
-    var buf: [64 * 1024]u8 = undefined;
-    var fw = atomic.file.writer(ctx.io, &buf);
-    const w = &fw.interface;
     const raster = picture.raster();
-    const encoded = switch (fmt) {
-        .png => codec.png.encode(ctx.gpa, ctx.io, w, raster, .{ .color = .srgb }),
-        .tiff => codec.tiff.encode(ctx.gpa, ctx.io, w, raster, .{}),
-        .jpeg => codec.jpeg.encode(ctx.gpa, ctx.io, w, raster, .{ .quality = quality }),
+    const size = switch (try writePicture(ctx, out, fmt, raster, quality)) {
+        .bytes => |n| n,
+        .failed => |code| return code,
     };
-    encoded catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.WriteFailed => return ctx.fail(.failure, "{s}: cannot write ({t})", .{ out, fw.err orelse error.WriteFailed }),
-        else => return ctx.fail(.failure, "{s}: cannot encode ({t})", .{ out, err }),
-    };
-    w.flush() catch return ctx.fail(.failure, "{s}: cannot write ({t})", .{ out, fw.err orelse error.WriteFailed });
-    const size = fw.pos;
-    atomic.replace(ctx.io) catch |err| return ctx.fail(.failure, "{s}: cannot replace ({t})", .{ out, err });
 
     const format_name = @tagName(fmt);
     if (ctx.json) {
@@ -258,6 +286,57 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         try ctx.out.writeByte('\n');
     }
     return .ok;
+}
+
+/// `--set` and `--ev` over `edit`; the code of a usage failure reported, or null.
+pub fn applyChanges(ctx: *const cli.Context, comptime name: []const u8, edit: *modules.Edit, changes: []const Change) cli.Error!?cli.ExitCode {
+    for (changes) |c| {
+        var why: core.Diagnostic = .{ .reason = "invalid" };
+        edit.set(ctx.gpa, c.key, c.value, &why) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => if (c.arg) |a|
+                return try ctx.fail(.usage, name ++ ": --set {f}: {s}", .{ cli.text(a), why.reason })
+            else
+                return try ctx.fail(.usage, name ++ ": --ev is -10 to 10 stops, not '{f}'", .{cli.text(c.value)}),
+        };
+    }
+    return null;
+}
+
+pub const Writing = union(enum) {
+    bytes: u64,
+    failed: cli.ExitCode,
+};
+
+/// Encodes `raster` as `fmt` into `out`, replaced only once complete: its size, or the code of
+/// the failure reported.
+pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raster: codec.Raster, quality: u8) cli.Error!Writing {
+    var atomic = std.Io.Dir.cwd().createFileAtomic(ctx.io, out, .{ .replace = true }) catch |err|
+        return .{ .failed = try ctx.fail(.failure, "{f}: cannot create ({t})", .{ cli.text(out), err }) };
+    defer atomic.deinit(ctx.io);
+    var buf: [64 * 1024]u8 = undefined;
+    var fw = atomic.file.writer(ctx.io, &buf);
+    const w = &fw.interface;
+    const encoded = switch (fmt) {
+        .png => codec.png.encode(ctx.gpa, ctx.io, w, raster, .{ .color = .srgb }),
+        .tiff => codec.tiff.encode(ctx.gpa, ctx.io, w, raster, .{}),
+        .jpeg => codec.jpeg.encode(ctx.gpa, ctx.io, w, raster, .{ .quality = quality }),
+    };
+    encoded catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.WriteFailed => return .{ .failed = try ctx.fail(.failure, "{f}: cannot write ({t})", .{ cli.text(out), fw.err orelse error.WriteFailed }) },
+        else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot encode ({t})", .{ cli.text(out), err }) },
+    };
+    w.flush() catch return .{ .failed = try ctx.fail(.failure, "{f}: cannot write ({t})", .{ cli.text(out), fw.err orelse error.WriteFailed }) };
+    const size = fw.pos;
+    atomic.replace(ctx.io) catch |err| return .{ .failed = try ctx.fail(.failure, "{f}: cannot replace ({t})", .{ cli.text(out), err }) };
+    return .{ .bytes = size };
+}
+
+/// Whether `path` is an existing directory.
+fn isDirectory(ctx: *const cli.Context, path: []const u8) bool {
+    const st = std.Io.Dir.cwd().statFile(ctx.io, path, .{}) catch return false;
+    return st.kind == .directory;
 }
 
 /// Whether `out` names the file `file` (when `out` exists).

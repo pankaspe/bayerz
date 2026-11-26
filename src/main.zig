@@ -4,7 +4,23 @@ const std = @import("std");
 const core = @import("bz_core");
 const cli = @import("bz_cli");
 
+/// Ctrl-C: the signal handler can reach only what is global.
+var interrupt: cli.Interrupt = .{};
+
+fn onInterrupt(_: std.posix.SIG) callconv(.c) void {
+    // A command that can stop cleanly is told; a second Ctrl-C, or any other command, ends now.
+    if (interrupt.armed.load(.acquire) and !interrupt.requested.swap(true, .acq_rel)) return;
+    std.process.exit(130);
+}
+
 pub fn main(init: std.process.Init) !u8 {
+    const action: std.posix.Sigaction = .{
+        .handler = .{ .handler = onInterrupt },
+        .mask = std.posix.sigemptyset(),
+        .flags = 0,
+    };
+    std.posix.sigaction(.INT, &action, null);
+
     var process_allocator: core.ProcessAllocator = .init(init.gpa);
     defer process_allocator.finish();
     const gpa = process_allocator.allocator();
@@ -23,7 +39,7 @@ pub fn main(init: std.process.Init) !u8 {
     const dir = std.process.executableDirPathAlloc(init.io, init.arena.allocator()) catch return failure;
     const helper = std.Io.Dir.path.join(init.arena.allocator(), &.{ dir, "bayerz-decode" }) catch return failure;
     const terminal = std.Io.File.stdout().isTty(init.io) catch false;
-    const code = cli.run(gpa, init.io, .{ .decoder = .{ .helper = helper }, .terminal = terminal }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
+    const code = cli.run(gpa, init.io, .{ .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;
     err_file.interface.flush() catch return failure;
     return @backingInt(code);

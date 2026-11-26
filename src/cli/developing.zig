@@ -121,6 +121,23 @@ pub const Session = struct {
         s.* = undefined;
     }
 
+    /// A session for `decoded` (owned from here), read elsewhere.
+    pub fn of(ctx: *const cli.Context, file: []const u8, decoded: reading.Decoded, backend: Backend, device: ?usize) Session {
+        return .{ .ctx = ctx, .file = file, .decoded = decoded, .backend = backend, .device = device };
+    }
+
+    /// Points the session at another file (a batch develops many with one GPU set up): the
+    /// previous file's samples and kept bases are freed; failures are reported through `ctx`.
+    pub fn retarget(s: *Session, ctx: *const cli.Context, file: []const u8, decoded: reading.Decoded) void {
+        s.decoded.deinit(s.ctx.gpa);
+        if (s.cpu_base) |*b| b.image.deinit(s.ctx.gpa);
+        s.cpu_base = null;
+        if (s.gpu_state) |g| g.pipeline.forget();
+        s.ctx = ctx;
+        s.file = file;
+        s.decoded = decoded;
+    }
+
     /// The name of the device of the last GPU develop.
     pub fn deviceName(s: *const Session) []const u8 {
         return s.device_name[0..s.device_len];

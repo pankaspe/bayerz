@@ -106,11 +106,33 @@ pub const Decoder = union(enum) {
     helper: []const u8,
 };
 
+/// Ctrl-C, as the process sees it. A command that can stop cleanly (a batch) `arm`s it: Ctrl-C
+/// then only sets `requested`, and the command finishes what it started; otherwise Ctrl-C ends
+/// the process as usual. The signal handler lives in `main`.
+pub const Interrupt = struct {
+    armed: std.atomic.Value(bool) = .init(false),
+    requested: std.atomic.Value(bool) = .init(false),
+
+    pub fn arm(i: *Interrupt) void {
+        i.armed.store(true, .release);
+    }
+
+    pub fn disarm(i: *Interrupt) void {
+        i.armed.store(false, .release);
+    }
+
+    pub fn isRequested(i: *const Interrupt) bool {
+        return i.requested.load(.acquire);
+    }
+};
+
 /// Where the CLI runs.
 pub const Setup = struct {
     decoder: Decoder,
     /// `out` is a terminal: output for people may be laid out for the eye (aligned columns).
     terminal: bool = false,
+    /// Ctrl-C (see `Interrupt`); null where there is none (tests may make their own).
+    interrupt: ?*Interrupt = null,
 };
 
 /// What a command receives.
@@ -120,6 +142,7 @@ pub const Context = struct {
     decoder: Decoder,
     /// `out` is a terminal (see `Setup`).
     terminal: bool = false,
+    interrupt: ?*Interrupt = null,
     /// Normal output (stdout).
     out: *Writer,
     /// Human diagnostics (stderr); unused with `--json`.
@@ -182,7 +205,7 @@ fn toValidUtf8(bytes: []const u8, out: []u8) []const u8 {
 /// human diagnostics to `err`. Returns the exit code; only write failures are errors.
 pub fn run(gpa: Allocator, io: std.Io, setup: Setup, args: []const []const u8, out: *Writer, err: *Writer) Writer.Error!ExitCode {
     var flags: Flags = .{};
-    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .out = out, .err = err, .json = false, .args = &.{} };
+    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .interrupt = setup.interrupt, .out = out, .err = err, .json = false, .args = &.{} };
     const rest = gpa.alloc([]const u8, args.len) catch return ctx.fail(.failure, "out of memory", .{});
     defer gpa.free(rest);
     ctx.args = parse(args, &flags, rest);

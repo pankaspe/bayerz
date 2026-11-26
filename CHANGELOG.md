@@ -6,6 +6,37 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-11-26
+
+Batch export: many RAW files at once, the machine kept busy and within its memory.
+
+### Added
+- `bayerz render FILE... -o DIR` (several files, or `-o` a directory or ending in `/`):
+  `DIR/NAME.jpg` (or `.png`, `.tif` with `--format`) for each, each with its own sidecar, or
+  `--edit`'s, or none; `--set`, `--ev`, `--variant`, `--size`, `--quality`, `--depth` apply to
+  every file (`--region` is for one). `src/cli/batch.zig`: decoders on one shared pool of
+  helpers → bounded queue → one developer (one GPU context and pipeline for every file) →
+  bounded queue → encoder → results printed as files end. `--jobs N` (decoders) and
+  `--memory-limit SIZE`; the plan is the first line (JSON: `batch.plan`). A file that fails
+  does not stop the others (its reason names it); exit 1 when any failed or was not done.
+- Ctrl-C: `cli.Interrupt`, armed by a batch, set by a SIGINT handler in `main`: new files stop,
+  the finished ones are kept (written whole or not at all), the rest listed; a second Ctrl-C, or
+  Ctrl-C in any other command, ends at once (exit 130).
+- `reading.decodeWith` / `batchPool` (one pool for many files), `developing.Session.of` /
+  `retarget`, `render.applyChanges` / `writePicture` / `Format.extension`.
+- Tests: three files with one sidecar (the others equal to `render` of one file, byte for byte),
+  a damaged file among good ones, clashing names refused before anything is written, options of
+  one mode refused in the other, an interrupt before the first file; `Plan.make`, `parseSize`,
+  `/proc/meminfo`.
+
+### Measured (busy machine; the real benchmark comes with 0.6.0)
+- 12 OM-1 files, 20 MP to JPEG: 2.2 s on the GPU (0.18 s a file, against 0.46 s for one
+  `render`); at 2000 px, 1.2 s. On the CPU, 0.7 s a file.
+
+### Due at 0.6.0
+- The laptop (new GPU kernels of 0.5.6, batch on shared memory) and the whole bench, with the
+  batch benchmark on 100 OM-1 files and the `analysis.*` cases.
+
 ## [0.5.6] - 2026-11-26
 
 Parts of the picture, small pictures, and the first half of the chain kept between develops.

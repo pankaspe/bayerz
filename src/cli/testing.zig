@@ -27,7 +27,7 @@ pub fn runCliOnTerminal(args: []const []const u8) !Run {
     return runWith(.{ .decoder = .in_process, .terminal = true }, args);
 }
 
-fn runWith(setup: cli.Setup, args: []const []const u8) !Run {
+pub fn runWith(setup: cli.Setup, args: []const []const u8) !Run {
     var r: Run = .{ .code = .ok, .out = .init(testing.allocator), .err = .init(testing.allocator) };
     errdefer r.deinit();
     r.code = try cli.run(testing.allocator, testing.io, setup, args, &r.out.writer, &r.err.writer);

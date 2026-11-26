@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.5.6" src="https://img.shields.io/badge/version-0.5.6-8250df?style=flat-square">
+  <img alt="Current version 0.5.7" src="https://img.shields.io/badge/version-0.5.7-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -24,7 +24,7 @@
 > no window yet, and the only adjustment so far is exposure. Below, ✅ means it works today and 🔜
 > means it is planned.
 >
-> Current version: **`0.5.6`**.
+> Current version: **`0.5.7`**.
 
 ## Why Bayerz
 
@@ -111,21 +111,21 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 `render` develops on the GPU when there is a suitable one (Vulkan) and on the CPU otherwise, or when
 the GPU fails; the two pictures are the same to within a step of 8 bits, not the same bytes. The
 sidecar next to the file is used when present (`--edit SIDECAR`, `--no-sidecar`). No lens correction yet; a file
-with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: batch export and
-an MCP server (`0.6.0`).
+with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: an MCP server and
+masks (`0.6.0`).
 
-## What's new in 0.5.6
+## What's new in 0.5.7
 
-**A quick look.** `bayerz preview IMG.ORF -o look.jpg` develops a small picture in a third of a
-second; `render --region` develops only a part, the same pixels as in the whole photo. Trying
-another exposure no longer redoes the demosaic. Earlier versions: [changelog](CHANGELOG.md).
+**A whole shoot at once.** `bayerz render *.ORF -o export/` develops every photo with its own
+edit, several at a time: twelve 20 MP RAWs became JPEGs in 2.2 s on a mid-range graphics card.
+Ctrl-C keeps what is finished and lists the rest. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.5.6 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.5.7 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

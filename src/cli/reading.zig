@@ -29,6 +29,27 @@ pub fn decode(ctx: *const cli.Context, file: std.Io.File, report: *Report) Error
     };
 }
 
+/// The sensor data of `file`, read by a helper of `pool` (shared by the files of a batch) or,
+/// without one, in this process (tests).
+pub fn decodeWith(ctx: *const cli.Context, helpers: ?*isolate.Pool, file: std.Io.File, report: *Report) Error!Decoded {
+    if (helpers) |p| return p.decode(ctx.gpa, file, report);
+    var iso: isolate.Isolation = .init(.in_process);
+    return iso.decode(ctx.gpa, ctx.io, file, report);
+}
+
+/// Helpers for a batch: `size` at most alive at once; null when files are read in this process.
+pub fn batchPool(ctx: *const cli.Context, size: u16) error{OutOfMemory}!?isolate.Pool {
+    return switch (ctx.decoder) {
+        .in_process => null,
+        .helper => |path| try isolate.Pool.init(ctx.gpa, ctx.io, .{ .argv = &.{ path, "--serve" }, .size = size }),
+    };
+}
+
+/// Stops a batch's helpers.
+pub fn finishPool(ctx: *const cli.Context, p: *isolate.Pool) void {
+    finish(ctx, p);
+}
+
 /// What `file` says about itself, written as `options` asks.
 pub fn describe(ctx: *const cli.Context, file: std.Io.File, options: Describe, report: *Report) Error!Document {
     return switch (ctx.decoder) {
