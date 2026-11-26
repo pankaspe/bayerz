@@ -89,6 +89,18 @@ pub const tools = [_]Tool{
         .{ .name = "instances", .kind = .strings, .doc = "The instances to remove: module:name, or a module for its unnamed one.", .to = .positional, .required = true },
         variant_param,
     } },
+    .{ .name = "edit_mask", .title = "Give an instance of a picture's edit a mask", .command = "edit", .words = &.{"mask"}, .read_only = false, .note = "This tool is its mask action only: instance names the instance, mask its parts and settings in the words above.", .params = &.{
+        file_param,
+        .{ .name = "instance", .kind = .string, .doc = "The instance: module:name, or a module for its unnamed one (added when missing).", .to = .positional, .required = true },
+        .{ .name = "mask", .kind = .string, .doc = "The mask in words, as bayerz get prints it: \"add luminance 45 55 100 100 intersect mask sky feather 8 opacity 0.8\"; empty for the whole picture.", .to = .positional },
+        variant_param,
+    } },
+    .{ .name = "edit_named_mask", .title = "Define a named mask of a picture's edit", .command = "edit", .words = &.{"named-mask"}, .read_only = false, .note = "This tool is its named-mask action only: name names the mask, mask its parts and settings in the words above.", .params = &.{
+        file_param,
+        .{ .name = "name", .kind = .string, .doc = "The mask's name (a-z 0-9 _ -, from a letter).", .to = .positional, .required = true },
+        .{ .name = "mask", .kind = .string, .doc = "Its parts and refinements in words, as for edit_mask (no opacity, no other named mask).", .to = .positional },
+        variant_param,
+    } },
     .{ .name = "edit_undo", .title = "Undo changes of a picture's edit", .command = "edit", .words = &.{"undo"}, .read_only = false, .params = &.{
         file_param,
         .{ .name = "steps", .kind = .integer, .doc = "How many changes to take back (1 by default).", .to = .positional },

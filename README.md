@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.5.8" src="https://img.shields.io/badge/version-0.5.8-8250df?style=flat-square">
+  <img alt="Current version 0.5.9" src="https://img.shields.io/badge/version-0.5.9-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -24,7 +24,7 @@
 > no window yet, and the only adjustment so far is exposure. Below, ✅ means it works today and 🔜
 > means it is planned.
 >
-> Current version: **`0.5.8`**.
+> Current version: **`0.5.9`**.
 
 ## Why Bayerz
 
@@ -81,8 +81,10 @@ libraries, nothing to audit elsewhere) and each tested on its own.
 - ✅ **Encoders.** Own JPEG, TIFF (8 and 16-bit) and PNG writers.
 - ✅ **Edits.** The original is only ever read. Each photo gets one plain-text sidecar with every
   change and its time, undo and redo, and named variants.
+- ✅ **Masks.** Ranges on brightness, R, G, B, hue, saturation; add, intersect, subtract; edges
+  guided by the picture, blur, contrast, opacity; named masks. 🔜 Gradients and ellipses (`0.5.10`).
 - 🔜 **Modules** (`0.8.0`): highlight reconstruction, colour calibration, colour equalizer, local
-  contrast, denoise, sharpening, crop, parametric and drawn masks.
+  contrast, denoise, sharpening, crop.
 - ✅ **Checks stay on.** Release builds keep safety checks in every RAW parser (7 % on a 20 MP
   load); every test runs leak-checked, allocation failures are tested one by one, fuzzing and
   valgrind gate releases.
@@ -104,6 +106,7 @@ $ bayerz render _8310007.ORF -o photo.jpg --backend cpu   # gpu | cpu | auto (th
 $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
 $ bayerz render _8310007.ORF -o photo.jpg --set exposure:sky.ev=-0.5   # over _8310007.ORF.bz, if present
 $ bayerz edit _8310007.ORF set exposure.ev=0.7   # saved in _8310007.ORF.bz; undo, redo, remove
+$ bayerz edit _8310007.ORF mask exposure:sky add luminance 45 55 100 100 feather 12
 $ bayerz get _8310007.ORF                        # exposure.ev = 0.7
 $ bayerz compare _8310007.ORF -o diff.png       # original → edit: ΔE 2000, where, clipping
 $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a second
@@ -112,20 +115,21 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 `render` develops on the GPU when there is a suitable one (Vulkan) and on the CPU otherwise, or when
 the GPU fails; the two pictures are the same to within a step of 8 bits, not the same bytes. The
 sidecar next to the file is used when present (`--edit SIDECAR`, `--no-sidecar`). No lens correction yet; a file
-with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: masks (`0.6.0`).
+with no known colour matrix is refused (exit code 4) with the reason.
 
-## What's new in 0.5.8
+## What's new in 0.5.9
 
-**AI assistants can edit too.** `bayerz mcp` lets an assistant such as Claude use Bayerz directly
-(`claude mcp add bayerz -- bayerz mcp`): it reads the settings, changes them, looks at the result
-and measures it, through the same commands you type. Earlier versions: [changelog](CHANGELOG.md).
+**Masks.** An adjustment can act on part of the photo only: picked by brightness (0 black, about 53
+mid grey, 100 white, as you see it), by red, green or blue, by hue or saturation, with edges that follow
+the picture's (`feather`), blur, contrast and opacity; named masks are reused anywhere. On the
+graphics card a mask costs a few milliseconds. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.5.8 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.5.9 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

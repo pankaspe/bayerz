@@ -73,9 +73,12 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     };
     defer chosen.deinit(ctx.gpa);
     const variant_name: ?[]const u8 = if (s) |sc| sc.variants.items[sc.find(variant orelse sc.currentName()).?].name else null;
-    const options = modules.plan.options(&chosen) catch |err| switch (err) {
-        error.MasksUnsupported => return ctx.fail(.unsupported, "analyze: masks are not supported yet", .{}),
+    var plan = modules.plan.make(ctx.gpa, &chosen) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.MasksUnsupported => return sidecars.refuseDrawn(ctx, "analyze", &chosen),
     };
+    defer plan.deinit();
+    const options = plan.options;
 
     var session = switch (try developing.open(ctx, path, backend, device)) {
         .session => |o| o,

@@ -1,6 +1,6 @@
 //! The whole developing chain on the device: normalise, white balance, demosaic (or superpixels
-//! for a picture of half the size or less), the part asked for at its size, input colour, AgX,
-//! and optionally the quantisation to output samples. The same stages as `kernels.develop` on the
+//! for a picture of half the size or less), the part asked for at its size, input colour, the
+//! masks and the stages of the edit, AgX, and optionally the quantisation to output samples. The same stages as `kernels.develop` on the
 //! CPU (which it is tested against), the picture staying on the device from the raw samples to
 //! the result.
 //!
@@ -21,6 +21,21 @@ const Kernel = @import("Kernel.zig");
 const Recording = @import("Recording.zig");
 
 const Pipeline = @This();
+const kmask = kernels.mask;
+
+/// The most named masks one develop evaluates.
+pub const max_named = 64;
+
+/// Which descriptor set of the mask kernels holds which buffers: named mask `n` is evaluated
+/// with set `n`; the scratch mask of a stage reads named mask `n` through set `reading + n`, and
+/// has `scratch` for its ranges and its refinement.
+const Sets = struct {
+    const reading = max_named;
+    const scratch = 2 * max_named;
+    const parts = scratch + 1;
+    const refine_scratch = max_named;
+    const refines = max_named + 1;
+};
 
 pub const Error = Context.Error || kernels.develop.Error;
 
@@ -57,6 +72,11 @@ scale: Kernel,
 input_color: Kernel,
 agx: Kernel,
 quantize: Kernel,
+exposure: Kernel,
+mask_part: Kernel,
+mask_refine: Kernel,
+box: Kernel,
+exposure_mask: Kernel,
 /// The last base made, kept for the next develop of the same view of the same image.
 cached: ?Base = null,
 
@@ -90,6 +110,16 @@ pub fn init(c: *Context) Context.Error!Pipeline {
     errdefer agx.deinit(c);
     var quantize = try Kernel.init(c, spirv.quantize, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.quantize.Push) });
     errdefer quantize.deinit(c);
+    var exposure = try Kernel.init(c, spirv.exposure, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.exposure.Push) });
+    errdefer exposure.deinit(c);
+    var mask_part = try Kernel.init(c, spirv.mask_part, .{ .buffers = 3, .push_bytes = @sizeOf(kmask.PartPush), .sets = Sets.parts });
+    errdefer mask_part.deinit(c);
+    var mask_refine = try Kernel.init(c, spirv.mask_refine, .{ .buffers = 3, .push_bytes = @sizeOf(kmask.RefinePush), .sets = Sets.refines });
+    errdefer mask_refine.deinit(c);
+    var box = try Kernel.init(c, spirv.box, .{ .buffers = 2, .push_bytes = @sizeOf(kmask.BoxPush), .sets = 2 });
+    errdefer box.deinit(c);
+    var exposure_mask = try Kernel.init(c, spirv.exposure_mask, .{ .buffers = 2, .push_bytes = @sizeOf(kmask.ExposurePush) });
+    errdefer exposure_mask.deinit(c);
     return .{
         .context = c,
         .normalize = normalize,
@@ -100,6 +130,11 @@ pub fn init(c: *Context) Context.Error!Pipeline {
         .input_color = input_color,
         .agx = agx,
         .quantize = quantize,
+        .exposure = exposure,
+        .mask_part = mask_part,
+        .mask_refine = mask_refine,
+        .box = box,
+        .exposure_mask = exposure_mask,
     };
 }
 
@@ -114,6 +149,11 @@ pub fn deinit(p: *Pipeline) void {
     p.input_color.deinit(c);
     p.agx.deinit(c);
     p.quantize.deinit(c);
+    p.exposure.deinit(c);
+    p.mask_part.deinit(c);
+    p.mask_refine.deinit(c);
+    p.box.deinit(c);
+    p.exposure_mask.deinit(c);
     p.* = undefined;
 }
 
@@ -265,12 +305,16 @@ fn second(p: *Pipeline, image: raw.SensorImage, b: *const Base, options: Options
     try p.input_color.bind(c, 0, &.{out});
     try p.agx.bind(c, 0, &.{out});
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
+    var masks: Masks = .{};
+    defer masks.deinit(c);
+    if (reaches(last, .input_color)) try p.prepareStages(&masks, out, count, b.view.scale(), options);
     var rec = try c.record();
     errdefer rec.deinit();
     rec.copy(b.buffer, 0, out, 0, bytes);
     if (reaches(last, .input_color)) {
         const colour = kernels.input_color.Push.init(input.withExposure(options.ev).kernel(), count);
         try rec.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
+        try p.recordStages(&rec, &masks, .{ .width = b.view.width, .height = b.view.height }, b.view.scale(), options);
     }
     if (reaches(last, .agx)) {
         const tone: kernels.agx.Push = .{ .count = count };
@@ -278,6 +322,161 @@ fn second(p: *Pipeline, image: raw.SensorImage, b: *const Base, options: Options
     }
     try rec.submit();
     return out;
+}
+
+/// The device memory of a develop's masks.
+const Masks = struct {
+    named: [max_named]Buffer = undefined,
+    made: usize = 0,
+    scratch: ?Buffer = null,
+    /// Two planes of four floats for the guided filter and the blur.
+    work: ?[2]Buffer = null,
+
+    fn deinit(m: *Masks, c: *Context) void {
+        if (m.work) |*w| for (w) |*b| b.deinit(c);
+        if (m.scratch) |*b| b.deinit(c);
+        for (m.named[0..m.made]) |*b| b.deinit(c);
+    }
+};
+
+const Size = struct { width: u32, height: u32 };
+
+fn spatial(r: kmask.Refine, scale: f32) bool {
+    return kmask.scaledRadius(r.feather, scale) != 0 or kmask.blurRadius(r.blur, scale) != 0;
+}
+
+/// Makes the buffers the stages of `options` need and binds the mask kernels to them.
+fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f32, options: Options) Error!void {
+    const c = p.context;
+    if (options.stages.len == 0) return;
+    if (options.named.len > max_named) return error.TooLarge;
+    const plane_bytes = @as(u64, count) * 4;
+    var needs_work = false;
+    var needs_scratch = false;
+    for (options.named) |n| needs_work = needs_work or spatial(n.refine, scale);
+    for (options.stages) |s| switch (s) {
+        .exposure => |e| if (e.mask) |mk| {
+            needs_scratch = true;
+            needs_work = needs_work or spatial(mk.refine, scale);
+        },
+    };
+    for (options.named) |_| {
+        m.named[m.made] = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
+        m.made += 1;
+    }
+    if (needs_scratch) m.scratch = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
+    if (needs_work) {
+        var a = try Buffer.init(c, @as(u64, count) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
+        errdefer a.deinit(c);
+        const t = try Buffer.init(c, @as(u64, count) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
+        m.work = .{ a, t };
+    }
+    // A binding a pass does not read still needs a buffer: the picture stands in.
+    const work = if (m.work) |w| w[0] else picture;
+    for (m.named[0..m.made], 0..) |named, n| {
+        try p.mask_part.bind(c, @intCast(n), &.{ picture, named, named });
+        try p.mask_refine.bind(c, @intCast(n), &.{ picture, named, work });
+        if (m.scratch) |s| try p.mask_part.bind(c, @intCast(Sets.reading + n), &.{ picture, s, named });
+    }
+    if (m.scratch) |s| {
+        try p.mask_part.bind(c, Sets.scratch, &.{ picture, s, s });
+        try p.mask_refine.bind(c, Sets.refine_scratch, &.{ picture, s, work });
+        try p.exposure_mask.bind(c, 0, &.{ picture, s });
+    }
+    if (m.work) |w| {
+        try p.box.bind(c, 0, &.{ w[0], w[1] });
+        try p.box.bind(c, 1, &.{ w[1], w[0] });
+    }
+    try p.exposure.bind(c, 0, &.{picture});
+}
+
+/// Records the named masks, then each stage, on the picture (after input colour).
+fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, size: Size, scale: f32, options: Options) Error!void {
+    if (options.stages.len == 0) return;
+    const count = size.width * size.height;
+    const prescale = 1 / kernels.exposure.gain(options.ev);
+    for (options.named, 0..) |named, n| {
+        try p.recordMask(rec, m.named[n], named, size, @intCast(n), Sets.reading, @intCast(n), prescale, scale);
+    }
+    const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
+    for (options.stages) |s| switch (s) {
+        .exposure => |e| {
+            const factor = kernels.exposure.gain(e.ev);
+            if (e.mask) |mk| {
+                try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, scale);
+                const push: kmask.ExposurePush = .{ .count = count, .factor = factor, .opacity = e.opacity };
+                try rec.dispatch(&p.exposure_mask, 0, std.mem.asBytes(&push), groups);
+            } else {
+                const push: kernels.exposure.Push = .{ .factor = @mulAdd(f32, factor - 1, e.opacity, 1), .count = count };
+                try rec.dispatch(&p.exposure, 0, std.mem.asBytes(&push), groups);
+            }
+        },
+    };
+}
+
+/// Records mask `mk` into `target`: its parts with set `own` (ranges) or `reading + n` (named mask
+/// `n`), then its refinement with set `refine_set`.
+fn recordMask(p: *Pipeline, rec: *Recording, target: Buffer, mk: kmask.Mask, size: Size, own: u32, reading: u32, refine_set: u32, prescale: f32, scale: f32) Error!void {
+    const count = size.width * size.height;
+    const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
+    if (mk.parts.len == 0) rec.fill(target, 0, @as(u64, count) * 4, @bitCast(@as(f32, 1)));
+    for (mk.parts, 0..) |part, n| {
+        var push: kmask.PartPush = .{ .count = count, .op = @backingInt(part.op), .plane = 0, .channel = 0, .invert = 0, .first = @intFromBool(n == 0), .p0 = 0, .p1 = 0, .p2 = 0, .p3 = 0, .prescale = prescale };
+        var set = own;
+        switch (part.source) {
+            .range => |r| {
+                push.channel = @backingInt(r.channel);
+                push.invert = @intFromBool(r.invert);
+                push.p0 = r.points[0];
+                push.p1 = r.points[1];
+                push.p2 = r.points[2];
+                push.p3 = r.points[3];
+            },
+            .plane => |k| {
+                push.plane = 1;
+                set = reading + k;
+            },
+        }
+        try rec.dispatch(&p.mask_part, set, std.mem.asBytes(&push), groups);
+    }
+    const r = mk.refine;
+    const refine = struct {
+        fn pass(pl: *Pipeline, rc: *Recording, s: u32, mode: kmask.Mode, push: kmask.RefinePush, g: [3]u32) Error!void {
+            var q = push;
+            q.mode = @backingInt(mode);
+            try rc.dispatch(&pl.mask_refine, s, std.mem.asBytes(&q), g);
+        }
+    };
+    const plain: kmask.RefinePush = .{ .count = count, .mode = 0, .prescale = prescale, .gamma = 1 };
+    const feather = kmask.scaledRadius(r.feather, scale);
+    if (feather != 0) {
+        try refine.pass(p, rec, refine_set, .guide_inputs, plain, groups);
+        try p.recordBox(rec, size, feather);
+        try refine.pass(p, rec, refine_set, .guide_coefficients, plain, groups);
+        try p.recordBox(rec, size, feather);
+        try refine.pass(p, rec, refine_set, .guide_apply, plain, groups);
+    }
+    const blur = kmask.blurRadius(r.blur, scale);
+    if (blur != 0) {
+        try refine.pass(p, rec, refine_set, .spread, plain, groups);
+        for (0..3) |_| try p.recordBox(rec, size, blur);
+        try refine.pass(p, rec, refine_set, .gather, plain, groups);
+    }
+    if (r.contrast != 0) {
+        var q = plain;
+        q.gamma = kmask.contrastGamma(r.contrast);
+        try refine.pass(p, rec, refine_set, .curve, q, groups);
+    }
+}
+
+/// A box of `radius` over the first work plane, in place: along rows into the second, then
+/// along columns back. One invocation per line: splitting lines into blocks, or turning the
+/// plane to walk rows as columns, measured slower on the RX 6650 XT.
+fn recordBox(p: *Pipeline, rec: *Recording, size: Size, radius: u32) Error!void {
+    for ([_]u32{ 0, 1 }) |columns| {
+        const push: kmask.BoxPush = .{ .width = size.width, .height = size.height, .radius = radius, .columns = columns };
+        try rec.dispatch(&p.box, columns, std.mem.asBytes(&push), .{ kernels.groupsFor(push.lines()), 1, 1 });
+    }
 }
 
 /// The picture developed to sRGB-encoded values in [0, 1], in a new image the caller frees.

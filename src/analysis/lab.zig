@@ -17,11 +17,14 @@ pub const Converter = struct {
     pub fn init(gpa: Allocator) Allocator.Error!Converter {
         const linear = try gpa.alloc(f32, 65536);
         var i: usize = 0;
-        while (i < linear.len) : (i += 4) {
-            var v: core.Pixel = undefined;
-            inline for (0..4) |k| v[k] = @as(f32, @floatFromInt(i + k)) / 65535;
+        while (i < linear.len) : (i += 3) {
+            // Three samples at a time: the decoder leaves the fourth lane (alpha) as it is.
+            var v: core.Pixel = @splat(0);
+            inline for (0..3) |k| v[k] = @as(f32, @floatFromInt(@min(i + k, 65535))) / 65535;
             const d: [4]f32 = core.transfer.srgbDecode(v);
-            @memcpy(linear[i..][0..4], &d);
+            for (0..3) |k| if (i + k < linear.len) {
+                linear[i + k] = d[k];
+            };
         }
         return .{
             .linear = linear,

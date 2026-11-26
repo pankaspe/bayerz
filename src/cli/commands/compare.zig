@@ -112,8 +112,18 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     defer after.deinit(ctx.gpa);
     const before_name: []const u8 = if (count == 3) positional[1] else "original";
     const after_name: []const u8 = second orelse if (s) |sc| sc.currentName() else "original";
-    const before_options = modules.plan.options(&before) catch return ctx.fail(.unsupported, "compare: masks are not supported yet", .{});
-    const after_options = modules.plan.options(&after) catch return ctx.fail(.unsupported, "compare: masks are not supported yet", .{});
+    var before_plan = modules.plan.make(ctx.gpa, &before) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.MasksUnsupported => return sidecars.refuseDrawn(ctx, "compare", &before),
+    };
+    defer before_plan.deinit();
+    var after_plan = modules.plan.make(ctx.gpa, &after) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.MasksUnsupported => return sidecars.refuseDrawn(ctx, "compare", &after),
+    };
+    defer after_plan.deinit();
+    const before_options = before_plan.options;
+    const after_options = after_plan.options;
 
     var session = switch (try developing.open(ctx, path, backend, device)) {
         .session => |o| o,

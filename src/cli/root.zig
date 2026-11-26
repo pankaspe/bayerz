@@ -450,4 +450,5 @@ test "out of memory is reported, not crashed on" {
 
 test {
     testing.refAllDecls(@This());
+    _ = @import("mask_words.zig");
 }

@@ -13,6 +13,8 @@ pub const input_color = @import("input_color.zig");
 pub const agx = @import("agx.zig");
 /// Linear light times 2^EV.
 pub const exposure = @import("exposure.zig");
+/// Where a module acts: masks evaluated, refined, applied.
+pub const mask = @import("mask.zig");
 /// From the mosaic to RGB.
 pub const demosaic = @import("demosaic.zig");
 /// A part of a picture at a smaller size.

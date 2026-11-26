@@ -8,26 +8,44 @@ const edit = @import("bz_edit");
 const modules = @import("bz_modules");
 const cli = @import("../root.zig");
 const sidecars = @import("../sidecar.zig");
+const mask_words = @import("../mask_words.zig");
 const Variant = edit.Variant;
 
 /// The `edit` command.
 pub const command: cli.commands.Command = .{
     .name = "edit",
-    .summary = "change a picture's edit: set parameters, remove instances, undo, redo",
-    .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | undo [N] | redo [N])",
+    .summary = "change a picture's edit: set parameters, masks, remove instances, undo, redo",
+    .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
+        "named-mask NAME [PART...] [SETTING...] | undo [N] | redo [N])",
     .description = "Changes the edit kept in the picture's sidecar, FILE.bz (created when needed), " ++
         "in its current variant or --variant NAME. set KEY=VALUE sets a parameter (KEY = VALUE, " ++
         "three words, as get prints it, works too): KEY is module.field or module:instance.field, " ++
         "the instance added when the edit lacks it (bayerz modules --schema lists them). remove " ++
         "INSTANCE takes out module:instance (or a module's unnamed one: a module that runs once " ++
-        "goes back to its defaults). Each change is one entry of the history; undo [N] takes back " ++
+        "goes back to its defaults); remove named-mask:NAME takes out a named mask no instance " ++
+        "uses. mask INSTANCE gives an instance a mask, replacing the one it had (the instance is " ++
+        "added when the edit lacks it, and the output says so): where it acts, as parts combined " ++
+        "in order, each starting with add, intersect or subtract (a first part that intersects or " ++
+        "subtracts starts from the whole picture), then a range, CHANNEL P0 P1 P2 P3 [invert] (no " ++
+        "effect up to P0, rising to full at P1, full to P2, none from P3), or mask NAME (a named " ++
+        "mask). CHANNEL: luminance, red, green or blue, read as light as they look in the finished " ++
+        "picture, 0 black, about 53 a mid grey, 66 a stop brighter, 100 white (shadows: luminance " ++
+        "0 0 25 35; highlights: luminance 65 75 100 100); hue in degrees, red about 30, yellow 110, " ++
+        "green 140, cyan 195, blue 265, magenta 330, past 360 to wrap (340 350 400 410: magenta to " ++
+        "red); chroma 0-100, how saturated (greys under 6 have no hue: a hue range leaves them out). " ++
+        "The settings feather R (edges that follow the picture's, R pixels: 10 to 40 keep a hue or " ++
+        "narrow range from looking speckled), blur R, contrast C (-1 flatter to 1 firmer) and " ++
+        "opacity O (0 to 1) refine it. No parts: the whole picture. named-mask NAME defines a mask " ++
+        "any instance may use (no opacity): it reads the picture before any exposure, so it is the " ++
+        "same zone wherever it is used. bayerz get prints masks in the same words. " ++
+        "Each change is one entry of the history; undo [N] takes back " ++
         "the last N (1 by default), redo [N] brings back what was undone, and a new change drops " ++
         "what is left to redo. A change made to the sidecar by hand is kept in the history and " ++
         "undone like any other. All the changes of one run are saved together or not at all.",
     .run = run,
 };
 
-const Action = enum { set, remove, undo, redo };
+const Action = enum { set, remove, mask, @"named-mask", undo, redo };
 
 /// Most operands of one run.
 const max_operands = 256;
@@ -52,16 +70,18 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         }
     }
     if (count == 0) return ctx.fail(.usage, "edit: missing FILE", .{});
-    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, undo or redo", .{});
+    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, mask, named-mask, undo or redo", .{});
     const file = positional[0];
     const action = std.meta.stringToEnum(Action, positional[1]) orelse
-        return ctx.fail(.usage, "edit: '{f}' is not set, remove, undo or redo", .{cli.text(positional[1])});
+        return ctx.fail(.usage, "edit: '{f}' is not set, remove, mask, named-mask, undo or redo", .{cli.text(positional[1])});
     const operands = positional[2..count];
 
     var steps: usize = 1;
     switch (action) {
         .set, .remove => if (operands.len == 0)
             return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .set) "KEY=VALUE" else "INSTANCE" }),
+        .mask, .@"named-mask" => if (operands.len == 0)
+            return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .mask) "INSTANCE" else "NAME" }),
         .undo, .redo => {
             if (operands.len > 1) return ctx.fail(.usage, "edit {t}: takes one number at most", .{action});
             if (operands.len == 1) steps = std.fmt.parseInt(u16, operands[0], 10) catch 0;
@@ -84,6 +104,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     const v = &s.variants.items[index].variant;
     const now = std.Io.Clock.real.now(ctx.io).toSeconds();
 
+    // An instance `mask` added (it did not exist): said, so a typo in its name shows.
+    var new_instance: ?[]const u8 = null;
     // What was changed, for the report: the `set` texts and the keys removed.
     var done: std.ArrayList([]u8) = .empty;
     defer {
@@ -130,6 +152,47 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             errdefer ctx.gpa.free(copy);
             try done.append(ctx.gpa, copy);
         },
+        .mask, .@"named-mask" => {
+            const target = operands[0];
+            const rest = if (operands.len > 1 and std.mem.eql(u8, operands[1], "=")) operands[2..] else operands[1..];
+            // A mask quoted as one argument reads like its words given one by one.
+            var words: std.ArrayList([]const u8) = .empty;
+            defer words.deinit(ctx.gpa);
+            for (rest) |arg| {
+                var it = std.mem.tokenizeAny(u8, arg, " \t\n");
+                while (it.next()) |word| try words.append(ctx.gpa, word);
+            }
+            var why: core.Diagnostic = .{ .reason = "invalid" };
+            const kind: mask_words.Kind = if (action == .mask) .instance else .named;
+            const parsed = mask_words.parse(ctx.gpa, words.items, kind, &why) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.InvalidMask => return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(target), why.reason }),
+            };
+            defer ctx.gpa.free(parsed.components);
+            var added = false;
+            if (action == .mask) {
+                const parsed_key = modules.Edit.parseKey(target, null) catch null;
+                if (parsed_key) |key| added = key.field.len == 0 and v.edit.find(key.module, key.instance) == null;
+            }
+            const op: Variant.Op = if (action == .mask)
+                .{ .mask = .{ .instance = target, .components = parsed.components, .refine = parsed.refine, .opacity = parsed.opacity } }
+            else
+                .{ .named_mask = .{ .name = target, .components = parsed.components, .refine = parsed.refine } };
+            v.apply(ctx.gpa, op, now, &why) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(target), why.reason }),
+            };
+            var w: std.Io.Writer.Allocating = .init(ctx.gpa);
+            defer w.deinit();
+            w.writer.print("{t} {s} = ", .{ action, target }) catch return error.OutOfMemory;
+            mask_words.write(&w.writer, parsed.components, parsed.refine, if (action == .mask) parsed.opacity else null) catch return error.OutOfMemory;
+            if (parsed.components.len == 0 and parsed.refine.isNone() and parsed.opacity == 1)
+                w.writer.writeAll("(the whole picture)") catch return error.OutOfMemory;
+            if (added) new_instance = target;
+            const text = w.toOwnedSlice() catch return error.OutOfMemory;
+            errdefer ctx.gpa.free(text);
+            try done.append(ctx.gpa, text);
+        },
         .undo => {
             const can = try v.undoable(ctx.gpa);
             v.undo(ctx.gpa, steps, now) catch |err| switch (err) {
@@ -159,7 +222,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try jw.objectField("action");
         try jw.write(@tagName(action));
         switch (action) {
-            .set, .remove => {
+            .set, .remove, .mask, .@"named-mask" => {
                 try jw.objectField("changes");
                 try jw.beginArray();
                 for (done.items) |d| try jw.write(cli.text(d));
@@ -169,6 +232,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 try jw.objectField("steps");
                 try jw.write(steps);
             },
+        }
+        if (new_instance) |n| {
+            try jw.objectField("added");
+            try jw.write(cli.text(n));
         }
         try jw.objectField("undo");
         try jw.write(undo_left);
@@ -184,11 +251,13 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             try ctx.out.print("{s} = {s}\n", .{ d[0..eq], d[eq + 1 ..] });
         },
         .remove => try ctx.out.print("removed {f}\n", .{cli.text(d)}),
+        .mask, .@"named-mask" => try ctx.out.print("{f}\n", .{cli.text(d)}),
         .undo, .redo => unreachable,
     };
+    if (new_instance) |n| try ctx.out.print("{f} is a new instance: its values are the defaults\n", .{cli.text(n)});
     try ctx.out.print("{f} ({s}): ", .{ cli.text(opened.path), name });
     switch (action) {
-        .set, .remove => try ctx.out.writeAll("saved"),
+        .set, .remove, .mask, .@"named-mask" => try ctx.out.writeAll("saved"),
         .undo => try ctx.out.print("undid {d} change{s}", .{ steps, plural(steps) }),
         .redo => try ctx.out.print("redid {d} change{s}", .{ steps, plural(steps) }),
     }
@@ -317,8 +386,15 @@ test "edit: what is refused, and nothing is written then" {
     const missing = try std.fmt.bufPrint(&buf, "{s}x", .{f.path});
     const cases = [_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .args = &.{"edit"}, .code = .usage, .says = "edit: missing FILE" },
-        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, undo or redo" },
-        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, undo or redo" },
+        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, mask, named-mask, undo or redo" },
+        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, mask, named-mask, undo or redo" },
+        .{ .args = &.{ "edit", f.path, "mask" }, .code = .usage, .says = "edit mask: missing INSTANCE" },
+        .{ .args = &.{ "edit", f.path, "named-mask" }, .code = .usage, .says = "edit named-mask: missing NAME" },
+        .{ .args = &.{ "edit", f.path, "mask", "exposure:a", "add", "luminance", "1" }, .code = .usage, .says = "edit mask exposure:a: a range needs four numbers" },
+        .{ .args = &.{ "edit", f.path, "mask", "exposure:a", "add", "luminance", "50", "40", "60", "70" }, .code = .usage, .says = "edit mask exposure:a: the four points of a range must not go down" },
+        .{ .args = &.{ "edit", f.path, "mask", "exposure:a", "add", "mask", "sky" }, .code = .usage, .says = "no named mask of that name" },
+        .{ .args = &.{ "edit", f.path, "mask", "agx", "add", "red", "0", "1", "2", "3" }, .code = .usage, .says = "module takes no mask" },
+        .{ .args = &.{ "edit", f.path, "named-mask", "Sky" }, .code = .usage, .says = "mask name not of" },
         .{ .args = &.{ "edit", f.path, "set" }, .code = .usage, .says = "edit set: missing KEY=VALUE" },
         .{ .args = &.{ "edit", f.path, "remove" }, .code = .usage, .says = "edit remove: missing INSTANCE" },
         .{ .args = &.{ "edit", f.path, "set", "exposure.ev" }, .code = .usage, .says = "is not KEY=VALUE" },
@@ -366,6 +442,57 @@ test "edit: what is refused, and nothing is written then" {
     try expectContains(r.err.written(), "only 1 change to undo");
 }
 
+test "edit: masks, each one change, undone like any other" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    {
+        var r = try runArgs(&f, &.{ "named-mask", "sky", "=", "add", "luminance", "45", "55", "100", "100", "contrast", "-0.25" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), "named-mask sky = add luminance 45 55 100 100 contrast -0.25\n");
+    }
+    {
+        var r = try runArgs(&f, &.{ "mask", "exposure:sky", "intersect mask sky", "feather 8" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), "mask exposure:sky = intersect mask sky feather 8\nexposure:sky is a new instance: its values are the defaults\n");
+        try expectContains(r.out.written(), "2 to undo, 0 to redo");
+    }
+    const bz = try f.tmp.dir.readFileAlloc(testing.io, "shot.orf.bz", testing.allocator, .unlimited);
+    defer testing.allocator.free(bz);
+    try expectContains(bz, ".refine = .{ .feather = 8, .blur = 0, .contrast = 0 }");
+    {
+        // No parts: the whole picture again.
+        var r = try runArgs(&f, &.{ "mask", "exposure:sky" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        var u = try runArgs(&f, &.{"undo"});
+        defer u.deinit();
+        var j = try runCli(&.{ "--json", "get", f.path, "exposure:sky" });
+        defer j.deinit();
+        try expectContains(j.out.written(), "\"mask\":\"intersect mask sky feather 8\"");
+    }
+    {
+        // A named mask in use stays; read alone; gone once nothing uses it.
+        var used = try runArgs(&f, &.{ "remove", "named-mask:sky" });
+        defer used.deinit();
+        try expectContains(used.err.written(), "an instance still uses that named mask");
+        var one = try runCli(&.{ "get", f.path, "named-mask:sky" });
+        defer one.deinit();
+        try testing.expectEqualStrings("named-mask sky = add luminance 45 55 100 100 contrast -0.25\n", one.out.written());
+        var whole = try runArgs(&f, &.{ "mask", "exposure:sky" });
+        defer whole.deinit();
+        try expectContains(whole.out.written(), "mask exposure:sky = (the whole picture)\n");
+        var gone = try runArgs(&f, &.{ "remove", "named-mask:sky" });
+        defer gone.deinit();
+        try testing.expectEqual(.ok, gone.code);
+        var none = try runCli(&.{ "get", f.path, "named-mask:sky" });
+        defer none.deinit();
+        try expectContains(none.err.written(), "no such named mask");
+    }
+}
+
 test "edit: a negative value is a value, not an option" {
     var f: Fixture = .{ .tmp = undefined };
     try f.init("shot.orf", "not read");
@@ -383,6 +510,8 @@ test "edit and get: out of memory anywhere is reported as such, and the sidecar 
     const runs = [_][]const []const u8{
         &.{ "edit", f.path, "set", "exposure.ev=1", "exposure:sky.ev=-1" },
         &.{ "edit", f.path, "remove", "exposure:sky" },
+        &.{ "edit", f.path, "named-mask", "sky", "add", "blue", "0", "10", "20", "30", "blur", "2" },
+        &.{ "edit", f.path, "mask", "exposure", "add", "mask", "sky", "opacity", "0.5" },
         &.{ "edit", f.path, "undo", "2" },
         &.{ "edit", f.path, "redo" },
         &.{ "get", f.path },

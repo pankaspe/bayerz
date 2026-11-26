@@ -162,3 +162,29 @@ fn measureAll(a: std.mem.Allocator) !void {
 test "allocation failures" {
     try testing.checkAllAllocationFailures(gpa, measureAll, .{});
 }
+
+test "every 16-bit sample decodes to its own linear value" {
+    var conv = try analysis.lab.Converter.init(gpa);
+    defer conv.deinit(gpa);
+    for (conv.linear, 0..) |v, i| {
+        const want = core.transfer.Curve.srgb.decodeExact(@as(f64, @floatFromInt(i)) / 65535);
+        try testing.expectApproxEqAbs(want, v, 1e-6);
+    }
+}
+
+test "a picture a hair brighter differs by a hair" {
+    // Every sample one 16-bit step up, from every residue: once one sample in four read as
+    // still encoded, which gave ΔE of 20 and more for any change at all.
+    const n = 4096;
+    const a = try gpa.alloc(u16, n * 3);
+    defer gpa.free(a);
+    const b = try gpa.alloc(u16, n * 3);
+    defer gpa.free(b);
+    for (a, b, 0..) |*x, *y, i| {
+        x.* = @intCast(1000 + (i * 13) % 60000);
+        y.* = x.* + 1;
+    }
+    const r = try analysis.difference.compare(gpa, testing.io, raster16(a, 64, 64), raster16(b, 64, 64), .{}, null);
+    try testing.expect(r.max < 0.1);
+    try testing.expectEqual(@as(u64, 0), r.over);
+}

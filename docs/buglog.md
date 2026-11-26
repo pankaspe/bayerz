@@ -52,6 +52,14 @@ what to do if it shows again.
   layers (0.4.3) may not. `spirv-val` is not installed here. If a driver refuses it, enable
   the feature (Vulkan 1.2) and say so in the device selection.
 
+### A refined mask may differ a hair at the border of a `--region` (0.5.9, by design for now)
+- A part of the picture is developed with 16 real pixels around it, so it is the same pixels as
+  in the whole. A mask's feather (guided filter) and blur read further than that when their radius
+  is over 16 pixels (at the view's scale), so near the region's border they see the region's edge
+  instead of the picture's next pixels. Ranges alone (no refinement) are exact.
+- To do when the GUI shows parts at 100 %: grow the margin by the largest refinement radius of
+  the edit (the base cache's key then includes it).
+
 ## Not bugs, but they look like it
 
 ### Golden CRCs rest on `exp2` of f64
@@ -94,6 +102,16 @@ what to do if it shows again.
   log file in the cache because a build Run step fails on any stderr.
 
 ## Solved
+
+### `compare` reported ΔE ~20 for any change, even +0.01 EV (seen 0.5.5, fixed 0.5.9)
+- **Seen:** by the tester subagent at 0.5.9: a one-step change gave a large ΔE, and the GPU's
+  `compare` with a blurred mask looked far from the CPU's.
+- **Cause:** `analysis.lab.Converter` built its 65 536-entry table from encoded to linear values
+  four lanes at a time, and `srgbDecode` leaves lane 3 (alpha) alone: one table entry in four
+  stayed encoded, so a sample one step brighter could jump to a very different linear value.
+- **Fix:** the table is built three lanes at a time. Tests check every entry against the scalar
+  decode and that a picture one step brighter gives ΔE < 0.1. Lesson: a helper that skips alpha
+  must not be used on four data lanes.
 
 ### History folding counted `replace` entries in a 1-bit sum (seen and fixed 0.5.4)
 - **Cause:** `Variant.apply` started the count of `replace` entries as

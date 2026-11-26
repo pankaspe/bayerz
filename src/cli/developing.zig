@@ -181,7 +181,7 @@ pub const Session = struct {
             const b = kernels.develop.base(ctx.gpa, ctx.io, image, view) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
             s.cpu_base = .{ .view = r, .image = b };
         }
-        var developed = kernels.develop.finish(ctx.gpa, ctx.io, image, s.cpu_base.?.image, options) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
+        var developed = kernels.develop.finish(ctx.gpa, ctx.io, image, s.cpu_base.?.image, r, options) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
         defer developed.deinit(ctx.gpa);
         return s.quantized(developed, bits);
     }

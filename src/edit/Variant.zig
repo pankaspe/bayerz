@@ -13,6 +13,7 @@ const Writer = std.Io.Writer;
 const Diagnostic = core.Diagnostic;
 const Edit = modules.Edit;
 const Component = pipe.mask.Component;
+const Refine = pipe.mask.Refine;
 const Variant = @This();
 
 /// What the history starts from: empty unless old entries were folded into it.
@@ -41,9 +42,9 @@ pub const Op = union(enum) {
     /// `key=value`, as `Edit.set` takes them.
     set: []const u8,
     /// `Edit.setInstanceMask`.
-    mask: struct { instance: []const u8, components: []const Component, opacity: f32 = 1 },
+    mask: struct { instance: []const u8, components: []const Component, refine: Refine = .{}, opacity: f32 = 1 },
     /// `Edit.setMask`.
-    named_mask: struct { name: []const u8, components: []const Component },
+    named_mask: struct { name: []const u8, components: []const Component, refine: Refine = .{} },
     /// `Edit.remove`: the key of an instance.
     remove: []const u8,
     /// The edit became this one: how a change made outside Bayerz (by hand, by another program)
@@ -226,8 +227,8 @@ fn applyOp(e: *Edit, gpa: Allocator, op: Op, diag: ?*Diagnostic) Edit.Error!void
             };
             try e.set(gpa, text[0..eq], text[eq + 1 ..], diag);
         },
-        .mask => |m| try e.setInstanceMask(gpa, m.instance, m.components, m.opacity, diag),
-        .named_mask => |m| try e.setMask(gpa, m.name, m.components, diag),
+        .mask => |m| try e.setInstanceMask(gpa, m.instance, m.components, m.refine, m.opacity, diag),
+        .named_mask => |m| try e.setMask(gpa, m.name, m.components, m.refine, diag),
         .remove => |key| try e.remove(gpa, key, diag),
         .replace => |r| {
             r.check(diag) catch |err| return err;
@@ -245,12 +246,12 @@ fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
         .mask => |m| {
             const instance = try gpa.dupe(u8, m.instance);
             errdefer gpa.free(instance);
-            return .{ .mask = .{ .instance = instance, .components = try Edit.dupeComponents(gpa, m.components), .opacity = m.opacity + 0.0 } };
+            return .{ .mask = .{ .instance = instance, .components = try Edit.dupeComponents(gpa, m.components), .refine = m.refine, .opacity = m.opacity + 0.0 } };
         },
         .named_mask => |m| {
             const name = try gpa.dupe(u8, m.name);
             errdefer gpa.free(name);
-            return .{ .named_mask = .{ .name = name, .components = try Edit.dupeComponents(gpa, m.components) } };
+            return .{ .named_mask = .{ .name = name, .components = try Edit.dupeComponents(gpa, m.components), .refine = m.refine } };
         },
         .replace => |r| return .{ .replace = try r.clone(gpa) },
     }
@@ -301,12 +302,15 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
             .mask => |m| {
                 try w.print(".mask = .{{ .instance = \"{s}\", .opacity = ", .{m.instance});
                 try writeFloat(w, m.opacity);
+                try writeRefine(w, m.refine);
                 try w.writeAll(", .components = ");
                 try writeComponents(w, m.components, level + 1);
                 try w.writeAll(" }");
             },
             .named_mask => |m| {
-                try w.print(".named_mask = .{{ .name = \"{s}\", .components = ", .{m.name});
+                try w.print(".named_mask = .{{ .name = \"{s}\"", .{m.name});
+                try writeRefine(w, m.refine);
+                try w.writeAll(", .components = ");
                 try writeComponents(w, m.components, level + 1);
                 try w.writeAll(" }");
             },
@@ -347,6 +351,7 @@ fn writeEdit(w: *Writer, e: *const Edit, level: usize) Writer.Error!void {
                 try w.writeAll(", .opacity = ");
                 try writeFloat(w, i.opacity);
             }
+            try writeRefine(w, i.refine);
             if (i.mask.len != 0) {
                 try w.writeAll(", .mask = ");
                 try writeComponents(w, i.mask, level + 2);
@@ -361,7 +366,9 @@ fn writeEdit(w: *Writer, e: *const Edit, level: usize) Writer.Error!void {
         try w.writeAll(".masks = .{\n");
         for (e.masks.items) |m| {
             try indent(w, level + 2);
-            try w.print(".{{ .name = \"{s}\", .components = ", .{m.name});
+            try w.print(".{{ .name = \"{s}\"", .{m.name});
+            try writeRefine(w, m.refine);
+            try w.writeAll(", .components = ");
             try writeComponents(w, m.components, level + 2);
             try w.writeAll(" },\n");
         }
@@ -389,6 +396,18 @@ fn writeParams(w: *Writer, p: anytype) Writer.Error!void {
             else => comptime unreachable,
         }
     }
+    try w.writeAll(" }");
+}
+
+/// `, .refine = .{ ... }` with every field, or nothing for none (older sidecars have none).
+fn writeRefine(w: *Writer, r: Refine) Writer.Error!void {
+    if (r.isNone()) return;
+    try w.writeAll(", .refine = .{ .feather = ");
+    try writeFloat(w, r.feather);
+    try w.writeAll(", .blur = ");
+    try writeFloat(w, r.blur);
+    try w.writeAll(", .contrast = ");
+    try writeFloat(w, r.contrast);
     try w.writeAll(" }");
 }
 
@@ -656,11 +675,12 @@ pub const Reader = struct {
             try e.masks.ensureTotalCapacity(r.gpa, items.len);
             for (items) |item| {
                 {
-                    const mo = try r.object(item, &.{ "name", "components" });
+                    const mo = try r.object(item, &.{ "name", "refine", "components" });
+                    const refine = try r.refinement(mo);
                     const name = try r.gpa.dupe(u8, try r.string(try r.need(mo, item, "name")));
                     errdefer r.gpa.free(name);
                     const comps = try r.components(try r.need(mo, item, "components"));
-                    e.masks.appendAssumeCapacity(.{ .name = name, .components = comps });
+                    e.masks.appendAssumeCapacity(.{ .name = name, .components = comps, .refine = refine });
                 }
                 try r.check(&e, item); // `e` owns the mask from here
             }
@@ -687,16 +707,28 @@ pub const Reader = struct {
     }
 
     pub fn instance(r: *const Reader, node: zon.Node) Error!Edit.Instance {
-        const o = try r.object(node, &.{ "module", "name", "params", "opacity", "mask" });
+        const o = try r.object(node, &.{ "module", "name", "params", "opacity", "refine", "mask" });
         const module_node = try r.need(o, node, "module");
         const id = modules.byName(try r.literal(module_node)) orelse return r.fail(module_node.offset, "unknown module", error.Schema);
         var params = modules.defaults(id);
         if (o.get("params")) |p| try r.parameters(id, &params, p);
         const opacity = if (o.get("opacity")) |n| try r.float(n) else 1;
+        const refine = try r.refinement(o);
         const name = try r.gpa.dupe(u8, if (o.get("name")) |n| try r.string(n) else "");
         errdefer r.gpa.free(name);
         const mask = if (o.get("mask")) |m| try r.components(m) else &.{};
-        return .{ .name = name, .params = params, .mask = mask, .opacity = opacity };
+        return .{ .name = name, .params = params, .mask = mask, .opacity = opacity, .refine = refine };
+    }
+
+    /// The `.refine` field of `o`, if any (missing fields: none of that refinement).
+    pub fn refinement(r: *const Reader, o: Object) Error!Refine {
+        const node = o.get("refine") orelse return .{};
+        const ro = try r.object(node, &.{ "feather", "blur", "contrast" });
+        var out: Refine = .{};
+        if (ro.get("feather")) |n| out.feather = try r.float(n);
+        if (ro.get("blur")) |n| out.blur = try r.float(n);
+        if (ro.get("contrast")) |n| out.contrast = try r.float(n);
+        return out;
     }
 
     pub fn parameters(r: *const Reader, id: modules.Id, params: *modules.Params, node: zon.Node) Error!void {
@@ -772,17 +804,19 @@ pub const Reader = struct {
         if (o.get("set")) |n| return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("remove")) |n| return .{ .at = at, .op = .{ .remove = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("mask")) |n| {
-            const mo = try r.object(n, &.{ "instance", "opacity", "components" });
+            const mo = try r.object(n, &.{ "instance", "opacity", "refine", "components" });
             const opacity = if (mo.get("opacity")) |x| try r.float(x) else 1;
+            const refine = try r.refinement(mo);
             const instance_name = try r.gpa.dupe(u8, try r.string(try r.need(mo, n, "instance")));
             errdefer r.gpa.free(instance_name);
-            return .{ .at = at, .op = .{ .mask = .{ .instance = instance_name, .opacity = opacity, .components = try r.components(try r.need(mo, n, "components")) } } };
+            return .{ .at = at, .op = .{ .mask = .{ .instance = instance_name, .opacity = opacity, .refine = refine, .components = try r.components(try r.need(mo, n, "components")) } } };
         }
         if (o.get("named_mask")) |n| {
-            const mo = try r.object(n, &.{ "name", "components" });
+            const mo = try r.object(n, &.{ "name", "refine", "components" });
+            const refine = try r.refinement(mo);
             const name = try r.gpa.dupe(u8, try r.string(try r.need(mo, n, "name")));
             errdefer r.gpa.free(name);
-            return .{ .at = at, .op = .{ .named_mask = .{ .name = name, .components = try r.components(try r.need(mo, n, "components")) } } };
+            return .{ .at = at, .op = .{ .named_mask = .{ .name = name, .refine = refine, .components = try r.components(try r.need(mo, n, "components")) } } };
         }
         const n = o.get("replace").?;
         return .{ .at = at, .op = .{ .replace = try r.edit(n) } };

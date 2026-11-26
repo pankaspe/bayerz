@@ -53,6 +53,33 @@ pub const Component = struct {
     source: Source,
 };
 
+/// What is done to a mask once its components are combined, in this order: its edges made to
+/// follow the picture's (a guided filter of radius `feather`), softened (`blur`), and its
+/// contrast changed around one half. Radii are in pixels of the whole picture at its full size,
+/// so a smaller view uses smaller ones.
+pub const Refine = struct {
+    feather: f32 = 0,
+    blur: f32 = 0,
+    /// From -1 (flatter) through 0 (unchanged) to 1 (steeper): 0 and 1 stay where they are.
+    contrast: f32 = 0,
+
+    pub const max_radius = 500;
+
+    pub fn isNone(r: Refine) bool {
+        return r.feather == 0 and r.blur == 0 and r.contrast == 0;
+    }
+
+    pub fn check(r: Refine) Error!void {
+        if (!(r.feather >= 0 and r.feather <= max_radius)) return error.InvalidMask;
+        if (!(r.blur >= 0 and r.blur <= max_radius)) return error.InvalidMask;
+        if (!(r.contrast >= -1 and r.contrast <= 1)) return error.InvalidMask;
+    }
+
+    pub fn hash(r: Refine, h: *std.hash.Wyhash) void {
+        floats(h, &.{ r.feather, r.blur, r.contrast });
+    }
+};
+
 pub const Error = error{InvalidMask};
 
 /// The most components a mask may have.
@@ -66,29 +93,38 @@ const max_position = 4;
 /// checked by the edit, which knows the names; `allow_named` false refuses any (a named mask
 /// cannot name another).
 pub fn check(components: []const Component, allow_named: bool) Error!void {
-    if (components.len > max_components) return error.InvalidMask;
-    for (components) |c| switch (c.source) {
-        .range => |r| try checkRange(r),
-        .gradient => |g| {
-            for (g.from ++ g.to) |v| if (!(@abs(v) <= max_position)) return error.InvalidMask;
-            if (g.from[0] == g.to[0] and g.from[1] == g.to[1]) return error.InvalidMask;
-        },
-        .ellipse => |e| {
-            for (e.centre) |v| if (!(@abs(v) <= max_position)) return error.InvalidMask;
-            for (e.radii) |v| if (!(v > 0 and v <= max_position)) return error.InvalidMask;
-            if (!(@abs(e.angle) <= 360) or !(e.feather >= 0 and e.feather <= max_position)) return error.InvalidMask;
-        },
-        .named => if (!allow_named) return error.InvalidMask,
-    };
+    if (problem(components, allow_named)) |_| return error.InvalidMask;
 }
 
-fn checkRange(r: Range) Error!void {
+/// What is wrong with `components`, in words, or null when they make a mask.
+pub fn problem(components: []const Component, allow_named: bool) ?[]const u8 {
+    if (components.len > max_components) return "32 parts at most";
+    for (components) |c| switch (c.source) {
+        .range => |r| if (rangeProblem(r)) |why| return why,
+        .gradient => |g| {
+            for (g.from ++ g.to) |v| if (!(@abs(v) <= max_position)) return "gradient positions are fractions of the picture, -4 to 4";
+            if (g.from[0] == g.to[0] and g.from[1] == g.to[1]) return "a gradient needs two different points";
+        },
+        .ellipse => |e| {
+            for (e.centre) |v| if (!(@abs(v) <= max_position)) return "ellipse centre is a fraction of the picture, -4 to 4";
+            for (e.radii) |v| if (!(v > 0 and v <= max_position)) return "ellipse radii above 0, up to 4";
+            if (!(@abs(e.angle) <= 360)) return "ellipse angle of -360 to 360 degrees";
+            if (!(e.feather >= 0 and e.feather <= max_position)) return "ellipse feather of 0 to 4";
+        },
+        .named => if (!allow_named) return "a named mask cannot use another",
+    };
+    return null;
+}
+
+fn rangeProblem(r: Range) ?[]const u8 {
     const p = r.points;
-    for (p) |v| if (!std.math.isFinite(v)) return error.InvalidMask;
-    if (!(p[0] <= p[1] and p[1] <= p[2] and p[2] <= p[3])) return error.InvalidMask;
+    for (p) |v| if (!std.math.isFinite(v)) return "range points must be numbers";
+    if (!(p[0] <= p[1] and p[1] <= p[2] and p[2] <= p[3])) return "the four points of a range must not go down: P0 ≤ P1 ≤ P2 ≤ P3";
     if (r.channel == .hue) {
-        if (!(p[0] >= 0 and p[0] < 360 and p[3] - p[0] <= 360)) return error.InvalidMask;
-    } else if (!(p[0] >= 0 and p[3] <= 100)) return error.InvalidMask;
+        if (!(p[0] >= 0 and p[0] < 360)) return "a hue range starts at 0 to 359 degrees";
+        if (!(p[3] - p[0] <= 360)) return "a hue range spans 360 degrees at most";
+    } else if (!(p[0] >= 0 and p[3] <= 100)) return "luminance, red, green, blue and chroma ranges are within 0 to 100";
+    return null;
 }
 
 /// Feeds `components` to `h` canonically (the order counts: it is the order they combine in).
@@ -152,6 +188,15 @@ fn hashOf(components: []const Component) u64 {
     var h: std.hash.Wyhash = .init(0);
     hash(components, &h);
     return h.final();
+}
+
+test "refinements in range" {
+    try (Refine{}).check();
+    try (Refine{ .feather = 500, .blur = 0.5, .contrast = -1 }).check();
+    for ([_]Refine{ .{ .feather = -1 }, .{ .blur = 501 }, .{ .contrast = 1.5 }, .{ .feather = std.math.nan(f32) } }) |r| {
+        try testing.expectError(error.InvalidMask, r.check());
+    }
+    try testing.expect((Refine{}).isNone() and !(Refine{ .blur = 1 }).isNone());
 }
 
 test "the hash sees every part, and the order" {

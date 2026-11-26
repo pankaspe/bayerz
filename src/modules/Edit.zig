@@ -12,6 +12,7 @@ const modules = @import("root.zig");
 const Allocator = std.mem.Allocator;
 const Diagnostic = core.Diagnostic;
 const Component = pipe.mask.Component;
+const Refine = pipe.mask.Refine;
 const Id = modules.Id;
 const Params = modules.Params;
 const Edit = @This();
@@ -27,6 +28,8 @@ pub const Instance = struct {
     mask: []const Component = &.{},
     /// How much of its effect is kept, 0 to 1.
     opacity: f32 = 1,
+    /// What is done to the mask once combined.
+    refine: Refine = .{},
 
     pub fn id(i: Instance) Id {
         return std.meta.activeTag(i.params);
@@ -36,6 +39,7 @@ pub const Instance = struct {
 pub const NamedMask = struct {
     name: []const u8,
     components: []const Component,
+    refine: Refine = .{},
 };
 
 /// The most instances and named masks an edit may have.
@@ -112,14 +116,14 @@ pub fn clone(e: *const Edit, gpa: Allocator) Allocator.Error!Edit {
         const name = try gpa.dupe(u8, i.name);
         errdefer gpa.free(name);
         const mask = try dupeComponents(gpa, i.mask);
-        out.instances.appendAssumeCapacity(.{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity });
+        out.instances.appendAssumeCapacity(.{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine });
     }
     try out.masks.ensureTotalCapacity(gpa, e.masks.items.len);
     for (e.masks.items) |m| {
         const name = try gpa.dupe(u8, m.name);
         errdefer gpa.free(name);
         const components = try dupeComponents(gpa, m.components);
-        out.masks.appendAssumeCapacity(.{ .name = name, .components = components });
+        out.masks.appendAssumeCapacity(.{ .name = name, .components = components, .refine = m.refine });
     }
     return out;
 }
@@ -175,9 +179,14 @@ pub fn normalize(gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Dia
     return w.toOwnedSlice() catch error.OutOfMemory;
 }
 
+/// The prefix of a key that names a named mask: `named-mask:sky`.
+pub const named_mask_prefix = "named-mask:";
+
 /// Removes instance `key` (`module[:instance]`): a repeatable module's instance goes, a module
-/// that runs once goes back to its defaults. Nothing changes on error.
+/// that runs once goes back to its defaults. `named-mask:NAME` removes that named mask, when no
+/// instance uses it. Nothing changes on error.
 pub fn remove(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Error!void {
+    if (std.mem.startsWith(u8, key, named_mask_prefix)) return e.removeMask(gpa, key[named_mask_prefix.len..], diag);
     const k = try parseKey(key, diag);
     if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
     for (e.instances.items, 0..) |i, n| {
@@ -191,19 +200,34 @@ pub fn remove(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Err
     return fail(diag, "the edit has no such instance", error.NoSuchInstance);
 }
 
+fn removeMask(e: *Edit, gpa: Allocator, name: []const u8, diag: ?*Diagnostic) Error!void {
+    for (e.masks.items, 0..) |m, n| {
+        if (!std.mem.eql(u8, m.name, name)) continue;
+        for (e.instances.items) |i| for (i.mask) |c| {
+            if (c.source == .named and std.mem.eql(u8, c.source.named, name)) return fail(diag, "an instance still uses that named mask", error.InvalidMask);
+        };
+        const gone = e.masks.orderedRemove(n);
+        gpa.free(gone.name);
+        freeComponents(gpa, gone.components);
+        return;
+    }
+    return fail(diag, "the edit has no named mask of that name", error.NoSuchInstance);
+}
+
 /// Writes the key of instance `i`: `module` or `module:name`.
 pub fn writeKey(i: Instance, w: *std.Io.Writer) std.Io.Writer.Error!void {
     try w.writeAll(@tagName(i.id()));
     if (i.name.len != 0) try w.print(":{s}", .{i.name});
 }
 
-/// Gives instance `key` (`module[:instance]`) a mask and an opacity, adding the instance when
-/// the edit lacks it. References to named masks must name masks of the edit.
-pub fn setInstanceMask(e: *Edit, gpa: Allocator, key: []const u8, components: []const Component, opacity: f32, diag: ?*Diagnostic) Error!void {
+/// Gives instance `key` (`module[:instance]`) a mask, its refinement and an opacity, adding
+/// the instance when the edit lacks it. References to named masks must name masks of the edit.
+pub fn setInstanceMask(e: *Edit, gpa: Allocator, key: []const u8, components: []const Component, refine: Refine, opacity: f32, diag: ?*Diagnostic) Error!void {
     const k = try parseKey(key, diag);
     if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
     if (!modules.info(k.module).masks) return fail(diag, "module takes no mask", error.InvalidMask);
     if (!(opacity >= 0 and opacity <= 1)) return fail(diag, "opacity out of 0 to 1", error.OutOfRange);
+    refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
     try e.checkComponents(components, true, diag);
     const copy = try dupeComponents(gpa, components);
     errdefer freeComponents(gpa, copy);
@@ -211,23 +235,31 @@ pub fn setInstanceMask(e: *Edit, gpa: Allocator, key: []const u8, components: []
     freeComponents(gpa, i.mask);
     i.mask = copy;
     i.opacity = opacity + 0.0;
+    i.refine = canonical(refine);
+}
+
+/// `r` with no negative zeros, so equal refinements are written alike.
+fn canonical(r: Refine) Refine {
+    return .{ .feather = r.feather + 0.0, .blur = r.blur + 0.0, .contrast = r.contrast + 0.0 };
 }
 
 /// Adds or replaces the named mask `name`. A named mask cannot refer to another.
-pub fn setMask(e: *Edit, gpa: Allocator, name: []const u8, components: []const Component, diag: ?*Diagnostic) Error!void {
+pub fn setMask(e: *Edit, gpa: Allocator, name: []const u8, components: []const Component, refine: Refine, diag: ?*Diagnostic) Error!void {
     if (!pipe.validName(name)) return fail(diag, "mask name not of 1 to 32 a-z 0-9 _ -, from a letter", error.InvalidKey);
+    refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
     try e.checkComponents(components, false, diag);
     const copy = try dupeComponents(gpa, components);
     errdefer freeComponents(gpa, copy);
     if (e.findMask(name)) |m| {
         freeComponents(gpa, m.components);
         m.components = copy;
+        m.refine = canonical(refine);
         return;
     }
     if (e.masks.items.len == max_masks) return fail(diag, "too many named masks", error.TooMany);
     const owned = try gpa.dupe(u8, name);
     errdefer gpa.free(owned);
-    try e.masks.append(gpa, .{ .name = owned, .components = copy });
+    try e.masks.append(gpa, .{ .name = owned, .components = copy, .refine = canonical(refine) });
 }
 
 /// The instance `k` names, added with its defaults where it belongs when missing.
@@ -247,7 +279,7 @@ fn instanceFor(e: *Edit, gpa: Allocator, k: Key, diag: ?*Diagnostic) Error!*Inst
 }
 
 fn checkComponents(e: *const Edit, components: []const Component, allow_named: bool, diag: ?*Diagnostic) Error!void {
-    pipe.mask.check(components, allow_named) catch return fail(diag, "malformed mask", error.InvalidMask);
+    if (pipe.mask.problem(components, allow_named)) |why| return fail(diag, why, error.InvalidMask);
     for (components) |c| switch (c.source) {
         .named => |n| if (e.findMask(n) == null) return fail(diag, "no named mask of that name", error.InvalidMask),
         else => {},
@@ -265,6 +297,7 @@ pub fn check(e: *const Edit, diag: ?*Diagnostic) Error!void {
         if (!pipe.validName(m.name)) return fail(diag, "invalid mask name", error.InvalidEdit);
         for (e.masks.items[0..n]) |o| if (std.mem.eql(u8, o.name, m.name)) return fail(diag, "two masks of one name", error.InvalidEdit);
         try e.checkComponents(m.components, false, diag);
+        m.refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
     }
     for (e.instances.items, 0..) |i, n| {
         const id = i.id();
@@ -278,7 +311,8 @@ pub fn check(e: *const Edit, diag: ?*Diagnostic) Error!void {
             inline else => |p| pipe.param.check(@TypeOf(p), p) catch return fail(diag, "parameter out of range", error.OutOfRange),
         }
         if (!(i.opacity >= 0 and i.opacity <= 1)) return fail(diag, "opacity out of 0 to 1", error.OutOfRange);
-        if (!about.masks and (i.mask.len != 0 or i.opacity != 1)) return fail(diag, "module takes no mask", error.InvalidMask);
+        if (!about.masks and (i.mask.len != 0 or i.opacity != 1 or !i.refine.isNone())) return fail(diag, "module takes no mask", error.InvalidMask);
+        i.refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
         try e.checkComponents(i.mask, true, diag);
     }
 }
@@ -302,12 +336,14 @@ pub fn hashInstance(e: *const Edit, i: Instance, h: *std.hash.Wyhash) void {
         inline else => |p| pipe.param.hash(@TypeOf(p), p, h),
     }
     h.update(std.mem.asBytes(&@as(u32, @bitCast(i.opacity + 0.0))));
+    i.refine.hash(h);
     for (i.mask) |c| {
         pipe.mask.hash(&.{c}, h);
         if (c.source == .named) {
             const m = e.findMask(c.source.named) orelse continue; // `check` refuses it
             h.update("(");
             pipe.mask.hash(m.components, h);
+            m.refine.hash(h);
             h.update(")");
         }
     }

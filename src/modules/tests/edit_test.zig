@@ -80,27 +80,27 @@ test "named masks: defined once, used by instances, checked" {
         .{ .op = .add, .source = .{ .named = &name_buf } },
         .{ .op = .intersect, .source = .{ .range = .{ .channel = .hue, .points = .{ 180, 200, 240, 260 } } } },
     };
-    try testing.expectError(error.InvalidMask, e.setInstanceMask(gpa, "exposure:sky", uses_sky, 1, null));
-    try e.setMask(gpa, "sky", sky, null);
-    try e.setInstanceMask(gpa, "exposure:sky", uses_sky, 0.8, null);
+    try testing.expectError(error.InvalidMask, e.setInstanceMask(gpa, "exposure:sky", uses_sky, .{}, 1, null));
+    try e.setMask(gpa, "sky", sky, .{}, null);
+    try e.setInstanceMask(gpa, "exposure:sky", uses_sky, .{}, 0.8, null);
     name_buf[0] = 'x';
     try testing.expectEqualStrings("sky", e.find(.exposure, "sky").?.mask[0].source.named);
     try testing.expectEqual(@as(f32, 0.8), e.find(.exposure, "sky").?.opacity);
     try e.check(null);
 
     var d: core.Diagnostic = undefined;
-    try testing.expectError(error.InvalidMask, e.setInstanceMask(gpa, "agx", sky, 1, &d));
+    try testing.expectError(error.InvalidMask, e.setInstanceMask(gpa, "agx", sky, .{}, 1, &d));
     try testing.expectEqualStrings("module takes no mask", d.reason);
-    try testing.expectError(error.InvalidMask, e.setMask(gpa, "both", uses_sky, null)); // a mask naming a mask
-    try testing.expectError(error.InvalidKey, e.setMask(gpa, "Sky", sky, null));
-    try testing.expectError(error.OutOfRange, e.setInstanceMask(gpa, "exposure", sky, 1.5, null));
-    try testing.expectError(error.InvalidKey, e.setInstanceMask(gpa, "exposure.ev", sky, 1, null));
+    try testing.expectError(error.InvalidMask, e.setMask(gpa, "both", uses_sky, .{}, null)); // a mask naming a mask
+    try testing.expectError(error.InvalidKey, e.setMask(gpa, "Sky", sky, .{}, null));
+    try testing.expectError(error.OutOfRange, e.setInstanceMask(gpa, "exposure", sky, .{}, 1.5, null));
+    try testing.expectError(error.InvalidKey, e.setInstanceMask(gpa, "exposure.ev", sky, .{}, 1, null));
     try testing.expectError(error.InvalidMask, e.setInstanceMask(gpa, "exposure", &.{
         .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 40, 60, 70 } } } },
-    }, 1, null));
+    }, .{}, 1, null));
 
     // Replacing a mask keeps one of that name.
-    try e.setMask(gpa, "sky", sky[0..1], null);
+    try e.setMask(gpa, "sky", sky[0..1], .{}, null);
     try testing.expectEqual(1, e.masks.items.len);
     try testing.expectEqual(1, e.findMask("sky").?.components.len);
 }
@@ -160,18 +160,18 @@ test "the hash: same picture, same hash" {
     // Masks nobody uses, in any order, change nothing; a used one does, and so does its content.
     const g: []const Component = &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0 } } } }};
     const r: []const Component = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .red, .points = .{ 0, 10, 20, 30 } } } }};
-    try a.setMask(gpa, "g", g, null);
-    try a.setMask(gpa, "r", r, null);
-    try b.setMask(gpa, "r", r, null);
-    try b.setMask(gpa, "g", g, null);
+    try a.setMask(gpa, "g", g, .{}, null);
+    try a.setMask(gpa, "r", r, .{}, null);
+    try b.setMask(gpa, "r", r, .{}, null);
+    try b.setMask(gpa, "g", g, .{}, null);
     try testing.expectEqual(a.hash(), b.hash());
-    try a.setInstanceMask(gpa, "exposure", &.{.{ .op = .add, .source = .{ .named = "g" } }}, 1, null);
+    try a.setInstanceMask(gpa, "exposure", &.{.{ .op = .add, .source = .{ .named = "g" } }}, .{}, 1, null);
     try testing.expect(a.hash() != b.hash());
-    try b.setInstanceMask(gpa, "exposure", &.{.{ .op = .add, .source = .{ .named = "g" } }}, 1, null);
+    try b.setInstanceMask(gpa, "exposure", &.{.{ .op = .add, .source = .{ .named = "g" } }}, .{}, 1, null);
     try testing.expectEqual(a.hash(), b.hash());
-    try b.setMask(gpa, "g", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0.5 } } } }}, null);
+    try b.setMask(gpa, "g", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0.5 } } } }}, .{}, null);
     try testing.expect(a.hash() != b.hash());
-    try b.setMask(gpa, "g", g, null);
+    try b.setMask(gpa, "g", g, .{}, null);
     try testing.expectEqual(a.hash(), b.hash());
 
     // The order of a module's instances is part of the picture.
@@ -198,9 +198,9 @@ test "limits" {
     try testing.expectEqual(Edit.max_instances, e.instances.items.len);
     for (0..Edit.max_masks) |n| {
         const name = try std.fmt.bufPrint(&key_buf, "m{d}", .{n});
-        try e.setMask(gpa, name, &.{}, null);
+        try e.setMask(gpa, name, &.{}, .{}, null);
     }
-    try testing.expectError(error.TooMany, e.setMask(gpa, "last", &.{}, null));
+    try testing.expectError(error.TooMany, e.setMask(gpa, "last", &.{}, .{}, null));
     try e.check(null);
 }
 
@@ -216,7 +216,7 @@ fn parseLines(alloc: std.mem.Allocator, bytes: []const u8) !void {
             else => {},
         };
         if (std.mem.startsWith(u8, line, "mask ")) {
-            e.setMask(alloc, line[5..eq], &.{}, null) catch |err| switch (err) {
+            e.setMask(alloc, line[5..eq], &.{}, .{}, null) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {},
             };
@@ -268,7 +268,7 @@ test "remove takes an instance out, and only one the edit has" {
     defer e.deinit(gpa);
     try e.set(gpa, "exposure.ev", "1", null);
     try e.set(gpa, "exposure:sky.ev", "-1", null);
-    try e.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0 } } } }}, 0.5, null);
+    try e.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0 } } } }}, .{}, 0.5, null);
     try e.remove(gpa, "exposure:sky", null);
     try testing.expectEqual(1, e.instances.items.len);
     try testing.expectEqual(null, e.find(.exposure, "sky"));
@@ -318,4 +318,17 @@ test "fuzz KEY=VALUE" {
         "agx.look=x",
         "exposure.ev=1e-45",
     });
+}
+
+test "a named mask is removed when nothing uses it" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    const r: pipe.mask.Component = .{ .op = .add, .source = .{ .range = .{ .channel = .red, .points = .{ 0, 10, 20, 30 } } } };
+    try e.setMask(gpa, "sky", &.{r}, .{}, null);
+    try e.setInstanceMask(gpa, "exposure:a", &.{.{ .op = .add, .source = .{ .named = "sky" } }}, .{}, 1, null);
+    try testing.expectError(error.InvalidMask, e.remove(gpa, "named-mask:sky", null));
+    try testing.expectError(error.NoSuchInstance, e.remove(gpa, "named-mask:sea", null));
+    try e.setInstanceMask(gpa, "exposure:a", &.{}, .{}, 1, null);
+    try e.remove(gpa, "named-mask:sky", null);
+    try testing.expectEqual(@as(usize, 0), e.masks.items.len);
 }

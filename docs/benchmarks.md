@@ -249,6 +249,26 @@ file to PNG took 4.7 s on either backend (single runs). The transfers are slow t
 shared: a staging copy each way, where a unified-memory device could write the buffer directly. The
 pictures agree as they do on AMD: `gpu-diff` finds 744 of 60 million 8-bit samples a step apart (one by 2); an earlier "1.29 %" was a comparison of the bytes of 16-bit TIFFs (see the bug log).
 
+#### The cost of a mask (0.5.9, one-off; the machine was in use)
+
+`hyperfine -N --warmup 2 --runs 8`, `render _8310007.ORF -o o.jpg` (20 MP OM-1), `-Doptimize=fast`,
+one extra exposure instance with the mask shown; the bench cases `kernel.mask_*` are measured with
+the block at 0.6.0. Desktop in use (not a baseline).
+
+| Mask | GPU | CPU |
+|---|---|---|
+| none (plain render) | 452 ms | 829 ms |
+| `add luminance 45 55 100 100` | +7 ms | +74 ms |
+| luminance and hue intersected | +8 ms | — |
+| the same with `feather 12` (guided filter: 3 passes + 2 boxes) | +63 ms | +500 ms |
+| with `blur 4` (3 boxes) | +108 ms | +567 ms |
+
+On the GPU a box over a 20 MP plane of four floats costs ~35 ms: one invocation walks a row (or a
+column) with a running sum. Splitting lines into independent blocks (more invocations) and walking
+rows as the columns of a transposed plane were both tried and measured slower (545 and 549 ms for the
+feather against 515). Cheaper next: filter one float per pixel where four are not needed (the blur),
+workgroup memory. On the CPU most of the refinement's cost is two fresh 320 MB planes.
+
 #### `bayerz render` on the GPU and on the CPU (0.4.6)
 
 `hyperfine -N --warmup 3 --runs 15`, the OM-1 file `_8310007.ORF` (20 MP, 5184 × 3888), output

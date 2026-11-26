@@ -6,6 +6,77 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-11-26
+
+Parametric masks: an instance acts where its mask says, on the CPU and on the GPU.
+
+### Added
+- `kernels.mask` (`src/kernels/mask.zig`): masks on pixels. Ranges (trapezoids, `invert`) on
+  luminance, R, G, B on a perceptual 0-100 scale, how light the value looks in the finished
+  picture (CIE L\* of AgX's rendering of a grey of that light: 0 black, an 18 % grey about 53, a
+  stop over 66, three under 16, white about 100), on Oklab hue (degrees, past 360 for the reds;
+  a colour under chroma 6 is in a hue range only in part, a grey not at all) and chroma (×250, 0-100). Parts combine by add (union),
+  intersect (×), subtract; named masks are planes made once. Refinements in this order: feather
+  (a guided filter on the perceptual luminance, radius in full-size pixels), blur (three boxes, σ),
+  contrast (-1..1, keeps 0, ½ and 1); opacity. Box filters by running sums restarted every block
+  (rounding never builds up). CPU driver `evaluate`, `applyExposure`.
+- The chain runs masked instances: `develop.Options` gains `named` (masks evaluated once after
+  input colour, read as before any exposure, so a named mask is the same zone whatever the
+  exposures) and `stages` (from the first masked exposure on, each instance in order, so each mask
+  reads its instance's input; the unmasked ones before it stay folded into the input matrix, as
+  before). `finish` takes the view (`Resolved.scale`: radii shrink with smaller views).
+- GPU entry points `mask_part` (one dispatch per part), `mask_refine` (guide inputs, coefficients,
+  apply, spread, gather, curve), `box` (a running sum per row or column), `exposure_mask`; the
+  pipeline binds named masks, a scratch mask and two work planes only when the edit needs them.
+- `modules.plan.make` (replaces `plan.options`): a `Plan` owning the kernels' form of the edit.
+  Gradients and ellipses are refused for now ("drawn masks … not supported yet": 0.5.10).
+- Mask refinement in the edit and the sidecar: `Instance.refine`, `NamedMask.refine`, history
+  ops `mask`/`named_mask` with `.refine` (written only when set: older sidecars read the same).
+- `bayerz edit FILE mask INSTANCE [PART...] [feather R] [blur R] [contrast C] [opacity O]` and
+  `edit FILE named-mask NAME ...`: masks in words (`src/cli/mask_words.zig`: `add luminance 45 55
+  100 100 intersect hue 340 350 370 380 invert subtract mask sky`), one history entry each,
+  undone like any other; a mask quoted as one argument works too. `bayerz get` prints them back
+  in the same words (`named-mask NAME = ...` first, `mask INSTANCE = ...` before an instance's
+  values; JSON `named_masks` and each instance's `mask`). MCP tools `edit_mask` and
+  `edit_named_mask` (fourteen tools). `edit FILE remove named-mask:NAME` (refused while an
+  instance uses it). `edit`'s help lists where the hues fall (red ≈ 30°, yellow 110, green 140,
+  cyan 195, blue 265, magenta 330).
+- Bench cases `kernel.mask_ranges_20mp_mt`, `kernel.mask_feather12_20mp_mt`,
+  `kernel.mask_blur4_20mp_mt` (measured with the block at 0.6.0). One-off timings in
+  `docs/benchmarks.md`: on the GPU a mask of ranges costs ~7 ms on 20 MP, a feather ~63 ms, a blur
+  ~108 ms.
+- Tests: the scale, channels against Oklab in f64, angles, trapezoids (hue wrap, hard edges,
+  greys), combining, contrast, box against brute force, feather following the picture's edge,
+  blur, exposure through a mask, out of memory; the plan (folding, stages, named masks once,
+  shapes refused); words both ways and every refusal, a fuzz target; edit/get round trips and
+  out of memory; the device against the CPU with every channel, named masks and refinement at
+  full size, on a part and at a third (measured 1.5e-4 at most in sRGB-encoded values, an 8-bit
+  step being 3.9e-3), under the validation layer; `spirv-val` clean.
+
+### Changed
+- `get` prints an instance's mask and opacity as a `mask` line instead of a `#` comment.
+- `edit` says when `mask` created a new instance (JSON `added`); an empty mask prints as
+  "(the whole picture)"; a malformed mask is refused with its reason (`pipe.mask.problem`);
+  sidecars with gradients or ellipses are refused naming the instance.
+
+### Fixed
+- `compare` gave ΔE ~20 for any change since 0.5.5: the Lab converter's linear table left one
+  entry in four encoded (buglog). This was also the "GPU compare differs with blur" the tester
+  saw.
+- Found by a tester subagent using the commands like a photographer: the luminance scale (the
+  first one, straight in stops, put real photos between 30 and 66), grey pixels speckled by
+  hue ranges (chroma threshold 3 → 6), `nan` refused with a clear message.
+
+### Not done (noted)
+- A mask refined over more than 16 pixels may differ a hair at the border of a `--region`
+  (buglog).
+- On the CPU several feathered instances cost time (5 instances: 3.3 s), mostly fresh planes.
+- MCP: `preview` reports a passing file that is already deleted; `edit_set` takes `changes`
+  while `render`/`preview` take `set`.
+- A big lift on a narrow range can invert tones; contrast −1 lowers a partial selection (both by
+  definition; maybe a hint in the help).
+- For the 0.6.0 close: bench cases `kernel.mask_*`, the laptop (GPU kernels added).
+
 ## [0.5.8] - 2026-11-26
 
 An MCP server: AI agents use Bayerz through the same commands as people.

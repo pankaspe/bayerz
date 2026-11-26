@@ -11,7 +11,7 @@ pub const command: cli.commands.Command = .{
     .usage = "",
     .description = "Reads JSON-RPC 2.0 requests from standard input, one per line, and answers on " ++
         "standard output, until the input ends. Each tool is a command of this CLI (info, " ++
-        "modules, get, edit_set, edit_remove, edit_undo, edit_redo, variants, analyze, compare, " ++
+        "modules, get, edit_set, edit_remove, edit_undo, edit_redo, edit_mask, edit_named_mask, variants, analyze, compare, " ++
         "render, preview): its arguments are the command's, its result is what the command " ++
         "prints with --json, and preview also returns the picture. To use it, register " ++
         "'bayerz mcp' as a stdio server in the agent (for example: claude mcp add bayerz -- " ++

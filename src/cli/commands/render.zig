@@ -233,9 +233,12 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         }
     }
     if (try applyChanges(ctx, name, &edit, sets.items)) |code| return code;
-    const options = modules.plan.options(&edit) catch |err| switch (err) {
-        error.MasksUnsupported => return ctx.fail(.unsupported, name ++ ": masks are not supported yet", .{}),
+    var plan = modules.plan.make(ctx.gpa, &edit) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.MasksUnsupported => return sidecars.refuseDrawn(ctx, name, &edit),
     };
+    defer plan.deinit();
+    const options = plan.options;
 
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, name ++ ": OUT is FILE itself", .{});
     var session = switch (try developing.open(ctx, file, backend, device)) {
@@ -651,7 +654,7 @@ test "render: sidecars that cannot be used" {
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 20 } } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:87: out of range" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx }, .{ .module = .exposure } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:65: instances out of pipeline order" },
         .{ .sidecar = ".{ .schema = 9, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 9; this one reads up to 3)" },
-        .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .unsupported, .says = "masks are not supported yet" },
+        .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .unsupported, .says = "exposure has a gradient or ellipse in its mask" },
         .{ .sidecar = "", .args = &.{ "--edit", missing }, .code = .failure, .says = "none.bz: no such file" },
         .{ .sidecar = "", .args = &.{ "--edit", missing, "--no-sidecar" }, .code = .usage, .says = "--edit and --no-sidecar together" },
     };

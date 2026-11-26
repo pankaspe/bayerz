@@ -7,6 +7,7 @@ const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
 const cli = @import("../root.zig");
 const sidecars = @import("../sidecar.zig");
+const mask_words = @import("../mask_words.zig");
 const Edit = modules.Edit;
 const Writer = std.Io.Writer;
 
@@ -20,9 +21,10 @@ pub const command: cli.commands.Command = .{
         "in pipeline order: what bayerz edit FILE set takes back. A module that runs once shows " ++
         "its values even when the edit does not set them; a repeatable one shows each of its " ++
         "instances. KEY narrows it to a parameter (exposure.ev, exposure:sky.ev) or an instance " ++
-        "(exposure:sky), in the order given. Lines starting with # describe what a key cannot " ++
-        "(an instance's mask and opacity). On a terminal the values are aligned. --json gives " ++
-        "the instances with their parameters as typed values.",
+        "(exposure:sky) or a named mask (named-mask:sky), in the order given. Masks are 'mask INSTANCE = ...' and 'named-mask " ++
+        "NAME = ...' lines (named masks first), in the words bayerz edit FILE mask and " ++
+        "named-mask take. On a terminal the values are aligned. --json gives the instances with " ++
+        "their parameters as typed values, and the masks in those words.",
     .run = run,
 };
 
@@ -71,6 +73,9 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 
     var rows: std.ArrayList(Row) = .empty;
     defer rows.deinit(ctx.gpa);
+    // Named masks asked for by key (`named-mask:NAME`); with no keys, all of them.
+    var named: std.ArrayList([]const u8) = .empty;
+    defer named.deinit(ctx.gpa);
     if (keys.len == 0) {
         for (modules.infos, 0..) |about, id_index| {
             const id: modules.Id = @fromBackingInt(@intCast(id_index));
@@ -82,6 +87,11 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             if (!any and !about.repeatable) try rows.append(ctx.gpa, .{ .instance = .{ .name = "", .params = modules.defaults(id) } });
         }
     } else for (keys) |key| {
+        if (std.mem.startsWith(u8, key, Edit.named_mask_prefix)) {
+            if (e.findMask(key[Edit.named_mask_prefix.len..]) == null) return ctx.fail(.usage, "get {f}: the edit has no such named mask", .{cli.text(key)});
+            try named.append(ctx.gpa, key[Edit.named_mask_prefix.len..]);
+            continue;
+        }
         var why: core.Diagnostic = .{ .reason = "invalid" };
         const parsed = Edit.parseKey(key, &why) catch return ctx.fail(.usage, "get {f}: {s}", .{ cli.text(key), why.reason });
         const instance: Edit.Instance = if (e.find(parsed.module, parsed.instance)) |i| i.* else if (!modules.info(parsed.module).repeatable)
@@ -98,7 +108,17 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try rows.append(ctx.gpa, row);
     }
 
-    if (ctx.json) return json(ctx, opened, name, rows.items);
+    if (ctx.json) return json(ctx, opened, name, e, keys.len == 0, rows.items);
+
+    if (keys.len == 0) for (e.masks.items) |m| try named.append(ctx.gpa, m.name);
+    var first = true;
+    for (named.items) |name_wanted| {
+        const m = e.findMask(name_wanted).?;
+        try ctx.out.print("named-mask {s} = ", .{m.name});
+        try mask_words.write(ctx.out, m.components, m.refine, null);
+        try ctx.out.writeByte('\n');
+        first = false;
+    }
 
     // On a terminal: the values in one column, a blank line between instances.
     var width: usize = 0;
@@ -108,18 +128,17 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             width = @max(width, keyLength(row.instance) + 1 + fd.name.len);
         };
     };
-    var first = true;
     for (rows.items) |row| {
         const fields = modules.info(row.instance.id()).fields;
-        const masked = row.instance.mask.len != 0 or row.instance.opacity != 1;
+        const masked = isMasked(row.instance);
         if (fields.len == 0 and !masked) continue;
         if (ctx.terminal and !first) try ctx.out.writeByte('\n');
         first = false;
         if (masked and row.field == null) {
-            try ctx.out.writeAll("# ");
+            try ctx.out.writeAll("mask ");
             try Edit.writeKey(row.instance, ctx.out);
-            try ctx.out.print(": a mask of {d} part{s}, opacity ", .{ row.instance.mask.len, if (row.instance.mask.len == 1) "" else "s" });
-            try pipe.param.writeFloat(ctx.out, row.instance.opacity);
+            try ctx.out.writeAll(" = ");
+            try mask_words.write(ctx.out, row.instance.mask, row.instance.refine, row.instance.opacity);
             try ctx.out.writeByte('\n');
         }
         for (fields, 0..) |fd, n| if (row.field == null or row.field == n) {
@@ -135,6 +154,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     return .ok;
 }
 
+fn isMasked(i: Edit.Instance) bool {
+    return i.mask.len != 0 or i.opacity != 1 or !i.refine.isNone();
+}
+
 fn keyLength(i: Edit.Instance) usize {
     return @tagName(i.id()).len + if (i.name.len == 0) 0 else 1 + i.name.len;
 }
@@ -148,13 +171,26 @@ fn writeValue(w: *Writer, params: modules.Params, field: []const u8) Writer.Erro
     }
 }
 
-fn json(ctx: *const cli.Context, opened: sidecars.Opened, variant: []const u8, rows: []const Row) cli.Error!cli.ExitCode {
+fn json(ctx: *const cli.Context, opened: sidecars.Opened, variant: []const u8, e: *const Edit, all: bool, rows: []const Row) cli.Error!cli.ExitCode {
     var jw: std.json.Stringify = .{ .writer = ctx.out };
     try jw.beginObject();
     try jw.objectField("sidecar");
     try jw.write(if (opened.exists) cli.text(opened.path) else null);
     try jw.objectField("variant");
     try jw.write(variant);
+    if (all) {
+        try jw.objectField("named_masks");
+        try jw.beginArray();
+        for (e.masks.items) |m| {
+            try jw.beginObject();
+            try jw.objectField("name");
+            try jw.write(m.name);
+            try jw.objectField("mask");
+            try writeWords(&jw, m.components, m.refine, null);
+            try jw.endObject();
+        }
+        try jw.endArray();
+    }
     try jw.objectField("instances");
     try jw.beginArray();
     for (rows) |row| {
@@ -193,6 +229,8 @@ fn json(ctx: *const cli.Context, opened: sidecars.Opened, variant: []const u8, r
             try sidecars.jsonFloat(&jw, i.opacity);
             try jw.objectField("mask_parts");
             try jw.write(i.mask.len);
+            try jw.objectField("mask");
+            try writeWords(&jw, i.mask, i.refine, i.opacity);
         }
         try jw.endObject();
     }
@@ -200,6 +238,15 @@ fn json(ctx: *const cli.Context, opened: sidecars.Opened, variant: []const u8, r
     try jw.endObject();
     try ctx.out.writeByte('\n');
     return .ok;
+}
+
+/// A mask's words as a JSON string (names and numbers need no escaping).
+fn writeWords(jw: *std.json.Stringify, components: []const pipe.mask.Component, refine: pipe.mask.Refine, opacity: ?f32) Writer.Error!void {
+    try jw.beginWriteRaw();
+    try jw.writer.writeByte('"');
+    try mask_words.write(jw.writer, components, refine, opacity);
+    try jw.writer.writeByte('"');
+    jw.endWriteRaw();
 }
 
 // --- Tests ----------------------------------------------------------------------------------
@@ -232,7 +279,7 @@ test "get: every value in pipeline order, or the keys asked for" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try testing.expectEqualStrings(
-            "# exposure:sky: a mask of 0 parts, opacity 0.5\n" ++
+            "mask exposure:sky = opacity 0.5\n" ++
                 "exposure:sky.ev = -1\n" ++
                 "exposure.ev = 0.7\n",
             r.out.written(),
@@ -241,7 +288,7 @@ test "get: every value in pipeline order, or the keys asked for" {
     {
         var r = try runCli(&.{ "get", f.path, "exposure.ev", "exposure:sky", "agx" });
         defer r.deinit();
-        try testing.expectEqualStrings("exposure.ev = 0.7\n# exposure:sky: a mask of 0 parts, opacity 0.5\nexposure:sky.ev = -1\n", r.out.written());
+        try testing.expectEqualStrings("exposure.ev = 0.7\nmask exposure:sky = opacity 0.5\nexposure:sky.ev = -1\n", r.out.written());
     }
     {
         var r = try runCli(&.{ "get", f.path, "--variant", "b" });
@@ -252,10 +299,10 @@ test "get: every value in pipeline order, or the keys asked for" {
         var r = try runCli(&.{ "--json", "get", f.path });
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
-        try expectContains(r.out.written(), "\"variant\":\"a\",\"instances\":[" ++
+        try expectContains(r.out.written(), "\"variant\":\"a\",\"named_masks\":[],\"instances\":[" ++
             "{\"key\":\"demosaic\",\"module\":\"demosaic\",\"instance\":\"\",\"params\":{}}," ++
-            "{\"key\":\"exposure:sky\",\"module\":\"exposure\",\"instance\":\"sky\",\"params\":{\"ev\":-1},\"opacity\":0.5,\"mask_parts\":0}," ++
-            "{\"key\":\"exposure\",\"module\":\"exposure\",\"instance\":\"\",\"params\":{\"ev\":0.7},\"opacity\":1,\"mask_parts\":0}," ++
+            "{\"key\":\"exposure:sky\",\"module\":\"exposure\",\"instance\":\"sky\",\"params\":{\"ev\":-1},\"opacity\":0.5,\"mask_parts\":0,\"mask\":\"opacity 0.5\"}," ++
+            "{\"key\":\"exposure\",\"module\":\"exposure\",\"instance\":\"\",\"params\":{\"ev\":0.7},\"opacity\":1,\"mask_parts\":0,\"mask\":\"\"}," ++
             "{\"key\":\"agx\",\"module\":\"agx\",\"instance\":\"\",\"params\":{}}]}\n");
     }
 }
@@ -296,6 +343,59 @@ test "get: what goes back into edit set gives the same edit" {
     var got_again = try runCli(&.{ "get", g.path });
     defer got_again.deinit();
     try testing.expectEqualStrings(got.out.written(), got_again.out.written());
+}
+
+test "get: masks print as edit takes them, and go back the same" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    const changes = [_][]const []const u8{
+        &.{ "named-mask", "sky", "add", "luminance", "45", "55", "100", "100", "blur", "4" },
+        &.{ "mask", "exposure:sky", "=", "add", "mask", "sky", "subtract", "hue", "20", "40", "80", "100", "invert", "feather", "12", "opacity", "0.9" },
+        &.{ "set", "exposure:sky.ev=-1.5" },
+    };
+    for (changes) |c| {
+        var args: std.ArrayList([]const u8) = .empty;
+        defer args.deinit(testing.allocator);
+        try args.appendSlice(testing.allocator, &.{ "edit", f.path });
+        try args.appendSlice(testing.allocator, c);
+        var r = try runCli(args.items);
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+    }
+    var got = try runCli(&.{ "get", f.path });
+    defer got.deinit();
+    const want =
+        "named-mask sky = add luminance 45 55 100 100 blur 4\n" ++
+        "mask exposure:sky = add mask sky subtract hue 20 40 80 100 invert feather 12 opacity 0.9\n" ++
+        "exposure:sky.ev = -1.5\n";
+    try testing.expectEqualStrings(want, got.out.written());
+    {
+        var j = try runCli(&.{ "--json", "get", f.path });
+        defer j.deinit();
+        try expectContains(j.out.written(), "\"named_masks\":[{\"name\":\"sky\",\"mask\":\"add luminance 45 55 100 100 blur 4\"}]");
+        try expectContains(j.out.written(), "\"mask_parts\":2,\"mask\":\"add mask sky subtract hue 20 40 80 100 invert feather 12 opacity 0.9\"");
+    }
+
+    // Each line after `bayerz edit FILE` (set before the key = value ones) gives the same edit.
+    var g: Fixture = .{ .tmp = undefined };
+    try g.init("other.orf", "not read");
+    defer g.deinit();
+    var lines = std.mem.tokenizeScalar(u8, got.out.written(), '\n');
+    while (lines.next()) |line| {
+        var args: std.ArrayList([]const u8) = .empty;
+        defer args.deinit(testing.allocator);
+        try args.appendSlice(testing.allocator, &.{ "edit", g.path });
+        if (!std.mem.startsWith(u8, line, "mask ") and !std.mem.startsWith(u8, line, "named-mask ")) try args.append(testing.allocator, "set");
+        var words = std.mem.tokenizeScalar(u8, line, ' ');
+        while (words.next()) |w| try args.append(testing.allocator, w);
+        var r = try runCli(args.items);
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+    }
+    var again = try runCli(&.{ "get", g.path });
+    defer again.deinit();
+    try testing.expectEqualStrings(want, again.out.written());
 }
 
 test "get: what is refused" {

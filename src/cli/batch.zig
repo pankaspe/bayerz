@@ -95,7 +95,8 @@ const Job = struct {
     sink: std.Io.Writer.Discarding,
     state: State = .pending,
     code: cli.ExitCode = .ok,
-    options: kernels.develop.Options = .{},
+    /// What the edit runs; freed once developed (or by the batch at its end).
+    plan: ?modules.plan.Plan = null,
     width: u32 = 0,
     height: u32 = 0,
     bytes: u64 = 0,
@@ -239,9 +240,12 @@ const Batch = struct {
             job.failed(code);
             return null;
         }
-        job.options = modules.plan.options(&e) catch {
-            job.failed(try ctx.fail(.unsupported, "{f}: masks are not supported yet", .{cli.text(job.input)}));
-            return null;
+        job.plan = modules.plan.make(ctx.gpa, &e) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.MasksUnsupported => {
+                job.failed(try sidecars.refuseDrawn(ctx, job.input, &e));
+                return null;
+            },
         };
 
         const handle = std.Io.Dir.cwd().openFile(ctx.io, job.input, .{}) catch |err| {
@@ -278,7 +282,7 @@ const Batch = struct {
             }
             const x = &session.?;
             const view = developing.viewOf(x.decoded.image, .{ .long_side = s.long_side }) catch unreachable; // no region
-            const developed = x.developView(view, job.options, s.bits) catch |err| {
+            const developed = x.developView(view, job.plan.?.options, s.bits) catch |err| {
                 job.broke(err);
                 b.finished(item.index);
                 continue;
@@ -371,6 +375,7 @@ pub fn run(ctx: *const cli.Context, s: Settings) cli.Error!cli.ExitCode {
     const plan = Plan.make(core.parallel.cpuCount(), memAvailable(io), s);
     const jobs = try gpa.alloc(Job, s.files.len);
     defer gpa.free(jobs);
+    defer for (jobs) |*j| if (j.plan) |*p| p.deinit();
     for (jobs, s.files, outputs) |*j, f, o| j.init(ctx, f, o);
     const waiting = try gpa.alloc(Decoded, plan.waiting);
     defer gpa.free(waiting);

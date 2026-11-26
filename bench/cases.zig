@@ -14,7 +14,7 @@ const analysis = @import("bz_analysis");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -370,6 +370,47 @@ pub const InputColor = struct {
         c.image.deinit(gpa);
     }
 };
+
+/// A mask evaluated on a 20 MP picture, all threads: what one masked instance adds to a
+/// develop on the CPU (a luminance range and a hue range intersected; then refined).
+fn MaskCase(comptime case_name: []const u8, comptime refine: kernels.mask.Refine) type {
+    return struct {
+        pub const name = case_name;
+        const Self = @This();
+        image: core.Image,
+        out: []f32,
+        io: std.Io,
+        gpa: Allocator,
+
+        pub fn init(gpa: Allocator, io: std.Io) !Self {
+            const image = try core.Image.init(gpa, width, height);
+            errdefer @constCast(&image).deinit(gpa);
+            for (0..height) |y| for (0..width) |x| {
+                const v: f32 = @floatFromInt((x * 7 + y * 3) % 1000);
+                image.pixels[y * width + x] = .{ v * 1e-3, v * 5e-4, 0.3, 1 };
+            };
+            return .{ .image = image, .out = try gpa.alloc(f32, image.pixels.len), .io = io, .gpa = gpa };
+        }
+
+        pub fn run(c: *Self) void {
+            const parts: []const kernels.mask.Part = &.{
+                .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 40, 55, 100, 100 } } } },
+                .{ .op = .intersect, .source = .{ .range = .{ .channel = .hue, .points = .{ 180, 200, 260, 280 } } } },
+            };
+            kernels.mask.evaluate(c.gpa, c.io, c.image, .{ .parts = parts, .refine = refine }, &.{}, 1, 1, c.out) catch unreachable;
+            std.mem.doNotOptimizeAway(c.out.ptr);
+        }
+
+        pub fn deinit(c: *Self, gpa: Allocator) void {
+            gpa.free(c.out);
+            c.image.deinit(gpa);
+        }
+    };
+}
+
+pub const MaskRange = MaskCase("kernel.mask_ranges_20mp_mt", .{});
+pub const MaskFeather = MaskCase("kernel.mask_feather12_20mp_mt", .{ .feather = 12 });
+pub const MaskBlur = MaskCase("kernel.mask_blur4_20mp_mt", .{ .blur = 4 });
 
 /// AgX and the output transform to sRGB on every pixel of a 20 MP image: the real arithmetic
 /// of the last stage, on one thread and on all.

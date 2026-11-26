@@ -182,3 +182,51 @@ test "the base is kept: another exposure of the same view reuses it, another vie
     try testing.expectEqual(null, pipeline.cached);
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "masks: every channel, named masks, every refinement, at full size and in views" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 203, 101, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    const m = kernels.mask;
+    // Soft edges everywhere: a pixel a hair from a hard edge may fall either side on two devices.
+    const bright: m.Part = .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 40, 55, 100, 100 } } } };
+    const named = [_]m.Mask{
+        .{ .parts = &.{bright}, .refine = .{ .blur = 2.5 } },
+        .{ .parts = &.{} },
+        .{ .parts = &.{ .{ .op = .intersect, .source = .{ .range = .{ .channel = .red, .points = .{ 20, 40, 60, 80 }, .invert = true } } }, .{ .op = .subtract, .source = .{ .range = .{ .channel = .chroma, .points = .{ 10, 30, 100, 100 } } } } }, .refine = .{ .contrast = 0.4 } },
+    };
+    const stages = [_]kernels.develop.Stage{
+        .{ .exposure = .{ .ev = -1, .opacity = 0.8, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .plane = 0 } },
+            .{ .op = .intersect, .source = .{ .range = .{ .channel = .hue, .points = .{ 300, 340, 400, 440 } } } },
+            .{ .op = .add, .source = .{ .range = .{ .channel = .green, .points = .{ 0, 10, 30, 50 } } } },
+        }, .refine = .{ .feather = 3, .contrast = -0.3 } } } },
+        .{ .exposure = .{ .ev = 0.7, .opacity = 0.5 } },
+        .{ .exposure = .{ .ev = 1.5, .mask = .{ .parts = &.{ .{ .op = .add, .source = .{ .plane = 2 } }, .{ .op = .add, .source = .{ .plane = 1 } }, .{ .op = .intersect, .source = .{ .range = .{ .channel = .blue, .points = .{ 30, 45, 60, 75 } } } } }, .refine = .{ .feather = 6, .blur = 1.5 } } } },
+        .{ .exposure = .{ .ev = 0.2, .mask = .{ .parts = &.{} } } },
+    };
+    const options: kernels.develop.Options = .{ .ev = 0.4, .named = &named, .stages = &stages };
+    const crop = image.crop;
+    for ([_]Pipeline.View{
+        .{},
+        .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+        .{ .width = crop.width / 3, .height = crop.height / 3 },
+    }) |view| {
+        var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+        defer want.deinit(testing.allocator);
+        var got = try pipeline.developView(testing.allocator, image, view, options);
+        defer got.deinit(testing.allocator);
+        // Measured: 2.4e-6 at most.
+        // Measured: 1.5e-4 (an 8-bit step is 3.9e-3). Ranges steep enough turn a few ulps of
+        // input into more; the stages without a hue range agree to 3e-6.
+        try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 5e-4);
+        // And the masks did something: not the picture without them.
+        var plain = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .ev = 0.4 });
+        defer plain.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(want.pixels, plain.pixels) > 0.05);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

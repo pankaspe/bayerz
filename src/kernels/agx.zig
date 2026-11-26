@@ -48,7 +48,7 @@ pub const max_absolute_error: f64 = 2e-5;
 const sigmoid = [_]f64{ 15.5, -40.14, 31.96, -6.868, 0.4298, 0.1191, -0.00232 };
 
 /// The gamma that turns the formed picture back into display light.
-const display_gamma = 2.2;
+pub const display_gamma = 2.2;
 
 const inset_kernel: Mat3.Kernel = inset.kernel();
 const outset_kernel: Mat3.Kernel = outset.kernel();
@@ -61,12 +61,21 @@ pub fn formImage(p: Pixel) Pixel {
     const inner = inset_kernel.apply(p);
     // Stops from the range's bottom, over its width; the log of anything near or below 0 is
     // far under the range and clamps to its bottom.
-    const stops = fastmath.log2(@max(inner, simd.splat(1e-10)));
+    return outset_kernel.apply(simd.withAlpha(curve(inner), p[3]));
+}
+
+/// AgX's tone curve on light (four lanes at once): the log encoding over the range, then the
+/// sigmoid. A neutral's formed value: `formImage` of a grey is this on each channel (both
+/// matrices keep grey grey).
+pub inline fn curve(light: Pixel) Pixel {
+    // Stops from the range's bottom, over its width; the log of anything near or below 0 is
+    // far under the range and clamps to its bottom.
+    const stops = fastmath.log2(@max(light, simd.splat(1e-10)));
     const t = simd.clamp((stops - simd.splat(@floatCast(min_ev))) * simd.splat(@floatCast(1 / (max_ev - min_ev))), 0, 1);
     var c = simd.splat(@floatCast(sigmoid[0]));
     // By index: a slice of the table cannot be built on the GPU.
     inline for (1..sigmoid.len) |i| c = @mulAdd(Pixel, c, t, simd.splat(@floatCast(sigmoid[i])));
-    return outset_kernel.apply(simd.withAlpha(c, p[3]));
+    return c;
 }
 
 /// The formed picture as sRGB-encoded values in [0, 1]: alpha is kept.

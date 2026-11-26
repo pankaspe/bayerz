@@ -1,7 +1,8 @@
 //! The whole chain on one decoded Bayer image, on the CPU: normalise, white balance, demosaic,
-//! camera colour to linear Rec.2020 (with the exposure change folded into the matrix), AgX to
-//! sRGB. What `bayerz render` runs; each stage is the kernel of its own file, so this is only
-//! the order and the choices that link them.
+//! camera colour to linear Rec.2020 (with the exposure change folded into the matrix), the named
+//! masks, the stages an edit adds (masked exposures), AgX to sRGB. What `bayerz render` runs;
+//! each stage is the kernel of its own file, so this is only the order and the choices that link
+//! them.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -11,10 +12,30 @@ const demosaic = @import("demosaic.zig");
 const input_color = @import("input_color.zig");
 const agx = @import("agx.zig");
 const scale = @import("scale.zig");
+const exposure = @import("exposure.zig");
+const mask = @import("mask.zig");
 
 pub const Options = struct {
-    /// Exposure change in stops, before tone mapping.
+    /// Exposure change in stops, folded into the input colour matrix.
     ev: f32 = 0,
+    /// Masks evaluated once, on the picture after input colour read as it was before `ev`:
+    /// the same zone for every stage that uses them (their parts are ranges only).
+    named: []const mask.Mask = &.{},
+    /// What runs after input colour, in order.
+    stages: []const Stage = &.{},
+
+    /// Whether a stage needs a mask evaluated.
+    fn masked(o: Options) bool {
+        for (o.stages) |s| switch (s) {
+            .exposure => |e| if (e.mask != null) return true,
+        };
+        return false;
+    }
+};
+
+pub const Stage = union(enum) {
+    /// Light times 2^ev, through a mask (null: everywhere) at an opacity.
+    exposure: struct { ev: f32, mask: ?mask.Mask = null, opacity: f32 = 1 },
 };
 
 /// Which part of the camera's picture is developed, and at what size. In the sensor's own
@@ -64,6 +85,11 @@ pub const Resolved = struct {
     /// Superpixels instead of the demosaic.
     half: bool,
 
+    /// Pixels of the result per pixel of the camera's picture.
+    pub fn scale(r: Resolved) f32 {
+        return @as(f32, @floatFromInt(r.width)) / @as(f32, @floatFromInt(r.area.width));
+    }
+
     pub fn eql(a: Resolved, b: Resolved) bool {
         return std.meta.eql(a, b);
     }
@@ -95,9 +121,10 @@ pub fn develop(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, optio
 
 /// `develop` of a view: a part of the picture, at a size.
 pub fn developView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
+    const r = try view.resolve(image);
     var rgb = try base(gpa, io, image, view);
     errdefer rgb.deinit(gpa);
-    try finishInPlace(io, image, rgb, options);
+    try finishInPlace(gpa, io, image, rgb, r.scale(), options);
     return rgb;
 }
 
@@ -134,21 +161,49 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
     };
 }
 
-/// The second half of the chain on a copy of `from` (what `base` gave; it is left as it is):
-/// input colour with the exposure, AgX. A new image the caller frees.
-pub fn finish(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, from: core.Image, options: Options) Error!core.Image {
+/// The second half of the chain on a copy of `from` (what `base` gave for view `r`; it is left
+/// as it is): input colour with the exposure, the masks and stages, AgX. A new image the caller
+/// frees.
+pub fn finish(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, from: core.Image, r: Resolved, options: Options) Error!core.Image {
     var rgb = try core.Image.init(gpa, from.width, from.height);
     errdefer rgb.deinit(gpa);
     @memcpy(rgb.pixels, from.pixels);
-    try finishInPlace(io, image, rgb, options);
+    try finishInPlace(gpa, io, image, rgb, r.scale(), options);
     return rgb;
 }
 
-/// `finish` in place, for a base used once.
-pub fn finishInPlace(io: std.Io, image: raw.SensorImage, rgb: core.Image, options: Options) Error!void {
+/// `finish` in place, for a base used once; `view_scale` is `Resolved.scale` of its view (the
+/// masks' radii shrink with it).
+pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, view_scale: f32, options: Options) Error!void {
     const input = try input_color.derive(image.color, .rec2020, .cat16);
     try input_color.apply(io, rgb, input.withExposure(options.ev).kernel());
+    try stages(gpa, io, rgb, view_scale, options);
     try agx.apply(io, rgb);
+}
+
+/// The named masks, then each stage, on `rgb` (after input colour).
+fn stages(gpa: std.mem.Allocator, io: std.Io, rgb: core.Image, view_scale: f32, options: Options) Error!void {
+    if (options.stages.len == 0) return;
+    const n = rgb.pixels.len;
+    const planes = try gpa.alloc([]f32, options.named.len);
+    defer gpa.free(planes);
+    var made: usize = 0;
+    defer for (planes[0..made]) |p| gpa.free(p);
+    // What the light was before the exposure folded into the matrix.
+    const undo = 1 / exposure.gain(options.ev);
+    for (options.named, planes) |m, *plane| {
+        plane.* = try gpa.alloc(f32, n);
+        made += 1;
+        try mask.evaluate(gpa, io, rgb, m, &.{}, undo, view_scale, plane.*);
+    }
+    const scratch: []f32 = if (options.masked()) try gpa.alloc(f32, n) else &.{};
+    defer gpa.free(scratch);
+    for (options.stages) |s| switch (s) {
+        .exposure => |e| {
+            if (e.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, view_scale, scratch);
+            try mask.applyExposure(io, rgb, if (e.mask != null) scratch else null, exposure.gain(e.ev), e.opacity);
+        },
+    };
 }
 
 const testing = std.testing;
@@ -308,7 +363,7 @@ test "base then finish is develop, and finish leaves the base as it was" {
     defer gpa.free(copy);
     var once = try develop(gpa, testing.io, img, .{ .ev = -1 });
     defer once.deinit(gpa);
-    var a = try finish(gpa, testing.io, img, b, .{ .ev = -1 });
+    var a = try finish(gpa, testing.io, img, b, try (View{}).resolve(img), .{ .ev = -1 });
     defer a.deinit(gpa);
     try testing.expectEqualSlices(core.Pixel, once.pixels, a.pixels);
     try testing.expectEqualSlices(core.Pixel, copy, b.pixels);
