@@ -6,6 +6,47 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-11-26
+
+Presets, and switching an adjustment off without losing it.
+
+### Added
+- **On and off**: every instance has a switch, the pseudo-parameter `enabled`. `bayerz edit FILE
+  off INSTANCE...` / `on INSTANCE...` (the same as `set INSTANCE.enabled=false|true`, recorded so
+  in the history, undone like any change; only instances the edit has). Off, an instance keeps its
+  values and does nothing: `modules.plan` leaves it out, `Edit.hash` ignores its values. Modules
+  declare `always_on` (checked at compile time, with `enabled` reserved as a parameter name): the
+  demosaic and AgX cannot be switched off. `get` prints `INSTANCE.enabled = false` for an
+  instance off (and `get FILE INSTANCE.enabled`), JSON has `enabled` on every instance;
+  `modules` shows "always on" / "switchable" (JSON `always_on`).
+- **Presets**: `bayerz preset save NAME FILE [--modules M,...] [--variant V] [--force]`, `apply
+  PRESET FILE... [--variant V]`, `list`, `show PRESET`, `delete NAME`. A preset keeps the
+  instances of the modules chosen (all by default), with their masks and switches, and the named
+  masks they use (`Edit.extract`); it lives in `$XDG_CONFIG_HOME/bayerz/presets/NAME.bzp` (else
+  `~/.config/bayerz/presets`). Applying merges it (`Edit.merge`: its instances and named masks
+  replace those of the same name, others are added, the rest of the edit stays) as one history
+  entry, `.preset = .{ .name, .edit }`, which keeps what the preset held then. A preset file can
+  be given by its path (shared presets), read as untrusted input: `bz_edit.Preset` (1 MiB at most,
+  every field known and checked, fuzz target). Applying to several pictures saves each one; a
+  failure does not stop the others (exit code: the first failure's).
+- `cli.Setup.config_dir` / `Context.config_dir` (from `XDG_CONFIG_HOME` or `HOME` in `main`;
+  null in tests and without a home), passed on by the MCP server.
+- MCP tools `edit_off`, `edit_on`, `preset_list`, `preset_show`, `preset_save`, `preset_apply`
+  (twenty tools).
+- Tests: the switch in the edit (plan, hash, normalize, base refused, clone, check), switches and
+  presets in a sidecar's history (written, read back to the same bytes, replayed, one undo
+  step), preset files (extract, merge, round trip, refusals, out of memory, fuzz), `edit off/on`
+  with `get`, the `preset` command end to end and its refusals.
+
+### Changed
+- Sidecar schema 4 (`.enabled = false`, `.preset` entries): an older Bayerz says the sidecar is
+  newer instead of tripping on an unknown field. Schemas 1 to 3 read as before.
+- `edit`'s actions: set, remove, off, on, mask, named-mask, undo, redo.
+
+### Not done (noted)
+- Quick gates only (fuzz, corpus, bench and the laptop at 0.6.0, with the new `Preset` fuzz
+  target). The GUI's switch and preset panel come with the module panels (0.10.3).
+
 ## [0.5.10] - 2026-11-26
 
 Drawn masks: a gradient or an ellipse says where an adjustment acts, alone or with the ranges.

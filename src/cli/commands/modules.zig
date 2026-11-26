@@ -14,7 +14,8 @@ pub const command: cli.commands.Command = .{
     .summary = "list the processing modules and their parameters",
     .usage = "[--schema]",
     .description = "Lists the modules in the order the pipeline runs them: name, section, whether " ++
-        "an edit may have several instances of it (repeatable) and whether it takes a mask. " ++
+        "an edit may have several instances of it (repeatable), whether it takes a mask, and " ++
+        "whether it is always on (the base of every picture) or can be switched off. " ++
         "--schema adds each parameter: its type, range or choices, unit and default, the keys " ++
         "bayerz edit set takes (module.field). With --json the schema is always complete.",
     .run = run,
@@ -34,10 +35,11 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     for (modules.infos) |m| {
         try ctx.out.writeAll(m.name);
         try ctx.out.splatByteAll(' ', width - m.name.len + 2);
-        try ctx.out.print("{s:<14} {s:<10} {s:<8} {s}\n", .{
+        try ctx.out.print("{s:<14} {s:<10} {s:<8} {s:<10} {s}\n", .{
             @tagName(m.section),
             if (m.repeatable) "repeatable" else "once",
             if (m.masks) "masks" else "no masks",
+            if (m.always_on) "always on" else "switchable",
             m.doc,
         });
         if (!schema) continue;
@@ -84,6 +86,8 @@ fn json(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try jw.write(m.repeatable);
         try jw.objectField("masks");
         try jw.write(m.masks);
+        try jw.objectField("always_on");
+        try jw.write(m.always_on);
         try jw.objectField("params");
         try jw.beginArray();
         for (m.fields) |fd| try param(&jw, fd);
@@ -145,9 +149,9 @@ test "modules: the list, the schema, and the JSON of it" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try testing.expectEqualStrings(
-            "demosaic  base           once       no masks Turns the sensor's colour mosaic into full colour pixels\n" ++
-                "exposure  base           repeatable masks    Brightens or darkens the light before tone mapping, in stops\n" ++
-                "agx       base           once       no masks Forms the picture from the scene's light and fits it to the display\n",
+            "demosaic  base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
+                "exposure  base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
+                "agx       base           once       no masks always on  Forms the picture from the scene's light and fits it to the display\n",
             r.out.written(),
         );
     }

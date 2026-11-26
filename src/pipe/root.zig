@@ -6,6 +6,7 @@
 //! pub const section: Section = .base;
 //! pub const masks = true;           // takes a mask and an opacity
 //! pub const repeatable = true;      // several instances in one edit
+//! pub const always_on = false;      // false: an instance can be switched off, keeping its values
 //! pub const Params = struct { ... pub const meta = .{ ... }; };
 //! ```
 //!
@@ -30,24 +31,33 @@ pub const Info = struct {
     section: Section,
     masks: bool,
     repeatable: bool,
+    /// The base of every picture (the demosaic, the image formation): it cannot be switched off.
+    always_on: bool,
     fields: []const param.Field,
 };
+
+/// The pseudo-parameter of every instance that switches it on or off: `exposure:sky.enabled`.
+/// No module may have a parameter of that name.
+pub const enabled_field = "enabled";
 
 /// The description of module `M`, checked: a mistake in its declarations is a compile error.
 pub fn info(comptime M: type) Info {
     comptime {
-        for (.{ "name", "doc", "section", "masks", "repeatable", "Params" }) |d| {
+        for (.{ "name", "doc", "section", "masks", "repeatable", "always_on", "Params" }) |d| {
             if (!@hasDecl(M, d)) @compileError(@typeName(M) ++ " does not declare " ++ d);
         }
         if (M.name.len == 0 or M.name.len > max_name) @compileError("module name of 1 to 32 characters: " ++ M.name);
         for (M.name) |c| if (!(std.ascii.isLower(c) or c == '_')) @compileError("module name of lowercase letters and _: " ++ M.name);
         if (M.doc.len == 0) @compileError(M.name ++ " has no doc");
+        if (@hasField(M.Params, enabled_field)) @compileError(M.name ++ ": `enabled` is every instance's switch, not a parameter");
+        if (M.always_on and M.repeatable) @compileError(M.name ++ ": a module always on runs once");
         return .{
             .name = M.name,
             .doc = M.doc,
             .section = M.section,
             .masks = M.masks,
             .repeatable = M.repeatable,
+            .always_on = M.always_on,
             .fields = param.fields(M.Params),
         };
     }

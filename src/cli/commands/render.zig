@@ -692,7 +692,7 @@ test "render: sidecars that cannot be used" {
         .{ .sidecar = ".{\n    .schema = 1,\n    .edit = .{ .colour = 1 },\n}", .args = &.{}, .code = .invalid_input, .says = "shot.dng.bz:3:16: unknown field" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 20 } } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:87: out of range" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx }, .{ .module = .exposure } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:65: instances out of pipeline order" },
-        .{ .sidecar = ".{ .schema = 9, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 9; this one reads up to 3)" },
+        .{ .sidecar = ".{ .schema = 9, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 9; this one reads up to 4)" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .invalid_input, .says = "a gradient needs two different points" },
         .{ .sidecar = "", .args = &.{ "--edit", missing }, .code = .failure, .says = "none.bz: no such file" },
         .{ .sidecar = "", .args = &.{ "--edit", missing, "--no-sidecar" }, .code = .usage, .says = "--edit and --no-sidecar together" },

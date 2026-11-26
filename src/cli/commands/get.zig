@@ -21,7 +21,8 @@ pub const command: cli.commands.Command = .{
         "in pipeline order: what bayerz edit FILE set takes back. A module that runs once shows " ++
         "its values even when the edit does not set them; a repeatable one shows each of its " ++
         "instances. KEY narrows it to a parameter (exposure.ev, exposure:sky.ev) or an instance " ++
-        "(exposure:sky) or a named mask (named-mask:sky), in the order given. Masks are 'mask INSTANCE = ...' and 'named-mask " ++
+        "(exposure:sky) or a named mask (named-mask:sky), in the order given. An instance " ++
+        "switched off shows 'INSTANCE.enabled = false' first. Masks are 'mask INSTANCE = ...' and 'named-mask " ++
         "NAME = ...' lines (named masks first), in the words bayerz edit FILE mask and " ++
         "named-mask take. On a terminal the values are aligned. --json gives the instances with " ++
         "their parameters as typed values, and the masks in those words.",
@@ -32,6 +33,8 @@ pub const command: cli.commands.Command = .{
 const Row = struct {
     instance: Edit.Instance,
     field: ?usize = null,
+    /// Only its switch (`KEY.enabled`).
+    switch_only: bool = false,
 };
 
 const max_keys = 256;
@@ -99,7 +102,9 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         else
             return ctx.fail(.usage, "get {f}: the edit has no such instance", .{cli.text(key)});
         var row: Row = .{ .instance = instance };
-        if (parsed.field.len != 0) {
+        if (std.mem.eql(u8, parsed.field, pipe.enabled_field)) {
+            row.switch_only = true;
+        } else if (parsed.field.len != 0) {
             const fields = modules.info(parsed.module).fields;
             row.field = for (fields, 0..) |fd, n| {
                 if (std.mem.eql(u8, fd.name, parsed.field)) break n;
@@ -124,16 +129,24 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var width: usize = 0;
     if (ctx.terminal) for (rows.items) |row| {
         const fields = modules.info(row.instance.id()).fields;
-        for (fields, 0..) |fd, n| if (row.field == null or row.field == n) {
+        if (showsSwitch(row)) width = @max(width, keyLength(row.instance) + 1 + pipe.enabled_field.len);
+        if (!row.switch_only) for (fields, 0..) |fd, n| if (row.field == null or row.field == n) {
             width = @max(width, keyLength(row.instance) + 1 + fd.name.len);
         };
     };
     for (rows.items) |row| {
         const fields = modules.info(row.instance.id()).fields;
         const masked = isMasked(row.instance);
-        if (fields.len == 0 and !masked) continue;
+        if (fields.len == 0 and !masked and !showsSwitch(row)) continue;
         if (ctx.terminal and !first) try ctx.out.writeByte('\n');
         first = false;
+        if (showsSwitch(row)) {
+            try Edit.writeKey(row.instance, ctx.out);
+            try ctx.out.print(".{s}", .{pipe.enabled_field});
+            try ctx.out.splatByteAll(' ', width -| (keyLength(row.instance) + 1 + pipe.enabled_field.len));
+            try ctx.out.print(" = {s}\n", .{if (row.instance.enabled) "true" else "false"});
+            if (row.switch_only) continue;
+        }
         if (masked and row.field == null) {
             try ctx.out.writeAll("mask ");
             try Edit.writeKey(row.instance, ctx.out);
@@ -152,6 +165,11 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         };
     }
     return .ok;
+}
+
+/// Whether the switch of `row` is printed: asked for, or off (on is the default, not shown).
+fn showsSwitch(row: Row) bool {
+    return row.switch_only or (row.field == null and !row.instance.enabled);
 }
 
 fn isMasked(i: Edit.Instance) bool {
@@ -206,6 +224,8 @@ fn json(ctx: *const cli.Context, opened: sidecars.Opened, variant: []const u8, e
         try jw.write(@tagName(i.id()));
         try jw.objectField("instance");
         try jw.write(i.name);
+        try jw.objectField("enabled");
+        try jw.write(i.enabled);
         try jw.objectField("params");
         try jw.beginObject();
         switch (i.params) {
@@ -300,10 +320,10 @@ test "get: every value in pipeline order, or the keys asked for" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try expectContains(r.out.written(), "\"variant\":\"a\",\"named_masks\":[],\"instances\":[" ++
-            "{\"key\":\"demosaic\",\"module\":\"demosaic\",\"instance\":\"\",\"params\":{}}," ++
-            "{\"key\":\"exposure:sky\",\"module\":\"exposure\",\"instance\":\"sky\",\"params\":{\"ev\":-1},\"opacity\":0.5,\"mask_parts\":0,\"mask\":\"opacity 0.5\"}," ++
-            "{\"key\":\"exposure\",\"module\":\"exposure\",\"instance\":\"\",\"params\":{\"ev\":0.7},\"opacity\":1,\"mask_parts\":0,\"mask\":\"\"}," ++
-            "{\"key\":\"agx\",\"module\":\"agx\",\"instance\":\"\",\"params\":{}}]}\n");
+            "{\"key\":\"demosaic\",\"module\":\"demosaic\",\"instance\":\"\",\"enabled\":true,\"params\":{}}," ++
+            "{\"key\":\"exposure:sky\",\"module\":\"exposure\",\"instance\":\"sky\",\"enabled\":true,\"params\":{\"ev\":-1},\"opacity\":0.5,\"mask_parts\":0,\"mask\":\"opacity 0.5\"}," ++
+            "{\"key\":\"exposure\",\"module\":\"exposure\",\"instance\":\"\",\"enabled\":true,\"params\":{\"ev\":0.7},\"opacity\":1,\"mask_parts\":0,\"mask\":\"\"}," ++
+            "{\"key\":\"agx\",\"module\":\"agx\",\"instance\":\"\",\"enabled\":true,\"params\":{}}]}\n");
     }
 }
 

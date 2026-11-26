@@ -6,6 +6,7 @@ pub const name = "exposure";
 pub const doc = "Brightens or darkens the light before tone mapping, in stops";
 pub const section: pipe.Section = .base;
 pub const masks = true;
+pub const always_on = false;
 pub const repeatable = true;
 
 pub const Params = struct {

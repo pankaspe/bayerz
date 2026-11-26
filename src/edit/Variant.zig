@@ -50,6 +50,9 @@ pub const Op = union(enum) {
     /// The edit became this one: how a change made outside Bayerz (by hand, by another program)
     /// enters the history.
     replace: Edit,
+    /// A preset applied (`Edit.merge`): its name, and what it held then, so the history replays
+    /// the same whatever the preset becomes later.
+    preset: struct { name: []const u8, edit: Edit },
 };
 
 pub const Error = error{
@@ -236,6 +239,7 @@ fn applyOp(e: *Edit, gpa: Allocator, op: Op, diag: ?*Diagnostic) Edit.Error!void
             std.mem.swap(Edit, e, &copy);
             copy.deinit(gpa);
         },
+        .preset => |p| try e.merge(gpa, &p.edit, diag),
     }
 }
 
@@ -254,6 +258,11 @@ fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
             return .{ .named_mask = .{ .name = name, .components = try Edit.dupeComponents(gpa, m.components), .refine = m.refine } };
         },
         .replace => |r| return .{ .replace = try r.clone(gpa) },
+        .preset => |p| {
+            const name = try gpa.dupe(u8, p.name);
+            errdefer gpa.free(name);
+            return .{ .preset = .{ .name = name, .edit = try p.edit.clone(gpa) } };
+        },
     }
 }
 
@@ -269,6 +278,10 @@ fn freeOp(gpa: Allocator, op: *Op) void {
             Edit.freeComponents(gpa, m.components);
         },
         .replace => |*r| r.deinit(gpa),
+        .preset => |*p| {
+            gpa.free(p.name);
+            p.edit.deinit(gpa);
+        },
     }
 }
 
@@ -318,6 +331,11 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
                 try w.writeAll(".replace = ");
                 try writeEdit(w, r, level + 1);
             },
+            .preset => |*p| {
+                try w.print(".preset = .{{ .name = \"{s}\", .edit = ", .{p.name});
+                try writeEdit(w, &p.edit, level + 1);
+                try w.writeAll(" }");
+            },
         }
         try w.writeAll(" },\n");
     }
@@ -334,7 +352,7 @@ pub fn indent(w: *Writer, level: usize) Writer.Error!void {
 }
 
 /// `e` as a ZON value whose closing brace is at `level`.
-fn writeEdit(w: *Writer, e: *const Edit, level: usize) Writer.Error!void {
+pub fn writeEdit(w: *Writer, e: *const Edit, level: usize) Writer.Error!void {
     try w.writeAll(".{\n");
     try indent(w, level + 1);
     if (e.instances.items.len == 0) try w.writeAll(".instances = .{},\n") else {
@@ -351,6 +369,7 @@ fn writeEdit(w: *Writer, e: *const Edit, level: usize) Writer.Error!void {
                 try w.writeAll(", .opacity = ");
                 try writeFloat(w, i.opacity);
             }
+            if (!i.enabled) try w.writeAll(", .enabled = false");
             try writeRefine(w, i.refine);
             if (i.mask.len != 0) {
                 try w.writeAll(", .mask = ");
@@ -707,17 +726,18 @@ pub const Reader = struct {
     }
 
     pub fn instance(r: *const Reader, node: zon.Node) Error!Edit.Instance {
-        const o = try r.object(node, &.{ "module", "name", "params", "opacity", "refine", "mask" });
+        const o = try r.object(node, &.{ "module", "name", "params", "opacity", "refine", "mask", "enabled" });
         const module_node = try r.need(o, node, "module");
         const id = modules.byName(try r.literal(module_node)) orelse return r.fail(module_node.offset, "unknown module", error.Schema);
         var params = modules.defaults(id);
         if (o.get("params")) |p| try r.parameters(id, &params, p);
         const opacity = if (o.get("opacity")) |n| try r.float(n) else 1;
+        const enabled = if (o.get("enabled")) |n| try r.boolean(n) else true;
         const refine = try r.refinement(o);
         const name = try r.gpa.dupe(u8, if (o.get("name")) |n| try r.string(n) else "");
         errdefer r.gpa.free(name);
         const mask = if (o.get("mask")) |m| try r.components(m) else &.{};
-        return .{ .name = name, .params = params, .mask = mask, .opacity = opacity, .refine = refine };
+        return .{ .name = name, .params = params, .mask = mask, .opacity = opacity, .refine = refine, .enabled = enabled };
     }
 
     /// The `.refine` field of `o`, if any (missing fields: none of that refinement).
@@ -797,10 +817,10 @@ pub const Reader = struct {
     }
 
     pub fn entry(r: *const Reader, node: zon.Node) Error!Entry {
-        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "remove", "replace" });
+        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "remove", "replace", "preset" });
         const at_node = try r.need(o, node, "at");
         const at = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
-        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace", error.Schema);
+        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace, .preset", error.Schema);
         if (o.get("set")) |n| return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("remove")) |n| return .{ .at = at, .op = .{ .remove = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("mask")) |n| {
@@ -817,6 +837,15 @@ pub const Reader = struct {
             const name = try r.gpa.dupe(u8, try r.string(try r.need(mo, n, "name")));
             errdefer r.gpa.free(name);
             return .{ .at = at, .op = .{ .named_mask = .{ .name = name, .refine = refine, .components = try r.components(try r.need(mo, n, "components")) } } };
+        }
+        if (o.get("preset")) |n| {
+            const po = try r.object(n, &.{ "name", "edit" });
+            const name_node = try r.need(po, n, "name");
+            const name = try r.string(name_node);
+            if (!pipe.validName(name)) return r.fail(name_node.offset, "preset name not of 1 to 32 a-z 0-9 _ -, from a letter", error.InvalidEdit);
+            var preset_edit = try r.edit(try r.need(po, n, "edit"));
+            errdefer preset_edit.deinit(r.gpa);
+            return .{ .at = at, .op = .{ .preset = .{ .name = try r.gpa.dupe(u8, name), .edit = preset_edit } } };
         }
         const n = o.get("replace").?;
         return .{ .at = at, .op = .{ .replace = try r.edit(n) } };

@@ -2,7 +2,7 @@
 //! the CPU and the GPU). Exposures without a mask scale every pixel alike: those before the
 //! first one with a mask are one factor, folded into the input colour matrix; from that one on,
 //! each instance is a stage of its own, in order, so every mask reads the picture its instance
-//! gets. Named masks are evaluated once, before any exposure.
+//! gets. Named masks are evaluated once, before any exposure. Instances switched off are left out.
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -38,7 +38,7 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
     var names: std.ArrayList([]const u8) = .empty;
     var ev: f64 = 0;
     var staged = false;
-    for (e.instances.items) |i| switch (i.params) {
+    for (e.instances.items) |i| if (i.enabled) switch (i.params) {
         .exposure => |p| {
             staged = staged or isMasked(i);
             if (!staged) {

@@ -3,7 +3,9 @@
 //! pipeline order; and the named masks any instance may use. It owns all its memory.
 //!
 //! An instance is named in keys as `module` (its unnamed instance) or `module:name`; a key
-//! for a parameter adds `.field`: `exposure.ev`, `exposure:sky.ev`.
+//! for a parameter adds `.field`: `exposure.ev`, `exposure:sky.ev`. Every instance also has the
+//! pseudo-parameter `enabled` (`exposure:sky.enabled=false`): switched off, it keeps its values
+//! and does nothing; a module always on (the demosaic, AgX) cannot be.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -30,6 +32,8 @@ pub const Instance = struct {
     opacity: f32 = 1,
     /// What is done to the mask once combined.
     refine: Refine = .{},
+    /// Off: kept with its values, doing nothing.
+    enabled: bool = true,
 
     pub fn id(i: Instance) Id {
         return std.meta.activeTag(i.params);
@@ -60,6 +64,8 @@ pub const Error = error{
     InvalidEdit,
     /// An instance the edit does not have.
     NoSuchInstance,
+    /// A module always on, switched off.
+    AlwaysOn,
 } || pipe.param.Error;
 
 /// The parts of a key.
@@ -116,7 +122,7 @@ pub fn clone(e: *const Edit, gpa: Allocator) Allocator.Error!Edit {
         const name = try gpa.dupe(u8, i.name);
         errdefer gpa.free(name);
         const mask = try dupeComponents(gpa, i.mask);
-        out.instances.appendAssumeCapacity(.{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine });
+        out.instances.appendAssumeCapacity(.{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled });
     }
     try out.masks.ensureTotalCapacity(gpa, e.masks.items.len);
     for (e.masks.items) |m| {
@@ -149,6 +155,12 @@ pub fn findMask(e: *const Edit, name: []const u8) ?*NamedMask {
 pub fn set(e: *Edit, gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Diagnostic) Error!void {
     const k = try parseKey(key, diag);
     if (k.field.len == 0) return fail(diag, "key names no parameter", error.InvalidKey);
+    if (std.mem.eql(u8, k.field, pipe.enabled_field)) {
+        const on = try parseSwitch(k.module, value, diag);
+        const i = try e.instanceFor(gpa, k, diag);
+        i.enabled = on;
+        return;
+    }
     var params = if (e.find(k.module, k.instance)) |i| i.params else modules.defaults(k.module);
     switch (params) {
         inline else => |*p| try pipe.param.set(@TypeOf(p.*), p, k.field, value, diag),
@@ -162,6 +174,10 @@ pub fn set(e: *Edit, gpa: Allocator, key: []const u8, value: []const u8, diag: ?
 pub fn normalize(gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Diagnostic) Error![]u8 {
     const k = try parseKey(key, diag);
     if (k.field.len == 0) return fail(diag, "key names no parameter", error.InvalidKey);
+    if (std.mem.eql(u8, k.field, pipe.enabled_field)) {
+        const on = try parseSwitch(k.module, value, diag);
+        return std.fmt.allocPrint(gpa, "{s}={s}", .{ key, if (on) "true" else "false" });
+    }
     var params = modules.defaults(k.module);
     var w: std.Io.Writer.Allocating = .init(gpa);
     defer w.deinit();
@@ -177,6 +193,14 @@ pub fn normalize(gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Dia
         },
     }
     return w.toOwnedSlice() catch error.OutOfMemory;
+}
+
+/// The value of an `enabled` key for module `id`: `true` or `false`; a module always on cannot
+/// be switched off.
+fn parseSwitch(id: Id, value: []const u8, diag: ?*Diagnostic) Error!bool {
+    const on = if (std.mem.eql(u8, value, "true")) true else if (std.mem.eql(u8, value, "false")) false else return fail(diag, "enabled is true or false", error.InvalidValue);
+    if (!on and modules.info(id).always_on) return fail(diag, "a module always on cannot be switched off", error.AlwaysOn);
+    return on;
 }
 
 /// The prefix of a key that names a named mask: `named-mask:sky`.
@@ -262,6 +286,60 @@ pub fn setMask(e: *Edit, gpa: Allocator, name: []const u8, components: []const C
     try e.masks.append(gpa, .{ .name = owned, .components = copy, .refine = canonical(refine) });
 }
 
+/// Merges `from` (a preset) into the edit: its named masks replace those of the same name, its
+/// instances those of the same key (parameters, mask, opacity, refinement, switch), the others
+/// are added where they belong. The rest of the edit stays. Nothing changes on error.
+pub fn merge(e: *Edit, gpa: Allocator, from: *const Edit, diag: ?*Diagnostic) Error!void {
+    var next = try e.clone(gpa);
+    errdefer next.deinit(gpa);
+    for (from.masks.items) |m| try next.setMask(gpa, m.name, m.components, m.refine, diag);
+    for (from.instances.items) |i| {
+        const k: Key = .{ .module = i.id(), .instance = i.name, .field = "" };
+        if (i.name.len != 0 and !modules.info(k.module).repeatable) return fail(diag, "module has one instance only", error.NotRepeatable);
+        const mask = try dupeComponents(gpa, i.mask);
+        errdefer freeComponents(gpa, mask);
+        const to = try next.instanceFor(gpa, k, diag);
+        freeComponents(gpa, to.mask);
+        to.* = .{ .name = to.name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled };
+    }
+    try next.check(diag);
+    std.mem.swap(Edit, e, &next);
+    next.deinit(gpa);
+}
+
+/// The part of the edit made of the instances of modules `ids` (all of them when null) and the
+/// named masks those use: what a preset keeps. The caller owns it.
+pub fn extract(e: *const Edit, gpa: Allocator, ids: ?[]const Id) Allocator.Error!Edit {
+    var out: Edit = .{};
+    errdefer out.deinit(gpa);
+    for (e.instances.items) |i| {
+        if (ids) |list| if (std.mem.indexOfScalar(Id, list, i.id()) == null) continue;
+        const name = try gpa.dupe(u8, i.name);
+        errdefer gpa.free(name);
+        const mask = try dupeComponents(gpa, i.mask);
+        errdefer freeComponents(gpa, mask);
+        try out.instances.append(gpa, .{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled });
+    }
+    // The named masks used, in the edit's order.
+    for (e.masks.items) |m| {
+        if (!usedBy(out.instances.items, m.name)) continue;
+        const name = try gpa.dupe(u8, m.name);
+        errdefer gpa.free(name);
+        const components = try dupeComponents(gpa, m.components);
+        errdefer freeComponents(gpa, components);
+        try out.masks.append(gpa, .{ .name = name, .components = components, .refine = m.refine });
+    }
+    return out;
+}
+
+/// Whether one of `instances` uses the named mask `name`.
+fn usedBy(instances: []const Instance, name: []const u8) bool {
+    for (instances) |i| for (i.mask) |c| {
+        if (c.source == .named and std.mem.eql(u8, c.source.named, name)) return true;
+    };
+    return false;
+}
+
 /// The instance `k` names, added with its defaults where it belongs when missing.
 fn instanceFor(e: *Edit, gpa: Allocator, k: Key, diag: ?*Diagnostic) Error!*Instance {
     if (e.find(k.module, k.instance)) |i| return i;
@@ -311,6 +389,7 @@ pub fn check(e: *const Edit, diag: ?*Diagnostic) Error!void {
             inline else => |p| pipe.param.check(@TypeOf(p), p) catch return fail(diag, "parameter out of range", error.OutOfRange),
         }
         if (!(i.opacity >= 0 and i.opacity <= 1)) return fail(diag, "opacity out of 0 to 1", error.OutOfRange);
+        if (!i.enabled and about.always_on) return fail(diag, "a module always on cannot be switched off", error.AlwaysOn);
         if (!about.masks and (i.mask.len != 0 or i.opacity != 1 or !i.refine.isNone())) return fail(diag, "module takes no mask", error.InvalidMask);
         i.refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
         try e.checkComponents(i.mask, true, diag);
@@ -331,6 +410,8 @@ pub fn hashInstance(e: *const Edit, i: Instance, h: *std.hash.Wyhash) void {
     h.update(@tagName(i.id()));
     h.update(":");
     h.update(i.name);
+    // Switched off it does nothing, whatever its values.
+    if (!i.enabled) return h.update("{off}");
     h.update("{");
     switch (i.params) {
         inline else => |p| pipe.param.hash(@TypeOf(p), p, h),

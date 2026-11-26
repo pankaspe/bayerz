@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.5.10" src="https://img.shields.io/badge/version-0.5.10-8250df?style=flat-square">
+  <img alt="Current version 0.5.11" src="https://img.shields.io/badge/version-0.5.11-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -24,7 +24,7 @@
 > no window yet, and the only adjustment so far is exposure. Below, ✅ means it works today and 🔜
 > means it is planned.
 >
-> Current version: **`0.5.10`**.
+> Current version: **`0.5.11`**.
 
 ## Why Bayerz
 
@@ -80,9 +80,10 @@ libraries, nothing to audit elsewhere) and each tested on its own.
   in Zig, for both.
 - ✅ **Encoders.** Own JPEG, TIFF (8 and 16-bit) and PNG writers.
 - ✅ **Edits.** The original is only ever read. Each photo gets one plain-text sidecar with every
-  change and its time, undo and redo, and named variants.
+  change and its time, undo and redo, named variants, adjustments switched off and on; presets
+  carry part of an edit to a whole shoot.
 - ✅ **Masks.** Ranges on brightness, R, G, B, hue, saturation; add, intersect, subtract; edges
-  guided by the picture, blur, contrast, opacity; named masks. 🔜 Gradients and ellipses (`0.5.10`).
+  guided by the picture, blur, contrast, opacity; gradients and ellipses; named masks.
 - 🔜 **Modules** (`0.8.0`): highlight reconstruction, colour calibration, colour equalizer, local
   contrast, denoise, sharpening, crop.
 - ✅ **Checks stay on.** Release builds keep safety checks in every RAW parser (7 % on a 20 MP
@@ -117,20 +118,19 @@ the GPU fails; the two pictures are the same to within a step of 8 bits, not the
 sidecar next to the file is used when present (`--edit SIDECAR`, `--no-sidecar`). No lens correction yet; a file
 with no known colour matrix is refused (exit code 4) with the reason.
 
-## What's new in 0.5.10
+## What's new in 0.5.11
 
-**Drawn masks.** Besides brightness and colour, an adjustment can now be placed by a **gradient**
-(a graduated filter: darken the sky, fading towards the horizon) or an **ellipse** (lift a face,
-soft-edged and turned at any angle), alone or combined with the ranges. Shapes stay on the same
-spot of the photo whatever way the camera was held, in a preview or a crop. Earlier versions:
-[changelog](CHANGELOG.md).
+**Presets.** Save the adjustments of one photo under a name (all of them, or only some modules)
+and give them to a whole shoot in one command; each photo can still undo it like any other
+change, and presets are files you can share. **On and off**: an adjustment can be switched off
+and keeps its settings until you switch it back on. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.5.10 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.5.11 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

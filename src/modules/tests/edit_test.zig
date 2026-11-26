@@ -332,3 +332,53 @@ test "a named mask is removed when nothing uses it" {
     try e.remove(gpa, "named-mask:sky", null);
     try testing.expectEqual(@as(usize, 0), e.masks.items.len);
 }
+
+test "an instance switched off keeps its values and does nothing; the base cannot be" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "exposure.ev", "1", null);
+    try e.set(gpa, "exposure:sky.ev", "-0.5", null);
+    try e.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } }}, .{}, 1, null);
+    const on = e.hash();
+    var plan_on = try modules.plan.make(gpa, &e);
+    defer plan_on.deinit();
+    try testing.expectEqual(@as(usize, 1), plan_on.options.stages.len);
+
+    try e.set(gpa, "exposure:sky.enabled", "false", null);
+    try testing.expect(!e.find(.exposure, "sky").?.enabled);
+    try testing.expectEqual(@as(f32, -0.5), e.find(.exposure, "sky").?.params.exposure.ev);
+    var plan_off = try modules.plan.make(gpa, &e);
+    defer plan_off.deinit();
+    try testing.expectEqual(@as(usize, 0), plan_off.options.stages.len);
+    try testing.expectEqual(@as(f32, 1), plan_off.options.ev);
+    // Off, its values change nothing; on again, the edit is what it was.
+    const off = e.hash();
+    try testing.expect(off != on);
+    try e.set(gpa, "exposure:sky.ev", "-2", null);
+    try testing.expectEqual(off, e.hash());
+    try e.set(gpa, "exposure:sky.ev", "-0.5", null);
+    try e.set(gpa, "exposure:sky.enabled", "true", null);
+    try testing.expectEqual(on, e.hash());
+    // The unnamed exposure off: the factor is gone too.
+    try e.set(gpa, "exposure.enabled", "false", null);
+    var plan_none = try modules.plan.make(gpa, &e);
+    defer plan_none.deinit();
+    try testing.expectEqual(@as(f32, 0), plan_none.options.ev);
+
+    var why: core.Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.AlwaysOn, e.set(gpa, "agx.enabled", "false", &why));
+    try testing.expectEqualStrings("a module always on cannot be switched off", why.reason);
+    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure.enabled", "no", null));
+    // Normalized as `set` stores it.
+    const text = try Edit.normalize(gpa, "exposure:sky.enabled", "false", null);
+    defer gpa.free(text);
+    try testing.expectEqualStrings("exposure:sky.enabled=false", text);
+    try testing.expectError(error.AlwaysOn, Edit.normalize(gpa, "demosaic.enabled", "false", null));
+    // A copy keeps the switch; `check` refuses a base switched off.
+    var copy = try e.clone(gpa);
+    defer copy.deinit(gpa);
+    try testing.expect(!copy.find(.exposure, "").?.enabled);
+    try copy.set(gpa, "agx.enabled", "true", null);
+    copy.find(.agx, "").?.enabled = false;
+    try testing.expectError(error.AlwaysOn, copy.check(null));
+}

@@ -5,6 +5,7 @@
 const std = @import("std");
 const core = @import("bz_core");
 const edit = @import("bz_edit");
+const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
 const cli = @import("../root.zig");
 const sidecars = @import("../sidecar.zig");
@@ -15,7 +16,7 @@ const Variant = edit.Variant;
 pub const command: cli.commands.Command = .{
     .name = "edit",
     .summary = "change a picture's edit: set parameters, masks, remove instances, undo, redo",
-    .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
+    .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | off INSTANCE... | on INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
         "named-mask NAME [PART...] [SETTING...] | undo [N] | redo [N])",
     .description = "Changes the edit kept in the picture's sidecar, FILE.bz (created when needed), " ++
         "in its current variant or --variant NAME. set KEY=VALUE sets a parameter (KEY = VALUE, " ++
@@ -23,7 +24,9 @@ pub const command: cli.commands.Command = .{
         "the instance added when the edit lacks it (bayerz modules --schema lists them). remove " ++
         "INSTANCE takes out module:instance (or a module's unnamed one: a module that runs once " ++
         "goes back to its defaults); remove named-mask:NAME takes out a named mask no instance " ++
-        "uses. mask INSTANCE gives an instance a mask, replacing the one it had (the instance is " ++
+        "uses. off INSTANCE switches an instance off: it keeps its values and does nothing until " ++
+        "on INSTANCE (the same as set INSTANCE.enabled=false or true); the demosaic and AgX are " ++
+        "always on. mask INSTANCE gives an instance a mask, replacing the one it had (the instance is " ++
         "added when the edit lacks it, and the output says so): where it acts, as parts combined " ++
         "in order, each starting with add, intersect or subtract (a first part that intersects or " ++
         "subtracts starts from the whole picture), then a range, CHANNEL P0 P1 P2 P3 [invert] (no " ++
@@ -50,7 +53,7 @@ pub const command: cli.commands.Command = .{
     .run = run,
 };
 
-const Action = enum { set, remove, mask, @"named-mask", undo, redo };
+const Action = enum { set, remove, off, on, mask, @"named-mask", undo, redo };
 
 /// Most operands of one run.
 const max_operands = 256;
@@ -75,15 +78,15 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         }
     }
     if (count == 0) return ctx.fail(.usage, "edit: missing FILE", .{});
-    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, mask, named-mask, undo or redo", .{});
+    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, off, on, mask, named-mask, undo or redo", .{});
     const file = positional[0];
     const action = std.meta.stringToEnum(Action, positional[1]) orelse
-        return ctx.fail(.usage, "edit: '{f}' is not set, remove, mask, named-mask, undo or redo", .{cli.text(positional[1])});
+        return ctx.fail(.usage, "edit: '{f}' is not set, remove, off, on, mask, named-mask, undo or redo", .{cli.text(positional[1])});
     const operands = positional[2..count];
 
     var steps: usize = 1;
     switch (action) {
-        .set, .remove => if (operands.len == 0)
+        .set, .remove, .off, .on => if (operands.len == 0)
             return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .set) "KEY=VALUE" else "INSTANCE" }),
         .mask, .@"named-mask" => if (operands.len == 0)
             return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .mask) "INSTANCE" else "NAME" }),
@@ -146,6 +149,25 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                     try done.append(ctx.gpa, text);
                 }
             }
+        },
+        .off, .on => for (operands) |key| {
+            var why: core.Diagnostic = .{ .reason = "invalid" };
+            const parsed_key = modules.Edit.parseKey(key, &why) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(key), why.reason }),
+            };
+            if (parsed_key.field.len != 0) return ctx.fail(.usage, "edit {t} {f}: key names a parameter, not an instance", .{ action, cli.text(key) });
+            if (modules.info(parsed_key.module).always_on) return ctx.fail(.usage, "edit {t} {f}: {t} is always on", .{ action, cli.text(key), parsed_key.module });
+            // Only an instance the edit has: a typo must not add one.
+            if (v.edit.find(parsed_key.module, parsed_key.instance) == null)
+                return ctx.fail(.usage, "edit {t} {f}: the edit has no such instance", .{ action, cli.text(key) });
+            const text = try std.fmt.allocPrint(ctx.gpa, "{s}.{s}={s}", .{ key, pipe.enabled_field, if (action == .on) "true" else "false" });
+            errdefer ctx.gpa.free(text);
+            v.apply(ctx.gpa, .{ .set = text }, now, &why) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(key), why.reason }),
+            };
+            try done.append(ctx.gpa, text);
         },
         .remove => for (operands) |key| {
             var why: core.Diagnostic = .{ .reason = "invalid" };
@@ -227,7 +249,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try jw.objectField("action");
         try jw.write(@tagName(action));
         switch (action) {
-            .set, .remove, .mask, .@"named-mask" => {
+            .set, .remove, .off, .on, .mask, .@"named-mask" => {
                 try jw.objectField("changes");
                 try jw.beginArray();
                 for (done.items) |d| try jw.write(cli.text(d));
@@ -251,7 +273,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         return .ok;
     }
     for (done.items) |d| switch (action) {
-        .set => {
+        .set, .off, .on => {
             const eq = std.mem.indexOfScalar(u8, d, '=').?;
             try ctx.out.print("{s} = {s}\n", .{ d[0..eq], d[eq + 1 ..] });
         },
@@ -262,7 +284,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (new_instance) |n| try ctx.out.print("{f} is a new instance: its values are the defaults\n", .{cli.text(n)});
     try ctx.out.print("{f} ({s}): ", .{ cli.text(opened.path), name });
     switch (action) {
-        .set, .remove, .mask, .@"named-mask" => try ctx.out.writeAll("saved"),
+        .set, .remove, .off, .on, .mask, .@"named-mask" => try ctx.out.writeAll("saved"),
         .undo => try ctx.out.print("undid {d} change{s}", .{ steps, plural(steps) }),
         .redo => try ctx.out.print("redid {d} change{s}", .{ steps, plural(steps) }),
     }
@@ -391,8 +413,8 @@ test "edit: what is refused, and nothing is written then" {
     const missing = try std.fmt.bufPrint(&buf, "{s}x", .{f.path});
     const cases = [_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .args = &.{"edit"}, .code = .usage, .says = "edit: missing FILE" },
-        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, mask, named-mask, undo or redo" },
-        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, mask, named-mask, undo or redo" },
+        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, off, on, mask, named-mask, undo or redo" },
+        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, off, on, mask, named-mask, undo or redo" },
         .{ .args = &.{ "edit", f.path, "mask" }, .code = .usage, .says = "edit mask: missing INSTANCE" },
         .{ .args = &.{ "edit", f.path, "named-mask" }, .code = .usage, .says = "edit named-mask: missing NAME" },
         .{ .args = &.{ "edit", f.path, "mask", "exposure:a", "add", "luminance", "1" }, .code = .usage, .says = "edit mask exposure:a: a range needs four numbers" },
@@ -512,6 +534,52 @@ test "edit: gradients and ellipses, in words and back" {
     defer bad.deinit();
     try testing.expectEqual(.usage, bad.code);
     try expectContains(bad.err.written(), "radii above 0");
+}
+
+test "edit: off and on, shown by get, refused for the base and for instances the edit lacks" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    {
+        var r = try runArgs(&f, &.{ "set", "exposure:sky.ev=-1" });
+        defer r.deinit();
+        var off = try runArgs(&f, &.{ "off", "exposure:sky" });
+        defer off.deinit();
+        try testing.expectEqual(.ok, off.code);
+        try expectContains(off.out.written(), "exposure:sky.enabled = false\n");
+    }
+    {
+        var g = try runCli(&.{ "get", f.path, "exposure:sky" });
+        defer g.deinit();
+        try testing.expectEqualStrings("exposure:sky.enabled = false\nexposure:sky.ev = -1\n", g.out.written());
+        var one = try runCli(&.{ "get", f.path, "exposure:sky.enabled" });
+        defer one.deinit();
+        try testing.expectEqualStrings("exposure:sky.enabled = false\n", one.out.written());
+        var j = try runCli(&.{ "--json", "get", f.path, "exposure:sky" });
+        defer j.deinit();
+        try expectContains(j.out.written(), "\"enabled\":false");
+    }
+    {
+        var on = try runArgs(&f, &.{ "on", "exposure:sky" });
+        defer on.deinit();
+        try testing.expectEqual(.ok, on.code);
+        var g = try runCli(&.{ "get", f.path, "exposure:sky" });
+        defer g.deinit();
+        try testing.expectEqualStrings("exposure:sky.ev = -1\n", g.out.written());
+    }
+    const cases = [_]struct { args: []const []const u8, says: []const u8 }{
+        .{ .args = &.{ "off", "agx" }, .says = "agx is always on" },
+        .{ .args = &.{ "off", "exposure:nope" }, .says = "the edit has no such instance" },
+        .{ .args = &.{ "on", "exposure.ev" }, .says = "names a parameter" },
+        .{ .args = &.{ "set", "demosaic.enabled=false" }, .says = "always on cannot be switched off" },
+        .{ .args = &.{"off"}, .says = "missing INSTANCE" },
+    };
+    for (cases) |c| {
+        var r = try runArgs(&f, c.args);
+        defer r.deinit();
+        try testing.expectEqual(.usage, r.code);
+        try expectContains(r.err.written(), c.says);
+    }
 }
 
 test "edit: a negative value is a value, not an option" {

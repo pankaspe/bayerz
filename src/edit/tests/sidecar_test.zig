@@ -1,6 +1,7 @@
 const std = @import("std");
 const core = @import("bz_core");
 const pipe = @import("bz_pipe");
+const modules = @import("bz_modules");
 const Sidecar = @import("../Sidecar.zig");
 const Variant = Sidecar.Variant;
 const testing = std.testing;
@@ -29,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 3,
+    \\    .schema = 4,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -130,7 +131,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 3,
+        \\    .schema = 4,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -181,7 +182,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 4, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 5, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -207,8 +208,8 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 50, 60, 70 } } } } } } } }", .err = error.Schema, .reason = "wrong count of numbers" },
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .named = \"b\" } } } } } }", .err = error.InvalidEdit, .reason = "a named mask cannot use another" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-02-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }", .err = error.Schema, .reason = "time not YYYY-MM-DDTHH:MM:SSZ from 1970" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace, .preset" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace, .preset" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=99\" } } }", .err = error.InvalidEdit, .reason = "out of range" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev\" } } }", .err = error.InvalidEdit, .reason = "a change that is not KEY=VALUE" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .mask = .{ .instance = \"exposure\", .components = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
@@ -633,4 +634,39 @@ test "fuzz sidecars" {
         ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure:b.ev=1\" }, .{ .at = \"2026-01-30T00:00:01Z\", .remove = \"exposure:b\" } }, .undone = 1 } } }",
         ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } }, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }",
     });
+}
+
+test "switches and presets in the history: written, read back, replayed, undone" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    try v.apply(gpa, .{ .set = "exposure:face.ev=0.3" }, 100, null);
+    var p: modules.Edit = .{};
+    defer p.deinit(gpa);
+    try p.setMask(gpa, "top", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0.5, 0.6 }, .to = .{ 0.5, 0.2 } } } }}, .{}, null);
+    try p.set(gpa, "exposure:sky.ev", "-1", null);
+    try p.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .named = "top" } }}, .{}, 1, null);
+    try v.apply(gpa, .{ .preset = .{ .name = "moody", .edit = p } }, 200, null);
+    try v.apply(gpa, .{ .set = "exposure:face.enabled=false" }, 300, null);
+    try testing.expect(!v.edit.find(.exposure, "face").?.enabled);
+    try testing.expect(v.edit.find(.exposure, "sky") != null);
+    try testing.expect(v.edit.findMask("top") != null);
+
+    const bytes = try s.serialize(gpa);
+    defer gpa.free(bytes);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".enabled = false") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".preset = .{ .name = \"moody\", .edit = .{") != null);
+    var back = try Sidecar.parse(gpa, bytes, null);
+    defer back.deinit(gpa);
+    const again = try back.serialize(gpa);
+    defer gpa.free(again);
+    try testing.expectEqualStrings(bytes, again);
+    try testing.expect(try back.active().recorded(gpa));
+
+    // The preset is one step: two undos take back the switch and the preset.
+    try back.active().undo(gpa, 2, 400);
+    try testing.expect(back.active().edit.find(.exposure, "sky") == null);
+    try testing.expect(back.active().edit.find(.exposure, "face").?.enabled);
+    try back.active().redo(gpa, 2);
+    try testing.expect(back.active().edit.find(.exposure, "sky") != null);
 }

@@ -137,6 +137,9 @@ pub const Setup = struct {
     in: ?*std.Io.Reader = null,
     /// Where a command may put a file for a moment (`TMPDIR`).
     temp_dir: []const u8 = "/tmp",
+    /// Bayerz's own folder of settings and presets (`$XDG_CONFIG_HOME/bayerz`, else
+    /// `~/.config/bayerz`); null: there is none (tests, a process without a home).
+    config_dir: ?[]const u8 = null,
 };
 
 /// What a command receives.
@@ -149,6 +152,7 @@ pub const Context = struct {
     interrupt: ?*Interrupt = null,
     in: ?*std.Io.Reader = null,
     temp_dir: []const u8 = "/tmp",
+    config_dir: ?[]const u8 = null,
     /// Normal output (stdout).
     out: *Writer,
     /// Human diagnostics (stderr); unused with `--json`.
@@ -211,7 +215,7 @@ fn toValidUtf8(bytes: []const u8, out: []u8) []const u8 {
 /// human diagnostics to `err`. Returns the exit code; only write failures are errors.
 pub fn run(gpa: Allocator, io: std.Io, setup: Setup, args: []const []const u8, out: *Writer, err: *Writer) Writer.Error!ExitCode {
     var flags: Flags = .{};
-    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .interrupt = setup.interrupt, .in = setup.in, .temp_dir = setup.temp_dir, .out = out, .err = err, .json = false, .args = &.{} };
+    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .interrupt = setup.interrupt, .in = setup.in, .temp_dir = setup.temp_dir, .config_dir = setup.config_dir, .out = out, .err = err, .json = false, .args = &.{} };
     const rest = gpa.alloc([]const u8, args.len) catch return ctx.fail(.failure, "out of memory", .{});
     defer gpa.free(rest);
     ctx.args = parse(args, &flags, rest);

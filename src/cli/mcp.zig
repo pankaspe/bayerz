@@ -111,6 +111,32 @@ pub const tools = [_]Tool{
         .{ .name = "steps", .kind = .integer, .doc = "How many changes to bring back (1 by default).", .to = .positional },
         variant_param,
     } },
+    .{ .name = "edit_off", .title = "Switch instances of a picture's edit off", .command = "edit", .words = &.{"off"}, .read_only = false, .note = "An instance switched off keeps its values and does nothing until edit_on; the demosaic and AgX are always on.", .params = &.{
+        file_param,
+        .{ .name = "instances", .kind = .strings, .doc = "The instances: module:name, or a module for its unnamed one.", .to = .positional, .required = true },
+        variant_param,
+    } },
+    .{ .name = "edit_on", .title = "Switch instances of a picture's edit back on", .command = "edit", .words = &.{"on"}, .read_only = false, .params = &.{
+        file_param,
+        .{ .name = "instances", .kind = .strings, .doc = "The instances: module:name, or a module for its unnamed one.", .to = .positional, .required = true },
+        variant_param,
+    } },
+    .{ .name = "preset_list", .title = "List the saved presets", .command = "preset", .words = &.{"list"}, .read_only = true, .params = &.{} },
+    .{ .name = "preset_show", .title = "Show what a preset holds", .command = "preset", .words = &.{"show"}, .read_only = true, .params = &.{
+        .{ .name = "preset", .kind = .string, .doc = "A preset's name, or a preset file (NAME.bzp).", .to = .positional, .required = true },
+    } },
+    .{ .name = "preset_save", .title = "Save part of a picture's edit as a preset", .command = "preset", .words = &.{"save"}, .read_only = false, .params = &.{
+        .{ .name = "name", .kind = .string, .doc = "The preset's name (a-z 0-9 _ -, from a letter).", .to = .positional, .required = true },
+        .{ .name = "file", .kind = .string, .doc = "The RAW file whose edit is kept.", .to = .positional, .required = true },
+        .{ .name = "modules", .kind = .string, .doc = "Only the instances of these modules, comma-separated (exposure); all when absent.", .to = .{ .flag = "--modules" } },
+        variant_param,
+        .{ .name = "force", .kind = .boolean, .doc = "Replace a preset of that name.", .to = .{ .flag = "--force" } },
+    } },
+    .{ .name = "preset_apply", .title = "Apply a preset to pictures", .command = "preset", .words = &.{"apply"}, .read_only = false, .note = "One change of each picture's history, undone like any other.", .params = &.{
+        .{ .name = "preset", .kind = .string, .doc = "A preset's name, or a preset file (NAME.bzp).", .to = .positional, .required = true },
+        .{ .name = "files", .kind = .strings, .doc = "The RAW files to give it to.", .to = .positional, .required = true },
+        variant_param,
+    } },
     .{ .name = "variants", .title = "List, create, switch to or delete variants of an edit", .command = "variant", .read_only = false, .params = &.{
         file_param,
         .{ .name = "action", .kind = .{ .choice = &.{ "list", "create", "switch", "delete" } }, .doc = "What to do (list by default).", .to = .positional },
@@ -175,6 +201,8 @@ pub const Server = struct {
     io: std.Io,
     decoder: cli.Decoder,
     temp_dir: []const u8,
+    /// Passed on to the commands (presets).
+    config_dir: ?[]const u8 = null,
     /// For the names of passing files.
     calls: u64 = 0,
 
@@ -280,7 +308,7 @@ pub const Server = struct {
         var cmd_out: Writer.Allocating = .init(a);
         var cmd_err: Writer.Allocating = .init(a);
         // Both writers are in memory: one that fails is out of it.
-        const code = cli.run(s.gpa, s.io, .{ .decoder = s.decoder, .temp_dir = s.temp_dir }, args, &cmd_out.writer, &cmd_err.writer) catch
+        const code = cli.run(s.gpa, s.io, .{ .decoder = s.decoder, .temp_dir = s.temp_dir, .config_dir = s.config_dir }, args, &cmd_out.writer, &cmd_err.writer) catch
             return error.OutOfMemory;
         const document = std.mem.trimEnd(u8, cmd_out.written(), "\n");
         const structured: ?Value = std.json.parseFromSliceLeaky(Value, a, document, .{}) catch null;
