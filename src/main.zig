@@ -22,7 +22,8 @@ pub fn main(init: std.process.Init) !u8 {
     // RAW files are decoded by sandboxed helpers: `bayerz-decode`, installed next to `bayerz`.
     const dir = std.process.executableDirPathAlloc(init.io, init.arena.allocator()) catch return failure;
     const helper = std.Io.Dir.path.join(init.arena.allocator(), &.{ dir, "bayerz-decode" }) catch return failure;
-    const code = cli.run(gpa, init.io, .{ .helper = helper }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
+    const terminal = std.Io.File.stdout().isTty(init.io) catch false;
+    const code = cli.run(gpa, init.io, .{ .decoder = .{ .helper = helper }, .terminal = terminal }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;
     err_file.interface.flush() catch return failure;
     return @backingInt(code);

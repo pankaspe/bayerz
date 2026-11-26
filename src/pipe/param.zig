@@ -131,6 +131,36 @@ pub fn parseNumber(text: []const u8) ?f32 {
     return if (std.math.isFinite(v)) v else null;
 }
 
+/// Writes the value of field `name` of `p` as `set` reads it back: the shortest decimal for a
+/// number, `true`/`false`, an enum's tag.
+pub fn write(comptime P: type, p: P, name: []const u8, w: *std.Io.Writer) (error{UnknownParameter} || std.Io.Writer.Error)!void {
+    const s = @typeInfo(P).@"struct";
+    inline for (s.field_names, s.field_types) |f, F| {
+        if (std.mem.eql(u8, f, name)) {
+            const v = @field(p, f);
+            switch (@typeInfo(F)) {
+                .float => try writeFloat(w, v),
+                .bool => try w.writeAll(if (v) "true" else "false"),
+                .@"enum" => try w.writeAll(@tagName(v)),
+                else => comptime unreachable,
+            }
+            return;
+        }
+    }
+    return error.UnknownParameter;
+}
+
+/// The shortest decimal that reads back as the same `f32` (-0 as 0); in exponent form when the
+/// plain one would be long (tiny or huge values), so every number stays readable by
+/// `parseNumber`.
+pub fn writeFloat(w: *std.Io.Writer, v: f32) std.Io.Writer.Error!void {
+    var buf: [64]u8 = undefined;
+    const x = v + 0.0;
+    const plain = std.fmt.bufPrint(&buf, "{d}", .{x}) catch unreachable;
+    if (plain.len <= 24) return w.writeAll(plain);
+    try w.print("{e}", .{x});
+}
+
 /// Whether every value of `p` is one its field accepts (finite and in range).
 pub fn check(comptime P: type, p: P) Error!void {
     const s = @typeInfo(P).@"struct";
@@ -234,6 +264,23 @@ test "values are parsed, checked and refused" {
     // -0 is stored as 0.
     try set(Sample, &p, "gain", "-0", null);
     try testing.expectEqual(@as(u32, 0), @as(u32, @bitCast(p.gain)));
+}
+
+test "values are written as they are read" {
+    var buf: [64]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    const p: Sample = .{ .gain = -0.0, .on = false, .mode = .soft };
+    for ([_][]const u8{ "gain", "on", "mode" }) |name| {
+        try write(Sample, p, name, &w);
+        try w.writeByte(' ');
+    }
+    try testing.expectEqualStrings("0 false soft ", w.buffered());
+    try testing.expectError(error.UnknownParameter, write(Sample, p, "gian", &w));
+    for ([_]f32{ 0.1, -1.25, 1e-30, 3.4e38, std.math.floatTrueMin(f32) }) |v| {
+        w = .fixed(&buf);
+        try writeFloat(&w, v);
+        try testing.expectEqual(v, parseNumber(w.buffered()).?);
+    }
 }
 
 test "check and clamp" {

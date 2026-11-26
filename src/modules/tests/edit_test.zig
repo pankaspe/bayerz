@@ -239,3 +239,83 @@ test "allocation failures end cleanly" {
 test "fuzz edit keys and values" {
     try core.testing.fuzzParser(parseLines, &corpus);
 }
+
+test "normalize spells values one way and checks them" {
+    const cases = [_]struct { key: []const u8, value: []const u8, want: []const u8 }{
+        .{ .key = "exposure.ev", .value = "+0.50", .want = "exposure.ev=0.5" },
+        .{ .key = "exposure:sky.ev", .value = "-0", .want = "exposure:sky.ev=0" },
+        .{ .key = "exposure.ev", .value = "1e0", .want = "exposure.ev=1" },
+    };
+    for (cases) |c| {
+        const got = try Edit.normalize(gpa, c.key, c.value, null);
+        defer gpa.free(got);
+        try testing.expectEqualStrings(c.want, got);
+    }
+    var d: core.Diagnostic = undefined;
+    try testing.expectError(error.OutOfRange, Edit.normalize(gpa, "exposure.ev", "11", &d));
+    try testing.expectEqualStrings("out of range", d.reason);
+    try testing.expectError(error.InvalidKey, Edit.normalize(gpa, "exposure", "1", null));
+    try testing.expectError(error.UnknownParameter, Edit.normalize(gpa, "exposure.stops", "1", null));
+    try std.testing.checkAllAllocationFailures(gpa, struct {
+        fn f(a: std.mem.Allocator) !void {
+            a.free(try Edit.normalize(a, "exposure:sky.ev", "0.25", null));
+        }
+    }.f, .{});
+}
+
+test "remove takes an instance out, and only one the edit has" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "exposure.ev", "1", null);
+    try e.set(gpa, "exposure:sky.ev", "-1", null);
+    try e.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0 } } } }}, 0.5, null);
+    try e.remove(gpa, "exposure:sky", null);
+    try testing.expectEqual(1, e.instances.items.len);
+    try testing.expectEqual(null, e.find(.exposure, "sky"));
+
+    var d: core.Diagnostic = undefined;
+    try testing.expectError(error.NoSuchInstance, e.remove(gpa, "exposure:sky", &d));
+    try testing.expectEqualStrings("the edit has no such instance", d.reason);
+    try testing.expectError(error.InvalidKey, e.remove(gpa, "exposure.ev", null));
+    try testing.expectError(error.NoSuchInstance, e.remove(gpa, "agx", null));
+    try e.remove(gpa, "exposure", null);
+    try testing.expectEqual(0, e.instances.items.len);
+}
+
+test "keys of instances" {
+    var buf: [64]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try Edit.writeKey(.{ .name = "", .params = modules.defaults(.agx) }, &w);
+    try w.writeByte(' ');
+    try Edit.writeKey(.{ .name = "sky", .params = modules.defaults(.exposure) }, &w);
+    try testing.expectEqualStrings("agx exposure:sky", w.buffered());
+}
+
+fn setOne(a: std.mem.Allocator, bytes: []const u8) !void {
+    // KEY=VALUE as the command line gives it: whatever is accepted is spelled one way, and that
+    // spelling is accepted again, unchanged, by both `normalize` and `set`.
+    const eq = std.mem.indexOfScalar(u8, bytes, '=') orelse return;
+    const text = try Edit.normalize(a, bytes[0..eq], bytes[eq + 1 ..], null);
+    defer a.free(text);
+    const at = std.mem.indexOfScalar(u8, text, '=').?;
+    const again = Edit.normalize(a, text[0..at], text[at + 1 ..], null) catch @panic("a normalized change is refused");
+    defer a.free(again);
+    if (!std.mem.eql(u8, text, again)) @panic("normalizing is not stable");
+    var e: Edit = .{};
+    defer e.deinit(a);
+    e.set(a, text[0..at], text[at + 1 ..], null) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => @panic("set refuses what normalize accepts"),
+    };
+    e.check(null) catch @panic("a set gives an edit that does not check");
+}
+
+test "fuzz KEY=VALUE" {
+    try core.testing.fuzzParser(setOne, &.{
+        "exposure.ev=0.5",
+        "exposure:sky.ev=-1e1",
+        "exposure:a-b_2.ev=+.25",
+        "agx.look=x",
+        "exposure.ev=1e-45",
+    });
+}

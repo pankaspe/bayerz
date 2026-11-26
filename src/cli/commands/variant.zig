@@ -124,7 +124,8 @@ fn list(ctx: *const cli.Context, s: *const Sidecar, path: []const u8, exists: bo
                 .current = i == s.current,
                 .instances = n.variant.edit.instances.items.len,
                 .masks = n.variant.edit.masks.items.len,
-                .changes = n.variant.history.items.len,
+                .changes = n.variant.inEffect(),
+                .undone = n.variant.undone,
             }, .{}, ctx.out);
         }
         try ctx.out.writeAll("]}\n");
@@ -136,15 +137,17 @@ fn list(ctx: *const cli.Context, s: *const Sidecar, path: []const u8, exists: bo
     for (s.variants.items, 0..) |n, i| {
         const v = &n.variant;
         const instances = v.edit.instances.items.len;
-        const changes = v.history.items.len;
+        const changes = v.inEffect();
         try ctx.out.print("{s} {s}", .{ if (i == s.current) "*" else " ", n.name });
         try ctx.out.splatByteAll(' ', width - n.name.len + 2);
-        try ctx.out.print("{d} instance{s}, {d} change{s}\n", .{
+        try ctx.out.print("{d} instance{s}, {d} change{s}", .{
             instances,
             if (instances == 1) "" else "s",
             changes,
             if (changes == 1) "" else "s",
         });
+        if (v.undone != 0) try ctx.out.print(", {d} undone", .{v.undone});
+        try ctx.out.writeByte('\n');
     }
     return .ok;
 }
@@ -214,7 +217,7 @@ test "variant: create, switch, delete, list" {
     );
     var j = try runCli(&.{ "--json", "variant", f.path });
     defer j.deinit();
-    try expectContains(j.out.written(), "\"variants\":[{\"name\":\"default\",\"current\":true,\"instances\":1,\"masks\":0,\"changes\":1},");
+    try expectContains(j.out.written(), "\"variants\":[{\"name\":\"default\",\"current\":true,\"instances\":1,\"masks\":0,\"changes\":1,\"undone\":0},");
 }
 
 test "variant: what is refused" {

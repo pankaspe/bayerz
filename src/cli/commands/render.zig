@@ -486,6 +486,52 @@ test "render: --ev, --set and instances that add up to it give the same file" {
     }
 }
 
+test "render: an edit made with edit renders as --set does, and undone as none" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    const out = try sibling(&f, &buf, "e.png");
+    const Way = struct { edit: []const []const u8, render: []const []const u8 };
+    const ways = [_]Way{
+        // Two instances made by edit, against one stop and a half by --set.
+        .{ .edit = &.{ "set", "exposure.ev=1", "exposure:sky.ev", "=", "0.5" }, .render = &.{} },
+        .{ .edit = &.{}, .render = &.{ "--no-sidecar", "--set", "exposure.ev=1.5" } },
+        // Undone, the edit renders as no edit at all.
+        .{ .edit = &.{ "undo", "2" }, .render = &.{} },
+        .{ .edit = &.{}, .render = &.{"--no-sidecar"} },
+    };
+    var pngs: [ways.len][]u8 = undefined;
+    var made: usize = 0;
+    defer for (pngs[0..made]) |p| gpa.free(p);
+    for (ways) |w| {
+        if (w.edit.len != 0) {
+            var args: std.ArrayList([]const u8) = .empty;
+            defer args.deinit(gpa);
+            try args.appendSlice(gpa, &.{ "edit", f.path });
+            try args.appendSlice(gpa, w.edit);
+            var r = try runCli(args.items);
+            defer r.deinit();
+            try testing.expectEqual(.ok, r.code);
+        }
+        var args: std.ArrayList([]const u8) = .empty;
+        defer args.deinit(gpa);
+        try args.appendSlice(gpa, &.{ "render", f.path, "-o", out, "--backend", "cpu" });
+        try args.appendSlice(gpa, w.render);
+        var r = try runCli(args.items);
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        pngs[made] = try f.tmp.dir.readFileAlloc(testing.io, "e.png", gpa, .unlimited);
+        made += 1;
+    }
+    try testing.expectEqualSlices(u8, pngs[1], pngs[0]);
+    try testing.expectEqualSlices(u8, pngs[3], pngs[2]);
+    try testing.expect(!std.mem.eql(u8, pngs[0], pngs[2]));
+}
+
 test "render: the sidecar next to the file is used, --set changes it, --edit and --no-sidecar" {
     const gpa = testing.allocator;
     const dng = try developableDng(gpa, true, 1, null);
@@ -596,7 +642,7 @@ test "render: sidecars that cannot be used" {
         .{ .sidecar = ".{\n    .schema = 1,\n    .edit = .{ .colour = 1 },\n}", .args = &.{}, .code = .invalid_input, .says = "shot.dng.bz:3:16: unknown field" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 20 } } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:87: out of range" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx }, .{ .module = .exposure } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:65: instances out of pipeline order" },
-        .{ .sidecar = ".{ .schema = 9, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 9; this one reads up to 2)" },
+        .{ .sidecar = ".{ .schema = 9, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 9; this one reads up to 3)" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .unsupported, .says = "masks are not supported yet" },
         .{ .sidecar = "", .args = &.{ "--edit", missing }, .code = .failure, .says = "none.bz: no such file" },
         .{ .sidecar = "", .args = &.{ "--edit", missing, "--no-sidecar" }, .code = .usage, .says = "--edit and --no-sidecar together" },

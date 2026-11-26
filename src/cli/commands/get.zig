@@ -1,0 +1,320 @@
+//! `bayerz get`: the values of a picture's edit, every one with the defaults included, as
+//! `key = value` lines that `bayerz edit FILE set` takes back.
+
+const std = @import("std");
+const core = @import("bz_core");
+const pipe = @import("bz_pipe");
+const modules = @import("bz_modules");
+const cli = @import("../root.zig");
+const sidecars = @import("../sidecar.zig");
+const Edit = modules.Edit;
+const Writer = std.Io.Writer;
+
+/// The `get` command.
+pub const command: cli.commands.Command = .{
+    .name = "get",
+    .summary = "show the values of a picture's edit",
+    .usage = "FILE [KEY...] [--variant NAME]",
+    .description = "Prints every parameter of the edit in the picture's sidecar, FILE.bz (its " ++
+        "current variant, or --variant NAME), defaults included, one 'key = value' line each " ++
+        "in pipeline order: what bayerz edit FILE set takes back. A module that runs once shows " ++
+        "its values even when the edit does not set them; a repeatable one shows each of its " ++
+        "instances. KEY narrows it to a parameter (exposure.ev, exposure:sky.ev) or an instance " ++
+        "(exposure:sky), in the order given. Lines starting with # describe what a key cannot " ++
+        "(an instance's mask and opacity). On a terminal the values are aligned. --json gives " ++
+        "the instances with their parameters as typed values.",
+    .run = run,
+};
+
+/// An instance to show, and which of its parameters (all when null).
+const Row = struct {
+    instance: Edit.Instance,
+    field: ?usize = null,
+};
+
+const max_keys = 256;
+
+fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
+    var positional: [max_keys + 1][]const u8 = undefined;
+    var count: usize = 0;
+    var variant_name: ?[]const u8 = null;
+    var k: usize = 0;
+    while (k < ctx.args.len) : (k += 1) {
+        const arg = ctx.args[k];
+        if (std.mem.eql(u8, arg, "--variant")) {
+            k += 1;
+            if (k == ctx.args.len) return ctx.fail(.usage, "get: --variant needs a value", .{});
+            variant_name = ctx.args[k];
+        } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
+            return ctx.fail(.usage, "get: unknown option '{f}'", .{cli.text(arg)});
+        } else {
+            if (count == positional.len) return ctx.fail(.usage, "get: {d} keys at most", .{max_keys});
+            positional[count] = arg;
+            count += 1;
+        }
+    }
+    if (count == 0) return ctx.fail(.usage, "get: missing FILE", .{});
+    const keys = positional[1..count];
+
+    var opened = switch (try sidecars.open(ctx, positional[0])) {
+        .opened => |o| o,
+        .failed => |code| return code,
+    };
+    defer opened.deinit(ctx.gpa);
+    const s = &opened.sidecar;
+    const index = switch (try sidecars.pick(ctx, "get", s, variant_name)) {
+        .index => |i| i,
+        .failed => |code| return code,
+    };
+    const name = s.variants.items[index].name;
+    const e = &s.variants.items[index].variant.edit;
+
+    var rows: std.ArrayList(Row) = .empty;
+    defer rows.deinit(ctx.gpa);
+    if (keys.len == 0) {
+        for (modules.infos, 0..) |about, id_index| {
+            const id: modules.Id = @fromBackingInt(@intCast(id_index));
+            var any = false;
+            for (e.instances.items) |i| if (i.id() == id) {
+                try rows.append(ctx.gpa, .{ .instance = i });
+                any = true;
+            };
+            if (!any and !about.repeatable) try rows.append(ctx.gpa, .{ .instance = .{ .name = "", .params = modules.defaults(id) } });
+        }
+    } else for (keys) |key| {
+        var why: core.Diagnostic = .{ .reason = "invalid" };
+        const parsed = Edit.parseKey(key, &why) catch return ctx.fail(.usage, "get {f}: {s}", .{ cli.text(key), why.reason });
+        const instance: Edit.Instance = if (e.find(parsed.module, parsed.instance)) |i| i.* else if (!modules.info(parsed.module).repeatable)
+            .{ .name = "", .params = modules.defaults(parsed.module) }
+        else
+            return ctx.fail(.usage, "get {f}: the edit has no such instance", .{cli.text(key)});
+        var row: Row = .{ .instance = instance };
+        if (parsed.field.len != 0) {
+            const fields = modules.info(parsed.module).fields;
+            row.field = for (fields, 0..) |fd, n| {
+                if (std.mem.eql(u8, fd.name, parsed.field)) break n;
+            } else return ctx.fail(.usage, "get {f}: unknown parameter", .{cli.text(key)});
+        }
+        try rows.append(ctx.gpa, row);
+    }
+
+    if (ctx.json) return json(ctx, opened, name, rows.items);
+
+    // On a terminal: the values in one column, a blank line between instances.
+    var width: usize = 0;
+    if (ctx.terminal) for (rows.items) |row| {
+        const fields = modules.info(row.instance.id()).fields;
+        for (fields, 0..) |fd, n| if (row.field == null or row.field == n) {
+            width = @max(width, keyLength(row.instance) + 1 + fd.name.len);
+        };
+    };
+    var first = true;
+    for (rows.items) |row| {
+        const fields = modules.info(row.instance.id()).fields;
+        const masked = row.instance.mask.len != 0 or row.instance.opacity != 1;
+        if (fields.len == 0 and !masked) continue;
+        if (ctx.terminal and !first) try ctx.out.writeByte('\n');
+        first = false;
+        if (masked and row.field == null) {
+            try ctx.out.writeAll("# ");
+            try Edit.writeKey(row.instance, ctx.out);
+            try ctx.out.print(": a mask of {d} part{s}, opacity ", .{ row.instance.mask.len, if (row.instance.mask.len == 1) "" else "s" });
+            try pipe.param.writeFloat(ctx.out, row.instance.opacity);
+            try ctx.out.writeByte('\n');
+        }
+        for (fields, 0..) |fd, n| if (row.field == null or row.field == n) {
+            try Edit.writeKey(row.instance, ctx.out);
+            try ctx.out.print(".{s}", .{fd.name});
+            const used = keyLength(row.instance) + 1 + fd.name.len;
+            try ctx.out.splatByteAll(' ', width -| used);
+            try ctx.out.writeAll(" = ");
+            try writeValue(ctx.out, row.instance.params, fd.name);
+            try ctx.out.writeByte('\n');
+        };
+    }
+    return .ok;
+}
+
+fn keyLength(i: Edit.Instance) usize {
+    return @tagName(i.id()).len + if (i.name.len == 0) 0 else 1 + i.name.len;
+}
+
+fn writeValue(w: *Writer, params: modules.Params, field: []const u8) Writer.Error!void {
+    switch (params) {
+        inline else => |p| pipe.param.write(@TypeOf(p), p, field, w) catch |err| switch (err) {
+            error.WriteFailed => return error.WriteFailed,
+            error.UnknownParameter => unreachable, // named from the module's own fields
+        },
+    }
+}
+
+fn json(ctx: *const cli.Context, opened: sidecars.Opened, variant: []const u8, rows: []const Row) cli.Error!cli.ExitCode {
+    var jw: std.json.Stringify = .{ .writer = ctx.out };
+    try jw.beginObject();
+    try jw.objectField("sidecar");
+    try jw.write(if (opened.exists) cli.text(opened.path) else null);
+    try jw.objectField("variant");
+    try jw.write(variant);
+    try jw.objectField("instances");
+    try jw.beginArray();
+    for (rows) |row| {
+        const i = row.instance;
+        try jw.beginObject();
+        try jw.objectField("key");
+        try jw.beginWriteRaw();
+        try jw.writer.writeByte('"');
+        try Edit.writeKey(i, jw.writer);
+        try jw.writer.writeByte('"');
+        jw.endWriteRaw();
+        try jw.objectField("module");
+        try jw.write(@tagName(i.id()));
+        try jw.objectField("instance");
+        try jw.write(i.name);
+        try jw.objectField("params");
+        try jw.beginObject();
+        switch (i.params) {
+            inline else => |p| {
+                const st = @typeInfo(@TypeOf(p)).@"struct";
+                inline for (st.field_names, st.field_types, 0..) |f, F, n| if (row.field == null or row.field == n) {
+                    try jw.objectField(f);
+                    const v = @field(p, f);
+                    switch (@typeInfo(F)) {
+                        .float => try sidecars.jsonFloat(&jw, v),
+                        .bool => try jw.write(v),
+                        .@"enum" => try jw.write(@tagName(v)),
+                        else => comptime unreachable,
+                    }
+                };
+            },
+        }
+        try jw.endObject();
+        if (modules.info(i.id()).masks) {
+            try jw.objectField("opacity");
+            try sidecars.jsonFloat(&jw, i.opacity);
+            try jw.objectField("mask_parts");
+            try jw.write(i.mask.len);
+        }
+        try jw.endObject();
+    }
+    try jw.endArray();
+    try jw.endObject();
+    try ctx.out.writeByte('\n');
+    return .ok;
+}
+
+// --- Tests ----------------------------------------------------------------------------------
+
+const testing = std.testing;
+const cli_testing = @import("../testing.zig");
+const runCli = cli_testing.runCli;
+const Fixture = cli_testing.Fixture;
+const expectContains = cli_testing.expectContains;
+
+test "get: every value in pipeline order, or the keys asked for" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    {
+        // No sidecar: nothing set; the modules that run once have no parameters yet.
+        var r = try runCli(&.{ "get", f.path });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try testing.expectEqualStrings("", r.out.written());
+    }
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data =
+        \\.{ .schema = 3, .current = "a", .variants = .{ .{ .name = "a", .edit = .{ .instances = .{
+        \\    .{ .module = .exposure, .name = "sky", .params = .{ .ev = -1 }, .opacity = 0.5 },
+        \\    .{ .module = .exposure, .params = .{ .ev = 0.7 } },
+        \\} } }, .{ .name = "b", .edit = .{} } } }
+    });
+    {
+        var r = try runCli(&.{ "get", f.path });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try testing.expectEqualStrings(
+            "# exposure:sky: a mask of 0 parts, opacity 0.5\n" ++
+                "exposure:sky.ev = -1\n" ++
+                "exposure.ev = 0.7\n",
+            r.out.written(),
+        );
+    }
+    {
+        var r = try runCli(&.{ "get", f.path, "exposure.ev", "exposure:sky", "agx" });
+        defer r.deinit();
+        try testing.expectEqualStrings("exposure.ev = 0.7\n# exposure:sky: a mask of 0 parts, opacity 0.5\nexposure:sky.ev = -1\n", r.out.written());
+    }
+    {
+        var r = try runCli(&.{ "get", f.path, "--variant", "b" });
+        defer r.deinit();
+        try testing.expectEqualStrings("", r.out.written());
+    }
+    {
+        var r = try runCli(&.{ "--json", "get", f.path });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), "\"variant\":\"a\",\"instances\":[" ++
+            "{\"key\":\"demosaic\",\"module\":\"demosaic\",\"instance\":\"\",\"params\":{}}," ++
+            "{\"key\":\"exposure:sky\",\"module\":\"exposure\",\"instance\":\"sky\",\"params\":{\"ev\":-1},\"opacity\":0.5,\"mask_parts\":0}," ++
+            "{\"key\":\"exposure\",\"module\":\"exposure\",\"instance\":\"\",\"params\":{\"ev\":0.7},\"opacity\":1,\"mask_parts\":0}," ++
+            "{\"key\":\"agx\",\"module\":\"agx\",\"instance\":\"\",\"params\":{}}]}\n");
+    }
+}
+
+test "get: aligned on a terminal" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 0.7 } }, .{ .module = .exposure, .name = \"sky\", .params = .{ .ev = -1 } } } } } } }" });
+    var r = try cli_testing.runCliOnTerminal(&.{ "get", f.path });
+    defer r.deinit();
+    try testing.expectEqualStrings("exposure.ev     = 0.7\n\nexposure:sky.ev = -1\n", r.out.written());
+}
+
+test "get: what goes back into edit set gives the same edit" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    var set = try runCli(&.{ "edit", f.path, "set", "exposure:sky.ev=-1.25", "exposure.ev=0.1" });
+    defer set.deinit();
+    var got = try runCli(&.{ "get", f.path });
+    defer got.deinit();
+
+    var g: Fixture = .{ .tmp = undefined };
+    try g.init("other.orf", "not read");
+    defer g.deinit();
+    var args: std.ArrayList([]const u8) = .empty;
+    defer args.deinit(testing.allocator);
+    try args.appendSlice(testing.allocator, &.{ "edit", g.path, "set" });
+    var lines = std.mem.tokenizeScalar(u8, got.out.written(), '\n');
+    while (lines.next()) |line| {
+        var words = std.mem.tokenizeScalar(u8, line, ' ');
+        while (words.next()) |w| try args.append(testing.allocator, w);
+    }
+    var again = try runCli(args.items);
+    defer again.deinit();
+    try testing.expectEqual(.ok, again.code);
+    var got_again = try runCli(&.{ "get", g.path });
+    defer got_again.deinit();
+    try testing.expectEqualStrings(got.out.written(), got_again.out.written());
+}
+
+test "get: what is refused" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    const cases = [_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
+        .{ .args = &.{"get"}, .code = .usage, .says = "get: missing FILE" },
+        .{ .args = &.{ "get", f.path, "exposure:sky" }, .code = .usage, .says = "get exposure:sky: the edit has no such instance" },
+        .{ .args = &.{ "get", f.path, "agx.look" }, .code = .usage, .says = "get agx.look: unknown parameter" },
+        .{ .args = &.{ "get", f.path, "vignette" }, .code = .usage, .says = "unknown module" },
+        .{ .args = &.{ "get", f.path, "--variant", "b" }, .code = .usage, .says = "get: no variant 'b'" },
+        .{ .args = &.{ "get", f.path, "-x" }, .code = .usage, .says = "unknown option" },
+        .{ .args = &.{ "get", "/nonexistent/x.orf" }, .code = .failure, .says = "no such file" },
+    };
+    for (cases) |c| {
+        var r = try runCli(c.args);
+        defer r.deinit();
+        try testing.expectEqual(c.code, r.code);
+        try expectContains(r.err.written(), c.says);
+    }
+}

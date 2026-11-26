@@ -57,3 +57,61 @@ pub fn save(ctx: *const cli.Context, path: []const u8, s: *const Sidecar) cli.Er
     atomic.replace(ctx.io) catch |err| return try ctx.fail(.failure, "{f}: cannot replace ({t})", .{ cli.text(path), err });
     return null;
 }
+
+/// A picture's sidecar, read for a command that may change it.
+pub const Opened = struct {
+    /// `FILE.bz`, owned.
+    path: []u8,
+    /// The one read, or a new one (one empty variant) when there was none.
+    sidecar: Sidecar,
+    exists: bool,
+
+    pub fn deinit(o: *Opened, gpa: std.mem.Allocator) void {
+        gpa.free(o.path);
+        o.sidecar.deinit(gpa);
+        o.* = undefined;
+    }
+};
+
+pub const Opening = union(enum) {
+    opened: Opened,
+    /// Reported; the command ends with this code.
+    failed: cli.ExitCode,
+};
+
+/// Reads the sidecar of picture `file`, which must exist: a typo must not leave a sidecar of
+/// nothing behind.
+pub fn open(ctx: *const cli.Context, file: []const u8) cli.Error!Opening {
+    std.Io.Dir.cwd().access(ctx.io, file, .{}) catch |err| switch (err) {
+        error.FileNotFound => return .{ .failed = try ctx.fail(.failure, "{f}: no such file", .{cli.text(file)}) },
+        else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot open ({t})", .{ cli.text(file), err }) },
+    };
+    const path = try pathFor(ctx.gpa, file);
+    errdefer ctx.gpa.free(path);
+    switch (try load(ctx, path, false)) {
+        .none => return .{ .opened = .{ .path = path, .sidecar = try Sidecar.init(ctx.gpa), .exists = false } },
+        .sidecar => |s| return .{ .opened = .{ .path = path, .sidecar = s, .exists = true } },
+        .failed => |code| {
+            ctx.gpa.free(path);
+            return .{ .failed = code };
+        },
+    }
+}
+
+/// The index of variant `name` (the current one when null), or the code of the failure reported
+/// when `s` has none of that name.
+pub fn pick(ctx: *const cli.Context, comptime command: []const u8, s: *const Sidecar, name: ?[]const u8) cli.Error!union(enum) { index: usize, failed: cli.ExitCode } {
+    const n = name orelse return .{ .index = s.current };
+    if (s.find(n)) |i| return .{ .index = i };
+    var buf: [Sidecar.max_variants * 34]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    for (s.variants.items, 0..) |v, i| w.print("{s}{s}", .{ if (i == 0) "" else ", ", v.name }) catch {};
+    return .{ .failed = try ctx.fail(.usage, command ++ ": no variant '{f}' (there is {s})", .{ cli.text(n), w.buffered() }) };
+}
+
+/// Writes `v` as a JSON number, spelled as sidecars spell it.
+pub fn jsonFloat(jw: *std.json.Stringify, v: f32) std.Io.Writer.Error!void {
+    try jw.beginWriteRaw();
+    try @import("bz_pipe").param.writeFloat(jw.writer, v);
+    jw.endWriteRaw();
+}

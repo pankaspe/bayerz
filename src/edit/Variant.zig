@@ -1,6 +1,6 @@
 //! One variant of the edit of a picture: the edit, the history of changes (each with the time it
 //! was made) and the base that history starts from; replaying the history on the base gives the
-//! edit. A sidecar holds one or more. Also here: the canonical writing of edits and the reading
+//! edit, less the changes undone at its end (redone, they come back; a new change drops them). A sidecar holds one or more. Also here: the canonical writing of edits and the reading
 //! of them from the tree of a sidecar, shared with `Sidecar`.
 
 const std = @import("std");
@@ -20,6 +20,8 @@ base: Edit = .{},
 edit: Edit = .{},
 /// Oldest first.
 history: std.ArrayList(Entry) = .empty,
+/// How many entries at the end of the history are undone: the edit is what the others give.
+undone: usize = 0,
 
 /// The most entries kept; older ones are folded into the base.
 pub const max_history = 1000;
@@ -42,6 +44,8 @@ pub const Op = union(enum) {
     mask: struct { instance: []const u8, components: []const Component, opacity: f32 = 1 },
     /// `Edit.setMask`.
     named_mask: struct { name: []const u8, components: []const Component },
+    /// `Edit.remove`: the key of an instance.
+    remove: []const u8,
     /// The edit became this one: how a change made outside Bayerz (by hand, by another program)
     /// enters the history.
     replace: Edit,
@@ -73,6 +77,7 @@ pub fn deinit(v: *Variant, gpa: Allocator) void {
 pub fn clone(v: *const Variant, gpa: Allocator) Allocator.Error!Variant {
     var out: Variant = .{};
     errdefer out.deinit(gpa);
+    out.undone = v.undone;
     out.base = try v.base.clone(gpa);
     out.edit = try v.edit.clone(gpa);
     try out.history.ensureTotalCapacity(gpa, v.history.items.len);
@@ -81,25 +86,31 @@ pub fn clone(v: *const Variant, gpa: Allocator) Allocator.Error!Variant {
 }
 
 /// Applies `op` to the edit and records it, made at `at` (seconds since 1970, clamped to
-/// 0...`max_time`). When the edit is no longer what the history gives (it was changed
-/// elsewhere), a `replace` with the edit as it is comes first, so nothing is lost. The oldest
-/// entries are folded into the base past `max_history` or `max_replaces`. Nothing changes on
-/// error.
+/// 0...`max_time`); the changes undone are dropped. When the edit is no longer what the history
+/// gives (it was changed elsewhere), a `replace` with the edit as it is comes first, so nothing
+/// is lost. The oldest entries are folded into the base past `max_history` or `max_replaces`.
+/// Nothing changes on error.
 pub fn apply(v: *Variant, gpa: Allocator, op: Op, at: i64, diag: ?*Diagnostic) Edit.Error!void {
+    return v.commit(gpa, op, at, diag);
+}
+
+/// `apply`, or with `op` null only the recording of a change made elsewhere.
+fn commit(v: *Variant, gpa: Allocator, op: ?Op, at: i64, diag: ?*Diagnostic) Edit.Error!void {
     const when = std.math.clamp(at, 0, max_time);
     var next = try v.edit.clone(gpa);
     defer next.deinit(gpa);
-    try applyOp(&next, gpa, op, diag);
-    var owned = try dupeOp(gpa, op);
-    errdefer freeOp(gpa, &owned);
+    if (op) |o| try applyOp(&next, gpa, o, diag);
+    var owned: ?Op = if (op) |o| try dupeOp(gpa, o) else null;
+    errdefer if (owned) |*o| freeOp(gpa, o);
     var replace: ?Op = if (try v.recorded(gpa)) null else .{ .replace = try v.edit.clone(gpa) };
     errdefer if (replace) |*r| freeOp(gpa, r);
-    const added: usize = if (replace != null) 2 else 1;
+    const added = @as(usize, @intFromBool(replace != null)) + @intFromBool(owned != null);
+    const live = v.inEffect();
 
     // What to fold: enough of the oldest entries to stay within both limits.
-    var drop = (v.history.items.len + added) -| max_history;
-    var replaces: usize = @intFromBool(replace != null) + @intFromBool(op == .replace);
-    for (v.history.items) |e| replaces += @intFromBool(e.op == .replace);
+    var drop = (live + added) -| max_history;
+    var replaces = @as(usize, @intFromBool(replace != null)) + @intFromBool(owned != null and owned.? == .replace);
+    for (v.history.items[0..live]) |e| replaces += @intFromBool(e.op == .replace);
     for (v.history.items[0..drop]) |e| replaces -= @intFromBool(e.op == .replace);
     while (replaces > max_replaces) : (drop += 1) {
         replaces -= @intFromBool(v.history.items[drop].op == .replace);
@@ -113,20 +124,70 @@ pub fn apply(v: *Variant, gpa: Allocator, op: Op, at: i64, diag: ?*Diagnostic) E
     try v.history.ensureUnusedCapacity(gpa, added);
 
     // Nothing below fails.
+    for (v.history.items[live..]) |*e| freeOp(gpa, &e.op);
+    v.history.items.len = live;
+    v.undone = 0;
     for (v.history.items[0..drop]) |*e| freeOp(gpa, &e.op);
-    const kept = v.history.items.len - drop;
+    const kept = live - drop;
     std.mem.copyForwards(Entry, v.history.items[0..kept], v.history.items[drop..]);
     v.history.items.len = kept;
     v.base.deinit(gpa);
     v.base = base;
     if (replace) |r| v.history.appendAssumeCapacity(.{ .at = when, .op = r });
     replace = null;
-    v.history.appendAssumeCapacity(.{ .at = when, .op = owned });
+    if (owned) |o| v.history.appendAssumeCapacity(.{ .at = when, .op = o });
+    owned = null;
     std.mem.swap(Edit, &v.edit, &next);
 }
 
-/// The edit as it was after the first `steps` entries of the history (all of them: the edit,
-/// when nothing changed it elsewhere). The caller owns it.
+/// The entries in effect: the history less those undone.
+pub fn inEffect(v: *const Variant) usize {
+    return v.history.items.len - v.undone;
+}
+
+pub const UndoError = error{ OutOfMemory, NothingToUndo, NothingToRedo };
+
+/// How many changes `undo` can take back: the entries in effect, and a change made elsewhere.
+pub fn undoable(v: *const Variant, gpa: Allocator) Allocator.Error!usize {
+    return v.inEffect() + @intFromBool(!try v.recorded(gpa));
+}
+
+/// How many changes `redo` can bring back: none once the edit was changed elsewhere (that is a
+/// new change, which drops them).
+pub fn redoable(v: *const Variant, gpa: Allocator) Allocator.Error!usize {
+    return if (try v.recorded(gpa)) v.undone else 0;
+}
+
+/// Takes back the last `steps` changes. A change made elsewhere is recorded first (as `apply`
+/// does) and is the first one taken back; when there are fewer than `steps`, the edit is
+/// unchanged and `error.NothingToUndo` returned.
+pub fn undo(v: *Variant, gpa: Allocator, steps: usize, at: i64) UndoError!void {
+    if (steps == 0) return;
+    if (steps > try v.undoable(gpa)) return error.NothingToUndo;
+    if (!try v.recorded(gpa)) v.commit(gpa, null, at, null) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => unreachable, // recording applies nothing
+    };
+    // Folding may have left fewer entries than were counted.
+    if (steps > v.inEffect()) return error.NothingToUndo;
+    var earlier = try v.replay(gpa, v.inEffect() - steps);
+    std.mem.swap(Edit, &v.edit, &earlier);
+    earlier.deinit(gpa);
+    v.undone += steps;
+}
+
+/// Brings back the last `steps` changes undone; when there are fewer, the edit is unchanged and
+/// `error.NothingToRedo` returned.
+pub fn redo(v: *Variant, gpa: Allocator, steps: usize) UndoError!void {
+    if (steps == 0) return;
+    if (steps > try v.redoable(gpa)) return error.NothingToRedo;
+    var later = try v.replay(gpa, v.inEffect() + steps);
+    std.mem.swap(Edit, &v.edit, &later);
+    later.deinit(gpa);
+    v.undone -= steps;
+}
+
+/// The edit as it was after the first `steps` entries of the history. The caller owns it.
 pub fn replay(v: *const Variant, gpa: Allocator, steps: usize) Allocator.Error!Edit {
     var e = try v.base.clone(gpa);
     errdefer e.deinit(gpa);
@@ -137,9 +198,9 @@ pub fn replay(v: *const Variant, gpa: Allocator, steps: usize) Allocator.Error!E
     return e;
 }
 
-/// Whether the history gives the edit: false when it was changed elsewhere.
+/// Whether the entries in effect give the edit: false when it was changed elsewhere.
 pub fn recorded(v: *const Variant, gpa: Allocator) Allocator.Error!bool {
-    var replayed = try v.replay(gpa, v.history.items.len);
+    var replayed = try v.replay(gpa, v.inEffect());
     defer replayed.deinit(gpa);
     return same(gpa, &replayed, &v.edit);
 }
@@ -167,6 +228,7 @@ fn applyOp(e: *Edit, gpa: Allocator, op: Op, diag: ?*Diagnostic) Edit.Error!void
         },
         .mask => |m| try e.setInstanceMask(gpa, m.instance, m.components, m.opacity, diag),
         .named_mask => |m| try e.setMask(gpa, m.name, m.components, diag),
+        .remove => |key| try e.remove(gpa, key, diag),
         .replace => |r| {
             r.check(diag) catch |err| return err;
             var copy = try r.clone(gpa);
@@ -179,6 +241,7 @@ fn applyOp(e: *Edit, gpa: Allocator, op: Op, diag: ?*Diagnostic) Edit.Error!void
 fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
     switch (op) {
         .set => |t| return .{ .set = try gpa.dupe(u8, t) },
+        .remove => |t| return .{ .remove = try gpa.dupe(u8, t) },
         .mask => |m| {
             const instance = try gpa.dupe(u8, m.instance);
             errdefer gpa.free(instance);
@@ -195,7 +258,7 @@ fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
 
 fn freeOp(gpa: Allocator, op: *Op) void {
     switch (op.*) {
-        .set => |t| gpa.free(t),
+        .set, .remove => |t| gpa.free(t),
         .mask => |m| {
             gpa.free(m.instance);
             Edit.freeComponents(gpa, m.components);
@@ -210,7 +273,8 @@ fn freeOp(gpa: Allocator, op: *Op) void {
 
 // --- Writing --------------------------------------------------------------------------------
 
-/// The variant's fields, `.edit`, `.base` (when not empty) and `.history`, each starting a line
+/// The variant's fields, `.edit`, `.base` (when not empty), `.history` and `.undone` (when not
+/// 0), each starting a line
 /// at `level`, in canonical form.
 pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!void {
     try indent(w, level);
@@ -233,6 +297,7 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
         try w.writeAll("\", ");
         switch (e.op) {
             .set => |t| try w.print(".set = \"{s}\"", .{t}),
+            .remove => |t| try w.print(".remove = \"{s}\"", .{t}),
             .mask => |m| {
                 try w.print(".mask = .{{ .instance = \"{s}\", .opacity = ", .{m.instance});
                 try writeFloat(w, m.opacity);
@@ -254,6 +319,10 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
     }
     try indent(w, level);
     try w.writeAll("},\n");
+    if (v.undone != 0) {
+        try indent(w, level);
+        try w.print(".undone = {d},\n", .{v.undone});
+    }
 }
 
 pub fn indent(w: *Writer, level: usize) Writer.Error!void {
@@ -371,15 +440,8 @@ fn writeFloats(w: *Writer, vs: []const f32) Writer.Error!void {
     try w.writeAll(" }");
 }
 
-/// The shortest decimal that reads back as the same `f32` (-0 as 0); in exponent form when the
-/// plain one would be long (tiny or huge values), so every number stays readable by
-/// `pipe.param.parseNumber`.
 fn writeFloat(w: *Writer, v: f32) Writer.Error!void {
-    var buf: [64]u8 = undefined;
-    const x = v + 0.0;
-    const plain = std.fmt.bufPrint(&buf, "{d}", .{x}) catch unreachable;
-    if (plain.len <= 24) return w.writeAll(plain);
-    try w.print("{e}", .{x});
+    return pipe.param.writeFloat(w, v);
 }
 
 /// `at` as `YYYY-MM-DDTHH:MM:SSZ`.
@@ -438,7 +500,7 @@ fn daysFromCivil(year: u32, month: u32, day: u32) i64 {
 
 // --- Reading --------------------------------------------------------------------------------
 
-/// Reads a variant from the fields of `o` (`.edit`, and `.base` and `.history` when there), the
+/// Reads a variant from the fields of `o` (`.edit`, and `.base`, `.history`, `.undone` when there), the
 /// object at `at`. The result owns its memory and is checked as a whole: every value in range,
 /// every reference resolved, and the history replays from the base (that it gives the edit is
 /// not required: `recorded` tells).
@@ -466,6 +528,11 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
             };
             v.history.appendAssumeCapacity(entry);
         }
+    }
+    if (o.get("undone")) |n| {
+        const undone = try r.integer(n);
+        if (undone > v.history.items.len) return r.fail(n.offset, "more changes undone than in the history", error.InvalidEdit);
+        v.undone = undone;
     }
     return v;
 }
@@ -698,11 +765,12 @@ pub const Reader = struct {
     }
 
     pub fn entry(r: *const Reader, node: zon.Node) Error!Entry {
-        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "replace" });
+        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "remove", "replace" });
         const at_node = try r.need(o, node, "at");
         const at = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
-        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .replace", error.Schema);
+        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace", error.Schema);
         if (o.get("set")) |n| return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, try r.string(n)) } };
+        if (o.get("remove")) |n| return .{ .at = at, .op = .{ .remove = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("mask")) |n| {
             const mo = try r.object(n, &.{ "instance", "opacity", "components" });
             const opacity = if (mo.get("opacity")) |x| try r.float(x) else 1;

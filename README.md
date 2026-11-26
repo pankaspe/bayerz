@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.5.3" src="https://img.shields.io/badge/version-0.5.3-8250df?style=flat-square">
+  <img alt="Current version 0.5.4" src="https://img.shields.io/badge/version-0.5.4-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -24,7 +24,7 @@
 > no window yet, and the only adjustment so far is exposure. Below, ✅ means it works today and 🔜
 > means it is planned.
 >
-> Current version: **`0.5.3`**.
+> Current version: **`0.5.4`**.
 
 ## Why Bayerz
 
@@ -80,7 +80,7 @@ libraries, nothing to audit elsewhere) and each tested on its own.
   in Zig, for both.
 - ✅ **Encoders.** Own JPEG, TIFF (8 and 16-bit) and PNG writers.
 - ✅ **Edits.** The original is only ever read. Each photo gets one plain-text sidecar with every
-  change and its time, and named variants.
+  change and its time, undo and redo, and named variants.
 - 🔜 **Modules** (`0.8.0`): highlight reconstruction, colour calibration, colour equalizer, local
   contrast, denoise, sharpening, crop, parametric and drawn masks.
 - ✅ **Checks stay on.** Release builds keep safety checks in every RAW parser (7 % on a 20 MP
@@ -102,27 +102,29 @@ photo.jpg: jpeg, 5184 × 3888, 8-bit, 1796931 bytes (gpu: AMD Radeon RX 6650 XT 
 $ bayerz render _8310007.ORF -o photo.jpg --backend cpu   # gpu | cpu | auto (the default)
 $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
 $ bayerz render _8310007.ORF -o photo.jpg --set exposure:sky.ev=-0.5   # over _8310007.ORF.bz, if present
+$ bayerz edit _8310007.ORF set exposure.ev=0.7   # saved in _8310007.ORF.bz; undo, redo, remove
+$ bayerz get _8310007.ORF                        # exposure.ev = 0.7
 ```
 
 `render` develops on the GPU when there is a suitable one (Vulkan) and on the CPU otherwise, or when
 the GPU fails; the two pictures are the same to within a step of 8 bits, not the same bytes. The
 sidecar next to the file is used when present (`--edit SIDECAR`, `--no-sidecar`). No lens correction yet; a file
-with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `edit`, `analyze`,
-`compare`, `preview` and an MCP server (`0.6.0`).
+with no known colour matrix is refused (exit code 4) with the reason. 🔜 Coming: `analyze`, `compare`,
+`preview`, batch export and an MCP server (`0.6.0`).
 
-## What's new in 0.5.3
+## What's new in 0.5.4
 
-**Variants.** One photo, several edits: `bayerz variant IMG.ORF create punchy` copies the current
-edit (with its history) into a new named variant in the sidecar; `switch` and `delete` do what
-they say, and `render --variant natural` develops any of them. The sidecar (0.5.2) is plain text
-next to the photo, with every change and its time. Earlier versions: [changelog](CHANGELOG.md).
+**Editing from the command line.** `bayerz edit IMG.ORF set exposure.ev=0.7` changes the edit in
+the sidecar, one history entry per change, with `undo`, `redo` and `remove`. `get` prints every
+value as lines `edit set` takes back; `modules --schema` lists every parameter with its range.
+Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.5.3 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.5.4 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

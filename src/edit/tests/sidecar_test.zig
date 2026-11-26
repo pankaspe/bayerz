@@ -29,7 +29,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 2,
+    \\    .schema = 3,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -130,7 +130,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 2,
+        \\    .schema = 3,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -181,7 +181,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 3, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 4, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -207,8 +207,8 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 50, 60, 70 } } } } } } } }", .err = error.Schema, .reason = "wrong count of numbers" },
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .named = \"b\" } } } } } }", .err = error.InvalidEdit, .reason = "malformed mask" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-02-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }", .err = error.Schema, .reason = "time not YYYY-MM-DDTHH:MM:SSZ from 1970" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .replace" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .replace" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=99\" } } }", .err = error.InvalidEdit, .reason = "out of range" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev\" } } }", .err = error.InvalidEdit, .reason = "a change that is not KEY=VALUE" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .mask = .{ .instance = \"exposure\", .components = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
@@ -503,6 +503,115 @@ test "allocation failures while changing" {
     try testing.checkAllAllocationFailures(gpa, applyAll, .{});
 }
 
+fn evOf(v: *const Variant, name: []const u8) ?f32 {
+    const i = v.edit.find(.exposure, name) orelse return null;
+    return i.params.exposure.ev;
+}
+
+test "undo and redo walk the history; a new change drops what was undone" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    try testing.expectError(error.NothingToUndo, v.undo(gpa, 1, t0));
+    try testing.expectError(error.NothingToRedo, v.redo(gpa, 1));
+    try v.apply(gpa, .{ .set = "exposure.ev=1" }, t0, null);
+    try v.apply(gpa, .{ .set = "exposure.ev=2" }, t0 + 1, null);
+    try v.apply(gpa, .{ .set = "exposure:sky.ev=-1" }, t0 + 2, null);
+    try v.apply(gpa, .{ .remove = "exposure:sky" }, t0 + 3, null);
+    try testing.expectEqual(null, evOf(v, "sky"));
+
+    try v.undo(gpa, 1, t0 + 4);
+    try testing.expectEqual(@as(?f32, -1), evOf(v, "sky"));
+    try v.undo(gpa, 2, t0 + 4);
+    try testing.expectEqual(@as(?f32, 1), evOf(v, ""));
+    try testing.expectEqual(null, evOf(v, "sky"));
+    try testing.expectEqual(3, v.undone);
+    try testing.expectEqual(1, try v.undoable(gpa));
+    try testing.expectEqual(3, try v.redoable(gpa));
+    try testing.expectError(error.NothingToUndo, v.undo(gpa, 2, t0));
+    try testing.expectError(error.NothingToRedo, v.redo(gpa, 4));
+    try testing.expectEqual(3, v.undone); // refused: nothing changed
+    try testing.expect(try v.recorded(gpa));
+
+    // What is undone is kept in the file, and reads back.
+    {
+        const text = try written(gpa, &s);
+        defer gpa.free(text);
+        try testing.expect(std.mem.indexOf(u8, text, "            .undone = 3,\n") != null);
+        try testing.expect(std.mem.indexOf(u8, text, ".remove = \"exposure:sky\"") != null);
+        var back = try Sidecar.parse(gpa, text, null);
+        defer back.deinit(gpa);
+        try testing.expectEqual(3, back.active().undone);
+        try back.active().redo(gpa, 3);
+        try testing.expectEqual(null, evOf(back.active(), "sky"));
+        try testing.expectEqual(@as(?f32, 2), evOf(back.active(), ""));
+    }
+
+    try v.redo(gpa, 1);
+    try testing.expectEqual(@as(?f32, 2), evOf(v, ""));
+    try v.apply(gpa, .{ .set = "exposure.ev=0.5" }, t0 + 5, null);
+    try testing.expectEqual(0, v.undone);
+    try testing.expectEqual(3, v.history.items.len);
+    try testing.expectError(error.NothingToRedo, v.redo(gpa, 1));
+    try v.undo(gpa, 3, t0 + 6);
+    try testing.expectEqual(0, v.edit.instances.items.len);
+}
+
+test "undo after a change made elsewhere takes that change back first" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    try v.apply(gpa, .{ .set = "exposure.ev=1" }, t0, null);
+    try v.undo(gpa, 1, t0 + 1);
+    try v.edit.set(gpa, "exposure.ev", "3", null); // by hand
+    try testing.expectEqual(1, try v.undoable(gpa));
+    try testing.expectEqual(0, try v.redoable(gpa)); // the hand change dropped it
+    try v.undo(gpa, 1, t0 + 2);
+    try testing.expectEqual(0, v.edit.instances.items.len);
+    // Recorded as a replace (the change undone before it is dropped), which redo brings back.
+    try testing.expectEqual(1, v.history.items.len);
+    try testing.expect(v.history.items[0].op == .replace);
+    try v.redo(gpa, 1);
+    try testing.expectEqual(@as(?f32, 3), evOf(v, ""));
+}
+
+test "undone and remove entries that cannot be" {
+    const cases = [_]struct { text: []const u8, err: anyerror, reason: []const u8 }{
+        .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .undone = 1 } } }", .err = error.InvalidEdit, .reason = "more changes undone than in the history" },
+        .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .undone = -1 } } }", .err = error.Schema, .reason = "expected a whole number" },
+        .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .remove = \"exposure\" } } } } }", .err = error.InvalidEdit, .reason = "the edit has no such instance" },
+        .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .remove = \"exposure.ev\" } } } } }", .err = error.InvalidEdit, .reason = "key names a parameter, not an instance" },
+    };
+    for (cases) |c| {
+        var d: Diagnostic = .{ .reason = "" };
+        try testing.expectError(c.err, Sidecar.parse(gpa, c.text, &d));
+        try testing.expectEqualStrings(c.reason, d.reason);
+    }
+    // An undone entry is still a change the history must replay.
+    const ok = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } }, .undone = 1 } } }";
+    var s = try Sidecar.parse(gpa, ok, null);
+    defer s.deinit(gpa);
+    try testing.expect(try s.active().recorded(gpa));
+    try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=11\" } }, .undone = 1 } } }", null));
+}
+
+fn undoAll(a: std.mem.Allocator) !void {
+    var s = try Sidecar.init(a);
+    defer s.deinit(a);
+    try sample(a, &s);
+    try s.active().apply(a, .{ .remove = "exposure:sky" }, t0, null);
+    try s.active().undo(a, 2, t0);
+    try s.active().redo(a, 1);
+    try s.active().edit.set(a, "exposure.ev", "2", null); // by hand: undo records it first
+    try s.active().undo(a, 1, t0);
+    const text = try written(a, &s);
+    a.free(text);
+}
+
+test "allocation failures while undoing" {
+    try testing.checkAllAllocationFailures(gpa, undoAll, .{});
+}
+
 fn fuzzOne(a: std.mem.Allocator, bytes: []const u8) !void {
     var s = try Sidecar.parse(a, bytes, null);
     defer s.deinit(a);
@@ -521,6 +630,7 @@ test "fuzz sidecars" {
         sample_text,
         ".{ .schema = 2, .current = \"b\", .variants = .{ .{ .name = \"a\", .edit = .{} }, .{ .name = \"b\", .edit = .{ .instances = .{ .{ .module = .exposure } } } } } }",
         ".{ .schema = 1, .edit = .{} }",
+        ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure:b.ev=1\" }, .{ .at = \"2026-01-30T00:00:01Z\", .remove = \"exposure:b\" } }, .undone = 1 } } }",
         ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } }, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }",
     });
 }

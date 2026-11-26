@@ -25,8 +25,8 @@ pub const Named = struct {
 };
 
 /// The version of the format this code writes; it reads this one and older.
-/// 1: one edit and its history. 2: named variants.
-pub const schema = 2;
+/// 1: one edit and its history. 2: named variants. 3: undo (`.undone`), `.remove` entries.
+pub const schema = 3;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;
@@ -159,7 +159,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Sideca
     if (items.len == 0) return r.fail(root.offset, "no variants", error.Schema);
     try s.variants.ensureTotalCapacity(gpa, items.len);
     for (items) |item| {
-        const o = try r.object(item, &.{ "name", "edit", "base", "history" });
+        const o = try r.object(item, &.{ "name", "edit", "base", "history", "undone" });
         const name_node = try r.need(o, item, "name");
         const name_text = try r.string(name_node);
         if (!pipe.validName(name_text)) return r.fail(name_node.offset, "variant name not of 1 to 32 a-z 0-9 _ -, from a letter", error.InvalidEdit);

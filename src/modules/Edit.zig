@@ -54,6 +54,8 @@ pub const Error = error{
     InvalidMask,
     /// An instance or a named mask whose name is taken, or out of order.
     InvalidEdit,
+    /// An instance the edit does not have.
+    NoSuchInstance,
 } || pipe.param.Error;
 
 /// The parts of a key.
@@ -149,6 +151,50 @@ pub fn set(e: *Edit, gpa: Allocator, key: []const u8, value: []const u8, diag: ?
     }
     const i = try e.instanceFor(gpa, k, diag);
     i.params = params;
+}
+
+/// `key=value` as `set` would store it: the value in its canonical spelling (`+0.50` is `0.5`),
+/// so a history reads the same whoever typed it. Checks both; the caller owns the result.
+pub fn normalize(gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Diagnostic) Error![]u8 {
+    const k = try parseKey(key, diag);
+    if (k.field.len == 0) return fail(diag, "key names no parameter", error.InvalidKey);
+    var params = modules.defaults(k.module);
+    var w: std.Io.Writer.Allocating = .init(gpa);
+    defer w.deinit();
+    switch (params) {
+        inline else => |*p| {
+            const P = @TypeOf(p.*);
+            try pipe.param.set(P, p, k.field, value, diag);
+            w.writer.print("{s}=", .{key}) catch return error.OutOfMemory;
+            pipe.param.write(P, p.*, k.field, &w.writer) catch |err| switch (err) {
+                error.WriteFailed => return error.OutOfMemory,
+                error.UnknownParameter => unreachable, // `set` took it
+            };
+        },
+    }
+    return w.toOwnedSlice() catch error.OutOfMemory;
+}
+
+/// Removes instance `key` (`module[:instance]`): a repeatable module's instance goes, a module
+/// that runs once goes back to its defaults. Nothing changes on error.
+pub fn remove(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Error!void {
+    const k = try parseKey(key, diag);
+    if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
+    for (e.instances.items, 0..) |i, n| {
+        if (i.id() == k.module and std.mem.eql(u8, i.name, k.instance)) {
+            const gone = e.instances.orderedRemove(n);
+            gpa.free(gone.name);
+            freeComponents(gpa, gone.mask);
+            return;
+        }
+    }
+    return fail(diag, "the edit has no such instance", error.NoSuchInstance);
+}
+
+/// Writes the key of instance `i`: `module` or `module:name`.
+pub fn writeKey(i: Instance, w: *std.Io.Writer) std.Io.Writer.Error!void {
+    try w.writeAll(@tagName(i.id()));
+    if (i.name.len != 0) try w.print(":{s}", .{i.name});
 }
 
 /// Gives instance `key` (`module[:instance]`) a mask and an opacity, adding the instance when

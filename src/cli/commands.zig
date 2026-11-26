@@ -24,6 +24,9 @@ pub const list = [_]Command{
     @import("commands/dump.zig").command,
     @import("commands/render.zig").command,
     @import("commands/variant.zig").command,
+    @import("commands/edit.zig").command,
+    @import("commands/get.zig").command,
+    @import("commands/modules.zig").command,
     @import("commands/help.zig").command,
     @import("commands/version.zig").command,
 };

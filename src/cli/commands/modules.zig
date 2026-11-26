@@ -1,0 +1,198 @@
+//! `bayerz modules`: the processing modules in pipeline order, and with `--schema` their
+//! parameters; all of it read from the modules' own declarations.
+
+const std = @import("std");
+const pipe = @import("bz_pipe");
+const modules = @import("bz_modules");
+const cli = @import("../root.zig");
+const sidecars = @import("../sidecar.zig");
+const Field = pipe.param.Field;
+
+/// The `modules` command.
+pub const command: cli.commands.Command = .{
+    .name = "modules",
+    .summary = "list the processing modules and their parameters",
+    .usage = "[--schema]",
+    .description = "Lists the modules in the order the pipeline runs them: name, section, whether " ++
+        "an edit may have several instances of it (repeatable) and whether it takes a mask. " ++
+        "--schema adds each parameter: its type, range or choices, unit and default, the keys " ++
+        "bayerz edit set takes (module.field). With --json the schema is always complete.",
+    .run = run,
+};
+
+fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
+    var schema = false;
+    for (ctx.args) |arg| {
+        if (std.mem.eql(u8, arg, "--schema")) {
+            schema = true;
+        } else return ctx.fail(.usage, "modules: unexpected '{f}'", .{cli.text(arg)});
+    }
+    if (ctx.json) return json(ctx);
+
+    var width: usize = 0;
+    for (modules.infos) |m| width = @max(width, m.name.len);
+    for (modules.infos) |m| {
+        try ctx.out.writeAll(m.name);
+        try ctx.out.splatByteAll(' ', width - m.name.len + 2);
+        try ctx.out.print("{s:<14} {s:<10} {s:<8} {s}\n", .{
+            @tagName(m.section),
+            if (m.repeatable) "repeatable" else "once",
+            if (m.masks) "masks" else "no masks",
+            m.doc,
+        });
+        if (!schema) continue;
+        for (m.fields) |fd| {
+            try ctx.out.print("    {s}.{s}: ", .{ m.name, fd.name });
+            switch (fd.kind) {
+                .float => |f| {
+                    try ctx.out.writeAll("number ");
+                    try pipe.param.writeFloat(ctx.out, f.min);
+                    try ctx.out.writeAll(" to ");
+                    try pipe.param.writeFloat(ctx.out, f.max);
+                    if (fd.unit != .none) try ctx.out.print(" {t}", .{fd.unit});
+                    try ctx.out.writeAll(", default ");
+                    try pipe.param.writeFloat(ctx.out, f.default);
+                },
+                .boolean => |b| try ctx.out.print("true or false, default {}", .{b.default}),
+                .choice => |c| {
+                    for (c.names, 0..) |n, i| try ctx.out.print("{s}{s}", .{ if (i == 0) "" else " | ", n });
+                    try ctx.out.print(", default {s}", .{c.names[c.default]});
+                },
+            }
+            try ctx.out.print(". {s}\n", .{fd.doc});
+        }
+    }
+    return .ok;
+}
+
+fn json(ctx: *const cli.Context) cli.Error!cli.ExitCode {
+    var jw: std.json.Stringify = .{ .writer = ctx.out };
+    try jw.beginObject();
+    try jw.objectField("modules");
+    try jw.beginArray();
+    for (modules.infos, 0..) |m, order| {
+        try jw.beginObject();
+        try jw.objectField("name");
+        try jw.write(m.name);
+        try jw.objectField("order");
+        try jw.write(order);
+        try jw.objectField("section");
+        try jw.write(@tagName(m.section));
+        try jw.objectField("doc");
+        try jw.write(m.doc);
+        try jw.objectField("repeatable");
+        try jw.write(m.repeatable);
+        try jw.objectField("masks");
+        try jw.write(m.masks);
+        try jw.objectField("params");
+        try jw.beginArray();
+        for (m.fields) |fd| try param(&jw, fd);
+        try jw.endArray();
+        try jw.endObject();
+    }
+    try jw.endArray();
+    try jw.endObject();
+    try ctx.out.writeByte('\n');
+    return .ok;
+}
+
+fn param(jw: *std.json.Stringify, fd: Field) std.Io.Writer.Error!void {
+    try jw.beginObject();
+    try jw.objectField("name");
+    try jw.write(fd.name);
+    try jw.objectField("doc");
+    try jw.write(fd.doc);
+    try jw.objectField("unit");
+    try jw.write(@tagName(fd.unit));
+    switch (fd.kind) {
+        .float => |f| {
+            try jw.objectField("type");
+            try jw.write("number");
+            try jw.objectField("min");
+            try sidecars.jsonFloat(jw, f.min);
+            try jw.objectField("max");
+            try sidecars.jsonFloat(jw, f.max);
+            try jw.objectField("default");
+            try sidecars.jsonFloat(jw, f.default);
+        },
+        .boolean => |b| {
+            try jw.objectField("type");
+            try jw.write("boolean");
+            try jw.objectField("default");
+            try jw.write(b.default);
+        },
+        .choice => |c| {
+            try jw.objectField("type");
+            try jw.write("choice");
+            try jw.objectField("choices");
+            try jw.write(c.names);
+            try jw.objectField("default");
+            try jw.write(c.names[c.default]);
+        },
+    }
+    try jw.endObject();
+}
+
+// --- Tests ----------------------------------------------------------------------------------
+
+const testing = std.testing;
+const cli_testing = @import("../testing.zig");
+const runCli = cli_testing.runCli;
+
+test "modules: the list, the schema, and the JSON of it" {
+    {
+        var r = try runCli(&.{"modules"});
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try testing.expectEqualStrings(
+            "demosaic  base           once       no masks Turns the sensor's colour mosaic into full colour pixels\n" ++
+                "exposure  base           repeatable masks    Brightens or darkens the light before tone mapping, in stops\n" ++
+                "agx       base           once       no masks Forms the picture from the scene's light and fits it to the display\n",
+            r.out.written(),
+        );
+    }
+    {
+        var r = try runCli(&.{ "modules", "--schema" });
+        defer r.deinit();
+        try cli_testing.expectContains(r.out.written(), "\n    exposure.ev: number -10 to 10 ev, default 0. Exposure change: +1 doubles the light\nagx ");
+    }
+    {
+        var r = try runCli(&.{ "--json", "modules" });
+        defer r.deinit();
+        const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, r.out.written(), .{});
+        defer parsed.deinit();
+        const list = parsed.value.object.get("modules").?.array.items;
+        try testing.expectEqual(modules.infos.len, list.len);
+        const exposure = list[1].object;
+        try testing.expectEqualStrings("exposure", exposure.get("name").?.string);
+        try testing.expectEqual(1, exposure.get("order").?.integer);
+        try testing.expect(exposure.get("repeatable").?.bool and exposure.get("masks").?.bool);
+        const ev = exposure.get("params").?.array.items[0].object;
+        try testing.expectEqualStrings("number", ev.get("type").?.string);
+        try testing.expectEqualStrings("ev", ev.get("unit").?.string);
+        try testing.expectEqual(-10, ev.get("min").?.integer);
+        try testing.expectEqual(0, ev.get("default").?.integer);
+    }
+    var bad = try runCli(&.{ "modules", "--scheme" });
+    defer bad.deinit();
+    try testing.expectEqual(.usage, bad.code);
+}
+
+test "modules: the schema of every kind of parameter" {
+    const Sample = struct {
+        on: bool = true,
+        mode: enum { soft, hard } = .hard,
+        pub const meta = .{ .on = .{ .doc = "Whether" }, .mode = .{ .doc = "Which" } };
+    };
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    var jw: std.json.Stringify = .{ .writer = &out.writer };
+    try jw.beginArray();
+    for (comptime pipe.param.fields(Sample)) |fd| try param(&jw, fd);
+    try jw.endArray();
+    try testing.expectEqualStrings(
+        "[{\"name\":\"on\",\"doc\":\"Whether\",\"unit\":\"none\",\"type\":\"boolean\",\"default\":true}," ++
+            "{\"name\":\"mode\",\"doc\":\"Which\",\"unit\":\"none\",\"type\":\"choice\",\"choices\":[\"soft\",\"hard\"],\"default\":\"hard\"}]",
+        out.written(),
+    );
+}

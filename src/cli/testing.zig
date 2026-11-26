@@ -19,9 +19,18 @@ pub const Run = struct {
 };
 
 pub fn runCli(args: []const []const u8) !Run {
+    return runWith(.{ .decoder = .in_process }, args);
+}
+
+/// As `runCli`, with the output taken for a terminal.
+pub fn runCliOnTerminal(args: []const []const u8) !Run {
+    return runWith(.{ .decoder = .in_process, .terminal = true }, args);
+}
+
+fn runWith(setup: cli.Setup, args: []const []const u8) !Run {
     var r: Run = .{ .code = .ok, .out = .init(testing.allocator), .err = .init(testing.allocator) };
     errdefer r.deinit();
-    r.code = try cli.run(testing.allocator, testing.io, .in_process, args, &r.out.writer, &r.err.writer);
+    r.code = try cli.run(testing.allocator, testing.io, setup, args, &r.out.writer, &r.err.writer);
     return r;
 }
 

@@ -6,6 +6,46 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-11-26
+
+Editing from the command line: set, remove, undo, redo, and read every value back.
+
+### Added
+- `bayerz edit FILE [--variant NAME] set KEY=VALUE...`: each change one entry of the variant's
+  history, all of one run saved together or none (a bad one refuses the run). `KEY = VALUE` as
+  three words is taken too, so a line of `get` can be pasted back. Values are stored in one
+  spelling (`+0.50` is recorded as `0.5`). `edit FILE remove MODULE[:INSTANCE]...`: takes an
+  instance out (a module that runs once goes back to its defaults).
+- `edit FILE undo [N]` and `redo [N]`: undo moves back along the history without losing it
+  (redo brings the changes back; a new change drops what is left to redo). A change made to the
+  sidecar by hand is recorded first and is the first one undone. The report says how many
+  changes are left to undo and to redo; asking for more than there is changes nothing (exit 1).
+- `bayerz get FILE [KEY...] [--variant NAME]`: every parameter of the edit, defaults included,
+  one `key = value` line each in pipeline order (modules that run once always, each instance of
+  a repeatable one); KEY narrows to a parameter or an instance, in the order given. Aligned in
+  columns, a blank line between instances, only when stdout is a terminal. `#` lines tell an
+  instance's mask and opacity. `--json`: instances with typed values.
+- `bayerz modules [--schema]`: the modules in pipeline order with section, repeatable, masks;
+  `--schema` adds each parameter's type, range or choices, unit, default and doc. `--json` is
+  always the full schema, generated from the module declarations (the base for the MCP server
+  and the GUI's panels).
+- Sidecar schema 3: `.undone = N` per variant (written only when not 0) and `.remove` history
+  entries. Schemas 1 and 2 still read; files are written back as 3.
+- `bz_pipe.param.write`/`writeFloat` (values spelled as they are read), `Edit.normalize`,
+  `Edit.remove`, `Edit.writeKey`; `Variant.undo`/`redo`/`undoable`/`redoable`/`inEffect`.
+- Tests: edit then render gives the same file as `render --set`, and undone gives the plain one;
+  `get` output fed back to `edit set` gives the same edit; out of memory at every allocation of
+  `edit` and `get` (reported, the sidecar left whole); a fuzz target for `KEY=VALUE` (what is
+  accepted is spelled one way, which is accepted again by both `normalize` and `set`).
+
+### Changed
+- `cli.run` takes a `Setup` (`decoder`, `terminal`) instead of the decoder alone.
+- `variant list` counts the changes in effect and says how many are undone (`"undone"` in JSON).
+
+### Fixed
+- The count of `replace` entries when folding the history was the sum of two 1-bit values: a
+  hand edit followed by a `replace` change would have overflowed it (no caller did that yet).
+
 ## [0.5.3] - 2026-11-24
 
 Variants: several named edits of one picture in its sidecar.

@@ -95,6 +95,13 @@ what to do if it shows again.
 
 ## Solved
 
+### History folding counted `replace` entries in a 1-bit sum (seen and fixed 0.5.4)
+- **Cause:** `Variant.apply` started the count of `replace` entries as
+  `@intFromBool(a) + @intFromBool(b)`: two `u1`, whose sum overflows when both are true (a
+  change made by hand, then a `replace` change). No caller applied a `replace` yet, so it never
+  ran; seen while reworking `apply` for undo.
+- **Fix:** the sum is taken in `usize`. Zig: a sum of `@intFromBool`s needs a cast first.
+
 ### JPEG fuzz target leaked 64 bytes with more than one thread (seen 0.3.6, explained 0.4.0)
 - **Cause (from the standard library's source, not reproduced):** in `std/Io/Threaded.zig`,
   `Group.Task.start` signals that the group has finished (`fetchSub`, futex wake) and only then

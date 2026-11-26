@@ -106,11 +106,20 @@ pub const Decoder = union(enum) {
     helper: []const u8,
 };
 
+/// Where the CLI runs.
+pub const Setup = struct {
+    decoder: Decoder,
+    /// `out` is a terminal: output for people may be laid out for the eye (aligned columns).
+    terminal: bool = false,
+};
+
 /// What a command receives.
 pub const Context = struct {
     gpa: Allocator,
     io: std.Io,
     decoder: Decoder,
+    /// `out` is a terminal (see `Setup`).
+    terminal: bool = false,
     /// Normal output (stdout).
     out: *Writer,
     /// Human diagnostics (stderr); unused with `--json`.
@@ -171,9 +180,9 @@ fn toValidUtf8(bytes: []const u8, out: []u8) []const u8 {
 
 /// Runs the CLI with `args` (without the program name). Normal output goes to `out`,
 /// human diagnostics to `err`. Returns the exit code; only write failures are errors.
-pub fn run(gpa: Allocator, io: std.Io, decoder: Decoder, args: []const []const u8, out: *Writer, err: *Writer) Writer.Error!ExitCode {
+pub fn run(gpa: Allocator, io: std.Io, setup: Setup, args: []const []const u8, out: *Writer, err: *Writer) Writer.Error!ExitCode {
     var flags: Flags = .{};
-    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = decoder, .out = out, .err = err, .json = false, .args = &.{} };
+    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .out = out, .err = err, .json = false, .args = &.{} };
     const rest = gpa.alloc([]const u8, args.len) catch return ctx.fail(.failure, "out of memory", .{});
     defer gpa.free(rest);
     ctx.args = parse(args, &flags, rest);
@@ -248,7 +257,7 @@ const Run = struct {
 fn runForTest(r: *Run, args: []const []const u8) !void {
     var out: Writer = .fixed(&r.out_buf);
     var err: Writer = .fixed(&r.err_buf);
-    r.code = try run(testing.allocator, testing.io, .in_process, args, &out, &err);
+    r.code = try run(testing.allocator, testing.io, .{ .decoder = .in_process }, args, &out, &err);
     r.out = out.buffered();
     r.err = err.buffered();
 }
@@ -406,7 +415,7 @@ test "out of memory is reported, not crashed on" {
     var err_buf: [256]u8 = undefined;
     var out: Writer = .fixed(&out_buf);
     var err: Writer = .fixed(&err_buf);
-    try testing.expectEqual(ExitCode.failure, try run(failing.allocator(), testing.io, .in_process, &.{"version"}, &out, &err));
+    try testing.expectEqual(ExitCode.failure, try run(failing.allocator(), testing.io, .{ .decoder = .in_process }, &.{"version"}, &out, &err));
     try testing.expectEqualStrings("bayerz: out of memory\n", err.buffered());
 }
 
