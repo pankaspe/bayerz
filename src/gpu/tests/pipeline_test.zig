@@ -219,6 +219,8 @@ test "masks: every channel, named masks, every refinement, at full size and in v
     defer pipeline.deinit();
     var image = try photoSensor(testing.allocator, 203, 101, "RGGB", .normal);
     defer image.deinit(testing.allocator);
+    // The masks read the picture with it.
+    image.color.baseline_exposure = 0.3;
     const m = kernels.mask;
     // Soft edges everywhere: a pixel a hair from a hard edge may fall either side on two devices.
     const bright: m.Part = .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 40, 55, 100, 100 } } } };

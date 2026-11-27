@@ -6,8 +6,10 @@ with where it comes from and under what terms.
 ## Camera colour matrices — `src/raw/cameras.zon`
 
 - **What:** per camera model, the colour matrices (XYZ → camera) for the calibration
-  illuminants, the DNG `ColorMatrix1` and `ColorMatrix2` values. Nothing else: no forward
-  matrices or other parts of the converter's profiles, and no per-unit camera calibration.
+  illuminants, the DNG `ColorMatrix1` and `ColorMatrix2` values, and the default exposure
+  (`BaselineExposure`). Nothing else: no forward matrices or other parts of the converter's
+  profiles, and no per-unit camera calibration. The clipping level (`white`) is measured by
+  us on the author's files.
 - **From:** DNG files written by **Adobe DNG Converter** from RAW files taken by the author.
   The `source` field of each entry names the converter's version (today:
   `Adobe DNG Converter 19.0 (Windows)`, run under Wine). The values are extracted by

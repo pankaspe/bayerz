@@ -6,6 +6,28 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-11-27
+
+The default exposure.
+
+### Added
+- Camera database: the default exposure per model (`baseline_exposure`, Adobe's
+  BaselineExposure; `camera-entry` prints it). OM-1: +0.37 EV.
+
+### Changed
+- Pictures start at their default exposure: a DNG's own BaselineExposure (already read, unused
+  until now), otherwise the camera database's. It adds to the edit's exposure, folded
+  into the input colour matrix (no cost); named masks read the picture with it, as it is
+  shown unedited. OM-1 pictures come out 0.37 stops brighter: `--ev -0.37` gives 0.7.1's
+  picture.
+- On the reference OM-1 file against the camera's JPEG: ΔE 2000 mean 3.95 → 3.63, 95th
+  percentile 17.13 → 13.48, L* −3.47 → −1.41. CPU and GPU agree to the bit.
+- The golden renders do not change: their DNG states no default exposure.
+
+### Checked
+- No kernel changed. The long gates stay with 0.8.0 (bench, corpus, fuzz 1M, laptop,
+  Windows), as recorded at 0.7.1.
+
 ## [0.7.1] - 2026-11-27
 
 Highlight reconstruction: the first module of Phase 7.

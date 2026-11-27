@@ -49,6 +49,8 @@ test "an OM-1 ORF: levels, areas, pattern and white balance from the file" {
     try testing.expectEqualSlices(f32, &.{ 255, 254, 254, 255 }, image.black.levels);
     // 12 bits, but the OM-1 clips from 4080 (the camera database).
     try testing.expectEqual(@as(f32, 4080), image.white[0]);
+    // An ORF states no default exposure: the model's.
+    try testing.expectEqual(0.37, image.color.baseline_exposure);
     try testing.expectEqual(core.Rect.sized(w, h), image.active_area);
     try testing.expectEqual(core.Rect{ .x = 2, .y = 2, .width = w - 4, .height = h - 4 }, image.crop);
     const n = image.color.as_shot_neutral.?;
@@ -223,6 +225,25 @@ test "DNG: levels, areas and colour from the file" {
     try testing.expectEqual([3]f64{ 0.4, 1, 0.6 }, c.as_shot_neutral.?);
     try testing.expectEqual(null, c.as_shot_white_xy);
     try testing.expectEqual(-0.25, c.baseline_exposure);
+}
+
+test "DNG: the file's default exposure, even for a camera the database knows" {
+    const gpa = testing.allocator;
+    const camera = [_]raw_testing.TiffBuilder.Field{
+        .{ .tag = T.make, .value = .{ .ascii = om1.make ++ "\x00" } },
+        .{ .tag = T.model, .value = .{ .ascii = om1.model ++ "\x00" } },
+        .{ .tag = T.color_matrix1, .value = .{ .srationals = &cm1 } },
+    };
+    for ([_]struct { stated: bool, want: f64 }{ .{ .stated = false, .want = 0 }, .{ .stated = true, .want = 1.5 } }) |case| {
+        const file = try colourDng(gpa, if (case.stated) &(camera ++ [_]raw_testing.TiffBuilder.Field{
+            .{ .tag = T.baseline_exposure, .value = .{ .srationals = &.{.{ 3, 2 }} } },
+        }) else &camera);
+        defer gpa.free(file);
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        // A DNG without the tag means 0, by the specification.
+        try testing.expectEqual(case.want, image.color.baseline_exposure);
+    }
 }
 
 test "DNG: implausible colour values are dropped" {

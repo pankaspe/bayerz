@@ -1,5 +1,5 @@
-//! Per-model camera data, for what a model's files do not state: colour calibrations, and where
-//! the sensor really clips.
+//! Per-model camera data, for what a model's files do not state: colour calibrations, where
+//! the sensor really clips, and the default exposure.
 //! Embedded at compile time from `cameras.zon` and checked there: a bad entry does not build.
 
 const std = @import("std");
@@ -18,6 +18,9 @@ pub const Camera = struct {
     /// The raw level from which a site counts as clipped, when the file gives only its bit
     /// depth and clipped sites spread below the top of it. Measured on the model's files.
     white: ?f32 = null,
+    /// How many stops to brighten the model's pictures by default (Adobe's BaselineExposure),
+    /// for files that do not say.
+    baseline_exposure: ?f64 = null,
 };
 
 /// Every known camera.
@@ -54,6 +57,7 @@ fn check(comptime c: Camera) void {
     if (c.source.len == 0) @compileError("cameras.zon: " ++ name ++ " without a source");
     if (c.calibrations.len > 2) @compileError("cameras.zon: " ++ name ++ " has more than two calibrations");
     if (c.white) |w| if (!(w >= 1 and w <= 65535)) @compileError("cameras.zon: " ++ name ++ ": white level out of range");
+    if (c.baseline_exposure) |b| if (!(@abs(b) <= SensorImage.Color.max_baseline_exposure)) @compileError("cameras.zon: " ++ name ++ ": baseline exposure out of range");
     for (c.calibrations) |cal| {
         if (!plausible(cal.color_matrix)) @compileError("cameras.zon: " ++ name ++ ": colour matrix not plausible");
         if (cal.forward_matrix) |m| if (!plausible(m)) @compileError("cameras.zon: " ++ name ++ ": forward matrix not plausible");
@@ -76,6 +80,7 @@ pub fn plausible(m: SensorImage.Matrix) bool {
 test find {
     const om1 = find("OM Digital Solutions", "OM-1").?;
     try std.testing.expectEqualStrings("OM-1", om1.model);
+    try std.testing.expectEqual(0.37, om1.baseline_exposure.?);
     try std.testing.expectEqual(om1, find("om digital solutions  ", "om-1 ").?);
     try std.testing.expectEqual(null, find("OM Digital Solutions", "OM-10"));
     try std.testing.expectEqual(null, find("", ""));

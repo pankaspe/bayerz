@@ -338,7 +338,7 @@ fn second(p: *Pipeline, image: raw.SensorImage, b: *const Base, options: Options
     errdefer rec.deinit();
     rec.copy(b.buffer, 0, out, 0, bytes);
     if (reaches(last, .input_color)) {
-        const colour = kernels.input_color.Push.init(input.withExposure(options.ev).kernel(), count);
+        const colour = kernels.input_color.Push.init(input.withExposure(options.inputEv(image)).kernel(), count);
         try rec.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
         try p.recordStages(&rec, &masks, .{ .width = b.view.width, .height = b.view.height }, place, options);
     }

@@ -264,6 +264,18 @@ that commit (fixed in 0.6.0): no bench table this round.
 
 The GPU is slower there for a plain develop and twice as fast with masks (bug log).
 
+#### Default exposure (0.7.2, 2026-11-27)
+
+No new cost: the default exposure is folded into the input colour matrix with the edit's.
+`fotografia/test/_8310007.ORF` with `--size 1296` against its camera JPEG (`zig build
+delta-e`, the JPEG `-auto-orient` and resized): 0.7.2 with `--ev -0.37` gives 0.7.1's
+figures exactly; GPU and `--backend cpu` renders: ΔE 0.00.
+
+| Render | ΔE 2000 mean | median | 95th percentile | mean L* difference |
+|---|---|---|---|---|
+| 0.7.1 (as `--ev -0.37`) | 3.95 | 1.85 | 17.13 | -3.47 |
+| 0.7.2, default | 3.63 | 2.15 | 13.48 | -1.41 |
+
 #### Highlight reconstruction (0.7.1, 2026-11-27; the machine was in use)
 
 `zig build bench`, once, no `--save`: `kernel.highlights_survey_20mp_mt` 6.67 ms (12.6 ms before

@@ -9,6 +9,7 @@
         // Measured on 40 files of 2026: clipped sites read 4086 to 4095 (noise on the clip);
         // below 4086 the counts per level are flat.
         .white = 4080,
+        .baseline_exposure = 0.37,
         .calibrations = .{
             .{
                 .illuminant = .standard_a,

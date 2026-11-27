@@ -1,6 +1,6 @@
 //! Prints the camera database entry (`src/raw/cameras.zon`) of the camera that took a DNG:
-//! make, model and the colour matrices of each calibration illuminant, with the program that
-//! wrote it as the source. Meant for DNGs written by a converter from a camera's own RAW files.
+//! make, model, the default exposure and the colour matrices of each calibration illuminant,
+//! with the program that wrote it as the source. Meant for DNGs written by a converter from a camera's own RAW files.
 //! Left out: camera calibrations (they belong to one unit, not to the model) and forward
 //! matrices (part of the converter's own profile).
 //!
@@ -55,7 +55,9 @@ fn missing(out: *Writer, path: []const u8, what: []const u8) !u8 {
 /// The ZON of one entry.
 fn entry(w: *Writer, make: []const u8, model: []const u8, software: []const u8, color: SensorImage.Color) !void {
     try w.print("    .{{\n        .make = \"{f}\",\n        .model = \"{f}\",\n", .{ std.zig.fmtString(make), std.zig.fmtString(model) });
-    try w.print("        .source = \"{f}\",\n        .calibrations = .{{\n", .{std.zig.fmtString(software)});
+    try w.print("        .source = \"{f}\",\n", .{std.zig.fmtString(software)});
+    if (color.baseline_exposure != 0) try w.print("        .baseline_exposure = {d},\n", .{color.baseline_exposure});
+    try w.writeAll("        .calibrations = .{\n");
     for (color.calibrations) |maybe| {
         const cal = maybe orelse continue;
         const name = std.enums.tagName(SensorImage.Illuminant, cal.illuminant) orelse return error.UnnamedIlluminant;
@@ -75,7 +77,7 @@ fn matrix(w: *Writer, name: []const u8, m: SensorImage.Matrix) !void {
 test entry {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    var color: SensorImage.Color = .{ .source = .file };
+    var color: SensorImage.Color = .{ .source = .file, .baseline_exposure = 0.37 };
     color.calibrations[1] = .{ .illuminant = .d65, .color_matrix = .{ 0.9488, -0.3984, -0.0714, -0.2887, 1.0945, 0.2229, -0.0137, 0.096, 0.5786 }, .forward_matrix = .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 } };
     try entry(&out.writer, "OM Digital Solutions", "OM-\"1\"", "Converter 1.0", color);
     try std.testing.expectEqualStrings(
@@ -83,6 +85,7 @@ test entry {
         \\        .make = "OM Digital Solutions",
         \\        .model = "OM-\"1\"",
         \\        .source = "Converter 1.0",
+        \\        .baseline_exposure = 0.37,
         \\        .calibrations = .{
         \\            .{
         \\                .illuminant = .d65,

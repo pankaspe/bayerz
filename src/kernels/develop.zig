@@ -28,6 +28,12 @@ pub const Options = struct {
     /// What runs after input colour, in order.
     stages: []const Stage = &.{},
 
+    /// The stops folded into `image`'s input colour matrix: its default exposure, then `ev`.
+    /// Masks read the picture with the default exposure in it, as it is shown unedited.
+    pub fn inputEv(o: Options, image: raw.SensorImage) f64 {
+        return image.color.baseline_exposure + o.ev;
+    }
+
     /// Whether a stage needs a mask evaluated.
     fn masked(o: Options) bool {
         for (o.stages) |s| switch (s) {
@@ -217,7 +223,7 @@ pub fn finish(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, from: 
 /// masks' shapes fall, and how much their radii shrink).
 pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options) Error!void {
     const input = try input_color.derive(image.color, .rec2020, .cat16);
-    try input_color.apply(io, rgb, input.withExposure(options.ev).kernel());
+    try input_color.apply(io, rgb, input.withExposure(options.inputEv(image)).kernel());
     try stages(gpa, io, rgb, place, options);
     try agx.apply(io, rgb);
 }
@@ -303,6 +309,33 @@ test "a grey patch comes out grey, in range, brighter with the light and with +E
     }
     try testing.expect(pb[1] > pa[1]);
     try testing.expect(pc[1] > pa[1]);
+}
+
+test "the default exposure: stops added before the edit's, and what masks read" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 64, 48);
+    defer img.deinit(gpa);
+    var plain = try develop(gpa, testing.io, img, .{ .ev = 1 });
+    defer plain.deinit(gpa);
+    img.color.baseline_exposure = 1;
+    var default = try develop(gpa, testing.io, img, .{});
+    defer default.deinit(gpa);
+    try testing.expectEqualSlices(core.Pixel, plain.pixels, default.pixels);
+
+    // The same light either way (+1 - 1 = 0), but a named mask reads the picture before the
+    // edit's exposure: with the default one in it (+1), or without (0).
+    const named = [_]mask.Mask{.{ .parts = &.{
+        .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 70, 100, 100 } } } },
+    } }};
+    const bright = [_]Stage{.{ .exposure = .{ .ev = 1, .mask = .{ .parts = &.{.{ .op = .add, .source = .{ .plane = 0 } }} } } }};
+    var shown = try develop(gpa, testing.io, img, .{ .ev = -1, .named = &named, .stages = &bright });
+    defer shown.deinit(gpa);
+    img.color.baseline_exposure = 0;
+    var unshown = try develop(gpa, testing.io, img, .{ .named = &named, .stages = &bright });
+    defer unshown.deinit(gpa);
+    var brighter: usize = 0;
+    for (shown.pixels, unshown.pixels) |a, b| brighter += @intFromBool(a[1] > b[1] + 0.01);
+    try testing.expect(brighter > shown.pixels.len / 10);
 }
 
 test "files that cannot be developed say why" {

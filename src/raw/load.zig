@@ -111,12 +111,16 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
         };
     }
     fromDatabase(&image.color, m.exif);
-    if (cameraOf(m.exif)) |camera| if (camera.white) |w| {
-        // The file states only its bit depth: where the sensor clips is the model's.
-        var above = true;
-        for (levels) |l| above = above and w > l;
-        if (above and w < white) image.white = @splat(w);
-    };
+    if (cameraOf(m.exif)) |camera| {
+        if (camera.white) |w| {
+            // The file states only its bit depth: where the sensor clips is the model's.
+            var above = true;
+            for (levels) |l| above = above and w > l;
+            if (above and w < white) image.white = @splat(w);
+        }
+        // An ORF has no default exposure of its own.
+        if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
+    }
     image.orientation = orientationOf(m.exif);
     return image;
 }
