@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.6.0" src="https://img.shields.io/badge/version-0.6.0-8250df?style=flat-square">
+  <img alt="Current version 0.6.1" src="https://img.shields.io/badge/version-0.6.1-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -24,7 +24,7 @@
 > no window yet; so far the adjustment is exposure, with masks and presets. ✅ works today, 🔜 is
 > planned.
 >
-> Current version: **`0.6.0`**.
+> Current version: **`0.6.1`**.
 
 ## Why Bayerz
 
@@ -109,27 +109,29 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.6.0
+## What's new in 0.6.1
 
-**Edits are complete, from the command line.** Every change is saved next to the photo with its
-history, undo and several versions; adjustments can be masked by brightness, colour, gradients and
-ellipses, switched off, and saved as presets for a whole shoot; `compare` shows what an edit
-changed. This closes the fifth phase, after an independent review of its code. Next: ready-made
-downloads (`0.7.0`), then the modules. Earlier versions: [changelog](CHANGELOG.md).
+**Downloads, made so anyone can check them.** The release builds for Linux come out byte for byte
+the same from the same source on any machine, and are signed in minisign's format with a key kept
+offline. Two builds: one for processors with AVX2 (from 2013 on) and one, half as fast on the CPU,
+for those without. They go online with the installer and `bayerz update` (`0.7.0`); how a release
+is made and checked: [`docs/release.md`](docs/release.md). Earlier versions:
+[changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.6.0 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.6.1 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg
 ```
 
 Gates: `zig build test` (also `-Doptimize=safe`), `golden`, `memcheck`; at each `0.x.0` also
-`--fuzz=1M`, the corpus and `bench`. Signed binaries come with the distribution phase (`0.7.0`).
+`--fuzz=1M`, the corpus, `bench` and the engine's tests for Windows under Wine (`test-windows
+-fwine`). Signed binaries come with the distribution phase (`0.7.0`).
 
 ## Documentation
 

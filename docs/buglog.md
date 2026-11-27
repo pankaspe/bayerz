@@ -117,14 +117,14 @@ what to do if it shows again.
 - Valgrind also warns "Can't handle line info entry" on the debug build; its messages go to a
   log file in the cache because a build Run step fails on any stderr.
 
+## Solved
+
 ### `std.DynLib` does not build for Windows (Zig 0.17.1, seen 2026-11-27)
 - "unsupported platform": 0.17.1's `std.DynLib` covers ELF and `dlopen` systems only, and
   `std.os.windows` declares no `LoadLibrary`. `src/gpu/library.zig` declares the three
   kernel32 calls itself (`LoadLibraryExW` with System32 only, `GetProcAddress`,
   `FreeLibrary`). Seen when the engine was first built for Windows; under Wine the GPU tests
   then ran on the real GPU (winevulkan) and passed.
-
-## Solved
 
 ### Phase 5 review (0.6.0): seven defects found by an independent read, all fixed with a test
 - **A hostile sidecar or preset could hang Bayerz for hours.** The reader checked an object's

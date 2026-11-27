@@ -6,7 +6,25 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-27
+
+Release builds: reproducible, checksummed and signed in minisign's format. Not published yet:
+they go online with `bayerz update` and the installer.
+
 ### Added
+- `zig build release -Drelease-time=SECONDS`: `bayerz-X.Y.Z-linux-x86_64-v3.tar.gz` (AVX2,
+  as fast as a native build), `-v2` (no AVX2: the CPU render of a 20 MP OM-1 file takes 1.59 s
+  against 0.83 s; on the GPU 0.51 s against 0.47 s; same bytes) and `SHA256SUMS`, in
+  `zig-out/release/`. ReleaseFast, stripped, glibc 2.28 or later, fixed file time, owner and
+  modes: two builds from different folders with empty caches gave the same `SHA256SUMS`.
+- `bz_dist`: minisign public keys, signatures (prehashed Ed25519 only, both signatures
+  checked, comments ≤ 1 024 bytes) and encrypted secret keys (scrypt at minisign's cost, files
+  asking more refused); `SHA256SUMS` lookup (≤ 256 lines, duplicates refused). Tested on keys
+  and signatures made by minisign 0.12; fuzz target.
+- `zig build sign -- keygen | sign | verify` (`tools/sign.zig`): password read from the
+  terminal with echo off, keys never overwritten, a signature verified before it is written.
+  minisign verifies its signatures and signs with its keys.
+- `docs/release.md`: what is published, how to check it, the key's keeping, the procedure.
 - `zig build test-windows -fwine`: the engine's tests built for Windows and run under Wine
   (434 tests, the 42 GPU ones on the real GPU through winevulkan). A gate of every minor
   version from 0.7.0; the sandbox, the CLI and the executables come with the Windows port.
@@ -15,6 +33,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 - The Vulkan loader opens through a small library wrapper: `std.DynLib` on Linux, the Win32
   loader on Windows (Zig 0.17.1's `std.DynLib` has none), searching only System32 for
   `vulkan-1.dll` so a planted DLL of that name is never picked.
+
+### For the 0.7.0 close
+- The laptop rebuilds the release from the same commit: its `SHA256SUMS` must be identical.
+- Fuzz 1M now includes the `bz_dist` target.
 
 ## [0.6.0] - 2026-11-26
 

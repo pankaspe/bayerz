@@ -17,6 +17,7 @@ const EngineModules = struct {
     modules: *std.Build.Module,
     edit: *std.Build.Module,
     analysis: *std.Build.Module,
+    dist: *std.Build.Module,
     cli: *std.Build.Module,
 };
 
@@ -181,6 +182,13 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_codec", .module = codec },
         },
     });
+    // Releases: signatures and checksums of files downloaded from the network.
+    const dist = b.createModule(.{
+        .root_source_file = b.path("src/dist/root.zig"),
+        .target = target,
+        .optimize = untrusted_optimize,
+        .imports = &.{.{ .name = "bz_core", .module = core }},
+    });
     const cli = b.createModule(.{
         .root_source_file = b.path("src/cli/root.zig"),
         .target = target,
@@ -201,8 +209,51 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_analysis", .module = analysis },
         },
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .cli = cli };
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli };
 }
+
+const Executables = struct { bayerz: *std.Build.Step.Compile, decode: *std.Build.Step.Compile };
+
+fn executables(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, mods: EngineModules, strip: ?bool) Executables {
+    // bayerz: CLI and GUI. Linked against the system libc because GPU drivers need it.
+    const bayerz = b.addExecutable(.{
+        .name = "bayerz",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .strip = strip,
+            .imports = &.{
+                .{ .name = "bz_core", .module = mods.core },
+                .{ .name = "bz_cli", .module = mods.cli },
+            },
+        }),
+    });
+    // bayerz-decode: the sandboxed decoder. Static, no libc, only core + raw + isolate.
+    const decode = b.addExecutable(.{
+        .name = "bayerz-decode",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/decode_main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = false,
+            .strip = strip,
+            .imports = &.{
+                .{ .name = "bz_core", .module = mods.core },
+                .{ .name = "bz_isolate", .module = mods.isolate },
+            },
+        }),
+    });
+    return .{ .bayerz = bayerz, .decode = decode };
+}
+
+/// What the release ships: Linux on x86-64 with AVX2 (v3, as fast as a native build), and a
+/// baseline build (v2) for processors without it, at half the CPU speed. glibc 2.28 or later.
+const release_targets = [_]struct { name: []const u8, query: std.Target.Query.ParseOptions }{
+    .{ .name = "linux-x86_64-v3", .query = .{ .arch_os_abi = "x86_64-linux-gnu.2.28", .cpu_features = "x86_64_v3" } },
+    .{ .name = "linux-x86_64-v2", .query = .{ .arch_os_abi = "x86_64-linux-gnu.2.28", .cpu_features = "x86_64_v2" } },
+};
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -213,36 +264,10 @@ pub fn build(b: *std.Build) void {
     const raw = mods.raw;
     const cli = mods.cli;
 
-    // bayerz: CLI and GUI. Linked against the system libc because GPU drivers need it.
-    const bayerz = b.addExecutable(.{
-        .name = "bayerz",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-            .imports = &.{
-                .{ .name = "bz_core", .module = core },
-                .{ .name = "bz_cli", .module = cli },
-            },
-        }),
-    });
+    const exes = executables(b, target, optimize, mods, null);
+    const bayerz = exes.bayerz;
+    const decode = exes.decode;
     b.installArtifact(bayerz);
-
-    // bayerz-decode: the sandboxed decoder. Static, no libc, only core + raw + isolate.
-    const decode = b.addExecutable(.{
-        .name = "bayerz-decode",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/decode_main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = false,
-            .imports = &.{
-                .{ .name = "bz_core", .module = core },
-                .{ .name = "bz_isolate", .module = mods.isolate },
-            },
-        }),
-    });
     b.installArtifact(decode);
 
     const run_cmd = b.addRunArtifact(bayerz);
@@ -251,7 +276,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, cli, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -577,8 +602,56 @@ pub fn build(b: *std.Build) void {
     // executables) come with the Windows port.
     const windows_step = b.step("test-windows", "Run the engine's tests built for Windows, under Wine (needs -fwine)");
     const windows_mods = engineModules(b, b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows }), optimize, true);
-    for ([_]*std.Build.Module{ windows_mods.core, windows_mods.raw, windows_mods.describe, windows_mods.kernels, windows_mods.codec, windows_mods.gpu, windows_mods.pipe, windows_mods.modules, windows_mods.edit, windows_mods.analysis }) |mod| {
+    for ([_]*std.Build.Module{ windows_mods.core, windows_mods.raw, windows_mods.describe, windows_mods.kernels, windows_mods.codec, windows_mods.gpu, windows_mods.pipe, windows_mods.modules, windows_mods.edit, windows_mods.analysis, windows_mods.dist }) |mod| {
         windows_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
+    }
+
+    // release: the archives and SHA256SUMS in zig-out/release, the same bytes from the same
+    // commit on any machine. -Drelease-time is the archive's file time, the commit's
+    // (git log -1 --format=%ct).
+    const release_step = b.step("release", "Build the release archives and SHA256SUMS into zig-out/release (-Drelease-time=SECONDS)");
+    const release_tool = b.addExecutable(.{
+        .name = "release",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/release.zig"),
+            .target = b.graph.host,
+            .optimize = .safe,
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = release_tool.root_module })).step);
+    // sign: minisign keys and signatures for the release (bayerz-sign keygen | sign | verify).
+    const sign_tool = b.addExecutable(.{
+        .name = "bayerz-sign",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/sign.zig"),
+            .target = b.graph.host,
+            .optimize = .safe,
+            .link_libc = false,
+            .imports = &.{.{ .name = "bz_dist", .module = engineModules(b, b.graph.host, .safe, false).dist }},
+        }),
+    });
+    const run_sign = b.addRunArtifact(sign_tool);
+    run_sign.addPassthruArgs();
+    run_sign.stdio = .inherit;
+    b.step("sign", "Make release keys and signatures (-- keygen SECRET PUBLIC | sign SECRET FILE | verify PUBLIC FILE)").dependOn(&run_sign.step);
+
+    if (b.option(u64, "release-time", "Release step: the archives' file time, in seconds since 1970")) |time| {
+        const pack = b.addRunArtifact(release_tool);
+        const dist = pack.addOutputDirectoryArg("release");
+        pack.addArgs(&.{ "--mtime", b.fmt("{d}", .{time}) });
+        for (release_targets) |rt| {
+            const rt_target = b.resolveTargetQuery(std.Target.Query.parse(rt.query) catch @panic("bad release target"));
+            const rt_exes = executables(b, rt_target, .fast, engineModules(b, rt_target, .fast, true), true);
+            pack.addArgs(&.{ "--archive", b.fmt("bayerz-{s}-{s}", .{ manifest.version, rt.name }) });
+            pack.addArg("-x");
+            pack.addPrefixedFileArg("bayerz=", rt_exes.bayerz.getEmittedBin());
+            pack.addArg("-x");
+            pack.addPrefixedFileArg("bayerz-decode=", rt_exes.decode.getEmittedBin());
+            pack.addPrefixedFileArg("LICENSE=", b.path("LICENSE"));
+        }
+        release_step.dependOn(&b.addInstallDirectory(.{ .source_dir = dist, .install_dir = .prefix, .install_subdir = "release" }).step);
+    } else {
+        release_step.dependOn(&b.addFail("release: pass -Drelease-time=$(git log -1 --format=%ct)").step);
     }
 
     const fmt_paths: []const std.Build.LazyPath = &.{ b.path("build.zig"), b.path("build.zig.zon"), b.path("src"), b.path("tools"), b.path("bench"), b.path("tests") };
