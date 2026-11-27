@@ -46,9 +46,13 @@ pub const platform: ?[]const u8 = if (builtin.os.tag == .linux and builtin.cpu.a
 else
     null;
 
-pub const Error = minisign.Error || sums.Error || error{
-    /// `SHA256SUMS` lists no archive for the platform, or two of them.
+pub const Error = minisign.Error || error{
+    /// `SHA256SUMS` lists no archive for the platform.
     NoArchive,
+    /// `SHA256SUMS` lists two archives for the platform.
+    TwoArchives,
+    /// A line of the signed `SHA256SUMS` is not a `sha256sum` line.
+    SumsMalformed,
 };
 
 /// The archive a release offers for one platform.
@@ -71,9 +75,9 @@ pub fn latest(sums_text: []const u8, signature: []const u8, key: minisign.Public
     try sig.verify(key, sums_text);
     var found: ?Archive = null;
     var it = sums.iterate(sums_text);
-    while (try it.next()) |e| {
+    while (it.next() catch return error.SumsMalformed) |e| {
         const version = archiveVersion(e.name, plat) orelse continue;
-        if (found != null) return error.NoArchive;
+        if (found != null) return error.TwoArchives;
         found = .{ .version = version, .name = e.name, .digest = e.digest };
     }
     return found orelse error.NoArchive;
@@ -145,11 +149,15 @@ pub fn unpack(gpa: std.mem.Allocator, archive: []const u8, root: []const u8) Unp
                     if (std.mem.eql(u8, name[root.len + 1 ..], n)) break i;
                 } else return error.UnexpectedEntry;
                 if (got[i] != null or entry.size > max_file) return error.UnexpectedEntry;
-                const data = try gpa.alloc(u8, @intCast(entry.size));
-                got[i] = data;
-                var w: std.Io.Writer = .fixed(data);
-                it.streamRemaining(entry, &w) catch return error.Malformed;
-                if (w.end != data.len) return error.Malformed;
+                // Grown as the bytes come, not from the size the header claims.
+                var data: std.Io.Writer.Allocating = .init(gpa);
+                defer data.deinit();
+                it.streamRemaining(entry, &data.writer) catch |e| return switch (e) {
+                    error.WriteFailed => error.OutOfMemory, // the only way an allocating writer fails
+                    error.ReadFailed, error.EndOfStream => error.Malformed,
+                };
+                if (data.written().len != entry.size) return error.Malformed;
+                got[i] = try data.toOwnedSlice();
             },
             else => return error.UnexpectedEntry,
         }

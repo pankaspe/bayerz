@@ -214,11 +214,42 @@ fn checksum(out: *[32]u8, alg: *const [2]u8, id: *const KeyId, secret: *const [6
 
 fn derive(gpa: std.mem.Allocator, out: []u8, password: []const u8, salt: []const u8, ops: u64, mem: u64) error{ OutOfMemory, Unsupported }!void {
     const params = std.crypto.pwhash.scrypt.Params.fromLimits(ops, @intCast(mem));
-    std.crypto.pwhash.scrypt.kdf(gpa, out, password, salt, params) catch |e| return switch (e) {
+    var wiping: Wiping = .{ .parent = gpa };
+    std.crypto.pwhash.scrypt.kdf(wiping.allocator(), out, password, salt, params) catch |e| return switch (e) {
         error.OutOfMemory => error.OutOfMemory,
         else => error.Unsupported,
     };
 }
+
+/// Wipes what it frees: scrypt's work memory holds what the password derives.
+pub const Wiping = struct {
+    parent: std.mem.Allocator,
+
+    pub fn allocator(w: *Wiping) std.mem.Allocator {
+        return .{ .ptr = w, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, a: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const w: *Wiping = @ptrCast(@alignCast(ctx));
+        return w.parent.rawAlloc(len, a, ra);
+    }
+
+    /// Only grows in place: a shrunk tail would go back unwiped.
+    fn resize(ctx: *anyopaque, memory: []u8, a: std.mem.Alignment, new_len: usize, ra: usize) bool {
+        const w: *Wiping = @ptrCast(@alignCast(ctx));
+        return new_len >= memory.len and w.parent.rawResize(memory, a, new_len, ra);
+    }
+
+    fn remap(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize, _: usize) ?[*]u8 {
+        return null;
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, a: std.mem.Alignment, ra: usize) void {
+        const w: *Wiping = @ptrCast(@alignCast(ctx));
+        std.crypto.secureZero(u8, memory);
+        w.parent.rawFree(memory, a, ra);
+    }
+};
 
 /// Decodes `text` into exactly `out.len` bytes.
 fn decodeExact(out: []u8, text: []const u8) Error!void {

@@ -68,7 +68,7 @@ test "an update switches both links; old versions go, rollback swaps back" {
     defer p.deinit(gpa);
     try install.stage(io, root, "0.7.0", &p);
     try expectLink(root, .current, "0.6.1"); // staged, not yet active
-    try install.activate(io, root, "0.7.0");
+    try testing.expectEqual(@as(?anyerror, null), (try install.activate(io, root, "0.7.0")).tidy);
     try expectLink(root, .current, "0.7.0");
     try expectLink(root, .previous, "0.6.1");
     try expectProgram(root, "current", "seven");
@@ -81,7 +81,7 @@ test "an update switches both links; old versions go, rollback swaps back" {
     var q = try programs("eight");
     defer q.deinit(gpa);
     try install.stage(io, root, "0.8.0", &q);
-    try install.activate(io, root, "0.8.0");
+    _ = try install.activate(io, root, "0.8.0");
     try expectLink(root, .previous, "0.7.0");
     try testing.expect(!exists(root, "versions/0.6.1"));
 
@@ -123,4 +123,80 @@ test "links that are not ours are refused" {
         try tmp.dir.symLink(io, target, "previous", .{ .is_directory = true });
         try testing.expectError(error.NotManaged, install.read(io, tmp.dir, .previous, &buf));
     }
+}
+
+test "a stale folder that cannot be removed leaves the new version current" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = tmp.dir;
+    try makeInstall(root, &.{"0.6.1"});
+    // A folder whose contents cannot be removed: pruning it fails.
+    try root.createDirPath(io, "versions/0.0.9/inner");
+    try root.setFilePermissions(io, "versions/0.0.9", .fromMode(0o500), .{});
+    defer root.setFilePermissions(io, "versions/0.0.9", .fromMode(0o755), .{}) catch {};
+    if (euid() == 0) return error.SkipZigTest; // root removes it all the same
+
+    var p = try programs("seven");
+    defer p.deinit(gpa);
+    try install.stage(io, root, "0.7.0", &p);
+    const a = try install.activate(io, root, "0.7.0");
+    try testing.expect(a.tidy != null);
+    try expectLink(root, .current, "0.7.0");
+    try expectLink(root, .previous, "0.6.1");
+    // What an update does on any error: never the version that is now current.
+    install.unstage(io, root, "0.7.0");
+    try expectProgram(root, "current", "seven");
+}
+
+fn euid() u32 {
+    return std.os.linux.geteuid();
+}
+
+test "an update that fails after a rollback keeps the version rolled back from" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = tmp.dir;
+    try makeInstall(root, &.{"0.6.1"});
+    var p = try programs("seven");
+    defer p.deinit(gpa);
+    try install.stage(io, root, "0.7.0", &p);
+    _ = try install.activate(io, root, "0.7.0");
+    _ = try install.rollback(io, root);
+    try expectLink(root, .previous, "0.7.0");
+
+    // 0.7.0 again, but a copy that is not to be used: the kept one comes back.
+    var q = try programs("broken");
+    defer q.deinit(gpa);
+    try install.stage(io, root, "0.7.0", &q);
+    try expectProgram(root, "previous", "broken");
+    install.unstage(io, root, "0.7.0");
+    try expectProgram(root, "previous", "seven");
+    _ = try install.rollback(io, root);
+    try expectProgram(root, "current", "seven");
+}
+
+test "a link too long for a version name is not ours" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: install.NameBuffer = undefined;
+    const long = "versions/" ++ @as([install.max_name + 6]u8, @splat('a'));
+    try tmp.dir.symLink(io, long, "current", .{ .is_directory = true });
+    try testing.expectError(error.NotManaged, install.read(io, tmp.dir, .current, &buf));
+    tmp.dir.deleteFile(io, "current") catch {};
+    const longest = "versions/" ++ @as([install.max_name]u8, @splat('a'));
+    try tmp.dir.symLink(io, longest, "current", .{ .is_directory = true });
+    try testing.expectEqualStrings(longest["versions/".len..], (try install.read(io, tmp.dir, .current, &buf)).?);
+}
+
+test "one update at a time" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const first = try install.lock(io, tmp.dir);
+    try testing.expectError(error.Busy, install.lock(io, tmp.dir));
+    install.unlock(io, first);
+    install.unlock(io, try install.lock(io, tmp.dir));
 }

@@ -46,7 +46,8 @@ pub fn main(init: std.process.Init) !u8 {
         }
         try err.writeAll("Deriving the key from the password (1 GiB, a few seconds)...\n");
         try err.flush();
-        const sk = minisign.SecretKey.generate(io);
+        var sk = minisign.SecretKey.generate(io);
+        defer std.crypto.secureZero(u8, std.mem.asBytes(&sk));
         var secret: std.Io.Writer.Allocating = .init(gpa);
         defer {
             std.crypto.secureZero(u8, secret.writer.buffer);
@@ -73,10 +74,11 @@ pub fn main(init: std.process.Init) !u8 {
         var pw: Password = .{};
         defer pw.clear();
         const password = try pw.read(io, err, "Password: ");
-        const sk = minisign.SecretKey.fromFile(gpa, key_text, password) catch |e| {
+        var sk = minisign.SecretKey.fromFile(gpa, key_text, password) catch |e| {
             try err.print("bayerz-sign: cannot open the key: {s}\n", .{@errorName(e)});
             return 1;
         };
+        defer std.crypto.secureZero(u8, std.mem.asBytes(&sk));
         const base = std.Io.Dir.path.basename(args[3]);
         const now = std.Io.Clock.real.now(io).toSeconds();
         const trusted = if (args.len == 5) args[4] else try std.fmt.allocPrint(arena, "timestamp:{d}\tfile:{s}\tprehashed", .{ now, base });
@@ -144,6 +146,8 @@ const Password = struct {
         const old = try std.posix.tcgetattr(tty.handle);
         var quiet = old;
         quiet.lflag.ECHO = false;
+        // Ctrl-C comes as a byte, so the echo is always turned back on.
+        quiet.lflag.ISIG = false;
         try std.posix.tcsetattr(tty.handle, .FLUSH, quiet);
         defer std.posix.tcsetattr(tty.handle, .FLUSH, old) catch {};
         var reader_buf: [1]u8 = undefined;
@@ -152,6 +156,10 @@ const Password = struct {
         while (true) {
             const c = reader.interface.takeByte() catch break;
             if (c == '\n' or c == '\r') break;
+            if (c == 0x03 or c == 0x04) {
+                try err.writeAll("\n");
+                return error.Interrupted;
+            }
             if (p.len == p.buf.len) return error.PasswordTooLong;
             p.buf[p.len] = c;
             p.len += 1;

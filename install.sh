@@ -8,7 +8,8 @@
 # What it does, and nothing else:
 #   1. picks the archive for this computer: linux-x86_64-v3 (AVX2), else -v2;
 #   2. downloads SHA256SUMS, its signature and that archive from GitHub, over HTTPS only;
-#   3. checks the signature with minisign when it is installed, then the archive's SHA-256;
+#   3. checks the signature with minisign (it stops when minisign is missing, unless you
+#      give --no-signature), then the archive's SHA-256;
 #   4. unpacks the three files into ~/.local/share/bayerz/versions/X.Y.Z, runs
 #      `bayerz version` from there, then points ~/.local/share/bayerz/current at it (the
 #      version it replaces becomes `previous`, for `bayerz update --rollback`);
@@ -17,8 +18,9 @@
 # Newer versions later: `bayerz update`. To remove Bayerz:
 #   rm -r ~/.local/share/bayerz ~/.local/bin/bayerz
 #
-# Options: --version X.Y.Z  a given release instead of the latest
-#          --from DIR       files already downloaded (SHA256SUMS, SHA256SUMS.minisig, archive)
+# Options: --version X.Y.Z   a given release instead of the latest (also an older one)
+#          --from DIR        files already downloaded (SHA256SUMS, SHA256SUMS.minisig, archive)
+#          --no-signature    install without minisign, on the SHA-256 alone (see step 3)
 # $XDG_DATA_HOME, when set, replaces ~/.local/share. NO_COLOR turns colours off.
 
 set -eu
@@ -73,7 +75,7 @@ die() {
 
 usage() {
     cat <<EOF
-Usage: sh install.sh [--version X.Y.Z] [--from DIR]
+Usage: sh install.sh [--version X.Y.Z] [--from DIR] [--no-signature]
 
 Installs Bayerz into ${XDG_DATA_HOME:-~/.local/share}/bayerz and links ~/.local/bin/bayerz.
 Read the script first: every step is explained at its top.
@@ -84,12 +86,14 @@ EOF
 
 want=''
 from=''
+nosig=''
 while [ $# -gt 0 ]; do
     case $1 in
     --version) [ $# -ge 2 ] || die 1 "--version needs a version, like 0.6.3"; want=$2; shift 2 ;;
     --version=*) want=${1#*=}; shift ;;
     --from) [ $# -ge 2 ] || die 1 "--from needs a folder"; from=$2; shift 2 ;;
     --from=*) from=${1#*=}; shift ;;
+    --no-signature) nosig=1; shift ;;
     -h | --help) usage; exit 0 ;;
     *) die 1 "unknown option: $1" "sh install.sh --help lists them." ;;
     esac
@@ -129,7 +133,11 @@ if [ -z "$from" ]; then
     if command -v curl >/dev/null 2>&1; then
         fetch() { curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-filesize "$3" -o "$2" "$1"; }
     elif command -v wget >/dev/null 2>&1; then
-        fetch() { wget --https-only -q -O "$2" "$1"; }
+        # wget cannot refuse a redirect away from HTTPS, nor stop at a size: the signature
+        # covers the first, a file size limit the second.
+        [ -z "$nosig" ] || die 1 "--no-signature needs curl" \
+            "wget cannot refuse a redirect away from HTTPS; without the signature nothing else would notice."
+        fetch() { (ulimit -f $(($3 / 512 + 1)) && wget --https-only --max-redirect=5 -q -O "$2" "$1"); }
     else
         die 1 "curl or wget is needed to download Bayerz"
     fi
@@ -143,9 +151,12 @@ bindir=$HOME/.local/bin
 
 tmp=$(mktemp -d)
 staging=''
+aside=''
 cleanup() {
     rm -rf "$tmp"
     if [ -n "$staging" ]; then rm -rf "$staging"; fi
+    # The folder set aside (previous may point to it) comes back.
+    if [ -n "$aside" ] && [ -d "$aside" ]; then mv "$aside" "$root/versions/$version"; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -180,20 +191,30 @@ fi
 
 # --- Signature --------------------------------------------------------------------------
 
-unchecked='The SHA-256 below proves the archive was not damaged on the way, not who made it:'
+unchecked='The SHA-256 alone proves the archive was not damaged on the way, not who made it:'
 unchecked2='whoever could replace the archive could replace SHA256SUMS as well.'
+# Without a signature check: stops, unless --no-signature says to go on.
+unsigned() {
+    first=$1
+    shift
+    if [ -n "$nosig" ]; then
+        warn "$first" "$unchecked" "$unchecked2"
+    else
+        die 3 "$first Nothing was installed." "$@"
+    fi
+}
 if [ -z "$PUBKEY" ]; then
-    warn "This installer carries no release key: the signature cannot be checked." \
-        "$unchecked" "$unchecked2"
+    unsigned "This installer carries no release key: the signature cannot be checked." \
+        "Use the install.sh of a release, or give --no-signature to rely on the SHA-256 alone."
 elif command -v minisign >/dev/null 2>&1; then
     minisign -Vqm "$tmp/SHA256SUMS" -x "$tmp/SHA256SUMS.minisig" -P "$PUBKEY" >/dev/null 2>&1 ||
         die 3 "the signature of SHA256SUMS does not hold: nothing was installed" \
             "These files were not signed with the Bayerz release key. Do not use them."
     ok Signature "good ${dim}(minisign, key ${PUBKEY%"${PUBKEY#????????????}"}...)$off"
 else
-    warn "minisign is not installed: the signature was not checked." \
-        "$unchecked" "$unchecked2" \
-        "To check it, install minisign (most distributions package it) and run this again."
+    unsigned "minisign is not installed: the signature cannot be checked." \
+        "Install minisign (most distributions package it, as 'minisign') and run this again." \
+        "Or give --no-signature to rely on the SHA-256 alone: $unchecked" "$unchecked2"
 fi
 
 # --- Archive ----------------------------------------------------------------------------
@@ -254,6 +275,8 @@ link_target() {
 }
 # Points link $1 at versions/$2 in one rename where mv can (-T), else unlink and link.
 point() {
+    # A link left by a stopped run would be followed by ln, into the folder it points to.
+    rm -f "$root/.$1.new"
     ln -s "versions/$2" "$root/.$1.new"
     mv -Tf "$root/.$1.new" "$root/$1" 2>/dev/null || {
         rm -f "$root/$1"
@@ -266,6 +289,22 @@ link_target previous
 link_target current
 current=$found
 
+# True when version $1 comes before version $2 (both X.Y.Z).
+older() {
+    a=$1 b=$2
+    for _ in 1 2 3; do
+        x=${a%%.*} y=${b%%.*}
+        [ "$x" -lt "$y" ] && return 0
+        [ "$x" -gt "$y" ] && return 1
+        a=${a#*.} b=${b#*.}
+    done
+    return 1
+}
+if [ -z "$want" ] && [ -n "$current" ] && is_version "$current" && older "$version" "$current"; then
+    die 1 "this release ($version) is older than the installed one ($current): nothing was changed" \
+        "To go back to it all the same: sh install.sh --version $version"
+fi
+
 if [ "$current" = "$version" ]; then
     ok Install "Bayerz $version is already the current version ${dim}($(tilde "$root"))$off"
 else
@@ -275,13 +314,18 @@ else
     for f in bayerz bayerz-decode LICENSE; do mv "$tmp/unpack/$folder/$f" "$staging/$f"; done
     chmod 755 "$staging/bayerz" "$staging/bayerz-decode"
     chmod 644 "$staging/LICENSE"
-    rm -rf "$root/versions/$version"
+    if [ -e "$root/versions/$version" ]; then
+        aside=$root/versions/.$version.old
+        rm -rf "$aside"
+        mv "$root/versions/$version" "$aside"
+    fi
     mv "$staging" "$root/versions/$version"
     staging=$root/versions/$version
     answer=$("$root/versions/$version/bayerz" version 2>/dev/null || true)
     [ "$answer" = "bayerz $version" ] || die 1 "the new bayerz does not run on this computer" \
         "It answered: ${answer:-nothing}. Bayerz needs glibc 2.28 or later. Nothing was changed."
     staging=''
+    if [ -n "$aside" ]; then rm -rf "$aside"; aside=''; fi
     if [ -n "$current" ]; then point previous "$current"; fi
     point current "$version"
     if [ -n "$current" ]; then

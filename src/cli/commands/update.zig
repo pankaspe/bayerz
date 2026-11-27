@@ -44,7 +44,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 
     const key = ctx.update.key orelse return ctx.fail(.unsupported, "this build carries no release key, so it cannot check an update: update it the way it was built", .{});
     const platform = release.platform orelse return ctx.fail(.unsupported, "no release is published for this platform", .{});
-    if (mode == .install and !try managed(ctx, location)) return notManaged(ctx);
+    const is_managed = try managed(ctx, location);
+    if (mode == .install and !is_managed) return notManaged(ctx);
     const current = release.Version.parse(core.version) catch return ctx.fail(.unsupported, "this build's version ({s}) is not a release version", .{core.version});
 
     var https: dist.fetch.Https = .init(ctx.gpa, ctx.io);
@@ -61,9 +62,12 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 
     const archive = release.latest(sums_text, sig_text, key, platform) catch |e| return switch (e) {
         error.NoArchive => ctx.fail(.unsupported, "the latest release has no archive for {s}", .{platform}),
+        error.TwoArchives => ctx.fail(.invalid_input, "the latest release lists two archives for {s}: nothing was changed", .{platform}),
+        error.SumsMalformed => ctx.fail(.invalid_input, "the latest release's SHA256SUMS is signed but not laid out as expected: nothing was changed", .{}),
         else => ctx.fail(.invalid_input, "the latest release's signature does not check out ({t}): nothing was changed", .{e}),
     };
-    const newer = archive.version.order(current) == .gt;
+    const order = archive.version.order(current);
+    const newer = order == .gt;
 
     if (mode == .check or !newer) {
         if (ctx.json) {
@@ -72,12 +76,17 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 .current = core.version,
                 .latest = std.fmt.bufPrint(&latest_buf, "{f}", .{archive.version}) catch unreachable,
                 .available = newer,
-                .installable = location != null,
+                .older = order == .lt,
+                .installable = is_managed,
             }, .{}, ctx.out);
             try ctx.out.writeByte('\n');
+        } else if (order == .lt) {
+            // A signed release that is older than this one: published later and withdrawn, or
+            // an old answer served in place of the latest.
+            try ctx.out.print("The latest release on GitHub is {f}, older than this one ({s}): nothing to install. If it stays so, the release page may be out of date: look at it.\n", .{ archive.version, core.version });
         } else if (!newer) {
             try ctx.out.print("Bayerz {s} is up to date (the latest release is {f}).\n", .{ core.version, archive.version });
-        } else if (location != null) {
+        } else if (is_managed) {
             try ctx.out.print("Bayerz {f} is available (this is {s}): 'bayerz update' installs it.\n", .{ archive.version, core.version });
         } else {
             try ctx.out.print("Bayerz {f} is available (this is {s}). This copy was not installed by install.sh: update it the way it was installed.\n", .{ archive.version, core.version });
@@ -104,6 +113,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     const loc = location.?;
     var root = std.Io.Dir.cwd().openDir(ctx.io, loc.root, .{}) catch |e| return ctx.fail(.failure, "cannot open {s}: {t}", .{ loc.root, e });
     defer root.close(ctx.io);
+    const lock = install.lock(ctx.io, root) catch |e| return lockFailed(ctx, loc.root, e);
+    defer install.unlock(ctx.io, lock);
     var name_buf: [32]u8 = undefined;
     const name = std.fmt.bufPrint(&name_buf, "{f}", .{archive.version}) catch unreachable;
     install.stage(ctx.io, root, name, &programs) catch |e| return switch (e) {
@@ -116,12 +127,13 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         install.unstage(ctx.io, root, name);
         return ctx.fail(.failure, "the new version does not run on this machine: nothing was changed", .{});
     }
-    install.activate(ctx.io, root, name) catch |e| {
+    const activated = install.activate(ctx.io, root, name) catch |e| {
         install.unstage(ctx.io, root, name);
-        return ctx.fail(.failure, "cannot switch to {s}: {t}", .{ name, e });
+        return ctx.fail(.failure, "cannot switch to {s}: {t}: nothing was changed", .{ name, e });
     };
+    if (activated.tidy) |e| if (!ctx.json) try ctx.err.print("bayerz: warning: older versions in {s}/versions could not be removed ({t}): they can be deleted by hand\n", .{ loc.root, e });
     if (ctx.json) {
-        try std.json.Stringify.value(.{ .updated = .{ .from = core.version, .to = name } }, .{}, ctx.out);
+        try std.json.Stringify.value(.{ .updated = .{ .from = core.version, .to = name, .old_versions_removed = activated.tidy == null } }, .{}, ctx.out);
         try ctx.out.writeByte('\n');
     } else {
         try ctx.out.print("Updated to {s}: signature and checksum verified. {s} stays for 'bayerz update --rollback'.\n", .{ name, core.version });
@@ -151,6 +163,8 @@ fn rollback(ctx: *const cli.Context, location: ?install.Location) cli.Error!cli.
     const loc = location orelse return notManaged(ctx);
     var root = std.Io.Dir.cwd().openDir(ctx.io, loc.root, .{}) catch |e| return ctx.fail(.failure, "cannot open {s}: {t}", .{ loc.root, e });
     defer root.close(ctx.io);
+    const lock = install.lock(ctx.io, root) catch |e| return lockFailed(ctx, loc.root, e);
+    defer install.unlock(ctx.io, lock);
     const s = install.rollback(ctx.io, root) catch |e| return switch (e) {
         error.NoPrevious => ctx.fail(.failure, "no earlier version is kept in {s}: nothing to go back to", .{loc.root}),
         error.NotManaged => notManaged(ctx),
@@ -179,6 +193,11 @@ fn notManaged(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     return ctx.fail(.unsupported, "this copy of Bayerz ({s}) was not installed by install.sh: update it the way it was installed (a package manager, or by hand)", .{ctx.update.exe orelse "unknown path"});
 }
 
+fn lockFailed(ctx: *const cli.Context, root: []const u8, e: anyerror) cli.Error!cli.ExitCode {
+    if (e == error.Busy) return ctx.fail(.failure, "another 'bayerz update' is changing {s}: try again when it is done", .{root});
+    return ctx.fail(.failure, "cannot lock {s}/.lock: {t}", .{ root, e });
+}
+
 fn fetchFailed(ctx: *const cli.Context, e: dist.fetch.Error, https: *const dist.fetch.Https, what: []const u8) cli.Error!cli.ExitCode {
     return switch (e) {
         error.OutOfMemory => error.OutOfMemory,
@@ -186,6 +205,7 @@ fn fetchFailed(ctx: *const cli.Context, e: dist.fetch.Error, https: *const dist.
         error.Certificates => ctx.fail(.failure, "cannot read the system's root certificates, needed for HTTPS (is ca-certificates installed?)", .{}),
         error.NotFound => ctx.fail(.failure, "{s} is not on GitHub: no release is published yet", .{what}),
         error.BadResponse => ctx.fail(.failure, "cannot download {s}: GitHub answered with status {d}", .{ what, https.status }),
+        error.TimedOut => ctx.fail(.failure, "cannot download {s}: GitHub stopped answering", .{what}),
         error.NotHttps, error.TooManyRedirects, error.TooLarge => ctx.fail(.failure, "cannot download {s}: {t}", .{ what, e }),
     };
 }
@@ -426,4 +446,61 @@ test "update leaves alone what install.sh did not lay out, and older releases" {
         defer u.deinit();
         try testing.expectEqual(cli.ExitCode.usage, u.code);
     }
+}
+
+test "update keeps the new version when old ones cannot be removed, and runs one at a time" {
+    if (release.platform == null) return error.SkipZigTest;
+    if (std.os.linux.geteuid() == 0) return error.SkipZigTest; // root removes it all the same
+    var vbuf: [32]u8 = undefined;
+    const next = try nextVersion(&vbuf);
+    var w: World = undefined;
+    try w.init(next, next);
+    defer w.deinit();
+    var buf: install.NameBuffer = undefined;
+    const io = testing.io;
+
+    // Another update holds the install.
+    {
+        const held = try install.lock(io, w.tmp.dir);
+        defer install.unlock(io, held);
+        var busy = try cli_testing.runWith(w.setup(), &.{"update"});
+        defer busy.deinit();
+        try testing.expectEqual(cli.ExitCode.failure, busy.code);
+        try cli_testing.expectContains(busy.err.written(), "another 'bayerz update'");
+        try testing.expectEqualStrings(core.version, (try w.current(&buf)).?);
+        var rb = try cli_testing.runWith(w.setup(), &.{ "update", "--rollback" });
+        defer rb.deinit();
+        try cli_testing.expectContains(rb.err.written(), "another 'bayerz update'");
+    }
+
+    try w.tmp.dir.createDirPath(io, "versions/0.0.1/inner");
+    try w.tmp.dir.setFilePermissions(io, "versions/0.0.1", .fromMode(0o500), .{});
+    defer w.tmp.dir.setFilePermissions(io, "versions/0.0.1", .fromMode(0o755), .{}) catch {};
+    var r = try cli_testing.runWith(w.setup(), &.{"update"});
+    defer r.deinit();
+    try testing.expectEqual(cli.ExitCode.ok, r.code);
+    try cli_testing.expectContains(r.err.written(), "could not be removed");
+    try testing.expectEqualStrings(next, (try w.current(&buf)).?);
+    try w.tmp.dir.access(io, "current/bayerz", .{});
+}
+
+test "update says so when the latest release is older than this one" {
+    if (release.platform == null) return error.SkipZigTest;
+    const v = try release.Version.parse(core.version);
+    if (v.patch == 0) return error.SkipZigTest;
+    var vbuf: [32]u8 = undefined;
+    const older = try std.fmt.bufPrint(&vbuf, "{d}.{d}.{d}", .{ v.major, v.minor, v.patch - 1 });
+    var w: World = undefined;
+    try w.init(older, older);
+    defer w.deinit();
+    var r = try cli_testing.runWith(w.setup(), &.{"update"});
+    defer r.deinit();
+    try testing.expectEqual(cli.ExitCode.ok, r.code);
+    try cli_testing.expectContains(r.out.written(), "older than this one");
+    var j = try cli_testing.runWith(w.setup(), &.{ "update", "--check", "--json" });
+    defer j.deinit();
+    try cli_testing.expectContains(j.out.written(), "\"older\":true");
+    try cli_testing.expectContains(j.out.written(), "\"installable\":true");
+    var buf: install.NameBuffer = undefined;
+    try testing.expectEqualStrings(core.version, (try w.current(&buf)).?);
 }

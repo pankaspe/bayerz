@@ -91,15 +91,19 @@ explained at its top). Run as the user, never as root (it refuses):
 2. Downloads `SHA256SUMS` and `SHA256SUMS.minisig` from `releases/latest/download/` (or
    `releases/download/vX.Y.Z/` with `--version X.Y.Z`) with curl or wget, HTTPS only, redirects
    included. `--from DIR` takes the three files from a folder instead.
-3. With `minisign` installed, checks the signature against the key in the script and stops
-   (exit 3) when it does not hold. Without minisign, or before the first key exists, it says so
-   and why the checksum alone does not prove who made the archive, and goes on.
+3. Checks the signature with `minisign` against the key in the script and stops (exit 3) when
+   it does not hold. Without minisign (or a script with no key) it stops as well, says how to
+   get minisign, and goes on only with `--no-signature`, after saying why the checksum alone
+   does not prove who made the archive. `--no-signature` needs curl: wget cannot refuse a
+   redirect away from HTTPS. wget's downloads are bounded by a file size limit.
 4. Takes the one archive for its platform, checks its SHA-256 (exit 3 on a mismatch), and
    checks it holds exactly the folder and its three files.
-5. Unpacks into `versions/.X.Y.Z.partial/`, renames it to `versions/X.Y.Z/`, runs `bayerz
-   version` from there (anything but `bayerz X.Y.Z` removes it), points `previous` at the old
-   `current` and `current` at the new version, then links `~/.local/bin/bayerz` (never over a
-   file or link that is not its own), and tells how to add `~/.local/bin` to the PATH.
+5. Refuses a release older than the installed one unless it was asked for with `--version`.
+6. Unpacks into `versions/.X.Y.Z.partial/`, renames it to `versions/X.Y.Z/` (a folder of that
+   name, which `previous` may point to, is set aside and comes back if anything fails), runs
+   `bayerz version` from there (anything but `bayerz X.Y.Z` removes it), points `previous` at
+   the old `current` and `current` at the new version, then links `~/.local/bin/bayerz` (never
+   over a file or link that is not its own), and tells how to add `~/.local/bin` to the PATH.
 
 The root is `$XDG_DATA_HOME/bayerz` when that is set, else `~/.local/share/bayerz`. Run again on
 the installed version, it changes nothing. Removing Bayerz: `rm -r ~/.local/share/bayerz
@@ -125,15 +129,19 @@ folder. An update, run only when asked:
    it cannot update). Nothing in `SHA256SUMS` is read before the signature holds.
 2. Takes the one archive listed for its own platform (`linux-x86_64-v3` or `-v2`, as it was
    built); stops unless that version is newer than its own, so an old release served again
-   is never installed.
+   is never installed. A signed release older than its own is reported as such, not as "up to
+   date": the release page may be stale.
 3. Downloads the archive from `releases/download/vX.Y.Z/`, checks its SHA-256, and unpacks it
    in memory: exactly the folder and its three files, nothing else (no links, no other
    paths).
-4. Writes `versions/.X.Y.Z.partial/`, syncs each file, renames it to `versions/X.Y.Z/`, and
-   runs `versions/X.Y.Z/bayerz version`: unless it answers `bayerz X.Y.Z`, the folder is
-   removed and nothing changes.
+4. Takes `ROOT/.lock` (an update or rollback started meanwhile stops at once), writes
+   `versions/.X.Y.Z.partial/`, syncs each file, renames it to `versions/X.Y.Z/` (an older
+   folder of that name is set aside, to come back on failure), and runs
+   `versions/X.Y.Z/bayerz version`: unless it answers `bayerz X.Y.Z`, the folder is removed and
+   nothing changes.
 5. Points `previous` at the current version, then `current` at the new one, each in one
-   rename; versions neither link points to are removed.
+   rename; versions neither link points to are then removed as well as they can be (one that
+   cannot be is a warning: the update is done). Downloads give up after 30 s without a byte.
 
 `--check` stops after step 2; `--rollback` swaps the two links. A program whose real path is
 not `ROOT/versions/NAME/bayerz` with `ROOT/current` a link to `versions/NAME` (a package

@@ -21,12 +21,17 @@ pub fn archive(gpa: std.mem.Allocator, entries: []const Entry) ![]u8 {
         .symlink => try tar.writeLink(e.name, e.data, .{ .mode = 0o777 }),
     };
     try tar.finishPedantically();
+    return gzip(gpa, tar_bytes.written());
+}
+
+/// `bytes` gzip-compressed.
+pub fn gzip(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
     var gz: std.Io.Writer.Allocating = try .initCapacity(gpa, 64 << 10);
     errdefer gz.deinit();
     const window = try gpa.alloc(u8, std.compress.flate.max_window_len);
     defer gpa.free(window);
     var compress: std.compress.flate.Compress = try .init(&gz.writer, window, .gzip, .level_1);
-    try compress.writer.writeAll(tar_bytes.written());
+    try compress.writer.writeAll(bytes);
     try compress.finish();
     return gz.toOwnedSlice();
 }

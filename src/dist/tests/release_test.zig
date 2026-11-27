@@ -63,12 +63,12 @@ test "a signed SHA256SUMS with two archives for the platform, or a bad line, is 
     defer gpa.free(two);
     const sig_two = try t.sign(gpa, sk, two);
     defer gpa.free(sig_two);
-    try testing.expectError(error.NoArchive, release.latest(two, sig_two, sk.publicKey(), "linux-x86_64-v3"));
+    try testing.expectError(error.TwoArchives, release.latest(two, sig_two, sk.publicKey(), "linux-x86_64-v3"));
 
     const bad = "not a line\n";
     const sig_bad = try t.sign(gpa, sk, bad);
     defer gpa.free(sig_bad);
-    try testing.expectError(error.Malformed, release.latest(bad, sig_bad, sk.publicKey(), "linux-x86_64-v3"));
+    try testing.expectError(error.SumsMalformed, release.latest(bad, sig_bad, sk.publicKey(), "linux-x86_64-v3"));
 
     // Names that only look like an archive for the platform.
     const odd = try sumsOf(&.{
@@ -132,6 +132,59 @@ test "damaged archives are refused" {
     try testing.expectError(error.Malformed, release.unpack(gpa, "not gzip at all", "r"));
     try testing.expectError(error.Malformed, release.unpack(gpa, bytes[0 .. bytes.len - 12], "r"));
     try testing.expectError(error.Malformed, release.unpack(gpa, bytes[0 .. bytes.len / 2], "r"));
+}
+
+/// Counts the most bytes held at once.
+const Peak = struct {
+    now: usize = 0,
+    most: usize = 0,
+
+    fn allocator(p: *Peak) std.mem.Allocator {
+        return .{ .ptr = p, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = std.mem.Allocator.noRemap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, a: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const p: *Peak = @ptrCast(@alignCast(ctx));
+        const m = gpa.rawAlloc(len, a, ra) orelse return null;
+        p.now += len;
+        p.most = @max(p.most, p.now);
+        return m;
+    }
+
+    fn resize(ctx: *anyopaque, memory: []u8, a: std.mem.Alignment, new_len: usize, ra: usize) bool {
+        const p: *Peak = @ptrCast(@alignCast(ctx));
+        if (!gpa.rawResize(memory, a, new_len, ra)) return false;
+        p.now = p.now - memory.len + new_len;
+        p.most = @max(p.most, p.now);
+        return true;
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, a: std.mem.Alignment, ra: usize) void {
+        const p: *Peak = @ptrCast(@alignCast(ctx));
+        p.now -= memory.len;
+        gpa.rawFree(memory, a, ra);
+    }
+};
+
+test "a header that claims a large file does not make room for it before the bytes come" {
+    var tar_bytes: std.Io.Writer.Allocating = .init(gpa);
+    defer tar_bytes.deinit();
+    var tar: std.tar.Writer = .{ .underlying_writer = &tar_bytes.writer };
+    try tar.writeFileBytes("r/bayerz", "0123456789", .{ .mode = 0o755 });
+    try tar.finishPedantically();
+    // The size field says 200 MiB; the checksum is made again so the header is accepted.
+    const h = tar_bytes.written()[0..512];
+    _ = try std.fmt.bufPrint(h[124..136], "{o:0>11}\x00", .{200 << 20});
+    @memset(h[148..156], ' ');
+    var sum: u32 = 0;
+    for (h) |c| sum += c;
+    _ = try std.fmt.bufPrint(h[148..156], "{o:0>6}\x00 ", .{sum});
+    const bytes = try t.gzip(gpa, tar_bytes.written());
+    defer gpa.free(bytes);
+
+    var peak: Peak = .{};
+    try testing.expectError(error.Malformed, release.unpack(peak.allocator(), bytes, "r"));
+    try testing.expect(peak.most < 4 << 20);
 }
 
 fn unpackAny(a: std.mem.Allocator, bytes: []const u8) !void {

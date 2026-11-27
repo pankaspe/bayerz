@@ -194,6 +194,8 @@ test "install.sh installs in the layout bayerz update changes, then installs ove
     defer gpa.free(decode);
     try testing.expectEqualStrings("decode", decode);
 
+    // A link left by a stopped run is not followed.
+    try s.tmp.dir.symLink(io, "versions/9.9.9", "home/.local/share/bayerz/.current.new", .{ .is_directory = true });
     const second = try s.run("install.sh", "r2", &.{}, true);
     defer second.deinit();
     try second.expect(0, "previous: 9.9.9");
@@ -209,6 +211,17 @@ test "install.sh installs in the layout bayerz update changes, then installs ove
     const wrong = try s.run("install.sh", "r2", &.{ "--version", "9.9.11" }, true);
     defer wrong.deinit();
     try wrong.expect(1, "asked for 9.9.11, the release holds 9.9.10");
+
+    // An older release is installed only when asked for by name.
+    const older = try s.run("install.sh", "r1", &.{}, true);
+    defer older.deinit();
+    try older.expect(1, "older than the installed one (9.9.10)");
+    try s.expectLink(.current, "9.9.10");
+    const asked = try s.run("install.sh", "r1", &.{ "--version", "9.9.9" }, true);
+    defer asked.deinit();
+    try asked.expect(0, "Bayerz 9.9.9 is installed");
+    try s.expectLink(.current, "9.9.9");
+    try s.expectLink(.previous, "9.9.10");
 }
 
 test "install.sh installs nothing from a bad signature, a wrong checksum or an odd archive" {
@@ -247,7 +260,7 @@ test "install.sh installs nothing from a bad signature, a wrong checksum or an o
     try testing.expectError(error.FileNotFound, root.access(io, "current", .{}));
 }
 
-test "install.sh without minisign or without a key warns, and checks the SHA-256 still" {
+test "install.sh without minisign or without a key installs nothing, unless told to" {
     var s: Scratch = try .init();
     defer s.deinit();
     try s.writeScript("install.sh", true);
@@ -257,13 +270,46 @@ test "install.sh without minisign or without a key warns, and checks the SHA-256
 
     const keyless = try s.run("keyless.sh", "r1", &.{}, true);
     defer keyless.deinit();
-    try keyless.expect(0, "carries no release key");
-    try keyless.expect(0, "not who made it");
-
-    const no_minisign = try s.run("install.sh", "damaged", &.{}, false);
+    try keyless.expect(3, "carries no release key");
+    const no_minisign = try s.run("install.sh", "r1", &.{}, false);
     defer no_minisign.deinit();
     try no_minisign.expect(3, "minisign is not installed");
-    try no_minisign.expect(3, "does not match its SHA-256");
+    try no_minisign.expect(3, "--no-signature");
+    try testing.expectError(error.FileNotFound, s.tmp.dir.access(io, "home/.local/share/bayerz/current", .{}));
+
+    // Told to: a warning, and the SHA-256 is checked still.
+    const damaged = try s.run("install.sh", "damaged", &.{"--no-signature"}, false);
+    defer damaged.deinit();
+    try damaged.expect(3, "does not match its SHA-256");
+    const told = try s.run("keyless.sh", "r1", &.{"--no-signature"}, true);
+    defer told.deinit();
+    try told.expect(0, "not who made it");
+    try told.expect(0, "Bayerz 9.9.9 is installed");
+    try s.expectLink(.current, "9.9.9");
+}
+
+test "install.sh keeps the previous version when its new copy does not run" {
+    var s: Scratch = try .init();
+    defer s.deinit();
+    try s.writeScript("install.sh", true);
+    try s.release("r1", "9.9.9", .{});
+    try s.release("r2", "9.9.10", .{});
+    try s.release("broken", "9.9.9", .{ .answer = "something else" });
+    const first = try s.run("install.sh", "r1", &.{}, true);
+    defer first.deinit();
+    const second = try s.run("install.sh", "r2", &.{}, true);
+    defer second.deinit();
+    try s.expectLink(.previous, "9.9.9");
+
+    const broken = try s.run("install.sh", "broken", &.{ "--version", "9.9.9" }, true);
+    defer broken.deinit();
+    try broken.expect(1, "does not run on this computer");
+    try s.expectLink(.current, "9.9.10");
+    try s.expectLink(.previous, "9.9.9");
+    const kept = try s.tmp.dir.readFileAlloc(io, "home/.local/share/bayerz/previous/bayerz", gpa, .limited(64));
+    defer gpa.free(kept);
+    try testing.expectEqualStrings("#!/bin/sh\necho 'bayerz 9.9.9'\n", kept);
+    try testing.expectError(error.FileNotFound, s.tmp.dir.access(io, "home/.local/share/bayerz/versions/.9.9.9.old", .{}));
 }
 
 test "install.sh leaves a bayerz on the PATH that is not its own" {

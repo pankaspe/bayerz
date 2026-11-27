@@ -26,4 +26,5 @@ test {
     _ = @import("tests/minisign_test.zig");
     _ = @import("tests/release_test.zig");
     _ = @import("tests/install_test.zig");
+    _ = @import("tests/fetch_test.zig");
 }

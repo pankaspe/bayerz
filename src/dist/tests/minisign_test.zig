@@ -2,6 +2,7 @@ const std = @import("std");
 const core = @import("bz_core");
 const minisign = @import("../minisign.zig");
 const sums = @import("../sums.zig");
+const testing = std.testing;
 
 // Written by minisign 0.12 (`-G`, password "test password"; `-S -t ...` on `message`).
 const public_file =
@@ -122,4 +123,40 @@ fn parseAll(_: std.mem.Allocator, bytes: []const u8) !void {
 
 test "fuzz: signature, public key and sums readers" {
     try core.testing.fuzzParser(parseAll, &.{ signature_file, public_file, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a\n" });
+}
+
+/// Checks that every block comes back zeroed.
+const ExpectWiped = struct {
+    frees: usize = 0,
+    dirty: usize = 0,
+
+    fn allocator(e: *ExpectWiped) std.mem.Allocator {
+        return .{ .ptr = e, .vtable = &.{ .alloc = alloc, .resize = std.mem.Allocator.noResize, .remap = std.mem.Allocator.noRemap, .free = free } };
+    }
+
+    fn alloc(_: *anyopaque, len: usize, a: std.mem.Alignment, ra: usize) ?[*]u8 {
+        return testing.allocator.rawAlloc(len, a, ra);
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, a: std.mem.Alignment, ra: usize) void {
+        const e: *ExpectWiped = @ptrCast(@alignCast(ctx));
+        e.frees += 1;
+        if (std.mem.indexOfNone(u8, memory, &.{0}) != null) e.dirty += 1;
+        testing.allocator.rawFree(memory, a, ra);
+    }
+};
+
+test "what scrypt frees is wiped first" {
+    var check: ExpectWiped = .{};
+    var wiping: minisign.Wiping = .{ .parent = check.allocator() };
+    const a = wiping.allocator();
+    const buf = try a.alloc(u8, 64);
+    @memset(buf, 0xAA);
+    try testing.expect(!a.resize(buf, 16)); // a shrink would hand back the tail unwiped
+    a.free(buf);
+    // A real derivation, at a small cost.
+    var out: [32]u8 = undefined;
+    try std.crypto.pwhash.scrypt.kdf(a, &out, "password", "salt", .{ .ln = 4, .r = 8, .p = 1 });
+    try testing.expect(check.frees >= 2);
+    try testing.expectEqual(@as(usize, 0), check.dirty);
 }

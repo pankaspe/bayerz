@@ -126,7 +126,8 @@ less install.sh      # read it first: every step is explained at the top
 sh install.sh
 ```
 
-It puts Bayerz in `~/.local/share/bayerz` and `~/.local/bin/bayerz`; later versions come with
+It needs `minisign` to check the release's signature (most distributions package it) and puts
+Bayerz in `~/.local/share/bayerz` and `~/.local/bin/bayerz`; later versions come with
 `bayerz update`. How releases are made and checked: [`docs/release.md`](docs/release.md).
 
 ## Build from source

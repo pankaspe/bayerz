@@ -6,6 +6,44 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Fixes from the independent review of the distribution phase (closing 0.7.0).
+
+### Changed
+- `install.sh` stops when it cannot check the signature (minisign missing, or a script with
+  no key): `--no-signature` goes on with the SHA-256 alone, after saying what that does not
+  prove, and needs curl. It refuses a release older than the installed one unless asked for
+  with `--version`.
+- `bayerz update` says when the latest signed release is older than the running one, instead
+  of "up to date"; `--check --json` has `older`, and `installable` now means the install is
+  one it can change.
+
+### Fixed
+- An update whose clean-up of old versions failed after the switch removed the version just
+  made current, leaving `current` pointing at nothing: clearing old versions is now best
+  effort (a warning), and the version `current` points to is never removed.
+- After a rollback, an update to the version rolled back from that failed its check left
+  `previous` pointing at nothing, in `bayerz update` and in `install.sh`: the kept folder is
+  set aside and comes back.
+- Two updates (or an update and a rollback) at once could remove each other's folders: one
+  holds `ROOT/.lock`, the other stops.
+- Downloads had no timeout: a server that stopped answering held `bayerz update` forever. It
+  gives up after 30 s without a byte.
+- `install.sh`: a link left by a stopped run could make `current` point at the old version;
+  wget downloads are bounded in size.
+- A version link longer than its buffer was read cut short, as another name.
+- `release.unpack` sized its buffers from the archive's header, before any byte arrived.
+- `bayerz-sign`: the secret key and scrypt's work memory are wiped; Ctrl-C at the password
+  prompt turns the echo back on.
+- Messages: a malformed but signed `SHA256SUMS`, and two archives for one platform, are named
+  as such.
+
+### Checked
+- Tests for each finding: an undeletable stale folder, a failed update after a rollback, a
+  lock held, a server that accepts and never answers, an older release, a link too long, a
+  header claiming 200 MiB, scrypt's frees all zeroed; `install.sh` without minisign, with
+  `--no-signature`, with a stale `.current.new`, on an older release, and on a broken copy of
+  the previous version. The stale-link and header tests fail on the previous code.
+
 ## [0.6.7] - 2026-11-27
 
 The first update: published to try `bayerz update` from 0.6.6.

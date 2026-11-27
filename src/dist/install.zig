@@ -40,7 +40,8 @@ fn isName(name: []const u8) bool {
 }
 
 pub const max_name = 64;
-pub const NameBuffer = [max_name + "versions/".len]u8;
+/// One byte more than the longest link: a link that fills it was cut short.
+pub const NameBuffer = [max_name + "versions/".len + 1]u8;
 
 pub const Link = enum { current, previous };
 
@@ -56,15 +57,30 @@ pub fn read(io: Io, root: Dir, link: Link, buf: *NameBuffer) LinkError!?[]const 
         error.NotLink => return error.NotManaged,
         else => |x| return x,
     };
+    if (n == buf.len) return error.NotManaged;
     const target = buf[0..n];
     const prefix = "versions/";
     if (!std.mem.startsWith(u8, target, prefix) or !isName(target[prefix.len..])) return error.NotManaged;
     return target[prefix.len..];
 }
 
+/// Keeps other updates of the same install out until `unlock`.
+pub fn lock(io: Io, root: Dir) !Io.File {
+    const file = try root.createFile(io, ".lock", .{ .truncate = false, .permissions = .fromMode(0o644) });
+    errdefer file.close(io);
+    if (!try file.tryLock(io, .exclusive)) return error.Busy;
+    return file;
+}
+
+pub fn unlock(io: Io, file: Io.File) void {
+    file.unlock(io);
+    file.close(io);
+}
+
 /// Writes `programs` into `versions/NAME`, ready for `activate`. Files go first into a hidden
 /// folder, synced, which is then renamed: `versions/NAME` is whole or absent. An older
-/// `versions/NAME` that is not current is replaced.
+/// `versions/NAME` that is not current is set aside (`previous` may point to it), to come back
+/// with `unstage` or go with the next prune.
 pub fn stage(io: Io, root: Dir, name: []const u8, programs: *release.Programs) !void {
     std.debug.assert(isName(name));
     var buf: NameBuffer = undefined;
@@ -89,28 +105,47 @@ pub fn stage(io: Io, root: Dir, name: []const u8, programs: *release.Programs) !
         }
         try syncDir(io, dir);
     }
-    try versions.deleteTree(io, name);
+    var aside_buf: [max_name + 16]u8 = undefined;
+    const aside = std.fmt.bufPrint(&aside_buf, ".{s}.old", .{name}) catch unreachable;
+    try versions.deleteTree(io, aside);
+    versions.rename(name, versions, aside, io) catch |e| switch (e) {
+        error.FileNotFound => {},
+        else => return e,
+    };
     try versions.rename(staging, versions, name, io);
     try syncDir(io, versions);
 }
 
-/// Removes what `stage` left for `name`, when it is not to be used.
+/// Undoes `stage` for `name`, when it is not to be used: the folder it set aside comes back.
+/// The folder `current` points to is never touched.
 pub fn unstage(io: Io, root: Dir, name: []const u8) void {
+    var buf: NameBuffer = undefined;
+    const current = read(io, root, .current, &buf) catch return;
+    if (current) |c| if (std.mem.eql(u8, c, name)) return;
     var versions = root.openDir(io, "versions", .{}) catch return;
     defer versions.close(io);
-    versions.deleteTree(io, name) catch {};
+    versions.deleteTree(io, name) catch return;
+    var aside_buf: [max_name + 16]u8 = undefined;
+    const aside = std.fmt.bufPrint(&aside_buf, ".{s}.old", .{name}) catch unreachable;
+    versions.rename(aside, versions, name, io) catch {};
 }
 
+pub const Activated = struct {
+    /// Why old versions could not be cleared: the switch itself is done.
+    tidy: ?anyerror = null,
+};
+
 /// Makes `versions/NAME` current and the current one previous; versions neither link points
-/// to are then removed.
-pub fn activate(io: Io, root: Dir, name: []const u8) !void {
+/// to are then removed, as well as they can be. An error means `current` is unchanged.
+pub fn activate(io: Io, root: Dir, name: []const u8) !Activated {
     std.debug.assert(isName(name));
     var buf: NameBuffer = undefined;
     const current = try read(io, root, .current, &buf) orelse return error.NotManaged;
     try point(io, root, .previous, current);
     try point(io, root, .current, name);
-    try syncDir(io, root);
-    try prune(io, root);
+    syncDir(io, root) catch |e| return .{ .tidy = e };
+    prune(io, root) catch |e| return .{ .tidy = e };
+    return .{};
 }
 
 pub const Switch = struct {

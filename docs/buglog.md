@@ -150,6 +150,26 @@ what to do if it shows again.
   `FreeLibrary`). Seen when the engine was first built for Windows; under Wine the GPU tests
   then ran on the real GPU (winevulkan) and passed.
 
+### Phase 6 review (0.7.0): one serious defect and eleven smaller ones, all fixed with a test
+- **A failed clean-up after the switch removed the version just installed.** `activate` pointed
+  `current` at the new version, then synced and pruned; an error there (a stale folder that
+  cannot be removed, an I/O error on the sync) sent `update` to `unstage`, which deleted the
+  folder `current` now pointed to: `bayerz` on the PATH dangling, no `--rollback`. Reproduced by
+  the reviewer. Pruning is now best effort and `unstage` never touches the current version.
+- **`install.sh` installed without a signature check when minisign was missing**, trusting an
+  unsigned `SHA256SUMS`; the first install is where `bayerz update` gets its key. It now stops,
+  unless `--no-signature` (the author's choice).
+- Smaller: re-staging the version `previous` points to deleted it before the new copy was
+  checked; no lock between two updates; no timeout on downloads (std's HTTP client has none on
+  reads: a watch task cancels after 30 s without a byte); a stale `.current.new` followed by GNU
+  `ln`; `install.sh` downgrades without `--version`; an older signed release reported as "up to
+  date"; wget without a size bound; `readLink` truncating silently; buffers sized from a tar
+  header; the signing tool's key and scrypt memory not wiped, echo left off on Ctrl-C.
+- Left as is: `install.sh` takes no lock (POSIX sh has no `flock`); the trusted comment's
+  timestamp is not compared with the build's (an older release is reported instead).
+- Lesson: after the step that cannot be undone, nothing may fail the whole operation; a
+  clean-up that runs on error must check what it removes against the live state.
+
 ### Phase 5 review (0.6.0): seven defects found by an independent read, all fixed with a test
 - **A hostile sidecar or preset could hang Bayerz for hours.** The reader checked an object's
   fields for duplicates pairwise, before refusing unknown names: two million fields in a 16 MiB

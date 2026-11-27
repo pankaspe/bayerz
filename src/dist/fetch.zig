@@ -1,5 +1,6 @@
 //! Downloads, behind an interface tests can replace. The real one speaks HTTPS only, follows
-//! a few redirects (each to HTTPS) by hand, and stops at a size limit.
+//! a few redirects (each to HTTPS) by hand, stops at a size limit, and gives up on a server
+//! that goes quiet.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -19,6 +20,8 @@ pub const Error = Allocator.Error || error{
     BadResponse,
     /// Longer than the limit asked.
     TooLarge,
+    /// The server sent nothing for longer than the idle limit.
+    TimedOut,
 };
 
 /// Something that gets the bytes at a URL.
@@ -35,6 +38,9 @@ pub const Fetcher = struct {
 /// The network, with `std.http` and the system's root certificates.
 pub const Https = struct {
     client: std.http.Client,
+    io: std.Io,
+    /// How long the server may send nothing (connecting, answering, or in the body).
+    idle: std.Io.Duration = .fromSeconds(30),
     /// What went wrong last, in std's words, for a diagnostic.
     detail: []const u8 = "",
     /// The HTTP status of the last answer that was not the file.
@@ -43,7 +49,7 @@ pub const Https = struct {
     pub const max_redirects = 5;
 
     pub fn init(gpa: Allocator, io: std.Io) Https {
-        return .{ .client = .{ .allocator = gpa, .io = io } };
+        return .{ .client = .{ .allocator = gpa, .io = io }, .io = io };
     }
 
     pub fn deinit(h: *Https) void {
@@ -56,10 +62,51 @@ pub const Https = struct {
 
     fn fetchOpaque(context: *anyopaque, gpa: Allocator, url: []const u8, limit: usize) Error![]u8 {
         const h: *Https = @ptrCast(@alignCast(context));
-        return h.get(gpa, url, limit);
+        return h.watched(gpa, url, limit);
     }
 
-    fn get(h: *Https, gpa: Allocator, url: []const u8, limit: usize) Error![]u8 {
+    /// Bytes received, or steps passed, so far: what the watch looks at.
+    const Progress = struct {
+        count: std.atomic.Value(u64) = .init(0),
+        done: std.atomic.Value(bool) = .init(false),
+
+        fn tick(p: *Progress, n: u64) void {
+            _ = p.count.fetchAdd(n, .monotonic);
+        }
+    };
+
+    /// `get` in a task of its own, canceled when `idle` passes without progress.
+    fn watched(h: *Https, gpa: Allocator, url: []const u8, limit: usize) Error![]u8 {
+        var progress: Progress = .{};
+        var future = h.io.concurrent(getThenDone, .{ h, gpa, url, limit, &progress }) catch
+            return h.get(gpa, url, limit, &progress);
+        const step: std.Io.Duration = .fromMilliseconds(50);
+        var seen = progress.count.load(.monotonic);
+        var quiet: i96 = 0;
+        while (!progress.done.load(.acquire)) {
+            h.io.sleep(step, .awake) catch break;
+            const now = progress.count.load(.monotonic);
+            if (now != seen) {
+                seen = now;
+                quiet = 0;
+                continue;
+            }
+            quiet += step.toNanoseconds();
+            if (quiet >= h.idle.toNanoseconds()) {
+                if (future.cancel(h.io)) |bytes| gpa.free(bytes) else |_| {}
+                h.detail = "the server stopped answering";
+                return error.TimedOut;
+            }
+        }
+        return future.await(h.io);
+    }
+
+    fn getThenDone(h: *Https, gpa: Allocator, url: []const u8, limit: usize, progress: *Progress) Error![]u8 {
+        defer progress.done.store(true, .release);
+        return h.get(gpa, url, limit, progress);
+    }
+
+    fn get(h: *Https, gpa: Allocator, url: []const u8, limit: usize, progress: *Progress) Error![]u8 {
         // A redirect's location is copied out before its request is closed; two buffers so
         // the copy never overwrites the location it is read from.
         var bufs: [2][4096]u8 = undefined;
@@ -83,6 +130,7 @@ pub const Https = struct {
                 };
             };
             defer req.deinit();
+            progress.tick(1);
             req.sendBodiless() catch |e| {
                 h.detail = @errorName(e);
                 return error.Network;
@@ -91,6 +139,7 @@ pub const Https = struct {
                 h.detail = @errorName(e);
                 return error.Network;
             };
+            progress.tick(1);
             const status = response.head.status;
             if (status.class() == .redirect) {
                 redirects += 1;
@@ -110,14 +159,22 @@ pub const Https = struct {
             if (response.head.content_length) |n| if (n > limit) return error.TooLarge;
             var transfer: [64]u8 = undefined;
             const body = response.reader(&transfer);
-            return body.allocRemaining(gpa, .limited(limit)) catch |e| switch (e) {
-                error.OutOfMemory => error.OutOfMemory,
-                error.StreamTooLong => error.TooLarge,
-                error.ReadFailed => {
+            var data: std.ArrayList(u8) = .empty;
+            errdefer data.deinit(gpa);
+            while (true) {
+                // One byte past the limit tells a body that is too long.
+                if (data.items.len > limit) return error.TooLarge;
+                try data.ensureUnusedCapacity(gpa, @min(64 << 10, limit + 1 - data.items.len));
+                const room = data.unusedCapacitySlice();
+                const n = body.readSliceShort(room[0..@min(room.len, limit + 1 - data.items.len)]) catch {
                     h.detail = if (response.bodyErr()) |b| @errorName(b) else "ReadFailed";
                     return error.Network;
-                },
-            };
+                };
+                if (n == 0) break;
+                data.items.len += n;
+                progress.tick(n);
+            }
+            return data.toOwnedSlice(gpa);
         }
     }
 };
