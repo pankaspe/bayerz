@@ -10,6 +10,13 @@ what to do if it shows again.
 
 ## Open
 
+### `bayerz-sign` says only `FileNotFound` (seen 0.7.0)
+- **Seen**: 2026-11-27, signing 0.7.0: the key had moved to `~/chiave-bayerz/`, and `sign`
+  printed `error: FileNotFound` with no file named; `verify` before signing said the same of
+  the missing `SHA256SUMS.minisig`.
+- **To do**: name the file and what it is (key, file to sign, signature) in each error, with a
+  test per case. Next patch.
+
 ### `zig build memcheck` failed once, then passed (seen 0.6.2)
 - **Seen**: 2026-11-27, the quick gates of 0.6.2: one memcheck step failed (56/58) while the
   website was being built and Firefox ran headless screenshots alongside; run again alone, all
