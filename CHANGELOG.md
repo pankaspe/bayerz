@@ -6,6 +6,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-27
+
+Highlight reconstruction: the first module of Phase 7.
+
+### Added
+- Module `highlights` (always on, before the demosaic, on the raw mosaic): a clipped site
+  takes the mean of its neighbours of the other two colours, corrected by each colour's
+  chroma, measured once on the unclipped cells within 4 cells of clipping over the whole
+  picture. The pink centres of blown skies and lights become white or keep their likely
+  colour; a part developed alone (`--region`) is the same to the bit as that part of the
+  whole picture. `highlights.method = clip` gives a neutral white with no detail instead.
+  CPU and GPU, agreeing within 1e-5.
+- Camera database: a measured clipping level per model (`white`). OM-1: 4080.
+
+### Changed
+- `bayerz get` and `bayerz modules` list `highlights` (`highlights.method = reconstruct` with
+  no sidecar; `get`'s output used to be empty then).
+- Cost per 20 MP render on the reference machine: +11.5 ms on the GPU (462.7 → 474.2 ms),
+  +19.9 ms on the CPU (811.4 → 831.3 ms).
+
+### Fixed
+- OM-1 sites from 4000 to 4079 counted as clipped. The "shoulder from 4000" noted at 0.1.6
+  is not real: on 40 files the counts per level are flat up to 4085 and clipped sites spread
+  over 4086-4095 (their sum made the 4000-4095 bucket look denser).
+
+### Checked
+- `spirv-val` clean on every kernel; the GPU tests pass under the validation layer with no
+  message. The long gates stay with 0.8.0 (bench, corpus, fuzz 1M, laptop, Windows), which
+  must now cover the new kernel too.
+
 ## [0.7.0] - 2026-11-27
 
 Phase 6 (distribution) closed: fixes from its independent review. The long gates (bench,

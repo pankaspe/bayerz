@@ -149,9 +149,10 @@ test "modules: the list, the schema, and the JSON of it" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try testing.expectEqualStrings(
-            "demosaic  base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
-                "exposure  base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
-                "agx       base           once       no masks always on  Forms the picture from the scene's light and fits it to the display\n",
+            "highlights  base           once       no masks always on  Gives clipped highlights a likely colour instead of a pink cast\n" ++
+                "demosaic    base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
+                "exposure    base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
+                "agx         base           once       no masks always on  Forms the picture from the scene's light and fits it to the display\n",
             r.out.written(),
         );
     }
@@ -167,9 +168,9 @@ test "modules: the list, the schema, and the JSON of it" {
         defer parsed.deinit();
         const list = parsed.value.object.get("modules").?.array.items;
         try testing.expectEqual(modules.infos.len, list.len);
-        const exposure = list[1].object;
+        const exposure = list[2].object;
         try testing.expectEqualStrings("exposure", exposure.get("name").?.string);
-        try testing.expectEqual(1, exposure.get("order").?.integer);
+        try testing.expectEqual(2, exposure.get("order").?.integer);
         try testing.expect(exposure.get("repeatable").?.bool and exposure.get("masks").?.bool);
         const ev = exposure.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("number", ev.get("type").?.string);

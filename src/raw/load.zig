@@ -111,6 +111,12 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
         };
     }
     fromDatabase(&image.color, m.exif);
+    if (cameraOf(m.exif)) |camera| if (camera.white) |w| {
+        // The file states only its bit depth: where the sensor clips is the model's.
+        var above = true;
+        for (levels) |l| above = above and w > l;
+        if (above and w < white) image.white = @splat(w);
+    };
     image.orientation = orientationOf(m.exif);
     return image;
 }
@@ -235,7 +241,11 @@ fn positive(comptime n: usize, ifd: Tiff.Ifd, t: u16) ?[n]f64 {
 }
 
 fn fromDatabase(color: *Color, exif: Exif) void {
-    fillFrom(color, CameraDb.find(exif.make orelse return, exif.model orelse return) orelse return);
+    fillFrom(color, cameraOf(exif) orelse return);
+}
+
+fn cameraOf(exif: Exif) ?*const CameraDb.Camera {
+    return CameraDb.find(exif.make orelse return null, exif.model orelse return null);
 }
 
 /// `camera`'s calibrations, when the file has none.

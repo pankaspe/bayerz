@@ -38,6 +38,7 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
     var names: std.ArrayList([]const u8) = .empty;
     var ev: f64 = 0;
     var staged = false;
+    var method: kernels.highlights.Method = .reconstruct;
     for (e.instances.items) |i| if (i.enabled) switch (i.params) {
         .exposure => |p| {
             staged = staged or isMasked(i);
@@ -50,9 +51,10 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
             const m: ?kmask.Mask = if (isMasked(i)) try maskOf(arena, e, i.mask, i.refine, &named, &names) else null;
             try stages.append(arena, .{ .exposure = .{ .ev = p.ev, .mask = m, .opacity = i.opacity } });
         },
+        .highlights => |p| method = p.method,
         .demosaic, .agx => {},
     };
-    plan.options = .{ .ev = @floatCast(ev), .named = named.items, .stages = stages.items };
+    plan.options = .{ .highlights = method, .ev = @floatCast(ev), .named = named.items, .stages = stages.items };
     return plan;
 }
 
@@ -155,6 +157,21 @@ test "from the first masked instance on, stages in order; named masks once each"
     try testing.expectEqual(kmask.Op.intersect, a.mask.?.parts[1].op);
     try testing.expectEqual(@as(?kmask.Mask, null), o.stages[1].exposure.mask);
     try testing.expectEqual(@as(u32, 0), o.stages[2].exposure.mask.?.parts[0].source.plane);
+}
+
+test "the highlight method reaches the kernels" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        try testing.expectEqual(kernels.highlights.Method.reconstruct, p.options.highlights);
+    }
+    try e.set(gpa, "highlights.method", "clip", null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    try testing.expectEqual(kernels.highlights.Method.clip, p.options.highlights);
 }
 
 test "drawn shapes reach the kernels as they are" {

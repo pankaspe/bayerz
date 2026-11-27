@@ -172,7 +172,7 @@ fn diff(gpa: std.mem.Allocator, io: std.Io, out: *Writer, image: raw.SensorImage
         return 1;
     };
     defer context.deinit();
-    var pipeline = try gpu.Pipeline.init(&context);
+    var pipeline = try gpu.Pipeline.init(&context, io);
     defer pipeline.deinit();
     const w = image.crop.width;
     const h = image.crop.height;

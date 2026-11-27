@@ -1,4 +1,5 @@
-//! Per-model camera data, for what a model's files do not state (today: colour calibrations).
+//! Per-model camera data, for what a model's files do not state: colour calibrations, and where
+//! the sensor really clips.
 //! Embedded at compile time from `cameras.zon` and checked there: a bad entry does not build.
 
 const std = @import("std");
@@ -14,6 +15,9 @@ pub const Camera = struct {
     source: []const u8,
     /// Up to two, by illuminant.
     calibrations: []const Calibration = &.{},
+    /// The raw level from which a site counts as clipped, when the file gives only its bit
+    /// depth and clipped sites spread below the top of it. Measured on the model's files.
+    white: ?f32 = null,
 };
 
 /// Every known camera.
@@ -49,6 +53,7 @@ fn check(comptime c: Camera) void {
     if (c.make.len == 0 or c.model.len == 0) @compileError("cameras.zon: an entry without make or model");
     if (c.source.len == 0) @compileError("cameras.zon: " ++ name ++ " without a source");
     if (c.calibrations.len > 2) @compileError("cameras.zon: " ++ name ++ " has more than two calibrations");
+    if (c.white) |w| if (!(w >= 1 and w <= 65535)) @compileError("cameras.zon: " ++ name ++ ": white level out of range");
     for (c.calibrations) |cal| {
         if (!plausible(cal.color_matrix)) @compileError("cameras.zon: " ++ name ++ ": colour matrix not plausible");
         if (cal.forward_matrix) |m| if (!plausible(m)) @compileError("cameras.zon: " ++ name ++ ": forward matrix not plausible");

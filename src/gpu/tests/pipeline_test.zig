@@ -34,7 +34,7 @@ fn photoSensor(gpa: std.mem.Allocator, width: u32, height: u32, order: *const [4
 test "the whole chain: the device's picture and the CPU's agree" {
     var c = try k.openOrSkip();
     defer c.deinit();
-    var pipeline = try Pipeline.init(&c);
+    var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     inline for (.{ "RGGB", "GBRG" }) |order| {
         var image = try photoSensor(testing.allocator, 203, 101, order, .normal);
@@ -52,10 +52,39 @@ test "the whole chain: the device's picture and the CPU's agree" {
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "clipped lights: the device and the CPU agree on both methods, and the kept base follows the method" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 203, 101, "GRBG", .normal);
+    defer image.deinit(testing.allocator);
+    for ([_][3]u32{ .{ 30, 30, 9 }, .{ 120, 60, 20 }, .{ 180, 20, 5 } }) |l| {
+        for (l[1] - l[2]..l[1] + l[2]) |y| for (l[0] - l[2]..l[0] + l[2]) |x| {
+            image.pixels[y * image.width + x] = @intFromFloat(image.white[0]);
+        };
+    }
+    var previous: ?core.Image = null;
+    defer if (previous) |*p| p.deinit(testing.allocator);
+    for ([_]kernels.highlights.Method{ .reconstruct, .clip }) |method| {
+        const options: Pipeline.Options = .{ .highlights = method };
+        var want = try kernels.develop.develop(testing.allocator, testing.io, image, options);
+        defer want.deinit(testing.allocator);
+        var got = try pipeline.develop(testing.allocator, image, options);
+        errdefer got.deinit(testing.allocator);
+        // Measured: 1.1e-6.
+        try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-5);
+        if (previous) |p| try testing.expect(k.maxDifference(p.pixels, got.pixels) > 0.01);
+        if (previous) |*p| p.deinit(testing.allocator);
+        previous = got;
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "the whole chain to samples: turned upright, 8 and 16 bit, colour and grey" {
     var c = try k.openOrSkip();
     defer c.deinit();
-    var pipeline = try Pipeline.init(&c);
+    var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     for ([_]core.Orientation{ .normal, .rotate_90_cw, .rotate_180, .transpose }) |orientation| {
         var image = try photoSensor(testing.allocator, 131, 77, "RGGB", orientation);
@@ -95,7 +124,7 @@ test "the whole chain to samples: turned upright, 8 and 16 bit, colour and grey"
 test "a file that cannot be developed is refused before the device is touched" {
     var c = try k.openOrSkip();
     defer c.deinit();
-    var pipeline = try Pipeline.init(&c);
+    var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     var image = try photoSensor(testing.allocator, 66, 40, "RGGB", .normal);
     defer image.deinit(testing.allocator);
@@ -113,7 +142,7 @@ test "a file that cannot be developed is refused before the device is touched" {
 test "a picture over the kernels' limit is refused before anything is made on the device" {
     var c = try k.openOrSkip();
     defer c.deinit();
-    var pipeline = try Pipeline.init(&c);
+    var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     // A crop of 2^26 + 1 pixels: the sensor's samples are not even needed to say no.
     var image = try photoSensor(testing.allocator, 66, 40, "RGGB", .normal);
@@ -130,7 +159,7 @@ test "a picture over the kernels' limit is refused before anything is made on th
 test "a view: a part and a smaller picture, as the CPU makes them" {
     var c = try k.openOrSkip();
     defer c.deinit();
-    var pipeline = try Pipeline.init(&c);
+    var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     var image = try photoSensor(testing.allocator, 203, 101, "GBRG", .normal);
     defer image.deinit(testing.allocator);
@@ -154,7 +183,7 @@ test "a view: a part and a smaller picture, as the CPU makes them" {
 test "the base is kept: another exposure of the same view reuses it, another view does not" {
     var c = try k.openOrSkip();
     defer c.deinit();
-    var pipeline = try Pipeline.init(&c);
+    var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     var image = try photoSensor(testing.allocator, 120, 80, "RGGB", .normal);
     defer image.deinit(testing.allocator);
@@ -165,7 +194,7 @@ test "the base is kept: another exposure of the same view reuses it, another vie
     defer b.deinit(testing.allocator);
     try testing.expectEqual(kept, pipeline.cached.?.buffer.handle);
     // The second picture is what a fresh pipeline makes.
-    var fresh = try Pipeline.init(&c);
+    var fresh = try Pipeline.init(&c, testing.io);
     defer fresh.deinit();
     var want = try fresh.develop(testing.allocator, image, .{ .ev = 1 });
     defer want.deinit(testing.allocator);
@@ -186,7 +215,7 @@ test "the base is kept: another exposure of the same view reuses it, another vie
 test "masks: every channel, named masks, every refinement, at full size and in views" {
     var c = try k.openOrSkip();
     defer c.deinit();
-    var pipeline = try Pipeline.init(&c);
+    var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     var image = try photoSensor(testing.allocator, 203, 101, "RGGB", .normal);
     defer image.deinit(testing.allocator);
@@ -234,7 +263,7 @@ test "masks: every channel, named masks, every refinement, at full size and in v
 test "drawn masks: gradients and ellipses agree with the CPU, in every view and orientation" {
     var c = try k.openOrSkip();
     defer c.deinit();
-    var pipeline = try Pipeline.init(&c);
+    var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     const m = kernels.mask;
     const named = [_]m.Mask{

@@ -14,7 +14,7 @@ const analysis = @import("bz_analysis");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -242,6 +242,70 @@ pub const WhiteBalanceMosaic = struct {
     }
 
     pub fn deinit(c: *WhiteBalanceMosaic, gpa: Allocator) void {
+        c.mosaic.deinit(gpa);
+    }
+};
+
+/// `sensor` with a tenth of it clipped: discs of light across the picture.
+fn clippedSensor(gpa: Allocator) !raw.SensorImage {
+    var image = try sensor(gpa);
+    for (0..height) |y| for (0..width) |x| {
+        const dx = @as(i64, @intCast(x % 1000)) - 500;
+        const dy = @as(i64, @intCast(y % 1000)) - 500;
+        if (dx * dx + dy * dy < 178 * 178) image.pixels[y * width + x] = 4095;
+    };
+    return image;
+}
+
+const highlight_balance: kernels.Multipliers = .{ .rgb = .{ 2.2, 1, 1.8 } };
+
+/// What highlight reconstruction learns of the whole picture (the CPU's share on either
+/// backend), all threads.
+pub const HighlightsSurvey = struct {
+    pub const name = "kernel.highlights_survey_20mp_mt";
+    image: raw.SensorImage,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !HighlightsSurvey {
+        return .{ .image = try clippedSensor(gpa), .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *HighlightsSurvey) void {
+        const r = kernels.highlights.survey(c.gpa, c.io, c.image, highlight_balance, .reconstruct) catch unreachable;
+        std.mem.doNotOptimizeAway(r);
+    }
+
+    pub fn deinit(c: *HighlightsSurvey, gpa: Allocator) void {
+        c.image.deinit(gpa);
+    }
+};
+
+/// The clipped sites of a balanced 20 MP mosaic rebuilt on the CPU, all threads.
+pub const HighlightsApply = struct {
+    pub const name = "kernel.highlights_apply_20mp_mt";
+    mosaic: kernels.Mosaic,
+    rebuild: kernels.highlights.Reconstruction,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !HighlightsApply {
+        var image = try clippedSensor(gpa);
+        defer image.deinit(gpa);
+        var m = try kernels.normalize(gpa, io, image, image.active_area);
+        errdefer m.deinit(gpa);
+        try highlight_balance.apply(io, &m);
+        const r = (try kernels.highlights.survey(gpa, io, image, highlight_balance, .reconstruct)).?;
+        return .{ .mosaic = m, .rebuild = r, .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *HighlightsApply) void {
+        // Rebuilt sites stay at or above their clip: every run does the same work.
+        kernels.highlights.apply(c.gpa, c.io, &c.mosaic, highlight_balance, c.rebuild) catch unreachable;
+        std.mem.doNotOptimizeAway(c.mosaic.samples.ptr);
+    }
+
+    pub fn deinit(c: *HighlightsApply, gpa: Allocator) void {
         c.mosaic.deinit(gpa);
     }
 };
@@ -1036,12 +1100,11 @@ pub const DevelopGpu = struct {
     gpa: Allocator,
 
     pub fn init(gpa: Allocator, io: std.Io) !DevelopGpu {
-        _ = io;
         const context = try gpa.create(gpu.Context);
         errdefer gpa.destroy(context);
         context.* = try gpuContext(gpa);
         errdefer context.deinit();
-        var pipeline = try gpu.Pipeline.init(context);
+        var pipeline = try gpu.Pipeline.init(context, io);
         errdefer pipeline.deinit();
         return .{ .sensor = try syntheticSensor(gpa), .context = context, .pipeline = pipeline, .gpa = gpa };
     }

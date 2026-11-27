@@ -117,6 +117,8 @@ what to do if it shows again.
 - Memory-bound cases (`prepare_normalize_fresh`, `scale_rgba`) move with the machine: when
   `calibration.copy_64mib` itself reads +3-5 %, rerun first. A video playing or streaming
   disturbs them (seen 0.3.5 and 0.3.6): ask for it to be stopped before a baseline run.
+- 0.7.1: `kernel.mask_shapes_20mp_mt` +7.6 % (31.7 ms against 29.5 ms) with no mask code
+  touched, the machine in use: flagged once; bench v0.7.0 alongside if it shows at 0.8.0.
 - `zig build bench` runs every case (about 2 minutes): run it in the background, never together
   with another heavy job.
 
@@ -141,6 +143,19 @@ what to do if it shows again.
   log file in the cache because a build Run step fails on any stderr.
 
 ## Solved
+
+### The OM-1's "shoulder from 4000" was not real (claimed 0.1.6, corrected 0.7.1)
+- 0.1.6 counted 150 files and found values from 4000 up ≈ 1.65× denser than just below: read
+  as a non-linear shoulder, with Adobe's white at 4000 as support. Counted per level on 40
+  files at 0.7.1: flat up to 4085; clipped sites spread over 4086-4095 (noise on the clip).
+  Their sum is what made the 4000-4095 bucket denser. The OM-1 now clips at 4080
+  (`cameras.zon`); Adobe's 4000 is a prudent margin, not the sensor's.
+
+### Pink centres in clipped lights (seen 0.3.5, fixed 0.7.1)
+- A site clipped in one or two channels, scaled by white balance, came out pink. The
+  `highlights` module rebuilds it from the colours that did not clip; seen gone on the
+  author's `_3260151.ORF` (blown sky) and `_3260026.ORF` (sun against the light), at full size
+  too (lit hair no longer fringed).
 
 ### `zig-out/release` kept older versions' archives (seen 0.6.4)
 - Building 0.6.4's release left 0.6.0's two archives beside the new ones: the install step

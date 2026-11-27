@@ -264,6 +264,33 @@ that commit (fixed in 0.6.0): no bench table this round.
 
 The GPU is slower there for a plain develop and twice as fast with masks (bug log).
 
+#### Highlight reconstruction (0.7.1, 2026-11-27; the machine was in use)
+
+`zig build bench`, once, no `--save`: `kernel.highlights_survey_20mp_mt` 6.67 ms (12.6 ms before
+the raw prefilter), `kernel.highlights_apply_20mp_mt` 17.3 ms. `kernel.mask_shapes_20mp_mt` read
++7.6 % against the baseline with no mask code touched: flagged once, to watch at 0.8.0.
+`bayerz render _8310007.ORF -o x.jpg --no-sidecar` (hyperfine -N, warm-up 2, 10 runs), v0.7.0
+built from a worktree alongside:
+
+| Backend | 0.7.0 | 0.7.1 | Cost |
+|---|---|---|---|
+| GPU (RX 6650 XT) | 462.7 ms ± 2.2 | 474.2 ms ± 2.5 | +11.5 ms |
+| CPU (Ryzen 7 5700G) | 811.4 ms ± 8.9 | 831.3 ms ± 10.1 | +19.9 ms |
+
+**Exposure against the camera's JPEG**, for Adobe's BaselineExposure (+0.37 EV for the OM-1):
+the 11 ORF files of the archive with a camera JPEG beside them, each rendered with `--size 1296`
+and compared with `zig build delta-e` (camera JPEG `-auto-orient`, resized to the same size):
+
+| `--ev` | ΔE 2000 mean (of the 11 means) | mean L* difference |
+|---|---|---|
+| 0 | 9.20 | -7.2 |
+| +0.37 | 8.14 | -3.4 |
+| +0.5 | 7.99 | -2.0 |
+
++0.37 lowers the mean ΔE on 10 of the 11 files (the 11th: 6.01 → 6.02); even at +0.5 nine of
+them stay darker than the camera's JPEG. The rest of the gap is the camera's contrast curve.
+Decided with the author: +0.37 per camera, from the camera database, in its own patch.
+
 #### The close of 0.5.x (0.6.0, 2026-11-26, quiet machine)
 
 `zig build bench` twice, then `v0.5.0` built in a worktree and benched alongside on the same day
@@ -462,8 +489,9 @@ Fidelity against the camera's JPEG of the same shot (`zig build delta-e`, both r
 -3.51. Since 0.3.8 the render is compared as it comes, upright, with no `-auto-orient` on our side (its
 camera JPEG still needs one: the file says Orientation 8). The darktable export in the reference set is an edited picture with another framing,
 so it is not a reference for this: it is left out on purpose. A flat AgX base look differs
-from a camera's contrast curve; the tail is the clipped highlights (pink: highlight
-reconstruction, 0.7.1).
+from a camera's contrast curve. The tail is not the clipped highlights, as thought here before:
+with them reconstructed (0.7.1) the figures barely move (mean 3.95, 95th percentile 17.13, L*
+-3.47; 0.7.0 rendered again the same day: 3.98, 17.32, -3.51).
 
 Note: `raw.tiff_walk_10k` is the case already known to swing with code layout (0.1.7). The
 same code built alone: 24.8 ms `fast`, 29.4 ms `safe` (`hyperfine`, +19 %); callgrind counts

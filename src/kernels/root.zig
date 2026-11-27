@@ -6,6 +6,8 @@
 pub const prepare = @import("prepare.zig");
 /// The sensor's colour filter pattern made neutral: per-colour multipliers.
 pub const white_balance = @import("white_balance.zig");
+/// Clipped highlights given back a likely colour, on the balanced mosaic.
+pub const highlights = @import("highlights.zig");
 
 /// From the balanced camera's RGB to the working space.
 pub const input_color = @import("input_color.zig");

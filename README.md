@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Fast. Safe. Non-destructive RAW editor for photographers.</b><br>
-  A free, open-source darkroom for Linux, made by a photographer.
+  A free, open-source darkroom for Linux, built in <a href="https://ziglang.org/">Zig</a> with zero dependencies.
 </p>
 
 <p align="center">
@@ -16,29 +16,32 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.7.0" src="https://img.shields.io/badge/version-0.7.0-8250df?style=flat-square">
+  <img alt="Current version 0.7.1" src="https://img.shields.io/badge/version-0.7.1-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
-> **Early days.** Bayerz already turns a RAW file into a JPEG, TIFF or PNG, from the terminal. It has
-> no window yet; so far the adjustment is exposure, with masks and presets. ✅ works today, 🔜 is
-> planned.
+> **Under heavy development.** Bayerz is not finished yet.
+> The engine, includes the RAW decoder, sandboxed file opening (`seccomp`, `landlock`, resource limits), the
+> core processing pipeline, sidecars/variants, and early adjustments (exposure, masks, presets).
+> More modules and refinements are actively being added. ✅ works today, 🔜 is planned.
 >
-> Current version: **`0.7.0`**.
+> Current version: **`0.7.1`**.
 
 ## Why Bayerz
 
-- **No waiting.** Your graphics card develops the photo: a 20-megapixel RAW becomes a JPEG in under
-  half a second on a mid-range card.
-- **Only what you need.** The tools photographers actually reach for, each done well and always
-  applied in the right order: white balance, exposure, tone, colour, masks, noise, sharpening.
-- **Your computer stays safe.** A damaged or booby-trapped RAW file can't harm it: each file is
-  opened in a sealed room with no access to anything else.
-- **Non-destructive.** Your originals are never touched: every change is saved in a small file
-  next to the photo, with its history, and you can keep several versions of the same picture.
+- **Fast, with automatic CPU fallback.** Built from scratch in Zig with zero third-party
+  libraries and Vulkan compute acceleration: a 20-megapixel RAW turns into a JPEG in under half a
+  second on a mid-range GPU, falling back cleanly to the CPU whenever needed.
+- **Focused, deterministic tools.** Only essential controls—built around a scene-referred pipeline,
+  AgX tone mapping, and modules like the Zone System—applied in a fixed order without heavy
+  neural networks.
+- **Isolated by design.** RAW parsing runs inside a restricted sandbox (`seccomp`, `landlock`, and
+  resource limits), so a malformed or hostile file cannot compromise the rest of the system.
+- **Non-destructive.** Original RAW files are never modified; edits, history, and named variants
+  live in a `.bz` sidecar file alongside the image.
 
-**The name**: the *Bayer filter* is the grid of red, green and blue dots in front of almost every
-camera sensor. Turning that grid into a photograph is what Bayerz does.
+**The name**: the *Bayer filter* is the red, green, and blue mosaic sitting over most camera
+sensors. Turning those raw sensor values into a finished photograph is where Bayerz starts.
 
 ## Performance
 
@@ -78,7 +81,9 @@ libraries, nothing to audit elsewhere) and each tested on its own.
   carry part of an edit to a whole shoot.
 - ✅ **Masks.** Ranges on brightness, R, G, B, hue, saturation; add, intersect, subtract; edges
   guided by the picture, blur, contrast, opacity; gradients and ellipses; named masks.
-- 🔜 **Modules** (`0.8.0`): highlight reconstruction, colour calibration, colour equalizer, local
+- ✅ **Highlight reconstruction.** Blown skies and lights are rebuilt from the colours that did not
+  clip, instead of coming out pink; `highlights.method = clip` gives a plain white.
+- 🔜 **Modules** (`0.8.0`): white balance, colour calibration, colour equalizer, local
   contrast, denoise, sharpening, crop.
 - ✅ **Checks stay on.** Safety checks stay in every parser of untrusted bytes in release builds;
   tests run leak-checked, allocation failures one by one, fuzzing and valgrind gate releases.
@@ -110,13 +115,12 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.7.0
+## What's new in 0.7.1
 
-**Distribution is complete, and reviewed.** An independent review of the installer and
-`bayerz update` found that a failed clean-up could leave no current version, two updates at
-once could undo each other, and a silent server could stall a download: all fixed, each with a
-test. `install.sh` now stops when it cannot check the signature unless you pass
-`--no-signature`. Earlier versions: [changelog](CHANGELOG.md).
+**No more pink skies.** Where the sensor saturated, the centre of a light or a white sky used to
+turn pink. Bayerz now rebuilds those points from the colours that did not clip: a blown sky comes
+out white, the sun against the light a warm white. It costs about 12 ms per photo on the graphics
+card. The OM-1 is now known to clip at 4080. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -140,7 +144,7 @@ which one to get. To run on the graphics card, Bayerz needs the Vulkan driver yo
 already ships; without one it develops on the processor.
 
 ```sh
-git clone --branch v0.7.0 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.7.1 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # bayerz and bayerz-decode in zig-out/bin/, ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

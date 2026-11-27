@@ -1,4 +1,5 @@
-//! The whole chain on one decoded Bayer image, on the CPU: normalise, white balance, demosaic,
+//! The whole chain on one decoded Bayer image, on the CPU: normalise, white balance, highlight
+//! reconstruction, demosaic,
 //! camera colour to linear Rec.2020 (with the exposure change folded into the matrix), the named
 //! masks, the stages an edit adds (masked exposures), AgX to sRGB. What `bayerz render` runs;
 //! each stage is the kernel of its own file, so this is only the order and the choices that link
@@ -14,8 +15,11 @@ const agx = @import("agx.zig");
 const scale = @import("scale.zig");
 const exposure = @import("exposure.zig");
 const mask = @import("mask.zig");
+const highlights = @import("highlights.zig");
 
 pub const Options = struct {
+    /// What becomes of the clipped highlights (in the base: the first half of the chain).
+    highlights: highlights.Method = .reconstruct,
     /// Exposure change in stops, folded into the input colour matrix.
     ev: f32 = 0,
     /// Masks evaluated once, on the picture after input colour read as it was before `ev`:
@@ -155,16 +159,17 @@ pub fn develop(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, optio
 /// `develop` of a view: a part of the picture, at a size.
 pub fn developView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
     const r = try view.resolve(image);
-    var rgb = try base(gpa, io, image, view);
+    var rgb = try base(gpa, io, image, view, options.highlights);
     errdefer rgb.deinit(gpa);
     try finishInPlace(gpa, io, image, rgb, r.place(image), options);
     return rgb;
 }
 
-/// The first half of the chain, what no edit changes yet: the view of `image` normalised,
-/// balanced, demosaiced (or made of superpixels) and scaled, in the camera's linear RGB. What a
-/// cache keeps: the second half (`finish`) starts from it.
-pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View) Error!core.Image {
+/// The first half of the chain, which only the highlight method of an edit changes: the view of
+/// `image` normalised, balanced, its highlights rebuilt, demosaiced (or made of superpixels) and
+/// scaled, in the camera's linear RGB. What a cache keeps: the second half (`finish`) starts
+/// from it.
+pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, method: highlights.Method) Error!core.Image {
     const cfa = image.cfa orelse return error.NotMosaic;
     if (!cfa.isBayer()) return error.NotBayer;
     // The colour first: it is cheap, and a file that cannot be developed says so before the
@@ -175,6 +180,9 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
     var mosaic = try prepare.normalize(gpa, io, image, r.developed);
     defer mosaic.deinit(gpa);
     try input.multipliers.apply(io, &mosaic);
+    if (try highlights.survey(gpa, io, image, input.multipliers, method)) |rec| {
+        try highlights.apply(gpa, io, &mosaic, input.multipliers, rec);
+    }
     var rgb = if (r.half) blk: {
         var half = try core.Image.init(gpa, mosaic.width / 2, mosaic.height / 2);
         errdefer half.deinit(gpa);
@@ -362,6 +370,41 @@ test "a part developed alone is that part of the whole, to the bit" {
     }
 }
 
+test "clipped lights: rebuilt, and a part developed alone is still that part of the whole" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 120, 96);
+    defer img.deinit(gpa);
+    // Lights of every size, some across the parts' borders, clipped in all three colours.
+    for ([_][3]u32{ .{ 20, 15, 7 }, .{ 60, 40, 15 }, .{ 100, 80, 4 }, .{ 33, 70, 10 } }) |l| {
+        for (l[1] - l[2]..l[1] + l[2]) |y| for (l[0] - l[2]..l[0] + l[2]) |x| {
+            img.pixels[y * img.width + x] = 4095;
+        };
+    }
+    var whole = try develop(gpa, testing.io, img, .{});
+    defer whole.deinit(gpa);
+    var clipped = try develop(gpa, testing.io, img, .{ .highlights = .clip });
+    defer clipped.deinit(gpa);
+    // The centre of the large light: neutral either way, not pink.
+    const centre: [4]f32 = whole.pixels[(40 - 4) * whole.width + 60 - 2];
+    const flat: [4]f32 = clipped.pixels[(40 - 4) * whole.width + 60 - 2];
+    for ([_][4]f32{ centre, flat }, [_]f32{ 0.05, 1e-3 }) |p, spread| {
+        try testing.expect(p[1] > 0.7);
+        try testing.expect(@abs(p[0] - p[2]) < spread and @abs(p[0] - p[1]) < spread);
+    }
+    for ([_]core.Rect{
+        .{ .x = 30, .y = 21, .width = 40, .height = 33 },
+        .{ .x = 0, .y = 10, .width = 25, .height = 50 },
+        .{ .x = 90, .y = 70, .width = 24, .height = 18 },
+    }) |area| {
+        var part = try developView(gpa, testing.io, img, .{ .area = area }, .{});
+        defer part.deinit(gpa);
+        for (0..area.height) |y| {
+            const want = whole.row(@intCast(area.y + y))[area.x..][0..area.width];
+            try testing.expectEqualSlices(core.Pixel, want, part.row(@intCast(y)));
+        }
+    }
+}
+
 test "a smaller view: superpixels at half size or less, the demosaic above" {
     const gpa = testing.allocator;
     var img = try texture(gpa, 120, 96);
@@ -390,7 +433,7 @@ test "base then finish is develop, and finish leaves the base as it was" {
     const gpa = testing.allocator;
     var img = try texture(gpa, 64, 48);
     defer img.deinit(gpa);
-    var b = try base(gpa, testing.io, img, .{});
+    var b = try base(gpa, testing.io, img, .{}, .reconstruct);
     defer b.deinit(gpa);
     const copy = try gpa.dupe(core.Pixel, b.pixels);
     defer gpa.free(copy);

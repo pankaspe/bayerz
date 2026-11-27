@@ -220,6 +220,36 @@ test "white balance: the device and the CPU give the same bits, for every Bayer 
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "highlights: the device and the CPU agree, for every Bayer order and both methods" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const m: kernels.Multipliers = .{ .rgb = .{ 2.1, 1, 1.6 } };
+    inline for (.{ "RGGB", "GRBG", "GBRG", "BGGR" }) |order| {
+        for ([_]kernels.highlights.Method{ .reconstruct, .clip }) |method| {
+            const w = 37;
+            const h = 22;
+            var mosaic: kernels.Mosaic = .{ .width = w, .height = h, .samples = try testing.allocator.alloc(f32, w * h), .cfa = .bayer(order) };
+            defer mosaic.deinit(testing.allocator);
+            // Light up to twice the clip, held at the clip as the sensor holds it: a third of
+            // the sites clipped, some of every colour.
+            var prng: std.Random.DefaultPrng = .init(5);
+            for (mosaic.samples) |*v| v.* = @min(prng.random().float(f32) * 2, 1) - 0.01;
+            try m.apply(testing.io, &mosaic);
+            const r: kernels.highlights.Reconstruction = .{ .method = method, .chroma = .{ 0.05, -0.1, 0.02 } };
+            var src = try deviceBuffer(&c, std.mem.sliceAsBytes(mosaic.samples));
+            defer src.deinit(&c);
+            var out = try emptyBuffer(&c, w * h * 4);
+            defer out.deinit(&c);
+            try kernels.highlights.apply(testing.allocator, testing.io, &mosaic, m, r);
+            try run(&c, kernels.spirv.highlights, &.{ src, out }, kernels.highlights.Push.init(r, m, mosaic.cfa, w, h), w * h);
+            const got = try downloadAs(&c, f32, out, w * h);
+            defer testing.allocator.free(got);
+            for (mosaic.samples, got) |want, have| try testing.expectApproxEqAbs(want, have, 1e-6);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "input colour: the device and the CPU agree" {
     var c = try openOrSkip();
     defer c.deinit();

@@ -6,6 +6,9 @@
         .make = "OM Digital Solutions",
         .model = "OM-1",
         .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured on 40 files of 2026: clipped sites read 4086 to 4095 (noise on the clip);
+        // below 4086 the counts per level are flat.
+        .white = 4080,
         .calibrations = .{
             .{
                 .illuminant = .standard_a,

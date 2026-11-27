@@ -47,7 +47,8 @@ test "an OM-1 ORF: levels, areas, pattern and white balance from the file" {
     try testing.expectEqualSlices(u8, &.{ 0, 1, 1, 2 }, image.cfa.?.colors[0..4]);
     // R, G, G, B by position, as the camera lists them by colour for RGGB.
     try testing.expectEqualSlices(f32, &.{ 255, 254, 254, 255 }, image.black.levels);
-    try testing.expectEqual(@as(f32, 4095), image.white[0]);
+    // 12 bits, but the OM-1 clips from 4080 (the camera database).
+    try testing.expectEqual(@as(f32, 4080), image.white[0]);
     try testing.expectEqual(core.Rect.sized(w, h), image.active_area);
     try testing.expectEqual(core.Rect{ .x = 2, .y = 2, .width = w - 4, .height = h - 4 }, image.crop);
     const n = image.color.as_shot_neutral.?;
@@ -117,7 +118,7 @@ test "ORF: what is refused, and why" {
     {
         var image = try load(gpa, file, null);
         defer image.deinit(gpa);
-        try testing.expectEqual(@as(f32, 4095), image.white[0]);
+        try testing.expectEqual(@as(f32, 4080), image.white[0]);
     }
 
     // A pattern that is not Bayer, then none.

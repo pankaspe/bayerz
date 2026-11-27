@@ -6,6 +6,7 @@ const pipe = @import("bz_pipe");
 
 /// Every module, in the order the pipeline runs them.
 pub const list = .{
+    @import("highlights.zig"),
     @import("demosaic.zig"),
     @import("exposure.zig"),
     @import("agx.zig"),
@@ -74,4 +75,6 @@ test "the registry" {
     try std.testing.expect(!info(.agx).masks and !info(.agx).repeatable);
     try std.testing.expectEqual(@as(f32, 0), defaults(.exposure).exposure.ev);
     try std.testing.expectEqualStrings("ev", info(.exposure).fields[0].name);
+    try std.testing.expect(info(.highlights).always_on and !info(.highlights).masks);
+    try std.testing.expectEqual(.reconstruct, defaults(.highlights).highlights.method);
 }

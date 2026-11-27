@@ -1,4 +1,5 @@
-//! The whole developing chain on the device: normalise, white balance, demosaic (or superpixels
+//! The whole developing chain on the device: normalise, white balance, highlight reconstruction
+//! (what it needs of the whole picture surveyed on the CPU), demosaic (or superpixels
 //! for a picture of half the size or less), the part asked for at its size, input colour, the
 //! masks and the stages of the edit, AgX, and optionally the quantisation to output samples. The same stages as `kernels.develop` on the
 //! CPU (which it is tested against), the picture staying on the device from the raw samples to
@@ -43,9 +44,9 @@ pub const Options = kernels.develop.Options;
 pub const View = kernels.develop.View;
 
 /// The stages of the chain, in order; `developUpTo` stops after one.
-pub const Stage = enum { normalize, white_balance, demosaic, input_color, agx };
+pub const Stage = enum { normalize, white_balance, highlights, demosaic, input_color, agx };
 
-/// What a stage leaves: the mosaic (one `f32` per site) up to white balance, then the picture.
+/// What a stage leaves: the mosaic (one `f32` per site) up to the highlights, then the picture.
 pub const Output = union(enum) {
     mosaic: []f32,
     picture: core.Image,
@@ -64,8 +65,11 @@ fn reaches(last: Stage, stage: Stage) bool {
 }
 
 context: *Context,
+/// For the CPU's share: the survey of the highlights.
+io: std.Io,
 normalize: Kernel,
 white_balance: Kernel,
+highlights: Kernel,
 demosaic: Kernel,
 superpixel: Kernel,
 scale: Kernel,
@@ -84,6 +88,7 @@ cached: ?Base = null,
 const Base = struct {
     image: u64,
     view: kernels.develop.Resolved,
+    highlights: kernels.highlights.Method,
     buffer: Buffer,
 
     fn pixels(b: Base) u32 {
@@ -92,12 +97,14 @@ const Base = struct {
 };
 
 /// Makes the pipelines of every stage; they are used for any number of pictures.
-pub fn init(c: *Context) Context.Error!Pipeline {
+pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     const spirv = kernels.spirv;
     var normalize = try Kernel.init(c, spirv.normalize, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.prepare.Push) });
     errdefer normalize.deinit(c);
     var white_balance = try Kernel.init(c, spirv.white_balance, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.white_balance.Push) });
     errdefer white_balance.deinit(c);
+    var highlights = try Kernel.init(c, spirv.highlights, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.highlights.Push) });
+    errdefer highlights.deinit(c);
     var demosaic = try Kernel.init(c, spirv.demosaic, .{ .buffers = 8, .push_bytes = @sizeOf(kernels.demosaic.Push) });
     errdefer demosaic.deinit(c);
     var superpixel = try Kernel.init(c, spirv.superpixel, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.demosaic.SuperpixelPush) });
@@ -122,8 +129,10 @@ pub fn init(c: *Context) Context.Error!Pipeline {
     errdefer exposure_mask.deinit(c);
     return .{
         .context = c,
+        .io = io,
         .normalize = normalize,
         .white_balance = white_balance,
+        .highlights = highlights,
         .demosaic = demosaic,
         .superpixel = superpixel,
         .scale = scale,
@@ -143,6 +152,7 @@ pub fn deinit(p: *Pipeline) void {
     p.forget();
     p.normalize.deinit(c);
     p.white_balance.deinit(c);
+    p.highlights.deinit(c);
     p.demosaic.deinit(c);
     p.superpixel.deinit(c);
     p.scale.deinit(c);
@@ -168,6 +178,8 @@ const Work = struct {
     samples: Buffer,
     params: Buffer,
     mosaic: Buffer,
+    /// The balanced mosaic as it was, which the highlight reconstruction reads.
+    copy: ?Buffer = null,
     planes: [6]Buffer,
     made: u8 = 0,
     /// The demosaiced (or superpixel) picture, before the part is cut and scaled.
@@ -177,6 +189,7 @@ const Work = struct {
         if (w.picture) |*b| b.deinit(c);
         var i: usize = w.made;
         while (i > 0) : (i -= 1) w.planes[i - 1].deinit(c);
+        if (w.copy) |*b| b.deinit(c);
         w.mosaic.deinit(c);
         w.params.deinit(c);
         w.samples.deinit(c);
@@ -184,9 +197,9 @@ const Work = struct {
 };
 
 /// Runs the first half of the chain on `view` of `image`, as far as `last` (at most the
-/// demosaic). The mosaic is in `work.mosaic`; from the demosaic on, the picture before the part
+/// demosaic), with highlight method `method`. The mosaic is in `work.mosaic`; from the demosaic on, the picture before the part
 /// is cut is in `work.picture`.
-fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develop.Resolved, last: Stage, work: *Work) Error!void {
+fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develop.Resolved, method: kernels.highlights.Method, last: Stage, work: *Work) Error!void {
     const c = p.context;
     const cfa = image.cfa orelse return error.NotMosaic;
     if (!cfa.isBayer()) return error.NotBayer;
@@ -209,11 +222,16 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     errdefer work.mosaic.deinit(c);
     work.made = 0;
     work.picture = null;
+    work.copy = null;
     errdefer for (work.planes[0..work.made]) |*b| b.deinit(c);
     if (reaches(last, .demosaic) and !r.half) for (&work.planes) |*b| {
         b.* = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
         work.made += 1;
     };
+    const rebuild = if (reaches(last, .highlights)) try kernels.highlights.survey(gpa, p.io, image, input.multipliers, method) else null;
+    // The demosaic's first plane, written before it is read, holds the copy when there is one.
+    if (rebuild != null and work.made == 0) work.copy = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
+    errdefer if (work.copy) |*b| b.deinit(c);
     const mosaic: kernels.Mosaic = .{ .width = area.width, .height = area.height, .samples = &.{}, .cfa = mosaic_cfa };
     const pixels: u64 = if (r.half) @as(u64, area.width / 2) * (area.height / 2) else n;
     if (reaches(last, .demosaic)) work.picture = try Buffer.init(c, pixels * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
@@ -236,6 +254,13 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
         .height = area.height,
     };
     try rec.dispatch(&p.white_balance, 0, std.mem.asBytes(&balance), groups);
+    if (rebuild) |rb| {
+        const copy = if (work.copy) |b| b else work.planes[0];
+        try p.highlights.bind(c, 0, &.{ copy, work.mosaic });
+        rec.copy(work.mosaic, 0, copy, 0, n * 4);
+        const push: kernels.highlights.Push = .init(rb, input.multipliers, mosaic_cfa, area.width, area.height);
+        try rec.dispatch(&p.highlights, 0, std.mem.asBytes(&push), groups);
+    }
     if (!reaches(last, .demosaic)) return rec.submit();
     if (r.half) {
         try p.superpixel.bind(c, 0, &.{ work.mosaic, work.picture.? });
@@ -253,14 +278,14 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
 }
 
 /// The base of `view` of `image`: the kept one when it is that, else made (and kept).
-fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View) Error!*const Base {
+fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, method: kernels.highlights.Method) Error!*const Base {
     const r = try view.resolve(image);
     const id = kernels.develop.identity(image);
-    if (p.cached) |*b| if (b.image == id and b.view.eql(r)) return b;
+    if (p.cached) |*b| if (b.image == id and b.view.eql(r) and b.highlights == method) return b;
     p.forget();
     const c = p.context;
     var work: Work = undefined;
-    try p.first(gpa, image, r, .demosaic, &work);
+    try p.first(gpa, image, r, method, .demosaic, &work);
     defer work.deinit(c);
 
     // The part asked for, at its size; the demosaiced picture itself when that is all of it.
@@ -289,7 +314,7 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View) Error!
         try p.scale.dispatch(c, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count()), 1, 1 });
         break :blk b;
     };
-    p.cached = .{ .image = id, .view = r, .buffer = buffer };
+    p.cached = .{ .image = id, .view = r, .highlights = method, .buffer = buffer };
     return &p.cached.?;
 }
 
@@ -499,7 +524,7 @@ pub fn develop(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Op
 
 /// `develop` of a view: a part of the picture, at a size.
 pub fn developView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
-    const b = try p.base(gpa, image, view);
+    const b = try p.base(gpa, image, view, options.highlights);
     var out = try p.second(image, b, options, .agx);
     defer out.deinit(p.context);
     var picture = try core.Image.init(gpa, b.view.width, b.view.height);
@@ -515,14 +540,14 @@ pub fn developUpTo(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options
     if (!reaches(last, .demosaic)) {
         const r = try (View{}).resolve(image);
         var work: Work = undefined;
-        try p.first(gpa, image, r, last, &work);
+        try p.first(gpa, image, r, options.highlights, last, &work);
         defer work.deinit(c);
         const mosaic = try gpa.alloc(f32, @intCast(r.developed.area()));
         errdefer gpa.free(mosaic);
         try c.download(work.mosaic, 0, std.mem.sliceAsBytes(mosaic));
         return .{ .mosaic = mosaic };
     }
-    const b = try p.base(gpa, image, .{});
+    const b = try p.base(gpa, image, .{}, options.highlights);
     var out = try p.second(image, b, options, last);
     defer out.deinit(c);
     var picture = try core.Image.init(gpa, b.view.width, b.view.height);
@@ -540,7 +565,7 @@ pub fn render(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Opt
 /// `render` of a view (in the sensor's orientation; the result is turned upright).
 pub fn renderView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, options: Options, depth: codec.Raster.Depth, channels: codec.Raster.Channels) Error!codec.Raster.Owned {
     const c = p.context;
-    const b = try p.base(gpa, image, view);
+    const b = try p.base(gpa, image, view, options.highlights);
     const width = b.view.width;
     const height = b.view.height;
     var picture = try p.second(image, b, options, .agx);
