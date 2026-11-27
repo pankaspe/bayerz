@@ -20,11 +20,18 @@ what to do if it shows again.
   either backend. Whether the GPU path got slower since is not known: the laptop's bench did not
   build at round 4 (fixed since), so its `gpu.render_20mp` / `kernel.develop_20mp` are to be
   measured again.
-- **Suspects** if it did: the base kept between develops (0.5.6) — `second` copies the 320 MB base
-  into a new buffer on every develop, and keeping it doubles the device memory, on a GPU whose
-  memory is the system's 3.7 GiB; transfers through staging although the memory is shared.
-- **Next**: the laptop's bench again; then perhaps let `auto` prefer the CPU for a plain develop on
-  an integrated GPU.
+- **Measured again** (`report-2026-11-27.md`, bench at 0.6.0): `gpu.render_20mp` 552 ms against
+  `kernel.develop_20mp` 1 621 ms: **the GPU chain is three times faster than the CPU's** there
+  too (round 1: 2 493 / 2 912 ms; −78 % since, the kept base). `upload_20mp` 183 ms,
+  `download_20mp` 189 ms. Yet the whole `render` still takes 3.17 s on the GPU against 2.13 s on
+  the CPU: about 2.6 s of the GPU command is spent outside the chain and its transfers.
+- **Suspect now**: per-process start-up of the GPU path: instance and device creation and,
+  above all, the driver compiling 13 Debug SPIR-V pipelines (ANV, every run; no pipeline
+  cache). The kept base is cleared: the bench measures it.
+- **Next**: time the phases of one `render --backend gpu` on the laptop (context creation,
+  pipeline creation, chain, encode); if it is pipeline compilation, a pipeline cache on disk
+  (`VkPipelineCache`, in the cache folder) or creating pipelines only for the kernels a develop
+  uses.
 
 ### GPU demosaic differs from the CPU's at a few dozen values on real photos (seen 2026-11-23, both machines)
 - `zig build gpu-diff` on a 20 MP OM-1 file: normalize and white balance equal; demosaic is the first
