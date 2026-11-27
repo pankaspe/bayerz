@@ -6,7 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Fixes from the independent review of the distribution phase (closing 0.7.0).
+## [0.7.0] - 2026-11-27
+
+Phase 6 (distribution) closed: fixes from its independent review. The long gates (bench,
+corpus, fuzz, laptop, Windows) are deferred to 0.8.0 by the author's choice.
 
 ### Changed
 - `install.sh` stops when it cannot check the signature (minisign missing, or a script with
