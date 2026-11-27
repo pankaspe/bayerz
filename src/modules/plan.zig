@@ -15,6 +15,7 @@ const Edit = @import("Edit.zig");
 const kmask = kernels.mask;
 const Stage = kernels.develop.Stage;
 const white_balance = @import("white_balance.zig");
+const agx = @import("agx.zig");
 const White = kernels.white_point.White;
 
 pub const Error = error{OutOfMemory};
@@ -47,6 +48,7 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
     var method: kernels.highlights.Method = .reconstruct;
     var white: White = .as_shot;
     var adaptation: f32 = 1;
+    var look: kernels.agx.Look = .{};
     for (e.instances.items) |i| if (i.enabled) switch (i.params) {
         .exposure => |p| {
             staged = staged or isMasked(i);
@@ -71,9 +73,10 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
             try stages.append(arena, .{ .white_balance = .{ .white = whiteOf(p), .adaptation = p.adaptation / 100, .mask = m, .opacity = i.opacity } });
         },
         .highlights => |p| method = p.method,
-        .demosaic, .agx => {},
+        .agx => |p| look = agx.lookOf(p),
+        .demosaic => {},
     };
-    plan.options = .{ .highlights = method, .white = white, .adaptation = adaptation, .ev = @floatCast(ev), .named = named.items, .stages = stages.items };
+    plan.options = .{ .highlights = method, .white = white, .adaptation = adaptation, .ev = @floatCast(ev), .named = named.items, .stages = stages.items, .look = look };
     return plan;
 }
 
@@ -278,4 +281,23 @@ test "white balance: every preset reaches the kernels" {
             try testing.expectEqualStrings(n, @tagName(w));
         } else try testing.expectEqualStrings(n, @tagName(w.preset));
     }
+}
+
+test "AgX's look reaches the kernels; its own look is neutral" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        try testing.expect(p.options.look.isNeutral());
+    }
+    try e.set(gpa, "agx.contrast", "100", null);
+    try e.set(gpa, "agx.saturation", "-100", null);
+    try e.set(gpa, "agx.pivot", "1", null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    try testing.expectEqual(@as(f32, 2), p.options.look.contrast);
+    try testing.expectEqual(@as(f32, 0), p.options.look.saturation);
+    try testing.expectEqual(@as(f32, 1), p.options.look.pivot);
 }

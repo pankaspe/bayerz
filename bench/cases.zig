@@ -14,7 +14,7 @@ const analysis = @import("bz_analysis");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -513,6 +513,15 @@ pub const MaskShapes = MaskCase("kernel.mask_shapes_20mp_mt", .{}, true);
 /// of the last stage, on one thread and on all.
 pub const Agx = PerPixel("kernel.agx_srgb_20mp", core_agx, false);
 pub const AgxParallel = PerPixel("kernel.agx_srgb_20mp_mt", core_agx, true);
+
+/// With a look: contrast, pivot and saturation, all moved.
+pub const AgxLook = PerPixel("kernel.agx_look_20mp", core_agx_look, false);
+
+const bench_look = (kernels.agx.Look{ .contrast = 1.4, .pivot = 0.3, .saturation = 1.2 }).kernel();
+
+fn core_agx_look(p: core.Pixel) core.Pixel {
+    return kernels.agx.toSrgbLook(p, bench_look);
+}
 
 fn core_agx(p: core.Pixel) core.Pixel {
     return kernels.agx.toSrgb(p);

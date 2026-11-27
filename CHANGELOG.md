@@ -6,6 +6,30 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-11-28
+
+AgX look: contrast and saturation on top of AgX's flat starting picture.
+
+### Added
+- Module `agx` takes `contrast` (−100 to 100: +100 twice AgX's own slope at the pivot, −100
+  half of it), `saturation` (−100 to 100 %: −100 black and white, +100 twice the colour) and
+  `pivot` (−3 to 3 EV from a mid grey, advanced: the tone contrast turns around). All 0 by
+  default: AgX's own look, skipped, so unedited pictures are the same bytes (goldens
+  unchanged).
+- The look sits between AgX's sigmoid and its outset, on the formed values. Contrast is an
+  S-curve per channel through the pivot's formed grey, x ↦ x / (a + (1 − a)·x) on each side:
+  black, white and the pivot stay where they are, slope a at the pivot and 1/a at the ends (no
+  steep toe or shoulder). Saturation around Rec.2020 luma. CPU and GPU (push constants carry
+  the look); within 1e-4 of an f64 reference over 200 000 random looks and colours.
+- Bench case `kernel.agx_look_20mp`.
+
+### Changed
+- Module `agx` moves to section `tone`. `get` lists its three values like any module's.
+- Masks' perceptual scale stays AgX's own rendering: a look does not move a mask's ranges.
+
+### Close (0.8.0) must cover
+- Bench the new case and the render with a look; corpus, fuzz, laptop, test-windows as before.
+
 ## [0.7.3] - 2026-11-27
 
 White balance: one control for the light of the scene.

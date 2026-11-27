@@ -52,6 +52,25 @@ test "the whole chain: the device's picture and the CPU's agree" {
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "AgX's look: the device's picture and the CPU's agree, and the kept base serves both" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 203, 101, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    var plain = try pipeline.develop(testing.allocator, image, .{});
+    defer plain.deinit(testing.allocator);
+    const options: kernels.develop.Options = .{ .look = .{ .contrast = 1.5, .pivot = 0.5, .saturation = 0.3 } };
+    var want = try kernels.develop.develop(testing.allocator, testing.io, image, options);
+    defer want.deinit(testing.allocator);
+    var got = try pipeline.develop(testing.allocator, image, options);
+    defer got.deinit(testing.allocator);
+    try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 2 * kernels.agx.max_look_error);
+    try testing.expect(k.maxDifference(plain.pixels, got.pixels) > 0.02);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "clipped lights: the device and the CPU agree on both methods, and the kept base follows the method" {
     var c = try k.openOrSkip();
     defer c.deinit();

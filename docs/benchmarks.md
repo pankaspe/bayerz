@@ -264,6 +264,14 @@ that commit (fixed in 0.6.0): no bench table this round.
 
 The GPU is slower there for a plain develop and twice as fast with masks (bug log).
 
+#### AgX look (0.7.4, 2026-11-28)
+
+`bayerz render _8310007.ORF -o x.jpg` (hyperfine, warm-up 1, 5 runs, `fast`), without and with
+`--set agx.contrast=40 --set agx.saturation=25`: GPU 463.0 → 462.6 ms (no cost), CPU 834.7 →
+872.2 ms (+37 ms ± 21; as PNG 955.9 → 969.8 ms, +14 ms). The neutral look is skipped: no
+cost and the same bytes. CPU and GPU agree with a look on the OM-1 file (8-bit PNG: under one
+pixel in 20 M differs). Bench case `kernel.agx_look_20mp` added (one thread).
+
 #### White balance (0.7.3, 2026-11-27)
 
 A balance without a mask is folded into the input colour matrix: no cost. Auto reads at most

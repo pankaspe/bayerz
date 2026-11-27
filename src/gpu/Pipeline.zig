@@ -348,7 +348,7 @@ fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, 
         try p.recordStages(&rec, &masks, gpa, image, input.matrix, .{ .width = b.view.width, .height = b.view.height }, place, options);
     }
     if (reaches(last, .agx)) {
-        const tone: kernels.agx.Push = .{ .count = count };
+        const tone: kernels.agx.Push = .init(count, options.look);
         try rec.dispatch(&p.agx, 0, std.mem.asBytes(&tone), groups);
     }
     try rec.submit();

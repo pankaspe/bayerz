@@ -158,7 +158,7 @@ test "modules: the list, the schema, and the JSON of it" {
                 "demosaic       base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
                 "white_balance  base           repeatable masks    switchable Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
                 "exposure       base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
-                "agx            base           once       no masks always on  Forms the picture from the scene's light and fits it to the display\n",
+                "agx            tone           once       no masks always on  Forms the picture from the scene's light and fits it to the display; contrast and saturation on top\n",
             r.out.written(),
         );
     }
@@ -167,6 +167,7 @@ test "modules: the list, the schema, and the JSON of it" {
         defer r.deinit();
         try cli_testing.expectContains(r.out.written(), "\n    exposure.ev: number -10 to 10 ev, default 0. Exposure change: +1 doubles the light\nagx ");
         try cli_testing.expectContains(r.out.written(), "\n    white_balance.adaptation: number 0 to 100 percent, default 100, advanced. How fully");
+        try cli_testing.expectContains(r.out.written(), "\n    agx.pivot: number -3 to 3 ev, default 0, advanced. The tone contrast turns around");
         try cli_testing.expectContains(r.out.written(), "\n    white_balance.preset: as_shot | auto | daylight | cloudy | shade | tungsten | fluorescent | flash | custom, default as_shot. ");
     }
     {

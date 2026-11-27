@@ -516,12 +516,12 @@ test "preset: save, list, show, apply to several pictures (one step each), delet
         try expectContains(r.err.written(), "nope.orf: no such file");
         var g = try runIn(cfg, &.{ "get", b });
         defer g.deinit();
-        try testing.expectEqualStrings("named-mask top = add gradient 0.5 0.6 0.5 0.2\nhighlights.method = reconstruct\nexposure:face.ev = 0.3\nexposure.ev = 0.4\nexposure:sky.enabled = false\nmask exposure:sky = add mask top\nexposure:sky.ev = -1\n", g.out.written());
+        try testing.expectEqualStrings("named-mask top = add gradient 0.5 0.6 0.5 0.2\nhighlights.method = reconstruct\nexposure:face.ev = 0.3\nexposure.ev = 0.4\nexposure:sky.enabled = false\nmask exposure:sky = add mask top\nexposure:sky.ev = -1\nagx.contrast = 0\nagx.saturation = 0\nagx.pivot = 0\n", g.out.written());
         var u = try runIn(cfg, &.{ "edit", b, "undo" });
         defer u.deinit();
         var after = try runIn(cfg, &.{ "get", b });
         defer after.deinit();
-        try testing.expectEqualStrings("highlights.method = reconstruct\nexposure:face.ev = 0.3\n", after.out.written());
+        try testing.expectEqualStrings("highlights.method = reconstruct\nexposure:face.ev = 0.3\nagx.contrast = 0\nagx.saturation = 0\nagx.pivot = 0\n", after.out.written());
     }
     {
         // A preset file given by its path; --json.

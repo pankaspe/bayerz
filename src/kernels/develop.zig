@@ -33,6 +33,8 @@ pub const Options = struct {
     /// What runs after input colour, in order: white balance stages before exposures (their
     /// masks read the picture before `ev`).
     stages: []const Stage = &.{},
+    /// AgX's look: contrast and saturation on the formed picture.
+    look: agx.Look = .{},
 
     /// The stops folded into `image`'s input colour matrix: its default exposure, then `ev`.
     /// Masks read the picture with the default exposure in it, as it is shown unedited.
@@ -257,7 +259,7 @@ pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage,
     const input = try inputOf(gpa, image, options);
     try input_color.apply(io, rgb, input.withExposure(options.inputEv(image)).kernel());
     try stages(gpa, io, image, input.matrix, rgb, place, options);
-    try agx.apply(io, rgb);
+    try agx.apply(io, rgb, options.look);
 }
 
 /// The named masks, then each stage, on `rgb` (after input colour).

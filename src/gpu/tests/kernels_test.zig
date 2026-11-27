@@ -90,6 +90,22 @@ test "AgX: the device and the CPU agree" {
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "AgX with a look: the device and the CPU agree" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const input = try testPixels(testing.allocator, 20000);
+    defer testing.allocator.free(input);
+    const look: kernels.agx.Look = .{ .contrast = 1.6, .pivot = -0.7, .saturation = 1.4 };
+    const got = try runInPlace(&c, kernels.spirv.agx, kernels.agx.Push.init(@intCast(input.len), look), input);
+    defer testing.allocator.free(got);
+    const want = try testing.allocator.dupe(core.Pixel, input);
+    defer testing.allocator.free(want);
+    for (want) |*p| p.* = kernels.agx.toSrgbLook(p.*, look.kernel());
+    // Both are within `max_look_error` of the exact form.
+    try testing.expect(maxDifference(got, want) <= 2 * kernels.agx.max_look_error);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 /// A device buffer holding `bytes`.
 fn deviceBuffer(c: *Context, bytes: []const u8) !Buffer {
     // Whole words, and never empty.
