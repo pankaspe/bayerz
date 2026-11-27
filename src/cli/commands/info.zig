@@ -146,7 +146,7 @@ test "info --structure: every IFD of the file and of the maker note" {
     try testing.expectEqual(4, note.get("ifds").?.array.items.len);
     const ip = note.get("ifds").?.array.items[3].object;
     try testing.expectEqualStrings("maker_note/IFD0/image_processing", ip.get("path").?.string);
-    const cm = ip.get("entries").?.array.items[1].object;
+    const cm = ip.get("entries").?.array.items[6].object;
     try testing.expectEqualStrings("color_matrix", cm.get("name").?.string);
     try testing.expectEqual(65440, cm.get("values").?.array.items[1].integer); // as stored
     try testing.expectEqual(0, root.get("anomalies").?.object.get("invalid").?.integer);

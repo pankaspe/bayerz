@@ -105,10 +105,9 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
         const r: Rect = .{ .x = narrow(c.left), .y = narrow(c.top), .width = narrow(c.width), .height = narrow(c.height) };
         if (!r.isEmpty() and image.active_area.contains(r)) image.crop = r;
     }
-    if (s.wb_rb_levels) |wb| {
-        if (wb[0] != 0 and wb[1] != 0) image.color.as_shot_neutral = .{
-            256.0 / @as(f64, @floatFromInt(wb[0])), 1, 256.0 / @as(f64, @floatFromInt(wb[1])),
-        };
+    image.color.as_shot_neutral = neutralOf(s.wb_rb_levels);
+    for (&image.color.white_presets, s.wb_presets) |*o, wb| {
+        if (neutralOf(wb)) |n| o.* = .{ @floatCast(n[0]), @floatCast(n[2]) };
     }
     fromDatabase(&image.color, m.exif);
     if (cameraOf(m.exif)) |camera| {
@@ -123,6 +122,13 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
     }
     image.orientation = orientationOf(m.exif);
     return image;
+}
+
+/// The neutral that Olympus red and blue multipliers (256 = green's) stand for.
+fn neutralOf(wb: ?[2]u64) ?[3]f64 {
+    const v = wb orelse return null;
+    if (v[0] == 0 or v[1] == 0) return null;
+    return .{ 256.0 / @as(f64, @floatFromInt(v[0])), 1, 256.0 / @as(f64, @floatFromInt(v[1])) };
 }
 
 fn fromDng(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {

@@ -102,6 +102,7 @@ pub fn validate(s: SensorImage, diag: ?*Diagnostic) error{InvalidData}!void {
     };
     for (c.analog_balance) |v| if (!positive(v)) return invalid(diag, "analog balance not positive", null);
     if (c.as_shot_neutral) |n| for (n) |v| if (!positive(v)) return invalid(diag, "as-shot neutral not positive", null);
+    for (c.white_presets) |maybe| if (maybe) |n| for (n) |v| if (!positive(v)) return invalid(diag, "white preset not positive", null);
     if (c.as_shot_white_xy) |xy| for (xy) |v| if (!(v > 0 and v < 1)) return invalid(diag, "as-shot white out of range", null);
     if (!(@abs(c.baseline_exposure) <= Color.max_baseline_exposure)) return invalid(diag, "baseline exposure out of range", null);
 }
@@ -207,6 +208,10 @@ pub const Black = struct {
     }
 };
 
+/// The lights a camera offers as white balance presets.
+pub const WhitePreset = enum(u8) { daylight, cloudy, shade, tungsten, fluorescent, flash };
+pub const white_preset_count = @typeInfo(WhitePreset).@"enum".field_names.len;
+
 /// A 3×3 matrix, row by row.
 pub const Matrix = [9]f64;
 
@@ -262,8 +267,18 @@ pub const Color = struct {
     as_shot_white_xy: ?[2]f64 = null,
     /// How many stops to brighten the image by default.
     baseline_exposure: f64 = 0,
+    /// The camera's own white balance presets, when the file carries them: the red and blue
+    /// camera values of a neutral grey under each light (green 1, as `as_shot_neutral`).
+    /// Indexed by `WhitePreset`; kept small, the header of the sandbox's reply has little room.
+    white_presets: [white_preset_count]?[2]f32 = @splat(null),
 
     pub const Source = enum { none, file, database };
+
+    /// The neutral of preset `p`, as `as_shot_neutral`.
+    pub fn whitePreset(c: Color, p: WhitePreset) ?[3]f64 {
+        const rb = c.white_presets[@backingInt(p)] orelse return null;
+        return .{ rb[0], 1, rb[1] };
+    }
 
     /// Largest default exposure change taken as real, in stops.
     pub const max_baseline_exposure = 16;

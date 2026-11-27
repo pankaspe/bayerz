@@ -11,6 +11,8 @@ pub const highlights = @import("highlights.zig");
 
 /// From the balanced camera's RGB to the working space.
 pub const input_color = @import("input_color.zig");
+/// The light a picture is balanced for: presets, temperature and tint, auto, picked.
+pub const white_point = @import("white_point.zig");
 /// AgX tone mapping and the output transform to sRGB.
 pub const agx = @import("agx.zig");
 /// Linear light times 2^EV.

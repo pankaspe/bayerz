@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.7.2" src="https://img.shields.io/badge/version-0.7.2-8250df?style=flat-square">
+  <img alt="Current version 0.7.3" src="https://img.shields.io/badge/version-0.7.3-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -25,7 +25,7 @@
 > core processing pipeline, sidecars/variants, and early adjustments (exposure, masks, presets).
 > More modules and refinements are actively being added. ✅ works today, 🔜 is planned.
 >
-> Current version: **`0.7.2`**.
+> Current version: **`0.7.3`**.
 
 ## Why Bayerz
 
@@ -83,8 +83,11 @@ libraries, nothing to audit elsewhere) and each tested on its own.
   guided by the picture, blur, contrast, opacity; gradients and ellipses; named masks.
 - ✅ **Highlight reconstruction.** Blown skies and lights are rebuilt from the colours that did not
   clip, instead of coming out pink; `highlights.method = clip` gives a plain white.
-- 🔜 **Modules** (`0.8.0`): white balance, the look on top of AgX (contrast, saturation),
-  capture sharpening. Then a first darkroom window, and the other modules one by one.
+- ✅ **White balance.** One control: as shot, auto, the camera's own presets (from the file),
+  temperature and tint, a picker on something neutral; a masked second instance for a part
+  under another light.
+- 🔜 **Modules** (`0.8.0`): the look on top of AgX (contrast, saturation), capture
+  sharpening. Then a first darkroom window, and the other modules one by one.
 - ✅ **Checks stay on.** Safety checks stay in every parser of untrusted bytes in release builds;
   tests run leak-checked, allocation failures one by one, fuzzing and valgrind gate releases.
 - ✅ **Signed updates.** `bayerz update` installs a release only when its Ed25519 signature and
@@ -104,6 +107,7 @@ photo.jpg: jpeg, 5184 × 3888, 8-bit, 1796931 bytes (gpu: AMD Radeon RX 6650 XT 
 $ bayerz render _8310007.ORF -o photo.tif --ev 0.7   # 16-bit TIFF, +0.7 stops
 $ bayerz render *.ORF -o jpeg/                  # a whole shoot, side by side
 $ bayerz edit _8310007.ORF set exposure.ev=0.7   # saved in _8310007.ORF.bz; undo, redo, remove
+$ bayerz edit _8310007.ORF set white_balance.preset=auto   # or cloudy, tungsten, temperature=4800...
 $ bayerz edit _8310007.ORF mask exposure:sky add gradient 0.5 0.6 0.5 0.2 intersect luminance 45 55 100 100
 $ bayerz preset apply dusk *.ORF                 # one look, a whole shoot
 $ bayerz get _8310007.ORF                        # exposure.ev = 0.7
@@ -115,12 +119,13 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.7.2
+## What's new in 0.7.3
 
-**Brighter by default, like the camera.** Each camera model has a default exposure, the one
-Adobe's converter uses: Bayerz now starts from it, so an OM-1 photo comes out 0.37 stops
-brighter and closer to the camera's own JPEG. Your exposure adds on top; `--ev -0.37` gives
-back the earlier picture. Earlier versions: [changelog](CHANGELOG.md).
+**White balance, in one place.** Pick the light the photo was taken under: as shot, auto,
+daylight, cloudy, shade, tungsten, fluorescent, flash (your camera's own values when the file
+has them), or a temperature and tint. `bayerz edit photo.ORF pick-white 0.4 0.3` takes the
+colour of something neutral there as grey. A lamp-lit corner of a daylight room gets its own
+balance through a mask. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -144,7 +149,7 @@ which one to get. To run on the graphics card, Bayerz needs the Vulkan driver yo
 already ships; without one it develops on the processor.
 
 ```sh
-git clone --branch v0.7.2 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.7.3 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # bayerz and bayerz-decode in zig-out/bin/, ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

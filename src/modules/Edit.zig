@@ -165,6 +165,7 @@ pub fn set(e: *Edit, gpa: Allocator, key: []const u8, value: []const u8, diag: ?
     switch (params) {
         inline else => |*p| try pipe.param.set(@TypeOf(p.*), p, k.field, value, diag),
     }
+    modules.afterSet(&params, k.field);
     const i = try e.instanceFor(gpa, k, diag);
     i.params = params;
 }

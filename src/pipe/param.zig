@@ -17,6 +17,8 @@ pub const Field = struct {
     doc: []const u8,
     unit: Unit,
     kind: Kind,
+    /// Kept out of sight until asked for (the GUI's "advanced"): `meta`'s `.advanced = true`.
+    advanced: bool = false,
 
     pub const Kind = union(enum) {
         float: struct { min: f32, max: f32, default: f32 },
@@ -64,7 +66,8 @@ pub fn fields(comptime P: type) []const Field {
                 },
                 else => @compileError(@typeName(P) ++ "." ++ name ++ ": f32, bool or enum only"),
             };
-            out[i] = .{ .name = name, .doc = m.doc, .unit = unit, .kind = kind };
+            const advanced = @hasField(@TypeOf(m), "advanced") and m.advanced;
+            out[i] = .{ .name = name, .doc = m.doc, .unit = unit, .kind = kind, .advanced = advanced };
         }
         const final = out;
         return &final;

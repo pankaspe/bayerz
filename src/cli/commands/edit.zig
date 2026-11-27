@@ -10,6 +10,8 @@ const modules = @import("bz_modules");
 const cli = @import("../root.zig");
 const sidecars = @import("../sidecar.zig");
 const mask_words = @import("../mask_words.zig");
+const reading = @import("../reading.zig");
+const kernels = @import("bz_kernels");
 const Variant = edit.Variant;
 
 /// The `edit` command.
@@ -17,7 +19,7 @@ pub const command: cli.commands.Command = .{
     .name = "edit",
     .summary = "change a picture's edit: set parameters, masks, remove instances, undo, redo",
     .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | off INSTANCE... | on INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
-        "named-mask NAME [PART...] [SETTING...] | undo [N] | redo [N])",
+        "named-mask NAME [PART...] [SETTING...] | pick-white [INSTANCE] X Y [W H] | undo [N] | redo [N])",
     .description = "Changes the edit kept in the picture's sidecar, FILE.bz (created when needed), " ++
         "in its current variant or --variant NAME. Each change is one entry of the history; all " ++
         "the changes of one run are saved together or not at all.\n" ++
@@ -39,6 +41,11 @@ pub const command: cli.commands.Command = .{
         "  named-mask NAME [PART...] [SETTING...]\n" ++
         "      Defines a mask any instance may use (no opacity). It reads the picture before any " ++
         "exposure, so it is the same zone wherever it is used.\n" ++
+        "  pick-white [INSTANCE] X Y [W H]\n" ++
+        "      Balances the picture for the light of something that should be neutral: the area " ++
+        "of the upright picture at X Y, W wide and H high (fractions, as for shapes; a point by " ++
+        "default), is read from the RAW file and its colour taken as grey. Sets the temperature " ++
+        "and tint of INSTANCE (white_balance by default), which makes it custom.\n" ++
         "  undo [N] / redo [N]\n" ++
         "      undo takes back the last N changes (1 by default), redo brings back what was " ++
         "undone; a new change drops what is left to redo. A change made to the sidecar by hand " ++
@@ -84,7 +91,10 @@ pub const command: cli.commands.Command = .{
     .run = run,
 };
 
-const Action = enum { set, remove, off, on, mask, @"named-mask", undo, redo };
+const Action = enum { set, remove, off, on, mask, @"named-mask", @"pick-white", undo, redo };
+
+/// The side of the area a picked point stands for, as a fraction of the picture's.
+const point_size: f64 = 0.01;
 
 /// Most operands of one run.
 const max_operands = 256;
@@ -109,10 +119,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         }
     }
     if (count == 0) return ctx.fail(.usage, "edit: missing FILE", .{});
-    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, off, on, mask, named-mask, undo or redo", .{});
+    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, off, on, mask, named-mask, pick-white, undo or redo", .{});
     const file = positional[0];
     const action = std.meta.stringToEnum(Action, positional[1]) orelse
-        return ctx.fail(.usage, "edit: '{f}' is not set, remove, off, on, mask, named-mask, undo or redo", .{cli.text(positional[1])});
+        return ctx.fail(.usage, "edit: '{f}' is not set, remove, off, on, mask, named-mask, pick-white, undo or redo", .{cli.text(positional[1])});
     const operands = positional[2..count];
 
     var steps: usize = 1;
@@ -121,6 +131,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .set) "KEY=VALUE" else "INSTANCE" }),
         .mask, .@"named-mask" => if (operands.len == 0)
             return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .mask) "INSTANCE" else "NAME" }),
+        .@"pick-white" => {},
         .undo, .redo => {
             if (operands.len > 1) return ctx.fail(.usage, "edit {t}: takes one number at most", .{action});
             if (operands.len == 1) steps = std.fmt.parseInt(u16, operands[0], 10) catch 0;
@@ -128,6 +139,12 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 return ctx.fail(.usage, "edit {t}: '{f}' is not a count of 1 to {d}", .{ action, cli.text(operands[0]), Variant.max_history });
         },
     }
+
+    var picked: ?Picked = null;
+    if (action == .@"pick-white") picked = switch (try pick(ctx, file, operands)) {
+        .picked => |p| p,
+        .failed => |code| return code,
+    };
 
     var opened = switch (try sidecars.open(ctx, file)) {
         .opened => |o| o,
@@ -258,6 +275,31 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             errdefer ctx.gpa.free(text);
             try done.append(ctx.gpa, text);
         },
+        .@"pick-white" => {
+            const p = picked.?;
+            var buf: [2][96]u8 = undefined;
+            const texts = [2][]const u8{
+                std.fmt.bufPrint(&buf[0], "{s}.temperature={d}", .{ p.instance, p.kelvin }) catch unreachable,
+                std.fmt.bufPrint(&buf[1], "{s}.tint={d}", .{ p.instance, p.tint }) catch unreachable,
+            };
+            for (texts) |t| {
+                const eq = std.mem.indexOfScalar(u8, t, '=').?;
+                var why: core.Diagnostic = .{ .reason = "invalid" };
+                const text = modules.Edit.normalize(ctx.gpa, t[0..eq], t[eq + 1 ..], &why) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return ctx.fail(.usage, "edit pick-white {f}: {s}", .{ cli.text(p.instance), why.reason }),
+                };
+                errdefer ctx.gpa.free(text);
+                v.apply(ctx.gpa, .{ .set = text }, now, &why) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => {
+                        ctx.gpa.free(text);
+                        return ctx.fail(.usage, "edit pick-white {f}: {s}", .{ cli.text(p.instance), why.reason });
+                    },
+                };
+                try done.append(ctx.gpa, text);
+            }
+        },
         .undo => {
             const can = try v.undoable(ctx.gpa);
             v.undo(ctx.gpa, steps, now) catch |err| switch (err) {
@@ -286,8 +328,19 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try jw.write(name);
         try jw.objectField("action");
         try jw.write(@tagName(action));
+        if (picked) |p| {
+            try jw.objectField("picked");
+            try jw.beginObject();
+            try jw.objectField("temperature");
+            try jw.write(p.kelvin);
+            try jw.objectField("tint");
+            try jw.write(p.tint);
+            try jw.objectField("clamped");
+            try jw.write(p.clamped);
+            try jw.endObject();
+        }
         switch (action) {
-            .set, .remove, .off, .on, .mask, .@"named-mask" => {
+            .set, .remove, .off, .on, .mask, .@"named-mask", .@"pick-white" => {
                 try jw.objectField("changes");
                 try jw.beginArray();
                 for (done.items) |d| try jw.write(cli.text(d));
@@ -310,8 +363,13 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try ctx.out.writeByte('\n');
         return .ok;
     }
+    if (picked) |p| {
+        try ctx.out.print("picked a light of {d} K, tint {d}", .{ p.kelvin, p.tint });
+        if (p.clamped) try ctx.out.writeAll(" (beyond the sliders' range: brought within it)");
+        try ctx.out.writeByte('\n');
+    }
     for (done.items) |d| switch (action) {
-        .set, .off, .on => {
+        .set, .off, .on, .@"pick-white" => {
             const eq = std.mem.indexOfScalar(u8, d, '=').?;
             try ctx.out.print("{s} = {s}\n", .{ d[0..eq], d[eq + 1 ..] });
         },
@@ -322,12 +380,96 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (new_instance) |n| try ctx.out.print("{f} is a new instance: its values are the defaults\n", .{cli.text(n)});
     try ctx.out.print("{f} ({s}): ", .{ cli.text(opened.path), name });
     switch (action) {
-        .set, .remove, .off, .on, .mask, .@"named-mask" => try ctx.out.writeAll("saved"),
+        .set, .remove, .off, .on, .mask, .@"named-mask", .@"pick-white" => try ctx.out.writeAll("saved"),
         .undo => try ctx.out.print("undid {d} change{s}", .{ steps, plural(steps) }),
         .redo => try ctx.out.print("redid {d} change{s}", .{ steps, plural(steps) }),
     }
     try ctx.out.print("; {d} to undo, {d} to redo\n", .{ undo_left, redo_left });
     return .ok;
+}
+
+/// What `pick-white` read: the instance to set, and the light found.
+const Picked = struct {
+    instance: []const u8,
+    /// Rounded to a kelvin and a tenth of tint, within the sliders' ranges.
+    kelvin: f32,
+    tint: f32,
+    /// Whether the light was beyond the ranges.
+    clamped: bool,
+};
+
+fn pick(ctx: *const cli.Context, file: []const u8, operands: []const []const u8) cli.Error!union(enum) { picked: Picked, failed: cli.ExitCode } {
+    var rest = operands;
+    var instance: []const u8 = "white_balance";
+    if (rest.len != 0 and pipe.param.parseNumber(rest[0]) == null) {
+        instance = rest[0];
+        rest = rest[1..];
+        var why: core.Diagnostic = .{ .reason = "invalid" };
+        const key = modules.Edit.parseKey(instance, &why) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return .{ .failed = try ctx.fail(.usage, "edit pick-white {f}: {s}", .{ cli.text(instance), why.reason }) },
+        };
+        if (key.module != .white_balance or key.field.len != 0)
+            return .{ .failed = try ctx.fail(.usage, "edit pick-white {f}: not a white_balance instance", .{cli.text(instance)}) };
+    }
+    if (rest.len != 2 and rest.len != 4)
+        return .{ .failed = try ctx.fail(.usage, "edit pick-white: X Y or X Y W H, as fractions of the picture", .{}) };
+    var n: [4]f64 = undefined;
+    for (rest, 0..) |t, i| {
+        const v = pipe.param.parseNumber(t) orelse
+            return .{ .failed = try ctx.fail(.usage, "edit pick-white: '{f}' is not a number", .{cli.text(t)}) };
+        n[i] = v;
+    }
+    const area: [4]f64 = if (rest.len == 4) n else .{ n[0] - point_size / 2, n[1] - point_size / 2, point_size, point_size };
+    if (!(area[0] >= 0 and area[1] >= 0 and area[2] > 0 and area[3] > 0 and area[0] + area[2] <= 1 + 1e-9 and area[1] + area[3] <= 1 + 1e-9))
+        return .{ .failed = try ctx.fail(.usage, "edit pick-white: the area is not within the picture (0 to 1)", .{}) };
+
+    const handle = std.Io.Dir.cwd().openFile(ctx.io, file, .{}) catch |err| switch (err) {
+        error.FileNotFound => return .{ .failed = try ctx.fail(.failure, "{f}: no such file", .{cli.text(file)}) },
+        else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot open ({t})", .{ cli.text(file), err }) },
+    };
+    defer handle.close(ctx.io);
+    var why: reading.Report = .{};
+    var decoded = reading.decode(ctx, handle, &why) catch |err| return .{ .failed = try reading.fail(ctx, file, err, why.diagnostic) };
+    defer decoded.deinit(ctx.gpa);
+    const image = decoded.image;
+    const wp = kernels.white_point;
+    var rect = wp.uprightArea(image, area) orelse
+        return .{ .failed = try ctx.fail(.usage, "edit pick-white: the area is not within the picture (0 to 1)", .{}) };
+    // A point on a small picture still spans a few cells.
+    rect = grown(rect, image.crop, 4);
+    const neutral = wp.picked(image, rect) orelse
+        return .{ .failed = try ctx.fail(.failure, "edit pick-white: nothing to read there (clipped, or too dark)", .{}) };
+    const white = kernels.input_color.whiteOf(image.color, .{ .neutral = neutral }) catch |err| switch (err) {
+        error.NoCalibration => return .{ .failed = try ctx.fail(.unsupported, "{f}: no colour matrix for this camera", .{cli.text(file)}) },
+        else => return .{ .failed = try ctx.fail(.failure, "edit pick-white: that colour is no light", .{}) },
+    };
+    const tt = core.color.temperatureTint(white);
+    const fields = modules.info(.white_balance).fields;
+    const k_range = fields[1].kind.float;
+    const t_range = fields[2].kind.float;
+    const kelvin: f32 = @floatCast(@round(tt.kelvin));
+    const tint: f32 = @floatCast(@round(tt.tint * 10) / 10);
+    const ck = std.math.clamp(kelvin, k_range.min, k_range.max);
+    const ct = std.math.clamp(tint, t_range.min, t_range.max);
+    return .{ .picked = .{ .instance = instance, .kelvin = ck, .tint = ct + 0.0, .clamped = ck != kelvin or ct != tint } };
+}
+
+/// `r` grown about its centre to `side` pixels at least each way, within `within`.
+fn grown(r: core.Rect, within: core.Rect, side: u32) core.Rect {
+    var out = r;
+    inline for (.{ .{ "x", "width" }, .{ "y", "height" } }) |axis| {
+        const lo = @field(within, axis[0]);
+        const len = @field(within, axis[1]);
+        const want = @min(side, len);
+        if (@field(out, axis[1]) < want) {
+            const centre = @field(out, axis[0]) + @field(out, axis[1]) / 2;
+            const start = std.math.clamp(centre -| want / 2, lo, lo + len - want);
+            @field(out, axis[0]) = start;
+            @field(out, axis[1]) = want;
+        }
+    }
+    return out;
 }
 
 fn nothing(ctx: *const cli.Context, action: Action, path: []const u8, name: []const u8, can: usize) cli.Error!cli.ExitCode {
@@ -349,7 +491,11 @@ const expectContains = cli_testing.expectContains;
 const Sidecar = edit.Sidecar;
 
 fn sidecarOf(f: *Fixture) !Sidecar {
-    const bytes = try f.tmp.dir.readFileAlloc(testing.io, "shot.orf.bz", testing.allocator, .unlimited);
+    return sidecarNamed(f, "shot.orf.bz");
+}
+
+fn sidecarNamed(f: *Fixture, name: []const u8) !Sidecar {
+    const bytes = try f.tmp.dir.readFileAlloc(testing.io, name, testing.allocator, .unlimited);
     defer testing.allocator.free(bytes);
     return Sidecar.parse(testing.allocator, bytes, null);
 }
@@ -451,8 +597,8 @@ test "edit: what is refused, and nothing is written then" {
     const missing = try std.fmt.bufPrint(&buf, "{s}x", .{f.path});
     const cases = [_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .args = &.{"edit"}, .code = .usage, .says = "edit: missing FILE" },
-        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, off, on, mask, named-mask, undo or redo" },
-        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, off, on, mask, named-mask, undo or redo" },
+        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, off, on, mask, named-mask, pick-white, undo or redo" },
+        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, off, on, mask, named-mask, pick-white, undo or redo" },
         .{ .args = &.{ "edit", f.path, "mask" }, .code = .usage, .says = "edit mask: missing INSTANCE" },
         .{ .args = &.{ "edit", f.path, "named-mask" }, .code = .usage, .says = "edit named-mask: missing NAME" },
         .{ .args = &.{ "edit", f.path, "mask", "exposure:a", "add", "luminance", "1" }, .code = .usage, .says = "edit mask exposure:a: a range needs four numbers" },
@@ -689,4 +835,70 @@ test "edit and get: out of memory anywhere is reported as such, and the sidecar 
             s.deinit(testing.allocator);
         }
     }
+}
+
+test "edit pick-white: a neutral area read from the RAW sets the temperature and tint" {
+    var f: Fixture = .{ .tmp = undefined };
+    try cli_testing.developableFile(&f);
+    defer f.deinit();
+    {
+        var r = try runArgs(&f, &.{ "pick-white", "0", "0", "1", "1" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), "picked a light of ");
+        try expectContains(r.out.written(), "\nwhite_balance.temperature = ");
+        try expectContains(r.out.written(), "\nwhite_balance.tint = ");
+        try expectContains(r.out.written(), "saved; 2 to undo, 0 to redo\n");
+    }
+    {
+        var s = try sidecarNamed(&f, "shot.dng.bz");
+        defer s.deinit(testing.allocator);
+        const p = s.active().edit.find(.white_balance, "").?.params.white_balance;
+        try testing.expectEqual(.custom, p.preset);
+        try testing.expect(p.temperature >= 2000 and p.temperature <= 12000);
+    }
+    {
+        // A point, on a named instance; JSON says what was picked.
+        var r = try runCli(&.{ "--json", "edit", f.path, "pick-white", "white_balance:lamp", "0.5", "0.5" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, r.out.written(), .{});
+        defer parsed.deinit();
+        const o = parsed.value.object;
+        try testing.expectEqualStrings("pick-white", o.get("action").?.string);
+        try testing.expect(o.get("picked").?.object.get("temperature") != null);
+        try testing.expectEqual(2, o.get("changes").?.array.items.len);
+    }
+    for ([_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
+        .{ .args = &.{"pick-white"}, .code = .usage, .says = "X Y or X Y W H" },
+        .{ .args = &.{ "pick-white", "0.5" }, .code = .usage, .says = "X Y or X Y W H" },
+        .{ .args = &.{ "pick-white", "exposure", "0.5", "0.5" }, .code = .usage, .says = "not a white_balance instance" },
+        .{ .args = &.{ "pick-white", "white_balance.tint", "0.5", "0.5" }, .code = .usage, .says = "not a white_balance instance" },
+        .{ .args = &.{ "pick-white", "0.5", "0.5", "0.6", "0.1" }, .code = .usage, .says = "not within the picture" },
+        .{ .args = &.{ "pick-white", "0.5", "x" }, .code = .usage, .says = "'x' is not a number" },
+    }) |case| {
+        var r = try runArgs(&f, case.args);
+        defer r.deinit();
+        try testing.expectEqual(case.code, r.code);
+        try expectContains(r.err.written(), case.says);
+    }
+    // A file that is no RAW.
+    var g: Fixture = .{ .tmp = undefined };
+    try g.init("shot.orf", "not read");
+    defer g.deinit();
+    var r = try runArgs(&g, &.{ "pick-white", "0.5", "0.5" });
+    defer r.deinit();
+    try testing.expect(r.code != .ok);
+}
+
+test "edit: setting a temperature or tint makes the white balance custom" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    var r = try runArgs(&f, &.{ "set", "white_balance.preset=tungsten", "white_balance.tint=5" });
+    defer r.deinit();
+    try testing.expectEqual(.ok, r.code);
+    var s = try sidecarOf(&f);
+    defer s.deinit(testing.allocator);
+    try testing.expectEqual(.custom, s.active().edit.find(.white_balance, "").?.params.white_balance.preset);
 }

@@ -264,6 +264,17 @@ that commit (fixed in 0.6.0): no bench table this round.
 
 The GPU is slower there for a plain develop and twice as fast with masks (bug log).
 
+#### White balance (0.7.3, 2026-11-27)
+
+A balance without a mask is folded into the input colour matrix: no cost. Auto reads at most
+65 536 raw cells once, then 36 candidate lights and 4 windows over them: 6.5 ms on
+`fotografia/test/_8310007.ORF` (best of 10, one thread, `fast`; 154 ms in a first version that
+read the samples again on every pass). Against the camera's own auto white balance on the 148
+OM-1 files of the archive shot with it (angle between the multipliers): 2.7° mean, 1.7° median,
+7.6° 90th percentile, 15.3° worst (grey world in windows from daylight alone: 3.9° mean). The
+OM-1's daylight preset is its as-shot picture to the bit. A masked instance costs one mask and
+one matrix pass: to be timed by the 0.8.0 bench (`kernel.white_auto_20mp` added).
+
 #### Default exposure (0.7.2, 2026-11-27)
 
 No new cost: the default exposure is folded into the input colour matrix with the edit's.

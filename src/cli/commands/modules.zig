@@ -61,6 +61,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                     try ctx.out.print(", default {s}", .{c.names[c.default]});
                 },
             }
+            if (fd.advanced) try ctx.out.writeAll(", advanced");
             try ctx.out.print(". {s}\n", .{fd.doc});
         }
     }
@@ -108,6 +109,10 @@ fn param(jw: *std.json.Stringify, fd: Field) std.Io.Writer.Error!void {
     try jw.write(fd.doc);
     try jw.objectField("unit");
     try jw.write(@tagName(fd.unit));
+    if (fd.advanced) {
+        try jw.objectField("advanced");
+        try jw.write(true);
+    }
     switch (fd.kind) {
         .float => |f| {
             try jw.objectField("type");
@@ -149,10 +154,11 @@ test "modules: the list, the schema, and the JSON of it" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try testing.expectEqualStrings(
-            "highlights  base           once       no masks always on  Gives clipped highlights a likely colour instead of a pink cast\n" ++
-                "demosaic    base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
-                "exposure    base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
-                "agx         base           once       no masks always on  Forms the picture from the scene's light and fits it to the display\n",
+            "highlights     base           once       no masks always on  Gives clipped highlights a likely colour instead of a pink cast\n" ++
+                "demosaic       base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
+                "white_balance  base           repeatable masks    switchable Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
+                "exposure       base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
+                "agx            base           once       no masks always on  Forms the picture from the scene's light and fits it to the display\n",
             r.out.written(),
         );
     }
@@ -160,6 +166,8 @@ test "modules: the list, the schema, and the JSON of it" {
         var r = try runCli(&.{ "modules", "--schema" });
         defer r.deinit();
         try cli_testing.expectContains(r.out.written(), "\n    exposure.ev: number -10 to 10 ev, default 0. Exposure change: +1 doubles the light\nagx ");
+        try cli_testing.expectContains(r.out.written(), "\n    white_balance.adaptation: number 0 to 100 percent, default 100, advanced. How fully");
+        try cli_testing.expectContains(r.out.written(), "\n    white_balance.preset: as_shot | auto | daylight | cloudy | shade | tungsten | fluorescent | flash | custom, default as_shot. ");
     }
     {
         var r = try runCli(&.{ "--json", "modules" });
@@ -168,9 +176,9 @@ test "modules: the list, the schema, and the JSON of it" {
         defer parsed.deinit();
         const list = parsed.value.object.get("modules").?.array.items;
         try testing.expectEqual(modules.infos.len, list.len);
-        const exposure = list[2].object;
+        const exposure = list[3].object;
         try testing.expectEqualStrings("exposure", exposure.get("name").?.string);
-        try testing.expectEqual(2, exposure.get("order").?.integer);
+        try testing.expectEqual(3, exposure.get("order").?.integer);
         try testing.expect(exposure.get("repeatable").?.bool and exposure.get("masks").?.bool);
         const ev = exposure.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("number", ev.get("type").?.string);

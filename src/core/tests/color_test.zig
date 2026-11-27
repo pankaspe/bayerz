@@ -166,3 +166,47 @@ test "chromaticity of a tristimulus" {
     try testing.expectApproxEqAbs(color.illuminant.d65.y, xy.y, 1e-12);
     try testing.expectEqual(@as(?color.Xy, null), color.xyOf(.{ 0, 0, 0 }));
 }
+
+test "uv and xy are each other's inverse" {
+    for ([_]color.Xy{ color.illuminant.d65, color.illuminant.a, .{ .x = 0.2, .y = 0.5 } }) |c| {
+        const back = color.xyOfUv(color.uvOf(c));
+        try testing.expectApproxEqAbs(c.x, back.x, 1e-12);
+        try testing.expectApproxEqAbs(c.y, back.y, 1e-12);
+    }
+}
+
+test "the black body and daylight: the standard illuminants at their temperatures" {
+    // Illuminant A is a black body at 2856 K.
+    const a = color.uvOf(color.illuminant.a);
+    const p = color.planckian(2856);
+    try testing.expectApproxEqAbs(a.u, p.u, 1e-4);
+    try testing.expectApproxEqAbs(a.v, p.v, 1e-4);
+    for ([_]struct { f64, color.Xy }{ .{ 6504, color.illuminant.d65 }, .{ 5003, color.illuminant.d50 } }) |d| {
+        const got = color.daylight(d[0]);
+        try testing.expectApproxEqAbs(d[1].x, got.x, 2e-4);
+        try testing.expectApproxEqAbs(d[1].y, got.y, 2e-4);
+    }
+}
+
+test "temperature and tint: whites read back as they were made, D65 a little green" {
+    var k: f64 = 2000;
+    while (k <= 12000) : (k += 250) {
+        for ([_]f64{ -150, -40, 0, 25, 150 }) |tint| {
+            const tt = color.temperatureTint(color.whiteOf(k, tint));
+            try testing.expectApproxEqRel(k, tt.kelvin, 1e-6);
+            try testing.expectApproxEqAbs(tint, tt.tint, 1e-6);
+        }
+    }
+    // Daylight lies above the black body (towards green), A on it; CCTs as published.
+    const d65 = color.temperatureTint(color.illuminant.d65);
+    try testing.expectApproxEqAbs(@as(f64, 6504), d65.kelvin, 15);
+    try testing.expect(d65.tint > 5 and d65.tint < 15);
+    const a = color.temperatureTint(color.illuminant.a);
+    try testing.expectApproxEqAbs(@as(f64, 2856), a.kelvin, 10);
+    try testing.expectApproxEqAbs(@as(f64, 0), a.tint, 1);
+    // Far off the locus, or not a colour: still numbers.
+    for ([_]color.Xy{ .{ .x = 0.1, .y = 0.7 }, .{ .x = 0.7, .y = 0.2 }, .{ .x = std.math.nan(f64), .y = 0.3 } }) |c| {
+        const tt = color.temperatureTint(c);
+        try testing.expect(tt.kelvin >= 1000 and tt.kelvin <= 15000 and std.math.isFinite(tt.tint));
+    }
+}

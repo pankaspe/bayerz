@@ -304,6 +304,12 @@ pub inline fn exposed(p: Pixel, factor: f32, w: f32) Pixel {
     return simd.withAlpha(p * simd.splat(@mulAdd(f32, factor - 1, w, 1)), p[3]);
 }
 
+/// A pixel mixed with itself through matrix `k` by weight `w`: `p + (k·p − p) × w`.
+pub inline fn rebalanced(p: Pixel, k: core.Mat3.Kernel, w: f32) Pixel {
+    const q = k.apply(p);
+    return simd.withAlpha(@mulAdd(Pixel, q - p, simd.splat(w), p), p[3]);
+}
+
 // --- The guided filter, and boxes -----------------------------------------------------------
 
 /// The guided filter's regularisation, on the guide's 0-1 scale: edges much fainter than its
@@ -473,6 +479,20 @@ pub const ExposurePush = extern struct {
     opacity: f32,
 };
 
+/// The push constants of a matrix through a mask (`rebalanced`).
+pub const MatrixPush = extern struct {
+    /// The matrix as `Mat3.Kernel` holds it: three columns of four.
+    cols: [3][4]f32,
+    count: u32,
+    opacity: f32,
+    /// 0: no mask, the opacity alone weighs every pixel.
+    masked: u32,
+
+    pub fn init(k: core.Mat3.Kernel, count: u32, opacity: f32, masked: bool) MatrixPush {
+        return .{ .cols = .{ k.cols[0], k.cols[1], k.cols[2] }, .count = count, .opacity = opacity, .masked = @intFromBool(masked) };
+    }
+};
+
 // --- The CPU driver -------------------------------------------------------------------------
 
 const Pixels = struct { v: []Pixel };
@@ -622,6 +642,26 @@ pub fn applyExposure(io: std.Io, picture: core.Image, mask: ?[]const f32, factor
         }
     };
     const ctx: Ctx = .{ .picture = picture, .mask = mask, .factor = factor, .opacity = opacity };
+    try rows(io, picture, &ctx, Ctx.band);
+}
+
+/// Matrix `k` on `picture` through `mask` (null: everywhere) at `opacity`, in place.
+pub fn applyMatrix(io: std.Io, picture: core.Image, mask: ?[]const f32, k: core.Mat3.Kernel, opacity: f32) error{Canceled}!void {
+    const Ctx = struct {
+        picture: core.Image,
+        mask: ?[]const f32,
+        kernel: core.Mat3.Kernel,
+        opacity: f32,
+
+        fn band(c: *const @This(), begin: usize, end: usize) void {
+            const w = c.picture.width;
+            for (begin * w..end * w) |i| {
+                const weight = if (c.mask) |m| m[i] * c.opacity else c.opacity;
+                c.picture.pixels[i] = rebalanced(c.picture.pixels[i], c.kernel, weight);
+            }
+        }
+    };
+    const ctx: Ctx = .{ .picture = picture, .mask = mask, .kernel = k, .opacity = opacity };
     try rows(io, picture, &ctx, Ctx.band);
 }
 

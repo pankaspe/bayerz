@@ -50,6 +50,18 @@ with where it comes from and under what terms.
   (punchy, golden…). This is the default look only; it is an approximation of the LUT form.
 - **Terms:** AgX is published under the MIT licence; three.js too.
 
+## Colour temperature and standard lights — `src/core/color.zig`
+
+- **What:** the coefficients of Krystek's rational approximation of the black-body locus in
+  CIE 1960 uv (1000 K to 15000 K); the CIE daylight locus formula; the chromaticities of CIE
+  illuminants A (incandescent) and F2 (cool white fluorescent). Used for white balance:
+  temperature and tint, and the presets of files that carry none of their own.
+- **From:** M. Krystek, "An algorithm to calculate correlated colour temperature", *Color
+  Research & Application* 10 (1985); CIE 15:2004 *Colorimetry* (daylight locus, A, F2). Typed
+  from the published values; the tests check them against the standard illuminants (A on the
+  black body at 2856 K, D50 and D65 at their temperatures).
+- **Terms:** published scientific constants; no code was copied.
+
 ## JPEG example tables — `src/codec/jpeg_tables.zig`
 
 - **What:** the two example quantization tables and the four example Huffman tables of baseline

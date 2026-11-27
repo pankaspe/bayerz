@@ -8,6 +8,7 @@ const pipe = @import("bz_pipe");
 pub const list = .{
     @import("highlights.zig"),
     @import("demosaic.zig"),
+    @import("white_balance.zig"),
     @import("exposure.zig"),
     @import("agx.zig"),
 };
@@ -77,4 +78,16 @@ test "the registry" {
     try std.testing.expectEqualStrings("ev", info(.exposure).fields[0].name);
     try std.testing.expect(info(.highlights).always_on and !info(.highlights).masks);
     try std.testing.expectEqual(.reconstruct, defaults(.highlights).highlights.method);
+    try std.testing.expect(info(.white_balance).masks and info(.white_balance).repeatable);
+    try std.testing.expect(info(.white_balance).fields[3].advanced and !info(.white_balance).fields[0].advanced);
+}
+
+/// What a module does after one of its fields is set (a module may declare `afterSet`).
+pub fn afterSet(params: *Params, field: []const u8) void {
+    switch (params.*) {
+        inline else => |*p, tag| {
+            const M = list[@backingInt(tag)];
+            if (@hasDecl(M, "afterSet")) M.afterSet(p, field);
+        },
+    }
 }

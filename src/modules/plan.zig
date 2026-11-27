@@ -3,6 +3,10 @@
 //! first one with a mask are one factor, folded into the input colour matrix; from that one on,
 //! each instance is a stage of its own, in order, so every mask reads the picture its instance
 //! gets. Named masks are evaluated once, before any exposure. Instances switched off are left out.
+//!
+//! White balance instances without a mask, at full opacity, set the picture's balance, folded
+//! into the input colour matrix (the last one wins); one with a mask or a lower opacity is a
+//! stage that rebalances its part from the picture's balance (mixed light).
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -10,6 +14,8 @@ const pipe = @import("bz_pipe");
 const Edit = @import("Edit.zig");
 const kmask = kernels.mask;
 const Stage = kernels.develop.Stage;
+const white_balance = @import("white_balance.zig");
+const White = kernels.white_point.White;
 
 pub const Error = error{OutOfMemory};
 
@@ -39,6 +45,8 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
     var ev: f64 = 0;
     var staged = false;
     var method: kernels.highlights.Method = .reconstruct;
+    var white: White = .as_shot;
+    var adaptation: f32 = 1;
     for (e.instances.items) |i| if (i.enabled) switch (i.params) {
         .exposure => |p| {
             staged = staged or isMasked(i);
@@ -51,11 +59,32 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
             const m: ?kmask.Mask = if (isMasked(i)) try maskOf(arena, e, i.mask, i.refine, &named, &names) else null;
             try stages.append(arena, .{ .exposure = .{ .ev = p.ev, .mask = m, .opacity = i.opacity } });
         },
+        .white_balance => |p| {
+            if (!isMasked(i) and i.opacity == 1) {
+                white = whiteOf(p);
+                adaptation = p.adaptation / 100;
+                continue;
+            }
+            // White balance comes before every exposure: its masks read the picture before
+            // them, so exposures still fold into the matrix after it.
+            const m: ?kmask.Mask = if (isMasked(i)) try maskOf(arena, e, i.mask, i.refine, &named, &names) else null;
+            try stages.append(arena, .{ .white_balance = .{ .white = whiteOf(p), .adaptation = p.adaptation / 100, .mask = m, .opacity = i.opacity } });
+        },
         .highlights => |p| method = p.method,
         .demosaic, .agx => {},
     };
-    plan.options = .{ .highlights = method, .ev = @floatCast(ev), .named = named.items, .stages = stages.items };
+    plan.options = .{ .highlights = method, .white = white, .adaptation = adaptation, .ev = @floatCast(ev), .named = named.items, .stages = stages.items };
     return plan;
+}
+
+/// The kernels' form of a white balance choice.
+pub fn whiteOf(p: white_balance.Params) White {
+    return switch (p.preset) {
+        .as_shot => .as_shot,
+        .auto => .auto,
+        .custom => .{ .custom = .{ .kelvin = p.temperature, .tint = p.tint } },
+        inline else => |preset| .{ .preset = @field(kernels.white_point.Preset, @tagName(preset)) },
+    };
 }
 
 fn refineOf(r: pipe.mask.Refine) kmask.Refine {
@@ -207,4 +236,46 @@ test "planning fails cleanly when memory runs out" {
     try e.setMask(testing.allocator, "sky", &.{.{ .op = .add, .source = .{ .range = .{ .channel = .blue, .points = .{ 0, 10, 20, 30 } } } }}, .{}, null);
     try e.setInstanceMask(testing.allocator, "exposure:a", &.{.{ .op = .add, .source = .{ .named = "sky" } }}, .{}, 1, null);
     try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{&e});
+}
+
+test "white balance: unmasked instances set the picture's, masked ones are stages" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        try testing.expectEqual(White.as_shot, p.options.white);
+        try testing.expectEqual(@as(f32, 1), p.options.adaptation);
+    }
+    try e.set(gpa, "white_balance.preset", "tungsten", null);
+    try e.set(gpa, "white_balance.adaptation", "80", null);
+    try e.set(gpa, "exposure.ev", "1", null);
+    try e.set(gpa, "white_balance:lamp.temperature", "3000", null);
+    try e.setInstanceMask(gpa, "white_balance:lamp", &.{.{ .op = .add, .source = .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.2, 0.2 }, .angle = 0, .feather = 0.5 } } }}, .{}, 0.7, null);
+    try e.set(gpa, "exposure:after.ev", "0.5", null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    const o = p.options;
+    try testing.expectEqual(White{ .preset = .tungsten }, o.white);
+    try testing.expectApproxEqAbs(@as(f32, 0.8), o.adaptation, 1e-6);
+    // White balance runs before exposure: the exposures still fold into the matrix.
+    try testing.expectEqual(@as(f32, 1.5), o.ev);
+    try testing.expectEqual(@as(usize, 1), o.stages.len);
+    const lamp = o.stages[0].white_balance;
+    // Setting the temperature made the instance custom.
+    try testing.expectEqual(White{ .custom = .{ .kelvin = 3000, .tint = 0 } }, lamp.white);
+    try testing.expectEqual(@as(f32, 0.7), lamp.opacity);
+    try testing.expect(lamp.mask != null);
+}
+
+test "white balance: every preset reaches the kernels" {
+    inline for (@typeInfo(white_balance.Preset).@"enum".field_names) |n| {
+        const w = whiteOf(.{ .preset = @field(white_balance.Preset, n), .temperature = 4000, .tint = 10 });
+        if (std.mem.eql(u8, n, "custom")) {
+            try testing.expectEqual(White{ .custom = .{ .kelvin = 4000, .tint = 10 } }, w);
+        } else if (std.mem.eql(u8, n, "as_shot") or std.mem.eql(u8, n, "auto")) {
+            try testing.expectEqualStrings(n, @tagName(w));
+        } else try testing.expectEqualStrings(n, @tagName(w.preset));
+    }
 }

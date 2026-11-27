@@ -81,6 +81,7 @@ mask_part: Kernel,
 mask_refine: Kernel,
 box: Kernel,
 exposure_mask: Kernel,
+matrix_mask: Kernel,
 /// The last base made, kept for the next develop of the same view of the same image.
 cached: ?Base = null,
 
@@ -127,6 +128,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer box.deinit(c);
     var exposure_mask = try Kernel.init(c, spirv.exposure_mask, .{ .buffers = 2, .push_bytes = @sizeOf(kmask.ExposurePush) });
     errdefer exposure_mask.deinit(c);
+    var matrix_mask = try Kernel.init(c, spirv.matrix_mask, .{ .buffers = 2, .push_bytes = @sizeOf(kmask.MatrixPush) });
+    errdefer matrix_mask.deinit(c);
     return .{
         .context = c,
         .io = io,
@@ -144,6 +147,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .mask_refine = mask_refine,
         .box = box,
         .exposure_mask = exposure_mask,
+        .matrix_mask = matrix_mask,
     };
 }
 
@@ -164,6 +168,7 @@ pub fn deinit(p: *Pipeline) void {
     p.mask_refine.deinit(c);
     p.box.deinit(c);
     p.exposure_mask.deinit(c);
+    p.matrix_mask.deinit(c);
     p.* = undefined;
 }
 
@@ -320,9 +325,9 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, method
 
 /// The second half of the chain on a copy of `b` (it is kept as it is), as far as `last`: the
 /// picture in a new device buffer the caller frees.
-fn second(p: *Pipeline, image: raw.SensorImage, b: *const Base, options: Options, last: Stage) Error!Buffer {
+fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, options: Options, last: Stage) Error!Buffer {
     const c = p.context;
-    const input = try kernels.input_color.derive(image.color, .rec2020, .cat16);
+    const input = try kernels.develop.inputOf(gpa, image, options);
     const count = b.pixels();
     const bytes = @as(u64, count) * @sizeOf(core.Pixel);
     var out = try Buffer.init(c, bytes, .{ .storage_buffer = true }, .device);
@@ -340,7 +345,7 @@ fn second(p: *Pipeline, image: raw.SensorImage, b: *const Base, options: Options
     if (reaches(last, .input_color)) {
         const colour = kernels.input_color.Push.init(input.withExposure(options.inputEv(image)).kernel(), count);
         try rec.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
-        try p.recordStages(&rec, &masks, .{ .width = b.view.width, .height = b.view.height }, place, options);
+        try p.recordStages(&rec, &masks, gpa, image, input.matrix, .{ .width = b.view.width, .height = b.view.height }, place, options);
     }
     if (reaches(last, .agx)) {
         const tone: kernels.agx.Push = .{ .count = count };
@@ -381,7 +386,7 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     var needs_scratch = false;
     for (options.named) |n| needs_work = needs_work or spatial(n.refine, scale);
     for (options.stages) |s| switch (s) {
-        .exposure => |e| if (e.mask) |mk| {
+        inline else => |e| if (e.mask) |mk| {
             needs_scratch = true;
             needs_work = needs_work or spatial(mk.refine, scale);
         },
@@ -414,10 +419,12 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
         try p.box.bind(c, 1, &.{ w[1], w[0] });
     }
     try p.exposure.bind(c, 0, &.{picture});
+    // Without a mask the picture stands in for it (not read).
+    try p.matrix_mask.bind(c, 0, &.{ picture, m.scratch orelse picture });
 }
 
 /// Records the named masks, then each stage, on the picture (after input colour).
-fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, size: Size, place: kmask.Place, options: Options) Error!void {
+fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, image: raw.SensorImage, primary: core.Mat3, size: Size, place: kmask.Place, options: Options) Error!void {
     if (options.stages.len == 0) return;
     const count = size.width * size.height;
     const prescale = 1 / kernels.exposure.gain(options.ev);
@@ -436,6 +443,12 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, size: Size, plac
                 const push: kernels.exposure.Push = .{ .factor = @mulAdd(f32, factor - 1, e.opacity, 1), .count = count };
                 try rec.dispatch(&p.exposure, 0, std.mem.asBytes(&push), groups);
             }
+        },
+        .white_balance => |w| {
+            const matrix = try kernels.develop.rebalance(gpa, image, primary, w.white, w.adaptation);
+            if (w.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
+            const push: kmask.MatrixPush = .init(matrix.kernel(), count, w.opacity, w.mask != null);
+            try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&push), groups);
         },
     };
 }
@@ -525,7 +538,7 @@ pub fn develop(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Op
 /// `develop` of a view: a part of the picture, at a size.
 pub fn developView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
     const b = try p.base(gpa, image, view, options.highlights);
-    var out = try p.second(image, b, options, .agx);
+    var out = try p.second(gpa, image, b, options, .agx);
     defer out.deinit(p.context);
     var picture = try core.Image.init(gpa, b.view.width, b.view.height);
     errdefer picture.deinit(gpa);
@@ -548,7 +561,7 @@ pub fn developUpTo(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options
         return .{ .mosaic = mosaic };
     }
     const b = try p.base(gpa, image, .{}, options.highlights);
-    var out = try p.second(image, b, options, last);
+    var out = try p.second(gpa, image, b, options, last);
     defer out.deinit(c);
     var picture = try core.Image.init(gpa, b.view.width, b.view.height);
     errdefer picture.deinit(gpa);
@@ -568,7 +581,7 @@ pub fn renderView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: Vi
     const b = try p.base(gpa, image, view, options.highlights);
     const width = b.view.width;
     const height = b.view.height;
-    var picture = try p.second(image, b, options, .agx);
+    var picture = try p.second(gpa, image, b, options, .agx);
     defer picture.deinit(c);
     const bits: u32 = if (depth == .@"8") 8 else 16;
     const push = kernels.quantize.Push.init(width, height, image.orientation, bits, @intCast(channels.count()));

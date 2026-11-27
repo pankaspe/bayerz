@@ -159,6 +159,9 @@ test "colour" {
     s.color.as_shot_neutral.?[2] = std.math.inf(f64);
     try expectInvalid(s, "as-shot neutral not positive");
     s = f.image();
+    s.color.white_presets[3] = .{ 0.5, -0.1 };
+    try expectInvalid(s, "white preset not positive");
+    s = f.image();
     s.color.as_shot_white_xy = .{ 0.3, 1 };
     try expectInvalid(s, "as-shot white out of range");
     s = f.image();

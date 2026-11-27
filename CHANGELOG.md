@@ -6,6 +6,50 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-11-27
+
+White balance: one control for the light of the scene.
+
+### Added
+- Module `white_balance` (base, repeatable, masks). `preset`: `as_shot` (the default),
+  `auto`, `daylight`, `cloudy`, `shade`, `tungsten`, `fluorescent`, `flash`, `custom`;
+  `temperature` (2000-12000 K) and `tint` (−150 to 150, above 0 a greener light), each
+  setting the preset to `custom`; `adaptation` (CAT16 degree, 0-100 %, marked advanced).
+- Presets come from the file first: an OM-1 ORF carries the camera's own (maker note
+  WB_RBLevels at 5300, 6000, 7500, 3000 and 4000 K; the decoder now reads them, so the OM-1's
+  daylight is its as-shot picture to the bit). Otherwise standard lights: CIE daylight at
+  5500, 6500, 7500 and 6000 K (flash), illuminant A, fluorescent F2.
+- Temperature and tint on the black-body locus (Krystek's approximation in CIE 1960 uv,
+  tint at right angles to it): whites read back to 1e-6 from 2000 to 12000 K.
+- Auto: from the raw cells, the black body with the most near-grey cells (likelier near
+  daylight), then refined on the near-neutral cells in narrowing windows, kept within a tint
+  of 10 of the locus; leaves the shot as it was when nothing in the picture is near grey.
+  Against the OM-1's own auto white balance on the 148 files of the archive shot with it:
+  2.7° mean, 1.7° median (angle between the multipliers). Read from the RAW, never from the
+  view: a part or a smaller picture gets the same balance.
+- `bayerz edit FILE pick-white [INSTANCE] X Y [W H]`: an area (or a point) of the upright
+  picture taken as neutral, read from the RAW; sets temperature and tint. MCP tool
+  `edit_pick_white`.
+- A second instance with a mask balances a part lit by another light (a lamp in a daylight
+  room): it rebalances its part from the picture's balance, a matrix through the mask
+  (GPU kernel `matrix_mask`), before every exposure.
+- `bayerz modules --schema` and its JSON mark advanced parameters.
+- Bench case `kernel.white_auto_20mp`. Auto reads at most 65 536 cells once: 6.5 ms on the
+  OM-1 file (one thread, `fast`), only when `auto` is chosen.
+
+### Changed
+- The light chosen is folded into the input colour matrix with CAT16; the raw multipliers of
+  the shot stay on the mosaic (demosaic and highlight reconstruction need them) and the
+  matrix takes them out, so no light is corrected twice. A white balance without a mask
+  costs nothing.
+- Default renders do not change (as shot): goldens unchanged, CPU and GPU as before.
+
+### Checked
+- GPU against CPU for presets, auto, partial adaptation and masked instances, in views and
+  orientations (within 5e-4), under the validation layer; `spirv-val` clean.
+- The long gates stay with 0.8.0 (bench, corpus, fuzz 1M, laptop, Windows); the bench gains
+  the auto case and should time a masked white balance.
+
 ## [0.7.2] - 2026-11-27
 
 The default exposure.

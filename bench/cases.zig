@@ -14,7 +14,7 @@ const analysis = @import("bz_analysis");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Agx, AgxParallel, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -277,6 +277,32 @@ pub const HighlightsSurvey = struct {
     }
 
     pub fn deinit(c: *HighlightsSurvey, gpa: Allocator) void {
+        c.image.deinit(gpa);
+    }
+};
+
+/// Auto white balance on a 20 MP sensor (one thread: the CPU's share on either backend).
+pub const WhiteAuto = struct {
+    pub const name = "kernel.white_auto_20mp";
+    image: raw.SensorImage,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !WhiteAuto {
+        _ = io;
+        var image = try sensor(gpa);
+        image.color = .{
+            .calibrations = .{ .{ .illuminant = .d65, .color_matrix = .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 } }, null },
+            .source = .file,
+            .as_shot_neutral = .{ 0.95, 1, 1.09 },
+        };
+        return .{ .image = image, .gpa = gpa };
+    }
+
+    pub fn run(c: *WhiteAuto) void {
+        std.mem.doNotOptimizeAway(kernels.white_point.auto(c.gpa, c.image) catch unreachable);
+    }
+
+    pub fn deinit(c: *WhiteAuto, gpa: Allocator) void {
         c.image.deinit(gpa);
     }
 };

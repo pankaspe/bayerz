@@ -9,6 +9,7 @@ const Tiff = @import("../Tiff.zig");
 const Exif = @import("../Exif.zig");
 const Metadata = @import("../Metadata.zig");
 const olympus = @import("../olympus.zig");
+const SensorImage = @import("../SensorImage.zig");
 const raw_testing = @import("../testing.zig");
 const Builder = raw_testing.TiffBuilder;
 const om1 = raw_testing.om1;
@@ -18,6 +19,12 @@ fn expectOm1(s: olympus.Summary) !void {
     try testing.expectEqualStrings(om1.lens_model, s.lens_model.?);
     try testing.expectEqualStrings(om1.lens_serial_number, s.lens_serial_number.?);
     try testing.expectEqual([2]u64{ 562, 472 }, s.wb_rb_levels.?);
+    try testing.expectEqual([2]u64{ 562, 472 }, s.wb_presets[@backingInt(SensorImage.WhitePreset.daylight)].?);
+    try testing.expectEqual([2]u64{ 338, 862 }, s.wb_presets[@backingInt(SensorImage.WhitePreset.tungsten)].?);
+    try testing.expectEqual([2]u64{ 536, 698 }, s.wb_presets[@backingInt(SensorImage.WhitePreset.fluorescent)].?);
+    try testing.expectEqual([2]u64{ 658, 376 }, s.wb_presets[@backingInt(SensorImage.WhitePreset.shade)].?);
+    // The OM-1 records no flash preset.
+    try testing.expectEqual(null, s.wb_presets[@backingInt(SensorImage.WhitePreset.flash)]);
     try testing.expectEqual([4]u64{ 255, 254, 254, 255 }, s.black_levels.?);
     try testing.expectEqual(om1.color_matrix, s.color_matrix.?);
     try testing.expectEqual(12, s.crop.?.left);

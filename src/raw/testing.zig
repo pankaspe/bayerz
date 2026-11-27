@@ -227,6 +227,8 @@ pub const om1 = struct {
     pub const serial_number = "BJM000001";
     pub const lens_serial_number = "ACC000001";
     pub const wb_rb_levels = [4]u16{ 562, 472, 256, 256 };
+    /// The camera's presets: 3000 K, 4000 K, 5300 K, 6000 K, 7500 K.
+    pub const wb_presets = [5][4]u16{ .{ 338, 862, 256, 256 }, .{ 536, 698, 256, 256 }, .{ 562, 472, 256, 256 }, .{ 602, 424, 256, 256 }, .{ 658, 376, 256, 256 } };
     pub const black_levels = [4]u16{ 255, 254, 254, 255 };
     pub const color_matrix = [9]i16{ 380, -96, -28, -40, 344, -48, 4, -64, 316 };
     pub const valid_bits = 12;
@@ -336,6 +338,11 @@ fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, cr
     for (&matrix, om1.color_matrix) |*m, c| m.* = @bitCast(c); // stored as SHORT
     const processing = try b.ifd(&.{
         .{ .tag = 0x0100, .value = .{ .shorts = &om1.wb_rb_levels } },
+        .{ .tag = 0x0102, .value = .{ .shorts = &om1.wb_presets[0] } },
+        .{ .tag = 0x0106, .value = .{ .shorts = &om1.wb_presets[1] } },
+        .{ .tag = 0x010a, .value = .{ .shorts = &om1.wb_presets[2] } },
+        .{ .tag = 0x010b, .value = .{ .shorts = &om1.wb_presets[3] } },
+        .{ .tag = 0x010d, .value = .{ .shorts = &om1.wb_presets[4] } },
         .{ .tag = 0x0200, .value = .{ .shorts = &matrix } },
         .{ .tag = 0x0600, .value = .{ .shorts = &om1.black_levels } },
         .{ .tag = 0x0611, .value = .{ .shorts = &.{ om1.valid_bits, 0 } } },

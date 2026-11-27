@@ -10,6 +10,8 @@ const core = @import("bz_core");
 const Diagnostic = core.Diagnostic;
 const Tiff = @import("Tiff.zig");
 const Exif = @import("Exif.zig");
+const SensorImage = @import("SensorImage.zig");
+const WhitePreset = SensorImage.WhitePreset;
 
 /// Which header a maker note has.
 pub const Style = enum { om_system, olympus, olympus_old };
@@ -44,6 +46,18 @@ pub const MakerNote = struct {
             if (ip.ints(T.wb_rb_levels, 4)) |v| {
                 if (v.len() >= 2) s.wb_rb_levels = .{ v.get(0), v.get(1) };
             }
+            // The camera's presets: sunny 5300 K, cloudy 6000 K, shade 7500 K, incandescent
+            // 3000 K, fluorescent 4000 K.
+            const presets = [_]struct { WhitePreset, u16 }{
+                .{ .daylight, T.wb_rb_levels_5300k },
+                .{ .cloudy, T.wb_rb_levels_6000k },
+                .{ .shade, T.wb_rb_levels_7500k },
+                .{ .tungsten, T.wb_rb_levels_3000k },
+                .{ .fluorescent, T.wb_rb_levels_4000k },
+            };
+            for (presets) |p| if (ip.ints(p[1], 4)) |v| {
+                if (v.len() >= 2) s.wb_presets[@backingInt(p[0])] = .{ v.get(0), v.get(1) };
+            };
             if (ip.ints(T.black_level2, 4)) |v| {
                 if (v.len() == 4) s.black_levels = .{ v.get(0), v.get(1), v.get(2), v.get(3) };
             }
@@ -85,6 +99,8 @@ pub const Summary = struct {
     lens_serial_number: ?[]const u8 = null,
     /// As-shot white balance: red and blue multipliers, 256 = the green one.
     wb_rb_levels: ?[2]u64 = null,
+    /// The camera's white balance presets in the same form, by `WhitePreset`.
+    wb_presets: [SensorImage.white_preset_count]?[2]u64 = @splat(null),
     /// Per colour, in the order R, G (on the red rows), G (on the blue rows), B; sensor values.
     black_levels: ?[4]u64 = null,
     /// Bits of a sample that carry data.
@@ -208,6 +224,11 @@ pub const tag = struct {
     pub const image_processing = struct {
         pub const image_processing_version: u16 = 0x0000;
         pub const wb_rb_levels: u16 = 0x0100;
+        pub const wb_rb_levels_3000k: u16 = 0x0102;
+        pub const wb_rb_levels_4000k: u16 = 0x0106;
+        pub const wb_rb_levels_5300k: u16 = 0x010a;
+        pub const wb_rb_levels_6000k: u16 = 0x010b;
+        pub const wb_rb_levels_7500k: u16 = 0x010d;
         pub const color_matrix: u16 = 0x0200;
         pub const black_level2: u16 = 0x0600;
         pub const valid_bits: u16 = 0x0611;

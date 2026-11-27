@@ -39,12 +39,129 @@ pub fn correlatedTemperature(c: Xy) f64 {
     return std.math.clamp(if (std.math.isFinite(t)) t else 6500, 2000, 12500);
 }
 
+/// A CIE 1960 UCS chromaticity: where colour temperature and tint are measured.
+pub const Uv = struct { u: f64, v: f64 };
+
+pub fn uvOf(c: Xy) Uv {
+    const d = -2 * c.x + 12 * c.y + 3;
+    return .{ .u = 4 * c.x / d, .v = 6 * c.y / d };
+}
+
+pub fn xyOfUv(p: Uv) Xy {
+    const d = 2 * p.u - 8 * p.v + 4;
+    return .{ .x = 3 * p.u / d, .y = 2 * p.v / d };
+}
+
+/// The colour temperatures `planckian` covers, in kelvin.
+pub const planckian_range = [2]f64{ 1000, 15000 };
+
+/// The black body at `kelvin` (clamped to `planckian_range`), by Krystek's rational
+/// approximation (1985): within 1e-4 of the true locus, and smooth.
+pub fn planckian(kelvin: f64) Uv {
+    const t = std.math.clamp(kelvin, planckian_range[0], planckian_range[1]);
+    return .{
+        .u = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * t * t) / (1 + 8.42420235e-4 * t + 7.08145163e-7 * t * t),
+        .v = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * t * t) / (1 - 2.89741816e-5 * t + 1.61456053e-7 * t * t),
+    };
+}
+
+/// The unit normal to the black-body locus at `kelvin`, pointing towards green (up in v).
+fn planckianNormal(kelvin: f64) Uv {
+    const t = std.math.clamp(kelvin, planckian_range[0], planckian_range[1]);
+    // The derivatives of Krystek's quotients.
+    const nu = 0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * t * t;
+    const den_u = 1 + 8.42420235e-4 * t + 7.08145163e-7 * t * t;
+    const nv = 0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * t * t;
+    const den_v = 1 - 2.89741816e-5 * t + 1.61456053e-7 * t * t;
+    const du = ((1.54118254e-4 + 2 * 1.28641212e-7 * t) * den_u - nu * (8.42420235e-4 + 2 * 7.08145163e-7 * t)) / (den_u * den_u);
+    const dv = ((4.22806245e-5 + 2 * 4.20481691e-8 * t) * den_v - nv * (-2.89741816e-5 + 2 * 1.61456053e-7 * t)) / (den_v * den_v);
+    const len = std.math.hypot(du, dv);
+    // The tangent turned a quarter; of the two, the one with v rising.
+    var n: Uv = .{ .u = -dv / len, .v = du / len };
+    if (n.v < 0) n = .{ .u = -n.u, .v = -n.v };
+    return n;
+}
+
+/// How far from the black-body locus one unit of tint is, in uv: 150 is 0.05.
+pub const tint_scale = 3000.0;
+
+/// The white of a light at `kelvin` and `tint`: on the black-body locus at tint 0, greener
+/// above it, more magenta below (`tint_scale` units per uv step, at right angles to the locus).
+pub fn whiteOf(kelvin: f64, tint: f64) Xy {
+    const p = planckian(kelvin);
+    const n = planckianNormal(kelvin);
+    const d = tint / tint_scale;
+    return xyOfUv(.{ .u = p.u + d * n.u, .v = p.v + d * n.v });
+}
+
+pub const TemperatureTint = struct { kelvin: f64, tint: f64 };
+
+/// The temperature and tint of white `c`, as `whiteOf` reads them: the nearest point of the
+/// black-body locus (within `planckian_range`), and the distance from it.
+pub fn temperatureTint(c: Xy) TemperatureTint {
+    const p = uvOf(c);
+    const far = std.math.inf(f64);
+    const distance = struct {
+        fn of(q: Uv, mired: f64) f64 {
+            const l = planckian(1e6 / mired);
+            const d = (q.u - l.u) * (q.u - l.u) + (q.v - l.v) * (q.v - l.v);
+            return if (std.math.isFinite(d)) d else far;
+        }
+    }.of;
+    // A golden-section search in mired: the locus is gently curved, so the distance from a
+    // light near it has one minimum.
+    const ratio = (@sqrt(@as(f64, 5)) - 1) / 2;
+    var lo = 1e6 / planckian_range[1];
+    var hi = 1e6 / planckian_range[0];
+    var a = hi - ratio * (hi - lo);
+    var b = lo + ratio * (hi - lo);
+    var fa = distance(p, a);
+    var fb = distance(p, b);
+    for (0..90) |_| {
+        if (fa < fb) {
+            hi = b;
+            b = a;
+            fb = fa;
+            a = hi - ratio * (hi - lo);
+            fa = distance(p, a);
+        } else {
+            lo = a;
+            a = b;
+            fa = fb;
+            b = lo + ratio * (hi - lo);
+            fb = distance(p, b);
+        }
+    }
+    const kelvin = 1e6 / ((lo + hi) / 2);
+    const l = planckian(kelvin);
+    const n = planckianNormal(kelvin);
+    const tint = ((p.u - l.u) * n.u + (p.v - l.v) * n.v) * tint_scale;
+    return .{ .kelvin = kelvin, .tint = if (std.math.isFinite(tint)) tint else 0 };
+}
+
+/// The CIE daylight illuminant at `kelvin` (4000 K to 25000 K, clamped): D55, D65, D75 at
+/// their nominal temperatures (5503 K, 6504 K, 7504 K).
+pub fn daylight(kelvin: f64) Xy {
+    const t = std.math.clamp(kelvin, 4000, 25000);
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const x = if (t <= 7000)
+        -4.6070e9 / t3 + 2.9678e6 / t2 + 0.09911e3 / t + 0.244063
+    else
+        -2.0064e9 / t3 + 1.9018e6 / t2 + 0.24748e3 / t + 0.237040;
+    return .{ .x = x, .y = -3 * x * x + 2.870 * x - 0.275 };
+}
+
 /// Standard illuminants (2° observer) as chromaticities.
 pub const illuminant = struct {
     pub const d50: Xy = .{ .x = 0.3457, .y = 0.3585 };
     pub const d65: Xy = .{ .x = 0.3127, .y = 0.3290 };
     /// Equal energy.
     pub const e: Xy = .{ .x = 1.0 / 3.0, .y = 1.0 / 3.0 };
+    /// Incandescent light.
+    pub const a: Xy = .{ .x = 0.44757, .y = 0.40745 };
+    /// Cool white fluorescent.
+    pub const f2: Xy = .{ .x = 0.37208, .y = 0.37529 };
 };
 
 /// RGB primaries and the white they add up to.

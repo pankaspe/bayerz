@@ -16,16 +16,22 @@ const scale = @import("scale.zig");
 const exposure = @import("exposure.zig");
 const mask = @import("mask.zig");
 const highlights = @import("highlights.zig");
+const white_point = @import("white_point.zig");
 
 pub const Options = struct {
     /// What becomes of the clipped highlights (in the base: the first half of the chain).
     highlights: highlights.Method = .reconstruct,
+    /// The light the picture is balanced for, folded into the input colour matrix.
+    white: white_point.White = .as_shot,
+    /// How fully its colours are adapted to the working white, 0 to 1.
+    adaptation: f32 = 1,
     /// Exposure change in stops, folded into the input colour matrix.
     ev: f32 = 0,
     /// Masks evaluated once, on the picture after input colour read as it was before `ev`:
     /// the same zone for every stage that uses them (they use no other named mask).
     named: []const mask.Mask = &.{},
-    /// What runs after input colour, in order.
+    /// What runs after input colour, in order: white balance stages before exposures (their
+    /// masks read the picture before `ev`).
     stages: []const Stage = &.{},
 
     /// The stops folded into `image`'s input colour matrix: its default exposure, then `ev`.
@@ -37,15 +43,41 @@ pub const Options = struct {
     /// Whether a stage needs a mask evaluated.
     fn masked(o: Options) bool {
         for (o.stages) |s| switch (s) {
-            .exposure => |e| if (e.mask != null) return true,
+            inline else => |e| if (e.mask != null) return true,
         };
         return false;
     }
+
+    /// The scene `white` and `adaptation` stand for in `image`.
+    pub fn scene(o: Options, gpa: std.mem.Allocator, image: raw.SensorImage) std.mem.Allocator.Error!input_color.Scene {
+        return sceneOf(gpa, image, o.white, o.adaptation);
+    }
 };
+
+fn sceneOf(gpa: std.mem.Allocator, image: raw.SensorImage, white: white_point.White, adaptation: f32) std.mem.Allocator.Error!input_color.Scene {
+    return .{ .light = try white_point.light(gpa, image, white), .degree = std.math.clamp(adaptation, 0, 1) };
+}
+
+/// The input colour of `image` balanced as `options` say, without the exposure.
+pub fn inputOf(gpa: std.mem.Allocator, image: raw.SensorImage, options: Options) (input_color.Error || std.mem.Allocator.Error)!input_color.Input {
+    return input_color.deriveFor(image.color, .rec2020, .cat16, try options.scene(gpa, image));
+}
+
+/// The matrix that takes a picture balanced by `primary` (its input matrix) to one balanced
+/// for `white` at `adaptation`: what a white balance stage applies, in the working space.
+pub fn rebalance(gpa: std.mem.Allocator, image: raw.SensorImage, primary: core.Mat3, white: white_point.White, adaptation: f32) (input_color.Error || std.mem.Allocator.Error)!core.Mat3 {
+    const other = try input_color.deriveFor(image.color, .rec2020, .cat16, try sceneOf(gpa, image, white, adaptation));
+    const back = primary.inverse() orelse return error.Singular;
+    const m = other.matrix.mul(back);
+    if (!m.isFinite()) return error.Singular;
+    return m;
+}
 
 pub const Stage = union(enum) {
     /// Light times 2^ev, through a mask (null: everywhere) at an opacity.
     exposure: struct { ev: f32, mask: ?mask.Mask = null, opacity: f32 = 1 },
+    /// The picture rebalanced for another light, through a mask at an opacity: mixed light.
+    white_balance: struct { white: white_point.White, adaptation: f32 = 1, mask: ?mask.Mask = null, opacity: f32 = 1 },
 };
 
 /// Which part of the camera's picture is developed, and at what size. In the sensor's own
@@ -222,14 +254,14 @@ pub fn finish(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, from: 
 /// `finish` in place, for a base used once; `place` is `Resolved.place` of its view (where the
 /// masks' shapes fall, and how much their radii shrink).
 pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options) Error!void {
-    const input = try input_color.derive(image.color, .rec2020, .cat16);
+    const input = try inputOf(gpa, image, options);
     try input_color.apply(io, rgb, input.withExposure(options.inputEv(image)).kernel());
-    try stages(gpa, io, rgb, place, options);
+    try stages(gpa, io, image, input.matrix, rgb, place, options);
     try agx.apply(io, rgb);
 }
 
 /// The named masks, then each stage, on `rgb` (after input colour).
-fn stages(gpa: std.mem.Allocator, io: std.Io, rgb: core.Image, place: mask.Place, options: Options) Error!void {
+fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: core.Mat3, rgb: core.Image, place: mask.Place, options: Options) Error!void {
     if (options.stages.len == 0) return;
     const n = rgb.pixels.len;
     const planes = try gpa.alloc([]f32, options.named.len);
@@ -249,6 +281,12 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, rgb: core.Image, place: mask.Place
         .exposure => |e| {
             if (e.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
             try mask.applyExposure(io, rgb, if (e.mask != null) scratch else null, exposure.gain(e.ev), e.opacity);
+        },
+        .white_balance => |w| {
+            const m = try rebalance(gpa, image, primary, w.white, w.adaptation);
+            // White balance comes before exposure: its mask reads the picture without it.
+            if (w.mask) |mk| try mask.evaluate(gpa, io, rgb, mk, planes, undo, place, scratch);
+            try mask.applyMatrix(io, rgb, if (w.mask != null) scratch else null, m.kernel(), w.opacity);
         },
     };
 }
@@ -535,6 +573,96 @@ test "drawn masks: a part developed alone is that part of the whole" {
     var moved: usize = 0;
     for (whole.pixels, plain.pixels) |a, b| moved += @intFromBool(@reduce(.Max, @abs(a - b)) > 0.01);
     try testing.expect(moved > whole.pixels.len / 10);
+    const area: core.Rect = .{ .x = 30, .y = 21, .width = 40, .height = 33 };
+    var part = try developView(gpa, testing.io, img, .{ .area = area }, options);
+    defer part.deinit(gpa);
+    for (0..area.height) |y| {
+        const want = whole.row(@intCast(area.y + y))[area.x..][0..area.width];
+        for (want, part.row(@intCast(y))) |a, b| try testing.expect(@reduce(.Max, @abs(a - b)) <= 1e-5);
+    }
+}
+
+/// `greyPatch` lit by `light` instead of D65; the camera still balanced it for D65.
+fn litPatch(gpa: std.mem.Allocator, light: core.color.Xy) !raw.SensorImage {
+    var img = try greyPatch(gpa, 600);
+    const xyz = core.color.xyzOf(light, 1);
+    const cfa = img.cfa.?;
+    for (0..img.height) |y| for (0..img.width) |x| {
+        img.pixels[y * img.width + x] = @intFromFloat(@round(xyz[cfa.at(@intCast(x), @intCast(y))] * 600));
+    };
+    return img;
+}
+
+fn centreOf(img: core.Image) [4]f32 {
+    return img.pixels[(img.height / 2) * img.width + img.width / 2];
+}
+
+test "white balance: a grey under incandescent light comes out grey when balanced for it" {
+    const gpa = testing.allocator;
+    var img = try litPatch(gpa, core.color.illuminant.a);
+    defer img.deinit(gpa);
+    var shot = try develop(gpa, testing.io, img, .{});
+    defer shot.deinit(gpa);
+    const warm = centreOf(shot);
+    try testing.expect(warm[0] > warm[2] + 0.1);
+    for ([_]white_point.White{
+        .{ .preset = .tungsten },
+        .{ .custom = .{ .kelvin = 2856, .tint = 0 } },
+        .auto,
+    }) |white| {
+        var out = try develop(gpa, testing.io, img, .{ .white = white });
+        defer out.deinit(gpa);
+        const p = centreOf(out);
+        try testing.expectApproxEqAbs(p[0], p[1], 0.01);
+        try testing.expectApproxEqAbs(p[2], p[1], 0.01);
+    }
+    // Not adapted at all, the light keeps its colour; half way, half of it.
+    var none = try develop(gpa, testing.io, img, .{ .white = .{ .preset = .tungsten }, .adaptation = 0 });
+    defer none.deinit(gpa);
+    var half = try develop(gpa, testing.io, img, .{ .white = .{ .preset = .tungsten }, .adaptation = 0.5 });
+    defer half.deinit(gpa);
+    const n = centreOf(none);
+    const h = centreOf(half);
+    try testing.expect(n[0] > n[2] + 0.1);
+    try testing.expect(h[0] - h[2] > 0.02 and h[0] - h[2] < n[0] - n[2]);
+}
+
+test "white balance: the shot's own white, given as a temperature, changes nothing" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 64, 48);
+    defer img.deinit(gpa);
+    var shot = try develop(gpa, testing.io, img, .{});
+    defer shot.deinit(gpa);
+    const tt = core.color.temperatureTint(try input_color.whiteOf(img.color, .{ .neutral = img.color.as_shot_neutral.? }));
+    var same = try develop(gpa, testing.io, img, .{ .white = .{ .custom = .{ .kelvin = @floatCast(tt.kelvin), .tint = @floatCast(tt.tint) } } });
+    defer same.deinit(gpa);
+    for (shot.pixels, same.pixels) |a, b| try testing.expect(@reduce(.Max, @abs(a - b)) < 2e-3);
+}
+
+test "white balance through a mask: only its part changes, and a part developed alone matches" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 120, 96);
+    defer img.deinit(gpa);
+    img.orientation = .rotate_270_cw;
+    const lamp = [_]Stage{.{ .white_balance = .{
+        .white = .{ .preset = .tungsten },
+        .mask = .{ .parts = &.{.{ .op = .add, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.3, 0.3 }, .radii = .{ 0.15, 0.15 }, .angle = 0, .feather = 0.2 } } } }} },
+        .opacity = 0.9,
+    } }};
+    const options: Options = .{ .white = .auto, .stages = &lamp };
+    var whole = try develop(gpa, testing.io, img, options);
+    defer whole.deinit(gpa);
+    var plain = try develop(gpa, testing.io, img, .{ .white = .auto });
+    defer plain.deinit(gpa);
+    // Some of the picture changes, bluer (the light taken as warmer is made up for); not all.
+    var changed: usize = 0;
+    var bluer: usize = 0;
+    for (whole.pixels, plain.pixels) |a, b| {
+        if (@reduce(.Max, @abs(a - b)) > 0.01) changed += 1;
+        if (a[2] - a[0] > b[2] - b[0] + 0.01) bluer += 1;
+    }
+    try testing.expect(changed > whole.pixels.len / 50 and changed < whole.pixels.len / 2);
+    try testing.expect(bluer * 10 > changed * 9);
     const area: core.Rect = .{ .x = 30, .y = 21, .width = 40, .height = 33 };
     var part = try developView(gpa, testing.io, img, .{ .area = area }, options);
     defer part.deinit(gpa);

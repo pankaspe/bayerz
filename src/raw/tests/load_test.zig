@@ -57,6 +57,10 @@ test "an OM-1 ORF: levels, areas, pattern and white balance from the file" {
     try testing.expectApproxEqRel(256.0 / 562.0, n[0], 1e-12);
     try testing.expectEqual(1, n[1]);
     try testing.expectApproxEqRel(256.0 / 472.0, n[2], 1e-12);
+    const cloudy = image.color.whitePreset(.cloudy).?;
+    try testing.expectApproxEqRel(256.0 / 602.0, cloudy[0], 1e-7);
+    try testing.expectApproxEqRel(256.0 / 424.0, cloudy[2], 1e-7);
+    try testing.expectEqual(null, image.color.whitePreset(.flash));
     const known = CameraDb.find(om1.make, om1.model).?.calibrations.len != 0;
     try testing.expectEqual(@as(SensorImage.Color.Source, if (known) .database else .none), image.color.source);
 }

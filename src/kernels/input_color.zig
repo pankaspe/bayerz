@@ -34,7 +34,7 @@ pub const Input = struct {
     multipliers: Multipliers,
     /// White-balanced camera RGB to linear working RGB.
     matrix: Mat3,
-    /// The shot's white as estimated.
+    /// The white the picture is balanced for (the shot's, unless asked otherwise).
     white: color.Xy,
     /// Whether the files's forward matrices were used (else the colour matrices).
     forward: bool,
@@ -163,9 +163,73 @@ const converged = 1e-9;
 const max_gain = 1024.0;
 const max_rounds = 40;
 
+/// The light a picture is balanced for, instead of the shot's.
+pub const Light = union(enum) {
+    /// The camera values of a neutral grey under it, as `Color.as_shot_neutral`.
+    neutral: [3]f64,
+    /// Its white.
+    white: color.Xy,
+};
+
+/// How a picture is balanced: for which light, and how fully its colours are adapted.
+pub const Scene = struct {
+    /// Null: the light of the shot.
+    light: ?Light = null,
+    /// The share of the adaptation to the working white, 0 to 1: at 0 the light's colour
+    /// stays in the picture.
+    degree: f64 = 1,
+};
+
 /// The input colour of a shot, for the working space `working` (adapting the shot's white to
 /// its own with `cat`).
 pub fn derive(c: SensorImage.Color, working: color.Primaries, cat: color.Cat) Error!Input {
+    return deriveFor(c, working, cat, .{});
+}
+
+/// The white a camera neutral stands for, and the neutral checked: the matrix depends on the
+/// white, the white on the matrix, so it is found by iterating.
+fn whiteOfNeutral(model: Model, neutral: [3]f64) Error!color.Xy {
+    var white = color.illuminant.d50;
+    var round: usize = 0;
+    while (round < max_rounds) : (round += 1) {
+        const inverse = model.at(color.correlatedTemperature(white)).xyz_to_camera.inverse() orelse return error.Singular;
+        const next = color.xyOf(inverse.apply(neutral)) orelse return error.Singular;
+        const moved = @max(@abs(next.x - white.x), @abs(next.y - white.y));
+        white = next;
+        if (moved < converged) break;
+    }
+    return white;
+}
+
+const Lit = struct { neutral: [3]f64, white: color.Xy };
+
+fn lit(model: Model, light: Light) Error!Lit {
+    var out: Lit = switch (light) {
+        .neutral => |n| .{ .neutral = n, .white = try whiteOfNeutral(model, n) },
+        .white => |w| .{ .white = w, .neutral = model.at(color.correlatedTemperature(w)).xyz_to_camera.apply(color.xyzOf(w, 1)) },
+    };
+    if (!(out.white.x > 0 and out.white.y > 0 and out.white.x + out.white.y < 1)) return error.Singular;
+    for (out.neutral) |v| if (!(v > 0 and std.math.isFinite(v))) return error.Singular;
+    for (out.neutral) |v| if (!(out.neutral[1] / v >= 1.0 / max_gain and out.neutral[1] / v <= max_gain)) return error.Singular;
+    // Green 1, as files give neutrals.
+    const g = out.neutral[1];
+    for (&out.neutral) |*v| v.* /= g;
+    return out;
+}
+
+/// The white of `light` for the camera `c` describes.
+pub fn whiteOf(c: SensorImage.Color, light: Light) Error!color.Xy {
+    return (try lit(try modelOf(c), light)).white;
+}
+
+/// The camera values of a neutral grey under `light` (green 1).
+pub fn neutralOf(c: SensorImage.Color, light: Light) Error![3]f64 {
+    return (try lit(try modelOf(c), light)).neutral;
+}
+
+/// `derive` with the picture balanced as `scene` says. The mosaic keeps the shot's balance
+/// (`multipliers`): the matrix takes it out again, so a light is never corrected twice.
+pub fn deriveFor(c: SensorImage.Color, working: color.Primaries, cat: color.Cat, scene: Scene) Error!Input {
     const model = try modelOf(c);
 
     // The neutral (the camera's values of the shot's grey) and the white it stands for.
@@ -173,15 +237,7 @@ pub fn derive(c: SensorImage.Color, working: color.Primaries, cat: color.Cat) Er
     var white: color.Xy = undefined;
     if (c.as_shot_neutral) |n| {
         neutral = n;
-        white = color.illuminant.d50;
-        var round: usize = 0;
-        while (round < max_rounds) : (round += 1) {
-            const inverse = model.at(color.correlatedTemperature(white)).xyz_to_camera.inverse() orelse return error.Singular;
-            const next = color.xyOf(inverse.apply(neutral)) orelse return error.Singular;
-            const moved = @max(@abs(next.x - white.x), @abs(next.y - white.y));
-            white = next;
-            if (moved < converged) break;
-        }
+        white = try whiteOfNeutral(model, n);
     } else if (c.as_shot_white_xy) |xy| {
         white = .{ .x = xy[0], .y = xy[1] };
         neutral = model.at(color.correlatedTemperature(white)).xyz_to_camera.apply(color.xyzOf(white, 1));
@@ -198,9 +254,20 @@ pub fn derive(c: SensorImage.Color, working: color.Primaries, cat: color.Cat) Er
     }
     const unbalance = Mat3.diagonal(.{ 1 / gain[0], 1 / gain[1], 1 / gain[2] });
 
+    // The light the picture is balanced for, and its grey as the balanced mosaic holds it.
+    var balanced_grey: [3]f64 = .{ 1, 1, 1 };
+    if (scene.light) |light| {
+        const l = try lit(model, light);
+        neutral = l.neutral;
+        white = l.white;
+        for (&balanced_grey, gain, neutral) |*o, g, v| o.* = g * v;
+    }
+    if (!(scene.degree >= 0 and scene.degree <= 1)) return error.Singular;
+
     const at_white = model.at(color.correlatedTemperature(white));
     const into_working = working.xyzToRgb() orelse return error.Singular;
     const working_white = color.xyzOf(working.white, 1);
+    const scene_white = color.xyzOf(white, 1);
     var total: Mat3 = undefined;
     if (at_white.forward) |forward| {
         // Forward matrices take the balanced camera to XYZ under D50.
@@ -209,16 +276,23 @@ pub fn derive(c: SensorImage.Color, working: color.Primaries, cat: color.Cat) Er
         for (reference) |v| if (!(v > 0 and std.math.isFinite(v))) return error.Singular;
         const diagonal = Mat3.diagonal(.{ 1 / reference[0], 1 / reference[1], 1 / reference[2] });
         const to_d50 = forward.mul(diagonal).mul(balance_inverse);
-        const adapt = cat.adaptation(color.xyzOf(color.illuminant.d50, 1), working_white, 1) orelse return error.Singular;
+        const d50 = color.xyzOf(color.illuminant.d50, 1);
+        // In part: back to the light's colours, then as far towards the working white as asked.
+        const adapt = if (scene.degree == 1)
+            cat.adaptation(d50, working_white, 1) orelse return error.Singular
+        else
+            (cat.adaptation(scene_white, working_white, scene.degree) orelse return error.Singular)
+                .mul(cat.adaptation(d50, scene_white, 1) orelse return error.Singular);
         total = into_working.mul(adapt).mul(to_d50).mul(unbalance);
     } else {
         const inverse = at_white.xyz_to_camera.inverse() orelse return error.Singular;
-        const adapt = cat.adaptation(color.xyzOf(white, 1), working_white, 1) orelse return error.Singular;
+        const adapt = cat.adaptation(scene_white, working_white, scene.degree) orelse return error.Singular;
         total = into_working.mul(adapt).mul(inverse).mul(unbalance);
     }
 
-    // A balanced neutral of 1 comes out as 1.
-    const out = total.apply(.{ 1, 1, 1 });
+    // The light's grey, balanced as the mosaic is, comes out with a green of 1: a grey the
+    // sensor records at level v (as the shot was balanced) comes out as v.
+    const out = total.apply(balanced_grey);
     if (!(out[1] > 0 and std.math.isFinite(out[1]))) return error.Singular;
     total = total.scale(1 / out[1]);
     if (!total.isFinite()) return error.Singular;
