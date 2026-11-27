@@ -6,6 +6,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-11-27
+
+The release key, and the first release published on GitHub.
+
+### Added
+- The release public key (ID `238D0F9875368EC6`) in `src/dist/bayerz.pub`, built into
+  `bayerz` for `bayerz update`, in `install.sh`'s `PUBKEY` and in `docs/release.md`.
+- The repository is public; the idea, architecture and roadmap notes are no longer part of
+  it.
+
+### Checked
+- Tests: `install.sh` carries the key the program is built with; the installer's tests swap
+  in the test key whatever key the script holds.
+
 ## [0.6.5] - 2026-11-27
 
 Fixes from the author's hand test of 0.6.4.

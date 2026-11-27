@@ -25,7 +25,7 @@ archive.
 With [minisign](https://jedisct1.github.io/minisign/) and the public key below:
 
 ```sh
-minisign -Vm SHA256SUMS -P RW...   # the key in "Public key"
+minisign -Vm SHA256SUMS -P RWTGjjZ1mA+NI7f4t+OuJ+kZLseuIZbZBow25qRCg5DwjOvfimRFu6ov
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
@@ -34,7 +34,12 @@ made it: anyone who can replace the archive can replace `SHA256SUMS` too.
 
 ## Public key
 
-Not yet generated (the first signed release is the first with `bayerz update`).
+```
+RWTGjjZ1mA+NI7f4t+OuJ+kZLseuIZbZBow25qRCg5DwjOvfimRFu6ov
+```
+
+Key ID `238D0F9875368EC6`, made 2026-11-27. The same as `src/dist/bayerz.pub` and
+`install.sh`'s `PUBKEY`.
 
 ## The signing key
 

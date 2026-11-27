@@ -52,12 +52,13 @@ const Scratch = struct {
         s.tmp.cleanup();
     }
 
-    /// The script with the test key built in (`key` false: as committed, with none).
+    /// The script with the test key in place of the release key (`key` false: with none).
     fn writeScript(s: *Scratch, name: []const u8, key: bool) !void {
-        if (!key) return s.tmp.dir.writeFile(io, .{ .sub_path = name, .data = script });
-        const marker = "\nPUBKEY=''\n";
-        const at = std.mem.indexOf(u8, script, marker).?;
-        const with_key = try std.mem.concat(gpa, u8, &.{ script[0..at], "\nPUBKEY='", &s.key.publicKey().toBase64(), "'\n", script[at + marker.len ..] });
+        const marker = "\nPUBKEY='";
+        const at = std.mem.indexOf(u8, script, marker).? + marker.len;
+        const end = at + std.mem.indexOfScalar(u8, script[at..], '\'').?;
+        const base64 = s.key.publicKey().toBase64();
+        const with_key = try std.mem.concat(gpa, u8, &.{ script[0..at], if (key) &base64 else "", script[end..] });
         defer gpa.free(with_key);
         try s.tmp.dir.writeFile(io, .{ .sub_path = name, .data = with_key });
     }
