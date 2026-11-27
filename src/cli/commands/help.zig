@@ -54,9 +54,10 @@ fn overview(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     }
 
     try w.print("bayerz {s}: RAW photo developer\n\nUsage: bayerz [OPTIONS] COMMAND [ARGS]\n\nCommands:\n", .{core.version});
-    for (commands.list) |c| try w.print("  {s:<10} {s}\n", .{ c.name, c.summary });
+    var buf: [512]u8 = undefined;
+    for (commands.list) |c| try wrap(w, std.fmt.bufPrint(&buf, "  {s:<10} {s}", .{ c.name, c.summary }) catch unreachable, 11);
     try w.writeAll("\nOptions:\n");
-    inline for (cli.global_options) |o| try w.print("  {s:<16} {s}\n", .{ comptime o.display(), o.help });
+    inline for (cli.global_options) |o| try wrap(w, std.fmt.bufPrint(&buf, "  {s:<16} {s}", .{ comptime o.display(), o.help }) catch unreachable, 17);
     try w.writeAll("\nExit codes:\n");
     for (cli.exit_codes) |code| try w.print("  {d:<3} {s}\n", .{ @backingInt(code), code.meaning() });
     for (cli.reserved_exit_codes) |r| try w.print("  {d:<3} {s}\n", .{ r.code, r.meaning });
@@ -86,29 +87,34 @@ fn one(ctx: *const cli.Context, c: commands.Command) cli.Error!cli.ExitCode {
 /// Columns of the text help.
 pub const width = 80;
 
-/// Writes `text` line by line, each broken between words to fit `width` columns, its next
-/// lines indented as it is plus `hang`.
+/// Writes `text` line by line, each broken between words to fit `width` columns (the spaces
+/// within a line kept), its next lines indented as it is plus `hang`.
 pub fn wrap(w: *std.Io.Writer, text: []const u8, hang: usize) std.Io.Writer.Error!void {
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
         const indent = line.len - std.mem.trimStart(u8, line, " ").len;
-        var words = std.mem.tokenizeScalar(u8, line, ' ');
+        var words = std.mem.splitScalar(u8, line, ' ');
         var col: usize = 0;
-        while (words.next()) |word| {
+        var spaces: usize = 0;
+        var first = true;
+        while (words.next()) |word| : (spaces += 1) {
+            if (word.len == 0) continue;
             const len = std.unicode.utf8CountCodepoints(word) catch word.len;
-            if (col == 0) {
+            if (first) {
                 try w.splatByteAll(' ', indent);
                 col = indent;
-            } else if (col + 1 + len > width) {
+                first = false;
+            } else if (col + spaces + len > width) {
                 try w.writeByte('\n');
                 try w.splatByteAll(' ', indent + hang);
                 col = indent + hang;
             } else {
-                try w.writeByte(' ');
-                col += 1;
+                try w.splatByteAll(' ', spaces);
+                col += spaces;
             }
             try w.writeAll(word);
             col += len;
+            spaces = 0;
         }
         try w.writeByte('\n');
     }

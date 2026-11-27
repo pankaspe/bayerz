@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-11-27
+
+The first update: published to try `bayerz update` from 0.6.6.
+
+### Changed
+- `bayerz help`: the commands and options wrap at 80 columns, a long summary going on under
+  its own column (`edit`, `compare` and `mcp` ran past it).
+
+### Fixed
+- The help's wrap kept no spaces within a line, so it could not lay out columns: they are
+  kept now, trailing ones dropped.
+
+### Checked
+- Tests: the overview fits 80 columns and continues under the summary column; spaces within a
+  line survive the wrap.
+
 ## [0.6.6] - 2026-11-27
 
 The release key, and the first release published on GitHub.
