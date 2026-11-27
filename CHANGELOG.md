@@ -32,8 +32,9 @@ Fixes from the independent review of the distribution phase (closing 0.7.0).
   wget downloads are bounded in size.
 - A version link longer than its buffer was read cut short, as another name.
 - `release.unpack` sized its buffers from the archive's header, before any byte arrived.
-- `bayerz-sign`: the secret key and scrypt's work memory are wiped; Ctrl-C at the password
-  prompt turns the echo back on.
+- `bayerz-sign`: the secret key and scrypt's work memory are wiped; the password is read key
+  by key, so Ctrl-C (or Ctrl-D) at the prompt stops at once with the echo back on (it used to
+  wait for Enter); backspace and Ctrl-U still edit it. Tried in a pseudo-terminal.
 - Messages: a malformed but signed `SHA256SUMS`, and two archives for one platform, are named
   as such.
 

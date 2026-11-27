@@ -146,8 +146,11 @@ const Password = struct {
         const old = try std.posix.tcgetattr(tty.handle);
         var quiet = old;
         quiet.lflag.ECHO = false;
-        // Ctrl-C comes as a byte, so the echo is always turned back on.
+        // Key by key, Ctrl-C as a byte: the echo is always turned back on.
         quiet.lflag.ISIG = false;
+        quiet.lflag.ICANON = false;
+        quiet.cc[@backingInt(std.posix.V.MIN)] = 1;
+        quiet.cc[@backingInt(std.posix.V.TIME)] = 0;
         try std.posix.tcsetattr(tty.handle, .FLUSH, quiet);
         defer std.posix.tcsetattr(tty.handle, .FLUSH, old) catch {};
         var reader_buf: [1]u8 = undefined;
@@ -159,6 +162,14 @@ const Password = struct {
             if (c == 0x03 or c == 0x04) {
                 try err.writeAll("\n");
                 return error.Interrupted;
+            }
+            if (c == 0x7f or c == 0x08) { // backspace, which the terminal no longer handles
+                p.len -|= 1;
+                continue;
+            }
+            if (c == 0x15) { // Ctrl-U: the line again
+                p.len = 0;
+                continue;
             }
             if (p.len == p.buf.len) return error.PasswordTooLong;
             p.buf[p.len] = c;
