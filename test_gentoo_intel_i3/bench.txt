@@ -1,41 +1,47 @@
 case                                   median     baseline    delta
-calibration.copy_64mib              14.903 ms            —        —
-kernel.scale_rgba_f32_20mp          48.178 ms            —        —
-kernel.scale_rgba_f32_20mp_mt       54.021 ms            —        —
-kernel.matrix_log_20mp            1079.846 ms            —        —
-kernel.matrix_log_20mp_mt          501.977 ms            —        —
-kernel.matrix_fastlog_20mp         320.951 ms            —        —
-kernel.matrix_srgb_20mp            633.696 ms            —        —
-kernel.matrix_srgb_20mp_mt         328.268 ms            —        —
-kernel.prepare_normalize_20mp_mt    16.696 ms            —        —
-kernel.prepare_normalize_20mp       15.306 ms            —        —
-kernel.prepare_normalize_fresh_20mp_mt    36.015 ms            —        —
-kernel.white_balance_20mp_mt        15.261 ms            —        —
-kernel.demosaic_rcd_20mp_mt       1436.122 ms            —        —
-kernel.demosaic_rcd_20mp          3283.081 ms            —        —
-kernel.demosaic_bilinear_20mp_mt   886.622 ms            —        —
-kernel.superpixel_20mp_mt           25.050 ms            —        —
-kernel.input_color_20mp_mt          53.695 ms            —        —
-kernel.agx_srgb_20mp              2891.099 ms            —        —
-kernel.agx_srgb_20mp_mt           1202.200 ms            —        —
-raw.bits_msb_12bit_20mp             49.389 ms            —        —
-raw.huffman_diff_20mp              172.290 ms            —        —
-raw.tiff_walk_10k                   83.107 ms            —        —
-raw.om1_metadata_10k                23.917 ms            —        —
-raw.orf_decompress_20mp            422.672 ms            —        —
-raw.dng_ljpeg_24mp                 397.269 ms            —        —
-raw.load_om1_20mp_file             452.765 ms            —        —
-isolate.pool_om1_20mp              457.860 ms            —        —
-codec.deflate_default_16mib        686.462 ms            —        —
-codec.png_rgb16_20mp               668.892 ms            —        —
-codec.png_rgb8_20mp               1672.701 ms            —        —
-codec.tiff_rgb16_20mp              511.641 ms            —        —
-codec.jpeg_rgb8_20mp               131.033 ms            —        —
-codec.jpeg_rgb8_20mp_1t            272.117 ms            —        —
-gpu.upload_20mp                    175.052 ms            —        —
-gpu.download_20mp                  168.907 ms            —        —
-gpu.exposure_20mp                   55.537 ms            —        —
-kernel.develop_20mp               2911.870 ms            —        —
-gpu.render_20mp                   2492.805 ms            —        —
+calibration.copy_64mib              15.088 ms    14.903 ms    +1.2%
+kernel.scale_rgba_f32_20mp          47.758 ms    48.178 ms    -0.9%
+kernel.scale_rgba_f32_20mp_mt       53.659 ms    54.021 ms    -0.7%
+kernel.matrix_log_20mp             593.772 ms  1079.846 ms   -45.0%
+kernel.matrix_log_20mp_mt          317.315 ms   501.977 ms   -36.8%
+kernel.matrix_fastlog_20mp         181.670 ms   320.951 ms   -43.4%
+kernel.matrix_srgb_20mp            353.390 ms   633.696 ms   -44.2%
+kernel.matrix_srgb_20mp_mt         181.154 ms   328.268 ms   -44.8%
+kernel.prepare_normalize_20mp_mt    16.501 ms    16.696 ms    -1.2%
+kernel.prepare_normalize_20mp       15.318 ms    15.306 ms    +0.1%
+kernel.prepare_normalize_fresh_20mp_mt    22.597 ms    36.015 ms   -37.3%
+kernel.white_balance_20mp_mt        13.930 ms    15.261 ms    -8.7%
+kernel.demosaic_rcd_20mp_mt        817.411 ms  1436.122 ms   -43.1%
+kernel.demosaic_rcd_20mp          1800.709 ms  3283.081 ms   -45.2%
+kernel.demosaic_bilinear_20mp_mt   476.554 ms   886.622 ms   -46.3%
+kernel.superpixel_20mp_mt           20.915 ms    25.050 ms   -16.5%
+kernel.input_color_20mp_mt          54.571 ms    53.695 ms    +1.6%
+kernel.mask_ranges_20mp_mt        1320.742 ms            —        —
+kernel.mask_feather12_20mp_mt     4406.045 ms            —        —
+kernel.mask_blur4_20mp_mt         4201.887 ms            —        —
+kernel.mask_shapes_20mp_mt         221.214 ms            —        —
+kernel.agx_srgb_20mp              1580.469 ms  2891.099 ms   -45.3%
+kernel.agx_srgb_20mp_mt            690.623 ms  1202.200 ms   -42.6%
+raw.bits_msb_12bit_20mp             20.298 ms    49.389 ms   -58.9%
+raw.huffman_diff_20mp               93.684 ms   172.290 ms   -45.6%
+raw.tiff_walk_10k                   43.712 ms    83.107 ms   -47.4%
+raw.om1_metadata_10k                12.903 ms    23.917 ms   -46.1%
+raw.orf_decompress_20mp            229.441 ms   422.672 ms   -45.7%
+raw.dng_ljpeg_24mp                 215.814 ms   397.269 ms   -45.7%
+raw.load_om1_20mp_file             249.467 ms   452.765 ms   -44.9%
+isolate.pool_om1_20mp              249.829 ms   457.860 ms   -45.4%
+codec.deflate_default_16mib        368.167 ms   686.462 ms   -46.4%
+codec.png_rgb16_20mp               390.264 ms   668.892 ms   -41.7%
+codec.png_rgb8_20mp               1118.968 ms  1672.701 ms   -33.1%
+codec.tiff_rgb16_20mp              373.271 ms   511.641 ms   -27.0%
+codec.jpeg_rgb8_20mp               114.084 ms   131.033 ms   -12.9%
+codec.jpeg_rgb8_20mp_1t            149.953 ms   272.117 ms   -44.9%
+gpu.upload_20mp                    183.318 ms   175.052 ms    +4.7%
+gpu.download_20mp                  189.344 ms   168.907 ms   +12.1%  REGRESSION
+gpu.exposure_20mp                   54.701 ms    55.537 ms    -1.5%
+kernel.develop_20mp               1621.352 ms  2911.870 ms   -44.3%
+gpu.render_20mp                    551.868 ms  2492.805 ms   -77.9%
+analysis.tones_rgb16_20mp          518.584 ms            —        —
+analysis.compare_rgb16_20mp       4385.209 ms            —        —
 
 baseline saved: ./bench/baselines/gentoo.zon
