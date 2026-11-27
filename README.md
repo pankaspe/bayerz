@@ -151,8 +151,7 @@ Gates: `zig build test` (also `-Doptimize=safe`), `golden`, `memcheck`; at each 
 
 ## Documentation
 
-[Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) ·
-[Benchmarks](docs/benchmarks.md) · [Changelog](CHANGELOG.md)
+[Benchmarks](docs/benchmarks.md) · [Releases](docs/release.md) · [Changelog](CHANGELOG.md)
 
 ## License
 
