@@ -3,6 +3,15 @@
 const std = @import("std");
 const manifest = @import("build.zig.zon");
 
+// Zig's language and std change between releases, and the manifest's minimum is not enforced
+// by Zig itself: the build stops at once with any other version, older or newer.
+comptime {
+    const want = std.SemanticVersion.parse(manifest.minimum_zig_version) catch unreachable;
+    const have = @import("builtin").zig_version;
+    if (have.order(want) != .eq) @compileError("Bayerz builds with Zig " ++ manifest.minimum_zig_version ++
+        " exactly, this is Zig " ++ @import("builtin").zig_version_string ++ ": https://ziglang.org/download/");
+}
+
 /// The library modules, built for one optimize mode. Called once for the main build and once
 /// more for tools that always run optimised (bench), so the graph is described only here.
 const EngineModules = struct {
@@ -353,6 +362,19 @@ pub fn build(b: *std.Build) void {
     install_sh_module.addAnonymousImport("install_sh", .{ .root_source_file = b.path("install.sh") });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = install_sh_module })).step);
 
+    // The README's build steps follow build.zig.zon.
+    const readme_options = b.addOptions();
+    readme_options.addOption([]const u8, "version", manifest.version);
+    readme_options.addOption([]const u8, "zig_version", manifest.minimum_zig_version);
+    const readme_module = b.createModule(.{
+        .root_source_file = b.path("tests/readme_test.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "options", .module = readme_options.createModule() }},
+    });
+    readme_module.addAnonymousImport("readme", .{ .root_source_file = b.path("README.md") });
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = readme_module })).step);
+
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");
     const corpus_limit = b.option(u32, "corpus-limit", "Corpus step: check at most this many files");
@@ -646,10 +668,11 @@ pub fn build(b: *std.Build) void {
         windows_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
     }
 
-    // release: the archives and SHA256SUMS in zig-out/release, the same bytes from the same
+    // release: the archives and SHA256SUMS in zig-out/release/VERSION (one folder per version,
+    // so an upload of it never carries another version's files), the same bytes from the same
     // commit on any machine. -Drelease-time is the archive's file time, the commit's
     // (git log -1 --format=%ct).
-    const release_step = b.step("release", "Build the release archives and SHA256SUMS into zig-out/release (-Drelease-time=SECONDS)");
+    const release_step = b.step("release", "Build the release archives and SHA256SUMS into zig-out/release/VERSION (-Drelease-time=SECONDS)");
     const release_tool = b.addExecutable(.{
         .name = "release",
         .root_module = b.createModule(.{
@@ -689,7 +712,7 @@ pub fn build(b: *std.Build) void {
             pack.addPrefixedFileArg("bayerz-decode=", rt_exes.decode.getEmittedBin());
             pack.addPrefixedFileArg("LICENSE=", b.path("LICENSE"));
         }
-        release_step.dependOn(&b.addInstallDirectory(.{ .source_dir = dist, .install_dir = .prefix, .install_subdir = "release" }).step);
+        release_step.dependOn(&b.addInstallDirectory(.{ .source_dir = dist, .install_dir = .prefix, .install_subdir = b.fmt("release/{s}", .{manifest.version}) }).step);
     } else {
         release_step.dependOn(&b.addFail("release: pass -Drelease-time=$(git log -1 --format=%ct)").step);
     }

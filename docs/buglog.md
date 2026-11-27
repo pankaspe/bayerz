@@ -135,6 +135,14 @@ what to do if it shows again.
 
 ## Solved
 
+### `zig-out/release` kept older versions' archives (seen 0.6.4)
+- Building 0.6.4's release left 0.6.0's two archives beside the new ones: the install step
+  adds files and never removes any, and the procedure uploaded `zig-out/release/*`, so a
+  release could have carried another version's archives (unlisted in its `SHA256SUMS`, still
+  confusing, and a stale `SHA256SUMS.minisig` could sit next to a new list). Zig 0.17.1's build
+  has no step that empties a folder. The release now goes to `zig-out/release/X.Y.Z/`, one
+  folder per version, and the procedure uploads that folder.
+
 ### `std.DynLib` does not build for Windows (Zig 0.17.1, seen 2026-11-27)
 - "unsupported platform": 0.17.1's `std.DynLib` covers ELF and `dlopen` systems only, and
   `std.os.windows` declares no `LoadLibrary`. `src/gpu/library.zig` declares the three

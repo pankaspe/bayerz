@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.6.3" src="https://img.shields.io/badge/version-0.6.3-8250df?style=flat-square">
+  <img alt="Current version 0.6.4" src="https://img.shields.io/badge/version-0.6.4-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -24,7 +24,7 @@
 > no window yet; so far the adjustment is exposure, with masks and presets. ✅ works today, 🔜 is
 > planned.
 >
-> Current version: **`0.6.3`**.
+> Current version: **`0.6.4`**.
 
 ## Why Bayerz
 
@@ -110,12 +110,10 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.6.3
+## What's new in 0.6.4
 
-**The installer.** A short script, written to be read before it runs: it installs Bayerz in your
-home folder (no root), checks the release's signature when `minisign` is installed, and says
-plainly what the checksum alone does and does not prove. It lays files out so `bayerz update` can
-take over. Online with the first published release (`0.7.0`). Earlier versions:
+**Build it yourself.** The steps under "Build from source" check out the release you name, and
+the build stops at once, with a clear message, on any Zig but the one it needs. Earlier versions:
 [changelog](CHANGELOG.md).
 
 ## Install
@@ -133,18 +131,24 @@ It puts Bayerz in `~/.local/share/bayerz` and `~/.local/bin/bayerz`; later versi
 
 ## Build from source
 
-Requires **Zig 0.17.1** exactly. Nothing else.
+Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)), nothing else: no
+libraries, no other compilers. Any other Zig, older or newer, is refused with a message saying
+which one to get. To run on the graphics card, Bayerz needs the Vulkan driver your system
+already ships; without one it develops on the processor.
 
 ```sh
-git clone --branch v0.6.2 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.6.4 https://github.com/pankaspe/bayerz.git
 cd bayerz
-zig build -Doptimize=fast           # binaries in zig-out/bin/
+zig build -Doptimize=fast           # bayerz and bayerz-decode in zig-out/bin/, ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg
 ```
 
+Keep the two programs side by side: `bayerz` opens RAW files only through `bayerz-decode`. A
+copy built this way is yours to manage, and `bayerz update` leaves it alone.
+
 Gates: `zig build test` (also `-Doptimize=safe`), `golden`, `memcheck`; at each `0.x.0` also
 `--fuzz=1M`, the corpus, `bench` and the engine's tests for Windows under Wine (`test-windows
--fwine`). Signed binaries come with the distribution phase (`0.7.0`).
+-fwine`).
 
 ## Documentation
 

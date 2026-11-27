@@ -58,22 +58,22 @@ Not yet generated (the first signed release is the first with `bayerz update`).
    zig build release -Drelease-time=$(git log -1 --format=%ct)
    ```
 
-   This writes `zig-out/release/`: the archives and `SHA256SUMS`. The same commit gives the
-   same bytes on any machine, in any folder (fixed file time, owner and modes; Zig 0.17.1,
-   no build paths in the stripped programs).
+   This writes `zig-out/release/X.Y.Z/`, one folder per version: the archives and `SHA256SUMS`.
+   The same commit gives the same bytes on any machine, in any folder (fixed file time, owner
+   and modes; Zig 0.17.1, no build paths in the stripped programs).
 3. **Reproduce** on a second machine (the laptop, or a fresh checkout in another folder with an
    empty `ZIG_GLOBAL_CACHE_DIR`): its `SHA256SUMS` must be the same file. If they differ, do
    not publish: find out why first.
 4. Sign, with the key plugged in:
 
    ```sh
-   zig build sign -- sign /path/to/SECRET.key zig-out/release/SHA256SUMS
-   zig build sign -- verify src/dist/bayerz.pub zig-out/release/SHA256SUMS
+   zig build sign -- sign /path/to/SECRET.key zig-out/release/X.Y.Z/SHA256SUMS
+   zig build sign -- verify src/dist/bayerz.pub zig-out/release/X.Y.Z/SHA256SUMS
    ```
 
    The signature is checked against the key before it is written, and once more here.
 5. Unplug the key. Publish the four files on the GitHub release `vX.Y.Z`
-   (`gh release create vX.Y.Z zig-out/release/*`), with the changelog's entry as its notes.
+   (`gh release create vX.Y.Z zig-out/release/X.Y.Z/*`), with the changelog's entry as its notes.
 6. Download them back from GitHub into an empty folder and check them as a user would
    (`minisign -Vm`, `sha256sum -c`), then unpack one and run `bayerz version`.
 

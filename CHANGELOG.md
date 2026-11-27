@@ -6,6 +6,33 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-11-27
+
+Build from source, the last step of the distribution phase.
+
+### Added
+- The build stops at once on any Zig but the one `build.zig.zon` names (`minimum_zig_version`,
+  read but not enforced by Zig itself), older or newer, dev builds included, with one line
+  saying which version to get. Checked with Zig 0.17.0 installed side by side.
+- README, "Build from source": `git clone --branch vX.Y.Z`, `zig build -Doptimize=fast`, what
+  it needs (that Zig only; the Vulkan driver to use the graphics card), the two programs kept
+  side by side, a build left alone by `bayerz update`.
+- Test (`zig build test`): the README's clone tag, version badge and Zig version follow
+  `build.zig.zon`, so a release cannot ship stale build steps.
+
+### Fixed
+- `zig build release` writes to `zig-out/release/X.Y.Z/`: the shared `zig-out/release/` kept
+  older versions' archives, which the documented upload would have published too.
+
+### Checked
+- By hand: a fresh clone built with an empty Zig cache, as the README says (176 s on
+  the Ryzen 7 5700G); the built `bayerz` renders on the GPU and `update` leaves it alone (exit 4).
+- `install.sh --from` on local 0.6.3 and 0.6.4 release folders, in a scratch home: install,
+  install over (0.6.3 kept as `previous`), `bayerz update --rollback` both ways.
+
+### For the 0.7.0 close
+- The README's clone command run against GitHub once the repository is public.
+
 ## [0.6.3] - 2026-11-27
 
 The installer. Online with the first published release, like `bayerz update`.
