@@ -572,6 +572,15 @@ pub fn build(b: *std.Build) void {
     run_bench.has_side_effects = true;
     b.step("bench", "Run benchmarks against this machine's baseline (-- --save to store)").dependOn(&run_bench.step);
 
+    // test-windows: the engine's tests built for Windows and run under Wine (`-fwine`), so no
+    // module drifts into Linux-only code. The sandbox and what needs it (isolate, cli, the
+    // executables) come with the Windows port.
+    const windows_step = b.step("test-windows", "Run the engine's tests built for Windows, under Wine (needs -fwine)");
+    const windows_mods = engineModules(b, b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows }), optimize, true);
+    for ([_]*std.Build.Module{ windows_mods.core, windows_mods.raw, windows_mods.describe, windows_mods.kernels, windows_mods.codec, windows_mods.gpu, windows_mods.pipe, windows_mods.modules, windows_mods.edit, windows_mods.analysis }) |mod| {
+        windows_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
+    }
+
     const fmt_paths: []const std.Build.LazyPath = &.{ b.path("build.zig"), b.path("build.zig.zon"), b.path("src"), b.path("tools"), b.path("bench"), b.path("tests") };
     b.step("fmt", "Format all sources").dependOn(&b.addFmt(.{ .paths = fmt_paths }).step);
     b.step("fmt-check", "Check formatting").dependOn(&b.addFmt(.{ .paths = fmt_paths, .check = true }).step);

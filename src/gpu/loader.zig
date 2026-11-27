@@ -3,9 +3,11 @@
 
 const std = @import("std");
 const vk = @import("vk.zig");
+const Library = @import("library.zig").Library;
+const vulkan_names = @import("library.zig").vulkan_names;
 
 pub const Error = error{
-    /// No `libvulkan` on this machine.
+    /// No Vulkan loader on this machine.
     LoaderNotFound,
     /// The loader has no `vkGetInstanceProcAddr`, or a command the program needs is missing.
     MissingCommand,
@@ -36,15 +38,13 @@ fn loadTable(comptime T: type, context: anytype, comptime lookup: fn (@TypeOf(co
 }
 
 pub const Loader = struct {
-    lib: std.DynLib,
+    lib: Library,
     base: vk.BaseCommands,
-
-    const names = [_][:0]const u8{ "libvulkan.so.1", "libvulkan.so" };
 
     /// Opens the system's Vulkan loader.
     pub fn open() Error!Loader {
-        var lib: std.DynLib = for (names) |name| {
-            break std.DynLib.open(name) catch continue;
+        var lib: Library = for (vulkan_names) |name| {
+            break Library.open(name) catch continue;
         } else return error.LoaderNotFound;
         errdefer lib.close();
         const get = lib.lookup(vk.PfnGetInstanceProcAddr, "vkGetInstanceProcAddr") orelse return error.MissingCommand;

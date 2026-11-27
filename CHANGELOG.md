@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+### Added
+- `zig build test-windows -fwine`: the engine's tests built for Windows and run under Wine
+  (434 tests, the 42 GPU ones on the real GPU through winevulkan). A gate of every minor
+  version from 0.7.0; the sandbox, the CLI and the executables come with the Windows port.
+
+### Changed
+- The Vulkan loader opens through a small library wrapper: `std.DynLib` on Linux, the Win32
+  loader on Windows (Zig 0.17.1's `std.DynLib` has none), searching only System32 for
+  `vulkan-1.dll` so a planted DLL of that name is never picked.
+
 ## [0.6.0] - 2026-11-26
 
 Phase 5 closed: edits as data. Modules with typed parameters, edits kept in sidecars with
