@@ -6,6 +6,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-11-27
+
+`bayerz update`: signed updates, both programs switched in one step, the previous version
+kept. Usable once the first release is published (the repository public, the release key in
+`src/dist/bayerz.pub`).
+
+### Added
+- `bayerz update [--check | --rollback]`: downloads `SHA256SUMS` and its signature over HTTPS
+  (std's TLS and the system's root certificates; redirects followed by hand, each to HTTPS;
+  every download bounded), checks the signature against the built-in key before reading the
+  list, takes the archive for its own platform only when newer than itself, checks its
+  SHA-256, unpacks exactly the three files, runs the new `bayerz version` before switching,
+  then points `previous` and `current` with one rename each. `--check` only looks;
+  `--rollback` swaps the two. Never runs on its own; not an MCP tool. Exit code 4 for a copy
+  it must not touch, 3 for a signature or checksum that does not hold, 1 for the network.
+- The install layout it works on (made by `install.sh` in 0.6.3): `ROOT/versions/X.Y.Z/`,
+  `ROOT/current`, `ROOT/previous` (`docs/release.md`). Any other copy (a package manager's,
+  by hand, a build) is left alone: judged by the program's real path and the `current` link.
+- `bz_dist`: release versions, the signed latest archive per platform, the archive
+  unpacker (allocation-failure test, fuzz target), the install layout (stage, activate,
+  prune, rollback; files and folders synced), downloads behind an interface (HTTPS, or a
+  table in tests). `SHA256SUMS` lines can be walked.
+- Build: `src/dist/bayerz.pub`, when present, is built into the program (a malformed key
+  stops the build); without it `update` says it cannot check anything.
+
+### For the 0.7.0 close
+- Fuzz 1M includes the release-archive target. `test-windows -fwine` already passes at 0.6.2
+  (452 of 455, the 3 install tests skipped: they need symbolic links).
+- The first real update, end to end, once a release is published.
+
 ## [0.6.1] - 2026-11-27
 
 Release builds: reproducible, checksummed and signed in minisign's format. Not published yet:

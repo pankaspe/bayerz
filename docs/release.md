@@ -74,3 +74,37 @@ Not yet generated (the first signed release is the first with `bayerz update`).
    (`gh release create vX.Y.Z zig-out/release/*`), with the changelog's entry as its notes.
 6. Download them back from GitHub into an empty folder and check them as a user would
    (`minisign -Vm`, `sha256sum -c`), then unpack one and run `bayerz version`.
+
+## How `bayerz update` installs
+
+The layout it changes (made by `install.sh`; the folder is `~/.local/share/bayerz`):
+
+```
+ROOT/versions/X.Y.Z/   bayerz, bayerz-decode, LICENSE
+ROOT/current  -> versions/X.Y.Z        what runs; ~/.local/bin/bayerz -> ROOT/current/bayerz
+ROOT/previous -> versions/A.B.C        what `bayerz update --rollback` goes back to
+```
+
+Bayerz finds its helper next to its real path, so both programs always come from the same
+folder. An update, run only when asked:
+
+1. Downloads `SHA256SUMS` and `SHA256SUMS.minisig` from `releases/latest/download/` over HTTPS
+   (redirects followed by hand, each to HTTPS; sizes bounded) and checks the signature against
+   the key built into the program (`src/dist/bayerz.pub`, read at build time; a build without
+   it cannot update). Nothing in `SHA256SUMS` is read before the signature holds.
+2. Takes the one archive listed for its own platform (`linux-x86_64-v3` or `-v2`, as it was
+   built); stops unless that version is newer than its own, so an old release served again
+   is never installed.
+3. Downloads the archive from `releases/download/vX.Y.Z/`, checks its SHA-256, and unpacks it
+   in memory: exactly the folder and its three files, nothing else (no links, no other
+   paths).
+4. Writes `versions/.X.Y.Z.partial/`, syncs each file, renames it to `versions/X.Y.Z/`, and
+   runs `versions/X.Y.Z/bayerz version`: unless it answers `bayerz X.Y.Z`, the folder is
+   removed and nothing changes.
+5. Points `previous` at the current version, then `current` at the new one, each in one
+   rename; versions neither link points to are removed.
+
+`--check` stops after step 2; `--rollback` swaps the two links. A program whose real path is
+not `ROOT/versions/NAME/bayerz` with `ROOT/current` a link to `versions/NAME` (a package
+manager's, a copy by hand, a build) is never changed: `--check` still tells it about a newer
+release. Releases must be downloadable without an account: the repository has to be public.

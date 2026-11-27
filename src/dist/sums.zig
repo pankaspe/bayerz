@@ -16,23 +16,43 @@ pub const Error = error{
 /// The most lines a release lists: a bound on what a hostile file makes us walk.
 pub const max_lines = 256;
 
+/// One line: a file and its digest. `name` points into the text.
+pub const Entry = struct {
+    digest: Digest,
+    name: []const u8,
+};
+
+/// The lines of a `SHA256SUMS`, each checked as it is read.
+pub const Iterator = struct {
+    lines: std.mem.SplitIterator(u8, .scalar),
+    count: usize = 0,
+
+    pub fn next(it: *Iterator) Error!?Entry {
+        const line = it.lines.next() orelse return null;
+        it.count += 1;
+        if (it.count > max_lines) return error.Malformed;
+        if (line.len < 64 + 2 + 1 or (line[65] != ' ' and line[65] != '*') or line[64] != ' ') return error.Malformed;
+        var digest: Digest = undefined;
+        _ = std.fmt.hexToBytes(&digest, line[0..64]) catch return error.Malformed;
+        const name = line[66..];
+        if (std.mem.indexOfAny(u8, name, "\r\x00") != null) return error.Malformed;
+        return .{ .digest = digest, .name = name };
+    }
+};
+
+pub fn iterate(text: []const u8) Iterator {
+    return .{ .lines = std.mem.splitScalar(u8, if (std.mem.endsWith(u8, text, "\n")) text[0 .. text.len - 1] else text, '\n') };
+}
+
 /// The digest listed for `name`. Every line is checked, so a file with any bad line, or more
 /// than `max_lines`, is refused whole.
 pub fn find(text: []const u8, name: []const u8) Error!Digest {
     var found: ?Digest = null;
-    var lines = std.mem.splitScalar(u8, if (std.mem.endsWith(u8, text, "\n")) text[0 .. text.len - 1] else text, '\n');
-    var count: usize = 0;
-    while (lines.next()) |line| {
-        count += 1;
-        if (count > max_lines) return error.Malformed;
-        if (line.len < 64 + 2 + 1 or (line[65] != ' ' and line[65] != '*') or line[64] != ' ') return error.Malformed;
-        var digest: Digest = undefined;
-        _ = std.fmt.hexToBytes(&digest, line[0..64]) catch return error.Malformed;
-        const listed = line[66..];
-        if (std.mem.indexOfAny(u8, listed, "\r\x00") != null) return error.Malformed;
-        if (std.mem.eql(u8, listed, name)) {
+    var it = iterate(text);
+    while (try it.next()) |e| {
+        if (std.mem.eql(u8, e.name, name)) {
             if (found != null) return error.Duplicate;
-            found = digest;
+            found = e.digest;
         }
     }
     return found orelse error.NotListed;

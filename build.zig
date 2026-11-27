@@ -182,12 +182,26 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_codec", .module = codec },
         },
     });
-    // Releases: signatures and checksums of files downloaded from the network.
+    // Releases: signatures and checksums of files downloaded from the network. The release
+    // key is built in when src/dist/bayerz.pub exists (`zig build sign -- keygen`).
+    const dist_options = b.addOptions();
+    // Configuring again when the key appears (the folder) or changes (the file).
+    b.dependOnDirectoryContents(b.path("src/dist"));
+    const key_path = std.Io.Dir.path.join(b.allocator, &.{ b.root.sub_path, "src/dist/bayerz.pub" }) catch @panic("OOM");
+    const release_key = b.root.root_dir.handle.readFileAlloc(b.graph.io, key_path, b.allocator, .limited(4096)) catch |e| switch (e) {
+        error.FileNotFound => "",
+        else => std.debug.panic("src/dist/bayerz.pub: {t}", .{e}),
+    };
+    if (release_key.len != 0) b.dependOnFileContents(b.path("src/dist/bayerz.pub"));
+    dist_options.addOption([]const u8, "release_key", release_key);
     const dist = b.createModule(.{
         .root_source_file = b.path("src/dist/root.zig"),
         .target = target,
         .optimize = untrusted_optimize,
-        .imports = &.{.{ .name = "bz_core", .module = core }},
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "dist_options", .module = dist_options.createModule() },
+        },
     });
     const cli = b.createModule(.{
         .root_source_file = b.path("src/cli/root.zig"),
@@ -207,6 +221,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_modules", .module = modules },
             .{ .name = "bz_edit", .module = edit },
             .{ .name = "bz_analysis", .module = analysis },
+            .{ .name = "bz_dist", .module = dist },
         },
     });
     return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli };

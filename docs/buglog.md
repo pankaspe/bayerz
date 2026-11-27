@@ -10,6 +10,15 @@ what to do if it shows again.
 
 ## Open
 
+### `zig build memcheck` failed once, then passed (seen 0.6.2)
+- **Seen**: 2026-11-27, the quick gates of 0.6.2: one memcheck step failed (56/58) while the
+  website was being built and Firefox ran headless screenshots alongside; run again alone, all
+  58 steps passed, and twice more.
+- **Suspect**: a time limit or valgrind's slowness under load, not a leak (no valgrind report
+  was kept: the gate output was cut to its last line).
+- **If it shows again**: keep the full output (`zig build memcheck 2>&1 | tee`), note the step
+  and the load on the machine.
+
 ### On the laptop's Intel UHD 620, `render` is slower on the GPU than on the CPU (seen 0.6.0)
 - **Seen**: the laptop's round 4 (`test_gentoo_intel_i3/report-2026-11-26.md`, Python timing loop,
   warm-up 3, 10 runs, `render` of `_1090016.ORF`, 20 MP, to JPEG): GPU 3.18 s ± 0.04, CPU

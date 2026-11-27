@@ -1,0 +1,63 @@
+//! Helpers for tests: release archives and signed `SHA256SUMS` made on the spot. Only
+//! referenced from tests.
+
+const std = @import("std");
+const minisign = @import("minisign.zig");
+
+pub const Entry = struct {
+    name: []const u8,
+    data: []const u8 = "",
+    kind: enum { file, directory, symlink } = .file,
+};
+
+/// A gzip-compressed tar holding `entries`, names as given.
+pub fn archive(gpa: std.mem.Allocator, entries: []const Entry) ![]u8 {
+    var tar_bytes: std.Io.Writer.Allocating = .init(gpa);
+    defer tar_bytes.deinit();
+    var tar: std.tar.Writer = .{ .underlying_writer = &tar_bytes.writer };
+    for (entries) |e| switch (e.kind) {
+        .file => try tar.writeFileBytes(e.name, e.data, .{ .mode = 0o755 }),
+        .directory => try tar.writeDir(e.name, .{ .mode = 0o755 }),
+        .symlink => try tar.writeLink(e.name, e.data, .{ .mode = 0o777 }),
+    };
+    try tar.finishPedantically();
+    var gz: std.Io.Writer.Allocating = try .initCapacity(gpa, 64 << 10);
+    errdefer gz.deinit();
+    const window = try gpa.alloc(u8, std.compress.flate.max_window_len);
+    defer gpa.free(window);
+    var compress: std.compress.flate.Compress = try .init(&gz.writer, window, .gzip, .level_1);
+    try compress.writer.writeAll(tar_bytes.written());
+    try compress.finish();
+    return gz.toOwnedSlice();
+}
+
+/// A release archive as `tools/release.zig` lays it out: one folder, three files.
+pub fn releaseArchive(gpa: std.mem.Allocator, root: []const u8, bayerz: []const u8, decode: []const u8) ![]u8 {
+    var names: [4][128]u8 = undefined;
+    return archive(gpa, &.{
+        .{ .name = try std.fmt.bufPrint(&names[0], "{s}", .{root}), .kind = .directory },
+        .{ .name = try std.fmt.bufPrint(&names[1], "{s}/bayerz", .{root}), .data = bayerz },
+        .{ .name = try std.fmt.bufPrint(&names[2], "{s}/bayerz-decode", .{root}), .data = decode },
+        .{ .name = try std.fmt.bufPrint(&names[3], "{s}/LICENSE", .{root}), .data = "AGPL-3.0-or-later\n" },
+    });
+}
+
+/// A key made for one test.
+pub fn key(io: std.Io) minisign.SecretKey {
+    return .generate(io);
+}
+
+/// The `.minisig` of `message` by `sk`.
+pub fn sign(gpa: std.mem.Allocator, sk: minisign.SecretKey, message: []const u8) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    errdefer out.deinit();
+    try sk.sign(message, "signature from a test key", "timestamp:0\tfile:SHA256SUMS\tprehashed", &out.writer);
+    return out.toOwnedSlice();
+}
+
+/// One `sha256sum` line for `data` named `name`.
+pub fn sumLine(out: *std.Io.Writer, name: []const u8, data: []const u8) !void {
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(data, &digest, .{});
+    try out.print("{x}  {s}\n", .{ &digest, name });
+}

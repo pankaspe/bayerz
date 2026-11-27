@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.6.1" src="https://img.shields.io/badge/version-0.6.1-8250df?style=flat-square">
+  <img alt="Current version 0.6.2" src="https://img.shields.io/badge/version-0.6.2-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -24,7 +24,7 @@
 > no window yet; so far the adjustment is exposure, with masks and presets. ✅ works today, 🔜 is
 > planned.
 >
-> Current version: **`0.6.1`**.
+> Current version: **`0.6.2`**.
 
 ## Why Bayerz
 
@@ -82,8 +82,9 @@ libraries, nothing to audit elsewhere) and each tested on its own.
   contrast, denoise, sharpening, crop.
 - ✅ **Checks stay on.** Safety checks stay in every parser of untrusted bytes in release builds;
   tests run leak-checked, allocation failures one by one, fuzzing and valgrind gate releases.
-- 🔜 **Signed updates** (`0.7.0`): nothing installs unless its Ed25519 signature checks out; no
-  silent auto-update, one-command rollback.
+- ✅ **Signed updates.** `bayerz update` installs a release only when its Ed25519 signature and
+  checksum hold, switches both programs in one step and keeps the previous one for `--rollback`;
+  never on its own. Live with the first published release (`0.7.0`).
 
 ## Command line, for people and for agents
 
@@ -109,21 +110,21 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.6.1
+## What's new in 0.6.2
 
-**Downloads, made so anyone can check them.** The release builds for Linux come out byte for byte
-the same from the same source on any machine, and are signed in minisign's format with a key kept
-offline. Two builds: one for processors with AVX2 (from 2013 on) and one, half as fast on the CPU,
-for those without. They go online with the installer and `bayerz update` (`0.7.0`); how a release
-is made and checked: [`docs/release.md`](docs/release.md). Earlier versions:
-[changelog](CHANGELOG.md).
+**`bayerz update`.** Asked, and only then, Bayerz looks for a newer release, checks that it is
+signed by the project's offline key and that the download is intact, tries the new program, and
+only then switches to it, both of its programs at once. The version you had stays:
+`bayerz update --rollback` goes back. A copy from a package manager is left to it. It works once
+the first release is online, with the installer (`0.7.0`); how it is done:
+[`docs/release.md`](docs/release.md). Earlier versions: [changelog](CHANGELOG.md).
 
 ## Build from source
 
 Requires **Zig 0.17.1** exactly. Nothing else.
 
 ```sh
-git clone --branch v0.6.1 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.6.2 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # binaries in zig-out/bin/
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

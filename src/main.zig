@@ -38,6 +38,7 @@ pub fn main(init: std.process.Init) !u8 {
     // RAW files are decoded by sandboxed helpers: `bayerz-decode`, installed next to `bayerz`.
     const dir = std.process.executableDirPathAlloc(init.io, init.arena.allocator()) catch return failure;
     const helper = std.Io.Dir.path.join(init.arena.allocator(), &.{ dir, "bayerz-decode" }) catch return failure;
+    const exe = std.process.executablePathAlloc(init.io, init.arena.allocator()) catch return failure;
     const terminal = std.Io.File.stdout().isTty(init.io) catch false;
     var in_buf: [64 * 1024]u8 = undefined;
     var in_file: std.Io.File.Reader = .init(.stdin(), init.io, &in_buf);
@@ -50,7 +51,7 @@ pub fn main(init: std.process.Init) !u8 {
         std.Io.Dir.path.join(init.arena.allocator(), &.{ h, ".config", "bayerz" }) catch return failure
     else
         null) else null) else null;
-    const code = cli.run(gpa, init.io, .{ .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
+    const code = cli.run(gpa, init.io, .{ .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config, .update = .{ .exe = exe } }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;
     err_file.interface.flush() catch return failure;
     return @backingInt(code);

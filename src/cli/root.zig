@@ -5,6 +5,7 @@
 const std = @import("std");
 const core = @import("bz_core");
 const describe = @import("bz_describe");
+const dist = @import("bz_dist");
 const Writer = std.Io.Writer;
 const Allocator = std.mem.Allocator;
 
@@ -140,6 +141,19 @@ pub const Setup = struct {
     /// Bayerz's own folder of settings and presets (`$XDG_CONFIG_HOME/bayerz`, else
     /// `~/.config/bayerz`); null: there is none (tests, a process without a home).
     config_dir: ?[]const u8 = null,
+    update: Update = .{},
+};
+
+/// What `bayerz update` needs from outside.
+pub const Update = struct {
+    /// The real path of the running `bayerz`; null: not known.
+    exe: ?[]const u8 = null,
+    /// The key releases must be signed with; null: none built in.
+    key: ?dist.minisign.PublicKey = dist.release_key,
+    /// Downloads; null: the network, over HTTPS.
+    fetcher: ?dist.fetch.Fetcher = null,
+    /// Where releases are published (`/latest/download/FILE`, `/download/vX.Y.Z/FILE`).
+    releases_url: []const u8 = dist.releases_url,
 };
 
 /// What a command receives.
@@ -153,6 +167,7 @@ pub const Context = struct {
     in: ?*std.Io.Reader = null,
     temp_dir: []const u8 = "/tmp",
     config_dir: ?[]const u8 = null,
+    update: Update = .{},
     /// Normal output (stdout).
     out: *Writer,
     /// Human diagnostics (stderr); unused with `--json`.
@@ -215,7 +230,7 @@ fn toValidUtf8(bytes: []const u8, out: []u8) []const u8 {
 /// human diagnostics to `err`. Returns the exit code; only write failures are errors.
 pub fn run(gpa: Allocator, io: std.Io, setup: Setup, args: []const []const u8, out: *Writer, err: *Writer) Writer.Error!ExitCode {
     var flags: Flags = .{};
-    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .interrupt = setup.interrupt, .in = setup.in, .temp_dir = setup.temp_dir, .config_dir = setup.config_dir, .out = out, .err = err, .json = false, .args = &.{} };
+    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .interrupt = setup.interrupt, .in = setup.in, .temp_dir = setup.temp_dir, .config_dir = setup.config_dir, .update = setup.update, .out = out, .err = err, .json = false, .args = &.{} };
     const rest = gpa.alloc([]const u8, args.len) catch return ctx.fail(.failure, "out of memory", .{});
     defer gpa.free(rest);
     ctx.args = parse(args, &flags, rest);
