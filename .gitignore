@@ -13,3 +13,6 @@ tools/references/
 tools/*.py
 
 site/
+
+# Claude notes read on demand (see CLAUDE.md).
+.claude/notes/
