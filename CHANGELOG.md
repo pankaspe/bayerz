@@ -6,6 +6,31 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-11-27
+
+The installer. Online with the first published release, like `bayerz update`.
+
+### Added
+- `install.sh` (POSIX `sh`, at the repository's root, meant to be read first): installs for
+  the user, never as root, into `~/.local/share/bayerz` (`$XDG_DATA_HOME/bayerz` when set) in
+  the layout `bayerz update` changes, and links `~/.local/bin/bayerz`. Picks the v3 archive
+  when the processor has AVX2, else v2; downloads over HTTPS only (curl or wget); checks the
+  signature with `minisign` when installed (exit 3 when it does not hold), otherwise says what
+  the SHA-256 alone does and does not prove; checks the SHA-256 and that the archive holds
+  exactly its three files; runs the new `bayerz version` before switching; keeps the version it
+  replaces as `previous`; never overwrites a `bayerz` on the PATH that is not its own; tells how
+  to put `~/.local/bin` on the PATH (sh, bash, zsh, fish). `--version X.Y.Z`, `--from DIR`.
+  Colours only on a terminal, `NO_COLOR` honoured.
+- Tests (`zig build test`): the script under dash, in a scratch home, on releases signed with a
+  test key and checked by a stand-in `minisign` built on bz_dist: installs, installs over,
+  re-runs; refuses a forged signature, a damaged archive, an extra file, a program that does
+  not run, a foreign `~/.local/bin/bayerz`; the key in the script must be the program's.
+  Checked by hand on the real 0.6.2 release archives: the installed `bayerz` reads an ORF
+  through its helper.
+
+### For the 0.7.0 close
+- The first real install from GitHub, with minisign, on this machine and the laptop.
+
 ## [0.6.2] - 2026-11-27
 
 `bayerz update`: signed updates, both programs switched in one step, the previous version

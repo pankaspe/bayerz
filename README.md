@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.6.2" src="https://img.shields.io/badge/version-0.6.2-8250df?style=flat-square">
+  <img alt="Current version 0.6.3" src="https://img.shields.io/badge/version-0.6.3-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -24,7 +24,7 @@
 > no window yet; so far the adjustment is exposure, with masks and presets. ✅ works today, 🔜 is
 > planned.
 >
-> Current version: **`0.6.2`**.
+> Current version: **`0.6.3`**.
 
 ## Why Bayerz
 
@@ -110,14 +110,26 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.6.2
+## What's new in 0.6.3
 
-**`bayerz update`.** Asked, and only then, Bayerz looks for a newer release, checks that it is
-signed by the project's offline key and that the download is intact, tries the new program, and
-only then switches to it, both of its programs at once. The version you had stays:
-`bayerz update --rollback` goes back. A copy from a package manager is left to it. It works once
-the first release is online, with the installer (`0.7.0`); how it is done:
-[`docs/release.md`](docs/release.md). Earlier versions: [changelog](CHANGELOG.md).
+**The installer.** A short script, written to be read before it runs: it installs Bayerz in your
+home folder (no root), checks the release's signature when `minisign` is installed, and says
+plainly what the checksum alone does and does not prove. It lays files out so `bayerz update` can
+take over. Online with the first published release (`0.7.0`). Earlier versions:
+[changelog](CHANGELOG.md).
+
+## Install
+
+Linux on x86-64, from the first published release (`0.7.0`) on:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/pankaspe/bayerz/main/install.sh
+less install.sh      # read it first: every step is explained at the top
+sh install.sh
+```
+
+It puts Bayerz in `~/.local/share/bayerz` and `~/.local/bin/bayerz`; later versions come with
+`bayerz update`. How releases are made and checked: [`docs/release.md`](docs/release.md).
 
 ## Build from source
 

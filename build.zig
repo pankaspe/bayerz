@@ -328,6 +328,31 @@ pub fn build(b: *std.Build) void {
     }) });
     test_step.dependOn(&b.addRunArtifact(helper_test).step);
 
+    // install.sh run for real on releases signed with a test key; a stand-in minisign checks
+    // the signatures with bz_dist.
+    const fake_minisign = b.addExecutable(.{
+        .name = "minisign",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/fake_minisign.zig"),
+            .target = b.graph.host,
+            .optimize = .safe,
+            .imports = &.{.{ .name = "bz_dist", .module = mods.dist }},
+        }),
+    });
+    const install_sh_options = b.addOptions();
+    install_sh_options.addOptionPath("fake_minisign", fake_minisign.getEmittedBin());
+    const install_sh_module = b.createModule(.{
+        .root_source_file = b.path("tests/install_sh_test.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "bz_dist", .module = mods.dist },
+            .{ .name = "options", .module = install_sh_options.createModule() },
+        },
+    });
+    install_sh_module.addAnonymousImport("install_sh", .{ .root_source_file = b.path("install.sh") });
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = install_sh_module })).step);
+
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");
     const corpus_limit = b.option(u32, "corpus-limit", "Corpus step: check at most this many files");
