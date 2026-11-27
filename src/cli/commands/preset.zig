@@ -24,16 +24,26 @@ pub const command: cli.commands.Command = .{
     .description = "A preset keeps the instances of a picture's edit (all of them, or those of the " ++
         "modules --modules names: --modules exposure) with their masks, switches and the named " ++
         "masks they use, in the presets folder ($XDG_CONFIG_HOME/bayerz/presets, else " ++
-        "~/.config/bayerz/presets) as NAME.bzp. save NAME FILE takes them from FILE's current " ++
-        "variant (or --variant V) and refuses to replace a preset of that name without --force. " ++
-        "apply PRESET FILE... gives it to each picture: its instances replace those of the same " ++
-        "name, the others are added, the rest of the edit stays; it is one change of each " ++
-        "picture's history, undone like any other, and the history keeps what the preset held " ++
-        "then. PRESET is a name in the folder or a preset file (a path, or a name ending in " ++
-        ".bzp: shared presets are read with every check sidecars get). list shows the folder's " ++
-        "presets, show PRESET what one holds (in the words of bayerz get), delete NAME removes " ++
-        "one. A picture that fails does not stop the others; the exit code is then the first " ++
-        "failure's.",
+        "~/.config/bayerz/presets) as NAME.bzp.\n" ++
+        "\n" ++
+        "Actions:\n" ++
+        "  save NAME FILE\n" ++
+        "      Takes them from FILE's current variant (or --variant V); refuses to replace a " ++
+        "preset of that name without --force.\n" ++
+        "  apply PRESET FILE...\n" ++
+        "      Gives it to each picture: its instances replace those of the same name, the others " ++
+        "are added, the rest of the edit stays. It is one change of each picture's history, " ++
+        "undone like any other, and the history keeps what the preset held then. A picture that " ++
+        "fails does not stop the others; the exit code is then the first failure's.\n" ++
+        "  list\n" ++
+        "      Shows the folder's presets.\n" ++
+        "  show PRESET\n" ++
+        "      What one holds, in the words of bayerz get.\n" ++
+        "  delete NAME\n" ++
+        "      Removes one.\n" ++
+        "\n" ++
+        "PRESET is a name in the folder or a preset file (a path, or a name ending in .bzp): " ++
+        "shared presets are read with every check sidecars get.",
     .run = run,
 };
 

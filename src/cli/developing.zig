@@ -15,7 +15,7 @@ pub const Backend = enum { auto, gpu, cpu };
 
 /// `--backend` and `--device`, as the commands that develop take them; the help's words.
 pub const usage = "[--backend auto|gpu|cpu] [--device N]";
-pub const description = "--backend says where the picture is developed: the GPU (Vulkan), the " ++
+pub const description = "Device:\n  --backend says where the picture is developed: the GPU (Vulkan), the " ++
     "CPU, or auto (the default: the GPU if there is a suitable one, else the CPU, and the CPU " ++
     "when the GPU fails). The two give the same picture to within a step of 8 bits, not the same " ++
     "bytes. --device N picks the N-th device Vulkan lists instead of the best one.";

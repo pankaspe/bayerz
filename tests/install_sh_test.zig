@@ -225,6 +225,9 @@ test "install.sh installs nothing from a bad signature, a wrong checksum or an o
     const damaged = try s.run("install.sh", "damaged", &.{}, true);
     defer damaged.deinit();
     try damaged.expect(3, "does not match its SHA-256");
+    try damaged.expect(3, "Download the release files again");
+    try testing.expect(std.mem.indexOf(u8, damaged.err, "Try again later") == null);
+    try testing.expect(std.mem.indexOf(u8, damaged.out, "Try again later") == null);
     const extra = try s.run("install.sh", "extra", &.{}, true);
     defer extra.deinit();
     try extra.expect(1, "holds other files");

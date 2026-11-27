@@ -20,33 +20,39 @@ pub const command: cli.commands.Command = .{
     .usage = usage,
     .description = "Develops the picture the camera meant (its crop) with the default look: " ++
         "white balance as shot, demosaic, camera colour to linear Rec.2020, AgX tone mapping " ++
-        "to sRGB. The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless " ++
-        "--format says otherwise. --depth is 8 or 16 bits (16 by default for TIFF, else 8; " ++
-        "JPEG is always 8). --quality is JPEG's, 90 by default. --set sets a module's " ++
-        "parameter, MODULE.PARAM=VALUE or, for one more instance of a module that can repeat, " ++
-        "MODULE:NAME.PARAM=VALUE (exposure:sky.ev=-0.5); instances of a module apply in the " ++
-        "order they are named. --ev STOPS is --set exposure.ev=STOPS: the exposure changed " ++
-        "by that many stops (-10 to 10) before tone mapping. The edit kept next to FILE " ++
-        "(FILE.bz, its sidecar) is used when there is one; --edit SIDECAR uses another, " ++
-        "--no-sidecar none; of its variants, the current one unless --variant names another; " ++
-        "--set and --ev change the edit for this render only. The result is marked sRGB where the " ++
-        "format has a way to say so (PNG). --backend says where the picture is developed: the " ++
-        "GPU (Vulkan), the CPU, or auto (the default: the GPU if there is a suitable one, " ++
-        "else the CPU, and the CPU when the GPU fails). The two give the same picture to within " ++
-        "a step of 8 bits, not the same bytes. --device N picks the N-th device Vulkan lists " ++
-        "instead of the best one. --region X,Y,W,H develops only that part of the upright " ++
-        "picture (the same pixels as in the whole one); --size N makes the longest side N " ++
-        "pixels (never larger than the picture), the light of each pixel the mean of the area " ++
-        "it covers. With several FILEs, or when OUT is a directory (or ends in /), each picture " ++
-        "goes into OUT as its name with the format's extension (JPEG unless --format says), each " ++
-        "with its own sidecar (or --edit's, or none): files are decoded, developed and written " ++
-        "side by side, as many at once as the machine allows (said in the first line; --jobs N " ++
-        "decoders, --memory-limit SIZE such as 4G, half the free memory by default). A file that " ++
-        "fails does not stop the others; Ctrl-C stops starting new ones, keeps the finished files " ++
-        "(each written whole or not at all) and lists the rest; a second Ctrl-C ends at once. " ++
-        "OUT is replaced only once it is complete; it may " ++
-        "not be FILE itself. Files with no colour matrix, linear raw and patterns that are " ++
-        "not Bayer are not supported yet.",
+        "to sRGB. Files with no colour matrix, linear raw and patterns that are not Bayer are " ++
+        "not supported yet.\n" ++
+        "\n" ++
+        "Output:\n" ++
+        "  The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless --format " ++
+        "says otherwise. --depth is 8 or 16 bits (16 by default for TIFF, else 8; JPEG is " ++
+        "always 8). --quality is JPEG's, 90 by default. The result is marked sRGB where the " ++
+        "format has a way to say so (PNG). OUT is replaced only once it is complete; it may not " ++
+        "be FILE itself.\n" ++
+        "  --region X,Y,W,H develops only that part of the upright picture (the same pixels as " ++
+        "in the whole one); --size N makes the longest side N pixels (never larger than the " ++
+        "picture), the light of each pixel the mean of the area it covers.\n" ++
+        "\n" ++
+        "Edit:\n" ++
+        "  The edit kept next to FILE (FILE.bz, its sidecar) is used when there is one; --edit " ++
+        "SIDECAR uses another, --no-sidecar none; of its variants, the current one unless " ++
+        "--variant names another.\n" ++
+        "  --set sets a module's parameter, MODULE.PARAM=VALUE or, for one more instance of a " ++
+        "module that can repeat, MODULE:NAME.PARAM=VALUE (exposure:sky.ev=-0.5); instances of a " ++
+        "module apply in the order they are named. --ev STOPS is --set exposure.ev=STOPS: the " ++
+        "exposure changed by that many stops (-10 to 10) before tone mapping. --set and --ev " ++
+        "change the edit for this render only.\n" ++
+        "\n" ++
+        "Many files:\n" ++
+        "  With several FILEs, or when OUT is a directory (or ends in /), each picture goes into " ++
+        "OUT as its name with the format's extension (JPEG unless --format says), each with its " ++
+        "own sidecar (or --edit's, or none). Files are decoded, developed and written side by " ++
+        "side, as many at once as the machine allows (said in the first line; --jobs N " ++
+        "decoders, --memory-limit SIZE such as 4G, half the free memory by default).\n" ++
+        "  A file that fails does not stop the others; Ctrl-C stops starting new ones, keeps " ++
+        "the finished files (each written whole or not at all) and lists the rest; a second " ++
+        "Ctrl-C ends at once.\n" ++
+        "\n" ++ developing.description,
     .run = run,
 };
 

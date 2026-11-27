@@ -6,6 +6,26 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (see `docs/roadm
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-11-27
+
+Fixes from the author's hand test of 0.6.4.
+
+### Changed
+- `bayerz help COMMAND` wraps its text at 80 columns and splits the long helps into sections
+  (`edit`: changes, mask parts, channels, mask settings; `render`: output, edit, many files;
+  also `compare`, `preset`, `analyze`; the device options of the commands that develop), one
+  item per entry with its explanation indented under it. `--json` and the MCP tools carry the
+  same text, line breaks included.
+
+### Fixed
+- `install.sh --from`: an archive that does not match its SHA-256 no longer says "Try again
+  later." (nothing was downloaded): it says to download the release files again.
+
+### Checked
+- Tests: every command's help fits 80 columns; the wrap keeps line breaks and indents and
+  counts characters, not bytes (ΔE); `install.sh --from` on a damaged archive gives the new
+  advice and never the old one.
+
 ## [0.6.4] - 2026-11-27
 
 Build from source, the last step of the distribution phase.

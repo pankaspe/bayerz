@@ -14,14 +14,20 @@ pub const command: cli.commands.Command = .{
     .name = "analyze",
     .summary = "measure clipping and tones of a picture as developed",
     .usage = "FILE [--variant NAME] [--set KEY=VALUE]... [--no-sidecar] " ++ developing.usage,
-    .description = "Two measures. The sensor: the share of the photosites of the camera's picture " ++
-        "at the white level, per colour: light lost whatever the edit. The picture, developed " ++
-        "with its edit (FILE.bz's current variant, --variant NAME, or none with --no-sidecar; " ++
-        "--set changes it for this run only): the pixels with a channel near white (over 98 % " ++
-        "of the scale: highlights) or near black (under 2 %: shadows), and those with all three; lightness (CIE L*, 0 " ++
-        "black, 100 white, about 50 a mid grey): mean, median, and the levels 1 % of the pixels " ++
-        "are under and over; the share of pixels in each tenth of L*. --json adds the histograms " ++
-        "of R, G, B (encoded values) and L*, 256 bins each. " ++ developing.description,
+    .description = "Two measures:\n" ++
+        "  The sensor\n" ++
+        "      The share of the photosites of the camera's picture at the white level, per " ++
+        "colour: light lost whatever the edit.\n" ++
+        "  The picture\n" ++
+        "      Developed with its edit (FILE.bz's current variant, --variant NAME, or none with " ++
+        "--no-sidecar; --set changes it for this run only): the pixels with a channel near white " ++
+        "(over 98 % of the scale: highlights) or near black (under 2 %: shadows), and those with " ++
+        "all three; lightness (CIE L*, 0 black, 100 white, about 50 a mid grey): mean, median, " ++
+        "and the levels 1 % of the pixels are under and over; the share of pixels in each tenth " ++
+        "of L*.\n" ++
+        "\n" ++
+        "--json adds the histograms of R, G, B (encoded values) and L*, 256 bins each.\n" ++
+        "\n" ++ developing.description,
     .run = run,
 };
 

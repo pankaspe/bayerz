@@ -21,16 +21,22 @@ pub const command: cli.commands.Command = .{
     .description = "Develops FILE twice and compares the two pictures pixel by pixel. With no " ++
         "VARIANT: the original (no edit) against the current variant of FILE.bz; with one: the " ++
         "original against that variant; with two: the first against the second. --set changes " ++
-        "the second for this run only (try a change before making it). Reports the colour " ++
-        "difference (CIE ΔE 2000; about 1 is just noticeable, 2 visible side by side): mean, " ++
-        "median, the level 95 % of the pixels are under, the largest; the mean change of " ++
-        "lightness; the pixels that differ by more than --threshold (2 by default), their share " ++
-        "and the rectangle they lie in; and the highlights and shadows of each picture (pixels " ++
-        "with a channel over 98 % or under 2 % of the scale, as analyze counts them). " ++
+        "the second for this run only (try a change before making it).\n" ++
+        "\n" ++
+        "Reports:\n" ++
+        "  The colour difference (CIE ΔE 2000; about 1 is just noticeable, 2 visible side by " ++
+        "side): mean, median, the level 95 % of the pixels are under, the largest.\n" ++
+        "  The mean change of lightness.\n" ++
+        "  The pixels that differ by more than --threshold (2 by default), their share and the " ++
+        "rectangle they lie in. 'match' is true when no pixel differs by more than the " ++
+        "threshold.\n" ++
+        "  The highlights and shadows of each picture (pixels with a channel over 98 % or under " ++
+        "2 % of the scale, as analyze counts them).\n" ++
+        "\n" ++
         "--ignore leaves a rectangle out (in the upright picture's pixels; may repeat). -o " ++
         "writes a PNG of the difference: the second picture in dim grey where the two agree, " ++
-        "yellow to red where they differ. 'match' is true when no pixel differs by more than the " ++
-        "threshold. " ++ developing.description,
+        "yellow to red where they differ.\n" ++
+        "\n" ++ developing.description,
     .run = run,
 };
 

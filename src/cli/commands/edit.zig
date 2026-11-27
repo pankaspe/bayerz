@@ -19,37 +19,68 @@ pub const command: cli.commands.Command = .{
     .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | off INSTANCE... | on INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
         "named-mask NAME [PART...] [SETTING...] | undo [N] | redo [N])",
     .description = "Changes the edit kept in the picture's sidecar, FILE.bz (created when needed), " ++
-        "in its current variant or --variant NAME. set KEY=VALUE sets a parameter (KEY = VALUE, " ++
-        "three words, as get prints it, works too): KEY is module.field or module:instance.field, " ++
-        "the instance added when the edit lacks it (bayerz modules --schema lists them). remove " ++
-        "INSTANCE takes out module:instance (or a module's unnamed one: a module that runs once " ++
-        "goes back to its defaults); remove named-mask:NAME takes out a named mask no instance " ++
-        "uses. off INSTANCE switches an instance off: it keeps its values and does nothing until " ++
-        "on INSTANCE (the same as set INSTANCE.enabled=false or true); the demosaic and AgX are " ++
-        "always on. mask INSTANCE gives an instance a mask, replacing the one it had (the instance is " ++
-        "added when the edit lacks it, and the output says so): where it acts, as parts combined " ++
-        "in order, each starting with add, intersect or subtract (a first part that intersects or " ++
-        "subtracts starts from the whole picture), then a range, CHANNEL P0 P1 P2 P3 [invert] (no " ++
-        "effect up to P0, rising to full at P1, full to P2, none from P3), a shape, or mask NAME " ++
-        "(a named mask). Shapes lie on the upright picture, positions as fractions of its width " ++
-        "and height (0 0 top left, 1 1 bottom right), sizes as fractions of its longer side: " ++
-        "gradient X1 Y1 X2 Y2, no effect at the first point, full at the second and beyond (a " ++
-        "graduated filter darkening the sky: add gradient 0.5 0.6 0.5 0.2); ellipse X Y RX RY " ++
-        "[angle DEGREES] [soft S], full inside, fading out over S times the radii (0.5 by default; " ++
-        "angle clockwise). CHANNEL: luminance, red, green or blue, read as light as they look in the finished " ++
-        "picture, 0 black, about 53 a mid grey, 66 a stop brighter, 100 white (shadows: luminance " ++
-        "0 0 25 35; highlights: luminance 65 75 100 100); hue in degrees, red about 30, yellow 110, " ++
-        "green 140, cyan 195, blue 265, magenta 330, past 360 to wrap (340 350 400 410: magenta to " ++
-        "red); chroma 0-100, how saturated (greys under 6 have no hue: a hue range leaves them out). " ++
-        "The settings feather R (edges that follow the picture's, R pixels: 10 to 40 keep a hue or " ++
-        "narrow range from looking speckled), blur R, contrast C (-1 flatter to 1 firmer) and " ++
-        "opacity O (0 to 1) refine it. No parts: the whole picture. named-mask NAME defines a mask " ++
-        "any instance may use (no opacity): it reads the picture before any exposure, so it is the " ++
-        "same zone wherever it is used. bayerz get prints masks in the same words. " ++
-        "Each change is one entry of the history; undo [N] takes back " ++
-        "the last N (1 by default), redo [N] brings back what was undone, and a new change drops " ++
-        "what is left to redo. A change made to the sidecar by hand is kept in the history and " ++
-        "undone like any other. All the changes of one run are saved together or not at all.",
+        "in its current variant or --variant NAME. Each change is one entry of the history; all " ++
+        "the changes of one run are saved together or not at all.\n" ++
+        "\n" ++
+        "Changes:\n" ++
+        "  set KEY=VALUE...\n" ++
+        "      Sets a parameter (KEY = VALUE, three words, as get prints it, works too). KEY is " ++
+        "module.field or module:instance.field, the instance added when the edit lacks it " ++
+        "(bayerz modules --schema lists them).\n" ++
+        "  remove INSTANCE...\n" ++
+        "      Takes out module:instance, or a module's unnamed one (a module that runs once goes " ++
+        "back to its defaults). remove named-mask:NAME takes out a named mask no instance uses.\n" ++
+        "  off INSTANCE... / on INSTANCE...\n" ++
+        "      Switches an instance off: it keeps its values and does nothing until on (the same " ++
+        "as set INSTANCE.enabled=false or true). The demosaic and AgX are always on.\n" ++
+        "  mask INSTANCE [PART...] [SETTING...]\n" ++
+        "      Gives an instance a mask, replacing the one it had (the instance is added when the " ++
+        "edit lacks it, and the output says so). No parts: the whole picture.\n" ++
+        "  named-mask NAME [PART...] [SETTING...]\n" ++
+        "      Defines a mask any instance may use (no opacity). It reads the picture before any " ++
+        "exposure, so it is the same zone wherever it is used.\n" ++
+        "  undo [N] / redo [N]\n" ++
+        "      undo takes back the last N changes (1 by default), redo brings back what was " ++
+        "undone; a new change drops what is left to redo. A change made to the sidecar by hand " ++
+        "is kept in the history and undone like any other.\n" ++
+        "\n" ++
+        "Mask parts, combined in order, each starting with add, intersect or subtract (a first " ++
+        "part that intersects or subtracts starts from the whole picture):\n" ++
+        "  CHANNEL P0 P1 P2 P3 [invert]\n" ++
+        "      A range: no effect up to P0, rising to full at P1, full to P2, none from P3.\n" ++
+        "  gradient X1 Y1 X2 Y2\n" ++
+        "      No effect at the first point, full at the second and beyond (a graduated filter " ++
+        "darkening the sky: add gradient 0.5 0.6 0.5 0.2).\n" ++
+        "  ellipse X Y RX RY [angle DEGREES] [soft S]\n" ++
+        "      Full inside, fading out over S times the radii (0.5 by default; angle clockwise).\n" ++
+        "  mask NAME\n" ++
+        "      A named mask.\n" ++
+        "Shapes lie on the upright picture: positions as fractions of its width and height (0 0 " ++
+        "top left, 1 1 bottom right), sizes as fractions of its longer side.\n" ++
+        "\n" ++
+        "Channels:\n" ++
+        "  luminance, red, green, blue\n" ++
+        "      Read as light as they look in the finished picture: 0 black, about 53 a mid grey, " ++
+        "66 a stop brighter, 100 white (shadows: luminance 0 0 25 35; highlights: luminance 65 " ++
+        "75 100 100).\n" ++
+        "  hue\n" ++
+        "      In degrees: red about 30, yellow 110, green 140, cyan 195, blue 265, magenta 330; " ++
+        "past 360 to wrap (340 350 400 410: magenta to red).\n" ++
+        "  chroma\n" ++
+        "      0-100, how saturated. Greys under 6 have no hue: a hue range leaves them out.\n" ++
+        "\n" ++
+        "Mask settings:\n" ++
+        "  feather R\n" ++
+        "      Edges that follow the picture's, over R pixels (0 to 500; 10 to 40 keep a hue or " ++
+        "narrow range from looking speckled).\n" ++
+        "  blur R\n" ++
+        "      Blurs the mask over R pixels (0 to 500).\n" ++
+        "  contrast C\n" ++
+        "      -1 flatter to 1 firmer.\n" ++
+        "  opacity O\n" ++
+        "      0 to 1.\n" ++
+        "\n" ++
+        "bayerz get prints masks in the same words.",
     .run = run,
 };
 

@@ -71,7 +71,49 @@ fn one(ctx: *const cli.Context, c: commands.Command) cli.Error!cli.ExitCode {
         try w.writeByte('\n');
         return .ok;
     }
-    try w.print("Usage: bayerz {s}{s}{s}\n\n{s}\n", .{ c.name, if (c.usage.len > 0) " " else "", c.usage, c.summary });
-    if (c.description.len > 0) try w.print("\n{s}\n", .{c.description});
+    var buf: [512]u8 = undefined;
+    const usage = std.fmt.bufPrint(&buf, "Usage: bayerz {s}{s}{s}", .{ c.name, if (c.usage.len > 0) " " else "", c.usage }) catch unreachable;
+    try wrap(w, usage, 4);
+    try w.writeByte('\n');
+    try wrap(w, c.summary, 0);
+    if (c.description.len > 0) {
+        try w.writeByte('\n');
+        try wrap(w, c.description, 0);
+    }
     return .ok;
+}
+
+/// Columns of the text help.
+pub const width = 80;
+
+/// Writes `text` line by line, each broken between words to fit `width` columns, its next
+/// lines indented as it is plus `hang`.
+pub fn wrap(w: *std.Io.Writer, text: []const u8, hang: usize) std.Io.Writer.Error!void {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const indent = line.len - std.mem.trimStart(u8, line, " ").len;
+        var words = std.mem.tokenizeScalar(u8, line, ' ');
+        var col: usize = 0;
+        while (words.next()) |word| {
+            const len = std.unicode.utf8CountCodepoints(word) catch word.len;
+            if (col == 0) {
+                try w.splatByteAll(' ', indent);
+                col = indent;
+            } else if (col + 1 + len > width) {
+                try w.writeByte('\n');
+                try w.splatByteAll(' ', indent + hang);
+                col = indent + hang;
+            } else {
+                try w.writeByte(' ');
+                col += 1;
+            }
+            try w.writeAll(word);
+            col += len;
+        }
+        try w.writeByte('\n');
+    }
+}
+
+test {
+    _ = @import("tests/help_test.zig");
 }

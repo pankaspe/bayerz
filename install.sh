@@ -214,9 +214,13 @@ fi
 step Release "Bayerz $version"
 
 get "$archive" 268435456
+if [ -n "$from" ]; then
+    again="The file was damaged or replaced since it was made. Download the release files again."
+else
+    again="The file was damaged or replaced on the way. Try again later."
+fi
 [ "$(sha256sum "$tmp/$archive" | cut -d' ' -f1)" = "$sum" ] ||
-    die 3 "$archive does not match its SHA-256: nothing was installed" \
-        "The file was damaged or replaced on the way. Try again later."
+    die 3 "$archive does not match its SHA-256: nothing was installed" "$again"
 ok Archive "$archive ${dim}(SHA-256 matches)$off"
 
 # Exactly one folder and its three files: nothing else is unpacked.
