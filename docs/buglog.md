@@ -41,13 +41,18 @@ what to do if it shows again.
   too (round 1: 2 493 / 2 912 ms; −78 % since, the kept base). `upload_20mp` 183 ms,
   `download_20mp` 189 ms. Yet the whole `render` still takes 3.17 s on the GPU against 2.13 s on
   the CPU: about 2.6 s of the GPU command is spent outside the chain and its transfers.
-- **Suspect now**: per-process start-up of the GPU path: instance and device creation and,
-  above all, the driver compiling 13 Debug SPIR-V pipelines (ANV, every run; no pipeline
-  cache). The kept base is cleared: the bench measures it.
-- **Next**: time the phases of one `render --backend gpu` on the laptop (context creation,
-  pipeline creation, chain, encode); if it is pipeline compilation, a pipeline cache on disk
-  (`VkPipelineCache`, in the cache folder) or creating pipelines only for the kernels a develop
-  uses.
+- **Start-up ruled out** (round 5, `report-2026-11-28.md`, 9b, quiet machine, 0.8.0, 5 runs
+  after 2 warm-ups): `render --size 64` takes 0.38 s on the CPU and 0.64 s on the GPU, so the
+  GPU's start-up is **0.26 s** with Mesa's shader cache warm; with
+  `MESA_SHADER_CACHE_DISABLE=true` it is 4.97 s (~4.6 s of pipeline compilation). Mesa's cache
+  (`~/.cache/mesa_shader_cache`, 4.4 MB) is reused across runs and does not grow. Full render
+  to JPEG: GPU 3.19 s, CPU 2.18 s.
+- **What is left**: GPU chain + transfers (0.92 s, bench at 0.6.0) + start-up (0.26 s) leave
+  ~2.0 s of the GPU `render` outside them, against ~0.56 s of reading and encoding on the CPU
+  path (2.18 − 1.62): **~1.4 s unexplained**, not in start-up. A pipeline cache of our own adds
+  nothing over Mesa's; creating only the pipelines a develop uses would help a cold cache only.
+- **Next**: time each phase of one `render` (read, decode, context, upload, chain, download,
+  encode) inside the program and run it on the laptop; then decide. Before 0.10.1.
 
 ### GPU demosaic differs from the CPU's at a few dozen values on real photos (seen 2026-11-23, both machines)
 - `zig build gpu-diff` on a 20 MP OM-1 file: normalize and white balance equal; demosaic is the first
