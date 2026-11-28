@@ -19,7 +19,7 @@ tested on **one** machine, AMD RADV; this laptop is the first test on another ve
 
 - **Do not change any file of the repository** (no source, no docs, no build files). Do not fix
   anything you find: report it. The only files you create are inside `test_gentoo_intel_i3/`
-  (and scratch files under `/tmp`). Do not commit or push unless the author asks you to.
+  (and scratch files under `/tmp`). Do not commit or push unless the author asks you to; a commit never carries Co-Authored-By or any AI attribution.
 - Zig must be exactly **0.17.1** (`zig version`). Nothing else needs to be built or installed to
   run the CPU path. Never use `pkill -f` (it kills your own shell); stop a background job by PID.
 - Benchmarks need a quiet machine: ask the author to stop video, streaming and heavy jobs before
