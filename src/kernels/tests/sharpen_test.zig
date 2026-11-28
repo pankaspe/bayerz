@@ -178,3 +178,42 @@ test "failing allocations end cleanly" {
     };
     try testing.checkAllAllocationFailures(gpa, Run.run, .{});
 }
+
+/// `sharpen.apply` without tiles: every pass of `pixel` over whole planes, as the GPU runs it.
+fn wholePlanes(img: core.Image, s: sharpen.Settings, mask: ?[]const f32, opacity: f32) !void {
+    const n = img.pixels.len;
+    const planes = try gpa.alloc(f32, 4 * n);
+    defer gpa.free(planes);
+    const P = struct { v: []core.Pixel };
+    const F = struct { v: []f32 };
+    const push = sharpen.Push.init(s, img.width, img.height, 1, 1, opacity, mask != null).?;
+    const m: F = .{ .v = @constCast(mask orelse planes[0..n]) };
+    for (sharpen.passes()) |mode| {
+        const p = push.with(mode);
+        for (0..img.height) |y| for (0..img.width) |x| {
+            sharpen.pixel(&p, P{ .v = img.pixels }, F{ .v = planes[0..n] }, F{ .v = planes[n..][0..n] }, F{ .v = planes[2 * n ..][0..n] }, F{ .v = planes[3 * n ..][0..n] }, m, @intCast(y * img.width + x), @intCast(x), @intCast(y));
+        };
+    }
+}
+
+test "in tiles, the same bits as whole planes: several tiles, odd sizes, every radius" {
+    for ([_][2]u32{ .{ 420, 300 }, .{ 193, 40 }, .{ 40, 193 }, .{ 385, 386 } }) |size| {
+        for ([_]f32{ 0.3, 0.7, 1.5 }) |radius| {
+            var a = try edge(size[0], size[1], 0.9, 0.03, 0.6, 0.02);
+            defer a.deinit(gpa);
+            // Edges both ways, so seams between tiles would show in rows and columns.
+            for (a.pixels, 0..) |*p, i| if ((i / size[0]) % 37 < 18) {
+                p.* = core.simd.withAlpha(p.* * core.simd.splat(0.5), 1);
+            };
+            var b = try copyOf(a);
+            defer b.deinit(gpa);
+            const mask = try gpa.alloc(f32, a.pixels.len);
+            defer gpa.free(mask);
+            for (mask, 0..) |*m, i| m.* = @as(f32, @floatFromInt(i % 7)) / 6;
+            const s: sharpen.Settings = .{ .amount = 1.5, .radius = radius, .threshold = 0.5 };
+            try sharpen.apply(gpa, testing.io, a, s, mask, 0.8, 1, 1);
+            try wholePlanes(b, s, mask, 0.8);
+            try testing.expectEqualSlices(core.Pixel, b.pixels, a.pixels);
+        }
+    }
+}

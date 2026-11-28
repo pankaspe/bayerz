@@ -685,7 +685,7 @@ test "white balance through a mask: only its part changes, and a part developed 
 
 test "capture sharpening: sharper, and a part developed alone is the whole's away from its border" {
     const gpa = testing.allocator;
-    var img = try texture(gpa, 120, 96);
+    var img = try texture(gpa, 320, 260);
     defer img.deinit(gpa);
     const sharp = [_]Stage{.{ .sharpen = .{ .settings = .{ .threshold = 0 } } }};
     const options: Options = .{ .ev = 0.5, .stages = &sharp };
@@ -701,13 +701,18 @@ test "capture sharpening: sharper, and a part developed alone is the whole's awa
         b += @abs(plain.row(@intCast(y))[x][1] - plain.row(@intCast(y))[x - 1][1]);
     };
     try testing.expect(a > b * 1.05);
-    const area: core.Rect = .{ .x = 30, .y = 21, .width = 50, .height = 43 };
+    const area: core.Rect = .{ .x = 60, .y = 51, .width = 190, .height = 150 };
     var part = try developView(gpa, testing.io, img, .{ .area = area }, options);
     defer part.deinit(gpa);
-    // The part's border reads no neighbours beyond it: only inside it is the same.
-    const border = 12;
+    // The part's border reads no neighbours beyond it: the deconvolution reaches 2·10·3 + 1
+    // pixels (radius 0.7: three taps), so only that far inside is it the whole's, to the bit.
+    const border = 2 * sharpen.iterations * 3 + 1;
     for (border..area.height - border) |y| {
         const want = whole.row(@intCast(area.y + y))[area.x..][border .. area.width - border];
-        for (want, part.row(@intCast(y))[border .. area.width - border]) |p, q| try testing.expect(@reduce(.Max, @abs(p - q)) <= 1e-4);
+        try testing.expectEqualSlices(core.Pixel, want, part.row(@intCast(y))[border .. area.width - border]);
     }
+    // Nearer the border it may differ (by design, as feathered masks).
+    var near: usize = 0;
+    for (0..area.width) |x| near += @intFromBool(@reduce(.Max, @abs(whole.row(area.y)[area.x + x] - part.row(0)[x])) > 1e-6);
+    try testing.expect(near > 0);
 }

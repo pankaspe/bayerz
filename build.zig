@@ -378,22 +378,24 @@ pub fn build(b: *std.Build) void {
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");
     const corpus_limit = b.option(u32, "corpus-limit", "Corpus step: check at most this many files");
+    const corpus_exe = b.addExecutable(.{
+        .name = "corpus",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/corpus.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "bz_core", .module = core },
+                .{ .name = "bz_raw", .module = raw },
+                .{ .name = "bz_kernels", .module = mods.kernels },
+                .{ .name = "bz_isolate", .module = mods.isolate },
+                .{ .name = "bz_describe", .module = mods.describe },
+            },
+        }),
+    });
+    // Built (not run) with the tests: an engine change must not break it unseen until a close.
+    test_step.dependOn(&corpus_exe.step);
     if (b.option([]const u8, "corpus", "Directory of RAW files for the corpus step")) |corpus_path| {
-        const corpus_exe = b.addExecutable(.{
-            .name = "corpus",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("tools/corpus.zig"),
-                .target = target,
-                .optimize = optimize,
-                .imports = &.{
-                    .{ .name = "bz_core", .module = core },
-                    .{ .name = "bz_raw", .module = raw },
-                    .{ .name = "bz_kernels", .module = mods.kernels },
-                    .{ .name = "bz_isolate", .module = mods.isolate },
-                    .{ .name = "bz_describe", .module = mods.describe },
-                },
-            }),
-        });
         const run_corpus = b.addRunArtifact(corpus_exe);
         run_corpus.addArg(corpus_path);
         run_corpus.addArg("--helper");
@@ -658,6 +660,30 @@ pub fn build(b: *std.Build) void {
     run_bench.addPassthruArgs();
     run_bench.has_side_effects = true;
     b.step("bench", "Run benchmarks against this machine's baseline (-- --save to store)").dependOn(&run_bench.step);
+    // The benchmarks built (not run) with the tests, in the tests' mode: an engine change must
+    // not break them unseen until a close.
+    const bench_check_options = b.addOptions();
+    bench_check_options.addOptionPath("helper", bench_helper.getEmittedBin());
+    const bench_check = b.addExecutable(.{
+        .name = "bench-check",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("bench/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "bz_core", .module = mods.core },
+                .{ .name = "bz_raw", .module = mods.raw },
+                .{ .name = "bz_kernels", .module = mods.kernels },
+                .{ .name = "bz_isolate", .module = mods.isolate },
+                .{ .name = "bz_codec", .module = mods.codec },
+                .{ .name = "bz_gpu", .module = mods.gpu },
+                .{ .name = "bz_analysis", .module = mods.analysis },
+                .{ .name = "bench_options", .module = bench_check_options.createModule() },
+            },
+        }),
+    });
+    test_step.dependOn(&bench_check.step);
 
     // test-windows: the engine's tests built for Windows and run under Wine (`-fwine`), so no
     // module drifts into Linux-only code. The sandbox and what needs it (isolate, cli, the

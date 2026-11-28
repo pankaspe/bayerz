@@ -179,7 +179,7 @@ fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *C
         }
         check.input = .{ .forward = input.forward, .from_white = image.color.as_shot_neutral == null };
         // The last stage: tone mapped to sRGB, every value in [0, 1].
-        try kernels.agx.apply(io, rgb);
+        try kernels.agx.apply(io, rgb, .{});
         for (rgb.pixels) |p| {
             const v: [4]f32 = p;
             for (v) |x| if (!(x >= 0 and x <= 1)) return error.AgxOutOfRange;
@@ -190,6 +190,20 @@ fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *C
         for (developed.pixels) |p| {
             const v: [4]f32 = p;
             for (v[0..3]) |x| if (!(x >= 0 and x <= 1)) return error.DevelopOutOfRange;
+        }
+        // And with the modules every photo may get: auto white, capture sharpening (everywhere,
+        // no threshold), a masked warm light, a look.
+        const stages = [_]kernels.develop.Stage{
+            .{ .sharpen = .{ .settings = .{ .amount = 2, .radius = 1.5, .threshold = 0 } } },
+            .{ .white_balance = .{ .white = .{ .preset = .tungsten }, .opacity = 0.7, .mask = .{ .parts = &.{
+                .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 0, 10, 60, 80 } } } },
+            } } } },
+        };
+        var edited = try kernels.develop.develop(gpa, io, image, .{ .white = .auto, .ev = 0.5, .stages = &stages, .look = .{ .contrast = 1.6, .saturation = 1.5 } });
+        defer edited.deinit(gpa);
+        for (edited.pixels) |p| {
+            const v: [4]f32 = p;
+            for (v[0..3]) |x| if (!(x >= 0 and x <= 1)) return error.EditedOutOfRange;
         }
     }
     check.prepared = true;

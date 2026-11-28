@@ -136,6 +136,19 @@ test "presets: the file's own first, a standard light otherwise; custom from tem
     }
 }
 
+test "a file preset no picture can be balanced for gives the standard light" {
+    const gpa = testing.allocator;
+    var img = try scene(gpa, color.illuminant.d65);
+    defer img.deinit(gpa);
+    // A broken maker note: red 4096 times green, blue almost nothing, both huge.
+    for ([_][2]f32{ .{ 1.0 / 4096.0, 1 }, .{ 1, 1e-17 }, .{ 5000, 5000 } }) |rb| {
+        img.color.white_presets[@backingInt(wp.Preset.shade)] = rb;
+        const l = (try wp.light(gpa, img, .{ .preset = .shade })).?;
+        try testing.expectEqual(wp.standard(.shade), l.white);
+        _ = try input_color.deriveFor(img.color, .rec2020, .cat16, .{ .light = l });
+    }
+}
+
 test "an area of the upright picture, back on the sensor" {
     const gpa = testing.allocator;
     var img = try scene(gpa, color.illuminant.d65);

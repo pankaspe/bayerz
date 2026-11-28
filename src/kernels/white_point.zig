@@ -40,9 +40,17 @@ pub fn light(gpa: std.mem.Allocator, image: SensorImage, w: White) std.mem.Alloc
     return switch (w) {
         .as_shot => null,
         .auto => if (try auto(gpa, image)) |n| .{ .neutral = n } else null,
-        .preset => |p| if (image.color.whitePreset(p)) |n| .{ .neutral = n } else .{ .white = standard(p) },
+        .preset => |p| if (usable(image, image.color.whitePreset(p))) |n| .{ .neutral = n } else .{ .white = standard(p) },
         .custom => |c| .{ .white = color.whiteOf(c.kelvin, c.tint) },
     };
+}
+
+/// The file's preset `n` when a picture can be balanced for it: a hostile or broken maker note
+/// gives the standard light instead of a picture that cannot be developed.
+fn usable(image: SensorImage, n: ?[3]f64) ?[3]f64 {
+    const neutral = n orelse return null;
+    _ = input_color.deriveFor(image.color, .rec2020, .cat16, .{ .light = .{ .neutral = neutral } }) catch return null;
+    return neutral;
 }
 
 /// A site at or above this share of the range is taken as clipped: it says nothing of the
@@ -101,6 +109,7 @@ const Cells = struct {
             const x: u32 = x0 + @as(u32, @intCast(dx));
             const y: u32 = y0 + @as(u32, @intCast(dy));
             const black = img.black.at(x - img.active_area.x, y - img.active_area.y, 0, 1);
+            // One white level for every colour, as `prepare` normalises.
             const v = (@as(f32, @floatFromInt(img.pixels[@as(usize, y) * img.width + x])) - black) / (img.white[0] - black);
             if (!(v < clipped)) return null;
             const k = c.cfa.at(x, y);

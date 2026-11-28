@@ -175,6 +175,25 @@ what to do if it shows again.
   `FreeLibrary`). Seen when the engine was first built for Windows; under Wine the GPU tests
   then ran on the real GPU (winevulkan) and passed.
 
+### Phase 7 review (0.8.0): no serious defect, four smaller findings, all fixed with a test
+- An independent read (a subagent, sonnet) of 649fffe..v0.7.5 (highlights, default exposure,
+  white balance, AgX look, capture sharpening): no memory-safety, crash or untrusted-input
+  defect; the maker-note presets, BaselineExposure and the camera database checked clean.
+- **The tiled CPU sharpening had no test with more than one tile** (every test picture was
+  smaller than 192 px): now 420×300, 193×40, 40×193, 385×386 at radius 0.3, 0.7, 1.5, masked,
+  against every pass of `pixel` over whole planes: the same bits.
+- **A part's sharpening reaches 2·10·r + 1 px, not the 12 the test checked**: the test now
+  takes a part of 190×150 and checks the inside beyond 61 px to the bit, and that the border
+  may differ (by design, as feathered masks; buglog "A refined mask may differ…").
+- **A file preset no picture can be balanced for failed the whole develop** (a broken maker
+  note: red 4096 times green, or near 0): now the standard light of that preset is used.
+- Auto and the picker read one white level for every colour, as `prepare` does: a comment says
+  so (no change).
+- Found alongside: `tools/corpus.zig` no longer compiled since 0.7.4 (`agx.apply` takes a look)
+  because no gate built it. Fixed; `zig build test` now builds the corpus tool and the
+  benchmarks (not run), and the corpus also develops every file with auto white, sharpening
+  everywhere, a masked tungsten stage and a look.
+
 ### Phase 6 review (0.7.0): one serious defect and eleven smaller ones, all fixed with a test
 - **A failed clean-up after the switch removed the version just installed.** `activate` pointed
   `current` at the new version, then synced and pruned; an error there (a stale folder that
