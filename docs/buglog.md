@@ -121,7 +121,10 @@ what to do if it shows again.
   `calibration.copy_64mib` itself reads +3-5 %, rerun first. A video playing or streaming
   disturbs them (seen 0.3.5 and 0.3.6): ask for it to be stopped before a baseline run.
 - 0.7.1: `kernel.mask_shapes_20mp_mt` +7.6 % (31.7 ms against 29.5 ms) with no mask code
-  touched, the machine in use: flagged once; bench v0.7.0 alongside if it shows at 0.8.0.
+  touched, the machine in use. At 0.8.0: −0.2, +4.5, +6.7, −1.3 % in four runs, v0.7.0
+  29.3 ms alongside: the machine, not the code.
+- 0.8.0: `raw.om1_metadata_10k` +16 % in every run was real, not layout: v0.7.2 10.07 ms,
+  v0.7.3 11.43 ms, benched alongside; 0.7.3 reads five more maker-note tags (camera presets).
 - `zig build bench` runs every case (about 2 minutes): run it in the background, never together
   with another heavy job.
 

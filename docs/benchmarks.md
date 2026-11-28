@@ -264,6 +264,37 @@ that commit (fixed in 0.6.0): no bench table this round.
 
 The GPU is slower there for a plain develop and twice as fast with masks (bug log).
 
+#### The close of Phase 7 (0.8.0, 2026-11-28, quiet machine)
+
+`zig build bench` three times and once with `--save` (the baseline dated from 0.6.0); v0.7.0,
+then v0.7.2 and v0.7.3, built in worktrees and benched alongside the same night.
+
+| Case | 0.6.0 baseline | v0.7.0 today | 0.8.0 today | Reading |
+|---|---|---|---|---|
+| `raw.om1_metadata_10k` | 9.80 ms | 9.80 ms | 11.38 ms (+16 %, every run) | v0.7.2 10.07, v0.7.3 11.43: the five camera presets 0.7.3 reads from the maker note (0.14 µs a file); kept |
+| `kernel.mask_shapes_20mp_mt` | 29.5 ms | 29.3 ms | 29.1-31.5 ms | −0.2, +4.5, +6.7 and −1.3 % in the four runs (flagged once), v0.7.0 29.3 ms between them: the machine (0.7.1's +7.6 % too) |
+| `kernel.demosaic_rcd_20mp` | 487.6 ms | 489.0 ms | 488.5 ms | +75.9 % in the first run only (858 ms), −0.3 % in the others: a disturbance |
+| `kernel.highlights_survey_20mp_mt` | — | — | 6.69 ms | new (0.7.1) |
+| `kernel.highlights_apply_20mp_mt` | — | — | 17.0 ms | new (0.7.1) |
+| `kernel.white_auto_20mp` | — | — | 3.86 ms | new (0.7.3), one thread |
+| `kernel.sharpen_20mp_mt` | — | — | 199.6 ms | new (0.7.5), 16 threads |
+| `kernel.agx_look_20mp` | — | — | 1 565 ms | new (0.7.4), one thread (`agx_srgb_20mp` 1 201 ms: the look +30 %) |
+
+Every other case within ±4 % of the baseline (`calibration.copy_64mib` −1.4 %). No regression
+is Phase 7's beyond the metadata read; the baseline was saved again.
+
+**Corpus** (`zig build corpus -Doptimize=safe`, 1 063 files): 0 failures; 1 030 loaded and
+developed, then developed again with an edit (auto white, sharpening amount 200 % radius 1.5
+threshold 0, a masked tungsten stage, +0.5 EV, a look), every value finite and in range;
+3 844 s (two 20 MP CPU develops per file in a `safe` build; 0.6.0's run had one). Load median
+159.2 ms in memory, 158.5 ms through the sandboxed helper; raw prepare median 51.1 ms;
+demosaic median 249.5 ms.
+
+**Fuzz 1M** (`zig build test -Doptimize=safe --fuzz=1M`): every target, no crash, no leak,
+72 min. **Windows** (`zig build test-windows -fwine`): 509 of 517 pass, 8 skipped (seven install
+tests that need Linux links and modes, one download), GPU tests on the real card through
+winevulkan. The laptop's round 5 is left for the author.
+
 #### Capture sharpening (0.7.5, 2026-11-28)
 
 `bayerz render "piramide vincent/_7230001.ORF" -o x.tif` (hyperfine, warm-up 1, 5 runs,

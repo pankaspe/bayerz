@@ -6,6 +6,47 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-28
+
+Phase 7 (essential modules) closed: highlights, default exposure, white balance, AgX look and
+capture sharpening, reviewed and measured with the long gates deferred since 0.7.0.
+
+### Fixed
+- A camera preset in the maker note that no picture can be balanced for (a broken note: red
+  4 096 times green, or near nothing) failed the whole develop; that preset's standard light
+  is used instead.
+- `tools/corpus.zig` had not compiled since 0.7.4 and no gate noticed: fixed, and
+  `zig build test` now builds the corpus tool and the benchmarks (without running them).
+
+### Checked
+- Independent review of 0.7.1-0.7.5 (a subagent): no memory-safety, crash or untrusted-input
+  defect; four smaller findings, all fixed with a test. The tiled CPU sharpening is now tested
+  with many tiles (420×300, 193×40, 40×193, 385×386; radius 0.3, 0.7, 1.5; masked) against
+  whole planes: the same bits. A part developed alone is checked to the bit beyond the
+  sharpening's real reach (2·10·r + 1 px), its border allowed to differ, as with feathered
+  masks.
+- The corpus now also develops every file a second time with an edit: auto white, sharpening
+  at its strongest, a masked tungsten stage, +0.5 EV and a look; every value must be finite
+  and in range.
+
+### Measured (the close's gates; `docs/benchmarks.md`)
+- Whole bench on a quiet machine, three runs and a saved one, v0.7.0 benched alongside from a
+  worktree. No regression but `raw.om1_metadata_10k` +16 % (9.8 → 11.4 ms, every run; v0.7.0
+  9.8 ms today, v0.7.2 10.1, v0.7.3 11.4): 0.7.3's five camera presets read from the
+  maker note, 0.14 µs a file, kept. `kernel.mask_shapes_20mp_mt`, flagged at 0.7.1, read
+  −0.2 to +6.7 % over four runs, v0.7.0 alongside the same: the machine. New cases: `highlights_survey` 6.7 ms, `highlights_apply`
+  17.0 ms, `white_auto` 3.9 ms, `sharpen` 199.6 ms (16 threads), `agx_look` 1 565 ms (one
+  thread). Baseline saved.
+- Corpus (1 063 files, `safe`): 0 failures, every ORF/ORI and DNG loaded, developed and
+  developed again with the edit; 3 844 s (two develops per file now).
+- Fuzz 1M: every target (9 test binaries), no crash, no leak; 72 min.
+- `test-windows -fwine`: 509 of 517 tests pass, 8 skipped (seven install tests
+  that need Linux links and modes, one download over the network); the GPU tests ran on the
+  real card through winevulkan.
+- The laptop (Intel UHD 620), round 5, is prepared for the author
+  (`test_gentoo_intel_i3/INSTRUCTIONS.md`): Phase 7's modules on CPU and GPU, and where the
+  GPU's start-up time goes.
+
 ## [0.7.5] - 2026-11-28
 
 Capture sharpening: the softness the lens and the sensor give every picture, undone.
