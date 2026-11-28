@@ -228,6 +228,19 @@ pub const xdg_toplevel = struct {
         suspended = 9,
         _,
     };
+
+    pub const ResizeEdge = enum(u32) {
+        top = 1,
+        bottom = 2,
+        left = 4,
+        top_left = 5,
+        bottom_left = 6,
+        right = 8,
+        top_right = 9,
+        bottom_right = 10,
+    };
+
+    pub const Capability = enum(u32) { window_menu = 1, maximize = 2, fullscreen = 3, minimize = 4, _ };
 };
 
 pub const zxdg_decoration_manager_v1 = struct {
@@ -257,6 +270,246 @@ pub const zxdg_toplevel_decoration_v1 = struct {
     pub const Mode = enum(u32) { client_side = 1, server_side = 2, _ };
 };
 
+pub const wl_seat = struct {
+    pub const name = "wl_seat";
+    pub const version = 9;
+    pub const Request = union(enum) {
+        get_pointer: struct { id: NewId(wl_pointer) },
+        get_keyboard: struct { id: NewId(wl_keyboard) },
+        get_touch: struct { id: NewId(wl_touch) },
+        /// Since 5.
+        release: struct {},
+    };
+    pub const Event = union(enum) {
+        /// `Capability` bits.
+        capabilities: struct { capabilities: u32 },
+        name: struct { name: wire.String },
+    };
+    pub const destructors = .{.release};
+
+    pub const Capability = struct {
+        pub const pointer: u32 = 1;
+        pub const keyboard: u32 = 2;
+        pub const touch: u32 = 4;
+    };
+};
+
+pub const wl_pointer = struct {
+    pub const name = "wl_pointer";
+    pub const version = 9;
+    pub const Request = union(enum) {
+        set_cursor: struct { serial: u32, surface: ?Id(wl_surface), hotspot_x: i32, hotspot_y: i32 },
+        /// Since 3.
+        release: struct {},
+    };
+    pub const Event = union(enum) {
+        enter: struct { serial: u32, surface: Id(wl_surface), x: wire.Fixed, y: wire.Fixed },
+        leave: struct { serial: u32, surface: Id(wl_surface) },
+        motion: struct { time: u32, x: wire.Fixed, y: wire.Fixed },
+        /// `button` is a Linux input code (`BTN_LEFT` = 0x110); state 1 is pressed.
+        button: struct { serial: u32, time: u32, button: u32, state: u32 },
+        axis: struct { time: u32, axis: u32, value: wire.Fixed },
+        /// Since 5: the end of a group of events that happened together.
+        frame: struct {},
+        axis_source: struct { source: u32 },
+        axis_stop: struct { time: u32, axis: u32 },
+        axis_discrete: struct { axis: u32, discrete: i32 },
+        /// Since 8: replaces `axis_discrete`; 120 is one notch.
+        axis_value120: struct { axis: u32, value120: i32 },
+        axis_relative_direction: struct { axis: u32, direction: u32 },
+    };
+    pub const destructors = .{.release};
+
+    pub const Axis = enum(u32) { vertical = 0, horizontal = 1, _ };
+    pub const AxisSource = enum(u32) { wheel = 0, finger = 1, continuous = 2, wheel_tilt = 3, _ };
+};
+
+pub const wl_keyboard = struct {
+    pub const name = "wl_keyboard";
+    pub const version = 9;
+    pub const Request = union(enum) {
+        /// Since 3.
+        release: struct {},
+    };
+    pub const Event = union(enum) {
+        /// `format` 1 is an XKB text keymap of `size` bytes in `fd` (mapped read-only).
+        keymap: struct { format: u32, fd: wire.Fd, size: u32 },
+        enter: struct { serial: u32, surface: Id(wl_surface), keys: wire.Array },
+        leave: struct { serial: u32, surface: Id(wl_surface) },
+        /// `key` is a Linux input code (the XKB keycode less 8); state 1 is pressed.
+        key: struct { serial: u32, time: u32, key: u32, state: u32 },
+        modifiers: struct { serial: u32, depressed: u32, latched: u32, locked: u32, group: u32 },
+        /// Since 4: keys per second (0: no repeat) and the delay before the first, in ms.
+        repeat_info: struct { rate: i32, delay: i32 },
+    };
+    pub const destructors = .{.release};
+
+    pub const KeymapFormat = enum(u32) { no_keymap = 0, xkb_v1 = 1, _ };
+};
+
+pub const wl_data_device_manager = struct {
+    pub const name = "wl_data_device_manager";
+    pub const version = 3;
+    pub const Request = union(enum) {
+        create_data_source: struct { id: NewId(wl_data_source) },
+        get_data_device: struct { id: NewId(wl_data_device), seat: Id(wl_seat) },
+    };
+    pub const Event = union(enum) {};
+    pub const destructors = .{};
+};
+
+pub const wl_data_source = struct {
+    pub const name = "wl_data_source";
+    pub const version = 3;
+    pub const Request = union(enum) {
+        offer: struct { mime_type: wire.String },
+        destroy: struct {},
+        set_actions: struct { dnd_actions: u32 },
+    };
+    pub const Event = union(enum) {
+        target: struct { mime_type: ?wire.String },
+        /// Write the data to `fd`, then close it.
+        send: struct { mime_type: wire.String, fd: wire.Fd },
+        /// Replaced by another selection: destroy it.
+        cancelled: struct {},
+        dnd_drop_performed: struct {},
+        dnd_finished: struct {},
+        action: struct { dnd_action: u32 },
+    };
+    pub const destructors = .{.destroy};
+};
+
+pub const wl_data_device = struct {
+    pub const name = "wl_data_device";
+    pub const version = 3;
+    pub const Request = union(enum) {
+        start_drag: struct { source: ?Id(wl_data_source), origin: Id(wl_surface), icon: ?Id(wl_surface), serial: u32 },
+        set_selection: struct { source: ?Id(wl_data_source), serial: u32 },
+        /// Since 2.
+        release: struct {},
+    };
+    pub const Event = union(enum) {
+        /// A new offer; its `offer` events follow, then `selection` or `enter` names it.
+        data_offer: struct { id: NewId(wl_data_offer) },
+        enter: struct { serial: u32, surface: Id(wl_surface), x: wire.Fixed, y: wire.Fixed, id: ?Id(wl_data_offer) },
+        leave: struct {},
+        motion: struct { time: u32, x: wire.Fixed, y: wire.Fixed },
+        drop: struct {},
+        /// The clipboard now holds this offer (null: nothing). The previous one is ours to destroy.
+        selection: struct { id: ?Id(wl_data_offer) },
+    };
+    pub const destructors = .{.release};
+};
+
+pub const wl_data_offer = struct {
+    pub const name = "wl_data_offer";
+    pub const version = 3;
+    pub const Request = union(enum) {
+        accept: struct { serial: u32, mime_type: ?wire.String },
+        /// The source writes the data to `fd` and closes it.
+        receive: struct { mime_type: wire.String, fd: wire.Fd },
+        destroy: struct {},
+        finish: struct {},
+        set_actions: struct { dnd_actions: u32, preferred_action: u32 },
+    };
+    pub const Event = union(enum) {
+        offer: struct { mime_type: wire.String },
+        source_actions: struct { source_actions: u32 },
+        action: struct { dnd_action: u32 },
+    };
+    pub const destructors = .{.destroy};
+};
+
+pub const wp_cursor_shape_manager_v1 = struct {
+    pub const name = "wp_cursor_shape_manager_v1";
+    pub const version = 1;
+    pub const Request = union(enum) {
+        destroy: struct {},
+        get_pointer: struct { id: NewId(wp_cursor_shape_device_v1), pointer: Id(wl_pointer) },
+        get_tablet_tool_v2: struct { id: NewId(wp_cursor_shape_device_v1), tablet_tool: Id(zwp_tablet_tool_v2) },
+    };
+    pub const Event = union(enum) {};
+    pub const destructors = .{.destroy};
+};
+
+pub const wp_cursor_shape_device_v1 = struct {
+    pub const name = "wp_cursor_shape_device_v1";
+    pub const version = 1;
+    pub const Request = union(enum) {
+        destroy: struct {},
+        /// `serial`: the pointer's latest `enter`.
+        set_shape: struct { serial: u32, shape: u32 },
+    };
+    pub const Event = union(enum) {};
+    pub const destructors = .{.destroy};
+
+    /// The shapes of version 1, by their CSS names.
+    pub const Shape = enum(u32) {
+        default = 1,
+        context_menu = 2,
+        help = 3,
+        pointer = 4,
+        progress = 5,
+        wait = 6,
+        cell = 7,
+        crosshair = 8,
+        text = 9,
+        vertical_text = 10,
+        alias = 11,
+        copy = 12,
+        move = 13,
+        no_drop = 14,
+        not_allowed = 15,
+        grab = 16,
+        grabbing = 17,
+        e_resize = 18,
+        n_resize = 19,
+        ne_resize = 20,
+        nw_resize = 21,
+        s_resize = 22,
+        se_resize = 23,
+        sw_resize = 24,
+        w_resize = 25,
+        ew_resize = 26,
+        ns_resize = 27,
+        nesw_resize = 28,
+        nwse_resize = 29,
+        col_resize = 30,
+        row_resize = 31,
+        all_scroll = 32,
+        zoom_in = 33,
+        zoom_out = 34,
+    };
+};
+
+pub const zwp_pointer_gestures_v1 = struct {
+    pub const name = "zwp_pointer_gestures_v1";
+    pub const version = 2;
+    pub const Request = union(enum) {
+        get_swipe_gesture: struct { id: NewId(zwp_pointer_gesture_swipe_v1), pointer: Id(wl_pointer) },
+        get_pinch_gesture: struct { id: NewId(zwp_pointer_gesture_pinch_v1), pointer: Id(wl_pointer) },
+        /// Since 2.
+        release: struct {},
+    };
+    pub const Event = union(enum) {};
+    pub const destructors = .{.release};
+};
+
+pub const zwp_pointer_gesture_pinch_v1 = struct {
+    pub const name = "zwp_pointer_gesture_pinch_v1";
+    pub const version = 2;
+    pub const Request = union(enum) {
+        destroy: struct {},
+    };
+    pub const Event = union(enum) {
+        begin: struct { serial: u32, time: u32, surface: Id(wl_surface), fingers: u32 },
+        /// `scale` is relative to the gesture's start.
+        update: struct { time: u32, dx: wire.Fixed, dy: wire.Fixed, scale: wire.Fixed, rotation: wire.Fixed },
+        end: struct { serial: u32, time: u32, cancelled: i32 },
+    };
+    pub const destructors = .{.destroy};
+};
+
 /// An interface a request names that Bayerz does not speak yet: it keeps the opcodes of the
 /// requests after it. Not in any protocol, so no object of it can be made.
 fn Unspoken(comptime n: []const u8) type {
@@ -269,9 +522,11 @@ fn Unspoken(comptime n: []const u8) type {
     };
 }
 
-pub const wl_seat = Unspoken("wl_seat");
+pub const wl_touch = Unspoken("wl_touch");
 pub const xdg_positioner = Unspoken("xdg_positioner");
 pub const xdg_popup = Unspoken("xdg_popup");
+pub const zwp_tablet_tool_v2 = Unspoken("zwp_tablet_tool_v2");
+pub const zwp_pointer_gesture_swipe_v1 = Unspoken("zwp_pointer_gesture_swipe_v1");
 
 /// The interfaces of a connection: `Kind` names them, `Event` holds any event of any of them.
 pub fn Protocol(comptime list: anytype) type {
@@ -304,6 +559,7 @@ pub fn Protocol(comptime list: anytype) type {
         }
 
         pub fn contains(comptime I: type) bool {
+            @setEvalBranchQuota(20 * list.len + 1000);
             inline for (list) |J| {
                 if (J == I) return true;
             }
@@ -311,6 +567,7 @@ pub fn Protocol(comptime list: anytype) type {
         }
 
         pub fn kindOf(comptime I: type) Kind {
+            @setEvalBranchQuota(20 * list.len + 1000);
             inline for (list, 0..) |J, i| {
                 if (J == I) return @fromBackingInt(@intCast(i));
             }
@@ -329,7 +586,9 @@ pub fn Protocol(comptime list: anytype) type {
 
 /// What Bayerz speaks.
 pub const core = Protocol(.{
-    wl_display,    wl_registry,                wl_callback,                 wl_shm,    wl_shm_pool, wl_buffer,
-    wl_compositor, wl_surface,                 wl_region,                   wl_output, xdg_wm_base, xdg_surface,
-    xdg_toplevel,  zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
+    wl_display,              wl_registry,                  wl_callback,                 wl_shm,        wl_shm_pool,                wl_buffer,
+    wl_compositor,           wl_surface,                   wl_region,                   wl_output,     xdg_wm_base,                xdg_surface,
+    xdg_toplevel,            zxdg_decoration_manager_v1,   zxdg_toplevel_decoration_v1, wl_seat,       wl_pointer,                 wl_keyboard,
+    wl_data_device_manager,  wl_data_source,               wl_data_device,              wl_data_offer, wp_cursor_shape_manager_v1, wp_cursor_shape_device_v1,
+    zwp_pointer_gestures_v1, zwp_pointer_gesture_pinch_v1,
 });

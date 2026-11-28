@@ -326,8 +326,10 @@ test "the compositor's objects come with their events" {
     try testing.expectEqual(@as(u32, 2), p.c.versionOf(kid));
     try testing.expectEqual(@as(u32, 9), (try p.pump()).?.event.test_child.ping.n);
     try testing.expectEqual(kid, (try p.pump()).?.event.test_factory.ref.child);
-    // Destroying the compositor's object frees its id at once: it may come again.
+    // Destroyed, the compositor's object drops the events still on their way; its id may
+    // come again.
     try p.c.request(kid, .destroy, .{});
+    try p.event(child, wire.server_id_start, .ping, .{ .n = 10 });
     try p.event(factory, f.id.raw(), .created, .{ .id = .{ .id = @fromBackingInt(@intCast(wire.server_id_start)) } });
     _ = (try p.pump()).?.event.test_factory.created;
     // Out of order is refused.

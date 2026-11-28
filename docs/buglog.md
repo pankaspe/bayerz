@@ -155,6 +155,13 @@ what to do if it shows again.
 
 ## Solved
 
+### An event to a compositor's object we destroyed ended the connection (found 0.8.4)
+- Found reading the code while adding the clipboard, never seen live: destroying an object the
+  compositor made (a `wl_data_offer`) freed its id at once, so an event already on its way to
+  it (an `offer` right behind a `data_offer` we refused) named an unknown object and broke the
+  connection. libwayland keeps such ids as tombstones. Now a zombie until the compositor
+  reuses the id; tests in `wayland_connection_test.zig` and `wayland_window_test.zig`.
+
 ### The OM-1's "shoulder from 4000" was not real (claimed 0.1.6, corrected 0.7.1)
 - 0.1.6 counted 150 files and found values from 4000 up ≈ 1.65× denser than just below: read
   as a non-linear shoulder, with Adobe's white at 4000 as support. Counted per level on 40

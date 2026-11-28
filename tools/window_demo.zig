@@ -1,6 +1,7 @@
-//! A Wayland window to look at by hand: a test pattern redrawn at every size, closed by the
-//! compositor's close. `--own-decorations` asks for our title bar, `--seconds N` closes it
-//! after N seconds.
+//! A Wayland window to try by hand: a test pattern redrawn at every size, closed by the
+//! compositor's close (or Escape). Every input event is logged; the cursor is a crosshair on
+//! the right half; Ctrl+C copies the text typed so far, Ctrl+V logs the clipboard.
+//! `--own-decorations` asks for our title bar, `--seconds N` closes it after N seconds.
 
 const std = @import("std");
 const platform = @import("bz_platform");
@@ -32,6 +33,10 @@ pub fn main(init: std.process.Init) !u8 {
     defer w.deinit();
     const p = w.platform();
     std.log.info("decorations: {t}", .{w.decorations});
+    var typed: std.ArrayList(u8) = .empty;
+    defer typed.deinit(gpa);
+    var cross = false;
+    var mbuf: [64]u8 = undefined;
 
     const start = p.now();
     var pixels: std.ArrayList(u32) = .empty;
@@ -66,11 +71,59 @@ pub fn main(init: std.process.Init) !u8 {
                 std.log.info("{d} frames", .{frames});
                 return 0;
             },
-            else => {},
+            .pointer_enter, .pointer_motion => |m| {
+                const right = m.pos.x >= @as(f32, @floatFromInt(p.windowGeometry().physical.w)) / 2;
+                if (right != cross) {
+                    cross = right;
+                    p.setCursor(if (right) .crosshair else .default);
+                }
+                if (e.kind == .pointer_enter) std.log.info("pointer in at {d:.1},{d:.1}", .{ m.pos.x, m.pos.y });
+            },
+            .pointer_leave => std.log.info("pointer out", .{}),
+            .pointer_button => |b| std.log.info("{t} {s} at {d:.1},{d:.1}{s}", .{ b.button, if (b.pressed) "down" else "up", b.pos.x, b.pos.y, modText(&mbuf, b.mods) }),
+            .scroll => |sc| std.log.info("scroll {t} {d:.2},{d:.2} steps {d:.2},{d:.2}{s}", .{ sc.source, sc.delta.x, sc.delta.y, sc.steps.x, sc.steps.y, if (sc.stop) " stop" else "" }),
+            .zoom => |z| std.log.info("zoom ×{d:.3}", .{z.factor}),
+            .key => |k| {
+                std.log.info("key {t} {t} (code {d}){s}", .{ k.key, k.action, k.scancode, modText(&mbuf, k.mods) });
+                if (k.action == .release) continue;
+                if (k.key == .escape) return 0;
+                if (k.mods.ctrl and k.key == .c) {
+                    if (p.setClipboard(typed.items)) |_| std.log.info("copied \"{s}\"", .{typed.items}) else |err| std.log.info("copy: {t}", .{err});
+                } else if (k.mods.ctrl and k.key == .v) {
+                    if (p.readClipboard(gpa)) |got| {
+                        if (got) |t| {
+                            defer gpa.free(t);
+                            std.log.info("clipboard: \"{s}\"", .{t[0..@min(t.len, 200)]});
+                        } else std.log.info("clipboard empty", .{});
+                    } else |err| std.log.info("paste: {t}", .{err});
+                } else if (k.key == .backspace and typed.items.len > 0) {
+                    // Back to the start of the last character.
+                    var n = typed.items.len - 1;
+                    while (n > 0 and typed.items[n] & 0xc0 == 0x80) n -= 1;
+                    typed.shrinkRetainingCapacity(n);
+                }
+            },
+            .text => |t| {
+                try typed.appendSlice(gpa, t.slice());
+                std.log.info("text \"{s}\" → \"{s}\"", .{ t.slice(), typed.items });
+            },
+            .focus => |f| std.log.info("focus {}{s}{s}", .{ f, if (w.keyboard.keymap_error != null) ", keymap unread: " else "", if (w.keyboard.keymap_error) |err| @errorName(err) else "" }),
+            .scale => {},
         };
     }
     std.log.info("{d} frames", .{frames});
     return 0;
+}
+
+fn modText(buf: *[64]u8, m: platform.Modifiers) []const u8 {
+    const names = [_][]const u8{ " +shift", " +ctrl", " +alt", " +super", " +caps", " +num" };
+    const bits: u8 = @bitCast(m);
+    var n: usize = 0;
+    for (names, 0..) |name, i| if (bits & (@as(u8, 1) << @intCast(i)) != 0) {
+        @memcpy(buf[n..][0..name.len], name);
+        n += name.len;
+    };
+    return buf[0..n];
 }
 
 /// A grey ramp left to right, a 32-pixel checker, a white edge one pixel in: a wrong size,

@@ -25,6 +25,10 @@ pub const Platform = @import("Platform.zig");
 pub const Frame = Platform.Frame;
 pub const Cursor = Platform.Cursor;
 
+/// XKB keymaps and keysyms: what keys type on Linux.
+pub const xkb = @import("xkb.zig");
+pub const keysym = @import("keysym.zig");
+
 pub const Headless = @import("Headless.zig");
 pub const conformance = @import("conformance.zig");
 
@@ -36,6 +40,7 @@ test {
     _ = @import("tests/geometry_test.zig");
     _ = @import("tests/text_test.zig");
     _ = @import("tests/headless_test.zig");
+    _ = @import("tests/xkb_test.zig");
     if (builtin.os.tag == .linux) {
         _ = @import("tests/wayland_wire_test.zig");
         _ = @import("tests/wayland_connection_test.zig");

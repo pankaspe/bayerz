@@ -41,6 +41,12 @@ const Behaviour = struct {
     bounds: ?[2]i32 = null,
     /// Never sends the first configure.
     silent: bool = false,
+    /// The seat's capabilities; null: no seat at all.
+    seat: ?u32 = 3,
+    /// The data device manager, cursor shapes and pointer gestures.
+    extras: bool = true,
+    /// What another program has on the clipboard, written when the window asks.
+    paste: []const u8 = "",
 };
 
 /// A compositor in a test: it decodes the client's requests, keeps what they made, and
@@ -66,9 +72,33 @@ const Fake = struct {
     title: std.ArrayList(u8) = .empty,
     app_id: std.ArrayList(u8) = .empty,
     min_size: [2]i32 = .{ 0, 0 },
+    window_geometry: [4]i32 = .{ 0, 0, 0, 0 },
     mode_asked: ?u32 = null,
     pongs: std.ArrayList(u32) = .empty,
-    ids: struct { registry: u32 = 0, xdg_surface: u32 = 0, toplevel: u32 = 0, decoration: u32 = 0, wm_base: u32 = 0 } = .{},
+    ids: struct {
+        registry: u32 = 0,
+        xdg_surface: u32 = 0,
+        toplevel: u32 = 0,
+        decoration: u32 = 0,
+        wm_base: u32 = 0,
+        surface: u32 = 0,
+        seat: u32 = 0,
+        pointer: u32 = 0,
+        keyboard: u32 = 0,
+        shape_device: u32 = 0,
+        pinch: u32 = 0,
+        data_device: u32 = 0,
+        source: u32 = 0,
+    } = .{},
+    shape: ?u32 = null,
+    shape_serial: u32 = 0,
+    hidden: usize = 0,
+    move_serial: ?u32 = null,
+    resize_edges: ?u32 = null,
+    menu_at: ?[2]i32 = null,
+    selection: ?struct { source: ?u32, serial: u32 } = null,
+    mimes: usize = 0,
+    answered: bool = false,
 
     const Logged = struct { kind: P.Kind, opcode: u16 };
     const Buf = struct { bytes: []const u8, width: u32, height: u32, stride: u32 };
@@ -173,7 +203,8 @@ const Fake = struct {
                     }
                     if (comptime P.isDestructor(P.Interface(k), tag)) {
                         _ = f.kinds.remove(object);
-                        try f.event(protocol.wl_display, 1, .delete_id, .{ .id = object });
+                        // Only the client's ids are given back.
+                        if (object < wire.server_id_start) try f.event(protocol.wl_display, 1, .delete_id, .{ .id = object });
                     }
                 },
             },
@@ -190,7 +221,12 @@ const Fake = struct {
                     try f.event(protocol.wl_registry, reg, .global, .{ .name = 2, .interface = "wl_shm", .version = 2 });
                     if (f.b.xdg_shell) try f.event(protocol.wl_registry, reg, .global, .{ .name = 3, .interface = "xdg_wm_base", .version = 6 });
                     if (f.b.decoration != null) try f.event(protocol.wl_registry, reg, .global, .{ .name = 4, .interface = "zxdg_decoration_manager_v1", .version = 1 });
-                    try f.event(protocol.wl_registry, reg, .global, .{ .name = 5, .interface = "wl_seat", .version = 9 });
+                    if (f.b.seat != null) try f.event(protocol.wl_registry, reg, .global, .{ .name = 5, .interface = "wl_seat", .version = 9 });
+                    if (f.b.extras) {
+                        try f.event(protocol.wl_registry, reg, .global, .{ .name = 6, .interface = "wl_data_device_manager", .version = 3 });
+                        try f.event(protocol.wl_registry, reg, .global, .{ .name = 7, .interface = "wp_cursor_shape_manager_v1", .version = 2 });
+                        try f.event(protocol.wl_registry, reg, .global, .{ .name = 8, .interface = "zwp_pointer_gestures_v1", .version = 3 });
+                    }
                 },
                 .sync => |a| {
                     try f.event(protocol.wl_callback, a.callback.id.raw(), .done, .{ .callback_data = 0 });
@@ -204,6 +240,11 @@ const Fake = struct {
                     try f.event(protocol.wl_shm, id.id, .format, .{ .format = 1 });
                 }
                 if (std.mem.eql(u8, id.interface, "xdg_wm_base")) f.ids.wm_base = id.id;
+                if (std.mem.eql(u8, id.interface, "wl_seat")) {
+                    f.ids.seat = id.id;
+                    try f.event(protocol.wl_seat, id.id, .capabilities, .{ .capabilities = f.b.seat.? });
+                    try f.event(protocol.wl_seat, id.id, .name, .{ .name = "seat0" });
+                }
             },
             .wl_shm => |r| switch (r) {
                 .create_pool => |a| {
@@ -246,9 +287,63 @@ const Fake = struct {
             .xdg_surface => |r| switch (r) {
                 .get_toplevel => |a| f.ids.toplevel = a.id.id.raw(),
                 .ack_configure => |a| f.acked = a.serial,
+                .set_window_geometry => |a| f.window_geometry = .{ a.x, a.y, a.width, a.height },
+                else => {},
+            },
+            .wl_compositor => |r| switch (r) {
+                .create_surface => |a| f.ids.surface = a.id.id.raw(),
+                else => {},
+            },
+            .wl_seat => |r| switch (r) {
+                .get_pointer => |a| f.ids.pointer = a.id.id.raw(),
+                .get_keyboard => |a| f.ids.keyboard = a.id.id.raw(),
+                else => {},
+            },
+            .wl_pointer => |r| switch (r) {
+                .set_cursor => |a| if (a.surface == null) {
+                    f.hidden += 1;
+                },
+                else => {},
+            },
+            .wp_cursor_shape_manager_v1 => |r| switch (r) {
+                .get_pointer => |a| f.ids.shape_device = a.id.id.raw(),
+                else => {},
+            },
+            .wp_cursor_shape_device_v1 => |r| switch (r) {
+                .set_shape => |a| {
+                    f.shape = a.shape;
+                    f.shape_serial = a.serial;
+                },
+                else => {},
+            },
+            .zwp_pointer_gestures_v1 => |r| switch (r) {
+                .get_pinch_gesture => |a| f.ids.pinch = a.id.id.raw(),
+                else => {},
+            },
+            .wl_data_device_manager => |r| switch (r) {
+                .get_data_device => |a| f.ids.data_device = a.id.id.raw(),
+                .create_data_source => |a| f.ids.source = a.id.id.raw(),
+            },
+            .wl_data_source => |r| switch (r) {
+                .offer => f.mimes += 1,
+                else => {},
+            },
+            .wl_data_device => |r| switch (r) {
+                .set_selection => |a| f.selection = .{ .source = if (a.source) |x| x.raw() else null, .serial = a.serial },
+                else => {},
+            },
+            .wl_data_offer => |r| switch (r) {
+                .receive => |a| {
+                    _ = linux.write(a.fd.raw, f.b.paste.ptr, f.b.paste.len);
+                    _ = linux.close(a.fd.raw);
+                    f.answered = true;
+                },
                 else => {},
             },
             .xdg_toplevel => |r| switch (r) {
+                .move => |a| f.move_serial = a.serial,
+                .resize => |a| f.resize_edges = a.edges,
+                .show_window_menu => |a| f.menu_at = .{ a.x, a.y },
                 .set_title => |a| {
                     f.title.clearRetainingCapacity();
                     try f.title.appendSlice(f.gpa, a.title);
@@ -290,6 +385,35 @@ const Fake = struct {
         var fds: [wire.fdCount(Args)]linux.fd_t = undefined;
         try wire.encode(Args, buf[0..size], object, @backingInt(tag), args, &fds);
         try f.raw(buf[0..size]);
+    }
+
+    /// An event that carries a descriptor (sent as a copy; `fd` stays the caller's).
+    fn eventFd(f: *Fake, comptime I: type, object: u32, comptime tag: std.meta.Tag(I.Event), args: @FieldType(I.Event, @tagName(tag))) !void {
+        const Args = @TypeOf(args);
+        var buf: [wire.max_message]u8 = undefined;
+        const size = try wire.encodedSize(Args, args);
+        var fds: [wire.fdCount(Args)]linux.fd_t = undefined;
+        try wire.encode(Args, buf[0..size], object, @backingInt(tag), args, &fds);
+        var control: [64]u8 align(@alignOf(linux.cmsghdr)) = @splat(0);
+        const h: *linux.cmsghdr = @ptrCast(&control);
+        const header = std.mem.alignForward(usize, @sizeOf(linux.cmsghdr), @sizeOf(usize));
+        h.* = .{ .len = header + fds.len * @sizeOf(linux.fd_t), .level = linux.SOL.SOCKET, .type = linux.SCM.RIGHTS };
+        @memcpy(@as([*]linux.fd_t, @ptrCast(@alignCast(control[header..].ptr)))[0..fds.len], &fds);
+        const iov = [1]std.posix.iovec_const{.{ .base = &buf, .len = size }};
+        const msg: linux.msghdr_const = .{ .name = null, .namelen = 0, .iov = &iov, .iovlen = 1, .control = &control, .controllen = std.mem.alignForward(usize, h.len, @sizeOf(usize)), .flags = 0 };
+        if (linux.errno(linux.sendmsg(f.peer, &msg, linux.MSG.NOSIGNAL)) != .SUCCESS) return error.SendFailed;
+    }
+
+    /// Answers the window until it has asked for the clipboard's text (from another thread).
+    fn serveReceive(f: *Fake) void {
+        while (!f.answered) {
+            var pfd = [1]linux.pollfd{.{ .fd = f.peer, .events = linux.POLL.IN, .revents = 0 }};
+            var ts: linux.timespec = .{ .sec = 5, .nsec = 0 };
+            if (linux.ppoll(&pfd, 1, &ts, null) == 0) return;
+            const more = f.receive(0) catch return;
+            if (!more) return;
+            f.process() catch return;
+        }
     }
 
     fn raw(f: *Fake, bytes: []const u8) !void {
@@ -433,14 +557,21 @@ test "without the compositor's decorations the window draws its own title bar" {
     defer testing.allocator.free(px);
     try s.p().present(frameOf(px, g.physical.w, g.physical.h));
     try s.f.drain();
-    try testing.expectEqual([2]u32{ 800, 600 }, s.f.shownSize());
+    // A transparent margin around, to resize from; the window's geometry leaves it out.
+    const m = Window.resize_margin;
+    try testing.expectEqual([2]u32{ 800 + 2 * m, 600 + 2 * m }, s.f.shownSize());
+    try testing.expectEqual([4]i32{ m, m, 800, 600 }, s.f.window_geometry);
+    try testing.expectEqual(0, s.f.shownPixel(0, 0));
+    try testing.expectEqual(0, s.f.shownPixel(m - 1, 300));
+    try testing.expectEqual(0, s.f.shownPixel(800 + m, 300));
+    try testing.expectEqual(0, s.f.shownPixel(400, 600 + m));
     // The bar's grey above, its edge, then the frame as given.
-    try testing.expectEqual(0xff2d2d2d, s.f.shownPixel(10, 5));
-    try testing.expectEqual(0xff1a1a1a, s.f.shownPixel(10, Window.title_bar - 1));
-    try testing.expectEqual(0xff336699, s.f.shownPixel(10, Window.title_bar));
-    try testing.expectEqual(0xff336699, s.f.shownPixel(799, 599));
+    try testing.expectEqual(0xff2d2d2d, s.f.shownPixel(m + 10, m + 5));
+    try testing.expectEqual(0xff1a1a1a, s.f.shownPixel(m + 10, m + Window.title_bar - 1));
+    try testing.expectEqual(0xff336699, s.f.shownPixel(m + 10, m + Window.title_bar));
+    try testing.expectEqual(0xff336699, s.f.shownPixel(m + 799, m + 599));
     // The close glyph's centre, at the right, in the active grey.
-    try testing.expectEqual(0xffc8c8c8, s.f.shownPixel(800 - Window.title_bar / 2, Window.title_bar / 2));
+    try testing.expectEqual(0xffc8c8c8, s.f.shownPixel(m + 800 - Window.title_bar / 2, m + Window.title_bar / 2));
 }
 
 test "the compositor may ask for client-side decorations" {
@@ -611,12 +742,18 @@ test "titles are sent whole, or cut at a character" {
     try testing.expectEqual(Window.max_title, s.f.title.items.len);
 }
 
-test "no clipboard yet, said so" {
-    var s = try open(.{});
+test "no clipboard without a data device, nor before an input event" {
+    var s = try open(.{ .extras = false });
     defer s.deinit();
     try testing.expectError(error.NoClipboard, s.p().setClipboard("text"));
     try testing.expectError(error.InvalidText, s.p().setClipboard("\xc0"));
     try testing.expectError(error.NoClipboard, s.p().readClipboard(testing.allocator));
+
+    var t = try open(.{});
+    defer t.deinit();
+    try testing.expectError(error.NoClipboard, t.p().setClipboard("text"));
+    // Nothing copied anywhere: empty.
+    try testing.expectEqual(null, try t.p().readClipboard(testing.allocator));
 }
 
 test "a compositor without what a window needs is named" {
@@ -669,6 +806,507 @@ test "a closed window leaves nothing behind" {
     try testing.expectEqual(before, openDescriptors());
 }
 
+// --- Input: the seat's pointer, keyboard and clipboard.
+
+const Fixed = wire.Fixed;
+
+fn fx(v: f64) Fixed {
+    return Fixed.fromFloat(v);
+}
+
+fn surfaceId(s: *const Setup) wire.Id(protocol.wl_surface) {
+    return @fromBackingInt(s.f.ids.surface);
+}
+
+fn enter(s: *Setup, x: f64, y: f64) !void {
+    s.f.serial += 1;
+    try s.f.event(protocol.wl_pointer, s.f.ids.pointer, .enter, .{ .serial = s.f.serial, .surface = surfaceId(s), .x = fx(x), .y = fx(y) });
+    try s.f.event(protocol.wl_pointer, s.f.ids.pointer, .frame, .{});
+}
+
+fn motion(s: *Setup, x: f64, y: f64) !void {
+    try s.f.event(protocol.wl_pointer, s.f.ids.pointer, .motion, .{ .time = 0, .x = fx(x), .y = fx(y) });
+    try s.f.event(protocol.wl_pointer, s.f.ids.pointer, .frame, .{});
+}
+
+fn button(s: *Setup, code: u32, pressed: bool) !void {
+    s.f.serial += 1;
+    try s.f.event(protocol.wl_pointer, s.f.ids.pointer, .button, .{ .serial = s.f.serial, .time = 0, .button = code, .state = @intFromBool(pressed) });
+    try s.f.event(protocol.wl_pointer, s.f.ids.pointer, .frame, .{});
+}
+
+const btn_left = 0x110;
+const btn_right = 0x111;
+
+test "the seat's pointer, keyboard and their companions are made" {
+    var s = try open(.{});
+    defer s.deinit();
+    try s.f.drain();
+    try testing.expect(s.f.ids.pointer != 0 and s.f.ids.keyboard != 0);
+    try testing.expect(s.f.ids.shape_device != 0 and s.f.ids.pinch != 0 and s.f.ids.data_device != 0);
+
+    // The keyboard goes away, then the pointer: released, the UI told it left.
+    var buf: [8]event.Event = undefined;
+    try enter(&s, 10, 10);
+    _ = try poll(&s, &buf);
+    try s.f.event(protocol.wl_seat, s.f.ids.seat, .capabilities, .{ .capabilities = 0 });
+    const events = try poll(&s, &buf);
+    try testing.expectEqual(.pointer_leave, std.meta.activeTag(events[0].kind));
+    try testing.expectEqual(1, s.f.count(protocol.wl_pointer, .release));
+    try testing.expectEqual(1, s.f.count(protocol.wl_keyboard, .release));
+    try testing.expectEqual(1, s.f.count(protocol.wp_cursor_shape_device_v1, .destroy));
+    // And comes back.
+    try s.f.event(protocol.wl_seat, s.f.ids.seat, .capabilities, .{ .capabilities = 1 });
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(2, s.f.count(protocol.wl_seat, .get_pointer));
+
+    // A window without a seat still opens.
+    var t = try open(.{ .seat = null, .extras = false });
+    defer t.deinit();
+}
+
+test "the pointer over the content: enter, motion, buttons, leave, and the UI's cursor" {
+    var s = try open(.{});
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [8]event.Event = undefined;
+    try enter(&s, 10.5, 20);
+    var events = try poll(&s, &buf);
+    try testing.expectEqual(1, events.len);
+    try testing.expectEqual(10.5, events[0].kind.pointer_enter.pos.x);
+    try testing.expectEqual(20, events[0].kind.pointer_enter.pos.y);
+    // The cursor is set against the enter's serial.
+    try testing.expectEqual(@backingInt(protocol.wp_cursor_shape_device_v1.Shape.default), s.f.shape.?);
+    try testing.expectEqual(s.f.serial, s.f.shape_serial);
+
+    try motion(&s, 30, 40);
+    try button(&s, btn_left, true);
+    try button(&s, btn_right, false);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(3, events.len);
+    try testing.expectEqual(30, events[0].kind.pointer_motion.pos.x);
+    const b = events[1].kind.pointer_button;
+    try testing.expect(b.pressed and b.button == .left and b.pos.y == 40);
+    try testing.expect(!events[2].kind.pointer_button.pressed);
+
+    s.p().setCursor(.crosshair);
+    try s.f.drain();
+    try testing.expectEqual(@backingInt(protocol.wp_cursor_shape_device_v1.Shape.crosshair), s.f.shape.?);
+    s.p().setCursor(.hidden);
+    try s.f.drain();
+    try testing.expectEqual(1, s.f.hidden);
+
+    try s.f.event(protocol.wl_pointer, s.f.ids.pointer, .leave, .{ .serial = 1, .surface = surfaceId(&s) });
+    events = try poll(&s, &buf);
+    try testing.expectEqual(.pointer_leave, std.meta.activeTag(events[0].kind));
+    // Away from the window, a new cursor waits for it.
+    s.p().setCursor(.text);
+    try s.f.drain();
+    try testing.expectEqual(1, s.f.hidden);
+    try enter(&s, 1, 1);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(@backingInt(protocol.wp_cursor_shape_device_v1.Shape.text), s.f.shape.?);
+}
+
+test "our title bar moves, maximises, minimises and closes; the margin resizes" {
+    var s = try open(.{ .decoration = null });
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [8]event.Event = undefined;
+    const m: f64 = Window.resize_margin;
+    const bar: f64 = Window.title_bar;
+    const Edge = protocol.xdg_toplevel.ResizeEdge;
+    const Shape = protocol.wp_cursor_shape_device_v1.Shape;
+
+    // On the bar the UI hears nothing; a press moves the window, with the press's serial.
+    try enter(&s, m + 100, m + 10);
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
+    try testing.expectEqual(@backingInt(Shape.default), s.f.shape.?);
+    try button(&s, btn_left, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(s.f.serial, s.f.move_serial.?);
+    try button(&s, btn_left, false);
+    // A second press soon after, near the first: maximise.
+    try button(&s, btn_left, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(1, s.f.count(protocol.xdg_toplevel, .set_maximized));
+    try testing.expectEqual(1, s.f.count(protocol.xdg_toplevel, .move));
+    try button(&s, btn_left, false);
+
+    // Right click: the compositor's window menu, where the window starts.
+    try button(&s, btn_right, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual([2]i32{ 100, 10 }, s.f.menu_at.?);
+    try button(&s, btn_right, false);
+
+    // The buttons act on release over them: minimise, maximise, close.
+    const right = m + 800;
+    try motion(&s, right - 2.5 * bar, m + 16);
+    try button(&s, btn_left, true);
+    try button(&s, btn_left, false);
+    try motion(&s, right - 1.5 * bar, m + 16);
+    try button(&s, btn_left, true);
+    try button(&s, btn_left, false);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(1, s.f.count(protocol.xdg_toplevel, .set_minimized));
+    try testing.expectEqual(2, s.f.count(protocol.xdg_toplevel, .set_maximized));
+    // Pressed on close, released elsewhere: nothing.
+    try motion(&s, right - 0.5 * bar, m + 16);
+    try button(&s, btn_left, true);
+    try motion(&s, right - 1.5 * bar, m + 16);
+    try button(&s, btn_left, false);
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
+    try motion(&s, right - 0.5 * bar, m + 16);
+    try button(&s, btn_left, true);
+    try button(&s, btn_left, false);
+    var events = try poll(&s, &buf);
+    try testing.expectEqual(.close, std.meta.activeTag(events[0].kind));
+
+    // The margin: its sides and corners, each with its cursor.
+    try motion(&s, 2, 300);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(@backingInt(Shape.ew_resize), s.f.shape.?);
+    try button(&s, btn_left, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(@backingInt(Edge.left), s.f.resize_edges.?);
+    try button(&s, btn_left, false);
+    try motion(&s, 2, 2);
+    try button(&s, btn_left, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(@backingInt(Shape.nwse_resize), s.f.shape.?);
+    try testing.expectEqual(@backingInt(Edge.top_left), s.f.resize_edges.?);
+    try button(&s, btn_left, false);
+    try motion(&s, 400, m + bar + 568 + 3);
+    try button(&s, btn_left, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(@backingInt(Edge.bottom), s.f.resize_edges.?);
+    try button(&s, btn_left, false);
+
+    // The content starts below the bar.
+    try motion(&s, m + 5, m + bar + 7);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(5, events[0].kind.pointer_enter.pos.x);
+    try testing.expectEqual(7, events[0].kind.pointer_enter.pos.y);
+
+    // Maximised there is no margin: the bar starts at the top.
+    try s.f.configure(1920, 1080, &.{ .maximized, .activated });
+    _ = try poll(&s, &buf);
+    try motion(&s, 2, 2);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(.pointer_leave, std.meta.activeTag(events[0].kind));
+    try button(&s, btn_left, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(2, s.f.count(protocol.xdg_toplevel, .move));
+    try button(&s, btn_left, false);
+    // Double click while maximised restores.
+    try button(&s, btn_left, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(1, s.f.count(protocol.xdg_toplevel, .unset_maximized));
+}
+
+test "a press on the content keeps the pointer until its release" {
+    var s = try open(.{ .decoration = null });
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [8]event.Event = undefined;
+    const m: f64 = Window.resize_margin;
+    try enter(&s, m + 50, m + Window.title_bar + 50);
+    try button(&s, btn_left, true);
+    _ = try poll(&s, &buf);
+    // Dragged up over the bar: still the UI's, above its top.
+    try motion(&s, m + 50, m + 5);
+    var events = try poll(&s, &buf);
+    try testing.expectEqual(5 - Window.title_bar, events[0].kind.pointer_motion.pos.y);
+    try button(&s, btn_left, false);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(2, events.len);
+    try testing.expect(!events[0].kind.pointer_button.pressed);
+    try testing.expectEqual(.pointer_leave, std.meta.activeTag(events[1].kind));
+    try testing.expectEqual(0, s.f.count(protocol.xdg_toplevel, .move));
+}
+
+test "scrolls: wheel notches, fingers and their stop; a pinch zooms" {
+    var s = try open(.{});
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [8]event.Event = undefined;
+    try enter(&s, 100, 100);
+    _ = try poll(&s, &buf);
+    const ptr = s.f.ids.pointer;
+    const Axis = protocol.wl_pointer.Axis;
+    try s.f.event(protocol.wl_pointer, ptr, .axis_source, .{ .source = 0 });
+    try s.f.event(protocol.wl_pointer, ptr, .axis_value120, .{ .axis = @backingInt(Axis.vertical), .value120 = 60 });
+    try s.f.event(protocol.wl_pointer, ptr, .axis, .{ .time = 0, .axis = @backingInt(Axis.vertical), .value = fx(7.5) });
+    try s.f.event(protocol.wl_pointer, ptr, .frame, .{});
+    try s.f.event(protocol.wl_pointer, ptr, .axis_source, .{ .source = 1 });
+    try s.f.event(protocol.wl_pointer, ptr, .axis, .{ .time = 0, .axis = @backingInt(Axis.horizontal), .value = fx(-3.25) });
+    try s.f.event(protocol.wl_pointer, ptr, .frame, .{});
+    try s.f.event(protocol.wl_pointer, ptr, .axis_source, .{ .source = 1 });
+    try s.f.event(protocol.wl_pointer, ptr, .axis_stop, .{ .time = 0, .axis = @backingInt(Axis.horizontal) });
+    try s.f.event(protocol.wl_pointer, ptr, .frame, .{});
+    var events = try poll(&s, &buf);
+    try testing.expectEqual(3, events.len);
+    const wheel = events[0].kind.scroll;
+    try testing.expectEqual(.wheel, wheel.source);
+    try testing.expectEqual(7.5, wheel.delta.y);
+    try testing.expectEqual(0.5, wheel.steps.y);
+    const finger = events[1].kind.scroll;
+    try testing.expectEqual(.finger, finger.source);
+    try testing.expectEqual(-3.25, finger.delta.x);
+    try testing.expectEqual(0, finger.steps.x);
+    try testing.expect(events[2].kind.scroll.stop);
+
+    const pinch = s.f.ids.pinch;
+    try s.f.event(protocol.zwp_pointer_gesture_pinch_v1, pinch, .begin, .{ .serial = 1, .time = 0, .surface = surfaceId(&s), .fingers = 2 });
+    try s.f.event(protocol.zwp_pointer_gesture_pinch_v1, pinch, .update, .{ .time = 0, .dx = fx(0), .dy = fx(0), .scale = fx(1.5), .rotation = fx(0) });
+    try s.f.event(protocol.zwp_pointer_gesture_pinch_v1, pinch, .update, .{ .time = 0, .dx = fx(0), .dy = fx(0), .scale = fx(3), .rotation = fx(0) });
+    // A scale of zero is no zoom.
+    try s.f.event(protocol.zwp_pointer_gesture_pinch_v1, pinch, .update, .{ .time = 0, .dx = fx(0), .dy = fx(0), .scale = fx(0), .rotation = fx(0) });
+    try s.f.event(protocol.zwp_pointer_gesture_pinch_v1, pinch, .end, .{ .serial = 2, .time = 0, .cancelled = 0 });
+    events = try poll(&s, &buf);
+    try testing.expectEqual(2, events.len);
+    try testing.expectEqual(1.5, events[0].kind.zoom.factor);
+    try testing.expectEqual(2, events[1].kind.zoom.factor);
+}
+
+const test_keymap =
+    \\xkb_keymap {
+    \\xkb_keycodes { <AD01> = 24; <AC10> = 47; <LFSH> = 50; <LCTL> = 37; <RTRN> = 36; };
+    \\xkb_types {
+    \\    type "ALPHABETIC" { modifiers= Shift+Lock; map[Shift]= Level2; map[Lock]= Level2; };
+    \\    type "TWO_LEVEL" { modifiers= Shift; map[Shift]= Level2; };
+    \\};
+    \\xkb_compatibility { };
+    \\xkb_symbols {
+    \\    key <AD01> { [ q, Q ] };
+    \\    key <AC10> { [ ograve, ccedilla ] };
+    \\    key <LFSH> { [ Shift_L ] };
+    \\    key <LCTL> { [ Control_L ] };
+    \\    key <RTRN> { [ Return ] };
+    \\    modifier_map Shift { <LFSH> };
+    \\    modifier_map Control { <LCTL> };
+    \\};
+    \\};
+;
+
+fn sendKeymap(s: *Setup, format: u32, bytes: []const u8) !void {
+    const rc = linux.memfd_create("keymap", linux.MFD.CLOEXEC);
+    if (linux.errno(rc) != .SUCCESS) return error.SystemResources;
+    const fd: linux.fd_t = @intCast(rc);
+    defer _ = linux.close(fd);
+    // With its NUL, as compositors send it.
+    _ = linux.write(fd, bytes.ptr, bytes.len);
+    _ = linux.write(fd, "\x00", 1);
+    try s.f.eventFd(protocol.wl_keyboard, s.f.ids.keyboard, .keymap, .{ .format = format, .fd = .{ .raw = fd }, .size = @intCast(bytes.len + 1) });
+}
+
+fn key(s: *Setup, code: u32, pressed: bool) !void {
+    s.f.serial += 1;
+    try s.f.event(protocol.wl_keyboard, s.f.ids.keyboard, .key, .{ .serial = s.f.serial, .time = 0, .key = code, .state = @intFromBool(pressed) });
+}
+
+fn mods(s: *Setup, depressed: u32) !void {
+    try s.f.event(protocol.wl_keyboard, s.f.ids.keyboard, .modifiers, .{ .serial = 0, .depressed = depressed, .latched = 0, .locked = 0, .group = 0 });
+}
+
+fn focus(s: *Setup) !void {
+    s.f.serial += 1;
+    try s.f.event(protocol.wl_keyboard, s.f.ids.keyboard, .enter, .{ .serial = s.f.serial, .surface = surfaceId(s), .keys = &.{} });
+}
+
+test "keys are named and type text through the compositor's keymap" {
+    var s = try open(.{});
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [16]event.Event = undefined;
+    try sendKeymap(&s, 1, test_keymap);
+    try focus(&s);
+    var events = try poll(&s, &buf);
+    try testing.expectEqual(1, events.len);
+    try testing.expect(events[0].kind.focus);
+
+    try key(&s, 16, true);
+    try key(&s, 16, false);
+    try mods(&s, 1);
+    try key(&s, 39, true);
+    try mods(&s, 4);
+    try key(&s, 16, true);
+    try mods(&s, 0);
+    try key(&s, 28, true);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(7, events.len);
+    try testing.expectEqual(.q, events[0].kind.key.key);
+    try testing.expectEqual(.press, events[0].kind.key.action);
+    try testing.expectEqual(16, events[0].kind.key.scancode);
+    try testing.expectEqualStrings("q", events[1].kind.text.slice());
+    try testing.expectEqual(.release, events[2].kind.key.action);
+    // Shift: the key's second level, the key's name unchanged.
+    try testing.expectEqual(.unknown, events[3].kind.key.key);
+    try testing.expect(events[3].kind.key.mods.shift);
+    try testing.expectEqualStrings("ç", events[4].kind.text.slice());
+    // Control: a shortcut, no text.
+    try testing.expect(events[5].kind.key.mods.ctrl);
+    try testing.expectEqual(.q, events[5].kind.key.key);
+    // Return types nothing either: its key comes alone.
+    try testing.expectEqual(.enter, events[6].kind.key.key);
+}
+
+test "a held key repeats at the compositor's rate until released or the focus goes" {
+    var s = try open(.{});
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [16]event.Event = undefined;
+    try sendKeymap(&s, 1, test_keymap);
+    try s.f.event(protocol.wl_keyboard, s.f.ids.keyboard, .repeat_info, .{ .rate = 100, .delay = 30 });
+    try focus(&s);
+    try key(&s, 16, true);
+    var events = try poll(&s, &buf);
+    try testing.expectEqual(3, events.len);
+    // The first repeat after the delay; the wait wakes for it.
+    const start = s.p().now();
+    var batch = try s.p().wait(&buf, 2 * std.time.ns_per_s);
+    try testing.expect(s.p().now() - start < std.time.ns_per_s);
+    try testing.expectEqual(.repeat, batch.events[0].kind.key.action);
+    try testing.expectEqualStrings("q", batch.events[1].kind.text.slice());
+    try key(&s, 16, false);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(.release, events[events.len - 1].kind.key.action);
+    batch = try s.p().wait(&buf, 60 * std.time.ns_per_ms);
+    try testing.expectEqual(0, batch.events.len);
+
+    // Held, then the window loses the keyboard: no more repeats.
+    try key(&s, 16, true);
+    try s.f.event(protocol.wl_keyboard, s.f.ids.keyboard, .leave, .{ .serial = 1, .surface = surfaceId(&s) });
+    events = try poll(&s, &buf);
+    try testing.expect(!events[events.len - 1].kind.focus);
+    batch = try s.p().wait(&buf, 60 * std.time.ns_per_ms);
+    try testing.expectEqual(0, batch.events.len);
+
+    // Modifiers never repeat; a rate of zero repeats nothing.
+    try focus(&s);
+    try key(&s, 42, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(null, s.w.keyboard.held);
+    try s.f.event(protocol.wl_keyboard, s.f.ids.keyboard, .repeat_info, .{ .rate = 0, .delay = 30 });
+    try key(&s, 16, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(null, s.w.keyboard.held);
+}
+
+test "a keymap that cannot be read leaves keys named by their place" {
+    var s = try open(.{});
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [16]event.Event = undefined;
+    try sendKeymap(&s, 1, "xkb_keymap { nonsense");
+    try focus(&s);
+    try key(&s, 16, true);
+    var events = try poll(&s, &buf);
+    try testing.expectEqual(error.BadSyntax, s.w.keyboard.keymap_error.?);
+    try testing.expectEqual(.q, events[1].kind.key.key);
+    try testing.expectEqual(2, events.len);
+    // No keymap at all: the same.
+    try sendKeymap(&s, 0, "");
+    try key(&s, 17, true);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(.w, events[0].kind.key.key);
+    try testing.expectEqual(null, s.w.keyboard.keymap_error);
+}
+
+test "the clipboard: ours given to others, theirs read through a pipe" {
+    var s = try open(.{ .paste = "from elsewhere\x00\x01 ok" });
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [8]event.Event = undefined;
+    try focus(&s);
+    _ = try poll(&s, &buf);
+
+    try s.p().setClipboard("héllo");
+    try s.f.drain();
+    try testing.expectEqual(3, s.f.mimes);
+    try testing.expectEqual(s.f.ids.source, s.f.selection.?.source.?);
+    try testing.expectEqual(s.f.serial, s.f.selection.?.serial);
+    // Ours is read back without a pipe.
+    const own = (try s.p().readClipboard(testing.allocator)).?;
+    defer testing.allocator.free(own);
+    try testing.expectEqualStrings("héllo", own);
+
+    // Another program asks for it: written as its pipe takes it.
+    var pipe: [2]linux.fd_t = undefined;
+    _ = linux.pipe2(&pipe, .{ .CLOEXEC = true });
+    defer _ = linux.close(pipe[0]);
+    try s.f.eventFd(protocol.wl_data_source, s.f.ids.source, .send, .{ .mime_type = "text/plain;charset=utf-8", .fd = .{ .raw = pipe[1] } });
+    _ = linux.close(pipe[1]);
+    _ = try s.p().wait(&buf, 50 * std.time.ns_per_ms);
+    var got: [16]u8 = undefined;
+    const n = linux.read(pipe[0], &got, got.len);
+    try testing.expectEqualStrings("héllo", got[0..n]);
+    try testing.expectEqual(0, linux.read(pipe[0], &got, got.len));
+
+    // Another program copies: ours is cancelled, its offer comes.
+    try s.f.event(protocol.wl_data_source, s.f.ids.source, .cancelled, .{});
+    const offer = wire.server_id_start;
+    try s.f.event(protocol.wl_data_device, s.f.ids.data_device, .data_offer, .{ .id = .{ .id = @fromBackingInt(offer) } });
+    try s.f.event(protocol.wl_data_offer, offer, .offer, .{ .mime_type = "image/png" });
+    try s.f.event(protocol.wl_data_offer, offer, .offer, .{ .mime_type = "text/plain" });
+    try s.f.event(protocol.wl_data_offer, offer, .offer, .{ .mime_type = "text/plain;charset=utf-8" });
+    try s.f.event(protocol.wl_data_device, s.f.ids.data_device, .selection, .{ .id = @fromBackingInt(offer) });
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(1, s.f.count(protocol.wl_data_source, .destroy));
+    try s.f.kinds.put(s.f.gpa, offer, .wl_data_offer);
+    const t = try std.Thread.spawn(.{}, Fake.serveReceive, .{s.f});
+    const theirs = try s.p().readClipboard(testing.allocator);
+    t.join();
+    defer if (theirs) |x| testing.allocator.free(x);
+    // Sanitised: controls dropped.
+    try testing.expectEqualStrings("from elsewhere ok", theirs.?);
+
+    // Emptied: nothing; the old offer destroyed.
+    try s.f.event(protocol.wl_data_device, s.f.ids.data_device, .selection, .{ .id = null });
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(1, s.f.count(protocol.wl_data_offer, .destroy));
+    try testing.expectEqual(null, try s.p().readClipboard(testing.allocator));
+}
+
+test "offers beyond those kept are destroyed as they come" {
+    var s = try open(.{});
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [8]event.Event = undefined;
+    for (0..6) |i| {
+        const id: u32 = wire.server_id_start + @as(u32, @intCast(i));
+        try s.f.kinds.put(s.f.gpa, id, .wl_data_offer);
+        try s.f.event(protocol.wl_data_device, s.f.ids.data_device, .data_offer, .{ .id = .{ .id = @fromBackingInt(id) } });
+        // Events still on their way to a destroyed offer are dropped.
+        try s.f.event(protocol.wl_data_offer, id, .offer, .{ .mime_type = "text/plain" });
+    }
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(2, s.f.count(protocol.wl_data_offer, .destroy));
+    try s.f.event(protocol.wl_data_device, s.f.ids.data_device, .selection, .{ .id = @fromBackingInt(wire.server_id_start + 1) });
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(5, s.f.count(protocol.wl_data_offer, .destroy));
+}
+
+test "a keymap short of memory leaves the window working, without it" {
+    try core.testing.expectAllocationFailureSafe(struct {
+        fn run(gpa: Allocator, _: []const u8) !void {
+            var s = try openWith(gpa, .{}, .{});
+            defer s.deinit();
+            try s.f.drain();
+            var buf: [8]event.Event = undefined;
+            try sendKeymap(&s, 1, test_keymap);
+            try focus(&s);
+            try key(&s, 16, true);
+            const events = try poll(&s, &buf);
+            if (s.w.keyboard.keymap_error) |err| {
+                try testing.expectEqual(.q, events[1].kind.key.key);
+                return err;
+            }
+            try testing.expectEqualStrings("q", events[2].kind.text.slice());
+        }
+    }.run, "");
+}
+
 fn openDescriptors() usize {
     var n: usize = 0;
     var fd: linux.fd_t = 0;
@@ -680,7 +1318,7 @@ fn openDescriptors() usize {
 
 /// Opens a window, then hands it `bytes` as the compositor's: it must work on or end cleanly.
 fn hostileEvents(gpa: Allocator, bytes: []const u8) !void {
-    var s = try openWith(gpa, .{}, .{});
+    var s = try openWith(gpa, .{ .decoration = null }, .{});
     defer s.deinit();
     try s.f.raw(bytes);
     _ = linux.shutdown(s.f.peer, linux.SHUT.WR);
@@ -716,7 +1354,55 @@ test "any bytes from the compositor after the window opened are handled safely" 
         comptime eventBytes(protocol.zxdg_toplevel_decoration_v1, 8, .configure, .{ .mode = 1 }),
     };
     for (corpus) |c| try hostileEvents(testing.allocator, c);
-    try core.testing.fuzzParser(hostileEvents, &corpus);
+
+    // Input events, to the ids a window really has.
+    var s = try open(.{ .decoration = null });
+    const ids = blk: {
+        defer s.deinit();
+        try s.f.drain();
+        break :blk s.f.ids;
+    };
+    const gpa = testing.allocator;
+    var seeds: [8]std.ArrayList(u8) = @splat(.empty);
+    defer for (&seeds) |*x| x.deinit(gpa);
+    const surface: wire.Id(protocol.wl_surface) = @fromBackingInt(ids.surface);
+    try addEvent(gpa, &seeds[0], protocol.wl_pointer, ids.pointer, .enter, .{ .serial = 1, .surface = surface, .x = fx(20), .y = fx(20) });
+    try addEvent(gpa, &seeds[0], protocol.wl_pointer, ids.pointer, .button, .{ .serial = 2, .time = 0, .button = 0x110, .state = 1 });
+    try addEvent(gpa, &seeds[0], protocol.wl_pointer, ids.pointer, .frame, .{});
+    try addEvent(gpa, &seeds[1], protocol.wl_pointer, ids.pointer, .enter, .{ .serial = 1, .surface = surface, .x = fx(200), .y = fx(300) });
+    try addEvent(gpa, &seeds[1], protocol.wl_pointer, ids.pointer, .axis_source, .{ .source = 1 });
+    try addEvent(gpa, &seeds[1], protocol.wl_pointer, ids.pointer, .axis, .{ .time = 0, .axis = 0, .value = fx(8000000) });
+    try addEvent(gpa, &seeds[1], protocol.wl_pointer, ids.pointer, .axis_value120, .{ .axis = 1, .value120 = std.math.minInt(i32) });
+    try addEvent(gpa, &seeds[1], protocol.wl_pointer, ids.pointer, .frame, .{});
+    try addEvent(gpa, &seeds[2], protocol.wl_keyboard, ids.keyboard, .enter, .{ .serial = 1, .surface = surface, .keys = &.{ 1, 0, 0, 0 } });
+    try addEvent(gpa, &seeds[2], protocol.wl_keyboard, ids.keyboard, .modifiers, .{ .serial = 2, .depressed = 0xffff_ffff, .latched = 0, .locked = 2, .group = 0xffff_ffff });
+    try addEvent(gpa, &seeds[2], protocol.wl_keyboard, ids.keyboard, .repeat_info, .{ .rate = -5, .delay = std.math.maxInt(i32) });
+    try addEvent(gpa, &seeds[2], protocol.wl_keyboard, ids.keyboard, .key, .{ .serial = 3, .time = 0, .key = 0xffff_fff0, .state = 1 });
+    try addEvent(gpa, &seeds[3], protocol.wl_data_device, ids.data_device, .data_offer, .{ .id = .{ .id = @fromBackingInt(wire.server_id_start) } });
+    try addEvent(gpa, &seeds[3], protocol.wl_data_offer, wire.server_id_start, .offer, .{ .mime_type = "text/plain" });
+    try addEvent(gpa, &seeds[3], protocol.wl_data_device, ids.data_device, .selection, .{ .id = @fromBackingInt(wire.server_id_start) });
+    try addEvent(gpa, &seeds[3], protocol.wl_data_device, ids.data_device, .enter, .{ .serial = 1, .surface = surface, .x = fx(1), .y = fx(1), .id = null });
+    try addEvent(gpa, &seeds[4], protocol.zwp_pointer_gesture_pinch_v1, ids.pinch, .begin, .{ .serial = 1, .time = 0, .surface = surface, .fingers = 2 });
+    try addEvent(gpa, &seeds[4], protocol.zwp_pointer_gesture_pinch_v1, ids.pinch, .update, .{ .time = 0, .dx = fx(0), .dy = fx(0), .scale = fx(-1), .rotation = fx(0) });
+    try addEvent(gpa, &seeds[5], protocol.wl_seat, ids.seat, .capabilities, .{ .capabilities = 0 });
+    try addEvent(gpa, &seeds[5], protocol.wl_seat, ids.seat, .capabilities, .{ .capabilities = 0xffff_ffff });
+    try addEvent(gpa, &seeds[6], protocol.wl_data_source, ids.data_device + 1, .cancelled, .{});
+    try addEvent(gpa, &seeds[7], protocol.wl_pointer, ids.pointer, .leave, .{ .serial = 1, .surface = surface });
+    try addEvent(gpa, &seeds[7], protocol.wl_keyboard, ids.keyboard, .leave, .{ .serial = 1, .surface = surface });
+    var all: [corpus.len + seeds.len][]const u8 = undefined;
+    for (corpus, 0..) |c, i| all[i] = c;
+    for (seeds, 0..) |x, i| {
+        all[corpus.len + i] = x.items;
+        try hostileEvents(gpa, x.items);
+    }
+    try core.testing.fuzzParser(hostileEvents, &all);
+}
+
+fn addEvent(gpa: Allocator, out: *std.ArrayList(u8), comptime I: type, object: u32, comptime tag: std.meta.Tag(I.Event), args: @FieldType(I.Event, @tagName(tag))) !void {
+    const Args = @TypeOf(args);
+    const size = try wire.encodedSize(Args, args);
+    var fds: [0]linux.fd_t = .{};
+    try wire.encode(Args, try out.addManyAsSlice(gpa, size), object, @backingInt(tag), args, &fds);
 }
 
 test "opening fails cleanly when memory runs out" {
@@ -750,5 +1436,6 @@ test "a window on the real compositor keeps the platform contract" {
         std.log.err("conformance: {s} ({?})", .{ report.what, w.last_error });
         return err;
     };
-    try testing.expect(!report.clipboard);
+    // The clipboard needs an input event first: skipped unless the user touched the window.
+    _ = report.clipboard;
 }

@@ -1,7 +1,8 @@
 //! A Bayerz window on Wayland: an xdg-shell toplevel shown from shared-memory buffers, paced
 //! by frame callbacks, decorated by the compositor when it offers to (xdg-decoration) and by
-//! a title bar of our own otherwise. Keeps the `Platform` contract; input, the cursor and the
-//! clipboard come with the seat.
+//! a title bar of our own otherwise, with a margin around it to resize from. Input comes
+//! from the first seat: pointer, scroll and pinch, keyboard through its XKB keymap (repeat
+//! made here), cursor shapes (cursor-shape-v1) and the clipboard (wl_data_device).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -20,6 +21,8 @@ const Geometry = geometry.Geometry;
 const C = connection.Core;
 const Id = wire.Id;
 const Mode = protocol.zxdg_toplevel_decoration_v1.Mode;
+const Keyboard = @import("keyboard.zig").Keyboard;
+const Clipboard = @import("clipboard.zig").Clipboard;
 const native = @import("builtin").cpu.arch.endian();
 
 gpa: Allocator,
@@ -35,6 +38,10 @@ shm: ?Id(protocol.wl_shm) = null,
 wm_base: ?Id(protocol.xdg_wm_base) = null,
 decoration_manager: ?Id(protocol.zxdg_decoration_manager_v1) = null,
 argb8888: bool = false,
+seat: ?Id(protocol.wl_seat) = null,
+data_manager: ?Id(protocol.wl_data_device_manager) = null,
+cursor_manager: ?Id(protocol.wp_cursor_shape_manager_v1) = null,
+gestures: ?Id(protocol.zwp_pointer_gestures_v1) = null,
 
 surface: ?Id(protocol.wl_surface) = null,
 xdg_surface: ?Id(protocol.xdg_surface) = null,
@@ -57,6 +64,15 @@ cursor: Platform.Cursor = .default,
 sync_done: ?Id(protocol.wl_callback) = null,
 /// Why the connection was lost, when it was.
 last_error: ?anyerror = null,
+
+pointer: Pointer = .{},
+keyboard_id: ?Id(protocol.wl_keyboard) = null,
+keyboard: Keyboard = .{},
+has_focus: bool = false,
+/// The latest input event's serial (key, button, focus): what the compositor checks a
+/// move, a resize or a new clipboard against.
+input_serial: u32 = 0,
+clipboard: Clipboard = .{},
 
 pub const Options = struct {
     title: []const u8 = "Bayerz",
@@ -97,6 +113,12 @@ pub const min_height = 200;
 pub const title_bar = 32;
 /// Longest title sent, in bytes (cut at a character).
 pub const max_title = 1024;
+/// The invisible band around our own decorations that resizes the window, in logical pixels.
+pub const resize_margin = 8;
+/// Two presses on the title bar this close together maximise.
+pub const double_click_ns = 400 * std.time.ns_per_ms;
+/// Most events one message from the compositor makes (a key: the key and its text).
+const max_per_message = 2;
 /// Buffers alive at once: one shown, one on its way, one being drawn, one spare.
 pub const max_buffers = 4;
 
@@ -164,6 +186,7 @@ fn close(w: *Window) void {
     const c = &w.conn;
     if (!c.broken) {
         // Children before parents, as the protocol requires; errors only mean it is gone.
+        w.releaseInput();
         if (w.decoration) |d| c.request(d, .destroy, .{}) catch {};
         if (w.toplevel) |t| c.request(t, .destroy, .{}) catch {};
         if (w.xdg_surface) |s| c.request(s, .destroy, .{}) catch {};
@@ -175,8 +198,21 @@ fn close(w: *Window) void {
         c.flush() catch {};
     }
     for (&w.buffers) |*slot| if (slot.*) |b| b.unmap();
+    w.clipboard.deinit(w.gpa);
+    w.keyboard.deinit(w.gpa);
     _ = linux.close(w.wake_fd);
     c.deinit();
+}
+
+/// Ends the seat's objects; the requests are only queued.
+fn releaseInput(w: *Window) void {
+    const c = &w.conn;
+    w.dropPointer();
+    w.dropKeyboard();
+    w.clipboard.release(c);
+    if (w.gestures) |g| if (c.versionOf(g) >= 2) c.request(g, .release, .{}) catch {};
+    if (w.cursor_manager) |m| c.request(m, .destroy, .{}) catch {};
+    if (w.seat) |s| if (c.versionOf(s) >= 5) c.request(s, .release, .{}) catch {};
 }
 
 pub fn platform(w: *Window) Platform {
@@ -201,6 +237,7 @@ fn start(w: *Window) OpenError!void {
     // The binds' first events (shm's formats) come before this answer.
     try w.roundtrip(deadline);
     if (!w.argb8888) return error.NoPixelFormat;
+    try w.makeDataDevice();
 
     const surface = try c.create(protocol.wl_surface, c.versionOf(w.compositor.?));
     try c.request(w.compositor.?, .create_surface, .{ .id = surface });
@@ -248,7 +285,7 @@ fn pumpUntil(w: *Window, deadline: u64) OpenError!void {
 /// there was one.
 fn dispatch(w: *Window) OpenError!bool {
     var any = false;
-    while (w.queue.len < Queue.capacity) {
+    while (w.queue.len + max_per_message <= Queue.capacity) {
         const m = (try w.conn.next()) orelse {
             if (!try w.conn.read()) break;
             continue;
@@ -261,15 +298,16 @@ fn dispatch(w: *Window) OpenError!bool {
 }
 
 /// Waits for the compositor or a wake, at most `timeout` nanoseconds (null: forever).
+/// Clipboard text still being written to other programs goes on meanwhile.
 fn block(w: *Window, timeout: ?u64) connection.SendError!void {
     try w.conn.flush();
-    var fds = [2]linux.pollfd{
-        .{ .fd = w.conn.fd, .events = linux.POLL.IN, .revents = 0 },
-        .{ .fd = w.wake_fd, .events = linux.POLL.IN, .revents = 0 },
-    };
+    var fds: [2 + Clipboard.max_writes]linux.pollfd = undefined;
+    fds[0] = .{ .fd = w.conn.fd, .events = linux.POLL.IN, .revents = 0 };
+    fds[1] = .{ .fd = w.wake_fd, .events = linux.POLL.IN, .revents = 0 };
+    const n = 2 + w.clipboard.pollFds(fds[2..]);
     var ts: linux.timespec = undefined;
     if (timeout) |t| ts = .{ .sec = @intCast(@min(t / std.time.ns_per_s, std.math.maxInt(i32))), .nsec = @intCast(t % std.time.ns_per_s) };
-    const rc = linux.ppoll(&fds, fds.len, if (timeout != null) &ts else null, null);
+    const rc = linux.ppoll(&fds, n, if (timeout != null) &ts else null, null);
     switch (linux.errno(rc)) {
         .SUCCESS, .INTR => {},
         else => return error.SystemResources,
@@ -278,6 +316,7 @@ fn block(w: *Window, timeout: ?u64) connection.SendError!void {
         var count: u64 = 0;
         _ = linux.read(w.wake_fd, std.mem.asBytes(&count), 8);
     }
+    w.clipboard.write(w.gpa, fds[2..n]);
 }
 
 fn handle(w: *Window, m: C.Message) OpenError!void {
@@ -330,6 +369,16 @@ fn handle(w: *Window, m: C.Message) OpenError!void {
             };
         },
         .xdg_surface => |e| try w.applyConfigure(e.configure.serial),
+        .wl_seat => |e| switch (e) {
+            .capabilities => |cap| try w.onCapabilities(cap.capabilities),
+            .name => {},
+        },
+        .wl_pointer => |e| try w.onPointer(e),
+        .wl_keyboard => |e| try w.onKeyboard(e),
+        .zwp_pointer_gesture_pinch_v1 => |e| w.onPinch(e),
+        .wl_data_device => |e| try w.clipboard.onDevice(c, e),
+        .wl_data_offer => |e| w.clipboard.onOffer(m.object, e),
+        .wl_data_source => |e| try w.clipboard.onSource(w.gpa, c, m.object, e),
         // Outputs and scale come with integer scale; none is bound yet.
         .wl_surface, .wl_output => {},
         // `wl_display` is handled by the connection; the rest have no events.
@@ -350,7 +399,74 @@ fn onGlobal(w: *Window, name: u32, interface: []const u8, version: u32) OpenErro
     } else if (w.decoration_manager == null and eql(u8, interface, protocol.zxdg_decoration_manager_v1.name)) {
         // Offered after the window was made: too late for it, which is fine.
         if (w.toplevel == null) w.decoration_manager = try c.bind(w.registry, protocol.zxdg_decoration_manager_v1, name, version);
+    } else if (w.seat == null and eql(u8, interface, protocol.wl_seat.name)) {
+        // One seat: a second keyboard and mouse are rare enough to wait.
+        w.seat = try c.bind(w.registry, protocol.wl_seat, name, version);
+        if (w.toplevel != null) try w.makeDataDevice();
+    } else if (w.data_manager == null and eql(u8, interface, protocol.wl_data_device_manager.name)) {
+        w.data_manager = try c.bind(w.registry, protocol.wl_data_device_manager, name, version);
+        if (w.toplevel != null) try w.makeDataDevice();
+    } else if (w.cursor_manager == null and eql(u8, interface, protocol.wp_cursor_shape_manager_v1.name)) {
+        w.cursor_manager = try c.bind(w.registry, protocol.wp_cursor_shape_manager_v1, name, version);
+    } else if (w.gestures == null and eql(u8, interface, protocol.zwp_pointer_gestures_v1.name)) {
+        w.gestures = try c.bind(w.registry, protocol.zwp_pointer_gestures_v1, name, version);
     }
+}
+
+fn makeDataDevice(w: *Window) OpenError!void {
+    const c = &w.conn;
+    if (w.clipboard.device != null) return;
+    const seat = w.seat orelse return;
+    const m = w.data_manager orelse return;
+    const d = try c.create(protocol.wl_data_device, c.versionOf(m));
+    try c.request(m, .get_data_device, .{ .id = d, .seat = seat });
+    w.clipboard.device = d.id;
+}
+
+fn onCapabilities(w: *Window, caps: u32) OpenError!void {
+    const c = &w.conn;
+    const seat = w.seat.?;
+    const Cap = protocol.wl_seat.Capability;
+    if (caps & Cap.pointer != 0 and w.pointer.id == null) {
+        const p = try c.create(protocol.wl_pointer, c.versionOf(seat));
+        try c.request(seat, .get_pointer, .{ .id = p });
+        w.pointer = .{ .id = p.id };
+        if (w.cursor_manager) |m| {
+            const d = try c.create(protocol.wp_cursor_shape_device_v1, c.versionOf(m));
+            try c.request(m, .get_pointer, .{ .id = d, .pointer = p.id });
+            w.pointer.shape_device = d.id;
+        }
+        if (w.gestures) |g| {
+            const pinch = try c.create(protocol.zwp_pointer_gesture_pinch_v1, c.versionOf(g));
+            try c.request(g, .get_pinch_gesture, .{ .id = pinch, .pointer = p.id });
+            w.pointer.pinch = pinch.id;
+        }
+    } else if (caps & Cap.pointer == 0 and w.pointer.id != null) {
+        w.leaveContent();
+        w.dropPointer();
+    }
+    if (caps & Cap.keyboard != 0 and w.keyboard_id == null) {
+        const k = try c.create(protocol.wl_keyboard, c.versionOf(seat));
+        try c.request(seat, .get_keyboard, .{ .id = k });
+        w.keyboard_id = k.id;
+    } else if (caps & Cap.keyboard == 0 and w.keyboard_id != null) {
+        if (w.keyboard.held != null or w.has_focus) w.loseFocus();
+        w.dropKeyboard();
+    }
+}
+
+fn dropPointer(w: *Window) void {
+    const c = &w.conn;
+    if (w.pointer.pinch) |p| c.request(p, .destroy, .{}) catch {};
+    if (w.pointer.shape_device) |d| c.request(d, .destroy, .{}) catch {};
+    if (w.pointer.id) |p| if (c.versionOf(p) >= 3) c.request(p, .release, .{}) catch {};
+    w.pointer = .{};
+}
+
+fn dropKeyboard(w: *Window) void {
+    const c = &w.conn;
+    if (w.keyboard_id) |k| if (c.versionOf(k) >= 3) c.request(k, .release, .{}) catch {};
+    w.keyboard_id = null;
 }
 
 fn parseStates(array: []const u8) HandleError!States {
@@ -425,6 +541,406 @@ fn sendTitle(w: *Window, title: []const u8) connection.SendError!void {
     @memcpy(buf[0..n], title[0..n]);
     buf[n] = 0;
     try w.conn.request(w.toplevel.?, .set_title, .{ .title = buf[0..n :0] });
+}
+
+/// The pointer: where it is on the surface, where the UI was last told it is, and the scroll
+/// of the current frame.
+const Pointer = struct {
+    id: ?Id(protocol.wl_pointer) = null,
+    shape_device: ?Id(protocol.wp_cursor_shape_device_v1) = null,
+    pinch: ?Id(protocol.zwp_pointer_gesture_pinch_v1) = null,
+    /// The latest `enter`'s serial: a cursor is set against it.
+    enter_serial: u32 = 0,
+    on_surface: bool = false,
+    /// Surface coordinates, logical pixels.
+    x: f64 = 0,
+    y: f64 = 0,
+    /// The UI was told the pointer is in its content.
+    in_content: bool = false,
+    /// Buttons held that went down on the content: the UI keeps the pointer until the last
+    /// is released, wherever it goes.
+    held: u8 = 0,
+    shown: ?Platform.Cursor = null,
+    /// A button of our title bar pressed, acted on if released over it.
+    bar_press: ?BarButton = null,
+    last_bar_click: u64 = 0,
+    last_bar_x: f64 = 0,
+    last_bar_y: f64 = 0,
+    scroll: Scroll = .{},
+    pinch_scale: f64 = 1,
+    pinching: bool = false,
+
+    const Scroll = struct {
+        dx: f64 = 0,
+        dy: f64 = 0,
+        steps_x: f64 = 0,
+        steps_y: f64 = 0,
+        source: ?event.ScrollSource = null,
+        stop: bool = false,
+        /// Version 8 sends value120: the older discrete steps are then ignored.
+        high_resolution: bool = false,
+        any: bool = false,
+    };
+};
+
+const BarButton = enum(u2) { close, maximize, minimize };
+
+/// What lies under a point of the surface.
+const Region = union(enum) {
+    content,
+    bar: ?BarButton,
+    edge: protocol.xdg_toplevel.ResizeEdge,
+    /// Past the window (the margin's corners beyond reach, or out of the surface).
+    none,
+};
+
+/// The band around our decorations to resize from; none when the window cannot be resized
+/// by hand (maximised, fullscreen, tiled) or the compositor decorates.
+fn margin(w: *const Window) u32 {
+    if (w.decorations == .server or w.state.maximized or w.state.fullscreen or w.state.tiled) return 0;
+    return resize_margin;
+}
+
+fn regionAt(w: *const Window, x: f64, y: f64) Region {
+    const m: f64 = @floatFromInt(w.margin());
+    const bar: f64 = @floatFromInt(w.barHeight());
+    const cw: f64 = @floatFromInt(w.geo.physical.w);
+    const ch: f64 = @floatFromInt(w.geo.physical.h);
+    const right = m + cw;
+    const bottom = m + bar + ch;
+    if (x < 0 or y < 0 or x >= right + m or y >= bottom + m) return .none;
+    if (x < m or x >= right or y < m or y >= bottom) {
+        // Corners reach a little along the sides, as they do elsewhere.
+        const corner = m + 16;
+        const left = x < corner;
+        const rgt = x >= right + m - corner;
+        const top = y < corner;
+        const bot = y >= bottom + m - corner;
+        const Edge = protocol.xdg_toplevel.ResizeEdge;
+        const edge: Edge = if (top and left) .top_left else if (top and rgt) .top_right else if (bot and left) .bottom_left else if (bot and rgt) .bottom_right else if (y < m) .top else if (y >= bottom) .bottom else if (x < m) .left else .right;
+        return .{ .edge = edge };
+    }
+    if (y < m + bar) {
+        const from_right = right - x;
+        const k: u32 = @intFromFloat(@floor(from_right / bar));
+        return .{ .bar = if (k < 3 and cw >= @as(f64, @floatFromInt(k + 1)) * bar) @fromBackingInt(@as(u2, @intCast(k))) else null };
+    }
+    return .content;
+}
+
+/// The UI's coordinates of a surface point.
+fn contentPoint(w: *const Window, x: f64, y: f64) geometry.Point {
+    const m: f64 = @floatFromInt(w.margin());
+    const bar: f64 = @floatFromInt(w.barHeight());
+    return .{ .x = @floatCast(x - m), .y = @floatCast(y - m - bar) };
+}
+
+fn isOurs(w: *const Window, surface: Id(protocol.wl_surface)) bool {
+    return if (w.surface) |s| s == surface else false;
+}
+
+fn push(w: *Window, kind: event.Kind) void {
+    w.queue.push(.{ .time = now(w), .kind = kind });
+}
+
+/// Tells the UI where the pointer is, or that it left; the cursor follows the region.
+fn route(w: *Window) void {
+    const p = &w.pointer;
+    const region: Region = if (!p.on_surface) .none else if (p.held > 0) .content else w.regionAt(p.x, p.y);
+    if (region == .content) {
+        const pos = w.contentPoint(p.x, p.y);
+        const mods = w.keyboard.modifiers();
+        if (p.in_content) {
+            w.push(.{ .pointer_motion = .{ .pos = pos, .mods = mods } });
+        } else {
+            p.in_content = true;
+            w.push(.{ .pointer_enter = .{ .pos = pos, .mods = mods } });
+        }
+        w.showCursor(w.cursor);
+    } else {
+        w.leaveContent();
+        w.showCursor(switch (region) {
+            .edge => |e| switch (e) {
+                .top, .bottom => .resize_ns,
+                .left, .right => .resize_ew,
+                .top_left, .bottom_right => .resize_nwse,
+                .top_right, .bottom_left => .resize_nesw,
+            },
+            else => .default,
+        });
+    }
+}
+
+fn leaveContent(w: *Window) void {
+    if (!w.pointer.in_content) return;
+    w.pointer.in_content = false;
+    w.push(.pointer_leave);
+}
+
+fn showCursor(w: *Window, cursor: Platform.Cursor) void {
+    const p = &w.pointer;
+    if (!p.on_surface or p.shown == cursor) return;
+    const c = &w.conn;
+    const ptr = p.id orelse return;
+    if (cursor == .hidden) {
+        c.request(ptr, .set_cursor, .{ .serial = p.enter_serial, .surface = null, .hotspot_x = 0, .hotspot_y = 0 }) catch return;
+    } else if (p.shape_device) |d| {
+        c.request(d, .set_shape, .{ .serial = p.enter_serial, .shape = @backingInt(shapeOf(cursor)) }) catch return;
+    } else return; // without cursor-shape-v1 the compositor's cursor stays
+    p.shown = cursor;
+}
+
+fn shapeOf(cursor: Platform.Cursor) protocol.wp_cursor_shape_device_v1.Shape {
+    return switch (cursor) {
+        .default, .hidden => .default,
+        .pointer => .pointer,
+        .text => .text,
+        .crosshair => .crosshair,
+        .grab => .grab,
+        .grabbing => .grabbing,
+        .move => .move,
+        .resize_ew => .ew_resize,
+        .resize_ns => .ns_resize,
+        .resize_nwse => .nwse_resize,
+        .resize_nesw => .nesw_resize,
+        .not_allowed => .not_allowed,
+        .progress => .progress,
+    };
+}
+
+fn buttonOf(code: u32) event.Button {
+    return switch (code) {
+        0x110 => .left,
+        0x111 => .right,
+        0x112 => .middle,
+        0x113, 0x116 => .back,
+        0x114, 0x115 => .forward,
+        else => .other,
+    };
+}
+
+fn onPointer(w: *Window, e: protocol.wl_pointer.Event) OpenError!void {
+    const p = &w.pointer;
+    switch (e) {
+        .enter => |a| {
+            if (!w.isOurs(a.surface)) return;
+            p.enter_serial = a.serial;
+            p.on_surface = true;
+            p.shown = null;
+            p.x = a.x.toFloat();
+            p.y = a.y.toFloat();
+            w.route();
+        },
+        .leave => |a| {
+            if (!w.isOurs(a.surface)) return;
+            p.on_surface = false;
+            p.held = 0;
+            p.bar_press = null;
+            p.shown = null;
+            w.leaveContent();
+        },
+        .motion => |a| {
+            if (!p.on_surface) return;
+            p.x = a.x.toFloat();
+            p.y = a.y.toFloat();
+            w.route();
+        },
+        .button => |a| {
+            if (!p.on_surface) return;
+            w.input_serial = a.serial;
+            const pressed = a.state == 1;
+            const button = buttonOf(a.button);
+            if (p.held > 0 or (pressed and w.regionAt(p.x, p.y) == .content)) {
+                if (pressed) {
+                    p.held +|= 1;
+                } else p.held -|= 1;
+                w.push(.{ .pointer_button = .{ .pos = w.contentPoint(p.x, p.y), .button = button, .pressed = pressed, .mods = w.keyboard.modifiers() } });
+                // The last button released outside the content: the UI loses the pointer.
+                if (p.held == 0 and w.regionAt(p.x, p.y) != .content) w.route();
+            } else try w.decorationButton(button, pressed, a.serial);
+        },
+        .axis => |a| {
+            const v = a.value.toFloat();
+            switch (@as(protocol.wl_pointer.Axis, @fromBackingInt(a.axis))) {
+                .vertical => p.scroll.dy += v,
+                .horizontal => p.scroll.dx += v,
+                _ => return,
+            }
+            p.scroll.any = true;
+            if (w.conn.versionOf(p.id.?) < 5) w.flushScroll();
+        },
+        .frame => w.flushScroll(),
+        .axis_source => |a| p.scroll.source = switch (@as(protocol.wl_pointer.AxisSource, @fromBackingInt(a.source))) {
+            .wheel, .wheel_tilt => .wheel,
+            .finger => .finger,
+            .continuous => .continuous,
+            _ => null,
+        },
+        .axis_stop => {
+            p.scroll.stop = true;
+            p.scroll.any = true;
+        },
+        .axis_discrete => |a| if (!p.scroll.high_resolution) w.addSteps(a.axis, @floatFromInt(a.discrete)),
+        .axis_value120 => |a| {
+            if (!p.scroll.high_resolution) {
+                p.scroll.steps_x = 0;
+                p.scroll.steps_y = 0;
+            }
+            p.scroll.high_resolution = true;
+            w.addSteps(a.axis, @as(f64, @floatFromInt(a.value120)) / 120.0);
+        },
+        .axis_relative_direction => {},
+    }
+}
+
+fn addSteps(w: *Window, axis: u32, steps: f64) void {
+    const s = &w.pointer.scroll;
+    switch (@as(protocol.wl_pointer.Axis, @fromBackingInt(axis))) {
+        .vertical => s.steps_y += steps,
+        .horizontal => s.steps_x += steps,
+        _ => return,
+    }
+    s.any = true;
+}
+
+/// The scroll of a frame, to the UI when the pointer is on its content.
+fn flushScroll(w: *Window) void {
+    const p = &w.pointer;
+    const s = p.scroll;
+    p.scroll = .{};
+    if (!s.any or !p.in_content) return;
+    const wheel = s.steps_x != 0 or s.steps_y != 0;
+    const source = s.source orelse if (wheel) event.ScrollSource.wheel else .continuous;
+    const delta: geometry.Point = .{ .x = @floatCast(s.dx), .y = @floatCast(s.dy) };
+    const steps: geometry.Point = if (source == .wheel) .{ .x = @floatCast(s.steps_x), .y = @floatCast(s.steps_y) } else .{ .x = 0, .y = 0 };
+    // Sums of many large values could overflow f32: such a frame is dropped.
+    if (!delta.finite() or !steps.finite()) return;
+    w.push(.{ .scroll = .{
+        .pos = w.contentPoint(p.x, p.y),
+        .delta = delta,
+        .steps = steps,
+        .source = source,
+        .stop = s.stop,
+        .mods = w.keyboard.modifiers(),
+    } });
+}
+
+fn onPinch(w: *Window, e: protocol.zwp_pointer_gesture_pinch_v1.Event) void {
+    const p = &w.pointer;
+    switch (e) {
+        .begin => |a| {
+            p.pinching = w.isOurs(a.surface) and p.in_content;
+            p.pinch_scale = 1;
+        },
+        .update => |a| {
+            if (!p.pinching) return;
+            const scale = a.scale.toFloat();
+            if (!(scale > 0)) return;
+            const factor = scale / p.pinch_scale;
+            p.pinch_scale = scale;
+            if (factor == 1) return;
+            w.push(.{ .zoom = .{ .pos = w.contentPoint(p.x, p.y), .factor = @floatCast(factor), .mods = w.keyboard.modifiers() } });
+        },
+        .end => p.pinching = false,
+    }
+}
+
+/// A press or release on our title bar or the margin around it.
+fn decorationButton(w: *Window, button: event.Button, pressed: bool, serial: u32) OpenError!void {
+    const p = &w.pointer;
+    const c = &w.conn;
+    const top = w.toplevel.?;
+    const seat = w.seat.?;
+    const region = w.regionAt(p.x, p.y);
+    if (!pressed) {
+        const was = p.bar_press orelse return;
+        p.bar_press = null;
+        if (button != .left or region != .bar or region.bar != @as(?BarButton, was)) return;
+        switch (was) {
+            .close => w.push(.close),
+            .maximize => if (w.state.maximized) try c.request(top, .unset_maximized, .{}) else try c.request(top, .set_maximized, .{}),
+            .minimize => try c.request(top, .set_minimized, .{}),
+        }
+        return;
+    }
+    switch (region) {
+        .bar => |b| switch (button) {
+            .left => if (b) |which| {
+                p.bar_press = which;
+            } else {
+                const t = now(w);
+                const near = @abs(p.x - p.last_bar_x) < 6 and @abs(p.y - p.last_bar_y) < 6;
+                if (t -| p.last_bar_click <= double_click_ns and near) {
+                    p.last_bar_click = 0;
+                    if (w.state.maximized) try c.request(top, .unset_maximized, .{}) else try c.request(top, .set_maximized, .{});
+                } else {
+                    p.last_bar_click = t;
+                    p.last_bar_x = p.x;
+                    p.last_bar_y = p.y;
+                    try c.request(top, .move, .{ .seat = seat, .serial = serial });
+                }
+            },
+            .right => {
+                const m: f64 = @floatFromInt(w.margin());
+                try c.request(top, .show_window_menu, .{ .seat = seat, .serial = serial, .x = @intFromFloat(p.x - m), .y = @intFromFloat(p.y - m) });
+            },
+            else => {},
+        },
+        .edge => |e| if (button == .left) try c.request(top, .resize, .{ .seat = seat, .serial = serial, .edges = @backingInt(e) }),
+        .content, .none => {},
+    }
+}
+
+fn onKeyboard(w: *Window, e: protocol.wl_keyboard.Event) OpenError!void {
+    const k = &w.keyboard;
+    switch (e) {
+        .keymap => |a| {
+            defer _ = linux.close(a.fd.raw);
+            k.setKeymap(w.gpa, a.format, a.fd.raw, a.size);
+        },
+        .enter => |a| {
+            if (!w.isOurs(a.surface)) return;
+            w.input_serial = a.serial;
+            // Keys already down are not pressed now: nothing is sent for them.
+            if (!w.has_focus) {
+                w.has_focus = true;
+                w.push(.{ .focus = true });
+            }
+        },
+        .leave => |a| if (w.isOurs(a.surface)) w.loseFocus(),
+        .key => |a| {
+            if (!w.has_focus) return;
+            w.input_serial = a.serial;
+            const t = k.translate(a.key);
+            if (a.state == 1) {
+                w.push(.{ .key = .{ .key = t.key, .action = .press, .mods = k.modifiers(), .scancode = a.key } });
+                if (t.text) |piece| w.push(.{ .text = piece });
+                k.press(a.key, t.repeats, now(w));
+            } else if (a.state == 0) {
+                k.release(a.key);
+                w.push(.{ .key = .{ .key = t.key, .action = .release, .mods = k.modifiers(), .scancode = a.key } });
+            }
+        },
+        .modifiers => |a| k.setModifiers(a.depressed, a.latched, a.locked, a.group),
+        .repeat_info => |a| k.setRepeat(a.rate, a.delay),
+    }
+}
+
+fn loseFocus(w: *Window) void {
+    w.keyboard.held = null;
+    if (!w.has_focus) return;
+    w.has_focus = false;
+    w.push(.{ .focus = false });
+}
+
+/// The held key's repeat, when due and there is room for it.
+fn repeatKey(w: *Window) void {
+    if (w.queue.len + max_per_message > Queue.capacity) return;
+    const k = &w.keyboard;
+    const code = k.due(now(w)) orelse return;
+    const t = k.translate(code);
+    w.push(.{ .key = .{ .key = t.key, .action = .repeat, .mods = k.modifiers(), .scancode = code } });
+    if (t.text) |piece| w.push(.{ .text = piece });
 }
 
 /// A frame's memory, shared with the compositor.
@@ -503,12 +1019,12 @@ const bar_colours = struct {
     const glyph_inactive: u32 = 0xff7a7a7a;
 };
 
-/// The title bar: minimise, maximise and close at the right, flat greys. The title's text
-/// waits for the font.
-fn drawTitleBar(px: []u32, width: u32, height: u32, active: bool) void {
-    @memset(px[0 .. @as(usize, width) * height], bar_colours.background);
-    @memset(px[@as(usize, width) * (height - 1) ..][0..width], bar_colours.edge);
+/// The title bar, `width` × `height` in rows of `stride`: minimise, maximise and close at the
+/// right, flat greys. The title's text waits for the font.
+fn drawTitleBar(px: []u32, stride: u32, width: u32, height: u32, active: bool) void {
+    for (0..height) |y| @memset(px[y * stride ..][0..width], if (y == height - 1) bar_colours.edge else bar_colours.background);
     const glyph = if (active) bar_colours.glyph_active else bar_colours.glyph_inactive;
+    const at: Plot = .{ .px = px, .stride = stride, .width = width, .height = height, .colour = glyph };
     const cy: i64 = height / 2;
     var k: u32 = 0;
     while (k < 3) : (k += 1) {
@@ -517,24 +1033,32 @@ fn drawTitleBar(px: []u32, width: u32, height: u32, active: bool) void {
         var i: i64 = -5;
         while (i <= 5) : (i += 1) switch (k) {
             0 => { // close
-                plot(px, width, height, cx + i, cy + i, glyph);
-                plot(px, width, height, cx + i, cy - i, glyph);
+                at.dot(cx + i, cy + i);
+                at.dot(cx + i, cy - i);
             },
             1 => { // maximise
-                plot(px, width, height, cx + i, cy - 5, glyph);
-                plot(px, width, height, cx + i, cy + 5, glyph);
-                plot(px, width, height, cx - 5, cy + i, glyph);
-                plot(px, width, height, cx + 5, cy + i, glyph);
+                at.dot(cx + i, cy - 5);
+                at.dot(cx + i, cy + 5);
+                at.dot(cx - 5, cy + i);
+                at.dot(cx + 5, cy + i);
             },
-            else => plot(px, width, height, cx + i, cy + 4, glyph), // minimise
+            else => at.dot(cx + i, cy + 4), // minimise
         };
     }
 }
 
-fn plot(px: []u32, width: u32, height: u32, x: i64, y: i64, colour: u32) void {
-    if (x < 0 or y < 0 or x >= width or y >= height) return;
-    px[@as(usize, @intCast(y)) * width + @as(usize, @intCast(x))] = colour;
-}
+const Plot = struct {
+    px: []u32,
+    stride: u32,
+    width: u32,
+    height: u32,
+    colour: u32,
+
+    fn dot(p: Plot, x: i64, y: i64) void {
+        if (x < 0 or y < 0 or x >= p.width or y >= p.height) return;
+        p.px[@as(usize, @intCast(y)) * p.stride + @as(usize, @intCast(x))] = p.colour;
+    }
+};
 
 /// Events waiting to be handed out, in order. Each message from the compositor makes one at
 /// most, and none is read while the queue is full, so none is lost.
@@ -601,11 +1125,16 @@ fn wait(ptr: *anyopaque, out: []Event, timeout: ?u64) Platform.WaitError!Platfor
     const deadline: ?u64 = if (timeout) |t| now(w) +| t else null;
     while (true) {
         _ = w.dispatch() catch |err| return w.lose(err);
+        w.repeatKey();
         const woken = w.woken.swap(false, .acq_rel);
         if (w.queue.len > 0 or woken) return .{ .events = w.queue.take(out), .woken = woken };
-        const left: ?u64 = if (deadline) |d| d -| now(w) else null;
+        const t = now(w);
+        const left: ?u64 = if (deadline) |d| d -| t else null;
         if (left) |l| if (l == 0) return .{ .events = out[0..0], .woken = false };
-        w.block(left) catch |err| return w.lose(err);
+        // A held key wakes the wait when it repeats.
+        var sleep = left;
+        if (w.keyboard.nextRepeat()) |r| sleep = @min(sleep orelse std.math.maxInt(u64), r -| t);
+        w.block(sleep) catch |err| return w.lose(err);
     }
 }
 
@@ -622,21 +1151,39 @@ fn present(ptr: *anyopaque, frame: Platform.Frame) Platform.PresentError!void {
     if (w.awaiting_ready) return error.FrameNotReady;
     try frame.check(w.geo.physical);
     const bar = w.barHeight();
-    const b = try w.takeBuffer(frame.width, frame.height + bar);
+    const m = w.margin();
+    const b = try w.takeBuffer(frame.width + 2 * m, frame.height + bar + 2 * m);
     const px = b.pixels();
-    if (bar > 0) drawTitleBar(px, b.width, bar, w.state.activated);
-    for (0..frame.height) |y| {
-        @memcpy(px[(bar + y) * b.width ..][0..frame.width], frame.pixels[y * frame.stride ..][0..frame.width]);
+    if (m > 0) {
+        // Transparent around: the margin resizes, it is not seen.
+        @memset(px[0 .. @as(usize, b.width) * m], 0);
+        @memset(px[@as(usize, b.width) * (b.height - m) ..], 0);
+        for (m..b.height - m) |y| {
+            @memset(px[y * b.width ..][0..m], 0);
+            @memset(px[y * b.width + b.width - m ..][0..m], 0);
+        }
     }
-    w.show(b) catch |err| return w.lose(err);
+    if (bar > 0) drawTitleBar(px[m * b.width + m ..], b.width, frame.width, bar, w.state.activated);
+    for (0..frame.height) |y| {
+        @memcpy(px[(m + bar + y) * b.width + m ..][0..frame.width], frame.pixels[y * frame.stride ..][0..frame.width]);
+    }
+    w.show(b, m, frame.width, frame.height + bar) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => w.lose(err),
+    };
 }
 
-fn show(w: *Window, b: *Buffer) (connection.SendError || objects.Error)!void {
+/// Shows `b`, of which the window is the `width` × `height` from (`m`, `m`).
+fn show(w: *Window, b: *Buffer, m: u32, width: u32, height: u32) (connection.SendError || objects.Error)!void {
     const c = &w.conn;
     const s = w.surface.?;
+    // First what may fail for want of memory, before anything is queued.
+    const cb = try c.create(protocol.wl_callback, 1);
+    if (w.decorations == .client) {
+        try c.request(w.xdg_surface.?, .set_window_geometry, .{ .x = @intCast(m), .y = @intCast(m), .width = @intCast(width), .height = @intCast(height) });
+    }
     try c.request(s, .attach, .{ .buffer = b.id, .x = 0, .y = 0 });
     try c.request(s, .damage_buffer, .{ .x = 0, .y = 0, .width = @intCast(b.width), .height = @intCast(b.height) });
-    const cb = try c.create(protocol.wl_callback, 1);
     try c.request(s, .frame, .{ .callback = cb });
     try c.request(s, .commit, .{});
     try c.flush();
@@ -646,8 +1193,13 @@ fn show(w: *Window, b: *Buffer) (connection.SendError || objects.Error)!void {
 }
 
 fn setCursor(ptr: *anyopaque, cursor: Platform.Cursor) void {
-    // Shown once there is a pointer to show it on.
-    cast(ptr).cursor = cursor;
+    const w = cast(ptr);
+    w.cursor = cursor;
+    // Shown at once over the content, else when the pointer comes back to it.
+    if (w.pointer.in_content) {
+        w.showCursor(cursor);
+        w.conn.flush() catch {};
+    }
 }
 
 fn setTitle(ptr: *anyopaque, title: []const u8) error{InvalidText}!void {
@@ -658,11 +1210,24 @@ fn setTitle(ptr: *anyopaque, title: []const u8) error{InvalidText}!void {
     w.conn.flush() catch {};
 }
 
-fn setClipboard(_: *anyopaque, bytes: []const u8) Platform.ClipboardError!void {
+fn setClipboard(ptr: *anyopaque, bytes: []const u8) Platform.ClipboardError!void {
+    const w = cast(ptr);
     try text.checkOwn(bytes);
-    return error.NoClipboard;
+    if (w.conn.broken) return error.Disconnected;
+    // The compositor takes a new clipboard only against an input event of ours.
+    if (w.data_manager == null or w.clipboard.device == null or w.input_serial == 0) return error.NoClipboard;
+    w.clipboard.offer(w.gpa, &w.conn, w.data_manager.?, bytes, w.input_serial) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => w.lose(err),
+    };
 }
 
-fn readClipboard(_: *anyopaque, _: Allocator) Platform.ClipboardError!?[]u8 {
-    return error.NoClipboard;
+fn readClipboard(ptr: *anyopaque, gpa: Allocator) Platform.ClipboardError!?[]u8 {
+    const w = cast(ptr);
+    if (w.conn.broken) return error.Disconnected;
+    if (w.clipboard.device == null) return error.NoClipboard;
+    return w.clipboard.read(gpa, &w.conn) catch |err| switch (err) {
+        error.OutOfMemory, error.TooLarge => |e| e,
+        else => w.lose(err),
+    };
 }

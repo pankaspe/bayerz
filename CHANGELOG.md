@@ -6,6 +6,70 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-11-28
+
+The window takes input: mouse, touchpad, keyboard with the system's layout, the clipboard.
+Our own title bar comes alive: drag it to move the window, its buttons work, the band around
+it resizes. Nothing changes for the command line.
+
+### Added
+- Seat (`wl_seat`, the first one): pointer and keyboard made and dropped as the compositor's
+  capabilities say. Pointer: enter, motion, buttons (left, right, middle, back, forward),
+  leave, in the content's own coordinates; a press on the content keeps the pointer the UI's
+  until the last button is released, wherever it goes. Scroll gathered per frame: wheel
+  notches (high-resolution `value120`, or the older discrete steps), fingers on a touchpad
+  with the stop that ends a gesture, other continuous sources. Pinch (`zwp_pointer_gestures_v1`)
+  as `zoom` events, each relative to the previous one.
+- Keyboard: the compositor's XKB keymap read (by `pread`, never mapped: a file shrunk under a
+  mapping would kill the program), keys named by the layout (on an Italian keyboard the key
+  that types `ò` is named by `ò`, which the list of keys lacks: `.unknown`), text from the
+  keysym of the level the modifiers choose (AltGr reaches `@ # € [ ]` on the Italian layout;
+  Caps Lock where the key's type leaves it to the lock), no text with Ctrl, Alt or Super held.
+  Key repeat made here at the compositor's rate and delay (wl_keyboard 4), the wait waking for
+  it; modifiers never repeat; repeat stops on release or when the window loses the keyboard.
+  A keymap that cannot be read (or short of memory) leaves keys named by their place on a US
+  keyboard, typing nothing, the reason in `keyboard.keymap_error`.
+- `bz_platform.xkb`: the XKB text keymap parser, untrusted bytes: key codes and aliases, key
+  types and their level maps, symbols per group (by name, `Uxxxx` or number), explicit or
+  automatic types (XKB's rules), `modifier_map`, interprets with `virtualModifier` (how
+  LevelThree becomes Mod5), virtual modifiers with a bit of their own (`Hyper=0x4000`, as
+  newer writers say), `repeat`; actions, indicators, geometry skipped with brackets checked to
+  pair. Bounded: 1 MiB, codes to 1023, 4 groups, 8 levels, 64 types of 64 entries, 24 virtual
+  modifiers, 4 096 key names, 1 024 interprets, brackets 32 deep. Checked against the keymap
+  the development desktop sends (Italian, 37 KB, keysyms as numbers): parsed in 7.6 ms (debug).
+- `bz_platform.keysym`: names (Latin-1, function, keypad, modifier and dead keys, `Uxxxx`),
+  the character each types, the `Key` each names, and a US table by Linux input code.
+- Our title bar works: a press moves the window (`xdg_toplevel.move`), a double click
+  maximises or restores, a right click opens the compositor's window menu, the three buttons
+  act on release over them (close is handed to the UI). An 8-pixel transparent margin around
+  it resizes from each side and corner (`resize`), left out of the window's geometry
+  (`set_window_geometry`), none when maximised, fullscreen or tiled.
+- Cursors through `wp_cursor_shape_manager_v1`: the UI's over the content, resize arrows over
+  the margin, the default over the bar; `hidden` hides it (`set_cursor` with no surface).
+- Clipboard through `wl_data_device`: `setClipboard` offers our text as UTF-8 (three MIME
+  names) against the latest input event's serial (`NoClipboard` before any), writes it to the
+  programs that ask without blocking (four at once, SIGPIPE held back and taken); our own is
+  read back without a pipe; another program's is read through a pipe (UTF-8 preferred, 2 s at
+  most, 1 MiB, sanitised). At most four offers kept; drags are not accepted.
+- `window-demo` logs every input event, shows a crosshair on the right half, copies the text
+  typed with Ctrl+C and logs the clipboard with Ctrl+V; Escape closes it.
+
+### Changed
+- An object of the compositor's that we destroy (a clipboard offer) stays a zombie until the
+  compositor reuses its id: an event still on its way to it is dropped, where before it ended
+  the connection.
+- Events per message: two at most now (a key and its text), the queue read only while both
+  fit.
+
+### Not yet
+- Dead keys and compose; text from legacy keysyms beyond Latin-1 (Cyrillic, Greek by their
+  old codes); IME. Without cursor-shape-v1 the compositor's cursor is left as it is. Touch
+  screens, a second seat, drag and drop. The title bar's buttons do not light up on hover.
+
+### For the 0.9.0 close
+- Fuzz the keymap parser and the window's new events (1M); try the demo on the laptop's
+  touchpad and keyboard, with our title bar (`--own-decorations`).
+
 ## [0.8.3] - 2026-11-28
 
 Bayerz opens a window on Wayland: an xdg-shell toplevel shown from shared memory, paced by

@@ -1,7 +1,8 @@
 //! Which object each id names. Ids below `wire.server_id_start` are ours (a freed one is
 //! reused first); above it they are the compositor's, created by its events in order. Ours
 //! outlive their destruction as zombies until the compositor's `delete_id`, so the events
-//! still in flight to them can be read and dropped.
+//! still in flight to them can be read and dropped; the compositor's stay zombies until it
+//! reuses their id.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -73,7 +74,7 @@ pub fn Objects(comptime Kind: type) type {
             const i = id - wire.server_id_start;
             const entry: Entry = .{ .kind = kind, .version = version };
             if (i < o.server.items.len) {
-                if (o.server.items[i] != null) return error.BadNewId;
+                if (o.server.items[i]) |e| if (!e.zombie) return error.BadNewId;
                 o.server.items[i] = entry;
                 return;
             }
@@ -88,8 +89,9 @@ pub fn Objects(comptime Kind: type) type {
             if (id < wire.server_id_start) {
                 o.client.items[id - 1].?.zombie = true;
             } else {
-                // The compositor sends no `delete_id` for its own ids.
-                o.server.items[id - wire.server_id_start] = null;
+                // No `delete_id` comes for the compositor's ids: a zombie until it makes a
+                // new object with the id.
+                o.server.items[id - wire.server_id_start].?.zombie = true;
             }
         }
 
