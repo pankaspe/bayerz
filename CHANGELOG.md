@@ -6,6 +6,29 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-28
+
+First step of the window (Phase 8): the contract between a platform and the UI, before any
+window exists. Nothing changes for the command line.
+
+### Added
+- `bz_platform` (`src/platform`): the interface every platform will keep (Wayland now,
+  Windows and macOS later). Events for the pointer, scroll (wheel notches and touchpad
+  fingers apart), pinch zoom, keys (named by the keyboard layout, with repeats), typed text,
+  focus, resize, scale, frame pacing and close; logical and physical pixels with the scale in
+  120ths, so fractional scales convert exactly on every OS; frames, cursor shapes, title,
+  clipboard; a wait with a timeout that another thread can end.
+- Text from outside (an input method, another program's clipboard) is sanitised: bad bytes
+  become U+FFFD, control characters are dropped; text sent out must be valid UTF-8. A fuzz
+  target and allocation-failure tests cover it.
+- A headless platform for tests: scripted events on a virtual clock, the frames a UI presents
+  kept and written as PNG. A conformance check of the rules that need no user (polling,
+  waking, timeouts, frame sizes and pacing, clipboard round trip) passes on it and will run on
+  each real platform.
+
+### For the 0.9.0 close
+- The fuzz run covers the new text target; `test-windows` builds and runs `bz_platform`.
+
 ## [0.8.0] - 2026-11-28
 
 Phase 7 (essential modules) closed: highlights, default exposure, white balance, AgX look and

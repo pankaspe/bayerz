@@ -28,6 +28,7 @@ const EngineModules = struct {
     analysis: *std.Build.Module,
     dist: *std.Build.Module,
     cli: *std.Build.Module,
+    platform: *std.Build.Module,
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
@@ -233,7 +234,17 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_dist", .module = dist },
         },
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli };
+    // One window and its input per OS: what the window system sends is untrusted.
+    const platform = b.createModule(.{
+        .root_source_file = b.path("src/platform/root.zig"),
+        .target = target,
+        .optimize = untrusted_optimize,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_codec", .module = codec },
+        },
+    });
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform };
 }
 
 const Executables = struct { bayerz: *std.Build.Step.Compile, decode: *std.Build.Step.Compile };
@@ -300,7 +311,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, mods.platform, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -690,7 +701,7 @@ pub fn build(b: *std.Build) void {
     // executables) come with the Windows port.
     const windows_step = b.step("test-windows", "Run the engine's tests built for Windows, under Wine (needs -fwine)");
     const windows_mods = engineModules(b, b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows }), optimize, true);
-    for ([_]*std.Build.Module{ windows_mods.core, windows_mods.raw, windows_mods.describe, windows_mods.kernels, windows_mods.codec, windows_mods.gpu, windows_mods.pipe, windows_mods.modules, windows_mods.edit, windows_mods.analysis, windows_mods.dist }) |mod| {
+    for ([_]*std.Build.Module{ windows_mods.core, windows_mods.raw, windows_mods.describe, windows_mods.kernels, windows_mods.codec, windows_mods.gpu, windows_mods.pipe, windows_mods.modules, windows_mods.edit, windows_mods.analysis, windows_mods.dist, windows_mods.platform }) |mod| {
         windows_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
     }
 
