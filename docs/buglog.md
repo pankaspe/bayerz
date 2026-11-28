@@ -328,3 +328,11 @@ what to do if it shows again.
   255 when the step crosses a byte boundary (0x0100 against 0x00FF). Run properly (`gpu-diff`, 8-bit,
   same file, same machine) the UHD 620 gives 744 differing samples of 60 million (0.001 %), by 1 but
   for one by 2: the same as the AMD machine. Compare 8-bit renders (`--depth 8`) or `gpu-diff`.
+
+### `bayerz get` shows `enabled` only when an instance is off (seen 2026-11-28, laptop round 5)
+- **Seen**: after `edit FILE on capture_sharpening` printed `capture_sharpening.enabled = true`,
+  `get` listed the module's parameters without `enabled`; after `off` it shows
+  `enabled = false`. `get` prints every other value, defaults included, so the switch should
+  be listed both ways for modules that can be switched off. Small fix for a patch, with a test.
+- **Not a bug, same report**: `mask ... add ellipse ... soft 0.5` echoes without `soft 0.5`
+  because 0.5 is the default feather; the sidecar stores it, and `soft 0.2` is echoed.
