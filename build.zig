@@ -386,6 +386,22 @@ pub fn build(b: *std.Build) void {
     readme_module.addAnonymousImport("readme", .{ .root_source_file = b.path("README.md") });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = readme_module })).step);
 
+    // window-demo: a Wayland window to look at by hand (resize it, close it).
+    const window_demo = b.addExecutable(.{
+        .name = "window-demo",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/window_demo.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "bz_platform", .module = mods.platform }},
+        }),
+    });
+    test_step.dependOn(&window_demo.step);
+    const run_window_demo = b.addRunArtifact(window_demo);
+    run_window_demo.addPassthruArgs();
+    run_window_demo.stdio = .inherit;
+    b.step("window-demo", "Open a Wayland window with a test pattern (-- --own-decorations)").dependOn(&run_window_demo.step);
+
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");
     const corpus_limit = b.option(u32, "corpus-limit", "Corpus step: check at most this many files");

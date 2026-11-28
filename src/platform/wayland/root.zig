@@ -4,6 +4,8 @@
 pub const wire = @import("wire.zig");
 pub const protocol = @import("protocol.zig");
 pub const objects = @import("objects.zig");
+/// A window: the `Platform` on Wayland.
+pub const Window = @import("Window.zig");
 
 const connection = @import("connection.zig");
 pub const Connection = connection.Connection;

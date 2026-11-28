@@ -46,7 +46,14 @@ pub const PresentError = error{
     Disconnected,
 };
 
-pub const ClipboardError = error{ InvalidText, TooLarge, OutOfMemory, Disconnected };
+pub const ClipboardError = error{
+    InvalidText,
+    TooLarge,
+    /// The platform cannot reach the clipboard (the compositor offers none, or not yet).
+    NoClipboard,
+    OutOfMemory,
+    Disconnected,
+};
 
 pub const Batch = struct {
     events: []Event,

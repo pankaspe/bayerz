@@ -39,5 +39,6 @@ test {
     if (builtin.os.tag == .linux) {
         _ = @import("tests/wayland_wire_test.zig");
         _ = @import("tests/wayland_connection_test.zig");
+        _ = @import("tests/wayland_window_test.zig");
     }
 }

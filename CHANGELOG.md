@@ -6,6 +6,49 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-11-28
+
+Bayerz opens a window on Wayland: an xdg-shell toplevel shown from shared memory, paced by
+the compositor, decorated by it when it offers to and by a title bar of our own otherwise.
+No input yet (0.8.4). Nothing changes for the command line.
+
+### Added
+- `bz_platform.wayland.Window`, the `Platform` on Wayland: opens over the compositor's socket
+  (`wl_compositor` 4 or later, `wl_shm`, `xdg_wm_base`), waits for the first configure, then
+  keeps the contract: `wait` with a timeout over the socket and an eventfd (`wake` from any
+  thread), a monotonic clock, frames copied into memfd buffers (ARGB8888, up to four alive,
+  one reused once the compositor releases it, those of an old size dropped), each shown
+  with a frame callback that becomes `frame_ready`; a new size from the compositor is a
+  `resize` (acked, the next frame of that size); `close` handed to the UI; pings answered.
+  Titles go out whole or cut at a character (1 024 bytes at most).
+- Decorations: `zxdg_decoration_manager_v1` asked for the compositor's; when it is absent or
+  the compositor wants the client's, a 32-pixel title bar in dark greys with minimise,
+  maximise and close drawn at the right (no title text until the font; no interaction until
+  input). Fullscreen drops it; the minimum size accounts for it. `own_decorations` asks for
+  ours anyway.
+- Interfaces: `wl_compositor`, `wl_surface`, `wl_region`, `wl_output`, `xdg_wm_base`,
+  `xdg_surface`, `xdg_toplevel`, `zxdg_decoration_manager_v1`, `zxdg_toplevel_decoration_v1`;
+  `wl_seat`, `xdg_positioner` and `xdg_popup` are named only, so the requests after theirs
+  keep their opcodes.
+- What the compositor says is checked: a negative size, a states array that is not whole
+  words, a decoration mode the protocol lacks each end the window with its own error, kept in
+  `last_error`; `wait` then reports `Disconnected`.
+- `Platform.ClipboardError.NoClipboard`: the Wayland window has none until the seat comes;
+  `conformance.check` skips the clipboard round trip for it and says so in its report.
+- `zig build window-demo` (`-- --own-decorations`, `--seconds N`): a test pattern in a window,
+  redrawn at every size.
+- Tests: a fake compositor in a thread decodes every request and keeps the buffers'
+  memory, so a test reads the pixels the window showed (the title bar, the frame below it);
+  frame pacing, buffer reuse, resize, fullscreen, ping, close, wake, titles, missing
+  interfaces, a compositor that never answers, forbidden configures, nothing left open after
+  close; a fuzz target over any bytes after the window opened; allocation failures while
+  opening. `BAYERZ_LIVE_WINDOW=1` runs the conformance check on a real window (passes on the
+  development desktop, both decoration modes tried by hand).
+
+### For the 0.9.0 close
+- Fuzz the new window target with the Wayland one; run the live window test and the demo
+  with our own title bar on the laptop.
+
 ## [0.8.2] - 2026-11-28
 
 Bayerz speaks Wayland itself, without libwayland: the wire protocol over the compositor's

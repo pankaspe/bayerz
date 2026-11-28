@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.8.2" src="https://img.shields.io/badge/version-0.8.2-8250df?style=flat-square">
+  <img alt="Current version 0.8.3" src="https://img.shields.io/badge/version-0.8.3-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -25,7 +25,7 @@
 > core processing pipeline, sidecars/variants, and early adjustments (exposure, masks, presets).
 > More modules and refinements are actively being added. ✅ works today, 🔜 is planned.
 >
-> Current version: **`0.8.2`**.
+> Current version: **`0.8.3`**.
 
 ## Why Bayerz
 
@@ -121,13 +121,13 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.8.2
+## What's new in 0.8.3
 
-**Bayerz talks to the screen on its own.** On Linux the window system is Wayland; Bayerz now
-speaks its language itself, with no library in between, and treats everything the screen's
-side sends as untrusted until checked. Tested against the desktop it runs on. Still no window:
-that is the next step. Nothing changes for the command line. Earlier versions:
-[changelog](CHANGELOG.md).
+**Bayerz opens a window.** On Linux it shows its own window on Wayland, drawn without any
+library, redrawn only when the desktop is ready for a new picture, framed by the desktop's
+own title bar or, where the desktop draws none, by a plain grey one of Bayerz's. Nothing to
+click in it yet: mouse and keyboard come next. Nothing changes for the command line. Earlier
+versions: [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -151,7 +151,7 @@ which one to get. To run on the graphics card, Bayerz needs the Vulkan driver yo
 already ships; without one it develops on the processor.
 
 ```sh
-git clone --branch v0.8.2 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.8.3 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # bayerz and bayerz-decode in zig-out/bin/, ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

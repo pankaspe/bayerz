@@ -16,6 +16,8 @@ pub const Error = error{
 
 pub const Report = struct {
     what: []const u8 = "",
+    /// False when the platform reported `NoClipboard` and the round trip was skipped.
+    clipboard: bool = true,
 };
 
 /// How long a real platform may take to answer, in its own nanoseconds.
@@ -68,16 +70,24 @@ pub fn check(gpa: Allocator, p: Platform, report: *Report) Error!void {
     p.setTitle("Bayerz — conformance") catch return fail(report, "a valid title was refused");
     if (p.setClipboard("\xc0\xaf")) |_| return fail(report, "invalid clipboard text was accepted") else |_| {}
     const sample = "Bayerz ✓\nline two";
-    p.setClipboard(sample) catch return fail(report, "valid clipboard text was refused");
+    if (p.setClipboard(sample)) |_| {
+        try clipboardBack(gpa, p, report, sample);
+    } else |e| switch (e) {
+        error.NoClipboard => report.clipboard = false,
+        else => return fail(report, "valid clipboard text was refused"),
+    }
+
+    for (std.enums.values(Platform.Cursor)) |c| p.setCursor(c);
+    p.setCursor(.default);
+}
+
+fn clipboardBack(gpa: Allocator, p: Platform, report: *Report, sample: []const u8) Error!void {
     const back = p.readClipboard(gpa) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return fail(report, "the clipboard could not be read"),
     } orelse return fail(report, "the clipboard was empty after a copy");
     defer gpa.free(back);
     if (!std.mem.eql(u8, back, sample)) return fail(report, "the clipboard gave back other text");
-
-    for (std.enums.values(Platform.Cursor)) |c| p.setCursor(c);
-    p.setCursor(.default);
 }
 
 const Until = enum { woken, frame_ready };
