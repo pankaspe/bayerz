@@ -6,6 +6,35 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-11-28
+
+The window is sharp on high-density screens: on a screen at scale 2 it draws twice the pixels
+each way, its title bar and margin included, at the same size on screen. Nothing changes for
+the command line.
+
+### Added
+- Outputs (`wl_output`, up to 16, bound as they come and released when unplugged): each one's
+  integer scale, applied on its `done`. The window takes the largest scale of the outputs it
+  is on (`wl_surface.enter`/`leave`), so it stays sharp on each; off every one it keeps the
+  scale it had. A compositor with `wl_surface` 6 decides alone through
+  `preferred_buffer_scale`. Scales from 1 to 8 (past 8 is 8, zero or less ignored).
+- A new scale is a `scale` event with the new geometry: the same logical size, the physical
+  size multiplied; frames of the old size are refused as after a resize. The buffer's scale
+  (`set_buffer_scale`) is sent with the first frame at a new scale, only then. A content that
+  would pass 16 384 physical pixels a side is clamped to fit.
+- Our title bar, its edge, glyphs and the resize margin drawn in physical pixels at the scale;
+  the pointer, the bar's regions, the window geometry and the window menu stay in logical
+  pixels, as the compositor speaks.
+- `window-demo` redraws on a scale change and logs it.
+
+### Not yet
+- Fractional scales (`wp_fractional_scale_v1`, `wp_viewporter`): later, with the darkroom. An
+  output's transform (rotated screens) is not read: buffers are always upright.
+
+### For the 0.9.0 close
+- Try the window on a screen at scale 2 (the laptop's screen or a scaled output), both
+  decoration modes; fuzz the new output and surface events (1M).
+
 ## [0.8.4] - 2026-11-28
 
 The window takes input: mouse, touchpad, keyboard with the system's layout, the clipboard.

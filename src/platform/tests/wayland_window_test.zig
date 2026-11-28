@@ -47,6 +47,9 @@ const Behaviour = struct {
     extras: bool = true,
     /// What another program has on the clipboard, written when the window asks.
     paste: []const u8 = "",
+    /// The screens' scales, each a `wl_output` (registry names from 20).
+    outputs: []const i32 = &.{1},
+    output_version: u32 = 4,
 };
 
 /// A compositor in a test: it decodes the client's requests, keeps what they made, and
@@ -99,6 +102,8 @@ const Fake = struct {
     selection: ?struct { source: ?u32, serial: u32 } = null,
     mimes: usize = 0,
     answered: bool = false,
+    outputs: [4]u32 = @splat(0),
+    buffer_scale: i32 = 1,
 
     const Logged = struct { kind: P.Kind, opcode: u16 };
     const Buf = struct { bytes: []const u8, width: u32, height: u32, stride: u32 };
@@ -227,6 +232,7 @@ const Fake = struct {
                         try f.event(protocol.wl_registry, reg, .global, .{ .name = 7, .interface = "wp_cursor_shape_manager_v1", .version = 2 });
                         try f.event(protocol.wl_registry, reg, .global, .{ .name = 8, .interface = "zwp_pointer_gestures_v1", .version = 3 });
                     }
+                    for (f.b.outputs, 0..) |_, i| try f.event(protocol.wl_registry, reg, .global, .{ .name = @intCast(20 + i), .interface = "wl_output", .version = f.b.output_version });
                 },
                 .sync => |a| {
                     try f.event(protocol.wl_callback, a.callback.id.raw(), .done, .{ .callback_data = 0 });
@@ -240,6 +246,14 @@ const Fake = struct {
                     try f.event(protocol.wl_shm, id.id, .format, .{ .format = 1 });
                 }
                 if (std.mem.eql(u8, id.interface, "xdg_wm_base")) f.ids.wm_base = id.id;
+                if (std.mem.eql(u8, id.interface, "wl_output")) {
+                    const i = r.bind.name - 20;
+                    f.outputs[i] = id.id;
+                    if (id.version >= 2) {
+                        try f.event(protocol.wl_output, id.id, .scale, .{ .factor = f.b.outputs[i] });
+                        try f.event(protocol.wl_output, id.id, .done, .{});
+                    }
+                }
                 if (std.mem.eql(u8, id.interface, "wl_seat")) {
                     f.ids.seat = id.id;
                     try f.event(protocol.wl_seat, id.id, .capabilities, .{ .capabilities = f.b.seat.? });
@@ -270,6 +284,7 @@ const Fake = struct {
             .wl_buffer => _ = f.buffers.remove(object),
             .wl_surface => |r| switch (r) {
                 .attach => |a| f.attached = if (a.buffer) |b| b.raw() else null,
+                .set_buffer_scale => |a| f.buffer_scale = a.scale,
                 .frame => |a| f.frame = a.callback.id.raw(),
                 .commit => {
                     if (!f.configured) {
@@ -433,6 +448,14 @@ const Fake = struct {
         try f.event(protocol.wl_callback, cb, .done, .{ .callback_data = 0 });
         _ = f.kinds.remove(cb);
         try f.event(protocol.wl_display, 1, .delete_id, .{ .id = cb });
+    }
+
+    /// The surface goes onto, or off, output `i`.
+    fn onOutput(f: *Fake, i: usize, entered: bool) !void {
+        const o: wire.Id(protocol.wl_output) = @fromBackingInt(f.outputs[i]);
+        if (entered) {
+            try f.event(protocol.wl_surface, f.ids.surface, .enter, .{ .output = o });
+        } else try f.event(protocol.wl_surface, f.ids.surface, .leave, .{ .output = o });
     }
 
     fn release(f: *Fake, buffer: u32) !void {
@@ -691,6 +714,159 @@ test "fullscreen hides our title bar, its size the whole screen" {
     const events = try poll(&s, &buf);
     try testing.expectEqual(1080, events[0].kind.resize.physical.h);
     try testing.expectEqual(Window.min_height, s.f.min_size[1]);
+}
+
+test "the window takes the largest scale of the outputs it is on" {
+    var s = try open(.{ .outputs = &.{ 1, 2 } });
+    defer s.deinit();
+    var buf: [8]event.Event = undefined;
+    try testing.expectEqual(120, s.p().windowGeometry().scale.per120);
+
+    // Onto the second screen: twice the pixels, the same logical size.
+    try s.f.onOutput(1, true);
+    var events = try poll(&s, &buf);
+    try testing.expectEqual(1, events.len);
+    const g = events[0].kind.scale;
+    try testing.expectEqual(240, g.scale.per120);
+    try testing.expectEqual(1600, g.physical.w);
+    try testing.expectEqual(1200, g.physical.h);
+    try testing.expectEqual(800, g.logical().w);
+
+    const old = try solid(testing.allocator, 800, 600, 0xff000000);
+    defer testing.allocator.free(old);
+    try testing.expectError(error.FrameSize, s.p().present(frameOf(old, 800, 600)));
+    const px = try solid(testing.allocator, 1600, 1200, 0xff000000);
+    defer testing.allocator.free(px);
+    try s.p().present(frameOf(px, 1600, 1200));
+    try s.f.drain();
+    try testing.expectEqual([2]u32{ 1600, 1200 }, s.f.shownSize());
+    try testing.expectEqual(2, s.f.buffer_scale);
+
+    // Across both: still the larger. Off the second: back to one.
+    try s.f.onOutput(0, true);
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
+    try s.f.onOutput(1, false);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(120, events[0].kind.scale.scale.per120);
+    try testing.expectEqual(800, events[0].kind.scale.physical.w);
+    // Off every screen: the scale it had stays.
+    try s.f.onOutput(0, false);
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
+    // The buffer scale is told only when it changes.
+    try s.f.frameDone();
+    _ = try poll(&s, &buf);
+    try s.p().present(frameOf(old, 800, 600));
+    try s.f.drain();
+    try testing.expectEqual(1, s.f.buffer_scale);
+    try testing.expectEqual(2, s.f.count(protocol.wl_surface, .set_buffer_scale));
+}
+
+test "an output's new scale counts from its done; an unplugged one not at all" {
+    var s = try open(.{ .outputs = &.{ 1, 1 } });
+    defer s.deinit();
+    var buf: [8]event.Event = undefined;
+    try s.f.onOutput(0, true);
+    try s.f.onOutput(1, true);
+    try s.f.event(protocol.wl_output, s.f.outputs[1], .scale, .{ .factor = 3 });
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
+    try s.f.event(protocol.wl_output, s.f.outputs[1], .done, .{});
+    try testing.expectEqual(360, (try poll(&s, &buf))[0].kind.scale.scale.per120);
+    // Nonsense scales are ignored; one past eight is eight.
+    try s.f.event(protocol.wl_output, s.f.outputs[1], .scale, .{ .factor = -2 });
+    try s.f.event(protocol.wl_output, s.f.outputs[1], .done, .{});
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
+    try s.f.event(protocol.wl_output, s.f.outputs[1], .scale, .{ .factor = 1000 });
+    try s.f.event(protocol.wl_output, s.f.outputs[1], .done, .{});
+    try testing.expectEqual(960, (try poll(&s, &buf))[0].kind.scale.scale.per120);
+
+    // Unplugged, with its last events still on their way: they are dropped.
+    try s.f.event(protocol.wl_registry, s.f.ids.registry, .global_remove, .{ .name = 21 });
+    try s.f.event(protocol.wl_output, s.f.outputs[1], .scale, .{ .factor = 4 });
+    try s.f.event(protocol.wl_output, s.f.outputs[1], .done, .{});
+    const events = try poll(&s, &buf);
+    try testing.expectEqual(1, events.len);
+    try testing.expectEqual(120, events[0].kind.scale.scale.per120);
+    try testing.expectEqual(1, s.f.count(protocol.wl_output, .release));
+}
+
+test "the compositor's preferred buffer scale decides alone" {
+    var s = try open(.{ .compositor_version = 6, .outputs = &.{2} });
+    defer s.deinit();
+    var buf: [8]event.Event = undefined;
+    try s.f.onOutput(0, true);
+    try testing.expectEqual(240, (try poll(&s, &buf))[0].kind.scale.scale.per120);
+    try s.f.event(protocol.wl_surface, s.f.ids.surface, .preferred_buffer_scale, .{ .factor = 1 });
+    try testing.expectEqual(120, (try poll(&s, &buf))[0].kind.scale.scale.per120);
+    try s.f.onOutput(0, false);
+    try s.f.onOutput(0, true);
+    try s.f.event(protocol.wl_surface, s.f.ids.surface, .preferred_buffer_scale, .{ .factor = 0 });
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
+}
+
+test "a scale that would pass the largest buffer clamps the content" {
+    var s = try open(.{ .outputs = &.{8} });
+    defer s.deinit();
+    var buf: [8]event.Event = undefined;
+    try s.f.onOutput(0, true);
+    _ = try poll(&s, &buf);
+    try s.f.configure(4000, 3000, &.{});
+    const g = (try poll(&s, &buf))[0].kind.resize;
+    try testing.expectEqual(16_384, g.physical.w);
+    try testing.expectEqual(16_384, g.physical.h);
+}
+
+test "at scale two our title bar and margin are twice the pixels, the pointer stays logical" {
+    var s = try open(.{ .decoration = null, .outputs = &.{2} });
+    defer s.deinit();
+    var buf: [8]event.Event = undefined;
+    try s.f.onOutput(0, true);
+    const g = (try poll(&s, &buf))[0].kind.scale;
+    try testing.expectEqual(1600, g.physical.w);
+    try testing.expectEqual(2 * (600 - Window.title_bar), g.physical.h);
+
+    const px = try solid(testing.allocator, g.physical.w, g.physical.h, 0xff336699);
+    defer testing.allocator.free(px);
+    try s.p().present(frameOf(px, g.physical.w, g.physical.h));
+    try s.f.drain();
+    const m = Window.resize_margin;
+    const bar = Window.title_bar;
+    try testing.expectEqual([2]u32{ 2 * (800 + 2 * m), 2 * (600 + 2 * m) }, s.f.shownSize());
+    try testing.expectEqual([4]i32{ m, m, 800, 600 }, s.f.window_geometry);
+    try testing.expectEqual(0, s.f.shownPixel(2 * m - 1, 600));
+    try testing.expectEqual(0xff2d2d2d, s.f.shownPixel(2 * m + 20, 2 * m + 10));
+    try testing.expectEqual(0xff2d2d2d, s.f.shownPixel(2 * m + 20, 2 * (m + bar) - 3));
+    try testing.expectEqual(0xff1a1a1a, s.f.shownPixel(2 * m + 20, 2 * (m + bar) - 2));
+    try testing.expectEqual(0xff1a1a1a, s.f.shownPixel(2 * m + 20, 2 * (m + bar) - 1));
+    try testing.expectEqual(0xff336699, s.f.shownPixel(2 * m + 20, 2 * (m + bar)));
+    try testing.expectEqual(0xff336699, s.f.shownPixel(2 * (m + 800) - 1, 2 * (m + 600) - 1));
+    // The close glyph's centre, two pixels wide.
+    const cx = 2 * (m + 800) - bar;
+    const cy = 2 * m + bar;
+    try testing.expectEqual(0xffc8c8c8, s.f.shownPixel(cx, cy));
+    try testing.expectEqual(0xffc8c8c8, s.f.shownPixel(cx - 1, cy - 1));
+
+    // The pointer speaks logical pixels: the content starts below the logical bar.
+    const mf: f64 = m;
+    const barf: f64 = bar;
+    try enter(&s, mf + 100, mf + barf + 10);
+    const e = (try poll(&s, &buf))[0].kind.pointer_enter;
+    try testing.expectEqual(100, e.pos.x);
+    try testing.expectEqual(10, e.pos.y);
+    // The logical close button closes.
+    try motion(&s, mf + 800 - barf / 2, mf + 16);
+    try button(&s, btn_left, true);
+    try button(&s, btn_left, false);
+    const evs = try poll(&s, &buf);
+    try testing.expectEqual(.close, std.meta.activeTag(evs[evs.len - 1].kind));
+}
+
+test "outputs of the first version have no scale: one" {
+    var s = try open(.{ .output_version = 1 });
+    defer s.deinit();
+    var buf: [8]event.Event = undefined;
+    try s.f.onOutput(0, true);
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
+    try testing.expectEqual(120, s.p().windowGeometry().scale.per120);
 }
 
 test "a ping is answered, a close is the UI's to decide" {
@@ -1357,13 +1533,13 @@ test "any bytes from the compositor after the window opened are handled safely" 
 
     // Input events, to the ids a window really has.
     var s = try open(.{ .decoration = null });
-    const ids = blk: {
+    const ids, const outputs = blk: {
         defer s.deinit();
         try s.f.drain();
-        break :blk s.f.ids;
+        break :blk .{ s.f.ids, s.f.outputs };
     };
     const gpa = testing.allocator;
-    var seeds: [8]std.ArrayList(u8) = @splat(.empty);
+    var seeds: [9]std.ArrayList(u8) = @splat(.empty);
     defer for (&seeds) |*x| x.deinit(gpa);
     const surface: wire.Id(protocol.wl_surface) = @fromBackingInt(ids.surface);
     try addEvent(gpa, &seeds[0], protocol.wl_pointer, ids.pointer, .enter, .{ .serial = 1, .surface = surface, .x = fx(20), .y = fx(20) });
@@ -1389,6 +1565,13 @@ test "any bytes from the compositor after the window opened are handled safely" 
     try addEvent(gpa, &seeds[6], protocol.wl_data_source, ids.data_device + 1, .cancelled, .{});
     try addEvent(gpa, &seeds[7], protocol.wl_pointer, ids.pointer, .leave, .{ .serial = 1, .surface = surface });
     try addEvent(gpa, &seeds[7], protocol.wl_keyboard, ids.keyboard, .leave, .{ .serial = 1, .surface = surface });
+    const output: wire.Id(protocol.wl_output) = @fromBackingInt(outputs[0]);
+    try addEvent(gpa, &seeds[8], protocol.wl_surface, ids.surface, .enter, .{ .output = output });
+    try addEvent(gpa, &seeds[8], protocol.wl_output, outputs[0], .scale, .{ .factor = 7 });
+    try addEvent(gpa, &seeds[8], protocol.wl_output, outputs[0], .done, .{});
+    try addEvent(gpa, &seeds[8], protocol.wl_surface, ids.surface, .preferred_buffer_scale, .{ .factor = std.math.maxInt(i32) });
+    try addEvent(gpa, &seeds[8], protocol.wl_registry, ids.registry, .global_remove, .{ .name = 20 });
+    try addEvent(gpa, &seeds[8], protocol.wl_surface, ids.surface, .leave, .{ .output = output });
     var all: [corpus.len + seeds.len][]const u8 = undefined;
     for (corpus, 0..) |c, i| all[i] = c;
     for (seeds, 0..) |x, i| {

@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.8.4" src="https://img.shields.io/badge/version-0.8.4-8250df?style=flat-square">
+  <img alt="Current version 0.8.5" src="https://img.shields.io/badge/version-0.8.5-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -25,7 +25,7 @@
 > core processing pipeline, sidecars/variants, and early adjustments (exposure, masks, presets).
 > More modules and refinements are actively being added. ✅ works today, 🔜 is planned.
 >
-> Current version: **`0.8.4`**.
+> Current version: **`0.8.5`**.
 
 ## Why Bayerz
 
@@ -121,13 +121,13 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.8.4
+## What's new in 0.8.5
 
-**The window answers.** Mouse, touchpad scrolling and pinch, the keyboard with your own
-layout (accents and AltGr included), the clipboard both ways. Where the desktop draws no
-title bar, Bayerz's own now moves the window, its buttons work, a double click maximises it
-and its edges resize it. Still nothing to edit in it: the darkroom comes next. Nothing
-changes for the command line. Earlier versions: [changelog](CHANGELOG.md).
+**Sharp on high-density screens.** On a screen scaled by 2 (or 3, up to 8) the window draws
+every pixel the screen has, its own title bar included, at the same size; moved to another
+screen it follows that screen's scale. Fractional scales (125 %, 150 %) come later. Still
+nothing to edit in it: the darkroom comes next. Nothing changes for the command line.
+Earlier versions: [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -151,7 +151,7 @@ which one to get. To run on the graphics card, Bayerz needs the Vulkan driver yo
 already ships; without one it develops on the processor.
 
 ```sh
-git clone --branch v0.8.4 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.8.5 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # bayerz and bayerz-decode in zig-out/bin/, ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

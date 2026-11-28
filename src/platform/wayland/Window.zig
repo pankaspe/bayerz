@@ -2,7 +2,9 @@
 //! by frame callbacks, decorated by the compositor when it offers to (xdg-decoration) and by
 //! a title bar of our own otherwise, with a margin around it to resize from. Input comes
 //! from the first seat: pointer, scroll and pinch, keyboard through its XKB keymap (repeat
-//! made here), cursor shapes (cursor-shape-v1) and the clipboard (wl_data_device).
+//! made here), cursor shapes (cursor-shape-v1) and the clipboard (wl_data_device). Buffers
+//! are drawn at the integer scale of the outputs the window is on, or the one the compositor
+//! prefers.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -50,6 +52,15 @@ decoration: ?Id(protocol.zxdg_toplevel_decoration_v1) = null,
 
 /// The content's geometry: what the UI draws, without our title bar.
 geo: Geometry,
+/// The content's size in logical pixels, as configured (`geo` may clamp it).
+size: [2]u32 = .{ 0, 0 },
+/// Physical pixels per logical one, a whole number.
+scale: u32 = 1,
+/// The scale the surface was last told its buffers have.
+buffer_scale: u32 = 1,
+/// The compositor's preferred buffer scale (`wl_surface` 6): when it sends one, it decides.
+preferred_scale: ?u32 = null,
+outputs: [max_outputs]?Output = @splat(null),
 decorations: Decorations,
 state: States = .{},
 /// Set by the first `xdg_surface.configure`: frames may be shown from then on.
@@ -121,6 +132,21 @@ pub const double_click_ns = 400 * std.time.ns_per_ms;
 const max_per_message = 2;
 /// Buffers alive at once: one shown, one on its way, one being drawn, one spare.
 pub const max_buffers = 4;
+/// Outputs followed; more screens than this are not bound, and their scale is not known.
+pub const max_outputs = 16;
+/// The largest integer scale (`geometry.Scale.max`).
+pub const max_scale = geometry.Scale.max / 120;
+
+/// A screen: its scale, and whether the window is on it.
+const Output = struct {
+    id: Id(protocol.wl_output),
+    /// The registry's name for it, which its removal names.
+    name: u32,
+    scale: u32 = 1,
+    /// Sent before `done`, which applies it.
+    pending: u32 = 1,
+    entered: bool = false,
+};
 
 pub const HandleError = error{
     /// A configure with a negative size.
@@ -191,6 +217,7 @@ fn close(w: *Window) void {
         if (w.toplevel) |t| c.request(t, .destroy, .{}) catch {};
         if (w.xdg_surface) |s| c.request(s, .destroy, .{}) catch {};
         if (w.surface) |s| c.request(s, .destroy, .{}) catch {};
+        for (w.outputs) |slot| if (slot) |o| if (c.versionOf(o.id) >= 3) c.request(o.id, .release, .{}) catch {};
         for (&w.buffers) |*slot| if (slot.*) |b| c.request(b.id, .destroy, .{}) catch {};
         if (w.decoration_manager) |m| c.request(m, .destroy, .{}) catch {};
         if (w.wm_base) |m| c.request(m, .destroy, .{}) catch {};
@@ -325,7 +352,8 @@ fn handle(w: *Window, m: C.Message) OpenError!void {
         .wl_registry => |e| switch (e) {
             .global => |g| try w.onGlobal(g.name, g.interface, g.version),
             // Losing one of ours is losing the window; the requests that follow will say so.
-            .global_remove => {},
+            // A screen unplugged takes its scale away.
+            .global_remove => |g| w.removeOutput(g.name),
         },
         .wl_callback => {
             if (w.sync_done) |d| if (d.raw() == m.object) {
@@ -379,8 +407,16 @@ fn handle(w: *Window, m: C.Message) OpenError!void {
         .wl_data_device => |e| try w.clipboard.onDevice(c, e),
         .wl_data_offer => |e| w.clipboard.onOffer(m.object, e),
         .wl_data_source => |e| try w.clipboard.onSource(w.gpa, c, m.object, e),
-        // Outputs and scale come with integer scale; none is bound yet.
-        .wl_surface, .wl_output => {},
+        .wl_surface => |e| switch (e) {
+            .enter => |a| w.enterOutput(a.output, true),
+            .leave => |a| w.enterOutput(a.output, false),
+            .preferred_buffer_scale => |a| if (a.factor > 0) {
+                w.preferred_scale = @min(@as(u32, @intCast(a.factor)), max_scale);
+                w.updateScale();
+            },
+            .preferred_buffer_transform => {},
+        },
+        .wl_output => |e| w.onOutput(m.object, e),
         // `wl_display` is handled by the connection; the rest have no events.
         else => {},
     }
@@ -410,7 +446,70 @@ fn onGlobal(w: *Window, name: u32, interface: []const u8, version: u32) OpenErro
         w.cursor_manager = try c.bind(w.registry, protocol.wp_cursor_shape_manager_v1, name, version);
     } else if (w.gestures == null and eql(u8, interface, protocol.zwp_pointer_gestures_v1.name)) {
         w.gestures = try c.bind(w.registry, protocol.zwp_pointer_gestures_v1, name, version);
+    } else if (eql(u8, interface, protocol.wl_output.name)) {
+        for (&w.outputs) |*slot| if (slot.* == null) {
+            // Bound first: the slot stays empty if that fails.
+            const id = try c.bind(w.registry, protocol.wl_output, name, version);
+            slot.* = .{ .id = id, .name = name };
+            return;
+        };
     }
+}
+
+fn onOutput(w: *Window, object: u32, e: protocol.wl_output.Event) void {
+    const o = w.outputOf(object) orelse return;
+    switch (e) {
+        .scale => |a| if (a.factor > 0) {
+            o.pending = @min(@as(u32, @intCast(a.factor)), max_scale);
+        },
+        .done => {
+            o.scale = o.pending;
+            w.updateScale();
+        },
+        .geometry, .mode, .name, .description => {},
+    }
+}
+
+fn outputOf(w: *Window, object: u32) ?*Output {
+    for (&w.outputs) |*slot| if (slot.*) |*o| if (o.id.raw() == object) return o;
+    return null;
+}
+
+fn enterOutput(w: *Window, output: Id(protocol.wl_output), entered: bool) void {
+    const o = w.outputOf(output.raw()) orelse return;
+    o.entered = entered;
+    w.updateScale();
+}
+
+fn removeOutput(w: *Window, name: u32) void {
+    const c = &w.conn;
+    for (&w.outputs) |*slot| if (slot.*) |o| if (o.name == name) {
+        if (c.versionOf(o.id) >= 3) c.request(o.id, .release, .{}) catch {};
+        slot.* = null;
+        w.updateScale();
+        return;
+    };
+}
+
+/// The compositor's preferred scale, else the largest of the outputs the window is on (sharp
+/// on each), else the one it had.
+fn wantedScale(w: *const Window) u32 {
+    if (w.preferred_scale) |s| return s;
+    var best: u32 = 0;
+    for (w.outputs) |slot| if (slot) |o| if (o.entered) {
+        best = @max(best, o.scale);
+    };
+    return if (best == 0) w.scale else best;
+}
+
+/// A new scale changes the content's physical size: the UI hears it once the window is up.
+fn updateScale(w: *Window) void {
+    const s = w.wantedScale();
+    if (s == w.scale) return;
+    w.scale = s;
+    if (!w.configured) return;
+    w.geo = w.sized();
+    w.push(.{ .scale = w.geo });
 }
 
 fn makeDataDevice(w: *Window) OpenError!void {
@@ -497,7 +596,8 @@ fn applyConfigure(w: *Window, serial: u32) OpenError!void {
     w.state = p.states;
     const bar = w.barHeight();
     const old = if (w.configured) w.geo.physical else null;
-    w.geo = w.contentGeometry(p);
+    w.size = w.contentSize(p);
+    w.geo = w.sized();
     try w.conn.request(w.xdg_surface.?, .ack_configure, .{ .serial = serial });
     if (bar != bar_was) try w.sendMinSize();
     if (old) |o| {
@@ -506,19 +606,31 @@ fn applyConfigure(w: *Window, serial: u32) OpenError!void {
     w.configured = true;
 }
 
-/// The content's size from a configured window size (0: ours to choose).
-fn contentGeometry(w: *const Window, p: Pending) Geometry {
+/// The content's logical size from a configured window size (0: ours to choose).
+fn contentSize(w: *const Window, p: Pending) [2]u32 {
     const bar: u32 = w.barHeight();
-    var cw: u32 = if (w.configured) w.geo.physical.w else w.options.width;
-    var ch: u32 = if (w.configured) w.geo.physical.h else w.options.height;
+    var cw: u32 = if (w.configured) w.size[0] else w.options.width;
+    var ch: u32 = if (w.configured) w.size[1] else w.options.height;
     if (!w.configured) {
         if (p.bounds_width > 0) cw = @min(cw, @as(u32, @intCast(p.bounds_width)));
         if (p.bounds_height > 0) ch = @min(ch, @as(u32, @intCast(p.bounds_height)) -| bar);
     }
     if (p.width > 0) cw = @intCast(p.width);
     if (p.height > 0) ch = @as(u32, @intCast(p.height)) -| bar;
-    const side = geometry.max_side;
-    return Geometry.fromLogical(std.math.clamp(cw, 1, side), std.math.clamp(ch, 1, side - bar), .one) catch unreachable;
+    return .{ cw, ch };
+}
+
+/// The content's geometry at the current scale, its buffer within the largest side.
+fn sized(w: *const Window) Geometry {
+    const side = geometry.max_side / w.scale;
+    const cw = std.math.clamp(w.size[0], 1, side);
+    const ch = std.math.clamp(w.size[1], 1, side - w.barHeight());
+    return Geometry.fromLogical(cw, ch, .integer(w.scale)) catch unreachable;
+}
+
+/// The content's size in logical pixels.
+fn logicalSize(w: *const Window) [2]u32 {
+    return .{ w.geo.physical.w / w.scale, w.geo.physical.h / w.scale };
 }
 
 /// Rows of our title bar above the content (none when the compositor decorates).
@@ -604,8 +716,9 @@ fn margin(w: *const Window) u32 {
 fn regionAt(w: *const Window, x: f64, y: f64) Region {
     const m: f64 = @floatFromInt(w.margin());
     const bar: f64 = @floatFromInt(w.barHeight());
-    const cw: f64 = @floatFromInt(w.geo.physical.w);
-    const ch: f64 = @floatFromInt(w.geo.physical.h);
+    const size = w.logicalSize();
+    const cw: f64 = @floatFromInt(size[0]);
+    const ch: f64 = @floatFromInt(size[1]);
     const right = m + cw;
     const bottom = m + bar + ch;
     if (x < 0 or y < 0 or x >= right + m or y >= bottom + m) return .none;
@@ -1019,12 +1132,12 @@ const bar_colours = struct {
     const glyph_inactive: u32 = 0xff7a7a7a;
 };
 
-/// The title bar, `width` × `height` in rows of `stride`: minimise, maximise and close at the
-/// right, flat greys. The title's text waits for the font.
-fn drawTitleBar(px: []u32, stride: u32, width: u32, height: u32, active: bool) void {
-    for (0..height) |y| @memset(px[y * stride ..][0..width], if (y == height - 1) bar_colours.edge else bar_colours.background);
+/// The title bar, `width` × `height` physical pixels in rows of `stride`, at `scale`:
+/// minimise, maximise and close at the right, flat greys. The title's text waits for the font.
+fn drawTitleBar(px: []u32, stride: u32, width: u32, height: u32, scale: u32, active: bool) void {
+    for (0..height) |y| @memset(px[y * stride ..][0..width], if (y >= height - scale) bar_colours.edge else bar_colours.background);
     const glyph = if (active) bar_colours.glyph_active else bar_colours.glyph_inactive;
-    const at: Plot = .{ .px = px, .stride = stride, .width = width, .height = height, .colour = glyph };
+    const at: Plot = .{ .px = px, .stride = stride, .width = width, .height = height, .scale = scale, .colour = glyph };
     const cy: i64 = height / 2;
     var k: u32 = 0;
     while (k < 3) : (k += 1) {
@@ -1033,16 +1146,16 @@ fn drawTitleBar(px: []u32, stride: u32, width: u32, height: u32, active: bool) v
         var i: i64 = -5;
         while (i <= 5) : (i += 1) switch (k) {
             0 => { // close
-                at.dot(cx + i, cy + i);
-                at.dot(cx + i, cy - i);
+                at.dot(cx, cy, i, i);
+                at.dot(cx, cy, i, -i);
             },
             1 => { // maximise
-                at.dot(cx + i, cy - 5);
-                at.dot(cx + i, cy + 5);
-                at.dot(cx - 5, cy + i);
-                at.dot(cx + 5, cy + i);
+                at.dot(cx, cy, i, -5);
+                at.dot(cx, cy, i, 5);
+                at.dot(cx, cy, -5, i);
+                at.dot(cx, cy, 5, i);
             },
-            else => at.dot(cx + i, cy + 4), // minimise
+            else => at.dot(cx, cy, i, 4), // minimise
         };
     }
 }
@@ -1052,11 +1165,22 @@ const Plot = struct {
     stride: u32,
     width: u32,
     height: u32,
+    scale: u32,
     colour: u32,
 
-    fn dot(p: Plot, x: i64, y: i64) void {
-        if (x < 0 or y < 0 or x >= p.width or y >= p.height) return;
-        p.px[@as(usize, @intCast(y)) * p.stride + @as(usize, @intCast(x))] = p.colour;
+    /// A logical pixel (`dx`, `dy`) from the centre (`cx`, `cy`): a square of `scale` sides.
+    fn dot(p: Plot, cx: i64, cy: i64, dx: i64, dy: i64) void {
+        const s: i64 = p.scale;
+        const x0 = cx + dx * s - @divFloor(s, 2);
+        const y0 = cy + dy * s - @divFloor(s, 2);
+        var y = y0;
+        while (y < y0 + s) : (y += 1) {
+            var x = x0;
+            while (x < x0 + s) : (x += 1) {
+                if (x < 0 or y < 0 or x >= p.width or y >= p.height) continue;
+                p.px[@as(usize, @intCast(y)) * p.stride + @as(usize, @intCast(x))] = p.colour;
+            }
+        }
     }
 };
 
@@ -1150,8 +1274,9 @@ fn present(ptr: *anyopaque, frame: Platform.Frame) Platform.PresentError!void {
     if (w.conn.broken) return error.Disconnected;
     if (w.awaiting_ready) return error.FrameNotReady;
     try frame.check(w.geo.physical);
-    const bar = w.barHeight();
-    const m = w.margin();
+    const s = w.scale;
+    const bar = w.barHeight() * s;
+    const m = w.margin() * s;
     const b = try w.takeBuffer(frame.width + 2 * m, frame.height + bar + 2 * m);
     const px = b.pixels();
     if (m > 0) {
@@ -1163,17 +1288,17 @@ fn present(ptr: *anyopaque, frame: Platform.Frame) Platform.PresentError!void {
             @memset(px[y * b.width + b.width - m ..][0..m], 0);
         }
     }
-    if (bar > 0) drawTitleBar(px[m * b.width + m ..], b.width, frame.width, bar, w.state.activated);
+    if (bar > 0) drawTitleBar(px[m * b.width + m ..], b.width, frame.width, bar, s, w.state.activated);
     for (0..frame.height) |y| {
         @memcpy(px[(m + bar + y) * b.width + m ..][0..frame.width], frame.pixels[y * frame.stride ..][0..frame.width]);
     }
-    w.show(b, m, frame.width, frame.height + bar) catch |err| return switch (err) {
+    w.show(b, m / s, frame.width / s, (frame.height + bar) / s) catch |err| return switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         else => w.lose(err),
     };
 }
 
-/// Shows `b`, of which the window is the `width` × `height` from (`m`, `m`).
+/// Shows `b`, of which the window is the `width` × `height` from (`m`, `m`), in logical pixels.
 fn show(w: *Window, b: *Buffer, m: u32, width: u32, height: u32) (connection.SendError || objects.Error)!void {
     const c = &w.conn;
     const s = w.surface.?;
@@ -1182,6 +1307,8 @@ fn show(w: *Window, b: *Buffer, m: u32, width: u32, height: u32) (connection.Sen
     if (w.decorations == .client) {
         try c.request(w.xdg_surface.?, .set_window_geometry, .{ .x = @intCast(m), .y = @intCast(m), .width = @intCast(width), .height = @intCast(height) });
     }
+    if (w.buffer_scale != w.scale) try c.request(s, .set_buffer_scale, .{ .scale = @intCast(w.scale) });
+    w.buffer_scale = w.scale;
     try c.request(s, .attach, .{ .buffer = b.id, .x = 0, .y = 0 });
     try c.request(s, .damage_buffer, .{ .x = 0, .y = 0, .width = @intCast(b.width), .height = @intCast(b.height) });
     try c.request(s, .frame, .{ .callback = cb });

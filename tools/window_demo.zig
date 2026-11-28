@@ -72,7 +72,7 @@ pub fn main(init: std.process.Init) !u8 {
                 return 0;
             },
             .pointer_enter, .pointer_motion => |m| {
-                const right = m.pos.x >= @as(f32, @floatFromInt(p.windowGeometry().physical.w)) / 2;
+                const right = m.pos.x >= p.windowGeometry().logical().w / 2;
                 if (right != cross) {
                     cross = right;
                     p.setCursor(if (right) .crosshair else .default);
@@ -108,7 +108,10 @@ pub fn main(init: std.process.Init) !u8 {
                 std.log.info("text \"{s}\" → \"{s}\"", .{ t.slice(), typed.items });
             },
             .focus => |f| std.log.info("focus {}{s}{s}", .{ f, if (w.keyboard.keymap_error != null) ", keymap unread: " else "", if (w.keyboard.keymap_error) |err| @errorName(err) else "" }),
-            .scale => {},
+            .scale => |g| {
+                std.log.info("scale ×{d}: {d}×{d}", .{ g.scale.factor(), g.physical.w, g.physical.h });
+                dirty = true;
+            },
         };
     }
     std.log.info("{d} frames", .{frames});
