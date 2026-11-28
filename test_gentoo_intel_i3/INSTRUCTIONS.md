@@ -216,6 +216,62 @@ Quote the first line (the plan Bayerz chose: decoders, queue, memory limit), the
 "Maximum resident set size" lines, and whether all eight JPEGs were written. If it fails for lack
 of memory, rerun with `--jobs 1` and say so.
 
+### 9. Closing Phase 7 (round 5, 0.8.0): the new modules, and why the GPU starts slowly
+
+Since round 4 the pipeline gained five things, each with a CPU and a GPU path: highlight
+reconstruction (`highlights`), a default exposure per camera, white balance (presets,
+temperature, auto, masked instances: kernel `matrix_mask`), AgX's look (`agx.contrast`,
+`agx.saturation`) and capture sharpening (`capture_sharpening`, kernel `sharpen`, off unless
+turned on). `git pull` first (the tag is `v0.8.0` or later), then **redo steps 0, 2, 3 and 5 in
+full** (tests in debug and safe with the GPU test counts; timing and `zig build bench -- --save`
+on a quiet machine, in the background), and then:
+
+**9a. The new modules, CPU against GPU.** On a copy of the file (`cp FILE /tmp/m.ORF`, the
+extension of FILE kept):
+
+```sh
+zig build -Doptimize=fast 2>&1 | tail -5
+B=./zig-out/bin/bayerz
+S="--set white_balance.preset=cloudy --set agx.contrast=40 --set agx.saturation=20 --set capture_sharpening.amount=150"
+$B render FILE -o /tmp/p7-gpu.png --depth 8 --backend gpu $S; echo "exit $?"
+$B render FILE -o /tmp/p7-cpu.png --depth 8 --backend cpu $S; echo "exit $?"
+$B render FILE -o /tmp/p7r-gpu.png --depth 8 --backend gpu --region 1000,1500,800,600 $S
+$B render FILE -o /tmp/p7r-cpu.png --depth 8 --backend cpu --region 1000,1500,800,600 $S
+$B edit /tmp/m.ORF on capture_sharpening && $B edit /tmp/m.ORF set white_balance.preset=auto && $B get /tmp/m.ORF
+$B edit /tmp/m.ORF mask white_balance:lamp add ellipse 0.5 0.5 0.2 0.2 soft 0.5
+$B edit /tmp/m.ORF set white_balance:lamp.preset=tungsten
+$B render /tmp/m.ORF -o /tmp/m-gpu.png --depth 8 --backend gpu; $B render /tmp/m.ORF -o /tmp/m-cpu.png --depth 8 --backend cpu
+```
+
+Compare each pair with `magick compare -metric AE -fuzz 0.5% A B null:` (if ImageMagick is
+there; else say so). On the AMD machine they agree to a sample or two in 60 million.
+
+**9b. Where the GPU's start-up goes.** Round 4 found `render` at 3.17 s on the GPU against
+2.13 s on the CPU, although the GPU chain itself takes 552 ms (`gpu-diff`): about 2.6 s go
+somewhere before or around the work, likely to the driver compiling the 16 compute pipelines
+(Bayerz makes them all when the GPU starts). Time these, each 5 runs after 2 warm-ups
+(hyperfine, or the Python loop of round 4), on a quiet machine:
+
+```sh
+# 1. The work removed: a tiny picture. GPU minus CPU here is the start-up.
+$B render FILE -o /tmp/t.png --size 64 --backend cpu
+$B render FILE -o /tmp/t.png --size 64 --backend gpu
+# 2. Mesa's own disk cache of compiled shaders off, then on (the default): if the second is much
+#    faster, the cost is shader compilation and the cache is not being used across runs.
+MESA_SHADER_CACHE_DISABLE=true $B render FILE -o /tmp/t.png --size 64 --backend gpu
+$B render FILE -o /tmp/t.png --size 64 --backend gpu
+# 3. Where the cache lives and whether it grows (run 1 again, then look).
+ls -la ~/.cache/mesa_shader_cache* 2>&1 | head; du -sh ~/.cache/mesa_shader_cache* 2>&1
+# 4. The full render, for reference (as in step 5).
+$B render FILE -o /tmp/h.jpg --backend gpu
+```
+
+If `perf` is installed, also `perf stat -e task-clock $B render FILE -o /tmp/t.png --size 64
+--backend gpu` and `strace -f -c -o /tmp/st.txt $B render FILE -o /tmp/t.png --size 64 --backend
+gpu` (quote the top ten lines of `/tmp/st.txt`). If `INTEL_DEBUG` is honoured by this Mesa,
+`INTEL_DEBUG=perf $B render FILE -o /tmp/t.png --size 64 --backend gpu 2>&1 | head -40` may name
+the slow compiles. Report every number; do not guess the cause beyond what the numbers show.
+
 ## The report
 
 Write it to `test_gentoo_intel_i3/report-YYYY-MM-DD.md` (today's date), with these sections, in
@@ -223,6 +279,7 @@ this order: **Summary** (five lines: did it build, did the tests pass, was the G
 main finding, what you could not do); **Machine** (step 0); **Vulkan facts** (step 1); **Build and
 tests** (step 2 and 3, with the exact pass/skip/fail counts); **CLI and the GPU** (step 4);
 **Timing** (step 5: the hyperfine lines and the benchmark table); **Small pictures and parts**
-(step 7); **Masks, batches, presets** (step 8); **Anything odd** (a failure, a
+(step 7); **Masks, batches, presets** (step 8); **Phase 7 modules** (step 9a); **GPU start-up**
+(step 9b); **Anything odd** (a failure, a
 warning, a surprising number, something that behaved differently from what this file says).
 Finish by telling the author the file's path. Do not commit it.
