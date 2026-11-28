@@ -360,3 +360,40 @@ test "white balance: presets, auto and masked instances agree with the CPU, in v
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "capture sharpening: masked and not, the device agrees with the CPU, in views" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const stages = [_]kernels.develop.Stage{
+        .{ .sharpen = .{ .settings = .{ .amount = 1.5, .radius = 0.9, .threshold = 0.5 }, .opacity = 0.9, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 10, 30, 100, 100 } } } },
+        } } } },
+        .{ .white_balance = .{ .white = .{ .preset = .tungsten }, .opacity = 0.5 } },
+    };
+    const plain = [_]kernels.develop.Stage{.{ .sharpen = .{ .settings = .{ .amount = 2, .threshold = 0 } } }};
+    for ([_]kernels.develop.Options{
+        .{ .ev = 0.4, .stages = &plain },
+        .{ .ev = -0.3, .stages = &stages },
+    }) |options| {
+        var image = try photoSensor(testing.allocator, 203, 101, "RGGB", .rotate_180);
+        defer image.deinit(testing.allocator);
+        const crop = image.crop;
+        for ([_]Pipeline.View{
+            .{},
+            .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+            .{ .width = crop.width * 2 / 3, .height = crop.height * 2 / 3 },
+        }) |view| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, options);
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+            var unsharpened = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .ev = options.ev, .stages = options.stages[1..] });
+            defer unsharpened.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, unsharpened.pixels) > 0.01);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

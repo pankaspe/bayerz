@@ -18,8 +18,9 @@ pub const command: cli.commands.Command = .{
     .usage = "FILE [KEY...] [--variant NAME]",
     .description = "Prints every parameter of the edit in the picture's sidecar, FILE.bz (its " ++
         "current variant, or --variant NAME), defaults included, one 'key = value' line each " ++
-        "in pipeline order: what bayerz edit FILE set takes back. A module that runs once shows " ++
-        "its values even when the edit does not set them; a repeatable one shows each of its " ++
+        "in pipeline order: what bayerz edit FILE set takes back. A module always on shows " ++
+        "its values even when the edit does not set them; one off until asked for (capture " ++
+        "sharpening) shows once the edit has it; a repeatable one shows each of its " ++
         "instances. KEY narrows it to a parameter (exposure.ev, exposure:sky.ev) or an instance " ++
         "(exposure:sky) or a named mask (named-mask:sky), in the order given. An instance " ++
         "switched off shows 'INSTANCE.enabled = false' first. Masks are 'mask INSTANCE = ...' and 'named-mask " ++
@@ -87,7 +88,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 try rows.append(ctx.gpa, .{ .instance = i });
                 any = true;
             };
-            if (!any and !about.repeatable) try rows.append(ctx.gpa, .{ .instance = .{ .name = "", .params = modules.defaults(id) } });
+            // A module off until asked for (capture sharpening) shows only once the edit has it.
+            if (!any and !about.repeatable and about.always_on) try rows.append(ctx.gpa, .{ .instance = absent(id) });
         }
     } else for (keys) |key| {
         if (std.mem.startsWith(u8, key, Edit.named_mask_prefix)) {
@@ -98,7 +100,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         var why: core.Diagnostic = .{ .reason = "invalid" };
         const parsed = Edit.parseKey(key, &why) catch return ctx.fail(.usage, "get {f}: {s}", .{ cli.text(key), why.reason });
         const instance: Edit.Instance = if (e.find(parsed.module, parsed.instance)) |i| i.* else if (!modules.info(parsed.module).repeatable)
-            .{ .name = "", .params = modules.defaults(parsed.module) }
+            absent(parsed.module)
         else
             return ctx.fail(.usage, "get {f}: the edit has no such instance", .{cli.text(key)});
         var row: Row = .{ .instance = instance };
@@ -168,6 +170,12 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 }
 
 /// Whether the switch of `row` is printed: asked for, or off (on is the default, not shown).
+/// What a module that runs once does when the edit lacks it: its defaults, off unless it is
+/// always on (capture sharpening is off until asked for).
+fn absent(id: modules.Id) Edit.Instance {
+    return .{ .name = "", .params = modules.defaults(id), .enabled = modules.info(id).always_on };
+}
+
 fn showsSwitch(row: Row) bool {
     return row.switch_only or (row.field == null and !row.instance.enabled);
 }
@@ -282,7 +290,7 @@ test "get: every value in pipeline order, or the keys asked for" {
     try f.init("shot.orf", "not read");
     defer f.deinit();
     {
-        // No sidecar: nothing set; the modules that run once show their defaults.
+        // No sidecar: nothing set; the modules always on show their defaults.
         var r = try runCli(&.{ "get", f.path });
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);

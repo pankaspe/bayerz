@@ -6,6 +6,40 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-11-28
+
+Capture sharpening: the softness the lens and the sensor give every picture, undone.
+
+### Added
+- Module `capture_sharpening` (base, once, masks, off until asked for): `amount` (0-200 %,
+  default 100), `radius` (0.3-1.5 px, the capture blur's size, default 0.7) and `threshold`
+  (0-10, advanced, default 1). `bayerz edit FILE on capture_sharpening` turns it on at its
+  defaults; `--set capture_sharpening.amount=150` for one render.
+- A Richardson-Lucy deconvolution of the luminance (10 steps) with a Gaussian of `radius`;
+  each pixel's colour is scaled by how much its luminance changed, so hues stay. Two guards:
+  where the local contrast (Sobel of L*, per pixel) is below `threshold` nothing changes, so
+  flat areas keep their noise as it was (on an OM-1 sky: the local noise stays 299 at
+  threshold 1, 383 at 0); and the result never leaves the range of its 3 × 3 neighbours, so
+  no halos. On a rock face it gives back 96 % of what threshold 0 does.
+- The first stage after input colour, before white balance stages and exposures; a mask and
+  the threshold read the picture before the edit's exposure, and a deconvolution scales with
+  the light, so the result does not depend on the exposure. In a smaller view the radius
+  shrinks with it, and under 0.25 px nothing is done.
+- CPU and GPU. The CPU works in tiles of 192 px with a margin as wide as the passes reach
+  (the same bits as whole planes) and blurs eight pixels at a time: +217 ms on a 20 MP render
+  (+770 ms at first). The GPU: +37 ms. Bench case `kernel.sharpen_20mp_mt`.
+
+### Changed
+- `get` lists a module that runs once only when it is always on or the edit has it: capture
+  sharpening shows once it is turned on.
+
+### Known
+- Like a feathered mask, a part developed alone (`--region`) sees no neighbours beyond its
+  edge: its outer dozen pixels may differ slightly from the whole picture's.
+
+### Close (0.8.0) must cover
+- Bench the new case; corpus with sharpening on; fuzz, laptop, test-windows as before.
+
 ## [0.7.4] - 2026-11-28
 
 AgX look: contrast and saturation on top of AgX's flat starting picture.

@@ -14,7 +14,7 @@ const analysis = @import("bz_analysis");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -508,6 +508,33 @@ pub const MaskFeather = MaskCase("kernel.mask_feather12_20mp_mt", .{ .feather = 
 pub const MaskBlur = MaskCase("kernel.mask_blur4_20mp_mt", .{ .blur = 4 }, false);
 /// A gradient less an ellipse: what drawn shapes cost.
 pub const MaskShapes = MaskCase("kernel.mask_shapes_20mp_mt", .{}, true);
+
+/// Capture sharpening at its defaults on a 20 MP picture, all threads. Each run sharpens the
+/// last one's result: the work is the same (the range guard keeps it bounded).
+pub const Sharpen = struct {
+    pub const name = "kernel.sharpen_20mp_mt";
+    image: core.Image,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !Sharpen {
+        const image = try core.Image.init(gpa, width, height);
+        for (0..height) |y| for (0..width) |x| {
+            const v: f32 = 0.05 + 0.5 * @as(f32, @floatFromInt((x / 3 + y / 5) % 4)) / 4;
+            image.pixels[y * width + x] = .{ v * 0.8, v, v * 0.6, 1 };
+        };
+        return .{ .image = image, .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *Sharpen) void {
+        kernels.sharpen.apply(c.gpa, c.io, c.image, .{}, null, 1, 1, 1) catch unreachable;
+        std.mem.doNotOptimizeAway(c.image.pixels.ptr);
+    }
+
+    pub fn deinit(c: *Sharpen, gpa: Allocator) void {
+        c.image.deinit(gpa);
+    }
+};
 
 /// AgX and the output transform to sRGB on every pixel of a 20 MP image: the real arithmetic
 /// of the last stage, on one thread and on all.

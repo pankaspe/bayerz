@@ -21,6 +21,8 @@ pub const exposure = @import("exposure.zig");
 pub const mask = @import("mask.zig");
 /// From the mosaic to RGB.
 pub const demosaic = @import("demosaic.zig");
+/// The capture blur undone: a deconvolution of the luminance.
+pub const sharpen = @import("sharpen.zig");
 /// A part of a picture at a smaller size.
 pub const scale = @import("scale.zig");
 

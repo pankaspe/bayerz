@@ -154,11 +154,12 @@ test "modules: the list, the schema, and the JSON of it" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try testing.expectEqualStrings(
-            "highlights     base           once       no masks always on  Gives clipped highlights a likely colour instead of a pink cast\n" ++
-                "demosaic       base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
-                "white_balance  base           repeatable masks    switchable Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
-                "exposure       base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
-                "agx            tone           once       no masks always on  Forms the picture from the scene's light and fits it to the display; contrast and saturation on top\n",
+            "highlights          base           once       no masks always on  Gives clipped highlights a likely colour instead of a pink cast\n" ++
+                "demosaic            base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
+                "capture_sharpening  base           once       masks    switchable Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
+                "white_balance       base           repeatable masks    switchable Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
+                "exposure            base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
+                "agx                 tone           once       no masks always on  Forms the picture from the scene's light and fits it to the display; contrast and saturation on top\n",
             r.out.written(),
         );
     }
@@ -168,6 +169,7 @@ test "modules: the list, the schema, and the JSON of it" {
         try cli_testing.expectContains(r.out.written(), "\n    exposure.ev: number -10 to 10 ev, default 0. Exposure change: +1 doubles the light\nagx ");
         try cli_testing.expectContains(r.out.written(), "\n    white_balance.adaptation: number 0 to 100 percent, default 100, advanced. How fully");
         try cli_testing.expectContains(r.out.written(), "\n    agx.pivot: number -3 to 3 ev, default 0, advanced. The tone contrast turns around");
+        try cli_testing.expectContains(r.out.written(), "\n    capture_sharpening.threshold: number 0 to 10, default 1, advanced. Local contrast");
         try cli_testing.expectContains(r.out.written(), "\n    white_balance.preset: as_shot | auto | daylight | cloudy | shade | tungsten | fluorescent | flash | custom, default as_shot. ");
     }
     {
@@ -177,9 +179,9 @@ test "modules: the list, the schema, and the JSON of it" {
         defer parsed.deinit();
         const list = parsed.value.object.get("modules").?.array.items;
         try testing.expectEqual(modules.infos.len, list.len);
-        const exposure = list[3].object;
+        const exposure = list[4].object;
         try testing.expectEqualStrings("exposure", exposure.get("name").?.string);
-        try testing.expectEqual(3, exposure.get("order").?.integer);
+        try testing.expectEqual(4, exposure.get("order").?.integer);
         try testing.expect(exposure.get("repeatable").?.bool and exposure.get("masks").?.bool);
         const ev = exposure.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("number", ev.get("type").?.string);

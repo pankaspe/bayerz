@@ -34,7 +34,8 @@ pub const command: cli.commands.Command = .{
         "back to its defaults). remove named-mask:NAME takes out a named mask no instance uses.\n" ++
         "  off INSTANCE... / on INSTANCE...\n" ++
         "      Switches an instance off: it keeps its values and does nothing until on (the same " ++
-        "as set INSTANCE.enabled=false or true). The demosaic and AgX are always on.\n" ++
+        "as set INSTANCE.enabled=false or true). The demosaic and AgX are always on. on adds a " ++
+        "module that runs once at its defaults when the edit lacks it (on capture_sharpening).\n" ++
         "  mask INSTANCE [PART...] [SETTING...]\n" ++
         "      Gives an instance a mask, replacing the one it had (the instance is added when the " ++
         "edit lacks it, and the output says so). No parts: the whole picture.\n" ++
@@ -210,8 +211,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             };
             if (parsed_key.field.len != 0) return ctx.fail(.usage, "edit {t} {f}: key names a parameter, not an instance", .{ action, cli.text(key) });
             if (modules.info(parsed_key.module).always_on) return ctx.fail(.usage, "edit {t} {f}: {t} is always on", .{ action, cli.text(key), parsed_key.module });
-            // Only an instance the edit has: a typo must not add one.
-            if (v.edit.find(parsed_key.module, parsed_key.instance) == null)
+            // Only an instance the edit has, so a typo adds none; but `on` adds the one instance
+            // of a module that runs once (capture sharpening: a switch).
+            const adds = action == .on and !modules.info(parsed_key.module).repeatable;
+            if (!adds and v.edit.find(parsed_key.module, parsed_key.instance) == null)
                 return ctx.fail(.usage, "edit {t} {f}: the edit has no such instance", .{ action, cli.text(key) });
             const text = try std.fmt.allocPrint(ctx.gpa, "{s}.{s}={s}", .{ key, pipe.enabled_field, if (action == .on) "true" else "false" });
             errdefer ctx.gpa.free(text);
@@ -754,6 +757,8 @@ test "edit: off and on, shown by get, refused for the base and for instances the
     const cases = [_]struct { args: []const []const u8, says: []const u8 }{
         .{ .args = &.{ "off", "agx" }, .says = "agx is always on" },
         .{ .args = &.{ "off", "exposure:nope" }, .says = "the edit has no such instance" },
+        .{ .args = &.{ "on", "exposure:nope" }, .says = "the edit has no such instance" },
+        .{ .args = &.{ "off", "capture_sharpening" }, .says = "the edit has no such instance" },
         .{ .args = &.{ "on", "exposure.ev" }, .says = "names a parameter" },
         .{ .args = &.{ "set", "demosaic.enabled=false" }, .says = "always on cannot be switched off" },
         .{ .args = &.{"off"}, .says = "missing INSTANCE" },
@@ -764,6 +769,29 @@ test "edit: off and on, shown by get, refused for the base and for instances the
         try testing.expectEqual(.usage, r.code);
         try expectContains(r.err.written(), c.says);
     }
+}
+
+test "edit: on adds a module that runs once, at its defaults" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    {
+        var g = try runCli(&.{ "get", f.path });
+        defer g.deinit();
+        try testing.expect(std.mem.indexOf(u8, g.out.written(), "capture_sharpening") == null);
+    }
+    var on = try runArgs(&f, &.{ "on", "capture_sharpening" });
+    defer on.deinit();
+    try testing.expectEqual(.ok, on.code);
+    var g = try runCli(&.{ "get", f.path, "capture_sharpening" });
+    defer g.deinit();
+    try testing.expectEqualStrings("capture_sharpening.amount = 100\ncapture_sharpening.radius = 0.7\ncapture_sharpening.threshold = 1\n", g.out.written());
+    var off = try runArgs(&f, &.{ "off", "capture_sharpening" });
+    defer off.deinit();
+    try testing.expectEqual(.ok, off.code);
+    var all = try runCli(&.{ "get", f.path });
+    defer all.deinit();
+    try expectContains(all.out.written(), "capture_sharpening.enabled = false\n");
 }
 
 test "edit: a change refused after it was read frees what it held" {

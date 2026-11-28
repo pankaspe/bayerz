@@ -1,7 +1,8 @@
 //! The whole chain on one decoded Bayer image, on the CPU: normalise, white balance, highlight
 //! reconstruction, demosaic,
 //! camera colour to linear Rec.2020 (with the exposure change folded into the matrix), the named
-//! masks, the stages an edit adds (masked exposures), AgX to sRGB. What `bayerz render` runs;
+//! masks, the stages an edit adds (capture sharpening, masked white balance and exposures), AgX
+//! to sRGB. What `bayerz render` runs;
 //! each stage is the kernel of its own file, so this is only the order and the choices that link
 //! them.
 
@@ -17,6 +18,7 @@ const exposure = @import("exposure.zig");
 const mask = @import("mask.zig");
 const highlights = @import("highlights.zig");
 const white_point = @import("white_point.zig");
+const sharpen = @import("sharpen.zig");
 
 pub const Options = struct {
     /// What becomes of the clipped highlights (in the base: the first half of the chain).
@@ -30,8 +32,8 @@ pub const Options = struct {
     /// Masks evaluated once, on the picture after input colour read as it was before `ev`:
     /// the same zone for every stage that uses them (they use no other named mask).
     named: []const mask.Mask = &.{},
-    /// What runs after input colour, in order: white balance stages before exposures (their
-    /// masks read the picture before `ev`).
+    /// What runs after input colour, in order: capture sharpening, then white balance stages,
+    /// then exposures (the masks of the first two read the picture before `ev`).
     stages: []const Stage = &.{},
     /// AgX's look: contrast and saturation on the formed picture.
     look: agx.Look = .{},
@@ -76,6 +78,8 @@ pub fn rebalance(gpa: std.mem.Allocator, image: raw.SensorImage, primary: core.M
 }
 
 pub const Stage = union(enum) {
+    /// The capture blur undone, through a mask (null: everywhere) at an opacity.
+    sharpen: struct { settings: sharpen.Settings = .{}, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// Light times 2^ev, through a mask (null: everywhere) at an opacity.
     exposure: struct { ev: f32, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// The picture rebalanced for another light, through a mask at an opacity: mixed light.
@@ -280,6 +284,11 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
     const scratch: []f32 = if (options.masked()) try gpa.alloc(f32, n) else &.{};
     defer gpa.free(scratch);
     for (options.stages) |s| switch (s) {
+        .sharpen => |sh| {
+            // It comes before exposure: its mask and its threshold read the picture without it.
+            if (sh.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, undo, place, scratch);
+            try sharpen.apply(gpa, io, rgb, sh.settings, if (sh.mask != null) scratch else null, sh.opacity, undo, place.scale);
+        },
         .exposure => |e| {
             if (e.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
             try mask.applyExposure(io, rgb, if (e.mask != null) scratch else null, exposure.gain(e.ev), e.opacity);
@@ -671,5 +680,34 @@ test "white balance through a mask: only its part changes, and a part developed 
     for (0..area.height) |y| {
         const want = whole.row(@intCast(area.y + y))[area.x..][0..area.width];
         for (want, part.row(@intCast(y))) |a, b| try testing.expect(@reduce(.Max, @abs(a - b)) <= 1e-5);
+    }
+}
+
+test "capture sharpening: sharper, and a part developed alone is the whole's away from its border" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 120, 96);
+    defer img.deinit(gpa);
+    const sharp = [_]Stage{.{ .sharpen = .{ .settings = .{ .threshold = 0 } } }};
+    const options: Options = .{ .ev = 0.5, .stages = &sharp };
+    var whole = try develop(gpa, testing.io, img, options);
+    defer whole.deinit(gpa);
+    var plain = try develop(gpa, testing.io, img, .{ .ev = 0.5 });
+    defer plain.deinit(gpa);
+    // The stripes' edges are steeper: more difference between neighbours.
+    var a: f64 = 0;
+    var b: f64 = 0;
+    for (0..whole.height) |y| for (1..whole.width) |x| {
+        a += @abs(whole.row(@intCast(y))[x][1] - whole.row(@intCast(y))[x - 1][1]);
+        b += @abs(plain.row(@intCast(y))[x][1] - plain.row(@intCast(y))[x - 1][1]);
+    };
+    try testing.expect(a > b * 1.05);
+    const area: core.Rect = .{ .x = 30, .y = 21, .width = 50, .height = 43 };
+    var part = try developView(gpa, testing.io, img, .{ .area = area }, options);
+    defer part.deinit(gpa);
+    // The part's border reads no neighbours beyond it: only inside it is the same.
+    const border = 12;
+    for (border..area.height - border) |y| {
+        const want = whole.row(@intCast(area.y + y))[area.x..][border .. area.width - border];
+        for (want, part.row(@intCast(y))[border .. area.width - border]) |p, q| try testing.expect(@reduce(.Max, @abs(p - q)) <= 1e-4);
     }
 }

@@ -490,3 +490,71 @@ test "scale: the device and the CPU agree, at whole and odd ratios, on a part" {
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "capture sharpening: every pass on the device agrees with the CPU, masked or not" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const gpa = testing.allocator;
+    const w = 97;
+    const h = 61;
+    const n = w * h;
+    var image = try core.Image.init(gpa, w, h);
+    defer image.deinit(gpa);
+    var prng: std.Random.DefaultPrng = .init(0x5A4E);
+    const rng = prng.random();
+    // Edges, texture and noise over a wide range of light, a few black and negative pixels.
+    for (image.pixels, 0..) |*p, i| {
+        const x = i % w;
+        const y = i / w;
+        const base: f32 = if ((x / 7 + y / 5) % 2 == 0) 0.6 else 0.03;
+        const v = base * (1 + 0.05 * (rng.float(f32) - 0.5)) * std.math.exp2(@as(f32, @floatFromInt(y)) / 12 - 2);
+        p.* = .{ v * 0.7, v, v * 1.3, 1 };
+        if (i % 251 == 0) p.* = .{ 0, 0, 0, 1 };
+        if (i % 397 == 0) p.* = .{ -0.02, 0.01, -0.05, 1 };
+    }
+    const mask = try gpa.alloc(f32, n);
+    defer gpa.free(mask);
+    for (mask, 0..) |*m, i| m.* = @as(f32, @floatFromInt(i % w)) / w;
+    for ([_]struct { s: kernels.sharpen.Settings, masked: bool, opacity: f32 }{
+        .{ .s = .{}, .masked = false, .opacity = 1 },
+        .{ .s = .{ .amount = 2, .radius = 1.5, .threshold = 0 }, .masked = true, .opacity = 0.7 },
+        .{ .s = .{ .amount = 0.5, .radius = 0.35, .threshold = 4 }, .masked = false, .opacity = 0.5 },
+    }) |case| {
+        var sharpened = try core.Image.init(gpa, w, h);
+        defer sharpened.deinit(gpa);
+        @memcpy(sharpened.pixels, image.pixels);
+        const want = sharpened.pixels;
+        try kernels.sharpen.apply(gpa, testing.io, sharpened, case.s, if (case.masked) mask else null, case.opacity, 0.8, 1);
+        var picture = try deviceBuffer(&c, std.mem.sliceAsBytes(image.pixels));
+        defer picture.deinit(&c);
+        var planes: [4]Buffer = undefined;
+        for (&planes, 0..) |*b, made| b.* = emptyBuffer(&c, n * 4) catch |e| {
+            for (planes[0..made]) |*q| q.deinit(&c);
+            return e;
+        };
+        defer for (&planes) |*b| b.deinit(&c);
+        var m = try deviceBuffer(&c, std.mem.sliceAsBytes(mask));
+        defer m.deinit(&c);
+        var kernel = try Kernel.init(&c, kernels.spirv.sharpen, .{ .buffers = 6, .push_bytes = @sizeOf(kernels.sharpen.Push) });
+        defer kernel.deinit(&c);
+        try kernel.bind(&c, 0, &.{ picture, planes[0], planes[1], planes[2], planes[3], m });
+        const push = kernels.sharpen.Push.init(case.s, w, h, 1, 0.8, case.opacity, case.masked).?;
+        var rec = try c.record();
+        errdefer rec.deinit();
+        for (kernels.sharpen.passes()) |mode| {
+            const q = push.with(mode);
+            try rec.dispatch(&kernel, 0, std.mem.asBytes(&q), .{ kernels.groupsFor(n), 1, 1 });
+        }
+        try rec.submit();
+        const got = try downloadAs(&c, core.Pixel, picture, n);
+        defer gpa.free(got);
+        // Relative: the light spans several stops.
+        var worst: f32 = 0;
+        for (want, got) |a, b| inline for (0..3) |ch| {
+            worst = @max(worst, @abs(a[ch] - b[ch]) / @max(@abs(a[ch]), 1e-3));
+        };
+        try testing.expect(worst <= 1e-3);
+        try testing.expect(maxDifference(want, image.pixels) > 1e-3);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

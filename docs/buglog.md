@@ -96,8 +96,11 @@ what to do if it shows again.
   in the whole. A mask's feather (guided filter) and blur read further than that when their radius
   is over 16 pixels (at the view's scale), so near the region's border they see the region's edge
   instead of the picture's next pixels. Ranges alone (no refinement) are exact.
+- Capture sharpening (0.7.5) is the same: its deconvolution reaches 2·10·r pixels (r ≤ 5 taps),
+  so a part's outer dozen pixels may differ slightly from the whole picture's (a test checks the
+  inside matches to 1e-4).
 - To do when the GUI shows parts at 100 %: grow the margin by the largest refinement radius of
-  the edit (the base cache's key then includes it).
+  the edit, and capture sharpening's reach (the base cache's key then includes it).
 
 ## Not bugs, but they look like it
 
@@ -288,6 +291,13 @@ what to do if it shows again.
   the mean with a weight of ~x·1e-7 (7e-6 off at the identity). Work out positions in whole
   numbers (in units of `1 / dst`) and take one scalar reciprocal at the end; never derive an
   index or a border from a float quotient.
+
+### `@field` with a `comptimePrint` name crashes Zig's SPIR-V backend (seen 0.7.5, Zig 0.17.1)
+- **Seen**: 2026-11-28, the capture sharpening kernel: reading push fields `w1`..`w5` as
+  `@field(p, std.fmt.comptimePrint("w{d}", .{t}))` in an `inline for` made `zig build-obj
+  -target spirv64-vulkan` die with SIGSEGV (no message). The same loop reading `p.w1` compiled.
+- **Worked around**: a comptime `switch (t) { 1 => p.w1, ... }`. Not reduced further or
+  reported upstream yet.
 
 ### "CPU and GPU pictures differ in 1.29 % of the samples, a few by 255" on the laptop (2026-11-23, not a bug)
 - The first laptop report compared two TIFFs "as 8-bit samples": 120 932 352 of them, which is

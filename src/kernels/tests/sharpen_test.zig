@@ -1,0 +1,180 @@
+const std = @import("std");
+const testing = std.testing;
+const core = @import("bz_core");
+const sharpen = @import("../sharpen.zig");
+
+const gpa = testing.allocator;
+
+/// A vertical edge from `dark` to `bright` at x = `w / 2`, blurred by a Gaussian of `sigma`,
+/// with a colour so the hue can be checked; plus noise of `noise` (relative) if not 0.
+fn edge(w: u32, h: u32, sigma: f32, dark: f32, bright: f32, noise: f32) !core.Image {
+    var img = try core.Image.init(gpa, w, h);
+    var prng = std.Random.DefaultPrng.init(3);
+    for (0..h) |y| for (0..w) |x| {
+        const d = (@as(f32, @floatFromInt(x)) + 0.5 - @as(f32, @floatFromInt(w / 2))) / (sigma * std.math.sqrt2);
+        const t = 0.5 * (1 + erf(d));
+        var v = dark + (bright - dark) * t;
+        if (noise != 0) v *= 1 + noise * (prng.random().float(f32) * 2 - 1);
+        img.pixels[y * w + x] = .{ 0.8 * v, v, 0.5 * v, 1 };
+    };
+    return img;
+}
+
+fn copyOf(img: core.Image) !core.Image {
+    const out = try core.Image.init(gpa, img.width, img.height);
+    @memcpy(out.pixels, img.pixels);
+    return out;
+}
+
+fn erf(x: f32) f32 {
+    // Abramowitz and Stegun 7.1.26: enough for a test picture.
+    const t = 1 / (1 + 0.3275911 * @abs(x));
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * @exp(-x * x);
+    return if (x < 0) -y else y;
+}
+
+fn green(img: core.Image, x: u32, y: u32) f32 {
+    return img.pixels[y * img.width + x][1];
+}
+
+test "a blurred edge gets steeper, with no halo, and keeps its colour" {
+    var img = try edge(64, 16, 0.8, 0.05, 0.5, 0);
+    defer img.deinit(gpa);
+    var before = try copyOf(img);
+    defer before.deinit(gpa);
+    try sharpen.apply(gpa, testing.io, img, .{ .radius = 0.8, .threshold = 0 }, null, 1, 1, 1);
+    const y = 8;
+    // Steeper across the edge.
+    const step_before = green(before, 32, y) - green(before, 31, y);
+    const step_after = green(img, 32, y) - green(img, 31, y);
+    try testing.expect(step_after > step_before * 1.2);
+    for (0..img.width) |x| {
+        const p: [4]f32 = img.pixels[y * img.width + x];
+        // Never out of the range the picture had: no halo on either side.
+        try testing.expect(p[1] >= 0.05 * (1 - 1e-4) and p[1] <= 0.5 * (1 + 1e-4));
+        try testing.expectApproxEqRel(@as(f32, 0.8), p[0] / p[1], 1e-5);
+        try testing.expectApproxEqRel(@as(f32, 0.5), p[2] / p[1], 1e-5);
+        try testing.expectEqual(@as(f32, 1), p[3]);
+    }
+    // Far from the edge, as it was.
+    try testing.expectApproxEqRel(green(before, 2, y), green(img, 2, y), 1e-4);
+    try testing.expectApproxEqRel(green(before, 61, y), green(img, 61, y), 1e-4);
+}
+
+test "a flat picture stays as it is; amount 0, or a blur too small at this size, changes nothing" {
+    var flat = try core.Image.init(gpa, 20, 12);
+    defer flat.deinit(gpa);
+    flat.view().fill(.{ 0.2, 0.3, 0.1, 1 });
+    try sharpen.apply(gpa, testing.io, flat, .{ .threshold = 0 }, null, 1, 1, 1);
+    for (flat.pixels) |p| for (@as([4]f32, p)[0..3], [_]f32{ 0.2, 0.3, 0.1 }) |v, want| try testing.expectApproxEqRel(want, v, 1e-5);
+
+    var img = try edge(40, 8, 0.8, 0.05, 0.5, 0);
+    defer img.deinit(gpa);
+    const copy = try gpa.dupe(core.Pixel, img.pixels);
+    defer gpa.free(copy);
+    try sharpen.apply(gpa, testing.io, img, .{ .amount = 0 }, null, 1, 1, 1);
+    try sharpen.apply(gpa, testing.io, img, .{}, null, 0, 1, 1);
+    // 0.7 px at a fifth of the size: 0.14 px.
+    try sharpen.apply(gpa, testing.io, img, .{}, null, 1, 1, 0.2);
+    try testing.expectEqualSlices(core.Pixel, copy, img.pixels);
+    try testing.expect(sharpen.Push.init(.{}, 4, 4, 0.2, 1, 1, false) == null);
+    try testing.expect(sharpen.Push.init(.{}, 4, 4, 1, 1, 1, false) != null);
+}
+
+test "the Gaussian's weights sum to one over the taps used" {
+    for ([_]f32{ 0.3, 0.7, 1.0, 1.5, 3 }) |radius| {
+        const p = sharpen.Push.init(.{ .radius = radius }, 8, 8, 1, 1, 1, false).?;
+        try testing.expect(p.radius >= 1 and p.radius <= sharpen.max_radius);
+        const w = [_]f32{ p.w0, p.w1, p.w2, p.w3, p.w4, p.w5 };
+        var sum: f32 = w[0];
+        for (w[1..], 1..) |v, t| {
+            if (t > p.radius) try testing.expectEqual(@as(f32, 0), v) else sum += 2 * v;
+            if (t > 1 and t <= p.radius) try testing.expect(v < w[t - 1]);
+        }
+        try testing.expectApproxEqAbs(@as(f32, 1), sum, 1e-6);
+    }
+}
+
+test "the threshold keeps noise in flat areas, the edge still sharpened" {
+    var img = try edge(64, 32, 0.8, 0.05, 0.5, 0.01);
+    defer img.deinit(gpa);
+    var before = try copyOf(img);
+    defer before.deinit(gpa);
+    try sharpen.apply(gpa, testing.io, img, .{ .radius = 0.8, .threshold = 2 }, null, 1, 1, 1);
+    // Away from the edge (in its flat parts) nothing moved.
+    for (2..30) |y| for ([_]u32{ 4, 10, 54, 60 }) |x| {
+        try testing.expectEqual(green(before, x, @intCast(y)), green(img, x, @intCast(y)));
+    };
+    var steeper: usize = 0;
+    for (2..30) |y| steeper += @intFromBool(green(img, 32, @intCast(y)) - green(img, 31, @intCast(y)) > green(before, 32, @intCast(y)) - green(before, 31, @intCast(y)));
+    try testing.expect(steeper > 24);
+    // Without the threshold the noise is sharpened too.
+    var all = try copyOf(before);
+    defer all.deinit(gpa);
+    try sharpen.apply(gpa, testing.io, all, .{ .radius = 0.8, .threshold = 0 }, null, 1, 1, 1);
+    var moved: usize = 0;
+    for (2..30) |y| moved += @intFromBool(green(all, 6, @intCast(y)) != green(before, 6, @intCast(y)));
+    try testing.expect(moved > 20);
+}
+
+test "the same at any exposure, the threshold read before it" {
+    var a = try edge(48, 12, 0.7, 0.02, 0.4, 0.005);
+    defer a.deinit(gpa);
+    var b = try copyOf(a);
+    defer b.deinit(gpa);
+    for (b.pixels) |*p| p.* = core.simd.withAlpha(p.* * core.simd.splat(4), 1);
+    try sharpen.apply(gpa, testing.io, a, .{}, null, 1, 1, 1);
+    try sharpen.apply(gpa, testing.io, b, .{}, null, 1, 0.25, 1);
+    for (a.pixels, b.pixels) |p, q| inline for (0..3) |c| try testing.expectApproxEqRel(p[c] * 4, q[c], 2e-4);
+}
+
+test "through a mask: unmasked pixels untouched, half a mask half the change" {
+    var img = try edge(64, 16, 0.8, 0.05, 0.5, 0);
+    defer img.deinit(gpa);
+    var full = try copyOf(img);
+    defer full.deinit(gpa);
+    const before = try gpa.dupe(core.Pixel, img.pixels);
+    defer gpa.free(before);
+    const mask = try gpa.alloc(f32, img.pixels.len);
+    defer gpa.free(mask);
+    for (mask, 0..) |*m, i| m.* = if (i / img.width < 8) 0 else 1;
+    try sharpen.apply(gpa, testing.io, img, .{ .threshold = 0 }, mask, 0.5, 1, 1);
+    try sharpen.apply(gpa, testing.io, full, .{ .threshold = 0 }, null, 1, 1, 1);
+    for (img.pixels, before, full.pixels, 0..) |p, b, f, i| {
+        if (i / img.width < 8) {
+            try testing.expectEqual(b, p);
+        } else try testing.expectApproxEqAbs(b[1] + (f[1] - b[1]) * 0.5, p[1], 1e-6);
+    }
+}
+
+test "pictures of one pixel, one row, one column" {
+    for ([_][2]u32{ .{ 1, 1 }, .{ 9, 1 }, .{ 1, 9 }, .{ 2, 3 } }) |size| {
+        var img = try core.Image.init(gpa, size[0], size[1]);
+        defer img.deinit(gpa);
+        for (img.pixels, 0..) |*p, i| p.* = .{ 0.1, @floatFromInt(i % 3), 0.2, 1 };
+        try sharpen.apply(gpa, testing.io, img, .{ .threshold = 0 }, null, 1, 1, 1);
+        for (img.pixels) |p| for (@as([4]f32, p)) |v| try testing.expect(std.math.isFinite(v) and v >= 0);
+    }
+}
+
+test "black and negative pixels stay as they are" {
+    var img = try core.Image.init(gpa, 8, 8);
+    defer img.deinit(gpa);
+    for (img.pixels, 0..) |*p, i| p.* = if (i % 2 == 0) .{ 0, 0, 0, 1 } else .{ -0.01, 0.02, -0.03, 1 };
+    const before = try gpa.dupe(core.Pixel, img.pixels);
+    defer gpa.free(before);
+    try sharpen.apply(gpa, testing.io, img, .{ .threshold = 0 }, null, 1, 1, 1);
+    for (img.pixels, before) |p, b| inline for (0..4) |c| try testing.expect(std.math.isFinite(p[c]) and (b[c] == 0 or std.math.sign(p[c]) == std.math.sign(b[c])));
+}
+
+test "failing allocations end cleanly" {
+    const Run = struct {
+        fn run(a: std.mem.Allocator) !void {
+            var img = try core.Image.init(a, 16, 16);
+            defer img.deinit(a);
+            img.view().fill(.{ 0.2, 0.3, 0.1, 1 });
+            try sharpen.apply(a, testing.io, img, .{}, null, 1, 1, 1);
+        }
+    };
+    try testing.checkAllAllocationFailures(gpa, Run.run, .{});
+}

@@ -82,6 +82,7 @@ mask_refine: Kernel,
 box: Kernel,
 exposure_mask: Kernel,
 matrix_mask: Kernel,
+sharpen: Kernel,
 /// The last base made, kept for the next develop of the same view of the same image.
 cached: ?Base = null,
 
@@ -130,6 +131,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer exposure_mask.deinit(c);
     var matrix_mask = try Kernel.init(c, spirv.matrix_mask, .{ .buffers = 2, .push_bytes = @sizeOf(kmask.MatrixPush) });
     errdefer matrix_mask.deinit(c);
+    var sharpen = try Kernel.init(c, spirv.sharpen, .{ .buffers = 6, .push_bytes = @sizeOf(kernels.sharpen.Push) });
+    errdefer sharpen.deinit(c);
     return .{
         .context = c,
         .io = io,
@@ -148,6 +151,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .box = box,
         .exposure_mask = exposure_mask,
         .matrix_mask = matrix_mask,
+        .sharpen = sharpen,
     };
 }
 
@@ -169,6 +173,7 @@ pub fn deinit(p: *Pipeline) void {
     p.box.deinit(c);
     p.exposure_mask.deinit(c);
     p.matrix_mask.deinit(c);
+    p.sharpen.deinit(c);
     p.* = undefined;
 }
 
@@ -362,8 +367,11 @@ const Masks = struct {
     scratch: ?Buffer = null,
     /// Two planes of four floats for the guided filter and the blur.
     work: ?[2]Buffer = null,
+    /// Capture sharpening's luma, estimate, temp and ratio planes.
+    sharpen: ?[4]Buffer = null,
 
     fn deinit(m: *Masks, c: *Context) void {
+        if (m.sharpen) |*s| for (s) |*b| b.deinit(c);
         if (m.work) |*w| for (w) |*b| b.deinit(c);
         if (m.scratch) |*b| b.deinit(c);
         for (m.named[0..m.made]) |*b| b.deinit(c);
@@ -384,7 +392,11 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     const plane_bytes = @as(u64, count) * 4;
     var needs_work = false;
     var needs_scratch = false;
+    var needs_sharpen = false;
     for (options.named) |n| needs_work = needs_work or spatial(n.refine, scale);
+    for (options.stages) |s| {
+        if (s == .sharpen) needs_sharpen = true;
+    }
     for (options.stages) |s| switch (s) {
         inline else => |e| if (e.mask) |mk| {
             needs_scratch = true;
@@ -401,6 +413,16 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
         errdefer a.deinit(c);
         const t = try Buffer.init(c, @as(u64, count) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
         m.work = .{ a, t };
+    }
+    if (needs_sharpen) {
+        var planes: [4]Buffer = undefined;
+        var made: usize = 0;
+        errdefer for (planes[0..made]) |*b| b.deinit(c);
+        for (&planes) |*b| {
+            b.* = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
+            made += 1;
+        }
+        m.sharpen = planes;
     }
     // A binding a pass does not read still needs a buffer: the picture stands in.
     const work = if (m.work) |w| w[0] else picture;
@@ -421,6 +443,7 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     try p.exposure.bind(c, 0, &.{picture});
     // Without a mask the picture stands in for it (not read).
     try p.matrix_mask.bind(c, 0, &.{ picture, m.scratch orelse picture });
+    if (m.sharpen) |sp| try p.sharpen.bind(c, 0, &.{ picture, sp[0], sp[1], sp[2], sp[3], m.scratch orelse picture });
 }
 
 /// Records the named masks, then each stage, on the picture (after input colour).
@@ -433,6 +456,14 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
     }
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
     for (options.stages) |s| switch (s) {
+        .sharpen => |sh| {
+            const push = kernels.sharpen.Push.init(sh.settings, size.width, size.height, place.scale, prescale, sh.opacity, sh.mask != null) orelse continue;
+            if (sh.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
+            for (kernels.sharpen.passes()) |mode| {
+                const q = push.with(mode);
+                try rec.dispatch(&p.sharpen, 0, std.mem.asBytes(&q), groups);
+            }
+        },
         .exposure => |e| {
             const factor = kernels.exposure.gain(e.ev);
             if (e.mask) |mk| {

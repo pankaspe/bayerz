@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.7.4" src="https://img.shields.io/badge/version-0.7.4-8250df?style=flat-square">
+  <img alt="Current version 0.7.5" src="https://img.shields.io/badge/version-0.7.5-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -25,7 +25,7 @@
 > core processing pipeline, sidecars/variants, and early adjustments (exposure, masks, presets).
 > More modules and refinements are actively being added. ✅ works today, 🔜 is planned.
 >
-> Current version: **`0.7.4`**.
+> Current version: **`0.7.5`**.
 
 ## Why Bayerz
 
@@ -87,8 +87,9 @@ libraries, nothing to audit elsewhere) and each tested on its own.
   temperature and tint, a picker on something neutral; a masked second instance for a part
   under another light.
 - ✅ **Contrast and saturation** on top of AgX's flat starting picture; black and white kept.
-- 🔜 **Modules** (`0.8.0`): capture sharpening. Then a first darkroom window, and the other
-  modules one by one.
+- ✅ **Capture sharpening.** The softness of the lens and sensor undone (a deconvolution), with no
+  halos and no sharpened noise in flat areas; maskable.
+- 🔜 **A first darkroom window** (from `0.9.0`), then the other modules one by one.
 - ✅ **Checks stay on.** Safety checks stay in every parser of untrusted bytes in release builds;
   tests run leak-checked, allocation failures one by one, fuzzing and valgrind gate releases.
 - ✅ **Signed updates.** `bayerz update` installs a release only when its Ed25519 signature and
@@ -120,12 +121,12 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.7.4
+## What's new in 0.7.5
 
-**Contrast and saturation.** AgX's starting picture is deliberately flat; now you can shape it:
-`--set agx.contrast=40` spreads the mid tones apart while black and white stay put,
-`agx.saturation` adds colour or takes it away (−100 is black and white). Unedited photos look
-exactly as before. Earlier versions: [changelog](CHANGELOG.md).
+**Capture sharpening.** Every photo is a little soft from the lens and the sensor;
+`bayerz edit photo.ORF on capture_sharpening` gives that sharpness back, without halos and
+without sharpening the noise of a clear sky. `amount` and `radius` tune it, a mask keeps it
+out of the shadows. Off unless you ask. Earlier versions: [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -149,7 +150,7 @@ which one to get. To run on the graphics card, Bayerz needs the Vulkan driver yo
 already ships; without one it develops on the processor.
 
 ```sh
-git clone --branch v0.7.4 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.7.5 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # bayerz and bayerz-decode in zig-out/bin/, ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

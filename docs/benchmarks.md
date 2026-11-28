@@ -264,6 +264,20 @@ that commit (fixed in 0.6.0): no bench table this round.
 
 The GPU is slower there for a plain develop and twice as fast with masks (bug log).
 
+#### Capture sharpening (0.7.5, 2026-11-28)
+
+`bayerz render "piramide vincent/_7230001.ORF" -o x.tif` (hyperfine, warm-up 1, 5 runs,
+`fast`), without and with `--set capture_sharpening.amount=100` (defaults: radius 0.7, 3 taps,
+10 iterations): GPU 671.9 → 708.4 ms (+37 ms), CPU 995.6 → 1 212 ms (+217 ms). The CPU path
+as first written (whole planes, one pixel at a time) cost +770 ms; tiles of 192 px with their
+margin (the same bits) and rows/columns in 8 lanes brought it down (tiles of 64: +370, 128:
++237, 160: +220, 224: +228, 256: +300, 384: +477, 512: +524 ms; the 5700G has 512 KiB of L2
+per core). Guards on the same file: local noise of a clear sky (3×3 σ, 16-bit) 299.2 unedited,
+382.5 at threshold 0, 303.3 at 0.5, 299.2 at 1 (the default); on a rock face threshold 1
+keeps 96 % of threshold 0's change (RMSE 858 vs 897), 2 keeps 88 %. Bench case
+`kernel.sharpen_20mp_mt` added. CPU and GPU agree on the file at amount 150 (8-bit PNG: mean
+absolute difference 7e-8 of full scale, a sample or two one step apart).
+
 #### AgX look (0.7.4, 2026-11-28)
 
 `bayerz render _8310007.ORF -o x.jpg` (hyperfine, warm-up 1, 5 runs, `fast`), without and with

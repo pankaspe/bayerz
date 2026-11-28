@@ -7,6 +7,8 @@
 //! White balance instances without a mask, at full opacity, set the picture's balance, folded
 //! into the input colour matrix (the last one wins); one with a mask or a lower opacity is a
 //! stage that rebalances its part from the picture's balance (mixed light).
+//!
+//! Capture sharpening, when on, is the first stage (the edit keeps it before white balance).
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -16,6 +18,7 @@ const kmask = kernels.mask;
 const Stage = kernels.develop.Stage;
 const white_balance = @import("white_balance.zig");
 const agx = @import("agx.zig");
+const capture_sharpening = @import("capture_sharpening.zig");
 const White = kernels.white_point.White;
 
 pub const Error = error{OutOfMemory};
@@ -71,6 +74,10 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
             // them, so exposures still fold into the matrix after it.
             const m: ?kmask.Mask = if (isMasked(i)) try maskOf(arena, e, i.mask, i.refine, &named, &names) else null;
             try stages.append(arena, .{ .white_balance = .{ .white = whiteOf(p), .adaptation = p.adaptation / 100, .mask = m, .opacity = i.opacity } });
+        },
+        .capture_sharpening => |p| {
+            const m: ?kmask.Mask = if (isMasked(i)) try maskOf(arena, e, i.mask, i.refine, &named, &names) else null;
+            try stages.append(arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(p), .mask = m, .opacity = i.opacity } });
         },
         .highlights => |p| method = p.method,
         .agx => |p| look = agx.lookOf(p),
@@ -300,4 +307,37 @@ test "AgX's look reaches the kernels; its own look is neutral" {
     try testing.expectEqual(@as(f32, 2), p.options.look.contrast);
     try testing.expectEqual(@as(f32, 0), p.options.look.saturation);
     try testing.expectEqual(@as(f32, 1), p.options.look.pivot);
+}
+
+test "capture sharpening: off unless asked, then the first stage, before white balance" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "white_balance:lamp.temperature", "3000", null);
+    try e.setInstanceMask(gpa, "white_balance:lamp", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0 } } } }}, .{}, 1, null);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        try testing.expectEqual(@as(usize, 1), p.options.stages.len);
+    }
+    try e.set(gpa, "capture_sharpening.amount", "150", null);
+    try e.set(gpa, "capture_sharpening.radius", "0.9", null);
+    try e.setInstanceMask(gpa, "capture_sharpening", &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 20, 30, 100, 100 } } } }}, .{}, 0.5, null);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        const o = p.options;
+        try testing.expectEqual(@as(usize, 2), o.stages.len);
+        const s = o.stages[0].sharpen;
+        try testing.expectEqual(@as(f32, 1.5), s.settings.amount);
+        try testing.expectEqual(@as(f32, 0.9), s.settings.radius);
+        try testing.expectEqual(@as(f32, 1), s.settings.threshold);
+        try testing.expectEqual(@as(f32, 0.5), s.opacity);
+        try testing.expect(s.mask != null);
+        try testing.expect(o.stages[1] == .white_balance);
+    }
+    try e.set(gpa, "capture_sharpening.enabled", "false", null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    try testing.expectEqual(@as(usize, 1), p.options.stages.len);
 }
