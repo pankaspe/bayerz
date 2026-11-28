@@ -14,6 +14,8 @@ pub const Error = loader.Error;
 pub const Context = @import("Context.zig");
 /// A buffer, on the host or on the device.
 pub const Buffer = @import("Buffer.zig");
+/// A buffer another process reaches as a dma-buf (Linux).
+pub const DmaBuf = if (@import("builtin").os.tag == .linux) @import("DmaBuf.zig") else struct {};
 /// A picture on the device.
 pub const Image = @import("Image.zig");
 /// A list of commands: kernels and copies, run in order.
@@ -35,4 +37,5 @@ test {
     _ = @import("tests/memory_test.zig");
     _ = @import("tests/kernels_test.zig");
     _ = @import("tests/pipeline_test.zig");
+    if (@import("builtin").os.tag == .linux) _ = @import("tests/dma_buf_test.zig");
 }

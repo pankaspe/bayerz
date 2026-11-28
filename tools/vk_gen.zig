@@ -88,6 +88,9 @@ const wanted_commands = [_][]const u8{
     "vkCmdResetQueryPool",
     "vkCmdWriteTimestamp",
     "vkGetQueryPoolResults",
+    // Memory shared with other processes as dma-buf (extensions: optional)
+    "vkGetPhysicalDeviceExternalBufferProperties",
+    "vkGetMemoryFdKHR",
 };
 
 /// Types written even though no command reaches them: the feature and property chains.
@@ -97,6 +100,10 @@ const extra_types = [_][]const u8{
     "VkPhysicalDeviceVulkan11Properties",
     "VkPhysicalDeviceVulkan12Properties",
     "VkPhysicalDeviceSubgroupProperties",
+    "VkPhysicalDeviceDrmPropertiesEXT",
+    "VkExternalMemoryBufferCreateInfo",
+    "VkExportMemoryAllocateInfo",
+    "VkMemoryDedicatedAllocateInfo",
 };
 
 /// Constants written under their own names (the others are only used as array lengths).

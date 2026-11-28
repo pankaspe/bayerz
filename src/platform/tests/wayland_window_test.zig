@@ -15,6 +15,7 @@ const Allocator = std.mem.Allocator;
 const native = builtin.cpu.arch.endian();
 const P = protocol.core;
 const Mode = protocol.zxdg_toplevel_decoration_v1.Mode;
+const dmabuf = @import("../wayland/dmabuf.zig");
 
 /// Any request of any interface of the core.
 const Request = blk: {
@@ -50,7 +51,22 @@ const Behaviour = struct {
     /// The screens' scales, each a `wl_output` (registry names from 20).
     outputs: []const i32 = &.{1},
     output_version: u32 = 4,
+    /// linux-dmabuf; null: none.
+    dmabuf: ?FakeDmabuf = null,
 };
+
+/// What the fake says of dma-buf: one tranche, on `device`, of the table's entries `formats`.
+const FakeDmabuf = struct {
+    version: u32 = 4,
+    device: u64 = fake_device,
+    /// (format, modifier) pairs.
+    table: []const [2]u64 = &.{ .{ dmabuf.argb8888 + 1, 0 }, .{ dmabuf.argb8888, 0x0100_0000_0000_0001 }, .{ dmabuf.argb8888, 0 } },
+    formats: []const u16 = &.{ 0, 1, 2 },
+    /// Answers `failed` to every buffer.
+    refuse: bool = false,
+};
+
+const fake_device: u64 = 0xe280;
 
 /// A compositor in a test: it decodes the client's requests, keeps what they made, and
 /// answers enough of them for a window to open.
@@ -104,6 +120,12 @@ const Fake = struct {
     answered: bool = false,
     outputs: [4]u32 = @splat(0),
     buffer_scale: i32 = 1,
+    feedback: u32 = 0,
+    /// The plane of the params being made: its descriptor and layout.
+    plane: ?struct { fd: linux.fd_t, offset: u32, stride: u32 } = null,
+    next_server_id: u32 = wire.server_id_start,
+    /// Answers to dma-buf buffers given, created or failed.
+    imports: usize = 0,
 
     const Logged = struct { kind: P.Kind, opcode: u16 };
     const Buf = struct { bytes: []const u8, width: u32, height: u32, stride: u32 };
@@ -120,6 +142,7 @@ const Fake = struct {
         f.title.deinit(gpa);
         f.app_id.deinit(gpa);
         f.pongs.deinit(gpa);
+        if (f.plane) |pl| _ = linux.close(pl.fd);
         if (f.peer >= 0) _ = linux.close(f.peer);
     }
 
@@ -233,6 +256,7 @@ const Fake = struct {
                         try f.event(protocol.wl_registry, reg, .global, .{ .name = 8, .interface = "zwp_pointer_gestures_v1", .version = 3 });
                     }
                     for (f.b.outputs, 0..) |_, i| try f.event(protocol.wl_registry, reg, .global, .{ .name = @intCast(20 + i), .interface = "wl_output", .version = f.b.output_version });
+                    if (f.b.dmabuf) |d| try f.event(protocol.wl_registry, reg, .global, .{ .name = 9, .interface = "zwp_linux_dmabuf_v1", .version = d.version });
                 },
                 .sync => |a| {
                     try f.event(protocol.wl_callback, a.callback.id.raw(), .done, .{ .callback_data = 0 });
@@ -378,7 +402,72 @@ const Fake = struct {
                 .set_mode => |a| f.mode_asked = a.mode,
                 else => {},
             },
+            .zwp_linux_dmabuf_v1 => |r| switch (r) {
+                .get_default_feedback => |a| {
+                    f.feedback = a.id.id.raw();
+                    try f.sendFeedback(f.b.dmabuf.?);
+                },
+                else => {},
+            },
+            .zwp_linux_buffer_params_v1 => |r| switch (r) {
+                .add => |a| {
+                    if (f.plane) |pl| _ = linux.close(pl.fd);
+                    f.plane = .{ .fd = a.fd.raw, .offset = a.offset, .stride = a.stride };
+                },
+                .create => |a| {
+                    f.imports += 1;
+                    if (f.b.dmabuf.?.refuse) return f.event(protocol.zwp_linux_buffer_params_v1, object, .failed, .{});
+                    const pl = f.plane.?;
+                    f.plane = null;
+                    defer _ = linux.close(pl.fd);
+                    const size: usize = pl.offset + pl.stride * @as(usize, @intCast(a.height));
+                    const addr = linux.mmap(null, size, .{ .READ = true }, .{ .TYPE = .SHARED }, pl.fd, 0);
+                    if (linux.errno(addr) != .SUCCESS) return error.MapFailed;
+                    const m = @as([*]align(std.heap.page_size_min) u8, @ptrFromInt(addr))[0..size];
+                    try f.maps.append(f.gpa, m);
+                    const id = f.next_server_id;
+                    f.next_server_id += 1;
+                    try f.kinds.put(f.gpa, id, .wl_buffer);
+                    try f.buffers.put(f.gpa, id, .{ .bytes = m[pl.offset..], .width = @intCast(a.width), .height = @intCast(a.height), .stride = pl.stride });
+                    try f.event(protocol.zwp_linux_buffer_params_v1, object, .created, .{ .buffer = .{ .id = @fromBackingInt(id) } });
+                },
+                else => {},
+            },
             else => {},
+        }
+    }
+
+    /// The table in a memfd, then one tranche and done.
+    fn sendFeedback(f: *Fake, d: FakeDmabuf) !void {
+        const rc = linux.memfd_create("table", linux.MFD.CLOEXEC);
+        if (linux.errno(rc) != .SUCCESS) return error.SystemResources;
+        const fd: linux.fd_t = @intCast(rc);
+        defer _ = linux.close(fd);
+        for (d.table) |entry| {
+            var e: [16]u8 = @splat(0);
+            std.mem.writeInt(u32, e[0..4], @intCast(entry[0]), native);
+            std.mem.writeInt(u64, e[8..16], entry[1], native);
+            _ = linux.write(fd, &e, 16);
+        }
+        try f.eventFd(protocol.zwp_linux_dmabuf_feedback_v1, f.feedback, .format_table, .{ .fd = .{ .raw = fd }, .size = @intCast(d.table.len * 16) });
+        const dev = std.mem.toBytes(d.device);
+        try f.event(protocol.zwp_linux_dmabuf_feedback_v1, f.feedback, .main_device, .{ .device = &dev });
+        try f.event(protocol.zwp_linux_dmabuf_feedback_v1, f.feedback, .tranche_target_device, .{ .device = &dev });
+        try f.event(protocol.zwp_linux_dmabuf_feedback_v1, f.feedback, .tranche_flags, .{ .flags = 0 });
+        try f.event(protocol.zwp_linux_dmabuf_feedback_v1, f.feedback, .tranche_formats, .{ .indices = std.mem.sliceAsBytes(d.formats) });
+        try f.event(protocol.zwp_linux_dmabuf_feedback_v1, f.feedback, .tranche_done, .{});
+        try f.event(protocol.zwp_linux_dmabuf_feedback_v1, f.feedback, .done, .{});
+    }
+
+    /// Answers the window until it has given `n` dma-buf buffers in all (from another thread).
+    fn serveImports(f: *Fake, n: usize) void {
+        while (f.imports < n) {
+            var pfd = [1]linux.pollfd{.{ .fd = f.peer, .events = linux.POLL.IN, .revents = 0 }};
+            var ts: linux.timespec = .{ .sec = 5, .nsec = 0 };
+            if (linux.ppoll(&pfd, 1, &ts, null) == 0) return;
+            const more = f.receive(0) catch return;
+            if (!more) return;
+            f.process() catch return;
         }
     }
 
@@ -1494,7 +1583,7 @@ fn openDescriptors() usize {
 
 /// Opens a window, then hands it `bytes` as the compositor's: it must work on or end cleanly.
 fn hostileEvents(gpa: Allocator, bytes: []const u8) !void {
-    var s = try openWith(gpa, .{ .decoration = null }, .{});
+    var s = try openWith(gpa, .{ .decoration = null, .dmabuf = .{} }, .{});
     defer s.deinit();
     try s.f.raw(bytes);
     _ = linux.shutdown(s.f.peer, linux.SHUT.WR);
@@ -1521,6 +1610,153 @@ fn eventBytes(comptime I: type, object: u32, comptime tag: std.meta.Tag(I.Event)
     return &out;
 }
 
+test "dma-buf: version 3 is not used; version 4's feedback names the devices that take linear ARGB8888" {
+    {
+        var s = try open(.{ .dmabuf = .{ .version = 3 } });
+        defer s.deinit();
+        try testing.expectEqual(null, s.w.dmabuf_manager);
+        try testing.expect(!s.w.dmabufTakes(.{ fake_device, null }));
+        try testing.expectError(error.NoDmabuf, s.w.importDmabuf(.{ .fd = 0, .width = 1, .height = 1, .stride = 4 }));
+    }
+    {
+        var s = try open(.{ .dmabuf = .{} });
+        defer s.deinit();
+        try testing.expect(s.w.feedback.done);
+        try testing.expectEqual(null, s.w.feedback.last_error);
+        // Either node of the GPU may be the one named.
+        try testing.expect(s.w.dmabufTakes(.{ fake_device, null }));
+        try testing.expect(s.w.dmabufTakes(.{ 1, fake_device }));
+        try testing.expect(!s.w.dmabufTakes(.{ 1, 2 }));
+        try testing.expect(!s.w.dmabufTakes(.{ null, null }));
+    }
+    {
+        // Only another layout of ARGB8888 and another format: nothing.
+        var s = try open(.{ .dmabuf = .{ .formats = &.{ 0, 1 } } });
+        defer s.deinit();
+        try testing.expect(!s.w.dmabufTakes(.{ fake_device, null }));
+    }
+    {
+        // An index past the table: dma-buf off, the window working.
+        var s = try open(.{ .dmabuf = .{ .formats = &.{ 2, 3 } } });
+        defer s.deinit();
+        try testing.expectEqual(error.BadIndex, s.w.feedback.last_error.?);
+        try testing.expect(!s.w.dmabufTakes(.{ fake_device, null }));
+        const g = s.p().windowGeometry();
+        const px = try solid(testing.allocator, g.physical.w, g.physical.h, 0xff102030);
+        defer testing.allocator.free(px);
+        try s.p().present(frameOf(px, g.physical.w, g.physical.h));
+    }
+}
+
+/// A memfd standing for a dma-buf: the fake maps it as it would import one.
+const FakePlane = struct {
+    fd: linux.fd_t,
+    px: []align(std.heap.page_size_min) u8,
+    stride: u32,
+
+    fn init(width: u32, height: u32) !FakePlane {
+        const stride = std.mem.alignForward(u32, width * 4, 256);
+        const size: usize = stride * height;
+        const rc = linux.memfd_create("plane", linux.MFD.CLOEXEC);
+        if (linux.errno(rc) != .SUCCESS) return error.SystemResources;
+        const fd: linux.fd_t = @intCast(rc);
+        errdefer _ = linux.close(fd);
+        if (linux.errno(linux.ftruncate(fd, @intCast(size))) != .SUCCESS) return error.SystemResources;
+        const addr = linux.mmap(null, size, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED }, fd, 0);
+        if (linux.errno(addr) != .SUCCESS) return error.SystemResources;
+        return .{ .fd = fd, .px = @as([*]align(std.heap.page_size_min) u8, @ptrFromInt(addr))[0..size], .stride = stride };
+    }
+
+    fn deinit(p: *FakePlane) void {
+        _ = linux.munmap(p.px.ptr, p.px.len);
+        _ = linux.close(p.fd);
+    }
+
+    fn words(p: *FakePlane) []u32 {
+        return std.mem.bytesAsSlice(u32, p.px);
+    }
+};
+
+test "dma-buf: a buffer lent is shown as the caller drew it, our title bar included" {
+    var s = try open(.{ .decoration = null, .dmabuf = .{} });
+    defer s.deinit();
+    try s.f.drain();
+    const l = s.w.layout();
+    const m = Window.resize_margin;
+    try testing.expectEqual(Window.Layout{ .width = 800 + 2 * m, .height = 600 + 2 * m, .x = m, .y = m + Window.title_bar, .top = m + Window.title_bar, .active = true, .scale = 1 }, l);
+    var plane = try FakePlane.init(l.width, l.height);
+    defer plane.deinit();
+    const px = plane.words();
+    const stride = plane.stride / 4;
+    @memset(px, 0);
+    l.drawTop(px, stride);
+    for (l.y..l.y + 568) |y| @memset(px[y * stride + l.x ..][0..800], 0xff445566);
+
+    const t = try std.Thread.spawn(.{}, Fake.serveImports, .{ s.f, 1 });
+    const b = s.w.importDmabuf(.{ .fd = plane.fd, .width = l.width, .height = l.height, .stride = plane.stride });
+    t.join();
+    const buffer = try b;
+    try s.f.drain();
+    try testing.expectEqual(1, s.f.count(protocol.zwp_linux_buffer_params_v1, .destroy));
+    try testing.expect(!s.w.dmabufBusy(buffer));
+
+    try s.w.presentDmabuf(buffer);
+    try s.f.drain();
+    try testing.expectEqual([2]u32{ l.width, l.height }, s.f.shownSize());
+    try testing.expectEqual([4]i32{ m, m, 800, 600 }, s.f.window_geometry);
+    try testing.expectEqual(0, s.f.shownPixel(0, 0));
+    try testing.expectEqual(0xff2d2d2d, s.f.shownPixel(m + 10, m + 5));
+    try testing.expectEqual(0xff445566, s.f.shownPixel(m + 10, m + Window.title_bar));
+    try testing.expectEqual(0, s.f.shownPixel(800 + m, 300));
+    // Busy until released, and the next frame waits for the callback either way.
+    try testing.expect(s.w.dmabufBusy(buffer));
+    try testing.expectError(error.FrameNotReady, s.w.presentDmabuf(buffer));
+    try s.f.frameDone();
+    var buf: [8]event.Event = undefined;
+    _ = try poll(&s, &buf);
+    try testing.expectError(error.FrameNotReady, s.w.presentDmabuf(buffer));
+    try s.f.release(s.f.shown.?);
+    _ = try poll(&s, &buf);
+    try s.w.presentDmabuf(buffer);
+    try s.f.drain();
+
+    // A new size: the old buffer no longer fits.
+    try s.f.frameDone();
+    try s.f.configure(640, 480, &.{.activated});
+    _ = try poll(&s, &buf);
+    try s.f.release(s.f.shown.?);
+    _ = try poll(&s, &buf);
+    try testing.expectError(error.FrameSize, s.w.presentDmabuf(buffer));
+    s.w.destroyDmabuf(buffer);
+    try s.f.drain();
+    try testing.expectEqual(1, s.f.count(protocol.wl_buffer, .destroy));
+}
+
+test "dma-buf: a refused buffer is named, and only so many are lent" {
+    {
+        var s = try open(.{ .dmabuf = .{ .refuse = true } });
+        defer s.deinit();
+        var plane = try FakePlane.init(800, 600);
+        defer plane.deinit();
+        const t = try std.Thread.spawn(.{}, Fake.serveImports, .{ s.f, 1 });
+        const b = s.w.importDmabuf(.{ .fd = plane.fd, .width = 800, .height = 600, .stride = plane.stride });
+        t.join();
+        try testing.expectError(error.Refused, b);
+        try s.f.drain();
+        try testing.expectEqual(1, s.f.count(protocol.zwp_linux_buffer_params_v1, .destroy));
+    }
+    {
+        var s = try open(.{ .dmabuf = .{} });
+        defer s.deinit();
+        var plane = try FakePlane.init(800, 600);
+        defer plane.deinit();
+        const t = try std.Thread.spawn(.{}, Fake.serveImports, .{ s.f, Window.max_buffers });
+        for (0..Window.max_buffers) |_| _ = try s.w.importDmabuf(.{ .fd = plane.fd, .width = 800, .height = 600, .stride = plane.stride });
+        t.join();
+        try testing.expectError(error.TooManyBuffers, s.w.importDmabuf(.{ .fd = plane.fd, .width = 800, .height = 600, .stride = plane.stride }));
+    }
+}
+
 test "any bytes from the compositor after the window opened are handled safely" {
     // Seeds only: the ids are near those of the toplevel and its objects.
     const corpus = [_][]const u8{
@@ -1532,14 +1768,14 @@ test "any bytes from the compositor after the window opened are handled safely" 
     for (corpus) |c| try hostileEvents(testing.allocator, c);
 
     // Input events, to the ids a window really has.
-    var s = try open(.{ .decoration = null });
-    const ids, const outputs = blk: {
+    var s = try open(.{ .decoration = null, .dmabuf = .{} });
+    const ids, const outputs, const feedback = blk: {
         defer s.deinit();
         try s.f.drain();
-        break :blk .{ s.f.ids, s.f.outputs };
+        break :blk .{ s.f.ids, s.f.outputs, s.f.feedback };
     };
     const gpa = testing.allocator;
-    var seeds: [9]std.ArrayList(u8) = @splat(.empty);
+    var seeds: [10]std.ArrayList(u8) = @splat(.empty);
     defer for (&seeds) |*x| x.deinit(gpa);
     const surface: wire.Id(protocol.wl_surface) = @fromBackingInt(ids.surface);
     try addEvent(gpa, &seeds[0], protocol.wl_pointer, ids.pointer, .enter, .{ .serial = 1, .surface = surface, .x = fx(20), .y = fx(20) });
@@ -1572,6 +1808,13 @@ test "any bytes from the compositor after the window opened are handled safely" 
     try addEvent(gpa, &seeds[8], protocol.wl_surface, ids.surface, .preferred_buffer_scale, .{ .factor = std.math.maxInt(i32) });
     try addEvent(gpa, &seeds[8], protocol.wl_registry, ids.registry, .global_remove, .{ .name = 20 });
     try addEvent(gpa, &seeds[8], protocol.wl_surface, ids.surface, .leave, .{ .output = output });
+    const dev = std.mem.toBytes(fake_device);
+    try addEvent(gpa, &seeds[9], protocol.zwp_linux_dmabuf_feedback_v1, feedback, .main_device, .{ .device = dev[0..7] });
+    try addEvent(gpa, &seeds[9], protocol.zwp_linux_dmabuf_feedback_v1, feedback, .tranche_target_device, .{ .device = &dev });
+    try addEvent(gpa, &seeds[9], protocol.zwp_linux_dmabuf_feedback_v1, feedback, .tranche_formats, .{ .indices = &.{ 2, 0, 0xff, 0xff } });
+    try addEvent(gpa, &seeds[9], protocol.zwp_linux_dmabuf_feedback_v1, feedback, .tranche_done, .{});
+    try addEvent(gpa, &seeds[9], protocol.zwp_linux_dmabuf_feedback_v1, feedback, .done, .{});
+    try addEvent(gpa, &seeds[9], protocol.zwp_linux_buffer_params_v1, feedback + 1, .created, .{ .buffer = .{ .id = @fromBackingInt(wire.server_id_start) } });
     var all: [corpus.len + seeds.len][]const u8 = undefined;
     for (corpus, 0..) |c, i| all[i] = c;
     for (seeds, 0..) |x, i| {

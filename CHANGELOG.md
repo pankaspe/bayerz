@@ -6,6 +6,54 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-11-28
+
+Frames made on the graphics card reach the window. When the compositor takes buffers from the
+same card, they are shown as the card wrote them, with no copy (dma-buf); otherwise they are
+copied through shared memory, which works everywhere. Measured on the reference machine: a
+frame costs the program 0.62 ms through dma-buf, 3.1 ms through the copy. Nothing changes for
+the command line.
+
+### Added
+- `bz_present` (`src/present`): `Presenter` gives the buffer a frame is written into
+  (`target`: where the window's content lies in it) and shows it (`show`: runs the recording,
+  then hands the frame over). Two paths: `shm_copy`, a buffer of the content in cached host
+  memory given to `Platform.present` (any platform, any device, the `Headless` one included),
+  and `dmabuf` on Wayland: three buffers of the whole surface in device memory, lent to the
+  compositor and written in turn, each only after its release and the end of the
+  compositor's reads (the dma-buf's fences, `DMA_BUF_IOCTL_EXPORT_SYNC_FILE`). The margin and
+  our title bar are drawn on the CPU and copied in by the device only when they change. dma-buf
+  is taken when the compositor names this GPU (either DRM node) for linear ARGB8888; any
+  refusal falls back to the copy for good and says why (`why_not`).
+- `bz_gpu`: `DmaBuf`, a buffer in device memory of its own exported as a dma-buf
+  (`VK_KHR_external_memory_fd`, `VK_EXT_external_memory_dma_buf`, turned on when present);
+  `Context.dma_buf` and `Context.drm_nodes` (`VK_EXT_physical_device_drm`). Bindings
+  regenerated with the commands and structures this needs.
+- Wayland: `zwp_linux_dmabuf_v1` from version 4 (bound up to 5) and its default feedback: the
+  format table (read, not mapped; at most 65 536 entries), the tranches' devices and formats;
+  anything wrong in them leaves dma-buf off and the window working. `Window.importDmabuf`
+  (one round trip, `create` rather than `create_immed`, so a refusal is an answer and not the
+  end of the connection), `presentDmabuf`, `dmabufBusy`, `destroyDmabuf`; `Window.layout` and
+  `Layout.drawTop` give the surface's layout and our title bar to whoever draws the buffer.
+- A test pattern kernel (`kernels.pattern`, integer only: the device and the CPU agree to the
+  bit) and `zig build present-demo -- [--mode auto|dmabuf|shm] [--frames N] [--size WxH]
+  [--own-decorations]`, which shows it moving and prints what a frame cost.
+- Tests: the fake compositor speaks linux-dmabuf (feedback, buffers created or refused, shown
+  pixels read from the lent memory); the feedback parser has unit tests and a fuzz target;
+  the hostile-events fuzz target covers the feedback and the buffer answers; GPU tests for the
+  export and the pattern; live tests (`BAYERZ_LIVE_WINDOW=1`) on the real compositor through
+  both paths, clean under the validation layer.
+
+### Not yet
+- Explicit synchronisation (`linux-drm-syncobj-v1`): the device's work ends before the commit,
+  so nothing is lost but the overlap of the next frame with the compositor's. Per-surface
+  feedback (scan-out tranches), modifiers other than linear, and several GPUs (a frame from
+  another GPU than the compositor's goes through the copy) are left for later.
+
+### For the 0.9.0 close
+- The laptop (UHD 620): `present-demo` through both paths; fuzz the feedback and the new
+  events (1M); test-windows (the presenter's copy path is portable, dma-buf Linux only).
+
 ## [0.8.5] - 2026-11-28
 
 The window is sharp on high-density screens: on a screen at scale 2 it draws twice the pixels

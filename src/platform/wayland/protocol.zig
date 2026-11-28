@@ -584,11 +584,63 @@ pub fn Protocol(comptime list: anytype) type {
     };
 }
 
+pub const zwp_linux_dmabuf_v1 = struct {
+    pub const name = "zwp_linux_dmabuf_v1";
+    /// 4 brought the feedback; 6 drops `main_device`, which is not needed either way.
+    pub const version = 5;
+    pub const Request = union(enum) {
+        destroy: struct {},
+        create_params: struct { params_id: NewId(zwp_linux_buffer_params_v1) },
+        get_default_feedback: struct { id: NewId(zwp_linux_dmabuf_feedback_v1) },
+        get_surface_feedback: struct { id: NewId(zwp_linux_dmabuf_feedback_v1), surface: Id(wl_surface) },
+    };
+    pub const Event = union(enum) {
+        /// Before version 4 only.
+        format: struct { format: u32 },
+        modifier: struct { format: u32, modifier_hi: u32, modifier_lo: u32 },
+    };
+    pub const destructors = .{.destroy};
+};
+
+pub const zwp_linux_buffer_params_v1 = struct {
+    pub const name = "zwp_linux_buffer_params_v1";
+    pub const version = 5;
+    pub const Request = union(enum) {
+        destroy: struct {},
+        add: struct { fd: wire.Fd, plane_idx: u32, offset: u32, stride: u32, modifier_hi: u32, modifier_lo: u32 },
+        create: struct { width: i32, height: i32, format: u32, flags: u32 },
+        create_immed: struct { buffer_id: NewId(wl_buffer), width: i32, height: i32, format: u32, flags: u32 },
+    };
+    pub const Event = union(enum) {
+        created: struct { buffer: NewId(wl_buffer) },
+        failed: struct {},
+    };
+    pub const destructors = .{.destroy};
+};
+
+pub const zwp_linux_dmabuf_feedback_v1 = struct {
+    pub const name = "zwp_linux_dmabuf_feedback_v1";
+    pub const version = 5;
+    pub const Request = union(enum) {
+        destroy: struct {},
+    };
+    pub const Event = union(enum) {
+        done: struct {},
+        format_table: struct { fd: wire.Fd, size: u32 },
+        main_device: struct { device: wire.Array },
+        tranche_done: struct {},
+        tranche_target_device: struct { device: wire.Array },
+        tranche_formats: struct { indices: wire.Array },
+        tranche_flags: struct { flags: u32 },
+    };
+    pub const destructors = .{.destroy};
+};
+
 /// What Bayerz speaks.
 pub const core = Protocol(.{
-    wl_display,              wl_registry,                  wl_callback,                 wl_shm,        wl_shm_pool,                wl_buffer,
-    wl_compositor,           wl_surface,                   wl_region,                   wl_output,     xdg_wm_base,                xdg_surface,
-    xdg_toplevel,            zxdg_decoration_manager_v1,   zxdg_toplevel_decoration_v1, wl_seat,       wl_pointer,                 wl_keyboard,
-    wl_data_device_manager,  wl_data_source,               wl_data_device,              wl_data_offer, wp_cursor_shape_manager_v1, wp_cursor_shape_device_v1,
-    zwp_pointer_gestures_v1, zwp_pointer_gesture_pinch_v1,
+    wl_display,              wl_registry,                  wl_callback,                 wl_shm,                     wl_shm_pool,                  wl_buffer,
+    wl_compositor,           wl_surface,                   wl_region,                   wl_output,                  xdg_wm_base,                  xdg_surface,
+    xdg_toplevel,            zxdg_decoration_manager_v1,   zxdg_toplevel_decoration_v1, wl_seat,                    wl_pointer,                   wl_keyboard,
+    wl_data_device_manager,  wl_data_source,               wl_data_device,              wl_data_offer,              wp_cursor_shape_manager_v1,   wp_cursor_shape_device_v1,
+    zwp_pointer_gestures_v1, zwp_pointer_gesture_pinch_v1, zwp_linux_dmabuf_v1,         zwp_linux_buffer_params_v1, zwp_linux_dmabuf_feedback_v1,
 });

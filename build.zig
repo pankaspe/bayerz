@@ -29,10 +29,11 @@ const EngineModules = struct {
     dist: *std.Build.Module,
     cli: *std.Build.Module,
     platform: *std.Build.Module,
+    present: *std.Build.Module,
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
-const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen" };
+const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen", "pattern" };
 
 /// Compiles every GPU entry point to SPIR-V with Zig's own backend (no external compiler) and
 /// wraps the blobs in a module of aligned byte slices. The entry points import the same
@@ -244,7 +245,19 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_codec", .module = codec },
         },
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform };
+    // Frames from the GPU into a window.
+    const present = b.createModule(.{
+        .root_source_file = b.path("src/present/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "bz_gpu", .module = gpu },
+            .{ .name = "bz_platform", .module = platform },
+            .{ .name = "bz_kernels", .module = kernels },
+        },
+    });
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present };
 }
 
 const Executables = struct { bayerz: *std.Build.Step.Compile, decode: *std.Build.Step.Compile };
@@ -311,7 +324,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, mods.platform, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, mods.platform, mods.present, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -401,6 +414,28 @@ pub fn build(b: *std.Build) void {
     run_window_demo.addPassthruArgs();
     run_window_demo.stdio = .inherit;
     b.step("window-demo", "Open a Wayland window with a test pattern (-- --own-decorations)").dependOn(&run_window_demo.step);
+
+    // present-demo: GPU frames in a Wayland window, through dma-buf or shared memory, timed.
+    const present_demo = b.addExecutable(.{
+        .name = "present-demo",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/present_demo.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "bz_platform", .module = mods.platform },
+                .{ .name = "bz_gpu", .module = mods.gpu },
+                .{ .name = "bz_kernels", .module = mods.kernels },
+                .{ .name = "bz_present", .module = mods.present },
+            },
+        }),
+    });
+    test_step.dependOn(&present_demo.step);
+    const run_present_demo = b.addRunArtifact(present_demo);
+    run_present_demo.addPassthruArgs();
+    run_present_demo.stdio = .inherit;
+    b.step("present-demo", "Show GPU frames in a Wayland window, timed (-- --mode auto|dmabuf|shm --frames N)").dependOn(&run_present_demo.step);
 
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");

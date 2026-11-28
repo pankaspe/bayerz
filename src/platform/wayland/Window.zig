@@ -4,7 +4,8 @@
 //! from the first seat: pointer, scroll and pinch, keyboard through its XKB keymap (repeat
 //! made here), cursor shapes (cursor-shape-v1) and the clipboard (wl_data_device). Buffers
 //! are drawn at the integer scale of the outputs the window is on, or the one the compositor
-//! prefers.
+//! prefers. Frames made on the GPU may come as dma-buf buffers instead (linux-dmabuf), when
+//! the compositor takes them from that GPU.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -25,6 +26,7 @@ const Id = wire.Id;
 const Mode = protocol.zxdg_toplevel_decoration_v1.Mode;
 const Keyboard = @import("keyboard.zig").Keyboard;
 const Clipboard = @import("clipboard.zig").Clipboard;
+const dmabuf = @import("dmabuf.zig");
 const native = @import("builtin").cpu.arch.endian();
 
 gpa: Allocator,
@@ -44,6 +46,10 @@ seat: ?Id(protocol.wl_seat) = null,
 data_manager: ?Id(protocol.wl_data_device_manager) = null,
 cursor_manager: ?Id(protocol.wp_cursor_shape_manager_v1) = null,
 gestures: ?Id(protocol.zwp_pointer_gestures_v1) = null,
+dmabuf_manager: ?Id(protocol.zwp_linux_dmabuf_v1) = null,
+dmabuf_feedback: ?Id(protocol.zwp_linux_dmabuf_feedback_v1) = null,
+/// Where the compositor takes dma-buf buffers from.
+feedback: dmabuf.Feedback = .{},
 
 surface: ?Id(protocol.wl_surface) = null,
 xdg_surface: ?Id(protocol.xdg_surface) = null,
@@ -70,6 +76,10 @@ pending: Pending,
 frame_callback: ?Id(protocol.wl_callback) = null,
 awaiting_ready: bool = false,
 buffers: [max_buffers]?Buffer = @splat(null),
+/// Buffers of the GPU's memory, made by the caller and lent to the compositor.
+dmabufs: [max_buffers]?External = @splat(null),
+/// The dma-buf buffer being made, waiting for the compositor's answer.
+import: ?Import = null,
 queue: Queue = .{},
 cursor: Platform.Cursor = .default,
 sync_done: ?Id(protocol.wl_callback) = null,
@@ -219,6 +229,10 @@ fn close(w: *Window) void {
         if (w.surface) |s| c.request(s, .destroy, .{}) catch {};
         for (w.outputs) |slot| if (slot) |o| if (c.versionOf(o.id) >= 3) c.request(o.id, .release, .{}) catch {};
         for (&w.buffers) |*slot| if (slot.*) |b| c.request(b.id, .destroy, .{}) catch {};
+        for (w.dmabufs) |slot| if (slot) |b| c.request(b.id, .destroy, .{}) catch {};
+        if (w.import) |i| c.request(i.params, .destroy, .{}) catch {};
+        if (w.dmabuf_feedback) |f| c.request(f, .destroy, .{}) catch {};
+        if (w.dmabuf_manager) |m| c.request(m, .destroy, .{}) catch {};
         if (w.decoration_manager) |m| c.request(m, .destroy, .{}) catch {};
         if (w.wm_base) |m| c.request(m, .destroy, .{}) catch {};
         if (w.shm) |s| if (c.versionOf(s) >= 2) c.request(s, .release, .{}) catch {};
@@ -261,7 +275,12 @@ fn start(w: *Window) OpenError!void {
     if (w.compositor == null) return error.NoWlCompositor;
     if (w.shm == null) return error.NoSharedMemory;
     if (w.wm_base == null) return error.NoXdgShell;
-    // The binds' first events (shm's formats) come before this answer.
+    if (w.dmabuf_manager) |m| {
+        const f = try c.create(protocol.zwp_linux_dmabuf_feedback_v1, c.versionOf(m));
+        try c.request(m, .get_default_feedback, .{ .id = f });
+        w.dmabuf_feedback = f.id;
+    }
+    // The binds' first events (shm's formats, the dma-buf feedback) come before this answer.
     try w.roundtrip(deadline);
     if (!w.argb8888) return error.NoPixelFormat;
     try w.makeDataDevice();
@@ -368,11 +387,39 @@ fn handle(w: *Window, m: C.Message) OpenError!void {
         .wl_shm => |e| if (e.format.format == @backingInt(protocol.wl_shm.Format.argb8888)) {
             w.argb8888 = true;
         },
-        .wl_buffer => for (&w.buffers) |*slot| {
-            if (slot.*) |*b| if (b.id.raw() == m.object) {
+        .wl_buffer => {
+            for (&w.buffers) |*slot| if (slot.*) |*b| if (b.id.raw() == m.object) {
+                b.busy = false;
+            };
+            for (&w.dmabufs) |*slot| if (slot.*) |*b| if (b.id.raw() == m.object) {
                 b.busy = false;
             };
         },
+        .zwp_linux_dmabuf_feedback_v1 => |e| switch (e) {
+            .format_table => |a| {
+                defer _ = linux.close(a.fd.raw);
+                w.feedback.onTableFd(a.fd.raw, a.size);
+            },
+            .main_device => |a| w.feedback.onMainDevice(a.device),
+            .tranche_target_device => |a| w.feedback.onTrancheDevice(a.device),
+            .tranche_formats => |a| w.feedback.onTrancheFormats(a.indices),
+            .tranche_flags => {},
+            .tranche_done => w.feedback.onTrancheDone(),
+            .done => w.feedback.onDone(),
+        },
+        .zwp_linux_buffer_params_v1 => |e| {
+            const mine = if (w.import) |i| i.params.raw() == m.object and i.result == .waiting else false;
+            switch (e) {
+                .created => |a| if (mine) {
+                    w.import.?.result = .{ .created = a.buffer.id };
+                } else try c.request(a.buffer.id, .destroy, .{}),
+                .failed => if (mine) {
+                    w.import.?.result = .failed;
+                },
+            }
+        },
+        // Versions 4 on send the feedback instead.
+        .zwp_linux_dmabuf_v1 => {},
         .xdg_wm_base => |e| try c.request(w.wm_base.?, .pong, .{ .serial = e.ping.serial }),
         .xdg_toplevel => |e| switch (e) {
             .configure => |cfg| {
@@ -446,6 +493,9 @@ fn onGlobal(w: *Window, name: u32, interface: []const u8, version: u32) OpenErro
         w.cursor_manager = try c.bind(w.registry, protocol.wp_cursor_shape_manager_v1, name, version);
     } else if (w.gestures == null and eql(u8, interface, protocol.zwp_pointer_gestures_v1.name)) {
         w.gestures = try c.bind(w.registry, protocol.zwp_pointer_gestures_v1, name, version);
+    } else if (w.dmabuf_manager == null and eql(u8, interface, protocol.zwp_linux_dmabuf_v1.name)) {
+        // Version 4 tells which devices it takes buffers from; earlier ones do not.
+        if (version >= 4 and w.toplevel == null) w.dmabuf_manager = try c.bind(w.registry, protocol.zwp_linux_dmabuf_v1, name, version);
     } else if (eql(u8, interface, protocol.wl_output.name)) {
         for (&w.outputs) |*slot| if (slot.* == null) {
             // Bound first: the slot stays empty if that fails.
@@ -1274,49 +1324,211 @@ fn present(ptr: *anyopaque, frame: Platform.Frame) Platform.PresentError!void {
     if (w.conn.broken) return error.Disconnected;
     if (w.awaiting_ready) return error.FrameNotReady;
     try frame.check(w.geo.physical);
-    const s = w.scale;
-    const bar = w.barHeight() * s;
-    const m = w.margin() * s;
-    const b = try w.takeBuffer(frame.width + 2 * m, frame.height + bar + 2 * m);
+    const l = w.layout();
+    const b = try w.takeBuffer(l.width, l.height);
     const px = b.pixels();
-    if (m > 0) {
-        // Transparent around: the margin resizes, it is not seen.
-        @memset(px[0 .. @as(usize, b.width) * m], 0);
-        @memset(px[@as(usize, b.width) * (b.height - m) ..], 0);
-        for (m..b.height - m) |y| {
-            @memset(px[y * b.width ..][0..m], 0);
-            @memset(px[y * b.width + b.width - m ..][0..m], 0);
-        }
-    }
-    if (bar > 0) drawTitleBar(px[m * b.width + m ..], b.width, frame.width, bar, s, w.state.activated);
+    l.drawTop(px, l.width);
+    // Transparent around: the margin resizes, it is not seen.
+    const m = l.x;
     for (0..frame.height) |y| {
-        @memcpy(px[(m + bar + y) * b.width + m ..][0..frame.width], frame.pixels[y * frame.stride ..][0..frame.width]);
+        const row = px[(l.y + y) * l.width ..][0..l.width];
+        @memset(row[0..m], 0);
+        @memcpy(row[m..][0..frame.width], frame.pixels[y * frame.stride ..][0..frame.width]);
+        @memset(row[m + frame.width ..], 0);
     }
-    w.show(b, m / s, frame.width / s, (frame.height + bar) / s) catch |err| return switch (err) {
+    @memset(px[(l.y + frame.height) * l.width ..], 0);
+    w.show(b.id, l) catch |err| return switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         else => w.lose(err),
     };
+    b.busy = true;
 }
 
-/// Shows `b`, of which the window is the `width` × `height` from (`m`, `m`), in logical pixels.
-fn show(w: *Window, b: *Buffer, m: u32, width: u32, height: u32) (connection.SendError || objects.Error)!void {
+/// Shows buffer `id`, laid out as `l`.
+fn show(w: *Window, id: Id(protocol.wl_buffer), l: Layout) (connection.SendError || objects.Error)!void {
     const c = &w.conn;
     const s = w.surface.?;
     // First what may fail for want of memory, before anything is queued.
     const cb = try c.create(protocol.wl_callback, 1);
     if (w.decorations == .client) {
-        try c.request(w.xdg_surface.?, .set_window_geometry, .{ .x = @intCast(m), .y = @intCast(m), .width = @intCast(width), .height = @intCast(height) });
+        // The window is the buffer less the margin, in logical pixels.
+        const m = l.x / l.scale;
+        try c.request(w.xdg_surface.?, .set_window_geometry, .{
+            .x = @intCast(m),
+            .y = @intCast(m),
+            .width = @intCast((l.width - 2 * l.x) / l.scale),
+            .height = @intCast((l.height - 2 * l.x) / l.scale),
+        });
     }
     if (w.buffer_scale != w.scale) try c.request(s, .set_buffer_scale, .{ .scale = @intCast(w.scale) });
     w.buffer_scale = w.scale;
-    try c.request(s, .attach, .{ .buffer = b.id, .x = 0, .y = 0 });
-    try c.request(s, .damage_buffer, .{ .x = 0, .y = 0, .width = @intCast(b.width), .height = @intCast(b.height) });
+    try c.request(s, .attach, .{ .buffer = id, .x = 0, .y = 0 });
+    try c.request(s, .damage_buffer, .{ .x = 0, .y = 0, .width = @intCast(l.width), .height = @intCast(l.height) });
     try c.request(s, .frame, .{ .callback = cb });
     try c.request(s, .commit, .{});
     try c.flush();
-    b.busy = true;
     w.frame_callback = cb.id;
     w.awaiting_ready = true;
+}
+
+/// How a buffer of the whole surface is laid out now, in physical pixels: the transparent
+/// margin to resize from and our title bar around the content (none of either when the
+/// compositor decorates).
+pub const Layout = struct {
+    /// The whole buffer.
+    width: u32,
+    height: u32,
+    /// Where the content, the UI's frame of the window's physical size, starts.
+    x: u32,
+    y: u32,
+    /// Rows from the top the platform draws (`drawTop`); the margin's other pixels are 0.
+    top: u32,
+    /// What those rows show besides the size.
+    active: bool,
+    scale: u32,
+
+    /// The top `l.top` rows, in rows of `stride` pixels: the margin, transparent, then our
+    /// title bar.
+    pub fn drawTop(l: Layout, px: []u32, stride: u32) void {
+        for (0..l.top) |y| @memset(px[y * stride ..][0..l.width], 0);
+        if (l.top > l.x) drawTitleBar(px[l.x * stride + l.x ..], stride, l.width - 2 * l.x, l.top - l.x, l.scale, l.active);
+    }
+};
+
+pub fn layout(w: *const Window) Layout {
+    const s = w.scale;
+    const bar = w.barHeight() * s;
+    const m = w.margin() * s;
+    const p = w.geo.physical;
+    return .{ .width = p.w + 2 * m, .height = p.h + bar + 2 * m, .x = m, .y = m + bar, .top = m + bar, .active = w.state.activated, .scale = s };
+}
+
+/// A buffer of another device's memory, shown as it is.
+const External = struct {
+    id: Id(protocol.wl_buffer),
+    width: u32,
+    height: u32,
+    busy: bool = false,
+};
+
+const Import = struct {
+    params: Id(protocol.zwp_linux_buffer_params_v1),
+    result: union(enum) { waiting, failed, created: Id(protocol.wl_buffer) } = .waiting,
+};
+
+/// A dma-buf buffer the compositor took (`importDmabuf`).
+pub const Dmabuf = enum(u8) { _ };
+
+/// One plane of linear ARGB8888 (`0xAARRGGBB`, premultiplied): `stride` bytes a row from
+/// `offset` of `fd`, which stays the caller's.
+pub const DmabufPlane = struct {
+    fd: linux.fd_t,
+    width: u32,
+    height: u32,
+    stride: u32,
+    offset: u32 = 0,
+};
+
+pub const ImportError = error{
+    /// The compositor takes no dma-buf from this device (or has not said yet).
+    NoDmabuf,
+    /// It refused this one.
+    Refused,
+    /// `max_buffers` are made already.
+    TooManyBuffers,
+    /// No answer within `Options.patience`.
+    NoAnswer,
+    /// Events fill the queue: `wait` for them first.
+    QueueFull,
+    OutOfMemory,
+    Disconnected,
+};
+
+/// Whether the compositor takes linear ARGB8888 dma-bufs made on the GPU whose DRM nodes are
+/// `nodes` (`dev_t`s, primary and render).
+pub fn dmabufTakes(w: *const Window, nodes: [2]?u64) bool {
+    return w.dmabuf_manager != null and w.feedback.takes(nodes);
+}
+
+/// Lends the compositor a buffer of `plane`, waiting for its answer (one round trip).
+pub fn importDmabuf(w: *Window, plane: DmabufPlane) ImportError!Dmabuf {
+    if (w.conn.broken) return error.Disconnected;
+    const manager = w.dmabuf_manager orelse return error.NoDmabuf;
+    if (w.feedback.device_count == 0) return error.NoDmabuf;
+    const slot = for (w.dmabufs, 0..) |b, i| {
+        if (b == null) break i;
+    } else return error.TooManyBuffers;
+    const c = &w.conn;
+    const params = c.create(protocol.zwp_linux_buffer_params_v1, c.versionOf(manager)) catch return error.OutOfMemory;
+    w.import = .{ .params = params.id };
+    defer {
+        c.request(w.import.?.params, .destroy, .{}) catch {};
+        c.flush() catch {};
+        w.import = null;
+    }
+    w.sendImport(manager, params, plane) catch |err| return w.lose(err);
+    const deadline = now(w) +| w.options.patience;
+    while (w.import.?.result == .waiting) {
+        if (w.queue.len + max_per_message > Queue.capacity) return error.QueueFull;
+        w.pumpUntil(deadline) catch |err| return switch (err) {
+            error.NoAnswer => error.NoAnswer,
+            error.OutOfMemory => error.OutOfMemory,
+            else => w.lose(err),
+        };
+    }
+    const id = switch (w.import.?.result) {
+        .created => |id| id,
+        else => return error.Refused,
+    };
+    w.dmabufs[slot] = .{ .id = id, .width = plane.width, .height = plane.height };
+    return @fromBackingInt(@intCast(slot));
+}
+
+fn sendImport(w: *Window, manager: Id(protocol.zwp_linux_dmabuf_v1), params: wire.NewId(protocol.zwp_linux_buffer_params_v1), plane: DmabufPlane) connection.SendError!void {
+    const c = &w.conn;
+    try c.request(manager, .create_params, .{ .params_id = params });
+    const modifier = dmabuf.modifier_linear;
+    try c.request(params.id, .add, .{
+        .fd = .{ .raw = plane.fd },
+        .plane_idx = 0,
+        .offset = plane.offset,
+        .stride = plane.stride,
+        .modifier_hi = @truncate(modifier >> 32),
+        .modifier_lo = @truncate(modifier),
+    });
+    try c.request(params.id, .create, .{ .width = @intCast(plane.width), .height = @intCast(plane.height), .format = dmabuf.argb8888, .flags = 0 });
+    try c.flush();
+}
+
+/// The compositor still reads `b`: it must not be written yet.
+pub fn dmabufBusy(w: *const Window, b: Dmabuf) bool {
+    return w.dmabufs[@backingInt(b)].?.busy;
+}
+
+/// Takes `b` back from the compositor (it may still show it until the next frame).
+pub fn destroyDmabuf(w: *Window, b: Dmabuf) void {
+    const slot = &w.dmabufs[@backingInt(b)];
+    if (!w.conn.broken) {
+        w.conn.request(slot.*.?.id, .destroy, .{}) catch {};
+        w.conn.flush() catch {};
+    }
+    slot.* = null;
+}
+
+/// Shows `b`, which must have the size of `layout()` and the content at its place, the top
+/// rows drawn by `Layout.drawTop` and the rest of the margin 0. Same rules as `present`.
+pub fn presentDmabuf(w: *Window, b: Dmabuf) Platform.PresentError!void {
+    if (w.conn.broken) return error.Disconnected;
+    if (w.awaiting_ready) return error.FrameNotReady;
+    const e = &w.dmabufs[@backingInt(b)].?;
+    if (e.busy) return error.FrameNotReady;
+    const l = w.layout();
+    if (e.width != l.width or e.height != l.height) return error.FrameSize;
+    w.show(e.id, l) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => w.lose(err),
+    };
+    e.busy = true;
 }
 
 fn setCursor(ptr: *anyopaque, cursor: Platform.Cursor) void {

@@ -45,5 +45,6 @@ test {
         _ = @import("tests/wayland_wire_test.zig");
         _ = @import("tests/wayland_connection_test.zig");
         _ = @import("tests/wayland_window_test.zig");
+        _ = @import("tests/wayland_dmabuf_test.zig");
     }
 }

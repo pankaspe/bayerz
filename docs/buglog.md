@@ -133,6 +133,13 @@ what to do if it shows again.
 - `zig build bench` runs every case (about 2 minutes): run it in the background, never together
   with another heavy job.
 
+### A dma-buf of RADV's device memory cannot be mapped by the CPU (seen 0.8.6)
+
+`mmap` of the file descriptor `vkGetMemoryFdKHR` gives for a buffer in VRAM fails on the RX 6650
+XT (RADV, amdgpu). Nothing needs it: the compositor imports it on its GPU. Tests read such
+buffers back through the device (`Context.download`) instead, and map them only where the
+driver allows.
+
 ### valgrind reports errors inside the GPU driver (0.4.6)
 - `bayerz render` on the GPU under memcheck: dozens of "conditional jump depends on
   uninitialised value" inside `libvulkan_radeon.so` (Mesa), from `vkEnumeratePhysicalDevices`

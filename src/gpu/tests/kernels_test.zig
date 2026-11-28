@@ -558,3 +558,28 @@ test "capture sharpening: every pass on the device agrees with the CPU, masked o
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "test pattern: the device and the CPU make the same bits, at an offset in long rows" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const gpa = testing.allocator;
+    const p: kernels.pattern.Push = .{ .width = 301, .height = 77, .offset = 3 * 320 + 5, .stride = 320, .frame = 41 };
+    const words = p.offset + p.stride * p.height;
+    var buffer = try Buffer.init(&c, words * 4, .{ .storage_buffer = true, .transfer_dst = true }, .readback);
+    defer buffer.deinit(&c);
+    var r = try c.record();
+    errdefer r.deinit();
+    r.fill(buffer, 0, buffer.size, 0x12345678);
+    var kernel = try Kernel.init(&c, kernels.spirv.pattern, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.pattern.Push) });
+    defer kernel.deinit(&c);
+    try kernel.bind(&c, 0, &.{buffer});
+    try r.dispatch(&kernel, 0, std.mem.asBytes(&p), .{ (p.width * p.height + 63) / 64, 1, 1 });
+    try r.submit();
+
+    const want = try gpa.alloc(u32, words);
+    defer gpa.free(want);
+    @memset(want, 0x12345678);
+    kernels.pattern.fill(want, p);
+    try testing.expectEqualSlices(u32, want, buffer.items(u32)[0..words]);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

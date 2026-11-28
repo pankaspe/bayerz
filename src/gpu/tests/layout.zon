@@ -198,11 +198,31 @@
         24,
         32,
     } },
+    .{ .name = "ExportMemoryAllocateInfo", .size = 24, .offsets = .{
+        0,
+        8,
+        16,
+    } },
     .{ .name = "ExtensionProperties", .size = 260, .offsets = .{
         0,
         256,
     } },
     .{ .name = "Extent3D", .size = 12, .offsets = .{
+        0,
+        4,
+        8,
+    } },
+    .{ .name = "ExternalBufferProperties", .size = 32, .offsets = .{
+        0,
+        8,
+        16,
+    } },
+    .{ .name = "ExternalMemoryBufferCreateInfo", .size = 24, .offsets = .{
+        0,
+        8,
+        16,
+    } },
+    .{ .name = "ExternalMemoryProperties", .size = 12, .offsets = .{
         0,
         4,
         8,
@@ -266,6 +286,18 @@
         16,
         20,
     } },
+    .{ .name = "MemoryDedicatedAllocateInfo", .size = 32, .offsets = .{
+        0,
+        8,
+        16,
+        24,
+    } },
+    .{ .name = "MemoryGetFdInfoKHR", .size = 32, .offsets = .{
+        0,
+        8,
+        16,
+        24,
+    } },
     .{ .name = "MemoryHeap", .size = 16, .offsets = .{
         0,
         8,
@@ -278,6 +310,23 @@
     .{ .name = "MemoryType", .size = 8, .offsets = .{
         0,
         4,
+    } },
+    .{ .name = "PhysicalDeviceDrmPropertiesEXT", .size = 56, .offsets = .{
+        0,
+        8,
+        16,
+        20,
+        24,
+        32,
+        40,
+        48,
+    } },
+    .{ .name = "PhysicalDeviceExternalBufferInfo", .size = 32, .offsets = .{
+        0,
+        8,
+        16,
+        20,
+        24,
     } },
     .{ .name = "PhysicalDeviceFeatures", .size = 220, .offsets = .{
         0,

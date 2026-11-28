@@ -237,6 +237,34 @@ pub const DriverId = enum(i32) {
     reserved_31 = 31,
     _,
 };
+pub const ExternalMemoryFeatureFlags = packed struct(u32) {
+    dedicated_only: bool = false,
+    exportable: bool = false,
+    importable: bool = false,
+    _0: u29 = 0,
+};
+pub const ExternalMemoryHandleTypeFlags = packed struct(u32) {
+    opaque_fd: bool = false,
+    opaque_win32: bool = false,
+    opaque_win32_kmt: bool = false,
+    d3d11_texture: bool = false,
+    d3d11_texture_kmt: bool = false,
+    d3d12_heap: bool = false,
+    d3d12_resource: bool = false,
+    host_allocation: bool = false,
+    host_mapped_foreign_memory: bool = false,
+    dma_buf: bool = false,
+    android_hardware_buffer: bool = false,
+    zircon_vmo: bool = false,
+    rdma_address: bool = false,
+    _0: u1 = 0,
+    screen_buffer: bool = false,
+    oh_native_buffer: bool = false,
+    mtlbuffer: bool = false,
+    mtltexture: bool = false,
+    mtlheap: bool = false,
+    _1: u13 = 0,
+};
 pub const Fence = enum(u64) { null_handle = 0, _ };
 pub const FenceCreateFlags = packed struct(u32) {
     signaled: bool = false,
@@ -696,17 +724,24 @@ pub const StructureType = enum(i32) {
     buffer_memory_barrier = 44,
     image_memory_barrier = 45,
     memory_barrier = 46,
+    memory_dedicated_allocate_info = 1000127001,
     physical_device_features_2 = 1000059000,
     physical_device_properties_2 = 1000059001,
+    physical_device_external_buffer_info = 1000071002,
+    external_buffer_properties = 1000071003,
+    external_memory_buffer_create_info = 1000072000,
+    export_memory_allocate_info = 1000072002,
     physical_device_subgroup_properties = 1000094000,
     physical_device_vulkan_1_1_features = 49,
     physical_device_vulkan_1_1_properties = 50,
     physical_device_vulkan_1_2_features = 51,
     physical_device_vulkan_1_2_properties = 52,
+    memory_get_fd_info_khr = 1000074002,
     debug_utils_object_name_info_ext = 1000128000,
     debug_utils_label_ext = 1000128002,
     debug_utils_messenger_callback_data_ext = 1000128003,
     debug_utils_messenger_create_info_ext = 1000128004,
+    physical_device_drm_properties_ext = 1000353000,
     _,
 };
 pub const SubgroupFeatureFlags = packed struct(u32) {
@@ -743,6 +778,8 @@ pub const DependencyFlagBits = DependencyFlags;
 pub const DescriptorPoolCreateFlagBits = DescriptorPoolCreateFlags;
 pub const DescriptorSetLayoutCreateFlagBits = DescriptorSetLayoutCreateFlags;
 pub const DeviceQueueCreateFlagBits = DeviceQueueCreateFlags;
+pub const ExternalMemoryFeatureFlagBits = ExternalMemoryFeatureFlags;
+pub const ExternalMemoryHandleTypeFlagBits = ExternalMemoryHandleTypeFlags;
 pub const FenceCreateFlagBits = FenceCreateFlags;
 pub const ImageAspectFlagBits = ImageAspectFlags;
 pub const InstanceCreateFlagBits = InstanceCreateFlags;
@@ -960,6 +997,11 @@ pub const DeviceQueueCreateInfo = extern struct {
     queue_count: u32 = 0,
     p_queue_priorities: ?[*]const f32 = null,
 };
+pub const ExportMemoryAllocateInfo = extern struct {
+    s_type: StructureType = .export_memory_allocate_info,
+    p_next: ?*const anyopaque = null,
+    handle_types: ExternalMemoryHandleTypeFlags = .{},
+};
 pub const ExtensionProperties = extern struct {
     extension_name: [256]u8,
     spec_version: u32 = 0,
@@ -968,6 +1010,21 @@ pub const Extent3D = extern struct {
     width: u32 = 0,
     height: u32 = 0,
     depth: u32 = 0,
+};
+pub const ExternalBufferProperties = extern struct {
+    s_type: StructureType = .external_buffer_properties,
+    p_next: ?*anyopaque = null,
+    external_memory_properties: ExternalMemoryProperties,
+};
+pub const ExternalMemoryBufferCreateInfo = extern struct {
+    s_type: StructureType = .external_memory_buffer_create_info,
+    p_next: ?*const anyopaque = null,
+    handle_types: ExternalMemoryHandleTypeFlags = .{},
+};
+pub const ExternalMemoryProperties = extern struct {
+    external_memory_features: ExternalMemoryFeatureFlags = .{},
+    export_from_imported_handle_types: ExternalMemoryHandleTypeFlags = .{},
+    compatible_handle_types: ExternalMemoryHandleTypeFlags = .{},
 };
 pub const FenceCreateInfo = extern struct {
     s_type: StructureType = .fence_create_info,
@@ -1028,6 +1085,18 @@ pub const MemoryBarrier = extern struct {
     src_access_mask: AccessFlags = .{},
     dst_access_mask: AccessFlags = .{},
 };
+pub const MemoryDedicatedAllocateInfo = extern struct {
+    s_type: StructureType = .memory_dedicated_allocate_info,
+    p_next: ?*const anyopaque = null,
+    image: Image = .null_handle,
+    buffer: Buffer = .null_handle,
+};
+pub const MemoryGetFdInfoKHR = extern struct {
+    s_type: StructureType = .memory_get_fd_info_khr,
+    p_next: ?*const anyopaque = null,
+    memory: DeviceMemory = .null_handle,
+    handle_type: ExternalMemoryHandleTypeFlagBits = .{},
+};
 pub const MemoryHeap = extern struct {
     size: DeviceSize = 0,
     flags: MemoryHeapFlags = .{},
@@ -1040,6 +1109,23 @@ pub const MemoryRequirements = extern struct {
 pub const MemoryType = extern struct {
     property_flags: MemoryPropertyFlags = .{},
     heap_index: u32 = 0,
+};
+pub const PhysicalDeviceDrmPropertiesEXT = extern struct {
+    s_type: StructureType = .physical_device_drm_properties_ext,
+    p_next: ?*anyopaque = null,
+    has_primary: Bool32 = .false,
+    has_render: Bool32 = .false,
+    primary_major: i64 = 0,
+    primary_minor: i64 = 0,
+    render_major: i64 = 0,
+    render_minor: i64 = 0,
+};
+pub const PhysicalDeviceExternalBufferInfo = extern struct {
+    s_type: StructureType = .physical_device_external_buffer_info,
+    p_next: ?*const anyopaque = null,
+    flags: BufferCreateFlags = .{},
+    usage: BufferUsageFlags = .{},
+    handle_type: ExternalMemoryHandleTypeFlagBits = .{},
 };
 pub const PhysicalDeviceFeatures = extern struct {
     robust_buffer_access: Bool32 = .false,
@@ -1535,6 +1621,8 @@ pub const PfnDestroyQueryPool = *const fn (device: Device, query_pool: QueryPool
 pub const PfnCmdResetQueryPool = *const fn (command_buffer: CommandBuffer, query_pool: QueryPool, first_query: u32, query_count: u32) callconv(.c) void;
 pub const PfnCmdWriteTimestamp = *const fn (command_buffer: CommandBuffer, pipeline_stage: PipelineStageFlagBits, query_pool: QueryPool, query: u32) callconv(.c) void;
 pub const PfnGetQueryPoolResults = *const fn (device: Device, query_pool: QueryPool, first_query: u32, query_count: u32, data_size: usize, p_data: *anyopaque, stride: DeviceSize, flags: QueryResultFlags) callconv(.c) Result;
+pub const PfnGetPhysicalDeviceExternalBufferProperties = *const fn (physical_device: PhysicalDevice, p_external_buffer_info: *const PhysicalDeviceExternalBufferInfo, p_external_buffer_properties: *ExternalBufferProperties) callconv(.c) void;
+pub const PfnGetMemoryFdKHR = *const fn (device: Device, p_get_fd_info: *const MemoryGetFdInfoKHR, p_fd: *c_int) callconv(.c) Result;
 
 /// Looked up by name: with no instance.
 pub const BaseCommands = struct {
@@ -1567,6 +1655,7 @@ pub const InstanceCommands = struct {
         "vkGetDeviceProcAddr",
         "vkCreateDebugUtilsMessengerEXT",
         "vkDestroyDebugUtilsMessengerEXT",
+        "vkGetPhysicalDeviceExternalBufferProperties",
     };
     destroyInstance: PfnDestroyInstance,
     enumeratePhysicalDevices: PfnEnumeratePhysicalDevices,
@@ -1580,6 +1669,7 @@ pub const InstanceCommands = struct {
     getDeviceProcAddr: PfnGetDeviceProcAddr,
     createDebugUtilsMessengerEXT: ?PfnCreateDebugUtilsMessengerEXT,
     destroyDebugUtilsMessengerEXT: ?PfnDestroyDebugUtilsMessengerEXT,
+    getPhysicalDeviceExternalBufferProperties: PfnGetPhysicalDeviceExternalBufferProperties,
 };
 
 /// Looked up by name: from a device.
@@ -1635,6 +1725,7 @@ pub const DeviceCommands = struct {
         "vkCmdResetQueryPool",
         "vkCmdWriteTimestamp",
         "vkGetQueryPoolResults",
+        "vkGetMemoryFdKHR",
     };
     destroyDevice: PfnDestroyDevice,
     getDeviceQueue: PfnGetDeviceQueue,
@@ -1686,6 +1777,7 @@ pub const DeviceCommands = struct {
     cmdResetQueryPool: PfnCmdResetQueryPool,
     cmdWriteTimestamp: PfnCmdWriteTimestamp,
     getQueryPoolResults: PfnGetQueryPoolResults,
+    getMemoryFdKHR: ?PfnGetMemoryFdKHR,
 };
 
 /// The failure codes of `Result`.

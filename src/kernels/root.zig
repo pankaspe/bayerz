@@ -26,6 +26,9 @@ pub const sharpen = @import("sharpen.zig");
 /// A part of a picture at a smaller size.
 pub const scale = @import("scale.zig");
 
+/// A moving test picture, for showing frames.
+pub const pattern = @import("pattern.zig");
+
 /// The GPU entry points compiled to SPIR-V, as aligned bytes (built by `build.zig`).
 pub const spirv = @import("bz_spirv");
 

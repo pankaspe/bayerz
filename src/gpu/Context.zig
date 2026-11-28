@@ -31,6 +31,8 @@ pub const Error = loading.Error || Allocator.Error || error{
     OutOfRange,
     /// A picture or a buffer over what the kernels address or what the device allows.
     TooLarge,
+    /// The device cannot hand its memory to another process as a dma-buf.
+    NoDmaBuf,
 };
 
 pub const Options = struct {
@@ -45,6 +47,10 @@ pub const Options = struct {
 const max_groups: u32 = kernels.gpu_max_pixels / kernels.workgroup;
 
 const validation_layer = "VK_LAYER_KHRONOS_validation";
+/// Device extensions turned on when present: memory exported as a dma-buf file descriptor.
+const dma_buf_extensions = [_]?[*:0]const u8{ "VK_KHR_external_memory_fd", "VK_EXT_external_memory_dma_buf" };
+/// Only read: which DRM device this is.
+const drm_extension = "VK_EXT_physical_device_drm";
 const debug_extension = "VK_EXT_debug_utils";
 
 gpa: Allocator,
@@ -61,6 +67,10 @@ queue_family: u32,
 pool: vk.CommandPool,
 /// The validation layer is on.
 validation: bool,
+/// Memory can be handed to other processes as dma-buf (Linux: a compositor shows it).
+dma_buf: bool,
+/// The device's DRM nodes, primary and render, as `dev_t` values, when the driver tells.
+drm_nodes: [2]?u64,
 /// The largest storage buffer and the largest single allocation the device allows.
 max_buffer: u64,
 max_allocation: u64,
@@ -154,6 +164,9 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
         .p_next = &features12,
         .features = .{ .shader_int64 = .true },
     };
+    const dma_buf = try hasDeviceExtension(gpa, instance, choice.physical, dma_buf_extensions[0]) and
+        try hasDeviceExtension(gpa, instance, choice.physical, dma_buf_extensions[1]);
+    const drm_nodes = if (try hasDeviceExtension(gpa, instance, choice.physical, drm_extension)) drmNodes(instance, choice.physical) else @as([2]?u64, @splat(null));
     const priority = [_]f32{1};
     const queue_info: vk.DeviceQueueCreateInfo = .{
         .queue_family_index = choice.family,
@@ -164,6 +177,8 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
         .p_next = &features2,
         .queue_create_info_count = 1,
         .p_queue_create_infos = @ptrCast(&queue_info),
+        .enabled_extension_count = if (dma_buf) dma_buf_extensions.len else 0,
+        .pp_enabled_extension_names = &dma_buf_extensions,
     });
     errdefer device.destroy();
 
@@ -193,6 +208,8 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
         .queue_family = choice.family,
         .pool = pool,
         .validation = has_layer,
+        .dma_buf = dma_buf and device.commands.getMemoryFdKHR != null,
+        .drm_nodes = drm_nodes,
         .max_buffer = choice.properties.limits.max_storage_buffer_range,
         .max_allocation = choice.max_allocation,
         .memory = Memory.init(gpa),
@@ -371,6 +388,33 @@ fn hasLayer(gpa: Allocator, l: loading.Loader, name: []const u8) Error!bool {
     _ = try vk.check(l.base.enumerateInstanceLayerProperties(&count, list.ptr));
     for (list[0..count]) |p| if (std.mem.eql(u8, std.mem.sliceTo(&p.layer_name, 0), name)) return true;
     return false;
+}
+
+fn hasDeviceExtension(gpa: Allocator, instance: loading.Instance, d: vk.PhysicalDevice, name: ?[*:0]const u8) Error!bool {
+    var count: u32 = 0;
+    _ = try vk.check(instance.commands.enumerateDeviceExtensionProperties(d, null, &count, null));
+    const list = try gpa.alloc(vk.ExtensionProperties, count);
+    defer gpa.free(list);
+    _ = try vk.check(instance.commands.enumerateDeviceExtensionProperties(d, null, &count, list.ptr));
+    for (list[0..count]) |p| if (std.mem.eql(u8, std.mem.sliceTo(&p.extension_name, 0), std.mem.span(name.?))) return true;
+    return false;
+}
+
+/// The primary and render nodes of `d` as Linux's `dev_t` (glibc's `makedev`).
+fn drmNodes(instance: loading.Instance, d: vk.PhysicalDevice) [2]?u64 {
+    var drm: vk.PhysicalDeviceDrmPropertiesEXT = .{};
+    var props2: vk.PhysicalDeviceProperties2 = .{ .p_next = &drm, .properties = undefined };
+    instance.commands.getPhysicalDeviceProperties2(d, &props2);
+    return .{
+        if (drm.has_primary == .true) makeDev(drm.primary_major, drm.primary_minor) else null,
+        if (drm.has_render == .true) makeDev(drm.render_major, drm.render_minor) else null,
+    };
+}
+
+pub fn makeDev(major: i64, minor: i64) u64 {
+    const ma: u64 = @bitCast(major);
+    const mi: u64 = @bitCast(minor);
+    return (ma & 0xfffff000) << 32 | (ma & 0xfff) << 8 | (mi & 0xffffff00) << 12 | (mi & 0xff);
 }
 
 fn hasInstanceExtension(gpa: Allocator, l: loading.Loader, name: []const u8) Error!bool {

@@ -264,6 +264,25 @@ that commit (fixed in 0.6.0): no bench table this round.
 
 The GPU is slower there for a plain develop and twice as fast with masks (bug log).
 
+#### Presentation (0.8.6, 2026-11-28; the machine in use)
+
+`zig build present-demo -Doptimize=fast -- --frames 300 [--mode shm] [--own-decorations]`: the
+test pattern written by a kernel each frame, shown on umbriel (tiled window, 1264 × 1357
+content; 1264 × 1385 with our 32 px bar), 300 frames, the first three left out. Times on the
+UI's thread, medians (p95), two runs each agreeing within 3 %.
+
+| Path | Writing + running the frame | Handing it over | CPU time a frame | Frames/s |
+|---|---|---|---|---|
+| dma-buf (device memory lent to the compositor) | 0.61 ms (1.1) | 0.007 ms (the commit) | ≈ 0.62 ms | 60.0 |
+| shared memory (kernel writes cached host memory, CPU copies into the shm buffer) | 2.63 ms (3.0) | 0.47 ms (the copy, 6.9 MB) | ≈ 3.1 ms | 60.0 |
+
+Both keep the screen's 60 Hz (frame callbacks 16.68 ms apart). dma-buf costs a fifth: the
+device writes its own memory (≈ 280 GB/s) instead of host memory across PCIe (≈ 2.6 GB/s seen
+here), and nothing is copied. Writing device memory and copying it to host memory with the
+copy engine was no better (2.79 ms): the kernel writes host memory directly. Waiting for the
+compositor's reads of a dma-buf before writing it again (its fences): 0.01 ms. The laptop
+(UHD 620, shared memory both ways) is still to measure.
+
 #### The close of Phase 7 (0.8.0, 2026-11-28, quiet machine)
 
 `zig build bench` three times and once with `--save` (the baseline dated from 0.6.0); v0.7.0,
