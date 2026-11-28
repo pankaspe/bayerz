@@ -4,6 +4,7 @@
 //! tests; `conformance` checks any platform against it.
 
 const std = @import("std");
+const builtin = @import("builtin");
 
 pub const geometry = @import("geometry.zig");
 pub const Geometry = geometry.Geometry;
@@ -27,9 +28,16 @@ pub const Cursor = Platform.Cursor;
 pub const Headless = @import("Headless.zig");
 pub const conformance = @import("conformance.zig");
 
+/// Linux's window system, without libwayland.
+pub const wayland = if (builtin.os.tag == .linux) @import("wayland/root.zig") else struct {};
+
 test {
     std.testing.refAllDecls(@This());
     _ = @import("tests/geometry_test.zig");
     _ = @import("tests/text_test.zig");
     _ = @import("tests/headless_test.zig");
+    if (builtin.os.tag == .linux) {
+        _ = @import("tests/wayland_wire_test.zig");
+        _ = @import("tests/wayland_connection_test.zig");
+    }
 }

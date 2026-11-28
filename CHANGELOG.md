@@ -6,6 +6,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-11-28
+
+Bayerz speaks Wayland itself, without libwayland: the wire protocol over the compositor's
+socket. No window yet (0.8.3). Nothing changes for the command line.
+
+### Added
+- `bz_platform.wayland`: the wire format (every argument type: int, uint, fixed, string,
+  array, object, new id, a bind's untyped new id, file descriptor), the interfaces written by
+  hand as Zig types (`wl_display`, `wl_registry`, `wl_callback`, `wl_shm`, `wl_shm_pool`,
+  `wl_buffer` for now) and a connection: requests buffered and flushed, events read without
+  blocking and handed out typed, file descriptors passed both ways (sent as copies, the
+  caller keeps theirs; received ones belong to their event).
+- What the compositor sends is untrusted: a size no message has, an unknown object or
+  opcode, a string without its NUL or with one inside, a length past the message, missing or
+  extra bytes, a required object of 0, an object of the wrong interface, a new id out of
+  order, a descriptor that never came or descriptors no message claims: each ends the
+  connection with its own error, every descriptor received closed. Events still in flight to
+  a destroyed object are read and dropped (their descriptors closed) until the compositor
+  frees its id. The compositor's own error is kept, made printable.
+- Tests over a socket pair with a fake compositor (exact bytes out, typed events in, a
+  message split byte by byte, descriptors in order); a fuzz target over the whole reading
+  path, with descriptors, that fails on any descriptor leaked; allocation-failure tests. Two
+  tests talk to the real compositor when there is one: the registry, the two pixel formats
+  every compositor has, a shared-memory pool over a memfd and a buffer in it, all destroyed;
+  then a buffer larger than its pool, refused by the compositor with an error naming the pool.
+
+### For the 0.9.0 close
+- The fuzz run covers the new Wayland target (30K clean at 0.8.2); `test-windows` still
+  builds `bz_platform` (the Wayland code is Linux-only).
+
 ## [0.8.1] - 2026-11-28
 
 First step of the window (Phase 8): the contract between a platform and the UI, before any
