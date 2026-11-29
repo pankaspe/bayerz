@@ -17,6 +17,14 @@ what to do if it shows again.
 - **To do**: name the file and what it is (key, file to sign, signature) in each error, with a
   test per case. Next patch.
 
+### `test-windows`: "test runner failed to respond" once, then passed (seen 0.9.2)
+- **Seen**: 2026-11-29, 0.9.2: with every module's Windows tests running under Wine at once,
+  one binary (`bz_ui`'s) stopped answering the build runner for 60 s; 604/612 passed, 8 skipped.
+  The same binary alone under Wine: 28/28 in 4.8 s; `test-windows` again: all passed.
+- **Suspect**: Wine's start-up or scheduling under the load of the other test binaries, not
+  the tests (they finish in seconds).
+- **If it shows again**: note which binary and the load; run it alone with `time`.
+
 ### `zig build memcheck` failed once, then passed (seen 0.6.2)
 - **Seen**: 2026-11-27, the quick gates of 0.6.2: one memcheck step failed (56/58) while the
   website was being built and Firefox ran headless screenshots alongside; run again alone, all

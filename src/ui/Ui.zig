@@ -1,0 +1,895 @@
+//! The immediate-mode core. Each frame the interface is described from scratch: `begin`, then
+//! elements opened and closed in rows and columns (`open`, `close`, `text`), then `end`, which
+//! lays them out and leaves a draw packet. What the user does is answered from the frame
+//! before (`interaction`): the boxes it laid out are the ones the pointer was over.
+//!
+//! Frames are made only when something happens: an event, a widget asking for one
+//! (`requestFrame`, `wakeAt`), or a frame whose layout moved what is under the pointer. One
+//! frame takes at most one press, release, key or text: two clicks in one batch of events are
+//! two frames, so none is lost. A frame drawn the same as the one before is not shown again.
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const font = @import("bz_font");
+const platform = @import("bz_platform");
+const Event = platform.Event;
+const Key = platform.Key;
+const Modifiers = platform.Modifiers;
+const Cursor = platform.Cursor;
+const Geometry = platform.Geometry;
+
+const layout = @import("layout.zig");
+const draw = @import("draw.zig");
+const strings = @import("strings.zig");
+pub const Id = @import("id.zig").Id;
+
+pub const Size = layout.Size;
+pub const Direction = layout.Direction;
+pub const Align = layout.Align;
+pub const Insets = layout.Insets;
+pub const Point = layout.Point;
+pub const Rect = layout.Rect;
+pub const Weight = draw.Weight;
+pub const Draw = draw.Draw;
+pub const Str = strings.Str;
+
+const Ui = @This();
+
+pub const Fonts = struct {
+    regular: *const font.Font,
+    semibold: *const font.Font,
+
+    fn get(f: Fonts, w: Weight) *const font.Font {
+        return switch (w) {
+            .regular => f.regular,
+            .semibold => f.semibold,
+        };
+    }
+};
+
+pub const Options = struct {
+    language: strings.Language = .english,
+    /// Two presses closer than this in time and space are a double click.
+    double_click_ns: u64 = 400 * std.time.ns_per_ms,
+    double_click_distance: f32 = 4,
+};
+
+/// What an element is and does. Sizes and spacing are logical pixels; colours `0xAARRGGBB`.
+pub const Element = struct {
+    width: Size = .fit_content,
+    height: Size = .fit_content,
+    /// How the children follow one another.
+    direction: Direction = .row,
+    padding: Insets = .{},
+    gap: f32 = 0,
+    /// Where the children sit in the space they leave.
+    align_x: Align = .start,
+    align_y: Align = .start,
+    fill: u32 = 0,
+    radius: f32 = 0,
+    border: f32 = 0,
+    border_color: u32 = 0,
+    /// Children and painting are cut to the element's box.
+    clip: bool = false,
+    /// Children moved back by this much (a scrolled view; with `clip`).
+    scroll: Point = .{},
+    /// The pointer can press it; the topmost such element under the pointer is hovered.
+    hit: bool = false,
+    /// It can hold the keyboard focus (a click gives it, Tab moves it).
+    focusable: bool = false,
+    /// It takes the wheel and the touchpad's scrolling when the pointer is over it.
+    scrollable: bool = false,
+    /// The pointer's shape over it.
+    cursor: ?Cursor = null,
+    /// Drawing of its own, once its box is known.
+    paint: ?Paint = null,
+};
+
+pub const TextStyle = struct {
+    weight: Weight = .regular,
+    /// Pixels per em, logical.
+    size: f32 = 13,
+    color: u32 = 0xffdcdcdc,
+    /// Across a box wider than the text.
+    alignment: Align = .start,
+};
+
+/// Words through the lookup (`str`), formatted words (`format`), or data: numbers, names of
+/// files, what the user typed. Never a literal word.
+pub const Label = union(enum) {
+    str: Str,
+    formatted: []const u8,
+    data: []const u8,
+};
+
+/// Drawing an element does itself; `ctx` must last until `end` (the frame's arena does).
+pub const Paint = struct {
+    ctx: ?*const anyopaque,
+    func: *const fn (ctx: ?*const anyopaque, p: *Painter, area: Rect) Allocator.Error!void,
+};
+
+/// What the user did to an element, as of this frame.
+pub const Interaction = struct {
+    /// The pointer is over it, and no other element holds the pointer.
+    hovered: bool = false,
+    /// A button went down on it in this frame.
+    pressed: bool = false,
+    /// It holds the pointer: pressed and not yet released.
+    held: bool = false,
+    /// The button that held it went up in this frame (wherever the pointer was).
+    released: bool = false,
+    /// Released over it: 1 for a click, 2 for a double click, and so on; 0 otherwise.
+    clicks: u8 = 0,
+    button: platform.event.Button = .left,
+    focused: bool = false,
+    /// Focused by the keyboard (Tab): the focus is worth drawing.
+    focus_visible: bool = false,
+    /// Pointer movement in this frame while held.
+    drag: Point = .{},
+    /// Where the press happened.
+    press: Point = .{},
+    /// Scrolled over it in this frame (logical pixels; wheel notches in `steps`).
+    scroll: Point = .{},
+    steps: Point = .{},
+    mods: Modifiers = .{},
+    /// Its box in the last frame, if it had one.
+    rect: ?Rect = null,
+};
+
+pub const Outcome = struct {
+    /// The packet differs from the last frame's: draw and present it.
+    changed: bool,
+    /// Another frame is wanted already (events left, or the layout moved under the pointer).
+    again: bool,
+    cursor: Cursor,
+};
+
+pub const Stats = struct {
+    elements: u32 = 0,
+    draws: u32 = 0,
+    /// Elements whose id was already used in the frame (told apart, but a mistake).
+    duplicate_ids: u32 = 0,
+    /// State asked for with another type than the one it was made with (made again).
+    state_mismatches: u32 = 0,
+    /// Frames made again because the layout moved what was under the pointer.
+    settled: u32 = 0,
+};
+
+pub const Error = Allocator.Error || strings.FormatError;
+
+const Elem = struct {
+    id: Id,
+    el: Element,
+    text: ?struct { s: []const u8, style: TextStyle } = null,
+};
+
+const Hit = struct {
+    id: Id,
+    /// Its box, cut by the clips around it.
+    rect: Rect,
+    flags: packed struct { hit: bool, focusable: bool, scrollable: bool },
+    cursor: ?Cursor,
+};
+
+const State = struct {
+    type_hash: u64,
+    frame: u64,
+    bytes: []align(16) u8,
+};
+
+const Click = struct { id: Id, time: u64, pos: Point, count: u8 };
+
+const max_settle = 4;
+
+gpa: Allocator,
+arena_state: std.heap.ArenaAllocator,
+options: Options,
+fonts: Fonts,
+geometry: Geometry,
+
+// The frame being built.
+building: bool = false,
+frame: u64 = 0,
+now: u64 = 0,
+nodes: std.ArrayList(layout.Node) = .empty,
+elems: std.ArrayList(Elem) = .empty,
+stack: std.ArrayList(u32) = .empty,
+seen: std.AutoHashMapUnmanaged(Id, u32) = .empty,
+draws: std.ArrayList(Draw) = .empty,
+/// Clips while painting (logical, and the box sent to the renderer).
+clips: std.ArrayList(Rect) = .empty,
+clip_ends: std.ArrayList(u32) = .empty,
+focus_order: std.ArrayList(Id) = .empty,
+
+// The frame before: what the pointer was over.
+hits: std.ArrayList(Hit) = .empty,
+rects: std.AutoHashMapUnmanaged(Id, Rect) = .empty,
+last_hash: ?u64 = null,
+
+// Input.
+queue: std.ArrayList(Event) = .empty,
+head: usize = 0,
+pointer: ?Point = null,
+mods: Modifiers = .{},
+window_focused: bool = true,
+hot: Id = .none,
+active: Id = .none,
+active_button: platform.event.Button = .left,
+press_pos: Point = .{},
+focus: Id = .none,
+focus_visible: bool = false,
+last_click: ?Click = null,
+close_requested: bool = false,
+/// This frame's input.
+input: FrameInput = .{},
+
+states: std.AutoHashMapUnmanaged(Id, State) = .empty,
+requested: bool = true,
+wake_at: ?u64 = null,
+settle: u32 = 0,
+stats: Stats = .{},
+
+const FrameInput = struct {
+    pressed: Id = .none,
+    released: Id = .none,
+    clicks: u8 = 0,
+    drag: Point = .{},
+    scroll_target: Id = .none,
+    scroll: Point = .{},
+    steps: Point = .{},
+    zoom: ?platform.event.Zoom = null,
+    key: ?platform.event.KeyEvent = null,
+    key_used: bool = false,
+    text: ?platform.text.Piece = null,
+    text_used: bool = false,
+};
+
+pub fn init(gpa: Allocator, fonts: Fonts, geometry: Geometry, options: Options) Ui {
+    return .{ .gpa = gpa, .arena_state = .init(gpa), .options = options, .fonts = fonts, .geometry = geometry };
+}
+
+pub fn deinit(ui: *Ui) void {
+    var it = ui.states.valueIterator();
+    while (it.next()) |s| ui.gpa.free(s.bytes);
+    ui.states.deinit(ui.gpa);
+    inline for (.{ &ui.nodes, &ui.elems, &ui.stack, &ui.draws, &ui.clips, &ui.clip_ends, &ui.focus_order, &ui.hits, &ui.queue }) |l| l.deinit(ui.gpa);
+    ui.seen.deinit(ui.gpa);
+    ui.rects.deinit(ui.gpa);
+    ui.arena_state.deinit();
+    ui.* = undefined;
+}
+
+/// Memory that lasts until the next frame begins.
+pub fn arena(ui: *Ui) Allocator {
+    return ui.arena_state.allocator();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Events and frames.
+
+/// Queues a platform's events for the frames to come. `frame_ready` is the caller's business
+/// and ignored here.
+pub fn feed(ui: *Ui, events: []const Event) Allocator.Error!void {
+    if (ui.head > 0 and ui.head == ui.queue.items.len) {
+        ui.queue.clearRetainingCapacity();
+        ui.head = 0;
+    }
+    try ui.queue.ensureUnusedCapacity(ui.gpa, events.len);
+    for (events) |e| {
+        std.debug.assert(e.valid());
+        if (e.kind == .frame_ready) continue;
+        ui.queue.appendAssumeCapacity(e);
+    }
+}
+
+/// A frame asked for by the program (data changed: a render finished).
+pub fn requestFrame(ui: *Ui) void {
+    ui.requested = true;
+}
+
+/// A frame at `time` on the platform's clock at the latest (a caret's blink, a delay).
+pub fn wakeAt(ui: *Ui, time: u64) void {
+    ui.wake_at = if (ui.wake_at) |w| @min(w, time) else time;
+}
+
+/// Whether a frame should be made now. Pointer motion that changes nothing (no element held,
+/// the same one under the pointer) is taken here without one.
+pub fn needsFrame(ui: *Ui, now: u64) bool {
+    if (ui.requested or ui.settle > 0) return true;
+    if (ui.wake_at) |w| if (now >= w) return true;
+    while (ui.head < ui.queue.items.len) {
+        const e = ui.queue.items[ui.head];
+        switch (e.kind) {
+            .pointer_enter, .pointer_motion => |p| {
+                if (ui.active != .none or ui.topmost(toPoint(p.pos), .hit) != ui.hot) return true;
+                ui.pointer = toPoint(p.pos);
+                ui.mods = p.mods;
+                ui.head += 1;
+            },
+            else => return true,
+        }
+    }
+    return false;
+}
+
+/// How long the platform may wait for events (`Platform.wait`'s timeout): 0 when a frame is
+/// due, null when only an event can bring one.
+pub fn timeout(ui: *Ui, now: u64) ?u64 {
+    if (ui.needsFrame(now)) return 0;
+    if (ui.wake_at) |w| return w - now;
+    return null;
+}
+
+/// Starts a frame at `now` (the platform's clock), taking the queued events it will answer.
+pub fn begin(ui: *Ui, now: u64) Allocator.Error!void {
+    std.debug.assert(!ui.building);
+    // Keeping the arena's memory may need a larger block: out of memory if it cannot.
+    if (!ui.arena_state.reset(.retain_capacity)) return error.OutOfMemory;
+    ui.building = true;
+    ui.frame += 1;
+    ui.now = now;
+    ui.requested = false;
+    if (ui.wake_at) |w| if (now >= w) {
+        ui.wake_at = null;
+    };
+    ui.stats = .{};
+    ui.input = .{};
+    ui.nodes.clearRetainingCapacity();
+    ui.elems.clearRetainingCapacity();
+    ui.stack.clearRetainingCapacity();
+    ui.seen.clearRetainingCapacity();
+    ui.draws.clearRetainingCapacity();
+    ui.focus_order.clearRetainingCapacity();
+    ui.takeEvents();
+    // The window: a column filling it.
+    try ui.nodes.append(ui.gpa, .{ .direction = .column });
+    try ui.elems.append(ui.gpa, .{ .id = .none, .el = .{} });
+    try ui.stack.append(ui.gpa, 0);
+}
+
+fn takeEvents(ui: *Ui) void {
+    const start = ui.pointer;
+    while (ui.head < ui.queue.items.len) {
+        const e = ui.queue.items[ui.head];
+        switch (e.kind) {
+            .pointer_enter, .pointer_motion => |p| {
+                ui.pointer = toPoint(p.pos);
+                ui.mods = p.mods;
+            },
+            .pointer_leave => ui.pointer = null,
+            .pointer_button => |b| {
+                if (ui.input.pressed != .none or ui.input.released != .none) break;
+                const pos = toPoint(b.pos);
+                ui.pointer = pos;
+                ui.mods = b.mods;
+                ui.head += 1;
+                if (b.pressed) ui.press(pos, b.button) else ui.release(e.time, pos, b.button);
+                if (ui.input.pressed != .none or ui.input.released != .none) break;
+                continue;
+            },
+            .scroll => |s| {
+                const target = ui.topmost(toPoint(s.pos), .scrollable);
+                if (ui.input.scroll_target != .none and target != ui.input.scroll_target) break;
+                ui.input.scroll_target = target;
+                ui.input.scroll.x += s.delta.x;
+                ui.input.scroll.y += s.delta.y;
+                ui.input.steps.x += s.steps.x;
+                ui.input.steps.y += s.steps.y;
+                ui.mods = s.mods;
+            },
+            .zoom => |z| {
+                if (ui.input.zoom) |*have| {
+                    have.factor *= z.factor;
+                    have.pos = z.pos;
+                } else ui.input.zoom = z;
+            },
+            .key => |k| {
+                if (ui.input.key != null or ui.input.text != null) break;
+                ui.input.key = k;
+                ui.mods = k.mods;
+                ui.head += 1;
+                break;
+            },
+            .text => |t| {
+                if (ui.input.key != null or ui.input.text != null) break;
+                ui.input.text = t;
+                ui.head += 1;
+                break;
+            },
+            .focus => |f| {
+                ui.window_focused = f;
+                if (!f) ui.mods = .{};
+                ui.head += 1;
+                break;
+            },
+            .resize, .scale => |g| ui.geometry = g,
+            .close => {
+                ui.close_requested = true;
+                ui.head += 1;
+                break;
+            },
+            .frame_ready => {},
+        }
+        ui.head += 1;
+    }
+    if (ui.active != .none and ui.input.pressed == .none) if (start) |a| if (ui.pointer) |b| {
+        ui.input.drag = .{ .x = b.x - a.x, .y = b.y - a.y };
+    };
+    ui.hot = if (ui.pointer) |p| ui.topmost(p, .hit) else .none;
+}
+
+fn press(ui: *Ui, pos: Point, button: platform.event.Button) void {
+    if (ui.active != .none) return;
+    const target = ui.topmost(pos, .hit);
+    ui.press_pos = pos;
+    if (target == .none) {
+        ui.focus = .none;
+        return;
+    }
+    ui.active = target;
+    ui.active_button = button;
+    ui.input.pressed = target;
+    ui.focus = if (ui.flagsOf(target).focusable) target else .none;
+    ui.focus_visible = false;
+}
+
+fn release(ui: *Ui, time: u64, pos: Point, button: platform.event.Button) void {
+    if (ui.active == .none or button != ui.active_button) return;
+    const held = ui.active;
+    ui.active = .none;
+    ui.input.released = held;
+    if (ui.topmost(pos, .hit) != held) return;
+    var count: u8 = 1;
+    if (ui.last_click) |c| {
+        const near = @abs(c.pos.x - pos.x) <= ui.options.double_click_distance and @abs(c.pos.y - pos.y) <= ui.options.double_click_distance;
+        if (c.id == held and near and time -| c.time <= ui.options.double_click_ns) count = c.count +| 1;
+    }
+    ui.input.clicks = count;
+    ui.last_click = .{ .id = held, .time = time, .pos = pos, .count = count };
+}
+
+const HitKind = enum { hit, scrollable };
+
+/// The topmost element of the last frame under `p` that takes `kind`.
+fn topmost(ui: *const Ui, p: Point, kind: HitKind) Id {
+    var i = ui.hits.items.len;
+    while (i > 0) {
+        i -= 1;
+        const h = ui.hits.items[i];
+        const takes = switch (kind) {
+            .hit => h.flags.hit,
+            .scrollable => h.flags.scrollable,
+        };
+        if (takes and h.rect.contains(p)) return h.id;
+    }
+    return .none;
+}
+
+fn flagsOf(ui: *const Ui, which: Id) @FieldType(Hit, "flags") {
+    for (ui.hits.items) |h| if (h.id == which) return h.flags;
+    return .{ .hit = false, .focusable = false, .scrollable = false };
+}
+
+fn cursorOf(ui: *const Ui, which: Id) ?Cursor {
+    for (ui.hits.items) |h| if (h.id == which) return h.cursor;
+    return null;
+}
+
+fn toPoint(p: platform.Point) Point {
+    return .{ .x = p.x, .y = p.y };
+}
+
+/// Lays the frame out and leaves its draw packet (`draws`) until the next `begin`.
+pub fn end(ui: *Ui) Error!Outcome {
+    std.debug.assert(ui.building);
+    std.debug.assert(ui.stack.items.len == 1);
+    ui.building = false;
+    const nodes = ui.nodes.items;
+    nodes[0].end = @intCast(nodes.len);
+    const logical = ui.geometry.logical();
+    layout.solve(nodes, .{ logical.w, logical.h });
+    try ui.paint();
+    ui.stats.elements = @intCast(nodes.len - 1);
+    ui.stats.draws = @intCast(ui.draws.items.len);
+
+    // Tab, if no widget took it.
+    if (ui.input.key) |k| if (!ui.input.key_used and k.key == .tab and k.action != .release and !k.mods.ctrl and !k.mods.alt) {
+        ui.input.key_used = true;
+        ui.moveFocus(k.mods.shift);
+    };
+    // What left the frame lets go.
+    if (ui.focus != .none and !ui.seen.contains(ui.focus)) ui.focus = .none;
+    if (ui.active != .none and !ui.seen.contains(ui.active)) ui.active = .none;
+
+    // The new boxes: did they move what is under the pointer?
+    const hot = if (ui.pointer) |p| ui.topmost(p, .hit) else .none;
+    if (hot != ui.hot) {
+        if (ui.settle < max_settle) {
+            ui.settle += 1;
+            ui.stats.settled = ui.settle;
+        } else ui.settle = 0;
+    } else ui.settle = 0;
+
+    try ui.collectStates();
+
+    const g = ui.geometry.physical;
+    const digest = draw.hash(ui.draws.items, g.w, g.h);
+    const changed = ui.last_hash == null or ui.last_hash.? != digest;
+    ui.last_hash = digest;
+    const holder = if (ui.active != .none) ui.active else hot;
+    return .{
+        .changed = changed,
+        .again = ui.needsFrame(ui.now),
+        .cursor = ui.cursorOf(holder) orelse .default,
+    };
+}
+
+fn moveFocus(ui: *Ui, back: bool) void {
+    const order = ui.focus_order.items;
+    if (order.len == 0) return;
+    var at: ?usize = null;
+    for (order, 0..) |f, i| if (f == ui.focus) {
+        at = i;
+    };
+    const next = if (at) |i|
+        (if (back) (i + order.len - 1) % order.len else (i + 1) % order.len)
+    else if (back) order.len - 1 else 0;
+    ui.focus = order[next];
+    ui.focus_visible = true;
+    ui.requested = true;
+}
+
+/// Keeps the state the frame used, frees the rest.
+fn collectStates(ui: *Ui) Allocator.Error!void {
+    var gone: std.ArrayList(Id) = .empty;
+    var it = ui.states.iterator();
+    while (it.next()) |e| if (e.value_ptr.frame != ui.frame) try gone.append(ui.arena(), e.key_ptr.*);
+    for (gone.items) |g| {
+        const s = ui.states.fetchRemove(g).?;
+        ui.gpa.free(s.value.bytes);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Building.
+
+/// An id for an element in the one open now, from where the call is written.
+pub fn id(ui: *const Ui, src: std.builtin.SourceLocation) Id {
+    return ui.idIndex(src, 0);
+}
+
+/// An id for the `index`th element made by the same call (in a loop).
+pub fn idIndex(ui: *const Ui, src: std.builtin.SourceLocation, index: u64) Id {
+    return Id.from(ui.elems.items[ui.stack.items[ui.stack.items.len - 1]].id, src, index);
+}
+
+/// Opens an element in the current one; elements opened before `close` go inside it.
+/// `.none` for an element nothing asks about (it cannot be hit or focused).
+pub fn open(ui: *Ui, element_id: Id, el: Element) Allocator.Error!void {
+    std.debug.assert(ui.building);
+    const index: u32 = @intCast(ui.nodes.items.len);
+    var eid = element_id;
+    if (eid != .none) {
+        var n: u32 = 0;
+        while (ui.seen.contains(eid)) : (n += 1) eid = element_id.again(n);
+        if (n > 0) ui.stats.duplicate_ids += 1;
+    }
+    try ui.nodes.ensureUnusedCapacity(ui.gpa, 1);
+    try ui.elems.ensureUnusedCapacity(ui.gpa, 1);
+    try ui.stack.ensureUnusedCapacity(ui.gpa, 1);
+    if (eid != .none) try ui.seen.put(ui.gpa, eid, index);
+    if (el.focusable and eid != .none) try ui.focus_order.append(ui.gpa, eid);
+
+    const parent = ui.stack.items[ui.stack.items.len - 1];
+    var node: layout.Node = .{
+        .parent = parent,
+        .size = .{ el.width, el.height },
+        .direction = el.direction,
+        .padding = el.padding,
+        .gap = el.gap,
+        .alignment = .{ el.align_x, el.align_y },
+        .offset = el.scroll,
+    };
+    node.sanitize();
+    const p = &ui.nodes.items[parent];
+    if (p.last == layout.none) p.first = index else ui.nodes.items[p.last].next = index;
+    p.last = index;
+    ui.nodes.appendAssumeCapacity(node);
+    ui.elems.appendAssumeCapacity(.{ .id = eid, .el = el });
+    ui.stack.appendAssumeCapacity(index);
+}
+
+pub fn close(ui: *Ui) void {
+    std.debug.assert(ui.stack.items.len > 1);
+    const index = ui.stack.pop().?;
+    ui.nodes.items[index].end = @intCast(ui.nodes.items.len);
+}
+
+/// An element with nothing inside.
+pub fn leaf(ui: *Ui, element_id: Id, el: Element) Allocator.Error!void {
+    try ui.open(element_id, el);
+    ui.close();
+}
+
+/// A line of text, as wide and tall as it is (put it in a box for other sizes).
+pub fn text(ui: *Ui, element_id: Id, label: Label, style: TextStyle) Error!void {
+    try ui.textIn(element_id, label, style, .{});
+}
+
+/// A line of text in an element of its own: `el`'s sizes fit the text unless set.
+pub fn textIn(ui: *Ui, element_id: Id, label: Label, style: TextStyle, el: Element) Error!void {
+    const s = switch (label) {
+        .str => |v| strings.get(ui.options.language, v),
+        .formatted, .data => |v| try ui.arena().dupe(u8, v),
+    };
+    try ui.open(element_id, el);
+    defer ui.close();
+    const index = ui.stack.items[ui.stack.items.len - 1];
+    const size = ui.measure(s, style);
+    ui.nodes.items[index].content = .{ size.x, size.y };
+    ui.nodes.items[index].sanitize();
+    ui.elems.items[index].text = .{ .s = s, .style = style };
+}
+
+/// A word through the lookup.
+pub fn say(ui: *const Ui, s: Str) []const u8 {
+    return strings.get(ui.options.language, s);
+}
+
+/// A template through the lookup with its places filled (already formatted text).
+pub fn format(ui: *Ui, s: Str, args: []const []const u8) Error!Label {
+    return .{ .formatted = try strings.format(ui.arena(), ui.options.language, s, args) };
+}
+
+/// `std.fmt` into the frame's arena: data for a label (a number, a name).
+pub fn print(ui: *Ui, comptime fmt: []const u8, args: anytype) Allocator.Error![]const u8 {
+    return std.fmt.allocPrint(ui.arena(), fmt, args);
+}
+
+/// The logical size of a line of `s` in `style`: the pen's advance, and ascent plus descent.
+pub fn measure(ui: *const Ui, s: []const u8, style: TextStyle) Point {
+    const f = ui.fonts.get(style.weight);
+    const scale = ui.geometry.scale.factor();
+    const px = layout.clean(style.size);
+    const m = f.lineMetrics().scaled(f.scaleFor(px));
+    return .{ .x = font.layout.width(f, px * scale, s) / scale, .y = m.ascent + m.descent };
+}
+
+/// A drawing for `Element.paint`: `value` copied into the frame's arena.
+pub fn paintWith(ui: *Ui, comptime T: type, value: T, comptime func: fn (*const T, *Painter, Rect) Allocator.Error!void) Allocator.Error!Paint {
+    const copy = try ui.arena().create(T);
+    copy.* = value;
+    const Thunk = struct {
+        fn call(ctx: ?*const anyopaque, p: *Painter, area: Rect) Allocator.Error!void {
+            return func(@ptrCast(@alignCast(ctx.?)), p, area);
+        }
+    };
+    return .{ .ctx = copy, .func = Thunk.call };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Answers.
+
+/// What the user did to the element `element_id`, from the last frame's boxes and this
+/// frame's events.
+pub fn interaction(ui: *const Ui, element_id: Id) Interaction {
+    if (element_id == .none) return .{};
+    const in = &ui.input;
+    const is_active = ui.active == element_id;
+    const released = in.released == element_id;
+    return .{
+        .hovered = ui.hot == element_id and (ui.active == .none or is_active),
+        .pressed = in.pressed == element_id,
+        .held = is_active,
+        .released = released,
+        .clicks = if (released) in.clicks else 0,
+        .button = ui.active_button,
+        .focused = ui.focus == element_id,
+        .focus_visible = ui.focus == element_id and ui.focus_visible,
+        .drag = if (is_active) in.drag else .{},
+        .press = ui.press_pos,
+        .scroll = if (in.scroll_target == element_id) in.scroll else .{},
+        .steps = if (in.scroll_target == element_id) in.steps else .{},
+        .mods = ui.mods,
+        .rect = ui.rects.get(element_id),
+    };
+}
+
+/// Gives `element_id` the keyboard focus (shown, as if moved by Tab).
+pub fn setFocus(ui: *Ui, element_id: Id) void {
+    ui.focus = element_id;
+    ui.focus_visible = element_id != .none;
+    ui.requested = true;
+}
+
+/// This frame's key, if `element_id` has the focus and no one took it yet. It stays there
+/// (for Tab, for shortcuts) unless the widget uses it: `consumeKey`.
+pub fn keyFor(ui: *const Ui, element_id: Id) ?platform.event.KeyEvent {
+    if (element_id == .none or ui.focus != element_id or ui.input.key_used) return null;
+    return ui.input.key;
+}
+
+/// The key of this frame is used: no one else gets it.
+pub fn consumeKey(ui: *Ui) void {
+    ui.input.key_used = true;
+}
+
+/// This frame's key if no one took it yet, left there (shortcuts: ask after the widgets and
+/// `consumeKey` what they use; Tab left unused moves the focus).
+pub fn peekKey(ui: *const Ui) ?platform.event.KeyEvent {
+    if (ui.input.key_used) return null;
+    return ui.input.key;
+}
+
+/// This frame's key if no one took it yet, used.
+pub fn takeKey(ui: *Ui) ?platform.event.KeyEvent {
+    if (ui.input.key_used) return null;
+    const k = ui.input.key orelse return null;
+    ui.input.key_used = true;
+    return k;
+}
+
+/// This frame's typed text, if `element_id` has the focus and no one took it yet.
+pub fn textFor(ui: *Ui, element_id: Id) ?[]const u8 {
+    if (element_id == .none or ui.focus != element_id or ui.input.text_used) return null;
+    const t = &(ui.input.text orelse return null);
+    ui.input.text_used = true;
+    return t.slice();
+}
+
+/// A pinch in this frame (the canvas's business).
+pub fn zoom(ui: *const Ui) ?platform.event.Zoom {
+    return ui.input.zoom;
+}
+
+/// The pointer, in logical pixels, if it is in the window.
+pub fn pointerPos(ui: *const Ui) ?Point {
+    return ui.pointer;
+}
+
+/// The window was asked to close (once; the program decides).
+pub fn takeClose(ui: *Ui) bool {
+    defer ui.close_requested = false;
+    return ui.close_requested;
+}
+
+/// `element_id`'s own state of type `T` (plain data, owning no memory), made from `initial`
+/// the first frame it is asked for. It lasts while frames keep asking; a frame that does
+/// not frees it.
+pub fn state(ui: *Ui, comptime T: type, element_id: Id, initial: T) Allocator.Error!*T {
+    comptime std.debug.assert(@alignOf(T) <= 16);
+    std.debug.assert(element_id != .none);
+    const type_hash = comptime std.hash.Wyhash.hash(@sizeOf(T), @typeName(T));
+    // Found first: `getOrPut` would hide a failed growth when the key is there.
+    if (ui.states.getPtr(element_id)) |have| if (have.type_hash == type_hash) {
+        have.frame = ui.frame;
+        return @ptrCast(@alignCast(have.bytes.ptr));
+    };
+    const gop = try ui.states.getOrPut(ui.gpa, element_id);
+    var fresh = !gop.found_existing;
+    if (!fresh and gop.value_ptr.type_hash != type_hash) {
+        ui.stats.state_mismatches += 1;
+        ui.gpa.free(gop.value_ptr.bytes);
+        fresh = true;
+    }
+    if (fresh) {
+        const bytes = ui.gpa.alignedAlloc(u8, .@"16", @sizeOf(T)) catch |err| {
+            ui.states.removeByPtr(gop.key_ptr);
+            return err;
+        };
+        gop.value_ptr.* = .{ .type_hash = type_hash, .frame = ui.frame, .bytes = bytes };
+        @as(*T, @ptrCast(@alignCast(bytes.ptr))).* = initial;
+    }
+    gop.value_ptr.frame = ui.frame;
+    return @ptrCast(@alignCast(gop.value_ptr.bytes.ptr));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Painting.
+
+/// Drawing in an element's box (logical pixels), turned into the packet's physical pixels.
+pub const Painter = struct {
+    ui: *Ui,
+
+    pub fn rect(p: *Painter, r: Rect, color: u32, radius: f32, border: f32) Allocator.Error!void {
+        const s = p.ui.geometry.scale.factor();
+        if (color >> 24 == 0) return;
+        try p.ui.draws.append(p.ui.gpa, .{ .rect = .{ .area = snap(r, s), .color = color, .radius = radius * s, .border = border * s } });
+    }
+
+    pub fn line(p: *Painter, a: Point, b: Point, width: f32, color: u32) Allocator.Error!void {
+        const s = p.ui.geometry.scale.factor();
+        try p.ui.draws.append(p.ui.gpa, .{ .line = .{ .ax = a.x * s, .ay = a.y * s, .bx = b.x * s, .by = b.y * s, .width = width * s, .color = color } });
+    }
+
+    /// A line of text with its pen at `x` on the baseline `y`.
+    pub fn text(p: *Painter, x: f32, y: f32, s: []const u8, style: TextStyle) Allocator.Error!void {
+        const f = p.ui.geometry.scale.factor();
+        try p.ui.draws.append(p.ui.gpa, .{ .text = .{ .weight = style.weight, .px = layout.clean(style.size) * f, .x = x * f, .y = y * f, .s = s, .color = style.color } });
+    }
+
+    /// The baseline of a line of `style` whose top is at `top`.
+    pub fn baseline(p: *const Painter, top: f32, style: TextStyle) f32 {
+        const f = p.ui.fonts.get(style.weight);
+        return top + f.lineMetrics().scaled(f.scaleFor(layout.clean(style.size))).ascent;
+    }
+};
+
+/// Edges on whole physical pixels, so boxes stay sharp at any scale.
+fn snap(r: Rect, s: f32) draw.Area {
+    return .{ .x0 = @round(r.x * s), .y0 = @round(r.y * s), .x1 = @round((r.x + r.w) * s), .y1 = @round((r.y + r.h) * s) };
+}
+
+fn box(r: Rect, s: f32) draw.Box {
+    const a = snap(r, s);
+    const lim = 1 << 20;
+    return .{
+        .x0 = @intFromFloat(std.math.clamp(a.x0, -lim, lim)),
+        .y0 = @intFromFloat(std.math.clamp(a.y0, -lim, lim)),
+        .x1 = @intFromFloat(std.math.clamp(a.x1, -lim, lim)),
+        .y1 = @intFromFloat(std.math.clamp(a.y1, -lim, lim)),
+    };
+}
+
+/// Walks the laid-out elements in order: their fills, borders, text and own drawing, clips
+/// around their children; and keeps their boxes for the next frame's pointer.
+fn paint(ui: *Ui) Error!void {
+    const s = ui.geometry.scale.factor();
+    const nodes = ui.nodes.items;
+    ui.hits.clearRetainingCapacity();
+    ui.rects.clearRetainingCapacity();
+    ui.clips.clearRetainingCapacity();
+    ui.clip_ends.clearRetainingCapacity();
+    try ui.clips.append(ui.gpa, nodes[0].rect);
+    var painter: Painter = .{ .ui = ui };
+    for (nodes, ui.elems.items, 0..) |*n, *e, i| {
+        while (ui.clip_ends.items.len > 0 and ui.clip_ends.items[ui.clip_ends.items.len - 1] <= i) {
+            _ = ui.clip_ends.pop();
+            _ = ui.clips.pop();
+            try ui.draws.append(ui.gpa, .pop_clip);
+        }
+        const r = n.rect;
+        const clip = ui.clips.items[ui.clips.items.len - 1];
+        if (e.id != .none) {
+            try ui.rects.put(ui.gpa, e.id, r);
+            const el = &e.el;
+            if (el.hit or el.focusable or el.scrollable) try ui.hits.append(ui.gpa, .{
+                .id = e.id,
+                .rect = r.intersect(clip),
+                .flags = .{ .hit = el.hit or el.focusable, .focusable = el.focusable, .scrollable = el.scrollable },
+                .cursor = el.cursor,
+            });
+        }
+        if (i == 0) continue;
+        const el = &e.el;
+        if (el.fill >> 24 != 0) try painter.rect(r, el.fill, el.radius, 0);
+        if (el.border > 0 and el.border_color >> 24 != 0) try painter.rect(r, el.border_color, el.radius, el.border);
+        const clipped = el.clip and (n.first != layout.none or el.paint != null or e.text != null);
+        if (clipped) {
+            const c = r.intersect(clip);
+            try ui.clips.append(ui.gpa, c);
+            try ui.clip_ends.append(ui.gpa, n.end);
+            try ui.draws.append(ui.gpa, .{ .push_clip = box(c, s) });
+        }
+        if (e.text) |t| {
+            const free = r.w - n.padding.left - n.padding.right - n.content[0];
+            const lead: f32 = switch (t.style.alignment) {
+                .start => 0,
+                .center => @max(free, 0) / 2,
+                .end => @max(free, 0),
+            };
+            const top = r.y + n.padding.top + @max(r.h - n.padding.top - n.padding.bottom - n.content[1], 0) / 2;
+            try painter.text(r.x + n.padding.left + lead, painter.baseline(top, t.style), t.s, t.style);
+        }
+        if (el.paint) |p| try p.func(p.ctx, &painter, r);
+    }
+    while (ui.clip_ends.pop()) |_| {
+        _ = ui.clips.pop();
+        try ui.draws.append(ui.gpa, .pop_clip);
+    }
+}
+
+/// The packet of the last frame (valid until the next `begin`).
+pub fn packet(ui: *const Ui) []const Draw {
+    return ui.draws.items;
+}

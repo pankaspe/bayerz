@@ -6,6 +6,58 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-11-29
+
+The interface's core: each frame the interface is described again in rows and columns, and
+the core lays it out, answers what the pointer and the keyboard did, keeps each control's own
+state, and leaves the list of shapes and text for the renderer. Frames are made only when
+something happens, and a frame that looks the same as the last is not shown again. Every word
+the interface shows comes from one table by name, so a translation later changes no code.
+Nothing is shown in the program yet, and nothing changes for the command line.
+
+### Added
+- `bz_ui.Ui` (`src/ui`): `begin(now)`, elements opened and closed (`open`, `close`, `leaf`,
+  `text`, `textIn`), `end()` → whether the frame changed, whether another is wanted, the
+  pointer's shape. Elements are named by where they are written (`ui.id(@src())`,
+  `ui.idIndex(@src(), i)` in loops), within the element that holds them; a name used twice in a
+  frame is told apart and counted.
+- Layout: sizes fixed, fitting the content (with bounds), or growing by weight into the space
+  left (with bounds; growing elements also shrink to their minimum when the content does not
+  fit); rows and columns, padding, gaps, alignment, clipping, scrolled content. Edges land on
+  whole physical pixels at any scale.
+- Input from the frame before's boxes: hover (not while another element is held), press, hold,
+  drag, release, clicks and double clicks, scrolling to the scrollable element under the
+  pointer. One press, release, key or text a frame: two clicks in one batch of events are two
+  frames.
+- Keyboard focus: a click gives it to a focusable element, Tab and Shift+Tab move it (shown
+  then), keys and typed text go to the focused element; what no one uses is left for shortcuts.
+- Redraw on events only: `needsFrame`, `timeout` for the platform's wait, `requestFrame`,
+  `wakeAt`; pointer motion that changes nothing makes no frame; a frame whose layout moves
+  what is under the pointer is followed by another.
+- Per-element state of any plain type, kept while frames ask for it; a per-frame arena.
+- `strings`: every word by a stable name (`Str`), English only for now; templates with
+  numbered places for formatted text. Labels take a name, a formatted template, or data
+  (numbers, file names), never a literal word.
+- `draw.replay`: the frame's list into `bz_render.Renderer`. Elements can draw their own
+  content once their box is known (`paint`).
+- `zig build ui-demo [-- --cpu --png FILE]`: boxes to click, Tab between, a bar to drag, a list
+  to scroll, a sidebar of fixed width, in a window.
+- Bench case `ui.frame_600_elements`. A fuzz target (scenes and events from bytes, every frame
+  checked) and allocation-failure tests.
+
+### Measured
+- A frame of a 601-element sidebar (204 lines of text measured, every row asked for its input
+  and state), laid out, painted into its list and hashed: 0.27 ms (optimised build).
+
+### Not yet
+- Floating layers (the dropdowns of 0.9.3 need them), text wrapping and ellipsis, hover that
+  follows the pointer without a press, drag and drop, input methods.
+- Tab moves the focus here, while the darkroom's Tab is to hide the panels (0.9.5): to decide.
+
+### For the 0.10.0 close
+- `ui.frame_600_elements` in the bench baseline; fuzz with the new target; `ui-demo` on the
+  laptop.
+
 ## [0.9.1] - 2026-11-29
 
 The interface's drawing: rectangles with round corners, outlines, lines, text and pictures,

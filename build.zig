@@ -32,6 +32,7 @@ const EngineModules = struct {
     present: *std.Build.Module,
     font: *std.Build.Module,
     render: *std.Build.Module,
+    ui: *std.Build.Module,
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
@@ -279,7 +280,18 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_kernels", .module = kernels },
         },
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render };
+    // The interface's immediate-mode core: layout, input, widget state, words.
+    const ui = b.createModule(.{
+        .root_source_file = b.path("src/ui/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_font", .module = font },
+            .{ .name = "bz_platform", .module = platform },
+        },
+    });
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render, .ui = ui };
 }
 
 const Executables = struct { bayerz: *std.Build.Step.Compile, decode: *std.Build.Step.Compile };
@@ -346,7 +358,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, mods.platform, mods.present, mods.font, mods.render, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, mods.platform, mods.present, mods.font, mods.render, mods.ui, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -502,6 +514,31 @@ pub fn build(b: *std.Build) void {
     run_render_demo.addPassthruArgs();
     run_render_demo.stdio = .inherit;
     b.step("render-demo", "Draw a mock of the darkroom with the renderer, in a window (-- --cpu --frames N --png FILE --light)").dependOn(&run_render_demo.step);
+
+    // ui-demo: the immediate-mode core to try by hand, drawn by the renderer.
+    const ui_demo = b.addExecutable(.{
+        .name = "ui-demo",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/ui_demo.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "bz_font", .module = mods.font },
+                .{ .name = "bz_codec", .module = mods.codec },
+                .{ .name = "bz_platform", .module = mods.platform },
+                .{ .name = "bz_gpu", .module = mods.gpu },
+                .{ .name = "bz_present", .module = mods.present },
+                .{ .name = "bz_render", .module = mods.render },
+                .{ .name = "bz_ui", .module = mods.ui },
+            },
+        }),
+    });
+    test_step.dependOn(&ui_demo.step);
+    const run_ui_demo = b.addRunArtifact(ui_demo);
+    run_ui_demo.addPassthruArgs();
+    run_ui_demo.stdio = .inherit;
+    b.step("ui-demo", "Try the immediate-mode core in a window: click, drag, Tab, scroll (-- --cpu --png FILE)").dependOn(&run_ui_demo.step);
 
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");
@@ -781,6 +818,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "bz_analysis", .module = fast_mods.analysis },
                 .{ .name = "bz_font", .module = fast_mods.font },
                 .{ .name = "bz_render", .module = fast_mods.render },
+                .{ .name = "bz_ui", .module = fast_mods.ui },
                 .{ .name = "bench_options", .module = bench_options.createModule() },
             },
         }),
@@ -811,6 +849,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "bz_analysis", .module = mods.analysis },
                 .{ .name = "bz_font", .module = mods.font },
                 .{ .name = "bz_render", .module = mods.render },
+                .{ .name = "bz_ui", .module = mods.ui },
                 .{ .name = "bench_options", .module = bench_check_options.createModule() },
             },
         }),
@@ -822,7 +861,7 @@ pub fn build(b: *std.Build) void {
     // executables) come with the Windows port.
     const windows_step = b.step("test-windows", "Run the engine's tests built for Windows, under Wine (needs -fwine)");
     const windows_mods = engineModules(b, b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows }), optimize, true);
-    for ([_]*std.Build.Module{ windows_mods.core, windows_mods.raw, windows_mods.describe, windows_mods.kernels, windows_mods.codec, windows_mods.gpu, windows_mods.pipe, windows_mods.modules, windows_mods.edit, windows_mods.analysis, windows_mods.dist, windows_mods.platform, windows_mods.font }) |mod| {
+    for ([_]*std.Build.Module{ windows_mods.core, windows_mods.raw, windows_mods.describe, windows_mods.kernels, windows_mods.codec, windows_mods.gpu, windows_mods.pipe, windows_mods.modules, windows_mods.edit, windows_mods.analysis, windows_mods.dist, windows_mods.platform, windows_mods.font, windows_mods.ui }) |mod| {
         windows_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
     }
 

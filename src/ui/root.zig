@@ -1,0 +1,24 @@
+//! bz_ui: the interface's immediate-mode core. Each frame describes the interface again, in
+//! rows and columns of elements named by where they are written; the core lays them out,
+//! answers what the pointer and the keys did from the frame before, keeps each widget's own
+//! state, and leaves a draw packet for the renderer. Every word shown goes through `strings`.
+
+const std = @import("std");
+
+pub const Ui = @import("Ui.zig");
+pub const Id = Ui.Id;
+pub const Element = Ui.Element;
+pub const Label = Ui.Label;
+pub const TextStyle = Ui.TextStyle;
+pub const Interaction = Ui.Interaction;
+pub const layout = @import("layout.zig");
+pub const draw = @import("draw.zig");
+pub const strings = @import("strings.zig");
+pub const Str = strings.Str;
+
+test {
+    std.testing.refAllDecls(@This());
+    _ = @import("tests/layout_test.zig");
+    _ = @import("tests/strings_test.zig");
+    _ = @import("tests/ui_test.zig");
+}

@@ -13,10 +13,11 @@ const gpu = @import("bz_gpu");
 const analysis = @import("bz_analysis");
 const font = @import("bz_font");
 const render = @import("bz_render");
+const bz_ui = @import("bz_ui");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -1362,5 +1363,63 @@ pub const RenderUiCpu = struct {
         c.renderer.deinit();
         gpa.destroy(c.face);
         gpa.free(c.pixels);
+    }
+};
+
+/// A frame of the immediate-mode core: a sidebar of 12 panels, each a title and 8 rows of a
+/// label, a value and a bar (601 elements, 204 lines of text measured), every row asked
+/// for its interaction and its state; laid out, painted into a packet, hashed.
+pub const UiFrame = struct {
+    pub const name = "ui.frame_600_elements";
+    fonts: *[2]font.Font,
+    ui: bz_ui.Ui,
+
+    pub fn init(gpa: Allocator, io: std.Io) !UiFrame {
+        _ = io;
+        const fonts = try gpa.create([2]font.Font);
+        errdefer gpa.destroy(fonts);
+        fonts.* = .{ try font.Font.init(font.plex.regular), try font.Font.init(font.plex.semibold) };
+        const ui: bz_ui.Ui = .init(gpa, .{ .regular = &fonts[0], .semibold = &fonts[1] }, try .fromLogical(1280, 800, .one), .{});
+        var c: UiFrame = .{ .fonts = fonts, .ui = ui };
+        c.frame() catch unreachable;
+        return c;
+    }
+
+    fn frame(c: *UiFrame) !void {
+        const ui = &c.ui;
+        try ui.begin(0);
+        try ui.open(.none, .{ .width = .px(300), .height = .fill, .direction = .column, .padding = .all(16), .gap = 6, .clip = true, .fill = 0xff2d2d2d });
+        for (0..12) |p| {
+            try ui.open(ui.idIndex(@src(), p), .{ .width = .fill, .direction = .column, .gap = 4 });
+            try ui.text(.none, .{ .str = .demo_panel }, .{ .weight = .semibold, .size = 14 });
+            for (0..8) |row| {
+                const id = ui.idIndex(@src(), row);
+                const in = ui.interaction(id);
+                const v = try ui.state(f32, id, 0.5);
+                if (in.held) v.* += in.drag.x;
+                try ui.open(id, .{ .width = .fill, .direction = .column, .hit = true, .fill = if (in.hovered) 0xff404040 else 0 });
+                try ui.open(.none, .{ .width = .fill });
+                try ui.text(.none, try ui.format(.demo_row, &.{try ui.print("{d}", .{row})}), .{ .size = 12 });
+                try ui.leaf(.none, .{ .width = .fill });
+                try ui.text(.none, .{ .data = try ui.print("{d:.2} EV", .{v.*}) }, .{ .size = 12 });
+                ui.close();
+                try ui.leaf(.none, .{ .width = .fill, .height = .px(4), .fill = 0xff8a8a8a, .radius = 2 });
+                ui.close();
+            }
+            ui.close();
+        }
+        ui.close();
+        _ = try ui.end();
+    }
+
+    pub fn run(c: *UiFrame) void {
+        c.ui.requestFrame();
+        c.frame() catch unreachable;
+        std.mem.doNotOptimizeAway(c.ui.packet().len);
+    }
+
+    pub fn deinit(c: *UiFrame, gpa: Allocator) void {
+        c.ui.deinit();
+        gpa.destroy(c.fonts);
     }
 };
