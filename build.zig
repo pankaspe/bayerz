@@ -786,6 +786,22 @@ pub fn build(b: *std.Build) void {
         windows_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
     }
 
+    // window-demo-windows: the same demo built for Windows, run under Wine (needs -fwine).
+    const window_demo_win = b.addExecutable(.{
+        .name = "window-demo",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/window_demo.zig"),
+            .target = windows_mods.platform.resolved_target.?,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "bz_platform", .module = windows_mods.platform }},
+        }),
+    });
+    test_step.dependOn(&window_demo_win.step);
+    const run_window_demo_win = b.addRunArtifact(window_demo_win);
+    run_window_demo_win.addPassthruArgs();
+    run_window_demo_win.stdio = .inherit;
+    b.step("window-demo-windows", "Open the window demo as a Win32 window, under Wine (needs -fwine; -- --seconds N)").dependOn(&run_window_demo_win.step);
+
     // release: the archives and SHA256SUMS in zig-out/release/VERSION (one folder per version,
     // so an upload of it never carries another version's files), the same bytes from the same
     // commit on any machine. -Drelease-time is the archive's file time, the commit's

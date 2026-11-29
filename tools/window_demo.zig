@@ -1,11 +1,14 @@
-//! A Wayland window to try by hand: a test pattern redrawn at every size, closed by the
-//! compositor's close (or Escape). Every input event is logged; the cursor is a crosshair on
+//! A window to try by hand (Wayland on Linux, Win32 on Windows): a test pattern redrawn at
+//! every size, closed by the window's close (or Escape). Every input event is logged; the cursor is a crosshair on
 //! the right half; Ctrl+C copies the text typed so far, Ctrl+V logs the clipboard.
-//! `--own-decorations` asks for our title bar, `--seconds N` closes it after N seconds.
+//! `--own-decorations` asks for our title bar (Wayland), `--seconds N` closes it after N
+//! seconds.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const platform = @import("bz_platform");
-const Window = platform.wayland.Window;
+const on_windows = builtin.os.tag == .windows;
+const Window = if (on_windows) platform.win32.Window else platform.wayland.Window;
 
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.gpa;
@@ -14,7 +17,7 @@ pub fn main(init: std.process.Init) !u8 {
     var seconds: ?u64 = null;
     var a: usize = 1;
     while (a < args.len) : (a += 1) {
-        if (std.mem.eql(u8, args[a], "--own-decorations")) {
+        if (!on_windows and std.mem.eql(u8, args[a], "--own-decorations")) {
             options.own_decorations = true;
         } else if (std.mem.eql(u8, args[a], "--seconds") and a + 1 < args.len) {
             a += 1;
@@ -25,14 +28,15 @@ pub fn main(init: std.process.Init) !u8 {
         }
     }
 
-    const env: platform.wayland.Env = .{
+    const w = if (on_windows) try Window.open(gpa, options) else try Window.open(gpa, .{
         .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),
         .xdg_runtime_dir = init.environ_map.get("XDG_RUNTIME_DIR"),
-    };
-    const w = try Window.open(gpa, env, options);
+    }, options);
     defer w.deinit();
     const p = w.platform();
-    std.log.info("decorations: {t}", .{w.decorations});
+    const g0 = p.windowGeometry();
+    std.log.info("{d}×{d} at ×{d}", .{ g0.physical.w, g0.physical.h, g0.scale.factor() });
+    if (!on_windows) std.log.info("decorations: {t}", .{w.decorations});
     var typed: std.ArrayList(u8) = .empty;
     defer typed.deinit(gpa);
     var cross = false;
@@ -58,7 +62,7 @@ pub fn main(init: std.process.Init) !u8 {
         const left: ?u64 = if (seconds) |s| (start + s * std.time.ns_per_s) -| p.now() else null;
         if (left) |l| if (l == 0) break;
         const batch = p.wait(&buf, left) catch |err| {
-            std.log.err("{t} ({?})", .{ err, w.last_error });
+            if (on_windows) std.log.err("{t}", .{err}) else std.log.err("{t} ({?})", .{ err, w.last_error });
             return 1;
         };
         for (batch.events) |e| switch (e.kind) {
@@ -107,7 +111,7 @@ pub fn main(init: std.process.Init) !u8 {
                 try typed.appendSlice(gpa, t.slice());
                 std.log.info("text \"{s}\" → \"{s}\"", .{ t.slice(), typed.items });
             },
-            .focus => |f| std.log.info("focus {}{s}{s}", .{ f, if (w.keyboard.keymap_error != null) ", keymap unread: " else "", if (w.keyboard.keymap_error) |err| @errorName(err) else "" }),
+            .focus => |f| if (on_windows) std.log.info("focus {}", .{f}) else std.log.info("focus {}{s}{s}", .{ f, if (w.keyboard.keymap_error != null) ", keymap unread: " else "", if (w.keyboard.keymap_error) |err| @errorName(err) else "" }),
             .scale => |g| {
                 std.log.info("scale ×{d}: {d}×{d}", .{ g.scale.factor(), g.physical.w, g.physical.h });
                 dirty = true;

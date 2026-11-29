@@ -6,6 +6,60 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.8] - 2026-11-29
+
+The window's contract proven on a second system: the smallest Windows window (one window, its
+mouse and keyboard, a picture shown) built from Windows' own calls and run under Wine, where it
+passes the same conformance checks as the Linux window. Nothing changes for the command line,
+and there is no Windows build to download yet.
+
+### Added
+- `bz_platform.win32.Window` (`src/platform/win32`), the `Platform` on Windows, user32 and gdi32
+  declared by hand (no toolkit, no libc): one top-level window, per-monitor DPI aware (v2), the
+  scale DPI / 96 in 120ths (96 → 1, 144 → 1.5), sizes physical; frames copied and shown by GDI
+  (`StretchDIBits` from a 32-bit top-down DIB, the frame's own byte order), repainted from the
+  copy on `WM_PAINT`, `frame_ready` right after; `wait` on `MsgWaitForMultipleObjectsEx` with an
+  event `wake` sets from any thread, the timeout rounded up to whole milliseconds; the clock is
+  `QueryPerformanceCounter`. A window destroyed by someone else disconnects the platform; close
+  is asked, not done.
+- Input: pointer enter (on the first move, leave tracked), motion, buttons (left, right,
+  middle, back, forward; captured while held, so positions outside stay meaningful), the wheel
+  (notches as `steps`, 15 logical pixels each, horizontal too); keys named by the layout (letters
+  and digits by virtual key, punctuation by what the layout prints on it, left and right
+  modifiers told apart), press, repeat and release, the scan code kept; typed text from
+  `WM_CHAR` (surrogate pairs joined, a lone half becomes U+FFFD, control characters dropped);
+  focus; resize; a DPI change resizes the window to Windows' suggestion and sends `scale`.
+  Alt+F4 and Alt+Space keep their Windows meaning; every other Alt key is the interface's.
+  Cursors: the system's (`IDC_*`), the hand for grab, the four arrows for grabbing.
+- Clipboard as `CF_UNICODETEXT`: lines out as CRLF, in as LF, up to the first NUL, 1 MiB at
+  most, sanitised like every text from outside.
+- `win32.input`: the translation from what Windows sends (keys, UTF-16, DPI, wheel, timeouts,
+  cursors) without a Windows call, so it builds and is tested on Linux too; its clipboard
+  decoder has allocation-failure tests and a fuzz target.
+- `zig build window-demo-windows -fwine`: the window demo as a Win32 window under Wine
+  (`window-demo` builds for both systems now).
+- Tests under Wine (`test-windows`): a hidden window passes `conformance.check` (clipboard
+  round trip included), and is spoken to as Windows would, messages sent straight to its window
+  procedure: keys, repeats, text with surrogate pairs, pointer, capture, wheel, merged motions, a
+  resize, a DPI change, close, a destroyed window, a wake from another thread, titles.
+
+### Fixed
+- A pointer leave that Windows reports twice (the system's own and a later one) makes one
+  `pointer_leave`, not two (found by the tests under Wine before release).
+
+### Not yet
+- While the user drags the window's border, Windows runs its own loop: `wait` returns when the
+  drag ends, so the picture is not redrawn live (the last frame stays, the rest is erased).
+- Frames are not paced to the display: `frame_ready` follows the copy at once.
+- No pinch (Windows' touchpads need DirectManipulation), no input-method composition, no
+  high-resolution scroll source told apart from a wheel; AltGr arrives as Ctrl+Alt (the text it
+  types arrives as text all the same).
+- Tried under Wine only: a real Windows 11 run comes with the virtual machine.
+
+### For the 0.9.0 close
+- Fuzz the clipboard decoder (1M); test-windows now opens hidden windows (it needs a display:
+  without one the window tests are skipped).
+
 ## [0.8.7] - 2026-11-29
 
 Text for the interface: the program reads TrueType fonts, lays a line out with the font's
