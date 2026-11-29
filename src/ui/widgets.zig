@@ -469,6 +469,7 @@ const shadow_pad = 8;
 /// the layer was pressed (the popup should close).
 fn popupBegin(ui: *Ui, owner: Id, place: Placement) Error!bool {
     const t = &ui.theme;
+    ui.popups += 1;
     const scrim = part(owner, @src(), 0);
     const pressed = ui.interaction(scrim).pressed;
     try ui.leaf(scrim, .{ .width = .fill, .height = .fill, .hit = true, .scrollable = true, .float = .{ .anchor = .window, .at = .{ .start, .start } } });
@@ -637,6 +638,9 @@ pub const TabsOptions = struct {
     height: f32 = 34,
     /// Behind the tabs not chosen.
     background: ?u32 = null,
+    /// Tabs shown dimmer while not chosen (bit `i`: the `i`th), as one that has nothing to
+    /// show yet; they can still be chosen.
+    dimmed: u64 = 0,
 };
 
 /// Tabs side by side: the chosen one takes the workspace's colour, joins what is below it and
@@ -668,10 +672,11 @@ pub fn tabs(ui: *Ui, id: Id, labels: []const Label, selected: *usize, o: TabsOpt
         const tab_id = tabId(id, i);
         const ti = ui.interaction(tab_id);
         const chosen = i == sel;
+        const dim = i < 64 and o.dimmed & (@as(u64, 1) << @intCast(i)) != 0;
         try ui.textIn(tab_id, label, .{
             .size = t.text_size,
             .weight = if (chosen) .semibold else .regular,
-            .color = if (chosen or ti.hovered) t.text else t.text_dim,
+            .color = if (chosen or ti.hovered) t.text else if (dim) t.text_off else t.text_dim,
             .alignment = .center,
         }, .{
             .height = .fill,
@@ -1038,4 +1043,97 @@ pub fn contextMenu(ui: *Ui, target: Id) Error!?Menu {
     };
     if (!st.open) return null;
     return menu(ui, id, .{ .anchor = .{ .point = st.at }, .at = .{ .start, .start }, .offset = .{ .x = 2, .y = 2 } });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sheets.
+
+pub const SheetOptions = struct {
+    width: f32 = 520,
+    /// What the sheet covers and darkens (the workspace); null: the window.
+    area: ?Rect = null,
+};
+
+/// An open sheet: its rows written by the caller, then `end`.
+pub const Sheet = struct {
+    ui: *Ui,
+
+    pub fn end(s: *const Sheet) void {
+        s.ui.close();
+        s.ui.close();
+    }
+};
+
+/// A sheet over the workspace while `open.*`: a card with `title` and a close button, the
+/// area behind darkened. Escape, the close button or a press outside close it. Call it every
+/// frame, after the workspace.
+pub fn sheet(ui: *Ui, id: Id, open: *bool, title: Label, o: SheetOptions) Error!?Sheet {
+    if (!open.*) return null;
+    const t = &ui.theme;
+    const scrim = part(id, @src(), 0);
+    const close_id = part(id, @src(), 0);
+    if (ui.interaction(scrim).pressed or ui.interaction(close_id).clicks > 0) open.* = false;
+    if (ui.peekKey()) |k| if (k.key == .escape) {
+        ui.consumeKey();
+        if (k.action == .press) open.* = false;
+    };
+    if (!open.*) {
+        ui.requestFrame();
+        return null;
+    }
+    ui.popups += 1;
+    const anchor: Ui.Anchor = if (o.area) |a| .{ .rect = a } else .window;
+    const area = o.area orelse blk: {
+        const l = ui.geometry.logical();
+        break :blk Rect{ .w = l.w, .h = l.h };
+    };
+    try ui.leaf(scrim, .{
+        .width = .px(area.w),
+        .height = .px(area.h),
+        .fill = 0x80000000,
+        .hit = true,
+        .scrollable = true,
+        .float = .{ .anchor = anchor, .at = .{ .start, .start } },
+    });
+    try ui.open(.none, .{
+        .padding = .all(shadow_pad),
+        .float = .{ .anchor = anchor, .at = .{ .center, .start }, .pivot = .{ .center, .start }, .offset = .{ .y = 48 - shadow_pad } },
+        .paint = try ui.paintWith(ShadowPaint, .{ .color = t.shadow, .radius = t.radius }, paintShadow),
+    });
+    try ui.open(part(id, @src(), 0), .{
+        .width = .px(o.width),
+        .direction = .column,
+        .padding = .{ .left = 20, .right = 12, .top = 12, .bottom = 20 },
+        .gap = 12,
+        .fill = t.popup,
+        .border = 1,
+        .border_color = t.popup_border,
+        .radius = t.radius,
+        .hit = true,
+        .scrollable = true,
+    });
+    try ui.open(.none, .{ .width = .fill, .align_y = .center });
+    try ui.textIn(.none, title, .{ .size = 15, .weight = .semibold, .color = t.text }, .{ .width = .fill });
+    const ci = ui.interaction(close_id);
+    try ui.leaf(close_id, .{
+        .width = .px(t.control_height),
+        .height = .px(t.control_height),
+        .radius = t.radius,
+        .fill = if (ci.held) t.control_press else if (ci.hovered) t.control_hover else 0,
+        .hit = true,
+        .paint = try ui.paintWith(CrossPaint, .{ .color = t.text_dim, .size = 10, .width = 1.25 }, paintCross),
+    });
+    ui.close();
+    return .{ .ui = ui };
+}
+
+pub const CrossPaint = struct { color: u32, size: f32, width: f32 };
+
+/// An × of `size` in the middle of the box.
+pub fn paintCross(v: *const CrossPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const cx = a.x + a.w / 2;
+    const cy = a.y + a.h / 2;
+    const h = v.size / 2;
+    try p.line(.{ .x = cx - h, .y = cy - h }, .{ .x = cx + h, .y = cy + h }, v.width, v.color);
+    try p.line(.{ .x = cx - h, .y = cy + h }, .{ .x = cx + h, .y = cy - h }, v.width, v.color);
 }

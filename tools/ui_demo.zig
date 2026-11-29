@@ -1,8 +1,11 @@
-//! The widgets to try by hand: the Library and Darkroom tabs, a canvas with a menu on the
-//! right click, a sidebar with a histogram, sections, sliders, a dropdown, switches and
-//! buttons in a scrolled column. Frames are made only when something happens. `--cpu` draws on
-//! the CPU; `--png FILE` writes one CPU frame with the white balance list open and opens no
-//! window.
+//! The window's shell and the widgets to try by hand: the bar (logo, Library and Darkroom,
+//! the gear's menu, the window's buttons; drag the empty bar to move the window), a canvas
+//! with a menu on the right click, a sidebar with a histogram, sections, sliders, a dropdown,
+//! switches and buttons in a scrolled column. The Darkroom is empty until the sample photo is
+//! opened from the Library. Frames are made only when something happens. `--cpu` draws on the
+//! CPU; `--png FILE` writes one CPU frame of the Darkroom with the white balance list open,
+//! `--png-library FILE` one of the Library with the gear's menu open, `--png-about FILE` one
+//! with the About sheet; none opens a window.
 
 const std = @import("std");
 const font = @import("bz_font");
@@ -17,12 +20,15 @@ const Ui = bz_ui.Ui;
 const w = bz_ui.widgets;
 const Str = bz_ui.Str;
 
-const usage = "usage: ui-demo [--cpu] [--png FILE]";
+const usage = "usage: ui-demo [--cpu] [--png FILE | --png-library FILE | --png-about FILE]";
+const version = @import("bz_core").version;
+const sample_photo = "_8310007.ORF";
+const sample_folder = "fotografia";
 
 const bins = 128;
 
 const App = struct {
-    tab: usize = 1,
+    shell: bz_ui.shell.Shell = .{},
     exposure_on: bool = true,
     exposure: f32 = 0.37,
     black: f32 = 0,
@@ -40,12 +46,15 @@ const App = struct {
     chosen: ?Str = null,
     exports: u32 = 0,
     quit: bool = false,
+    /// What the shell asked of the window.
+    command: ?bz_ui.shell.Command = null,
     histogram: [3][bins]u32 = undefined,
     /// For the scripted frame.
     preset_id: bz_ui.Id = .none,
 
     fn init() App {
         var a: App = .{};
+        a.shell.version = version;
         const centres = [3]f32{ 0.55, 0.45, 0.38 };
         for (&a.histogram, centres) |*ch, c| for (ch, 0..) |*v, i| {
             const x = @as(f32, @floatFromInt(i)) / bins;
@@ -63,33 +72,34 @@ const presets = [_]bz_ui.Label{
 };
 
 fn build(ui: *Ui, app: *App) !void {
-    const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
 
-    // The bar: the tabs, a line under the rest.
-    try ui.open(.none, .{ .width = .fill, .height = .px(34), .fill = t.bar, .padding = .{ .left = 44 }, .paint = try ui.paintWith(u32, t.divider, paintUnderline) });
-    _ = try w.tabs(ui, ui.id(@src()), &.{ .{ .str = .mode_library }, .{ .str = .mode_darkroom } }, &app.tab, .{});
-    ui.close();
+    const sh = &app.shell;
+    if (sh.id == .none) sh.id = ui.id(@src());
+    sh.context = .{ .data = if (sh.mode == .darkroom and sh.photo_open) sample_photo else sample_folder };
+    if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
+        .quit => app.quit = true,
+        else => app.command = c,
+    };
 
     try ui.open(.none, .{ .width = .fill, .height = .fill });
-    if (app.tab == 1) try darkroom(ui, app) else try library(ui, app);
+    if (sh.mode == .darkroom) try darkroom(ui, app) else try library(ui, app);
     ui.close();
+    try bz_ui.shell.sheets(ui, sh);
 
-    if (ui.peekKey()) |k| if (k.key == .escape) {
-        ui.consumeKey();
-        app.quit = true;
-    };
     if (ui.takeClose()) app.quit = true;
-}
-
-fn paintUnderline(color: *const u32, p: *Ui.Painter, a: Ui.Rect) std.mem.Allocator.Error!void {
-    try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, color.*, 0, 0);
 }
 
 fn darkroom(ui: *Ui, app: *App) !void {
     const t = &ui.theme;
     const dim: bz_ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
+    if (!app.shell.photo_open) {
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .align_x = .center, .align_y = .center });
+        try ui.text(.none, .{ .str = .darkroom_no_photo }, dim);
+        ui.close();
+        return;
+    }
     // The canvas, where the photo will be.
     const canvas = ui.id(@src());
     try ui.open(canvas, .{ .width = .fill, .height = .fill, .fill = t.workspace, .hit = true, .direction = .column, .align_x = .center, .align_y = .center, .gap = 8 });
@@ -155,10 +165,14 @@ fn darkroom(ui: *Ui, app: *App) !void {
 }
 
 fn library(ui: *Ui, app: *App) !void {
-    _ = app;
     const t = &ui.theme;
-    try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .align_x = .center, .align_y = .center });
+    try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .align_x = .center, .align_y = .center, .gap = 12 });
     try ui.text(.none, .{ .str = .demo_library_soon }, .{ .size = t.text_size, .color = t.text_dim });
+    // The one photo there is: a double click (or the button) opens it in the Darkroom.
+    if (try w.button(ui, ui.id(@src()), .{ .data = sample_photo }, .{ .kind = .ghost })) {
+        app.shell.photo_open = true;
+        app.shell.mode = .darkroom;
+    }
     ui.close();
     try ui.leaf(.none, .{ .width = .px(1), .height = .fill, .fill = t.divider });
     try ui.open(.none, .{ .width = .px(320), .height = .fill, .fill = t.panel, .direction = .column, .padding = .all(10), .gap = 8 });
@@ -172,12 +186,16 @@ pub fn main(init: std.process.Init) !u8 {
     const io = init.io;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     var png: ?[]const u8 = null;
+    var png_library = false;
+    var png_about = false;
     var cpu = false;
     var a: usize = 1;
     while (a < args.len) : (a += 1) {
         if (std.mem.eql(u8, args[a], "--cpu")) {
             cpu = true;
-        } else if (a + 1 < args.len and std.mem.eql(u8, args[a], "--png")) {
+        } else if (a + 1 < args.len and (std.mem.eql(u8, args[a], "--png") or std.mem.eql(u8, args[a], "--png-library") or std.mem.eql(u8, args[a], "--png-about"))) {
+            png_library = std.mem.eql(u8, args[a], "--png-library");
+            png_about = std.mem.eql(u8, args[a], "--png-about");
             a += 1;
             png = args[a];
         } else {
@@ -190,8 +208,9 @@ pub fn main(init: std.process.Init) !u8 {
     const faces = [2]Renderer.Face{ .{ .font = &regular, .id = 0 }, .{ .font = &semibold, .id = 1 } };
     const fonts: Ui.Fonts = .{ .regular = &regular, .semibold = &semibold };
     var app: App = .init();
+    if (png_about) app.shell.sheet = .about;
 
-    if (png) |path| return writePng(gpa, io, fonts, faces, &app, path);
+    if (png) |path| return writePng(gpa, io, fonts, faces, &app, path, png_library or png_about);
 
     const env: platform.wayland.Env = .{
         .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),
@@ -205,6 +224,7 @@ pub fn main(init: std.process.Init) !u8 {
     defer window.deinit();
     const p = window.platform();
     ui.geometry = p.windowGeometry();
+    ui.window_state = p.windowState();
     var r = if (context) |*ctx| try Renderer.initGpu(gpa, io, ctx, .{}) else try Renderer.init(gpa, io, .{});
     defer r.deinit();
     var presenter: ?present.Presenter = if (context) |*ctx| present.Presenter.init(ctx, p, .{ .wayland = window }, .{}) else null;
@@ -223,6 +243,16 @@ pub fn main(init: std.process.Init) !u8 {
             try ui.begin(p.now());
             try build(&ui, &app);
             const out = try ui.end();
+            p.setChrome(&bz_ui.shell.chrome(&ui, &app.shell));
+            if (app.command) |c| {
+                app.command = null;
+                switch (c) {
+                    .minimize => p.windowAction(.minimize),
+                    .toggle_maximize => p.windowAction(.toggle_maximize),
+                    .documentation, .check_updates => std.log.info("{t}: not in the demo", .{c}),
+                    .quit => app.quit = true,
+                }
+            }
             frames += 1;
             if (out.changed) unshown = true;
             if (out.cursor != cursor) {
@@ -264,20 +294,28 @@ pub fn main(init: std.process.Init) !u8 {
     return 0;
 }
 
-fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face, app: *App, path: []const u8) !u8 {
+fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face, app: *App, path: []const u8, library_view: bool) !u8 {
     const width = 1100;
     const height = 720;
     var ui: Ui = .init(gpa, fonts, try .fromLogical(width, height, .one), .{});
     defer ui.deinit();
+    if (!library_view) {
+        app.shell.photo_open = true;
+        app.shell.mode = .darkroom;
+    }
     // One frame first, so the events find the boxes.
     try ui.begin(0);
     try build(&ui, app);
     _ = try ui.end();
-    // The white balance list opened, the pointer over its third row.
-    const r = ui.interaction(app.preset_id).rect orelse return error.NoDropdown;
+    // Darkroom: the white balance list opened, the pointer over its third row. Library: the
+    // gear's menu, the pointer over its second row.
+    // A sheet open: nothing to click.
+    const sheet = app.shell.sheet != null;
+    const target = if (sheet) Ui.Rect{} else if (library_view) bz_ui.shell.gearRect(&ui, &app.shell) else ui.interaction(app.preset_id).rect;
+    const r = target orelse return error.NothingToOpen;
     const x = r.x + r.w / 2;
     const y = r.y + r.h / 2;
-    try ui.feed(&.{
+    if (!sheet) try ui.feed(&.{
         .{ .time = 0, .kind = .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y } } } },
         .{ .time = 1, .kind = .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = true } } },
         .{ .time = 2, .kind = .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = false } } },
@@ -287,7 +325,8 @@ fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Rende
         try build(&ui, app);
         _ = try ui.end();
     }
-    try ui.feed(&.{.{ .time = 6, .kind = .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y + r.h + 4 + 4 + 2 * 26 + 10 } } } }});
+    const hover: Ui.Point = if (library_view) .{ .x = x - 60, .y = y + r.h / 2 + 2 + 8 + 4 + 26 + 13 } else .{ .x = x, .y = y + r.h + 4 + 4 + 2 * 26 + 10 };
+    if (!sheet) try ui.feed(&.{.{ .time = 6, .kind = .{ .pointer_motion = .{ .pos = .{ .x = hover.x, .y = hover.y } } } }});
     var frames: u32 = 0;
     while (ui.needsFrame(10)) : (frames += 1) {
         try ui.begin(10);

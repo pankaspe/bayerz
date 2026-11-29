@@ -17,7 +17,7 @@ const bz_ui = @import("bz_ui");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame, UiWidgets };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame, UiWidgets, UiShell };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -1265,7 +1265,7 @@ pub const FontRaster = struct {
         const px_per_unit = c.face.scaleFor(13);
         for (c.ids, 0..) |id, i| {
             c.face.outline(c.gpa, id, &c.outline) catch unreachable;
-            const b = c.rasterizer.render(c.gpa, &c.outline, px_per_unit, @as(f32, @floatFromInt(i % 4)) / 4) catch unreachable;
+            const b = c.rasterizer.render(c.gpa, c.outline.contours(), px_per_unit, @as(f32, @floatFromInt(i % 4)) / 4) catch unreachable;
             if (b.pixels.len > 0) ink +%= b.pixels[b.pixels.len / 2];
         }
         std.mem.doNotOptimizeAway(ink);
@@ -1472,6 +1472,51 @@ pub const UiWidgets = struct {
     }
 
     pub fn deinit(c: *UiWidgets, gpa: Allocator) void {
+        c.ui.deinit();
+        gpa.destroy(c.fonts);
+    }
+};
+
+/// The window's shell: the bar (logo, tabs, context, gear, window buttons) over an empty
+/// workspace, laid out, painted, hashed, and the bar's regions for the platform.
+pub const UiShell = struct {
+    pub const name = "ui.frame_shell";
+    fonts: *[2]font.Font,
+    ui: bz_ui.Ui,
+    shell: bz_ui.shell.Shell = .{ .context = .{ .data = "_8310007.ORF" }, .photo_open = true, .mode = .darkroom },
+
+    pub fn init(gpa: Allocator, io: std.Io) !UiShell {
+        _ = io;
+        const fonts = try gpa.create([2]font.Font);
+        errdefer gpa.destroy(fonts);
+        fonts.* = .{ try font.Font.init(font.plex.regular), try font.Font.init(font.plex.semibold) };
+        const ui: bz_ui.Ui = .init(gpa, .{ .regular = &fonts[0], .semibold = &fonts[1] }, try .fromLogical(1280, 800, .one), .{});
+        var c: UiShell = .{ .fonts = fonts, .ui = ui };
+        c.frame() catch unreachable;
+        return c;
+    }
+
+    fn frame(c: *UiShell) !void {
+        const ui = &c.ui;
+        try ui.begin(0);
+        if (c.shell.id == .none) c.shell.id = ui.id(@src());
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+        _ = try bz_ui.shell.bar(ui, &c.shell);
+        try ui.leaf(.none, .{ .width = .fill, .height = .fill });
+        try bz_ui.shell.sheets(ui, &c.shell);
+        ui.close();
+        _ = try ui.end();
+        const chrome = bz_ui.shell.chrome(ui, &c.shell);
+        std.mem.doNotOptimizeAway(chrome.hole_count);
+    }
+
+    pub fn run(c: *UiShell) void {
+        c.ui.requestFrame();
+        c.frame() catch unreachable;
+        std.mem.doNotOptimizeAway(c.ui.packet().len);
+    }
+
+    pub fn deinit(c: *UiShell, gpa: Allocator) void {
         c.ui.deinit();
         gpa.destroy(c.fonts);
     }

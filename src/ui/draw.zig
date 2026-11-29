@@ -2,6 +2,7 @@
 //! order, with clips. Replayed into anything with the renderer's calls (`bz_render.Renderer`).
 
 const std = @import("std");
+const Font = @import("bz_font").Font;
 
 pub const Weight = enum(u1) { regular, semibold };
 
@@ -16,6 +17,8 @@ pub const Draw = union(enum) {
     line: struct { ax: f32, ay: f32, bx: f32, by: f32, width: f32, color: u32 },
     /// One line from the pen at `x` on the baseline `y`, `px` pixels per em.
     text: struct { weight: Weight, px: f32, x: f32, y: f32, s: []const u8, color: u32 },
+    /// A shape drawn like a glyph (the logo), its origin at `x` on the baseline `y`.
+    shape: struct { shape: *const Font.Shape, px: f32, x: f32, y: f32, color: u32 },
     push_clip: Box,
     pop_clip,
 };
@@ -28,6 +31,7 @@ pub fn replay(draws: []const Draw, r: anytype, faces: anytype) !void {
         .rect => |v| try r.rect(R.Rect{ .x0 = v.area.x0, .y0 = v.area.y0, .x1 = v.area.x1, .y1 = v.area.y1 }, R.Style{ .color = v.color, .radius = v.radius, .border = v.border }),
         .line => |v| try r.line(v.ax, v.ay, v.bx, v.by, v.width, v.color),
         .text => |v| _ = try r.text(faces[@backingInt(v.weight)], v.px, v.x, v.y, v.s, v.color),
+        .shape => |v| try r.shape(v.shape, v.px, v.x, v.y, v.color),
         .push_clip => |b| try r.pushClip(R.Box{ .x0 = b.x0, .y0 = b.y0, .x1 = b.x1, .y1 = b.y1 }),
         .pop_clip => r.popClip(),
     };
@@ -47,6 +51,7 @@ pub fn hash(draws: []const Draw, width: u32, height: u32) u64 {
                 words(&h, .{ @as(u32, @backingInt(v.weight)), v.px, v.x, v.y, v.color, @as(u32, @truncate(v.s.len)) });
                 h.update(v.s);
             },
+            .shape => |v| words(&h, .{ @as(u32, v.shape.id), v.px, v.x, v.y, v.color }),
             .push_clip => |b| words(&h, .{ b.x0, b.y0, b.x1, b.y1 }),
             .pop_clip => {},
         }

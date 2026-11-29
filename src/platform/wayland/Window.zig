@@ -1,6 +1,7 @@
 //! A Bayerz window on Wayland: an xdg-shell toplevel shown from shared-memory buffers, paced
-//! by frame callbacks, decorated by the compositor when it offers to (xdg-decoration) and by
-//! a title bar of our own otherwise, with a margin around it to resize from. Input comes
+//! by frame callbacks. The UI draws its own bar (`Platform.Chrome`); around the content a
+//! margin to resize from, with a soft shadow, and the content's corners rounded (none of it
+//! when maximised, tiled or fullscreen, or when the compositor insists on decorating). Input comes
 //! from the first seat: pointer, scroll and pinch, keyboard through its XKB keymap (repeat
 //! made here), cursor shapes (cursor-shape-v1) and the clipboard (wl_data_device). Buffers
 //! are drawn at the integer scale of the outputs the window is on, or the one the compositor
@@ -28,6 +29,7 @@ const Keyboard = @import("keyboard.zig").Keyboard;
 const Clipboard = @import("clipboard.zig").Clipboard;
 const dmabuf = @import("dmabuf.zig");
 const native = @import("builtin").cpu.arch.endian();
+const corners = @import("bz_kernels").window;
 
 gpa: Allocator,
 conn: C,
@@ -56,7 +58,7 @@ xdg_surface: ?Id(protocol.xdg_surface) = null,
 toplevel: ?Id(protocol.xdg_toplevel) = null,
 decoration: ?Id(protocol.zxdg_toplevel_decoration_v1) = null,
 
-/// The content's geometry: what the UI draws, without our title bar.
+/// The content's geometry: what the UI draws.
 geo: Geometry,
 /// The content's size in logical pixels, as configured (`geo` may clamp it).
 size: [2]u32 = .{ 0, 0 },
@@ -94,6 +96,8 @@ has_focus: bool = false,
 /// move, a resize or a new clipboard against.
 input_serial: u32 = 0,
 clipboard: Clipboard = .{},
+/// The UI's bar.
+chrome: Platform.Chrome = .{},
 
 pub const Options = struct {
     title: []const u8 = "Bayerz",
@@ -101,8 +105,8 @@ pub const Options = struct {
     /// Logical size when the compositor leaves the choice to us.
     width: u32 = 1280,
     height: u32 = 800,
-    /// Asks for our own title bar even when the compositor would draw one.
-    own_decorations: bool = false,
+    /// Asks the compositor to draw its title bar (the UI's bar then has no window buttons).
+    system_bar: bool = false,
     /// How long the compositor may take to answer while the window opens, in nanoseconds.
     patience: u64 = 5 * std.time.ns_per_s,
 };
@@ -130,13 +134,14 @@ const Pending = struct {
 /// The smallest content the window asks for, in logical pixels.
 pub const min_width = 320;
 pub const min_height = 200;
-/// Our title bar's height, in logical pixels.
-pub const title_bar = 32;
 /// Longest title sent, in bytes (cut at a character).
 pub const max_title = 1024;
-/// The invisible band around our own decorations that resizes the window, in logical pixels.
+/// The band around the content that resizes the window and holds its shadow, in logical
+/// pixels.
 pub const resize_margin = 8;
-/// Two presses on the title bar this close together maximise.
+/// The content's corners' radius, in logical pixels.
+pub const corner_radius = 4;
+/// Two presses on the UI's bar this close together maximise.
 pub const double_click_ns = 400 * std.time.ns_per_ms;
 /// Most events one message from the compositor makes (a key: the key and its text).
 const max_per_message = 2;
@@ -299,10 +304,10 @@ fn start(w: *Window) OpenError!void {
     if (w.decoration_manager) |m| {
         const d = try c.create(protocol.zxdg_toplevel_decoration_v1, 1);
         try c.request(m, .get_toplevel_decoration, .{ .id = d, .toplevel = top.id });
-        const own = w.options.own_decorations;
-        try c.request(d.id, .set_mode, .{ .mode = @backingInt(if (own) Mode.client_side else Mode.server_side) });
+        const system = w.options.system_bar;
+        try c.request(d.id, .set_mode, .{ .mode = @backingInt(if (system) Mode.server_side else Mode.client_side) });
         w.decoration = d.id;
-        w.pending.decorations = if (own) .client else .server;
+        w.pending.decorations = if (system) .server else .client;
     }
     w.decorations = w.pending.decorations;
     try w.sendMinSize();
@@ -641,32 +646,31 @@ fn parseStates(array: []const u8) HandleError!States {
 /// The end of a configure sequence: the new size and state take effect, and are acked.
 fn applyConfigure(w: *Window, serial: u32) OpenError!void {
     const p = w.pending;
-    const bar_was = w.barHeight();
+    const state_was = w.windowState();
     w.decorations = p.decorations;
     w.state = p.states;
-    const bar = w.barHeight();
     const old = if (w.configured) w.geo.physical else null;
     w.size = w.contentSize(p);
     w.geo = w.sized();
     try w.conn.request(w.xdg_surface.?, .ack_configure, .{ .serial = serial });
-    if (bar != bar_was) try w.sendMinSize();
     if (old) |o| {
         if (o.w != w.geo.physical.w or o.h != w.geo.physical.h) w.queue.push(.{ .time = now(w), .kind = .{ .resize = w.geo } });
+        const st = w.windowState();
+        if (st != state_was) w.queue.push(.{ .time = now(w), .kind = .{ .window_state = st } });
     }
     w.configured = true;
 }
 
 /// The content's logical size from a configured window size (0: ours to choose).
 fn contentSize(w: *const Window, p: Pending) [2]u32 {
-    const bar: u32 = w.barHeight();
     var cw: u32 = if (w.configured) w.size[0] else w.options.width;
     var ch: u32 = if (w.configured) w.size[1] else w.options.height;
     if (!w.configured) {
         if (p.bounds_width > 0) cw = @min(cw, @as(u32, @intCast(p.bounds_width)));
-        if (p.bounds_height > 0) ch = @min(ch, @as(u32, @intCast(p.bounds_height)) -| bar);
+        if (p.bounds_height > 0) ch = @min(ch, @as(u32, @intCast(p.bounds_height)));
     }
     if (p.width > 0) cw = @intCast(p.width);
-    if (p.height > 0) ch = @as(u32, @intCast(p.height)) -| bar;
+    if (p.height > 0) ch = @intCast(p.height);
     return .{ cw, ch };
 }
 
@@ -674,7 +678,7 @@ fn contentSize(w: *const Window, p: Pending) [2]u32 {
 fn sized(w: *const Window) Geometry {
     const side = geometry.max_side / w.scale;
     const cw = std.math.clamp(w.size[0], 1, side);
-    const ch = std.math.clamp(w.size[1], 1, side - w.barHeight());
+    const ch = std.math.clamp(w.size[1], 1, side);
     return Geometry.fromLogical(cw, ch, .integer(w.scale)) catch unreachable;
 }
 
@@ -683,13 +687,18 @@ fn logicalSize(w: *const Window) [2]u32 {
     return .{ w.geo.physical.w / w.scale, w.geo.physical.h / w.scale };
 }
 
-/// Rows of our title bar above the content (none when the compositor decorates).
-fn barHeight(w: *const Window) u32 {
-    return if (w.decorations == .client and !w.state.fullscreen) title_bar else 0;
+fn windowState(w: *const Window) Platform.WindowState {
+    return .{
+        .maximized = w.state.maximized,
+        .fullscreen = w.state.fullscreen,
+        .tiled = w.state.tiled,
+        .activated = w.state.activated,
+        .system_bar = w.decorations == .server,
+    };
 }
 
 fn sendMinSize(w: *Window) connection.SendError!void {
-    try w.conn.request(w.toplevel.?, .set_min_size, .{ .width = min_width, .height = @intCast(min_height + w.barHeight()) });
+    try w.conn.request(w.toplevel.?, .set_min_size, .{ .width = min_width, .height = min_height });
 }
 
 fn sendTitle(w: *Window, title: []const u8) connection.SendError!void {
@@ -723,8 +732,6 @@ const Pointer = struct {
     /// is released, wherever it goes.
     held: u8 = 0,
     shown: ?Platform.Cursor = null,
-    /// A button of our title bar pressed, acted on if released over it.
-    bar_press: ?BarButton = null,
     last_bar_click: u64 = 0,
     last_bar_x: f64 = 0,
     last_bar_y: f64 = 0,
@@ -745,19 +752,18 @@ const Pointer = struct {
     };
 };
 
-const BarButton = enum(u2) { close, maximize, minimize };
-
 /// What lies under a point of the surface.
 const Region = union(enum) {
     content,
-    bar: ?BarButton,
+    /// The UI's bar where it holds nothing: the window moves from there.
+    caption,
     edge: protocol.xdg_toplevel.ResizeEdge,
     /// Past the window (the margin's corners beyond reach, or out of the surface).
     none,
 };
 
-/// The band around our decorations to resize from; none when the window cannot be resized
-/// by hand (maximised, fullscreen, tiled) or the compositor decorates.
+/// The band around the content to resize from; none when the window cannot be resized by
+/// hand (maximised, fullscreen, tiled) or the compositor decorates.
 fn margin(w: *const Window) u32 {
     if (w.decorations == .server or w.state.maximized or w.state.fullscreen or w.state.tiled) return 0;
     return resize_margin;
@@ -765,12 +771,11 @@ fn margin(w: *const Window) u32 {
 
 fn regionAt(w: *const Window, x: f64, y: f64) Region {
     const m: f64 = @floatFromInt(w.margin());
-    const bar: f64 = @floatFromInt(w.barHeight());
     const size = w.logicalSize();
     const cw: f64 = @floatFromInt(size[0]);
     const ch: f64 = @floatFromInt(size[1]);
     const right = m + cw;
-    const bottom = m + bar + ch;
+    const bottom = m + ch;
     if (x < 0 or y < 0 or x >= right + m or y >= bottom + m) return .none;
     if (x < m or x >= right or y < m or y >= bottom) {
         // Corners reach a little along the sides, as they do elsewhere.
@@ -783,19 +788,14 @@ fn regionAt(w: *const Window, x: f64, y: f64) Region {
         const edge: Edge = if (top and left) .top_left else if (top and rgt) .top_right else if (bot and left) .bottom_left else if (bot and rgt) .bottom_right else if (y < m) .top else if (y >= bottom) .bottom else if (x < m) .left else .right;
         return .{ .edge = edge };
     }
-    if (y < m + bar) {
-        const from_right = right - x;
-        const k: u32 = @intFromFloat(@floor(from_right / bar));
-        return .{ .bar = if (k < 3 and cw >= @as(f64, @floatFromInt(k + 1)) * bar) @fromBackingInt(@as(u2, @intCast(k))) else null };
-    }
+    if (w.chrome.isCaption(w.contentPoint(x, y))) return .caption;
     return .content;
 }
 
 /// The UI's coordinates of a surface point.
 fn contentPoint(w: *const Window, x: f64, y: f64) geometry.Point {
     const m: f64 = @floatFromInt(w.margin());
-    const bar: f64 = @floatFromInt(w.barHeight());
-    return .{ .x = @floatCast(x - m), .y = @floatCast(y - m - bar) };
+    return .{ .x = @floatCast(x - m), .y = @floatCast(y - m) };
 }
 
 fn isOurs(w: *const Window, surface: Id(protocol.wl_surface)) bool {
@@ -898,7 +898,6 @@ fn onPointer(w: *Window, e: protocol.wl_pointer.Event) OpenError!void {
             if (!w.isOurs(a.surface)) return;
             p.on_surface = false;
             p.held = 0;
-            p.bar_press = null;
             p.shown = null;
             w.leaveContent();
         },
@@ -1008,34 +1007,21 @@ fn onPinch(w: *Window, e: protocol.zwp_pointer_gesture_pinch_v1.Event) void {
     }
 }
 
-/// A press or release on our title bar or the margin around it.
+/// A press on the UI's bar where it holds nothing, or on the margin around the content.
 fn decorationButton(w: *Window, button: event.Button, pressed: bool, serial: u32) OpenError!void {
+    if (!pressed) return;
     const p = &w.pointer;
     const c = &w.conn;
     const top = w.toplevel.?;
     const seat = w.seat.?;
-    const region = w.regionAt(p.x, p.y);
-    if (!pressed) {
-        const was = p.bar_press orelse return;
-        p.bar_press = null;
-        if (button != .left or region != .bar or region.bar != @as(?BarButton, was)) return;
-        switch (was) {
-            .close => w.push(.close),
-            .maximize => if (w.state.maximized) try c.request(top, .unset_maximized, .{}) else try c.request(top, .set_maximized, .{}),
-            .minimize => try c.request(top, .set_minimized, .{}),
-        }
-        return;
-    }
-    switch (region) {
-        .bar => |b| switch (button) {
-            .left => if (b) |which| {
-                p.bar_press = which;
-            } else {
+    switch (w.regionAt(p.x, p.y)) {
+        .caption => switch (button) {
+            .left => {
                 const t = now(w);
                 const near = @abs(p.x - p.last_bar_x) < 6 and @abs(p.y - p.last_bar_y) < 6;
                 if (t -| p.last_bar_click <= double_click_ns and near) {
                     p.last_bar_click = 0;
-                    if (w.state.maximized) try c.request(top, .unset_maximized, .{}) else try c.request(top, .set_maximized, .{});
+                    try w.toggleMaximized();
                 } else {
                     p.last_bar_click = t;
                     p.last_bar_x = p.x;
@@ -1052,6 +1038,11 @@ fn decorationButton(w: *Window, button: event.Button, pressed: bool, serial: u32
         .edge => |e| if (button == .left) try c.request(top, .resize, .{ .seat = seat, .serial = serial, .edges = @backingInt(e) }),
         .content, .none => {},
     }
+}
+
+fn toggleMaximized(w: *Window) connection.SendError!void {
+    const top = w.toplevel.?;
+    if (w.state.maximized) try w.conn.request(top, .unset_maximized, .{}) else try w.conn.request(top, .set_maximized, .{});
 }
 
 fn onKeyboard(w: *Window, e: protocol.wl_keyboard.Event) OpenError!void {
@@ -1114,6 +1105,8 @@ const Buffer = struct {
     height: u32,
     /// The compositor reads it until it sends `release`.
     busy: bool = false,
+    /// The layout its margin was drawn for.
+    drawn: ?Layout = null,
 
     fn pixels(b: *const Buffer) []u32 {
         const p: [*]u32 = @ptrCast(b.memory.ptr);
@@ -1174,66 +1167,6 @@ fn makeBuffer(w: *Window, width: u32, height: u32) Platform.PresentError!Buffer 
     return .{ .id = buffer.id, .memory = memory, .width = width, .height = height };
 }
 
-/// Colours of our title bar: the theme's dark grey.
-const bar_colours = struct {
-    const background: u32 = 0xff2d2d2d;
-    const edge: u32 = 0xff1a1a1a;
-    const glyph_active: u32 = 0xffc8c8c8;
-    const glyph_inactive: u32 = 0xff7a7a7a;
-};
-
-/// The title bar, `width` × `height` physical pixels in rows of `stride`, at `scale`:
-/// minimise, maximise and close at the right, flat greys. The title's text waits for the font.
-fn drawTitleBar(px: []u32, stride: u32, width: u32, height: u32, scale: u32, active: bool) void {
-    for (0..height) |y| @memset(px[y * stride ..][0..width], if (y >= height - scale) bar_colours.edge else bar_colours.background);
-    const glyph = if (active) bar_colours.glyph_active else bar_colours.glyph_inactive;
-    const at: Plot = .{ .px = px, .stride = stride, .width = width, .height = height, .scale = scale, .colour = glyph };
-    const cy: i64 = height / 2;
-    var k: u32 = 0;
-    while (k < 3) : (k += 1) {
-        if (width < (k + 1) * height) break;
-        const cx: i64 = width - k * height - height / 2;
-        var i: i64 = -5;
-        while (i <= 5) : (i += 1) switch (k) {
-            0 => { // close
-                at.dot(cx, cy, i, i);
-                at.dot(cx, cy, i, -i);
-            },
-            1 => { // maximise
-                at.dot(cx, cy, i, -5);
-                at.dot(cx, cy, i, 5);
-                at.dot(cx, cy, -5, i);
-                at.dot(cx, cy, 5, i);
-            },
-            else => at.dot(cx, cy, i, 4), // minimise
-        };
-    }
-}
-
-const Plot = struct {
-    px: []u32,
-    stride: u32,
-    width: u32,
-    height: u32,
-    scale: u32,
-    colour: u32,
-
-    /// A logical pixel (`dx`, `dy`) from the centre (`cx`, `cy`): a square of `scale` sides.
-    fn dot(p: Plot, cx: i64, cy: i64, dx: i64, dy: i64) void {
-        const s: i64 = p.scale;
-        const x0 = cx + dx * s - @divFloor(s, 2);
-        const y0 = cy + dy * s - @divFloor(s, 2);
-        var y = y0;
-        while (y < y0 + s) : (y += 1) {
-            var x = x0;
-            while (x < x0 + s) : (x += 1) {
-                if (x < 0 or y < 0 or x >= p.width or y >= p.height) continue;
-                p.px[@as(usize, @intCast(y)) * p.stride + @as(usize, @intCast(x))] = p.colour;
-            }
-        }
-    }
-};
-
 /// Events waiting to be handed out, in order. Each message from the compositor makes one at
 /// most, and none is read while the queue is full, so none is lost.
 const Queue = struct {
@@ -1268,6 +1201,9 @@ const vtable: Platform.VTable = .{
     .setTitle = setTitle,
     .setClipboard = setClipboard,
     .readClipboard = readClipboard,
+    .setChrome = setChrome,
+    .windowAction = windowAction,
+    .windowState = windowStateOf,
 };
 
 fn cast(ptr: *anyopaque) *Window {
@@ -1327,16 +1263,15 @@ fn present(ptr: *anyopaque, frame: Platform.Frame) Platform.PresentError!void {
     const l = w.layout();
     const b = try w.takeBuffer(l.width, l.height);
     const px = b.pixels();
-    l.drawTop(px, l.width);
-    // Transparent around: the margin resizes, it is not seen.
-    const m = l.x;
-    for (0..frame.height) |y| {
-        const row = px[(l.y + y) * l.width ..][0..l.width];
-        @memset(row[0..m], 0);
-        @memcpy(row[m..][0..frame.width], frame.pixels[y * frame.stride ..][0..frame.width]);
-        @memset(row[m + frame.width ..], 0);
+    // The margin is never written by the content: drawn once per buffer and layout.
+    if (!std.meta.eql(b.drawn, l)) {
+        l.drawDecor(px, l.width);
+        b.drawn = l;
     }
-    @memset(px[(l.y + frame.height) * l.width ..], 0);
+    for (0..frame.height) |y| {
+        @memcpy(px[(l.y + y) * l.width + l.x ..][0..frame.width], frame.pixels[y * frame.stride ..][0..frame.width]);
+    }
+    l.roundCorners(px, l.width);
     w.show(b.id, l) catch |err| return switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         else => w.lose(err),
@@ -1371,36 +1306,112 @@ fn show(w: *Window, id: Id(protocol.wl_buffer), l: Layout) (connection.SendError
     w.awaiting_ready = true;
 }
 
-/// How a buffer of the whole surface is laid out now, in physical pixels: the transparent
-/// margin to resize from and our title bar around the content (none of either when the
-/// compositor decorates).
+/// How a buffer of the whole surface is laid out now, in physical pixels: the content, and
+/// around it the margin to resize from with the window's shadow (none when maximised, tiled,
+/// fullscreen or decorated by the compositor).
 pub const Layout = struct {
     /// The whole buffer.
     width: u32,
     height: u32,
-    /// Where the content, the UI's frame of the window's physical size, starts.
+    /// Where the content, the UI's frame of the window's physical size, starts: the margin.
     x: u32,
     y: u32,
-    /// Rows from the top the platform draws (`drawTop`); the margin's other pixels are 0.
-    top: u32,
-    /// What those rows show besides the size.
+    /// The content's corners' radius (0: square).
+    radius: u32,
+    /// The shadow is darker around the active window.
     active: bool,
     scale: u32,
 
-    /// The top `l.top` rows, in rows of `stride` pixels: the margin, transparent, then our
-    /// title bar.
-    pub fn drawTop(l: Layout, px: []u32, stride: u32) void {
-        for (0..l.top) |y| @memset(px[y * stride ..][0..l.width], 0);
-        if (l.top > l.x) drawTitleBar(px[l.x * stride + l.x ..], stride, l.width - 2 * l.x, l.top - l.x, l.scale, l.active);
+    pub fn contentWidth(l: Layout) u32 {
+        return l.width - 2 * l.x;
+    }
+
+    pub fn contentHeight(l: Layout) u32 {
+        return l.height - 2 * l.y;
+    }
+
+    /// The pixels outside the content and those of its corner squares, in rows of `stride`:
+    /// the shadow, premultiplied black. The content's other pixels are left as they are.
+    pub fn drawDecor(l: Layout, px: []u32, stride: u32) void {
+        if (l.x == 0) return;
+        const cw = l.contentWidth();
+        const ch = l.contentHeight();
+        const r = l.cornerRadius();
+        for (0..l.height) |yi| {
+            const y: u32 = @intCast(yi);
+            const row = px[yi * stride ..][0..l.width];
+            if (y < l.y or y >= l.y + ch) {
+                for (row, 0..) |*v, x| v.* = l.shadowAt(@intCast(x), y);
+                continue;
+            }
+            const in_corner = y < l.y + r or y >= l.y + ch - r;
+            const left = l.x + if (in_corner) r else 0;
+            const right = l.x + cw - if (in_corner) r else 0;
+            for (0..left) |x| row[x] = l.shadowAt(@intCast(x), y);
+            for (right..l.width) |x| row[x] = l.shadowAt(@intCast(x), y);
+        }
+    }
+
+    pub fn cornerRadius(l: Layout) u32 {
+        return corners.radiusFor(l.radius, l.contentWidth(), l.contentHeight());
+    }
+
+    /// What the corners need besides the layout: the content's place in a buffer of rows of
+    /// `stride` pixels (`bz_kernels.window`).
+    pub fn cornersPush(l: Layout, stride: u32) corners.Push {
+        return .{ .offset = l.y * stride + l.x, .stride = stride, .width = l.contentWidth(), .height = l.contentHeight(), .radius = l.radius };
+    }
+
+    /// The content's corners rounded over the shadow, in a buffer of rows of `stride` pixels
+    /// holding the content.
+    pub fn roundCorners(l: Layout, px: []u32, stride: u32) void {
+        const p = l.cornersPush(stride);
+        const r = l.cornerRadius();
+        if (r == 0) return;
+        for (0..corners.count(r)) |i| {
+            const at = corners.place(@intCast(i), p.width, p.height, r);
+            const idx = p.offset + at.y * stride + at.x;
+            px[idx] = corners.mix(px[idx], l.shadowAt(l.x + at.x, l.y + at.y), corners.coverage(at.cx, at.cy, r));
+        }
+    }
+
+    /// The shadow's pixel at (`x`, `y`) of the buffer: it fades over the margin from the
+    /// content's rounded edge.
+    pub fn shadowAt(l: Layout, x: u32, y: u32) u32 {
+        if (l.x == 0) return 0;
+        const r: f32 = @floatFromInt(l.cornerRadius());
+        const hw = @as(f32, @floatFromInt(l.contentWidth())) / 2;
+        const hh = @as(f32, @floatFromInt(l.contentHeight())) / 2;
+        const px = @as(f32, @floatFromInt(x)) + 0.5 - @as(f32, @floatFromInt(l.x)) - hw;
+        const py = @as(f32, @floatFromInt(y)) + 0.5 - @as(f32, @floatFromInt(l.y)) - hh;
+        const qx = @abs(px) - (hw - r);
+        const qy = @abs(py) - (hh - r);
+        const out = @sqrt(@max(qx, 0) * @max(qx, 0) + @max(qy, 0) * @max(qy, 0));
+        const d = out + @min(@max(qx, qy), 0) - r;
+        const strength: f32 = if (l.active) shadow_active else shadow_inactive;
+        const t = std.math.clamp(d / @as(f32, @floatFromInt(l.x)), 0, 1);
+        const a: u32 = @intFromFloat(@round(strength * (1 - t) * (1 - t) * 255));
+        return a << 24;
     }
 };
 
+/// The shadow's opacity at the content's edge.
+pub const shadow_active: f32 = 0.30;
+pub const shadow_inactive: f32 = 0.16;
+
 pub fn layout(w: *const Window) Layout {
     const s = w.scale;
-    const bar = w.barHeight() * s;
     const m = w.margin() * s;
     const p = w.geo.physical;
-    return .{ .width = p.w + 2 * m, .height = p.h + bar + 2 * m, .x = m, .y = m + bar, .top = m + bar, .active = w.state.activated, .scale = s };
+    return .{
+        .width = p.w + 2 * m,
+        .height = p.h + 2 * m,
+        .x = m,
+        .y = m,
+        .radius = if (m > 0) corner_radius * s else 0,
+        .active = w.state.activated,
+        .scale = s,
+    };
 }
 
 /// A buffer of another device's memory, shown as it is.
@@ -1515,8 +1526,9 @@ pub fn destroyDmabuf(w: *Window, b: Dmabuf) void {
     slot.* = null;
 }
 
-/// Shows `b`, which must have the size of `layout()` and the content at its place, the top
-/// rows drawn by `Layout.drawTop` and the rest of the margin 0. Same rules as `present`.
+/// Shows `b`, which must have the size of `layout()`, the content at its place with its
+/// corners rounded and the margin drawn (`Layout.drawDecor`, `Layout.roundCorners` or the
+/// same on the device). Same rules as `present`.
 pub fn presentDmabuf(w: *Window, b: Dmabuf) Platform.PresentError!void {
     if (w.conn.broken) return error.Disconnected;
     if (w.awaiting_ready) return error.FrameNotReady;
@@ -1569,4 +1581,24 @@ fn readClipboard(ptr: *anyopaque, gpa: Allocator) Platform.ClipboardError!?[]u8 
         error.OutOfMemory, error.TooLarge => |e| e,
         else => w.lose(err),
     };
+}
+
+fn setChrome(ptr: *anyopaque, chrome: *const Platform.Chrome) void {
+    const w = cast(ptr);
+    w.chrome = chrome.*;
+}
+
+fn windowAction(ptr: *anyopaque, action: Platform.Action) void {
+    const w = cast(ptr);
+    if (w.conn.broken) return;
+    // A lost connection is reported by the next `wait`.
+    switch (action) {
+        .minimize => w.conn.request(w.toplevel.?, .set_minimized, .{}) catch return,
+        .toggle_maximize => w.toggleMaximized() catch return,
+    }
+    w.conn.flush() catch {};
+}
+
+fn windowStateOf(ptr: *anyopaque) Platform.WindowState {
+    return cast(ptr).windowState();
 }

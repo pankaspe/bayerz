@@ -1,7 +1,7 @@
 //! Frames made on the GPU shown in a Wayland window, timed: the test pattern, moving, redrawn
 //! as fast as the compositor takes frames. Prints the path used (dma-buf or a copy through
 //! shared memory) and what a frame cost.
-//! `--mode auto|dmabuf|shm`, `--frames N` (default 600), `--size WxH`, `--own-decorations`.
+//! `--mode auto|dmabuf|shm`, `--frames N` (default 600), `--size WxH`, `--system-bar`; the top 32 pixels move the window.
 
 const std = @import("std");
 const platform = @import("bz_platform");
@@ -11,7 +11,7 @@ const present = @import("bz_present");
 const Window = platform.wayland.Window;
 const Presenter = present.Presenter;
 
-const usage = "usage: present-demo [--mode auto|dmabuf|shm] [--frames N] [--size WxH] [--own-decorations]";
+const usage = "usage: present-demo [--mode auto|dmabuf|shm] [--frames N] [--size WxH] [--system-bar]";
 
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.gpa;
@@ -22,8 +22,8 @@ pub fn main(init: std.process.Init) !u8 {
     var a: usize = 1;
     while (a < args.len) : (a += 1) {
         const arg = args[a];
-        if (std.mem.eql(u8, arg, "--own-decorations")) {
-            options.own_decorations = true;
+        if (std.mem.eql(u8, arg, "--system-bar")) {
+            options.system_bar = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--mode")) {
             a += 1;
             mode = if (std.mem.eql(u8, args[a], "dmabuf")) .dmabuf else if (std.mem.eql(u8, args[a], "shm")) .shm_copy else if (std.mem.eql(u8, args[a], "auto")) null else {
@@ -53,6 +53,8 @@ pub fn main(init: std.process.Init) !u8 {
     const w = try Window.open(gpa, env, options);
     defer w.deinit();
     const p = w.platform();
+    const bar: platform.Chrome = .{ .bar = .{ .w = 1 << 16, .h = 32 } };
+    p.setChrome(&bar);
     var kernel = try gpu.Kernel.init(&c, kernels.spirv.pattern, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.pattern.Push) });
     defer kernel.deinit(&c);
     var presenter = Presenter.init(&c, p, .{ .wayland = w }, .{ .mode = mode });

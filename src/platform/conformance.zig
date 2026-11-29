@@ -79,6 +79,13 @@ pub fn check(gpa: Allocator, p: Platform, report: *Report) Error!void {
 
     for (std.enums.values(Platform.Cursor)) |c| p.setCursor(c);
     p.setCursor(.default);
+
+    // The UI's bar is taken (actions are not tried: they would move the user's window).
+    var chrome: Platform.Chrome = .{ .bar = .{ .w = 200, .h = 36 }, .maximize = .{ .x = 120, .w = 40, .h = 36 } };
+    chrome.addHole(.{ .w = 60, .h = 36 });
+    p.setChrome(&chrome);
+    p.setChrome(&.{});
+    _ = p.windowState();
 }
 
 fn clipboardBack(gpa: Allocator, p: Platform, report: *Report, sample: []const u8) Error!void {

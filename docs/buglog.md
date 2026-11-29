@@ -24,6 +24,9 @@ what to do if it shows again.
 - **Suspect**: Wine's start-up or scheduling under the load of the other test binaries, not
   the tests (they finish in seconds).
 - **If it shows again**: note which binary and the load; run it alone with `time`.
+- **Seen again**: 2026-11-29, 0.9.4: one binary (the edit module's, 10 tests) stopped
+  answering for 60 s; 654/662 passed, 8 skipped. Alone under Wine it passes at once, and so
+  does the platform's (64 tests, the new window tests included). Same pattern: load, not tests.
 
 ### `zig build memcheck` failed once, then passed (seen 0.6.2)
 - **Seen**: 2026-11-27, the quick gates of 0.6.2: one memcheck step failed (56/58) while the
@@ -169,6 +172,12 @@ driver allows.
   log file in the cache because a build Run step fails on any stderr.
 
 ## Solved
+
+### Typed text could be read from a copy that was gone (found 0.9.4)
+- Found writing `peekText`: `textFor` took `&(ui.input.text orelse return null)`, the address
+  of a temporary copy of the optional's payload, and returned a slice into it. It read fine in
+  every test (the stack slot was not reused before the caller copied the bytes), but it was a
+  dangling slice. Now through a pointer to the field itself (`if (ui.input.text) |*t|`).
 
 ### An event to a compositor's object we destroyed ended the connection (found 0.8.4)
 - Found reading the code while adding the clipboard, never seen live: destroying an object the

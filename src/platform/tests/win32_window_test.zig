@@ -247,3 +247,76 @@ test "titles: a long one is cut on a character, an invalid one refused" {
     try p.setTitle(&long);
     try testing.expectError(error.InvalidText, p.setTitle("\xe2\x82"));
 }
+
+fn screenOf(w: *Window, x: i32, y: i32) isize {
+    var pt: api.POINT = .{ .x = x, .y = y };
+    _ = api.ClientToScreen(w.hwnd, &pt);
+    return lparamXY(@intCast(pt.x), @intCast(pt.y));
+}
+
+test "the client is the whole window; the UI's bar answers the hit test, its maximise button is the system's" {
+    const w = try openHidden();
+    defer w.deinit();
+    var client: api.RECT = undefined;
+    _ = api.GetClientRect(w.hwnd, &client);
+    const g = w.platform().windowGeometry();
+    try testing.expectEqual(@as(i32, @intCast(g.physical.w)), client.right);
+    const s = g.scale;
+    const px = struct {
+        fn f(sc: platform.Scale, v: u32) i32 {
+            return @intCast(sc.toPhysical(v));
+        }
+    }.f;
+    var chrome: platform.Chrome = .{ .bar = .{ .w = 400, .h = 36 }, .maximize = .{ .x = 300, .w = 46, .h = 36 } };
+    chrome.addHole(.{ .x = 40, .w = 100, .h = 36 });
+    w.platform().setChrome(&chrome);
+    const hit = struct {
+        fn f(win: *Window, lp: isize) isize {
+            return api.SendMessageW(win.hwnd, api.WM_NCHITTEST, 0, lp);
+        }
+    }.f;
+    try testing.expectEqual(api.HTCAPTION, hit(w, screenOf(w, px(s, 200), px(s, 20))));
+    try testing.expectEqual(api.HTCLIENT, hit(w, screenOf(w, px(s, 60), px(s, 20))));
+    try testing.expectEqual(api.HTMAXBUTTON, hit(w, screenOf(w, px(s, 320), px(s, 20))));
+    try testing.expectEqual(api.HTCLIENT, hit(w, screenOf(w, px(s, 200), px(s, 200))));
+    try testing.expectEqual(api.HTLEFT, hit(w, screenOf(w, 1, px(s, 150))));
+
+    // Over the maximise button the UI hears the pointer and the press, not Windows.
+    var got: std.ArrayList(Event) = .empty;
+    defer got.deinit(gpa);
+    try drain(w, &got);
+    const at = screenOf(w, px(s, 320), px(s, 20));
+    send(w, api.WM_NCMOUSEMOVE, api.HTMAXBUTTON, at);
+    send(w, api.WM_NCLBUTTONDOWN, api.HTMAXBUTTON, at);
+    send(w, api.WM_NCLBUTTONUP, api.HTMAXBUTTON, at);
+    send(w, api.WM_NCMOUSEMOVE, api.HTCAPTION, screenOf(w, px(s, 200), px(s, 20)));
+    try drain(w, &got);
+    try testing.expectEqual(4, got.items.len);
+    try testing.expectApproxEqAbs(@as(f32, 320), got.items[0].kind.pointer_enter.pos.x, 0.01);
+    try testing.expect(got.items[1].kind.pointer_button.pressed);
+    try testing.expect(!got.items[2].kind.pointer_button.pressed);
+    try testing.expectEqual(.pointer_leave, std.meta.activeTag(got.items[3].kind));
+}
+
+test "activation is the window's state, told when it changes" {
+    const w = try openHidden();
+    defer w.deinit();
+    var got: std.ArrayList(Event) = .empty;
+    defer got.deinit(gpa);
+    try drain(w, &got);
+    // Hidden windows stay hidden: maximising would show one, so only the state's path.
+    send(w, api.WM_ACTIVATE, 1, 0);
+    try drain(w, &got);
+    try testing.expect(w.platform().windowState().activated);
+    try testing.expect(!w.platform().windowState().maximized);
+    var told: u32 = 0;
+    for (got.items) |e| if (e.kind == .window_state) {
+        told += 1;
+    };
+    try testing.expect(told <= 1);
+    send(w, api.WM_ACTIVATE, api.WA_INACTIVE, 0);
+    try drain(w, &got);
+    try testing.expect(!w.platform().windowState().activated);
+    try testing.expectEqual(1, got.items.len);
+    try testing.expect(!got.items[0].kind.window_state.activated);
+}

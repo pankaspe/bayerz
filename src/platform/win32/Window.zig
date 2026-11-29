@@ -2,6 +2,9 @@
 //! frame's own pixels (a 32-bit top-down DIB has the frame's byte order), its input from the
 //! window procedure, the wait in `MsgWaitForMultipleObjectsEx` on the thread's queue and an
 //! event `wake` sets. Per-monitor DPI aware (v2): sizes are physical, the scale is DPI / 96.
+//! The client is the whole window: the UI draws its bar (`Platform.Chrome`), Windows moves,
+//! snaps and maximises from it through `WM_NCHITTEST`, and draws the shadow and the rounded
+//! corners itself (DWM).
 //!
 //! Not yet: live redraw while the user drags the border (Windows runs its own loop then, and
 //! `wait` returns after it), frames paced to the display (`frame_ready` follows the copy at
@@ -44,6 +47,13 @@ rescaling: bool = false,
 gone: bool = false,
 /// `GetLastError` of the call that failed in `open`.
 last_error: u32 = 0,
+/// The UI's bar.
+chrome: Platform.Chrome = .{},
+state: Platform.WindowState = .{},
+/// The pointer is over the maximise button, which Windows counts as outside the client.
+nc_inside: bool = false,
+/// The left button went down on the maximise button.
+nc_held: bool = false,
 
 const queue_len = 256;
 /// Room kept before a message is taken from the queue: the most events one message makes.
@@ -122,14 +132,21 @@ pub fn open(gpa: Allocator, options: Options) OpenError!*Window {
         w.gone = true;
         _ = api.DestroyWindow(hwnd);
     }
+    // The system's shadow stays only with some frame in the client; corners as the UI's.
+    const margins: api.MARGINS = .{ .left = 0, .right = 0, .top = 1, .bottom = 0 };
+    _ = api.DwmExtendFrameIntoClientArea(hwnd, &margins);
+    const corner: u32 = api.DWMWCP_ROUNDSMALL;
+    _ = api.DwmSetWindowAttribute(hwnd, api.DWMWA_WINDOW_CORNER_PREFERENCE, &corner, 4);
 
     // The content at the requested logical size, at the DPI of the screen it opened on.
     const scale = input.scaleFromDpi(api.GetDpiForWindow(hwnd));
     w.geo.scale = scale;
     const lw = @max(options.width, min_w);
     const lh = @max(options.height, min_h);
-    const outer = outerSize(scale, @intCast(@min(scale.toPhysical(lw), geometry.max_side)), @intCast(@min(scale.toPhysical(lh), geometry.max_side)));
-    _ = api.SetWindowPos(hwnd, null, 0, 0, outer.x, outer.y, api.SWP_NOMOVE | api.SWP_NOZORDER | api.SWP_NOACTIVATE);
+    const pw: i32 = @intCast(@min(scale.toPhysical(lw), geometry.max_side));
+    const ph: i32 = @intCast(@min(scale.toPhysical(lh), geometry.max_side));
+    // The frame changed (`WM_NCCALCSIZE` now makes the client the whole window).
+    _ = api.SetWindowPos(hwnd, null, 0, 0, pw, ph, api.SWP_NOMOVE | api.SWP_NOZORDER | api.SWP_NOACTIVATE | api.SWP_FRAMECHANGED);
     w.geo = clientGeometry(hwnd, scale) orelse {
         w.last_error = 0;
         return error.NoWindow;
@@ -164,7 +181,37 @@ const vtable: Platform.VTable = .{
     .setTitle = vSetTitle,
     .setClipboard = vSetClipboard,
     .readClipboard = vReadClipboard,
+    .setChrome = vSetChrome,
+    .windowAction = vWindowAction,
+    .windowState = vWindowState,
 };
+
+fn vSetChrome(ptr: *anyopaque, chrome: *const Platform.Chrome) void {
+    cast(ptr).chrome = chrome.*;
+}
+
+fn vWindowAction(ptr: *anyopaque, action: Platform.Action) void {
+    const w = cast(ptr);
+    if (w.gone) return;
+    _ = api.ShowWindow(w.hwnd, switch (action) {
+        .minimize => api.SW_MINIMIZE,
+        .toggle_maximize => if (api.IsZoomed(w.hwnd) != 0) api.SW_RESTORE else api.SW_MAXIMIZE,
+    });
+}
+
+fn vWindowState(ptr: *anyopaque) Platform.WindowState {
+    return cast(ptr).state;
+}
+
+/// Reads the state again and tells the UI when it changed.
+fn updateState(w: *Window, activated: ?bool) void {
+    var st = w.state;
+    st.maximized = api.IsZoomed(w.hwnd) != 0;
+    if (activated) |a| st.activated = a;
+    if (st == w.state) return;
+    w.state = st;
+    w.push(.{ .window_state = st });
+}
 
 fn cast(ptr: *anyopaque) *Window {
     return @ptrCast(@alignCast(ptr));
@@ -419,10 +466,67 @@ fn handle(w: *Window, msg: u32, wp: api.WPARAM, lp: api.LPARAM) ?api.LRESULT {
         },
         api.WM_SIZE => {
             if (wp == api.SIZE_MINIMIZED) return 0;
+            defer w.updateState(null);
             const g = geometry.Geometry.fromPhysical(loWord(bits(lp)), hiWord(bits(lp)), w.geo.scale) catch return 0;
             if (g.physical.w == w.geo.physical.w and g.physical.h == w.geo.physical.h) return 0;
             w.geo = g;
             if (!w.rescaling) w.push(.{ .resize = g });
+        },
+        api.WM_ACTIVATE => {
+            w.updateState(loWord(wp) != api.WA_INACTIVE);
+            return null;
+        },
+        api.WM_NCCALCSIZE => {
+            if (wp == 0) return null;
+            // The client is the whole window; maximised, Windows puts the frame past the
+            // screen's edges: it is taken back so nothing is cut.
+            if (api.IsZoomed(w.hwnd) != 0) {
+                const params: *api.NCCALCSIZE_PARAMS = @ptrFromInt(@as(usize, @bitCast(lp)));
+                const dpi = api.GetDpiForWindow(w.hwnd);
+                const pad = api.GetSystemMetricsForDpi(api.SM_CXPADDEDBORDER, dpi);
+                const fx = api.GetSystemMetricsForDpi(api.SM_CXFRAME, dpi) + pad;
+                const fy = api.GetSystemMetricsForDpi(api.SM_CYFRAME, dpi) + pad;
+                const r = &params.rgrc[0];
+                r.left += fx;
+                r.right -= fx;
+                r.top += fy;
+                r.bottom -= fy;
+            }
+        },
+        api.WM_NCHITTEST => {
+            const at = w.clientPoint(lp);
+            return @backingInt(input.hitTest(&w.chrome, at, w.geo.logical(), api.IsZoomed(w.hwnd) != 0));
+        },
+        api.WM_NCMOUSEMOVE => {
+            if (wp != api.HTMAXBUTTON) {
+                if (w.nc_inside) {
+                    w.nc_inside = false;
+                    w.push(.pointer_leave);
+                }
+                return null;
+            }
+            const p: event.Pointer = .{ .pos = w.clientPoint(lp), .mods = modifiers() };
+            if (!w.nc_inside) {
+                w.nc_inside = true;
+                var track: api.TRACKMOUSEEVENT = .{ .dwFlags = api.TME_LEAVE | api.TME_NONCLIENT, .hwndTrack = w.hwnd };
+                _ = api.TrackMouseEvent(&track);
+                w.push(.{ .pointer_enter = p });
+            } else w.push(.{ .pointer_motion = p });
+        },
+        api.WM_NCMOUSELEAVE => if (w.nc_inside) {
+            w.nc_inside = false;
+            w.push(.pointer_leave);
+        },
+        api.WM_NCLBUTTONDOWN, api.WM_NCLBUTTONDBLCLK => {
+            // The UI's button, not the system's (which would draw its own and loop).
+            if (wp != api.HTMAXBUTTON) return null;
+            w.nc_held = true;
+            w.push(.{ .pointer_button = .{ .pos = w.clientPoint(lp), .button = .left, .pressed = true, .mods = modifiers() } });
+        },
+        api.WM_NCLBUTTONUP => {
+            if (!w.nc_held) return null;
+            w.nc_held = false;
+            w.push(.{ .pointer_button = .{ .pos = w.clientPoint(lp), .button = .left, .pressed = false, .mods = modifiers() } });
         },
         api.WM_DPICHANGED => {
             const rect: *const api.RECT = @ptrFromInt(@as(usize, @bitCast(lp)));
@@ -436,7 +540,7 @@ fn handle(w: *Window, msg: u32, wp: api.WPARAM, lp: api.LPARAM) ?api.LRESULT {
         api.WM_GETMINMAXINFO => {
             const info: *api.MINMAXINFO = @ptrFromInt(@as(usize, @bitCast(lp)));
             const s = w.geo.scale;
-            info.ptMinTrackSize = outerSize(s, @intCast(s.toPhysical(min_w)), @intCast(s.toPhysical(min_h)));
+            info.ptMinTrackSize = .{ .x = @intCast(s.toPhysical(min_w)), .y = @intCast(s.toPhysical(min_h)) };
         },
         api.WM_PAINT => {
             var ps: api.PAINTSTRUCT = undefined;
@@ -484,9 +588,7 @@ fn handle(w: *Window, msg: u32, wp: api.WPARAM, lp: api.LPARAM) ?api.LRESULT {
         api.WM_CAPTURECHANGED => w.buttons_down = 0,
         api.WM_MOUSEWHEEL, api.WM_MOUSEHWHEEL => {
             // Wheel positions are on the screen.
-            var pt: api.POINT = .{ .x = @as(i16, @bitCast(loWord(bits(lp)))), .y = @as(i16, @bitCast(hiWord(bits(lp)))) };
-            _ = api.ScreenToClient(w.hwnd, &pt);
-            const pos = w.geo.scale.pointToLogical(.{ .x = @floatFromInt(pt.x), .y = @floatFromInt(pt.y) });
+            const pos = w.clientPoint(lp);
             const vertical = msg == api.WM_MOUSEWHEEL;
             const s = input.wheelSteps(@bitCast(hiWord(wp)), vertical);
             const steps: geometry.Point = if (vertical) .{ .x = 0, .y = s } else .{ .x = s, .y = 0 };
@@ -539,12 +641,11 @@ fn button(w: *Window, b: event.Button, pressed: bool, lp: api.LPARAM) void {
     w.push(.{ .pointer_button = .{ .pos = w.posOf(lp), .button = b, .pressed = pressed, .mods = modifiers() } });
 }
 
-/// The window's outer size for a client area of `cw`×`ch` physical pixels.
-fn outerSize(scale: geometry.Scale, cw: i32, ch: i32) api.POINT {
-    var r: api.RECT = .{ .left = 0, .top = 0, .right = cw, .bottom = ch };
-    const dpi: u32 = scale.per120 * 4 / 5;
-    _ = api.AdjustWindowRectExForDpi(&r, style, 0, 0, dpi);
-    return .{ .x = r.right - r.left, .y = r.bottom - r.top };
+/// A screen position in an lParam, as a logical point of the client.
+fn clientPoint(w: *const Window, lp: api.LPARAM) geometry.Point {
+    var pt: api.POINT = .{ .x = @as(i16, @bitCast(loWord(bits(lp)))), .y = @as(i16, @bitCast(hiWord(bits(lp)))) };
+    _ = api.ScreenToClient(w.hwnd, &pt);
+    return w.geo.scale.pointToLogical(.{ .x = @floatFromInt(pt.x), .y = @floatFromInt(pt.y) });
 }
 
 fn clientGeometry(hwnd: api.HWND, scale: geometry.Scale) ?geometry.Geometry {

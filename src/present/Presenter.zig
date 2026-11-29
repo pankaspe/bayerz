@@ -4,8 +4,9 @@
 //! - `shm_copy`: a buffer of the content's size in cached host memory, handed to
 //!   `Platform.present`, which copies it into the platform's buffer. Works everywhere.
 //! - `dmabuf` (Wayland): up to three buffers of the whole surface in device memory, lent to
-//!   the compositor. The platform's part (margin, our title bar) is drawn on the CPU and copied
-//!   in by the device when it changes; the content is written in place. A buffer is written
+//!   the compositor. The platform's part (the margin's shadow) is drawn on the CPU and copied
+//!   in by the device when it changes; the content is written in place and its corners are
+//!   rounded over the shadow by a kernel after the caller's (`bz_kernels.window`). A buffer is written
 //!   again only once the compositor released it and its reads have ended (the dma-buf's
 //!   fences). Any refusal from the compositor falls back to `shm_copy` for good (`why_not`).
 
@@ -13,6 +14,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const linux = std.os.linux;
 const gpu = @import("bz_gpu");
+const kernels = @import("bz_kernels");
 const platform_mod = @import("bz_platform");
 const Platform = platform_mod.Platform;
 
@@ -69,7 +71,7 @@ const Slot = struct {
     width: u32,
     height: u32,
     stride: u32,
-    /// The layout its top rows were drawn for.
+    /// The layout its margin was drawn for.
     drawn: ?Layout = null,
 };
 
@@ -82,9 +84,14 @@ why_not: ?anyerror = null,
 copy: ?gpu.Buffer = null,
 copy_size: [2]u32 = .{ 0, 0 },
 slots: [slot_count]?Slot = @splat(null),
-/// The top rows (margin and title bar) drawn on the CPU, for the device to copy.
+/// The margin drawn on the CPU over the whole surface, for the device to copy and the corners
+/// to be rounded over; its rows have the slots' stride.
 decor: ?gpu.Buffer = null,
 decor_drawn: ?Layout = null,
+/// Rounds the corners; set `i` is bound to slot `i` and `decor`.
+corners: ?gpu.Kernel = null,
+/// Slots whose set points at the current buffers.
+bound: [slot_count]bool = @splat(false),
 /// The slot `target` gave and `show` shows, and the one shown last.
 current: ?usize = null,
 shown: ?usize = null,
@@ -102,6 +109,7 @@ pub fn deinit(p: *Presenter) void {
     p.dropSlots();
     if (p.copy) |*b| b.deinit(p.context);
     if (p.decor) |*b| b.deinit(p.context);
+    if (p.corners) |*k| k.deinit(p.context);
     p.* = undefined;
 }
 
@@ -127,6 +135,7 @@ fn dropSlots(p: *Presenter) void {
         s.memory.deinit(p.context);
         slot.* = null;
     };
+    p.bound = @splat(false);
     p.current = null;
     p.shown = null;
 }
@@ -159,10 +168,11 @@ fn dmabufTarget(p: *Presenter) Error!?Target {
     const l = w.layout();
     // Buffers of another size go (the compositor may show the last one until the next frame:
     // its memory stays the compositor's as long as it needs it).
-    for (&p.slots) |*slot| if (slot.*) |*s| if (s.width != l.width or s.height != l.height) {
+    for (&p.slots, 0..) |*slot, i| if (slot.*) |*s| if (s.width != l.width or s.height != l.height) {
         w.destroyDmabuf(s.buffer);
         s.memory.deinit(p.context);
         slot.* = null;
+        p.bound[i] = false;
     };
     var pick: ?usize = null;
     for (p.slots, 0..) |slot, i| if (slot) |s| if (!w.dmabufBusy(s.buffer)) {
@@ -186,13 +196,22 @@ fn dmabufTarget(p: *Presenter) Error!?Target {
     const t0 = now();
     awaitReaders(s.memory.fd);
     p.timing.wait = now() - t0;
+    if (l.x > 0 and !std.meta.eql(s.drawn, l)) {
+        try p.drawDecor(l, s.stride);
+        // Before the content: the whole surface, the content's place too.
+        var r = try p.context.record();
+        errdefer r.deinit();
+        r.copy(p.decor.?, 0, s.memory.view(), 0, p.decor.?.size);
+        try r.submit();
+        s.drawn = l;
+    }
     p.current = pick;
     return .{
         .buffer = s.memory.view(),
         .offset = l.y * s.stride + l.x,
         .stride = s.stride,
-        .width = l.width - 2 * l.x,
-        .height = l.height - l.y - l.x,
+        .width = l.contentWidth(),
+        .height = l.contentHeight(),
     };
 }
 
@@ -200,7 +219,7 @@ fn makeSlot(p: *Presenter, l: Layout) (gpu.Context.Error || Window.ImportError |
     const stride = std.mem.alignForward(u32, l.width, stride_align);
     var memory = try gpu.DmaBuf.init(p.context, @as(u64, stride) * l.height * 4, .{ .storage_buffer = true });
     errdefer memory.deinit(p.context);
-    // The margin stays transparent: the content's writes never reach it.
+    // Transparent until the margin is drawn (none when maximised).
     var r = try p.context.record();
     errdefer r.deinit();
     r.fill(memory.view(), 0, memory.size, 0);
@@ -231,20 +250,16 @@ fn showDmabuf(p: *Presenter, r: *gpu.Recording) Error!void {
     const s = &p.slots[p.current.?].?;
     const l = w.layout();
     if (l.width != s.width or l.height != s.height) return error.FrameSize;
-    if (l.top > 0 and !std.meta.eql(s.drawn, l)) {
-        const bytes = @as(u64, l.top) * s.stride * 4;
-        if (p.decor == null or p.decor.?.size != bytes) {
-            if (p.decor) |*b| b.deinit(p.context);
-            p.decor = null;
-            p.decor = try gpu.Buffer.init(p.context, bytes, .{ .transfer_src = true }, .host);
-            p.decor_drawn = null;
+    const radius = l.cornerRadius();
+    if (radius > 0) {
+        const k = try p.cornersKernel();
+        const i = p.current.?;
+        if (!p.bound[i]) {
+            try k.bind(p.context, @intCast(i), &.{ s.memory.view(), p.decor.? });
+            p.bound[i] = true;
         }
-        if (!std.meta.eql(p.decor_drawn, l)) {
-            l.drawTop(p.decor.?.items(u32), s.stride);
-            p.decor_drawn = l;
-        }
-        r.copy(p.decor.?, 0, s.memory.view(), 0, bytes);
-        s.drawn = l;
+        const push = l.cornersPush(s.stride);
+        try r.dispatch(k, @intCast(i), std.mem.asBytes(&push), .{ kernels.groupsFor(kernels.window.count(radius)), 1, 1 });
     }
     const t0 = now();
     try r.submit();
@@ -254,6 +269,33 @@ fn showDmabuf(p: *Presenter, r: *gpu.Recording) Error!void {
     p.current = null;
     p.timing.gpu = t1 - t0;
     p.timing.present = now() - t1;
+}
+
+/// The margin of `l` over the whole surface in `decor`, rows of `stride`, unless it is
+/// already.
+fn drawDecor(p: *Presenter, l: Layout, stride: u32) gpu.Context.Error!void {
+    const bytes = @as(u64, l.height) * stride * 4;
+    if (p.decor == null or p.decor.?.size != bytes) {
+        if (p.decor) |*b| b.deinit(p.context);
+        p.decor = null;
+        p.decor_drawn = null;
+        p.bound = @splat(false);
+        p.decor = try gpu.Buffer.init(p.context, bytes, .{ .storage_buffer = true, .transfer_src = true }, .host);
+    }
+    if (std.meta.eql(p.decor_drawn, l)) return;
+    const px = p.decor.?.items(u32);
+    @memset(px, 0);
+    l.drawDecor(px, stride);
+    p.decor_drawn = l;
+}
+
+fn cornersKernel(p: *Presenter) gpu.Context.Error!*gpu.Kernel {
+    if (p.corners == null) p.corners = try gpu.Kernel.init(p.context, kernels.spirv.window, .{
+        .buffers = 2,
+        .push_bytes = @sizeOf(kernels.window.Push),
+        .sets = slot_count,
+    });
+    return &p.corners.?;
 }
 
 /// Waits until whatever reads `fd` (the compositor's GPU) has ended, through the dma-buf's

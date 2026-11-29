@@ -6,6 +6,43 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-11-29
+
+The window's shell: one bar at the top, drawn by Bayerz itself instead of the system's title
+bar. On it the logo (a click shows About), the Library and Darkroom tabs, the folder or the
+photo's name in the middle, a gear with the program's menu (settings, keyboard shortcuts,
+documentation, updates, About, quit) and the window's buttons. Drag the empty bar to move the
+window, double click it to maximise, right click for the system's window menu; on Windows 11
+the maximise button shows the snap layouts. Around the window a soft shadow and rounded
+corners. Settings, shortcuts and About open as sheets over the workspace. Nothing is shown in
+the program yet, and nothing changes for the command line.
+
+### Added
+- `Platform.Chrome`, `setChrome`, `windowAction` (minimise, maximise/restore), `windowState`
+  and the `window_state` event: the UI says where its bar is, the platform moves, maximises
+  and opens the window menu from it the system's way.
+- Wayland: a soft shadow in the resize margin and the content's corners rounded (4 px) over
+  it, on the CPU and, for frames lent as dma-buf, on the GPU (`bz_kernels.window`, the same
+  bits on both); none when maximised, tiled or fullscreen.
+- Win32: the client is the whole window; `WM_NCHITTEST` from the UI's bar (`HTCAPTION`,
+  `HTMAXBUTTON` for the snap layouts, the edges to resize); DWM's shadow and small rounded
+  corners; the maximise button's pointer events handed to the UI.
+- `bz_ui.shell`: the bar, the gear's menu, the window buttons (close turns red under the
+  pointer), Ctrl+Q, Ctrl+, and `?`; `widgets.sheet` (Escape, × or a press outside close it);
+  tabs can be dimmed (the Darkroom without a photo).
+- `bz_ui.logo`: the Bayerz mark as an outline drawn by the font rasterizer, sharp at every
+  size (`Font.Shape`, `Cache.getShape`, `Renderer.shape`, `Painter.shape`).
+- `ui-demo`: the shell, an empty Darkroom until the sample photo is opened from the Library,
+  `--png-library` and `--png-about`. `window-demo` and `present-demo`: the top 32 pixels move
+  the window, `--system-bar`.
+- Bench case `ui.frame_shell`; the shell in the widgets' fuzz target.
+
+### Changed
+- The platform no longer draws a title bar of its own (`own_decorations` is gone).
+
+### Fixed
+- Typed text handed to a focused widget was read through a copy that no longer existed.
+
 ## [0.9.3] - 2026-11-29
 
 The interface's controls: buttons, switches, sliders, dropdowns, tabs, sections that open and

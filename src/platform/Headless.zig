@@ -26,6 +26,13 @@ ready_pending: bool = false,
 cursor: Platform.Cursor = .default,
 title: std.ArrayList(u8) = .empty,
 clipboard: ?[]u8 = null,
+/// The UI's bar, as last told.
+chrome: Platform.Chrome = .{},
+state: Platform.WindowState = .{ .activated = true },
+/// Actions asked for, by kind.
+minimized: u32 = 0,
+/// A maximise or restore asked for: its `window_state` is the next event out.
+state_pending: bool = false,
 
 pub const Captured = struct {
     width: u32,
@@ -100,6 +107,9 @@ const vtable: Platform.VTable = .{
     .setTitle = setTitle,
     .setClipboard = setClipboard,
     .readClipboard = readClipboard,
+    .setChrome = setChrome,
+    .windowAction = windowAction,
+    .windowState = windowStateOf,
 };
 
 fn cast(ptr: *anyopaque) *Headless {
@@ -142,11 +152,17 @@ fn drain(h: *Headless, out: []Event) usize {
         h.ready_pending = false;
         h.awaiting_ready = false;
     }
+    if (h.state_pending and n < out.len) {
+        out[n] = .{ .time = h.clock, .kind = .{ .window_state = h.state } };
+        n += 1;
+        h.state_pending = false;
+    }
     while (n < out.len and h.next < h.script.items.len and h.script.items[h.next].time <= h.clock) {
         const e = h.script.items[h.next];
         h.next += 1;
         switch (e.kind) {
             .resize, .scale => |g| h.geo = g,
+            .window_state => |st| h.state = st,
             else => {},
         }
         out[n] = e;
@@ -199,4 +215,24 @@ fn readClipboard(ptr: *anyopaque, gpa: Allocator) Platform.ClipboardError!?[]u8 
     const h = cast(ptr);
     const c = h.clipboard orelse return null;
     return try text.sanitizeAlloc(gpa, c);
+}
+
+fn setChrome(ptr: *anyopaque, chrome: *const Platform.Chrome) void {
+    cast(ptr).chrome = chrome.*;
+}
+
+/// Minimising is counted; maximising and restoring toggle the state, told by the next event.
+fn windowAction(ptr: *anyopaque, action: Platform.Action) void {
+    const h = cast(ptr);
+    switch (action) {
+        .minimize => h.minimized += 1,
+        .toggle_maximize => {
+            h.state.maximized = !h.state.maximized;
+            h.state_pending = true;
+        },
+    }
+}
+
+fn windowStateOf(ptr: *anyopaque) Platform.WindowState {
+    return cast(ptr).state;
 }

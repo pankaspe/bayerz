@@ -211,3 +211,52 @@ pub fn cursorId(c: Platform.Cursor) ?u16 {
         .hidden => null,
     };
 }
+
+/// What a point of the window is to Windows (`WM_NCHITTEST`): the edges resize (not when
+/// maximised), the UI's bar moves the window where it holds nothing, its maximise button is
+/// the system's (Windows 11 shows its snap layouts there), the rest is the UI's.
+pub const Hit = enum(u8) {
+    client = 1,
+    caption = 2,
+    maximize = 9,
+    left = 10,
+    right = 11,
+    top = 12,
+    top_left = 13,
+    top_right = 14,
+    bottom = 15,
+    bottom_left = 16,
+    bottom_right = 17,
+};
+
+/// The edge band inside the window that resizes it, in logical pixels.
+pub const resize_border = 6;
+
+/// `p` and `size` in logical pixels of the client, which is the whole window.
+pub fn hitTest(chrome: *const Platform.Chrome, p: geometry.Point, size: geometry.Size, maximized: bool) Hit {
+    if (!maximized) {
+        const b: f32 = resize_border;
+        // Corners reach further along the sides, as the system's do.
+        const c: f32 = 2 * b;
+        const left = p.x < b;
+        const right = p.x >= size.w - b;
+        const top = p.y < b;
+        const bottom = p.y >= size.h - b;
+        if (left or right or top or bottom) {
+            const near_left = p.x < c;
+            const near_right = p.x >= size.w - c;
+            const near_top = p.y < c;
+            const near_bottom = p.y >= size.h - c;
+            if ((top and near_left) or (left and near_top)) return .top_left;
+            if ((top and near_right) or (right and near_top)) return .top_right;
+            if ((bottom and near_left) or (left and near_bottom)) return .bottom_left;
+            if ((bottom and near_right) or (right and near_bottom)) return .bottom_right;
+            if (top) return .top;
+            if (bottom) return .bottom;
+            return if (left) .left else .right;
+        }
+    }
+    if (chrome.maximize) |m| if (m.contains(p)) return .maximize;
+    if (chrome.isCaption(p)) return .caption;
+    return .client;
+}

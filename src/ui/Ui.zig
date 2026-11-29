@@ -234,6 +234,10 @@ focus: Id = .none,
 focus_visible: bool = false,
 last_click: ?Click = null,
 close_requested: bool = false,
+/// Popups and sheets written in this frame (they cover the window: its bar is theirs).
+popups: u32 = 0,
+/// The window's state, as the platform last told (`window_state` events).
+window_state: platform.WindowState = .{ .activated = true },
 /// This frame's input.
 input: FrameInput = .{},
 
@@ -348,6 +352,7 @@ pub fn begin(ui: *Ui, now: u64) Allocator.Error!void {
     };
     ui.stats = .{};
     ui.input = .{};
+    ui.popups = 0;
     ui.nodes.clearRetainingCapacity();
     ui.elems.clearRetainingCapacity();
     ui.stack.clearRetainingCapacity();
@@ -417,6 +422,7 @@ fn takeEvents(ui: *Ui) void {
                 break;
             },
             .resize, .scale => |g| ui.geometry = g,
+            .window_state => |st| ui.window_state = st,
             .close => {
                 ui.close_requested = true;
                 ui.head += 1;
@@ -754,9 +760,22 @@ pub fn takeKey(ui: *Ui) ?platform.event.KeyEvent {
 /// This frame's typed text, if `element_id` has the focus and no one took it yet.
 pub fn textFor(ui: *Ui, element_id: Id) ?[]const u8 {
     if (element_id == .none or ui.focus != element_id or ui.input.text_used) return null;
-    const t = &(ui.input.text orelse return null);
+    // Through a pointer to the field: a copy's bytes would be gone on return.
+    const t = if (ui.input.text) |*t| t else return null;
     ui.input.text_used = true;
     return t.slice();
+}
+
+/// This frame's typed text if no one took it yet, left there (shortcuts typed as a
+/// character: `?`); `consumeText` uses it.
+pub fn peekText(ui: *const Ui) ?[]const u8 {
+    if (ui.input.text_used) return null;
+    const t = if (ui.input.text) |*t| t else return null;
+    return t.slice();
+}
+
+pub fn consumeText(ui: *Ui) void {
+    ui.input.text_used = true;
 }
 
 /// A pinch in this frame (the canvas's business).
@@ -828,6 +847,14 @@ pub const Painter = struct {
     pub fn text(p: *Painter, x: f32, y: f32, s: []const u8, style: TextStyle) Allocator.Error!void {
         const f = p.ui.geometry.scale.factor();
         try p.ui.draws.append(p.ui.gpa, .{ .text = .{ .weight = style.weight, .px = layout.clean(style.size) * f, .x = x * f, .y = y * f, .s = s, .color = style.color } });
+    }
+
+    /// `shape` (`units` units a side, as the logo) filling the square of side `side` whose
+    /// top-left corner is (`x`, `y`).
+    pub fn shape(p: *Painter, sh: *const font.Font.Shape, x: f32, y: f32, side: f32, color: u32) Allocator.Error!void {
+        const f = p.ui.geometry.scale.factor();
+        const px = @round(layout.clean(side) * f);
+        try p.ui.draws.append(p.ui.gpa, .{ .shape = .{ .shape = sh, .px = px, .x = @round(x * f), .y = @round(y * f) + px, .color = color } });
     }
 
     /// Cuts what is drawn until `popClip` to `r` (within the clips around it).

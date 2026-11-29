@@ -9,6 +9,8 @@
 //!   for a `frame_ready` event (the first frame does not).
 //! - `wake` may be called from any thread; everything else from the UI's thread only.
 //! - Text in or out is UTF-8: what comes in is sanitised, what goes out must be valid.
+//! - The UI draws the window's bar itself (`Chrome`): the platform moves, maximises and
+//!   shows the window menu from it, the system's way, and keeps the edges to resize from.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -30,6 +32,9 @@ pub const VTable = struct {
     setTitle: *const fn (ptr: *anyopaque, title: []const u8) error{InvalidText}!void,
     setClipboard: *const fn (ptr: *anyopaque, text: []const u8) ClipboardError!void,
     readClipboard: *const fn (ptr: *anyopaque, gpa: Allocator) ClipboardError!?[]u8,
+    setChrome: *const fn (ptr: *anyopaque, chrome: *const Chrome) void,
+    windowAction: *const fn (ptr: *anyopaque, action: Action) void,
+    windowState: *const fn (ptr: *anyopaque) WindowState,
 };
 
 pub const WaitError = error{
@@ -99,6 +104,64 @@ pub const Cursor = enum(u8) {
     hidden,
 };
 
+/// A rectangle of the content, in logical pixels.
+pub const Rect = struct {
+    x: f32 = 0,
+    y: f32 = 0,
+    w: f32 = 0,
+    h: f32 = 0,
+
+    pub fn contains(r: Rect, p: geometry.Point) bool {
+        return p.x >= r.x and p.y >= r.y and p.x < r.x + r.w and p.y < r.y + r.h;
+    }
+
+    pub fn valid(r: Rect) bool {
+        return std.math.isFinite(r.x) and std.math.isFinite(r.y) and std.math.isFinite(r.w) and
+            std.math.isFinite(r.h) and r.w >= 0 and r.h >= 0;
+    }
+};
+
+/// The window's bar as the UI drew it. On the `bar`, outside every hole, a press moves the
+/// window, two maximise or restore it and a right press opens the system's window menu; the
+/// holes (tabs, menus, the window buttons) are the UI's like the rest of the content.
+pub const Chrome = struct {
+    pub const max_holes = 24;
+
+    bar: ?Rect = null,
+    holes: [max_holes]Rect = @splat(.{}),
+    hole_count: u8 = 0,
+    /// Where the UI draws its maximise button: Windows shows its snap layouts over it.
+    maximize: ?Rect = null,
+
+    pub fn addHole(c: *Chrome, r: Rect) void {
+        if (c.hole_count == max_holes) return;
+        c.holes[c.hole_count] = r;
+        c.hole_count += 1;
+    }
+
+    pub fn valid(c: *const Chrome) bool {
+        if (c.hole_count > max_holes) return false;
+        if (c.bar) |b| if (!b.valid()) return false;
+        if (c.maximize) |m| if (!m.valid()) return false;
+        for (c.holes[0..c.hole_count]) |h| if (!h.valid()) return false;
+        return true;
+    }
+
+    /// Whether `p` is on the bar and in none of its holes (nor the maximise button).
+    pub fn isCaption(c: *const Chrome, p: geometry.Point) bool {
+        const bar = c.bar orelse return false;
+        if (!bar.contains(p)) return false;
+        if (c.maximize) |m| if (m.contains(p)) return false;
+        for (c.holes[0..c.hole_count]) |h| if (h.contains(p)) return false;
+        return true;
+    }
+};
+
+/// What the UI's window buttons ask of the window.
+pub const Action = enum(u8) { minimize, toggle_maximize };
+
+pub const WindowState = event.WindowState;
+
 pub fn windowGeometry(p: Platform) geometry.Geometry {
     return p.vtable.geometry(p.ptr);
 }
@@ -143,4 +206,20 @@ pub fn setClipboard(p: Platform, text: []const u8) ClipboardError!void {
 /// Caller owns it.
 pub fn readClipboard(p: Platform, gpa: Allocator) ClipboardError!?[]u8 {
     return p.vtable.readClipboard(p.ptr, gpa);
+}
+
+/// Tells the platform where the UI's bar is (each frame that moved it, or every frame).
+pub fn setChrome(p: Platform, chrome: *const Chrome) void {
+    std.debug.assert(chrome.valid());
+    p.vtable.setChrome(p.ptr, chrome);
+}
+
+/// Minimises the window, or maximises and restores it. The window system may refuse.
+pub fn windowAction(p: Platform, action: Action) void {
+    p.vtable.windowAction(p.ptr, action);
+}
+
+/// The state now; a `window_state` event says when it changed.
+pub fn windowState(p: Platform) WindowState {
+    return p.vtable.windowState(p.ptr);
 }

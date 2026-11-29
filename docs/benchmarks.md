@@ -317,6 +317,14 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### Window shell (0.9.4, 2026-11-29; the machine in use)
+
+`zig build bench -- --only ui.` (optimised build), median: `ui.frame_shell` (the bar with the
+logo, tabs, context, gear and window buttons over an empty workspace at 1280×800; laid out,
+painted, hashed, its regions for the platform) **0.009 ms**; `ui.frame_widgets` 0.36 ms and
+`ui.frame_600_elements` 0.28 ms, as in 0.9.3. The rounded corners on the GPU are one dispatch
+of 4 r² invocations (64 at scale 1); not timed live on the compositor this time.
+
 #### Widgets (0.9.3, 2026-11-29; the machine in use)
 
 `zig build bench -- --only ui.` (optimised build), median: `ui.frame_widgets` (a 320 px

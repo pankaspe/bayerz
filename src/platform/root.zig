@@ -24,6 +24,8 @@ pub const text = @import("text.zig");
 pub const Platform = @import("Platform.zig");
 pub const Frame = Platform.Frame;
 pub const Cursor = Platform.Cursor;
+pub const Chrome = Platform.Chrome;
+pub const WindowState = Platform.WindowState;
 
 /// XKB keymaps and keysyms: what keys type on Linux.
 pub const xkb = @import("xkb.zig");

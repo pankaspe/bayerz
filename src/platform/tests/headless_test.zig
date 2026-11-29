@@ -247,3 +247,28 @@ fn session(a: Allocator) !void {
 test "the headless platform frees everything when allocations fail" {
     try testing.checkAllAllocationFailures(gpa, session, .{});
 }
+
+test "headless keeps the UI's bar, counts a minimise, toggles maximised and says so next" {
+    var h = try Headless.init(gpa, try platform.Geometry.fromLogical(800, 600, .one));
+    defer h.deinit();
+    const p = h.platform();
+    var chrome: platform.Chrome = .{ .bar = .{ .w = 800, .h = 36 } };
+    chrome.addHole(.{ .w = 40, .h = 36 });
+    p.setChrome(&chrome);
+    try testing.expectEqual(1, h.chrome.hole_count);
+    try testing.expect(h.chrome.isCaption(.{ .x = 100, .y = 10 }));
+    p.windowAction(.minimize);
+    try testing.expectEqual(1, h.minimized);
+    try testing.expect(!p.windowState().maximized);
+    p.windowAction(.toggle_maximize);
+    try testing.expect(p.windowState().maximized);
+    var buf: [4]platform.Event = undefined;
+    const got = try p.wait(&buf, 0);
+    try testing.expectEqual(1, got.events.len);
+    try testing.expect(got.events[0].kind.window_state.maximized);
+    // A scripted state is the state once handed out.
+    try h.push(5, .{ .window_state = .{ .tiled = true } });
+    _ = try p.wait(&buf, null);
+    try testing.expect(p.windowState().tiled);
+    try testing.expect(!p.windowState().maximized);
+}

@@ -17,6 +17,10 @@ pub const strings = @import("strings.zig");
 pub const Str = strings.Str;
 pub const Theme = @import("theme.zig").Theme;
 pub const widgets = @import("widgets.zig");
+/// The window's bar, its menu and sheets.
+pub const shell = @import("shell.zig");
+/// The Bayerz mark as an outline.
+pub const logo = @import("logo.zig");
 
 test {
     std.testing.refAllDecls(@This());
@@ -24,4 +28,5 @@ test {
     _ = @import("tests/strings_test.zig");
     _ = @import("tests/ui_test.zig");
     _ = @import("tests/widgets_test.zig");
+    _ = @import("tests/shell_test.zig");
 }

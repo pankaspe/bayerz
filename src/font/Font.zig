@@ -75,6 +75,25 @@ pub const Outline = struct {
         o.points.clearRetainingCapacity();
         o.ends.clearRetainingCapacity();
     }
+
+    pub fn contours(o: *const Outline) Contours {
+        return .{ .points = o.points.items, .ends = o.ends.items };
+    }
+};
+
+/// Contours to draw: points as in a glyph (font units, y up), one past each contour's last.
+pub const Contours = struct {
+    points: []const Point,
+    ends: []const u32,
+};
+
+/// A drawing that is not a font's glyph (the logo), drawn like one: `units_per_em` units make
+/// the size asked for, the origin is its baseline's left end.
+pub const Shape = struct {
+    /// Tells it from other shapes in a cache.
+    id: u16,
+    units_per_em: f32,
+    contours: Contours,
 };
 
 /// Line spacing, in font units: ascent above the baseline and descent below it, both positive.

@@ -50,9 +50,9 @@ pub const Box = struct {
 };
 
 /// The bitmap `render` would make, without making it.
-pub fn measure(o: *const Font.Outline, scale: f32, dx: f32) Error!Box {
+pub fn measure(o: Font.Contours, scale: f32, dx: f32) Error!Box {
     if (!(scale > 0 and scale <= max_scale) or !(dx >= 0 and dx < 1)) return error.TooLarge;
-    const points = o.points.items;
+    const points = o.points;
     if (points.len == 0) return .{ .left = 0, .top = 0, .width = 0, .height = 0 };
     // The control points bound the curves.
     var min: Vec = .{ .x = std.math.inf(f32), .y = std.math.inf(f32) };
@@ -91,9 +91,9 @@ pub const Rasterizer = struct {
 
     /// `o` (font units, y up) at `scale` pixels per unit, with the pen `dx` pixels to the
     /// right of a pixel's left edge (0 ≤ dx < 1: subpixel placement).
-    pub fn render(r: *Rasterizer, gpa: Allocator, o: *const Font.Outline, scale: f32, dx: f32) Error!Bitmap {
+    pub fn render(r: *Rasterizer, gpa: Allocator, o: Font.Contours, scale: f32, dx: f32) Error!Bitmap {
         const box = try measure(o, scale, dx);
-        const points = o.points.items;
+        const points = o.points;
         if (points.len == 0) return .{ .width = 0, .height = 0, .left = 0, .top = 0, .pixels = &.{} };
         const left = box.left;
         const top = box.top;
@@ -110,7 +110,7 @@ pub const Rasterizer = struct {
 
         const shift: Vec = .{ .x = dx - @as(f32, @floatFromInt(left)), .y = -@as(f32, @floatFromInt(top)) };
         var start: usize = 0;
-        for (o.ends.items) |end| {
+        for (o.ends) |end| {
             if (end > points.len or end < start) break;
             r.contour(points[start..end], scale, shift);
             start = end;

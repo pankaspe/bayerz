@@ -105,7 +105,15 @@ pub const WM_CLOSE = 0x0010;
 pub const WM_ERASEBKGND = 0x0014;
 pub const WM_SETCURSOR = 0x0020;
 pub const WM_GETMINMAXINFO = 0x0024;
+pub const WM_ACTIVATE = 0x0006;
 pub const WM_NCCREATE = 0x0081;
+pub const WM_NCCALCSIZE = 0x0083;
+pub const WM_NCHITTEST = 0x0084;
+pub const WM_NCMOUSEMOVE = 0x00a0;
+pub const WM_NCLBUTTONDOWN = 0x00a1;
+pub const WM_NCLBUTTONUP = 0x00a2;
+pub const WM_NCLBUTTONDBLCLK = 0x00a3;
+pub const WM_NCMOUSELEAVE = 0x02a2;
 pub const WM_NCDESTROY = 0x0082;
 pub const WM_KEYDOWN = 0x0100;
 pub const WM_KEYUP = 0x0101;
@@ -140,7 +148,29 @@ pub const MWMO_INPUTAVAILABLE = 0x0004;
 pub const WAIT_FAILED: u32 = 0xffff_ffff;
 pub const SIZE_MINIMIZED = 1;
 pub const HTCLIENT = 1;
+pub const HTCAPTION = 2;
+pub const HTMAXBUTTON = 9;
+pub const HTLEFT = 10;
+pub const HTRIGHT = 11;
+pub const HTTOP = 12;
+pub const HTTOPLEFT = 13;
+pub const HTTOPRIGHT = 14;
+pub const HTBOTTOM = 15;
+pub const HTBOTTOMLEFT = 16;
+pub const HTBOTTOMRIGHT = 17;
 pub const TME_LEAVE = 0x0002;
+pub const TME_NONCLIENT = 0x0010;
+pub const SW_MAXIMIZE = 3;
+pub const SW_MINIMIZE = 6;
+pub const SW_RESTORE = 9;
+pub const SWP_FRAMECHANGED = 0x0020;
+pub const WA_INACTIVE = 0;
+pub const SM_CXFRAME = 32;
+pub const SM_CYFRAME = 33;
+pub const SM_CXPADDEDBORDER = 92;
+pub const DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+/// Windows 11's small rounded corners: 4 pixels, as the UI's own.
+pub const DWMWCP_ROUNDSMALL = 3;
 pub const SWP_NOZORDER = 0x0004;
 pub const SWP_NOMOVE = 0x0002;
 pub const SWP_NOACTIVATE = 0x0010;
@@ -200,6 +230,19 @@ pub extern "user32" fn CloseClipboard() callconv(.winapi) BOOL;
 pub extern "user32" fn EmptyClipboard() callconv(.winapi) BOOL;
 pub extern "user32" fn SetClipboardData(u32, HANDLE) callconv(.winapi) ?HANDLE;
 pub extern "user32" fn GetClipboardData(u32) callconv(.winapi) ?HANDLE;
+
+pub extern "user32" fn IsZoomed(HWND) callconv(.winapi) BOOL;
+pub extern "user32" fn GetSystemMetricsForDpi(index: c_int, dpi: u32) callconv(.winapi) c_int;
+
+pub const NCCALCSIZE_PARAMS = extern struct {
+    rgrc: [3]RECT,
+    lppos: ?*anyopaque,
+};
+
+pub const MARGINS = extern struct { left: i32, right: i32, top: i32, bottom: i32 };
+
+pub extern "dwmapi" fn DwmExtendFrameIntoClientArea(HWND, *const MARGINS) callconv(.winapi) i32;
+pub extern "dwmapi" fn DwmSetWindowAttribute(HWND, attribute: u32, value: *const anyopaque, size: u32) callconv(.winapi) i32;
 
 pub extern "gdi32" fn StretchDIBits(HDC, x: c_int, y: c_int, w: c_int, h: c_int, sx: c_int, sy: c_int, sw: c_int, sh: c_int, bits: *const anyopaque, info: *const BITMAPINFOHEADER, usage: u32, rop: u32) callconv(.winapi) c_int;
 

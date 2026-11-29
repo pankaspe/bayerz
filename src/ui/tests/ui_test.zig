@@ -413,7 +413,7 @@ const FakeRenderer = struct {
     pub const Rect = struct { x0: f32, y0: f32, x1: f32, y1: f32 };
     pub const Style = struct { color: u32, radius: f32 = 0, border: f32 = 0 };
     pub const Box = struct { x0: i32, y0: i32, x1: i32, y1: i32 };
-    calls: [5]u32 = @splat(0),
+    calls: [6]u32 = @splat(0),
     depth: i32 = 0,
     faces: [2]u8 = .{ 0, 0 },
 
@@ -436,6 +436,9 @@ const FakeRenderer = struct {
         r.calls[4] += 1;
         r.depth -= 1;
     }
+    pub fn shape(r: *FakeRenderer, _: *const font.Font.Shape, _: f32, _: f32, _: f32, _: u32) !void {
+        r.calls[5] += 1;
+    }
 };
 
 test "an element's own drawing gets its box; the packet replays into a renderer" {
@@ -451,7 +454,7 @@ test "an element's own drawing gets its box; the packet replays into a renderer"
     try std.testing.expectEqual(Ui.Rect{ .x = 10, .y = 10, .w = 40, .h = 20 }, painted);
     var r: FakeRenderer = .{};
     try draw.replay(ui.packet(), &r, [2]u8{ 0, 1 });
-    try std.testing.expectEqual([5]u32{ 2, 1, 1, 1, 1 }, r.calls);
+    try std.testing.expectEqual([6]u32{ 2, 1, 1, 1, 1, 0 }, r.calls);
     try std.testing.expectEqual(0, r.depth);
     try std.testing.expectEqual([2]u8{ 0, 1 }, r.faces);
 }
@@ -581,7 +584,7 @@ fn check(ui: *Ui) !void {
         },
         .rect => |v| inline for (.{ v.area.x0, v.area.y0, v.area.x1, v.area.y1 }) |f| if (!std.math.isFinite(f)) @panic("rect not finite"),
         .text => |v| if (!std.math.isFinite(v.x) or !std.math.isFinite(v.y)) @panic("text not finite"),
-        .line => {},
+        .line, .shape => {},
     };
     if (depth != 0) @panic("clips unbalanced");
     if (ui.focus != .none and !ui.seen.contains(ui.focus)) @panic("focus on a box not shown");

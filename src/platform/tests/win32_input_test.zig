@@ -168,3 +168,25 @@ test "fuzz: clipboard text in is valid UTF-8" {
         "\r\x00\n\x00\r\x00",
     });
 }
+
+test "hit test: edges resize unless maximised, the UI's bar moves where it holds nothing" {
+    var chrome: platform.Chrome = .{ .bar = .{ .w = 800, .h = 36 }, .maximize = .{ .x = 700, .w = 46, .h = 36 } };
+    chrome.addHole(.{ .x = 40, .w = 200, .h = 36 });
+    const size: platform.Size = .{ .w = 800, .h = 600 };
+    const H = input.Hit;
+    try testing.expectEqual(H.top_left, input.hitTest(&chrome, .{ .x = 1, .y = 1 }, size, false));
+    try testing.expectEqual(H.top_left, input.hitTest(&chrome, .{ .x = 10, .y = 2 }, size, false));
+    try testing.expectEqual(H.top, input.hitTest(&chrome, .{ .x = 300, .y = 2 }, size, false));
+    try testing.expectEqual(H.left, input.hitTest(&chrome, .{ .x = 2, .y = 300 }, size, false));
+    try testing.expectEqual(H.bottom_right, input.hitTest(&chrome, .{ .x = 799, .y = 599 }, size, false));
+    try testing.expectEqual(H.right, input.hitTest(&chrome, .{ .x = 797, .y = 300 }, size, false));
+    try testing.expectEqual(H.caption, input.hitTest(&chrome, .{ .x = 300, .y = 20 }, size, false));
+    try testing.expectEqual(H.client, input.hitTest(&chrome, .{ .x = 100, .y = 20 }, size, false));
+    try testing.expectEqual(H.maximize, input.hitTest(&chrome, .{ .x = 720, .y = 20 }, size, false));
+    try testing.expectEqual(H.client, input.hitTest(&chrome, .{ .x = 300, .y = 300 }, size, false));
+    // Maximised: no edges, the bar to the top.
+    try testing.expectEqual(H.caption, input.hitTest(&chrome, .{ .x = 300, .y = 1 }, size, true));
+    try testing.expectEqual(H.client, input.hitTest(&chrome, .{ .x = 1, .y = 300 }, size, true));
+    // No bar: all is the UI's.
+    try testing.expectEqual(H.client, input.hitTest(&.{}, .{ .x = 300, .y = 20 }, size, true));
+}

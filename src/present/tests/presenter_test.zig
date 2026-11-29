@@ -54,7 +54,7 @@ test "through shared memory: what the device wrote is the frame the platform got
     try testing.expectEqual(null, asked.why_not);
 }
 
-test "through dma-buf on the real compositor: frames shown, our title bar copied in, buffers taken in turn" {
+test "through dma-buf on the real compositor: frames shown, the shadow copied in, corners rounded, buffers taken in turn" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
     if (testing.environ.getPosix("BAYERZ_LIVE_WINDOW") == null) return error.SkipZigTest;
     const Window = platform.wayland.Window;
@@ -64,7 +64,7 @@ test "through dma-buf on the real compositor: frames shown, our title bar copied
         .wayland_display = testing.environ.getPosix("WAYLAND_DISPLAY"),
         .xdg_runtime_dir = testing.environ.getPosix("XDG_RUNTIME_DIR"),
     };
-    const w = Window.open(testing.allocator, env, .{ .title = "Bayerz — presenter test", .own_decorations = true }) catch |err| switch (err) {
+    const w = Window.open(testing.allocator, env, .{ .title = "Bayerz — presenter test" }) catch |err| switch (err) {
         error.NoCompositor => return error.SkipZigTest,
         else => return err,
     };
@@ -90,15 +90,18 @@ test "through dma-buf on the real compositor: frames shown, our title bar copied
         };
         shown += 1;
         try testing.expectEqual(Presenter.Mode.dmabuf, p.mode);
-        // The buffer just lent holds the frame as drawn, our bar above it.
+        // The buffer just lent holds the frame as drawn, the shadow around it, its corners cut.
         const s = p.slots[p.shown.?].?;
         const px = try testing.allocator.alloc(u32, @intCast(s.memory.size / 4));
         defer testing.allocator.free(px);
         try c.download(s.memory.view(), 0, std.mem.sliceAsBytes(px));
         const l = w.layout();
-        if (l.x > 0) try testing.expectEqual(0, px[0]);
-        if (l.top > l.x) try testing.expectEqual(0xff2d2d2d, px[(l.x + 2) * s.stride + l.x + 2]);
-        try testing.expectEqual(kernels.pattern.pixel(5, 7, push.width, push.height, push.frame), px[push.offset + 7 * s.stride + 5]);
+        if (l.x > 0) {
+            try testing.expectEqual(l.shadowAt(0, 0), px[0]);
+            try testing.expectEqual(l.shadowAt(l.x - 1, l.y + 20), px[(l.y + 20) * s.stride + l.x - 1]);
+            try testing.expectEqual(l.shadowAt(l.x, l.y), px[l.y * s.stride + l.x]);
+        }
+        try testing.expectEqual(kernels.pattern.pixel(5 + 8, 7, push.width, push.height, push.frame), px[push.offset + 7 * s.stride + 5 + 8]);
     }
     try testing.expectEqual(0, c.validationErrors());
 }

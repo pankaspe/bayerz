@@ -305,6 +305,29 @@ pub fn text(r: *Renderer, face: Face, px: f32, x: f32, y: f32, s: []const u8, co
     return x + run.pen;
 }
 
+/// A shape (the logo) drawn like a glyph: its origin at (`x`, `y`), `px` pixels per its
+/// `units_per_em`, in `color`.
+pub fn shape(r: *Renderer, sh: *const font.Font.Shape, px: f32, x: f32, y: f32, color: u32) Error!void {
+    if (!finite(.{ x, y, px })) {
+        r.cull();
+        return;
+    }
+    const base: i32 = @intFromFloat(@floor(std.math.clamp(y, -1e6, 1e6) + 0.5));
+    const pen = font.Cache.snap(x);
+    const slot = r.cache.getShape(sh, px, pen.subpixel) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.AtlasFull => blk: {
+            try r.drawBatch(false);
+            r.cache.reset();
+            break :blk r.cache.getShape(sh, px, pen.subpixel) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.AtlasFull => return,
+            };
+        },
+    };
+    try r.glyph(slot, pen.pixel +| slot.left, base +| slot.top, color);
+}
+
 fn finite(values: anytype) bool {
     inline for (values) |v| if (!std.math.isFinite(v)) return false;
     return true;

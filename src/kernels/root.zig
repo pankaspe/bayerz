@@ -30,6 +30,8 @@ pub const scale = @import("scale.zig");
 pub const pattern = @import("pattern.zig");
 /// The interface drawn into a frame: shapes, glyphs and images in tiles.
 pub const ui = @import("ui.zig");
+/// A window's rounded corners over its shadow.
+pub const window = @import("window.zig");
 
 /// The GPU entry points compiled to SPIR-V, as aligned bytes (built by `build.zig`).
 pub const spirv = @import("bz_spirv");
@@ -61,4 +63,5 @@ test {
     @import("std").testing.refAllDecls(@This());
     _ = @import("tests/spirv_test.zig");
     _ = @import("tests/ui_test.zig");
+    _ = @import("tests/window_test.zig");
 }

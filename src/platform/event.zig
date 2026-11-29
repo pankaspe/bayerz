@@ -180,6 +180,18 @@ pub const KeyEvent = struct {
     scancode: u32 = 0,
 };
 
+/// The window's state as the window system has it.
+pub const WindowState = packed struct(u8) {
+    maximized: bool = false,
+    fullscreen: bool = false,
+    /// Tiled against other windows or a screen's edge: no shadow, no rounded corners.
+    tiled: bool = false,
+    activated: bool = false,
+    /// The system draws a title bar of its own: the UI's bar then shows no window buttons.
+    system_bar: bool = false,
+    _: u3 = 0,
+};
+
 pub const Kind = union(enum) {
     pointer_enter: Pointer,
     pointer_leave,
@@ -196,6 +208,8 @@ pub const Kind = union(enum) {
     resize: Geometry,
     /// The window's scale changed (it moved to another screen), with the size that follows.
     scale: Geometry,
+    /// The window was maximised, restored, tiled, activated…: what the bar shows may change.
+    window_state: WindowState,
     /// The next frame may be presented.
     frame_ready,
     /// The user asked to close the window; the UI decides.
@@ -216,7 +230,7 @@ pub const Event = struct {
             .zoom => |z| z.pos.finite() and std.math.isFinite(z.factor) and z.factor > 0,
             .text => |*t| t.valid(),
             .resize, .scale => |g| if (g.check()) |_| true else |_| false,
-            .pointer_leave, .key, .focus, .frame_ready, .close => true,
+            .pointer_leave, .key, .focus, .window_state, .frame_ready, .close => true,
         };
     }
 };

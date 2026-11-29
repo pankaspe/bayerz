@@ -1,8 +1,9 @@
 //! A window to try by hand (Wayland on Linux, Win32 on Windows): a test pattern redrawn at
 //! every size, closed by the window's close (or Escape). Every input event is logged; the cursor is a crosshair on
 //! the right half; Ctrl+C copies the text typed so far, Ctrl+V logs the clipboard.
-//! `--own-decorations` asks for our title bar (Wayland), `--seconds N` closes it after N
-//! seconds.
+//! The top 32 pixels are a bar to move the window from (two clicks maximise, a right click
+//! opens the window menu); `M` minimises. `--system-bar` asks the compositor for its title bar
+//! (Wayland), `--seconds N` closes the window after N seconds.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -17,13 +18,13 @@ pub fn main(init: std.process.Init) !u8 {
     var seconds: ?u64 = null;
     var a: usize = 1;
     while (a < args.len) : (a += 1) {
-        if (!on_windows and std.mem.eql(u8, args[a], "--own-decorations")) {
-            options.own_decorations = true;
+        if (!on_windows and std.mem.eql(u8, args[a], "--system-bar")) {
+            options.system_bar = true;
         } else if (std.mem.eql(u8, args[a], "--seconds") and a + 1 < args.len) {
             a += 1;
             seconds = try std.fmt.parseInt(u64, args[a], 10);
         } else {
-            std.log.err("usage: window-demo [--own-decorations] [--seconds N]", .{});
+            std.log.err("usage: window-demo [--system-bar] [--seconds N]", .{});
             return 2;
         }
     }
@@ -37,6 +38,8 @@ pub fn main(init: std.process.Init) !u8 {
     const g0 = p.windowGeometry();
     std.log.info("{d}×{d} at ×{d}", .{ g0.physical.w, g0.physical.h, g0.scale.factor() });
     if (!on_windows) std.log.info("decorations: {t}", .{w.decorations});
+    const bar: platform.Chrome = .{ .bar = .{ .w = 1 << 16, .h = 32 } };
+    p.setChrome(&bar);
     var typed: std.ArrayList(u8) = .empty;
     defer typed.deinit(gpa);
     var cross = false;
@@ -91,6 +94,7 @@ pub fn main(init: std.process.Init) !u8 {
                 std.log.info("key {t} {t} (code {d}){s}", .{ k.key, k.action, k.scancode, modText(&mbuf, k.mods) });
                 if (k.action == .release) continue;
                 if (k.key == .escape) return 0;
+                if (k.key == .m and !k.mods.ctrl) p.windowAction(.minimize);
                 if (k.mods.ctrl and k.key == .c) {
                     if (p.setClipboard(typed.items)) |_| std.log.info("copied \"{s}\"", .{typed.items}) else |err| std.log.info("copy: {t}", .{err});
                 } else if (k.mods.ctrl and k.key == .v) {
@@ -112,6 +116,7 @@ pub fn main(init: std.process.Init) !u8 {
                 std.log.info("text \"{s}\" → \"{s}\"", .{ t.slice(), typed.items });
             },
             .focus => |f| if (on_windows) std.log.info("focus {}", .{f}) else std.log.info("focus {}{s}{s}", .{ f, if (w.keyboard.keymap_error != null) ", keymap unread: " else "", if (w.keyboard.keymap_error) |err| @errorName(err) else "" }),
+            .window_state => |st| std.log.info("state: maximized {} tiled {} fullscreen {} active {} system bar {}", .{ st.maximized, st.tiled, st.fullscreen, st.activated, st.system_bar }),
             .scale => |g| {
                 std.log.info("scale ×{d}: {d}×{d}", .{ g.scale.factor(), g.physical.w, g.physical.h });
                 dirty = true;

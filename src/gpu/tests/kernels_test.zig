@@ -583,3 +583,36 @@ test "test pattern: the device and the CPU make the same bits, at an offset in l
     try testing.expectEqualSlices(u32, want, buffer.items(u32)[0..words]);
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "window corners: the device and the CPU make the same bits, at an offset in long rows" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const gpa = testing.allocator;
+    for ([_]u32{ 1, 4, 12, 64 }) |radius| {
+        const p: kernels.window.Push = .{ .offset = 5 * 333 + 7, .stride = 333, .width = 301, .height = 157, .radius = radius };
+        const words = p.offset + p.stride * p.height;
+        const content = try gpa.alloc(u32, words);
+        defer gpa.free(content);
+        const shadow = try gpa.alloc(u32, words);
+        defer gpa.free(shadow);
+        var prng: std.Random.DefaultPrng = .init(radius);
+        for (content) |*v| v.* = prng.random().int(u32) | 0xff000000;
+        for (shadow) |*v| v.* = @as(u32, prng.random().int(u8)) << 24;
+        var out = try Buffer.init(&c, words * 4, .{ .storage_buffer = true }, .readback);
+        defer out.deinit(&c);
+        var under = try Buffer.init(&c, words * 4, .{ .storage_buffer = true }, .host);
+        defer under.deinit(&c);
+        @memcpy(out.items(u32)[0..words], content);
+        @memcpy(under.items(u32)[0..words], shadow);
+        var kernel = try Kernel.init(&c, kernels.spirv.window, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.window.Push) });
+        defer kernel.deinit(&c);
+        try kernel.bind(&c, 0, &.{ out, under });
+        var r = try c.record();
+        errdefer r.deinit();
+        try r.dispatch(&kernel, 0, std.mem.asBytes(&p), .{ kernels.groupsFor(kernels.window.count(radius)), 1, 1 });
+        try r.submit();
+        kernels.window.round(content, shadow, p);
+        try testing.expectEqualSlices(u32, content, out.items(u32)[0..words]);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

@@ -1,4 +1,5 @@
 const std = @import("std");
+const corners = @import("bz_kernels").window;
 const builtin = @import("builtin");
 const linux = std.os.linux;
 const core = @import("bz_core");
@@ -638,7 +639,7 @@ fn frameOf(px: []const u32, w: u32, h: u32) Platform.Frame {
     return .{ .width = w, .height = h, .stride = w, .pixels = px };
 }
 
-test "a window opens, decorated by the compositor when it offers to" {
+test "a window opens asking to draw its own bar; a compositor that insists decorates it" {
     var s = try open(.{});
     defer s.deinit();
     try s.f.drain();
@@ -646,7 +647,9 @@ test "a window opens, decorated by the compositor when it offers to" {
     try testing.expectEqual(800, g.physical.w);
     try testing.expectEqual(600, g.physical.h);
     try testing.expectEqual(Window.Decorations.server, s.w.decorations);
-    try testing.expectEqual(@backingInt(Mode.server_side), s.f.mode_asked.?);
+    try testing.expectEqual(@backingInt(Mode.client_side), s.f.mode_asked.?);
+    // The UI's bar then shows no window buttons.
+    try testing.expect(s.p().windowState().system_bar);
     try testing.expectEqualStrings("Bayerz", s.f.title.items);
     try testing.expectEqualStrings("bayerz", s.f.app_id.items);
     try testing.expectEqual([2]i32{ Window.min_width, Window.min_height }, s.f.min_size);
@@ -656,42 +659,78 @@ test "a window opens, decorated by the compositor when it offers to" {
     try testing.expectEqual(null, s.f.shown);
 }
 
-test "without the compositor's decorations the window draws its own title bar" {
+test "without the compositor's decorations the content is the whole window, a shadow around it, its corners rounded" {
     var s = try open(.{ .decoration = null });
     defer s.deinit();
     try testing.expectEqual(Window.Decorations.client, s.w.decorations);
+    try testing.expect(!s.p().windowState().system_bar);
     const g = s.p().windowGeometry();
     try testing.expectEqual(800, g.physical.w);
-    try testing.expectEqual(600 - Window.title_bar, g.physical.h);
-    try testing.expectEqual([2]i32{ Window.min_width, Window.min_height + Window.title_bar }, s.f.min_size);
+    try testing.expectEqual(600, g.physical.h);
+    try testing.expectEqual([2]i32{ Window.min_width, Window.min_height }, s.f.min_size);
 
-    const px = try solid(testing.allocator, g.physical.w, g.physical.h, 0xff336699);
+    const colour = 0xff336699;
+    const px = try solid(testing.allocator, g.physical.w, g.physical.h, colour);
     defer testing.allocator.free(px);
     try s.p().present(frameOf(px, g.physical.w, g.physical.h));
     try s.f.drain();
-    // A transparent margin around, to resize from; the window's geometry leaves it out.
+    // A margin around, to resize from; the window's geometry leaves it out.
     const m = Window.resize_margin;
     try testing.expectEqual([2]u32{ 800 + 2 * m, 600 + 2 * m }, s.f.shownSize());
     try testing.expectEqual([4]i32{ m, m, 800, 600 }, s.f.window_geometry);
-    try testing.expectEqual(0, s.f.shownPixel(0, 0));
-    try testing.expectEqual(0, s.f.shownPixel(m - 1, 300));
-    try testing.expectEqual(0, s.f.shownPixel(800 + m, 300));
-    try testing.expectEqual(0, s.f.shownPixel(400, 600 + m));
-    // The bar's grey above, its edge, then the frame as given.
-    try testing.expectEqual(0xff2d2d2d, s.f.shownPixel(m + 10, m + 5));
-    try testing.expectEqual(0xff1a1a1a, s.f.shownPixel(m + 10, m + Window.title_bar - 1));
-    try testing.expectEqual(0xff336699, s.f.shownPixel(m + 10, m + Window.title_bar));
-    try testing.expectEqual(0xff336699, s.f.shownPixel(m + 799, m + 599));
-    // The close glyph's centre, at the right, in the active grey.
-    try testing.expectEqual(0xffc8c8c8, s.f.shownPixel(m + 800 - Window.title_bar / 2, m + Window.title_bar / 2));
+    // The shadow: black, darkest next to the content, gone at the margin's edge.
+    const l = s.w.layout();
+    const near = s.f.shownPixel(m - 1, 300);
+    try testing.expectEqual(l.shadowAt(m - 1, 300), near);
+    try testing.expectEqual(0, near & 0xffffff);
+    try testing.expect(near >> 24 > 0x30);
+    try testing.expect(s.f.shownPixel(m - 4, 300) >> 24 < near >> 24);
+    try testing.expectEqual(0, s.f.shownPixel(0, 300));
+    try testing.expectEqual(near, s.f.shownPixel(800 + m, 300));
+    try testing.expectEqual(s.f.shownPixel(400, m - 1), s.f.shownPixel(400, 600 + m));
+    // The frame as given, but its corners: their tips show the shadow, their arcs mix.
+    try testing.expectEqual(colour, s.f.shownPixel(m + 10, m + 10));
+    try testing.expectEqual(colour, s.f.shownPixel(m + Window.corner_radius, m));
+    try testing.expectEqual(colour, s.f.shownPixel(m + 799, m + 300));
+    const tip = s.f.shownPixel(m, m);
+    try testing.expectEqual(corners.mix(colour, l.shadowAt(m, m), corners.coverage(0, 0, Window.corner_radius)), tip);
+    try testing.expect(tip >> 24 < 0xff);
+    try testing.expectEqual(tip, s.f.shownPixel(m + 799, m));
+    try testing.expectEqual(tip, s.f.shownPixel(m, m + 599));
+    try testing.expectEqual(tip, s.f.shownPixel(m + 799, m + 599));
+
+    // Maximised: no margin, square corners, the state told.
+    try s.f.frameDone();
+    try s.f.configure(1920, 1080, &.{ .maximized, .activated });
+    var buf: [8]event.Event = undefined;
+    const events = try poll(&s, &buf);
+    try testing.expectEqual(3, events.len);
+    try testing.expect(events[2].kind.window_state.maximized);
+    try testing.expect(s.p().windowState().maximized);
+    const big = try solid(testing.allocator, 1920, 1080, colour);
+    defer testing.allocator.free(big);
+    try s.f.release(s.f.shown.?);
+    _ = try poll(&s, &buf);
+    try s.p().present(frameOf(big, 1920, 1080));
+    try s.f.drain();
+    try testing.expectEqual([2]u32{ 1920, 1080 }, s.f.shownSize());
+    try testing.expectEqual(colour, s.f.shownPixel(0, 0));
 }
 
-test "the compositor may ask for client-side decorations" {
-    var s = try open(.{ .decoration = .client_side });
-    defer s.deinit();
-    try testing.expectEqual(@backingInt(Mode.server_side), s.f.mode_asked.?);
-    try testing.expectEqual(Window.Decorations.client, s.w.decorations);
-    try testing.expectEqual(600 - Window.title_bar, s.p().windowGeometry().physical.h);
+test "the compositor may let the window draw its bar, or draw its own when asked to" {
+    {
+        var s = try open(.{ .decoration = .client_side });
+        defer s.deinit();
+        try testing.expectEqual(@backingInt(Mode.client_side), s.f.mode_asked.?);
+        try testing.expectEqual(Window.Decorations.client, s.w.decorations);
+        try testing.expectEqual(600, s.p().windowGeometry().physical.h);
+    }
+    {
+        var s = try openWith(testing.allocator, .{ .decoration = .server_side }, .{ .system_bar = true });
+        defer s.deinit();
+        try testing.expectEqual(@backingInt(Mode.server_side), s.f.mode_asked.?);
+        try testing.expect(s.p().windowState().system_bar);
+    }
 }
 
 test "a size left to the window is the one asked for, within the bounds" {
@@ -773,13 +812,15 @@ test "a new size from the compositor is a resize; frames of the old size are ref
     try s.f.release(first);
     try s.f.configure(640, 480, &.{});
     const events = try poll(&s, &buf);
-    try testing.expectEqual(2, events.len);
+    try testing.expectEqual(3, events.len);
     try testing.expectEqual(.frame_ready, std.meta.activeTag(events[0].kind));
     const g = events[1].kind.resize;
     try testing.expectEqual(640, g.physical.w);
     try testing.expectEqual(480, g.physical.h);
     try testing.expectEqual(s.f.serial, s.f.acked.?);
     try testing.expect(!s.w.state.activated);
+    // Inactive now: the state follows the size.
+    try testing.expect(!events[2].kind.window_state.activated);
 
     try testing.expectError(error.FrameSize, s.p().present(frameOf(old, 800, 600)));
     const new = try solid(testing.allocator, 640, 480, 0xff000000);
@@ -790,18 +831,24 @@ test "a new size from the compositor is a resize; frames of the old size are ref
     // The free buffer of the old size went.
     try testing.expectEqual(1, s.f.count(protocol.wl_buffer, .destroy));
 
-    // The same size again is no resize.
+    // The same size again is no resize (activated again: only the state).
+    try s.f.configure(640, 480, &.{.activated});
+    const again = try poll(&s, &buf);
+    try testing.expectEqual(1, again.len);
+    try testing.expect(again[0].kind.window_state.activated);
     try s.f.configure(640, 480, &.{.activated});
     try testing.expectEqual(0, (try poll(&s, &buf)).len);
 }
 
-test "fullscreen hides our title bar, its size the whole screen" {
+test "fullscreen: the whole screen, no margin, the state told" {
     var s = try open(.{ .decoration = null });
     defer s.deinit();
     var buf: [8]event.Event = undefined;
     try s.f.configure(1920, 1080, &.{ .fullscreen, .activated });
     const events = try poll(&s, &buf);
     try testing.expectEqual(1080, events[0].kind.resize.physical.h);
+    try testing.expect(events[1].kind.window_state.fullscreen);
+    try testing.expectEqual(0, s.w.layout().x);
     try testing.expectEqual(Window.min_height, s.f.min_size[1]);
 }
 
@@ -904,49 +951,45 @@ test "a scale that would pass the largest buffer clamps the content" {
     try testing.expectEqual(16_384, g.physical.h);
 }
 
-test "at scale two our title bar and margin are twice the pixels, the pointer stays logical" {
+test "at scale two the margin and the corners are twice the pixels, the pointer stays logical" {
     var s = try open(.{ .decoration = null, .outputs = &.{2} });
     defer s.deinit();
     var buf: [8]event.Event = undefined;
     try s.f.onOutput(0, true);
     const g = (try poll(&s, &buf))[0].kind.scale;
     try testing.expectEqual(1600, g.physical.w);
-    try testing.expectEqual(2 * (600 - Window.title_bar), g.physical.h);
+    try testing.expectEqual(1200, g.physical.h);
 
     const px = try solid(testing.allocator, g.physical.w, g.physical.h, 0xff336699);
     defer testing.allocator.free(px);
     try s.p().present(frameOf(px, g.physical.w, g.physical.h));
     try s.f.drain();
     const m = Window.resize_margin;
-    const bar = Window.title_bar;
     try testing.expectEqual([2]u32{ 2 * (800 + 2 * m), 2 * (600 + 2 * m) }, s.f.shownSize());
     try testing.expectEqual([4]i32{ m, m, 800, 600 }, s.f.window_geometry);
-    try testing.expectEqual(0, s.f.shownPixel(2 * m - 1, 600));
-    try testing.expectEqual(0xff2d2d2d, s.f.shownPixel(2 * m + 20, 2 * m + 10));
-    try testing.expectEqual(0xff2d2d2d, s.f.shownPixel(2 * m + 20, 2 * (m + bar) - 3));
-    try testing.expectEqual(0xff1a1a1a, s.f.shownPixel(2 * m + 20, 2 * (m + bar) - 2));
-    try testing.expectEqual(0xff1a1a1a, s.f.shownPixel(2 * m + 20, 2 * (m + bar) - 1));
-    try testing.expectEqual(0xff336699, s.f.shownPixel(2 * m + 20, 2 * (m + bar)));
-    try testing.expectEqual(0xff336699, s.f.shownPixel(2 * (m + 800) - 1, 2 * (m + 600) - 1));
-    // The close glyph's centre, two pixels wide.
-    const cx = 2 * (m + 800) - bar;
-    const cy = 2 * m + bar;
-    try testing.expectEqual(0xffc8c8c8, s.f.shownPixel(cx, cy));
-    try testing.expectEqual(0xffc8c8c8, s.f.shownPixel(cx - 1, cy - 1));
+    const l = s.w.layout();
+    try testing.expectEqual(2 * Window.corner_radius, l.radius);
+    try testing.expectEqual(l.shadowAt(2 * m - 1, 600), s.f.shownPixel(2 * m - 1, 600));
+    try testing.expectEqual(0xff336699, s.f.shownPixel(2 * m + 20, 2 * m));
+    try testing.expectEqual(0xff336699, s.f.shownPixel(2 * m + 2 * Window.corner_radius, 2 * m));
+    try testing.expect(s.f.shownPixel(2 * m + 1, 2 * m + 1) != 0xff336699);
+    try testing.expectEqual(0xff336699, s.f.shownPixel(2 * (m + 800) - 20, 2 * (m + 600) - 1));
 
-    // The pointer speaks logical pixels: the content starts below the logical bar.
+    // The pointer speaks logical pixels; the UI's bar too.
     const mf: f64 = m;
-    const barf: f64 = bar;
-    try enter(&s, mf + 100, mf + barf + 10);
+    var chrome: Platform.Chrome = .{ .bar = .{ .w = 800, .h = 36 } };
+    chrome.addHole(.{ .x = 700, .w = 100, .h = 36 });
+    s.p().setChrome(&chrome);
+    try enter(&s, mf + 100, mf + 40);
     const e = (try poll(&s, &buf))[0].kind.pointer_enter;
     try testing.expectEqual(100, e.pos.x);
-    try testing.expectEqual(10, e.pos.y);
-    // The logical close button closes.
-    try motion(&s, mf + 800 - barf / 2, mf + 16);
+    try testing.expectEqual(40, e.pos.y);
+    try motion(&s, mf + 100, mf + 10);
+    _ = try poll(&s, &buf);
     try button(&s, btn_left, true);
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(1, s.f.count(protocol.xdg_toplevel, .move));
     try button(&s, btn_left, false);
-    const evs = try poll(&s, &buf);
-    try testing.expectEqual(.close, std.meta.activeTag(evs[evs.len - 1].kind));
 }
 
 test "outputs of the first version have no scale: one" {
@@ -1057,9 +1100,9 @@ test "a configure the protocol forbids ends the window" {
 test "a closed window leaves nothing behind" {
     const before = openDescriptors();
     var s = try open(.{ .decoration = null });
-    const px = try solid(testing.allocator, 800, 568, 0);
+    const px = try solid(testing.allocator, 800, 600, 0);
     defer testing.allocator.free(px);
-    try s.p().present(frameOf(px, 800, 568));
+    try s.p().present(frameOf(px, 800, 600));
     s.w.deinit();
     // Children before parents: the decoration's object, the toplevel, its surfaces.
     try s.f.drain();
@@ -1173,18 +1216,21 @@ test "the pointer over the content: enter, motion, buttons, leave, and the UI's 
     try testing.expectEqual(@backingInt(protocol.wp_cursor_shape_device_v1.Shape.text), s.f.shape.?);
 }
 
-test "our title bar moves, maximises, minimises and closes; the margin resizes" {
+test "the UI's bar moves, maximises and opens the window menu where it holds nothing; the margin resizes" {
     var s = try open(.{ .decoration = null });
     defer s.deinit();
     try s.f.drain();
     var buf: [8]event.Event = undefined;
     const m: f64 = Window.resize_margin;
-    const bar: f64 = Window.title_bar;
+    const bar: f64 = 36;
     const Edge = protocol.xdg_toplevel.ResizeEdge;
     const Shape = protocol.wp_cursor_shape_device_v1.Shape;
+    var chrome: Platform.Chrome = .{ .bar = .{ .w = 800, .h = bar }, .maximize = .{ .x = 720, .w = 40, .h = bar } };
+    chrome.addHole(.{ .x = 40, .w = 200, .h = bar });
+    s.p().setChrome(&chrome);
 
-    // On the bar the UI hears nothing; a press moves the window, with the press's serial.
-    try enter(&s, m + 100, m + 10);
+    // On the empty bar the UI hears nothing; a press moves the window, with the press's serial.
+    try enter(&s, m + 300, m + 10);
     try testing.expectEqual(0, (try poll(&s, &buf)).len);
     try testing.expectEqual(@backingInt(Shape.default), s.f.shape.?);
     try button(&s, btn_left, true);
@@ -1201,31 +1247,36 @@ test "our title bar moves, maximises, minimises and closes; the margin resizes" 
     // Right click: the compositor's window menu, where the window starts.
     try button(&s, btn_right, true);
     _ = try poll(&s, &buf);
-    try testing.expectEqual([2]i32{ 100, 10 }, s.f.menu_at.?);
+    try testing.expectEqual([2]i32{ 300, 10 }, s.f.menu_at.?);
     try button(&s, btn_right, false);
 
-    // The buttons act on release over them: minimise, maximise, close.
-    const right = m + 800;
-    try motion(&s, right - 2.5 * bar, m + 16);
-    try button(&s, btn_left, true);
-    try button(&s, btn_left, false);
-    try motion(&s, right - 1.5 * bar, m + 16);
-    try button(&s, btn_left, true);
-    try button(&s, btn_left, false);
-    _ = try poll(&s, &buf);
+    // A hole and the maximise button are the UI's: it hears the pointer and the press.
+    for ([_]f64{ 100, 740 }) |x| {
+        try motion(&s, m + x, m + 10);
+        var events = try poll(&s, &buf);
+        try testing.expectEqual(.pointer_enter, std.meta.activeTag(events[0].kind));
+        try testing.expectEqual(x, events[0].kind.pointer_enter.pos.x);
+        try button(&s, btn_left, true);
+        try button(&s, btn_left, false);
+        events = try poll(&s, &buf);
+        try testing.expectEqual(2, events.len);
+        try testing.expectEqual(.pointer_button, std.meta.activeTag(events[0].kind));
+        try motion(&s, m + 300, m + 10);
+        events = try poll(&s, &buf);
+        try testing.expectEqual(.pointer_leave, std.meta.activeTag(events[0].kind));
+    }
+    try testing.expectEqual(1, s.f.count(protocol.xdg_toplevel, .move));
+    // Below the bar, the content.
+    try motion(&s, m + 300, m + bar + 7);
+    var events = try poll(&s, &buf);
+    try testing.expectEqual(bar + 7, events[0].kind.pointer_enter.pos.y);
+
+    // The UI's buttons ask through the platform.
+    s.p().windowAction(.minimize);
+    s.p().windowAction(.toggle_maximize);
+    try s.f.drain();
     try testing.expectEqual(1, s.f.count(protocol.xdg_toplevel, .set_minimized));
     try testing.expectEqual(2, s.f.count(protocol.xdg_toplevel, .set_maximized));
-    // Pressed on close, released elsewhere: nothing.
-    try motion(&s, right - 0.5 * bar, m + 16);
-    try button(&s, btn_left, true);
-    try motion(&s, right - 1.5 * bar, m + 16);
-    try button(&s, btn_left, false);
-    try testing.expectEqual(0, (try poll(&s, &buf)).len);
-    try motion(&s, right - 0.5 * bar, m + 16);
-    try button(&s, btn_left, true);
-    try button(&s, btn_left, false);
-    var events = try poll(&s, &buf);
-    try testing.expectEqual(.close, std.meta.activeTag(events[0].kind));
 
     // The margin: its sides and corners, each with its cursor.
     try motion(&s, 2, 300);
@@ -1241,24 +1292,18 @@ test "our title bar moves, maximises, minimises and closes; the margin resizes" 
     try testing.expectEqual(@backingInt(Shape.nwse_resize), s.f.shape.?);
     try testing.expectEqual(@backingInt(Edge.top_left), s.f.resize_edges.?);
     try button(&s, btn_left, false);
-    try motion(&s, 400, m + bar + 568 + 3);
+    try motion(&s, 400, m + 600 + 3);
     try button(&s, btn_left, true);
     _ = try poll(&s, &buf);
     try testing.expectEqual(@backingInt(Edge.bottom), s.f.resize_edges.?);
     try button(&s, btn_left, false);
 
-    // The content starts below the bar.
-    try motion(&s, m + 5, m + bar + 7);
-    events = try poll(&s, &buf);
-    try testing.expectEqual(5, events[0].kind.pointer_enter.pos.x);
-    try testing.expectEqual(7, events[0].kind.pointer_enter.pos.y);
-
     // Maximised there is no margin: the bar starts at the top.
     try s.f.configure(1920, 1080, &.{ .maximized, .activated });
     _ = try poll(&s, &buf);
-    try motion(&s, 2, 2);
+    try motion(&s, 300, 2);
     events = try poll(&s, &buf);
-    try testing.expectEqual(.pointer_leave, std.meta.activeTag(events[0].kind));
+    try testing.expectEqual(0, events.len);
     try button(&s, btn_left, true);
     _ = try poll(&s, &buf);
     try testing.expectEqual(2, s.f.count(protocol.xdg_toplevel, .move));
@@ -1267,6 +1312,11 @@ test "our title bar moves, maximises, minimises and closes; the margin resizes" 
     try button(&s, btn_left, true);
     _ = try poll(&s, &buf);
     try testing.expectEqual(1, s.f.count(protocol.xdg_toplevel, .unset_maximized));
+    // Without a bar, all is content.
+    s.p().setChrome(&.{});
+    try motion(&s, 300, 3);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(.pointer_enter, std.meta.activeTag(events[0].kind));
 }
 
 test "a press on the content keeps the pointer until its release" {
@@ -1275,13 +1325,18 @@ test "a press on the content keeps the pointer until its release" {
     try s.f.drain();
     var buf: [8]event.Event = undefined;
     const m: f64 = Window.resize_margin;
-    try enter(&s, m + 50, m + Window.title_bar + 50);
+    const chrome: Platform.Chrome = .{ .bar = .{ .w = 800, .h = 36 } };
+    s.p().setChrome(&chrome);
+    try enter(&s, m + 50, m + 36 + 50);
     try button(&s, btn_left, true);
     _ = try poll(&s, &buf);
-    // Dragged up over the bar: still the UI's, above its top.
+    // Dragged up over the bar, then past the window: still the UI's.
     try motion(&s, m + 50, m + 5);
     var events = try poll(&s, &buf);
-    try testing.expectEqual(5 - Window.title_bar, events[0].kind.pointer_motion.pos.y);
+    try testing.expectEqual(5, events[0].kind.pointer_motion.pos.y);
+    try motion(&s, m + 50, 2);
+    events = try poll(&s, &buf);
+    try testing.expectEqual(2 - m, events[0].kind.pointer_motion.pos.y);
     try button(&s, btn_left, false);
     events = try poll(&s, &buf);
     try testing.expectEqual(2, events.len);
@@ -1677,20 +1732,20 @@ const FakePlane = struct {
     }
 };
 
-test "dma-buf: a buffer lent is shown as the caller drew it, our title bar included" {
+test "dma-buf: a buffer lent is shown as the caller drew it, the shadow included" {
     var s = try open(.{ .decoration = null, .dmabuf = .{} });
     defer s.deinit();
     try s.f.drain();
     const l = s.w.layout();
     const m = Window.resize_margin;
-    try testing.expectEqual(Window.Layout{ .width = 800 + 2 * m, .height = 600 + 2 * m, .x = m, .y = m + Window.title_bar, .top = m + Window.title_bar, .active = true, .scale = 1 }, l);
+    try testing.expectEqual(Window.Layout{ .width = 800 + 2 * m, .height = 600 + 2 * m, .x = m, .y = m, .radius = Window.corner_radius, .active = true, .scale = 1 }, l);
     var plane = try FakePlane.init(l.width, l.height);
     defer plane.deinit();
     const px = plane.words();
     const stride = plane.stride / 4;
     @memset(px, 0);
-    l.drawTop(px, stride);
-    for (l.y..l.y + 568) |y| @memset(px[y * stride + l.x ..][0..800], 0xff445566);
+    l.drawDecor(px, stride);
+    for (l.y..l.y + 600) |y| @memset(px[y * stride + l.x ..][0..800], 0xff445566);
 
     const t = try std.Thread.spawn(.{}, Fake.serveImports, .{ s.f, 1 });
     const b = s.w.importDmabuf(.{ .fd = plane.fd, .width = l.width, .height = l.height, .stride = plane.stride });
@@ -1705,9 +1760,8 @@ test "dma-buf: a buffer lent is shown as the caller drew it, our title bar inclu
     try testing.expectEqual([2]u32{ l.width, l.height }, s.f.shownSize());
     try testing.expectEqual([4]i32{ m, m, 800, 600 }, s.f.window_geometry);
     try testing.expectEqual(0, s.f.shownPixel(0, 0));
-    try testing.expectEqual(0xff2d2d2d, s.f.shownPixel(m + 10, m + 5));
-    try testing.expectEqual(0xff445566, s.f.shownPixel(m + 10, m + Window.title_bar));
-    try testing.expectEqual(0, s.f.shownPixel(800 + m, 300));
+    try testing.expectEqual(0xff445566, s.f.shownPixel(m + 10, m + 5));
+    try testing.expectEqual(l.shadowAt(800 + m, 300), s.f.shownPixel(800 + m, 300));
     // Busy until released, and the next frame waits for the callback either way.
     try testing.expect(s.w.dmabufBusy(buffer));
     try testing.expectError(error.FrameNotReady, s.w.presentDmabuf(buffer));

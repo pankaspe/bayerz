@@ -137,7 +137,23 @@ pub fn get(c: *Cache, font: *const Font, face: u8, glyph: Font.GlyphId, px: f32,
     return slot;
 }
 
+/// The face number shapes are kept under: a caller's fonts use the others.
+pub const shape_face = 255;
+
+/// `shape` at `px` pixels per em (`units_per_em` units), like a glyph.
+pub fn getShape(c: *Cache, shape: *const Font.Shape, px: f32, subpixel: u8) Error!Slot {
+    std.debug.assert(subpixel < subpixels);
+    const size: u32 = @intFromFloat(@round(std.math.clamp(px, 0, 1 << 16) * 64));
+    const key: Key = .{ .face = shape_face, .subpixel = subpixel, .glyph = shape.id, .size = size };
+    if (c.slots.get(key)) |slot| return slot;
+    try c.slots.ensureUnusedCapacity(c.gpa, 1);
+    const slot = try c.drawContours(shape.contours, @as(f32, @floatFromInt(size)) / 64 / shape.units_per_em, key);
+    c.slots.putAssumeCapacity(key, slot);
+    return slot;
+}
+
 fn draw(c: *Cache, font: *const Font, key: Key) Error!Slot {
+    std.debug.assert(key.face != shape_face);
     font.outline(c.gpa, key.glyph, &c.outline) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.BadGlyph, error.TooDeep, error.TooManyPoints => {
@@ -145,11 +161,14 @@ fn draw(c: *Cache, font: *const Font, key: Key) Error!Slot {
             return .{};
         },
     };
-    if (c.outline.points.items.len == 0) return .{};
-    const scale = font.scaleFor(@as(f32, @floatFromInt(key.size)) / 64);
+    return c.drawContours(c.outline.contours(), font.scaleFor(@as(f32, @floatFromInt(key.size)) / 64), key);
+}
+
+fn drawContours(c: *Cache, contours: Font.Contours, scale: f32, key: Key) Error!Slot {
+    if (contours.points.len == 0) return .{};
     const dx = @as(f32, @floatFromInt(key.subpixel)) / subpixels;
     // Measured first: a glyph larger than the atlas is never drawn.
-    const box = raster.measure(&c.outline, scale, dx) catch {
+    const box = raster.measure(contours, scale, dx) catch {
         c.bad_glyphs +|= 1;
         return .{};
     };
@@ -163,7 +182,7 @@ fn draw(c: *Cache, font: *const Font, key: Key) Error!Slot {
         return .{};
     }
     const at = try c.place(@intCast(w), @intCast(h));
-    const bitmap = c.rasterizer.render(c.gpa, &c.outline, scale, dx) catch |err| switch (err) {
+    const bitmap = c.rasterizer.render(c.gpa, contours, scale, dx) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.TooLarge => unreachable, // measured above
     };

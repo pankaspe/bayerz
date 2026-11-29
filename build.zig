@@ -36,7 +36,7 @@ const EngineModules = struct {
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
-const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen", "pattern", "ui" };
+const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen", "pattern", "ui", "window" };
 
 /// Compiles every GPU entry point to SPIR-V with Zig's own backend (no external compiler) and
 /// wraps the blobs in a module of aligned byte slices. The entry points import the same
@@ -246,6 +246,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .imports = &.{
             .{ .name = "bz_core", .module = core },
             .{ .name = "bz_codec", .module = codec },
+            .{ .name = "bz_kernels", .module = kernels },
         },
     });
     // Frames from the GPU into a window.
@@ -447,7 +448,7 @@ pub fn build(b: *std.Build) void {
     const run_window_demo = b.addRunArtifact(window_demo);
     run_window_demo.addPassthruArgs();
     run_window_demo.stdio = .inherit;
-    b.step("window-demo", "Open a Wayland window with a test pattern (-- --own-decorations)").dependOn(&run_window_demo.step);
+    b.step("window-demo", "Open a Wayland window with a test pattern (-- --system-bar)").dependOn(&run_window_demo.step);
 
     // font-demo: the interface's font at its sizes, in a window or as a PNG.
     const font_demo = b.addExecutable(.{
@@ -524,6 +525,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .link_libc = true,
             .imports = &.{
+                .{ .name = "bz_core", .module = mods.core },
                 .{ .name = "bz_font", .module = mods.font },
                 .{ .name = "bz_codec", .module = mods.codec },
                 .{ .name = "bz_platform", .module = mods.platform },
@@ -538,7 +540,7 @@ pub fn build(b: *std.Build) void {
     const run_ui_demo = b.addRunArtifact(ui_demo);
     run_ui_demo.addPassthruArgs();
     run_ui_demo.stdio = .inherit;
-    b.step("ui-demo", "Try the immediate-mode core in a window: click, drag, Tab, scroll (-- --cpu --png FILE)").dependOn(&run_ui_demo.step);
+    b.step("ui-demo", "Try the window shell and the widgets: click, drag, Tab, scroll (-- --cpu --png FILE --png-library FILE)").dependOn(&run_ui_demo.step);
 
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");

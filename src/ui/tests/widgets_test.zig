@@ -4,6 +4,7 @@ const platform = @import("bz_platform");
 const core = @import("bz_core");
 const Ui = @import("../Ui.zig");
 const w = @import("../widgets.zig");
+const shell = @import("../shell.zig");
 const Id = Ui.Id;
 const Label = Ui.Label;
 
@@ -562,14 +563,22 @@ test "a floating element is drawn after the tree and out of its clips" {
     try std.testing.expectEqual(0, float_depth);
 }
 
-/// Every widget, and events from bytes.
+/// Every widget and the shell, and events from bytes.
 const All = struct {
+    shell: shell.Shell = .{},
     value: f32 = 0.3,
     on: bool = false,
     choice: usize = 0,
     tab: usize = 0,
     bins: [32]u32 = @splat(7),
     fn build(s: *All, ui: *Ui) !void {
+        if (s.shell.id == .none) s.shell.id = ui.id(@src());
+        try ui.open(.none, .{ .width = .fill, .direction = .column });
+        if (try shell.bar(ui, &s.shell)) |c| if (c == .toggle_maximize) {
+            ui.window_state.maximized = !ui.window_state.maximized;
+        };
+        try shell.sheets(ui, &s.shell);
+        ui.close();
         try ui.open(.none, .{ .width = .px(220), .direction = .column, .gap = 2 });
         _ = try w.tabs(ui, ui.id(@src()), &.{ .{ .data = "A" }, .{ .data = "B" } }, &s.tab, .{});
         const sc = try w.scroll(ui, ui.id(@src()), .{ .height = .px(150) });
@@ -611,8 +620,8 @@ fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
             0, 1 => motion(x, y),
             2 => press(x, y, if (op & 0x80 != 0) .right else .left, .{ .shift = op & 0x40 != 0 }),
             3 => release(x, y, if (op & 0x80 != 0) .right else .left),
-            4 => key(([_]platform.Key{ .tab, .enter, .escape, .up, .down, .left, .right, .space, .backspace, .home, .end, .@"5" })[(op >> 4) % 12], .{ .shift = op & 0x80 != 0 }),
-            5 => typed(([_][]const u8{ "1", ".", "-", ",", "x", "9" })[(op >> 4) % 6]),
+            4 => key(([_]platform.Key{ .tab, .enter, .escape, .up, .down, .left, .right, .space, .backspace, .home, .end, .@"5", .comma, .q, .escape, .tab })[(op >> 4) % 16], .{ .shift = op & 0x80 != 0, .ctrl = op & 0x08 != 0 }),
+            5 => typed(([_][]const u8{ "1", ".", "-", ",", "x", "9", "?", "?" })[(op >> 4) % 8]),
             6 => .{ .scroll = .{ .pos = .{ .x = x, .y = y }, .delta = .{ .x = 0, .y = @as(f32, @floatFromInt(op >> 3)) - 16 }, .source = .wheel } },
             7 => .{ .resize = try .fromLogical(1 + @as(u32, bytes[i + 1]) * 2, 1 + @as(u32, bytes[i + 2]) * 2, .one) },
             8 => .pointer_leave,
@@ -632,6 +641,7 @@ fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
                 .rect => |r| inline for (.{ r.area.x0, r.area.y0, r.area.x1, r.area.y1 }) |f| if (!std.math.isFinite(f)) @panic("rect not finite"),
                 .line => |l| inline for (.{ l.ax, l.ay, l.bx, l.by }) |f| if (!std.math.isFinite(f)) @panic("line not finite"),
                 .text => |tx| if (!std.math.isFinite(tx.x) or !std.math.isFinite(tx.y)) @panic("text not finite"),
+                .shape => |sh| inline for (.{ sh.x, sh.y, sh.px }) |f| if (!std.math.isFinite(f)) @panic("shape not finite"),
             };
             if (depth != 0) @panic("clips unbalanced");
             if (ui.stats.duplicate_ids != 0) @panic("duplicate ids");

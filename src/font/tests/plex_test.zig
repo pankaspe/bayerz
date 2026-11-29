@@ -49,7 +49,7 @@ fn check(bytes: []const u8, want: Face) !void {
         // The ink at 64 px matches the outline's area: lines inside the curves make it a
         // little short.
         const scale: f32 = 0.064;
-        const b = try r.render(testing.allocator, &o, scale, 0.25);
+        const b = try r.render(testing.allocator, o.contours(), scale, 0.25);
         var ink: f64 = 0;
         for (b.pixels) |px| ink += @as(f64, @floatFromInt(px)) / 255;
         const area = g.area * scale * scale;
