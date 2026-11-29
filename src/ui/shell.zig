@@ -290,10 +290,11 @@ fn paintUnderline(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void 
     try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, color.*, 0, 0);
 }
 
-/// The logo in the bar, 20 pixels, in the middle of its box.
+/// The logo in the bar, its small drawing at its own size, on whole pixels, in the middle of
+/// its box.
 fn paintLogo(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
-    const side: f32 = 20;
-    try p.shape(&logo.shape, a.x + (a.w - side) / 2, a.y + (a.h - side) / 2, side, color.*);
+    const side: f32 = logo.small_px;
+    try p.shape(&logo.small, @round(a.x + (a.w - side) / 2), @round(a.y + (a.h - side) / 2), side, color.*);
 }
 
 fn paintLogoFull(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {

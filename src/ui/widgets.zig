@@ -512,10 +512,15 @@ fn popupEnd(ui: *Ui) void {
 const ShadowPaint = struct { color: u32, radius: f32 };
 
 fn paintShadow(v: *const ShadowPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    // Layers growing outward, each faint: dense only right at the edge, fading over the pad,
+    // a little lower than the box (light from above).
+    const layers = 6;
+    const alpha = (v.color >> 24) / 4;
+    const rgb = v.color & 0xffffff;
     var k: f32 = 0;
-    while (k < 3) : (k += 1) {
-        const inset = shadow_pad - 2 - k * 2;
-        try p.rect(.{ .x = a.x + inset, .y = a.y + inset + 2, .w = a.w - 2 * inset, .h = a.h - 2 * inset }, v.color, v.radius + 2 + k * 2, 0);
+    while (k < layers) : (k += 1) {
+        const inset = shadow_pad - 1 - k * (shadow_pad - 1) / layers;
+        try p.rect(.{ .x = a.x + inset, .y = a.y + inset + 1, .w = a.w - 2 * inset, .h = a.h - 2 * inset }, rgb | alpha << 24, v.radius + shadow_pad - inset, 0);
     }
 }
 

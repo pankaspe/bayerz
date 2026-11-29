@@ -232,3 +232,35 @@ test "the logo's outline: the square open at the top right, the B's counters emp
     try testing.expectEqual(255, at(b, 190, 34));
     try testing.expectEqual(255, at(b, 200, 82));
 }
+
+test "the bar's small logo: the square two whole pixels wide at its size, the B's counters open" {
+    var r: font.raster.Rasterizer = .{};
+    defer r.deinit(testing.allocator);
+    const size = logo.small_px;
+    const b = try r.render(testing.allocator, logo.small.contours, @as(f32, size) / logo.units, 0);
+    const at = struct {
+        fn f(bm: font.raster.Bitmap, x: i32, y: i32) u8 {
+            // (x, y) pixels from the drawing's top-left, y down; outside the bitmap, nothing.
+            const row = y - size - bm.top;
+            const col = x - bm.left;
+            if (row < 0 or col < 0 or row >= bm.height or col >= bm.width) return 0;
+            return bm.pixels[@intCast(row * @as(i32, @intCast(bm.width)) + col)];
+        }
+    }.f;
+    // The left side: pixels 1 and 2 full, 0 and 3 empty (no blur either side).
+    for ([_]i32{ 10, 14 }) |y| {
+        try testing.expectEqual(0, at(b, 0, y));
+        try testing.expectEqual(255, at(b, 1, y));
+        try testing.expectEqual(255, at(b, 2, y));
+        try testing.expectEqual(0, at(b, 3, y));
+    }
+    // The bottom edge, rows 19 and 20.
+    try testing.expectEqual(255, at(b, 11, 19));
+    try testing.expectEqual(255, at(b, 11, 20));
+    try testing.expectEqual(0, at(b, 11, 21));
+    // The B's stem filled, its counters empty; the z's top bar.
+    try testing.expectEqual(255, at(b, 6, 12));
+    try testing.expectEqual(0, at(b, 9, 8));
+    try testing.expectEqual(0, at(b, 9, 12));
+    try testing.expect(at(b, 16, 2) > 200);
+}

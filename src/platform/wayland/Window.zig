@@ -1396,8 +1396,8 @@ pub const Layout = struct {
 };
 
 /// The shadow's opacity at the content's edge.
-pub const shadow_active: f32 = 0.30;
-pub const shadow_inactive: f32 = 0.16;
+pub const shadow_active: f32 = 0.20;
+pub const shadow_inactive: f32 = 0.10;
 
 pub fn layout(w: *const Window) Layout {
     const s = w.scale;

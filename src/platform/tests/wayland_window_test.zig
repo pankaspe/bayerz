@@ -683,7 +683,7 @@ test "without the compositor's decorations the content is the whole window, a sh
     const near = s.f.shownPixel(m - 1, 300);
     try testing.expectEqual(l.shadowAt(m - 1, 300), near);
     try testing.expectEqual(0, near & 0xffffff);
-    try testing.expect(near >> 24 > 0x30);
+    try testing.expect(near >> 24 > 0x20);
     try testing.expect(s.f.shownPixel(m - 4, 300) >> 24 < near >> 24);
     try testing.expectEqual(0, s.f.shownPixel(0, 300));
     try testing.expectEqual(near, s.f.shownPixel(800 + m, 300));

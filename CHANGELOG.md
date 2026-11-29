@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- The bar's logo is a drawing of its own for small sizes (22 px): the square two whole pixels
+  wide, sharp, the B and the z redrawn on that grid so they stay readable.
+- Softer shadows: menus, lists and sheets fade over six faint layers instead of three dense
+  ones; the window's own shadow is lighter (20 % at the edge, 10 % when inactive).
+
 ## [0.9.4] - 2026-11-29
 
 The window's shell: one bar at the top, drawn by Bayerz itself instead of the system's title
