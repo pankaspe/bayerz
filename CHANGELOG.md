@@ -6,6 +6,55 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-29
+
+The interface's drawing: rectangles with round corners, outlines, lines, text and pictures,
+each clipped to its area, drawn into a frame on the graphics card or on the processor, with
+the same arithmetic in both, so the two give the same picture. Text blends on the screen's
+own values, so letters weigh the same on light and dark greys (chosen by the author with
+`font-demo`), and is not hinted. Nothing is shown in the program yet, and nothing changes for
+the command line.
+
+### Added
+- `bz_render.Renderer` (`src/render`): `begin(target, background)`, then `rect` (edges
+  anywhere; round corners; an outline of any width inside the rectangle), `line` (any width,
+  round ends; thinner than a pixel, fainter), `text` (a line of a font at a size, from the glyph
+  atlas, glyphs on quarter pixels across and whole pixels down; returns where the pen ends),
+  `image` (a picture or a part of it, at its size or larger, nearest pixel, with an opacity),
+  `pushClip`/`popClip` (nested boxes), then `end`. Physical pixels; colours `0xAARRGGBB`,
+  straight alpha. Shapes that cannot show (outside their clip, empty, transparent, not finite
+  numbers) are dropped. Targets: pixels on the CPU, or a GPU buffer whose work goes into the
+  caller's recording (the presenter's). A frame like the one before allocates nothing.
+- `bz_kernels.ui` and its GPU entry point: the frame cut into tiles of 8 × 8 pixels, the
+  commands touching each tile listed on the CPU (an opaque rectangle over a whole tile drops
+  what lies under it from that tile's list), one workgroup a tile; coverage exact by area for
+  square corners, from the distance to the edge for round ones and lines; blending in whole
+  numbers on the sRGB-encoded values.
+- A frame whose glyphs do not fit the atlas is drawn in parts: what uses the atlas is drawn,
+  the atlas starts again, the frame goes on; the result is the same frame.
+- `zig build render-demo [-- --cpu --frames N --png FILE --light]`: a mock of the darkroom
+  (top bar, picture, sidebar of sliders, histogram, buttons) drawn in a window, timed.
+- Bench case `render.ui_cpu_1280x800`.
+
+### Changed
+- `font.Cache.pixels` is word-aligned and padded to whole words (`Cache.words`), so both
+  renderers read the atlas four bytes at a time.
+
+### Measured
+- On the RX 6650 XT, the device draws the test scenes bit for bit as the CPU does (the tests
+  allow a step where an edge's coverage rounds the other way). The mock darkroom at
+  1264 × 1357: 0.26 ms of CPU to sort it and 0.7-0.8 ms on the device a frame; on the CPU alone
+  2.9 ms (16 threads). `docs/benchmarks.md`.
+
+### Not yet
+- Pictures are kept in host memory: the darkroom's photo will come straight from the
+  pipeline's device buffers (0.10.1). Smooth scaling of pictures is the pipeline's (`scale`).
+- The whole frame is drawn each time: no damage rectangles yet.
+
+### For the 0.10.0 close
+- `render.ui_cpu_1280x800` in the bench baseline; `render-demo` on the laptop (UHD 620), both
+  paths; test-windows with `bz_render` (CPU path).
+
 ## [0.8.8] - 2026-11-29
 
 The window's contract proven on a second system: the smallest Windows window (one window, its

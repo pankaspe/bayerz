@@ -12,10 +12,11 @@ const codec = @import("bz_codec");
 const gpu = @import("bz_gpu");
 const analysis = @import("bz_analysis");
 const font = @import("bz_font");
+const render = @import("bz_render");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -1300,5 +1301,66 @@ pub const FontLayout = struct {
 
     pub fn deinit(c: *FontLayout, gpa: Allocator) void {
         gpa.free(c.text);
+    }
+};
+
+/// A frame of interface on the CPU, 1280 × 800: panels, 200 rounded rectangles, 40 lines of
+/// text (glyphs already in the atlas), 64 lines and a 900 × 600 picture, sorted into tiles and
+/// drawn.
+pub const RenderUiCpu = struct {
+    pub const name = "render.ui_cpu_1280x800";
+    renderer: render.Renderer,
+    face: *font.Font,
+    picture: render.Renderer.Image,
+    pixels: []u32,
+
+    pub fn init(gpa: Allocator, io: std.Io) !RenderUiCpu {
+        const face = try gpa.create(font.Font);
+        errdefer gpa.destroy(face);
+        face.* = try font.Font.init(font.plex.regular);
+        var r = try render.Renderer.init(gpa, io, .{});
+        errdefer r.deinit();
+        const pic = try gpa.alloc(u32, 900 * 600);
+        defer gpa.free(pic);
+        for (pic, 0..) |*p, i| p.* = 0xff000000 | @as(u32, @truncate(i *% 2654435761)) & 0xffffff;
+        const picture = try r.addImage(900, 600, pic);
+        const pixels = try gpa.alloc(u32, 1280 * 800);
+        var c: RenderUiCpu = .{ .renderer = r, .face = face, .picture = picture, .pixels = pixels };
+        // The first frame draws the glyphs.
+        c.frame() catch unreachable;
+        return c;
+    }
+
+    fn frame(c: *RenderUiCpu) !void {
+        const r = &c.renderer;
+        r.begin(.{ .cpu = .{ .pixels = c.pixels, .width = 1280, .height = 800, .stride = 1280 } }, 0x262626);
+        try r.rect(.{ .x0 = 0, .y0 = 0, .x1 = 1280, .y1 = 32 }, .{ .color = 0xff1e1e1e });
+        try r.image(c.picture, null, 40, 100, 900, 600, 255);
+        try r.rect(.{ .x0 = 980, .y0 = 32, .x1 = 1280, .y1 = 800 }, .{ .color = 0xff2d2d2d });
+        for (0..200) |i| {
+            const x: f32 = @floatFromInt(990 + (i % 4) * 70);
+            const y: f32 = @floatFromInt(40 + (i / 4) * 15);
+            try r.rect(.{ .x0 = x, .y0 = y + 0.5, .x1 = x + 62.5, .y1 = y + 6 }, .{ .color = 0xff404040, .radius = 3 });
+        }
+        for (0..40) |i| {
+            const y: f32 = @floatFromInt(50 + i * 19);
+            _ = try r.text(.{ .font = c.face, .id = 0 }, 12, 996, y, "Esposizione +0,37 EV", 0xffdcdcdc);
+        }
+        for (0..64) |i| {
+            const fi: f32 = @floatFromInt(i);
+            try r.line(990 + fi * 4, 700 - fi, 994 + fi * 4, 702 - fi * 0.5, 1.5, 0xc0c8c8c8);
+        }
+        try r.end();
+    }
+
+    pub fn run(c: *RenderUiCpu) void {
+        c.frame() catch unreachable;
+        std.mem.doNotOptimizeAway(c.pixels[640 * 400]);
+    }
+
+    pub fn deinit(c: *RenderUiCpu, gpa: Allocator) void {
+        c.renderer.deinit();
+        gpa.destroy(c.face);
+        gpa.free(c.pixels);
     }
 };

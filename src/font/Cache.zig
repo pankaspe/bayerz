@@ -77,7 +77,9 @@ const Shelf = struct {
 gpa: Allocator,
 width: u16,
 height: u16,
-pixels: []u8,
+/// `width` × `height` coverage bytes, rows of `width`; padded to whole words, for a renderer
+/// to read four at a time (`words`).
+pixels: []align(4) u8,
 slots: std.AutoHashMapUnmanaged(Key, Slot) = .empty,
 shelves: std.ArrayList(Shelf) = .empty,
 outline: Font.Outline = .{},
@@ -88,7 +90,8 @@ bad_glyphs: u32 = 0,
 
 pub fn init(gpa: Allocator, width: u16, height: u16) Allocator.Error!Cache {
     std.debug.assert(width > 2 * padding and height > 2 * padding);
-    const pixels = try gpa.alloc(u8, @as(usize, width) * height);
+    const size = (@as(usize, width) * height + 3) / 4 * 4;
+    const pixels = try gpa.alignedAlloc(u8, .@"4", size);
     @memset(pixels, 0);
     return .{ .gpa = gpa, .width = width, .height = height, .pixels = pixels };
 }
@@ -100,6 +103,11 @@ pub fn deinit(c: *Cache) void {
     c.outline.deinit(c.gpa);
     c.rasterizer.deinit(c.gpa);
     c.* = undefined;
+}
+
+/// The atlas as little-endian words: byte `i` is bits `8 * (i % 4)` of word `i / 4`.
+pub fn words(c: *const Cache) []const u32 {
+    return std.mem.bytesAsSlice(u32, c.pixels);
 }
 
 /// Empties the atlas: every slot given out so far is gone.

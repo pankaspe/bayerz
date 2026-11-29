@@ -28,6 +28,8 @@ pub const scale = @import("scale.zig");
 
 /// A moving test picture, for showing frames.
 pub const pattern = @import("pattern.zig");
+/// The interface drawn into a frame: shapes, glyphs and images in tiles.
+pub const ui = @import("ui.zig");
 
 /// The GPU entry points compiled to SPIR-V, as aligned bytes (built by `build.zig`).
 pub const spirv = @import("bz_spirv");
@@ -58,4 +60,5 @@ pub const Multipliers = white_balance.Multipliers;
 test {
     @import("std").testing.refAllDecls(@This());
     _ = @import("tests/spirv_test.zig");
+    _ = @import("tests/ui_test.zig");
 }

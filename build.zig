@@ -31,10 +31,11 @@ const EngineModules = struct {
     platform: *std.Build.Module,
     present: *std.Build.Module,
     font: *std.Build.Module,
+    render: *std.Build.Module,
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
-const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen", "pattern" };
+const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen", "pattern", "ui" };
 
 /// Compiles every GPU entry point to SPIR-V with Zig's own backend (no external compiler) and
 /// wraps the blobs in a module of aligned byte slices. The entry points import the same
@@ -265,7 +266,20 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = untrusted_optimize,
         .imports = &.{.{ .name = "bz_core", .module = core }},
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font };
+    // The interface's frames from shapes, text and images, on the GPU or the CPU.
+    const render = b.createModule(.{
+        .root_source_file = b.path("src/render/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_font", .module = font },
+            .{ .name = "bz_gpu", .module = gpu },
+            .{ .name = "bz_kernels", .module = kernels },
+        },
+    });
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render };
 }
 
 const Executables = struct { bayerz: *std.Build.Step.Compile, decode: *std.Build.Step.Compile };
@@ -332,7 +346,7 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, mods.platform, mods.present, mods.font, bayerz.root_module, decode.root_module }) |mod| {
+    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, mods.platform, mods.present, mods.font, mods.render, bayerz.root_module, decode.root_module }) |mod| {
         const t = b.addTest(.{ .root_module = mod });
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
@@ -464,6 +478,30 @@ pub fn build(b: *std.Build) void {
     run_present_demo.addPassthruArgs();
     run_present_demo.stdio = .inherit;
     b.step("present-demo", "Show GPU frames in a Wayland window, timed (-- --mode auto|dmabuf|shm --frames N)").dependOn(&run_present_demo.step);
+
+    // render-demo: a mock of the darkroom drawn by the renderer, on the GPU or the CPU, timed.
+    const render_demo = b.addExecutable(.{
+        .name = "render-demo",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/render_demo.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "bz_font", .module = mods.font },
+                .{ .name = "bz_codec", .module = mods.codec },
+                .{ .name = "bz_platform", .module = mods.platform },
+                .{ .name = "bz_gpu", .module = mods.gpu },
+                .{ .name = "bz_present", .module = mods.present },
+                .{ .name = "bz_render", .module = mods.render },
+            },
+        }),
+    });
+    test_step.dependOn(&render_demo.step);
+    const run_render_demo = b.addRunArtifact(render_demo);
+    run_render_demo.addPassthruArgs();
+    run_render_demo.stdio = .inherit;
+    b.step("render-demo", "Draw a mock of the darkroom with the renderer, in a window (-- --cpu --frames N --png FILE --light)").dependOn(&run_render_demo.step);
 
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");
@@ -742,6 +780,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "bz_gpu", .module = fast_mods.gpu },
                 .{ .name = "bz_analysis", .module = fast_mods.analysis },
                 .{ .name = "bz_font", .module = fast_mods.font },
+                .{ .name = "bz_render", .module = fast_mods.render },
                 .{ .name = "bench_options", .module = bench_options.createModule() },
             },
         }),
@@ -771,6 +810,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "bz_gpu", .module = mods.gpu },
                 .{ .name = "bz_analysis", .module = mods.analysis },
                 .{ .name = "bz_font", .module = mods.font },
+                .{ .name = "bz_render", .module = mods.render },
                 .{ .name = "bench_options", .module = bench_check_options.createModule() },
             },
         }),

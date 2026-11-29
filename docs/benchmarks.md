@@ -298,6 +298,25 @@ lookups of four) by binary search. A screen of 2 000 characters laid out anew ea
 cost ≈ 0.4 ms: fixed labels can keep their layout. `font-demo -- --png`: the whole 1640 × 800
 sheet, every glyph drawn on first use and blended per pixel on the CPU, in 26 ms.
 
+#### Renderer (0.9.1, 2026-11-29; the machine in use)
+
+`zig build bench -- --only render` (optimised build), median: `render.ui_cpu_1280x800` (a top
+bar, a 900 × 600 picture, a panel, 200 rounded rectangles, 40 lines of text with their glyphs in
+the atlas, 64 lines; sorted into tiles and drawn on 16 threads) **2.00 ms**.
+
+`zig build render-demo -Doptimize=fast -- --frames 300 [--cpu]`: the mock darkroom (322
+commands, 18 322 tile entries) animated in a tiled window, 1264 × 1357, the first three frames
+left out, medians (p95):
+
+| Path | CPU: sorting (+ drawing) | Device | Shown through |
+|---|---|---|---|
+| GPU (RX 6650 XT) | 0.26 ms (0.30) | 0.66-0.81 ms (1.07-1.25) in two runs, submit to end | dma-buf |
+| CPU | 2.94 ms (3.24) | — | shared memory (+ the platform's copy) |
+
+The device reads the commands, the atlas and the picture from host memory across PCIe (the
+900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
+60 frames/s.
+
 #### The close of Phase 7 (0.8.0, 2026-11-28, quiet machine)
 
 `zig build bench` three times and once with `--save` (the baseline dated from 0.6.0); v0.7.0,
