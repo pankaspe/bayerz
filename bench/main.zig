@@ -1,6 +1,6 @@
 //! Benchmark harness.
 //!
-//! Usage: bench <baselines-dir> [--save] [--tolerance PERCENT]
+//! Usage: bench <baselines-dir> [--save | --only NAME-PREFIX] [--tolerance PERCENT]
 //!
 //! Runs every case in cases.zig, reports the median time per run, and compares it with the
 //! baseline stored for this machine (`<baselines-dir>/<hostname>.zon`). A case slower than
@@ -38,6 +38,7 @@ pub fn main(init: std.process.Init) !u8 {
     if (args.len < 2) return usage(out);
     var save = false;
     var tolerance: f64 = 5.0;
+    var only: ?[]const u8 = null;
     var i: usize = 2;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--save")) {
@@ -47,8 +48,13 @@ pub fn main(init: std.process.Init) !u8 {
             tolerance = std.fmt.parseFloat(f64, args[i]) catch return usage(out);
             // NaN would turn every comparison false and silence the gate.
             if (!(tolerance >= 0 and tolerance <= 1000)) return usage(out);
+        } else if (std.mem.eql(u8, args[i], "--only") and i + 1 < args.len) {
+            i += 1;
+            only = args[i];
         } else return usage(out);
     }
+    // A baseline holds every case.
+    if (save and only != null) return usage(out);
 
     var host_buf: [std.posix.HOST_NAME_MAX]u8 = undefined;
     const host = try std.posix.gethostname(&host_buf);
@@ -64,7 +70,8 @@ pub fn main(init: std.process.Init) !u8 {
     var results: [cases.all.len]Result = undefined;
     var regressions: u32 = 0;
     try out.print("{s:<32} {s:>12} {s:>12} {s:>8}\n", .{ "case", "median", "baseline", "delta" });
-    inline for (cases.all, &results) |Case, *result| {
+    inline for (cases.all, &results) |Case, *result| skip: {
+        if (only) |prefix| if (!std.mem.startsWith(u8, Case.name, prefix)) break :skip;
         // A case that cannot run on this machine (a GPU case with no GPU) reads 0 and is left out.
         const median = measure(Case, io, gpa) catch |e| if (e == error.Unsupported) 0 else return e;
         result.* = .{ .name = Case.name, .median_ns = median };
@@ -148,6 +155,6 @@ fn ms(ns: u64) f64 {
 }
 
 fn usage(out: *std.Io.Writer) !u8 {
-    try out.writeAll("Usage: bench <baselines-dir> [--save] [--tolerance PERCENT]\n");
+    try out.writeAll("Usage: bench <baselines-dir> [--save | --only NAME-PREFIX] [--tolerance PERCENT]\n");
     return 2;
 }

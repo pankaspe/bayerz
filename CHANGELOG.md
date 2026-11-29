@@ -6,6 +6,58 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-11-29
+
+Text for the interface: the program reads TrueType fonts, lays a line out with the font's
+kerning and draws its letters smooth-edged, each kept once drawn. The interface's font, IBM
+Plex Sans Regular and SemiBold, comes with the source. Nothing is shown in the program yet: the
+window gets its first words with the toolkit. Nothing changes for the command line.
+
+### Added
+- `bz_font` (`src/font`), safety checks kept in every build: `Font` reads a TrueType font
+  (quadratic `glyf` outlines) from untrusted bytes without copying or allocating: the table
+  directory, `head`, `maxp`, `hhea`, `hmtx`, `loca`, `glyf`, the character map (formats 4 and
+  12, Unicode subtables) and kerning from GPOS pair adjustment (the `kern` feature's lookups,
+  formats 1 and 2, extension subtables too; the first glyph's advance). Glyphs are read on
+  demand: simple ones and composites (offsets, scales, 2×2 transforms, point matching), at
+  most 8 deep, 65 536 points and 16 384 contours. Every malformed table or glyph is its own
+  error; a broken GPOS leaves the font without kerning, not unusable. CFF fonts, collections
+  and hinting are not read.
+- `raster`: outlines to 8-bit coverage, exact area per pixel (non-zero winding), curves cut
+  into lines within a fortieth of a pixel, quarter-pixel horizontal placement; bitmaps up to
+  4096 a side and 4 Mpx. `layout`: one line of UTF-8 (each bad byte one U+FFFD) to glyphs with
+  advances and kerning, and its width. `Cache`: glyphs drawn once into one 8-bit atlas, packed
+  in shelves, keyed by font, glyph, size and quarter pixel; a full atlas is reported
+  (`AtlasFull`) so the caller can draw, empty it and go on, and the changed area is kept for
+  the upload. A glyph that cannot be drawn is kept empty and counted, never an error.
+- IBM Plex Sans Regular and SemiBold 3.006 (IBM's release `@ibm/plex-sans@1.3.6`), unchanged,
+  with their licence (SIL Open Font License 1.1): `src/font/plex/`, recorded in
+  `THIRD_PARTY.md`.
+- `zig build font-demo` (a Wayland window; `-- --png FILE` writes the sheet instead): the
+  interface's sizes on dark and light grey, blended in linear light and on encoded values side
+  by side, kerned and not.
+- Bench: `font.raster_ascii_13px` (95 glyphs read and drawn: 0.17 ms) and
+  `font.layout_1k_chars` (0.20 ms); `zig build bench -- --only PREFIX` runs only the cases
+  named so (never with `--save`).
+- Tests: a builder of small TrueType fonts (`src/font/testing.zig`) for every table and glyph
+  form, each malformed one, allocation failures and a fuzz target over everything the
+  interface does with a font; coverage checked against exact areas, half pixels, holes and
+  overlaps, subpixel offsets. The embedded fonts are checked against fontTools 4.59
+  (`src/font/tests/plex_reference.zon`): glyph ids, advances, control-point bounds and the
+  ink of 139 characters at 64 px (within 1 % of the outline's area, never more), and the
+  kerning of 961 pairs; every one of their 1 076 glyphs reads and draws.
+
+### Not yet
+- Hinting: at 11-13 px the stems are softer than FreeType's grid-fitted ones (same shapes,
+  same spacing). Whether text is blended in linear light or on encoded values, and any
+  light vertical snapping, is decided with the renderer (0.9.1).
+- No shaping: no ligatures, no combining marks placed, no right-to-left text; one line at a time.
+- The licence travels with the font files in the source; a release carries it once `bayerz`
+  embeds the font (with the toolkit).
+
+### For the 0.9.0 close
+- Fuzz the font target (1M); test-windows now builds and runs `bz_font`.
+
 ## [0.8.6] - 2026-11-28
 
 Frames made on the graphics card reach the window. When the compositor takes buffers from the

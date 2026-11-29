@@ -283,6 +283,21 @@ copy engine was no better (2.79 ms): the kernel writes host memory directly. Wai
 compositor's reads of a dma-buf before writing it again (its fences): 0.01 ms. The laptop
 (UHD 620, shared memory both ways) is still to measure.
 
+#### Font (0.8.7, 2026-11-29; the machine in use)
+
+`zig build bench -- --only font.` (optimised build; `bz_font` keeps its safety checks), medians:
+
+| Case | What it measures | 0.8.7 |
+|---|---|---|
+| `font.raster_ascii_13px` | the 95 printable ASCII glyphs of IBM Plex Sans Regular read and drawn at 13 px, quarter-pixel offsets in turn | 0.172 ms (1.8 µs a glyph) |
+| `font.layout_1k_chars` | 1 000 characters of Italian and English interface text laid out: character map, advances, kerning | 0.195 ms (195 ns a character) |
+
+A glyph costs its drawing once (then the atlas has it); layout is paid each time a line is laid
+out, mostly in kerning: every pair is looked up in Plex's 12 pair-adjustment subtables (three
+lookups of four) by binary search. A screen of 2 000 characters laid out anew each frame would
+cost ≈ 0.4 ms: fixed labels can keep their layout. `font-demo -- --png`: the whole 1640 × 800
+sheet, every glyph drawn on first use and blended per pixel on the CPU, in 26 ms.
+
 #### The close of Phase 7 (0.8.0, 2026-11-28, quiet machine)
 
 `zig build bench` three times and once with `--save` (the baseline dated from 0.6.0); v0.7.0,

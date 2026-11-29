@@ -80,3 +80,20 @@ with where it comes from and under what terms.
   chunk, for readers that know the one and not the other.
 - **From:** the PNG specification (W3C), which lists them as the values to write with sRGB.
 - **Terms:** published constants of a standard.
+
+## IBM Plex Sans — `src/font/plex/`
+
+- **What:** the font files `IBMPlexSans-Regular.ttf` and `IBMPlexSans-SemiBold.ttf`, version
+  3.006, and their licence text (`OFL.txt`), the interface's font. Embedded in the programs
+  that draw text (`bz_font.plex`).
+- **From:** IBM, release `@ibm/plex-sans@1.3.6` of <https://github.com/IBM/plex>
+  (`ibm-plex-sans.zip`, `fonts/complete/ttf/`). SHA-256: Regular
+  `b47ebd72b5ce53b60f909033ff84d6fc12358cc147e2981f8c321ad3f36246b6`, SemiBold
+  `c51119b25f4a296da2b66edf3201b9aa1735091ed7efc1fca0313346f3851a4d`.
+- **Not changed:** the files are as IBM publishes them: never subset, renamed or otherwise
+  modified, which the licence's Reserved Font Name ("Plex") would forbid under that name.
+  Copyright © 2017 IBM Corp., with Reserved Font Name "Plex"; the copyright and licence also
+  sit in each font's own name table.
+- **Terms:** SIL Open Font License 1.1: the fonts may be used, embedded and redistributed with
+  any software, the licence travelling with them; they may not be sold by themselves. A
+  release whose programs embed them carries `OFL.txt` too.

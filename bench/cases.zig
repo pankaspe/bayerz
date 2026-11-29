@@ -11,10 +11,11 @@ const isolate = @import("bz_isolate");
 const codec = @import("bz_codec");
 const gpu = @import("bz_gpu");
 const analysis = @import("bz_analysis");
+const font = @import("bz_font");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -1236,5 +1237,68 @@ pub const AnalysisCompare = struct {
         c.a.deinit(gpa);
         c.b.deinit(gpa);
         gpa.free(c.heat);
+    }
+};
+
+/// The 95 printable ASCII glyphs of IBM Plex Sans read and drawn at 13 px: what a glyph
+/// missing from the cache costs.
+pub const FontRaster = struct {
+    pub const name = "font.raster_ascii_13px";
+    face: font.Font,
+    ids: [95]font.GlyphId,
+    outline: font.Outline = .{},
+    rasterizer: font.raster.Rasterizer = .{},
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !FontRaster {
+        _ = io;
+        const face = try font.Font.init(font.plex.regular);
+        var ids: [95]font.GlyphId = undefined;
+        for (&ids, 0x20..) |*id, cp| id.* = face.glyphIndex(@intCast(cp));
+        return .{ .face = face, .ids = ids, .gpa = gpa };
+    }
+
+    pub fn run(c: *FontRaster) void {
+        var ink: u32 = 0;
+        const px_per_unit = c.face.scaleFor(13);
+        for (c.ids, 0..) |id, i| {
+            c.face.outline(c.gpa, id, &c.outline) catch unreachable;
+            const b = c.rasterizer.render(c.gpa, &c.outline, px_per_unit, @as(f32, @floatFromInt(i % 4)) / 4) catch unreachable;
+            if (b.pixels.len > 0) ink +%= b.pixels[b.pixels.len / 2];
+        }
+        std.mem.doNotOptimizeAway(ink);
+    }
+
+    pub fn deinit(c: *FontRaster, gpa: Allocator) void {
+        c.outline.deinit(gpa);
+        c.rasterizer.deinit(gpa);
+    }
+};
+
+/// A thousand characters of interface text laid out with kerning: characters to glyphs,
+/// advances, pair adjustments.
+pub const FontLayout = struct {
+    pub const name = "font.layout_1k_chars";
+    face: font.Font,
+    text: []u8,
+
+    pub fn init(gpa: Allocator, io: std.Io) !FontLayout {
+        _ = io;
+        const line = "Esposizione +0,37 EV · Bilanciamento del bianco: Luce diurna (5500 K) — più è già. AVATAR Wavy Toy LT ";
+        const text = try gpa.alloc(u8, 1000);
+        for (text, 0..) |*b, i| b.* = line[i % line.len];
+        // Never cut a character in two at the end.
+        var end: usize = text.len;
+        while (end > 0 and text[end - 1] & 0x80 != 0) end -= 1;
+        @memset(text[end..], ' ');
+        return .{ .face = try font.Font.init(font.plex.regular), .text = text };
+    }
+
+    pub fn run(c: *FontLayout) void {
+        std.mem.doNotOptimizeAway(font.layout.width(&c.face, 13, c.text));
+    }
+
+    pub fn deinit(c: *FontLayout, gpa: Allocator) void {
+        gpa.free(c.text);
     }
 };
