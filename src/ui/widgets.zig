@@ -515,7 +515,7 @@ fn paintShadow(v: *const ShadowPaint, p: *Painter, a: Rect) Allocator.Error!void
     // Layers growing outward, each faint: dense only right at the edge, fading over the pad,
     // a little lower than the box (light from above).
     const layers = 6;
-    const alpha = (v.color >> 24) / 4;
+    const alpha = (v.color >> 24) / 6;
     const rgb = v.color & 0xffffff;
     var k: f32 = 0;
     while (k < layers) : (k += 1) {
