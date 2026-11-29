@@ -15,10 +15,13 @@ pub const layout = @import("layout.zig");
 pub const draw = @import("draw.zig");
 pub const strings = @import("strings.zig");
 pub const Str = strings.Str;
+pub const Theme = @import("theme.zig").Theme;
+pub const widgets = @import("widgets.zig");
 
 test {
     std.testing.refAllDecls(@This());
     _ = @import("tests/layout_test.zig");
     _ = @import("tests/strings_test.zig");
     _ = @import("tests/ui_test.zig");
+    _ = @import("tests/widgets_test.zig");
 }

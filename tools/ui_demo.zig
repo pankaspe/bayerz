@@ -1,7 +1,8 @@
-//! The immediate-mode core to try by hand: a top bar, boxes to click, focus with Tab, a box to
-//! drag, a list to scroll, a sidebar that keeps its width while the rest grows. Frames are made
-//! only when something happens. `--cpu` draws on the CPU; `--png FILE` writes one CPU frame
-//! after a scripted click and opens no window.
+//! The widgets to try by hand: the Library and Darkroom tabs, a canvas with a menu on the
+//! right click, a sidebar with a histogram, sections, sliders, a dropdown, switches and
+//! buttons in a scrolled column. Frames are made only when something happens. `--cpu` draws on
+//! the CPU; `--png FILE` writes one CPU frame with the white balance list open and opens no
+//! window.
 
 const std = @import("std");
 const font = @import("bz_font");
@@ -13,111 +14,66 @@ const render = @import("bz_render");
 const bz_ui = @import("bz_ui");
 const Renderer = render.Renderer;
 const Ui = bz_ui.Ui;
+const w = bz_ui.widgets;
+const Str = bz_ui.Str;
 
 const usage = "usage: ui-demo [--cpu] [--png FILE]";
 
-const c = struct {
-    const bg: u32 = 0x262626;
-    const bar: u32 = 0xff1e1e1e;
-    const panel: u32 = 0xff2d2d2d;
-    const edge: u32 = 0xff3a3a3a;
-    const box: u32 = 0xff404040;
-    const hover: u32 = 0xff4c4c4c;
-    const held: u32 = 0xff5a5a5a;
-    const focus: u32 = 0xffb0b0b0;
-    const fg: u32 = 0xffdcdcdc;
-    const dim: u32 = 0xff8a8a8a;
-};
+const bins = 128;
 
 const App = struct {
-    clicks: u32 = 0,
-    value: f32 = 0.5,
+    tab: usize = 1,
+    exposure_on: bool = true,
+    exposure: f32 = 0.37,
+    black: f32 = 0,
+    wb_on: bool = true,
+    preset: usize = 0,
+    temperature: f32 = 5500,
+    tint: f32 = 0,
+    highlights_on: bool = true,
+    reconstruct: bool = true,
+    sharpen_on: bool = false,
+    amount: f32 = 0.5,
+    radius: f32 = 1,
+    threshold: f32 = 0.1,
+    copied: bool = false,
+    chosen: ?Str = null,
+    exports: u32 = 0,
     quit: bool = false,
+    histogram: [3][bins]u32 = undefined,
+    /// For the scripted frame.
+    preset_id: bz_ui.Id = .none,
+
+    fn init() App {
+        var a: App = .{};
+        const centres = [3]f32{ 0.55, 0.45, 0.38 };
+        for (&a.histogram, centres) |*ch, c| for (ch, 0..) |*v, i| {
+            const x = @as(f32, @floatFromInt(i)) / bins;
+            const d = (x - c) / 0.16;
+            const e = (x - 0.12) / 0.05;
+            v.* = @intFromFloat(9000 * @exp(-d * d) + 2500 * @exp(-e * e) + 40);
+        };
+        return a;
+    }
 };
 
-fn boxColor(in: bz_ui.Interaction) u32 {
-    if (in.held) return c.held;
-    if (in.hovered) return c.hover;
-    return c.box;
-}
+const presets = [_]bz_ui.Label{
+    .{ .str = .wb_as_shot },  .{ .str = .wb_daylight },    .{ .str = .wb_cloudy }, .{ .str = .wb_shade },
+    .{ .str = .wb_tungsten }, .{ .str = .wb_fluorescent }, .{ .str = .wb_flash },  .{ .str = .wb_custom },
+};
 
 fn build(ui: *Ui, app: *App) !void {
-    const small: bz_ui.TextStyle = .{ .size = 12, .color = c.dim };
-    const normal: bz_ui.TextStyle = .{ .size = 13, .color = c.fg };
+    const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
 
-    // Top bar: menu, the mode in the middle.
-    try ui.open(.none, .{ .width = .fill, .height = .px(32), .fill = c.bar, .padding = .xy(12, 0), .gap = 18, .align_y = .center });
-    for ([_]bz_ui.Str{ .menu_file, .menu_edit, .menu_help }) |s| try ui.text(.none, .{ .str = s }, normal);
-    try ui.leaf(.none, .{ .width = .fill });
-    try ui.textIn(.none, .{ .str = .mode_darkroom }, .{ .weight = .semibold, .size = 13 }, .{ .padding = .xy(12, 4), .fill = c.box, .radius = 4 });
-    try ui.leaf(.none, .{ .width = .fill });
+    // The bar: the tabs, a line under the rest.
+    try ui.open(.none, .{ .width = .fill, .height = .px(34), .fill = t.bar, .padding = .{ .left = 44 }, .paint = try ui.paintWith(u32, t.divider, paintUnderline) });
+    _ = try w.tabs(ui, ui.id(@src()), &.{ .{ .str = .mode_library }, .{ .str = .mode_darkroom } }, &app.tab, .{});
     ui.close();
-    try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = c.edge });
 
     try ui.open(.none, .{ .width = .fill, .height = .fill });
-    defer ui.close();
-    // The canvas: boxes in rows that share the width.
-    try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column, .padding = .all(16), .gap = 8 });
-    try ui.text(.none, .{ .str = .demo_hint }, small);
-    for (0..4) |row| {
-        try ui.open(ui.idIndex(@src(), row), .{ .width = .fill, .height = .fill, .gap = 8 });
-        for (0..4) |col| {
-            const id = ui.idIndex(@src(), col);
-            const in = ui.interaction(id);
-            if (in.clicks > 0) app.clicks += 1;
-            if (ui.keyFor(id)) |k| if (k.key == .enter and k.action == .press) {
-                ui.consumeKey();
-                app.clicks += 1;
-            };
-            try ui.open(id, .{
-                .width = .flex(@floatFromInt(1 + col % 2)),
-                .height = .fill,
-                .fill = boxColor(in),
-                .radius = 4,
-                .border = if (in.focused) 2 else 0,
-                .border_color = c.focus,
-                .hit = true,
-                .focusable = true,
-                .cursor = .pointer,
-                .align_x = .center,
-                .align_y = .center,
-            });
-            try ui.text(.none, try ui.format(.demo_row, &.{try ui.print("{d}.{d}", .{ row + 1, col + 1 })}), small);
-            ui.close();
-        }
-        ui.close();
-    }
-    ui.close();
-    try ui.leaf(.none, .{ .width = .px(1), .height = .fill, .fill = c.edge });
-
-    // The sidebar.
-    try ui.open(.none, .{ .width = .px(300), .height = .fill, .fill = c.panel, .direction = .column, .padding = .all(16), .gap = 10 });
-    try ui.text(.none, .{ .str = .demo_panel }, .{ .weight = .semibold, .size = 14 });
-    try ui.text(.none, try ui.format(.demo_clicked, &.{try ui.print("{d}", .{app.clicks})}), normal);
-    // A bar dragged left and right; a double click puts it back.
-    const drag_id = ui.id(@src());
-    const drag = ui.interaction(drag_id);
-    if (drag.held) if (drag.rect) |r| {
-        app.value = std.math.clamp(app.value + drag.drag.x / @max(r.w, 1) * (if (drag.mods.shift) @as(f32, 0.1) else 1), 0, 1);
-    };
-    if (drag.clicks == 2) app.value = 0.5;
-    try ui.leaf(drag_id, .{ .width = .fill, .height = .px(20), .fill = boxColor(drag), .radius = 3, .hit = true, .cursor = .resize_ew, .paint = try ui.paintWith(f32, app.value, paintValue) });
-    try ui.text(.none, .{ .data = try ui.print("{d:.3}", .{app.value}) }, small);
-    // A list scrolled by the wheel.
-    const list_id = ui.id(@src());
-    const offset = try ui.state(f32, list_id, 0);
-    offset.* = std.math.clamp(offset.* + ui.interaction(list_id).scroll.y, 0, 20 * 26 - 160);
-    try ui.open(list_id, .{ .width = .fill, .height = .px(160), .direction = .column, .clip = true, .scrollable = true, .scroll = .{ .y = offset.* }, .fill = c.bar, .radius = 3, .padding = .xy(8, 4), .gap = 4 });
-    for (0..20) |i| try ui.textIn(.none, try ui.format(.demo_row, &.{try ui.print("{d}", .{i + 1})}), small, .{ .height = .px(22), .width = .fill, .align_y = .center });
-    ui.close();
-    const reset_id = ui.id(@src());
-    const reset = ui.interaction(reset_id);
-    if (reset.clicks > 0) app.clicks = 0;
-    try ui.textIn(reset_id, .{ .str = .demo_reset }, normal, .{ .padding = .xy(16, 6), .fill = boxColor(reset), .radius = 4, .hit = true, .focusable = true, .border = if (reset.focus_visible) 2 else 0, .border_color = c.focus });
-    try ui.leaf(.none, .{ .height = .fill });
-    try ui.textIn(.none, .{ .str = .demo_wide }, small, .{ .width = .fill, .padding = .all(6), .fill = c.box, .radius = 3 });
+    if (app.tab == 1) try darkroom(ui, app) else try library(ui, app);
     ui.close();
 
     if (ui.peekKey()) |k| if (k.key == .escape) {
@@ -127,10 +83,88 @@ fn build(ui: *Ui, app: *App) !void {
     if (ui.takeClose()) app.quit = true;
 }
 
-fn paintValue(value: *const f32, p: *Ui.Painter, area: Ui.Rect) std.mem.Allocator.Error!void {
-    const x = area.x + area.w * value.*;
-    try p.rect(.{ .x = area.x, .y = area.y, .w = x - area.x, .h = area.h }, 0xff8a8a8a, 3, 0);
-    try p.line(.{ .x = x, .y = area.y + 2 }, .{ .x = x, .y = area.y + area.h - 2 }, 2, 0xffdcdcdc);
+fn paintUnderline(color: *const u32, p: *Ui.Painter, a: Ui.Rect) std.mem.Allocator.Error!void {
+    try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, color.*, 0, 0);
+}
+
+fn darkroom(ui: *Ui, app: *App) !void {
+    const t = &ui.theme;
+    const dim: bz_ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
+    // The canvas, where the photo will be.
+    const canvas = ui.id(@src());
+    try ui.open(canvas, .{ .width = .fill, .height = .fill, .fill = t.workspace, .hit = true, .direction = .column, .align_x = .center, .align_y = .center, .gap = 8 });
+    try ui.text(.none, .{ .str = .demo_canvas_hint }, dim);
+    if (app.chosen) |c| try ui.text(.none, try ui.format(.demo_chosen, &.{ui.say(c)}), dim);
+    if (app.exports > 0) try ui.text(.none, try ui.format(.demo_clicked, &.{try ui.print("{d}", .{app.exports})}), dim);
+    ui.close();
+    if (try w.contextMenu(ui, canvas)) |opened| {
+        var m = opened;
+        defer m.end();
+        if (try m.item(.{ .str = .action_copy_edit }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"C"}) })) {
+            app.copied = true;
+            app.chosen = .action_copy_edit;
+        }
+        if (try m.item(.{ .str = .action_paste_edit }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"V"}), .enabled = app.copied })) app.chosen = .action_paste_edit;
+        try m.separator();
+        if (try m.item(.{ .str = .action_reset_edit }, .{})) app.chosen = .action_reset_edit;
+    }
+    try ui.leaf(.none, .{ .width = .px(1), .height = .fill, .fill = t.divider });
+
+    // The sidebar.
+    try ui.open(.none, .{ .width = .px(320), .height = .fill, .fill = t.panel, .direction = .column, .padding = .all(10), .gap = 8 });
+    const at = try w.histogram(ui, ui.id(@src()), &.{
+        .{ .bins = &app.histogram[0], .color = 0x70e05050 },
+        .{ .bins = &app.histogram[1], .color = 0x7050c050 },
+        .{ .bins = &app.histogram[2], .color = 0x705080e0 },
+    }, .{});
+    try ui.textIn(.none, .{ .data = if (at) |f| try ui.print("{d:.0} %", .{f * 100}) else "" }, .{ .size = t.small_size, .color = t.text_dim }, .{ .height = .px(14), .width = .fill, .align_x = .end });
+
+    const sc = try w.scroll(ui, ui.id(@src()), .{ .gap = 4 });
+    if (try w.section(ui, ui.id(@src()), .{ .str = .module_exposure }, .{ .enabled = &app.exposure_on })) {
+        _ = try w.slider(ui, ui.id(@src()), &app.exposure, .{ .min = -3, .max = 4, .default = 0.37, .origin = 0, .unit = "EV", .label = .{ .str = .param_exposure } });
+        _ = try w.slider(ui, ui.id(@src()), &app.black, .{ .min = -0.1, .max = 0.1, .default = 0, .origin = 0, .precision = 3, .label = .{ .str = .param_black_level } });
+    }
+    if (try w.section(ui, ui.id(@src()), .{ .str = .module_white_balance }, .{ .enabled = &app.wb_on })) {
+        app.preset_id = ui.id(@src());
+        _ = try w.dropdown(ui, app.preset_id, &presets, &app.preset, .{});
+        _ = try w.slider(ui, ui.id(@src()), &app.temperature, .{ .min = 2000, .max = 12000, .default = 5500, .precision = 0, .unit = "K", .step = 50, .label = .{ .str = .param_temperature } });
+        _ = try w.slider(ui, ui.id(@src()), &app.tint, .{ .min = -1, .max = 1, .default = 0, .origin = 0, .label = .{ .str = .param_tint } });
+    }
+    if (try w.section(ui, ui.id(@src()), .{ .str = .module_highlights }, .{ .enabled = &app.highlights_on })) {
+        _ = try w.toggle(ui, ui.id(@src()), &app.reconstruct, .{ .str = .param_reconstruct });
+    }
+    if (try w.section(ui, ui.id(@src()), .{ .str = .module_sharpening }, .{ .enabled = &app.sharpen_on, .open = false })) {
+        _ = try w.slider(ui, ui.id(@src()), &app.amount, .{ .default = 0.5, .label = .{ .str = .param_amount } });
+        _ = try w.slider(ui, ui.id(@src()), &app.radius, .{ .min = 0.3, .max = 3, .default = 1, .unit = "px", .label = .{ .str = .param_radius } });
+        _ = try w.slider(ui, ui.id(@src()), &app.threshold, .{ .max = 0.5, .default = 0.1, .precision = 3, .label = .{ .str = .param_threshold } });
+    }
+    try sc.end();
+
+    try ui.open(.none, .{ .width = .fill, .gap = 8 });
+    if (try w.button(ui, ui.id(@src()), .{ .str = .action_reset }, .{ .width = .fill })) {
+        const fresh = App.init();
+        app.exposure = fresh.exposure;
+        app.black = fresh.black;
+        app.preset = fresh.preset;
+        app.temperature = fresh.temperature;
+        app.tint = fresh.tint;
+    }
+    if (try w.button(ui, ui.id(@src()), .{ .str = .action_export }, .{ .width = .fill, .kind = .primary })) app.exports += 1;
+    ui.close();
+    ui.close();
+}
+
+fn library(ui: *Ui, app: *App) !void {
+    _ = app;
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .align_x = .center, .align_y = .center });
+    try ui.text(.none, .{ .str = .demo_library_soon }, .{ .size = t.text_size, .color = t.text_dim });
+    ui.close();
+    try ui.leaf(.none, .{ .width = .px(1), .height = .fill, .fill = t.divider });
+    try ui.open(.none, .{ .width = .px(320), .height = .fill, .fill = t.panel, .direction = .column, .padding = .all(10), .gap = 8 });
+    _ = try w.button(ui, ui.id(@src()), .{ .str = .action_open_folder }, .{ .width = .fill });
+    _ = try w.button(ui, ui.id(@src()), .{ .str = .action_new_collection }, .{ .width = .fill, .kind = .ghost });
+    ui.close();
 }
 
 pub fn main(init: std.process.Init) !u8 {
@@ -155,7 +189,7 @@ pub fn main(init: std.process.Init) !u8 {
     const semibold = try font.Font.init(font.plex.semibold);
     const faces = [2]Renderer.Face{ .{ .font = &regular, .id = 0 }, .{ .font = &semibold, .id = 1 } };
     const fonts: Ui.Fonts = .{ .regular = &regular, .semibold = &semibold };
-    var app: App = .{};
+    var app: App = .init();
 
     if (png) |path| return writePng(gpa, io, fonts, faces, &app, path);
 
@@ -202,14 +236,14 @@ pub fn main(init: std.process.Init) !u8 {
                 const t = try pr.target();
                 var rec = try context.?.record();
                 errdefer rec.deinit();
-                r.begin(.{ .gpu = .{ .recording = &rec, .buffer = t.buffer, .offset = t.offset, .stride = t.stride, .width = t.width, .height = t.height } }, c.bg);
+                r.begin(.{ .gpu = .{ .recording = &rec, .buffer = t.buffer, .offset = t.offset, .stride = t.stride, .width = t.width, .height = t.height } }, ui.theme.workspace & 0xffffff);
                 try bz_ui.draw.replay(ui.packet(), &r, faces);
                 try r.end();
                 try pr.show(&rec);
             } else {
                 const g = ui.geometry.physical;
                 try pixels.resize(gpa, @as(usize, g.w) * g.h);
-                r.begin(.{ .cpu = .{ .pixels = pixels.items, .width = g.w, .height = g.h, .stride = g.w } }, c.bg);
+                r.begin(.{ .cpu = .{ .pixels = pixels.items, .width = g.w, .height = g.h, .stride = g.w } }, ui.theme.workspace & 0xffffff);
                 try bz_ui.draw.replay(ui.packet(), &r, faces);
                 try r.end();
                 try p.present(.{ .width = g.w, .height = g.h, .stride = g.w, .pixels = pixels.items });
@@ -231,38 +265,43 @@ pub fn main(init: std.process.Init) !u8 {
 }
 
 fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face, app: *App, path: []const u8) !u8 {
-    const w = 1100;
-    const h = 720;
-    var ui: Ui = .init(gpa, fonts, try .fromLogical(w, h, .one), .{});
+    const width = 1100;
+    const height = 720;
+    var ui: Ui = .init(gpa, fonts, try .fromLogical(width, height, .one), .{});
     defer ui.deinit();
     // One frame first, so the events find the boxes.
     try ui.begin(0);
     try build(&ui, app);
     _ = try ui.end();
-    // A click on the first box, the pointer left over the second, Tab twice.
+    // The white balance list opened, the pointer over its third row.
+    const r = ui.interaction(app.preset_id).rect orelse return error.NoDropdown;
+    const x = r.x + r.w / 2;
+    const y = r.y + r.h / 2;
     try ui.feed(&.{
-        .{ .time = 0, .kind = .{ .pointer_motion = .{ .pos = .{ .x = 60, .y = 110 } } } },
-        .{ .time = 1, .kind = .{ .pointer_button = .{ .pos = .{ .x = 60, .y = 110 }, .button = .left, .pressed = true } } },
-        .{ .time = 2, .kind = .{ .pointer_button = .{ .pos = .{ .x = 60, .y = 110 }, .button = .left, .pressed = false } } },
-        .{ .time = 3, .kind = .{ .pointer_motion = .{ .pos = .{ .x = 250, .y = 110 } } } },
-        .{ .time = 4, .kind = .{ .key = .{ .key = .tab, .action = .press } } },
-        .{ .time = 5, .kind = .{ .key = .{ .key = .tab, .action = .press } } },
-        .{ .time = 6, .kind = .{ .scroll = .{ .pos = .{ .x = 950, .y = 200 }, .delta = .{ .x = 0, .y = 30 }, .source = .wheel } } },
+        .{ .time = 0, .kind = .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y } } } },
+        .{ .time = 1, .kind = .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = true } } },
+        .{ .time = 2, .kind = .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = false } } },
     });
+    while (ui.needsFrame(5)) {
+        try ui.begin(5);
+        try build(&ui, app);
+        _ = try ui.end();
+    }
+    try ui.feed(&.{.{ .time = 6, .kind = .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y + r.h + 4 + 4 + 2 * 26 + 10 } } } }});
     var frames: u32 = 0;
     while (ui.needsFrame(10)) : (frames += 1) {
         try ui.begin(10);
         try build(&ui, app);
         _ = try ui.end();
     }
-    var r = try Renderer.init(gpa, io, .{});
-    defer r.deinit();
-    const pixels = try gpa.alloc(u32, w * h);
+    var rr = try Renderer.init(gpa, io, .{});
+    defer rr.deinit();
+    const pixels = try gpa.alloc(u32, width * height);
     defer gpa.free(pixels);
-    r.begin(.{ .cpu = .{ .pixels = pixels, .width = w, .height = h, .stride = w } }, c.bg);
-    try bz_ui.draw.replay(ui.packet(), &r, faces);
-    try r.end();
-    const rgb = try gpa.alloc(u8, w * h * 3);
+    rr.begin(.{ .cpu = .{ .pixels = pixels, .width = width, .height = height, .stride = width } }, ui.theme.workspace & 0xffffff);
+    try bz_ui.draw.replay(ui.packet(), &rr, faces);
+    try rr.end();
+    const rgb = try gpa.alloc(u8, width * height * 3);
     defer gpa.free(rgb);
     for (pixels, 0..) |px, i| {
         rgb[3 * i] = @truncate(px >> 16);
@@ -271,8 +310,8 @@ fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Rende
     }
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try codec.png.encode(gpa, io, &out.writer, .{ .width = w, .height = h, .channels = .rgb, .samples = .{ .@"8" = rgb } }, .{ .color = .srgb });
+    try codec.png.encode(gpa, io, &out.writer, .{ .width = width, .height = height, .channels = .rgb, .samples = .{ .@"8" = rgb } }, .{ .color = .srgb });
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.written() });
-    std.log.info("{s}: {d} frames after the first, {d} elements, {d} draws, {d} clicks", .{ path, frames, ui.stats.elements, ui.stats.draws, app.clicks });
+    std.log.info("{s}: {d} frames after the first, {d} elements, {d} draws", .{ path, frames, ui.stats.elements, ui.stats.draws });
     return 0;
 }

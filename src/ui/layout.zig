@@ -2,7 +2,9 @@
 //! Each axis on its own: widths first (so heights may later depend on them), then heights.
 //! A size is fixed, fits its content (within bounds), or grows into the space its parent
 //! has left, shared by weight; growing boxes also shrink, down to their minimum, when the
-//! content does not fit. Logical pixels throughout.
+//! content does not fit. A floating box leaves its parent's flow: it is sized like any other
+//! (growing into the window), then pinned to an anchor and kept inside the window, turned to
+//! the other side of the anchor when that side has more room. Logical pixels throughout.
 
 const std = @import("std");
 
@@ -110,6 +112,47 @@ pub const Rect = struct {
 
 pub const none: u32 = std.math.maxInt(u32);
 
+/// What a floating box is pinned to.
+pub const Anchor = union(enum) {
+    /// The box of the element it is written in.
+    parent,
+    window,
+    rect: Rect,
+    point: Point,
+};
+
+/// A box out of its parent's flow, over everything before it: the anchor's point `at` (across,
+/// down) meets the box's own point `pivot`, moved by `offset`.
+pub const Float = struct {
+    anchor: Anchor = .parent,
+    at: [2]Align = .{ .start, .end },
+    pivot: [2]Align = .{ .start, .start },
+    offset: Point = .{},
+
+    fn sanitized(f: Float) Float {
+        var out = f;
+        out.offset = cleanPoint(f.offset);
+        switch (f.anchor) {
+            .rect => |r| {
+                const o = cleanPoint(.{ .x = r.x, .y = r.y });
+                out.anchor = .{ .rect = .{ .x = o.x, .y = o.y, .w = clean(r.w), .h = clean(r.h) } };
+            },
+            .point => |q| out.anchor = .{ .point = cleanPoint(q) },
+            .parent, .window => {},
+        }
+        return out;
+    }
+};
+
+fn cleanPoint(p: Point) Point {
+    const c = struct {
+        fn f(v: f32) f32 {
+            return if (std.math.isFinite(v)) std.math.clamp(v, -1e6, 1e6) else 0;
+        }
+    };
+    return .{ .x = c.f(p.x), .y = c.f(p.y) };
+}
+
 pub const Node = struct {
     parent: u32 = none,
     first: u32 = none,
@@ -127,6 +170,8 @@ pub const Node = struct {
     content: [2]f32 = .{ 0, 0 },
     /// Children moved back by this much (a scrolled view).
     offset: Point = .{},
+    /// Out of the parent's flow (not among its children).
+    float: ?Float = null,
     // Results.
     extent: [2]f32 = .{ 0, 0 },
     rect: Rect = .{},
@@ -136,7 +181,8 @@ pub const Node = struct {
         n.padding = n.padding.sanitized();
         n.gap = clean(n.gap);
         n.content = .{ clean(n.content[0]), clean(n.content[1]) };
-        n.offset = .{ .x = if (std.math.isFinite(n.offset.x)) std.math.clamp(n.offset.x, -1e6, 1e6) else 0, .y = if (std.math.isFinite(n.offset.y)) std.math.clamp(n.offset.y, -1e6, 1e6) else 0 };
+        n.offset = cleanPoint(n.offset);
+        if (n.float) |f| n.float = f.sanitized();
     }
 };
 
@@ -202,6 +248,10 @@ fn measure(nodes: []Node, comptime axis: u1) void {
 /// From the window down: each parent shares its space among its children along `axis`.
 fn distribute(nodes: []Node, comptime axis: u1) void {
     nodes[0].extent[axis] = nodes[0].size[axis].fixed;
+    for (nodes[1..]) |*n| if (n.float != null) switch (n.size[axis]) {
+        .grow => |g| n.extent[axis] = std.math.clamp(nodes[0].extent[axis], g.min, g.max),
+        else => {},
+    };
     for (nodes) |*n| {
         if (n.first == none) continue;
         const inner = @max(n.extent[axis] - n.padding.sum(axis), 0);
@@ -260,9 +310,10 @@ fn open(c: *const Node, comptime axis: u1, free: f32) bool {
 /// From the window down: where each child goes in its parent.
 fn place(nodes: []Node) void {
     nodes[0].rect = .{ .w = nodes[0].extent[0], .h = nodes[0].extent[1] };
-    for (nodes) |*n| {
+    for (nodes, 0..) |*n, i| {
         n.rect.w = n.extent[0];
         n.rect.h = n.extent[1];
+        if (i > 0) if (n.float) |f| pin(nodes, n, f);
         if (n.first == none) continue;
         const main = mainAxis(n);
         const origin: [2]f32 = .{ n.rect.x + n.padding.left - n.offset.x, n.rect.y + n.padding.top - n.offset.y };
@@ -287,6 +338,54 @@ fn place(nodes: []Node) void {
             pen += c.extent[main] + n.gap;
         }
     }
+}
+
+/// Puts a floating box at its anchor, inside the window.
+fn pin(nodes: []const Node, n: *Node, f: Float) void {
+    const win = nodes[0].rect;
+    const a: Rect = switch (f.anchor) {
+        .parent => nodes[n.parent].rect,
+        .window => win,
+        .rect => |r| r,
+        .point => |p| .{ .x = p.x, .y = p.y },
+    };
+    const start: [2]f32 = .{ a.x, a.y };
+    const len: [2]f32 = .{ a.w, a.h };
+    const size: [2]f32 = .{ n.rect.w, n.rect.h };
+    const limit: [2]f32 = .{ win.w, win.h };
+    const off: [2]f32 = .{ f.offset.x, f.offset.y };
+    var pos: [2]f32 = undefined;
+    inline for (0..2) |axis| {
+        var p = start[axis] + part(f.at[axis], len[axis]) - part(f.pivot[axis], size[axis]) + off[axis];
+        const over = overflow(p, size[axis], limit[axis]);
+        if (over > 0) {
+            const q = start[axis] + part(flip(f.at[axis]), len[axis]) - part(flip(f.pivot[axis]), size[axis]) - off[axis];
+            if (overflow(q, size[axis], limit[axis]) < over) p = q;
+        }
+        pos[axis] = std.math.clamp(p, 0, @max(limit[axis] - size[axis], 0));
+    }
+    n.rect.x = pos[0];
+    n.rect.y = pos[1];
+}
+
+fn part(a: Align, len: f32) f32 {
+    return switch (a) {
+        .start => 0,
+        .center => len / 2,
+        .end => len,
+    };
+}
+
+fn flip(a: Align) Align {
+    return switch (a) {
+        .start => .end,
+        .center => .center,
+        .end => .start,
+    };
+}
+
+fn overflow(p: f32, size: f32, limit: f32) f32 {
+    return @max(-p, 0) + @max(p + size - limit, 0);
 }
 
 fn lead(a: Align, free: f32) f32 {

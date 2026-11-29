@@ -6,6 +6,47 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-11-29
+
+The interface's controls: buttons, switches, sliders, dropdowns, tabs, sections that open and
+close, a histogram, scrolled lists and menus, all usable with the mouse and the keyboard. Lists
+and menus float over the rest of the window, and a press outside closes them without reaching
+what is under it. The interface will have no menu bar: every action lives in a sidebar, a
+right-click menu or a key. Nothing is shown in the program yet, and nothing changes for the
+command line.
+
+### Added
+- Floating elements (`Element.float`): out of their parent's flow, pinned to the parent, the
+  window, a box or a point; turned to the other side when that side has more room, kept inside
+  the window; drawn after the rest and out of its clips, hit first.
+- Elements that make frames as the pointer moves over them (`Element.track`), for readouts
+  that follow it.
+- `bz_ui.widgets`: `button` (normal, primary on the accent, ghost), `toggle`, `slider`
+  (dragged, a tenth as fast with Shift; double click → default; right click or Enter → type
+  the number, a comma for the point too, Escape keeps the old one; arrows step it; a range
+  around zero filled from zero and signed), `dropdown` (the arrows change it while closed),
+  `tabs` (the chosen one joins what is below and carries the accent along its top), `section`
+  (with an optional switch: a module on or off), `histogram` (channels on a logarithmic
+  scale, the pointer's place across it), `scroll` (wheel and a bar; `rows` for long lists
+  that write only what is in view), `menu`/`contextMenu` (shortcuts shown, disabled rows
+  skipped by the arrows, check marks, separators).
+- `Theme`: the widgets' greys, the accent `#f7a41d`, radii 4 and 3 px.
+- `ui-demo` now shows them: Library and Darkroom tabs, a canvas with a right-click menu, a
+  sidebar with a histogram, modules in sections, a white balance dropdown and buttons.
+- Bench case `ui.frame_widgets`; a fuzz target with every widget and allocation-failure tests.
+
+### Changed
+- The words for a `File`, `Edit`, `Help` menu are gone: there will be no menu bar.
+
+### Measured
+- A sidebar of 12 open sections, each with its switch, 6 sliders, a dropdown and a toggle, in
+  a scrolled view: 0.36 ms a frame (optimised build). The core's own frame is unchanged
+  (0.27 ms).
+
+### For the 0.10.0 close
+- `ui.frame_widgets` in the bench baseline; fuzz with the widgets target; `ui-demo` on the
+  laptop.
+
 ## [0.9.2] - 2026-11-29
 
 The interface's core: each frame the interface is described again in rows and columns, and

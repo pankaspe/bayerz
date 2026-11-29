@@ -7,6 +7,9 @@
 //! (`requestFrame`, `wakeAt`), or a frame whose layout moved what is under the pointer. One
 //! frame takes at most one press, release, key or text: two clicks in one batch of events are
 //! two frames, so none is lost. A frame drawn the same as the one before is not shown again.
+//!
+//! A floating element (`Element.float`: a dropdown's list, a menu) leaves its parent's flow, is
+//! drawn after the tree it was written in and is hit before it.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -29,6 +32,9 @@ pub const Align = layout.Align;
 pub const Insets = layout.Insets;
 pub const Point = layout.Point;
 pub const Rect = layout.Rect;
+pub const Float = layout.Float;
+pub const Anchor = layout.Anchor;
+pub const Theme = @import("theme.zig").Theme;
 pub const Weight = draw.Weight;
 pub const Draw = draw.Draw;
 pub const Str = strings.Str;
@@ -79,6 +85,10 @@ pub const Element = struct {
     focusable: bool = false,
     /// It takes the wheel and the touchpad's scrolling when the pointer is over it.
     scrollable: bool = false,
+    /// Pointer motion over it makes frames (a readout that follows the pointer).
+    track: bool = false,
+    /// Out of its parent's flow, pinned to an anchor, over the rest.
+    float: ?Float = null,
     /// The pointer's shape over it.
     cursor: ?Cursor = null,
     /// Drawing of its own, once its box is known.
@@ -167,7 +177,7 @@ const Hit = struct {
     id: Id,
     /// Its box, cut by the clips around it.
     rect: Rect,
-    flags: packed struct { hit: bool, focusable: bool, scrollable: bool },
+    flags: packed struct { hit: bool, focusable: bool, scrollable: bool, track: bool },
     cursor: ?Cursor,
 };
 
@@ -186,6 +196,8 @@ arena_state: std.heap.ArenaAllocator,
 options: Options,
 fonts: Fonts,
 geometry: Geometry,
+/// The widgets' colours and measures.
+theme: Theme = .dark,
 
 // The frame being built.
 building: bool = false,
@@ -199,6 +211,8 @@ draws: std.ArrayList(Draw) = .empty,
 /// Clips while painting (logical, and the box sent to the renderer).
 clips: std.ArrayList(Rect) = .empty,
 clip_ends: std.ArrayList(u32) = .empty,
+/// Floating elements met while painting, painted after.
+floats: std.ArrayList(u32) = .empty,
 focus_order: std.ArrayList(Id) = .empty,
 
 // The frame before: what the pointer was over.
@@ -252,7 +266,7 @@ pub fn deinit(ui: *Ui) void {
     var it = ui.states.valueIterator();
     while (it.next()) |s| ui.gpa.free(s.bytes);
     ui.states.deinit(ui.gpa);
-    inline for (.{ &ui.nodes, &ui.elems, &ui.stack, &ui.draws, &ui.clips, &ui.clip_ends, &ui.focus_order, &ui.hits, &ui.queue }) |l| l.deinit(ui.gpa);
+    inline for (.{ &ui.nodes, &ui.elems, &ui.stack, &ui.draws, &ui.clips, &ui.clip_ends, &ui.floats, &ui.focus_order, &ui.hits, &ui.queue }) |l| l.deinit(ui.gpa);
     ui.seen.deinit(ui.gpa);
     ui.rects.deinit(ui.gpa);
     ui.arena_state.deinit();
@@ -301,7 +315,7 @@ pub fn needsFrame(ui: *Ui, now: u64) bool {
         const e = ui.queue.items[ui.head];
         switch (e.kind) {
             .pointer_enter, .pointer_motion => |p| {
-                if (ui.active != .none or ui.topmost(toPoint(p.pos), .hit) != ui.hot) return true;
+                if (ui.active != .none or ui.topmost(toPoint(p.pos), .hit) != ui.hot or ui.flagsOf(ui.hot).track) return true;
                 ui.pointer = toPoint(p.pos);
                 ui.mods = p.mods;
                 ui.head += 1;
@@ -467,7 +481,7 @@ fn topmost(ui: *const Ui, p: Point, kind: HitKind) Id {
 
 fn flagsOf(ui: *const Ui, which: Id) @FieldType(Hit, "flags") {
     for (ui.hits.items) |h| if (h.id == which) return h.flags;
-    return .{ .hit = false, .focusable = false, .scrollable = false };
+    return .{ .hit = false, .focusable = false, .scrollable = false, .track = false };
 }
 
 fn cursorOf(ui: *const Ui, which: Id) ?Cursor {
@@ -589,11 +603,14 @@ pub fn open(ui: *Ui, element_id: Id, el: Element) Allocator.Error!void {
         .gap = el.gap,
         .alignment = .{ el.align_x, el.align_y },
         .offset = el.scroll,
+        .float = el.float,
     };
     node.sanitize();
-    const p = &ui.nodes.items[parent];
-    if (p.last == layout.none) p.first = index else ui.nodes.items[p.last].next = index;
-    p.last = index;
+    if (el.float == null) {
+        const p = &ui.nodes.items[parent];
+        if (p.last == layout.none) p.first = index else ui.nodes.items[p.last].next = index;
+        p.last = index;
+    }
     ui.nodes.appendAssumeCapacity(node);
     ui.elems.appendAssumeCapacity(.{ .id = eid, .el = el });
     ui.stack.appendAssumeCapacity(index);
@@ -618,10 +635,7 @@ pub fn text(ui: *Ui, element_id: Id, label: Label, style: TextStyle) Error!void 
 
 /// A line of text in an element of its own: `el`'s sizes fit the text unless set.
 pub fn textIn(ui: *Ui, element_id: Id, label: Label, style: TextStyle, el: Element) Error!void {
-    const s = switch (label) {
-        .str => |v| strings.get(ui.options.language, v),
-        .formatted, .data => |v| try ui.arena().dupe(u8, v),
-    };
+    const s = try ui.resolve(label);
     try ui.open(element_id, el);
     defer ui.close();
     const index = ui.stack.items[ui.stack.items.len - 1];
@@ -629,6 +643,14 @@ pub fn textIn(ui: *Ui, element_id: Id, label: Label, style: TextStyle, el: Eleme
     ui.nodes.items[index].content = .{ size.x, size.y };
     ui.nodes.items[index].sanitize();
     ui.elems.items[index].text = .{ .s = s, .style = style };
+}
+
+/// A label's text, lasting until the next frame begins.
+pub fn resolve(ui: *Ui, label: Label) Allocator.Error![]const u8 {
+    return switch (label) {
+        .str => |v| strings.get(ui.options.language, v),
+        .formatted, .data => |v| try ui.arena().dupe(u8, v),
+    };
 }
 
 /// A word through the lookup.
@@ -808,6 +830,20 @@ pub const Painter = struct {
         try p.ui.draws.append(p.ui.gpa, .{ .text = .{ .weight = style.weight, .px = layout.clean(style.size) * f, .x = x * f, .y = y * f, .s = s, .color = style.color } });
     }
 
+    /// Cuts what is drawn until `popClip` to `r` (within the clips around it).
+    pub fn pushClip(p: *Painter, r: Rect) Allocator.Error!void {
+        try p.ui.draws.append(p.ui.gpa, .{ .push_clip = box(r, p.ui.geometry.scale.factor()) });
+    }
+
+    pub fn popClip(p: *Painter) Allocator.Error!void {
+        try p.ui.draws.append(p.ui.gpa, .pop_clip);
+    }
+
+    /// The logical size of a line of `s` in `style`.
+    pub fn measure(p: *const Painter, s: []const u8, style: TextStyle) Point {
+        return p.ui.measure(s, style);
+    }
+
     /// The baseline of a line of `style` whose top is at `top`.
     pub fn baseline(p: *const Painter, top: f32, style: TextStyle) f32 {
         const f = p.ui.fonts.get(style.weight);
@@ -832,22 +868,40 @@ fn box(r: Rect, s: f32) draw.Box {
 }
 
 /// Walks the laid-out elements in order: their fills, borders, text and own drawing, clips
-/// around their children; and keeps their boxes for the next frame's pointer.
+/// around their children; and keeps their boxes for the next frame's pointer. Floating
+/// elements wait for the tree they are in, then come in the order they were met.
 fn paint(ui: *Ui) Error!void {
-    const s = ui.geometry.scale.factor();
-    const nodes = ui.nodes.items;
     ui.hits.clearRetainingCapacity();
     ui.rects.clearRetainingCapacity();
+    ui.floats.clearRetainingCapacity();
+    try ui.paintTree(0);
+    var k: usize = 0;
+    while (k < ui.floats.items.len) : (k += 1) try ui.paintTree(ui.floats.items[k]);
+}
+
+/// Paints the subtree of node `root`, leaving out the floating ones within it.
+fn paintTree(ui: *Ui, root: u32) Error!void {
+    const s = ui.geometry.scale.factor();
+    const nodes = ui.nodes.items;
     ui.clips.clearRetainingCapacity();
     ui.clip_ends.clearRetainingCapacity();
     try ui.clips.append(ui.gpa, nodes[0].rect);
     var painter: Painter = .{ .ui = ui };
-    for (nodes, ui.elems.items, 0..) |*n, *e, i| {
+    var i = root;
+    const stop = nodes[root].end;
+    while (i < stop) : (i += 1) {
         while (ui.clip_ends.items.len > 0 and ui.clip_ends.items[ui.clip_ends.items.len - 1] <= i) {
             _ = ui.clip_ends.pop();
             _ = ui.clips.pop();
             try ui.draws.append(ui.gpa, .pop_clip);
         }
+        const n = &nodes[i];
+        if (i != root and n.float != null) {
+            try ui.floats.append(ui.gpa, i);
+            i = n.end - 1;
+            continue;
+        }
+        const e = &ui.elems.items[i];
         const r = n.rect;
         const clip = ui.clips.items[ui.clips.items.len - 1];
         if (e.id != .none) {
@@ -856,7 +910,7 @@ fn paint(ui: *Ui) Error!void {
             if (el.hit or el.focusable or el.scrollable) try ui.hits.append(ui.gpa, .{
                 .id = e.id,
                 .rect = r.intersect(clip),
-                .flags = .{ .hit = el.hit or el.focusable, .focusable = el.focusable, .scrollable = el.scrollable },
+                .flags = .{ .hit = el.hit or el.focusable, .focusable = el.focusable, .scrollable = el.scrollable, .track = el.track },
                 .cursor = el.cursor,
             });
         }

@@ -1,0 +1,655 @@
+const std = @import("std");
+const font = @import("bz_font");
+const platform = @import("bz_platform");
+const core = @import("bz_core");
+const Ui = @import("../Ui.zig");
+const w = @import("../widgets.zig");
+const Id = Ui.Id;
+const Label = Ui.Label;
+
+const ms = std.time.ns_per_ms;
+
+const Fonts = struct {
+    regular: font.Font,
+    semibold: font.Font,
+
+    fn init() !Fonts {
+        return .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    }
+
+    fn ui(f: *const Fonts, gpa: std.mem.Allocator, width: u32, height: u32) !Ui {
+        return .init(gpa, .{ .regular = &f.regular, .semibold = &f.semibold }, try .fromLogical(width, height, .one), .{});
+    }
+};
+
+fn motion(x: f32, y: f32) platform.event.Kind {
+    return .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y } } };
+}
+
+fn press(x: f32, y: f32, b: platform.event.Button, mods: platform.Modifiers) platform.event.Kind {
+    return .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = b, .pressed = true, .mods = mods } };
+}
+
+fn release(x: f32, y: f32, b: platform.event.Button) platform.event.Kind {
+    return .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = b, .pressed = false } };
+}
+
+fn key(k: platform.Key, mods: platform.Modifiers) platform.event.Kind {
+    return .{ .key = .{ .key = k, .action = .press, .mods = mods } };
+}
+
+fn typed(s: []const u8) platform.event.Kind {
+    var it = platform.text.Pieces.init(s);
+    return .{ .text = it.next().? };
+}
+
+/// Drives a scene `S` (`fn build(*S, *Ui) !void`) frame by frame, on a clock of its own.
+fn Driver(comptime S: type) type {
+    return struct {
+        ui: Ui,
+        scene: S,
+        now: u64 = 0,
+
+        const D = @This();
+
+        fn run(d: *D) !void {
+            var n: u32 = 0;
+            while (d.ui.needsFrame(d.now)) : (n += 1) {
+                if (n > 16) return error.NeverSettles;
+                try d.ui.begin(d.now);
+                try d.scene.build(&d.ui);
+                _ = try d.ui.end();
+            }
+        }
+
+        /// Each event in a frame of its own (or more, as the core wants), 10 ms apart.
+        fn send(d: *D, kinds: []const platform.event.Kind) !void {
+            for (kinds) |k| {
+                d.now += 10 * ms;
+                try d.ui.feed(&.{.{ .time = d.now, .kind = k }});
+                try d.run();
+            }
+        }
+
+        fn click(d: *D, x: f32, y: f32) !void {
+            try d.send(&.{ motion(x, y), press(x, y, .left, .{}), release(x, y, .left) });
+        }
+
+        /// The packet holds text `s`.
+        fn shows(d: *const D, s: []const u8) bool {
+            for (d.ui.packet()) |c| switch (c) {
+                .text => |t| if (std.mem.eql(u8, t.s, s)) return true,
+                else => {},
+            };
+            return false;
+        }
+
+        fn deinit(d: *D) void {
+            d.ui.deinit();
+        }
+    };
+}
+
+fn driver(comptime S: type, fonts: *const Fonts, scene: S) !Driver(S) {
+    var d: Driver(S) = .{ .ui = try fonts.ui(std.testing.allocator, 400, 300), .scene = scene };
+    try d.run();
+    return d;
+}
+
+/// A column 200 wide at the window's top left.
+fn column(ui: *Ui) !void {
+    try ui.open(.none, .{ .width = .px(200), .direction = .column });
+}
+
+test "a button answers a click and Enter once each; a disabled one neither" {
+    const S = struct {
+        clicks: u32 = 0,
+        enabled: bool = true,
+        id: Id = .none,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            s.id = ui.id(@src());
+            if (try w.button(ui, s.id, .{ .data = "Go" }, .{ .width = .fill, .enabled = s.enabled })) s.clicks += 1;
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try d.click(50, 10);
+    try std.testing.expectEqual(1, d.scene.clicks);
+    // The click gave it the focus: Enter is a click, a repeat is not.
+    try d.send(&.{key(.enter, .{})});
+    try std.testing.expectEqual(2, d.scene.clicks);
+    try d.send(&.{.{ .key = .{ .key = .enter, .action = .repeat } }});
+    try std.testing.expectEqual(2, d.scene.clicks);
+    d.scene.enabled = false;
+    d.ui.requestFrame();
+    try d.run();
+    try d.click(50, 10);
+    try d.send(&.{key(.enter, .{})});
+    try std.testing.expectEqual(2, d.scene.clicks);
+}
+
+test "a toggle flips on a click and on Space" {
+    const S = struct {
+        on: bool = false,
+        changes: u32 = 0,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            if (try w.toggle(ui, ui.id(@src()), &s.on, .{ .data = "Snap" })) s.changes += 1;
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try d.click(180, 10);
+    try std.testing.expect(d.scene.on);
+    try d.send(&.{key(.space, .{})});
+    try std.testing.expect(!d.scene.on);
+    try std.testing.expectEqual(2, d.scene.changes);
+}
+
+const SliderScene = struct {
+    value: f32 = 0,
+    changes: u32 = 0,
+    id: Id = .none,
+    fn build(s: *SliderScene, ui: *Ui) !void {
+        try column(ui);
+        s.id = ui.id(@src());
+        if (try w.slider(ui, s.id, &s.value, .{ .min = -2, .max = 2, .default = 0.5, .origin = 0, .unit = "EV", .label = .{ .data = "Exposure" } })) s.changes += 1;
+        ui.close();
+    }
+};
+
+test "a slider moves with the drag, a tenth as fast with Shift, back to its default on a double click" {
+    const fonts = try Fonts.init();
+    var d = try driver(SliderScene, &fonts, .{});
+    defer d.deinit();
+    try std.testing.expect(d.shows("0.00 EV"));
+    // 50 of 200 pixels: a quarter of the range of 4.
+    try d.send(&.{ motion(100, 10), press(100, 10, .left, .{}), motion(150, 10), release(150, 10, .left) });
+    try std.testing.expectApproxEqAbs(1.0, d.scene.value, 1e-5);
+    try std.testing.expect(d.shows("+1.00 EV"));
+    try d.send(&.{ press(150, 10, .left, .{ .shift = true }), .{ .pointer_motion = .{ .pos = .{ .x = 50, .y = 10 }, .mods = .{ .shift = true } } }, release(50, 10, .left) });
+    try std.testing.expectApproxEqAbs(0.8, d.scene.value, 1e-5);
+    // Far past the end: held at the end.
+    try d.send(&.{ press(50, 10, .left, .{}), motion(-900, 10), release(-900, 10, .left) });
+    try std.testing.expectEqual(-2, d.scene.value);
+    try d.send(&.{ press(50, 10, .left, .{}), release(50, 10, .left), press(50, 10, .left, .{}), release(50, 10, .left) });
+    try std.testing.expectEqual(0.5, d.scene.value);
+    // The arrows step a hundredth of the range, Shift a tenth of that.
+    try d.send(&.{ key(.right, .{}), key(.right, .{}), key(.left, .{ .shift = true }) });
+    try std.testing.expectApproxEqAbs(0.5 + 0.08 - 0.004, d.scene.value, 1e-5);
+}
+
+test "a slider's number is typed after a right click or Enter; Escape keeps the old one" {
+    const fonts = try Fonts.init();
+    var d = try driver(SliderScene, &fonts, .{});
+    defer d.deinit();
+    try d.send(&.{ motion(100, 10), press(100, 10, .right, .{}), release(100, 10, .right) });
+    // Everything selected: typing replaces it; a comma is a point.
+    try std.testing.expect(d.shows("0.00"));
+    try d.send(&.{ typed("1"), typed(","), typed("2"), typed("5"), key(.backspace, .{}) });
+    try std.testing.expect(d.shows("1,2"));
+    // Keys while typing reach no shortcut.
+    try d.send(&.{key(.a, .{})});
+    try std.testing.expectEqual(null, d.ui.peekKey());
+    try d.send(&.{key(.enter, .{})});
+    try std.testing.expectApproxEqAbs(1.2, d.scene.value, 1e-5);
+    try std.testing.expect(d.shows("+1.20 EV"));
+    // Enter starts typing too; too large a number is held at the end; Escape cancels.
+    try d.send(&.{ key(.enter, .{}), typed("9"), key(.enter, .{}) });
+    try std.testing.expectEqual(2, d.scene.value);
+    try d.send(&.{ key(.enter, .{}), typed("1"), key(.escape, .{}) });
+    try std.testing.expectEqual(2, d.scene.value);
+    // Something not a number leaves it as it was.
+    try d.send(&.{ key(.enter, .{}), typed("-"), key(.enter, .{}) });
+    try std.testing.expectEqual(2, d.scene.value);
+}
+
+test "a slider takes a value out of its range or not a number back inside" {
+    const fonts = try Fonts.init();
+    var d = try driver(SliderScene, &fonts, .{ .value = std.math.nan(f32) });
+    defer d.deinit();
+    try std.testing.expectEqual(0.5, d.scene.value);
+    d.scene.value = 40;
+    d.ui.requestFrame();
+    try d.run();
+    try std.testing.expectEqual(2, d.scene.value);
+}
+
+const DropScene = struct {
+    choice: usize = 0,
+    below: u32 = 0,
+    id: Id = .none,
+    top: f32 = 0,
+    const options = [_]Label{ .{ .data = "As shot" }, .{ .data = "Daylight" }, .{ .data = "Cloudy" }, .{ .data = "Shade" } };
+    fn build(s: *DropScene, ui: *Ui) !void {
+        try column(ui);
+        if (s.top > 0) try ui.leaf(.none, .{ .height = .px(s.top) });
+        s.id = ui.id(@src());
+        _ = try w.dropdown(ui, s.id, &options, &s.choice, .{});
+        // A button the open list covers.
+        if (try w.button(ui, ui.id(@src()), .{ .data = "Below" }, .{ .width = .fill })) s.below += 1;
+        ui.close();
+    }
+};
+
+test "a dropdown opens on a click, its list over what is below; a row chosen closes it" {
+    const fonts = try Fonts.init();
+    var d = try driver(DropScene, &fonts, .{});
+    defer d.deinit();
+    try std.testing.expect(!d.shows("Cloudy"));
+    try d.click(50, 10);
+    try std.testing.expect(d.shows("Cloudy"));
+    // Rows of 26 after 4 of padding, from 30 (26 + 4) on: the third row is at 30+4+52.
+    try d.click(60, 30 + 4 + 52 + 10);
+    try std.testing.expectEqual(2, d.scene.choice);
+    try std.testing.expectEqual(0, d.scene.below);
+    try std.testing.expect(!d.shows("Shade"));
+    try std.testing.expect(d.shows("Cloudy"));
+}
+
+test "a press outside an open dropdown only closes it" {
+    const fonts = try Fonts.init();
+    var d = try driver(DropScene, &fonts, .{});
+    defer d.deinit();
+    try d.click(50, 10);
+    try d.click(350, 250);
+    try std.testing.expect(!d.shows("Daylight"));
+    // The press that closed it reached nothing under it.
+    try d.click(50, 10);
+    try d.click(300, 40);
+    try std.testing.expectEqual(0, d.scene.below);
+    try std.testing.expectEqual(0, d.scene.choice);
+    // Closed: the button below works again.
+    try d.click(50, 40);
+    try std.testing.expectEqual(1, d.scene.below);
+}
+
+test "a dropdown from the keyboard: arrows change it closed, Enter opens, arrows and Enter choose, Escape leaves" {
+    const fonts = try Fonts.init();
+    var d = try driver(DropScene, &fonts, .{});
+    defer d.deinit();
+    try d.send(&.{key(.tab, .{})});
+    try d.send(&.{key(.down, .{})});
+    try std.testing.expectEqual(1, d.scene.choice);
+    try d.send(&.{ key(.enter, .{}), key(.down, .{}), key(.down, .{}), key(.enter, .{}) });
+    try std.testing.expectEqual(3, d.scene.choice);
+    try std.testing.expect(!d.shows("Daylight"));
+    try d.send(&.{ key(.space, .{}), key(.up, .{}), key(.escape, .{}) });
+    try std.testing.expectEqual(3, d.scene.choice);
+    try std.testing.expect(!d.shows("Daylight"));
+}
+
+test "an open list highlights one row: the pointer's when it moves, the arrows' while it rests" {
+    const fonts = try Fonts.init();
+    var d = try driver(DropScene, &fonts, .{});
+    defer d.deinit();
+    try d.click(50, 10);
+    // Over the second row (Daylight).
+    try d.send(&.{motion(60, 30 + 4 + 26 + 10)});
+    try d.send(&.{ key(.down, .{}), key(.down, .{}) });
+    try d.send(&.{key(.enter, .{})});
+    try std.testing.expectEqual(3, d.scene.choice);
+    // One highlighted row at a time.
+    try d.click(50, 10);
+    try d.send(&.{motion(60, 30 + 4 + 52 + 10)});
+    var lit: u32 = 0;
+    for (d.ui.packet()) |c| switch (c) {
+        .rect => |r| if (r.color == d.ui.theme.highlight) {
+            lit += 1;
+        },
+        else => {},
+    };
+    try std.testing.expectEqual(1, lit);
+}
+
+test "a dropdown near the window's bottom opens its list above itself" {
+    const fonts = try Fonts.init();
+    var d = try driver(DropScene, &fonts, .{ .top = 250 });
+    defer d.deinit();
+    try d.click(50, 260);
+    var list_bottom: f32 = 0;
+    for (d.ui.packet()) |c| switch (c) {
+        .text => |t| if (std.mem.eql(u8, t.s, "Shade")) {
+            list_bottom = t.y;
+        },
+        else => {},
+    };
+    try std.testing.expect(list_bottom > 0 and list_bottom < 250);
+}
+
+test "tabs: a press chooses one, the arrows move while they have the focus" {
+    const S = struct {
+        tab: usize = 0,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{});
+            _ = try w.tabs(ui, ui.id(@src()), &.{ .{ .data = "Library" }, .{ .data = "Darkroom" } }, &s.tab, .{});
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try d.send(&.{ motion(150, 10), press(150, 10, .left, .{}), release(150, 10, .left) });
+    try std.testing.expectEqual(1, d.scene.tab);
+    try d.send(&.{ key(.tab, .{}), key(.left, .{}) });
+    try std.testing.expectEqual(0, d.scene.tab);
+    try d.send(&.{key(.left, .{})});
+    try std.testing.expectEqual(0, d.scene.tab);
+}
+
+test "a section opens and closes; its switch flips without folding it" {
+    const S = struct {
+        open: bool = false,
+        on: bool = true,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            s.open = try w.section(ui, ui.id(@src()), .{ .data = "Exposure" }, .{ .enabled = &s.on });
+            if (s.open) try ui.text(.none, .{ .data = "inside" }, .{});
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try std.testing.expect(d.scene.open and d.shows("inside"));
+    try d.click(50, 15);
+    try std.testing.expect(!d.scene.open and !d.shows("inside"));
+    // The switch at the right end.
+    try d.click(185, 15);
+    try std.testing.expect(!d.scene.on and !d.scene.open);
+    try d.send(&.{ key(.tab, .{}), key(.right, .{}) });
+    try std.testing.expect(d.scene.open);
+}
+
+test "a histogram follows the pointer with frames of its own and says where it is" {
+    const S = struct {
+        at: ?f32 = null,
+        bins: [64]u32 = blk: {
+            var b: [64]u32 = undefined;
+            for (&b, 0..) |*v, i| v.* = @intCast(i * i);
+            break :blk b;
+        },
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            s.at = try w.histogram(ui, ui.id(@src()), &.{.{ .bins = &s.bins, .color = 0x80c0c0c0 }}, .{});
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try std.testing.expectEqual(null, d.scene.at);
+    var rects: usize = 0;
+    for (d.ui.packet()) |c| if (c == .rect) {
+        rects += 1;
+    };
+    // The background and a column per pixel but the first (empty bin).
+    try std.testing.expect(rects > 150 and rects <= 201);
+    try d.send(&.{motion(50, 40)});
+    try std.testing.expectApproxEqAbs(0.25, d.scene.at.?, 1e-5);
+    // Motion over it is a frame, though nothing else changes under the pointer.
+    d.now += ms;
+    try d.ui.feed(&.{.{ .time = d.now, .kind = motion(150, 40) }});
+    try std.testing.expect(d.ui.needsFrame(d.now));
+    try d.run();
+    try std.testing.expectApproxEqAbs(0.75, d.scene.at.?, 1e-5);
+    try d.send(&.{motion(350, 40)});
+    try std.testing.expectEqual(null, d.scene.at);
+}
+
+test "a scrolled view moves with the wheel and its bar, within its content, and writes only rows in view" {
+    const S = struct {
+        first: usize = 0,
+        end: usize = 0,
+        offset: f32 = 0,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            const sc = try w.scroll(ui, ui.id(@src()), .{ .height = .px(100) });
+            const r = sc.rows(50, 20);
+            s.first = r.first;
+            s.end = r.end;
+            s.offset = sc.offset;
+            try ui.leaf(.none, .{ .height = .px(r.before) });
+            for (r.first..r.end) |i| try ui.textIn(.none, .{ .data = try ui.print("Row {d}", .{i}) }, .{}, .{ .height = .px(20) });
+            try ui.leaf(.none, .{ .height = .px(r.after) });
+            try sc.end();
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try std.testing.expectEqual(0, d.scene.first);
+    try std.testing.expectEqual(6, d.scene.end);
+    try d.send(&.{.{ .scroll = .{ .pos = .{ .x = 50, .y = 50 }, .delta = .{ .x = 0, .y = 210 }, .source = .wheel } }});
+    try std.testing.expectEqual(210, d.scene.offset);
+    try std.testing.expectEqual(10, d.scene.first);
+    try std.testing.expect(d.shows("Row 12") and !d.shows("Row 9"));
+    try d.send(&.{.{ .scroll = .{ .pos = .{ .x = 50, .y = 50 }, .delta = .{ .x = 0, .y = 5000 }, .source = .wheel } }});
+    try std.testing.expectEqual(900, d.scene.offset);
+    // The bar: 100 tall in 1000 of content, its thumb 24 tall at the bottom; dragged up by
+    // its whole span, back to the top.
+    try d.send(&.{ motion(195, 90), press(195, 90, .left, .{}), motion(195, 14), release(195, 14, .left) });
+    try std.testing.expectEqual(0, d.scene.offset);
+}
+
+const MenuScene = struct {
+    picked: ?usize = null,
+    button_clicks: u32 = 0,
+    target: Id = .none,
+    fn build(s: *MenuScene, ui: *Ui) !void {
+        try column(ui);
+        s.target = ui.id(@src());
+        try ui.leaf(s.target, .{ .width = .fill, .height = .px(100), .hit = true });
+        if (try w.button(ui, ui.id(@src()), .{ .data = "Under" }, .{ .width = .fill })) s.button_clicks += 1;
+        ui.close();
+        if (try w.contextMenu(ui, s.target)) |opened| {
+            var m = opened;
+            defer m.end();
+            if (try m.item(.{ .data = "Copy" }, .{ .shortcut = .{ .data = "Ctrl+C" } })) s.picked = 0;
+            if (try m.item(.{ .data = "Paste" }, .{ .enabled = false })) s.picked = 1;
+            try m.separator();
+            if (try m.item(.{ .data = "Reset" }, .{})) s.picked = 2;
+        }
+    }
+};
+
+test "a right click opens a menu at the pointer; a row clicked is chosen once and closes it" {
+    const fonts = try Fonts.init();
+    var d = try driver(MenuScene, &fonts, .{});
+    defer d.deinit();
+    try d.send(&.{ motion(20, 20), press(20, 20, .right, .{}), release(20, 20, .right) });
+    try std.testing.expect(d.shows("Copy") and d.shows("Ctrl+C"));
+    // The menu's first row: 2 past the point, 4 of padding, 26 a row.
+    try d.click(60, 20 + 2 + 4 + 13);
+    try std.testing.expectEqual(0, d.scene.picked);
+    try std.testing.expect(!d.shows("Copy"));
+    // A disabled row is not chosen and leaves it open.
+    try d.send(&.{ motion(20, 20), press(20, 20, .right, .{}), release(20, 20, .right) });
+    d.scene.picked = null;
+    try d.click(60, 20 + 2 + 4 + 26 + 13);
+    try std.testing.expectEqual(null, d.scene.picked);
+    try std.testing.expect(d.shows("Copy"));
+}
+
+test "a menu from the keyboard skips disabled rows; Escape and a press outside close it" {
+    const fonts = try Fonts.init();
+    var d = try driver(MenuScene, &fonts, .{});
+    defer d.deinit();
+    try d.send(&.{ motion(20, 20), press(20, 20, .right, .{}), release(20, 20, .right) });
+    try d.send(&.{ motion(390, 290), key(.down, .{}), key(.down, .{}), key(.enter, .{}) });
+    try std.testing.expectEqual(2, d.scene.picked);
+    try d.send(&.{ motion(20, 20), press(20, 20, .right, .{}), release(20, 20, .right), key(.escape, .{}) });
+    try std.testing.expect(!d.shows("Copy"));
+    // The button under the menu's spot is not pressed by the press that closes it.
+    try d.send(&.{ motion(150, 80), press(150, 80, .right, .{}), release(150, 80, .right) });
+    try d.click(20, 110);
+    try std.testing.expect(!d.shows("Copy"));
+    try std.testing.expectEqual(0, d.scene.button_clicks);
+    try d.click(20, 110);
+    try std.testing.expectEqual(1, d.scene.button_clicks);
+}
+
+test "a menu opened from a button hangs at its right edge" {
+    const S = struct {
+        quit: bool = false,
+        menu: Id = .none,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{ .width = .fill, .align_x = .end });
+            const gear = ui.id(@src());
+            s.menu = ui.id(@src());
+            if (try w.button(ui, gear, .{ .data = "Gear" }, .{ .kind = .ghost })) try w.openMenu(ui, s.menu);
+            ui.close();
+            const r = ui.interaction(gear).rect orelse Ui.Rect{};
+            if (try w.menu(ui, s.menu, .{ .anchor = .{ .rect = r }, .at = .{ .end, .end }, .pivot = .{ .end, .start } })) |opened| {
+                var m = opened;
+                defer m.end();
+                if (try m.item(.{ .data = "Quit" }, .{})) s.quit = true;
+            }
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try d.click(390, 10);
+    var x: f32 = 0;
+    for (d.ui.packet()) |c| switch (c) {
+        .text => |t| if (std.mem.eql(u8, t.s, "Quit")) {
+            x = t.x;
+        },
+        else => {},
+    };
+    // At least 200 wide, its right edge on the window's: the words start near 200.
+    try std.testing.expect(x > 190 and x < 220);
+    try d.click(x + 5, 26 + 4 + 4 + 13);
+    try std.testing.expect(d.scene.quit);
+}
+
+test "a floating element is drawn after the tree and out of its clips" {
+    const S = struct {
+        fn build(_: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{ .width = .px(100), .height = .px(50), .clip = true, .fill = 0xff111111 });
+            try ui.leaf(.none, .{ .width = .px(80), .height = .px(80), .fill = 0xff222222, .float = .{ .anchor = .{ .point = .{ .x = 10, .y = 10 } } } });
+            ui.close();
+            try ui.leaf(.none, .{ .width = .px(30), .height = .px(30), .fill = 0xff333333 });
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    const p = d.ui.packet();
+    // The tree, its clip closed, then the float with no clip around it.
+    var depth: i32 = 0;
+    var float_depth: i32 = -1;
+    var order: [3]u32 = undefined;
+    var n: usize = 0;
+    for (p) |c| switch (c) {
+        .push_clip => depth += 1,
+        .pop_clip => depth -= 1,
+        .rect => |r| {
+            if (n < 3) order[n] = r.color;
+            n += 1;
+            if (r.color == 0xff222222) float_depth = depth;
+        },
+        else => {},
+    };
+    try std.testing.expectEqualSlices(u32, &.{ 0xff111111, 0xff333333, 0xff222222 }, &order);
+    try std.testing.expectEqual(0, float_depth);
+}
+
+/// Every widget, and events from bytes.
+const All = struct {
+    value: f32 = 0.3,
+    on: bool = false,
+    choice: usize = 0,
+    tab: usize = 0,
+    bins: [32]u32 = @splat(7),
+    fn build(s: *All, ui: *Ui) !void {
+        try ui.open(.none, .{ .width = .px(220), .direction = .column, .gap = 2 });
+        _ = try w.tabs(ui, ui.id(@src()), &.{ .{ .data = "A" }, .{ .data = "B" } }, &s.tab, .{});
+        const sc = try w.scroll(ui, ui.id(@src()), .{ .height = .px(150) });
+        if (try w.section(ui, ui.id(@src()), .{ .data = "S" }, .{ .enabled = &s.on })) {
+            _ = try w.slider(ui, ui.id(@src()), &s.value, .{ .min = -1, .max = 1, .origin = 0 });
+            _ = try w.dropdown(ui, ui.id(@src()), &DropScene.options, &s.choice, .{});
+            _ = try w.toggle(ui, ui.id(@src()), &s.on, .{ .data = "T" });
+            _ = try w.button(ui, ui.id(@src()), .{ .data = "B" }, .{});
+        }
+        _ = try w.histogram(ui, ui.id(@src()), &.{.{ .bins = &s.bins, .color = 0x80ffffff }}, .{ .height = 40 });
+        for (0..8) |i| try ui.leaf(.none, .{ .height = .px(20 + @as(f32, @floatFromInt(i))) });
+        try sc.end();
+        const target = ui.id(@src());
+        try ui.leaf(target, .{ .width = .fill, .height = .px(30), .hit = true });
+        ui.close();
+        if (try w.contextMenu(ui, target)) |opened| {
+            var m = opened;
+            defer m.end();
+            _ = try m.item(.{ .data = "X" }, .{ .checked = true });
+            try m.separator();
+            _ = try m.item(.{ .data = "Y" }, .{ .enabled = false });
+        }
+    }
+};
+
+fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
+    const fonts = try Fonts.init();
+    var ui = try fonts.ui(gpa, 120 + @as(u32, if (bytes.len > 0) bytes[0] else 0), 300);
+    defer ui.deinit();
+    var s: All = .{};
+    var t: u64 = 0;
+    var i: usize = 1;
+    while (i + 3 < bytes.len and i < 400) : (i += 4) {
+        t += @as(u64, bytes[i]) * ms;
+        const x: f32 = @floatFromInt(bytes[i + 1]);
+        const y: f32 = @as(f32, @floatFromInt(bytes[i + 2])) * 1.2;
+        const op = bytes[i + 3];
+        const k: platform.event.Kind = switch (op % 10) {
+            0, 1 => motion(x, y),
+            2 => press(x, y, if (op & 0x80 != 0) .right else .left, .{ .shift = op & 0x40 != 0 }),
+            3 => release(x, y, if (op & 0x80 != 0) .right else .left),
+            4 => key(([_]platform.Key{ .tab, .enter, .escape, .up, .down, .left, .right, .space, .backspace, .home, .end, .@"5" })[(op >> 4) % 12], .{ .shift = op & 0x80 != 0 }),
+            5 => typed(([_][]const u8{ "1", ".", "-", ",", "x", "9" })[(op >> 4) % 6]),
+            6 => .{ .scroll = .{ .pos = .{ .x = x, .y = y }, .delta = .{ .x = 0, .y = @as(f32, @floatFromInt(op >> 3)) - 16 }, .source = .wheel } },
+            7 => .{ .resize = try .fromLogical(1 + @as(u32, bytes[i + 1]) * 2, 1 + @as(u32, bytes[i + 2]) * 2, .one) },
+            8 => .pointer_leave,
+            else => .{ .focus = op & 0x80 != 0 },
+        };
+        try ui.feed(&.{.{ .time = t, .kind = k }});
+        var frames: u32 = 0;
+        while (ui.needsFrame(t)) : (frames += 1) {
+            if (frames > 12) @panic("frames never settle");
+            try ui.begin(t);
+            try s.build(&ui);
+            _ = try ui.end();
+            var depth: i32 = 0;
+            for (ui.packet()) |c| switch (c) {
+                .push_clip => depth += 1,
+                .pop_clip => depth -= 1,
+                .rect => |r| inline for (.{ r.area.x0, r.area.y0, r.area.x1, r.area.y1 }) |f| if (!std.math.isFinite(f)) @panic("rect not finite"),
+                .line => |l| inline for (.{ l.ax, l.ay, l.bx, l.by }) |f| if (!std.math.isFinite(f)) @panic("line not finite"),
+                .text => |tx| if (!std.math.isFinite(tx.x) or !std.math.isFinite(tx.y)) @panic("text not finite"),
+            };
+            if (depth != 0) @panic("clips unbalanced");
+            if (ui.stats.duplicate_ids != 0) @panic("duplicate ids");
+            if (!std.math.isFinite(s.value) or s.value < -1 or s.value > 1) @panic("slider out of range");
+            if (s.choice >= DropScene.options.len) @panic("dropdown out of range");
+        }
+    }
+}
+
+const seeds = [_][]const u8{
+    "\x40" ++ "\x01\x20\x30\x00" ++ "\x01\x20\x30\x02" ++ "\x01\x20\x30\x03" ++ "\x01\x60\x40\x42" ++ "\x01\x90\x40\x00" ++ "\x01\x90\x40\x03" ++ "\x01\x00\x00\x84" ++ "\x01\x00\x00\x15" ++ "\x01\x00\x00\x14",
+    "\x00" ++ "\x01\x30\xe0\x82" ++ "\x01\x30\xe0\x83" ++ "\x01\x40\xe8\x02" ++ "\x01\x40\xe8\x03" ++ "\x01\x10\x50\x06" ++ "\x01\x10\x50\xf6" ++ "\x02\x00\x00\x44" ++ "\x02\x00\x00\x24" ++ "\x02\x00\x00\x07",
+};
+
+test "fuzz: every widget under events from bytes keeps every frame sound" {
+    try core.testing.fuzzParser(session, &seeds);
+}
+
+test "widget frames survive every failed allocation" {
+    for (seeds) |s| try core.testing.expectAllocationFailureSafe(session, s);
+}

@@ -1,0 +1,1041 @@
+//! The controls: buttons, toggles, sliders, dropdowns, tabs, sections, a histogram, scrolled
+//! views and menus, made of the core's elements and drawn in `ui.theme`. Each answers what
+//! changed in this frame; what it remembers lives in the core under its id, and the ids of its
+//! parts come from its own. Every control is reached by Tab and used from the keyboard.
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const platform = @import("bz_platform");
+const Ui = @import("Ui.zig");
+const Id = Ui.Id;
+const Label = Ui.Label;
+const Rect = Ui.Rect;
+const Point = Ui.Point;
+const Size = Ui.Size;
+const Insets = Ui.Insets;
+const Painter = Ui.Painter;
+const Interaction = Ui.Interaction;
+const Key = platform.Key;
+
+pub const Error = Ui.Error;
+
+/// The id of a widget's `index`th part of the kind written at `src`.
+fn part(owner: Id, src: std.builtin.SourceLocation, index: u64) Id {
+    return Id.from(owner, src, index);
+}
+
+/// Enter or Space on the focused `id` (a press, not a repeat): used.
+fn activates(ui: *Ui, id: Id) bool {
+    const k = ui.keyFor(id) orelse return false;
+    if (k.action != .press) return false;
+    switch (k.key) {
+        .enter, .keypad_enter, .space => {
+            ui.consumeKey();
+            return true;
+        },
+        else => return false,
+    }
+}
+
+/// The focused `id`'s key, pressed or repeated.
+fn keyDown(ui: *Ui, id: Id) ?platform.event.KeyEvent {
+    const k = ui.keyFor(id) orelse return null;
+    return if (k.action == .release) null else k;
+}
+
+fn ring(in: Interaction) f32 {
+    return if (in.focus_visible) 2 else 0;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Icons, drawn with lines.
+
+pub const Icon = enum { chevron_down, chevron_right, check };
+
+const IconPaint = struct { icon: Icon, color: u32 };
+
+fn paintIcon(v: *const IconPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const cx = a.x + a.w / 2;
+    const cy = a.y + a.h / 2;
+    const r = @min(a.w, a.h) / 2;
+    const w = @max(r / 4, 1.25);
+    const pts: [3]Point = switch (v.icon) {
+        .chevron_down => .{ .{ .x = cx - r * 0.6, .y = cy - r * 0.3 }, .{ .x = cx, .y = cy + r * 0.3 }, .{ .x = cx + r * 0.6, .y = cy - r * 0.3 } },
+        .chevron_right => .{ .{ .x = cx - r * 0.3, .y = cy - r * 0.6 }, .{ .x = cx + r * 0.3, .y = cy }, .{ .x = cx - r * 0.3, .y = cy + r * 0.6 } },
+        .check => .{ .{ .x = cx - r * 0.65, .y = cy }, .{ .x = cx - r * 0.2, .y = cy + r * 0.45 }, .{ .x = cx + r * 0.65, .y = cy - r * 0.5 } },
+    };
+    try p.line(pts[0], pts[1], w, v.color);
+    try p.line(pts[1], pts[2], w, v.color);
+}
+
+/// An icon in a square box of `size`.
+pub fn icon(ui: *Ui, which: Icon, color: u32, size: f32) Error!void {
+    try ui.leaf(.none, .{ .width = .px(size), .height = .px(size), .paint = try ui.paintWith(IconPaint, .{ .icon = which, .color = color }, paintIcon) });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Button.
+
+pub const ButtonKind = enum {
+    normal,
+    /// The one action that matters here, on the accent.
+    primary,
+    /// No background until the pointer is over it (bars).
+    ghost,
+};
+
+pub const ButtonOptions = struct {
+    kind: ButtonKind = .normal,
+    width: Size = .fit_content,
+    enabled: bool = true,
+};
+
+/// A button with a label: true when clicked, or Enter/Space while focused.
+pub fn button(ui: *Ui, id: Id, label: Label, o: ButtonOptions) Error!bool {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const clicked = o.enabled and (in.clicks > 0 or activates(ui, id));
+    const fill: u32 = switch (o.kind) {
+        .normal => if (in.held) t.control_press else if (in.hovered) t.control_hover else t.control,
+        .primary => if (in.hovered or in.held) t.accent_hover else t.accent,
+        .ghost => if (in.held) t.control_press else if (in.hovered) t.control_hover else 0,
+    };
+    const color = if (!o.enabled) t.text_off else if (o.kind == .primary) t.on_accent else t.text;
+    try ui.textIn(id, label, .{ .size = t.text_size, .color = color, .alignment = .center, .weight = if (o.kind == .primary) .semibold else .regular }, .{
+        .width = o.width,
+        .height = .px(t.control_height),
+        .padding = .xy(12, 0),
+        .fill = if (o.enabled) fill else t.control,
+        .radius = t.radius,
+        .border = ring(in),
+        .border_color = t.focus,
+        .hit = o.enabled,
+        .focusable = o.enabled,
+    });
+    return clicked;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Toggle.
+
+/// A switch, with its label on the left when there is one: true when it flipped `on`.
+pub fn toggle(ui: *Ui, id: Id, on: *bool, label: ?Label) Error!bool {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    var changed = false;
+    if (in.clicks > 0 or activates(ui, id)) {
+        on.* = !on.*;
+        changed = true;
+    }
+    try ui.open(id, .{ .width = if (label != null) .fill else .fit_content, .height = .px(t.control_height), .align_y = .center, .gap = 8, .hit = true, .focusable = true });
+    if (label) |l| try ui.textIn(.none, l, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill });
+    const track = if (on.*)
+        (if (in.hovered) t.accent_hover else t.accent)
+    else if (in.hovered) t.control_press else t.control_hover;
+    try ui.open(.none, .{ .width = .px(30), .height = .px(16), .radius = 8, .fill = track, .padding = .all(2), .align_x = if (on.*) .end else .start, .border = ring(in), .border_color = t.focus });
+    try ui.leaf(.none, .{ .width = .px(12), .height = .px(12), .radius = 6, .fill = if (on.*) t.on_accent else t.text });
+    ui.close();
+    ui.close();
+    return changed;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slider.
+
+pub const SliderOptions = struct {
+    min: f32 = 0,
+    max: f32 = 1,
+    /// Where a double click puts it back.
+    default: f32 = 0,
+    /// Where the filled part starts (0 for a range around zero); `min` when null. A value
+    /// above it is shown with its sign.
+    origin: ?f32 = null,
+    /// What an arrow key moves it by (a tenth with Shift); a hundredth of the range when 0.
+    step: f32 = 0,
+    /// Digits after the point.
+    precision: u8 = 2,
+    /// After the number (data: "EV", "%", "K").
+    unit: []const u8 = "",
+    label: ?Label = null,
+};
+
+/// A line being typed in place of a number.
+pub const Edit = struct {
+    buf: [31]u8 = undefined,
+    len: u8 = 0,
+    caret: u8 = 0,
+    /// Everything selected: typing replaces it.
+    all: bool = true,
+
+    pub fn slice(e: *const Edit) []const u8 {
+        return e.buf[0..e.len];
+    }
+
+    fn set(e: *Edit, s: []const u8) void {
+        const n: u8 = @intCast(@min(s.len, e.buf.len));
+        @memcpy(e.buf[0..n], s[0..n]);
+        e.len = n;
+        e.caret = n;
+        e.all = true;
+    }
+
+    fn insert(e: *Edit, c: u8) void {
+        if (e.all) e.clear();
+        if (e.len == e.buf.len) return;
+        std.mem.copyBackwards(u8, e.buf[e.caret + 1 .. e.len + 1], e.buf[e.caret..e.len]);
+        e.buf[e.caret] = c;
+        e.len += 1;
+        e.caret += 1;
+    }
+
+    fn clear(e: *Edit) void {
+        e.len = 0;
+        e.caret = 0;
+        e.all = false;
+    }
+
+    /// Backspace (`forward` false) or Delete.
+    fn erase(e: *Edit, forward: bool) void {
+        if (e.all) return e.clear();
+        const at = if (forward) e.caret else if (e.caret > 0) e.caret - 1 else return;
+        if (at >= e.len) return;
+        std.mem.copyForwards(u8, e.buf[at .. e.len - 1], e.buf[at + 1 .. e.len]);
+        e.len -= 1;
+        e.caret = at;
+    }
+
+    /// A number typed: a comma for the point too.
+    fn number(e: *const Edit) ?f32 {
+        var tmp: [31]u8 = undefined;
+        const s = tmp[0..e.len];
+        for (s, e.slice()) |*d, c| d.* = if (c == ',') '.' else c;
+        const trimmed = std.mem.trim(u8, s, " ");
+        if (trimmed.len == 0) return null;
+        const v = std.fmt.parseFloat(f32, trimmed) catch return null;
+        return if (std.math.isFinite(v)) v else null;
+    }
+};
+
+const SliderState = struct { editing: bool = false, edit: Edit = .{} };
+
+/// A number dragged left and right (Shift: a tenth as fast), back to its default on a double
+/// click, typed after a right click or Enter, stepped by the arrows. True when it changed.
+pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
+    const t = &ui.theme;
+    var lo = @min(o.min, o.max);
+    var hi = @max(o.min, o.max);
+    if (!std.math.isFinite(lo) or !std.math.isFinite(hi)) {
+        lo = 0;
+        hi = 1;
+    }
+    const range = hi - lo;
+    const default = if (std.math.isFinite(o.default)) std.math.clamp(o.default, lo, hi) else lo;
+    const before = value.*;
+    var v = if (std.math.isFinite(value.*)) std.math.clamp(value.*, lo, hi) else default;
+    const in = ui.interaction(id);
+    const st = try ui.state(SliderState, id, .{});
+
+    if (in.pressed and in.button == .right and !st.editing) try startEdit(ui, st, v, o);
+    if (st.editing) {
+        if (!in.focused) {
+            if (st.edit.number()) |n| v = n;
+            st.editing = false;
+        } else if (try typeInto(ui, id, &st.edit)) |done| {
+            if (done) if (st.edit.number()) |n| {
+                v = n;
+            };
+            st.editing = false;
+        }
+    } else {
+        if (in.held and in.button == .left) if (in.rect) |r| if (r.w > 0) {
+            v += in.drag.x / r.w * range * (if (in.mods.shift) @as(f32, 0.1) else 1);
+        };
+        if (in.clicks == 2 and in.button == .left) v = default;
+        if (keyDown(ui, id)) |k| {
+            const base = if (o.step > 0 and std.math.isFinite(o.step)) o.step else range / 100;
+            const step = if (k.mods.shift) base / 10 else base;
+            switch (k.key) {
+                .left, .down => v -= step,
+                .right, .up => v += step,
+                .home => v = lo,
+                .end => v = hi,
+                .enter, .keypad_enter => if (k.action == .press) try startEdit(ui, st, v, o),
+                else => {},
+            }
+            switch (k.key) {
+                .left, .down, .right, .up, .home, .end, .enter, .keypad_enter => ui.consumeKey(),
+                else => {},
+            }
+        }
+    }
+    v = std.math.clamp(v, lo, hi);
+    value.* = v;
+
+    const fit = struct {
+        fn frac(x: f32, a: f32, b: f32) f32 {
+            return if (b > a) (x - a) / (b - a) else 0;
+        }
+    };
+    if (st.editing) {
+        try ui.open(id, .{ .width = .fill, .height = .px(t.control_height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = t.focus, .hit = true, .focusable = true, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
+            .edit = st.edit,
+            .style = .{ .size = t.text_size, .color = t.text },
+            .select = t.control_press,
+            .caret = t.text,
+        }, paintEdit) });
+        ui.close();
+    } else {
+        const origin = std.math.clamp(o.origin orelse lo, lo, hi);
+        try ui.open(id, .{
+            .width = .fill,
+            .height = .px(t.control_height),
+            .padding = .xy(8, 0),
+            .align_y = .center,
+            .gap = 8,
+            .fill = t.control,
+            .radius = t.radius_sm,
+            .hit = true,
+            .focusable = true,
+            .cursor = if (in.held) .resize_ew else null,
+            .paint = try ui.paintWith(SliderPaint, .{
+                .from = fit.frac(origin, lo, hi),
+                .to = fit.frac(v, lo, hi),
+                .tick = o.origin != null and origin > lo and origin < hi,
+                .fill = if (in.hovered or in.held) t.fill_hover else t.fill,
+                .tick_color = t.text_dim,
+                .radius = t.radius_sm,
+                .ring = if (in.focus_visible) t.focus else 0,
+            }, paintSlider),
+        });
+        const small: Ui.TextStyle = .{ .size = t.text_size, .color = t.text };
+        if (o.label) |l| try ui.textIn(.none, l, small, .{ .width = .fill }) else try ui.leaf(.none, .{ .width = .fill });
+        try ui.text(.none, .{ .data = try formatValue(ui, v, o) }, small);
+        ui.close();
+    }
+    return v != before;
+}
+
+fn startEdit(ui: *Ui, st: *SliderState, v: f32, o: SliderOptions) Error!void {
+    var plain = o;
+    plain.origin = null;
+    plain.unit = "";
+    st.editing = true;
+    st.edit = .{};
+    st.edit.set(try formatValue(ui, v, plain));
+    ui.requestFrame();
+}
+
+/// Keys and text into `e` while `id` has the focus: null while typing goes on, true for Enter,
+/// false for Escape. Every key is used, so no shortcut fires while typing (Tab still leaves).
+fn typeInto(ui: *Ui, id: Id, e: *Edit) Allocator.Error!?bool {
+    if (ui.textFor(id)) |s| for (s) |c| switch (c) {
+        '0'...'9', '.', ',', '-', '+' => e.insert(c),
+        else => {},
+    };
+    const k = keyDown(ui, id) orelse return null;
+    if (k.key == .tab) return null;
+    ui.consumeKey();
+    switch (k.key) {
+        .enter, .keypad_enter => return true,
+        .escape => return false,
+        .backspace => e.erase(false),
+        .delete => e.erase(true),
+        .left => {
+            e.all = false;
+            e.caret -|= 1;
+        },
+        .right => {
+            e.all = false;
+            e.caret = @min(e.caret + 1, e.len);
+        },
+        .home => {
+            e.all = false;
+            e.caret = 0;
+        },
+        .end => {
+            e.all = false;
+            e.caret = e.len;
+        },
+        else => {},
+    }
+    return null;
+}
+
+/// The number as shown: rounded to the digits asked, no "-0", a sign above the origin.
+fn formatValue(ui: *Ui, v: f32, o: SliderOptions) Allocator.Error![]const u8 {
+    const digits = @min(o.precision, 4);
+    const p = std.math.pow(f32, 10, @floatFromInt(digits));
+    var r = @round(v * p) / p;
+    if (r == 0) r = 0;
+    const sign: []const u8 = if (o.origin != null and r > 0) "+" else "";
+    const space: []const u8 = if (o.unit.len > 0) " " else "";
+    return switch (digits) {
+        inline 0...4 => |d| ui.print("{s}{d:." ++ std.fmt.comptimePrint("{d}", .{d}) ++ "}{s}{s}", .{ sign, r, space, o.unit }),
+        else => unreachable,
+    };
+}
+
+const SliderPaint = struct {
+    from: f32,
+    to: f32,
+    tick: bool,
+    fill: u32,
+    tick_color: u32,
+    radius: f32,
+    ring: u32,
+};
+
+fn paintSlider(v: *const SliderPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const x0 = a.x + a.w * @min(v.from, v.to);
+    const x1 = a.x + a.w * @max(v.from, v.to);
+    if (x1 > x0) {
+        try p.pushClip(.{ .x = x0, .y = a.y, .w = x1 - x0, .h = a.h });
+        try p.rect(a, v.fill, v.radius, 0);
+        try p.popClip();
+    }
+    if (v.tick) {
+        const x = a.x + a.w * v.from;
+        try p.line(.{ .x = x, .y = a.y + a.h - 5 }, .{ .x = x, .y = a.y + a.h }, 1, v.tick_color);
+    }
+    if (v.ring >> 24 != 0) try p.rect(a, v.ring, v.radius, 2);
+}
+
+const EditPaint = struct {
+    edit: Edit,
+    style: Ui.TextStyle,
+    select: u32,
+    caret: u32,
+};
+
+fn paintEdit(v: *const EditPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const s = v.edit.slice();
+    const x = a.x + 8;
+    const size = p.measure(s, v.style);
+    const top = a.y + (a.h - size.y) / 2;
+    if (v.edit.all and s.len > 0) try p.rect(.{ .x = x - 2, .y = top - 1, .w = size.x + 4, .h = size.y + 2 }, v.select, 2, 0);
+    try p.text(x, p.baseline(top, v.style), s, v.style);
+    if (!v.edit.all) {
+        const cx = x + p.measure(s[0..v.edit.caret], v.style).x;
+        try p.line(.{ .x = cx, .y = top }, .{ .x = cx, .y = top + size.y }, 1, v.caret);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Popups: a list floating over the rest, closed by a press anywhere else (which does nothing
+// more) or Escape.
+
+const PopupState = struct {
+    open: bool = false,
+    /// The row under the pointer or the arrows; none when maxInt.
+    highlight: u32 = std.math.maxInt(u32),
+    /// Rows of the last frame, and which of them can be chosen (the first 64).
+    count: u32 = 0,
+    enabled: u64 = 0,
+    /// Where a context menu was asked for.
+    at: Point = .{},
+    /// Where the pointer was: the row under it is highlighted only when it moves, so it does
+    /// not undo the arrows.
+    pointer: ?Point = null,
+
+    /// The row under the pointer, if it moved, becomes the highlighted one.
+    fn follow(st: *PopupState, ui: *Ui, owner: Id) void {
+        const p = ui.pointerPos();
+        const moved = if (p) |a| (if (st.pointer) |b| a.x != b.x or a.y != b.y else true) else false;
+        st.pointer = p;
+        if (!moved) return;
+        var i: u32 = 0;
+        while (i < st.count) : (i += 1) if (ui.interaction(rowId(owner, i)).hovered) {
+            if (i >= 64 or st.enabled >> @intCast(i) & 1 != 0) st.highlight = i;
+        };
+    }
+};
+
+/// A popup's `i`th row.
+fn rowId(owner: Id, i: u64) Id {
+    return part(owner, @src(), i);
+}
+
+const Placement = struct {
+    anchor: Ui.Anchor,
+    at: [2]Ui.Align = .{ .start, .end },
+    pivot: [2]Ui.Align = .{ .start, .start },
+    offset: Point = .{ .y = 4 },
+    min_width: f32 = 0,
+};
+
+const shadow_pad = 8;
+
+/// Opens the layer under a popup and the popup's column; `popupEnd` closes them. True when
+/// the layer was pressed (the popup should close).
+fn popupBegin(ui: *Ui, owner: Id, place: Placement) Error!bool {
+    const t = &ui.theme;
+    const scrim = part(owner, @src(), 0);
+    const pressed = ui.interaction(scrim).pressed;
+    try ui.leaf(scrim, .{ .width = .fill, .height = .fill, .hit = true, .scrollable = true, .float = .{ .anchor = .window, .at = .{ .start, .start } } });
+    // A margin for the shadow, kept out of the placement.
+    var off = place.offset;
+    off.x += switch (place.pivot[0]) {
+        .start => -shadow_pad,
+        .center => 0,
+        .end => shadow_pad,
+    };
+    off.y += switch (place.pivot[1]) {
+        .start => -shadow_pad + 2,
+        .center => 0,
+        .end => shadow_pad + 2,
+    };
+    try ui.open(.none, .{
+        .padding = .all(shadow_pad),
+        .float = .{ .anchor = place.anchor, .at = place.at, .pivot = place.pivot, .offset = off },
+        .paint = try ui.paintWith(ShadowPaint, .{ .color = t.shadow, .radius = t.radius }, paintShadow),
+    });
+    try ui.open(part(owner, @src(), 0), .{
+        .width = .{ .fit = .{ .min = @max(place.min_width, 0) } },
+        .direction = .column,
+        .padding = .all(4),
+        .fill = t.popup,
+        .border = 1,
+        .border_color = t.popup_border,
+        .radius = t.radius,
+        .hit = true,
+        .scrollable = true,
+    });
+    return pressed;
+}
+
+fn popupEnd(ui: *Ui) void {
+    ui.close();
+    ui.close();
+}
+
+const ShadowPaint = struct { color: u32, radius: f32 };
+
+fn paintShadow(v: *const ShadowPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    var k: f32 = 0;
+    while (k < 3) : (k += 1) {
+        const inset = shadow_pad - 2 - k * 2;
+        try p.rect(.{ .x = a.x + inset, .y = a.y + inset + 2, .w = a.w - 2 * inset, .h = a.h - 2 * inset }, v.color, v.radius + 2 + k * 2, 0);
+    }
+}
+
+/// Arrows, Enter and Escape for an open popup (which takes every key while open). Returns the
+/// row chosen with Enter; closes it on Escape or Tab.
+fn popupKeys(ui: *Ui, st: *PopupState) ?u32 {
+    const k = ui.peekKey() orelse return null;
+    ui.consumeKey();
+    if (k.action == .release) return null;
+    switch (k.key) {
+        .escape, .tab => st.open = false,
+        .down, .up => {
+            var i = st.highlight;
+            var tries: u32 = 0;
+            while (tries < st.count) : (tries += 1) {
+                i = if (k.key == .down)
+                    (if (i >= st.count) 0 else (i + 1) % st.count)
+                else if (i == 0 or i >= st.count) st.count - 1 else i - 1;
+                if (i >= 64 or st.enabled >> @intCast(i) & 1 != 0) break;
+            }
+            if (st.count > 0) st.highlight = i;
+        },
+        .home => st.highlight = 0,
+        .end => st.highlight = st.count -| 1,
+        .enter, .keypad_enter, .space => if (k.action == .press and st.highlight < st.count) return st.highlight,
+        else => {},
+    }
+    return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dropdown.
+
+pub const DropdownOptions = struct {
+    width: Size = .fill,
+};
+
+/// One of `options`, chosen from a list that opens under it (or with the arrows while it has
+/// the focus, without opening). True when `selected` changed.
+pub fn dropdown(ui: *Ui, id: Id, options: []const Label, selected: *usize, o: DropdownOptions) Error!bool {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const st = try ui.state(PopupState, id, .{});
+    const before = selected.*;
+    const n = options.len;
+    if (n == 0) {
+        try ui.leaf(id, .{ .width = o.width, .height = .px(t.control_height), .fill = t.control, .radius = t.radius_sm });
+        return false;
+    }
+    var sel = @min(selected.*, n - 1);
+
+    if (st.open) {
+        if (popupKeys(ui, st)) |i| {
+            sel = i;
+            st.open = false;
+        }
+    } else if (in.clicks > 0 or activates(ui, id)) {
+        st.open = true;
+        st.highlight = @intCast(sel);
+    } else if (keyDown(ui, id)) |k| switch (k.key) {
+        .down => {
+            sel = @min(sel + 1, n - 1);
+            ui.consumeKey();
+        },
+        .up => {
+            sel -|= 1;
+            ui.consumeKey();
+        },
+        else => {},
+    };
+
+    try ui.open(id, .{
+        .width = o.width,
+        .height = .px(t.control_height),
+        .padding = .{ .left = 8, .right = 6 },
+        .gap = 6,
+        .align_y = .center,
+        .fill = if (in.held or st.open) t.control_press else if (in.hovered) t.control_hover else t.control,
+        .radius = t.radius_sm,
+        .border = ring(in),
+        .border_color = t.focus,
+        .hit = true,
+        .focusable = true,
+    });
+    try ui.textIn(.none, options[sel], .{ .size = t.text_size, .color = t.text }, .{ .width = .fill, .clip = true });
+    try icon(ui, .chevron_down, t.text_dim, 14);
+    ui.close();
+
+    if (st.open) if (in.rect) |r| {
+        const closing = try popupBegin(ui, id, .{ .anchor = .{ .rect = r }, .min_width = r.w });
+        st.count = @intCast(n);
+        st.enabled = std.math.maxInt(u64);
+        st.follow(ui, id);
+        for (options, 0..) |label, i| {
+            const row = rowId(id, i);
+            const ri = ui.interaction(row);
+            if (ri.clicks > 0) {
+                sel = i;
+                st.open = false;
+            }
+            try ui.open(row, .{ .width = .fill, .height = .px(t.row_height), .padding = .{ .left = 6, .right = 12 }, .gap = 6, .align_y = .center, .radius = t.radius_sm, .fill = if (st.highlight == i) t.highlight else 0, .hit = true });
+            if (i == sel) try icon(ui, .check, t.text, 14) else try ui.leaf(.none, .{ .width = .px(14) });
+            try ui.text(.none, label, .{ .size = t.text_size, .color = t.text });
+            ui.close();
+        }
+        popupEnd(ui);
+        if (closing) st.open = false;
+        if (!st.open) ui.requestFrame();
+    } else {
+        st.open = false;
+    };
+    selected.* = sel;
+    return sel != before;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tabs.
+
+pub const TabsOptions = struct {
+    height: f32 = 34,
+    /// Behind the tabs not chosen.
+    background: ?u32 = null,
+};
+
+/// Tabs side by side: the chosen one takes the workspace's colour, joins what is below it and
+/// carries the accent along its top; the others stay in the bar's grey with dimmer words. The
+/// arrows move between them while they have the focus. True when `selected` changed.
+pub fn tabs(ui: *Ui, id: Id, labels: []const Label, selected: *usize, o: TabsOptions) Error!bool {
+    const t = &ui.theme;
+    const before = selected.*;
+    if (labels.len == 0) return false;
+    var sel = @min(selected.*, labels.len - 1);
+    const in = ui.interaction(id);
+    if (keyDown(ui, id)) |k| switch (k.key) {
+        .left => {
+            sel -|= 1;
+            ui.consumeKey();
+        },
+        .right => {
+            sel = @min(sel + 1, labels.len - 1);
+            ui.consumeKey();
+        },
+        else => {},
+    };
+    for (labels, 0..) |_, i| if (ui.interaction(tabId(id, i)).pressed) {
+        sel = i;
+    };
+    const bg = o.background orelse t.bar;
+    try ui.open(id, .{ .height = .px(o.height), .focusable = true });
+    for (labels, 0..) |label, i| {
+        const tab_id = tabId(id, i);
+        const ti = ui.interaction(tab_id);
+        const chosen = i == sel;
+        try ui.textIn(tab_id, label, .{
+            .size = t.text_size,
+            .weight = if (chosen) .semibold else .regular,
+            .color = if (chosen or ti.hovered) t.text else t.text_dim,
+            .alignment = .center,
+        }, .{
+            .height = .fill,
+            .width = .{ .fit = .{ .min = 96 } },
+            .padding = .xy(18, 0),
+            .fill = if (chosen) t.workspace else if (ti.hovered) t.panel else bg,
+            .hit = true,
+            .paint = try ui.paintWith(TabPaint, .{
+                .chosen = chosen,
+                .accent = t.accent,
+                .divider = t.divider,
+                .ring = if (chosen and in.focus_visible) t.focus else 0,
+                .first = i == 0,
+            }, paintTab),
+        });
+    }
+    ui.close();
+    selected.* = sel;
+    return sel != before;
+}
+
+fn tabId(owner: Id, i: usize) Id {
+    return part(owner, @src(), i);
+}
+
+const TabPaint = struct { chosen: bool, accent: u32, divider: u32, ring: u32, first: bool };
+
+fn paintTab(v: *const TabPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    if (v.chosen) {
+        try p.rect(.{ .x = a.x, .y = a.y, .w = a.w, .h = 2 }, v.accent, 0, 0);
+    } else {
+        try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, v.divider, 0, 0);
+    }
+    if (v.first) try p.rect(.{ .x = a.x, .y = a.y, .w = 1, .h = a.h }, v.divider, 0, 0);
+    try p.rect(.{ .x = a.x + a.w - 1, .y = a.y, .w = 1, .h = a.h }, v.divider, 0, 0);
+    if (v.ring >> 24 != 0) try p.rect(.{ .x = a.x + 2, .y = a.y + 4, .w = a.w - 4, .h = a.h - 6 }, v.ring, 3, 1);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Collapsible section.
+
+pub const SectionOptions = struct {
+    /// Open the first time it is shown.
+    open: bool = true,
+    /// A switch at the right of the header (a module on or off).
+    enabled: ?*bool = null,
+};
+
+/// A header that opens and closes what follows it (the caller writes that only when this
+/// returns true). Click, Enter or Space toggle; Right opens, Left closes.
+pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const open = try ui.state(bool, id, o.open);
+    if (in.clicks > 0 or activates(ui, id)) open.* = !open.*;
+    if (keyDown(ui, id)) |k| switch (k.key) {
+        .right => {
+            open.* = true;
+            ui.consumeKey();
+        },
+        .left => {
+            open.* = false;
+            ui.consumeKey();
+        },
+        else => {},
+    };
+    try ui.open(id, .{
+        .width = .fill,
+        .height = .px(t.control_height + 4),
+        .padding = .{ .left = 4, .right = 4 },
+        .gap = 6,
+        .align_y = .center,
+        .fill = if (in.hovered) t.control else 0,
+        .radius = t.radius_sm,
+        .border = ring(in),
+        .border_color = t.focus,
+        .hit = true,
+        .focusable = true,
+    });
+    try icon(ui, if (open.*) .chevron_down else .chevron_right, t.text_dim, 14);
+    try ui.textIn(.none, label, .{ .size = t.text_size, .weight = .semibold, .color = t.text }, .{ .width = .fill });
+    if (o.enabled) |on| _ = try toggle(ui, part(id, @src(), 0), on, null);
+    ui.close();
+    return open.*;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Histogram.
+
+pub const Channel = struct {
+    bins: []const u32,
+    /// With some transparency, so channels show through one another.
+    color: u32,
+};
+
+pub const HistogramOptions = struct {
+    height: f32 = 96,
+    /// Counts on a logarithmic scale, so the small ones show.
+    log: bool = true,
+};
+
+/// Channels of counts drawn as columns over the width, a line following the pointer. Returns
+/// where the pointer is across it, 0 to 1, while it is over it.
+pub fn histogram(ui: *Ui, id: Id, channels: []const Channel, o: HistogramOptions) Error!?f32 {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    var at: ?f32 = null;
+    if (in.hovered) if (ui.pointerPos()) |p| if (in.rect) |r| if (r.w > 0) {
+        at = std.math.clamp((p.x - r.x) / r.w, 0, 1);
+    };
+    const copy = try ui.arena().alloc(Channel, channels.len);
+    for (copy, channels) |*d, c| d.* = .{ .bins = try ui.arena().dupe(u32, c.bins), .color = c.color };
+    try ui.leaf(id, .{
+        .width = .fill,
+        .height = .px(o.height),
+        .fill = t.workspace,
+        .radius = t.radius_sm,
+        .clip = true,
+        .hit = true,
+        .track = true,
+        .paint = try ui.paintWith(HistogramPaint, .{ .channels = copy, .log = o.log, .at = at, .line = t.text_dim }, paintHistogram),
+    });
+    return at;
+}
+
+const HistogramPaint = struct { channels: []const Channel, log: bool, at: ?f32, line: u32 };
+
+fn paintHistogram(v: *const HistogramPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    var peak: u32 = 0;
+    for (v.channels) |c| for (c.bins) |b| {
+        peak = @max(peak, b);
+    };
+    if (peak > 0 and a.w >= 1) {
+        const top = scaled(@floatFromInt(peak), v.log);
+        const cols: usize = @intFromFloat(@min(@floor(a.w), 4096));
+        const cw = a.w / @as(f32, @floatFromInt(cols));
+        for (v.channels) |c| {
+            const n = c.bins.len;
+            if (n == 0) continue;
+            for (0..cols) |col| {
+                const b0 = col * n / cols;
+                const b1 = @max((col + 1) * n / cols, b0 + 1);
+                var m: u32 = 0;
+                for (c.bins[b0..@min(b1, n)]) |b| m = @max(m, b);
+                if (m == 0) continue;
+                const h = a.h * scaled(@floatFromInt(m), v.log) / top;
+                try p.rect(.{ .x = a.x + @as(f32, @floatFromInt(col)) * cw, .y = a.y + a.h - h, .w = cw, .h = h }, c.color, 0, 0);
+            }
+        }
+    }
+    if (v.at) |f| {
+        const x = a.x + a.w * f;
+        try p.line(.{ .x = x, .y = a.y }, .{ .x = x, .y = a.y + a.h }, 1, v.line);
+    }
+}
+
+fn scaled(x: f32, log: bool) f32 {
+    return if (log) @log(1 + x) else x;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scrolled view.
+
+pub const ScrollOptions = struct {
+    width: Size = .fill,
+    height: Size = .fill,
+    padding: Insets = .{},
+    gap: f32 = 0,
+};
+
+const ScrollState = struct {
+    offset: f32 = 0,
+    view: f32 = -1,
+    content: f32 = -1,
+};
+
+/// A column taller than its box, moved by the wheel or the bar at its right (shown when
+/// needed). Write the content, then `end`.
+pub const Scroll = struct {
+    ui: *Ui,
+    id: Id,
+    offset: f32,
+    view: f32,
+    content: f32,
+
+    pub fn end(s: *const Scroll) Error!void {
+        const ui = s.ui;
+        const t = &ui.theme;
+        ui.close(); // content
+        ui.close(); // viewport
+        if (s.content > s.view and s.view > 0) {
+            const thumb = thumbId(s.id);
+            const ti = ui.interaction(thumb);
+            const h = @max(s.view * s.view / s.content, 24);
+            const span = @max(s.view - h, 0);
+            const top = if (s.content > s.view) s.offset / (s.content - s.view) * span else 0;
+            try ui.open(.none, .{ .width = .px(10), .height = .fill, .direction = .column, .padding = .{ .left = 3, .right = 1 } });
+            try ui.leaf(.none, .{ .height = .px(top) });
+            try ui.leaf(thumb, .{ .width = .fill, .height = .px(h), .radius = 3, .fill = if (ti.held or ti.hovered) t.fill_hover else t.fill, .hit = true });
+            ui.close();
+        }
+        ui.close(); // outer
+    }
+
+    /// Which of `count` rows `row` tall are in view (a long list writes only those, between
+    /// spacers `before` and `after` tall).
+    pub fn rows(s: *const Scroll, count: usize, row: f32) Rows {
+        if (count == 0 or !(row > 0)) return .{ .first = 0, .end = 0, .before = 0, .after = 0 };
+        const first: usize = @min(@as(usize, @intFromFloat(@max(@floor(s.offset / row), 0))), count);
+        const shown: usize = @as(usize, @intFromFloat(@ceil(@max(s.view, row) / row))) + 1;
+        const end_ = @min(first + shown, count);
+        return .{
+            .first = first,
+            .end = end_,
+            .before = @as(f32, @floatFromInt(first)) * row,
+            .after = @as(f32, @floatFromInt(count - end_)) * row,
+        };
+    }
+};
+
+pub const Rows = struct { first: usize, end: usize, before: f32, after: f32 };
+
+pub fn scroll(ui: *Ui, id: Id, o: ScrollOptions) Error!Scroll {
+    const st = try ui.state(ScrollState, id, .{});
+    const in = ui.interaction(id);
+    const content_id = part(id, @src(), 0);
+    const view = if (in.rect) |r| r.h else 0;
+    const content = if (ui.interaction(content_id).rect) |r| r.h else 0;
+    // Sizes are the last frame's: one more frame when they moved.
+    if (view != st.view or content != st.content) {
+        st.view = view;
+        st.content = content;
+        ui.requestFrame();
+    }
+    const most = @max(content - view, 0);
+    var offset = st.offset + in.scroll.y;
+    const bar = ui.interaction(thumbId(id));
+    if (bar.held and view > 0) {
+        const h = @max(view * view / @max(content, 1), 24);
+        const span = view - h;
+        if (span > 0) offset += bar.drag.y * most / span;
+    }
+    offset = std.math.clamp(offset, 0, most);
+    if (!std.math.isFinite(offset)) offset = 0;
+    st.offset = offset;
+    try ui.open(id, .{ .width = o.width, .height = o.height, .scrollable = true });
+    try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column, .clip = true, .scroll = .{ .y = offset } });
+    try ui.open(content_id, .{ .width = .fill, .direction = .column, .padding = o.padding, .gap = o.gap });
+    return .{ .ui = ui, .id = id, .offset = offset, .view = view, .content = content };
+}
+
+fn thumbId(owner: Id) Id {
+    return part(owner, @src(), 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Menus.
+
+pub const ItemOptions = struct {
+    /// Dimmed at the right: the key that does the same.
+    shortcut: ?Label = null,
+    enabled: bool = true,
+    /// A check before the words: false leaves its place empty.
+    checked: ?bool = null,
+};
+
+/// An open menu: rows written with `item` and `separator`, then `end`.
+pub const Menu = struct {
+    ui: *Ui,
+    id: Id,
+    st: *PopupState,
+    index: u32 = 0,
+    chosen: ?u32,
+    enabled: u64 = 0,
+
+    /// A row: true when clicked or chosen with Enter (the menu then closes).
+    pub fn item(m: *Menu, label: Label, o: ItemOptions) Error!bool {
+        const ui = m.ui;
+        const t = &ui.theme;
+        const i = m.index;
+        m.index += 1;
+        if (o.enabled and i < 64) m.enabled |= @as(u64, 1) << @intCast(i);
+        const row = rowId(m.id, i);
+        const ri = ui.interaction(row);
+        const picked = o.enabled and (ri.clicks > 0 or m.chosen == i);
+        if (picked) m.st.open = false;
+        const color = if (o.enabled) t.text else t.text_off;
+        try ui.open(row, .{
+            .width = .fill,
+            .height = .px(t.row_height),
+            .padding = .{ .left = 8, .right = 10 },
+            .gap = 8,
+            .align_y = .center,
+            .radius = t.radius_sm,
+            .fill = if (o.enabled and m.st.highlight == i) t.highlight else 0,
+            .hit = true,
+        });
+        if (o.checked) |c| {
+            if (c) try icon(ui, .check, color, 14) else try ui.leaf(.none, .{ .width = .px(14) });
+        }
+        try ui.textIn(.none, label, .{ .size = t.text_size, .color = color }, .{ .width = .fill });
+        if (o.shortcut) |s| {
+            try ui.leaf(.none, .{ .width = .px(16) });
+            try ui.text(.none, s, .{ .size = t.small_size, .color = t.text_dim });
+        }
+        ui.close();
+        return picked;
+    }
+
+    pub fn separator(m: *Menu) Error!void {
+        const t = &m.ui.theme;
+        try m.ui.open(.none, .{ .width = .fill, .padding = .xy(4, 4) });
+        try m.ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
+        m.ui.close();
+    }
+
+    pub fn end(m: *Menu) void {
+        popupEnd(m.ui);
+        m.st.count = m.index;
+        m.st.enabled = m.enabled;
+        if (m.st.highlight != std.math.maxInt(u32) and m.st.highlight >= m.index) m.st.highlight = std.math.maxInt(u32);
+        if (!m.st.open) m.ui.requestFrame();
+    }
+};
+
+/// Opens the menu `id` (from a button: the next `menu` call with that id shows it).
+pub fn openMenu(ui: *Ui, id: Id) Error!void {
+    const st = try ui.state(PopupState, id, .{});
+    st.* = .{ .open = true };
+    ui.requestFrame();
+}
+
+pub const MenuPlacement = struct {
+    anchor: Ui.Anchor,
+    at: [2]Ui.Align = .{ .start, .end },
+    pivot: [2]Ui.Align = .{ .start, .start },
+    offset: Point = .{ .y = 4 },
+};
+
+/// The menu `id` if open, placed as asked; write its rows and `end` it. Call it every frame.
+pub fn menu(ui: *Ui, id: Id, place: MenuPlacement) Error!?Menu {
+    const st = try ui.state(PopupState, id, .{});
+    if (!st.open) return null;
+    const chosen = popupKeys(ui, st);
+    if (!st.open) {
+        ui.requestFrame();
+        return null;
+    }
+    st.follow(ui, id);
+    const closing = try popupBegin(ui, id, .{ .anchor = place.anchor, .at = place.at, .pivot = place.pivot, .offset = place.offset, .min_width = 200 });
+    if (closing) st.open = false;
+    return .{ .ui = ui, .id = id, .st = st, .chosen = chosen };
+}
+
+/// The menu a right click on the element `target` opens where the pointer is. Call it every
+/// frame after writing `target`.
+pub fn contextMenu(ui: *Ui, target: Id) Error!?Menu {
+    const id = part(target, @src(), 0);
+    const st = try ui.state(PopupState, id, .{});
+    const in = ui.interaction(target);
+    if (in.pressed and in.button == .right) if (ui.pointerPos()) |p| {
+        st.* = .{ .open = true, .at = p };
+        ui.requestFrame();
+    };
+    if (!st.open) return null;
+    return menu(ui, id, .{ .anchor = .{ .point = st.at }, .at = .{ .start, .start }, .offset = .{ .x = 2, .y = 2 } });
+}

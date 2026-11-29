@@ -301,10 +301,10 @@ test "text is measured with the font, drawn on its baseline; words come through 
     defer ui.deinit();
     try ui.begin(0);
     const id = ui.id(@src());
-    try ui.text(id, .{ .str = .menu_file }, .{ .size = 13 });
+    try ui.text(id, .{ .str = .mode_library }, .{ .size = 13 });
     try ui.text(.none, try ui.format(.demo_clicked, &.{try ui.print("{d}", .{3})}), .{});
     _ = try ui.end();
-    const want = font.layout.width(&fx.regular, 13, "File");
+    const want = font.layout.width(&fx.regular, 13, "Library");
     const rect = ui.rects.get(id).?;
     try std.testing.expectApproxEqAbs(want, rect.w, 1e-4);
     var texts: u32 = 0;

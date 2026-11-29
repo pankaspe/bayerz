@@ -317,6 +317,13 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### Widgets (0.9.3, 2026-11-29; the machine in use)
+
+`zig build bench -- --only ui.` (optimised build), median: `ui.frame_widgets` (a 320 px
+sidebar in a scrolled view: 12 open sections, each with its switch, 6 sliders, a dropdown and
+a toggle; laid out, painted, hashed) **0.36 ms**; `ui.frame_600_elements` 0.27 ms, as in 0.9.2
+(floating elements cost nothing when there are none).
+
 #### Immediate-mode core (0.9.2, 2026-11-29; the machine in use)
 
 `zig build bench -- --only ui.` (optimised build), median: `ui.frame_600_elements` (a sidebar

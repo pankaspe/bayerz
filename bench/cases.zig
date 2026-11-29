@@ -17,7 +17,7 @@ const bz_ui = @import("bz_ui");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame, UiWidgets };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -1419,6 +1419,59 @@ pub const UiFrame = struct {
     }
 
     pub fn deinit(c: *UiFrame, gpa: Allocator) void {
+        c.ui.deinit();
+        gpa.destroy(c.fonts);
+    }
+};
+
+/// A frame of widgets: a sidebar scrolled, 12 open sections each with its switch, 6 sliders, a
+/// dropdown and a toggle; laid out, painted, hashed.
+pub const UiWidgets = struct {
+    pub const name = "ui.frame_widgets";
+    fonts: *[2]font.Font,
+    ui: bz_ui.Ui,
+    values: [12][6]f32 = @splat(@splat(0.25)),
+    on: [12]bool = @splat(true),
+    choice: [12]usize = @splat(1),
+
+    const options = [_]bz_ui.Label{ .{ .str = .wb_as_shot }, .{ .str = .wb_daylight }, .{ .str = .wb_cloudy } };
+
+    pub fn init(gpa: Allocator, io: std.Io) !UiWidgets {
+        _ = io;
+        const fonts = try gpa.create([2]font.Font);
+        errdefer gpa.destroy(fonts);
+        fonts.* = .{ try font.Font.init(font.plex.regular), try font.Font.init(font.plex.semibold) };
+        const ui: bz_ui.Ui = .init(gpa, .{ .regular = &fonts[0], .semibold = &fonts[1] }, try .fromLogical(1280, 800, .one), .{});
+        var c: UiWidgets = .{ .fonts = fonts, .ui = ui };
+        c.frame() catch unreachable;
+        return c;
+    }
+
+    fn frame(c: *UiWidgets) !void {
+        const ui = &c.ui;
+        const w = bz_ui.widgets;
+        try ui.begin(0);
+        try ui.open(.none, .{ .width = .px(320), .height = .fill, .direction = .column, .padding = .all(10) });
+        const sc = try w.scroll(ui, ui.id(@src()), .{ .gap = 4 });
+        for (0..12) |p| {
+            if (try w.section(ui, ui.idIndex(@src(), p), .{ .str = .module_exposure }, .{ .enabled = &c.on[p] })) {
+                for (&c.values[p], 0..) |*v, i| _ = try w.slider(ui, ui.idIndex(@src(), p * 8 + i), v, .{ .min = -3, .max = 3, .origin = 0, .unit = "EV", .label = .{ .str = .param_exposure } });
+                _ = try w.dropdown(ui, ui.idIndex(@src(), p), &options, &c.choice[p], .{});
+                _ = try w.toggle(ui, ui.idIndex(@src(), p), &c.on[p], .{ .str = .param_reconstruct });
+            }
+        }
+        try sc.end();
+        ui.close();
+        _ = try ui.end();
+    }
+
+    pub fn run(c: *UiWidgets) void {
+        c.ui.requestFrame();
+        c.frame() catch unreachable;
+        std.mem.doNotOptimizeAway(c.ui.packet().len);
+    }
+
+    pub fn deinit(c: *UiWidgets, gpa: Allocator) void {
         c.ui.deinit();
         gpa.destroy(c.fonts);
     }

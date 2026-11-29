@@ -124,3 +124,74 @@ test "lengths that are not numbers become harmless" {
         try std.testing.expect(n.rect.w >= 0 and n.rect.h >= 0);
     }
 }
+
+/// As `link`, but a floating node only knows its parent: it is none of its children.
+fn linkFloats(nodes: []Node, parents: []const u32) void {
+    for (parents, 0..) |p, i| {
+        if (i == 0) continue;
+        nodes[i].parent = p;
+        if (nodes[i].float != null) continue;
+        const parent = &nodes[p];
+        if (parent.last == none) parent.first = @intCast(i) else nodes[parent.last].next = @intCast(i);
+        parent.last = @intCast(i);
+    }
+    for (nodes) |*n| n.sanitize();
+}
+
+test "a floating box takes no room in its parent and hangs under it" {
+    var nodes = [_]Node{
+        .{},
+        .{ .size = .{ .px(100), .px(30) }, .direction = .column },
+        .{ .size = .{ .px(150), .px(80) }, .float = .{ .offset = .{ .y = 4 } } },
+        .{ .size = .{ .px(100), .px(30) } },
+    };
+    linkFloats(&nodes, &.{ 0, 0, 1, 0 });
+    nodes[0].direction = .column;
+    layout.solve(&nodes, .{ 400, 300 });
+    try expectRect(nodes[1], 0, 0, 100, 30);
+    // The parent fits only what flows in it; the box after it follows straight on.
+    try expectRect(nodes[3], 0, 30, 100, 30);
+    try expectRect(nodes[2], 0, 34, 150, 80);
+}
+
+test "a floating box turns to the anchor's other side when it has more room, then stays inside" {
+    var nodes = [_]Node{
+        .{},
+        .{ .size = .{ .px(150), .px(80) }, .float = .{ .anchor = .{ .rect = .{ .x = 300, .y = 250, .w = 60, .h = 20 } }, .offset = .{ .y = 4 } } },
+        .{ .size = .{ .px(150), .px(80) }, .float = .{ .anchor = .{ .point = .{ .x = 390, .y = 10 } }, .at = .{ .start, .start } } },
+        .{ .size = .{ .px(500), .px(40) }, .float = .{ .anchor = .{ .point = .{ .x = 50, .y = 50 } } } },
+    };
+    linkFloats(&nodes, &.{ 0, 0, 0, 0 });
+    layout.solve(&nodes, .{ 400, 300 });
+    // Below would leave the window: above, 4 above the anchor; across, its right edge on
+    // the anchor's.
+    try expectRect(nodes[1], 360 - 150, 250 - 4 - 80, 150, 80);
+    // At a point near the right edge: to the point's left.
+    try expectRect(nodes[2], 390 - 150, 10, 150, 80);
+    // Wider than the window: at its left edge.
+    try expectRect(nodes[3], 0, 50, 500, 40);
+}
+
+test "a growing floating box fills the window; its children are laid out in it" {
+    var nodes = [_]Node{
+        .{},
+        .{ .size = .{ .px(50), .px(50) } },
+        .{ .size = .{ .fill, .fill }, .direction = .column, .padding = .all(10), .float = .{ .anchor = .window, .at = .{ .start, .start } } },
+        .{ .size = .{ .fill, .px(20) } },
+    };
+    linkFloats(&nodes, &.{ 0, 1, 1, 2 });
+    layout.solve(&nodes, .{ 400, 300 });
+    try expectRect(nodes[2], 0, 0, 400, 300);
+    try expectRect(nodes[3], 10, 10, 380, 20);
+}
+
+test "a float's numbers are sanitised" {
+    var nodes = [_]Node{
+        .{},
+        .{ .size = .{ .px(10), .px(10) }, .float = .{ .anchor = .{ .rect = .{ .x = std.math.nan(f32), .y = std.math.inf(f32), .w = -5, .h = std.math.nan(f32) } }, .offset = .{ .x = std.math.inf(f32) } } },
+    };
+    linkFloats(&nodes, &.{ 0, 0 });
+    layout.solve(&nodes, .{ 100, 100 });
+    try std.testing.expect(std.math.isFinite(nodes[1].rect.x) and std.math.isFinite(nodes[1].rect.y));
+    try std.testing.expect(nodes[1].rect.x >= 0 and nodes[1].rect.x <= 90);
+}
