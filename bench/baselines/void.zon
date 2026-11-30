@@ -48,4 +48,10 @@
     .{ .name = "gpu.render_20mp", .median_ns = 60534499 },
     .{ .name = "analysis.tones_rgb16_20mp", .median_ns = 110795737 },
     .{ .name = "analysis.compare_rgb16_20mp", .median_ns = 754650194 },
+    .{ .name = "font.raster_ascii_13px", .median_ns = 172053 },
+    .{ .name = "font.layout_1k_chars", .median_ns = 201097 },
+    .{ .name = "render.ui_cpu_1280x800", .median_ns = 1958876 },
+    .{ .name = "ui.frame_600_elements", .median_ns = 271259 },
+    .{ .name = "ui.frame_widgets", .median_ns = 359034 },
+    .{ .name = "ui.frame_shell", .median_ns = 41548 },
 } }

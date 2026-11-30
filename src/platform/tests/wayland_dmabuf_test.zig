@@ -137,7 +137,7 @@ fn feed(_: std.mem.Allocator, bytes: []const u8) !void {
     while (i < bytes.len) {
         const op = bytes[i];
         i += 1;
-        const n = if (i < bytes.len) @min(bytes[i], bytes.len - i - 1) else 0;
+        const n: usize = if (i < bytes.len) @min(bytes[i], bytes.len - i - 1) else 0;
         const arg = if (i < bytes.len) bytes[i + 1 ..][0..n] else bytes[0..0];
         i += if (i < bytes.len) 1 + n else 0;
         switch (op % 6) {
@@ -156,6 +156,8 @@ fn feed(_: std.mem.Allocator, bytes: []const u8) !void {
 test "any feedback bytes are handled safely (fuzz)" {
     const seed = [_]u8{ 0, 16 } ++ table ++ [_]u8{ 2, 8 } ++ dev ++ [_]u8{ 3, 2, 0, 0, 4, 0, 5, 0 };
     try feed(testing.allocator, &seed);
+    // An argument of 255 bytes (the length byte's largest) moves past it whole.
+    try feed(testing.allocator, &([_]u8{ 0, 255 } ++ @as([255]u8, @splat(7)) ++ [_]u8{5}));
     // Nothing here allocates; the fuzz target is the whole check.
     try core.testing.fuzzParser(feed, &.{&seed});
 }

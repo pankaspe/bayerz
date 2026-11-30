@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.9.6" src="https://img.shields.io/badge/version-0.9.6-8250df?style=flat-square">
+  <img alt="Current version 0.10.0" src="https://img.shields.io/badge/version-0.10.0-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -25,7 +25,7 @@
 > core processing pipeline, sidecars/variants, and early adjustments (exposure, masks, presets).
 > More modules and refinements are actively being added. ✅ works today, 🔜 is planned.
 >
-> Current version: **`0.9.6`**.
+> Current version: **`0.10.0`**.
 
 ## Why Bayerz
 
@@ -121,13 +121,15 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.9.6
+## What's new in 0.10.0
 
-**Three greys, the keyboard first.** Light, medium or dark grey, neutral so the interface
-never tints how you judge colour: chosen in the settings, and Ctrl+Shift+L swaps the last two.
-Tab hides every bar and panel to leave the photo alone, Ctrl+B the sidebar, whose edge you drag
-wider or narrower. Every key is listed under `?`. Photos are not shown in the program yet, and
-nothing changes for the command line.
+**The interface's foundations, checked.** The window, the font, the drawing and the controls
+built over the last versions were reviewed line by line by a second reader, and what it found
+is fixed: among others, copying text while the desktop's compositor shuts down could corrupt
+memory, and a malicious compositor or keyboard layout could crash or freeze the program. Then
+the long checks: every RAW file of the test archive developed again, hostile inputs by the
+million, the Windows build. Photos are not shown in the program yet, and nothing changes for
+the command line.
 Earlier versions: [changelog](CHANGELOG.md).
 
 ## Install
@@ -152,7 +154,7 @@ which one to get. To run on the graphics card, Bayerz needs the Vulkan driver yo
 already ships; without one it develops on the processor.
 
 ```sh
-git clone --branch v0.9.6 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.0 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # bayerz and bayerz-decode in zig-out/bin/, ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

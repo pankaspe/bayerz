@@ -171,6 +171,23 @@ driver allows.
 - Valgrind also warns "Can't handle line info entry" on the debug build; its messages go to a
   log file in the cache because a build Run step fails on any stderr.
 
+### The interface's fuzz targets take hours at 1M (seen 0.10.0)
+- **Seen**: 2026-11-30, the 0.10.0 close: `bz_ui`'s binary (the core's and the widgets'
+  targets) ran 3 h at 100 % of one core under `--fuzz=1M` and had not finished; stopped by hand,
+  no crash and no leak in that time. A 10K run: 30 789 runs in about 5 min (≈ 100 a second):
+  every run builds whole frames, laid out and painted, with text measured.
+- **Done**: `zig build test-module -Dmodule=ui` fuzzes it alone; at the close a 200K run went
+  1 h 47 min (other fuzzing beside it) and was stopped too, clean: about 5 h of the interface's
+  targets in all, none to its amount.
+- **To decide**: the amount for the interface at each close (50K ≈ 30 min at that rate), or a
+  cheaper target (fewer frames a run).
+
+### `raw.bits_msb_12bit_20mp` +89 % once (seen 0.10.0)
+- **Seen**: 2026-11-30: 30.6 ms against 16.1 in one whole bench run, built from a tree with the
+  review's edits (none in `src/raw`); the next run, from the commit, 16.1 ms. A case known to
+  move with code layout (`lessons.md`), never by this much.
+- **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
+
 ## Solved
 
 ### Shortcuts fired while a number was typed (seen 0.9.6, from 0.9.5)

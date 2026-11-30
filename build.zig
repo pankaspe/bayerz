@@ -359,10 +359,32 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run bayerz").dependOn(&run_cmd.step);
 
     const test_step = b.step("test", "Run all unit tests");
-    for ([_]*std.Build.Module{ core, raw, mods.describe, mods.isolate, mods.kernels, mods.codec, mods.gpu, mods.pipe, mods.modules, mods.edit, mods.analysis, mods.dist, cli, mods.platform, mods.present, mods.font, mods.render, mods.ui, bayerz.root_module, decode.root_module }) |mod| {
-        const t = b.addTest(.{ .root_module = mod });
-        test_step.dependOn(&b.addRunArtifact(t).step);
+    // test-module: one module's tests alone (`--fuzz=N` then fuzzes only its targets).
+    const module_step = b.step("test-module", "Run some modules' unit tests (-Dmodule=A,B; with --fuzz, fuzz only them)");
+    const only = b.option([]const u8, "module", "test-module step: modules, comma-separated (core, raw, describe, isolate, kernels, codec, gpu, pipe, modules, edit, analysis, dist, cli, platform, present, font, render, ui, bayerz, decode)");
+    var found: usize = 0;
+    const tested = [_]struct { []const u8, *std.Build.Module }{
+        .{ "core", core },                 .{ "raw", raw },                   .{ "describe", mods.describe },
+        .{ "isolate", mods.isolate },      .{ "kernels", mods.kernels },      .{ "codec", mods.codec },
+        .{ "gpu", mods.gpu },              .{ "pipe", mods.pipe },            .{ "modules", mods.modules },
+        .{ "edit", mods.edit },            .{ "analysis", mods.analysis },    .{ "dist", mods.dist },
+        .{ "cli", cli },                   .{ "platform", mods.platform },    .{ "present", mods.present },
+        .{ "font", mods.font },            .{ "render", mods.render },        .{ "ui", mods.ui },
+        .{ "bayerz", bayerz.root_module }, .{ "decode", decode.root_module },
+    };
+    for (tested) |entry| {
+        const run = b.addRunArtifact(b.addTest(.{ .root_module = entry[1] }));
+        test_step.dependOn(&run.step);
+        if (only) |names| {
+            var it = std.mem.splitScalar(u8, names, ',');
+            while (it.next()) |name| if (std.mem.eql(u8, name, entry[0])) {
+                module_step.dependOn(&run.step);
+                found += 1;
+            };
+        }
     }
+    const asked = if (only) |names| std.mem.count(u8, names, ",") + 1 else 0;
+    if (found != asked) module_step.dependOn(&b.addFail("-Dmodule names a module that has no tests here").step);
 
     // golden: the renders of fixed inputs must be the same bytes (the tests named golden).
     const golden_step = b.step("golden", "Run the golden tests: renders of fixed inputs match their stored hashes");

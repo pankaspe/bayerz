@@ -317,6 +317,32 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### The close of Phases 8 and 9 (0.10.0, 2026-11-30)
+
+`zig build bench` four times on a quiet machine (the fourth with `--save`) and the two flagged
+cases five times alone; v0.8.0 built in a worktree and benched alongside.
+
+| Case | Baseline (0.8.0) | v0.8.0 today | 0.10.0 today | Reading |
+|---|---|---|---|---|
+| `kernel.mask_shapes_20mp_mt` | 29.1 ms | 31.1 ms (+6.8 %) | 29.5-32.9 ms | flagged in six runs of nine (whole and `--only`); the same code reads the same: the machine |
+| `analysis.tones_rgb16_20mp` | 110.8 ms | 117.9 ms (+6.4 %) | 110.6-123.0 ms | flagged in four runs of eight, same reading |
+| `raw.bits_msb_12bit_20mp` | 16.1 ms | — | 30.6 ms once, then 16.1 ms | one run (buglog) |
+| `codec.png_rgb8_20mp`, `codec.tiff_rgb16_20mp` | 182.0, 81.7 ms | — | +6.4 %, +5.8 % in the saved run only | the machine |
+
+Nothing since 0.8.0 touched those cases' code. The saved run read the drift, so the
+baseline keeps 0.8.0's values for every case it had and takes only the new ones:
+`font.raster_ascii_13px` 0.172 ms, `font.layout_1k_chars` 0.201 ms, `render.ui_cpu_1280x800`
+1.96 ms, `ui.frame_600_elements` 0.271 ms, `ui.frame_widgets` 0.359 ms, `ui.frame_shell`
+0.042 ms.
+
+**Corpus** (`zig build corpus -Doptimize=safe`, 1 063 files, the interface's fuzz running beside
+it): 0 failures, every file loaded, developed and developed again with the edit; 3 865 s. Load
+median 161.9 ms in memory, 160.6 ms through the sandboxed helper; raw prepare median 51.1 ms;
+demosaic median 250.9 ms. **Fuzz**: every target at 1M or more but the interface's (`test-module`: the platform's 6.0 M runs in
+24 min, the nine engine modules' 27 M in 73 min), no crash and no leak; `bz_ui`'s two targets
+(≈ 100 runs a second) 3 h at 1M and 1 h 47 min at 200K, stopped, clean. **Windows** (`zig build test-windows -fwine`):
+697 of 705 pass, 8 skipped; 66 s. The laptop's round 6 is left for the author.
+
 #### Theme, keyboard and sidebar (0.9.6, 2026-11-30; the machine in use)
 
 `zig build bench -- --only ui.` (optimised build), median: `ui.frame_shell` **0.042 ms**,

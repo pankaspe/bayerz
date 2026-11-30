@@ -272,6 +272,45 @@ gpu` (quote the top ten lines of `/tmp/st.txt`). If `INTEL_DEBUG` is honoured by
 `INTEL_DEBUG=perf $B render FILE -o /tmp/t.png --size 64 --backend gpu 2>&1 | head -40` may name
 the slow compiles. Report every number; do not guess the cause beyond what the numbers show.
 
+### 10. Closing Phases 8 and 9 (round 6, 0.10.0): the window, the renderer, the interface
+
+Since round 5 Bayerz gained its own Wayland client (no libwayland), a font rasterizer, a
+renderer for the interface (GPU and CPU, the same pixels) and the interface's first pieces
+(widgets, title bar, tabs, themes). `git pull` first (tag `v0.10.0` or later), then **redo steps
+0, 2, 3 and 5 in full** (the bench now has `font.*`, `render.*` and `ui.*` cases). Then, in a
+**Wayland session** (`echo $WAYLAND_DISPLAY $XDG_SESSION_TYPE $XDG_CURRENT_DESKTOP`: name the
+compositor; under X11 the demos below cannot open a window, say so and do only the `--png`
+lines). The demos with a window need the author at the keyboard: ask them, run each, and write
+down what they say they saw.
+
+```sh
+# 10a. The presenter: GPU frames through dma-buf (zero copy) and through shared memory.
+zig build present-demo -Doptimize=fast -- --mode auto --frames 300 2>&1 | tail -15
+zig build present-demo -Doptimize=fast -- --mode dmabuf --frames 300 2>&1 | tail -15
+zig build present-demo -Doptimize=fast -- --mode shm --frames 300 2>&1 | tail -15
+# 10b. The renderer: a mock darkroom, GPU then CPU (medians printed), and one CPU frame to PNG.
+zig build render-demo -Doptimize=fast -- --frames 300 2>&1 | tail -15
+zig build render-demo -Doptimize=fast -- --cpu --frames 300 2>&1 | tail -15
+zig build render-demo -Doptimize=fast -- --png /tmp/render.png 2>&1 | tail -5
+# 10c. The interface: the author clicks the tabs, the gear menu, the sliders (drag, double click,
+#      type a number), Tab (hides the bars), Ctrl+B, Ctrl+Shift+L, resizes and moves the window,
+#      tries the touchpad (scroll, pinch) and the keyboard. Then the same on the CPU.
+zig build ui-demo -Doptimize=fast 2>&1 | tail -15
+zig build ui-demo -Doptimize=fast -- --cpu 2>&1 | tail -15
+zig build ui-demo -Doptimize=fast -- --png /tmp/ui.png 2>&1 | tail -5
+# 10d. The bare window and the font (scale: if the screen runs at scale 2, say so; if the
+#      compositor can set an output to scale 2, try the window there too).
+zig build window-demo -Doptimize=fast 2>&1 | tail -10
+zig build window-demo -Doptimize=fast -- --system-bar 2>&1 | tail -10
+zig build font-demo -Doptimize=fast -- --png /tmp/font.png 2>&1 | tail -5
+```
+
+Report every timing line the demos print, any error or validation message, and the author's
+words on each window (did it open, look right, move, resize, respond to keys and touchpad, close).
+Copy `/tmp/render.png`, `/tmp/ui.png` and `/tmp/font.png` into `test_gentoo_intel_i3/` as
+`round6-*.png` (the only binary files you add). On the AMD machine: dma-buf ≈ 0.6 ms CPU per
+frame, shm ≈ 3 ms; render-demo GPU ≈ 0.3 ms CPU + 0.8 ms device, CPU ≈ 3 ms.
+
 ## The report
 
 Write it to `test_gentoo_intel_i3/report-YYYY-MM-DD.md` (today's date), with these sections, in
@@ -280,6 +319,6 @@ main finding, what you could not do); **Machine** (step 0); **Vulkan facts** (st
 tests** (step 2 and 3, with the exact pass/skip/fail counts); **CLI and the GPU** (step 4);
 **Timing** (step 5: the hyperfine lines and the benchmark table); **Small pictures and parts**
 (step 7); **Masks, batches, presets** (step 8); **Phase 7 modules** (step 9a); **GPU start-up**
-(step 9b); **Anything odd** (a failure, a
+(step 9b); **Window, renderer, interface** (step 10); **Anything odd** (a failure, a
 warning, a surprising number, something that behaved differently from what this file says).
 Finish by telling the author the file's path. Do not commit it.

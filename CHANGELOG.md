@@ -6,6 +6,77 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-30
+
+Phases 8 and 9 closed together (the platform and the interface's toolkit; 0.9.0 was never
+tagged): what 0.8.1-0.9.6 built, reviewed and put through the long gates deferred since 0.8.0.
+Nothing changes for the command line.
+
+### Fixed
+- The clipboard: offering text while the compositor went away freed our copy twice (on
+  close). Ownership now changes only after every request is queued; a test closes the
+  compositor's end and offers again.
+- A compositor's `delete_id` for an object still alive freed its id, and the next object made
+  took it while the old one was in use (a crash in a `safe` build, requests to the wrong
+  object in a fast one). Only destroyed objects are freed now; a `wl_callback` counts as
+  destroyed once its `done` arrives (the protocol's destructor event). Refused otherwise.
+- A keymap key of 256 or more bare symbol lists overflowed a counter (a crash in a `safe`
+  build).
+- A keymap of thousands of aliases of one name to unknown keys made every lookup scan all of
+  them, each against every name: about 10^12 comparisons from a 1 MiB keymap, the window
+  frozen. Names and aliases are now looked up by hash (the first definition of each kept).
+- A font's composite glyphs made of empty components, eight levels deep, never finished
+  (1000^8 visits: empty components cost no point, so the point limit never stopped it). At
+  most 16 384 components are read for one glyph.
+- `wayland.Connection.connect` closed the socket twice when memory ran out.
+- A pointer or keyboard given up by a seat older than version 3 (which cannot release it) could
+  still send events, and an `axis` on it crashed: only the current one is heard (a keymap's
+  descriptor from the old keyboard closed).
+- Escape with the theme's list open in the settings closed the whole sheet: a sheet now takes
+  Escape after its rows (an open list, a number being typed).
+- A drag's last motion was lost when its release came in the same frame (the slider, the
+  splitter, the scroll bar stopped short): such a release waits for a frame of its own.
+- A slider dragged past its end and back moved at once, off the pointer: it now counts from
+  where it was pressed, as the splitter does (Shift pressed or let go mid-drag starts again
+  from where it is).
+- A tab made active while the bars were hidden stayed out of view when they came back.
+- Rectangles of huge sizes or radii reached the drawing kernel as infinities (a NaN, which the
+  CPU and a device may round apart): clamped a million pixels off the frame.
+- `Ui.open` could leave an element half recorded when an allocation failed.
+- The dma-buf feedback's fuzz harness overflowed on an argument of 255 bytes (the target's own
+  bug, `@min` narrowing to `u8`; found by the fuzz run).
+
+### Added
+- `zig build test-module -Dmodule=A,B`: some modules' tests alone; with `--fuzz=N`, only
+  their targets.
+
+### Checked
+- Independent review of everything since 0.8.0 in `src/platform`, `src/font`, `src/render`,
+  `src/ui`, `src/present`, the GPU's dma-buf and the interface's kernels (two subagents: one on
+  the code that reads untrusted bytes, one on the rest): fifteen findings, thirteen fixed above
+  with a test each. Left as they are: the title bar cannot move the window while a sheet is
+  open (intended: a test says so), and a renderer whose frame failed half-way must not be
+  begun again (no caller goes on after such an error).
+
+### Measured (the close's gates; `docs/benchmarks.md`)
+- Bench on a quiet machine: `kernel.mask_shapes_20mp_mt` (+7 to +13 %) and
+  `analysis.tones_rgb16_20mp` (+5 to +11 %) flagged in several runs; v0.8.0 benched alongside
+  from a worktree reads the same (+6.8 %, +6.4 %) with the same code: the machine, as at 0.8.0.
+  `raw.bits_msb_12bit_20mp` +89 % once, then −0.1 %. New cases saved in the baseline (the
+  others kept): `font.raster_ascii_13px` 0.172 ms, `font.layout_1k_chars` 0.201 ms,
+  `render.ui_cpu_1280x800` 1.96 ms, `ui.frame_600_elements` 0.271 ms, `ui.frame_widgets`
+  0.359 ms, `ui.frame_shell` 0.042 ms.
+- Corpus (1 063 files, `safe`): 0 failures; 3 865 s (the machine in use).
+- Fuzz: every target at 1M or more but the interface's, no crash and no leak. The platform's
+  (Wayland, xkb, text, clipboard, dma-buf) after the harness fix: 6.0 M runs, 24 min; raw,
+  describe, isolate, codec, dist, edit, modules, cli and font: 27 M runs, 73 min. The
+  interface's two targets (`bz_ui`) run about 100 times a second (whole frames each): 3 h of a
+  1M run and 1 h 47 min of a 200K run, both stopped by hand, clean (buglog).
+- `test-windows -fwine`: 697 of 705 pass, 8 skipped (the same Linux-only ones); 66 s.
+- The laptop's round 6 (window, presenter, renderer, interface) and the Win32 shell on a real
+  Windows 11 are left for the author (`test_gentoo_intel_i3/INSTRUCTIONS.md` step 10; the VM
+  does not exist yet).
+
 ## [0.9.6] - 2026-11-30
 
 Three themes, the keyboard first, and a sidebar sized by hand. Light, medium and dark grey,
