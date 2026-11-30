@@ -173,6 +173,14 @@ driver allows.
 
 ## Solved
 
+### Shortcuts fired while a number was typed (seen 0.9.6, from 0.9.5)
+- **Seen**: 2026-11-30, writing 0.9.6's tests: typing in a slider, Ctrl+W closed the tab and
+  `?` opened the shortcuts, though the slider takes every key while typing.
+- **Cause**: the shell's keys are read in `shell.bar`, at the top of the frame, before the
+  slider is written and takes the key.
+- **Fix**: `Ui.typing()` (the field typing in this frame or the last holds the focus); the
+  shell's keys wait while it is true. Test "while a number is typed the shell's keys wait".
+
 ### Typed text could be read from a copy that was gone (found 0.9.4)
 - Found writing `peekText`: `textFor` took `&(ui.input.text orelse return null)`, the address
   of a temporary copy of the optional's payload, and returned a slice into it. It read fine in

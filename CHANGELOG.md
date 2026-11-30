@@ -6,6 +6,42 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-11-30
+
+Three themes, the keyboard first, and a sidebar sized by hand. Light, medium and dark grey,
+neutral so the interface never tints the judgement of colour: chosen in the settings, and
+Ctrl+Shift+L swaps the last two on the spot. Tab hides every bar and panel, leaving the photo
+alone; Ctrl+B hides the sidebar; its edge is dragged between 240 and 560 px (a double click:
+320). Modules in the sidebar are set apart by a thin line, and an open one's sliders sit on a
+surface a step darker. Nothing is shown in the program yet, and nothing changes for the
+command line.
+
+### Added
+- `ui.Theme.light`, `.medium`, `.dark` (`Theme.Kind`, `Theme.of`): neutral greys, the accent
+  only on controls (the site's `#a8620a` on the light one), new tokens `module_body` (an open
+  module, a step darker than the panel), `selection` (a lighter grey) and `star` (a muted
+  yellow for ratings); a test holds every grey neutral and the words readable (WCAG 4.5:1,
+  dimmed 3:1).
+- `widgets.splitter`: a 6 px handle on a panel's edge, `↔` cursor, its line lighter under the
+  pointer and while dragged; the width follows the pointer from where it was pressed, never
+  past its limits; a double click puts it back.
+- `widgets.module`: a sidebar's module, a divider above (but the first) with 8 px of air each
+  side, the header in the sidebar's colour, the open body on `module_body` across the width.
+- Settings sheet: the theme from the three greys. The shortcuts sheet in two columns: the
+  window and its tabs; the view and the controls.
+- `Shell`: `theme`/`theme_other`/`setTheme`, `hidden` (Tab), `sidebar` (Ctrl+B),
+  `sidebar_width`, `showsSidebar`, `top`. `ui-demo --theme light|medium|dark`.
+
+### Changed
+- Keyboard (decided with the author): Tab hides or shows every bar and panel; it moves the
+  focus only while a number is typed, going on typing in the next slider (Shift+Tab back).
+  ↑ ↓ move between the controls, ← → change a slider, a dropdown, tabs, a section; Esc leaves
+  a control. Elements say `editable` and `typing`; `Ui.typing()`; `Interaction.tabbed`.
+- The shell's keys wait while a number is typed (Ctrl+W, Ctrl+Q and `?` reached the shell
+  before the slider took them).
+- `shell.bar` sets `ui.theme` from the shell's theme. `ui.frame_shell` 0.042 ms,
+  `ui.frame_widgets` 0.36 ms, as before.
+
 ## [0.9.5] - 2026-11-30
 
 Tabs, like a code editor's: the top of the window is two low bars. The title bar holds the

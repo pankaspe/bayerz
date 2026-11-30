@@ -270,12 +270,12 @@ test "a press outside an open dropdown only closes it" {
     try std.testing.expectEqual(1, d.scene.below);
 }
 
-test "a dropdown from the keyboard: arrows change it closed, Enter opens, arrows and Enter choose, Escape leaves" {
+test "a dropdown from the keyboard: ← → change it closed, Enter opens, ↑ ↓ and Enter choose, Escape leaves" {
     const fonts = try Fonts.init();
     var d = try driver(DropScene, &fonts, .{});
     defer d.deinit();
-    try d.send(&.{key(.tab, .{})});
     try d.send(&.{key(.down, .{})});
+    try d.send(&.{key(.right, .{})});
     try std.testing.expectEqual(1, d.scene.choice);
     try d.send(&.{ key(.enter, .{}), key(.down, .{}), key(.down, .{}), key(.enter, .{}) });
     try std.testing.expectEqual(3, d.scene.choice);
@@ -337,7 +337,7 @@ test "tabs: a press chooses one, the arrows move while they have the focus" {
     defer d.deinit();
     try d.send(&.{ motion(150, 10), press(150, 10, .left, .{}), release(150, 10, .left) });
     try std.testing.expectEqual(1, d.scene.tab);
-    try d.send(&.{ key(.tab, .{}), key(.left, .{}) });
+    try d.send(&.{ key(.down, .{}), key(.left, .{}) });
     try std.testing.expectEqual(0, d.scene.tab);
     try d.send(&.{key(.left, .{})});
     try std.testing.expectEqual(0, d.scene.tab);
@@ -363,7 +363,8 @@ test "a section opens and closes; its switch flips without folding it" {
     // The switch at the right end.
     try d.click(185, 15);
     try std.testing.expect(!d.scene.on and !d.scene.open);
-    try d.send(&.{ key(.tab, .{}), key(.right, .{}) });
+    // The switch has the focus now: ↓ goes round to the header.
+    try d.send(&.{ key(.down, .{}), key(.right, .{}) });
     try std.testing.expect(d.scene.open);
 }
 
@@ -567,6 +568,8 @@ test "a floating element is drawn after the tree and out of its clips" {
 const All = struct {
     shell: shell.Shell,
     value: f32 = 0.3,
+    second: f32 = 2,
+    width: f32 = 150,
     on: bool = false,
     choice: usize = 0,
     tab: usize = 0,
@@ -581,6 +584,18 @@ const All = struct {
             else => {},
         };
         try shell.sheets(ui, &s.shell);
+        ui.close();
+        try ui.open(.none, .{ .width = .fill });
+        try ui.leaf(.none, .{ .width = .fill, .height = .px(20) });
+        if (s.shell.showsSidebar()) {
+            _ = try w.splitter(ui, ui.id(@src()), &s.width, .{ .min = 100, .max = 300, .default = 150 });
+            try ui.open(.none, .{ .width = .px(s.width), .direction = .column });
+            if (try w.module(ui, ui.id(@src()), .{ .data = "M" }, .{ .first = true, .enabled = &s.on })) |m| {
+                defer m.end();
+                _ = try w.slider(ui, ui.id(@src()), &s.second, .{ .min = 0, .max = 4 });
+            }
+            ui.close();
+        }
         ui.close();
         try ui.open(.none, .{ .width = .px(220), .direction = .column, .gap = 2 });
         _ = try w.tabs(ui, ui.id(@src()), &.{ .{ .data = "A" }, .{ .data = "B" } }, &s.tab, .{});
@@ -624,7 +639,7 @@ fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
             0, 1 => motion(x, y),
             2 => press(x, y, if (op & 0x80 != 0) .right else if (op & 0x20 != 0) .middle else .left, .{ .shift = op & 0x40 != 0 }),
             3 => release(x, y, if (op & 0x80 != 0) .right else if (op & 0x20 != 0) .middle else .left),
-            4 => key(([_]platform.Key{ .tab, .enter, .escape, .up, .down, .left, .right, .space, .backspace, .home, .end, .@"5", .comma, .q, .t, .w })[(op >> 4) % 16], .{ .shift = op & 0x80 != 0, .ctrl = op & 0x08 != 0, .alt = op & 0x04 != 0 }),
+            4 => key(([_]platform.Key{ .tab, .enter, .escape, .up, .down, .left, .right, .space, .backspace, .home, .end, .b, .comma, .l, .t, .w })[(op >> 4) % 16], .{ .shift = op & 0x80 != 0, .ctrl = op & 0x08 != 0, .alt = op & 0x04 != 0 }),
             5 => typed(([_][]const u8{ "1", ".", "-", ",", "x", "9", "?", "?" })[(op >> 4) % 8]),
             6 => .{ .scroll = .{ .pos = .{ .x = x, .y = y }, .delta = .{ .x = 0, .y = @as(f32, @floatFromInt(op >> 3)) - 16 }, .source = .wheel } },
             7 => .{ .resize = try .fromLogical(1 + @as(u32, bytes[i + 1]) * 2, 1 + @as(u32, bytes[i + 2]) * 2, .one) },
@@ -651,6 +666,8 @@ fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
             if (ui.stats.duplicate_ids != 0) @panic("duplicate ids");
             if (!std.math.isFinite(s.value) or s.value < -1 or s.value > 1) @panic("slider out of range");
             if (s.choice >= DropScene.options.len) @panic("dropdown out of range");
+            if (!std.math.isFinite(s.second) or s.second < 0 or s.second > 4) @panic("second slider out of range");
+            if (s.width < 100 or s.width > 300 or s.width != @round(s.width)) @panic("splitter out of range");
         }
     }
 }
@@ -666,4 +683,146 @@ test "fuzz: every widget under events from bytes keeps every frame sound" {
 
 test "widget frames survive every failed allocation" {
     for (seeds) |s| try core.testing.expectAllocationFailureSafe(session, s);
+}
+
+test "typing in a slider, Tab goes on typing in the next one (Shift+Tab back); the first keeps its number" {
+    const S = struct {
+        a: f32 = 0,
+        b: f32 = 0,
+        on: bool = false,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            _ = try w.slider(ui, ui.id(@src()), &s.a, .{ .max = 10 });
+            // A switch between them: Tab while typing skips it.
+            _ = try w.toggle(ui, ui.id(@src()), &s.on, null);
+            _ = try w.slider(ui, ui.id(@src()), &s.b, .{ .max = 10 });
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try d.send(&.{ key(.down, .{}), key(.enter, .{}), typed("3"), key(.tab, .{}) });
+    try std.testing.expectEqual(3, d.scene.a);
+    try std.testing.expect(d.ui.typing());
+    try d.send(&.{ typed("4"), key(.tab, .{ .shift = true }) });
+    try std.testing.expectEqual(4, d.scene.b);
+    try std.testing.expect(d.ui.typing());
+    try d.send(&.{ typed("5"), key(.enter, .{}) });
+    try std.testing.expectEqual(5, d.scene.a);
+    try std.testing.expect(!d.ui.typing() and !d.scene.on);
+    // Not typing: ↓ goes through every control, ← → change the slider.
+    try d.send(&.{ key(.right, .{}), key(.down, .{}), key(.space, .{}) });
+    try std.testing.expect(d.scene.a > 5 and d.scene.on);
+}
+
+test "a splitter sizes the panel after it from where it was pressed, within its limits; a double click puts it back" {
+    const S = struct {
+        width: f32 = 320,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{ .width = .fill, .height = .fill });
+            try ui.leaf(.none, .{ .width = .fill, .height = .fill });
+            _ = try w.splitter(ui, ui.id(@src()), &s.width, .{ .min = 100, .max = 300, .default = 150 });
+            try ui.leaf(.none, .{ .width = .px(s.width), .height = .fill });
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    // Out of its limits at first: brought in.
+    try std.testing.expectEqual(300, d.scene.width);
+    // The handle: 6 px before the panel's 300, from x 94.
+    try d.send(&.{ motion(97, 100), press(97, 100, .left, .{}), motion(197, 100) });
+    try std.testing.expectEqual(200, d.scene.width);
+    // Past the minimum it stops; back, it follows at once.
+    try d.send(&.{motion(390, 100)});
+    try std.testing.expectEqual(100, d.scene.width);
+    try d.send(&.{motion(187, 100)});
+    try std.testing.expectEqual(210, d.scene.width);
+    try d.send(&.{ motion(177, 100), release(177, 100, .left) });
+    try std.testing.expectEqual(220, d.scene.width);
+    const x = 400 - 220 - 3;
+    try d.send(&.{ motion(x, 50), press(x, 50, .left, .{}), release(x, 50, .left), press(x, 50, .left, .{}), release(x, 50, .left) });
+    try std.testing.expectEqual(150, d.scene.width);
+}
+
+test "modules: a divider between them, none above the first; an open one's body on a darker surface across" {
+    const S = struct {
+        on: bool = true,
+        open: [2]bool = @splat(false),
+        fn build(s: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{ .width = .px(240), .direction = .column, .fill = ui.theme.panel });
+            for (0..2) |i| if (try w.module(ui, ui.idIndex(@src(), i), .{ .data = if (i == 0) "Exposure" else "Tint" }, .{ .first = i == 0, .open = i == 0, .enabled = &s.on })) |m| {
+                defer m.end();
+                s.open[i] = true;
+                try ui.text(.none, .{ .data = "inside" }, .{});
+            } else {
+                s.open[i] = false;
+            };
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try std.testing.expectEqual([2]bool{ true, false }, d.scene.open);
+    const t = d.ui.theme;
+    var lines: u32 = 0;
+    var body: ?Ui.Rect = null;
+    for (d.ui.packet()) |c| switch (c) {
+        .rect => |r| {
+            if (r.color == t.divider and r.area.y1 - r.area.y0 == 1 and r.area.x1 - r.area.x0 == 240) lines += 1;
+            if (r.color == t.module_body) body = .{ .x = r.area.x0, .y = r.area.y0, .w = r.area.x1 - r.area.x0, .h = r.area.y1 - r.area.y0 };
+        },
+        else => {},
+    };
+    try std.testing.expectEqual(1, lines);
+    try std.testing.expectEqual(0, body.?.x);
+    try std.testing.expectEqual(240, body.?.w);
+    // The header keeps the sidebar's colour: the body starts under it.
+    try std.testing.expectEqual(t.control_height + 4, body.?.y);
+    // The second opens on a click on its header, below the divider.
+    try d.click(40, body.?.y + body.?.h + 17 + 15);
+    try std.testing.expectEqual([2]bool{ true, true }, d.scene.open);
+}
+
+fn luminance(c: u32) f64 {
+    var sum: f64 = 0;
+    for ([_]u5{ 16, 8, 0 }, [_]f64{ 0.2126, 0.7152, 0.0722 }) |shift, k| {
+        const v = @as(f64, @floatFromInt((c >> shift) & 0xff)) / 255;
+        sum += k * (if (v <= 0.04045) v / 12.92 else std.math.pow(f64, (v + 0.055) / 1.055, 2.4));
+    }
+    return sum;
+}
+
+/// WCAG's contrast ratio.
+fn contrast(a: u32, b: u32) f64 {
+    const la = luminance(a);
+    const lb = luminance(b);
+    return (@max(la, lb) + 0.05) / (@min(la, lb) + 0.05);
+}
+
+test "the three themes: neutral greys but the accent and the stars, words readable, an open module a step darker" {
+    for ([_]Ui.Theme.Kind{ .light, .medium, .dark }) |kind| {
+        const t: Ui.Theme = .of(kind);
+        const info = @typeInfo(Ui.Theme).@"struct";
+        inline for (info.field_names, info.field_types) |name, T| if (T == u32) {
+            const c = @field(t, name);
+            const coloured = comptime std.mem.startsWith(u8, name, "accent") or std.mem.eql(u8, name, "star");
+            if (!coloured) {
+                const r = (c >> 16) & 0xff;
+                try std.testing.expect(r == (c >> 8) & 0xff and r == c & 0xff);
+            }
+            if (!std.mem.eql(u8, name, "shadow")) try std.testing.expectEqual(0xff, c >> 24);
+        };
+        for ([_]u32{ t.panel, t.workspace, t.bar, t.module_body, t.control, t.popup }) |bg| {
+            try std.testing.expect(contrast(t.text, bg) >= 4.5);
+            try std.testing.expect(contrast(t.text_dim, bg) >= 3);
+        }
+        try std.testing.expect(contrast(t.on_accent, t.accent) >= 4.5);
+        try std.testing.expect(contrast(t.focus, t.control) >= 3);
+        try std.testing.expect(luminance(t.module_body) < luminance(t.panel));
+        try std.testing.expect(contrast(t.module_body, t.panel) < 1.25);
+    }
 }

@@ -1,7 +1,8 @@
 //! The controls: buttons, toggles, sliders, dropdowns, tabs, sections, a histogram, scrolled
 //! views and menus, made of the core's elements and drawn in `ui.theme`. Each answers what
 //! changed in this frame; what it remembers lives in the core under its id, and the ids of its
-//! parts come from its own. Every control is reached by Tab and used from the keyboard.
+//! parts come from its own. Every control is reached by the arrows ↑ ↓ and used from the
+//! keyboard: ← → change it, Enter or Space act.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -219,7 +220,8 @@ pub const Edit = struct {
 const SliderState = struct { editing: bool = false, edit: Edit = .{} };
 
 /// A number dragged left and right (Shift: a tenth as fast), back to its default on a double
-/// click, typed after a right click or Enter, stepped by the arrows. True when it changed.
+/// click, typed after a right click or Enter (Tab goes on typing in the next one), stepped by
+/// ← →. True when it changed.
 pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
     const t = &ui.theme;
     var lo = @min(o.min, o.max);
@@ -236,6 +238,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
     const st = try ui.state(SliderState, id, .{});
 
     if (in.pressed and in.button == .right and !st.editing) try startEdit(ui, st, v, o);
+    if (in.tabbed and !st.editing) try startEdit(ui, st, v, o);
     if (st.editing) {
         if (!in.focused) {
             if (st.edit.number()) |n| v = n;
@@ -255,15 +258,15 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
             const base = if (o.step > 0 and std.math.isFinite(o.step)) o.step else range / 100;
             const step = if (k.mods.shift) base / 10 else base;
             switch (k.key) {
-                .left, .down => v -= step,
-                .right, .up => v += step,
+                .left => v -= step,
+                .right => v += step,
                 .home => v = lo,
                 .end => v = hi,
                 .enter, .keypad_enter => if (k.action == .press) try startEdit(ui, st, v, o),
                 else => {},
             }
             switch (k.key) {
-                .left, .down, .right, .up, .home, .end, .enter, .keypad_enter => ui.consumeKey(),
+                .left, .right, .home, .end, .enter, .keypad_enter => ui.consumeKey(),
                 else => {},
             }
         }
@@ -277,7 +280,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
         }
     };
     if (st.editing) {
-        try ui.open(id, .{ .width = .fill, .height = .px(t.control_height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = t.focus, .hit = true, .focusable = true, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
+        try ui.open(id, .{ .width = .fill, .height = .px(t.control_height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = t.focus, .hit = true, .focusable = true, .editable = true, .typing = true, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
             .edit = st.edit,
             .style = .{ .size = t.text_size, .color = t.text },
             .select = t.control_press,
@@ -296,6 +299,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
             .radius = t.radius_sm,
             .hit = true,
             .focusable = true,
+            .editable = true,
             .cursor = if (in.held) .resize_ew else null,
             .paint = try ui.paintWith(SliderPaint, .{
                 .from = fit.frac(origin, lo, hi),
@@ -326,7 +330,8 @@ fn startEdit(ui: *Ui, st: *SliderState, v: f32, o: SliderOptions) Error!void {
 }
 
 /// Keys and text into `e` while `id` has the focus: null while typing goes on, true for Enter,
-/// false for Escape. Every key is used, so no shortcut fires while typing (Tab still leaves).
+/// false for Escape. Every key is used, so no shortcut fires while typing (Tab still goes on
+/// to the next field).
 fn typeInto(ui: *Ui, id: Id, e: *Edit) Allocator.Error!?bool {
     if (ui.textFor(id)) |s| for (s) |c| switch (c) {
         '0'...'9', '.', ',', '-', '+' => e.insert(c),
@@ -558,8 +563,8 @@ pub const DropdownOptions = struct {
     width: Size = .fill,
 };
 
-/// One of `options`, chosen from a list that opens under it (or with the arrows while it has
-/// the focus, without opening). True when `selected` changed.
+/// One of `options`, chosen from a list that opens under it (or with ← → while it has the
+/// focus, without opening). True when `selected` changed.
 pub fn dropdown(ui: *Ui, id: Id, options: []const Label, selected: *usize, o: DropdownOptions) Error!bool {
     const t = &ui.theme;
     const in = ui.interaction(id);
@@ -581,11 +586,11 @@ pub fn dropdown(ui: *Ui, id: Id, options: []const Label, selected: *usize, o: Dr
         st.open = true;
         st.highlight = @intCast(sel);
     } else if (keyDown(ui, id)) |k| switch (k.key) {
-        .down => {
+        .right => {
             sel = @min(sel + 1, n - 1);
             ui.consumeKey();
         },
-        .up => {
+        .left => {
             sel -|= 1;
             ui.consumeKey();
         },
@@ -766,6 +771,125 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
     if (o.enabled) |on| _ = try toggle(ui, part(id, @src(), 0), on, null);
     ui.close();
     return open.*;
+}
+
+// ---------------------------------------------------------------------------------------------
+// A module in a sidebar.
+
+/// A sidebar's room on each side of a module's header and body.
+pub const module_pad = 10;
+
+pub const ModuleOptions = struct {
+    /// Open the first time it is shown.
+    open: bool = false,
+    /// Its switch at the right of the header.
+    enabled: ?*bool = null,
+    /// The first of its list: no divider above it.
+    first: bool = false,
+};
+
+/// An open module's body: the caller writes its rows, then `end`.
+pub const Module = struct {
+    ui: *Ui,
+
+    pub fn end(m: *const Module) void {
+        m.ui.close();
+    }
+};
+
+/// A module in a sidebar with no padding across: a divider above it (but the first) with air
+/// on both sides, its header (`section`: the sidebar's colour), and while open its body on a
+/// surface of its own, a step darker, across the sidebar's width. Null while closed.
+pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
+    const t = &ui.theme;
+    if (!o.first) try ui.leaf(.none, .{
+        .width = .fill,
+        .height = .px(17),
+        .paint = try ui.paintWith(u32, t.divider, paintMiddleLine),
+    });
+    try ui.open(.none, .{ .width = .fill, .padding = .xy(module_pad - 4, 0) });
+    const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled });
+    ui.close();
+    if (!open) return null;
+    try ui.open(.none, .{
+        .width = .fill,
+        .direction = .column,
+        .padding = .{ .left = module_pad, .right = module_pad, .top = 8, .bottom = 10 },
+        .gap = 4,
+        .fill = t.module_body,
+    });
+    return .{ .ui = ui };
+}
+
+/// A one-pixel line across the middle of the box, on a whole pixel.
+fn paintMiddleLine(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
+    try p.rect(.{ .x = a.x, .y = @floor(a.y + a.h / 2), .w = a.w, .h = 1 }, color.*, 0, 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Splitter.
+
+/// The handle's width: what the pointer can take hold of.
+pub const splitter_width = 6;
+
+pub const SplitterOptions = struct {
+    min: f32 = 240,
+    max: f32 = 560,
+    /// Where a double click puts it back.
+    default: f32 = 320,
+    /// The panel it sizes comes after it (a sidebar on the right: dragging left widens it);
+    /// the line is on the handle's side away from the panel.
+    panel_after: bool = true,
+    /// Behind the handle: the panel's colour (null), so it reads as the panel's edge.
+    fill: ?u32 = null,
+};
+
+const SplitterState = struct { start: f32 = 0 };
+
+/// A handle on a panel's edge that sizes it: dragged, the edge follows the pointer within
+/// `min`-`max` (never past: hiding it is a key's business); a double click puts it back to
+/// `default`. A line in the divider's grey along the edge, lighter under the pointer and
+/// while dragged. True when `size` changed.
+pub fn splitter(ui: *Ui, id: Id, size: *f32, o: SplitterOptions) Error!bool {
+    const t = &ui.theme;
+    var lo = @min(o.min, o.max);
+    var hi = @max(o.min, o.max);
+    if (!std.math.isFinite(lo) or !std.math.isFinite(hi)) {
+        lo = 0;
+        hi = 0;
+    }
+    const default = if (std.math.isFinite(o.default)) std.math.clamp(o.default, lo, hi) else lo;
+    const before = size.*;
+    var v = if (std.math.isFinite(size.*)) std.math.clamp(size.*, lo, hi) else default;
+    const in = ui.interaction(id);
+    const st = try ui.state(SplitterState, id, .{});
+    if (in.pressed and in.button == .left) st.start = v;
+    // From where it was pressed, not step by step: back over the limit it turns at once.
+    if (in.held and in.button == .left) if (ui.pointerPos()) |p| {
+        const moved = p.x - in.press.x;
+        v = st.start + if (o.panel_after) -moved else moved;
+    };
+    if (in.clicks == 2 and in.button == .left) v = default;
+    v = @round(std.math.clamp(v, lo, hi));
+    size.* = v;
+    try ui.leaf(id, .{
+        .width = .px(splitter_width),
+        .height = .fill,
+        .hit = true,
+        .cursor = .resize_ew,
+        .fill = o.fill orelse t.panel,
+        .paint = try ui.paintWith(EdgePaint, .{
+            .color = if (in.held) t.fill_hover else if (in.hovered) t.fill else t.divider,
+            .left = o.panel_after,
+        }, paintEdge),
+    });
+    return v != before;
+}
+
+const EdgePaint = struct { color: u32, left: bool };
+
+fn paintEdge(v: *const EdgePaint, p: *Painter, a: Rect) Allocator.Error!void {
+    try p.rect(.{ .x = if (v.left) a.x else a.x + a.w - 1, .y = a.y, .w = 1, .h = a.h }, v.color, 0, 0);
 }
 
 // ---------------------------------------------------------------------------------------------

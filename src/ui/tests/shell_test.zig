@@ -6,6 +6,8 @@ const Ui = @import("../Ui.zig");
 const shell = @import("../shell.zig");
 const logo = @import("../logo.zig");
 const icons = @import("../icons.zig");
+const widgets = @import("../widgets.zig");
+const Theme = @import("../theme.zig").Theme;
 
 const ms = std.time.ns_per_ms;
 
@@ -16,6 +18,9 @@ const Scene = struct {
     sh: shell.Shell = undefined,
     commands: std.ArrayList(shell.Command) = .empty,
     now: u64 = 0,
+    /// A slider in the workspace, to type in.
+    value: f32 = 0,
+    slider: Ui.Id = .none,
 
     fn init(s: *Scene, width: u32) !void {
         s.* = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
@@ -37,7 +42,10 @@ const Scene = struct {
         if (s.sh.id == .none) s.sh.id = ui.id(@src());
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         if (try shell.bar(ui, &s.sh)) |c| try s.commands.append(testing.allocator, c);
-        try ui.leaf(.none, .{ .width = .fill, .height = .fill });
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+        s.slider = ui.id(@src());
+        _ = try widgets.slider(ui, s.slider, &s.value, .{ .max = 10 });
+        ui.close();
         try shell.sheets(ui, &s.sh);
         ui.close();
     }
@@ -87,6 +95,18 @@ const Scene = struct {
 
     fn shows(s: *const Scene, text: []const u8) bool {
         return s.textColor(text) != null;
+    }
+
+    /// Where the last text `text` is drawn (its line, in logical pixels).
+    fn textRect(s: *const Scene, text: []const u8) ?Ui.Rect {
+        var found: ?Ui.Rect = null;
+        for (s.ui.packet()) |c| switch (c) {
+            .text => |t| if (std.mem.eql(u8, t.s, text)) {
+                found = .{ .x = t.x, .y = t.y - 10, .w = 40, .h = 12 };
+            },
+            else => {},
+        };
+        return found;
     }
 
     fn textColor(s: *const Scene, text: []const u8) ?u32 {
@@ -449,4 +469,111 @@ test "the gear: its upright teeth two whole pixels wide, the disc filled, the ho
     try testing.expectEqual(255, at(b, 3, 7));
     try testing.expectEqual(0, at(b, 7, 7));
     try testing.expectEqual(0, at(b, 6, 6));
+}
+
+test "Tab hides every bar, again shows them; not while a number is typed, nor with a sheet open" {
+    var s: Scene = undefined;
+    try s.init(900);
+    defer s.deinit();
+    try testing.expect(shell.logoRect(&s.ui, &s.sh) != null);
+    try s.key(.tab, .{});
+    try testing.expect(s.sh.hidden and !s.sh.showsSidebar());
+    try testing.expectEqual(null, shell.logoRect(&s.ui, &s.sh));
+    try testing.expectEqual(null, shell.chrome(&s.ui, &s.sh).bar);
+    // The slider moved up to the window's top.
+    try testing.expectEqual(0, s.ui.interaction(s.slider).rect.?.y);
+    // The shell's keys still work while hidden.
+    try s.key(.t, .{ .ctrl = true });
+    try testing.expectEqual(shell.Command.new_tab, s.commands.getLast());
+    try s.key(.tab, .{});
+    try testing.expect(!s.sh.hidden and shell.logoRect(&s.ui, &s.sh) != null);
+
+    // Typing in the slider: Tab goes to the fields, the bars stay.
+    try s.key(.down, .{});
+    try s.key(.enter, .{});
+    try testing.expect(s.ui.typing());
+    try s.key(.tab, .{});
+    try testing.expect(!s.sh.hidden);
+    try s.key(.escape, .{});
+    try s.key(.escape, .{});
+    try testing.expect(!s.ui.typing());
+
+    // A sheet open: Tab leaves the bars alone.
+    try s.send(&.{.{ .text = piece("?") }});
+    try testing.expect(s.sh.sheet == .shortcuts);
+    try s.key(.tab, .{});
+    try testing.expect(!s.sh.hidden);
+}
+
+fn piece(text: []const u8) platform.text.Piece {
+    var it = platform.text.Pieces.init(text);
+    return it.next().?;
+}
+
+test "while a number is typed the shell's keys wait: Ctrl+W, Ctrl+Q and ? do nothing" {
+    var s: Scene = undefined;
+    try s.init(900);
+    defer s.deinit();
+    _ = try s.sh.tabs.add("a.ORF");
+    try s.run();
+    try s.key(.down, .{});
+    try s.key(.enter, .{});
+    try testing.expect(s.ui.typing());
+    try s.key(.w, .{ .ctrl = true });
+    try s.key(.q, .{ .ctrl = true });
+    try s.send(&.{.{ .text = piece("?") }});
+    try testing.expectEqual(0, s.commands.items.len);
+    try testing.expectEqual(1, s.sh.tabs.items.items.len);
+    try testing.expectEqual(null, s.sh.sheet);
+    // Typed: the number is taken.
+    try s.send(&.{.{ .text = piece("7") }});
+    try s.key(.enter, .{});
+    try testing.expectEqual(7, s.value);
+}
+
+test "Ctrl+B hides and shows the sidebar; Ctrl+Shift+L swaps the last two themes" {
+    var s: Scene = undefined;
+    try s.init(900);
+    defer s.deinit();
+    try testing.expect(s.sh.showsSidebar());
+    try s.key(.b, .{ .ctrl = true });
+    try testing.expect(!s.sh.showsSidebar());
+    try s.key(.b, .{ .ctrl = true });
+    try testing.expect(s.sh.showsSidebar());
+
+    try testing.expectEqual(Theme.dark.panel, s.ui.theme.panel);
+    try s.key(.l, .{ .ctrl = true, .shift = true });
+    try testing.expectEqual(.medium, s.sh.theme);
+    try testing.expectEqual(Theme.medium.bar, s.ui.theme.bar);
+    try s.key(.l, .{ .ctrl = true, .shift = true });
+    try testing.expectEqual(.dark, s.sh.theme);
+    // Chosen in the settings: the light one, and the key goes back to the dark.
+    s.sh.setTheme(.light);
+    try s.run();
+    try s.key(.l, .{ .ctrl = true, .shift = true });
+    try testing.expectEqual(.dark, s.sh.theme);
+    try s.key(.l, .{ .ctrl = true, .shift = true });
+    try testing.expectEqual(.light, s.sh.theme);
+    // Ctrl+L alone is no one's.
+    try s.key(.l, .{ .ctrl = true });
+    try testing.expectEqual(.light, s.sh.theme);
+}
+
+test "the settings choose the theme from the three greys; the shortcuts sheet lists the new keys" {
+    var s: Scene = undefined;
+    try s.init(900);
+    defer s.deinit();
+    try s.key(.comma, .{ .ctrl = true });
+    try testing.expect(s.shows("Dark grey") and s.shows("Ctrl+Shift+L switches between the last two themes."));
+    try s.click(centre(s.textRect("Dark grey").?));
+    try testing.expect(s.shows("Medium grey") and s.shows("Light grey"));
+    try s.click(centre(s.textRect("Medium grey").?));
+    try testing.expectEqual(.medium, s.sh.theme);
+    try testing.expectEqual(.dark, s.sh.theme_other);
+    try testing.expectEqual(Theme.medium.popup, s.ui.theme.popup);
+    try s.key(.escape, .{});
+    try s.send(&.{.{ .text = piece("?") }});
+    for ([_][]const u8{ "Hide or show every bar and panel", "Ctrl+B", "Ctrl+Shift+L", "↑ ↓", "← →", "Next number, while typing" }) |t| {
+        try testing.expect(s.shows(t));
+    }
 }

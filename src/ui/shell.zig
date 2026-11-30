@@ -3,7 +3,9 @@
 //! menu, the window's buttons `─ □ ✕` (none when the system draws its own title bar); where it
 //! holds nothing the window moves from it (`chrome` tells the platform where). The tab bar
 //! under it: back and forward through the tabs seen, the Library (always first), then one
-//! tab per photo. The settings, the shortcuts and About are sheets over the workspace.
+//! tab per photo. The settings, the shortcuts and About are sheets over the workspace. The
+//! shell keeps the theme (Ctrl+Shift+L swaps the last two), the bars and panels hidden by Tab,
+//! the sidebar shown (Ctrl+B) and its width.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -19,6 +21,7 @@ const Rect = Ui.Rect;
 const Point = Ui.Point;
 const Painter = Ui.Painter;
 const Str = @import("strings.zig").Str;
+const Theme = @import("theme.zig").Theme;
 
 pub const Tabs = tabs_mod.Tabs;
 pub const library = tabs_mod.library;
@@ -38,6 +41,10 @@ pub const close_press: u32 = 0xffa52313;
 /// A photo's tab: as wide as its name, within these.
 pub const tab_min = 96;
 pub const tab_max = 220;
+/// The sidebar's width: within these, back to `sidebar_default` on a double click.
+pub const sidebar_min = 240;
+pub const sidebar_max = 560;
+pub const sidebar_default = 320;
 /// How long the name beside the logo takes to slide in or out.
 pub const slide_ns = 160 * std.time.ns_per_ms;
 
@@ -71,6 +78,14 @@ pub const Shell = struct {
     sheet: ?SheetKind = null,
     /// Names every part of the shell.
     id: Id = .none,
+    theme: Theme.Kind = .dark,
+    /// The one before: Ctrl+Shift+L goes back to it.
+    theme_other: Theme.Kind = .medium,
+    /// Tab: every bar and panel hidden, the photo alone.
+    hidden: bool = false,
+    /// Ctrl+B. The program writes the sidebar (`showsSidebar`), its splitter sizing `sidebar_width`.
+    sidebar: bool = true,
+    sidebar_width: f32 = sidebar_default,
 
     pub fn init(gpa: Allocator) Shell {
         return .{ .tabs = .init(gpa) };
@@ -78,6 +93,22 @@ pub const Shell = struct {
 
     pub fn deinit(s: *Shell) void {
         s.tabs.deinit();
+    }
+
+    pub fn showsSidebar(s: *const Shell) bool {
+        return s.sidebar and !s.hidden;
+    }
+
+    /// Where the workspace starts: under the bars, or at the top while they are hidden.
+    pub fn top(s: *const Shell) f32 {
+        return if (s.hidden) 0 else top_height;
+    }
+
+    /// Shows `kind`; the theme shown before becomes the other one.
+    pub fn setTheme(s: *Shell, kind: Theme.Kind) void {
+        if (kind == s.theme) return;
+        s.theme_other = s.theme;
+        s.theme = kind;
     }
 };
 
@@ -148,15 +179,19 @@ const Identity = struct { shown: bool = false, since: u64 = 0 };
 /// The strip of photos' tabs: how far it is scrolled, and the tab it last kept in view.
 const Strip = struct { offset: f32 = 0, kept: u64 = library };
 
-/// Both bars, at the top of a column filling the window. Returns what the program must do.
-/// Also takes the shell's keys (Ctrl+Q, Ctrl+, `?`, the tabs' keys) when no one else did.
+/// Both bars, at the top of a column filling the window (none while hidden). Returns what
+/// the program must do. Sets `ui.theme` from the shell's. Also takes the shell's keys (Ctrl+Q,
+/// Ctrl+, `?`, the tabs' keys, Ctrl+B, Ctrl+Shift+L) unless something is being typed.
 pub fn bar(ui: *Ui, s: *Shell) Error!?Command {
     std.debug.assert(s.id != .none);
+    ui.theme = .of(s.theme);
     var command: ?Command = null;
-    if (try titleBar(ui, s)) |c| command = c;
-    if (try tabBar(ui, s)) |c| command = c;
-    // The gear's menu last, so that it floats over both bars.
-    if (try gearMenu(ui, s)) |c| command = c;
+    if (!s.hidden) {
+        if (try titleBar(ui, s)) |c| command = c;
+        if (try tabBar(ui, s)) |c| command = c;
+        // The gear's menu last, so that it floats over both bars.
+        if (try gearMenu(ui, s)) |c| command = c;
+    }
     if (try keys(ui, s)) |c| command = c;
     return command;
 }
@@ -454,11 +489,13 @@ fn fade(ui: *Ui, side: Ui.Align) Error!void {
     });
 }
 
-/// The shell's keys, when no one took the key or the text: Ctrl+Q, Ctrl+, and `?`; Ctrl+T,
-/// Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9 the last), Alt+← and
-/// Alt+→ through the tabs seen.
+/// The shell's keys, when no one took the key or the text and nothing is being typed: Ctrl+Q,
+/// Ctrl+, and `?`; Ctrl+T, Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9
+/// the last), Alt+← and Alt+→ through the tabs seen; Ctrl+B the sidebar, Ctrl+Shift+L the
+/// theme.
 fn keys(ui: *Ui, s: *Shell) Error!?Command {
     const tabs = &s.tabs;
+    if (ui.typing()) return null;
     if (ui.peekKey()) |k| if (k.action != .release) {
         const m = k.mods;
         var command: ?Command = null;
@@ -477,6 +514,10 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
                 if (tabs.keyAt(n)) |key| tabs.activate(key);
             },
             .@"9" => tabs.activate(tabs.keyAt(tabs.count() - 1).?),
+            .b => s.sidebar = !s.sidebar,
+            .l => if (m.shift) s.setTheme(s.theme_other) else {
+                used = false;
+            },
             else => used = false,
         } else if (m.alt and !m.ctrl and !m.shift) switch (k.key) {
             .left => _ = tabs.goBack(),
@@ -497,11 +538,22 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
     return null;
 }
 
-/// The open sheet, over the workspace under the bars. Call it after the workspace.
+/// The open sheet, over the workspace under the bars. Call it after the workspace: Tab left
+/// by the controls (nothing typed, no menu or sheet open) hides or shows every bar and panel.
 pub fn sheets(ui: *Ui, s: *Shell) Error!void {
+    if (s.sheet == null and ui.popups == 0 and !ui.typing()) if (ui.peekKey()) |k| {
+        const m = k.mods;
+        if (k.key == .tab and !m.ctrl and !m.alt and !m.shift and !m.super) {
+            ui.consumeKey();
+            if (k.action == .press) {
+                s.hidden = !s.hidden;
+                ui.requestFrame();
+            }
+        }
+    };
     const kind = s.sheet orelse return;
     const l = ui.geometry.logical();
-    const area: Rect = .{ .y = top_height, .w = l.w, .h = @max(l.h - top_height, 0) };
+    const area: Rect = .{ .y = s.top(), .w = l.w, .h = @max(l.h - s.top(), 0) };
     const t = &ui.theme;
     var open = true;
     const title: Label = .{ .str = switch (kind) {
@@ -509,40 +561,18 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
         .shortcuts => .sheet_shortcuts,
         .about => .sheet_about,
     } };
-    const opened = try widgets.sheet(ui, sheetId(s), &open, title, .{ .area = area, .width = if (kind == .about) 400 else 520 });
+    const opened = try widgets.sheet(ui, sheetId(s), &open, title, .{ .area = area, .width = switch (kind) {
+        .about => 400,
+        .settings => 520,
+        .shortcuts => 760,
+    } });
     if (!open) s.sheet = null;
     const sh = opened orelse return;
     defer sh.end();
-    const body: Ui.TextStyle = .{ .size = t.text_size, .color = t.text };
     const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
     switch (kind) {
-        .settings => try ui.text(.none, .{ .str = .settings_soon }, dim),
-        .shortcuts => {
-            const rows = [_]struct { key: Label, str: Str }{
-                .{ .key = try ui.format(.shortcut_ctrl, &.{"T"}), .str = .shortcut_new_tab },
-                .{ .key = try ui.format(.shortcut_ctrl, &.{"W"}), .str = .shortcut_close_tab },
-                .{ .key = try ui.format(.shortcut_ctrl, &.{ui.say(.key_tab)}), .str = .shortcut_next_tab },
-                .{ .key = try ui.format(.shortcut_ctrl_shift, &.{ui.say(.key_tab)}), .str = .shortcut_previous_tab },
-                .{ .key = try ui.format(.shortcut_ctrl, &.{ui.say(.key_digits)}), .str = .shortcut_tab_n },
-                .{ .key = try ui.format(.shortcut_alt, &.{ui.say(.key_left)}), .str = .shortcut_back },
-                .{ .key = try ui.format(.shortcut_alt, &.{ui.say(.key_right)}), .str = .shortcut_forward },
-                .{ .key = try ui.format(.shortcut_ctrl, &.{","}), .str = .shortcut_settings },
-                .{ .key = .{ .str = .key_question }, .str = .shortcut_shortcuts },
-                .{ .key = try ui.format(.shortcut_ctrl, &.{"Q"}), .str = .shortcut_quit },
-                .{ .key = .{ .str = .key_escape }, .str = .shortcut_close },
-                .{ .key = .{ .str = .key_tab }, .str = .shortcut_focus },
-            };
-            for (rows) |r| {
-                try ui.open(.none, .{ .width = .fill, .height = .px(t.row_height), .align_y = .center, .gap = 12 });
-                try ui.textIn(.none, .{ .str = r.str }, body, .{ .width = .fill });
-                try ui.textIn(.none, r.key, .{ .size = t.small_size, .color = t.text }, .{
-                    .padding = .xy(8, 3),
-                    .fill = t.control,
-                    .radius = t.radius_sm,
-                });
-                ui.close();
-            }
-        },
+        .settings => try settings(ui, s),
+        .shortcuts => try shortcuts(ui),
         .about => {
             try ui.open(.none, .{ .width = .fill, .direction = .column, .align_x = .center, .gap = 6, .padding = .{ .bottom = 4 } });
             try ui.leaf(.none, .{ .width = .px(72), .height = .px(72), .paint = try ui.paintWith(u32, t.accent, paintLogoFull) });
@@ -559,6 +589,77 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
             ui.close();
         },
     }
+}
+
+/// The theme, chosen from the three greys.
+fn settings(ui: *Ui, s: *Shell) Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 12 });
+    try ui.textIn(.none, .{ .str = .settings_theme }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill });
+    var chosen: usize = @backingInt(s.theme);
+    const names = [_]Label{ .{ .str = .theme_light }, .{ .str = .theme_medium }, .{ .str = .theme_dark } };
+    if (try widgets.dropdown(ui, themeId(s), &names, &chosen, .{ .width = .px(180) })) {
+        s.setTheme(@fromBackingInt(@intCast(chosen)));
+        ui.requestFrame();
+    }
+    ui.close();
+    const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
+    try ui.text(.none, try ui.format(.settings_theme_hint, &.{try ui.resolve(try ui.format(.shortcut_ctrl_shift, &.{"L"}))}), dim);
+    try ui.leaf(.none, .{ .height = .px(4) });
+    try ui.text(.none, .{ .str = .settings_soon }, dim);
+}
+
+fn themeId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+const ShortcutRow = struct { key: Label, str: Str };
+
+/// Every key, in two columns: the window and its tabs, the view and the controls.
+fn shortcuts(ui: *Ui) Error!void {
+    const window = [_]ShortcutRow{
+        .{ .key = try ui.format(.shortcut_ctrl, &.{"T"}), .str = .shortcut_new_tab },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{"W"}), .str = .shortcut_close_tab },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{ui.say(.key_tab)}), .str = .shortcut_next_tab },
+        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{ui.say(.key_tab)}), .str = .shortcut_previous_tab },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{ui.say(.key_digits)}), .str = .shortcut_tab_n },
+        .{ .key = try ui.format(.shortcut_alt, &.{ui.say(.key_left)}), .str = .shortcut_back },
+        .{ .key = try ui.format(.shortcut_alt, &.{ui.say(.key_right)}), .str = .shortcut_forward },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{","}), .str = .shortcut_settings },
+        .{ .key = .{ .str = .key_question }, .str = .shortcut_shortcuts },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{"Q"}), .str = .shortcut_quit },
+    };
+    const view = [_]ShortcutRow{
+        .{ .key = .{ .str = .key_tab }, .str = .shortcut_hide_panels },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{"B"}), .str = .shortcut_sidebar },
+        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"L"}), .str = .shortcut_theme },
+        .{ .key = .{ .str = .key_up_down }, .str = .shortcut_focus },
+        .{ .key = .{ .str = .key_left_right }, .str = .shortcut_change },
+        .{ .key = .{ .str = .key_enter }, .str = .shortcut_type },
+        .{ .key = .{ .str = .key_tab }, .str = .shortcut_next_field },
+        .{ .key = .{ .str = .key_escape }, .str = .shortcut_close },
+    };
+    try ui.open(.none, .{ .width = .fill, .gap = 28 });
+    try shortcutColumn(ui, .group_window, &window);
+    try shortcutColumn(ui, .group_controls, &view);
+    ui.close();
+}
+
+fn shortcutColumn(ui: *Ui, heading: Str, rows: []const ShortcutRow) Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .direction = .column });
+    try ui.textIn(.none, .{ .str = heading }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim }, .{ .height = .px(t.row_height), .align_y = .center });
+    for (rows) |r| {
+        try ui.open(.none, .{ .width = .fill, .height = .px(t.row_height), .align_y = .center, .gap = 12 });
+        try ui.textIn(.none, .{ .str = r.str }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill, .clip = true });
+        try ui.textIn(.none, r.key, .{ .size = t.small_size, .color = t.text }, .{
+            .padding = .xy(8, 3),
+            .fill = t.control,
+            .radius = t.radius_sm,
+        });
+        ui.close();
+    }
+    ui.close();
 }
 
 /// Where the title bar is, for `Platform.setChrome`: its box, the parts that are the UI's

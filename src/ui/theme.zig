@@ -1,5 +1,6 @@
-//! The widgets' colours and measures. Neutral greys, so the interface never tints the
-//! judgement of colour; the accent only on controls. Colours `0xAARRGGBB`, sizes logical.
+//! The widgets' colours and measures. Three themes, light, medium and dark grey, and nothing
+//! else: neutral greys, so the interface never tints the judgement of colour; the accent only
+//! on controls, a muted yellow only for rating stars. Colours `0xAARRGGBB`, sizes logical.
 
 pub const Theme = struct {
     /// Behind the work: the canvas, the active tab.
@@ -8,6 +9,8 @@ pub const Theme = struct {
     bar: u32,
     /// Sidebars.
     panel: u32,
+    /// An opened module's body in a sidebar: a step darker than the panel.
+    module_body: u32,
     /// A control at rest, hovered, pressed.
     control: u32,
     control_hover: u32,
@@ -23,8 +26,12 @@ pub const Theme = struct {
     accent_hover: u32,
     /// Text on the accent.
     on_accent: u32,
-    /// The keyboard's focus and a selection: a lighter grey.
+    /// The keyboard's focus: a lighter grey (darker on the light theme, to show).
     focus: u32,
+    /// Behind something chosen (a photo, a row): a lighter grey.
+    selection: u32,
+    /// Rating stars, the one other colour.
+    star: u32,
     popup: u32,
     popup_border: u32,
     /// A popup's row under the pointer or the keys.
@@ -37,10 +44,21 @@ pub const Theme = struct {
     control_height: f32 = 26,
     row_height: f32 = 26,
 
+    pub const Kind = enum(u2) { light, medium, dark };
+
+    pub fn of(kind: Kind) Theme {
+        return switch (kind) {
+            .light => light,
+            .medium => medium,
+            .dark => dark,
+        };
+    }
+
     pub const dark: Theme = .{
         .workspace = 0xff262626,
         .bar = 0xff1b1b1b,
         .panel = 0xff2b2b2b,
+        .module_body = 0xff242424,
         .control = 0xff383838,
         .control_hover = 0xff424242,
         .control_press = 0xff4c4c4c,
@@ -54,9 +72,63 @@ pub const Theme = struct {
         .accent_hover = 0xfff9b445,
         .on_accent = 0xff1b1b1b,
         .focus = 0xffb4b4b4,
+        .selection = 0xff4a4a4a,
+        .star = 0xffc9a646,
         .popup = 0xff313131,
         .popup_border = 0xff464646,
         .highlight = 0xff454545,
         .shadow = 0x30000000,
+    };
+
+    pub const medium: Theme = .{
+        .workspace = 0xff4d4d4d,
+        .bar = 0xff3a3a3a,
+        .panel = 0xff515151,
+        .module_body = 0xff494949,
+        .control = 0xff5f5f5f,
+        .control_hover = 0xff696969,
+        .control_press = 0xff737373,
+        .fill = 0xff7e7e7e,
+        .fill_hover = 0xff898989,
+        .divider = 0xff606060,
+        .text = 0xfff0f0f0,
+        .text_dim = 0xffb9b9b9,
+        .text_off = 0xff878787,
+        .accent = 0xfff7a41d,
+        .accent_hover = 0xfff9b445,
+        .on_accent = 0xff1b1b1b,
+        .focus = 0xffd6d6d6,
+        .selection = 0xff717171,
+        .star = 0xffd6b65a,
+        .popup = 0xff575757,
+        .popup_border = 0xff6d6d6d,
+        .highlight = 0xff6b6b6b,
+        .shadow = 0x30000000,
+    };
+
+    pub const light: Theme = .{
+        .workspace = 0xffc4c4c4,
+        .bar = 0xffd4d4d4,
+        .panel = 0xffe4e4e4,
+        .module_body = 0xffdadada,
+        .control = 0xffcfcfcf,
+        .control_hover = 0xffc5c5c5,
+        .control_press = 0xffbbbbbb,
+        .fill = 0xffa6a6a6,
+        .fill_hover = 0xff9a9a9a,
+        .divider = 0xffc0c0c0,
+        .text = 0xff1e1e1e,
+        .text_dim = 0xff595959,
+        .text_off = 0xff959595,
+        .accent = 0xffa8620a,
+        .accent_hover = 0xff94560a,
+        .on_accent = 0xffffffff,
+        .focus = 0xff5c5c5c,
+        .selection = 0xfff4f4f4,
+        .star = 0xffa88a2e,
+        .popup = 0xffefefef,
+        .popup_border = 0xffc2c2c2,
+        .highlight = 0xffdcdcdc,
+        .shadow = 0x24000000,
     };
 };

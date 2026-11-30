@@ -141,26 +141,33 @@ test "a release away from the box is no click; a held box keeps the others from 
     try std.testing.expect(!s.a.held);
 }
 
-test "Tab moves the focus through the focusable boxes, Shift+Tab back; a click gives or takes it" {
+test "↓ moves the focus through the focusable boxes, ↑ back, Esc lets it go; a click gives or takes it" {
     const fx = try Fixture.init();
     var ui = try fx.ui(std.testing.allocator, 400, 300, 1);
     defer ui.deinit();
     var s: Scene = .{};
     _ = try s.run(&ui, 0);
-    const steps = [_]struct { mods: platform.Modifiers, b: bool }{
-        .{ .mods = .{}, .b = true },
-        .{ .mods = .{}, .b = false },
-        .{ .mods = .{}, .b = true },
-        .{ .mods = .{ .shift = true }, .b = false },
+    // Tab moves nothing: nothing is being typed.
+    try ui.feed(&.{key(0, .tab, .{})});
+    _ = try s.run(&ui, 0);
+    try std.testing.expect(!s.b.focused and !s.c.focused);
+    const steps = [_]struct { k: platform.Key, b: bool }{
+        .{ .k = .down, .b = true },
+        .{ .k = .down, .b = false },
+        .{ .k = .down, .b = true },
+        .{ .k = .up, .b = false },
     };
     for (steps, 0..) |st, i| {
-        try ui.feed(&.{key(i, .tab, st.mods)});
-        // The focused box looks at each key (for Enter): Tab still moves on.
+        try ui.feed(&.{key(i, st.k, .{})});
+        // The focused box looks at each key (for Enter): the arrows still move on.
         _ = try s.run(&ui, i);
         try std.testing.expectEqual(st.b, s.b.focused);
         try std.testing.expectEqual(!st.b, s.c.focused);
         try std.testing.expect(s.b.focus_visible or s.c.focus_visible);
     }
+    try ui.feed(&.{key(5, .escape, .{})});
+    _ = try s.run(&ui, 5);
+    try std.testing.expect(!s.b.focused and !s.c.focused);
     // A takes no focus: clicking it leaves none.
     try ui.feed(&.{ button(10, 10, 10, true), button(11, 10, 10, false) });
     _ = try s.run(&ui, 11);

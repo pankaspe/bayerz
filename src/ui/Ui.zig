@@ -81,8 +81,12 @@ pub const Element = struct {
     scroll: Point = .{},
     /// The pointer can press it; the topmost such element under the pointer is hovered.
     hit: bool = false,
-    /// It can hold the keyboard focus (a click gives it, Tab moves it).
+    /// It can hold the keyboard focus (a click gives it, the arrows ↑ ↓ move it).
     focusable: bool = false,
+    /// Something is typed in it (a number): Tab while typing goes on to the next such.
+    editable: bool = false,
+    /// Being typed in now: Tab goes on to the next `editable`, the shortcuts wait.
+    typing: bool = false,
     /// It takes the wheel and the touchpad's scrolling when the pointer is over it.
     scrollable: bool = false,
     /// Pointer motion over it makes frames (a readout that follows the pointer).
@@ -132,8 +136,10 @@ pub const Interaction = struct {
     clicks: u8 = 0,
     button: platform.event.Button = .left,
     focused: bool = false,
-    /// Focused by the keyboard (Tab): the focus is worth drawing.
+    /// Focused by the keyboard: the focus is worth drawing.
     focus_visible: bool = false,
+    /// The focus came by Tab from a field being typed in: typing goes on here.
+    tabbed: bool = false,
     /// Pointer movement in this frame while held.
     drag: Point = .{},
     /// Where the press happened.
@@ -214,6 +220,12 @@ clip_ends: std.ArrayList(u32) = .empty,
 /// Floating elements met while painting, painted after.
 floats: std.ArrayList(u32) = .empty,
 focus_order: std.ArrayList(Id) = .empty,
+edit_order: std.ArrayList(Id) = .empty,
+/// The element being typed in, in this frame and in the last.
+typing_id: Id = .none,
+typing_last: Id = .none,
+/// Where Tab took the focus while typing (told to it in the next frame).
+tabbed: Id = .none,
 
 // The frame before: what the pointer was over.
 hits: std.ArrayList(Hit) = .empty,
@@ -270,7 +282,7 @@ pub fn deinit(ui: *Ui) void {
     var it = ui.states.valueIterator();
     while (it.next()) |s| ui.gpa.free(s.bytes);
     ui.states.deinit(ui.gpa);
-    inline for (.{ &ui.nodes, &ui.elems, &ui.stack, &ui.draws, &ui.clips, &ui.clip_ends, &ui.floats, &ui.focus_order, &ui.hits, &ui.queue }) |l| l.deinit(ui.gpa);
+    inline for (.{ &ui.nodes, &ui.elems, &ui.stack, &ui.draws, &ui.clips, &ui.clip_ends, &ui.floats, &ui.focus_order, &ui.edit_order, &ui.hits, &ui.queue }) |l| l.deinit(ui.gpa);
     ui.seen.deinit(ui.gpa);
     ui.rects.deinit(ui.gpa);
     ui.arena_state.deinit();
@@ -359,6 +371,8 @@ pub fn begin(ui: *Ui, now: u64) Allocator.Error!void {
     ui.seen.clearRetainingCapacity();
     ui.draws.clearRetainingCapacity();
     ui.focus_order.clearRetainingCapacity();
+    ui.edit_order.clearRetainingCapacity();
+    ui.typing_id = .none;
     ui.takeEvents();
     // The window: a column filling it.
     try ui.nodes.append(ui.gpa, .{ .direction = .column });
@@ -512,11 +526,31 @@ pub fn end(ui: *Ui) Error!Outcome {
     ui.stats.elements = @intCast(nodes.len - 1);
     ui.stats.draws = @intCast(ui.draws.items.len);
 
-    // Tab, if no widget took it.
-    if (ui.input.key) |k| if (!ui.input.key_used and k.key == .tab and k.action != .release and !k.mods.ctrl and !k.mods.alt) {
-        ui.input.key_used = true;
-        ui.moveFocus(k.mods.shift);
+    // The keys no one took that move the focus: Tab while typing (to the next field typed
+    // in), ↑ ↓ (through the controls), Esc (lets it go). A popup open keeps them.
+    ui.tabbed = .none;
+    if (ui.input.key) |k| if (!ui.input.key_used and k.action != .release and !k.mods.ctrl and !k.mods.alt) {
+        const typing_now = ui.typing_id != .none and ui.typing_id == ui.focus;
+        switch (k.key) {
+            .tab => if (typing_now) {
+                ui.input.key_used = true;
+                ui.moveFocus(ui.edit_order.items, k.mods.shift);
+                ui.tabbed = ui.focus;
+            },
+            .up, .down => if (ui.popups == 0 and !k.mods.shift) {
+                ui.input.key_used = true;
+                ui.moveFocus(ui.focus_order.items, k.key == .up);
+            },
+            .escape => if (ui.focus != .none and ui.popups == 0) {
+                ui.input.key_used = true;
+                ui.focus = .none;
+                ui.focus_visible = false;
+                ui.requested = true;
+            },
+            else => {},
+        }
     };
+    ui.typing_last = ui.typing_id;
     // What left the frame lets go.
     if (ui.focus != .none and !ui.seen.contains(ui.focus)) ui.focus = .none;
     if (ui.active != .none and !ui.seen.contains(ui.active)) ui.active = .none;
@@ -544,8 +578,7 @@ pub fn end(ui: *Ui) Error!Outcome {
     };
 }
 
-fn moveFocus(ui: *Ui, back: bool) void {
-    const order = ui.focus_order.items;
+fn moveFocus(ui: *Ui, order: []const Id, back: bool) void {
     if (order.len == 0) return;
     var at: ?usize = null;
     for (order, 0..) |f, i| if (f == ui.focus) {
@@ -599,6 +632,8 @@ pub fn open(ui: *Ui, element_id: Id, el: Element) Allocator.Error!void {
     try ui.stack.ensureUnusedCapacity(ui.gpa, 1);
     if (eid != .none) try ui.seen.put(ui.gpa, eid, index);
     if (el.focusable and eid != .none) try ui.focus_order.append(ui.gpa, eid);
+    if (el.editable and eid != .none) try ui.edit_order.append(ui.gpa, eid);
+    if (el.typing and eid != .none) ui.typing_id = eid;
 
     const parent = ui.stack.items[ui.stack.items.len - 1];
     var node: layout.Node = .{
@@ -714,6 +749,7 @@ pub fn interaction(ui: *const Ui, element_id: Id) Interaction {
         .button = ui.active_button,
         .focused = ui.focus == element_id,
         .focus_visible = ui.focus == element_id and ui.focus_visible,
+        .tabbed = ui.tabbed == element_id and ui.focus == element_id,
         .drag = if (is_active) in.drag else .{},
         .press = ui.press_pos,
         .scroll = if (in.scroll_target == element_id) in.scroll else .{},
@@ -723,7 +759,7 @@ pub fn interaction(ui: *const Ui, element_id: Id) Interaction {
     };
 }
 
-/// Gives `element_id` the keyboard focus (shown, as if moved by Tab).
+/// Gives `element_id` the keyboard focus (shown, as if moved by the keys).
 pub fn setFocus(ui: *Ui, element_id: Id) void {
     ui.focus = element_id;
     ui.focus_visible = element_id != .none;
@@ -731,7 +767,7 @@ pub fn setFocus(ui: *Ui, element_id: Id) void {
 }
 
 /// This frame's key, if `element_id` has the focus and no one took it yet. It stays there
-/// (for Tab, for shortcuts) unless the widget uses it: `consumeKey`.
+/// (for the focus keys, for shortcuts) unless the widget uses it: `consumeKey`.
 pub fn keyFor(ui: *const Ui, element_id: Id) ?platform.event.KeyEvent {
     if (element_id == .none or ui.focus != element_id or ui.input.key_used) return null;
     return ui.input.key;
@@ -743,7 +779,7 @@ pub fn consumeKey(ui: *Ui) void {
 }
 
 /// This frame's key if no one took it yet, left there (shortcuts: ask after the widgets and
-/// `consumeKey` what they use; Tab left unused moves the focus).
+/// `consumeKey` what they use; ↑ ↓ left unused move the focus).
 pub fn peekKey(ui: *const Ui) ?platform.event.KeyEvent {
     if (ui.input.key_used) return null;
     return ui.input.key;
@@ -776,6 +812,13 @@ pub fn peekText(ui: *const Ui) ?[]const u8 {
 
 pub fn consumeText(ui: *Ui) void {
     ui.input.text_used = true;
+}
+
+/// Something is being typed in (a number field with the focus): the shortcuts wait. True
+/// from the frame that started typing; asked before the field is written, the last frame's.
+pub fn typing(ui: *const Ui) bool {
+    if (ui.focus == .none) return false;
+    return ui.typing_id == ui.focus or ui.typing_last == ui.focus;
 }
 
 /// A pinch in this frame (the canvas's business).

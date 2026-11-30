@@ -2,9 +2,11 @@
 //! beside it, the gear's menu, the window's buttons; drag the empty bar to move the window),
 //! the tab bar (back and forward, the Library, the photos' tabs: Ctrl+T, Ctrl+W, Ctrl+Tab,
 //! Ctrl+1…9, Alt+arrows, middle click closes, the wheel scrolls them), a photo's tab with a
-//! canvas (a menu on the right click) and a sidebar (histogram, sections, sliders, a dropdown,
-//! switches, buttons in a scrolled column). The Library lists sample names that open tabs.
-//! Frames are made only when something happens. `--cpu` draws on the CPU; `--png FILE`
+//! canvas (a menu on the right click) and a sidebar sized by dragging its edge (histogram,
+//! modules with sliders, a dropdown, switches, buttons in a scrolled column). Tab hides every
+//! bar and panel, Ctrl+B the sidebar, Ctrl+Shift+L swaps the last two themes (Settings:
+//! Ctrl+,). The Library lists sample names that open tabs. Frames are made only when
+//! something happens. `--theme light|medium|dark` starts with it. `--cpu` draws on the CPU; `--png FILE`
 //! writes one CPU frame of a photo's tab with the white balance list open, `--png-library
 //! FILE` one of the Library with our name beside the logo and the gear's menu open,
 //! `--png-empty FILE` an empty tab, `--png-about FILE` the About sheet; none opens a window.
@@ -22,7 +24,7 @@ const Ui = bz_ui.Ui;
 const w = bz_ui.widgets;
 const Str = bz_ui.Str;
 
-const usage = "usage: ui-demo [--cpu] [--png FILE | --png-library FILE | --png-empty FILE | --png-about FILE]";
+const usage = "usage: ui-demo [--cpu] [--theme light|medium|dark] [--png FILE | --png-library FILE | --png-empty FILE | --png-about FILE]";
 const version = @import("bz_core").version;
 const sample_photos = [_][]const u8{ "_8310007.ORF", "_8310012.ORF", "_8310015.ORF", "_8310021.ORF", "_8310030.ORF", "_8310044.ORF", "_8310052.ORF", "P1010233.RW2" };
 const sample_folder = "fotografia";
@@ -123,39 +125,50 @@ fn darkroom(ui: *Ui, app: *App) !void {
         try m.separator();
         if (try m.item(.{ .str = .action_reset_edit }, .{})) app.chosen = .action_reset_edit;
     }
-    try ui.leaf(.none, .{ .width = .px(1), .height = .fill, .fill = t.divider });
+    if (!app.shell.showsSidebar()) return;
+    _ = try w.splitter(ui, ui.id(@src()), &app.shell.sidebar_width, .{
+        .min = bz_ui.shell.sidebar_min,
+        .max = bz_ui.shell.sidebar_max,
+        .default = bz_ui.shell.sidebar_default,
+    });
 
-    // The sidebar.
-    try ui.open(.none, .{ .width = .px(320), .height = .fill, .fill = t.panel, .direction = .column, .padding = .all(10), .gap = 8 });
+    // The sidebar: the histogram, then the modules across its width.
+    try ui.open(.none, .{ .width = .px(app.shell.sidebar_width), .height = .fill, .fill = t.panel, .direction = .column, .padding = .{ .top = 10, .bottom = 10 }, .gap = 8 });
+    try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .xy(10 - w.splitter_width, 0) });
     const at = try w.histogram(ui, ui.id(@src()), &.{
         .{ .bins = &app.histogram[0], .color = 0x70e05050 },
         .{ .bins = &app.histogram[1], .color = 0x7050c050 },
         .{ .bins = &app.histogram[2], .color = 0x705080e0 },
     }, .{});
     try ui.textIn(.none, .{ .data = if (at) |f| try ui.print("{d:.0} %", .{f * 100}) else "" }, .{ .size = t.small_size, .color = t.text_dim }, .{ .height = .px(14), .width = .fill, .align_x = .end });
+    ui.close();
 
-    const sc = try w.scroll(ui, ui.id(@src()), .{ .gap = 4 });
-    if (try w.section(ui, ui.id(@src()), .{ .str = .module_exposure }, .{ .enabled = &app.exposure_on })) {
+    const sc = try w.scroll(ui, ui.id(@src()), .{});
+    if (try w.module(ui, ui.id(@src()), .{ .str = .module_exposure }, .{ .enabled = &app.exposure_on, .first = true, .open = true })) |m| {
+        defer m.end();
         _ = try w.slider(ui, ui.id(@src()), &app.exposure, .{ .min = -3, .max = 4, .default = 0.37, .origin = 0, .unit = "EV", .label = .{ .str = .param_exposure } });
         _ = try w.slider(ui, ui.id(@src()), &app.black, .{ .min = -0.1, .max = 0.1, .default = 0, .origin = 0, .precision = 3, .label = .{ .str = .param_black_level } });
     }
-    if (try w.section(ui, ui.id(@src()), .{ .str = .module_white_balance }, .{ .enabled = &app.wb_on })) {
+    if (try w.module(ui, ui.id(@src()), .{ .str = .module_white_balance }, .{ .enabled = &app.wb_on, .open = true })) |m| {
+        defer m.end();
         app.preset_id = ui.id(@src());
         _ = try w.dropdown(ui, app.preset_id, &presets, &app.preset, .{});
         _ = try w.slider(ui, ui.id(@src()), &app.temperature, .{ .min = 2000, .max = 12000, .default = 5500, .precision = 0, .unit = "K", .step = 50, .label = .{ .str = .param_temperature } });
         _ = try w.slider(ui, ui.id(@src()), &app.tint, .{ .min = -1, .max = 1, .default = 0, .origin = 0, .label = .{ .str = .param_tint } });
     }
-    if (try w.section(ui, ui.id(@src()), .{ .str = .module_highlights }, .{ .enabled = &app.highlights_on })) {
+    if (try w.module(ui, ui.id(@src()), .{ .str = .module_highlights }, .{ .enabled = &app.highlights_on })) |m| {
+        defer m.end();
         _ = try w.toggle(ui, ui.id(@src()), &app.reconstruct, .{ .str = .param_reconstruct });
     }
-    if (try w.section(ui, ui.id(@src()), .{ .str = .module_sharpening }, .{ .enabled = &app.sharpen_on, .open = false })) {
+    if (try w.module(ui, ui.id(@src()), .{ .str = .module_sharpening }, .{ .enabled = &app.sharpen_on })) |m| {
+        defer m.end();
         _ = try w.slider(ui, ui.id(@src()), &app.amount, .{ .default = 0.5, .label = .{ .str = .param_amount } });
         _ = try w.slider(ui, ui.id(@src()), &app.radius, .{ .min = 0.3, .max = 3, .default = 1, .unit = "px", .label = .{ .str = .param_radius } });
         _ = try w.slider(ui, ui.id(@src()), &app.threshold, .{ .max = 0.5, .default = 0.1, .precision = 3, .label = .{ .str = .param_threshold } });
     }
     try sc.end();
 
-    try ui.open(.none, .{ .width = .fill, .gap = 8 });
+    try ui.open(.none, .{ .width = .fill, .gap = 8, .padding = .xy(10 - w.splitter_width, 0) });
     if (try w.button(ui, ui.id(@src()), .{ .str = .action_reset }, .{ .width = .fill })) {
         const fresh: App = .{ .shell = undefined };
         app.exposure = fresh.exposure;
@@ -187,8 +200,13 @@ fn library(ui: *Ui, app: *App) !void {
         if (try w.button(ui, ui.idIndex(@src(), i), .{ .data = name }, .{ .kind = .ghost })) try openPhoto(app, name);
     }
     ui.close();
-    try ui.leaf(.none, .{ .width = .px(1), .height = .fill, .fill = t.divider });
-    try ui.open(.none, .{ .width = .px(320), .height = .fill, .fill = t.panel, .direction = .column, .padding = .all(10), .gap = 8 });
+    if (!app.shell.showsSidebar()) return;
+    _ = try w.splitter(ui, ui.id(@src()), &app.shell.sidebar_width, .{
+        .min = bz_ui.shell.sidebar_min,
+        .max = bz_ui.shell.sidebar_max,
+        .default = bz_ui.shell.sidebar_default,
+    });
+    try ui.open(.none, .{ .width = .px(app.shell.sidebar_width), .height = .fill, .fill = t.panel, .direction = .column, .padding = .{ .top = 10, .bottom = 10, .right = 10, .left = 10 - w.splitter_width }, .gap = 8 });
     _ = try w.button(ui, ui.id(@src()), .{ .str = .action_open_folder }, .{ .width = .fill });
     _ = try w.button(ui, ui.id(@src()), .{ .str = .action_new_collection }, .{ .width = .fill, .kind = .ghost });
     ui.close();
@@ -219,10 +237,17 @@ pub fn main(init: std.process.Init) !u8 {
     var png_about = false;
     var png_empty = false;
     var cpu = false;
+    var theme: bz_ui.Theme.Kind = .dark;
     var a: usize = 1;
     while (a < args.len) : (a += 1) {
         if (std.mem.eql(u8, args[a], "--cpu")) {
             cpu = true;
+        } else if (a + 1 < args.len and std.mem.eql(u8, args[a], "--theme")) {
+            a += 1;
+            theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse {
+                std.log.err(usage, .{});
+                return 2;
+            };
         } else if (a + 1 < args.len and (std.mem.eql(u8, args[a], "--png") or std.mem.eql(u8, args[a], "--png-library") or std.mem.eql(u8, args[a], "--png-about") or std.mem.eql(u8, args[a], "--png-empty"))) {
             png_library = std.mem.eql(u8, args[a], "--png-library");
             png_about = std.mem.eql(u8, args[a], "--png-about");
@@ -241,6 +266,7 @@ pub fn main(init: std.process.Init) !u8 {
     var app: App = .init(gpa);
     defer app.shell.deinit();
     app.shell.backend = if (cpu) .cpu else .gpu;
+    app.shell.setTheme(theme);
     if (png_about) app.shell.sheet = .about;
 
     if (png) |path| return writePng(gpa, io, fonts, faces, &app, path, if (png_library) .library else if (png_empty) .empty else if (png_about) .about else .photo);
