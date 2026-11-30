@@ -45,6 +45,7 @@ const Behaviour = struct {
     silent: bool = false,
     /// The seat's capabilities; null: no seat at all.
     seat: ?u32 = 3,
+    seat_version: u32 = 9,
     /// The data device manager, cursor shapes and pointer gestures.
     extras: bool = true,
     /// What another program has on the clipboard, written when the window asks.
@@ -250,7 +251,7 @@ const Fake = struct {
                     try f.event(protocol.wl_registry, reg, .global, .{ .name = 2, .interface = "wl_shm", .version = 2 });
                     if (f.b.xdg_shell) try f.event(protocol.wl_registry, reg, .global, .{ .name = 3, .interface = "xdg_wm_base", .version = 6 });
                     if (f.b.decoration != null) try f.event(protocol.wl_registry, reg, .global, .{ .name = 4, .interface = "zxdg_decoration_manager_v1", .version = 1 });
-                    if (f.b.seat != null) try f.event(protocol.wl_registry, reg, .global, .{ .name = 5, .interface = "wl_seat", .version = 9 });
+                    if (f.b.seat != null) try f.event(protocol.wl_registry, reg, .global, .{ .name = 5, .interface = "wl_seat", .version = f.b.seat_version });
                     if (f.b.extras) {
                         try f.event(protocol.wl_registry, reg, .global, .{ .name = 6, .interface = "wl_data_device_manager", .version = 3 });
                         try f.event(protocol.wl_registry, reg, .global, .{ .name = 7, .interface = "wp_cursor_shape_manager_v1", .version = 2 });
@@ -1171,6 +1172,22 @@ test "the seat's pointer, keyboard and their companions are made" {
     // A window without a seat still opens.
     var t = try open(.{ .seat = null, .extras = false });
     defer t.deinit();
+}
+
+test "a pointer and keyboard an old seat cannot release are not heard once gone" {
+    var s = try open(.{ .seat_version = 2 });
+    defer s.deinit();
+    try s.f.drain();
+    var buf: [8]event.Event = undefined;
+    const ptr = s.f.ids.pointer;
+    const kbd = s.f.ids.keyboard;
+    try s.f.event(protocol.wl_seat, s.f.ids.seat, .capabilities, .{ .capabilities = 0 });
+    _ = try poll(&s, &buf);
+    try testing.expectEqual(0, s.f.count(protocol.wl_pointer, .release));
+    try s.f.event(protocol.wl_pointer, ptr, .axis, .{ .time = 0, .axis = 0, .value = fx(7.5) });
+    try s.f.event(protocol.wl_pointer, ptr, .frame, .{});
+    try s.f.event(protocol.wl_keyboard, kbd, .key, .{ .serial = 1, .time = 0, .key = 30, .state = 1 });
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
 }
 
 test "the pointer over the content: enter, motion, buttons, leave, and the UI's cursor" {

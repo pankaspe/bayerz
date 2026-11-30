@@ -287,6 +287,37 @@ test "xkb: keysyms type text and name keys" {
     try testing.expectEqual(.unknown, keysym.evdevKey(400));
 }
 
+test "xkb: a key with hundreds of bare lists keeps its first" {
+    const gpa = testing.allocator;
+    var src: std.ArrayList(u8) = .empty;
+    defer src.deinit(gpa);
+    try src.appendSlice(gpa, "xkb_keymap { xkb_keycodes { <A> = 38; }; xkb_symbols { key <A> { [ a, A ]");
+    for (0..300) |_| try src.appendSlice(gpa, ", [ b ]");
+    try src.appendSlice(gpa, " }; }; };");
+    var km = try xkb.parse(gpa, src.items);
+    defer km.deinit(gpa);
+    try testing.expectEqual('a', sym(&km, 38, 0));
+}
+
+test "xkb: thousands of names and aliases resolve without a search per name" {
+    // 4094 aliases of one name to unknown keys, looked up 20 000 times (each lookup once
+    // scanned every alias and, for each, every name).
+    const gpa = testing.allocator;
+    var src: std.ArrayList(u8) = .empty;
+    defer src.deinit(gpa);
+    try src.appendSlice(gpa, "xkb_keymap { xkb_keycodes { ");
+    for (0..xkb.max_key_names - 2) |i| try src.print(gpa, "<K{d}> = {d}; alias <Q> = <U{d}>; ", .{ i, 8 + i % 1000, i });
+    try src.appendSlice(gpa, "<A> = 38; alias <Q> = <A>; alias <R> = <A>; }; xkb_symbols { ");
+    for (0..20_000) |_| try src.appendSlice(gpa, "key <Q> { [ q ] }; ");
+    try src.appendSlice(gpa, "key <R> { [ r ] }; }; };");
+    var km = try xkb.parse(gpa, src.items);
+    defer km.deinit(gpa);
+    // The first alias of a name is kept, as the first definition of a key name: <Q> is
+    // nothing, <R> is <A>.
+    try testing.expectEqual('r', sym(&km, 38, 0));
+    try testing.expectEqual(39, km.keys.len);
+}
+
 fn parseAndUse(gpa: Allocator, bytes: []const u8) !void {
     var km = try xkb.parse(gpa, bytes);
     defer km.deinit(gpa);

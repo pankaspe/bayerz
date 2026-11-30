@@ -261,8 +261,11 @@ const Parser = struct {
     lex: Lexer,
     peeked: ?Token = null,
 
-    key_names: std.ArrayList(struct { name: []const u8, code: u32 }) = .empty,
-    aliases: std.ArrayList(struct { alias: []const u8, real: []const u8 }) = .empty,
+    /// Names and aliases, the first of each kept; counted against `max_key_names`.
+    key_names: std.StringHashMapUnmanaged(u32) = .empty,
+    aliases: std.StringHashMapUnmanaged([]const u8) = .empty,
+    name_count: u32 = 0,
+    alias_count: u32 = 0,
     vmod_names: [max_virtual][]const u8 = undefined,
     vmod_explicit: [max_virtual]?u32 = @splat(null),
     vmod_count: u8 = 0,
@@ -403,15 +406,17 @@ const Parser = struct {
             try p.expect("=");
             const code = try number(try p.expectTag(.number));
             try p.expect(";");
-            if (p.key_names.items.len >= max_key_names) return error.TooMany;
-            try p.key_names.append(p.gpa, .{ .name = t.text, .code = code });
+            if (p.name_count >= max_key_names) return error.TooMany;
+            p.name_count += 1;
+            if (!p.key_names.contains(t.text)) try p.key_names.put(p.gpa, t.text, code);
         } else if (t.is("alias")) {
             const alias = try p.expectTag(.key_name);
             try p.expect("=");
             const real = try p.expectTag(.key_name);
             try p.expect(";");
-            if (p.aliases.items.len >= max_key_names) return error.TooMany;
-            try p.aliases.append(p.gpa, .{ .alias = alias.text, .real = real.text });
+            if (p.alias_count >= max_key_names) return error.TooMany;
+            p.alias_count += 1;
+            if (!p.aliases.contains(alias.text)) try p.aliases.put(p.gpa, alias.text, real.text);
         } else if (t.tag == .punct) {
             return error.BadSyntax;
         } else try p.skipStatement();
@@ -575,11 +580,8 @@ const Parser = struct {
 
     /// The key code of a name (or of an alias of one); null for a name never given a code.
     fn keycodeOf(p: *const Parser, name: []const u8) ?u32 {
-        for (p.key_names.items) |k| if (std.mem.eql(u8, k.name, name)) return k.code;
-        for (p.aliases.items) |a| if (std.mem.eql(u8, a.alias, name)) {
-            for (p.key_names.items) |k| if (std.mem.eql(u8, k.name, a.real)) return k.code;
-        };
-        return null;
+        if (p.key_names.get(name)) |code| return code;
+        return p.key_names.get(p.aliases.get(name) orelse return null);
     }
 
     fn keyStatement(p: *Parser) ParseError!void {
@@ -591,7 +593,7 @@ const Parser = struct {
             const t = try p.peek();
             if (t.is("[")) {
                 if (bare < max_groups) try p.symbolList(&k, bare) else try p.skipValue();
-                bare += 1;
+                bare +|= 1;
             } else if (t.tag == .ident) {
                 _ = try p.next();
                 const eq = std.ascii.eqlIgnoreCase;

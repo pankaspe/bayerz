@@ -217,7 +217,15 @@ pub const Edit = struct {
     }
 };
 
-const SliderState = struct { editing: bool = false, edit: Edit = .{} };
+const SliderState = struct {
+    editing: bool = false,
+    edit: Edit = .{},
+    /// A drag counts from here: the value and the pointer's x, and whether Shift was held
+    /// (pressed or let go mid-drag, it starts again from where it is).
+    start: f32 = 0,
+    from: f32 = 0,
+    fine: bool = false,
+};
 
 /// A number dragged left and right (Shift: a tenth as fast), back to its default on a double
 /// click, typed after a right click or Enter (Tab goes on typing in the next one), stepped by
@@ -250,8 +258,20 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
             st.editing = false;
         }
     } else {
-        if (in.held and in.button == .left) if (in.rect) |r| if (r.w > 0) {
-            v += in.drag.x / r.w * range * (if (in.mods.shift) @as(f32, 0.1) else 1);
+        if (in.pressed and in.button == .left) {
+            st.start = v;
+            st.from = in.press.x;
+            st.fine = in.mods.shift;
+        }
+        // From where it was pressed, not step by step: back from past an end it turns only
+        // once the pointer is over the track again.
+        if (in.held and in.button == .left) if (in.rect) |r| if (r.w > 0) if (ui.pointerPos()) |p| {
+            if (in.mods.shift != st.fine) {
+                st.start = v;
+                st.from = p.x;
+                st.fine = in.mods.shift;
+            }
+            v = st.start + (p.x - st.from) / r.w * range * (if (st.fine) @as(f32, 0.1) else 1);
         };
         if (in.clicks == 2 and in.button == .left) v = default;
         if (keyDown(ui, id)) |k| {
@@ -1186,26 +1206,31 @@ pub const SheetOptions = struct {
 /// An open sheet: its rows written by the caller, then `end`.
 pub const Sheet = struct {
     ui: *Ui,
+    open: *bool,
 
+    /// Escape left by the rows (an open dropdown's, a number being typed) closes the sheet.
     pub fn end(s: *const Sheet) void {
         s.ui.close();
         s.ui.close();
+        if (s.ui.peekKey()) |k| if (k.key == .escape) {
+            s.ui.consumeKey();
+            if (k.action == .press) {
+                s.open.* = false;
+                s.ui.requestFrame();
+            }
+        };
     }
 };
 
 /// A sheet over the workspace while `open.*`: a card with `title` and a close button, the
-/// area behind darkened. Escape, the close button or a press outside close it. Call it every
-/// frame, after the workspace.
+/// area behind darkened. Escape (at `end`), the close button or a press outside close it.
+/// Call it every frame, after the workspace.
 pub fn sheet(ui: *Ui, id: Id, open: *bool, title: Label, o: SheetOptions) Error!?Sheet {
     if (!open.*) return null;
     const t = &ui.theme;
     const scrim = part(id, @src(), 0);
     const close_id = part(id, @src(), 0);
     if (ui.interaction(scrim).pressed or ui.interaction(close_id).clicks > 0) open.* = false;
-    if (ui.peekKey()) |k| if (k.key == .escape) {
-        ui.consumeKey();
-        if (k.action == .press) open.* = false;
-    };
     if (!open.*) {
         ui.requestFrame();
         return null;
@@ -1253,7 +1278,7 @@ pub fn sheet(ui: *Ui, id: Id, open: *bool, title: Label, o: SheetOptions) Error!
         .paint = try ui.paintWith(CrossPaint, .{ .color = t.text_dim, .size = 10, .width = 1.25 }, paintCross),
     });
     ui.close();
-    return .{ .ui = ui };
+    return .{ .ui = ui, .open = open };
 }
 
 pub const CrossPaint = struct { color: u32, size: f32, width: f32 };

@@ -216,9 +216,19 @@ pub fn clip(r: *const Renderer) Box {
 
 pub fn rect(r: *Renderer, area: Rect, style: Style) Allocator.Error!void {
     if (!finite(.{ area.x0, area.y0, area.x1, area.y1, style.radius, style.border })) return r.cull();
-    try r.emit(.rect, outer(area.x0, area.y0, area.x1, area.y1, 0), style.color, &.{
-        @bitCast(area.x0),      @bitCast(area.y0),               @bitCast(area.x1), @bitCast(area.y1),
-        @bitCast(style.radius), @bitCast(@max(style.border, 0)),
+    // Far past any frame, so nothing visible changes, and near enough that the kernel's
+    // sums stay finite (an infinity there is a NaN, which the CPU and a device may round
+    // apart).
+    const lim: f32 = 1 << 20;
+    const x0 = std.math.clamp(area.x0, -lim, lim);
+    const y0 = std.math.clamp(area.y0, -lim, lim);
+    const x1 = std.math.clamp(area.x1, -lim, lim);
+    const y1 = std.math.clamp(area.y1, -lim, lim);
+    const radius = std.math.clamp(style.radius, -lim, lim);
+    const border = std.math.clamp(style.border, 0, lim);
+    try r.emit(.rect, outer(x0, y0, x1, y1, 0), style.color, &.{
+        @bitCast(x0),     @bitCast(y0),     @bitCast(x1), @bitCast(y1),
+        @bitCast(radius), @bitCast(border),
     });
 }
 

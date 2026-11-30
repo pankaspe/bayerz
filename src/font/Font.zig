@@ -19,6 +19,9 @@ pub const max_depth = 8;
 /// Most points and contours in one glyph, its components included.
 pub const max_points = 1 << 16;
 pub const max_contours = 1 << 14;
+/// Most components read for one glyph, at every depth (empty ones cost no point, so the
+/// point limit alone would not end a tree of them).
+pub const max_components = 1 << 14;
 /// Most kerning lookups and subtables kept; further ones are ignored.
 pub const max_kern_lookups = 16;
 pub const max_kern_subtables = 64;
@@ -231,7 +234,8 @@ pub fn kern(f: *const Font, left: GlyphId, right: GlyphId) i32 {
 /// Reads a glyph's contours into `out` (cleared first), in font units.
 pub fn outline(f: *const Font, gpa: Allocator, glyph: GlyphId, out: *Outline) GlyphError!void {
     out.clear();
-    try f.appendGlyph(gpa, glyph, out, .identity, 0);
+    var budget: u32 = max_components;
+    try f.appendGlyph(gpa, glyph, out, .identity, 0, &budget);
 }
 
 const Affine = struct {
@@ -272,7 +276,7 @@ fn glyphData(f: *const Font, glyph: GlyphId) GlyphError![]const u8 {
     return f.glyf[start..end];
 }
 
-fn appendGlyph(f: *const Font, gpa: Allocator, glyph: GlyphId, out: *Outline, t: Affine, depth: u32) GlyphError!void {
+fn appendGlyph(f: *const Font, gpa: Allocator, glyph: GlyphId, out: *Outline, t: Affine, depth: u32, budget: *u32) GlyphError!void {
     const data = try f.glyphData(glyph);
     if (data.len == 0) return; // no outline: a space
     const contours: i16 = @bitCast(be16(data, 0) catch return error.BadGlyph);
@@ -286,6 +290,8 @@ fn appendGlyph(f: *const Font, gpa: Allocator, glyph: GlyphId, out: *Outline, t:
         const flags = be16(data, pos) catch return error.BadGlyph;
         const child = be16(data, pos + 2) catch return error.BadGlyph;
         pos += 4;
+        if (budget.* == 0) return error.TooManyPoints;
+        budget.* -= 1;
         var arg1: i32 = undefined;
         var arg2: i32 = undefined;
         const xy_values = flags & 0x0002 != 0;
@@ -332,11 +338,11 @@ fn appendGlyph(f: *const Font, gpa: Allocator, glyph: GlyphId, out: *Outline, t:
             }
             m.e = dx;
             m.f = dy;
-            try f.appendGlyph(gpa, child, out, t.after(m), depth + 1);
+            try f.appendGlyph(gpa, child, out, t.after(m), depth + 1, budget);
         } else {
             // Point matching: the child's point arg2 lands on point arg1 of the components
             // before it.
-            try f.appendGlyph(gpa, child, out, t.after(m), depth + 1);
+            try f.appendGlyph(gpa, child, out, t.after(m), depth + 1, budget);
             const parent_point = base + @as(usize, @intCast(arg1));
             const child_point: usize = @intCast(arg2);
             if (parent_point >= first or first + child_point >= out.points.items.len) return error.BadGlyph;

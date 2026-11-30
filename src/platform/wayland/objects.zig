@@ -95,9 +95,12 @@ pub fn Objects(comptime Kind: type) type {
             }
         }
 
-        /// The compositor's `delete_id`: our id is free again.
+        /// The compositor's `delete_id`: our id, destroyed, is free again. A live object's
+        /// id is refused (it would be handed out while still in use).
         pub fn deleteId(o: *Self, id: u32) Error!void {
-            if (id == 0 or id >= wire.server_id_start or o.get(id) == null) return error.UnknownObject;
+            if (id == 0 or id >= wire.server_id_start) return error.UnknownObject;
+            const e = o.get(id) orelse return error.UnknownObject;
+            if (!e.zombie) return error.UnknownObject;
             // wl_display is never deleted.
             if (id == 1) return error.UnknownObject;
             o.client.items[id - 1] = null;

@@ -429,6 +429,10 @@ test "messages the compositor may not send are refused" {
     try expectRefused(error.BadString, &wordBytes(&.{ 1, 20 << 16, 1, 1, 0 }), &.{});
     try expectRefused(error.UnknownObject, &wordBytes(&.{ 1, 12 << 16 | 1, 1 }), &.{});
     try expectRefused(error.UnknownObject, &wordBytes(&.{ 1, 12 << 16 | 1, 77 }), &.{});
+    // delete_id of a live object of ours (a callback before its done, a child never
+    // destroyed): its id would be handed out again while still in use.
+    try expectRefused(error.UnknownObject, &wordBytes(&.{ 1, 12 << 16 | 1, 4 }), &.{});
+    try expectRefused(error.UnknownObject, &wordBytes(&.{ 1, 12 << 16 | 1, 3 }), &.{});
 }
 
 test "descriptors beyond what any message claims are refused" {
@@ -612,4 +616,19 @@ fn roundtrip(c: *wayland.Core, comptime Handler: type, ctx: anytype) !void {
         if (m.object == done.id.raw()) return;
         try Handler.on(c, m, ctx);
     }
+}
+
+test "our clipboard offered to a compositor gone is freed once" {
+    const Clipboard = @import("../wayland/clipboard.zig").Clipboard;
+    var p = try Pair(wayland.Core).init(testing.allocator);
+    defer p.deinit();
+    const c = &p.c;
+    const manager = try c.create(protocol.wl_data_device_manager, 3);
+    const device = try c.create(protocol.wl_data_device, 3);
+    var cb: Clipboard = .{ .device = device.id };
+    defer cb.deinit(testing.allocator);
+    try cb.offer(testing.allocator, c, manager.id, "first", 1);
+    p.closePeer();
+    try testing.expectError(error.Disconnected, cb.offer(testing.allocator, c, manager.id, "second", 2));
+    try testing.expectEqualStrings("second", cb.owned.?);
 }

@@ -178,6 +178,16 @@ test "a slider moves with the drag, a tenth as fast with Shift, back to its defa
     // Far past the end: held at the end.
     try d.send(&.{ press(50, 10, .left, .{}), motion(-900, 10), release(-900, 10, .left) });
     try std.testing.expectEqual(-2, d.scene.value);
+    // Back from past the end: held there until the pointer is over the track again.
+    try d.send(&.{ press(100, 10, .left, .{}), motion(900, 10), motion(895, 10) });
+    try std.testing.expectEqual(2, d.scene.value);
+    try d.send(&.{ motion(110, 10), release(110, 10, .left) });
+    try std.testing.expectApproxEqAbs(-2 + 0.2, d.scene.value, 1e-5);
+    // Motion and its release in one frame: the value is the release's.
+    d.now += 10 * ms;
+    try d.ui.feed(&.{ .{ .time = d.now, .kind = press(100, 10, .left, .{}) }, .{ .time = d.now, .kind = motion(150, 10) }, .{ .time = d.now, .kind = motion(160, 10) }, .{ .time = d.now, .kind = release(170, 10, .left) } });
+    try d.run();
+    try std.testing.expectApproxEqAbs(-1.8 + 1.4, d.scene.value, 1e-5);
     try d.send(&.{ press(50, 10, .left, .{}), release(50, 10, .left), press(50, 10, .left, .{}), release(50, 10, .left) });
     try std.testing.expectEqual(0.5, d.scene.value);
     // The arrows step a hundredth of the range, Shift a tenth of that.

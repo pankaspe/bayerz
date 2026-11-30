@@ -577,3 +577,32 @@ test "the settings choose the theme from the three greys; the shortcuts sheet li
         try testing.expect(s.shows(t));
     }
 }
+
+test "Escape with the theme's list open closes the list, a second the settings" {
+    var s: Scene = undefined;
+    try s.init(900);
+    defer s.deinit();
+    try s.key(.comma, .{ .ctrl = true });
+    try s.click(centre(s.textRect("Dark grey").?));
+    try testing.expect(s.shows("Light grey"));
+    try s.key(.escape, .{});
+    try testing.expectEqual(shell.SheetKind.settings, s.sh.sheet.?);
+    try testing.expect(s.shows("Settings") and !s.shows("Light grey"));
+    try s.key(.escape, .{});
+    try testing.expectEqual(null, s.sh.sheet);
+}
+
+test "a tab made active while the bars are hidden is in view when they come back" {
+    var s: Scene = undefined;
+    try s.init(600);
+    defer s.deinit();
+    try s.key(.tab, .{});
+    try testing.expect(s.sh.hidden);
+    var keys: [20]u64 = undefined;
+    for (&keys) |*k| k.* = try s.sh.tabs.add("a_long_photo_name.ORF");
+    s.ui.requestFrame();
+    try s.run();
+    try s.key(.tab, .{});
+    const last = shell.tabRect(&s.ui, &s.sh, keys[19]).?;
+    try testing.expect(last.x + last.w <= 600 + 0.01);
+}

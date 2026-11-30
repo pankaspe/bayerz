@@ -1,7 +1,8 @@
 //! The Wayland interfaces Bayerz speaks, written by hand from the protocol's definition, and
 //! the set of them a connection knows. An interface is a struct: `name`, the highest
 //! `version` used, `Request` and `Event` unions (field order = opcode, each field the message's
-//! arguments, see `wire`), and `destructors`, the requests after which the object is gone.
+//! arguments, see `wire`), and `destructors`, the requests after which the object is gone
+//! (`event_destructors`: the events after which the compositor destroys it).
 
 const std = @import("std");
 const wire = @import("wire.zig");
@@ -47,6 +48,7 @@ pub const wl_callback = struct {
         done: struct { callback_data: u32 },
     };
     pub const destructors = .{};
+    pub const event_destructors = .{.done};
 };
 
 pub const wl_shm = struct {

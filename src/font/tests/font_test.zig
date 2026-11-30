@@ -214,6 +214,27 @@ test "font: points bounded" {
     try testing.expectError(error.TooManyPoints, f.outline(testing.allocator, 9, &o));
 }
 
+test "font: a tree of empty components ends" {
+    // Each level 1000 components of the next, the last empty: no point is ever added, so
+    // only the count of components read stops 1000^7 visits.
+    var glyphs: [10]build.Glyph = undefined;
+    glyphs[0] = .empty;
+    glyphs[1] = .empty;
+    var parts: [8][1000]build.Component = undefined;
+    for (2..10) |i| {
+        parts[i - 2] = @splat(.{ .glyph = @intCast(i - 1) });
+        glyphs[i] = .{ .composite = &parts[i - 2] };
+    }
+    const bytes = try build.build(testing.allocator, .{ .glyphs = &glyphs });
+    defer testing.allocator.free(bytes);
+    const f = try Font.init(bytes);
+    var o: Font.Outline = .{};
+    defer o.deinit(testing.allocator);
+    try testing.expectError(error.TooManyPoints, f.outline(testing.allocator, 9, &o));
+    try f.outline(testing.allocator, 2, &o);
+    try testing.expectEqual(0, o.points.items.len);
+}
+
 /// Everything the interface does with a font: open it, read and draw glyphs, kern, lay out.
 fn exercise(gpa: Allocator, bytes: []const u8) !void {
     const f = try Font.init(bytes);

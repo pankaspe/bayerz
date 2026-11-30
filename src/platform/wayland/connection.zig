@@ -121,6 +121,11 @@ pub fn Connection(comptime P: type) type {
 
         /// Connects to the compositor `env` names.
         pub fn connect(gpa: Allocator, env: Env) ConnectError!Self {
+            // `fromFd` closes the socket itself on error.
+            return fromFd(gpa, try connectSocket(env));
+        }
+
+        fn connectSocket(env: Env) ConnectError!linux.fd_t {
             var buf: [max_path]u8 = undefined;
             const path = try socketPath(env, &buf);
             const rc = linux.socket(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0);
@@ -138,7 +143,7 @@ pub fn Connection(comptime P: type) type {
                     else => return error.SystemResources,
                 }
             }
-            return fromFd(gpa, fd);
+            return fd;
         }
 
         /// Takes `fd`, a connected stream socket, always (closed on error).
@@ -322,6 +327,7 @@ pub fn Connection(comptime P: type) type {
                     try c.handleDisplay(event);
                     continue;
                 }
+                c.afterEvent(entry.kind, event, h.object);
                 return .{ .object = h.object, .event = event };
             }
         }
@@ -379,6 +385,20 @@ pub fn Connection(comptime P: type) type {
         fn expectKind(c: *Self, id: u32, kind: P.Kind) ReceiveError!void {
             const entry = c.objects.get(id) orelse return error.UnknownObject;
             if (entry.kind != kind) return error.WrongInterface;
+        }
+
+        /// An event after which the compositor destroys its object (`wl_callback.done`): a
+        /// zombie, so the `delete_id` that follows frees it.
+        fn afterEvent(c: *Self, kind: P.Kind, event: P.Event, id: u32) void {
+            switch (kind) {
+                inline else => |k| {
+                    const I = P.Interface(k);
+                    if (@hasDecl(I, "event_destructors")) {
+                        const e = @field(event, @tagName(k));
+                        inline for (I.event_destructors) |d| if (e == d) c.objects.destroy(id);
+                    }
+                },
+            }
         }
 
         fn handleDisplay(c: *Self, event: P.Event) ReceiveError!void {

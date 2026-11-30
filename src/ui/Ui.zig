@@ -393,6 +393,16 @@ fn takeEvents(ui: *Ui) void {
             .pointer_button => |b| {
                 if (ui.input.pressed != .none or ui.input.released != .none) break;
                 const pos = toPoint(b.pos);
+                // A release that ends a drag waits for a frame of its own if the pointer moved
+                // in this one: the held element takes the motion as a drag first.
+                if (!b.pressed and ui.active != .none) if (start) |a| {
+                    const p = ui.pointer orelse pos;
+                    if (p.x != a.x or p.y != a.y) break;
+                    if (pos.x != a.x or pos.y != a.y) {
+                        ui.pointer = pos;
+                        break;
+                    }
+                };
                 ui.pointer = pos;
                 ui.mods = b.mods;
                 ui.head += 1;
@@ -630,9 +640,12 @@ pub fn open(ui: *Ui, element_id: Id, el: Element) Allocator.Error!void {
     try ui.nodes.ensureUnusedCapacity(ui.gpa, 1);
     try ui.elems.ensureUnusedCapacity(ui.gpa, 1);
     try ui.stack.ensureUnusedCapacity(ui.gpa, 1);
+    // Every allocation before any change: a failure leaves the tree as it was.
+    if (el.focusable and eid != .none) try ui.focus_order.ensureUnusedCapacity(ui.gpa, 1);
+    if (el.editable and eid != .none) try ui.edit_order.ensureUnusedCapacity(ui.gpa, 1);
     if (eid != .none) try ui.seen.put(ui.gpa, eid, index);
-    if (el.focusable and eid != .none) try ui.focus_order.append(ui.gpa, eid);
-    if (el.editable and eid != .none) try ui.edit_order.append(ui.gpa, eid);
+    if (el.focusable and eid != .none) ui.focus_order.appendAssumeCapacity(eid);
+    if (el.editable and eid != .none) ui.edit_order.appendAssumeCapacity(eid);
     if (el.typing and eid != .none) ui.typing_id = eid;
 
     const parent = ui.stack.items[ui.stack.items.len - 1];

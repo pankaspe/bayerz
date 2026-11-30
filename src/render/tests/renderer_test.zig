@@ -64,6 +64,24 @@ test "a rectangle on whole pixels fills exactly them; half a pixel is half" {
     };
 }
 
+test "a rectangle as wide as floats go is the whole frame, as one a million pixels wide" {
+    var r = try Renderer.init(testing.allocator, testing.io, .{ .atlas_width = 64, .atlas_height = 64 });
+    defer r.deinit();
+    const a = try Canvas.init(24, 20);
+    defer a.deinit();
+    const b = try Canvas.init(24, 20);
+    defer b.deinit();
+    const big = std.math.floatMax(f32);
+    r.begin(a.target(), bg);
+    try r.rect(.{ .x0 = -big, .y0 = -big, .x1 = big, .y1 = big }, .{ .color = 0xff406080, .radius = big, .border = big });
+    try r.end();
+    r.begin(b.target(), bg);
+    try r.rect(.{ .x0 = -1e6, .y0 = -1e6, .x1 = 1e6, .y1 = 1e6 }, .{ .color = 0xff406080, .radius = 1 << 20, .border = 1 << 20 });
+    try r.end();
+    try testing.expectEqualSlices(u32, b.pixels, a.pixels);
+    try testing.expect(a.at(12, 10) != bg);
+}
+
 test "clips nest, and drawing outside them is dropped" {
     var r = try Renderer.init(testing.allocator, testing.io, .{ .atlas_width = 64, .atlas_height = 64 });
     defer r.deinit();

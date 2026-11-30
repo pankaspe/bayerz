@@ -453,9 +453,11 @@ fn handle(w: *Window, m: C.Message) OpenError!void {
             .capabilities => |cap| try w.onCapabilities(cap.capabilities),
             .name => {},
         },
-        .wl_pointer => |e| try w.onPointer(e),
-        .wl_keyboard => |e| try w.onKeyboard(e),
-        .zwp_pointer_gesture_pinch_v1 => |e| w.onPinch(e),
+        // A pointer or keyboard given up (one a seat older than 3 cannot release) may still
+        // speak: only the current one is heard.
+        .wl_pointer => |e| if (current(w.pointer.id, m.object)) try w.onPointer(e),
+        .wl_keyboard => |e| if (current(w.keyboard_id, m.object)) try w.onKeyboard(e) else C.closeEventFds(m.event),
+        .zwp_pointer_gesture_pinch_v1 => |e| if (current(w.pointer.pinch, m.object)) w.onPinch(e),
         .wl_data_device => |e| try w.clipboard.onDevice(c, e),
         .wl_data_offer => |e| w.clipboard.onOffer(m.object, e),
         .wl_data_source => |e| try w.clipboard.onSource(w.gpa, c, m.object, e),
@@ -607,6 +609,10 @@ fn onCapabilities(w: *Window, caps: u32) OpenError!void {
         if (w.keyboard.held != null or w.has_focus) w.loseFocus();
         w.dropKeyboard();
     }
+}
+
+fn current(id: anytype, object: u32) bool {
+    return if (id) |i| i.raw() == object else false;
 }
 
 fn dropPointer(w: *Window) void {

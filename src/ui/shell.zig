@@ -427,7 +427,10 @@ fn tabBar(ui: *Ui, s: *Shell) Error!?Command {
         if (ax[0] < offset) offset = ax[0];
         if (ax[1] > offset + view and view > 0) offset = ax[1] - view;
     };
-    st.kept = tabs.active;
+    // Not measured yet (the first frame, or the bars just shown): kept for the next frame.
+    if (strip_in.rect == null) {
+        if (tabs.active != st.kept) ui.requestFrame();
+    } else st.kept = tabs.active;
     offset = std.math.clamp(offset, 0, most);
     if (offset != st.offset) ui.requestFrame();
     st.offset = offset;
@@ -568,6 +571,10 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
     } });
     if (!open) s.sheet = null;
     const sh = opened orelse return;
+    // After `end`, which may close it on Escape.
+    defer if (!open) {
+        s.sheet = null;
+    };
     defer sh.end();
     const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
     switch (kind) {

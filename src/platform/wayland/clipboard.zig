@@ -200,17 +200,26 @@ pub const Clipboard = struct {
 
     /// Offers `bytes` (valid UTF-8) as the clipboard, against the input event `serial`.
     pub fn offer(cb: *Clipboard, gpa: Allocator, c: *C, manager: Id(protocol.wl_data_device_manager), bytes: []const u8, serial: u32) (connection.SendError || error{ OutOfMemory, TooManyObjects, UnknownObject, BadNewId })!void {
+        try cb.replace(gpa, c, manager, bytes, serial);
+        // Outside `replace`: the copy is ours to free from here on, whatever the flush says.
+        try c.flush();
+    }
+
+    fn replace(cb: *Clipboard, gpa: Allocator, c: *C, manager: Id(protocol.wl_data_device_manager), bytes: []const u8, serial: u32) (connection.SendError || error{ OutOfMemory, TooManyObjects, UnknownObject, BadNewId })!void {
         const copy = try gpa.dupe(u8, bytes);
         errdefer gpa.free(copy);
         const s = try c.create(protocol.wl_data_source, c.versionOf(manager));
         try c.request(manager, .create_data_source, .{ .id = s });
         inline for (Mime.names) |n| try c.request(s.id, .offer, .{ .mime_type = n });
         try c.request(cb.device.?, .set_selection, .{ .source = s.id, .serial = serial });
-        if (cb.source) |old| try c.request(old, .destroy, .{});
-        if (cb.owned) |o| gpa.free(o);
+        if (cb.source) |old| {
+            cb.source = null;
+            if (cb.owned) |o| gpa.free(o);
+            cb.owned = null;
+            try c.request(old, .destroy, .{});
+        }
         cb.source = s.id;
         cb.owned = copy;
-        try c.flush();
     }
 
     /// The clipboard's text, sanitised; null when it holds none, or none could be read in
