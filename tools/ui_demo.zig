@@ -1,11 +1,13 @@
-//! The window's shell and the widgets to try by hand: the bar (logo, Library and Darkroom,
-//! the gear's menu, the window's buttons; drag the empty bar to move the window), a canvas
-//! with a menu on the right click, a sidebar with a histogram, sections, sliders, a dropdown,
-//! switches and buttons in a scrolled column. The Darkroom is empty until the sample photo is
-//! opened from the Library. Frames are made only when something happens. `--cpu` draws on the
-//! CPU; `--png FILE` writes one CPU frame of the Darkroom with the white balance list open,
-//! `--png-library FILE` one of the Library with the gear's menu open, `--png-about FILE` one
-//! with the About sheet; none opens a window.
+//! The window's shell and the widgets to try by hand: the title bar (the logo shows our name
+//! beside it, the gear's menu, the window's buttons; drag the empty bar to move the window),
+//! the tab bar (back and forward, the Library, the photos' tabs: Ctrl+T, Ctrl+W, Ctrl+Tab,
+//! Ctrl+1…9, Alt+arrows, middle click closes, the wheel scrolls them), a photo's tab with a
+//! canvas (a menu on the right click) and a sidebar (histogram, sections, sliders, a dropdown,
+//! switches, buttons in a scrolled column). The Library lists sample names that open tabs.
+//! Frames are made only when something happens. `--cpu` draws on the CPU; `--png FILE`
+//! writes one CPU frame of a photo's tab with the white balance list open, `--png-library
+//! FILE` one of the Library with our name beside the logo and the gear's menu open,
+//! `--png-empty FILE` an empty tab, `--png-about FILE` the About sheet; none opens a window.
 
 const std = @import("std");
 const font = @import("bz_font");
@@ -20,15 +22,15 @@ const Ui = bz_ui.Ui;
 const w = bz_ui.widgets;
 const Str = bz_ui.Str;
 
-const usage = "usage: ui-demo [--cpu] [--png FILE | --png-library FILE | --png-about FILE]";
+const usage = "usage: ui-demo [--cpu] [--png FILE | --png-library FILE | --png-empty FILE | --png-about FILE]";
 const version = @import("bz_core").version;
-const sample_photo = "_8310007.ORF";
+const sample_photos = [_][]const u8{ "_8310007.ORF", "_8310012.ORF", "_8310015.ORF", "_8310021.ORF", "_8310030.ORF", "_8310044.ORF", "_8310052.ORF", "P1010233.RW2" };
 const sample_folder = "fotografia";
 
 const bins = 128;
 
 const App = struct {
-    shell: bz_ui.shell.Shell = .{},
+    shell: bz_ui.shell.Shell,
     exposure_on: bool = true,
     exposure: f32 = 0.37,
     black: f32 = 0,
@@ -52,8 +54,8 @@ const App = struct {
     /// For the scripted frame.
     preset_id: bz_ui.Id = .none,
 
-    fn init() App {
-        var a: App = .{};
+    fn init(gpa: std.mem.Allocator) App {
+        var a: App = .{ .shell = .init(gpa) };
         a.shell.version = version;
         const centres = [3]f32{ 0.55, 0.45, 0.38 };
         for (&a.histogram, centres) |*ch, c| for (ch, 0..) |*v, i| {
@@ -77,14 +79,23 @@ fn build(ui: *Ui, app: *App) !void {
 
     const sh = &app.shell;
     if (sh.id == .none) sh.id = ui.id(@src());
-    sh.context = .{ .data = if (sh.mode == .darkroom and sh.photo_open) sample_photo else sample_folder };
+    sh.context = .{ .data = sample_folder };
     if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
         .quit => app.quit = true,
+        .new_tab => _ = try sh.tabs.add(null),
+        // The demo keeps nothing per tab.
+        .closed => {},
         else => app.command = c,
     };
 
     try ui.open(.none, .{ .width = .fill, .height = .fill });
-    if (sh.mode == .darkroom) try darkroom(ui, app) else try library(ui, app);
+    const active = sh.tabs.active;
+    if (active == bz_ui.shell.library)
+        try library(ui, app)
+    else if (sh.tabs.nameOf(active) == null)
+        try emptyTab(ui, app)
+    else
+        try darkroom(ui, app);
     ui.close();
     try bz_ui.shell.sheets(ui, sh);
 
@@ -94,12 +105,6 @@ fn build(ui: *Ui, app: *App) !void {
 fn darkroom(ui: *Ui, app: *App) !void {
     const t = &ui.theme;
     const dim: bz_ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
-    if (!app.shell.photo_open) {
-        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .align_x = .center, .align_y = .center });
-        try ui.text(.none, .{ .str = .darkroom_no_photo }, dim);
-        ui.close();
-        return;
-    }
     // The canvas, where the photo will be.
     const canvas = ui.id(@src());
     try ui.open(canvas, .{ .width = .fill, .height = .fill, .fill = t.workspace, .hit = true, .direction = .column, .align_x = .center, .align_y = .center, .gap = 8 });
@@ -152,7 +157,7 @@ fn darkroom(ui: *Ui, app: *App) !void {
 
     try ui.open(.none, .{ .width = .fill, .gap = 8 });
     if (try w.button(ui, ui.id(@src()), .{ .str = .action_reset }, .{ .width = .fill })) {
-        const fresh = App.init();
+        const fresh: App = .{ .shell = undefined };
         app.exposure = fresh.exposure;
         app.black = fresh.black;
         app.preset = fresh.preset;
@@ -164,20 +169,44 @@ fn darkroom(ui: *Ui, app: *App) !void {
     ui.close();
 }
 
+/// Shows `name` in its tab, opening one if none shows it; an empty tab shown takes it.
+fn openPhoto(app: *App, name: []const u8) !void {
+    const tabs = &app.shell.tabs;
+    if (tabs.find(name)) |key| return tabs.activate(key);
+    if (tabs.active != bz_ui.shell.library and tabs.nameOf(tabs.active) == null) return tabs.rename(tabs.active, name);
+    _ = try tabs.add(name);
+}
+
 fn library(ui: *Ui, app: *App) !void {
     const t = &ui.theme;
-    try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .align_x = .center, .align_y = .center, .gap = 12 });
+    try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .align_x = .center, .align_y = .center, .gap = 6 });
     try ui.text(.none, .{ .str = .demo_library_soon }, .{ .size = t.text_size, .color = t.text_dim });
-    // The one photo there is: a double click (or the button) opens it in the Darkroom.
-    if (try w.button(ui, ui.id(@src()), .{ .data = sample_photo }, .{ .kind = .ghost })) {
-        app.shell.photo_open = true;
-        app.shell.mode = .darkroom;
+    try ui.leaf(.none, .{ .height = .px(6) });
+    // Sample names: each opens a tab (or shows the one it has).
+    for (sample_photos, 0..) |name, i| {
+        if (try w.button(ui, ui.idIndex(@src(), i), .{ .data = name }, .{ .kind = .ghost })) try openPhoto(app, name);
     }
     ui.close();
     try ui.leaf(.none, .{ .width = .px(1), .height = .fill, .fill = t.divider });
     try ui.open(.none, .{ .width = .px(320), .height = .fill, .fill = t.panel, .direction = .column, .padding = .all(10), .gap = 8 });
     _ = try w.button(ui, ui.id(@src()), .{ .str = .action_open_folder }, .{ .width = .fill });
     _ = try w.button(ui, ui.id(@src()), .{ .str = .action_new_collection }, .{ .width = .fill, .kind = .ghost });
+    ui.close();
+}
+
+/// A tab waiting for a photo: open a file (the Library, for now) or one of the recent ones.
+fn emptyTab(ui: *Ui, app: *App) !void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .align_x = .center, .align_y = .center, .gap = 8 });
+    try ui.text(.none, .{ .str = .empty_tab_title }, .{ .size = 16, .weight = .semibold, .color = t.text });
+    try ui.text(.none, .{ .str = .empty_tab_hint }, .{ .size = t.text_size, .color = t.text_dim });
+    try ui.leaf(.none, .{ .height = .px(6) });
+    if (try w.button(ui, ui.id(@src()), .{ .str = .action_open_file }, .{ .kind = .primary })) app.shell.tabs.activate(bz_ui.shell.library);
+    try ui.leaf(.none, .{ .height = .px(14) });
+    try ui.text(.none, .{ .str = .recent_files }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim });
+    for (sample_photos[0..3], 0..) |name, i| {
+        if (try w.button(ui, ui.idIndex(@src(), i), .{ .data = name }, .{ .kind = .ghost })) try openPhoto(app, name);
+    }
     ui.close();
 }
 
@@ -188,14 +217,16 @@ pub fn main(init: std.process.Init) !u8 {
     var png: ?[]const u8 = null;
     var png_library = false;
     var png_about = false;
+    var png_empty = false;
     var cpu = false;
     var a: usize = 1;
     while (a < args.len) : (a += 1) {
         if (std.mem.eql(u8, args[a], "--cpu")) {
             cpu = true;
-        } else if (a + 1 < args.len and (std.mem.eql(u8, args[a], "--png") or std.mem.eql(u8, args[a], "--png-library") or std.mem.eql(u8, args[a], "--png-about"))) {
+        } else if (a + 1 < args.len and (std.mem.eql(u8, args[a], "--png") or std.mem.eql(u8, args[a], "--png-library") or std.mem.eql(u8, args[a], "--png-about") or std.mem.eql(u8, args[a], "--png-empty"))) {
             png_library = std.mem.eql(u8, args[a], "--png-library");
             png_about = std.mem.eql(u8, args[a], "--png-about");
+            png_empty = std.mem.eql(u8, args[a], "--png-empty");
             a += 1;
             png = args[a];
         } else {
@@ -207,10 +238,12 @@ pub fn main(init: std.process.Init) !u8 {
     const semibold = try font.Font.init(font.plex.semibold);
     const faces = [2]Renderer.Face{ .{ .font = &regular, .id = 0 }, .{ .font = &semibold, .id = 1 } };
     const fonts: Ui.Fonts = .{ .regular = &regular, .semibold = &semibold };
-    var app: App = .init();
+    var app: App = .init(gpa);
+    defer app.shell.deinit();
+    app.shell.backend = if (cpu) .cpu else .gpu;
     if (png_about) app.shell.sheet = .about;
 
-    if (png) |path| return writePng(gpa, io, fonts, faces, &app, path, png_library or png_about);
+    if (png) |path| return writePng(gpa, io, fonts, faces, &app, path, if (png_library) .library else if (png_empty) .empty else if (png_about) .about else .photo);
 
     const env: platform.wayland.Env = .{
         .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),
@@ -218,6 +251,7 @@ pub fn main(init: std.process.Init) !u8 {
     };
     var context: ?gpu.Context = if (cpu) null else try gpu.Context.init(gpa, .{ .validation = false });
     defer if (context) |*ctx| ctx.deinit();
+    if (context) |*ctx| app.shell.device = ctx.deviceName();
     var ui: Ui = .init(gpa, fonts, try .fromLogical(1100, 720, .one), .{});
     defer ui.deinit();
     const window = try platform.wayland.Window.open(gpa, env, .{ .title = ui.say(.demo_title) });
@@ -249,8 +283,8 @@ pub fn main(init: std.process.Init) !u8 {
                 switch (c) {
                     .minimize => p.windowAction(.minimize),
                     .toggle_maximize => p.windowAction(.toggle_maximize),
-                    .documentation, .check_updates => std.log.info("{t}: not in the demo", .{c}),
                     .quit => app.quit = true,
+                    else => std.log.info("{t}: not in the demo", .{c}),
                 }
             }
             frames += 1;
@@ -294,44 +328,52 @@ pub fn main(init: std.process.Init) !u8 {
     return 0;
 }
 
-fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face, app: *App, path: []const u8, library_view: bool) !u8 {
+const View = enum { photo, library, empty, about };
+
+fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face, app: *App, path: []const u8, view: View) !u8 {
     const width = 1100;
     const height = 720;
     var ui: Ui = .init(gpa, fonts, try .fromLogical(width, height, .one), .{});
     defer ui.deinit();
-    if (!library_view) {
-        app.shell.photo_open = true;
-        app.shell.mode = .darkroom;
-    }
-    // One frame first, so the events find the boxes.
-    try ui.begin(0);
-    try build(&ui, app);
-    _ = try ui.end();
-    // Darkroom: the white balance list opened, the pointer over its third row. Library: the
-    // gear's menu, the pointer over its second row.
-    // A sheet open: nothing to click.
-    const sheet = app.shell.sheet != null;
-    const target = if (sheet) Ui.Rect{} else if (library_view) bz_ui.shell.gearRect(&ui, &app.shell) else ui.interaction(app.preset_id).rect;
-    const r = target orelse return error.NothingToOpen;
-    const x = r.x + r.w / 2;
-    const y = r.y + r.h / 2;
-    if (!sheet) try ui.feed(&.{
-        .{ .time = 0, .kind = .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y } } } },
-        .{ .time = 1, .kind = .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = true } } },
-        .{ .time = 2, .kind = .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = false } } },
+    // Some tabs open: three photos and an empty one; the second photo shown.
+    const tabs = &app.shell.tabs;
+    _ = try tabs.add(sample_photos[0]);
+    const shown = try tabs.add(sample_photos[1]);
+    _ = try tabs.add(sample_photos[2]);
+    const empty = try tabs.add(null);
+    tabs.activate(switch (view) {
+        .photo, .about => shown,
+        .library => bz_ui.shell.library,
+        .empty => empty,
     });
-    while (ui.needsFrame(5)) {
-        try ui.begin(5);
-        try build(&ui, app);
-        _ = try ui.end();
+    var now: u64 = 0;
+    try settle(&ui, app, now);
+    // The Library: our name beside the logo, slid in.
+    if (view == .library) {
+        now = try clickAt(&ui, app, bz_ui.shell.logoRect(&ui, &app.shell).?, now);
+        now += bz_ui.shell.slide_ns;
+        try settle(&ui, app, now);
     }
-    const hover: Ui.Point = if (library_view) .{ .x = x - 60, .y = y + r.h / 2 + 2 + 8 + 4 + 26 + 13 } else .{ .x = x, .y = y + r.h + 4 + 4 + 2 * 26 + 10 };
-    if (!sheet) try ui.feed(&.{.{ .time = 6, .kind = .{ .pointer_motion = .{ .pos = .{ .x = hover.x, .y = hover.y } } } }});
+    // A photo: the white balance list opened, the pointer over its third row. The Library:
+    // the gear's menu, the pointer over its second row.
+    const target = switch (view) {
+        .photo => ui.interaction(app.preset_id).rect,
+        .library => bz_ui.shell.gearRect(&ui, &app.shell),
+        .empty, .about => null,
+    };
     var frames: u32 = 0;
-    while (ui.needsFrame(10)) : (frames += 1) {
-        try ui.begin(10);
-        try build(&ui, app);
-        _ = try ui.end();
+    if (target) |r| {
+        now = try clickAt(&ui, app, r, now);
+        const x = r.x + r.w / 2;
+        const y = r.y + r.h / 2;
+        const hover: Ui.Point = if (view == .library) .{ .x = x - 60, .y = y + r.h / 2 + 2 + 8 + 4 + 26 + 13 } else .{ .x = x, .y = y + r.h + 4 + 4 + 2 * 26 + 10 };
+        now += 1;
+        try ui.feed(&.{.{ .time = now, .kind = .{ .pointer_motion = .{ .pos = .{ .x = hover.x, .y = hover.y } } } }});
+        while (ui.needsFrame(now)) : (frames += 1) {
+            try ui.begin(now);
+            try build(&ui, app);
+            _ = try ui.end();
+        }
     }
     var rr = try Renderer.init(gpa, io, .{});
     defer rr.deinit();
@@ -353,4 +395,25 @@ fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Rende
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.written() });
     std.log.info("{s}: {d} frames after the first, {d} elements, {d} draws", .{ path, frames, ui.stats.elements, ui.stats.draws });
     return 0;
+}
+
+fn settle(ui: *Ui, app: *App, now: u64) !void {
+    while (ui.needsFrame(now)) {
+        try ui.begin(now);
+        try build(ui, app);
+        _ = try ui.end();
+    }
+}
+
+/// A click in the middle of `r`, the frames after it made; returns the clock.
+fn clickAt(ui: *Ui, app: *App, r: Ui.Rect, start: u64) !u64 {
+    const x = r.x + r.w / 2;
+    const y = r.y + r.h / 2;
+    try ui.feed(&.{
+        .{ .time = start + 1, .kind = .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y } } } },
+        .{ .time = start + 2, .kind = .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = true } } },
+        .{ .time = start + 3, .kind = .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = false } } },
+    });
+    try settle(ui, app, start + 3);
+    return start + 3;
 }

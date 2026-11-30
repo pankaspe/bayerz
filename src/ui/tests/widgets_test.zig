@@ -565,7 +565,7 @@ test "a floating element is drawn after the tree and out of its clips" {
 
 /// Every widget and the shell, and events from bytes.
 const All = struct {
-    shell: shell.Shell = .{},
+    shell: shell.Shell,
     value: f32 = 0.3,
     on: bool = false,
     choice: usize = 0,
@@ -574,8 +574,11 @@ const All = struct {
     fn build(s: *All, ui: *Ui) !void {
         if (s.shell.id == .none) s.shell.id = ui.id(@src());
         try ui.open(.none, .{ .width = .fill, .direction = .column });
-        if (try shell.bar(ui, &s.shell)) |c| if (c == .toggle_maximize) {
-            ui.window_state.maximized = !ui.window_state.maximized;
+        if (try shell.bar(ui, &s.shell)) |c| switch (c) {
+            .toggle_maximize => ui.window_state.maximized = !ui.window_state.maximized,
+            // Every other tab empty, the others named.
+            .new_tab => _ = try s.shell.tabs.add(if (s.shell.tabs.count() % 2 == 0) null else "photo.ORF"),
+            else => {},
         };
         try shell.sheets(ui, &s.shell);
         ui.close();
@@ -608,7 +611,8 @@ fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
     const fonts = try Fonts.init();
     var ui = try fonts.ui(gpa, 120 + @as(u32, if (bytes.len > 0) bytes[0] else 0), 300);
     defer ui.deinit();
-    var s: All = .{};
+    var s: All = .{ .shell = .init(gpa) };
+    defer s.shell.deinit();
     var t: u64 = 0;
     var i: usize = 1;
     while (i + 3 < bytes.len and i < 400) : (i += 4) {
@@ -618,9 +622,9 @@ fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
         const op = bytes[i + 3];
         const k: platform.event.Kind = switch (op % 10) {
             0, 1 => motion(x, y),
-            2 => press(x, y, if (op & 0x80 != 0) .right else .left, .{ .shift = op & 0x40 != 0 }),
-            3 => release(x, y, if (op & 0x80 != 0) .right else .left),
-            4 => key(([_]platform.Key{ .tab, .enter, .escape, .up, .down, .left, .right, .space, .backspace, .home, .end, .@"5", .comma, .q, .escape, .tab })[(op >> 4) % 16], .{ .shift = op & 0x80 != 0, .ctrl = op & 0x08 != 0 }),
+            2 => press(x, y, if (op & 0x80 != 0) .right else if (op & 0x20 != 0) .middle else .left, .{ .shift = op & 0x40 != 0 }),
+            3 => release(x, y, if (op & 0x80 != 0) .right else if (op & 0x20 != 0) .middle else .left),
+            4 => key(([_]platform.Key{ .tab, .enter, .escape, .up, .down, .left, .right, .space, .backspace, .home, .end, .@"5", .comma, .q, .t, .w })[(op >> 4) % 16], .{ .shift = op & 0x80 != 0, .ctrl = op & 0x08 != 0, .alt = op & 0x04 != 0 }),
             5 => typed(([_][]const u8{ "1", ".", "-", ",", "x", "9", "?", "?" })[(op >> 4) % 8]),
             6 => .{ .scroll = .{ .pos = .{ .x = x, .y = y }, .delta = .{ .x = 0, .y = @as(f32, @floatFromInt(op >> 3)) - 16 }, .source = .wheel } },
             7 => .{ .resize = try .fromLogical(1 + @as(u32, bytes[i + 1]) * 2, 1 + @as(u32, bytes[i + 2]) * 2, .one) },

@@ -1,0 +1,188 @@
+//! The tabs of the window, as data: the Library first and always there, then one tab per
+//! photo (or an empty one, waiting for a file), in order, one of them active; and the history
+//! of the tabs seen, to go back and forward. Tabs are named by a key that stays the same while
+//! the order changes; what a key holds is the program's business.
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+
+/// The Library's key: never closed, never in `items`.
+pub const library: u64 = 0;
+
+pub const Tab = struct {
+    key: u64,
+    /// The photo's name (owned), or null for an empty tab.
+    name: ?[]u8,
+};
+
+/// The keys of tabs seen, the newest last; the oldest is forgotten when it is full.
+pub const History = struct {
+    keys: [capacity]u64 = undefined,
+    len: usize = 0,
+
+    pub const capacity = 64;
+
+    fn push(h: *History, key: u64) void {
+        if (h.len > 0 and h.keys[h.len - 1] == key) return;
+        if (h.len == capacity) {
+            std.mem.copyForwards(u64, h.keys[0 .. capacity - 1], h.keys[1..]);
+            h.len -= 1;
+        }
+        h.keys[h.len] = key;
+        h.len += 1;
+    }
+
+    fn pop(h: *History) ?u64 {
+        if (h.len == 0) return null;
+        h.len -= 1;
+        return h.keys[h.len];
+    }
+};
+
+pub const Tabs = struct {
+    /// Holds the list and the names.
+    gpa: Allocator,
+    /// The photos' tabs, left to right (the Library is before them).
+    items: std.ArrayList(Tab) = .empty,
+    active: u64 = library,
+    next_key: u64 = library + 1,
+    back: History = .{},
+    forward: History = .{},
+
+    pub fn init(gpa: Allocator) Tabs {
+        return .{ .gpa = gpa };
+    }
+
+    pub fn deinit(t: *Tabs) void {
+        for (t.items.items) |tab| if (tab.name) |n| t.gpa.free(n);
+        t.items.deinit(t.gpa);
+        t.* = undefined;
+    }
+
+    /// The tabs there are, the Library counted.
+    pub fn count(t: *const Tabs) usize {
+        return t.items.items.len + 1;
+    }
+
+    /// Where `key` is among the photos' tabs.
+    pub fn indexOf(t: *const Tabs, key: u64) ?usize {
+        for (t.items.items, 0..) |tab, i| if (tab.key == key) return i;
+        return null;
+    }
+
+    pub fn isOpen(t: *const Tabs, key: u64) bool {
+        return key == library or t.indexOf(key) != null;
+    }
+
+    /// The open tab showing `name`, if any.
+    pub fn find(t: *const Tabs, name: []const u8) ?u64 {
+        for (t.items.items) |tab| if (tab.name) |n| if (std.mem.eql(u8, n, name)) return tab.key;
+        return null;
+    }
+
+    pub fn nameOf(t: *const Tabs, key: u64) ?[]const u8 {
+        const i = t.indexOf(key) orelse return null;
+        return t.items.items[i].name;
+    }
+
+    /// A new tab right after the active one, made active. `name` is copied; null makes an
+    /// empty tab.
+    pub fn add(t: *Tabs, name: ?[]const u8) Allocator.Error!u64 {
+        const owned = if (name) |n| try t.gpa.dupe(u8, n) else null;
+        errdefer if (owned) |o| t.gpa.free(o);
+        const at = if (t.indexOf(t.active)) |i| i + 1 else t.items.items.len;
+        const key = t.next_key;
+        try t.items.insert(t.gpa, at, .{ .key = key, .name = owned });
+        t.next_key += 1;
+        t.activate(key);
+        return key;
+    }
+
+    /// Names (or empties, with null) the tab `key`: the file an empty tab opened.
+    pub fn rename(t: *Tabs, key: u64, name: ?[]const u8) Allocator.Error!void {
+        const i = t.indexOf(key) orelse return;
+        const owned = if (name) |n| try t.gpa.dupe(u8, n) else null;
+        const tab = &t.items.items[i];
+        if (tab.name) |old| t.gpa.free(old);
+        tab.name = owned;
+    }
+
+    /// Shows `key`; the tab left goes in the history, the forward history is dropped.
+    pub fn activate(t: *Tabs, key: u64) void {
+        if (key == t.active or !t.isOpen(key)) return;
+        t.back.push(t.active);
+        t.forward.len = 0;
+        t.active = key;
+    }
+
+    /// Closes `key` (the Library stays). The active tab closed: the last one seen still open
+    /// takes its place, else its right neighbour, else its left one, else the Library.
+    pub fn close(t: *Tabs, key: u64) bool {
+        const i = t.indexOf(key) orelse return false;
+        const tab = t.items.orderedRemove(i);
+        if (tab.name) |n| t.gpa.free(n);
+        if (t.active == key) {
+            t.active = while (t.back.pop()) |k| {
+                if (t.isOpen(k)) break k;
+            } else if (i < t.items.items.len)
+                t.items.items[i].key
+            else if (i > 0)
+                t.items.items[i - 1].key
+            else
+                library;
+        }
+        return true;
+    }
+
+    /// Back to the last tab seen that is still open.
+    pub fn goBack(t: *Tabs) bool {
+        return t.go(&t.back, &t.forward);
+    }
+
+    pub fn goForward(t: *Tabs) bool {
+        return t.go(&t.forward, &t.back);
+    }
+
+    fn go(t: *Tabs, from: *History, to: *History) bool {
+        while (from.pop()) |k| {
+            if (k == t.active or !t.isOpen(k)) continue;
+            to.push(t.active);
+            t.active = k;
+            return true;
+        }
+        return false;
+    }
+
+    pub fn canGoBack(t: *const Tabs) bool {
+        return t.reachable(&t.back);
+    }
+
+    pub fn canGoForward(t: *const Tabs) bool {
+        return t.reachable(&t.forward);
+    }
+
+    fn reachable(t: *const Tabs, h: *const History) bool {
+        for (h.keys[0..h.len]) |k| if (k != t.active and t.isOpen(k)) return true;
+        return false;
+    }
+
+    /// The tab at `at` (0 = the Library), if there is one.
+    pub fn keyAt(t: *const Tabs, at: usize) ?u64 {
+        if (at == 0) return library;
+        if (at - 1 >= t.items.items.len) return null;
+        return t.items.items[at - 1].key;
+    }
+
+    /// The active tab's position (0 = the Library).
+    pub fn position(t: *const Tabs) usize {
+        return if (t.indexOf(t.active)) |i| i + 1 else 0;
+    }
+
+    /// The next tab to the right (`step` 1) or left (−1), round the ends.
+    pub fn cycle(t: *Tabs, step: i2) void {
+        const n = t.count();
+        const p = t.position();
+        const next = if (step > 0) (p + 1) % n else (p + n - 1) % n;
+        t.activate(t.keyAt(next).?);
+    }
+};

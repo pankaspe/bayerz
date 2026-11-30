@@ -6,7 +6,37 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-11-30
+
+Tabs, like a code editor's: the top of the window is two low bars. The title bar holds the
+logo (a click slides out the name, version and engine, GPU or CPU, beside it; another click
+hides them), the folder in the middle, a smaller gear with the program's menu and the
+window's buttons. The tab bar under it: back and forward through the tabs seen, the Library
+always first (its icon alone, its name too when it is the tab shown), then one tab per photo
+or an empty one waiting for a file. Many photos can be open at once. Nothing is shown in the
+program yet, and nothing changes for the command line.
+
+### Added
+- `bz_ui.tabs.Tabs`: the tabs as data, named by keys that stay while the order changes; a new
+  tab goes after the one shown; closing the tab shown shows the last one seen still open, else
+  a neighbour; back/forward history (64 entries); Ctrl+Tab's cycle; the tab at a position.
+- Tab bar: `<` `>` (dimmed when there is nowhere to go), the Library, the photos' tabs (as
+  wide as the name within 96-220 px, × on the tab shown or under the pointer, middle click
+  closes), sideways scrolling under the wheel with faded edges, the tab shown kept in view, a
+  double click on the empty end asks for a new tab.
+- Keys: Ctrl+T, Ctrl+W, Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+1…8 and Ctrl+9 (the last), Alt+← and
+  Alt+→; all listed in the shortcuts sheet.
+- `bz_ui.icons.gear`: the gear drawn on a 14-pixel grid by the font rasterizer, its upright
+  teeth on whole pixels.
+- About says which graphics card develops (or the CPU).
+- `ui-demo`: the Library lists sample names that open tabs; an empty tab offers "Open file…"
+  (the Library, for now) and recent files; `--png-empty`.
+
 ### Changed
+- `bz_ui.shell`: `Shell.init(gpa)`/`deinit`, `tabs`, `backend`, `device` in place of `mode` and
+  `photo_open`; `Command` is a union (`new_tab`, `closed`); the title bar 32 px, the tab bar
+  30 px; `chrome` covers the title bar only (the tab bar never moves the window); sheets open
+  under both bars. Measured `ui.frame_shell` (five tabs) 0.041 ms.
 - The bar's logo is a drawing of its own for small sizes (22 px): the square two whole pixels
   wide, sharp, the B and the z redrawn on that grid so they stay readable.
 - Softer shadows: menus, lists and sheets fade over six faint layers instead of three dense

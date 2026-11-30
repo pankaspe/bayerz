@@ -17,8 +17,12 @@ pub const strings = @import("strings.zig");
 pub const Str = strings.Str;
 pub const Theme = @import("theme.zig").Theme;
 pub const widgets = @import("widgets.zig");
-/// The window's bar, its menu and sheets.
+/// The window's title bar and tab bar, the gear's menu and the sheets.
 pub const shell = @import("shell.zig");
+/// The tabs as data: order, the one shown, the history.
+pub const tabs = @import("tabs.zig");
+/// Small icons drawn like glyphs.
+pub const icons = @import("icons.zig");
 /// The Bayerz mark as an outline.
 pub const logo = @import("logo.zig");
 
@@ -29,4 +33,5 @@ test {
     _ = @import("tests/ui_test.zig");
     _ = @import("tests/widgets_test.zig");
     _ = @import("tests/shell_test.zig");
+    _ = @import("tests/tabs_test.zig");
 }

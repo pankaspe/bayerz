@@ -317,6 +317,13 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### Title bar and tab bar (0.9.5, 2026-11-30; the machine in use)
+
+`zig build bench -- --only ui.frame_shell` (optimised build), median: **0.041 ms** for both
+bars with five photos' tabs and the folder in the middle at 1280×800 (laid out, painted,
+hashed, the title bar's regions for the platform); 0.009 ms at 0.9.4 for one bar and two tabs:
+every tab is a measured name, a box, a close button and a painted border.
+
 #### Window shell (0.9.4, 2026-11-29; the machine in use)
 
 `zig build bench -- --only ui.` (optimised build), median: `ui.frame_shell` (the bar with the

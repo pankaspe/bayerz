@@ -1,8 +1,9 @@
-//! The window's shell: one bar drawn by the UI, no menu bar. Left to right: the logo (About),
-//! the `Library` | `Darkroom` tabs, the dimmed context in the middle (the photo, the folder),
-//! the gear and its menu, and the window's buttons `─ □ ✕` (none when the system draws its
-//! own title bar). Where the bar holds nothing the window moves from it (`chrome` tells the
-//! platform where). The settings, the shortcuts and About are sheets over the workspace.
+//! The window's shell, two low bars drawn by the UI, no menu bar. The title bar: the logo (a
+//! click shows who we are beside it, another hides it), the dimmed context, the gear and its
+//! menu, the window's buttons `─ □ ✕` (none when the system draws its own title bar); where it
+//! holds nothing the window moves from it (`chrome` tells the platform where). The tab bar
+//! under it: back and forward through the tabs seen, the Library (always first), then one
+//! tab per photo. The settings, the shortcuts and About are sheets over the workspace.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -10,6 +11,8 @@ const platform = @import("bz_platform");
 const Ui = @import("Ui.zig");
 const widgets = @import("widgets.zig");
 const logo = @import("logo.zig");
+const icons = @import("icons.zig");
+const tabs_mod = @import("tabs.zig");
 const Id = Ui.Id;
 const Label = Ui.Label;
 const Rect = Ui.Rect;
@@ -17,41 +20,65 @@ const Point = Ui.Point;
 const Painter = Ui.Painter;
 const Str = @import("strings.zig").Str;
 
+pub const Tabs = tabs_mod.Tabs;
+pub const library = tabs_mod.library;
 pub const Error = Ui.Error;
 
-/// The bar's height, logical pixels.
-pub const bar_height = 36;
+/// The title bar's height, logical pixels.
+pub const title_height = 32;
+/// The tab bar's.
+pub const tab_height = 30;
+/// Both: where the workspace starts.
+pub const top_height = title_height + tab_height;
 /// A window button's width (Windows' own measure).
 pub const button_width = 46;
 /// Close's hover and press: the system's red, the only red in the interface.
 pub const close_hover: u32 = 0xffc42b1c;
 pub const close_press: u32 = 0xffa52313;
+/// A photo's tab: as wide as its name, within these.
+pub const tab_min = 96;
+pub const tab_max = 220;
+/// How long the name beside the logo takes to slide in or out.
+pub const slide_ns = 160 * std.time.ns_per_ms;
 
-pub const Mode = enum(u1) { library, darkroom };
-
-/// What the program does for the shell; the sheets it opens itself.
-pub const Command = enum {
+/// What the program does for the shell; the sheets and the tabs' order it keeps itself.
+pub const Command = union(enum) {
     quit,
     documentation,
     check_updates,
     minimize,
     toggle_maximize,
+    /// Ctrl+T or a double click on the tab bar's empty end: the program adds a tab.
+    new_tab,
+    /// This tab was closed (already gone from `tabs`): its photo can go.
+    closed: u64,
 };
 
 pub const SheetKind = enum { settings, shortcuts, about };
 
+pub const Backend = enum { gpu, cpu };
+
 /// The shell's state, kept by the program.
 pub const Shell = struct {
-    mode: Mode = .library,
-    /// A photo is open in the darkroom; without one its tab is dimmed.
-    photo_open: bool = false,
-    /// Dimmed in the middle of the bar.
+    tabs: Tabs,
+    /// Dimmed in the middle of the title bar (the folder).
     context: ?Label = null,
-    /// Shown in About.
+    /// Shown beside the logo and in About.
     version: []const u8 = "",
+    backend: Backend = .gpu,
+    /// The graphics card's name, in About.
+    device: []const u8 = "",
     sheet: ?SheetKind = null,
     /// Names every part of the shell.
     id: Id = .none,
+
+    pub fn init(gpa: Allocator) Shell {
+        return .{ .tabs = .init(gpa) };
+    }
+
+    pub fn deinit(s: *Shell) void {
+        s.tabs.deinit();
+    }
 };
 
 fn part(s: *const Shell, src: std.builtin.SourceLocation, index: u64) Id {
@@ -62,7 +89,7 @@ fn logoId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 
-fn tabsId(s: *const Shell) Id {
+fn identityId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 
@@ -74,12 +101,39 @@ fn menuId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 
-fn barId(s: *const Shell) Id {
+fn titleId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn tabBarId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn stripId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn emptyEndId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 
 fn sheetId(s: *const Shell) Id {
     return part(s, @src(), 0);
+}
+
+const Nav = enum(u1) { back, forward };
+
+fn navId(s: *const Shell, n: Nav) Id {
+    return part(s, @src(), @backingInt(n));
+}
+
+/// A tab's box, by its key (the Library's is 0).
+fn tabId(s: *const Shell, key: u64) Id {
+    return part(s, @src(), key);
+}
+
+fn tabCloseId(s: *const Shell, key: u64) Id {
+    return part(s, @src(), key);
 }
 
 const WindowButton = enum(u2) { minimize, maximize, close };
@@ -88,76 +142,70 @@ fn buttonId(s: *const Shell, b: WindowButton) Id {
     return part(s, @src(), @backingInt(b));
 }
 
-/// The bar, at the top of a column filling the window. Returns what the program must do.
-/// Also takes the shell's keys: Ctrl+Q, Ctrl+, and `?`.
+/// The name beside the logo: shown or not, and since when (it slides).
+const Identity = struct { shown: bool = false, since: u64 = 0 };
+
+/// The strip of photos' tabs: how far it is scrolled, and the tab it last kept in view.
+const Strip = struct { offset: f32 = 0, kept: u64 = library };
+
+/// Both bars, at the top of a column filling the window. Returns what the program must do.
+/// Also takes the shell's keys (Ctrl+Q, Ctrl+, `?`, the tabs' keys) when no one else did.
 pub fn bar(ui: *Ui, s: *Shell) Error!?Command {
     std.debug.assert(s.id != .none);
+    var command: ?Command = null;
+    if (try titleBar(ui, s)) |c| command = c;
+    if (try tabBar(ui, s)) |c| command = c;
+    // The gear's menu last, so that it floats over both bars.
+    if (try gearMenu(ui, s)) |c| command = c;
+    if (try keys(ui, s)) |c| command = c;
+    return command;
+}
+
+fn titleBar(ui: *Ui, s: *Shell) Error!?Command {
     const t = &ui.theme;
     var command: ?Command = null;
     const window = ui.window_state;
 
-    try ui.open(barId(s), .{
+    try ui.open(titleId(s), .{
         .width = .fill,
-        .height = .px(bar_height),
+        .height = .px(title_height),
         .fill = t.bar,
         .align_y = .center,
         .paint = try ui.paintWith(u32, t.divider, paintUnderline),
     });
 
-    // The logo: who we are; a click tells more.
+    // The logo; a click shows our name, version and engine beside it, another hides them.
     const li = ui.interaction(logoId(s));
-    if (li.clicks > 0) s.sheet = .about;
+    const ident = try ui.state(Identity, logoId(s), .{});
+    if (li.clicks > 0 and li.button == .left) ident.* = .{ .shown = !ident.shown, .since = ui.now };
     try ui.leaf(logoId(s), .{
-        .width = .px(bar_height + 4),
+        .width = .px(title_height + 8),
         .height = .fill,
         .hit = true,
-        .fill = if (li.hovered) t.panel else 0,
+        .fill = if (li.held) t.control_press else if (li.hovered) t.control_hover else 0,
         .paint = try ui.paintWith(u32, t.accent, paintLogo),
     });
-
-    // The tabs.
-    var tab: usize = @backingInt(s.mode);
-    _ = try widgets.tabs(ui, tabsId(s), &.{ .{ .str = .mode_library }, .{ .str = .mode_darkroom } }, &tab, .{
-        .height = bar_height,
-        .dimmed = if (s.photo_open) 0 else 0b10,
-    });
-    s.mode = @fromBackingInt(@intCast(tab));
+    try identity(ui, s, ident);
 
     // The context, where the window is dragged from.
     try ui.open(.none, .{ .width = .fill, .height = .fill, .align_x = .center, .align_y = .center, .padding = .xy(12, 0), .clip = true });
     if (s.context) |c| try ui.text(.none, c, .{ .size = t.small_size, .color = t.text_dim });
     ui.close();
 
-    // The gear and its menu.
+    // The gear (its menu comes after the tab bar).
     const gi = ui.interaction(gearId(s));
     if (gi.clicks > 0) try widgets.openMenu(ui, menuId(s));
     try ui.leaf(gearId(s), .{
-        .width = .px(bar_height + 4),
+        .width = .px(title_height + 4),
         .height = .fill,
         .hit = true,
         .fill = if (gi.held) t.control_press else if (gi.hovered) t.control_hover else 0,
         .paint = try ui.paintWith(u32, if (gi.hovered) t.text else t.text_dim, paintGear),
     });
-    if (try widgets.menu(ui, menuId(s), .{
-        .anchor = if (gi.rect) |r| .{ .rect = r } else .window,
-        .at = .{ .end, .end },
-        .pivot = .{ .end, .start },
-        .offset = .{ .x = -4, .y = 2 },
-    })) |opened| {
-        var m = opened;
-        defer m.end();
-        if (try m.item(.{ .str = .menu_settings }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{","}) })) s.sheet = .settings;
-        if (try m.item(.{ .str = .menu_shortcuts }, .{ .shortcut = .{ .str = .key_question } })) s.sheet = .shortcuts;
-        if (try m.item(.{ .str = .menu_documentation }, .{})) command = .documentation;
-        if (try m.item(.{ .str = .menu_check_updates }, .{})) command = .check_updates;
-        if (try m.item(.{ .str = .menu_about }, .{})) s.sheet = .about;
-        try m.separator();
-        if (try m.item(.{ .str = .menu_quit }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"Q"}) })) command = .quit;
-    }
 
     // The window's buttons, unless the system draws its own.
     if (!window.system_bar) {
-        try ui.leaf(.none, .{ .width = .px(1), .height = .px(bar_height - 16), .fill = t.divider });
+        try ui.leaf(.none, .{ .width = .px(1), .height = .px(title_height - 14), .fill = t.divider });
         inline for ([_]WindowButton{ .minimize, .maximize, .close }) |b| {
             const id = buttonId(s, b);
             const in = ui.interaction(id);
@@ -181,24 +229,265 @@ pub fn bar(ui: *Ui, s: *Shell) Error!?Command {
         }
     }
     ui.close();
-
-    if (try keys(ui, s)) |c| command = c;
     return command;
 }
 
-/// Ctrl+Q, Ctrl+, and `?`, when no one took the key or the text.
-fn keys(ui: *Ui, s: *Shell) Error!?Command {
-    if (ui.peekKey()) |k| if (k.action == .press and k.mods.ctrl and !k.mods.alt) switch (k.key) {
-        .q => {
-            ui.consumeKey();
-            return .quit;
-        },
-        .comma => {
-            ui.consumeKey();
-            s.sheet = .settings;
+/// "Bayerz 1.2.3 · GPU" beside the logo, sliding in from under it: its box grows from
+/// nothing to the words' width (eased), the words cut by it.
+fn identity(ui: *Ui, s: *const Shell, ident: *const Identity) Error!void {
+    const t = &ui.theme;
+    const elapsed = ui.now -| ident.since;
+    const moving = ident.since != 0 and elapsed < slide_ns;
+    if (!ident.shown and !moving) return;
+    var k: f32 = if (moving) @as(f32, @floatFromInt(elapsed)) / slide_ns else 1;
+    // Ease out: fast first, settling.
+    k = 1 - (1 - k) * (1 - k) * (1 - k);
+    if (!ident.shown) k = 1 - k;
+    if (moving) ui.wakeAt(ui.now + 16 * std.time.ns_per_ms);
+
+    const name: Ui.TextStyle = .{ .size = t.text_size, .weight = .semibold, .color = t.text };
+    const detail_style: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
+    const detail = try ui.resolve(try ui.format(.identity_detail, &.{ s.version, ui.say(switch (s.backend) {
+        .gpu => .backend_gpu,
+        .cpu => .backend_cpu,
+    }) }));
+    const gap = 8;
+    const full = ui.measure(ui.say(.app_name), name).x + gap + ui.measure(detail, detail_style).x + 4;
+    try ui.open(identityId(s), .{ .width = .px(@round(full * k)), .height = .fill, .clip = true });
+    try ui.open(.none, .{ .width = .px(full), .height = .fill, .align_y = .center, .gap = gap });
+    try ui.text(.none, .{ .str = .app_name }, name);
+    try ui.text(.none, .{ .data = detail }, detail_style);
+    ui.close();
+    ui.close();
+}
+
+fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
+    var command: ?Command = null;
+    const gi = ui.interaction(gearId(s));
+    if (try widgets.menu(ui, menuId(s), .{
+        .anchor = if (gi.rect) |r| .{ .rect = r } else .window,
+        .at = .{ .end, .end },
+        .pivot = .{ .end, .start },
+        .offset = .{ .x = -4, .y = 2 },
+    })) |opened| {
+        var m = opened;
+        defer m.end();
+        if (try m.item(.{ .str = .menu_settings }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{","}) })) s.sheet = .settings;
+        if (try m.item(.{ .str = .menu_shortcuts }, .{ .shortcut = .{ .str = .key_question } })) s.sheet = .shortcuts;
+        if (try m.item(.{ .str = .menu_documentation }, .{})) command = .documentation;
+        if (try m.item(.{ .str = .menu_check_updates }, .{})) command = .check_updates;
+        if (try m.item(.{ .str = .menu_about }, .{})) s.sheet = .about;
+        try m.separator();
+        if (try m.item(.{ .str = .menu_quit }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"Q"}) })) command = .quit;
+    }
+    return command;
+}
+
+/// The width of a photo's tab: its name, the space round it and the close button.
+fn tabWidth(ui: *const Ui, name: []const u8) f32 {
+    const w = ui.measure(name, .{ .size = ui.theme.text_size }).x + 12 + 6 + 18 + 6;
+    return std.math.clamp(@ceil(w), tab_min, tab_max);
+}
+
+fn tabName(ui: *const Ui, tab: tabs_mod.Tab) []const u8 {
+    return tab.name orelse ui.say(.tab_new);
+}
+
+fn tabBar(ui: *Ui, s: *Shell) Error!?Command {
+    const t = &ui.theme;
+    var command: ?Command = null;
+    const tabs = &s.tabs;
+
+    // What was done in the last frame's boxes, before they are written again.
+    for ([_]Nav{ .back, .forward }) |n| {
+        const in = ui.interaction(navId(s, n));
+        if (in.clicks > 0 and in.button == .left) _ = switch (n) {
+            .back => tabs.goBack(),
+            .forward => tabs.goForward(),
+        };
+    }
+    const lib = ui.interaction(tabId(s, library));
+    if (lib.pressed and lib.button == .left) tabs.activate(library);
+    var i: usize = 0;
+    while (i < tabs.items.items.len) {
+        const key = tabs.items.items[i].key;
+        const in = ui.interaction(tabId(s, key));
+        const x = ui.interaction(tabCloseId(s, key));
+        const by_button = x.clicks > 0 and x.button == .left;
+        const by_middle = (in.clicks > 0 or x.clicks > 0) and (in.button == .middle or x.button == .middle);
+        if (by_button or by_middle) {
+            _ = tabs.close(key);
+            command = .{ .closed = key };
             ui.requestFrame();
-        },
-        else => {},
+            continue;
+        }
+        if (in.pressed and in.button == .left) tabs.activate(key);
+        i += 1;
+    }
+    const end = ui.interaction(emptyEndId(s));
+    if (end.clicks == 2 and end.button == .left) command = .new_tab;
+
+    try ui.open(tabBarId(s), .{
+        .width = .fill,
+        .height = .px(tab_height),
+        .fill = t.bar,
+        .paint = try ui.paintWith(u32, t.divider, paintUnderline),
+    });
+
+    // Back and forward.
+    for ([_]Nav{ .back, .forward }) |n| {
+        const id = navId(s, n);
+        const in = ui.interaction(id);
+        const can = switch (n) {
+            .back => tabs.canGoBack(),
+            .forward => tabs.canGoForward(),
+        };
+        try ui.leaf(id, .{
+            .width = .px(28),
+            .height = .fill,
+            .hit = can,
+            .fill = if (can and in.held) t.control_press else if (can and in.hovered) t.control_hover else 0,
+            .paint = try ui.paintWith(ChevronPaint, .{
+                .left = n == .back,
+                .color = if (!can) t.text_off else if (in.hovered) t.text else t.text_dim,
+            }, paintChevron),
+        });
+    }
+    try ui.leaf(.none, .{ .width = .px(4) });
+
+    // The Library: its icon; its name too when it is the tab shown.
+    const lib_on = tabs.active == library;
+    try ui.open(tabId(s, library), .{
+        .height = .fill,
+        .padding = .xy(14, 0),
+        .gap = 8,
+        .align_y = .center,
+        .hit = true,
+        .fill = if (lib_on) t.workspace else if (lib.hovered) t.panel else t.bar,
+        .paint = try ui.paintWith(TabPaint, .{ .chosen = lib_on, .accent = t.accent, .divider = t.divider, .first = true }, paintTab),
+    });
+    try ui.leaf(.none, .{
+        .width = .px(12),
+        .height = .px(12),
+        .paint = try ui.paintWith(u32, if (lib_on or lib.hovered) t.text else t.text_dim, paintLibrary),
+    });
+    if (lib_on) try ui.text(.none, .{ .str = .mode_library }, .{ .size = t.text_size, .color = t.text });
+    ui.close();
+
+    // The photos' tabs, scrolled sideways when they do not fit.
+    const strip_in = ui.interaction(stripId(s));
+    const st = try ui.state(Strip, stripId(s), .{});
+    var content: f32 = 0;
+    var active_x: ?[2]f32 = null;
+    for (tabs.items.items) |tab| {
+        const w = tabWidth(ui, tabName(ui, tab));
+        if (tab.key == tabs.active) active_x = .{ content, content + w };
+        content += w;
+    }
+    const view = if (strip_in.rect) |r| r.w else 0;
+    const most = @max(content - view, 0);
+    var offset = st.offset + strip_in.scroll.y + strip_in.scroll.x;
+    // A tab just made active is brought into view.
+    if (tabs.active != st.kept) if (active_x) |ax| {
+        if (ax[0] < offset) offset = ax[0];
+        if (ax[1] > offset + view and view > 0) offset = ax[1] - view;
+    };
+    st.kept = tabs.active;
+    offset = std.math.clamp(offset, 0, most);
+    if (offset != st.offset) ui.requestFrame();
+    st.offset = offset;
+
+    try ui.open(stripId(s), .{ .width = .fill, .height = .fill, .clip = true, .scroll = .{ .x = offset }, .scrollable = true });
+    for (tabs.items.items) |tab| try photoTab(ui, s, tab);
+    // The empty end: a double click there opens a tab.
+    try ui.leaf(emptyEndId(s), .{ .width = .fill, .height = .fill, .hit = true });
+    if (offset > 0) try fade(ui, .start);
+    if (offset < most) try fade(ui, .end);
+    ui.close();
+
+    ui.close();
+    return command;
+}
+
+fn photoTab(ui: *Ui, s: *const Shell, tab: tabs_mod.Tab) Error!void {
+    const t = &ui.theme;
+    const id = tabId(s, tab.key);
+    const close_id = tabCloseId(s, tab.key);
+    const in = ui.interaction(id);
+    const x = ui.interaction(close_id);
+    const chosen = tab.key == s.tabs.active;
+    const name = tabName(ui, tab);
+    try ui.open(id, .{
+        .width = .px(tabWidth(ui, name)),
+        .height = .fill,
+        .padding = .{ .left = 12, .right = 6 },
+        .gap = 6,
+        .align_y = .center,
+        .hit = true,
+        .clip = true,
+        .fill = if (chosen) t.workspace else if (in.hovered or x.hovered) t.panel else t.bar,
+        .paint = try ui.paintWith(TabPaint, .{ .chosen = chosen, .accent = t.accent, .divider = t.divider, .first = false }, paintTab),
+    });
+    try ui.textIn(.none, .{ .data = name }, .{
+        .size = t.text_size,
+        .color = if (chosen or in.hovered or x.hovered) t.text else t.text_dim,
+    }, .{ .width = .fill, .clip = true });
+    const shown = chosen or in.hovered or x.hovered;
+    try ui.leaf(close_id, .{
+        .width = .px(18),
+        .height = .px(18),
+        .hit = true,
+        .radius = t.radius_sm,
+        .fill = if (x.held) t.control_press else if (x.hovered) t.control_hover else 0,
+        .paint = if (shown) try ui.paintWith(widgets.CrossPaint, .{ .color = if (x.hovered) t.text else t.text_dim, .size = 8, .width = 1 }, widgets.paintCross) else null,
+    });
+    ui.close();
+}
+
+/// The strip's edge fading into the bar, over the tabs cut there.
+fn fade(ui: *Ui, side: Ui.Align) Error!void {
+    try ui.leaf(.none, .{
+        .width = .px(24),
+        .height = .px(tab_height - 1),
+        .float = .{ .anchor = .parent, .at = .{ side, .start }, .pivot = .{ side, .start } },
+        .paint = try ui.paintWith(FadePaint, .{ .color = ui.theme.bar, .from_left = side == .start }, paintFade),
+    });
+}
+
+/// The shell's keys, when no one took the key or the text: Ctrl+Q, Ctrl+, and `?`; Ctrl+T,
+/// Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9 the last), Alt+← and
+/// Alt+→ through the tabs seen.
+fn keys(ui: *Ui, s: *Shell) Error!?Command {
+    const tabs = &s.tabs;
+    if (ui.peekKey()) |k| if (k.action != .release) {
+        const m = k.mods;
+        var command: ?Command = null;
+        var used = true;
+        if (m.ctrl and !m.alt) switch (k.key) {
+            .q => command = .quit,
+            .comma => s.sheet = .settings,
+            .t => command = .new_tab,
+            .w => {
+                const key = tabs.active;
+                if (tabs.close(key)) command = .{ .closed = key };
+            },
+            .tab => tabs.cycle(if (m.shift) -1 else 1),
+            .@"1", .@"2", .@"3", .@"4", .@"5", .@"6", .@"7", .@"8" => {
+                const n = @backingInt(k.key) - @backingInt(platform.Key.@"1");
+                if (tabs.keyAt(n)) |key| tabs.activate(key);
+            },
+            .@"9" => tabs.activate(tabs.keyAt(tabs.count() - 1).?),
+            else => used = false,
+        } else if (m.alt and !m.ctrl and !m.shift) switch (k.key) {
+            .left => _ = tabs.goBack(),
+            .right => _ = tabs.goForward(),
+            else => used = false,
+        } else used = false;
+        if (used) {
+            ui.consumeKey();
+            ui.requestFrame();
+            return command;
+        }
     };
     if (ui.peekText()) |typed| if (std.mem.eql(u8, typed, "?")) {
         ui.consumeText();
@@ -208,11 +497,11 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
     return null;
 }
 
-/// The open sheet, over the workspace under the bar. Call it after the workspace.
+/// The open sheet, over the workspace under the bars. Call it after the workspace.
 pub fn sheets(ui: *Ui, s: *Shell) Error!void {
     const kind = s.sheet orelse return;
     const l = ui.geometry.logical();
-    const area: Rect = .{ .y = bar_height, .w = l.w, .h = @max(l.h - bar_height, 0) };
+    const area: Rect = .{ .y = top_height, .w = l.w, .h = @max(l.h - top_height, 0) };
     const t = &ui.theme;
     var open = true;
     const title: Label = .{ .str = switch (kind) {
@@ -230,6 +519,13 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
         .settings => try ui.text(.none, .{ .str = .settings_soon }, dim),
         .shortcuts => {
             const rows = [_]struct { key: Label, str: Str }{
+                .{ .key = try ui.format(.shortcut_ctrl, &.{"T"}), .str = .shortcut_new_tab },
+                .{ .key = try ui.format(.shortcut_ctrl, &.{"W"}), .str = .shortcut_close_tab },
+                .{ .key = try ui.format(.shortcut_ctrl, &.{ui.say(.key_tab)}), .str = .shortcut_next_tab },
+                .{ .key = try ui.format(.shortcut_ctrl_shift, &.{ui.say(.key_tab)}), .str = .shortcut_previous_tab },
+                .{ .key = try ui.format(.shortcut_ctrl, &.{ui.say(.key_digits)}), .str = .shortcut_tab_n },
+                .{ .key = try ui.format(.shortcut_alt, &.{ui.say(.key_left)}), .str = .shortcut_back },
+                .{ .key = try ui.format(.shortcut_alt, &.{ui.say(.key_right)}), .str = .shortcut_forward },
                 .{ .key = try ui.format(.shortcut_ctrl, &.{","}), .str = .shortcut_settings },
                 .{ .key = .{ .str = .key_question }, .str = .shortcut_shortcuts },
                 .{ .key = try ui.format(.shortcut_ctrl, &.{"Q"}), .str = .shortcut_quit },
@@ -254,6 +550,10 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
             try ui.text(.none, .{ .str = .app_name }, .{ .size = 18, .weight = .semibold, .color = t.text });
             try ui.text(.none, .{ .str = .about_tagline }, dim);
             if (s.version.len > 0) try ui.text(.none, try ui.format(.about_version, &.{s.version}), dim);
+            switch (s.backend) {
+                .gpu => if (s.device.len > 0) try ui.text(.none, try ui.format(.about_graphics, &.{s.device}), dim),
+                .cpu => try ui.text(.none, .{ .str = .about_cpu }, dim),
+            }
             try ui.leaf(.none, .{ .height = .px(6) });
             try ui.text(.none, .{ .str = .about_license }, .{ .size = t.small_size, .color = t.text_dim });
             ui.close();
@@ -261,14 +561,14 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
     }
 }
 
-/// Where the bar is, for `Platform.setChrome`: its box, the parts that are the UI's (logo,
-/// tabs, gear, window buttons) as holes, the maximise button on its own. From the frame just
-/// ended.
+/// Where the title bar is, for `Platform.setChrome`: its box, the parts that are the UI's
+/// (logo, gear, window buttons) as holes, the maximise button on its own. From the frame
+/// just ended. The tab bar is the UI's: it never moves the window.
 pub fn chrome(ui: *const Ui, s: *const Shell) platform.Chrome {
     var c: platform.Chrome = .{};
-    const r = ui.interaction(barId(s)).rect orelse return c;
+    const r = ui.interaction(titleId(s)).rect orelse return c;
     c.bar = toPlatform(r);
-    for ([_]Id{ logoId(s), tabsId(s), gearId(s), buttonId(s, .minimize), buttonId(s, .close) }) |id| {
+    for ([_]Id{ logoId(s), gearId(s), buttonId(s, .minimize), buttonId(s, .close) }) |id| {
         if (ui.interaction(id).rect) |h| c.addHole(toPlatform(h));
     }
     if (ui.interaction(buttonId(s, .maximize)).rect) |m| c.maximize = toPlatform(m);
@@ -277,9 +577,31 @@ pub fn chrome(ui: *const Ui, s: *const Shell) platform.Chrome {
     return c;
 }
 
-/// The gear's box in the frame just ended (to script a click on it).
+/// Boxes in the frame just ended (to script clicks on them).
 pub fn gearRect(ui: *const Ui, s: *const Shell) ?Rect {
     return ui.interaction(gearId(s)).rect;
+}
+
+pub fn logoRect(ui: *const Ui, s: *const Shell) ?Rect {
+    return ui.interaction(logoId(s)).rect;
+}
+
+/// A tab's box (`library` for the Library's).
+pub fn tabRect(ui: *const Ui, s: *const Shell, key: u64) ?Rect {
+    return ui.interaction(tabId(s, key)).rect;
+}
+
+pub fn tabCloseRect(ui: *const Ui, s: *const Shell, key: u64) ?Rect {
+    return ui.interaction(tabCloseId(s, key)).rect;
+}
+
+pub fn navRect(ui: *const Ui, s: *const Shell, forward: bool) ?Rect {
+    return ui.interaction(navId(s, if (forward) .forward else .back)).rect;
+}
+
+/// The tab bar's empty end, after the last tab.
+pub fn emptyEndRect(ui: *const Ui, s: *const Shell) ?Rect {
+    return ui.interaction(emptyEndId(s)).rect;
 }
 
 fn toPlatform(r: Rect) platform.Platform.Rect {
@@ -301,24 +623,58 @@ fn paintLogoFull(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
     try p.shape(&logo.shape, a.x, a.y, @min(a.w, a.h), color.*);
 }
 
-/// A gear: a ring with eight teeth and a hole, drawn with lines.
+/// The gear at its own size, on whole pixels.
 fn paintGear(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
-    const cx = a.x + a.w / 2;
-    const cy = a.y + a.h / 2;
-    const ring: f32 = 4.5;
-    const w: f32 = 1.5;
-    // The ring as sixteen short lines.
-    const n = 16;
-    for (0..n) |i| {
-        const a0 = std.math.tau * @as(f32, @floatFromInt(i)) / n;
-        const a1 = std.math.tau * @as(f32, @floatFromInt(i + 1)) / n;
-        try p.line(.{ .x = cx + ring * @cos(a0), .y = cy + ring * @sin(a0) }, .{ .x = cx + ring * @cos(a1), .y = cy + ring * @sin(a1) }, w, color.*);
+    const side: f32 = icons.gear_px;
+    try p.shape(&icons.gear, @round(a.x + (a.w - side) / 2), @round(a.y + (a.h - side) / 2), side, color.*);
+}
+
+/// The Library: four photos in a grid, five pixels each, two apart.
+fn paintLibrary(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
+    const x = @round(a.x);
+    const y = @round(a.y);
+    for ([_][2]f32{ .{ 0, 0 }, .{ 7, 0 }, .{ 0, 7 }, .{ 7, 7 } }) |o| {
+        try p.rect(.{ .x = x + o[0], .y = y + o[1], .w = 5, .h = 5 }, color.*, 1, 0);
     }
-    for (0..8) |i| {
-        const ang = std.math.tau * @as(f32, @floatFromInt(i)) / 8 + std.math.pi / 8.0;
-        const c = @cos(ang);
-        const sn = @sin(ang);
-        try p.line(.{ .x = cx + (ring + 0.5) * c, .y = cy + (ring + 0.5) * sn }, .{ .x = cx + (ring + 2.5) * c, .y = cy + (ring + 2.5) * sn }, 2.2, color.*);
+}
+
+const ChevronPaint = struct { left: bool, color: u32 };
+
+/// `<` or `>`, eight pixels high, in two strokes.
+fn paintChevron(v: *const ChevronPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const cx = @round(a.x + a.w / 2);
+    const cy = @round(a.y + a.h / 2);
+    const d: f32 = if (v.left) -1 else 1;
+    const tip: Point = .{ .x = cx + d * 2.5, .y = cy };
+    try p.line(.{ .x = cx - d * 1.5, .y = cy - 4 }, tip, 1.5, v.color);
+    try p.line(tip, .{ .x = cx - d * 1.5, .y = cy + 4 }, 1.5, v.color);
+}
+
+const TabPaint = struct { chosen: bool, accent: u32, divider: u32, first: bool };
+
+/// The tab shown: the accent along its top, open to the workspace below. The others: the
+/// bar's line under them. A divider on each side.
+fn paintTab(v: *const TabPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    if (v.chosen) {
+        try p.rect(.{ .x = a.x, .y = a.y, .w = a.w, .h = 2 }, v.accent, 0, 0);
+    } else {
+        try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, v.divider, 0, 0);
+    }
+    if (v.first) try p.rect(.{ .x = a.x, .y = a.y, .w = 1, .h = a.h }, v.divider, 0, 0);
+    try p.rect(.{ .x = a.x + a.w - 1, .y = a.y, .w = 1, .h = a.h }, v.divider, 0, 0);
+}
+
+const FadePaint = struct { color: u32, from_left: bool };
+
+/// The bar's colour, opaque at the edge, gone 24 pixels in.
+fn paintFade(v: *const FadePaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const steps = 8;
+    const w = a.w / steps;
+    for (0..steps) |i| {
+        const k = 1 - @as(f32, @floatFromInt(i)) / steps;
+        const alpha: u32 = @intFromFloat(@round(255 * k * k));
+        const x = if (v.from_left) a.x + @as(f32, @floatFromInt(i)) * w else a.x + a.w - @as(f32, @floatFromInt(i + 1)) * w;
+        try p.rect(.{ .x = x, .y = a.y, .w = w, .h = a.h }, (alpha << 24) | (v.color & 0xffffff), 0, 0);
     }
 }
 

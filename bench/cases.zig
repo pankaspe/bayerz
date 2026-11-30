@@ -1477,13 +1477,14 @@ pub const UiWidgets = struct {
     }
 };
 
-/// The window's shell: the bar (logo, tabs, context, gear, window buttons) over an empty
-/// workspace, laid out, painted, hashed, and the bar's regions for the platform.
+/// The window's shell: the title bar (logo, context, gear, window buttons) and the tab bar
+/// (back, forward, the Library, five photos' tabs) over an empty workspace, laid out,
+/// painted, hashed, and the title bar's regions for the platform.
 pub const UiShell = struct {
     pub const name = "ui.frame_shell";
     fonts: *[2]font.Font,
     ui: bz_ui.Ui,
-    shell: bz_ui.shell.Shell = .{ .context = .{ .data = "_8310007.ORF" }, .photo_open = true, .mode = .darkroom },
+    shell: bz_ui.shell.Shell,
 
     pub fn init(gpa: Allocator, io: std.Io) !UiShell {
         _ = io;
@@ -1491,7 +1492,11 @@ pub const UiShell = struct {
         errdefer gpa.destroy(fonts);
         fonts.* = .{ try font.Font.init(font.plex.regular), try font.Font.init(font.plex.semibold) };
         const ui: bz_ui.Ui = .init(gpa, .{ .regular = &fonts[0], .semibold = &fonts[1] }, try .fromLogical(1280, 800, .one), .{});
-        var c: UiShell = .{ .fonts = fonts, .ui = ui };
+        var c: UiShell = .{ .fonts = fonts, .ui = ui, .shell = .init(gpa) };
+        errdefer c.ui.deinit();
+        errdefer c.shell.deinit();
+        c.shell.context = .{ .data = "fotografia" };
+        for ([_][]const u8{ "_8310007.ORF", "_8310012.ORF", "_8310015.ORF", "_8310021.ORF", "_8310030.ORF" }) |n| _ = try c.shell.tabs.add(n);
         c.frame() catch unreachable;
         return c;
     }
@@ -1517,6 +1522,7 @@ pub const UiShell = struct {
     }
 
     pub fn deinit(c: *UiShell, gpa: Allocator) void {
+        c.shell.deinit();
         c.ui.deinit();
         gpa.destroy(c.fonts);
     }
