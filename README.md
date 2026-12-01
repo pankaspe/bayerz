@@ -29,15 +29,24 @@
 
 ## Why Bayerz
 
-- **Fast, with automatic CPU fallback.** Built from scratch in Zig with zero third-party
-  libraries and Vulkan compute acceleration: a 20-megapixel RAW turns into a JPEG in under half a
-  second on a mid-range GPU, falling back cleanly to the CPU whenever needed.
-- **Focused, deterministic tools.** Only essential controls—built around a scene-referred pipeline,
-  AgX tone mapping, and modules like the Zone System—applied in a fixed order without heavy
-  neural networks.
-- **Isolated by design.** RAW parsing runs inside a restricted sandbox (`seccomp`, `landlock`, and
-  resource limits), so a malformed or hostile file cannot compromise the rest of the system.
-- **Non-destructive.** Original RAW files are never modified; edits, history, and named variants
+- 🔜 **Many photos open at once, in tabs.** Like a modern code editor: several RAWs side by
+  side in tabs, the Library always first, back and forward through what you looked at. Photos
+  you are not working on step down in memory and come back fast. The tab bar is there today;
+  the photos come with the darkroom.
+- ✅ **Every line written from scratch, zero dependencies.** RAW decoder, colour pipeline, GPU
+  code, the window on Wayland and Windows, font drawing, the interface: all of it is in this
+  repository, in [Zig](https://ziglang.org/). No third-party library to trust, nothing that can
+  break underneath you.
+- ✅ **Isolated by design.** RAW files are read in a separate, caged helper (`seccomp`,
+  `landlock`, resource limits), so a malformed or hostile file cannot reach the rest of the system.
+- ✅ **Colour done carefully.** A scene-referred pipeline with AgX tone mapping, in the spirit of
+  darktable rather than a copy of Lightroom; only essential controls, in a fixed order, without
+  heavy neural networks.
+- ✅ **Fast, with automatic CPU fallback.** A 20-megapixel RAW turns into a JPEG in under half a
+  second on a mid-range GPU (Vulkan), on the processor whenever the GPU is missing.
+- ✅ **Releases you can check.** Every release is built twice to the same bytes and signed;
+  `bayerz update` refuses anything whose signature does not hold.
+- ✅ **Non-destructive.** Original RAW files are never modified; edits, history, and named variants
   live in a `.bz` sidecar file alongside the image.
 
 **The name**: the *Bayer filter* is the red, green, and blue mosaic sitting over most camera
