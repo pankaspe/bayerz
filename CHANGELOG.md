@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- The darkroom could crash on a change made in the sidebar (a switch, a choice, a slider):
+  the list of modules was read while the change replaced it. The sidebar now only reads the
+  edit, and its changes are made once it is drawn.
+
 ## [0.10.2] - 2026-12-03
 
 The module sidebar: the photo edited in the darkroom, every change saved in its sidecar.

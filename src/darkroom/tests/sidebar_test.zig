@@ -20,6 +20,7 @@ const Scene = struct {
         s.side.held = false;
         try ui.open(.none, .{ .width = .px(320), .height = .fill, .direction = .column });
         try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.canvas, &s.histogram);
+        try s.side.apply(s.doc);
         ui.close();
         if (!s.side.held) try s.doc.commit();
     }
@@ -197,4 +198,9 @@ test "a locked edit says so and changes nothing" {
     const kept = try tmp.dir.readFileAlloc(testing.io, "shot.orf.bz", testing.allocator, .unlimited);
     defer testing.allocator.free(kept);
     try testing.expectEqualStrings("not zon", kept);
+}
+
+test "the sidebar only reads the document: a change, which replaces the edit listed, waits for apply" {
+    const params = @typeInfo(@TypeOf(sb.sidebar)).@"fn".param_types;
+    try testing.expectEqual(*const Document, params[3].?);
 }

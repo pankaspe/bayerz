@@ -36,6 +36,42 @@ pub const Sidebar = struct {
     picker: ?Key = null,
     /// What its last pick said, shown under its button.
     note: ?Str = null,
+    /// The changes made by this frame's controls, for `apply` once the sidebar is drawn: the
+    /// document is only read while it is (a change replaces the edit being listed).
+    changes: [max_changes]Queued = undefined,
+    count: u8 = 0,
+
+    pub const max_changes = 8;
+
+    pub const Queued = struct {
+        change: Document.Change,
+        /// Recorded at once; else only shown, a control still held.
+        record: bool,
+    };
+
+    /// `KEY.field=value`, queued.
+    fn queue(s: *Sidebar, key: []const u8, field_name: []const u8, value: []const u8, record: bool) void {
+        if (s.count == max_changes) return;
+        var buf: [Document.Change.max_text]u8 = undefined;
+        const full = std.fmt.bufPrint(&buf, "{s}.{s}", .{ key, field_name }) catch return;
+        const change = Document.Change.init(full, value) catch return;
+        s.changes[s.count] = .{ .change = change, .record = record };
+        s.count += 1;
+    }
+
+    /// Makes the queued changes to `doc`, in order: shown, and recorded unless a control is
+    /// still held. A change the edit refuses (locked, a value out of range) is dropped and the
+    /// control goes back to the edit's value.
+    pub fn apply(s: *Sidebar, doc: *Document) Allocator.Error!void {
+        defer s.count = 0;
+        for (s.changes[0..s.count]) |*q| {
+            const r = if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());
+            r catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {},
+            };
+        }
+    }
 };
 
 /// An instance's key: `module` or `module:name`.
@@ -61,8 +97,9 @@ pub const Key = struct {
 };
 
 /// The sidebar's content, filling the panel the caller opened (no padding across: modules span
-/// it). `histogram` is the edit's preview's, once developed.
-pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *Document, c: *cv.Canvas, histogram: ?*const Histogram) Ui.Error!void {
+/// it). `histogram` is the edit's preview's, once developed. The changes its controls make
+/// are queued: `Sidebar.apply` makes them once it is drawn.
+pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas, histogram: ?*const Histogram) Ui.Error!void {
     const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
@@ -106,11 +143,11 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *Document, c: *cv.Canvas, hist
                 var shown = false;
                 for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
                     shown = true;
-                    try instance(ui, id, s, doc, c, inst, true, first);
+                    try instance(ui, id, s, c, inst, true, first);
                     first = false;
                 };
                 if (!shown) {
-                    try instance(ui, id, s, doc, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first);
+                    try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first);
                     first = false;
                 }
             }
@@ -129,7 +166,7 @@ fn note(ui: *Ui, line: Ui.Label, hint: ?Ui.Label) Ui.Error!void {
 }
 
 /// One instance: the module's header with its switch, and while open its parameters.
-fn instance(ui: *Ui, list: Id, s: *Sidebar, doc: *Document, c: *cv.Canvas, inst: modules.Edit.Instance, exists: bool, first: bool) Ui.Error!void {
+fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.Instance, exists: bool, first: bool) Ui.Error!void {
     const id = inst.id();
     const info = modules.info(id);
     const key = Key.of(inst);
@@ -141,7 +178,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, doc: *Document, c: *cv.Canvas, inst:
     var on = exists and inst.enabled;
     const was = on;
     const m = try w.module(ui, mod_id, title, .{ .open = exists, .first = first, .enabled = if (info.always_on) null else &on });
-    if (on != was) try apply(doc, key.slice(), pipe.enabled_field, if (on) "true" else "false", true);
+    if (on != was) s.queue(key.slice(), pipe.enabled_field, if (on) "true" else "false", true);
     const body = m orelse return;
     defer body.end();
     var advanced = false;
@@ -150,18 +187,18 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, doc: *Document, c: *cv.Canvas, inst:
             advanced = true;
             continue;
         }
-        try field(ui, mod_id, s, doc, key, inst.params, k);
+        try field(ui, mod_id, s, key, inst.params, k);
     }
     if (advanced) {
         if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
-            for (info.fields, 0..) |f, k| if (f.advanced) try field(ui, mod_id, s, doc, key, inst.params, k);
+            for (info.fields, 0..) |f, k| if (f.advanced) try field(ui, mod_id, s, key, inst.params, k);
         }
     }
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
 }
 
 /// The control of parameter `k` of an instance.
-fn field(ui: *Ui, mod_id: Id, s: *Sidebar, doc: *Document, key: Key, params: modules.Params, k: usize) Ui.Error!void {
+fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, k: usize) Ui.Error!void {
     const id = std.meta.activeTag(params);
     const f = modules.info(id).fields[k];
     const fid = Id.from(mod_id, @src(), k);
@@ -186,12 +223,12 @@ fn field(ui: *Ui, mod_id: Id, s: *Sidebar, doc: *Document, key: Key, params: mod
                 var buf: [64]u8 = undefined;
                 var wr: std.Io.Writer = .fixed(&buf);
                 pipe.param.writeFloat(&wr, rounded(v, precision)) catch unreachable; // 64 bytes hold any f32
-                try apply(doc, key.slice(), f.name, wr.buffered(), !held);
+                s.queue(key.slice(), f.name, wr.buffered(), !held);
             }
         },
         .boolean => {
             var on = valueOf(params, k).boolean;
-            if (try w.toggle(ui, fid, &on, label)) try apply(doc, key.slice(), f.name, if (on) "true" else "false", true);
+            if (try w.toggle(ui, fid, &on, label)) s.queue(key.slice(), f.name, if (on) "true" else "false", true);
         },
         .choice => |ch| {
             const names = words.choices(id, k);
@@ -208,7 +245,7 @@ fn field(ui: *Ui, mod_id: Id, s: *Sidebar, doc: *Document, key: Key, params: mod
                 ui.close();
                 break :blk ch_;
             };
-            if (changed) try apply(doc, key.slice(), f.name, ch.names[sel], true);
+            if (changed) s.queue(key.slice(), f.name, ch.names[sel], true);
         },
     }
 }
@@ -234,18 +271,6 @@ fn picker(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key) Ui.Error!vo
     }
     try w.tooltip(ui, bid, .{ .str = .tip_pick_white });
     if (mine) if (s.note) |n| try ui.textIn(.none, .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
-}
-
-/// `KEY.field=value` shown, and recorded at once unless a control is still held.
-fn apply(doc: *Document, key: []const u8, comptime_field: []const u8, value: []const u8, record: bool) Allocator.Error!void {
-    var buf: [Document.Change.max_text]u8 = undefined;
-    const full = std.fmt.bufPrint(&buf, "{s}.{s}", .{ key, comptime_field }) catch return;
-    const r = if (record) doc.change(full, value) else doc.set(full, value);
-    r catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        // Locked, or a value the module refuses: the control goes back to the edit's.
-        else => {},
-    };
 }
 
 const Value = union(enum) { float: f32, boolean: bool, choice: usize };

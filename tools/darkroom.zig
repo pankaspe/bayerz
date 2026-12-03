@@ -163,6 +163,7 @@ const App = struct {
         });
         try ui.open(.none, .{ .width = .px(app.shell.sidebar_width), .height = .fill, .fill = t.panel, .direction = .column });
         try darkroom.sidebar.sidebar(ui, ui.id(@src()), &app.sidebar, &app.photo.doc, &app.canvas, if (app.histogram) |*h| h else null);
+        try app.sidebar.apply(&app.photo.doc);
         ui.close();
     }
 };

@@ -217,6 +217,15 @@ driver allows.
 
 ## Solved
 
+### Darkroom: segmentation fault on a change in the sidebar (seen 0.10.2)
+- **Seen**: 2026-12-03, by the author trying 0.10.2 live: after a few previews, a crash in
+  `sidebar.zig` reading `doc.edit.instances.items`.
+- **Cause**: the sidebar listed the edit's instances while its controls changed the document;
+  a change replaces `doc.edit` (the old one freed), so the loop went on over freed memory. The
+  tests passed: the freed memory was still readable there.
+- **Fix**: the sidebar takes the document read-only (`*const Document`, a test checks the
+  type) and queues its changes; `Sidebar.apply` makes them once the sidebar is drawn.
+
 ### Shortcuts fired while a number was typed (seen 0.9.6, from 0.9.5)
 - **Seen**: 2026-11-30, writing 0.9.6's tests: typing in a slider, Ctrl+W closed the tab and
   `?` opened the shortcuts, though the slider takes every key while typing.
