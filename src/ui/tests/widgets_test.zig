@@ -893,3 +893,33 @@ test "an icon switch flips on a click and Enter; its tooltip shows once the poin
     try d.send(&.{ motion(300, 250), key(.escape, .{}), key(.down, .{}) });
     try std.testing.expect(d.shows("Tip · K"));
 }
+
+test "segmented: a press chooses, ← → move while focused, the chosen one in semibold" {
+    const S = struct {
+        choice: usize = 0,
+        id: Id = .none,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            s.id = ui.id(@src());
+            _ = try w.segmented(ui, s.id, &.{ .{ .data = "One" }, .{ .data = "Two" }, .{ .data = "Three" } }, &s.choice, .{});
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    // Three of the same width across 200 (2 of padding, 2 between): the last from about 134.
+    try d.click(170, 13);
+    try std.testing.expectEqual(2, d.scene.choice);
+    for (d.ui.packet()) |c| if (c == .text) {
+        const t = c.text;
+        try std.testing.expectEqual(std.mem.eql(u8, t.s, "Three"), t.weight == .semibold);
+    };
+    d.ui.setFocus(d.scene.id);
+    try d.send(&.{key(.left, .{})});
+    try std.testing.expectEqual(1, d.scene.choice);
+    try d.send(&.{ key(.left, .{}), key(.left, .{}) });
+    try std.testing.expectEqual(0, d.scene.choice);
+    try d.send(&.{key(.right, .{})});
+    try std.testing.expectEqual(1, d.scene.choice);
+}

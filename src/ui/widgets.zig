@@ -755,6 +755,74 @@ pub fn dropdown(ui: *Ui, id: Id, options: []const Label, selected: *usize, o: Dr
 }
 
 // ---------------------------------------------------------------------------------------------
+// Segmented control.
+
+pub const SegmentedOptions = struct {
+    width: Size = .fill,
+};
+
+/// A few choices side by side, all in sight (a dropdown for more): the chosen one raised in a
+/// lighter grey with its words in semibold, so it reads without colour. A press chooses; ← →
+/// move while it has the focus. True when `selected` changed.
+pub fn segmented(ui: *Ui, id: Id, labels: []const Label, selected: *usize, o: SegmentedOptions) Error!bool {
+    const t = &ui.theme;
+    const before = selected.*;
+    if (labels.len == 0) return false;
+    var sel = @min(selected.*, labels.len - 1);
+    const in = ui.interaction(id);
+    if (keyDown(ui, id)) |k| switch (k.key) {
+        .left => {
+            sel -|= 1;
+            ui.consumeKey();
+        },
+        .right => {
+            sel = @min(sel + 1, labels.len - 1);
+            ui.consumeKey();
+        },
+        else => {},
+    };
+    for (labels, 0..) |_, i| if (ui.interaction(segmentId(id, i)).pressed) {
+        sel = i;
+    };
+    try ui.open(id, .{
+        .width = o.width,
+        .height = .px(t.control_height),
+        .padding = .all(2),
+        .gap = 2,
+        .fill = t.control,
+        .radius = t.radius_sm,
+        .border = ring(in),
+        .border_color = t.focus,
+        .focusable = true,
+    });
+    for (labels, 0..) |label, i| {
+        const seg = segmentId(id, i);
+        const si = ui.interaction(seg);
+        const chosen = i == sel;
+        try ui.textIn(seg, label, .{
+            .size = t.small_size,
+            .weight = if (chosen) .semibold else .regular,
+            .color = if (chosen or si.hovered) t.text else t.text_dim,
+            .alignment = .center,
+        }, .{
+            .width = .fill,
+            .height = .fill,
+            .padding = .xy(6, 0),
+            .fill = if (chosen) t.selection else if (si.hovered) t.control_hover else 0,
+            .radius = t.radius_sm - 1,
+            .hit = true,
+        });
+    }
+    ui.close();
+    selected.* = sel;
+    return sel != before;
+}
+
+fn segmentId(owner: Id, i: usize) Id {
+    return part(owner, @src(), i);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Tabs.
 
 pub const TabsOptions = struct {

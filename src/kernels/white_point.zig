@@ -238,6 +238,56 @@ pub fn uprightArea(image: SensorImage, area: [4]f64) ?core.Rect {
     return .{ .x = crop.x + left, .y = crop.y + top, .width = @max(a[0], b[0]) - left + 1, .height = @max(a[1], b[1]) - top + 1 };
 }
 
+/// The side of the area a picked point stands for, as a fraction of the picture's.
+pub const point_size: f64 = 0.01;
+
+/// The area a point at (`x`, `y`) of the upright picture stands for, in fractions.
+pub fn pointArea(x: f64, y: f64) [4]f64 {
+    return .{ x - point_size / 2, y - point_size / 2, point_size, point_size };
+}
+
+pub const PickError = error{
+    /// The area is not within the picture (fractions 0 to 1).
+    Outside,
+    /// Nothing to read there: clipped, or too dark.
+    Unreadable,
+    /// No colour matrix for this camera.
+    NoCalibration,
+    /// That colour is no light.
+    NoLight,
+};
+
+/// The light under which area `area` of the upright picture (fractions: x, y, width, height)
+/// is neutral, read from the raw samples; a small area still spans a few cells.
+pub fn pickedLight(image: SensorImage, area: [4]f64) PickError!color.TemperatureTint {
+    if (!(area[0] >= 0 and area[1] >= 0 and area[2] > 0 and area[3] > 0 and area[0] + area[2] <= 1 + 1e-9 and area[1] + area[3] <= 1 + 1e-9))
+        return error.Outside;
+    const rect = grown(uprightArea(image, area) orelse return error.Outside, image.crop, 4);
+    const neutral = picked(image, rect) orelse return error.Unreadable;
+    const white = input_color.whiteOf(image.color, .{ .neutral = neutral }) catch |err| switch (err) {
+        error.NoCalibration => return error.NoCalibration,
+        else => return error.NoLight,
+    };
+    return color.temperatureTint(white);
+}
+
+/// `r` grown about its centre to `side` pixels at least each way, within `within`.
+fn grown(r: core.Rect, within: core.Rect, side: u32) core.Rect {
+    var out = r;
+    inline for (.{ .{ "x", "width" }, .{ "y", "height" } }) |axis| {
+        const lo = @field(within, axis[0]);
+        const len = @field(within, axis[1]);
+        const want = @min(side, len);
+        if (@field(out, axis[1]) < want) {
+            const centre = @field(out, axis[0]) + @field(out, axis[1]) / 2;
+            const start = std.math.clamp(centre -| want / 2, lo, lo + len - want);
+            @field(out, axis[0]) = start;
+            @field(out, axis[1]) = want;
+        }
+    }
+    return out;
+}
+
 test {
     _ = @import("tests/white_point_test.zig");
 }

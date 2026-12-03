@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-03
+
+The module sidebar: the photo edited in the darkroom, every change saved in its sidecar.
+
 ### Added
 - **Accessibility in the darkroom's bar** (agreed with the author). The clipping switches are
   a **sun** (highlights) and a **moon** (shadows), drawn as shapes like the gear. Every switch
@@ -17,6 +21,23 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   diagonal stripes, rising for highlights and falling for shadows. The two then read apart
   without relying on their colours. The GPU draws the same pixels as the CPU, bit for bit.
   `zig build darkroom -- FILE --stripes` too.
+- **The module sidebar.** One sidebar beside the photo: the histogram of what the screen
+  shows on top, then two tabs, **Modules** and **History** (the history comes with 0.10.3).
+  The modules are listed by section in the order the pipeline runs them, each made from what
+  it declares: its switch in the header (none for a module that is always on, such as the
+  highlights and AgX), a slider for a number, a switch for a yes or no, two or three choices
+  side by side, a dropdown for more. Parameters marked advanced are folded under their own
+  header. Each instance of a repeatable module is listed on its own; one the edit lacks
+  shows its defaults, switched off, and the first change adds it. Switching a module off and
+  on again shows what it alone does.
+- **Every change goes to the sidecar at once**, as with `bayerz edit`: one entry of the
+  history per change, the file replaced whole or not at all. A slider being dragged is
+  developed as it moves and recorded once when let go. Before each change the sidecar is read
+  again, so a change made meanwhile from the command line is kept. A sidecar that cannot be
+  read is never written over: the photo is shown unedited and the sidebar says why.
+- **The white balance picker**: "Pick a neutral area", then a click (a point) or a dragged
+  rectangle on the photo is taken as grey and sets the temperature and tint, as
+  `bayerz edit FILE pick-white` does (the same code). Esc gives up.
 
 ### Changed
 - A switch that is on now sits on the accent with a dark icon (a light one on the light

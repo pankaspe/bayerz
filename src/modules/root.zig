@@ -61,6 +61,8 @@ pub fn defaults(id: Id) Params {
 }
 
 pub const Edit = @import("Edit.zig");
+/// The white balance's own: what a picked light becomes.
+pub const white_balance = list[3];
 /// What the fixed chain of the kernels needs from an edit.
 pub const plan = @import("plan.zig");
 

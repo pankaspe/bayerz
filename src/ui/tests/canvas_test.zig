@@ -330,3 +330,48 @@ test "the bar: a sun and a moon for the clipping switches, each naming itself an
     d.scene.c.reset(10, 10);
     try testing.expect(d.scene.c.stripes);
 }
+
+test "picking: a click marks a point, a drag an area (shown as it goes), Esc gives up; nothing pans" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    // Fitted at half its size, the picture fills the 500 × 400 canvas from its corner.
+    d.scene.c.reset(1000, 800);
+    try d.run();
+    const c = &d.scene.c;
+    c.picking = true;
+    try d.send(&.{ motion(100, 100), button(100, 100, true), button(100, 100, false) });
+    try testing.expect(!c.picking);
+    const point = c.picked.?.point;
+    try testing.expectApproxEqAbs(@as(f64, 0.2), point[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.25), point[1], 1e-9);
+    try testing.expectEqual(null, c.view.zoom);
+
+    // Zoomed, a drag marks an area and leaves the view where it is.
+    c.picked = null;
+    c.view.zoomTo(500, 400, 1, .{ 0, 0 });
+    const cx = c.view.cx;
+    c.picking = true;
+    d.now += 500 * ms;
+    try d.send(&.{ motion(50, 40), button(50, 40, true), motion(150, 140), motion(250, 240) });
+    var outlined = false;
+    for (d.ui.packet()) |p| if (p == .rect and p.rect.color == 0xffffffff and p.rect.border == 1) {
+        outlined = true;
+    };
+    try testing.expect(outlined);
+    try d.send(&.{button(250, 240, false)});
+    try testing.expectEqual(cx, c.view.cx);
+    const area = c.picked.?.area;
+    // At 100 % from the corner: pixels 50…250 of 1000 across, 40…240 of 800 down.
+    try testing.expectApproxEqAbs(@as(f64, 0.05), area[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.05), area[1], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.2), area[2], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.25), area[3], 1e-9);
+
+    // Esc gives up; the key is not the canvas's otherwise.
+    c.picked = null;
+    c.picking = true;
+    try d.send(&.{key(.escape, .press, .{})});
+    try testing.expect(!c.picking);
+    try testing.expectEqual(null, c.picked);
+}

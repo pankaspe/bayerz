@@ -3,7 +3,10 @@
 //! screen, straight into the buffer the interface is drawn from (`--cpu`: all on the CPU).
 //! Fit, 100 % (Z, a double click), the wheel and a pinch zoom, a drag pans; J shows the
 //! clipped highlights, Shift+J the clipped shadows, \ the picture before the edit (held: a peek), Y both
-//! split by a line you drag. Tab hides the bars, Ctrl+B the sidebar. Each develop's time is
+//! split by a line you drag. The sidebar shows the histogram and the modules: every change is
+//! developed as it is made and saved in the sidecar once made (a drag: when let go); the white
+//! balance's picker takes a clicked or dragged area as neutral. Tab hides the bars, Ctrl+B the
+//! sidebar. Each develop's time is
 //! logged (`--timings`: its phases too). `--png OUT` writes one frame drawn on the CPU (fitted, split, the clipping shown)
 //! and `--png-100 OUT` one at 100 %, instead of opening a window.
 
@@ -17,6 +20,7 @@ const present = @import("bz_present");
 const render = @import("bz_render");
 const isolate = @import("bz_isolate");
 const kernels = @import("bz_kernels");
+const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
 const edit = @import("bz_edit");
 const bz_ui = @import("bz_ui");
@@ -26,6 +30,8 @@ const Ui = bz_ui.Ui;
 const w = bz_ui.widgets;
 const cv = bz_ui.canvas;
 const Developer = darkroom.Developer;
+const Document = darkroom.Document;
+const Sidebar = darkroom.sidebar.Sidebar;
 
 const usage = "usage: darkroom FILE --helper DECODER [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--png OUT | --png-100 OUT]";
 
@@ -33,7 +39,11 @@ const usage = "usage: darkroom FILE --helper DECODER [--cpu] [--timings] [--them
 const Photo = struct {
     name: []const u8,
     decoded: isolate.Isolation.Decoded,
+    /// The edit, kept in the sidecar.
+    doc: Document,
+    /// What the edit's generation `plan_of` develops with.
     plan: modules.plan.Plan,
+    plan_of: u64,
     /// The picture before the edit: as it comes, unedited.
     before: kernels.develop.Options = .{},
     width: u32,
@@ -52,6 +62,9 @@ const App = struct {
     /// Logs each develop's phases too.
     timings: bool = false,
     last_viewport: [2]u32 = .{ 0, 0 },
+    sidebar: Sidebar = .{},
+    /// Of the edit's preview, once developed.
+    histogram: ?darkroom.sidebar.Histogram = null,
 
     fn build(app: *App, ui: *Ui) !void {
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
@@ -74,6 +87,65 @@ const App = struct {
         ui.close();
         try bz_ui.shell.sheets(ui, sh);
         if (ui.takeClose()) app.quit = true;
+        if (app.canvas.picked) |pick| {
+            app.canvas.picked = null;
+            try app.pickWhite(pick);
+        }
+        // A change made by a control let go goes to the history and the sidecar.
+        if (!app.sidebar.held) try app.photo.doc.commit();
+    }
+
+    /// The white balance of the instance whose picker marked the photo, from the mark.
+    fn pickWhite(app: *App, pick: cv.Pick) !void {
+        const key = app.sidebar.picker orelse return;
+        const wp = kernels.white_point;
+        var area: [4]f64 = switch (pick) {
+            .area => |a| a,
+            .point => |p| wp.pointArea(std.math.clamp(p[0], wp.point_size / 2, 1 - wp.point_size / 2), std.math.clamp(p[1], wp.point_size / 2, 1 - wp.point_size / 2)),
+        };
+        // An area too thin to read is a point.
+        if (area[2] < wp.point_size / 4 or area[3] < wp.point_size / 4) area = wp.pointArea(
+            std.math.clamp(area[0] + area[2] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
+            std.math.clamp(area[1] + area[3] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
+        );
+        const tt = wp.pickedLight(app.photo.decoded.image, area) catch |err| {
+            app.sidebar.note = switch (err) {
+                error.Unreadable, error.Outside => .pick_white_unreadable,
+                error.NoCalibration, error.NoLight => .pick_white_failed,
+            };
+            return;
+        };
+        const p = modules.white_balance.pickedOf(tt.kelvin, tt.tint);
+        var buf: [2][96]u8 = undefined;
+        const doc = &app.photo.doc;
+        const keys = [2][]const u8{
+            try std.fmt.bufPrint(&buf[0], "{s}.temperature", .{key.slice()}),
+            try std.fmt.bufPrint(&buf[1], "{s}.tint", .{key.slice()}),
+        };
+        const values = [2]f32{ p.temperature, p.tint };
+        for (keys, values) |k, v| {
+            var vb: [64]u8 = undefined;
+            var wr: std.Io.Writer = .fixed(&vb);
+            try pipe.param.writeFloat(&wr, v);
+            doc.change(k, wr.buffered()) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return,
+            };
+        }
+        app.sidebar.note = if (p.clamped) .pick_white_clamped else null;
+        std.log.info("picked: {s} {d} K, tint {d}", .{ key.slice(), p.temperature, p.tint });
+    }
+
+    /// The develop options of the edit shown.
+    fn options(app: *App) !kernels.develop.Options {
+        const photo = app.photo;
+        if (photo.plan_of != photo.doc.generation) {
+            const fresh = try photo.doc.plan();
+            photo.plan.deinit();
+            photo.plan = fresh;
+            photo.plan_of = photo.doc.generation;
+        }
+        return photo.plan.options;
     }
 
     fn room(app: *App, ui: *Ui) !void {
@@ -89,10 +161,8 @@ const App = struct {
             .max = bz_ui.shell.sidebar_max,
             .default = bz_ui.shell.sidebar_default,
         });
-        // The modules come next; for now what the photo is.
-        try ui.open(.none, .{ .width = .px(app.shell.sidebar_width), .height = .fill, .fill = t.panel, .direction = .column, .padding = .{ .top = 12, .bottom = 12, .right = 12, .left = 12 - w.splitter_width }, .gap = 6 });
-        try ui.text(.none, .{ .data = app.photo.name }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
-        try ui.text(.none, .{ .data = try ui.print("{d} × {d}", .{ app.photo.width, app.photo.height }) }, .{ .size = t.small_size, .color = t.text_dim });
+        try ui.open(.none, .{ .width = .px(app.shell.sidebar_width), .height = .fill, .fill = t.panel, .direction = .column });
+        try darkroom.sidebar.sidebar(ui, ui.id(@src()), &app.sidebar, &app.photo.doc, &app.canvas, if (app.histogram) |*h| h else null);
         ui.close();
     }
 };
@@ -105,12 +175,14 @@ const Job = struct { slot: Developer.Slot, want: cv.Want };
 fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     const c = &app.canvas;
     if (c.viewport[0] == 0 or c.viewport[1] == 0) return null;
-    // A resize (the window, the sidebar) settles first; nothing while anything is held.
+    // A resize (the window, the sidebar) settles first; nothing while anything is held but a
+    // control of the sidebar, whose change the photo follows.
     if (!std.mem.eql(u32, &c.viewport, &app.last_viewport)) {
         app.last_viewport = c.viewport;
         c.quiet_from = @max(c.quiet_from, now + cv.settle_ns);
     }
-    if (!c.settled(now) or ui.active != .none) return null;
+    if (!c.settled(now) or (ui.active != .none and !app.sidebar.held)) return null;
+    const generation = app.photo.doc.generation;
     if (try app.developer.reserve(c.viewport[0], c.viewport[1])) {
         c.after = .{};
         c.before = .{};
@@ -125,14 +197,17 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
         fn of(have: ?cv.Layer, want: cv.Want) bool {
             return if (have) |l| !l.want.eql(want) else true;
         }
+        fn current(have: ?cv.Layer, want: cv.Want, shown: u64) bool {
+            return if (have) |l| !l.want.eql(want) or l.edit != shown else true;
+        }
     };
     const before = c.needsBefore();
     if (c.show_before) {
         if (sharp) |s| if (Need.of(c.before.sharp, s)) return .{ .slot = .before_sharp, .want = s };
         if (Need.of(c.before.preview, preview)) return .{ .slot = .before_preview, .want = preview };
     }
-    if (sharp) |s| if (Need.of(c.after.sharp, s)) return .{ .slot = .sharp, .want = s };
-    if (Need.of(c.after.preview, preview)) return .{ .slot = .preview, .want = preview };
+    if (sharp) |s| if (Need.current(c.after.sharp, s, generation)) return .{ .slot = .sharp, .want = s };
+    if (Need.current(c.after.preview, preview, generation)) return .{ .slot = .preview, .want = preview };
     if (before) {
         if (sharp) |s| if (Need.of(c.before.sharp, s)) return .{ .slot = .before_sharp, .want = s };
         if (Need.of(c.before.preview, preview)) return .{ .slot = .before_preview, .want = preview };
@@ -147,15 +222,18 @@ fn run(app: *App, job: Job, io: std.Io) !void {
     app.developer.phases = if (app.timings) &phases else null;
     defer app.developer.phases = null;
     const options = switch (job.slot) {
-        .preview, .sharp => photo.plan.options,
+        .preview, .sharp => try app.options(),
         .before_preview, .before_sharp => photo.before,
     };
-    const layer = try app.developer.develop(job.slot, photo.decoded.image, job.want, options);
+    var layer = try app.developer.develop(job.slot, photo.decoded.image, job.want, options);
+    if (job.slot == .preview or job.slot == .sharp) layer.edit = photo.doc.generation;
     const c = &app.canvas;
     switch (job.slot) {
         .preview => {
             c.after.preview = layer;
-            c.shares = try app.developer.shares(layer);
+            const reading = try app.developer.read(layer);
+            c.shares = reading.shares;
+            app.histogram = reading.histogram;
         },
         .sharp => c.after.sharp = layer,
         .before_preview => c.before.preview = layer,
@@ -224,14 +302,20 @@ pub fn main(init: std.process.Init) !u8 {
         _ = pool.stop();
         const image = decoded.image;
         const size = image.orientation.size(image.crop.width, image.crop.height);
+        var doc = try Document.open(gpa, io, std.Io.Dir.cwd(), path);
+        errdefer doc.deinit();
+        if (doc.locked) |why| std.log.warn("{s}{s}: cannot be read ({s}); the edit is shown as it can be and not changed", .{ path, edit.extension, why });
         break :blk .{
             .name = std.fs.path.basename(path),
             .decoded = decoded,
-            .plan = try editOf(gpa, io, path),
+            .plan = try doc.plan(),
+            .plan_of = doc.generation,
+            .doc = doc,
             .width = size[0],
             .height = size[1],
         };
     };
+    defer photo.doc.deinit();
     defer photo.plan.deinit();
     defer photo.decoded.deinit(gpa);
 
@@ -290,6 +374,7 @@ pub fn main(init: std.process.Init) !u8 {
     while (!app.quit) {
         while (ui.needsFrame(p.now())) {
             try ui.begin(p.now());
+            app.sidebar.held = false;
             try app.build(&ui);
             const out = try ui.end();
             p.setChrome(&bz_ui.shell.chrome(&ui, &app.shell));
@@ -360,27 +445,6 @@ pub fn main(init: std.process.Init) !u8 {
 fn fail(comptime message: []const u8) u8 {
     std.log.err(message, .{});
     return 2;
-}
-
-/// The edit of `path`'s sidecar (its current variant), or none when there is no sidecar; a
-/// sidecar that cannot be read is said and left out.
-fn editOf(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !modules.plan.Plan {
-    const at = try std.mem.concat(gpa, u8, &.{ path, edit.extension });
-    defer gpa.free(at);
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, at, gpa, .limited(edit.Sidecar.max_bytes)) catch |err| switch (err) {
-        error.FileNotFound => return modules.plan.make(gpa, &modules.Edit{}),
-        else => {
-            std.log.warn("{s}: cannot read ({t}); the photo is shown unedited", .{ at, err });
-            return modules.plan.make(gpa, &modules.Edit{});
-        },
-    };
-    defer gpa.free(bytes);
-    var sidecar = edit.Sidecar.parse(gpa, bytes, null) catch |err| {
-        std.log.warn("{s}: not a sidecar ({t}); the photo is shown unedited", .{ at, err });
-        return modules.plan.make(gpa, &modules.Edit{});
-    };
-    defer sidecar.deinit(gpa);
-    return modules.plan.make(gpa, &sidecar.active().edit);
 }
 
 /// One frame of the darkroom drawn on the CPU in a PNG, 1280 × 820: fitted with the split and the clipping
@@ -454,6 +518,7 @@ fn settle(ui: *Ui, app: *App, now: u64) !void {
     var n: u32 = 0;
     while (ui.needsFrame(now) and n < 32) : (n += 1) {
         try ui.begin(now);
+        app.sidebar.held = false;
         try app.build(ui);
         _ = try ui.end();
     }

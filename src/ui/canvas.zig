@@ -58,6 +58,8 @@ pub const Layer = struct {
     offset: u32,
     want: Want,
     stamp: u64,
+    /// Which edit it shows, as the program counts them: one of another is redeveloped.
+    edit: u64 = 0,
 };
 
 /// The preview and the sharp view of one edit.
@@ -71,6 +73,13 @@ pub const Shares = struct {
     highlights: f64,
     shadows: f64,
 };
+
+/// What a pick marked on the photo: a point or an area (x, y, width, height) of the upright
+/// picture, in fractions of its size.
+pub const Pick = union(enum) { point: [2]f64, area: [4]f64 };
+
+/// A drag shorter than this (logical pixels) marks a point.
+pub const pick_reach = 4;
 
 /// How the picture sits in a viewport of physical pixels.
 pub const View = struct {
@@ -265,6 +274,14 @@ pub const Canvas = struct {
     splitting: bool = false,
     /// When the "before" key went down.
     before_since: u64 = 0,
+    /// Marking a part of the photo (the white balance's picker): a click marks a point, a
+    /// drag an area; Esc gives up. It ends with the mark.
+    picking: bool = false,
+    /// What was marked, for the program to take.
+    picked: ?Pick = null,
+    /// While an area is dragged: where it started and where it is, in fractions.
+    pick_from: ?[2]f64 = null,
+    pick_to: [2]f64 = .{ 0, 0 },
 
     /// The picture is `width` × `height` upright: a new photo, fitted.
     pub fn reset(c: *Canvas, width: u32, height: u32) void {
@@ -273,6 +290,26 @@ pub const Canvas = struct {
 
     fn size(c: *const Canvas) [2]f64 {
         return .{ @floatFromInt(c.viewport[0]), @floatFromInt(c.viewport[1]) };
+    }
+
+    /// The point of the picture under `at` (viewport pixels), in fractions of its size, kept
+    /// within it.
+    pub fn fraction(c: *const Canvas, at: [2]f64) [2]f64 {
+        const sz = c.size();
+        const s = c.view.scale(sz[0], sz[1]);
+        const o = c.view.origin(sz[0], sz[1]);
+        const w: f64 = @floatFromInt(@max(c.view.width, 1));
+        const h: f64 = @floatFromInt(@max(c.view.height, 1));
+        const x = (at[0] - o[0]) / s / w;
+        const y = (at[1] - o[1]) / s / h;
+        return .{ if (std.math.isFinite(x)) std.math.clamp(x, 0, 1) else 0.5, if (std.math.isFinite(y)) std.math.clamp(y, 0, 1) else 0.5 };
+    }
+
+    /// The area being dragged, in fractions (x, y, width, height).
+    fn pickArea(c: *const Canvas) ?[4]f64 {
+        const a = c.pick_from orelse return null;
+        const b = c.pick_to;
+        return .{ @min(a[0], b[0]), @min(a[1], b[1]), @abs(a[0] - b[0]), @abs(a[1] - b[1]) };
     }
 
     /// The preview to develop: the whole picture at the fitting scale.
@@ -340,15 +377,31 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
             return .{ (@as(f64, x) - r.x) * scale, (@as(f64, y) - r.y) * scale };
         }
     }.at;
-    const near_split = c.split and !c.show_before and if (ui.pointerPos()) |p|
+    const near_split = c.split and !c.show_before and !c.picking and if (ui.pointerPos()) |p|
         @abs(@as(f64, p.x) - (rect.x + c.split_at * rect.w)) <= split_reach and p.y >= rect.y and p.y < rect.y + rect.h
     else
         false;
-    if (in.pressed and in.button == .left) {
+    if (c.picking) {
+        cursor = .crosshair;
+        if (in.pressed and in.button == .left) {
+            c.pick_from = c.fraction(local(rect, f, in.press.x, in.press.y));
+            c.pick_to = c.pick_from.?;
+        }
+        if (in.held and c.pick_from != null) if (ui.pointerPos()) |p| {
+            c.pick_to = c.fraction(local(rect, f, p.x, p.y));
+        };
+        if (in.released) if (c.pick_from) |from| {
+            const end = ui.pointerPos() orelse in.press;
+            const short = @abs(end.x - in.press.x) < pick_reach and @abs(end.y - in.press.y) < pick_reach;
+            c.picked = if (short) .{ .point = from } else .{ .area = c.pickArea().? };
+            c.pick_from = null;
+            c.picking = false;
+        };
+    } else if (in.pressed and in.button == .left) {
         c.splitting = near_split;
         c.dragging = !near_split;
     }
-    if (in.held and in.button == .left) {
+    if (in.held and in.button == .left and !c.picking) {
         if (c.splitting) {
             if (ui.pointerPos()) |p| if (rect.w > 0) {
                 c.split_at = std.math.clamp(@as(f32, @floatCast((p.x - rect.x) / rect.w)), 0, 1);
@@ -361,7 +414,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.dragging = false;
         c.splitting = false;
     }
-    if (in.clicks == 2 and in.button == .left and !c.splitting) c.toggleZoom(local(rect, f, in.press.x, in.press.y));
+    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and c.picked == null) c.toggleZoom(local(rect, f, in.press.x, in.press.y));
     if (in.steps.y != 0) {
         const p = ui.pointerPos() orelse Ui.Point{ .x = rect.x + rect.w / 2, .y = rect.y + rect.h / 2 };
         const s = c.view.scale(sz[0], sz[1]) * std.math.pow(f64, wheel_factor, -in.steps.y);
@@ -393,7 +446,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .clip = true,
         .track = c.split,
         .cursor = cursor,
-        .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = ui.say(.canvas_before), .after = ui.say(.canvas_after) }, paint),
+        .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
     });
     ui.close();
 }
@@ -406,6 +459,15 @@ fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
     const m = k.mods;
     const sz = c.size();
     var used = true;
+    if (c.picking and k.key == .escape) {
+        if (k.action == .press) {
+            c.picking = false;
+            c.pick_from = null;
+        }
+        ui.consumeKey();
+        ui.requestFrame();
+        return;
+    }
     if (k.key == .backslash and !m.ctrl and !m.alt) {
         switch (k.action) {
             .press => {
@@ -442,6 +504,8 @@ const Paint = struct {
     theme: @import("theme.zig").Theme,
     before: []const u8,
     after: []const u8,
+    /// The area being marked, in fractions.
+    pick: ?[4]f64,
 };
 
 fn paint(v: *const Paint, p: *Painter, area: Rect) Allocator.Error!void {
@@ -475,6 +539,21 @@ fn paint(v: *const Paint, p: *Painter, area: Rect) Allocator.Error!void {
         try tag(p, area.x + area.w - 10 - wa - 12, area.y + 10, v.after, label);
     } else {
         try pair(p, c, c.after, x0, y0);
+    }
+    if (v.pick) |r| {
+        // The marked area: a white line with a dark one outside, seen on any photo.
+        const sz = c.size();
+        const sc = c.view.scale(sz[0], sz[1]);
+        const o = c.view.origin(sz[0], sz[1]);
+        const pw: f64 = @floatFromInt(c.view.width);
+        const ph: f64 = @floatFromInt(c.view.height);
+        const lx: f32 = @floatCast(@round(o[0] + r[0] * pw * sc) / f);
+        const ly: f32 = @floatCast(@round(o[1] + r[1] * ph * sc) / f);
+        const lw: f32 = @floatCast(@max(@round(r[2] * pw * sc) / f, 1));
+        const lh: f32 = @floatCast(@max(@round(r[3] * ph * sc) / f, 1));
+        const box: Rect = .{ .x = area.x + lx, .y = area.y + ly, .w = lw, .h = lh };
+        try p.rect(.{ .x = box.x - 1, .y = box.y - 1, .w = box.w + 2, .h = box.h + 2 }, 0xc0000000, 0, 1);
+        try p.rect(box, 0xffffffff, 0, 1);
     }
 }
 

@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.10.1" src="https://img.shields.io/badge/version-0.10.1-8250df?style=flat-square">
+  <img alt="Current version 0.10.2" src="https://img.shields.io/badge/version-0.10.2-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -25,7 +25,7 @@
 > core processing pipeline, sidecars/variants, and early adjustments (exposure, masks, presets).
 > More modules and refinements are actively being added. ✅ works today, 🔜 is planned.
 >
-> Current version: **`0.10.1`**.
+> Current version: **`0.10.2`**.
 
 ## Why Bayerz
 
@@ -132,13 +132,13 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.10.1
+## What's new in 0.10.2
 
-**The first photo on screen.** A window shows one RAW, developed on the graphics card at the
-size it takes and drawn without a trip back through the processor: fit or 100 %, the wheel and
-a pinch zoom, a drag pans; the sharp view of what you look at follows once you stop. `J` paints
-the clipped highlights red and the shadows blue (the numbers of `bayerz analyze`), `\` shows the
-photo before the edit, `Y` splits it with a line you drag. Not in the installed program yet:
+**Edit the photo in the darkroom.** Beside the photo, one sidebar: the histogram, then the
+modules by section, each with its switch (turn one off and on to see what it alone does) and
+its sliders and choices. A change shows as you make it and is saved at once in the sidecar,
+as `bayerz edit` does, so the command line and the window always agree. The white balance has
+a picker: click or drag over something grey in the photo. Not in the installed program yet:
 from source, `zig build darkroom -- FILE`.
 Earlier versions: [changelog](CHANGELOG.md).
 
@@ -164,7 +164,7 @@ which one to get. To run on the graphics card, Bayerz needs the Vulkan driver yo
 already ships; without one it develops on the processor.
 
 ```sh
-git clone --branch v0.10.1 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.2 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # bayerz and bayerz-decode in zig-out/bin/, ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

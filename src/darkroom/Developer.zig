@@ -114,11 +114,19 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
     return .{ .offset = offset, .want = want, .stamp = d.next_stamp };
 }
 
-/// The share of `layer`'s pixels marked near white and near black. On the GPU its words are
-/// read back (a preview: a few MB).
-pub fn shares(d: *Developer, layer: canvas.Layer) Error!canvas.Shares {
+/// What a preview tells about the picture: its clipped shares and the histogram of what the
+/// screen shows, 256 levels of red, green and blue.
+pub const Reading = struct {
+    shares: canvas.Shares,
+    histogram: [3][256]u32,
+};
+
+/// Reads `layer`'s pixels: the share marked near white and near black, and the histogram. On
+/// the GPU its words are read back (a preview: a few MB).
+pub fn read(d: *Developer, layer: canvas.Layer) Error!Reading {
+    var out: Reading = .{ .shares = .{ .highlights = 0, .shadows = 0 }, .histogram = @splat(@splat(0)) };
     const n = @as(usize, layer.want.width) * layer.want.height;
-    if (n == 0) return .{ .highlights = 0, .shadows = 0 };
+    if (n == 0) return out;
     const words: []const u32 = if (d.device) |*v| blk: {
         const copy = try d.gpa.alloc(u32, n);
         errdefer d.gpa.free(copy);
@@ -131,7 +139,11 @@ pub fn shares(d: *Developer, layer: canvas.Layer) Error!canvas.Shares {
     for (words) |w| {
         high += @intFromBool(w & kernels.display.mark_highlight != 0);
         low += @intFromBool(w & kernels.display.mark_shadow != 0);
+        out.histogram[0][@as(u8, @truncate(w >> 16))] += 1;
+        out.histogram[1][@as(u8, @truncate(w >> 8))] += 1;
+        out.histogram[2][@as(u8, @truncate(w))] += 1;
     }
     const total: f64 = @floatFromInt(n);
-    return .{ .highlights = @as(f64, @floatFromInt(high)) / total, .shadows = @as(f64, @floatFromInt(low)) / total };
+    out.shares = .{ .highlights = @as(f64, @floatFromInt(high)) / total, .shadows = @as(f64, @floatFromInt(low)) / total };
+    return out;
 }

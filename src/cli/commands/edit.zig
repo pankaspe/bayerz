@@ -94,9 +94,6 @@ pub const command: cli.commands.Command = .{
 
 const Action = enum { set, remove, off, on, mask, @"named-mask", @"pick-white", undo, redo };
 
-/// The side of the area a picked point stands for, as a fraction of the picture's.
-const point_size: f64 = 0.01;
-
 /// Most operands of one run.
 const max_operands = 256;
 
@@ -423,7 +420,8 @@ fn pick(ctx: *const cli.Context, file: []const u8, operands: []const []const u8)
             return .{ .failed = try ctx.fail(.usage, "edit pick-white: '{f}' is not a number", .{cli.text(t)}) };
         n[i] = v;
     }
-    const area: [4]f64 = if (rest.len == 4) n else .{ n[0] - point_size / 2, n[1] - point_size / 2, point_size, point_size };
+    const wp = kernels.white_point;
+    const area: [4]f64 = if (rest.len == 4) n else wp.pointArea(n[0], n[1]);
     if (!(area[0] >= 0 and area[1] >= 0 and area[2] > 0 and area[3] > 0 and area[0] + area[2] <= 1 + 1e-9 and area[1] + area[3] <= 1 + 1e-9))
         return .{ .failed = try ctx.fail(.usage, "edit pick-white: the area is not within the picture (0 to 1)", .{}) };
 
@@ -435,44 +433,14 @@ fn pick(ctx: *const cli.Context, file: []const u8, operands: []const []const u8)
     var why: reading.Report = .{};
     var decoded = reading.decode(ctx, handle, &why) catch |err| return .{ .failed = try reading.fail(ctx, file, err, why.diagnostic) };
     defer decoded.deinit(ctx.gpa);
-    const image = decoded.image;
-    const wp = kernels.white_point;
-    var rect = wp.uprightArea(image, area) orelse
-        return .{ .failed = try ctx.fail(.usage, "edit pick-white: the area is not within the picture (0 to 1)", .{}) };
-    // A point on a small picture still spans a few cells.
-    rect = grown(rect, image.crop, 4);
-    const neutral = wp.picked(image, rect) orelse
-        return .{ .failed = try ctx.fail(.failure, "edit pick-white: nothing to read there (clipped, or too dark)", .{}) };
-    const white = kernels.input_color.whiteOf(image.color, .{ .neutral = neutral }) catch |err| switch (err) {
-        error.NoCalibration => return .{ .failed = try ctx.fail(.unsupported, "{f}: no colour matrix for this camera", .{cli.text(file)}) },
-        else => return .{ .failed = try ctx.fail(.failure, "edit pick-white: that colour is no light", .{}) },
-    };
-    const tt = core.color.temperatureTint(white);
-    const fields = modules.info(.white_balance).fields;
-    const k_range = fields[1].kind.float;
-    const t_range = fields[2].kind.float;
-    const kelvin: f32 = @floatCast(@round(tt.kelvin));
-    const tint: f32 = @floatCast(@round(tt.tint * 10) / 10);
-    const ck = std.math.clamp(kelvin, k_range.min, k_range.max);
-    const ct = std.math.clamp(tint, t_range.min, t_range.max);
-    return .{ .picked = .{ .instance = instance, .kelvin = ck, .tint = ct + 0.0, .clamped = ck != kelvin or ct != tint } };
-}
-
-/// `r` grown about its centre to `side` pixels at least each way, within `within`.
-fn grown(r: core.Rect, within: core.Rect, side: u32) core.Rect {
-    var out = r;
-    inline for (.{ .{ "x", "width" }, .{ "y", "height" } }) |axis| {
-        const lo = @field(within, axis[0]);
-        const len = @field(within, axis[1]);
-        const want = @min(side, len);
-        if (@field(out, axis[1]) < want) {
-            const centre = @field(out, axis[0]) + @field(out, axis[1]) / 2;
-            const start = std.math.clamp(centre -| want / 2, lo, lo + len - want);
-            @field(out, axis[0]) = start;
-            @field(out, axis[1]) = want;
-        }
-    }
-    return out;
+    const tt = wp.pickedLight(decoded.image, area) catch |err| return .{ .failed = switch (err) {
+        error.Outside => try ctx.fail(.usage, "edit pick-white: the area is not within the picture (0 to 1)", .{}),
+        error.Unreadable => try ctx.fail(.failure, "edit pick-white: nothing to read there (clipped, or too dark)", .{}),
+        error.NoCalibration => try ctx.fail(.unsupported, "{f}: no colour matrix for this camera", .{cli.text(file)}),
+        error.NoLight => try ctx.fail(.failure, "edit pick-white: that colour is no light", .{}),
+    } };
+    const p = modules.white_balance.pickedOf(tt.kelvin, tt.tint);
+    return .{ .picked = .{ .instance = instance, .kelvin = p.temperature, .tint = p.tint, .clamped = p.clamped } };
 }
 
 fn nothing(ctx: *const cli.Context, action: Action, path: []const u8, name: []const u8, can: usize) cli.Error!cli.ExitCode {

@@ -34,3 +34,25 @@ pub const Params = struct {
 pub fn afterSet(p: *Params, field: []const u8) void {
     if (std.mem.eql(u8, field, "temperature") or std.mem.eql(u8, field, "tint")) p.preset = .custom;
 }
+
+/// A light picked from the picture, as the sliders take it: rounded to a kelvin and a tenth of
+/// tint, within their ranges.
+pub const Picked = struct {
+    temperature: f32,
+    tint: f32,
+    /// Whether the light was beyond the ranges.
+    clamped: bool,
+};
+
+pub fn pickedOf(kelvin: f64, tint: f64) Picked {
+    const k: f32 = @floatCast(@round(kelvin));
+    const t: f32 = @floatCast(@round(tint * 10) / 10);
+    const ck = std.math.clamp(k, Params.meta.temperature.min, Params.meta.temperature.max);
+    const ct = std.math.clamp(t, Params.meta.tint.min, Params.meta.tint.max);
+    return .{ .temperature = ck, .tint = ct + 0.0, .clamped = ck != k or ct != t };
+}
+
+test pickedOf {
+    try std.testing.expectEqual(Picked{ .temperature = 4321, .tint = -3.5, .clamped = false }, pickedOf(4320.6, -3.46));
+    try std.testing.expectEqual(Picked{ .temperature = 12000, .tint = 150, .clamped = true }, pickedOf(30000, 200));
+}

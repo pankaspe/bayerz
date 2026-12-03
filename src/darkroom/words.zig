@@ -1,0 +1,97 @@
+//! The words the sidebar shows for the modules, by the names the modules declare: a module is
+//! `module_NAME`, a parameter `param_MODULE_FIELD`, a choice `choice_MODULE_FIELD_TAG`, a
+//! section `section_NAME`, a unit `unit_NAME`. A module, parameter or choice without its word is
+//! a compile error, so the sidebar never shows a name meant for programs.
+
+const std = @import("std");
+const pipe = @import("bz_pipe");
+const modules = @import("bz_modules");
+const Str = @import("bz_ui").Str;
+
+fn word(comptime name: []const u8) Str {
+    if (!@hasField(Str, name)) @compileError("the interface has no word " ++ name);
+    return @field(Str, name);
+}
+
+const Module = struct {
+    title: Str,
+    /// One per field, in order.
+    params: []const Str,
+    /// One list per field: its choices' words (empty for numbers and switches).
+    choices: []const []const Str,
+};
+
+const table: [modules.list.len]Module = blk: {
+    var out: [modules.list.len]Module = undefined;
+    for (modules.infos, 0..) |info, i| {
+        var params: [info.fields.len]Str = undefined;
+        var lists: [info.fields.len][]const Str = undefined;
+        for (info.fields, 0..) |f, k| {
+            params[k] = word("param_" ++ info.name ++ "_" ++ f.name);
+            lists[k] = switch (f.kind) {
+                .choice => |c| names: {
+                    var ws: [c.names.len]Str = undefined;
+                    for (c.names, 0..) |n, j| ws[j] = word("choice_" ++ info.name ++ "_" ++ f.name ++ "_" ++ n);
+                    const final = ws;
+                    break :names &final;
+                },
+                else => &.{},
+            };
+        }
+        const p = params;
+        const c = lists;
+        out[i] = .{ .title = word("module_" ++ info.name), .params = &p, .choices = &c };
+    }
+    break :blk out;
+};
+
+pub fn module(id: modules.Id) Str {
+    return table[@backingInt(id)].title;
+}
+
+/// The word of module `id`'s `field`th parameter.
+pub fn param(id: modules.Id, field: usize) Str {
+    return table[@backingInt(id)].params[field];
+}
+
+/// The words of the choices of module `id`'s `field`th parameter.
+pub fn choices(id: modules.Id, field: usize) []const Str {
+    return table[@backingInt(id)].choices[field];
+}
+
+const sections = blk: {
+    const tags = std.enums.values(pipe.Section);
+    var out: [tags.len]Str = undefined;
+    for (tags, 0..) |t, i| out[i] = word("section_" ++ @tagName(t));
+    break :blk out;
+};
+
+pub fn section(s: pipe.Section) Str {
+    return sections[@backingInt(s)];
+}
+
+/// The unit's symbol, or null for none.
+pub fn unit(u: pipe.param.Unit) ?Str {
+    return switch (u) {
+        .none => null,
+        inline else => |t| word("unit_" ++ @tagName(t)),
+    };
+}
+
+test "every module, parameter and choice has its word" {
+    const strings = @import("bz_ui").strings;
+    for (modules.infos, 0..) |info, i| {
+        const id: modules.Id = @fromBackingInt(@intCast(i));
+        try std.testing.expect(strings.get(.english, module(id)).len > 0);
+        for (info.fields, 0..) |f, k| {
+            try std.testing.expect(strings.get(.english, param(id, k)).len > 0);
+            const n = if (f.kind == .choice) f.kind.choice.names.len else 0;
+            try std.testing.expectEqual(n, choices(id, k).len);
+        }
+    }
+    try std.testing.expectEqualStrings("White balance", strings.get(.english, module(.white_balance)));
+    try std.testing.expectEqualStrings("As shot", strings.get(.english, choices(.white_balance, 0)[0]));
+    try std.testing.expectEqualStrings("Tone", strings.get(.english, section(.tone)));
+    try std.testing.expectEqualStrings("EV", strings.get(.english, unit(.ev).?));
+    try std.testing.expectEqual(null, unit(.none));
+}

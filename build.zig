@@ -293,7 +293,8 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_platform", .module = platform },
         },
     });
-    // The darkroom's developing: the canvas's views into the renderer's photos.
+    // The darkroom: the canvas's views developed into the renderer's photos, the module
+    // sidebar, the photo's edit kept in its sidecar.
     const darkroom = b.createModule(.{
         .root_source_file = b.path("src/darkroom/root.zig"),
         .target = target,
@@ -306,6 +307,11 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_gpu", .module = gpu },
             .{ .name = "bz_render", .module = render },
             .{ .name = "bz_ui", .module = ui },
+            .{ .name = "bz_pipe", .module = pipe },
+            .{ .name = "bz_modules", .module = modules },
+            .{ .name = "bz_edit", .module = edit },
+            .{ .name = "bz_font", .module = font },
+            .{ .name = "bz_platform", .module = platform },
         },
     });
     return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render, .ui = ui, .darkroom = darkroom };
@@ -598,6 +604,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "bz_render", .module = mods.render },
                 .{ .name = "bz_isolate", .module = mods.isolate },
                 .{ .name = "bz_kernels", .module = mods.kernels },
+                .{ .name = "bz_pipe", .module = mods.pipe },
                 .{ .name = "bz_modules", .module = mods.modules },
                 .{ .name = "bz_edit", .module = mods.edit },
                 .{ .name = "bz_ui", .module = mods.ui },

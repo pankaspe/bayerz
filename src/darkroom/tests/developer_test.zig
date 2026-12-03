@@ -50,7 +50,7 @@ fn openOrSkip() !gpu.Context {
     };
 }
 
-const Shot = struct { words: []u32, shares: canvas.Shares };
+const Shot = struct { words: []u32, shares: canvas.Shares, histogram: [3][256]u32 };
 
 /// The preview and a zoomed part, developed by `d`; the words of the part.
 fn shoot(d: *Developer, image: raw.SensorImage) !Shot {
@@ -75,7 +75,8 @@ fn shoot(d: *Developer, image: raw.SensorImage) !Shot {
         .cpu => |w| @memcpy(words, w[s.offset..][0..words.len]),
         .gpu => |b| try d.device.?.context.download(b, s.offset * 4, std.mem.sliceAsBytes(words)),
     }
-    return .{ .words = words, .shares = try d.shares(p) };
+    const reading = try d.read(p);
+    return .{ .words = words, .shares = reading.shares, .histogram = reading.histogram };
 }
 
 test "the CPU's photos: developed in their slots, clipping counted" {
@@ -88,6 +89,14 @@ test "the CPU's photos: developed in their slots, clipping counted" {
     defer testing.allocator.free(shot.words);
     try testing.expect(shot.shares.highlights > 0.01 and shot.shares.highlights < 0.9);
     try testing.expect(shot.shares.shadows < 0.5);
+    // The histogram counts every pixel of the preview once per channel; the clipped corner
+    // fills the top level.
+    var total: [3]u64 = @splat(0);
+    for (shot.histogram, 0..) |ch, i| for (ch) |c| {
+        total[i] += c;
+    };
+    try testing.expect(total[0] > 0 and total[0] == total[1] and total[1] == total[2]);
+    try testing.expect(shot.histogram[1][255] > 0);
 }
 
 test "the GPU's photos are the CPU's, within a step" {
