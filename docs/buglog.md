@@ -82,6 +82,15 @@ what to do if it shows again.
   first view spends 52 ms in the CPU's highlight survey and 17 ms uploading the raw samples,
   both now kept for the next views (20 ms, then 1 ms for the same view with another edit). The
   laptop's round should time `zig build darkroom -- FILE --timings --png-100 OUT` too.
+- **Darkroom measured** (round 6, 10f, v0.10.1): a fitted preview 316 ms on the GPU (upload 98,
+  normalize → demosaic 117) against **121 ms on the CPU**; 100 % view 176 ms; "before" 12 ms.
+  GPU vs CPU PNG: 15 of 3.1 M samples off by 1. In the window (scale 1.25), sharp views of the
+  larger regions (~2300 px wide) take 443-1081 ms. The author tried every key: all works, but
+  zooming in, pausing, then zooming out has "un leggero delay". **Cause, known**: the sharp
+  develop starts 150 ms after the view settles and runs on the UI thread, so the next zoom
+  waits for it (up to ~1 s here, ~20-75 ms on AMD). **To do**: develop off the UI thread (or
+  submit without waiting and poll the fence), dropping a develop the view has already left;
+  and on this iGPU consider the CPU for previews. Before 0.10.5 (many photos) at the latest.
 
 ### GPU demosaic differs from the CPU's at a few dozen values on real photos (seen 2026-11-23, both machines)
 - `zig build gpu-diff` on a 20 MP OM-1 file: normalize and white balance equal; demosaic is the first
