@@ -18,10 +18,34 @@ const gear_built = buildGear();
 const gear_points = gear_built.points[0..gear_built.n].*;
 const gear_ends = gear_built.ends[0..gear_built.c].*;
 
+/// Clipped highlights: a disc and eight rays, the upright ones two pixels wide on whole pixels.
+pub const sun: Font.Shape = .{
+    .id = 4,
+    .units_per_em = icon_px,
+    .contours = .{ .points = &sun_points, .ends = &sun_ends },
+};
+
+/// Clipped shadows: a crescent opening to the upper right.
+pub const moon: Font.Shape = .{
+    .id = 5,
+    .units_per_em = icon_px,
+    .contours = .{ .points = &moon_points, .ends = &moon_ends },
+};
+
+/// The side of the bar's icons.
+pub const icon_px = 14;
+
+const sun_built = buildSun();
+const sun_points = sun_built.points[0..sun_built.n].*;
+const sun_ends = sun_built.ends[0..sun_built.c].*;
+const moon_built = buildMoon();
+const moon_points = moon_built.points[0..moon_built.n].*;
+const moon_ends = moon_built.ends[0..moon_built.c].*;
+
 const Builder = struct {
     points: [128]Font.Point = undefined,
     n: usize = 0,
-    ends: [4]u32 = undefined,
+    ends: [12]u32 = undefined,
     c: usize = 0,
     start: usize = 0,
 
@@ -94,5 +118,60 @@ fn buildGear() Builder {
     b.arc(c, c, hole, 0, 2 * pi);
     b.n -= 1;
     b.close(-1);
+    return b;
+}
+
+fn buildSun() Builder {
+    @setEvalBranchQuota(100_000);
+    var b: Builder = .{};
+    const pi = std.math.pi;
+    const c: f64 = icon_px / 2.0;
+    const disc: f64 = 2.5;
+    b.add(c + disc, c, true);
+    b.arc(c, c, disc, 0, 2 * pi);
+    b.n -= 1;
+    b.close(1);
+    // Rays one pixel either side of their middle line; the upright ones from 4 to 7 away,
+    // the slanted ones a little nearer, so all look the same length.
+    const half: f64 = 1;
+    for (0..8) |i| {
+        const t = 2 * pi * @as(f64, @floatFromInt(i)) / 8;
+        const upright = i % 2 == 0;
+        const r0: f64 = if (upright) 4 else 3.9;
+        const r1: f64 = if (upright) 7 else 6.3;
+        const ux = @cos(t);
+        const uy = @sin(t);
+        b.add(c + r0 * ux + half * uy, c + r0 * uy - half * ux, true);
+        b.add(c + r1 * ux + half * uy, c + r1 * uy - half * ux, true);
+        b.add(c + r1 * ux - half * uy, c + r1 * uy + half * ux, true);
+        b.add(c + r0 * ux - half * uy, c + r0 * uy + half * ux, true);
+        b.close(1);
+    }
+    return b;
+}
+
+fn buildMoon() Builder {
+    @setEvalBranchQuota(100_000);
+    var b: Builder = .{};
+    const pi = std.math.pi;
+    const c: f64 = icon_px / 2.0;
+    // The moon's disc, and the disc that takes its bite (up and to the right: y grows upward).
+    const r1: f64 = 6;
+    const r2: f64 = 4.8;
+    const dx: f64 = 3.0;
+    const dy: f64 = 2.4;
+    const d = @sqrt(dx * dx + dy * dy);
+    const phi = std.math.atan2(dy, dx);
+    // Where the two circles meet: `a` along the line between the centres, `h` across.
+    const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+    const alpha = std.math.acos(a / r1);
+    const h = @sqrt(r1 * r1 - a * a);
+    const gamma = std.math.atan2(h, d - a);
+    // The outer edge the long way round, then the bite's edge back through the disc.
+    b.add(c + r1 * @cos(phi + alpha), c + r1 * @sin(phi + alpha), true);
+    b.arc(c, c, r1, phi + alpha, phi - alpha + 2 * pi);
+    b.arc(c + dx, c + dy, r2, phi + pi + gamma, phi + pi - gamma);
+    b.n -= 1;
+    b.close(1);
     return b;
 }

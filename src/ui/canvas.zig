@@ -11,6 +11,8 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Ui = @import("Ui.zig");
 const draw = @import("draw.zig");
+const icons = @import("icons.zig");
+const widgets = @import("widgets.zig");
 const Id = Ui.Id;
 const Rect = Ui.Rect;
 const Painter = Ui.Painter;
@@ -244,6 +246,8 @@ pub const Canvas = struct {
     /// Clipped highlights, clipped shadows shown on the photo (each on its own).
     highlights: bool = false,
     shadows: bool = false,
+    /// The marks as diagonal stripes, not whole pixels of colour (a setting).
+    stripes: bool = false,
     /// Of the edit's preview, when known.
     shares: ?Shares = null,
     /// The picture before the edit, whole.
@@ -264,7 +268,7 @@ pub const Canvas = struct {
 
     /// The picture is `width` × `height` upright: a new photo, fitted.
     pub fn reset(c: *Canvas, width: u32, height: u32) void {
-        c.* = .{ .view = .{ .width = width, .height = height }, .highlights = c.highlights, .shadows = c.shadows, .viewport = c.viewport };
+        c.* = .{ .view = .{ .width = width, .height = height }, .highlights = c.highlights, .shadows = c.shadows, .stripes = c.stripes, .viewport = c.viewport };
     }
 
     fn size(c: *const Canvas) [2]f64 {
@@ -503,12 +507,14 @@ fn layer(p: *Painter, c: *const Canvas, l: Layer, x0: i32, y0: i32) Allocator.Er
         .box_height = placed.height,
         .highlights = c.highlights,
         .shadows = c.shadows,
+        .stripes = c.stripes,
         .stamp = l.stamp,
     });
 }
 
 /// The bar under the photo: the zoom (a click fits or shows 100 %), then the clipped shares
-/// when shown, and the switches for the clipped highlights, the shadows, before, and the split.
+/// when shown, and the switches for the clipped highlights (a sun), the shadows (a moon),
+/// before, and the split; each says what it is and its key in a tooltip.
 pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     const t = &ui.theme;
     const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
@@ -528,6 +534,7 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .radius = t.radius_sm,
         .fill = if (zin.held) t.control_press else if (zin.hovered) t.control_hover else 0,
     });
+    try widgets.tooltip(ui, zoom_id, try widgets.withKey(ui, .{ .str = .tip_zoom }, .{ .data = "Z" }));
     try ui.leaf(.none, .{ .width = .fill });
     if (c.shares) |s| {
         if (c.highlights) {
@@ -539,10 +546,11 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
             try ui.leaf(.none, .{ .width = .px(10) });
         }
     }
-    if (try iconButton(ui, part(id, @src(), 1), c.highlights, .highlights)) c.highlights = !c.highlights;
-    if (try iconButton(ui, part(id, @src(), 4), c.shadows, .shadows)) c.shadows = !c.shadows;
-    if (try iconButton(ui, part(id, @src(), 2), c.show_before, .before)) c.show_before = !c.show_before;
-    if (try iconButton(ui, part(id, @src(), 3), c.split, .split)) c.split = !c.split;
+    const shift_j = try ui.format(.shortcut_shift, &.{"J"});
+    _ = try widgets.iconSwitch(ui, part(id, @src(), 1), &c.highlights, paintSun, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_highlights }, .{ .data = "J" }) });
+    _ = try widgets.iconSwitch(ui, part(id, @src(), 4), &c.shadows, paintMoon, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_shadows }, shift_j) });
+    _ = try widgets.iconSwitch(ui, part(id, @src(), 2), &c.show_before, paintBefore, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_before }, .{ .data = "\\" }) });
+    _ = try widgets.iconSwitch(ui, part(id, @src(), 3), &c.split, paintSplit, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_split }, .{ .data = "Y" }) });
     ui.close();
 }
 
@@ -554,35 +562,31 @@ fn share(ui: *Ui, v: f64) Allocator.Error![]const u8 {
     return ui.print("{d:.2}", .{v * 100});
 }
 
-const Icon = enum { highlights, shadows, before, split };
-
-fn iconButton(ui: *Ui, id: Id, on: bool, icon: Icon) Allocator.Error!bool {
-    const t = &ui.theme;
-    const in = ui.interaction(id);
-    const fill = if (in.held) t.control_press else if (in.hovered) t.control_hover else if (on) t.control else 0;
-    try ui.leaf(id, .{
-        .width = .px(30),
-        .height = .px(24),
-        .hit = true,
-        .radius = t.radius_sm,
-        .fill = fill,
-        .paint = try ui.paintWith(IconPaint, .{ .icon = icon, .color = if (on) t.accent else t.text_dim }, paintIcon),
-    });
-    return in.clicks > 0;
+fn paintSun(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    try shapeIn(p, area, &icons.sun, color);
 }
 
-const IconPaint = struct { icon: Icon, color: u32 };
+fn paintMoon(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    try shapeIn(p, area, &icons.moon, color);
+}
 
-/// 14 × 10 frames: highlights fill the top-right corner, shadows the bottom-left one, before
-/// the left half; split draws the line.
-fn paintIcon(v: *const IconPaint, p: *Painter, area: Rect) Allocator.Error!void {
+fn shapeIn(p: *Painter, area: Rect, sh: *const @import("bz_font").Font.Shape, color: u32) Allocator.Error!void {
+    const side: f32 = icons.icon_px;
+    try p.shape(sh, @round(area.x + (area.w - side) / 2), @round(area.y + (area.h - side) / 2), side, color);
+}
+
+/// A 14 × 10 frame, its left half filled.
+fn paintBefore(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     const x = @round(area.x + (area.w - 14) / 2);
     const y = @round(area.y + (area.h - 10) / 2);
-    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, v.color, 1.5, 1);
-    switch (v.icon) {
-        .highlights => try p.rect(.{ .x = x + 7, .y = y, .w = 7, .h = 5 }, v.color, 0, 0),
-        .shadows => try p.rect(.{ .x = x, .y = y + 5, .w = 7, .h = 5 }, v.color, 0, 0),
-        .before => try p.rect(.{ .x = x, .y = y, .w = 7, .h = 10 }, v.color, 0, 0),
-        .split => try p.rect(.{ .x = x + 6, .y = y - 2, .w = 2, .h = 14 }, v.color, 0, 0),
-    }
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1);
+    try p.rect(.{ .x = x, .y = y, .w = 7, .h = 10 }, color, 0, 0);
+}
+
+/// A 14 × 10 frame cut by a line.
+fn paintSplit(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 10) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1);
+    try p.rect(.{ .x = x + 6, .y = y - 2, .w = 2, .h = 14 }, color, 0, 0);
 }

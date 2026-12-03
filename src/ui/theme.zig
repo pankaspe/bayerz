@@ -2,6 +2,8 @@
 //! else: neutral greys, so the interface never tints the judgement of colour; the accent only
 //! on controls, a muted yellow only for rating stars. Colours `0xAARRGGBB`, sizes logical.
 
+const std = @import("std");
+
 pub const Theme = struct {
     /// Behind the work: the canvas, the active tab.
     workspace: u32,
@@ -45,6 +47,19 @@ pub const Theme = struct {
     row_height: f32 = 26,
 
     pub const Kind = enum(u2) { light, medium, dark };
+
+    /// An icon that switches something on and off (a bar's switches): what is behind it and
+    /// the icon's colour. On, it sits on the accent, so it reads as on by its brightness as
+    /// well as its hue; off, it is a plain icon, brighter under the pointer.
+    pub const IconColors = struct { fill: u32, icon: u32 };
+
+    pub fn iconSwitch(t: Theme, on: bool, hovered: bool, held: bool) IconColors {
+        if (on) return .{ .fill = if (hovered or held) t.accent_hover else t.accent, .icon = t.on_accent };
+        return .{
+            .fill = if (held) t.control_press else if (hovered) t.control_hover else 0,
+            .icon = if (hovered or held) t.text else t.text_dim,
+        };
+    }
 
     pub fn of(kind: Kind) Theme {
         return switch (kind) {
@@ -132,3 +147,34 @@ pub const Theme = struct {
         .shadow = 0x24000000,
     };
 };
+
+/// `top` over `bottom` (opaque), as the renderer blends: on encoded values.
+pub fn over(top: u32, bottom: u32) u32 {
+    const a = top >> 24;
+    var out: u32 = 0xff000000;
+    inline for (.{ 0, 8, 16 }) |sh| {
+        const t = (top >> sh) & 0xff;
+        const b = (bottom >> sh) & 0xff;
+        out |= ((t * a + b * (255 - a) + 127) / 255) << sh;
+    }
+    return out;
+}
+
+/// The contrast ratio of two opaque colours as WCAG counts it, from 1 to 21: text wants 4.5,
+/// icons and other shapes 3.
+pub fn contrast(a: u32, b: u32) f64 {
+    const la = luminance(a);
+    const lb = luminance(b);
+    return (@max(la, lb) + 0.05) / (@min(la, lb) + 0.05);
+}
+
+/// Relative luminance of an sRGB colour, 0 to 1.
+pub fn luminance(c: u32) f64 {
+    const w = [3]f64{ 0.2126, 0.7152, 0.0722 };
+    var l: f64 = 0;
+    inline for (.{ 16, 8, 0 }, w) |sh, k| {
+        const v = @as(f64, @floatFromInt((c >> sh) & 0xff)) / 255;
+        l += k * (if (v <= 0.04045) v / 12.92 else std.math.pow(f64, (v + 0.055) / 1.055, 2.4));
+    }
+    return l;
+}

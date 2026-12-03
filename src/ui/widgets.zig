@@ -117,6 +117,99 @@ pub fn button(ui: *Ui, id: Id, label: Label, o: ButtonOptions) Error!bool {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Tooltip.
+
+/// The pointer rests this long on an element before its tooltip shows.
+pub const tooltip_delay_ns = 500 * std.time.ns_per_ms;
+
+const TipState = struct {
+    /// When the pointer came to rest on the element; 0: not on it.
+    since: u64 = 0,
+    /// Pressed: hidden until the pointer leaves.
+    dismissed: bool = false,
+};
+
+/// What `id` is for (its name, and its key when it has one), shown in a small box beside it
+/// once the pointer has rested on it, or at once while it holds the keyboard's focus. Written
+/// after the element; it takes no pointer.
+pub fn tooltip(ui: *Ui, id: Id, label: Label) Error!void {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const st = try ui.state(TipState, part(id, @src(), 0), .{});
+    if (!in.hovered) {
+        st.* = .{};
+    } else {
+        if (in.pressed or in.held) st.dismissed = true;
+        if (st.since == 0) {
+            st.since = @max(ui.now, 1);
+            ui.wakeAt(st.since + tooltip_delay_ns);
+        }
+    }
+    const rested = in.hovered and !st.dismissed and ui.now >= st.since + tooltip_delay_ns;
+    if (!(rested or (in.focus_visible and !in.held))) return;
+    const r = in.rect orelse return;
+    try ui.textIn(part(id, @src(), 0), label, .{ .size = t.small_size, .color = t.text }, .{
+        .padding = .xy(8, 4),
+        .fill = t.popup,
+        .border = 1,
+        .border_color = t.popup_border,
+        .radius = t.radius_sm,
+        // Above the element, centred; below when there is no room.
+        .float = .{ .anchor = .{ .rect = r }, .at = .{ .center, .start }, .pivot = .{ .center, .end }, .offset = .{ .y = 6 } },
+    });
+}
+
+/// A tooltip's words: a name and its key, "Clipped highlights · J".
+pub fn withKey(ui: *Ui, name: Label, key: Label) Error!Label {
+    return ui.format(.tip_with_key, &.{ try ui.resolve(name), try ui.resolve(key) });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Icon switch.
+
+pub const IconSwitchOptions = struct {
+    width: f32 = 30,
+    height: f32 = 24,
+    /// What it does, for its tooltip.
+    tip: ?Label = null,
+};
+
+/// A switch shown as an icon (`paint` draws it in the colour it is given): the accent behind
+/// it when on. True when it flipped `on` (a click, or Enter/Space while focused).
+pub fn iconSwitch(ui: *Ui, id: Id, on: *bool, paint: IconPaintFn, o: IconSwitchOptions) Error!bool {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    var changed = false;
+    if (in.clicks > 0 or activates(ui, id)) {
+        on.* = !on.*;
+        changed = true;
+    }
+    const colors = t.iconSwitch(on.*, in.hovered, in.held);
+    try ui.leaf(id, .{
+        .width = .px(o.width),
+        .height = .px(o.height),
+        .hit = true,
+        .focusable = true,
+        .radius = t.radius_sm,
+        .fill = colors.fill,
+        .border = ring(in),
+        .border_color = t.focus,
+        .paint = try ui.paintWith(SwitchPaint, .{ .paint = paint, .color = colors.icon }, paintSwitch),
+    });
+    if (o.tip) |tip| try tooltip(ui, id, tip);
+    return changed;
+}
+
+/// Draws an icon in `color` in the middle of `area`.
+pub const IconPaintFn = *const fn (p: *Painter, area: Rect, color: u32) Allocator.Error!void;
+
+const SwitchPaint = struct { paint: IconPaintFn, color: u32 };
+
+fn paintSwitch(v: *const SwitchPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    try v.paint(p, a, v.color);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Toggle.
 
 /// A switch, with its label on the left when there is one: true when it flipped `on`.

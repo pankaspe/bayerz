@@ -6,7 +6,23 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Accessibility in the darkroom's bar** (agreed with the author). The clipping switches are
+  a **sun** (highlights) and a **moon** (shadows), drawn as shapes like the gear. Every switch
+  in the bar, and the zoom, says what it does and its key in a **tooltip**
+  ("Clipped highlights · J"). The tooltip appears once the pointer rests for half a second,
+  or at once when the switch has the keyboard's focus. The switches can now be reached with
+  the arrows and flipped with Enter or Space.
+- **Clipping marks as stripes** (Settings → Clipping marks → Stripes): marked pixels carry
+  diagonal stripes, rising for highlights and falling for shadows. The two then read apart
+  without relying on their colours. The GPU draws the same pixels as the CPU, bit for bit.
+  `zig build darkroom -- FILE --stripes` too.
+
 ### Changed
+- A switch that is on now sits on the accent with a dark icon (a light one on the light
+  theme), so it reads as on by its brightness and not by its hue alone. A test now holds
+  every icon state of every theme to a contrast of at least 3:1 against what is behind it.
+  Before, a lit icon under the pointer fell to 2.3:1 on the medium theme.
 - The darkroom's clipping marks split in two (the author's wish): `J` shows the clipped
   highlights, `Shift+J` the clipped shadows, each with its own switch in the bar under the
   photo and its own share beside it.

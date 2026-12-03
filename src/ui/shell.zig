@@ -86,6 +86,8 @@ pub const Shell = struct {
     /// Ctrl+B. The program writes the sidebar (`showsSidebar`), its splitter sizing `sidebar_width`.
     sidebar: bool = true,
     sidebar_width: f32 = sidebar_default,
+    /// Clipping marks on the photo as diagonal stripes (Settings).
+    stripes: bool = false,
 
     pub fn init(gpa: Allocator) Shell {
         return .{ .tabs = .init(gpa) };
@@ -598,7 +600,7 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
     }
 }
 
-/// The theme, chosen from the three greys.
+/// The theme, chosen from the three greys; the clipping marks, coloured or striped.
 fn settings(ui: *Ui, s: *Shell) Error!void {
     const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 12 });
@@ -612,11 +614,26 @@ fn settings(ui: *Ui, s: *Shell) Error!void {
     ui.close();
     const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
     try ui.text(.none, try ui.format(.settings_theme_hint, &.{try ui.resolve(try ui.format(.shortcut_ctrl_shift, &.{"L"}))}), dim);
+    try ui.leaf(.none, .{ .height = .px(8) });
+    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 12 });
+    try ui.textIn(.none, .{ .str = .settings_marks }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill });
+    var marks: usize = @intFromBool(s.stripes);
+    const kinds = [_]Label{ .{ .str = .marks_colour }, .{ .str = .marks_stripes } };
+    if (try widgets.dropdown(ui, marksId(s), &kinds, &marks, .{ .width = .px(180) })) {
+        s.stripes = marks == 1;
+        ui.requestFrame();
+    }
+    ui.close();
+    try ui.text(.none, .{ .str = .settings_marks_hint }, dim);
     try ui.leaf(.none, .{ .height = .px(4) });
     try ui.text(.none, .{ .str = .settings_soon }, dim);
 }
 
 fn themeId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn marksId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 

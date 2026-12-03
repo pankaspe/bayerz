@@ -37,4 +37,5 @@ test {
     _ = @import("tests/shell_test.zig");
     _ = @import("tests/tabs_test.zig");
     _ = @import("tests/canvas_test.zig");
+    _ = @import("tests/icons_test.zig");
 }

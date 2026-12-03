@@ -27,7 +27,7 @@ const w = bz_ui.widgets;
 const cv = bz_ui.canvas;
 const Developer = darkroom.Developer;
 
-const usage = "usage: darkroom FILE --helper DECODER [--cpu] [--timings] [--theme light|medium|dark] [--png OUT | --png-100 OUT]";
+const usage = "usage: darkroom FILE --helper DECODER [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--png OUT | --png-100 OUT]";
 
 /// The photo and what is made of it.
 const Photo = struct {
@@ -79,6 +79,7 @@ const App = struct {
     fn room(app: *App, ui: *Ui) !void {
         const t = &ui.theme;
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+        app.canvas.stripes = app.shell.stripes;
         try cv.canvas(ui, ui.id(@src()), &app.canvas);
         if (!app.shell.hidden) try cv.bar(ui, ui.id(@src()), &app.canvas);
         ui.close();
@@ -178,6 +179,7 @@ pub fn main(init: std.process.Init) !u8 {
     var png_100 = false;
     var cpu = false;
     var timings = false;
+    var stripes = false;
     var theme: bz_ui.Theme.Kind = .dark;
     var a: usize = 1;
     while (a < args.len) : (a += 1) {
@@ -186,6 +188,8 @@ pub fn main(init: std.process.Init) !u8 {
             cpu = true;
         } else if (std.mem.eql(u8, arg, "--timings")) {
             timings = true;
+        } else if (std.mem.eql(u8, arg, "--stripes")) {
+            stripes = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--helper")) {
             a += 1;
             helper = args[a];
@@ -243,6 +247,7 @@ pub fn main(init: std.process.Init) !u8 {
         defer developer.deinit();
         var app: App = .{ .shell = .init(gpa), .photo = &photo, .developer = &developer, .timings = timings };
         defer app.shell.deinit();
+        app.shell.stripes = stripes;
         return writePng(gpa, io, fonts, faces, &app, theme, out, png_100);
     }
 
@@ -256,6 +261,7 @@ pub fn main(init: std.process.Init) !u8 {
     app.shell.backend = if (cpu) .cpu else .gpu;
     if (context) |*ctx| app.shell.device = ctx.deviceName();
     app.shell.setTheme(theme);
+    app.shell.stripes = stripes;
     _ = try app.shell.tabs.add(photo.name);
     app.canvas.reset(photo.width, photo.height);
 

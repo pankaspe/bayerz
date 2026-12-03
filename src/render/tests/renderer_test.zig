@@ -409,12 +409,13 @@ fn photoScene(r: *Renderer) !void {
     try r.photo(p, null, 2, 2, 6, 4, .{});
     try r.photo(p, null, 10, 2, 12, 8, .{ .highlights = true, .shadows = true });
     try r.photo(p, .{ .x = 2, .y = 1, .width = 3, .height = 2 }, 2, 12, 3, 2, .{ .shadows = true });
+    try r.photo(p, null, 10, 11, 12, 8, .{ .highlights = true, .shadows = true, .stripes = true });
     // Out of the photos' words: dropped.
     try r.photo(.{ .offset = 20, .width = 6, .height = 4 }, null, 0, 0, 6, 4, .{});
     try r.rect(.{ .x0 = 4, .y0 = 3, .x1 = 6, .y1 = 5 }, .{ .color = 0x80ffffff });
 }
 
-test "photos: opaque, 1:1 and doubled, a part, the clipping marks when asked, the rest dropped" {
+test "photos: opaque, 1:1 and doubled, a part, the clipping marks when asked, as stripes too, the rest dropped" {
     var r = try Renderer.init(testing.allocator, testing.io, .{ .atlas_width = 64, .atlas_height = 64 });
     defer r.deinit();
     var words: [3 + 24]u32 = undefined;
@@ -449,6 +450,39 @@ test "photos: opaque, 1:1 and doubled, a part, the clipping marks when asked, th
     try testing.expectEqual(if (m & 2 != 0) 0xff000000 | kernels.display.shadow_color else plain(w), c.at(2, 12));
     // Blending over a photo works on its plain colour.
     try testing.expectEqual(ui.over(plain(words[3 + 1 * 6 + 2]), 0x80ffffff, 255), c.at(4, 3));
+    // Stripes: a marked pixel shows its colour only on its own diagonals, the photo between.
+    var striped = [2]u32{ 0, 0 };
+    for (0..8) |y| for (0..12) |x| {
+        const fx: u32 = @intCast(10 + x);
+        const fy: u32 = @intCast(11 + y);
+        const v = words[3 + (y / 2) * 6 + x / 2];
+        const mk = (v >> 24) & 3;
+        const want: u32 = if (mk & 1 != 0 and ui.onStripe(fx, fy, true))
+            0xff000000 | kernels.display.highlight_color
+        else if (mk & 2 != 0 and ui.onStripe(fx, fy, false))
+            0xff000000 | kernels.display.shadow_color
+        else
+            plain(v);
+        try testing.expectEqual(want, c.at(fx, fy));
+        if (mk != 0) striped[@intFromBool(want == plain(v))] += 1;
+    };
+    // Both: marked pixels coloured and marked pixels left as they are.
+    try testing.expect(striped[0] > 0 and striped[1] > 0);
+}
+
+test "stripes: half of each period, rising for highlights and falling for shadows" {
+    var on: u32 = 0;
+    for (0..ui.stripe_period) |x| on += @intFromBool(ui.onStripe(@intCast(x), 5, true));
+    try testing.expectEqual(ui.stripe_period / 2, on);
+    // Along a rising diagonal a highlight stripe stays put, a shadow stripe does not.
+    for (0..32) |k| {
+        const x: u32 = @intCast(40 + k);
+        const y: u32 = @intCast(40 - k);
+        try testing.expectEqual(ui.onStripe(40, 40, true), ui.onStripe(x, y, true));
+        try testing.expectEqual(ui.onStripe(40, 40, false), ui.onStripe(x, @intCast(40 + k), false));
+    }
+    // Across the wrap of x − y.
+    try testing.expectEqual(ui.onStripe(0, 1, false), ui.onStripe(ui.stripe_period, ui.stripe_period + 1, false));
 }
 
 test "photos on the device: the frame the CPU draws, bit for bit" {

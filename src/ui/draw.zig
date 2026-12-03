@@ -43,6 +43,8 @@ pub const Photo = struct {
     box_height: u32,
     highlights: bool,
     shadows: bool,
+    /// The marks as stripes.
+    stripes: bool = false,
     stamp: u64,
 };
 
@@ -62,7 +64,7 @@ pub fn replay(draws: []const Draw, r: anytype, faces: anytype) !void {
             v.y,
             v.box_width,
             v.box_height,
-            R.Marks{ .highlights = v.highlights, .shadows = v.shadows },
+            R.Marks{ .highlights = v.highlights, .shadows = v.shadows, .stripes = v.stripes },
         ),
         .push_clip => |b| try r.pushClip(R.Box{ .x0 = b.x0, .y0 = b.y0, .x1 = b.x1, .y1 = b.y1 }),
         .pop_clip => r.popClip(),
@@ -86,7 +88,7 @@ pub fn hash(draws: []const Draw, width: u32, height: u32) u64 {
             .shape => |v| words(&h, .{ @as(u32, v.shape.id), v.px, v.x, v.y, v.color }),
             .photo => |v| {
                 words(&h, .{ v.offset, v.width, v.height, v.part_x, v.part_y, v.part_width, v.part_height, v.x, v.y, v.box_width, v.box_height });
-                words(&h, .{ @as(u32, @intFromBool(v.highlights)) | @as(u32, @intFromBool(v.shadows)) << 1, @as(u32, @truncate(v.stamp)), @as(u32, @truncate(v.stamp >> 32)) });
+                words(&h, .{ @as(u32, @intFromBool(v.highlights)) | @as(u32, @intFromBool(v.shadows)) << 1 | @as(u32, @intFromBool(v.stripes)) << 2, @as(u32, @truncate(v.stamp)), @as(u32, @truncate(v.stamp >> 32)) });
             },
             .push_clip => |b| words(&h, .{ b.x0, b.y0, b.x1, b.y1 }),
             .pop_clip => {},

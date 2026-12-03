@@ -5,6 +5,7 @@ const core = @import("bz_core");
 const Ui = @import("../Ui.zig");
 const w = @import("../widgets.zig");
 const shell = @import("../shell.zig");
+const theme = @import("../theme.zig");
 const Id = Ui.Id;
 const Label = Ui.Label;
 
@@ -609,6 +610,7 @@ const All = struct {
         ui.close();
         try ui.open(.none, .{ .width = .px(220), .direction = .column, .gap = 2 });
         _ = try w.tabs(ui, ui.id(@src()), &.{ .{ .data = "A" }, .{ .data = "B" } }, &s.tab, .{});
+        _ = try w.iconSwitch(ui, ui.id(@src()), &s.on, paintNothing, .{ .tip = .{ .data = "I" } });
         const sc = try w.scroll(ui, ui.id(@src()), .{ .height = .px(150) });
         if (try w.section(ui, ui.id(@src()), .{ .data = "S" }, .{ .enabled = &s.on })) {
             _ = try w.slider(ui, ui.id(@src()), &s.value, .{ .min = -1, .max = 1, .origin = 0 });
@@ -631,6 +633,10 @@ const All = struct {
         }
     }
 };
+
+fn paintNothing(p: *Ui.Painter, a: Ui.Rect, color: u32) std.mem.Allocator.Error!void {
+    try p.rect(a, color, 0, 1);
+}
 
 fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
     const fonts = try Fonts.init();
@@ -798,21 +804,8 @@ test "modules: a divider between them, none above the first; an open one's body 
     try std.testing.expectEqual([2]bool{ true, true }, d.scene.open);
 }
 
-fn luminance(c: u32) f64 {
-    var sum: f64 = 0;
-    for ([_]u5{ 16, 8, 0 }, [_]f64{ 0.2126, 0.7152, 0.0722 }) |shift, k| {
-        const v = @as(f64, @floatFromInt((c >> shift) & 0xff)) / 255;
-        sum += k * (if (v <= 0.04045) v / 12.92 else std.math.pow(f64, (v + 0.055) / 1.055, 2.4));
-    }
-    return sum;
-}
-
-/// WCAG's contrast ratio.
-fn contrast(a: u32, b: u32) f64 {
-    const la = luminance(a);
-    const lb = luminance(b);
-    return (@max(la, lb) + 0.05) / (@min(la, lb) + 0.05);
-}
+const luminance = theme.luminance;
+const contrast = theme.contrast;
 
 test "the three themes: neutral greys but the accent and the stars, words readable, an open module a step darker" {
     for ([_]Ui.Theme.Kind{ .light, .medium, .dark }) |kind| {
@@ -836,4 +829,67 @@ test "the three themes: neutral greys but the accent and the stars, words readab
         try std.testing.expect(luminance(t.module_body) < luminance(t.panel));
         try std.testing.expect(contrast(t.module_body, t.panel) < 1.25);
     }
+}
+
+test "icon switches: on sits on the accent; the icon stands 3:1 off what is behind it in every state and theme" {
+    for ([_]Ui.Theme.Kind{ .light, .medium, .dark }) |kind| {
+        const t: Ui.Theme = .of(kind);
+        for ([_]bool{ false, true }) |on| for ([_]bool{ false, true }) |hovered| for ([_]bool{ false, true }) |held| {
+            const c = t.iconSwitch(on, hovered, held);
+            // The bar's switches lie on the bar.
+            const behind = theme.over(c.fill, t.bar);
+            try std.testing.expect(contrast(c.icon, behind) >= 3);
+        };
+        // On reads as on by its brightness, not by its hue alone.
+        try std.testing.expect(contrast(t.iconSwitch(true, false, false).fill, t.bar) >= 3);
+        // A tooltip's words.
+        try std.testing.expect(contrast(t.text, t.popup) >= 4.5);
+    }
+    try std.testing.expectEqual(@as(u32, 0xff1b1b1b), theme.over(0, 0xff1b1b1b));
+    try std.testing.expectEqual(@as(u32, 0xff808080), theme.over(0x80ffffff, 0xff000000));
+    try std.testing.expectApproxEqAbs(@as(f64, 21), contrast(0xffffffff, 0xff000000), 1e-9);
+}
+
+test "an icon switch flips on a click and Enter; its tooltip shows once the pointer rests, goes on a press, comes at once with the keys' focus" {
+    const S = struct {
+        on: bool = false,
+        changes: u32 = 0,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{ .direction = .column, .padding = .all(40) });
+            const draw = struct {
+                fn f(p: *Ui.Painter, a: Ui.Rect, color: u32) std.mem.Allocator.Error!void {
+                    try p.rect(a, color, 0, 0);
+                }
+            }.f;
+            if (try w.iconSwitch(ui, ui.id(@src()), &s.on, draw, .{ .tip = .{ .data = "Tip · K" } })) s.changes += 1;
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try d.send(&.{motion(50, 50)});
+    try std.testing.expect(!d.shows("Tip · K"));
+    // Resting: the frame it asked for shows it.
+    d.now += w.tooltip_delay_ns;
+    try std.testing.expect(d.ui.needsFrame(d.now));
+    try d.run();
+    try std.testing.expect(d.shows("Tip · K"));
+    try d.send(&.{ press(50, 50, .left, .{}), release(50, 50, .left) });
+    try std.testing.expect(d.scene.on);
+    try std.testing.expect(!d.shows("Tip · K"));
+    d.now += 2 * w.tooltip_delay_ns;
+    d.ui.requestFrame();
+    try d.run();
+    try std.testing.expect(!d.shows("Tip · K"));
+    // Left, and back: it waits again.
+    try d.send(&.{ motion(300, 250), motion(50, 50) });
+    try std.testing.expect(!d.shows("Tip · K"));
+    // Enter on the focused switch flips it back.
+    try d.send(&.{key(.enter, .{})});
+    try std.testing.expect(!d.scene.on);
+    try std.testing.expectEqual(2, d.scene.changes);
+    // Focused from the keyboard, away from the pointer: shown at once.
+    try d.send(&.{ motion(300, 250), key(.escape, .{}), key(.down, .{}) });
+    try std.testing.expect(d.shows("Tip · K"));
 }

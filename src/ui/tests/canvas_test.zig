@@ -4,6 +4,8 @@ const font = @import("bz_font");
 const platform = @import("bz_platform");
 const Ui = @import("../Ui.zig");
 const cv = @import("../canvas.zig");
+const icons = @import("../icons.zig");
+const w = @import("../widgets.zig");
 const View = cv.View;
 
 const ms = std.time.ns_per_ms;
@@ -255,15 +257,6 @@ test "each clipped share shows with its switch" {
     d.scene.c.reset(600, 400);
     d.scene.c.shares = .{ .highlights = 0.0123, .shadows = 0.5 };
     try d.run();
-    const shows = struct {
-        fn f(ui: *const Ui, s: []const u8) bool {
-            for (ui.packet()) |c| switch (c) {
-                .text => |t| if (std.mem.eql(u8, t.s, s)) return true,
-                else => {},
-            };
-            return false;
-        }
-    }.f;
     try testing.expect(!shows(&d.ui, "Highlights 1.23 %"));
     try d.send(&.{key(.j, .press, .{})});
     try testing.expect(shows(&d.ui, "Highlights 1.23 %"));
@@ -285,4 +278,55 @@ test "each clipped share shows with its switch" {
     d.scene.c.split = true;
     d.scene.c.reset(10, 10);
     try testing.expect(!d.scene.c.highlights and d.scene.c.shadows and !d.scene.c.split);
+}
+
+fn shows(ui: *const Ui, s: []const u8) bool {
+    for (ui.packet()) |c| switch (c) {
+        .text => |t| if (std.mem.eql(u8, t.s, s)) return true,
+        else => {},
+    };
+    return false;
+}
+
+test "the bar: a sun and a moon for the clipping switches, each naming itself and its key; stripes reach the photo" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(600, 400);
+    try d.run();
+    var shapes = [2]bool{ false, false };
+    for (d.ui.packet()) |c| if (c == .shape) {
+        if (c.shape.shape.id == icons.sun.id) shapes[0] = true;
+        if (c.shape.shape.id == icons.moon.id) shapes[1] = true;
+    };
+    try testing.expect(shapes[0] and shapes[1]);
+    // The switches from the right: split, before, shadows, highlights, 30 wide with 2 between.
+    const tips = [_]struct { x: f32, s: []const u8 }{
+        .{ .x = 383, .s = "Clipped highlights · J" },
+        .{ .x = 415, .s = "Clipped shadows · Shift+J" },
+        .{ .x = 447, .s = "Before the edit · \\" },
+        .{ .x = 479, .s = "Before and after, side by side · Y" },
+        .{ .x = 30, .s = "Fit or 100 % · Z" },
+    };
+    for (tips) |tip| {
+        try d.send(&.{motion(tip.x, 415)});
+        d.now += w.tooltip_delay_ns;
+        try d.run();
+        try testing.expect(shows(&d.ui, tip.s));
+    }
+    // A click on the sun: the highlights on.
+    try d.send(&.{ motion(383, 415), button(383, 415, true), button(383, 415, false) });
+    try testing.expect(d.scene.c.highlights);
+    d.scene.c.stripes = true;
+    d.scene.c.after.preview = .{ .offset = 0, .want = d.scene.c.previewWant().?, .stamp = 1 };
+    d.ui.requestFrame();
+    try d.run();
+    var striped = false;
+    for (d.ui.packet()) |c| if (c == .photo) {
+        striped = c.photo.stripes and c.photo.highlights;
+    };
+    try testing.expect(striped);
+    // A new photo keeps the setting.
+    d.scene.c.reset(10, 10);
+    try testing.expect(d.scene.c.stripes);
 }

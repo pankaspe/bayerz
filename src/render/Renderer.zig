@@ -117,6 +117,8 @@ pub const Photo = struct {
 pub const Marks = struct {
     highlights: bool = false,
     shadows: bool = false,
+    /// As diagonal stripes rather than whole pixels of colour.
+    stripes: bool = false,
 };
 
 /// An image kept by the renderer (`addImage`): valid until `clearImages`.
@@ -306,7 +308,8 @@ pub fn photo(r: *Renderer, p: Photo, part: ?Part, x: i32, y: i32, width: u32, he
         @as(u64, p.offset) + @as(u64, p.width) * p.height > words) return r.cull();
     if (width == 0 or height == 0 or width > ui.max_side or height > ui.max_side) return r.cull();
     const box: Box = .{ .x0 = x, .y0 = y, .x1 = x +| @as(i32, @intCast(width)), .y1 = y +| @as(i32, @intCast(height)) };
-    const show = @as(u32, if (marks.highlights) ui.show_highlights else 0) | @as(u32, if (marks.shadows) ui.show_shadows else 0);
+    const show = @as(u32, if (marks.highlights) ui.show_highlights else 0) | @as(u32, if (marks.shadows) ui.show_shadows else 0) |
+        @as(u32, if (marks.stripes) ui.show_stripes else 0);
     try r.emit(.photo, box, 0xff000000 | show, &.{
         @bitCast(x),                    @bitCast(y), width,   height,
         p.offset + q.y * p.width + q.x, p.width,     q.width, q.height,

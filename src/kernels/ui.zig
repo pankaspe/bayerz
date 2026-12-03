@@ -34,13 +34,25 @@ pub const Kind = enum(u32) {
     /// source width, height (u32): nearest pixel, so 1:1 is a copy and 2:1 doubles pixels.
     image,
     /// As `image`, from the photos (`display` words: drawn opaque); the colour's low bits ask
-    /// for the clipping marks: `show_highlights`, `show_shadows`.
+    /// for the clipping marks: `show_highlights`, `show_shadows`, `show_stripes`.
     photo,
 };
 
 /// A photo command's colour bits.
 pub const show_highlights: u32 = 1;
 pub const show_shadows: u32 = 2;
+/// The marks as diagonal stripes over the photo, not whole pixels of colour: highlights rising
+/// to the right, shadows falling, so the two read apart without their colours.
+pub const show_stripes: u32 = 4;
+/// A stripe and the gap after it, in pixels of the frame (a power of two).
+pub const stripe_period: u32 = 8;
+
+/// Whether (`x`, `y`) lies on a highlight stripe (`rising`) or a shadow stripe.
+pub inline fn onStripe(x: u32, y: u32, rising: bool) bool {
+    // Wrapping is harmless: 2^32 is a multiple of the period.
+    const d = if (rising) x +% y else x -% y;
+    return d & (stripe_period - 1) < stripe_period / 2;
+}
 
 /// Word positions in a command.
 pub const at = struct {
@@ -194,8 +206,11 @@ pub inline fn pixel(p: anytype, cmds: anytype, bins: anytype, atlas: anytype, im
             } else {
                 const texel = photos.v[from];
                 out = 0xff000000 | (texel & 0xffffff);
-                if (color & show_shadows != 0 and texel & display.mark_shadow != 0) out = 0xff000000 | display.shadow_color;
-                if (color & show_highlights != 0 and texel & display.mark_highlight != 0) out = 0xff000000 | display.highlight_color;
+                const stripes = color & show_stripes != 0;
+                if (color & show_shadows != 0 and texel & display.mark_shadow != 0 and (!stripes or onStripe(x, y, false)))
+                    out = 0xff000000 | display.shadow_color;
+                if (color & show_highlights != 0 and texel & display.mark_highlight != 0 and (!stripes or onStripe(x, y, true)))
+                    out = 0xff000000 | display.highlight_color;
             }
         }
     }

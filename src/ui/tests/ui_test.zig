@@ -448,7 +448,7 @@ const FakeRenderer = struct {
     }
     pub const Photo = struct { offset: u32, width: u32, height: u32 };
     pub const Part = struct { x: u32, y: u32, width: u32, height: u32 };
-    pub const Marks = struct { highlights: bool, shadows: bool };
+    pub const Marks = struct { highlights: bool, shadows: bool, stripes: bool };
     pub fn photo(_: *FakeRenderer, _: Photo, _: Part, _: i32, _: i32, _: u32, _: u32, _: Marks) !void {}
 };
 
