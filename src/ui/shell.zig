@@ -651,7 +651,8 @@ fn shortcuts(ui: *Ui) Error!void {
         .{ .key = try ui.format(.shortcut_ctrl, &.{"0"}), .str = .shortcut_fit },
         .{ .key = try ui.format(.shortcut_ctrl, &.{"="}), .str = .shortcut_zoom_in },
         .{ .key = try ui.format(.shortcut_ctrl, &.{"-"}), .str = .shortcut_zoom_out },
-        .{ .key = .{ .data = "J" }, .str = .shortcut_clipping },
+        .{ .key = .{ .data = "J" }, .str = .shortcut_highlights },
+        .{ .key = try ui.format(.shortcut_shift, &.{"J"}), .str = .shortcut_shadows },
         .{ .key = .{ .str = .key_backslash }, .str = .shortcut_before },
         .{ .key = .{ .data = "Y" }, .str = .shortcut_split },
     };

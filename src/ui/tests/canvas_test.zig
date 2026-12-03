@@ -213,13 +213,15 @@ test "the canvas: drawn layers, drag pans, the wheel zooms at the pointer, a dou
     try testing.expect(!c.settled(d.now));
     try testing.expect(c.settled(d.now + cv.settle_ns));
 
-    // Keys: Z fits, Ctrl+= a step up, J the clipping, Y the split.
+    // Keys: Z fits, Ctrl+= a step up, J the highlights, Shift+J the shadows, Y the split.
     try d.send(&.{key(.z, .press, .{})});
     try testing.expectEqual(null, c.view.zoom);
     try d.send(&.{key(.equal, .press, .{ .ctrl = true })});
     try testing.expectEqual(@as(?f64, 0.25), c.view.zoom);
     try d.send(&.{ key(.j, .press, .{}), key(.y, .press, .{}) });
-    try testing.expect(c.clipping and c.split);
+    try testing.expect(c.highlights and !c.shadows and c.split);
+    try d.send(&.{ key(.j, .press, .{ .shift = true }), key(.j, .press, .{}) });
+    try testing.expect(!c.highlights and c.shadows);
     try testing.expect(c.needsBefore());
     // \ tapped toggles "before"; held, it comes back on release.
     try d.send(&.{ key(.backslash, .press, .{}), key(.backslash, .release, .{}) });
@@ -246,7 +248,7 @@ test "the canvas: drawn layers, drag pans, the wheel zooms at the pointer, a dou
     try testing.expectEqual(@as(?f64, 1), c.view.zoom);
 }
 
-test "the clipped shares show with the clipping" {
+test "each clipped share shows with its switch" {
     const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
     var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
     defer d.ui.deinit();
@@ -265,9 +267,22 @@ test "the clipped shares show with the clipping" {
     try testing.expect(!shows(&d.ui, "Highlights 1.23 %"));
     try d.send(&.{key(.j, .press, .{})});
     try testing.expect(shows(&d.ui, "Highlights 1.23 %"));
+    try testing.expect(!shows(&d.ui, "Shadows 50.00 %"));
+    // Only the shadows: the photo's marks follow.
+    try d.send(&.{ key(.j, .press, .{}), key(.j, .press, .{ .shift = true }) });
+    try testing.expect(!shows(&d.ui, "Highlights 1.23 %"));
     try testing.expect(shows(&d.ui, "Shadows 50.00 %"));
-    // A new photo keeps the clipping switch, and nothing else.
+    d.scene.c.after.preview = .{ .offset = 0, .want = d.scene.c.previewWant().?, .stamp = 1 };
+    d.ui.requestFrame();
+    try d.run();
+    var seen = false;
+    for (d.ui.packet()) |c| if (c == .photo) {
+        try testing.expect(!c.photo.highlights and c.photo.shadows);
+        seen = true;
+    };
+    try testing.expect(seen);
+    // A new photo keeps the clipping switches, and nothing else.
     d.scene.c.split = true;
     d.scene.c.reset(10, 10);
-    try testing.expect(d.scene.c.clipping and !d.scene.c.split);
+    try testing.expect(!d.scene.c.highlights and d.scene.c.shadows and !d.scene.c.split);
 }

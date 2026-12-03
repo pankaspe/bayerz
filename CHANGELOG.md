@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- The darkroom's clipping marks split in two (the author's wish): `J` shows the clipped
+  highlights, `Shift+J` the clipped shadows, each with its own switch in the bar under the
+  photo and its own share beside it.
+
 ## [0.10.1] - 2026-12-03
 
 The first photo on screen: the darkroom's canvas, tried from source with

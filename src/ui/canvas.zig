@@ -241,8 +241,9 @@ pub const Canvas = struct {
     /// The edit's photos, and those of the picture before it.
     after: Pair = .{},
     before: Pair = .{},
-    /// Clipped highlights and shadows shown on the photo.
-    clipping: bool = false,
+    /// Clipped highlights, clipped shadows shown on the photo (each on its own).
+    highlights: bool = false,
+    shadows: bool = false,
     /// Of the edit's preview, when known.
     shares: ?Shares = null,
     /// The picture before the edit, whole.
@@ -263,7 +264,7 @@ pub const Canvas = struct {
 
     /// The picture is `width` × `height` upright: a new photo, fitted.
     pub fn reset(c: *Canvas, width: u32, height: u32) void {
-        c.* = .{ .view = .{ .width = width, .height = height }, .clipping = c.clipping, .viewport = c.viewport };
+        c.* = .{ .view = .{ .width = width, .height = height }, .highlights = c.highlights, .shadows = c.shadows, .viewport = c.viewport };
     }
 
     fn size(c: *const Canvas) [2]f64 {
@@ -394,7 +395,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
 }
 
 /// The canvas's keys, unless something is typed: Z fit or 100 %, Ctrl+0 fit, Ctrl+= and
-/// Ctrl+- the zoom steps, J the clipping, \ before (held: a peek), Y the split.
+/// Ctrl+- the zoom steps, J the clipped highlights, Shift+J the shadows, \ before (held: a peek), Y the split.
 fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
     if (ui.typing()) return;
     const k = ui.peekKey() orelse return;
@@ -419,9 +420,10 @@ fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
         .equal => c.view.zoomTo(sz[0], sz[1], c.view.step(sz[0], sz[1], 1), c.centre()),
         .minus => c.view.zoomTo(sz[0], sz[1], c.view.step(sz[0], sz[1], -1), c.centre()),
         else => used = false,
+    } else if (k.key == .j and !m.alt) {
+        if (m.shift) c.shadows = !c.shadows else c.highlights = !c.highlights;
     } else if (!m.alt and !m.shift) switch (k.key) {
         .z => c.toggleZoom(c.centre()),
-        .j => c.clipping = !c.clipping,
         .y => c.split = !c.split,
         else => used = false,
     } else used = false;
@@ -499,14 +501,14 @@ fn layer(p: *Painter, c: *const Canvas, l: Layer, x0: i32, y0: i32) Allocator.Er
         .y = y0 +| placed.y,
         .box_width = placed.width,
         .box_height = placed.height,
-        .highlights = c.clipping,
-        .shadows = c.clipping,
+        .highlights = c.highlights,
+        .shadows = c.shadows,
         .stamp = l.stamp,
     });
 }
 
 /// The bar under the photo: the zoom (a click fits or shows 100 %), then the clipped shares
-/// when shown, and the switches for the clipping, before, and the split.
+/// when shown, and the switches for the clipped highlights, the shadows, before, and the split.
 pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     const t = &ui.theme;
     const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
@@ -527,13 +529,18 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .fill = if (zin.held) t.control_press else if (zin.hovered) t.control_hover else 0,
     });
     try ui.leaf(.none, .{ .width = .fill });
-    if (c.clipping) if (c.shares) |s| {
-        try ui.text(.none, try ui.format(.canvas_highlights, &.{try share(ui, s.highlights)}), dim);
-        try ui.leaf(.none, .{ .width = .px(10) });
-        try ui.text(.none, try ui.format(.canvas_shadows, &.{try share(ui, s.shadows)}), dim);
-        try ui.leaf(.none, .{ .width = .px(10) });
-    };
-    if (try iconButton(ui, part(id, @src(), 1), c.clipping, .clipping)) c.clipping = !c.clipping;
+    if (c.shares) |s| {
+        if (c.highlights) {
+            try ui.text(.none, try ui.format(.canvas_highlights, &.{try share(ui, s.highlights)}), dim);
+            try ui.leaf(.none, .{ .width = .px(10) });
+        }
+        if (c.shadows) {
+            try ui.text(.none, try ui.format(.canvas_shadows, &.{try share(ui, s.shadows)}), dim);
+            try ui.leaf(.none, .{ .width = .px(10) });
+        }
+    }
+    if (try iconButton(ui, part(id, @src(), 1), c.highlights, .highlights)) c.highlights = !c.highlights;
+    if (try iconButton(ui, part(id, @src(), 4), c.shadows, .shadows)) c.shadows = !c.shadows;
     if (try iconButton(ui, part(id, @src(), 2), c.show_before, .before)) c.show_before = !c.show_before;
     if (try iconButton(ui, part(id, @src(), 3), c.split, .split)) c.split = !c.split;
     ui.close();
@@ -547,7 +554,7 @@ fn share(ui: *Ui, v: f64) Allocator.Error![]const u8 {
     return ui.print("{d:.2}", .{v * 100});
 }
 
-const Icon = enum { clipping, before, split };
+const Icon = enum { highlights, shadows, before, split };
 
 fn iconButton(ui: *Ui, id: Id, on: bool, icon: Icon) Allocator.Error!bool {
     const t = &ui.theme;
@@ -566,16 +573,15 @@ fn iconButton(ui: *Ui, id: Id, on: bool, icon: Icon) Allocator.Error!bool {
 
 const IconPaint = struct { icon: Icon, color: u32 };
 
-/// 14 × 10 frames: clipping marks two corners, before fills the left half, split draws the line.
+/// 14 × 10 frames: highlights fill the top-right corner, shadows the bottom-left one, before
+/// the left half; split draws the line.
 fn paintIcon(v: *const IconPaint, p: *Painter, area: Rect) Allocator.Error!void {
     const x = @round(area.x + (area.w - 14) / 2);
     const y = @round(area.y + (area.h - 10) / 2);
     try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, v.color, 1.5, 1);
     switch (v.icon) {
-        .clipping => {
-            try p.rect(.{ .x = x + 8, .y = y, .w = 6, .h = 4 }, v.color, 0, 0);
-            try p.rect(.{ .x = x, .y = y + 6, .w = 6, .h = 4 }, v.color, 0, 0);
-        },
+        .highlights => try p.rect(.{ .x = x + 7, .y = y, .w = 7, .h = 5 }, v.color, 0, 0),
+        .shadows => try p.rect(.{ .x = x, .y = y + 5, .w = 7, .h = 5 }, v.color, 0, 0),
         .before => try p.rect(.{ .x = x, .y = y, .w = 7, .h = 10 }, v.color, 0, 0),
         .split => try p.rect(.{ .x = x + 6, .y = y - 2, .w = 2, .h = 14 }, v.color, 0, 0),
     }

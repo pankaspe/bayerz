@@ -2,7 +2,7 @@
 //! edit comes from its sidecar, and the photo is developed on the GPU at the size it takes on
 //! screen, straight into the buffer the interface is drawn from (`--cpu`: all on the CPU).
 //! Fit, 100 % (Z, a double click), the wheel and a pinch zoom, a drag pans; J shows the
-//! clipped highlights and shadows, \ the picture before the edit (held: a peek), Y both
+//! clipped highlights, Shift+J the clipped shadows, \ the picture before the edit (held: a peek), Y both
 //! split by a line you drag. Tab hides the bars, Ctrl+B the sidebar. Each develop's time is
 //! logged (`--timings`: its phases too). `--png OUT` writes one frame drawn on the CPU (fitted, split, the clipping shown)
 //! and `--png-100 OUT` one at 100 %, instead of opening a window.
@@ -396,7 +396,8 @@ fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Rende
     } else {
         app.canvas.split = true;
         app.canvas.split_at = 0.4;
-        app.canvas.clipping = true;
+        app.canvas.highlights = true;
+        app.canvas.shadows = true;
     }
     ui.requestFrame();
     try settle(&ui, app, now);
