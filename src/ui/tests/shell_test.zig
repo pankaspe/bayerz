@@ -404,8 +404,8 @@ test "the logo's outline: the square open at the top right, the B's counters emp
     try testing.expectEqual(0, at(b, 66 + 28, 72 + 34));
     try testing.expectEqual(0, at(b, 66 + 30, 72 + 84));
     // The z's top bar and its bottom one.
-    try testing.expectEqual(255, at(b, 190, 34));
-    try testing.expectEqual(255, at(b, 200, 82));
+    try testing.expectEqual(255, at(b, 190, 38));
+    try testing.expectEqual(255, at(b, 200, 84));
 }
 
 test "the bar's small logo: the square two whole pixels wide at its size, the B's counters open" {

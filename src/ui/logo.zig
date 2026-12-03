@@ -1,11 +1,12 @@
 //! The Bayerz mark as an outline, drawn like a glyph by the font rasterizer: sharp at every
-//! scale. The same drawing as `assets/logo.svg` (a 256-unit square): the rounded square's
-//! stroke open at the top right, with round ends; the B, its counters cut; the z's stroke with
-//! mitred corners. Strokes are made outlines here; all contours wind one way, the counters the
-//! other (the rasterizer fills by non-zero winding).
+//! scale. The same drawing as `assets/logo.svg` (a 256-unit square): the square's stroke,
+//! slightly rounded, open at the top right, with round ends, made an outline here; the B and
+//! the z are IBM Plex Sans SemiBold's. Outer contours wind one way, the counters the other (the
+//! rasterizer fills by non-zero winding).
 
 const std = @import("std");
 const Font = @import("bz_font").Font;
+const glyphs = @import("logo_glyphs.zig");
 
 pub const units = 256;
 
@@ -47,11 +48,10 @@ const small_ends = built_small.ends[0..built_small.c].*;
 /// The drawing's free measures (SVG units): the square's centre line from `left` to `right`
 /// both ways, its corners' radius, the strokes' widths.
 const Params = struct {
-    square_stroke: f64 = 10,
+    square_stroke: f64 = 14,
     left: f64 = 24,
     right: f64 = 232,
-    radius: f64 = 48,
-    z_stroke: f64 = 11,
+    radius: f64 = 16,
     /// The B and the z of the small drawing (`drawSmallMarks`).
     small: bool = false,
 };
@@ -95,31 +95,6 @@ const Builder = struct {
             b.add(cx + k * @cos(mid), cy + k * @sin(mid), false);
             b.add(cx + r * @cos(s + step), cy + r * @sin(s + step), true);
         }
-    }
-
-    /// A cubic from the point already there, as two quadratics (each half's control points
-    /// averaged: close enough at these sizes).
-    fn cubic(b: *Builder, x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64) void {
-        const p0 = b.points[b.n - 1];
-        const x0: f64 = p0.x;
-        const y0: f64 = units - @as(f64, p0.y);
-        // De Casteljau at one half.
-        const ax = (x0 + x1) / 2;
-        const ay = (y0 + y1) / 2;
-        const bx = (x1 + x2) / 2;
-        const by = (y1 + y2) / 2;
-        const cx = (x2 + x3) / 2;
-        const cy = (y2 + y3) / 2;
-        const dx = (ax + bx) / 2;
-        const dy = (ay + by) / 2;
-        const ex = (bx + cx) / 2;
-        const ey = (by + cy) / 2;
-        const mx = (dx + ex) / 2;
-        const my = (dy + ey) / 2;
-        b.add((3 * (ax + dx) - (x0 + mx)) / 4, (3 * (ay + dy) - (y0 + my)) / 4, false);
-        b.add(mx, my, true);
-        b.add((3 * (ex + cx) - (mx + x3)) / 4, (3 * (ey + cy) - (my + y3)) / 4, false);
-        b.add(x3, y3, true);
     }
 
     /// Ends a contour, turned to wind `sign` (+1: filled, −1: a hole).
@@ -176,87 +151,19 @@ fn build(m: Params) Builder {
         return b;
     }
 
-    // The B, moved to (66, 72) and scaled by 1.3.
-    const T = struct {
-        fn p(x: f64, y: f64) Pt {
-            return .{ .x = 66 + 1.3 * x, .y = 72 + 1.3 * y };
+    // The B and the z, IBM Plex Sans SemiBold's (`logo_glyphs.zig`).
+    var from: usize = 0;
+    for (glyphs.ends) |e| {
+        for (glyphs.points[from..e]) |p| {
+            b.points[b.n] = p;
+            b.n += 1;
         }
-    };
-    {
-        const s = T.p(0, 0);
-        b.line(s.x, s.y);
-        const h = T.p(28, 0);
-        b.line(h.x, h.y);
-        cubicT(&b, T.p(47, 0), T.p(56, 11), T.p(56, 24));
-        cubicT(&b, T.p(56, 34), T.p(51, 41), T.p(43, 44));
-        cubicT(&b, T.p(53, 47), T.p(60, 55), T.p(60, 66));
-        cubicT(&b, T.p(60, 82), T.p(47, 90), T.p(28, 90));
-        const e = T.p(0, 90);
-        b.line(e.x, e.y);
-        b.close(1);
-    }
-    {
-        const s = T.p(16, 14);
-        b.line(s.x, s.y);
-        const v = T.p(16, 38);
-        b.line(v.x, v.y);
-        const h = T.p(27, 38);
-        b.line(h.x, h.y);
-        cubicT(&b, T.p(36, 38), T.p(41, 33), T.p(41, 26));
-        cubicT(&b, T.p(41, 19), T.p(36, 14), T.p(27, 14));
-        b.close(-1);
-    }
-    {
-        const s = T.p(16, 52);
-        b.line(s.x, s.y);
-        const v = T.p(16, 76);
-        b.line(v.x, v.y);
-        const h = T.p(29, 76);
-        b.line(h.x, h.y);
-        cubicT(&b, T.p(40, 76), T.p(45, 71), T.p(45, 64));
-        cubicT(&b, T.p(45, 57), T.p(40, 52), T.p(29, 52));
-        b.close(-1);
-    }
-
-    // The z: (172, 34) → (211, 34) → (172, 82) → (214, 82), 11 wide, mitred, cut square.
-    {
-        const line_pts = [_]Pt{ .{ .x = 172, .y = 34 }, .{ .x = 211, .y = 34 }, .{ .x = 172, .y = 82 }, .{ .x = 214, .y = 82 } };
-        const h = m.z_stroke / 2;
-        var normals: [3]Pt = undefined;
-        for (0..3) |i| {
-            const dx = line_pts[i + 1].x - line_pts[i].x;
-            const dy = line_pts[i + 1].y - line_pts[i].y;
-            const len = @sqrt(dx * dx + dy * dy);
-            normals[i] = .{ .x = -dy / len, .y = dx / len };
-        }
-        var side: [2][4]Pt = undefined;
-        for (0..2) |k| {
-            const sg: f64 = if (k == 0) h else -h;
-            for (0..4) |i| {
-                const off: Pt = if (i == 0) normals[0] else if (i == 3) normals[2] else blk: {
-                    const n1 = normals[i - 1];
-                    const n2 = normals[i];
-                    const d = 1 + n1.x * n2.x + n1.y * n2.y;
-                    break :blk .{ .x = (n1.x + n2.x) / d, .y = (n1.y + n2.y) / d };
-                };
-                side[k][i] = .{ .x = line_pts[i].x + sg * off.x, .y = line_pts[i].y + sg * off.y };
-            }
-        }
-        for (side[0]) |p| b.line(p.x, p.y);
-        var i: usize = 4;
-        while (i > 0) {
-            i -= 1;
-            b.line(side[1][i].x, side[1][i].y);
-        }
-        b.close(1);
+        b.ends[b.c] = @intCast(b.n);
+        b.c += 1;
+        b.start = b.n;
+        from = e;
     }
     return b;
-}
-
-const Pt = struct { x: f64, y: f64 };
-
-fn cubicT(b: *Builder, c1: Pt, c2: Pt, e: Pt) void {
-    b.cubic(c1.x, c1.y, c2.x, c2.y, e.x, e.y);
 }
 
 /// The B and the z drawn for 22 pixels, in pixels: the B from 6 to 13.4 across and 6 to 16

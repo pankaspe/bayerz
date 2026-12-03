@@ -18,6 +18,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   draw their track as what they do; a module declares it with `.track` in its parameter's
   `meta`. The others fill in the accent from their default to the value, so an untouched
   slider stays grey and a moved one shows how far. A tick marks zero or the default.
+- **A new logo** (chosen by the author from drawn variants): the square's corners less
+  rounded, like the interface's, and a heavier outline; the B and the z, and the written name,
+  now in IBM Plex Sans, the interface's font. The same drawing in the title bar, in About and
+  in the README.
+- **The README rewritten** in plain words: what Bayerz does today and what it does not yet,
+  how it is built, its speed, the command line.
 
 ### Fixed
 - The darkroom could crash on a change made in the sidebar (a switch, a choice, a slider):
