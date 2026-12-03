@@ -46,6 +46,8 @@ const Photo = struct {
     plan_of: u64,
     /// The picture before the edit: as it comes, unedited.
     before: kernels.develop.Options = .{},
+    /// Its white balance presets' lights, for the sidebar.
+    lights: darkroom.sidebar.Lights,
     width: u32,
     height: u32,
 };
@@ -319,6 +321,7 @@ pub fn main(init: std.process.Init) !u8 {
             .plan = try doc.plan(),
             .plan_of = doc.generation,
             .doc = doc,
+            .lights = try darkroom.sidebar.lightsOf(gpa, image),
             .width = size[0],
             .height = size[1],
         };
@@ -337,7 +340,7 @@ pub fn main(init: std.process.Init) !u8 {
         defer if (context) |*ctx| ctx.deinit();
         var developer = try Developer.init(gpa, io, if (context) |*ctx| ctx else null);
         defer developer.deinit();
-        var app: App = .{ .shell = .init(gpa), .photo = &photo, .developer = &developer, .timings = timings };
+        var app: App = .{ .shell = .init(gpa), .photo = &photo, .developer = &developer, .timings = timings, .sidebar = .{ .lights = photo.lights } };
         defer app.shell.deinit();
         app.shell.stripes = stripes;
         return writePng(gpa, io, fonts, faces, &app, theme, out, png_100);
@@ -347,7 +350,7 @@ pub fn main(init: std.process.Init) !u8 {
     defer if (context) |*ctx| ctx.deinit();
     var developer = try Developer.init(gpa, io, if (context) |*ctx| ctx else null);
     defer developer.deinit();
-    var app: App = .{ .shell = .init(gpa), .photo = &photo, .developer = &developer, .timings = timings };
+    var app: App = .{ .shell = .init(gpa), .photo = &photo, .developer = &developer, .timings = timings, .sidebar = .{ .lights = photo.lights } };
     defer app.shell.deinit();
     app.shell.version = core.version;
     app.shell.backend = if (cpu) .cpu else .gpu;

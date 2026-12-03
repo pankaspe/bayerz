@@ -176,6 +176,29 @@ test "a short sidecar written by hand, in any field order, with comments" {
     try testing.expectError(error.Syntax, Sidecar.parse(gpa, ".{ .schema = +1, .edit = .{} }", null));
 }
 
+test "instances read in pipeline order: what an older order wrote still reads" {
+    // 0.10.2 ran capture sharpening before white balance, and wrote it so; by hand, any order.
+    var s = try Sidecar.parse(gpa,
+        \\.{ .schema = 1, .edit = .{ .instances = .{
+        \\    .{ .module = .agx },
+        \\    .{ .module = .exposure },
+        \\    .{ .module = .capture_sharpening },
+        \\    .{ .module = .white_balance, .name = "lamp" },
+        \\    .{ .module = .white_balance },
+        \\} } }
+    , null);
+    defer s.deinit(gpa);
+    const items = s.active().edit.instances.items;
+    try testing.expectEqual(.white_balance, items[0].id());
+    try testing.expectEqualStrings("lamp", items[0].name);
+    try testing.expectEqual(.white_balance, items[1].id());
+    try testing.expectEqualStrings("", items[1].name);
+    try testing.expectEqual(.capture_sharpening, items[2].id());
+    try testing.expectEqual(.exposure, items[3].id());
+    try testing.expectEqual(.agx, items[4].id());
+    try s.active().edit.check(null);
+}
+
 test "what is refused, and why" {
     const cases = [_]struct { text: []const u8, err: Sidecar.Error, reason: []const u8 }{
         .{ .text = ".{ .edit = .{} }", .err = error.Schema, .reason = "missing field .schema" },
@@ -194,7 +217,6 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 11 } } } } }", .err = error.InvalidEdit, .reason = "out of range" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1e99 } } } } }", .err = error.InvalidEdit, .reason = "not a number" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1, .ev = 2 } } } } }", .err = error.Schema, .reason = "field given twice" },
-        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx }, .{ .module = .exposure } } } }", .err = error.InvalidEdit, .reason = "instances out of pipeline order" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure }, .{ .module = .exposure } } } }", .err = error.InvalidEdit, .reason = "two instances of one name" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx, .name = \"x\" } } } }", .err = error.InvalidEdit, .reason = "invalid instance name" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"Sky\" } } } }", .err = error.InvalidEdit, .reason = "invalid instance name" },

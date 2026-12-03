@@ -714,7 +714,12 @@ pub const Reader = struct {
             const items = try r.list(list_node, Edit.max_instances, "too many instances");
             try e.instances.ensureTotalCapacity(r.gpa, items.len);
             for (items) |item| {
-                e.instances.appendAssumeCapacity(try r.instance(item));
+                // In pipeline order, the file's order among the instances of one module: an
+                // older Bayerz ran some modules in another order.
+                const i = try r.instance(item);
+                var at = e.instances.items.len;
+                while (at > 0 and @backingInt(e.instances.items[at - 1].id()) > @backingInt(i.id())) at -= 1;
+                e.instances.insertAssumeCapacity(at, i);
                 try r.check(&e, item);
             }
         }

@@ -6,7 +6,19 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-03
+
+White balance sliders that follow the preset, and the modules listed in the order the picture
+goes through them: two points of the author's first test as a photographer.
+
 ### Changed
+- **The modules in the order the picture goes through them**, said once at the top of the
+  list ("Applied in this order, top to bottom"). White balance now comes before capture
+  sharpening, as the engine always applied the picture's balance; a white balance with a mask
+  (another light on a part) now also runs before the sharpening, so one order holds
+  everywhere: the sidebar, `bayerz modules`, the sidecar. Sidecars written in the older order
+  still read, as they were (instances are put in pipeline order when read; the order among
+  the instances of one module is kept).
 - **An open module is a drawer** (chosen by the author between two drawn trials): its body
   spans the sidebar from edge to edge, sunk under its header by a short shade and closed by a
   line, with no divider after it. The shade is softer on the light theme. The sidebar's resize
@@ -26,6 +38,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   how it is built, its speed, the command line.
 
 ### Fixed
+- **White balance sliders that jumped.** Choosing a preset (As shot, Daylight…) left
+  temperature and tint showing old numbers, so touching one made the picture jump. While a
+  preset is chosen they now show its light in this photo (the camera's own preset when the
+  file has it, the auto light found in the picture, the shot's own); moving one makes the
+  balance custom from exactly there: the other is first set to the preset's value (two
+  history entries).
 - The darkroom could crash on a change made in the sidebar (a switch, a choice, a slider):
   the list of modules was read while the change replaced it. The sidebar now only reads the
   edit, and its changes are made once it is drawn.

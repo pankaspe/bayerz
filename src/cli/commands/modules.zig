@@ -156,8 +156,8 @@ test "modules: the list, the schema, and the JSON of it" {
         try testing.expectEqualStrings(
             "highlights          base           once       no masks always on  Gives clipped highlights a likely colour instead of a pink cast\n" ++
                 "demosaic            base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
-                "capture_sharpening  base           once       masks    switchable Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
                 "white_balance       base           repeatable masks    switchable Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
+                "capture_sharpening  base           once       masks    switchable Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
                 "exposure            base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
                 "agx                 tone           once       no masks always on  Forms the picture from the scene's light and fits it to the display; contrast and saturation on top\n",
             r.out.written(),

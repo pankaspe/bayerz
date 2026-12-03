@@ -136,6 +136,31 @@ test "presets: the file's own first, a standard light otherwise; custom from tem
     }
 }
 
+test "the temperature and tint of a choice: the light it develops with" {
+    const gpa = testing.allocator;
+    var image = try scene(gpa, color.illuminant.a);
+    defer gpa.free(image.pixels);
+    const choices = [_]wp.White{ .as_shot, .auto, .{ .preset = .tungsten }, .{ .preset = .shade }, .{ .custom = .{ .kelvin = 4200, .tint = 12 } } };
+    for (choices) |w| {
+        const tt = (try wp.temperatureTintOf(gpa, image, w)).?;
+        // That temperature and tint, as a custom choice, is the same light.
+        const want = if (try wp.light(gpa, image, w)) |l| switch (l) {
+            .white => |xy| xy,
+            .neutral => try input_color.whiteOf(image.color, l),
+        } else try input_color.whiteOf(image.color, .{ .neutral = image.color.as_shot_neutral.? });
+        const back = color.whiteOf(tt.kelvin, tt.tint);
+        try testing.expectApproxEqAbs(want.x, back.x, 1e-4);
+        try testing.expectApproxEqAbs(want.y, back.y, 1e-4);
+    }
+    // The shot's light is daylight 6504 K; auto finds the tungsten of the scene.
+    try testing.expectApproxEqAbs(@as(f64, 6504), (try wp.temperatureTintOf(gpa, image, .as_shot)).?.kelvin, 30);
+    try testing.expectApproxEqAbs(@as(f64, 2856), (try wp.temperatureTintOf(gpa, image, .auto)).?.kelvin, 60);
+    try testing.expectApproxEqAbs(@as(f64, 4200), (try wp.temperatureTintOf(gpa, image, .{ .custom = .{ .kelvin = 4200, .tint = 12 } })).?.kelvin, 1);
+    // No matrix: nothing to say.
+    image.color.calibrations = .{ null, null };
+    try testing.expectEqual(null, try wp.temperatureTintOf(gpa, image, .as_shot));
+}
+
 test "a file preset no picture can be balanced for gives the standard light" {
     const gpa = testing.allocator;
     var img = try scene(gpa, color.illuminant.d65);

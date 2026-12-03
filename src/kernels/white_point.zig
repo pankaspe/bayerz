@@ -45,6 +45,18 @@ pub fn light(gpa: std.mem.Allocator, image: SensorImage, w: White) std.mem.Alloc
     };
 }
 
+/// The temperature and tint of the light `w` stands for in `image`, as the sliders show them;
+/// null when the file cannot say (no colour matrix, no light of the shot).
+pub fn temperatureTintOf(gpa: std.mem.Allocator, image: SensorImage, w: White) std.mem.Allocator.Error!?color.TemperatureTint {
+    const l: input_color.Light = try light(gpa, image, w) orelse
+        if (image.color.as_shot_neutral) |n| .{ .neutral = n } else if (image.color.as_shot_white_xy) |xy| .{ .white = .{ .x = xy[0], .y = xy[1] } } else return null;
+    const white = switch (l) {
+        .white => |xy| xy,
+        .neutral => input_color.whiteOf(image.color, l) catch return null,
+    };
+    return color.temperatureTint(white);
+}
+
 /// The file's preset `n` when a picture can be balanced for it: a hostile or broken maker note
 /// gives the standard light instead of a picture that cannot be developed.
 fn usable(image: SensorImage, n: ?[3]f64) ?[3]f64 {

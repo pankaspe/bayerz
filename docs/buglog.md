@@ -236,6 +236,17 @@ driver allows.
 
 ## Solved
 
+### White balance sliders jump after a preset is chosen (seen 0.10.2)
+- **Seen**: 2026-12-03, the author's first test as a photographer: choosing "As shot" or
+  another preset changed the picture, but temperature and tint kept their old numbers, so
+  touching the tint slider jumped the picture warmer.
+- **Cause**: the sliders showed the parameters `temperature`/`tint`, which only mean something
+  for `custom`; a preset's light was never shown, and a slider moved set only its own
+  parameter, so the other one (stale) came into play with `custom`.
+- **Fixed** in 0.10.3: `white_point.temperatureTintOf` gives each preset's light in the photo,
+  the sidebar shows it while a preset is chosen, and moving one slider first records the
+  other at the preset's value; tests in `sidebar_test.zig` and `white_point_test.zig`.
+
 ### Darkroom: segmentation fault on a change in the sidebar (seen 0.10.2)
 - **Seen**: 2026-12-03, by the author trying 0.10.2 live: after a few previews, a crash in
   `sidebar.zig` reading `doc.edit.instances.items`.

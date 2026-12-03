@@ -1,7 +1,7 @@
 //! The whole chain on one decoded Bayer image, on the CPU: normalise, white balance, highlight
 //! reconstruction, demosaic,
 //! camera colour to linear Rec.2020 (with the exposure change folded into the matrix), the named
-//! masks, the stages an edit adds (capture sharpening, masked white balance and exposures), AgX
+//! masks, the stages an edit adds (masked white balance, capture sharpening, exposures), AgX
 //! to sRGB. What `bayerz render` runs;
 //! each stage is the kernel of its own file, so this is only the order and the choices that link
 //! them.
@@ -32,7 +32,7 @@ pub const Options = struct {
     /// Masks evaluated once, on the picture after input colour read as it was before `ev`:
     /// the same zone for every stage that uses them (they use no other named mask).
     named: []const mask.Mask = &.{},
-    /// What runs after input colour, in order: capture sharpening, then white balance stages,
+    /// What runs after input colour, in order: white balance stages, then capture sharpening,
     /// then exposures (the masks of the first two read the picture before `ev`).
     stages: []const Stage = &.{},
     /// AgX's look: contrast and saturation on the formed picture.

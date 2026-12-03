@@ -1,17 +1,21 @@
 //! The darkroom's one sidebar: the histogram on top, then the modules (and, later, the history)
-//! as two tabs. The modules are listed by section in the pipeline's order, each made from what
+//! as two tabs. The modules are listed in the order the picture goes through them, under the
+//! heading of their section, each made from what
 //! it declares: its switch in the header (none for one always on), a slider for a number, a
 //! switch for a yes or no, side by side choices for an enum of two or three, a dropdown for
 //! more; "advanced" parameters folded under their own header. Each instance of a repeatable
 //! module is listed on its own; one the edit lacks shows its defaults, switched off, and is
 //! added by the first change. The white balance has a picker: a click or a dragged area of the
-//! photo taken as neutral.
+//! photo taken as neutral; while it follows a preset, its temperature and tint show that
+//! preset's light, and moving one starts from there.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const bz_ui = @import("bz_ui");
 const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
+const raw = @import("bz_raw");
+const kernels = @import("bz_kernels");
 const Document = @import("Document.zig");
 const words = @import("words.zig");
 const Ui = bz_ui.Ui;
@@ -25,6 +29,25 @@ pub const Histogram = [3][256]u32;
 
 pub const histogram_height = 96;
 
+const Preset = modules.white_balance.Preset;
+const Picked = modules.white_balance.Picked;
+
+/// The light of each white balance preset in one photo, as the sliders take it: what the
+/// temperature and tint show while an instance follows that preset. Null where the photo
+/// cannot say (no colour matrix); `custom` is the instance's own.
+pub const Lights = std.EnumArray(Preset, ?Picked);
+
+/// The lights of `image`'s presets: once per photo (auto reads its samples).
+pub fn lightsOf(gpa: Allocator, image: raw.SensorImage) Allocator.Error!Lights {
+    var out: Lights = .initFill(null);
+    for (std.enums.values(Preset)) |p| {
+        if (p == .custom) continue;
+        const tt = try kernels.white_point.temperatureTintOf(gpa, image, modules.plan.whiteOf(.{ .preset = p })) orelse continue;
+        out.set(p, modules.white_balance.pickedOf(tt.kelvin, tt.tint));
+    }
+    return out;
+}
+
 /// What the sidebar keeps from frame to frame.
 pub const Sidebar = struct {
     /// 0: the modules; 1: the history.
@@ -36,6 +59,8 @@ pub const Sidebar = struct {
     picker: ?Key = null,
     /// What its last pick said, shown under its button.
     note: ?Str = null,
+    /// The photo's presets' lights (`lightsOf`).
+    lights: Lights = .initFill(null),
     /// The changes made by this frame's controls, for `apply` once the sidebar is drawn: the
     /// document is only read while it is (a change replaces the edit being listed).
     changes: [max_changes]Queued = undefined,
@@ -125,33 +150,32 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas
     const sc = try w.scroll(ui, Id.from(id, @src(), 0), .{ .padding = .{ .bottom = 12 } });
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), .{ .str = .sidebar_read_only_hint });
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), null);
+    try note(ui, .{ .str = .sidebar_order }, null);
     var first = true;
     var after_open = false;
-    for (std.enums.values(pipe.Section)) |section| {
-        var heading = false;
-        inline for (modules.list, 0..) |M, mi| {
-            const info = modules.infos[mi];
-            // A module always on with nothing to set (the demosaic) has nothing to show.
-            if (info.section == section and !(info.always_on and info.fields.len == 0)) {
-                if (!heading) {
-                    heading = true;
-                    try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = if (first) 10 else 18, .bottom = 2 } });
-                    try ui.text(.none, .{ .str = words.section(section) }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim });
-                    ui.close();
-                    first = true;
-                    after_open = false;
-                }
-                const id_ = @field(modules.Id, M.name);
-                var shown = false;
-                for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
-                    shown = true;
-                    after_open = try instance(ui, id, s, c, inst, true, first, after_open);
-                    first = false;
-                };
-                if (!shown) {
-                    after_open = try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first, after_open);
-                    first = false;
-                }
+    var last: ?pipe.Section = null;
+    inline for (modules.list, 0..) |M, mi| {
+        const info = modules.infos[mi];
+        // A module always on with nothing to set (the demosaic) has nothing to show.
+        if (!(info.always_on and info.fields.len == 0)) {
+            if (last != info.section) {
+                last = info.section;
+                try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = if (first) 10 else 18, .bottom = 2 } });
+                try ui.text(.none, .{ .str = words.section(info.section) }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim });
+                ui.close();
+                first = true;
+                after_open = false;
+            }
+            const id_ = @field(modules.Id, M.name);
+            var shown = false;
+            for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
+                shown = true;
+                after_open = try instance(ui, id, s, c, inst, true, first, after_open);
+                first = false;
+            };
+            if (!shown) {
+                after_open = try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first, after_open);
+                first = false;
             }
         }
     }
@@ -208,7 +232,13 @@ fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, k: 
     const label: Ui.Label = .{ .str = words.param(id, k) };
     switch (f.kind) {
         .float => |r| {
-            var v = valueOf(params, k).float;
+            // A white balance following a preset shows its light; moving temperature or tint
+            // makes it custom from there, the other one first set to the preset's.
+            const preset_light: ?Picked = switch (params) {
+                .white_balance => |p| if (p.preset != .custom and (k == temperature or k == tint)) s.lights.get(p.preset) else null,
+                else => null,
+            };
+            var v = if (preset_light) |l| (if (k == temperature) l.temperature else l.tint) else valueOf(params, k).float;
             const precision = precisionOf(r.min, r.max);
             const unit = if (words.unit(f.unit)) |u| ui.say(u) else "";
             const changed = try w.slider(ui, fid, &v, .{
@@ -225,6 +255,14 @@ fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, k: 
             const held = ui.interaction(fid).held;
             if (held) s.held = true;
             if (changed) {
+                if (preset_light) |l| {
+                    const other = if (k == temperature) tint else temperature;
+                    const ov = if (k == temperature) l.tint else l.temperature;
+                    var ob: [64]u8 = undefined;
+                    var ow: std.Io.Writer = .fixed(&ob);
+                    pipe.param.writeFloat(&ow, ov) catch unreachable; // 64 bytes hold any f32
+                    s.queue(key.slice(), modules.info(id).fields[other].name, ow.buffered(), true);
+                }
                 var buf: [64]u8 = undefined;
                 var wr: std.Io.Writer = .fixed(&buf);
                 pipe.param.writeFloat(&wr, rounded(v, precision)) catch unreachable; // 64 bytes hold any f32
@@ -253,6 +291,15 @@ fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, k: 
             if (changed) s.queue(key.slice(), f.name, ch.names[sel], true);
         },
     }
+}
+
+/// The white balance's temperature and tint: their fields' places.
+const temperature = fieldIndex(.white_balance, "temperature");
+const tint = fieldIndex(.white_balance, "tint");
+
+fn fieldIndex(comptime id: modules.Id, comptime name: []const u8) usize {
+    for (modules.info(id).fields, 0..) |f, k| if (std.mem.eql(u8, f.name, name)) return k;
+    @compileError("no field " ++ name);
 }
 
 /// The white balance's picker: a button that lets the photo be marked; the program reads the

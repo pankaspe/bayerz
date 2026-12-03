@@ -8,8 +8,8 @@ const pipe = @import("bz_pipe");
 pub const list = .{
     @import("highlights.zig"),
     @import("demosaic.zig"),
-    @import("capture_sharpening.zig"),
     @import("white_balance.zig"),
+    @import("capture_sharpening.zig"),
     @import("exposure.zig"),
     @import("agx.zig"),
 };
@@ -62,7 +62,7 @@ pub fn defaults(id: Id) Params {
 
 pub const Edit = @import("Edit.zig");
 /// The white balance's own: what a picked light becomes.
-pub const white_balance = list[3];
+pub const white_balance = list[2];
 /// What the fixed chain of the kernels needs from an edit.
 pub const plan = @import("plan.zig");
 

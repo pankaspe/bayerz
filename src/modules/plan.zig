@@ -8,7 +8,8 @@
 //! into the input colour matrix (the last one wins); one with a mask or a lower opacity is a
 //! stage that rebalances its part from the picture's balance (mixed light).
 //!
-//! Capture sharpening, when on, is the first stage (the edit keeps it before white balance).
+//! Capture sharpening, when on, follows the white balance: after the input colour and after
+//! any white balance stage.
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -309,7 +310,7 @@ test "AgX's look reaches the kernels; its own look is neutral" {
     try testing.expectEqual(@as(f32, 1), p.options.look.pivot);
 }
 
-test "capture sharpening: off unless asked, then the first stage, before white balance" {
+test "capture sharpening: off unless asked, then a stage after white balance" {
     const gpa = testing.allocator;
     var e: Edit = .{};
     defer e.deinit(gpa);
@@ -328,13 +329,13 @@ test "capture sharpening: off unless asked, then the first stage, before white b
         defer p.deinit();
         const o = p.options;
         try testing.expectEqual(@as(usize, 2), o.stages.len);
-        const s = o.stages[0].sharpen;
+        try testing.expect(o.stages[0] == .white_balance);
+        const s = o.stages[1].sharpen;
         try testing.expectEqual(@as(f32, 1.5), s.settings.amount);
         try testing.expectEqual(@as(f32, 0.9), s.settings.radius);
         try testing.expectEqual(@as(f32, 1), s.settings.threshold);
         try testing.expectEqual(@as(f32, 0.5), s.opacity);
         try testing.expect(s.mask != null);
-        try testing.expect(o.stages[1] == .white_balance);
     }
     try e.set(gpa, "capture_sharpening.enabled", "false", null);
     var p = try make(gpa, &e);
