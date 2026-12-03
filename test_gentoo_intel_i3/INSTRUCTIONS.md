@@ -335,7 +335,7 @@ without a window, then (if the author is at the laptop) open it:
 zig build darkroom -Doptimize=fast -- "$F" --timings --png-100 /tmp/dr100.png
 zig build darkroom -Doptimize=fast -- "$F" --timings --png /tmp/drfit.png
 zig build darkroom -Doptimize=fast -- "$F" --cpu --timings --png /tmp/drcpu.png
-zig build darkroom -Doptimize=fast -- "$F"    # the window: Z, the wheel, a drag, J, \, Y
+zig build darkroom -Doptimize=fast -- "$F"    # the window: Z, the wheel, a drag, J, Shift+J, \, Y
 ```
 
 Report every `info:` line (each develop and its phases). On the AMD machine: the first view
