@@ -8,6 +8,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const platform = @import("bz_platform");
 const Ui = @import("Ui.zig");
+const icons = @import("icons.zig");
 const Id = Ui.Id;
 const Label = Ui.Label;
 const Rect = Ui.Rect;
@@ -200,6 +201,42 @@ pub fn iconSwitch(ui: *Ui, id: Id, on: *bool, paint: IconPaintFn, o: IconSwitchO
     return changed;
 }
 
+pub const IconButtonOptions = struct {
+    width: f32 = 24,
+    height: f32 = 24,
+    /// What it does, for its tooltip.
+    tip: ?Label = null,
+    /// False: drawn faint, and nothing happens (nothing to do now).
+    enabled: bool = true,
+};
+
+/// A button shown as an icon: true when it was clicked (or Enter/Space while focused).
+pub fn iconButton(ui: *Ui, id: Id, paint: IconPaintFn, o: IconButtonOptions) Error!bool {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const clicked = o.enabled and (in.clicks > 0 or activates(ui, id));
+    const live = o.enabled and (in.hovered or in.held);
+    try ui.leaf(id, .{
+        .width = .px(o.width),
+        .height = .px(o.height),
+        .hit = true,
+        .focusable = o.enabled,
+        .radius = t.radius_sm,
+        .fill = if (!live) 0 else if (in.held) t.control_press else t.control_hover,
+        .border = ring(in),
+        .border_color = t.focus,
+        .paint = try ui.paintWith(SwitchPaint, .{ .paint = paint, .color = if (!o.enabled) t.text_off else if (live) t.text else t.text_dim }, paintSwitch),
+    });
+    if (o.tip) |tip| try tooltip(ui, id, tip);
+    return clicked;
+}
+
+/// ↺, back to the defaults.
+pub fn paintReset(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const side: f32 = icons.icon_px;
+    try p.shape(&icons.reset, @round(a.x + (a.w - side) / 2), @round(a.y + (a.h - side) / 2), side, color);
+}
+
 /// Draws an icon in `color` in the middle of `area`.
 pub const IconPaintFn = *const fn (p: *Painter, area: Rect, color: u32) Allocator.Error!void;
 
@@ -328,11 +365,31 @@ const SliderState = struct {
     start: f32 = 0,
     from: f32 = 0,
     fine: bool = false,
+    /// When the wheel or an arrow last moved it (0: never), and the value it left, unrounded:
+    /// small moves of a touchpad add up from there, not from the number shown.
+    stepped_at: u64 = 0,
+    exact: f32 = 0,
 };
+
+/// A slider moved by the wheel or the arrows counts as held until they have been still this
+/// long: the moves make one change, as a drag does.
+pub const step_settle_ns = 500 * std.time.ns_per_ms;
+
+/// A touchpad's scrolling: this many logical pixels make one step of the wheel.
+pub const pixels_per_step = 15;
+
+/// The slider `id` is being moved: dragged, or stepped by the wheel or the arrows not long
+/// ago (`step_settle_ns`). Its changes are shown; recorded once this turns false.
+pub fn sliderHeld(ui: *Ui, id: Id) Error!bool {
+    if (ui.interaction(id).held) return true;
+    const st = try ui.state(SliderState, id, .{});
+    return st.stepped_at != 0 and ui.now < st.stepped_at + step_settle_ns;
+}
 
 /// A number dragged left and right (Shift: a tenth as fast), back to its default on a double
 /// click, typed after a right click or Enter (Tab goes on typing in the next one), stepped by
-/// ← →. True when it changed.
+/// ← → and by the wheel while it has the focus or with Ctrl (up or right: more; Shift: a
+/// tenth of a step; a touchpad's moves add up smoothly). True when it changed.
 pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
     const t = &ui.theme;
     var lo = @min(o.min, o.max);
@@ -377,12 +434,30 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
             v = st.start + (p.x - st.from) / r.w * range * (if (st.fine) @as(f32, 0.1) else 1);
         };
         if (in.clicks == 2 and in.button == .left) v = default;
+        const base = if (o.step > 0 and std.math.isFinite(o.step)) o.step else range / 100;
+        // The wheel's notches, or a touchpad's pixels; up and right are more.
+        const notches = if (in.steps.x != 0 or in.steps.y != 0)
+            in.steps.x - in.steps.y
+        else
+            (in.scroll.x - in.scroll.y) / pixels_per_step;
+        if (notches != 0 and std.math.isFinite(notches) and !in.held) {
+            // From the unrounded value the last move left, while the number shown is still it.
+            const half_digit = 0.5 / std.math.pow(f32, 10, @floatFromInt(@min(o.precision, 4)));
+            const from = if (st.stepped_at != 0 and @abs(st.exact - v) <= half_digit) st.exact else v;
+            v = std.math.clamp(from + notches * (if (in.mods.shift) base / 10 else base), lo, hi);
+            st.exact = v;
+            st.stepped_at = @max(ui.now, 1);
+            ui.wakeAt(st.stepped_at + step_settle_ns);
+        }
         if (keyDown(ui, id)) |k| {
-            const base = if (o.step > 0 and std.math.isFinite(o.step)) o.step else range / 100;
             const step = if (k.mods.shift) base / 10 else base;
             switch (k.key) {
-                .left => v -= step,
-                .right => v += step,
+                .left, .right => {
+                    v += if (k.key == .left) -step else step;
+                    st.exact = std.math.clamp(v, lo, hi);
+                    st.stepped_at = @max(ui.now, 1);
+                    ui.wakeAt(st.stepped_at + step_settle_ns);
+                },
                 .home => v = lo,
                 .end => v = hi,
                 .enter, .keypad_enter => if (k.action == .press) try startEdit(ui, st, v, o),
@@ -421,6 +496,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
             .hit = true,
             .focusable = true,
             .editable = true,
+            .wheel = true,
             .border = ring(in),
             .border_color = t.focus,
             .cursor = if (in.held) .resize_ew else null,
@@ -967,6 +1043,12 @@ pub const SectionOptions = struct {
     open: bool = true,
     /// A switch at the right of the header (a module on or off).
     enabled: ?*bool = null,
+    /// A ↺ before the switch, set true when clicked (a module back to its defaults).
+    reset: ?*bool = null,
+    /// The ↺ does something (the values are not the defaults already); else it is faint.
+    can_reset: bool = true,
+    /// The ↺'s tooltip.
+    reset_tip: ?Label = null,
 };
 
 /// A header that opens and closes what follows it (the caller writes that only when this
@@ -1002,7 +1084,15 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
     });
     try icon(ui, if (open.*) .chevron_down else .chevron_right, t.text_dim, 14);
     try ui.textIn(.none, label, .{ .size = t.text_size, .weight = .semibold, .color = t.text }, .{ .width = .fill });
-    if (o.enabled) |on| _ = try toggle(ui, part(id, @src(), 0), on, null);
+    if (o.reset) |r| {
+        if (try iconButton(ui, part(id, @src(), 0), paintReset, .{ .tip = o.reset_tip, .enabled = o.can_reset })) r.* = true;
+    }
+    if (o.enabled) |on| {
+        _ = try toggle(ui, part(id, @src(), 0), on, null);
+    } else if (o.reset != null) {
+        // Where a switch would be: the ↺ lines up with those of the headers that have one.
+        try ui.leaf(.none, .{ .width = .px(30) });
+    }
     ui.close();
     return open.*;
 }
@@ -1022,6 +1112,10 @@ pub const ModuleOptions = struct {
     first: bool = false,
     /// The one above is open: its drawer's edge parts them, no line.
     after_open: bool = false,
+    /// The header's ↺ (`SectionOptions.reset`).
+    reset: ?*bool = null,
+    can_reset: bool = true,
+    reset_tip: ?Label = null,
 };
 
 /// An open module's body: the caller writes its rows, then `end`.
@@ -1046,7 +1140,7 @@ pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
         .paint = try ui.paintWith(u32, t.divider, paintMiddleLine),
     });
     try ui.open(.none, .{ .width = .fill, .padding = .xy(module_pad - 4, 0) });
-    const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled });
+    const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled, .reset = o.reset, .can_reset = o.can_reset, .reset_tip = o.reset_tip });
     ui.close();
     if (!open) return null;
     try ui.open(.none, .{

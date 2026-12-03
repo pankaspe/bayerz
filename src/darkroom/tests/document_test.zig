@@ -61,6 +61,30 @@ test "a change is shown at once and saved once made; a drag is one entry" {
     try testing.expectEqual(null, d.pending);
 }
 
+test "a reset is one entry, after the change pending; the switch stays" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    try d.change("exposure.enabled", "false");
+    try d.set("exposure.ev", "1.5");
+    try d.reset("exposure");
+    try testing.expectEqual(null, d.pending);
+    try testing.expectEqual(@as(?f32, 0), ev(&d.edit));
+    try testing.expect(!d.edit.find(.exposure, "").?.enabled);
+    var s = try readSidecar(tmp.dir);
+    defer s.deinit(testing.allocator);
+    const h = s.active().history.items;
+    try testing.expectEqual(3, h.len);
+    try testing.expectEqualStrings("exposure.ev=1.5", h[1].op.set);
+    try testing.expectEqualStrings("exposure", h[2].op.reset);
+    // An instance the edit lacks: nothing recorded.
+    try d.reset("capture_sharpening");
+    var s2 = try readSidecar(tmp.dir);
+    defer s2.deinit(testing.allocator);
+    try testing.expectEqual(3, s2.active().history.items.len);
+}
+
 test "a change made meanwhile by another program is kept, this one on top" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

@@ -53,6 +53,8 @@ pub const Op = union(enum) {
     named_mask: struct { name: []const u8, components: []const Component, refine: Refine = .{} },
     /// `Edit.remove`: the key of an instance.
     remove: []const u8,
+    /// `Edit.reset`: the key of an instance.
+    reset: []const u8,
     /// The edit became this one: how a change made outside Bayerz (by hand, by another program)
     /// enters the history.
     replace: Edit,
@@ -239,6 +241,7 @@ fn applyOp(e: *Edit, gpa: Allocator, op: Op, diag: ?*Diagnostic) Edit.Error!void
         .mask => |m| try e.setInstanceMask(gpa, m.instance, m.components, m.refine, m.opacity, diag),
         .named_mask => |m| try e.setMask(gpa, m.name, m.components, m.refine, diag),
         .remove => |key| try e.remove(gpa, key, diag),
+        .reset => |key| try e.reset(key, diag),
         .replace => |r| {
             r.check(diag) catch |err| return err;
             var copy = try r.clone(gpa);
@@ -253,6 +256,7 @@ fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
     switch (op) {
         .set => |t| return .{ .set = try gpa.dupe(u8, t) },
         .remove => |t| return .{ .remove = try gpa.dupe(u8, t) },
+        .reset => |t| return .{ .reset = try gpa.dupe(u8, t) },
         .mask => |m| {
             const instance = try gpa.dupe(u8, m.instance);
             errdefer gpa.free(instance);
@@ -274,7 +278,7 @@ fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
 
 fn freeOp(gpa: Allocator, op: *Op) void {
     switch (op.*) {
-        .set, .remove => |t| gpa.free(t),
+        .set, .remove, .reset => |t| gpa.free(t),
         .mask => |m| {
             gpa.free(m.instance);
             Edit.freeComponents(gpa, m.components);
@@ -318,6 +322,7 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
         switch (e.op) {
             .set => |t| try w.print(".set = \"{s}\"", .{t}),
             .remove => |t| try w.print(".remove = \"{s}\"", .{t}),
+            .reset => |t| try w.print(".reset = \"{s}\"", .{t}),
             .mask => |m| {
                 try w.print(".mask = .{{ .instance = \"{s}\", .opacity = ", .{m.instance});
                 try writeFloat(w, m.opacity);
@@ -828,12 +833,13 @@ pub const Reader = struct {
     }
 
     pub fn entry(r: *const Reader, node: zon.Node) Error!Entry {
-        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "remove", "replace", "preset" });
+        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "remove", "reset", "replace", "preset" });
         const at_node = try r.need(o, node, "at");
         const at = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
-        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace, .preset", error.Schema);
+        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset", error.Schema);
         if (o.get("set")) |n| return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("remove")) |n| return .{ .at = at, .op = .{ .remove = try r.gpa.dupe(u8, try r.string(n)) } };
+        if (o.get("reset")) |n| return .{ .at = at, .op = .{ .reset = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("mask")) |n| {
             const mo = try r.object(n, &.{ "instance", "opacity", "refine", "components" });
             const opacity = if (mo.get("opacity")) |x| try r.float(x) else 1;

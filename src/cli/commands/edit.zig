@@ -17,8 +17,8 @@ const Variant = edit.Variant;
 /// The `edit` command.
 pub const command: cli.commands.Command = .{
     .name = "edit",
-    .summary = "change a picture's edit: set parameters, masks, remove instances, undo, redo",
-    .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | off INSTANCE... | on INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
+    .summary = "change a picture's edit: set parameters, masks, remove or reset instances, undo, redo",
+    .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | reset INSTANCE... | off INSTANCE... | on INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
         "named-mask NAME [PART...] [SETTING...] | pick-white [INSTANCE] X Y [W H] | undo [N] | redo [N])",
     .description = "Changes the edit kept in the picture's sidecar, FILE.bz (created when needed), " ++
         "in its current variant or --variant NAME. Each change is one entry of the history; all " ++
@@ -32,6 +32,9 @@ pub const command: cli.commands.Command = .{
         "  remove INSTANCE...\n" ++
         "      Takes out module:instance, or a module's unnamed one (a module that runs once goes " ++
         "back to its defaults). remove named-mask:NAME takes out a named mask no instance uses.\n" ++
+        "  reset INSTANCE...\n" ++
+        "      Puts an instance's values back to its module's defaults; it stays where it is, on " ++
+        "or off, with its mask.\n" ++
         "  off INSTANCE... / on INSTANCE...\n" ++
         "      Switches an instance off: it keeps its values and does nothing until on (the same " ++
         "as set INSTANCE.enabled=false or true). The demosaic and AgX are always on. on adds a " ++
@@ -92,7 +95,7 @@ pub const command: cli.commands.Command = .{
     .run = run,
 };
 
-const Action = enum { set, remove, off, on, mask, @"named-mask", @"pick-white", undo, redo };
+const Action = enum { set, remove, reset, off, on, mask, @"named-mask", @"pick-white", undo, redo };
 
 /// Most operands of one run.
 const max_operands = 256;
@@ -117,15 +120,15 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         }
     }
     if (count == 0) return ctx.fail(.usage, "edit: missing FILE", .{});
-    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, off, on, mask, named-mask, pick-white, undo or redo", .{});
+    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, reset, off, on, mask, named-mask, pick-white, undo or redo", .{});
     const file = positional[0];
     const action = std.meta.stringToEnum(Action, positional[1]) orelse
-        return ctx.fail(.usage, "edit: '{f}' is not set, remove, off, on, mask, named-mask, pick-white, undo or redo", .{cli.text(positional[1])});
+        return ctx.fail(.usage, "edit: '{f}' is not set, remove, reset, off, on, mask, named-mask, pick-white, undo or redo", .{cli.text(positional[1])});
     const operands = positional[2..count];
 
     var steps: usize = 1;
     switch (action) {
-        .set, .remove, .off, .on => if (operands.len == 0)
+        .set, .remove, .reset, .off, .on => if (operands.len == 0)
             return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .set) "KEY=VALUE" else "INSTANCE" }),
         .mask, .@"named-mask" => if (operands.len == 0)
             return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .mask) "INSTANCE" else "NAME" }),
@@ -224,11 +227,12 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             };
             try done.append(ctx.gpa, text);
         },
-        .remove => for (operands) |key| {
+        .remove, .reset => for (operands) |key| {
             var why: core.Diagnostic = .{ .reason = "invalid" };
-            v.apply(ctx.gpa, .{ .remove = key }, now, &why) catch |err| switch (err) {
+            const op: Variant.Op = if (action == .remove) .{ .remove = key } else .{ .reset = key };
+            v.apply(ctx.gpa, op, now, &why) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
-                else => return ctx.fail(.usage, "edit remove {f}: {s}", .{ cli.text(key), why.reason }),
+                else => return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(key), why.reason }),
             };
             const copy = try ctx.gpa.dupe(u8, key);
             errdefer ctx.gpa.free(copy);
@@ -340,7 +344,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             try jw.endObject();
         }
         switch (action) {
-            .set, .remove, .off, .on, .mask, .@"named-mask", .@"pick-white" => {
+            .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"pick-white" => {
                 try jw.objectField("changes");
                 try jw.beginArray();
                 for (done.items) |d| try jw.write(cli.text(d));
@@ -374,13 +378,14 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             try ctx.out.print("{s} = {s}\n", .{ d[0..eq], d[eq + 1 ..] });
         },
         .remove => try ctx.out.print("removed {f}\n", .{cli.text(d)}),
+        .reset => try ctx.out.print("reset {f} to its defaults\n", .{cli.text(d)}),
         .mask, .@"named-mask" => try ctx.out.print("{f}\n", .{cli.text(d)}),
         .undo, .redo => unreachable,
     };
     if (new_instance) |n| try ctx.out.print("{f} is a new instance: its values are the defaults\n", .{cli.text(n)});
     try ctx.out.print("{f} ({s}): ", .{ cli.text(opened.path), name });
     switch (action) {
-        .set, .remove, .off, .on, .mask, .@"named-mask", .@"pick-white" => try ctx.out.writeAll("saved"),
+        .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"pick-white" => try ctx.out.writeAll("saved"),
         .undo => try ctx.out.print("undid {d} change{s}", .{ steps, plural(steps) }),
         .redo => try ctx.out.print("redid {d} change{s}", .{ steps, plural(steps) }),
     }
@@ -479,6 +484,53 @@ fn runArgs(f: *Fixture, extra: []const []const u8) !cli_testing.Run {
     return runCli(args.items);
 }
 
+test "edit: reset puts an instance's values back, its switch and mask kept, one entry" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    {
+        var r = try runArgs(&f, &.{ "set", "exposure:sky.ev=-1", "exposure:sky.enabled=false" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+    }
+    {
+        var r = try runArgs(&f, &.{ "mask", "exposure:sky", "add", "gradient", "0", "0", "0", "1" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+    }
+    {
+        var r = try runArgs(&f, &.{ "reset", "exposure:sky" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), "reset exposure:sky to its defaults\n");
+        try expectContains(r.out.written(), "saved; 4 to undo, 0 to redo\n");
+    }
+    {
+        var s = try sidecarOf(&f);
+        defer s.deinit(testing.allocator);
+        const v = s.active();
+        try testing.expectEqualStrings("exposure:sky", v.history.items[3].op.reset);
+        const i = v.edit.find(.exposure, "sky").?;
+        try testing.expectEqual(modules.defaults(.exposure).exposure.ev, i.params.exposure.ev);
+        try testing.expect(!i.enabled);
+        try testing.expect(i.mask.len == 1);
+    }
+    {
+        var r = try runArgs(&f, &.{ "reset", "exposure:moon" });
+        defer r.deinit();
+        try testing.expectEqual(.usage, r.code);
+        try expectContains(r.err.written(), "edit reset exposure:moon: the edit has no such instance");
+    }
+    {
+        var r = try runArgs(&f, &.{"undo"});
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        var s = try sidecarOf(&f);
+        defer s.deinit(testing.allocator);
+        try testing.expectEqual(@as(f32, -1), s.active().edit.find(.exposure, "sky").?.params.exposure.ev);
+    }
+}
+
 test "edit: set, remove, undo, redo, each change one entry" {
     var f: Fixture = .{ .tmp = undefined };
     try f.init("shot.orf", "not read");
@@ -568,8 +620,8 @@ test "edit: what is refused, and nothing is written then" {
     const missing = try std.fmt.bufPrint(&buf, "{s}x", .{f.path});
     const cases = [_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .args = &.{"edit"}, .code = .usage, .says = "edit: missing FILE" },
-        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, off, on, mask, named-mask, pick-white, undo or redo" },
-        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, off, on, mask, named-mask, pick-white, undo or redo" },
+        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, reset, off, on, mask, named-mask, pick-white, undo or redo" },
+        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, reset, off, on, mask, named-mask, pick-white, undo or redo" },
         .{ .args = &.{ "edit", f.path, "mask" }, .code = .usage, .says = "edit mask: missing INSTANCE" },
         .{ .args = &.{ "edit", f.path, "named-mask" }, .code = .usage, .says = "edit named-mask: missing NAME" },
         .{ .args = &.{ "edit", f.path, "mask", "exposure:a", "add", "luminance", "1" }, .code = .usage, .says = "edit mask exposure:a: a range needs four numbers" },

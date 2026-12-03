@@ -89,6 +89,11 @@ pub const tools = [_]Tool{
         .{ .name = "instances", .kind = .strings, .doc = "The instances to remove: module:name, or a module for its unnamed one.", .to = .positional, .required = true },
         variant_param,
     } },
+    .{ .name = "edit_reset", .title = "Put instances of a picture's edit back to their defaults", .command = "edit", .words = &.{"reset"}, .read_only = false, .params = &.{
+        file_param,
+        .{ .name = "instances", .kind = .strings, .doc = "The instances to reset: module:name, or a module for its unnamed one. Each keeps its switch and mask.", .to = .positional, .required = true },
+        variant_param,
+    } },
     .{ .name = "edit_mask", .title = "Give an instance of a picture's edit a mask", .command = "edit", .words = &.{"mask"}, .read_only = false, .note = "This tool is its mask action only: instance names the instance, mask its parts and settings in the words above.", .params = &.{
         file_param,
         .{ .name = "instance", .kind = .string, .doc = "The instance: module:name, or a module for its unnamed one (added when missing).", .to = .positional, .required = true },

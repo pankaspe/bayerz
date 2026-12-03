@@ -73,6 +73,29 @@ const Driver = struct {
         try d.clickAt(p[0] + 4, p[1] - 4);
     }
 
+    /// The ↺ in the header of the module titled `title`: its middle, and its colour.
+    fn resetOf(d: *const Driver, title: []const u8) ?struct { x: f32, y: f32, color: u32 } {
+        const t = d.at(title, 0) orelse return null;
+        for (d.ui.packet()) |c| switch (c) {
+            // A shape stands on its y, as a glyph on its baseline.
+            .shape => |v| if (v.shape.id == bz_ui.icons.reset.id and @abs(v.y - v.px / 2 - (t[1] - 4)) < 10) {
+                return .{ .x = v.x + v.px / 2, .y = v.y - v.px / 2, .color = v.color };
+            },
+            else => {},
+        };
+        return null;
+    }
+
+    fn wheel(d: *Driver, x: f32, y: f32, notches: f32, mods: platform.Modifiers) !void {
+        try d.send(&.{.{ .scroll = .{ .pos = .{ .x = x, .y = y }, .delta = .{ .x = 0, .y = notches * 15 }, .steps = .{ .x = 0, .y = notches }, .source = .wheel, .mods = mods } }});
+    }
+
+    /// Past the time a wheel or the arrows hold a slider: its change is recorded.
+    fn settle(d: *Driver) !void {
+        d.now += bz_ui.widgets.step_settle_ns + 10 * ms;
+        try d.run();
+    }
+
     fn clickAt(d: *Driver, x: f32, y: f32) !void {
         try d.send(&.{ motion(x, y), button(x, y, true), button(x, y, false) });
         // Past a double click.
@@ -222,6 +245,120 @@ test "white balance: a preset's temperature and tint shown, and a slider moved s
     try testing.expectEqual(@as(f32, 2.5), wb.tint);
     // Custom shows its own values: the tint stays where the preset had it.
     try testing.expect(d.shows("+2.5"));
+}
+
+fn entries(dir: std.Io.Dir) !usize {
+    var s = try history(dir);
+    defer s.deinit(testing.allocator);
+    return s.active().history.items.len;
+}
+
+fn exposureEv(doc: *const Document) f32 {
+    const i = doc.edit.find(.exposure, "") orelse return 0;
+    return i.params.exposure.ev;
+}
+
+test "reset: the ↺ puts a module back to its defaults, a double click one slider; one entry each" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+
+    // Nothing to reset yet: the ↺ is faint, and does nothing.
+    try d.click("Exposure", 0);
+    const faint = d.resetOf("Exposure") orelse return error.NoReset;
+    try d.clickAt(faint.x, faint.y);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "shot.orf.bz", .{}));
+
+    const label = d.at("Exposure", 1) orelse return error.NoSlider;
+    const x = label[0] + 4;
+    const y = label[1] - 4;
+    try d.send(&.{ motion(x, y), button(x, y, true), motion(x + 40, y), button(x + 40, y, false) });
+    d.now += 500 * ms;
+    try testing.expect(exposureEv(&doc) > 0);
+    try testing.expectEqual(1, try entries(tmp.dir));
+
+    // The ↺, now drawn brighter: one entry, the value back to 0.
+    const live = d.resetOf("Exposure").?;
+    try testing.expect(live.color != faint.color);
+    try d.clickAt(live.x, live.y);
+    try testing.expectEqual(@as(f32, 0), exposureEv(&doc));
+    try testing.expect(doc.edit.find(.exposure, "").?.enabled);
+    {
+        var s = try history(tmp.dir);
+        defer s.deinit(testing.allocator);
+        const h = s.active().history.items;
+        try testing.expectEqual(2, h.len);
+        try testing.expectEqualStrings("exposure", h[1].op.reset);
+    }
+
+    // A double click on the slider: back to its default, one entry.
+    try d.send(&.{ motion(x, y), button(x, y, true), motion(x + 40, y), button(x + 40, y, false) });
+    d.now += 500 * ms;
+    try testing.expectEqual(3, try entries(tmp.dir));
+    try d.send(&.{ motion(x, y), button(x, y, true), button(x, y, false), button(x, y, true), button(x, y, false) });
+    try testing.expectEqual(@as(f32, 0), exposureEv(&doc));
+    var buf: [128]u8 = undefined;
+    try testing.expectEqualStrings("exposure.ev=0", try lastEntry(tmp.dir, &buf));
+    try testing.expectEqual(4, try entries(tmp.dir));
+}
+
+test "the wheel scrolls the sidebar; it moves a slider with the focus or Ctrl, Shift finely, a touchpad smoothly; one entry each turn" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    // Short: the list scrolls.
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 450, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    try d.click("Exposure", 0);
+    var label = d.at("Exposure", 1) orelse return error.NoSlider;
+
+    // Over the slider, without the focus: the list scrolls, nothing changes.
+    try d.wheel(label[0] + 4, label[1] - 4, 1, .{});
+    try testing.expectEqual(@as(f32, 0), exposureEv(&doc));
+    const scrolled = d.at("Exposure", 1).?;
+    try testing.expect(scrolled[1] < label[1]);
+    label = scrolled;
+    const x = label[0] + 4;
+    const y = label[1] - 4;
+
+    // With Ctrl: a step of a hundredth of the range per notch, up is more; shown at once,
+    // recorded once the wheel is still.
+    try d.wheel(x, y, -1, .{ .ctrl = true });
+    try d.wheel(x, y, -1, .{ .ctrl = true });
+    try testing.expectApproxEqAbs(@as(f32, 0.4), exposureEv(&doc), 1e-5);
+    try testing.expect(d.scene.side.held);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "shot.orf.bz", .{}));
+    try d.settle();
+    try testing.expect(!d.scene.side.held);
+    try testing.expectEqual(1, try entries(tmp.dir));
+    try testing.expectEqual(d.at("Exposure", 1).?[1], label[1]);
+
+    // Focused (a click on it), no Ctrl needed; Shift: a tenth.
+    try d.clickAt(x, y);
+    const before = exposureEv(&doc);
+    try d.wheel(x, y, 1, .{ .shift = true });
+    try testing.expectApproxEqAbs(before - 0.02, exposureEv(&doc), 1e-5);
+    try d.settle();
+
+    // A touchpad's small moves add up, though the value is kept to two digits: thirty moves of
+    // a pixel are two steps.
+    const from = exposureEv(&doc);
+    var n: usize = 0;
+    while (n < 30) : (n += 1) try d.send(&.{.{ .scroll = .{ .pos = .{ .x = x, .y = y }, .delta = .{ .x = 0, .y = -1 }, .source = .finger } }});
+    try testing.expectApproxEqAbs(from + 0.4, exposureEv(&doc), 1e-4);
+    const had = try entries(tmp.dir);
+    try d.settle();
+    try testing.expectEqual(had + 1, try entries(tmp.dir));
 }
 
 test "the modules in the order the picture goes through them" {

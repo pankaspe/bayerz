@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 4,
+    \\    .schema = 5,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -131,7 +131,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 4,
+        \\    .schema = 5,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -205,7 +205,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 5, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 6, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -230,8 +230,8 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 50, 60, 70 } } } } } } } }", .err = error.Schema, .reason = "wrong count of numbers" },
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .named = \"b\" } } } } } }", .err = error.InvalidEdit, .reason = "a named mask cannot use another" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-02-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }", .err = error.Schema, .reason = "time not YYYY-MM-DDTHH:MM:SSZ from 1970" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace, .preset" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .replace, .preset" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=99\" } } }", .err = error.InvalidEdit, .reason = "out of range" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev\" } } }", .err = error.InvalidEdit, .reason = "a change that is not KEY=VALUE" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .mask = .{ .instance = \"exposure\", .components = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
@@ -598,12 +598,31 @@ test "undo after a change made elsewhere takes that change back first" {
     try testing.expectEqual(@as(?f32, 3), evOf(v, ""));
 }
 
+test "a reset entry puts an instance's values back, keeps its switch, reads back" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    try v.apply(gpa, .{ .set = "exposure:sky.ev=-1" }, t0, null);
+    try v.apply(gpa, .{ .set = "exposure:sky.enabled=false" }, t0 + 1, null);
+    try v.apply(gpa, .{ .reset = "exposure:sky" }, t0 + 2, null);
+    try testing.expectEqual(@as(?f32, 0), evOf(v, "sky"));
+    try testing.expect(!v.edit.find(.exposure, "sky").?.enabled);
+    const text = try written(gpa, &s);
+    defer gpa.free(text);
+    try testing.expect(std.mem.indexOf(u8, text, ".reset = \"exposure:sky\"") != null);
+    var back = try Sidecar.parse(gpa, text, null);
+    defer back.deinit(gpa);
+    try back.active().undo(gpa, 1, t0 + 3);
+    try testing.expectEqual(@as(?f32, -1), evOf(back.active(), "sky"));
+}
+
 test "undone and remove entries that cannot be" {
     const cases = [_]struct { text: []const u8, err: anyerror, reason: []const u8 }{
         .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .undone = 1 } } }", .err = error.InvalidEdit, .reason = "more changes undone than in the history" },
         .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .undone = -1 } } }", .err = error.Schema, .reason = "expected a whole number" },
         .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .remove = \"exposure\" } } } } }", .err = error.InvalidEdit, .reason = "the edit has no such instance" },
         .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .remove = \"exposure.ev\" } } } } }", .err = error.InvalidEdit, .reason = "key names a parameter, not an instance" },
+        .{ .text = ".{ .schema = 5, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .reset = \"exposure\" } } } } }", .err = error.InvalidEdit, .reason = "the edit has no such instance" },
     };
     for (cases) |c| {
         var d: Diagnostic = .{ .reason = "" };

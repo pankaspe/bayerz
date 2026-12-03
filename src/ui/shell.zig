@@ -1,10 +1,10 @@
 //! The window's shell, two low bars drawn by the UI, no menu bar. The title bar: the logo (a
-//! click shows who we are beside it, another hides it), the dimmed context, the gear and its
-//! menu, the window's buttons `─ □ ✕` (none when the system draws its own title bar); where it
+//! click shows who we are beside it, another hides it), the dimmed context, the theme's
+//! button (sun, half disc, moon: a click for the next), the gear and its menu, the window's buttons `─ □ ✕` (none when the system draws its own title bar); where it
 //! holds nothing the window moves from it (`chrome` tells the platform where). The tab bar
 //! under it: back and forward through the tabs seen, the Library (always first), then one
 //! tab per photo. The settings, the shortcuts and About are sheets over the workspace. The
-//! shell keeps the theme (Ctrl+Shift+L swaps the last two), the bars and panels hidden by Tab,
+//! shell keeps the theme (Ctrl+Shift+L goes to the next of the three), the bars and panels hidden by Tab,
 //! the sidebar shown (Ctrl+B) and its width.
 
 const std = @import("std");
@@ -79,8 +79,6 @@ pub const Shell = struct {
     /// Names every part of the shell.
     id: Id = .none,
     theme: Theme.Kind = .dark,
-    /// The one before: Ctrl+Shift+L goes back to it.
-    theme_other: Theme.Kind = .medium,
     /// Tab: every bar and panel hidden, the photo alone.
     hidden: bool = false,
     /// Ctrl+B. The program writes the sidebar (`showsSidebar`), its splitter sizing `sidebar_width`.
@@ -106,11 +104,17 @@ pub const Shell = struct {
         return if (s.hidden) 0 else top_height;
     }
 
-    /// Shows `kind`; the theme shown before becomes the other one.
     pub fn setTheme(s: *Shell, kind: Theme.Kind) void {
-        if (kind == s.theme) return;
-        s.theme_other = s.theme;
         s.theme = kind;
+    }
+
+    /// The next of the three greys, light → medium → dark → light (the button, Ctrl+Shift+L).
+    pub fn nextTheme(s: *Shell) void {
+        s.theme = switch (s.theme) {
+            .light => .medium,
+            .medium => .dark,
+            .dark => .light,
+        };
     }
 };
 
@@ -127,6 +131,10 @@ fn identityId(s: *const Shell) Id {
 }
 
 fn gearId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn themeButtonId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 
@@ -229,6 +237,19 @@ fn titleBar(ui: *Ui, s: *Shell) Error!?Command {
     if (s.context) |c| try ui.text(.none, c, .{ .size = t.small_size, .color = t.text_dim });
     ui.close();
 
+    // The theme: the sun, a half disc or the moon, for the one shown; a click goes to the next.
+    const ti = ui.interaction(themeButtonId(s));
+    if (ti.clicks > 0 and ti.button == .left) s.nextTheme();
+    try ui.leaf(themeButtonId(s), .{
+        .width = .px(title_height),
+        .height = .fill,
+        .hit = true,
+        .fill = if (ti.held) t.control_press else if (ti.hovered) t.control_hover else 0,
+        .paint = try ui.paintWith(ThemePaint, .{ .kind = s.theme, .color = if (ti.hovered) t.text else t.text_dim }, paintTheme),
+    });
+    const theme_name = try ui.format(.tip_theme, &.{ui.say(themeName(s.theme))});
+    try widgets.tooltip(ui, themeButtonId(s), try widgets.withKey(ui, theme_name, try ui.format(.shortcut_ctrl_shift, &.{"L"})));
+
     // The gear (its menu comes after the tab bar).
     const gi = ui.interaction(gearId(s));
     if (gi.clicks > 0) try widgets.openMenu(ui, menuId(s));
@@ -239,6 +260,7 @@ fn titleBar(ui: *Ui, s: *Shell) Error!?Command {
         .fill = if (gi.held) t.control_press else if (gi.hovered) t.control_hover else 0,
         .paint = try ui.paintWith(u32, if (gi.hovered) t.text else t.text_dim, paintGear),
     });
+    try widgets.tooltip(ui, gearId(s), .{ .str = .tip_settings });
 
     // The window's buttons, unless the system draws its own.
     if (!window.system_bar) {
@@ -520,7 +542,7 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
             },
             .@"9" => tabs.activate(tabs.keyAt(tabs.count() - 1).?),
             .b => s.sidebar = !s.sidebar,
-            .l => if (m.shift) s.setTheme(s.theme_other) else {
+            .l => if (m.shift) s.nextTheme() else {
                 used = false;
             },
             else => used = false,
@@ -606,7 +628,7 @@ fn settings(ui: *Ui, s: *Shell) Error!void {
     try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 12 });
     try ui.textIn(.none, .{ .str = .settings_theme }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill });
     var chosen: usize = @backingInt(s.theme);
-    const names = [_]Label{ .{ .str = .theme_light }, .{ .str = .theme_medium }, .{ .str = .theme_dark } };
+    const names = [_]Label{ .{ .str = themeName(.light) }, .{ .str = themeName(.medium) }, .{ .str = themeName(.dark) } };
     if (try widgets.dropdown(ui, themeId(s), &names, &chosen, .{ .width = .px(180) })) {
         s.setTheme(@fromBackingInt(@intCast(chosen)));
         ui.requestFrame();
@@ -627,6 +649,14 @@ fn settings(ui: *Ui, s: *Shell) Error!void {
     try ui.text(.none, .{ .str = .settings_marks_hint }, dim);
     try ui.leaf(.none, .{ .height = .px(4) });
     try ui.text(.none, .{ .str = .settings_soon }, dim);
+}
+
+fn themeName(kind: Theme.Kind) Str {
+    return switch (kind) {
+        .light => .theme_light,
+        .medium => .theme_medium,
+        .dark => .theme_dark,
+    };
 }
 
 fn themeId(s: *const Shell) Id {
@@ -706,7 +736,7 @@ pub fn chrome(ui: *const Ui, s: *const Shell) platform.Chrome {
     var c: platform.Chrome = .{};
     const r = ui.interaction(titleId(s)).rect orelse return c;
     c.bar = toPlatform(r);
-    for ([_]Id{ logoId(s), gearId(s), buttonId(s, .minimize), buttonId(s, .close) }) |id| {
+    for ([_]Id{ logoId(s), themeButtonId(s), gearId(s), buttonId(s, .minimize), buttonId(s, .close) }) |id| {
         if (ui.interaction(id).rect) |h| c.addHole(toPlatform(h));
     }
     if (ui.interaction(buttonId(s, .maximize)).rect) |m| c.maximize = toPlatform(m);
@@ -718,6 +748,10 @@ pub fn chrome(ui: *const Ui, s: *const Shell) platform.Chrome {
 /// Boxes in the frame just ended (to script clicks on them).
 pub fn gearRect(ui: *const Ui, s: *const Shell) ?Rect {
     return ui.interaction(gearId(s)).rect;
+}
+
+pub fn themeButtonRect(ui: *const Ui, s: *const Shell) ?Rect {
+    return ui.interaction(themeButtonId(s)).rect;
 }
 
 pub fn logoRect(ui: *const Ui, s: *const Shell) ?Rect {
@@ -759,6 +793,19 @@ fn paintLogo(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
 
 fn paintLogoFull(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
     try p.shape(&logo.shape, a.x, a.y, @min(a.w, a.h), color.*);
+}
+
+const ThemePaint = struct { kind: Theme.Kind, color: u32 };
+
+/// The theme's icon at its own size, on whole pixels.
+fn paintTheme(v: *const ThemePaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const side: f32 = icons.icon_px;
+    const shape = switch (v.kind) {
+        .light => &icons.sun,
+        .medium => &icons.half_disc,
+        .dark => &icons.moon,
+    };
+    try p.shape(shape, @round(a.x + (a.w - side) / 2), @round(a.y + (a.h - side) / 2), side, v.color);
 }
 
 /// The gear at its own size, on whole pixels.

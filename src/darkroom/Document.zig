@@ -152,21 +152,41 @@ pub fn commit(d: *Document) Allocator.Error!void {
     d.pending = null;
     try d.refresh();
     if (d.locked == null) {
-        const now = std.Io.Clock.real.now(d.io).toSeconds();
         if (Edit.normalize(d.gpa, p.key(), p.value(), null)) |text| {
             defer d.gpa.free(text);
-            if (d.sidecar.active().apply(d.gpa, .{ .set = text }, now, null)) {
-                try d.save();
-            } else |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                // What the sidecar holds now refuses it: the change is dropped.
-                else => {},
-            }
+            try d.record(.{ .set = text });
         } else |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {},
         }
     }
+    try d.reload();
+}
+
+/// Puts instance `key`'s values back to its module's defaults (its switch and mask kept): one
+/// entry, recorded at once. A change pending is recorded first.
+pub fn reset(d: *Document, key: []const u8) Error!void {
+    if (d.locked != null) return error.Locked;
+    try d.commit();
+    try d.refresh();
+    if (d.locked == null) try d.record(.{ .reset = key });
+    try d.reload();
+}
+
+/// `op` on top of the sidecar's current variant, saved. One the sidecar refuses as it is now
+/// is dropped.
+fn record(d: *Document, op: bz_edit.Variant.Op) Allocator.Error!void {
+    const now = std.Io.Clock.real.now(d.io).toSeconds();
+    if (d.sidecar.active().apply(d.gpa, op, now, null)) {
+        try d.save();
+    } else |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {},
+    }
+}
+
+/// The edit shown becomes the sidecar's.
+fn reload(d: *Document) Allocator.Error!void {
     const next = try d.sidecar.active().edit.clone(d.gpa);
     d.edit.deinit(d.gpa);
     d.edit = next;

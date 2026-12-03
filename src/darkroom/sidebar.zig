@@ -5,7 +5,9 @@
 //! switch for a yes or no, side by side choices for an enum of two or three, a dropdown for
 //! more; "advanced" parameters folded under their own header. Each instance of a repeatable
 //! module is listed on its own; one the edit lacks shows its defaults, switched off, and is
-//! added by the first change. The white balance has a picker: a click or a dragged area of the
+//! added by the first change. The ↺ in a header puts the instance's values back to their
+//! defaults (its switch and mask kept), a double click on a slider that value alone; each is one
+//! change of the history, as is a turn of the wheel over a slider. The white balance has a picker: a click or a dragged area of the
 //! photo taken as neutral; while it follows a preset, its temperature and tint show that
 //! preset's light, and moving one starts from there.
 
@@ -72,7 +74,17 @@ pub const Sidebar = struct {
         change: Document.Change,
         /// Recorded at once; else only shown, a control still held.
         record: bool,
+        /// The instance named by the change's key back to its defaults (`Document.reset`).
+        reset: bool = false,
     };
+
+    /// Instance `key` back to its defaults, queued.
+    fn queueReset(s: *Sidebar, key: []const u8) void {
+        if (s.count == max_changes) return;
+        const change = Document.Change.init(key, "") catch return;
+        s.changes[s.count] = .{ .change = change, .record = true, .reset = true };
+        s.count += 1;
+    }
 
     /// `KEY.field=value`, queued.
     fn queue(s: *Sidebar, key: []const u8, field_name: []const u8, value: []const u8, record: bool) void {
@@ -90,7 +102,7 @@ pub const Sidebar = struct {
     pub fn apply(s: *Sidebar, doc: *Document) Allocator.Error!void {
         defer s.count = 0;
         for (s.changes[0..s.count]) |*q| {
-            const r = if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());
+            const r = if (q.reset) doc.reset(q.change.key()) else if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());
             r catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {},
@@ -203,8 +215,18 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
         try ui.format(.instance_named, &.{ ui.say(words.module(id)), inst.name });
     var on = exists and inst.enabled;
     const was = on;
-    const m = try w.module(ui, mod_id, title, .{ .open = exists, .first = first, .after_open = after_open, .enabled = if (info.always_on) null else &on });
+    var reset = false;
+    const m = try w.module(ui, mod_id, title, .{
+        .open = exists,
+        .first = first,
+        .after_open = after_open,
+        .enabled = if (info.always_on) null else &on,
+        .reset = &reset,
+        .can_reset = exists and !std.meta.eql(inst.params, modules.defaults(id)),
+        .reset_tip = .{ .str = .tip_reset_module },
+    });
     if (on != was) s.queue(key.slice(), pipe.enabled_field, if (on) "true" else "false", true);
+    if (reset) s.queueReset(key.slice());
     const body = m orelse return false;
     defer body.end();
     var advanced = false;
@@ -252,7 +274,7 @@ fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, k: 
                 .label = label,
                 .gradient = gradient(f.track),
             });
-            const held = ui.interaction(fid).held;
+            const held = try w.sliderHeld(ui, fid);
             if (held) s.held = true;
             if (changed) {
                 if (preset_light) |l| {

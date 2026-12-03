@@ -27,7 +27,8 @@ pub const Named = struct {
 /// The version of the format this code writes; it reads this one and older.
 /// 1: one edit and its history. 2: named variants. 3: undo (`.undone`), `.remove` entries.
 /// 4: instances switched off (`.enabled = false`), presets applied (`.preset` entries).
-pub const schema = 4;
+/// 5: instances back to their defaults (`.reset` entries).
+pub const schema = 5;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;

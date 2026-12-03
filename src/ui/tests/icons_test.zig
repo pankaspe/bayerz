@@ -3,8 +3,8 @@ const testing = std.testing;
 const font = @import("bz_font");
 const icons = @import("../icons.zig");
 
-test "sun and moon: closed contours inside their box" {
-    for ([_]*const font.Font.Shape{ &icons.sun, &icons.moon }) |sh| {
+test "sun, moon, half and reset: closed contours inside their box" {
+    for ([_]*const font.Font.Shape{ &icons.sun, &icons.moon, &icons.half_disc, &icons.reset }) |sh| {
         try testing.expect(sh.contours.ends.len > 0);
         try testing.expectEqual(sh.contours.points.len, sh.contours.ends[sh.contours.ends.len - 1]);
         for (sh.contours.points) |p| {
@@ -36,4 +36,19 @@ test "sun and moon at their size: the sun's disc and upright rays solid with a g
     try testing.expectEqual(@as(u8, 255), cover(moon, 3, 3));
     try testing.expectEqual(@as(u8, 0), cover(moon, 9, 9));
     try testing.expectEqual(@as(u8, 0), cover(moon, 0, 13));
+}
+
+test "half and reset at their size: the half filled on the left, open on the right; the ring open at the top" {
+    var r: font.raster.Rasterizer = .{};
+    defer r.deinit(testing.allocator);
+    const half = try r.render(testing.allocator, icons.half_disc.contours, 1, 0);
+    try testing.expectEqual(@as(u8, 255), cover(half, 4, 7));
+    try testing.expectEqual(@as(u8, 0), cover(half, 9, 7));
+    try testing.expect(cover(half, 12, 7) > 160);
+    const reset = try r.render(testing.allocator, icons.reset.contours, 1, 0);
+    // The ring at the bottom and the left; the middle and the gap at the top empty.
+    try testing.expect(cover(reset, 6, 2) > 160);
+    try testing.expect(cover(reset, 2, 6) > 160);
+    try testing.expectEqual(@as(u8, 0), cover(reset, 6, 6));
+    try testing.expectEqual(@as(u8, 0), cover(reset, 6, 11));
 }

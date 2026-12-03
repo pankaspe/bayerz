@@ -225,6 +225,15 @@ pub fn remove(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Err
     return fail(diag, "the edit has no such instance", error.NoSuchInstance);
 }
 
+/// Puts instance `key`'s parameters back to its module's defaults; its switch, its mask and
+/// its place stay. Nothing changes on error.
+pub fn reset(e: *Edit, key: []const u8, diag: ?*Diagnostic) Error!void {
+    const k = try parseKey(key, diag);
+    if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
+    const i = e.find(k.module, k.instance) orelse return fail(diag, "the edit has no such instance", error.NoSuchInstance);
+    i.params = modules.defaults(k.module);
+}
+
 fn removeMask(e: *Edit, gpa: Allocator, name: []const u8, diag: ?*Diagnostic) Error!void {
     for (e.masks.items, 0..) |m, n| {
         if (!std.mem.eql(u8, m.name, name)) continue;

@@ -6,6 +6,32 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-03
+
+Reset, a theme button and the wheel: three more points of the author's first test as a
+photographer.
+
+### Added
+- **↺ in each module's header** puts its values back to the defaults, in one step of the
+  history; the module stays on or off as it was, and keeps its mask. It is faint, and does
+  nothing, while the values are the defaults already. A double click on a slider still puts
+  that value alone back, also one step.
+- **`bayerz edit FILE reset INSTANCE...`** (and the MCP tool `edit_reset`): the same from the
+  command line, one history entry per instance. Sidecars are now of format 5; an older Bayerz
+  says a sidecar with a reset in its history was written by a newer one.
+- **A theme button beside the gear**: a sun, a half disc or a moon for the light, medium or
+  dark grey shown; a click goes to the next. Its tooltip names the theme and the key. The gear
+  has a tooltip too.
+
+### Changed
+- **Ctrl+Shift+L goes round the three themes** (light, medium, dark grey), as the button does,
+  instead of swapping the last two.
+- **The wheel scrolls the sidebar**, even over a slider. It moves a slider only when that
+  slider has the focus (after a click on it, or reached with the arrows) or with Ctrl held:
+  up or right is more, a hundredth of the range per notch, a tenth of that with Shift. A
+  touchpad's small moves add up smoothly. A turn of the wheel, or an arrow key held, is one
+  step of the history once it stops (half a second), as a drag is.
+
 ## [0.10.3] - 2026-12-03
 
 White balance sliders that follow the preset, and the modules listed in the order the picture

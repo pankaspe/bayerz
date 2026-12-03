@@ -42,6 +42,27 @@ const moon_built = buildMoon();
 const moon_points = moon_built.points[0..moon_built.n].*;
 const moon_ends = moon_built.ends[0..moon_built.c].*;
 
+/// Back to the defaults: a ring open at the top, turning anticlockwise to an arrowhead.
+pub const reset: Font.Shape = .{
+    .id = 6,
+    .units_per_em = icon_px,
+    .contours = .{ .points = &reset_points, .ends = &reset_ends },
+};
+
+/// The medium grey theme, between the sun (light) and the moon (dark): a disc half filled.
+pub const half_disc: Font.Shape = .{
+    .id = 7,
+    .units_per_em = icon_px,
+    .contours = .{ .points = &half_points, .ends = &half_ends },
+};
+
+const reset_built = buildReset();
+const reset_points = reset_built.points[0..reset_built.n].*;
+const reset_ends = reset_built.ends[0..reset_built.c].*;
+const half_built = buildHalf();
+const half_points = half_built.points[0..half_built.n].*;
+const half_ends = half_built.ends[0..half_built.c].*;
+
 const Builder = struct {
     points: [128]Font.Point = undefined,
     n: usize = 0,
@@ -173,5 +194,49 @@ fn buildMoon() Builder {
     b.arc(c + dx, c + dy, r2, phi + pi + gamma, phi + pi - gamma);
     b.n -= 1;
     b.close(1);
+    return b;
+}
+
+fn buildReset() Builder {
+    @setEvalBranchQuota(100_000);
+    var b: Builder = .{};
+    const pi = std.math.pi;
+    const c: f64 = icon_px / 2.0;
+    const outer: f64 = 5.6;
+    const inner: f64 = 4.2;
+    const mid = (outer + inner) / 2;
+    // From the tail at the upper left, anticlockwise round the bottom, to the head at the
+    // upper right (y grows upward).
+    const a0: f64 = 135.0 / 180.0 * pi;
+    const a1: f64 = 400.0 / 180.0 * pi;
+    // The head: wider than the ring, its tip further along the circle.
+    const wing: f64 = 1.7;
+    const tip = a1 + 2.6 / mid;
+    b.add(c + outer * @cos(a0), c + outer * @sin(a0), true);
+    b.arc(c, c, outer, a0, a1);
+    b.add(c + (outer + wing) * @cos(a1), c + (outer + wing) * @sin(a1), true);
+    b.add(c + mid * @cos(tip), c + mid * @sin(tip), true);
+    b.add(c + (inner - wing) * @cos(a1), c + (inner - wing) * @sin(a1), true);
+    b.add(c + inner * @cos(a1), c + inner * @sin(a1), true);
+    b.arc(c, c, inner, a1, a0);
+    b.close(1);
+    return b;
+}
+
+fn buildHalf() Builder {
+    @setEvalBranchQuota(100_000);
+    var b: Builder = .{};
+    const pi = std.math.pi;
+    const c: f64 = icon_px / 2.0;
+    const r: f64 = 6;
+    const hole: f64 = 4.6;
+    b.add(c + r, c, true);
+    b.arc(c, c, r, 0, 2 * pi);
+    b.n -= 1;
+    b.close(1);
+    // The right half of the inside left open: the left half stays filled.
+    b.add(c, c + hole, true);
+    b.arc(c, c, hole, pi / 2.0, -pi / 2.0);
+    b.close(-1);
     return b;
 }

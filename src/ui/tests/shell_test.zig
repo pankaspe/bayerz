@@ -117,6 +117,14 @@ const Scene = struct {
         return null;
     }
 
+    fn drawsShape(s: *const Scene, id: u32) bool {
+        for (s.ui.packet()) |c| switch (c) {
+            .shape => |v| if (v.shape.id == id) return true,
+            else => {},
+        };
+        return false;
+    }
+
     fn shapes(s: *const Scene) u32 {
         var n: u32 = 0;
         for (s.ui.packet()) |c| if (c == .shape) {
@@ -136,8 +144,8 @@ test "the title bar tells the platform where it is: its box, the UI's parts as h
     defer s.deinit();
     const c = shell.chrome(&s.ui, &s.sh);
     try testing.expectEqual(platform.Platform.Rect{ .w = 900, .h = shell.title_height }, c.bar.?);
-    // Logo, gear, minimise and close.
-    try testing.expectEqual(4, c.hole_count);
+    // Logo, theme, gear, minimise and close.
+    try testing.expectEqual(5, c.hole_count);
     const max = c.maximize.?;
     try testing.expectEqual(shell.button_width, max.w);
     try testing.expectEqual(900 - 2 * shell.button_width, max.x);
@@ -161,10 +169,11 @@ test "with the system's own title bar the shell draws no window buttons" {
     try s.send(&.{.{ .window_state = .{ .system_bar = true, .activated = true } }});
     const c = shell.chrome(&s.ui, &s.sh);
     try testing.expectEqual(null, c.maximize);
-    try testing.expectEqual(2, c.hole_count);
-    // The gear moves to the right edge; the context reaches it.
+    try testing.expectEqual(3, c.hole_count);
+    // The gear moves to the right edge, the theme's button beside it; the context reaches them.
     try testing.expect(!c.isCaption(.{ .x = 890, .y = 16 }));
-    try testing.expect(c.isCaption(.{ .x = 850, .y = 16 }));
+    try testing.expect(!c.isCaption(.{ .x = 850, .y = 16 }));
+    try testing.expect(c.isCaption(.{ .x = 820, .y = 16 }));
 }
 
 test "the window buttons ask to minimise, maximise and quit" {
@@ -233,8 +242,8 @@ test "the logo shows our name, version and engine beside it, sliding; a second c
     try s.init(900);
     defer s.deinit();
     try testing.expect(!s.shows("Bayerz"));
-    // The logo and the gear.
-    try testing.expectEqual(2, s.shapes());
+    // The logo, the theme's button and the gear.
+    try testing.expectEqual(3, s.shapes());
     const logo_box = shell.logoRect(&s.ui, &s.sh).?;
     try s.click(centre(logo_box));
     try testing.expectEqual(null, s.sh.sheet);
@@ -258,7 +267,7 @@ test "the logo shows our name, version and engine beside it, sliding; a second c
     try s.run();
     try testing.expect(s.shows("Version 1.2.3"));
     try testing.expect(s.shows("Developing on Test GPU"));
-    try testing.expectEqual(3, s.shapes());
+    try testing.expectEqual(4, s.shapes());
 }
 
 test "tabs: a click shows one, its × or a middle click closes it, the Library shows its name only when shown" {
@@ -531,7 +540,7 @@ test "while a number is typed the shell's keys wait: Ctrl+W, Ctrl+Q and ? do not
     try testing.expectEqual(7, s.value);
 }
 
-test "Ctrl+B hides and shows the sidebar; Ctrl+Shift+L swaps the last two themes" {
+test "Ctrl+B hides and shows the sidebar; Ctrl+Shift+L and the theme's button go round the three" {
     var s: Scene = undefined;
     try s.init(900);
     defer s.deinit();
@@ -543,20 +552,33 @@ test "Ctrl+B hides and shows the sidebar; Ctrl+Shift+L swaps the last two themes
 
     try testing.expectEqual(Theme.dark.panel, s.ui.theme.panel);
     try s.key(.l, .{ .ctrl = true, .shift = true });
-    try testing.expectEqual(.medium, s.sh.theme);
-    try testing.expectEqual(Theme.medium.bar, s.ui.theme.bar);
-    try s.key(.l, .{ .ctrl = true, .shift = true });
-    try testing.expectEqual(.dark, s.sh.theme);
-    // Chosen in the settings: the light one, and the key goes back to the dark.
-    s.sh.setTheme(.light);
-    try s.run();
-    try s.key(.l, .{ .ctrl = true, .shift = true });
-    try testing.expectEqual(.dark, s.sh.theme);
-    try s.key(.l, .{ .ctrl = true, .shift = true });
     try testing.expectEqual(.light, s.sh.theme);
+    try testing.expectEqual(Theme.light.bar, s.ui.theme.bar);
+    try s.key(.l, .{ .ctrl = true, .shift = true });
+    try testing.expectEqual(.medium, s.sh.theme);
+    try s.key(.l, .{ .ctrl = true, .shift = true });
+    try testing.expectEqual(.dark, s.sh.theme);
     // Ctrl+L alone is no one's.
     try s.key(.l, .{ .ctrl = true });
+    try testing.expectEqual(.dark, s.sh.theme);
+
+    // The button left of the gear shows the moon for the dark theme; a click goes on.
+    const gear = shell.gearRect(&s.ui, &s.sh).?;
+    const button = shell.themeButtonRect(&s.ui, &s.sh).?;
+    try testing.expect(button.x + button.w <= gear.x);
+    try testing.expect(s.drawsShape(icons.moon.id));
+    try s.click(centre(button));
     try testing.expectEqual(.light, s.sh.theme);
+    try testing.expect(s.drawsShape(icons.sun.id));
+    try s.click(centre(button));
+    try testing.expectEqual(.medium, s.sh.theme);
+    try testing.expect(s.drawsShape(icons.half_disc.id));
+    // The window is not dragged from it.
+    const c = shell.chrome(&s.ui, &s.sh);
+    var hole = false;
+    const mid = centre(button);
+    for (c.holes[0..c.hole_count]) |h| hole = hole or (h.x <= mid.x and mid.x <= h.x + h.w);
+    try testing.expect(hole);
 }
 
 test "the settings choose the theme from the three greys; the shortcuts sheet lists the new keys" {
@@ -564,12 +586,11 @@ test "the settings choose the theme from the three greys; the shortcuts sheet li
     try s.init(900);
     defer s.deinit();
     try s.key(.comma, .{ .ctrl = true });
-    try testing.expect(s.shows("Dark grey") and s.shows("Ctrl+Shift+L switches between the last two themes."));
+    try testing.expect(s.shows("Dark grey") and s.shows("Ctrl+Shift+L, or the button beside the gear, goes to the next one."));
     try s.click(centre(s.textRect("Dark grey").?));
     try testing.expect(s.shows("Medium grey") and s.shows("Light grey"));
     try s.click(centre(s.textRect("Medium grey").?));
     try testing.expectEqual(.medium, s.sh.theme);
-    try testing.expectEqual(.dark, s.sh.theme_other);
     try testing.expectEqual(Theme.medium.popup, s.ui.theme.popup);
     try s.key(.escape, .{});
     try s.send(&.{.{ .text = piece("?") }});
