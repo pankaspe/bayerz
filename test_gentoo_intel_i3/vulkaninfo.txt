@@ -404,7 +404,7 @@ VkPhysicalDeviceLimits:
 	maxImageArrayLayers                             = 2048
 	maxTexelBufferElements                          = 134217728
 	maxUniformBufferRange                           = 134217728
-	maxStorageBufferRange                           = 1985306624
+	maxStorageBufferRange                           = 1985304576
 	maxPushConstantsSize                            = 256
 	maxMemoryAllocationCount                        = 4294967295
 	maxSamplerAllocationCount                       = 65536
@@ -790,7 +790,7 @@ VkPhysicalDeviceVulkan11Properties:
 	maxMultiviewInstanceIndex         = 268435455
 	protectedNoFault                  = false
 	maxPerSetDescriptors              = 1024
-	maxMemoryAllocationSize           = 0x76556000
+	maxMemoryAllocationSize           = 0x76555800
 
 VkPhysicalDeviceVulkan12Properties:
 -----------------------------------
@@ -1184,7 +1184,7 @@ VkPhysicalDeviceMemoryProperties:
 =================================
 memoryHeaps: count = 1
 	memoryHeaps[0]:
-		size   = 1985306624 (0x76556000) (1.85 GiB)
+		size   = 1985304576 (0x76555800) (1.85 GiB)
 		budget = 1786773504 (0x6a800000) (1.66 GiB)
 		usage  = 0 (0x00000000) (0.00 B)
 		flags: count = 1
