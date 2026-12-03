@@ -19,6 +19,10 @@
   <img alt="Current version 0.10.2" src="https://img.shields.io/badge/version-0.10.2-8250df?style=flat-square">
 </p>
 
+<p align="center">
+  <img alt="The darkroom: a mountain photo split before and after, the module sidebar on the right with capture sharpening, white balance, exposure and AgX open" src="assets/darkroom.jpg" width="100%">
+</p>
+
 > [!NOTE]
 > Bayerz is early. The engine and the command line work and are tested every day; the window
 > (the darkroom) runs from source and gains a module at a time. Current version: **`0.10.2`**.
