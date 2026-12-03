@@ -126,6 +126,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), .{ .str = .sidebar_read_only_hint });
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), null);
     var first = true;
+    var after_open = false;
     for (std.enums.values(pipe.Section)) |section| {
         var heading = false;
         inline for (modules.list, 0..) |M, mi| {
@@ -138,16 +139,17 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas
                     try ui.text(.none, .{ .str = words.section(section) }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim });
                     ui.close();
                     first = true;
+                    after_open = false;
                 }
                 const id_ = @field(modules.Id, M.name);
                 var shown = false;
                 for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
                     shown = true;
-                    try instance(ui, id, s, c, inst, true, first);
+                    after_open = try instance(ui, id, s, c, inst, true, first, after_open);
                     first = false;
                 };
                 if (!shown) {
-                    try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first);
+                    after_open = try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first, after_open);
                     first = false;
                 }
             }
@@ -166,7 +168,7 @@ fn note(ui: *Ui, line: Ui.Label, hint: ?Ui.Label) Ui.Error!void {
 }
 
 /// One instance: the module's header with its switch, and while open its parameters.
-fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.Instance, exists: bool, first: bool) Ui.Error!void {
+fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.Instance, exists: bool, first: bool, after_open: bool) Ui.Error!bool {
     const id = inst.id();
     const info = modules.info(id);
     const key = Key.of(inst);
@@ -177,9 +179,9 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
         try ui.format(.instance_named, &.{ ui.say(words.module(id)), inst.name });
     var on = exists and inst.enabled;
     const was = on;
-    const m = try w.module(ui, mod_id, title, .{ .open = exists, .first = first, .enabled = if (info.always_on) null else &on });
+    const m = try w.module(ui, mod_id, title, .{ .open = exists, .first = first, .after_open = after_open, .enabled = if (info.always_on) null else &on });
     if (on != was) s.queue(key.slice(), pipe.enabled_field, if (on) "true" else "false", true);
-    const body = m orelse return;
+    const body = m orelse return false;
     defer body.end();
     var advanced = false;
     for (info.fields, 0..) |f, k| {
@@ -195,6 +197,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
         }
     }
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
+    return true;
 }
 
 /// The control of parameter `k` of an instance.

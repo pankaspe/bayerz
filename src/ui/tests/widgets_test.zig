@@ -764,13 +764,13 @@ test "a splitter sizes the panel after it from where it was pressed, within its 
     try std.testing.expectEqual(150, d.scene.width);
 }
 
-test "modules: a divider between them, none above the first; an open one's body on a darker surface across" {
+test "modules: an open one's body is a drawer across, sunk under its header and closed by a line; none above the first, no divider after a drawer" {
     const S = struct {
         on: bool = true,
         open: [2]bool = @splat(false),
         fn build(s: *@This(), ui: *Ui) !void {
             try ui.open(.none, .{ .width = .px(240), .direction = .column, .fill = ui.theme.panel });
-            for (0..2) |i| if (try w.module(ui, ui.idIndex(@src(), i), .{ .data = if (i == 0) "Exposure" else "Tint" }, .{ .first = i == 0, .open = i == 0, .enabled = &s.on })) |m| {
+            for (0..2) |i| if (try w.module(ui, ui.idIndex(@src(), i), .{ .data = if (i == 0) "Exposure" else "Tint" }, .{ .first = i == 0, .after_open = i == 1 and s.open[0], .open = i == 0, .enabled = &s.on })) |m| {
                 defer m.end();
                 s.open[i] = true;
                 try ui.text(.none, .{ .data = "inside" }, .{});
@@ -785,22 +785,30 @@ test "modules: a divider between them, none above the first; an open one's body 
     defer d.deinit();
     try std.testing.expectEqual([2]bool{ true, false }, d.scene.open);
     const t = d.ui.theme;
-    var lines: u32 = 0;
+    var lines: [2]?f32 = .{ null, null };
+    var shade: ?f32 = null;
     var body: ?Ui.Rect = null;
     for (d.ui.packet()) |c| switch (c) {
-        .rect => |r| {
-            if (r.color == t.divider and r.area.y1 - r.area.y0 == 1 and r.area.x1 - r.area.x0 == 240) lines += 1;
-            if (r.color == t.module_body) body = .{ .x = r.area.x0, .y = r.area.y0, .w = r.area.x1 - r.area.x0, .h = r.area.y1 - r.area.y0 };
+        .rect => |r| if (r.area.y1 - r.area.y0 == 1 and r.area.x1 - r.area.x0 == 240) {
+            if (r.color == t.divider) {
+                if (lines[0] == null) lines[0] = r.area.y0 else lines[1] = r.area.y0;
+            }
+            if (r.color == @as(u32, t.drawer_shade) << 24) shade = r.area.y0;
+        } else if (r.color == t.module_body) {
+            body = .{ .x = r.area.x0, .y = r.area.y0, .w = r.area.x1 - r.area.x0, .h = r.area.y1 - r.area.y0 };
         },
         else => {},
     };
-    try std.testing.expectEqual(1, lines);
     try std.testing.expectEqual(0, body.?.x);
     try std.testing.expectEqual(240, body.?.w);
-    // The header keeps the sidebar's colour: the body starts under it.
+    // The header keeps the sidebar's colour: the body starts under it, its shade on top, its
+    // line at the bottom; the second module has no divider of its own.
     try std.testing.expectEqual(t.control_height + 4, body.?.y);
-    // The second opens on a click on its header, below the divider.
-    try d.click(40, body.?.y + body.?.h + 17 + 15);
+    try std.testing.expectEqual(body.?.y, shade.?);
+    try std.testing.expectEqual(body.?.y + body.?.h - 1, lines[0].?);
+    try std.testing.expectEqual(null, lines[1]);
+    // The second opens on a click on its header, after a little air.
+    try d.click(40, body.?.y + body.?.h + 8 + 15);
     try std.testing.expectEqual([2]bool{ true, true }, d.scene.open);
 }
 
@@ -922,4 +930,37 @@ test "segmented: a press chooses, ← → move while focused, the chosen one in 
     try std.testing.expectEqual(0, d.scene.choice);
     try d.send(&.{key(.right, .{})});
     try std.testing.expectEqual(1, d.scene.choice);
+}
+
+test "a splitter over a panel's edge and a scroll's thin thumb take none of the content's width" {
+    const S = struct {
+        width: f32 = 240,
+        panel: Id = .none,
+        row: Id = .none,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{ .width = .fill, .height = .fill });
+            try ui.leaf(.none, .{ .width = .fill });
+            s.panel = ui.id(@src());
+            const h = if (ui.interaction(s.panel).rect) |r| r.h else 0;
+            try ui.open(s.panel, .{ .width = .px(s.width), .height = .fill, .direction = .column });
+            _ = try w.splitter(ui, ui.id(@src()), &s.width, .{ .over = h });
+            const sc = try w.scroll(ui, ui.id(@src()), .{});
+            s.row = ui.id(@src());
+            try ui.leaf(s.row, .{ .width = .fill, .height = .px(1000) });
+            try sc.end();
+            ui.close();
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    const panel = d.ui.interaction(d.scene.panel).rect.?;
+    const row = d.ui.interaction(d.scene.row).rect.?;
+    // The content starts at the panel's edge and reaches its other one, though it scrolls.
+    try std.testing.expectEqual(panel.x, row.x);
+    try std.testing.expectEqual(panel.w, row.w);
+    // The edge is still taken: dragged left, the panel widens.
+    try d.send(&.{ motion(panel.x + 2, 50), press(panel.x + 2, 50, .left, .{}), motion(panel.x - 18, 50), release(panel.x - 18, 50, .left) });
+    try std.testing.expectEqual(260, d.scene.width);
 }

@@ -967,6 +967,8 @@ pub const ModuleOptions = struct {
     enabled: ?*bool = null,
     /// The first of its list: no divider above it.
     first: bool = false,
+    /// The one above is open: its drawer's edge parts them, no line.
+    after_open: bool = false,
 };
 
 /// An open module's body: the caller writes its rows, then `end`.
@@ -983,7 +985,9 @@ pub const Module = struct {
 /// surface of its own, a step darker, across the sidebar's width. Null while closed.
 pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
     const t = &ui.theme;
-    if (!o.first) try ui.leaf(.none, .{
+    if (o.after_open) {
+        try ui.leaf(.none, .{ .width = .fill, .height = .px(8) });
+    } else if (!o.first) try ui.leaf(.none, .{
         .width = .fill,
         .height = .px(17),
         .paint = try ui.paintWith(u32, t.divider, paintMiddleLine),
@@ -995,11 +999,27 @@ pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
     try ui.open(.none, .{
         .width = .fill,
         .direction = .column,
-        .padding = .{ .left = module_pad, .right = module_pad, .top = 8, .bottom = 10 },
+        .padding = .{ .left = module_pad, .right = module_pad, .top = 10, .bottom = 12 },
         .gap = 4,
         .fill = t.module_body,
+        .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade }, paintDrawer),
     });
     return .{ .ui = ui };
+}
+
+const DrawerPaint = struct { divider: u32, shade: u8 };
+
+/// A drawer's edges: sunk under the header (a dark line, then a shade fading down over four
+/// pixels, each a fraction of the line's) and closed by a line at the bottom.
+fn paintDrawer(v: *const DrawerPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const line: u32 = v.shade;
+    try p.rect(.{ .x = a.x, .y = a.y, .w = a.w, .h = 1 }, line << 24, 0, 0);
+    const parts = [_]u32{ 40, 25, 13, 6 };
+    for (parts, 0..) |n, i| {
+        const alpha = line * n / 96;
+        try p.rect(.{ .x = a.x, .y = a.y + 1 + @as(f32, @floatFromInt(i)), .w = a.w, .h = 1 }, alpha << 24, 0, 0);
+    }
+    try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, v.divider, 0, 0);
 }
 
 /// A one-pixel line across the middle of the box, on a whole pixel.
@@ -1023,6 +1043,9 @@ pub const SplitterOptions = struct {
     panel_after: bool = true,
     /// Behind the handle: the panel's colour (null), so it reads as the panel's edge.
     fill: ?u32 = null,
+    /// Laid over the panel's edge (written first inside it, this tall) instead of beside it:
+    /// the panel's content starts at the line.
+    over: ?f32 = null,
 };
 
 const SplitterState = struct { start: f32 = 0 };
@@ -1055,10 +1078,11 @@ pub fn splitter(ui: *Ui, id: Id, size: *f32, o: SplitterOptions) Error!bool {
     size.* = v;
     try ui.leaf(id, .{
         .width = .px(splitter_width),
-        .height = .fill,
+        .height = if (o.over) |h| .px(h) else .fill,
+        .float = if (o.over != null) .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start } } else null,
         .hit = true,
         .cursor = .resize_ew,
-        .fill = o.fill orelse t.panel,
+        .fill = if (o.over != null) 0 else o.fill orelse t.panel,
         .paint = try ui.paintWith(EdgePaint, .{
             .color = if (in.held) t.fill_hover else if (in.hovered) t.fill else t.divider,
             .left = o.panel_after,
@@ -1177,16 +1201,22 @@ pub const Scroll = struct {
         const t = &ui.theme;
         ui.close(); // content
         ui.close(); // viewport
-        if (s.content > s.view and s.view > 0) {
+        // A thin thumb over the content's right edge, so nothing gives up its width (not
+        // over an open popup).
+        if (s.content > s.view and s.view > 0 and ui.popups == 0) {
             const thumb = thumbId(s.id);
             const ti = ui.interaction(thumb);
             const h = @max(s.view * s.view / s.content, 24);
             const span = @max(s.view - h, 0);
             const top = if (s.content > s.view) s.offset / (s.content - s.view) * span else 0;
-            try ui.open(.none, .{ .width = .px(10), .height = .fill, .direction = .column, .padding = .{ .left = 3, .right = 1 } });
-            try ui.leaf(.none, .{ .height = .px(top) });
-            try ui.leaf(thumb, .{ .width = .fill, .height = .px(h), .radius = 3, .fill = if (ti.held or ti.hovered) t.fill_hover else t.fill, .hit = true });
-            ui.close();
+            try ui.leaf(thumb, .{
+                .width = .px(6),
+                .height = .px(h),
+                .radius = 3,
+                .fill = if (ti.held or ti.hovered) t.fill_hover else t.fill,
+                .hit = true,
+                .float = .{ .anchor = .parent, .at = .{ .end, .start }, .pivot = .{ .end, .start }, .offset = .{ .x = -2, .y = top } },
+            });
         }
         ui.close(); // outer
     }

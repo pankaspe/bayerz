@@ -156,12 +156,19 @@ const App = struct {
         if (!app.shell.hidden) try cv.bar(ui, ui.id(@src()), &app.canvas);
         ui.close();
         if (!app.shell.showsSidebar()) return;
+        // The handle lies over the panel's edge: the panel's content starts at its line.
+        const panel = ui.id(@src());
+        const panel_h = if (ui.interaction(panel).rect) |r| r.h else blk: {
+            ui.requestFrame();
+            break :blk 0;
+        };
+        try ui.open(panel, .{ .width = .px(app.shell.sidebar_width), .height = .fill, .fill = t.panel, .direction = .column });
         _ = try w.splitter(ui, ui.id(@src()), &app.shell.sidebar_width, .{
             .min = bz_ui.shell.sidebar_min,
             .max = bz_ui.shell.sidebar_max,
             .default = bz_ui.shell.sidebar_default,
+            .over = panel_h,
         });
-        try ui.open(.none, .{ .width = .px(app.shell.sidebar_width), .height = .fill, .fill = t.panel, .direction = .column });
         try darkroom.sidebar.sidebar(ui, ui.id(@src()), &app.sidebar, &app.photo.doc, &app.canvas, if (app.histogram) |*h| h else null);
         try app.sidebar.apply(&app.photo.doc);
         ui.close();

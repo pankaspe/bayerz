@@ -34,6 +34,9 @@ pub const Theme = struct {
     selection: u32,
     /// Rating stars, the one other colour.
     star: u32,
+    /// How dark an open module's drawer is shaded under its header: the line's black, in 0-255
+    /// (the fade below follows it).
+    drawer_shade: u8 = 0x60,
     popup: u32,
     popup_border: u32,
     /// A popup's row under the pointer or the keys.
@@ -141,6 +144,7 @@ pub const Theme = struct {
         .focus = 0xff5c5c5c,
         .selection = 0xfff4f4f4,
         .star = 0xffa88a2e,
+        .drawer_shade = 0x34,
         .popup = 0xffefefef,
         .popup_border = 0xffc2c2c2,
         .highlight = 0xffdcdcdc,

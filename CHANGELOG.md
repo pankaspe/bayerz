@@ -6,6 +6,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **An open module is a drawer** (chosen by the author between two drawn trials): its body
+  spans the sidebar from edge to edge, sunk under its header by a short shade and closed by a
+  line, with no divider after it. The shade is softer on the light theme. The sidebar's resize
+  handle now lies over the panel's edge, and a scrolled list's bar is a thin thumb over its
+  content, so neither takes any of its width.
+
 ### Fixed
 - The darkroom could crash on a change made in the sidebar (a switch, a choice, a slider):
   the list of modules was read while the change replaced it. The sidebar now only reads the
