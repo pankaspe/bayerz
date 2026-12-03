@@ -20,7 +20,7 @@ pub const Params = struct {
 
     pub const meta = .{
         .contrast = .{ .min = -100.0, .max = 100.0, .doc = "Contrast of the mid tones, black and white kept: +100 twice AgX's own slope, -100 half of it" },
-        .saturation = .{ .min = -100.0, .max = 100.0, .unit = .percent, .doc = "Colour on top of AgX's own: -100 makes the picture black and white, +100 doubles the colour" },
+        .saturation = .{ .min = -100.0, .max = 100.0, .unit = .percent, .track = .saturation, .doc = "Colour on top of AgX's own: -100 makes the picture black and white, +100 doubles the colour" },
         .pivot = .{ .min = -3.0, .max = 3.0, .unit = .ev, .advanced = true, .doc = "The tone contrast turns around, in stops from a mid grey: it stays as it is while darker and lighter tones move apart" },
     };
 };

@@ -964,3 +964,45 @@ test "a splitter over a panel's edge and a scroll's thin thumb take none of the 
     try d.send(&.{ motion(panel.x + 2, 50), press(panel.x + 2, 50, .left, .{}), motion(panel.x - 18, 50), release(panel.x - 18, 50, .left) });
     try std.testing.expectEqual(260, d.scene.width);
 }
+
+test "a slider's track: the accent from where it starts to the value, none at it; a gradient instead when given" {
+    const S = struct {
+        value: f32 = 100,
+        tint: f32 = 0,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            _ = try w.slider(ui, ui.id(@src()), &s.value, .{ .min = 0, .max = 200, .default = 100, .from = 100, .label = .{ .data = "Amount" } });
+            _ = try w.slider(ui, ui.id(@src()), &s.tint, .{ .min = -1, .max = 1, .origin = 0, .label = .{ .data = "Tint" }, .gradient = &.{ 0xff00ff00, 0xffff00ff } });
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    const t = d.ui.theme;
+    const Count = struct {
+        fn accent(ui: *const Ui, color: u32) ?f32 {
+            for (ui.packet()) |c| if (c == .rect and c.rect.color == color and c.rect.area.y1 - c.rect.area.y0 == 4) return c.rect.area.x1 - c.rect.area.x0;
+            return null;
+        }
+    };
+    // At its default: a grey track only.
+    try std.testing.expectEqual(null, Count.accent(&d.ui, t.accent));
+    d.scene.value = 150;
+    d.ui.requestFrame();
+    try d.run();
+    // A quarter of the track (200 less the knob's room at each end), from the middle.
+    try std.testing.expectApproxEqAbs(@as(f32, (200 - 12) / 4.0), Count.accent(&d.ui, t.accent).?, 0.5);
+    // The gradient: one column per pixel, green at the left end, magenta at the right.
+    var first: ?u32 = null;
+    var last: u32 = 0;
+    var columns: u32 = 0;
+    for (d.ui.packet()) |c| if (c == .rect and c.rect.area.x1 - c.rect.area.x0 == 1 and c.rect.area.y1 - c.rect.area.y0 == 4) {
+        if (first == null) first = c.rect.color;
+        last = c.rect.color;
+        columns += 1;
+    };
+    try std.testing.expectEqual(200 - 12, columns);
+    try std.testing.expect(first.? >> 8 & 0xff > 0xf0 and first.? >> 16 & 0xff < 0x08);
+    try std.testing.expect(last >> 16 & 0xff > 0xf0 and last >> 8 & 0xff < 0x08);
+}

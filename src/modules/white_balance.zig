@@ -24,8 +24,8 @@ pub const Params = struct {
 
     pub const meta = .{
         .preset = .{ .doc = "as_shot: the camera's choice; auto: from the neutral parts of the picture; daylight to flash: the camera's own preset when the file has it, a standard light otherwise; custom: temperature and tint" },
-        .temperature = .{ .min = 2000.0, .max = 12000.0, .unit = .kelvin, .doc = "The light's colour temperature, for custom: lower for warmer light (the picture turns cooler to make up for it); setting it makes the preset custom" },
-        .tint = .{ .min = -150.0, .max = 150.0, .doc = "The light's tint, for custom: above 0 greener light (the picture turns magenta to make up for it), below 0 more magenta; setting it makes the preset custom" },
+        .temperature = .{ .min = 2000.0, .max = 12000.0, .unit = .kelvin, .track = .temperature, .doc = "The light's colour temperature, for custom: lower for warmer light (the picture turns cooler to make up for it); setting it makes the preset custom" },
+        .tint = .{ .min = -150.0, .max = 150.0, .track = .tint, .doc = "The light's tint, for custom: above 0 greener light (the picture turns magenta to make up for it), below 0 more magenta; setting it makes the preset custom" },
         .adaptation = .{ .min = 0.0, .max = 100.0, .unit = .percent, .advanced = true, .doc = "How fully the eye adapts to the light (CAT16): 100 makes its white neutral, less keeps some of its colour" },
     };
 };

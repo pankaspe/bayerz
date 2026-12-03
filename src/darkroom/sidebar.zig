@@ -216,9 +216,11 @@ fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, k: 
                 .max = r.max,
                 .default = r.default,
                 .origin = if (r.min < 0 and r.max > 0) 0 else null,
+                .from = r.default,
                 .precision = precision,
                 .unit = unit,
                 .label = label,
+                .gradient = gradient(f.track),
             });
             const held = ui.interaction(fid).held;
             if (held) s.held = true;
@@ -274,6 +276,18 @@ fn picker(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key) Ui.Error!vo
     }
     try w.tooltip(ui, bid, .{ .str = .tip_pick_white });
     if (mine) if (s.note) |n| try ui.textIn(.none, .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+}
+
+/// What a track shows, left to right, in the picture's terms: a lower temperature turns the
+/// picture cooler, a higher tint more magenta.
+fn gradient(t: pipe.param.Track) []const u32 {
+    return switch (t) {
+        .plain => &.{},
+        .temperature => &.{ 0xff3f74d6, 0xffb8b8b8, 0xffe3a23a },
+        .tint => &.{ 0xff3fa850, 0xffb8b8b8, 0xffc44cb4 },
+        .saturation => &.{ 0xff8a8a8a, 0xffa87868, 0xffe0442e },
+        .exposure => &.{ 0xff0c0c0c, 0xff7a7a7a, 0xfff2f2f2 },
+    };
 }
 
 const Value = union(enum) { float: f32, boolean: bool, choice: usize };

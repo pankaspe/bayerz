@@ -251,7 +251,17 @@ pub const SliderOptions = struct {
     /// After the number (data: "EV", "%", "K").
     unit: []const u8 = "",
     label: ?Label = null,
+    /// Where the accent's fill starts and the tick stands (the default, for a range without a
+    /// zero in it); the origin when null.
+    from: ?f32 = null,
+    /// The track drawn as what it does (cool to warm, dark to light): colours spread evenly
+    /// from the left end to the right; empty: a grey track filled in the accent from the
+    /// origin to the value.
+    gradient: []const u32 = &.{},
 };
+
+/// A slider's height: its words over a thin track.
+pub const slider_height = 38;
 
 /// A line being typed in place of a number.
 pub const Edit = struct {
@@ -393,7 +403,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
         }
     };
     if (st.editing) {
-        try ui.open(id, .{ .width = .fill, .height = .px(t.control_height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = t.focus, .hit = true, .focusable = true, .editable = true, .typing = true, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
+        try ui.open(id, .{ .width = .fill, .height = .px(slider_height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = t.focus, .hit = true, .focusable = true, .editable = true, .typing = true, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
             .edit = st.edit,
             .style = .{ .size = t.text_size, .color = t.text },
             .select = t.control_press,
@@ -401,32 +411,40 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
         }, paintEdit) });
         ui.close();
     } else {
-        const origin = std.math.clamp(o.origin orelse lo, lo, hi);
+        const origin = std.math.clamp(o.from orelse o.origin orelse lo, lo, hi);
         try ui.open(id, .{
             .width = .fill,
-            .height = .px(t.control_height),
-            .padding = .xy(8, 0),
-            .align_y = .center,
-            .gap = 8,
-            .fill = t.control,
+            .height = .px(slider_height),
+            .direction = .column,
+            .padding = .{ .top = 2 },
             .radius = t.radius_sm,
             .hit = true,
             .focusable = true,
             .editable = true,
+            .border = ring(in),
+            .border_color = t.focus,
             .cursor = if (in.held) .resize_ew else null,
+        });
+        const small: Ui.TextStyle = .{ .size = t.text_size, .color = t.text };
+        try ui.open(.none, .{ .width = .fill, .height = .px(18), .align_y = .center, .gap = 8 });
+        if (o.label) |l| try ui.textIn(.none, l, small, .{ .width = .fill }) else try ui.leaf(.none, .{ .width = .fill });
+        try ui.text(.none, .{ .data = try formatValue(ui, v, o) }, .{ .size = t.text_size, .color = if (in.hovered or in.held) t.text else t.text_dim });
+        ui.close();
+        try ui.leaf(.none, .{
+            .width = .fill,
+            .height = .fill,
             .paint = try ui.paintWith(SliderPaint, .{
                 .from = fit.frac(origin, lo, hi),
                 .to = fit.frac(v, lo, hi),
-                .tick = o.origin != null and origin > lo and origin < hi,
-                .fill = if (in.hovered or in.held) t.fill_hover else t.fill,
+                .tick = (o.origin != null or o.from != null) and origin > lo and origin < hi,
+                .track = t.control_press,
+                .fill = if (in.hovered or in.held) t.accent_hover else t.accent,
+                .gradient = try ui.arena().dupe(u32, o.gradient),
                 .tick_color = t.text_dim,
-                .radius = t.radius_sm,
-                .ring = if (in.focus_visible) t.focus else 0,
+                .knob = t.text,
+                .big = in.hovered or in.held,
             }, paintSlider),
         });
-        const small: Ui.TextStyle = .{ .size = t.text_size, .color = t.text };
-        if (o.label) |l| try ui.textIn(.none, l, small, .{ .width = .fill }) else try ui.leaf(.none, .{ .width = .fill });
-        try ui.text(.none, .{ .data = try formatValue(ui, v, o) }, small);
         ui.close();
     }
     return v != before;
@@ -497,25 +515,60 @@ const SliderPaint = struct {
     from: f32,
     to: f32,
     tick: bool,
+    track: u32,
     fill: u32,
+    gradient: []const u32,
     tick_color: u32,
-    radius: f32,
-    ring: u32,
+    knob: u32,
+    big: bool,
 };
 
+/// The knob's radius at rest; a pixel more under the pointer.
+const knob_radius = 6;
+
+/// A 4 px track across the box (in from each end by the knob's radius): plain grey filled in
+/// the accent from the origin, or the gradient; a tick at the origin; the knob at the value,
+/// ringed dark so it stands on any colour.
 fn paintSlider(v: *const SliderPaint, p: *Painter, a: Rect) Allocator.Error!void {
-    const x0 = a.x + a.w * @min(v.from, v.to);
-    const x1 = a.x + a.w * @max(v.from, v.to);
-    if (x1 > x0) {
-        try p.pushClip(.{ .x = x0, .y = a.y, .w = x1 - x0, .h = a.h });
-        try p.rect(a, v.fill, v.radius, 0);
-        try p.popClip();
+    const left = a.x + knob_radius;
+    const w = @max(a.w - 2 * knob_radius, 1);
+    const cy = @round(a.y + a.h / 2);
+    const track: Rect = .{ .x = left, .y = cy - 2, .w = w, .h = 4 };
+    if (v.gradient.len >= 2) {
+        // One column per pixel, the colour between the two stops around it.
+        const n: usize = @intFromFloat(@ceil(w));
+        const spans: f32 = @floatFromInt(v.gradient.len - 1);
+        for (0..n) |i| {
+            const f = (@as(f32, @floatFromInt(i)) + 0.5) / @as(f32, @floatFromInt(n)) * spans;
+            const k: usize = @min(@as(usize, @intFromFloat(f)), v.gradient.len - 2);
+            try p.rect(.{ .x = left + @as(f32, @floatFromInt(i)), .y = track.y, .w = 1, .h = track.h }, mix(v.gradient[k], v.gradient[k + 1], f - @as(f32, @floatFromInt(k))), 0, 0);
+        }
+    } else {
+        try p.rect(track, v.track, 2, 0);
+        const x0 = left + w * @min(v.from, v.to);
+        const x1 = left + w * @max(v.from, v.to);
+        if (x1 - x0 >= 0.5) try p.rect(.{ .x = x0, .y = track.y, .w = x1 - x0, .h = track.h }, v.fill, 2, 0);
     }
     if (v.tick) {
-        const x = a.x + a.w * v.from;
-        try p.line(.{ .x = x, .y = a.y + a.h - 5 }, .{ .x = x, .y = a.y + a.h }, 1, v.tick_color);
+        const x = @round(left + w * v.from);
+        try p.rect(.{ .x = x, .y = cy - 6, .w = 1, .h = 12 }, v.tick_color, 0, 0);
     }
-    if (v.ring >> 24 != 0) try p.rect(a, v.ring, v.radius, 2);
+    const r: f32 = if (v.big) knob_radius + 1 else knob_radius;
+    const kx = left + w * v.to;
+    try p.rect(.{ .x = kx - r - 1, .y = cy - r - 1, .w = 2 * r + 2, .h = 2 * r + 2 }, 0x80000000, r + 1, 0);
+    try p.rect(.{ .x = kx - r, .y = cy - r, .w = 2 * r, .h = 2 * r }, v.knob, r, 0);
+}
+
+/// `a` towards `b` by `f` (0 to 1), channel by channel, opaque.
+fn mix(a: u32, b: u32, f: f32) u32 {
+    var out: u32 = 0xff000000;
+    inline for (.{ 16, 8, 0 }) |sh| {
+        const ca: f32 = @floatFromInt((a >> sh) & 0xff);
+        const cb: f32 = @floatFromInt((b >> sh) & 0xff);
+        const c: u32 = @intFromFloat(std.math.clamp(@round(ca + (cb - ca) * f), 0, 255));
+        out |= c << sh;
+    }
+    return out;
 }
 
 const EditPaint = struct {

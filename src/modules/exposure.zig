@@ -13,6 +13,6 @@ pub const Params = struct {
     ev: f32 = 0,
 
     pub const meta = .{
-        .ev = .{ .min = -10.0, .max = 10.0, .unit = .ev, .doc = "Exposure change: +1 doubles the light" },
+        .ev = .{ .min = -10.0, .max = 10.0, .unit = .ev, .track = .exposure, .doc = "Exposure change: +1 doubles the light" },
     };
 };

@@ -12,6 +12,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   line, with no divider after it. The shade is softer on the light theme. The sidebar's resize
   handle now lies over the panel's edge, and a scrolled list's bar is a thin thumb over its
   content, so neither takes any of its width.
+- **Thin sliders** (chosen by the author from drawn trials): the name and the value on one
+  line over a 4 px track with a round knob, in place of a full grey box. Temperature (blue to
+  amber), tint (green to magenta), saturation (grey to colour) and exposure (dark to light)
+  draw their track as what they do; a module declares it with `.track` in its parameter's
+  `meta`. The others fill in the accent from their default to the value, so an untouched
+  slider stays grey and a moved one shows how far. A tick marks zero or the default.
 
 ### Fixed
 - The darkroom could crash on a change made in the sidebar (a switch, a choice, a slider):

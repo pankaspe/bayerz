@@ -11,6 +11,10 @@ const Diagnostic = core.Diagnostic;
 /// What a number measures, for people (the GUI's label, the CLI's schema).
 pub const Unit = enum { none, ev, percent, kelvin, degrees };
 
+/// What a number's slider shows along its track, when it is more than a quantity: cool to warm
+/// light, green to magenta, grey to colour, dark to light (`meta`'s `.track`).
+pub const Track = enum { plain, temperature, tint, saturation, exposure };
+
 /// One field as `meta` and its default describe it.
 pub const Field = struct {
     name: []const u8,
@@ -19,6 +23,7 @@ pub const Field = struct {
     kind: Kind,
     /// Kept out of sight until asked for (the GUI's "advanced"): `meta`'s `.advanced = true`.
     advanced: bool = false,
+    track: Track = .plain,
 
     pub const Kind = union(enum) {
         float: struct { min: f32, max: f32, default: f32 },
@@ -67,7 +72,9 @@ pub fn fields(comptime P: type) []const Field {
                 else => @compileError(@typeName(P) ++ "." ++ name ++ ": f32, bool or enum only"),
             };
             const advanced = @hasField(@TypeOf(m), "advanced") and m.advanced;
-            out[i] = .{ .name = name, .doc = m.doc, .unit = unit, .kind = kind, .advanced = advanced };
+            const track: Track = if (@hasField(@TypeOf(m), "track")) m.track else .plain;
+            if (track != .plain and kind != .float) @compileError(@typeName(P) ++ "." ++ name ++ ": a track is a number's");
+            out[i] = .{ .name = name, .doc = m.doc, .unit = unit, .kind = kind, .advanced = advanced, .track = track };
         }
         const final = out;
         return &final;
@@ -216,7 +223,7 @@ const Sample = struct {
     mode: enum { soft, hard } = .hard,
 
     pub const meta = .{
-        .gain = .{ .min = -2.0, .max = 2.0, .unit = .ev, .doc = "How much" },
+        .gain = .{ .min = -2.0, .max = 2.0, .unit = .ev, .track = .exposure, .doc = "How much" },
         .on = .{ .doc = "Whether" },
         .mode = .{ .doc = "Which" },
     };
@@ -227,6 +234,8 @@ test "fields come from the declaration" {
     try testing.expectEqual(3, fs.len);
     try testing.expectEqualStrings("gain", fs[0].name);
     try testing.expectEqual(Unit.ev, fs[0].unit);
+    try testing.expectEqual(Track.exposure, fs[0].track);
+    try testing.expectEqual(Track.plain, fs[1].track);
     try testing.expectEqual(@as(f32, 0.5), fs[0].kind.float.default);
     try testing.expectEqual(@as(f32, 2), fs[0].kind.float.max);
     try testing.expect(fs[1].kind.boolean.default);
