@@ -79,3 +79,23 @@ test "listing a folder fails cleanly when memory runs out" {
     };
     try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{root});
 }
+
+test "the file dialog's thread starts with a GPU driver loaded (its TLS needs a full stack)" {
+    const gpu = @import("bz_gpu");
+    const dbus = @import("bz_platform").dbus;
+    var ctx = gpu.Context.init(testing.allocator, .{ .validation = false }) catch |e| switch (e) {
+        error.LoaderNotFound, error.NoDevice, error.IncompatibleDriver => return error.SkipZigTest,
+        else => return e,
+    };
+    defer ctx.deinit();
+    var s: dbus.address.Socket = .{ .abstract = false, .len = 0, .bytes = undefined };
+    const p = "/nonexistent/bayerz-bus";
+    @memcpy(s.bytes[0..p.len], p);
+    s.len = p.len;
+    const d = try dbus.Dialog.start(testing.allocator, s, .{ .title = "t" }, null);
+    defer d.finish();
+    while (!d.done.load(.acquire)) std.atomic.spinLoopHint();
+    var o = (d.take().?) catch unreachable;
+    defer o.deinit(testing.allocator);
+    try testing.expectEqual(.no_portal, std.meta.activeTag(o));
+}

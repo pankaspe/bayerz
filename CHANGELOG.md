@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Ctrl+O (and "Open photos…") crashed the darkroom on a machine whose graphics driver uses a
+  lot of thread-local storage: the file dialog's thread now gets a full stack.
+
 ## [0.10.6] - 2026-12-03
 
 Opening photos: the darkroom in the installed program, the desktop's own file dialog, and a

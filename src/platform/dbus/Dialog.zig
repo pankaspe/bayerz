@@ -33,7 +33,9 @@ pub fn start(gpa: Allocator, socket: address.Socket, options: portal.Options, wa
     d.* = .{ .gpa = gpa, .socket = socket, .arena = .init(gpa), .wake = wake };
     errdefer d.arena.deinit();
     d.options = try copy(d.arena.allocator(), options);
-    d.thread = try std.Thread.spawn(.{ .stack_size = 256 * 1024 }, run, .{d});
+    // The default stack: with libc, a small one is refused when a GPU driver's thread-local
+    // storage is loaded in the process (glibc counts it in the stack).
+    d.thread = try std.Thread.spawn(.{}, run, .{d});
     return d;
 }
 

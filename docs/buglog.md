@@ -236,6 +236,17 @@ driver allows.
 
 ## Solved
 
+### Ctrl+O crashed the darkroom: the dialog's thread refused by pthread (seen 0.10.6)
+- **Seen**: 2026-12-03, the author pressed Ctrl+O in `zig build darkroom`: panic "reached
+  unreachable code" in `std.Thread` (`pthread_create` → EINVAL), from `Dialog.start`.
+- **Cause**: the thread asked for a 256 KiB stack. With libc, glibc counts the static TLS of
+  every loaded library inside the stack, and the Vulkan driver (Mesa) brings a lot: the stack
+  left was too small, so pthread said EINVAL, which Zig's std treats as unreachable. The
+  platform's tests never caught it: `bz_platform` has no libc and loads no driver.
+- **Fixed**: the default stack (`Dialog.zig`); test in `darkroom/tests/library_test.zig`
+  (a GPU context, then a dialog's thread: crashed before the fix). Any other small stack on a
+  libc thread in a process with a GPU driver loaded meets the same problem.
+
 ### White balance sliders jump after a preset is chosen (seen 0.10.2)
 - **Seen**: 2026-12-03, the author's first test as a photographer: choosing "As shot" or
   another preset changed the picture, but temperature and tint kept their old numbers, so
