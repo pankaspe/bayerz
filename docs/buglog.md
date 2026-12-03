@@ -70,6 +70,14 @@ what to do if it shows again.
   demosaic 49, input colour to AgX 11, quantize 15, download 56, encode 35, free 20), CPU
   781 ms. A cold cache after a new build: pipelines 624 ms. Download is ~1 GB/s (60 MB through
   the 32 MiB staging buffer): a lead if the laptop shows it large.
+- **Measured** (round 6, `report-2026-12-03.md`, 10e, `render --timings`, 3 runs): GPU 3.18 s =
+  decode 0.30 + upload 0.29 + **normalize → demosaic 1.60** + input colour → AgX 0.38 +
+  quantize 0.24 + download 0.12 + encode 0.14 + free 0.07; context and pipelines 15 ms. The
+  time is in the device's work on the UHD 620 (user CPU 0.72 s: it waits), not in start-up.
+  Left open: the bench's `gpu.render_20mp` (527 ms there) seems to time develops that reuse the
+  kept base, so the first half (1.6 s here) is not in it: check what that case times, and
+  whether the demosaic's six planes are what the iGPU struggles with (bandwidth). For the
+  darkroom a view is ~1 MP, about a twentieth of this.
 - **The darkroom too** (0.10.1): `darkroom --timings` logs each develop's phases; on AMD the
   first view spends 52 ms in the CPU's highlight survey and 17 ms uploading the raw samples,
   both now kept for the next views (20 ms, then 1 ms for the same view with another edit). The
