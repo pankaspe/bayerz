@@ -51,6 +51,8 @@ pub const slide_ns = 160 * std.time.ns_per_ms;
 /// What the program does for the shell; the sheets and the tabs' order it keeps itself.
 pub const Command = union(enum) {
     quit,
+    /// Ctrl+O or the gear menu's first item: the program shows the file dialog.
+    open,
     documentation,
     check_updates,
     minimize,
@@ -331,6 +333,8 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
     })) |opened| {
         var m = opened;
         defer m.end();
+        if (try m.item(.{ .str = .menu_open }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"O"}) })) command = .open;
+        try m.separator();
         if (try m.item(.{ .str = .menu_settings }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{","}) })) s.sheet = .settings;
         if (try m.item(.{ .str = .menu_shortcuts }, .{ .shortcut = .{ .str = .key_question } })) s.sheet = .shortcuts;
         if (try m.item(.{ .str = .menu_documentation }, .{})) command = .documentation;
@@ -517,7 +521,7 @@ fn fade(ui: *Ui, side: Ui.Align) Error!void {
 }
 
 /// The shell's keys, when no one took the key or the text and nothing is being typed: Ctrl+Q,
-/// Ctrl+, and `?`; Ctrl+T, Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9
+/// Ctrl+O, Ctrl+, and `?`; Ctrl+T, Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9
 /// the last), Alt+← and Alt+→ through the tabs seen; Ctrl+B the sidebar, Ctrl+Shift+L the
 /// theme.
 fn keys(ui: *Ui, s: *Shell) Error!?Command {
@@ -529,6 +533,7 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
         var used = true;
         if (m.ctrl and !m.alt) switch (k.key) {
             .q => command = .quit,
+            .o => command = .open,
             .comma => s.sheet = .settings,
             .t => command = .new_tab,
             .w => {
@@ -672,6 +677,7 @@ const ShortcutRow = struct { key: Label, str: Str };
 /// Every key, in two columns: the window and its tabs, the view and the controls.
 fn shortcuts(ui: *Ui) Error!void {
     const window = [_]ShortcutRow{
+        .{ .key = try ui.format(.shortcut_ctrl, &.{"O"}), .str = .shortcut_open },
         .{ .key = try ui.format(.shortcut_ctrl, &.{"T"}), .str = .shortcut_new_tab },
         .{ .key = try ui.format(.shortcut_ctrl, &.{"W"}), .str = .shortcut_close_tab },
         .{ .key = try ui.format(.shortcut_ctrl, &.{ui.say(.key_tab)}), .str = .shortcut_next_tab },

@@ -1,8 +1,25 @@
-//! `bayerz` entry point: CLI now, GUI later.
+//! `bayerz` entry point: the CLI, and the darkroom's window (`bayerz darkroom`).
 
 const std = @import("std");
 const core = @import("bz_core");
 const cli = @import("bz_cli");
+const darkroom = @import("bz_darkroom");
+
+/// What `bayerz darkroom` needs, kept for the CLI's call.
+const Room = struct {
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    env: darkroom.app.Env,
+    helper: []const u8,
+
+    fn run(ctx: *const anyopaque, args: []const []const u8) u8 {
+        const r: *const Room = @ptrCast(@alignCast(ctx));
+        return darkroom.app.main(r.gpa, r.io, r.env, r.helper, args) catch |err| {
+            std.log.err("darkroom: {t}", .{err});
+            return 1;
+        };
+    }
+};
 
 /// Ctrl-C: the signal handler can reach only what is global.
 var interrupt: cli.Interrupt = .{};
@@ -51,7 +68,14 @@ pub fn main(init: std.process.Init) !u8 {
         std.Io.Dir.path.join(init.arena.allocator(), &.{ h, ".config", "bayerz" }) catch return failure
     else
         null) else null) else null;
-    const code = cli.run(gpa, init.io, .{ .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config, .update = .{ .exe = exe } }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
+    const env = init.environ_map;
+    const room: Room = .{ .gpa = gpa, .io = init.io, .helper = helper, .env = .{
+        .wayland_display = env.get("WAYLAND_DISPLAY"),
+        .xdg_runtime_dir = env.get("XDG_RUNTIME_DIR"),
+        .dbus_session_bus_address = env.get("DBUS_SESSION_BUS_ADDRESS"),
+        .home = env.get("HOME"),
+    } };
+    const code = cli.run(gpa, init.io, .{ .darkroom = .{ .ctx = &room, .run = Room.run }, .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config, .update = .{ .exe = exe } }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;
     err_file.interface.flush() catch return failure;
     return @backingInt(code);

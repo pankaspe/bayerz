@@ -320,3 +320,22 @@ test "activation is the window's state, told when it changes" {
     try testing.expectEqual(1, got.items.len);
     try testing.expect(!got.items[0].kind.window_state.activated);
 }
+
+test "the file dialog is made and set up (not shown)" {
+    const dialog = platform.win32.dialog;
+    var p = dialog.prepare(gpa, .{
+        .title = "Open photos",
+        .accept_label = "Open",
+        .multiple = true,
+        .filters = &.{ .{ .name = "RAW photos", .globs = &.{ "*.orf", "*.ORF", "*.dng" } }, .{ .name = "All files", .globs = &.{"*"} } },
+        .folder = "C:\\",
+    }) catch |e| switch (e) {
+        // No shell to make it with.
+        error.DialogFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer p.deinit();
+    const f = try p.flags();
+    try testing.expect(f & 0x200 != 0); // FOS_ALLOWMULTISELECT
+    try testing.expect(f & 0x40 != 0); // FOS_FORCEFILESYSTEM
+}

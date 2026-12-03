@@ -37,6 +37,12 @@ pub const conformance = @import("conformance.zig");
 /// Linux's window system, without libwayland.
 pub const wayland = if (builtin.os.tag == .linux) @import("wayland/root.zig") else struct {};
 
+/// What a file dialog is asked and answers.
+pub const chooser = @import("chooser.zig");
+
+/// The session bus, without libdbus: the desktop's file dialog through its portal.
+pub const dbus = @import("dbus/root.zig");
+
 /// Windows' window system, without a toolkit.
 pub const win32 = @import("win32/root.zig");
 
@@ -47,11 +53,13 @@ test {
     _ = @import("tests/headless_test.zig");
     _ = @import("tests/xkb_test.zig");
     _ = @import("tests/win32_input_test.zig");
+    _ = @import("tests/dbus_wire_test.zig");
     if (builtin.os.tag == .linux) {
         _ = @import("tests/wayland_wire_test.zig");
         _ = @import("tests/wayland_connection_test.zig");
         _ = @import("tests/wayland_window_test.zig");
         _ = @import("tests/wayland_dmabuf_test.zig");
+        _ = @import("tests/dbus_connection_test.zig");
     }
     if (builtin.os.tag == .windows) _ = @import("tests/win32_window_test.zig");
 }

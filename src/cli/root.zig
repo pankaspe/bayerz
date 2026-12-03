@@ -142,6 +142,14 @@ pub const Setup = struct {
     /// `~/.config/bayerz`); null: there is none (tests, a process without a home).
     config_dir: ?[]const u8 = null,
     update: Update = .{},
+    /// The darkroom's window; null: none in this build (tests).
+    darkroom: ?Darkroom = null,
+};
+
+/// Runs the darkroom with the command's arguments; returns its exit code (2: usage).
+pub const Darkroom = struct {
+    ctx: *const anyopaque,
+    run: *const fn (ctx: *const anyopaque, args: []const []const u8) u8,
 };
 
 /// What `bayerz update` needs from outside.
@@ -168,6 +176,7 @@ pub const Context = struct {
     temp_dir: []const u8 = "/tmp",
     config_dir: ?[]const u8 = null,
     update: Update = .{},
+    darkroom: ?Darkroom = null,
     /// Normal output (stdout).
     out: *Writer,
     /// Human diagnostics (stderr); unused with `--json`.
@@ -230,7 +239,7 @@ fn toValidUtf8(bytes: []const u8, out: []u8) []const u8 {
 /// human diagnostics to `err`. Returns the exit code; only write failures are errors.
 pub fn run(gpa: Allocator, io: std.Io, setup: Setup, args: []const []const u8, out: *Writer, err: *Writer) Writer.Error!ExitCode {
     var flags: Flags = .{};
-    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .interrupt = setup.interrupt, .in = setup.in, .temp_dir = setup.temp_dir, .config_dir = setup.config_dir, .update = setup.update, .out = out, .err = err, .json = false, .args = &.{} };
+    var ctx: Context = .{ .gpa = gpa, .io = io, .decoder = setup.decoder, .terminal = setup.terminal, .interrupt = setup.interrupt, .in = setup.in, .temp_dir = setup.temp_dir, .config_dir = setup.config_dir, .update = setup.update, .darkroom = setup.darkroom, .out = out, .err = err, .json = false, .args = &.{} };
     const rest = gpa.alloc([]const u8, args.len) catch return ctx.fail(.failure, "out of memory", .{});
     defer gpa.free(rest);
     ctx.args = parse(args, &flags, rest);
@@ -455,6 +464,28 @@ test "options after -- and repeated options" {
     try testing.expectEqual(ExitCode.ok, r.code);
     try runForTest(&r, &.{ "version", "--", "--json" });
     try testing.expectEqual(ExitCode.usage, r.code); // "--json" is now an argument of version
+}
+
+test "darkroom: run through the setup's hook, its code passed on" {
+    var r: Run = undefined;
+    try runForTest(&r, &.{"darkroom"});
+    try testing.expectEqual(ExitCode.unsupported, r.code);
+    const Hook = struct {
+        var seen: usize = 0;
+        fn run(_: *const anyopaque, args: []const []const u8) u8 {
+            seen = args.len;
+            return if (args.len > 1) 2 else 0;
+        }
+    };
+    var out_buf: [256]u8 = undefined;
+    var err_buf: [256]u8 = undefined;
+    var out: Writer = .fixed(&out_buf);
+    var err: Writer = .fixed(&err_buf);
+    const setup: Setup = .{ .decoder = .in_process, .darkroom = .{ .ctx = &Hook.seen, .run = Hook.run } };
+    try testing.expectEqual(ExitCode.ok, try run(testing.allocator, testing.io, setup, &.{ "darkroom", "a.orf" }, &out, &err));
+    try testing.expectEqual(@as(usize, 1), Hook.seen);
+    try testing.expectEqual(ExitCode.usage, try run(testing.allocator, testing.io, setup, &.{ "darkroom", "a.orf", "--nope" }, &out, &err));
+    try testing.expectEqual(ExitCode.usage, try run(testing.allocator, testing.io, setup, &.{ "--json", "darkroom" }, &out, &err));
 }
 
 test "out of memory is reported, not crashed on" {

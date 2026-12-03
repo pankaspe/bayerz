@@ -1,0 +1,81 @@
+const std = @import("std");
+const darkroom = @import("../root.zig");
+const Library = darkroom.Library;
+const testing = std.testing;
+const io = testing.io;
+
+test "RAW photos by their extension, any case" {
+    for ([_][]const u8{ "a.ORF", "b.orf", "c.Dng", "x.y.dng" }) |n| try testing.expect(Library.isRaw(n));
+    for ([_][]const u8{ "a.jpg", "orf", "a.orf.xmp", "a.orf.bayerz", "" }) |n| try testing.expect(!Library.isRaw(n));
+}
+
+test "a folder listed: folders first, then RAW photos, by name; in and out" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    for ([_][]const u8{ "b.ORF", "A.dng", "c.jpg", ".hidden.orf", "a.ORF.bayerz", "Z.orf" }) |n| (try d.createFile(io, n, .{})).close(io);
+    try d.createDirPath(io, "trip/day 1");
+    try d.createDirPath(io, "Alps");
+    try d.createDirPath(io, ".cache");
+    try d.symLink(io, "trip", "link", .{ .is_directory = true });
+    try d.symLink(io, "b.ORF", "linked.orf", .{});
+    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+
+    var lib: Library = .init(testing.allocator, io);
+    defer lib.deinit();
+    try lib.open(root);
+    try testing.expect(lib.failure == null);
+    const want = [_]struct { []const u8, bool }{
+        .{ "Alps", true },   .{ "link", true },   .{ "trip", true },
+        .{ "A.dng", false }, .{ "b.ORF", false }, .{ "linked.orf", false },
+        .{ "Z.orf", false },
+    };
+    try testing.expectEqual(want.len, lib.entries.items.len);
+    for (want, lib.entries.items) |x, e| {
+        try testing.expectEqualStrings(x[0], e.name);
+        try testing.expectEqual(x[1], e.folder);
+    }
+
+    // Into "trip", then up: "trip" is the one chosen.
+    try lib.go(.{ .into = 2 });
+    try testing.expect(std.mem.endsWith(u8, lib.folder, "/trip"));
+    try testing.expectEqual(@as(usize, 1), lib.entries.items.len);
+    try testing.expectEqualStrings("day 1", lib.entries.items[0].name);
+    try lib.go(.up);
+    try testing.expectEqualStrings(root, lib.folder);
+    try testing.expectEqual(@as(?usize, 2), lib.selected);
+    // Into a photo: nothing.
+    try lib.go(.{ .into = 4 });
+    try testing.expectEqualStrings(root, lib.folder);
+}
+
+test "a folder that cannot be read is listed empty, with why" {
+    var lib: Library = .init(testing.allocator, io);
+    defer lib.deinit();
+    try lib.open("/nonexistent/bayerz-library");
+    try testing.expect(lib.failure != null);
+    try testing.expectEqual(@as(usize, 0), lib.entries.items.len);
+    try testing.expectEqualStrings("/nonexistent", lib.parent().?);
+    try lib.open("/");
+    try testing.expect(lib.parent() == null);
+}
+
+test "listing a folder fails cleanly when memory runs out" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][]const u8{ "b.ORF", "A.dng" }) |n| (try tmp.dir.createFile(io, n, .{})).close(io);
+    try tmp.dir.createDirPath(io, "sub");
+    const root = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    const Run = struct {
+        fn run(gpa: std.mem.Allocator, folder: []const u8) !void {
+            var lib: Library = .init(gpa, io);
+            defer lib.deinit();
+            try lib.open(folder);
+            try lib.go(.{ .into = 0 });
+            try lib.go(.up);
+        }
+    };
+    try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{root});
+}

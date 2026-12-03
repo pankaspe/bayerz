@@ -8,3 +8,5 @@ pub const input = @import("input.zig");
 pub const Window = if (builtin.os.tag == .windows) @import("Window.zig") else void;
 /// The Win32 declarations, for tests that speak to a window as Windows would.
 pub const api = if (builtin.os.tag == .windows) @import("api.zig") else void;
+/// Windows' own file dialog.
+pub const dialog = if (builtin.os.tag == .windows) @import("dialog.zig") else void;

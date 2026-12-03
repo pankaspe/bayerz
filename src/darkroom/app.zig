@@ -1,0 +1,872 @@
+//! The darkroom program (`bayerz darkroom [FILE...]`): photos in tabs, each read by the
+//! sandboxed decoder, its edit from its sidecar, developed on the GPU at the size it takes on
+//! screen, straight into the buffer the interface is drawn from (`--cpu`: all on the CPU).
+//! Ctrl+O (or the gear menu) shows the desktop's own file dialog, through its portal; a
+//! desktop without one gets the Library, a list of the folder's RAW photos and folders: a
+//! double click opens a photo in a tab (or shows its tab), a folder goes in.
+//! On a photo: fit, 100 % (Z, a double click), the wheel and a pinch zoom, a drag pans; J
+//! shows the clipped highlights, Shift+J the clipped shadows, \ the picture before the edit
+//! (held: a peek), Y both split by a line you drag. The sidebar shows the histogram and the
+//! modules: every change is developed as it is made and saved in the sidecar once made (a
+//! drag: when let go); the white balance's picker takes a clicked or dragged area as neutral;
+//! the History tab lists the changes (a click goes back), the snapshots and the variants, and
+//! chooses what "before" shows; Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Tab hides the
+//! bars, Ctrl+B the sidebar. `--timings` logs each develop and its phases. `--png OUT` writes
+//! one frame drawn on the CPU (fitted, split, the clipping shown), `--png-100 OUT` one at
+//! 100 %, `--png-library OUT` the Library, instead of opening a window; `--history` opens the
+//! sidebar on the History tab.
+
+const std = @import("std");
+const core = @import("bz_core");
+const font = @import("bz_font");
+const codec = @import("bz_codec");
+const platform = @import("bz_platform");
+const gpu = @import("bz_gpu");
+const present = @import("bz_present");
+const render = @import("bz_render");
+const isolate = @import("bz_isolate");
+const kernels = @import("bz_kernels");
+const pipe = @import("bz_pipe");
+const modules = @import("bz_modules");
+const edit = @import("bz_edit");
+const bz_ui = @import("bz_ui");
+const Developer = @import("Developer.zig");
+const Document = @import("Document.zig");
+const sidebar_mod = @import("sidebar.zig");
+const history = @import("history.zig");
+const Library = @import("Library.zig");
+const Allocator = std.mem.Allocator;
+const Renderer = render.Renderer;
+const Ui = bz_ui.Ui;
+const Id = bz_ui.Id;
+const Str = bz_ui.Str;
+const w = bz_ui.widgets;
+const cv = bz_ui.canvas;
+const Sidebar = sidebar_mod.Sidebar;
+const dbus = platform.dbus;
+
+pub const usage = "[FILE...] [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--history] [--png OUT | --png-100 OUT | --png-library OUT]";
+
+/// What the program needs from its environment.
+pub const Env = struct {
+    wayland_display: ?[]const u8 = null,
+    xdg_runtime_dir: ?[]const u8 = null,
+    dbus_session_bus_address: ?[]const u8 = null,
+    home: ?[]const u8 = null,
+};
+
+/// A photo open in a tab, and what is made of it.
+const Photo = struct {
+    gpa: Allocator,
+    /// Absolute.
+    path: []const u8,
+    name: []const u8,
+    decoded: isolate.Isolation.Decoded,
+    /// The edit, kept in the sidecar.
+    doc: Document,
+    /// What the edit's generation `plan_of` develops with.
+    plan: modules.plan.Plan,
+    plan_of: u64,
+    /// What "before" is developed with when it is a snapshot or a variant, and its key
+    /// (`Document.before_key`); the photo unedited needs no plan.
+    before_plan: ?modules.plan.Plan = null,
+    before_of: u64 = 0,
+    width: u32,
+    height: u32,
+    canvas: cv.Canvas = .{},
+    sidebar: Sidebar,
+    /// Of the edit's preview, once developed.
+    histogram: ?sidebar_mod.Histogram = null,
+
+    /// Reads the RAW at `path` (any form) through the pool, its edit from its sidecar.
+    /// On a decoder's failure, `report` says why.
+    fn load(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path_in: []const u8, report: *isolate.Pool.Report) !*Photo {
+        const path = try std.Io.Dir.cwd().realPathFileAlloc(io, path_in, gpa);
+        defer gpa.free(path);
+        const handle = try std.Io.Dir.cwd().openFile(io, path, .{});
+        defer handle.close(io);
+        var decoded = try pool.decode(gpa, handle, report);
+        _ = pool.stop();
+        errdefer decoded.deinit(gpa);
+        const p = try gpa.create(Photo);
+        errdefer gpa.destroy(p);
+        const owned = try gpa.dupe(u8, path);
+        errdefer gpa.free(owned);
+        var doc = try Document.open(gpa, io, std.Io.Dir.cwd(), owned);
+        errdefer doc.deinit();
+        if (doc.locked) |why| std.log.warn("{s}{s}: cannot be read ({s}); the edit is shown as it can be and not changed", .{ owned, edit.extension, why });
+        var plan = try doc.plan();
+        errdefer plan.deinit();
+        const image = decoded.image;
+        const size = image.orientation.size(image.crop.width, image.crop.height);
+        p.* = .{
+            .gpa = gpa,
+            .path = owned,
+            .name = std.fs.path.basename(owned),
+            .decoded = decoded,
+            .plan = plan,
+            .plan_of = doc.generation,
+            .doc = doc,
+            .width = size[0],
+            .height = size[1],
+            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image) },
+        };
+        p.canvas.reset(p.width, p.height);
+        return p;
+    }
+
+    fn destroy(p: *Photo) void {
+        const gpa = p.gpa;
+        p.doc.deinit();
+        p.plan.deinit();
+        if (p.before_plan) |*bp| bp.deinit();
+        p.decoded.deinit(gpa);
+        gpa.free(p.path);
+        gpa.destroy(p);
+    }
+
+    /// The develop options of the edit shown.
+    fn options(photo: *Photo) !kernels.develop.Options {
+        if (photo.plan_of != photo.doc.generation) {
+            const fresh = try photo.doc.plan();
+            photo.plan.deinit();
+            photo.plan = fresh;
+            photo.plan_of = photo.doc.generation;
+        }
+        return photo.plan.options;
+    }
+
+    /// The develop options of what "before" shows.
+    fn beforeOptions(photo: *Photo) !kernels.develop.Options {
+        const key = photo.doc.before_key;
+        if (key == 0) return .{};
+        if (photo.before_of != key) {
+            const fresh = try photo.doc.beforePlan();
+            if (photo.before_plan) |*p| p.deinit();
+            photo.before_plan = fresh;
+            photo.before_of = key;
+        }
+        return if (photo.before_plan) |p| p.options else .{};
+    }
+
+    /// The white balance of the instance whose picker marked the photo, from the mark.
+    fn pickWhite(photo: *Photo, pick: cv.Pick) !void {
+        const key = photo.sidebar.picker orelse return;
+        const wp = kernels.white_point;
+        var area: [4]f64 = switch (pick) {
+            .area => |a| a,
+            .point => |p| wp.pointArea(std.math.clamp(p[0], wp.point_size / 2, 1 - wp.point_size / 2), std.math.clamp(p[1], wp.point_size / 2, 1 - wp.point_size / 2)),
+        };
+        // An area too thin to read is a point.
+        if (area[2] < wp.point_size / 4 or area[3] < wp.point_size / 4) area = wp.pointArea(
+            std.math.clamp(area[0] + area[2] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
+            std.math.clamp(area[1] + area[3] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
+        );
+        const tt = wp.pickedLight(photo.decoded.image, area) catch |err| {
+            photo.sidebar.note = switch (err) {
+                error.Unreadable, error.Outside => .pick_white_unreadable,
+                error.NoCalibration, error.NoLight => .pick_white_failed,
+            };
+            return;
+        };
+        const p = modules.white_balance.pickedOf(tt.kelvin, tt.tint);
+        var buf: [2][96]u8 = undefined;
+        const keys = [2][]const u8{
+            try std.fmt.bufPrint(&buf[0], "{s}.temperature", .{key.slice()}),
+            try std.fmt.bufPrint(&buf[1], "{s}.tint", .{key.slice()}),
+        };
+        const values = [2]f32{ p.temperature, p.tint };
+        for (keys, values) |k, v| {
+            var vb: [64]u8 = undefined;
+            var wr: std.Io.Writer = .fixed(&vb);
+            try pipe.param.writeFloat(&wr, v);
+            photo.doc.change(k, wr.buffered()) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return,
+            };
+        }
+        photo.sidebar.note = if (p.clamped) .pick_white_clamped else null;
+        std.log.info("picked: {s} {d} K, tint {d}", .{ key.slice(), p.temperature, p.tint });
+    }
+
+    /// What "before" is called on the photo: plain for the photo unedited.
+    fn beforeLabel(photo: *Photo, ui: *Ui) !?[]const u8 {
+        const doc = &photo.doc;
+        const name: []const u8 = switch (doc.compare) {
+            .original => return null,
+            .snapshot => |k| if (k < doc.sidecar.active().snapshots.items.len) try history.snapshotName(ui, doc.sidecar.active(), k) else return null,
+            .variant => |*n| n.slice(),
+        };
+        return try ui.resolve(try ui.format(.canvas_before_named, &.{name}));
+    }
+};
+
+/// An error's name in words, for the ones a person meets.
+fn plainWhy(name: []const u8) []const u8 {
+    const plain = [_][2][]const u8{
+        .{ "FileNotFound", "no such file" },
+        .{ "AccessDenied", "not allowed" },
+        .{ "PermissionDenied", "not allowed" },
+        .{ "IsDir", "a folder" },
+        .{ "NotDir", "no such folder" },
+    };
+    for (plain) |p| if (std.mem.eql(u8, p[0], name)) return p[1];
+    return name;
+}
+
+/// The words of the file dialog.
+fn say(s: Str) []const u8 {
+    return bz_ui.strings.get(.english, s);
+}
+
+const raw_globs = [_][]const u8{ "*.orf", "*.ORF", "*.dng", "*.DNG" };
+
+const App = struct {
+    gpa: Allocator,
+    io: std.Io,
+    env: Env,
+    shell: bz_ui.shell.Shell,
+    developer: *Developer,
+    pool: *isolate.Pool,
+    /// Each photo's tab key → the photo.
+    photos: std.AutoArrayHashMapUnmanaged(u64, *Photo) = .empty,
+    library: Library,
+    /// A line for the Library and empty tabs (a photo that could not be opened), owned.
+    notice: ?[]u8 = null,
+    quit: bool = false,
+    command: ?bz_ui.shell.Command = null,
+    /// Logs each develop and its phases.
+    timings: bool = false,
+    last_viewport: [2]u32 = .{ 0, 0 },
+    /// Whose views the developer's slots hold.
+    developed: ?u64 = null,
+    /// Asked this frame, done between frames: the file dialog, paths to open, tabs closed, a
+    /// folder of the Library to go in.
+    wants_dialog: bool = false,
+    to_open: std.ArrayList([]u8) = .empty,
+    closed: std.ArrayList(u64) = .empty,
+    library_go: ?Library.Go = null,
+    /// The file dialog, while it is open.
+    dialog: ?*dbus.Dialog = null,
+    /// Woken when the dialog closes.
+    window: ?platform.Platform = null,
+    /// The title shown, by the tab it names.
+    titled: ?u64 = null,
+
+    fn deinit(app: *App) void {
+        if (app.dialog) |d| d.finish();
+        for (app.photos.values()) |p| p.destroy();
+        app.photos.deinit(app.gpa);
+        for (app.to_open.items) |p| app.gpa.free(p);
+        app.to_open.deinit(app.gpa);
+        app.closed.deinit(app.gpa);
+        app.library.deinit();
+        if (app.notice) |n| app.gpa.free(n);
+        app.shell.deinit();
+    }
+
+    fn active(app: *const App) ?*Photo {
+        return app.photos.get(app.shell.tabs.active);
+    }
+
+    fn setNotice(app: *App, comptime fmt: []const u8, args: anytype) void {
+        if (app.notice) |n| app.gpa.free(n);
+        app.notice = std.fmt.allocPrint(app.gpa, fmt, args) catch null;
+    }
+
+    fn say_notice(app: *App, s: Str) void {
+        app.setNotice("{s}", .{say(s)});
+    }
+
+    /// `path` to open between frames (copied).
+    fn queueOpen(app: *App, path: []const u8) !void {
+        const owned = try app.gpa.dupe(u8, path);
+        errdefer app.gpa.free(owned);
+        try app.to_open.append(app.gpa, owned);
+    }
+
+    /// Opens `path` in a tab, or shows the tab already showing it. False when it could not
+    /// be read (the notice says why).
+    fn open(app: *App, path: []const u8) !bool {
+        const tabs = &app.shell.tabs;
+        const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, path, app.gpa) catch null;
+        defer if (real) |r| app.gpa.free(r);
+        if (real) |r| for (app.photos.keys(), app.photos.values()) |k, p| if (std.mem.eql(u8, p.path, r)) {
+            tabs.activate(k);
+            return true;
+        };
+        const start: std.Io.Timestamp = .now(app.io, .awake);
+        var report: isolate.Pool.Report = .{};
+        const photo = Photo.load(app.gpa, app.io, app.pool, path, &report) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const name = std.fs.path.basename(path);
+            const why: []const u8 = if (report.diagnostic.reason.len > 0) report.diagnostic.reason else plainWhy(@errorName(err));
+            app.setNotice("{s} cannot be opened: {s}", .{ name, why });
+            std.log.err("{s}: cannot open ({t}{s}{s})", .{ path, err, if (report.diagnostic.reason.len > 0) ": " else "", report.diagnostic.reason });
+            return false;
+        };
+        errdefer photo.destroy();
+        // An empty tab takes the photo; else a new tab after the one shown.
+        const key = if (tabs.active != bz_ui.shell.library and tabs.indexOf(tabs.active) != null and app.photos.get(tabs.active) == null) blk: {
+            try tabs.rename(tabs.active, photo.name);
+            break :blk tabs.active;
+        } else try tabs.add(photo.name);
+        try app.photos.put(app.gpa, key, photo);
+        if (app.timings) std.log.info("{s}: read in {d:.0} ms", .{ photo.name, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
+        if (app.notice) |n| app.gpa.free(n);
+        app.notice = null;
+        return true;
+    }
+
+    /// The desktop's file dialog, on its thread; none to be had → the Library.
+    fn startDialog(app: *App) void {
+        if (app.dialog != null) return app.say_notice(.open_busy);
+        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return app.noDialog();
+        const folder = if (app.active()) |p| std.fs.path.dirname(p.path) else app.library.folder;
+        const filters = [_]platform.chooser.Filter{
+            .{ .name = say(.open_filter_raw), .globs = &raw_globs },
+            .{ .name = say(.open_filter_all), .globs = &.{"*"} },
+        };
+        app.dialog = dbus.Dialog.start(app.gpa, socket, .{
+            .title = say(.open_title),
+            .accept_label = say(.open_accept),
+            .multiple = true,
+            .filters = &filters,
+            .folder = folder,
+        }, app.window) catch |err| {
+            std.log.warn("file dialog: {t}", .{err});
+            return app.noDialog();
+        };
+    }
+
+    fn noDialog(app: *App) void {
+        app.say_notice(.library_no_dialog);
+        app.shell.tabs.activate(bz_ui.shell.library);
+    }
+
+    /// What the frame asked: tabs closed, the dialog, paths to open, the Library's folder.
+    /// True when something changed.
+    fn service(app: *App) !bool {
+        var changed = false;
+        for (app.closed.items) |key| {
+            if (app.photos.fetchSwapRemove(key)) |kv| kv.value.destroy();
+            if (app.developed == key) app.developed = null;
+            changed = true;
+        }
+        app.closed.clearRetainingCapacity();
+        if (app.dialog) |d| if (d.take()) |result| {
+            d.finish();
+            app.dialog = null;
+            changed = true;
+            if (result) |outcome| {
+                var o = outcome;
+                defer o.deinit(app.gpa);
+                switch (o) {
+                    .chosen => |paths| for (paths) |p| try app.queueOpen(p),
+                    .cancelled => {},
+                    .no_portal => app.noDialog(),
+                }
+            } else |err| {
+                std.log.warn("file dialog: {t}", .{err});
+                app.noDialog();
+            }
+        };
+        if (app.wants_dialog) {
+            app.wants_dialog = false;
+            app.startDialog();
+            changed = true;
+        }
+        if (app.to_open.items.len > 0) {
+            const paths = try app.to_open.toOwnedSlice(app.gpa);
+            defer {
+                for (paths) |p| app.gpa.free(p);
+                app.gpa.free(paths);
+            }
+            for (paths) |p| _ = try app.open(p);
+            changed = true;
+        }
+        if (app.library_go) |go| {
+            app.library_go = null;
+            try app.library.go(go);
+            changed = true;
+        }
+        return changed;
+    }
+
+    fn build(app: *App, ui: *Ui) !void {
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+        defer ui.close();
+        const sh = &app.shell;
+        if (sh.id == .none) sh.id = ui.id(@src());
+        const photo = app.active();
+        sh.context = if (photo) |p| .{ .data = p.name } else if (sh.tabs.active == bz_ui.shell.library) .{ .data = app.library.folder } else null;
+        if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
+            .quit => app.quit = true,
+            .open => app.wants_dialog = true,
+            .new_tab => _ = try sh.tabs.add(null),
+            .closed => |key| try app.closed.append(app.gpa, key),
+            else => app.command = c,
+        };
+        try ui.open(.none, .{ .width = .fill, .height = .fill });
+        // The bar may have switched tabs.
+        if (sh.tabs.active == bz_ui.shell.library) {
+            try app.libraryView(ui);
+        } else if (app.active()) |p| {
+            try app.room(ui, p);
+        } else try app.emptyTab(ui);
+        ui.close();
+        try bz_ui.shell.sheets(ui, sh);
+        if (ui.takeClose()) app.quit = true;
+        const p = app.active() orelse return;
+        if (p.canvas.picked) |pick| {
+            p.canvas.picked = null;
+            try p.pickWhite(pick);
+        }
+        // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
+        p.sidebar.keys(ui);
+        try p.sidebar.apply(&p.doc);
+        // A change made by a control let go goes to the history and the sidecar.
+        if (!p.sidebar.held) try p.doc.commit();
+    }
+
+    fn room(app: *App, ui: *Ui, photo: *Photo) !void {
+        const t = &ui.theme;
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+        photo.canvas.stripes = app.shell.stripes;
+        photo.canvas.before_label = try photo.beforeLabel(ui);
+        try cv.canvas(ui, ui.id(@src()), &photo.canvas);
+        if (!app.shell.hidden) try cv.bar(ui, ui.id(@src()), &photo.canvas);
+        ui.close();
+        if (!app.shell.showsSidebar()) return;
+        // The handle lies over the panel's edge: the panel's content starts at its line.
+        const panel = ui.id(@src());
+        const panel_h = if (ui.interaction(panel).rect) |r| r.h else blk: {
+            ui.requestFrame();
+            break :blk 0;
+        };
+        try ui.open(panel, .{ .width = .px(app.shell.sidebar_width), .height = .fill, .fill = t.panel, .direction = .column });
+        _ = try w.splitter(ui, ui.id(@src()), &app.shell.sidebar_width, .{
+            .min = bz_ui.shell.sidebar_min,
+            .max = bz_ui.shell.sidebar_max,
+            .default = bz_ui.shell.sidebar_default,
+            .over = panel_h,
+        });
+        try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &photo.canvas, if (photo.histogram) |*h| h else null);
+        ui.close();
+    }
+
+    /// A tab with no photo yet: how to open one.
+    fn emptyTab(app: *App, ui: *Ui) !void {
+        const t = &ui.theme;
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .align_x = .center, .align_y = .center, .gap = 8 });
+        defer ui.close();
+        try ui.text(.none, .{ .str = .empty_tab_title }, .{ .size = 16, .weight = .semibold, .color = t.text });
+        try ui.text(.none, .{ .str = .empty_tab_hint }, .{ .size = t.text_size, .color = t.text_dim });
+        if (app.notice) |n| try ui.text(.none, .{ .data = n }, .{ .size = t.text_size, .color = t.text });
+        try ui.leaf(.none, .{ .height = .px(4) });
+        if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{ .kind = .primary })) app.wants_dialog = true;
+    }
+
+    /// The folder's RAW photos and folders: a double click (or Enter) opens a photo or goes in.
+    fn libraryView(app: *App, ui: *Ui) !void {
+        const t = &ui.theme;
+        const lib = &app.library;
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .padding = .{ .left = 16, .right = 16, .top = 12 }, .gap = 8 });
+        defer ui.close();
+        try ui.open(.none, .{ .width = .fill, .direction = .row, .gap = 8, .align_y = .center });
+        if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{ .kind = .primary })) app.wants_dialog = true;
+        const up = ui.id(@src());
+        if (try w.button(ui, up, .{ .str = .library_up }, .{ .enabled = lib.parent() != null })) app.library_go = .up;
+        try w.tooltip(ui, up, .{ .str = .library_up_tip });
+        try ui.text(.none, .{ .data = lib.folder }, .{ .size = t.text_size, .color = t.text_dim });
+        ui.close();
+        if (app.notice) |n| try ui.text(.none, .{ .data = n }, .{ .size = t.text_size, .color = t.text });
+        if (lib.failure) |err| {
+            try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), .{ .size = t.text_size, .color = t.text_dim });
+        } else try ui.text(.none, .{ .str = if (lib.entries.items.len == 0) .library_empty else .library_hint }, .{ .size = t.text_size, .color = t.text_dim });
+
+        const list = ui.id(@src());
+        const sc = try w.scroll(ui, list, .{ .padding = .{ .bottom = 12 } });
+        const row_h = 26;
+        const shown = sc.rows(lib.entries.items.len, row_h);
+        if (shown.before > 0) try ui.leaf(.none, .{ .width = .fill, .height = .px(shown.before) });
+        for (lib.entries.items[shown.first..shown.end], shown.first..) |e, i| {
+            const rid = Id.from(list, @src(), std.hash.Wyhash.hash(0, e.name));
+            const r = try w.listRow(ui, rid, .{ .selected = lib.selected == i, .height = row_h });
+            if (r.clicked) lib.selected = i;
+            // Enter (or Space) on the focused row opens it, as a double click does.
+            const keyed = r.clicked and ui.interaction(rid).clicks == 0;
+            if (r.double or keyed) {
+                lib.selected = i;
+                if (e.folder) {
+                    app.library_go = .{ .into = i };
+                } else {
+                    const path = try std.fs.path.join(ui.arena(), &.{ lib.folder, e.name });
+                    try app.queueOpen(path);
+                }
+            }
+            if (e.folder) {
+                const named = try std.fmt.allocPrint(ui.arena(), "{s}/", .{e.name});
+                try ui.text(.none, .{ .data = named }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+            } else try ui.text(.none, .{ .data = e.name }, .{ .size = t.text_size, .color = t.text });
+            r.end();
+        }
+        if (shown.after > 0) try ui.leaf(.none, .{ .width = .fill, .height = .px(shown.after) });
+        try sc.end();
+    }
+};
+
+/// What to develop next, if anything: the edit's view the user is looking at first, then its
+/// preview, then the same two of the picture before (when shown). Stale sharp views go when
+/// the canvas is fitted.
+const Job = struct { photo: *Photo, slot: Developer.Slot, want: cv.Want };
+
+fn next(app: *App, ui: *const Ui, now: u64) !?Job {
+    const photo = app.active() orelse return null;
+    const key = app.shell.tabs.active;
+    const c = &photo.canvas;
+    if (c.viewport[0] == 0 or c.viewport[1] == 0) return null;
+    // A resize (the window, the sidebar) settles first; nothing while anything is held but a
+    // control of the sidebar, whose change the photo follows.
+    if (!std.mem.eql(u32, &c.viewport, &app.last_viewport)) {
+        app.last_viewport = c.viewport;
+        c.quiet_from = @max(c.quiet_from, now + cv.settle_ns);
+    }
+    if (!c.settled(now) or (ui.active != .none and !photo.sidebar.held)) return null;
+    // The developer's slots hold another photo's views.
+    if (app.developed != key) {
+        c.after = .{};
+        c.before = .{};
+        app.developed = key;
+    }
+    const generation = photo.doc.generation;
+    const before_key = photo.doc.before_key;
+    if (try app.developer.reserve(c.viewport[0], c.viewport[1])) {
+        c.after = .{};
+        c.before = .{};
+    }
+    const preview = c.previewWant() orelse return null;
+    const sharp = c.sharpWant();
+    if (sharp == null) {
+        c.after.sharp = null;
+        c.before.sharp = null;
+    }
+    const Need = struct {
+        fn current(have: ?cv.Layer, want: cv.Want, shown: u64) bool {
+            return if (have) |l| !l.want.eql(want) or l.edit != shown else true;
+        }
+    };
+    const before = c.needsBefore();
+    if (c.show_before) {
+        if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .photo = photo, .slot = .before_sharp, .want = s };
+        if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .slot = .before_preview, .want = preview };
+    }
+    if (sharp) |s| if (Need.current(c.after.sharp, s, generation)) return .{ .photo = photo, .slot = .sharp, .want = s };
+    if (Need.current(c.after.preview, preview, generation)) return .{ .photo = photo, .slot = .preview, .want = preview };
+    if (before) {
+        if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .photo = photo, .slot = .before_sharp, .want = s };
+        if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .slot = .before_preview, .want = preview };
+    }
+    return null;
+}
+
+fn run(app: *App, job: Job) !void {
+    const photo = job.photo;
+    const io = app.io;
+    const start: std.Io.Timestamp = .now(io, .awake);
+    var phases: core.Phases = .start(io);
+    app.developer.phases = if (app.timings) &phases else null;
+    defer app.developer.phases = null;
+    const options = switch (job.slot) {
+        .preview, .sharp => try photo.options(),
+        .before_preview, .before_sharp => try photo.beforeOptions(),
+    };
+    var layer = try app.developer.develop(job.slot, photo.decoded.image, job.want, options);
+    layer.edit = if (job.slot == .preview or job.slot == .sharp) photo.doc.generation else photo.doc.before_key;
+    const c = &photo.canvas;
+    switch (job.slot) {
+        .preview => {
+            c.after.preview = layer;
+            const reading = try app.developer.read(layer);
+            c.shares = reading.shares;
+            photo.histogram = reading.histogram;
+        },
+        .sharp => c.after.sharp = layer,
+        .before_preview => c.before.preview = layer,
+        .before_sharp => c.before.sharp = layer,
+    }
+    if (app.timings) {
+        const ns = start.durationTo(.now(io, .awake)).nanoseconds;
+        const r = job.want.region;
+        std.log.info("{t}: {d}×{d} of {d},{d} {d}×{d} in {d:.1} ms", .{ job.slot, job.want.width, job.want.height, r.x, r.y, r.width, r.height, @as(f64, @floatFromInt(ns)) / 1e6 });
+        for (phases.list()) |e| std.log.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
+    }
+}
+
+const Png = enum { fitted, at_100, library };
+
+/// Runs the darkroom with `args` (after the command's name); `decoder` is `bayerz-decode`.
+/// Returns the exit code: 2 for arguments not understood.
+pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []const []const u8) !u8 {
+    var files: std.ArrayList([]const u8) = .empty;
+    defer files.deinit(gpa);
+    var png: ?[]const u8 = null;
+    var png_kind: Png = .fitted;
+    var cpu = false;
+    var timings = false;
+    var stripes = false;
+    var history_tab = false;
+    var theme: bz_ui.Theme.Kind = .dark;
+    var a: usize = 0;
+    while (a < args.len) : (a += 1) {
+        const arg = args[a];
+        if (std.mem.eql(u8, arg, "--cpu")) {
+            cpu = true;
+        } else if (std.mem.eql(u8, arg, "--timings")) {
+            timings = true;
+        } else if (std.mem.eql(u8, arg, "--stripes")) {
+            stripes = true;
+        } else if (std.mem.eql(u8, arg, "--history")) {
+            history_tab = true;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--theme")) {
+            a += 1;
+            theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
+        } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else return fail();
+            a += 1;
+            png = args[a];
+        } else if (arg.len > 0 and arg[0] != '-') {
+            try files.append(gpa, arg);
+        } else return fail();
+    }
+    if (png != null and png_kind != .library and files.items.len == 0) return fail();
+
+    var pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
+    defer pool.deinit();
+
+    var context: ?gpu.Context = if (cpu) null else try gpu.Context.init(gpa, .{ .validation = false });
+    defer if (context) |*ctx| ctx.deinit();
+    var developer = try Developer.init(gpa, io, if (context) |*ctx| ctx else null);
+    defer developer.deinit();
+
+    var app: App = .{ .gpa = gpa, .io = io, .env = env, .shell = .init(gpa), .developer = &developer, .pool = &pool, .library = .init(gpa, io), .timings = timings };
+    defer app.deinit();
+    // The Library starts in the first photo's folder, else where the program was started
+    // (the home folder when that is the root, as from a desktop's launcher).
+    {
+        const real = if (files.items.len > 0) std.Io.Dir.cwd().realPathFileAlloc(io, files.items[0], gpa) catch null else null;
+        defer if (real) |x| gpa.free(x);
+        const cwd = try std.process.currentPathAlloc(io, gpa);
+        defer gpa.free(cwd);
+        const home = if (env.home) |h| (if (h.len > 0 and h[0] == '/') h else null) else null;
+        const folder = if (real) |x| std.fs.path.dirname(x) orelse "/" else if (std.mem.eql(u8, cwd, "/")) home orelse cwd else cwd;
+        try app.library.open(folder);
+    }
+    app.shell.version = core.version;
+    app.shell.backend = if (cpu) .cpu else .gpu;
+    if (context) |*ctx| app.shell.device = ctx.deviceName();
+    app.shell.setTheme(theme);
+    app.shell.stripes = stripes;
+    var opened: usize = 0;
+    for (files.items) |f| {
+        if (try app.open(f)) opened += 1;
+    }
+    if (history_tab) for (app.photos.values()) |p| {
+        p.sidebar.tab = 1;
+    };
+    // None could be read: the Library says why.
+    if (opened == 0) app.shell.tabs.activate(bz_ui.shell.library);
+    // The first photo shown.
+    if (opened > 0) if (app.shell.tabs.keyAt(1)) |k| app.shell.tabs.activate(k);
+
+    const regular = try font.Font.init(font.plex.regular);
+    const semibold = try font.Font.init(font.plex.semibold);
+    const faces = [2]Renderer.Face{ .{ .font = &regular, .id = 0 }, .{ .font = &semibold, .id = 1 } };
+    const fonts: Ui.Fonts = .{ .regular = &regular, .semibold = &semibold };
+
+    if (png) |out| {
+        if (png_kind == .library) app.shell.tabs.activate(bz_ui.shell.library) else if (opened == 0) return 1;
+        return writePng(gpa, io, fonts, faces, &app, out, png_kind);
+    }
+
+    const wayland_env: platform.wayland.Env = .{ .wayland_display = env.wayland_display, .xdg_runtime_dir = env.xdg_runtime_dir };
+    var ui: Ui = .init(gpa, fonts, try .fromLogical(1280, 820, .one), .{});
+    defer ui.deinit();
+    const window = try platform.wayland.Window.open(gpa, wayland_env, .{ .title = "Bayerz", .width = 1280, .height = 820 });
+    defer window.deinit();
+    const p = window.platform();
+    app.window = p;
+    ui.geometry = p.windowGeometry();
+    ui.window_state = p.windowState();
+    var r = if (context) |*ctx| try Renderer.initGpu(gpa, io, ctx, .{}) else try Renderer.init(gpa, io, .{});
+    defer r.deinit();
+    var presenter: ?present.Presenter = if (context) |*ctx| present.Presenter.init(ctx, p, .{ .wayland = window }, .{}) else null;
+    defer if (presenter) |*pr| pr.deinit();
+    var pixels: std.ArrayList(u32) = .empty;
+    defer pixels.deinit(gpa);
+
+    var ready = true;
+    var unshown = false;
+    var cursor: platform.Cursor = .default;
+    var buf: [64]platform.Event = undefined;
+    while (!app.quit) {
+        if (try app.service()) ui.requestFrame();
+        while (ui.needsFrame(p.now())) {
+            try ui.begin(p.now());
+            if (app.active()) |ph| ph.sidebar.held = false;
+            try app.build(&ui);
+            const out = try ui.end();
+            p.setChrome(&bz_ui.shell.chrome(&ui, &app.shell));
+            if (app.command) |c| {
+                app.command = null;
+                switch (c) {
+                    .minimize => p.windowAction(.minimize),
+                    .toggle_maximize => p.windowAction(.toggle_maximize),
+                    .quit => app.quit = true,
+                    else => std.log.info("{t}: not here yet", .{c}),
+                }
+            }
+            if (out.changed) unshown = true;
+            if (out.cursor != cursor) {
+                cursor = out.cursor;
+                p.setCursor(cursor);
+            }
+            if (app.titled != app.shell.tabs.active) {
+                app.titled = app.shell.tabs.active;
+                p.setTitle(if (app.active()) |ph| ph.name else "Bayerz") catch {};
+            }
+            if (app.quit) break;
+            // A tab closed or a photo asked for: done before the next frame.
+            if (app.closed.items.len > 0 or app.to_open.items.len > 0 or app.wants_dialog or app.library_go != null) break;
+        }
+        if (unshown and ready) {
+            r.setPhotos(developer.photos());
+            if (presenter) |*pr| {
+                const t = try pr.target();
+                var rec = try context.?.record();
+                errdefer rec.deinit();
+                r.begin(.{ .gpu = .{ .recording = &rec, .buffer = t.buffer, .offset = t.offset, .stride = t.stride, .width = t.width, .height = t.height } }, ui.theme.workspace & 0xffffff);
+                try bz_ui.draw.replay(ui.packet(), &r, faces);
+                try r.end();
+                try pr.show(&rec);
+            } else {
+                const g = ui.geometry.physical;
+                try pixels.resize(gpa, @as(usize, g.w) * g.h);
+                r.begin(.{ .cpu = .{ .pixels = pixels.items, .width = g.w, .height = g.h, .stride = g.w } }, ui.theme.workspace & 0xffffff);
+                try bz_ui.draw.replay(ui.packet(), &r, faces);
+                try r.end();
+                try p.present(.{ .width = g.w, .height = g.h, .stride = g.w, .pixels = pixels.items });
+            }
+            unshown = false;
+            ready = false;
+        }
+        if (app.quit) break;
+        if (app.closed.items.len > 0 or app.to_open.items.len > 0 or app.wants_dialog or app.library_go != null) continue;
+        // A develop between frames: the screen first, then one view at a time, so input is
+        // answered between them.
+        var developing = false;
+        if (!unshown) if (try next(&app, &ui, p.now())) |job| {
+            run(&app, job) catch |err| {
+                std.log.err("cannot develop ({t})", .{err});
+                return 1;
+            };
+            ui.requestFrame();
+            developing = true;
+        };
+        const timeout: ?u64 = if (developing) 0 else if (unshown and !ready) null else blk: {
+            const t = ui.timeout(p.now());
+            // Waiting for the view to settle.
+            const q = if (app.active()) |ph| ph.canvas.quiet_from else 0;
+            if (q > p.now()) break :blk @min(t orelse std.math.maxInt(u64), q - p.now());
+            break :blk t;
+        };
+        const batch = try p.wait(&buf, timeout);
+        for (batch.events) |e| if (e.kind == .frame_ready) {
+            ready = true;
+        };
+        try ui.feed(batch.events);
+    }
+    return 0;
+}
+
+fn fail() u8 {
+    std.log.err("usage: bayerz darkroom " ++ usage, .{});
+    return 2;
+}
+
+/// One frame of the darkroom drawn on the CPU in a PNG, 1280 × 820: fitted with the split and
+/// the clipping shown, at 100 % around the centre, or the Library.
+fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face, app: *App, path: []const u8, kind: Png) !u8 {
+    const width = 1280;
+    const height = 820;
+    var ui: Ui = .init(gpa, fonts, try .fromLogical(width, height, .one), .{});
+    defer ui.deinit();
+    var now: u64 = 0;
+    try settle(&ui, app, now);
+    if (app.active()) |photo| {
+        const c = &photo.canvas;
+        switch (kind) {
+            .at_100 => c.toggleZoom(.{ @as(f64, @floatFromInt(c.viewport[0])) / 2, @as(f64, @floatFromInt(c.viewport[1])) / 2 }),
+            .fitted => {
+                c.split = true;
+                c.split_at = 0.4;
+                c.highlights = true;
+                c.shadows = true;
+            },
+            .library => {},
+        }
+    }
+    ui.requestFrame();
+    try settle(&ui, app, now);
+    var developed: u32 = 0;
+    // Past the wait after the viewport is first seen.
+    _ = try next(app, &ui, now);
+    now += cv.settle_ns;
+    while (try next(app, &ui, now)) |job| : (developed += 1) {
+        try run(app, job);
+        ui.requestFrame();
+        now += 1;
+        try settle(&ui, app, now);
+    }
+    var rr = try Renderer.init(gpa, io, .{});
+    defer rr.deinit();
+    // Drawn on the CPU: the GPU's photos are copied back first.
+    var copy: []u32 = &.{};
+    defer gpa.free(copy);
+    if (app.developer.photos()) |photos| switch (photos) {
+        .cpu => rr.setPhotos(photos),
+        .gpu => |b| {
+            copy = try gpa.alloc(u32, @intCast(b.size / 4));
+            try app.developer.device.?.context.download(b, 0, std.mem.sliceAsBytes(copy));
+            rr.setPhotos(.{ .cpu = copy });
+        },
+    };
+    const pixels = try gpa.alloc(u32, width * height);
+    defer gpa.free(pixels);
+    rr.begin(.{ .cpu = .{ .pixels = pixels, .width = width, .height = height, .stride = width } }, ui.theme.workspace & 0xffffff);
+    try bz_ui.draw.replay(ui.packet(), &rr, faces);
+    try rr.end();
+    const rgb = try gpa.alloc(u8, width * height * 3);
+    defer gpa.free(rgb);
+    for (pixels, 0..) |px, i| {
+        rgb[3 * i] = @truncate(px >> 16);
+        rgb[3 * i + 1] = @truncate(px >> 8);
+        rgb[3 * i + 2] = @truncate(px);
+    }
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try codec.png.encode(gpa, io, &out.writer, .{ .width = width, .height = height, .channels = .rgb, .samples = .{ .@"8" = rgb } }, .{ .color = .srgb });
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.written() });
+    std.log.info("{s}: {d} develops", .{ path, developed });
+    return 0;
+}
+
+fn settle(ui: *Ui, app: *App, now: u64) !void {
+    var n: u32 = 0;
+    while (ui.needsFrame(now) and n < 32) : (n += 1) {
+        try ui.begin(now);
+        if (app.active()) |p| p.sidebar.held = false;
+        try app.build(ui);
+        _ = try ui.end();
+    }
+}

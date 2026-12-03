@@ -6,12 +6,39 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.6] - 2026-12-03
+
+Opening photos: the darkroom in the installed program, the desktop's own file dialog, and a
+first Library.
+
 ### Added
+- **`bayerz darkroom [FILE...]`**: the darkroom is now part of `bayerz` (it was `zig build
+  darkroom`, from source only). Each file opens in its own tab; with none, the Library opens.
+  `bayerz help darkroom` lists its options (`--cpu`, `--theme`, `--timings`, the PNG modes).
+- **Ctrl+O**, the gear menu's "Open photos…" and a button in the Library and in an empty tab
+  show **your desktop's own file dialog**, the one your other programs use (bookmarks, recent
+  places, network folders), through the desktop's portal (`xdg-desktop-portal`). It opens in
+  the photo's folder, shows RAW photos first, and takes several at once. Bayerz speaks to the
+  portal with its own small D-Bus client (no libdbus): what the bus sends is checked like any
+  untrusted file, fuzzed, and tested against the real session bus and portal.
+- **Photos in tabs**: every photo opened gets its tab, with its own zoom, sidebar and history;
+  opening a photo already open shows its tab; Ctrl+T's empty tab offers to open one; closing a
+  tab lets its photo go.
+- **A first Library**: the folder's RAW photos (ORF, DNG) and folders, by name. A double click
+  (or Enter) opens a photo in a tab or goes into a folder; "Up" goes back out. On a desktop
+  with no file dialog to offer, "Open photos…" brings you here and says so. A photo that
+  cannot be read says why, here and in an empty tab.
+- For the Windows port: the open dialog through `IFileOpenDialog` (COM declared by hand),
+  made and set up under Wine in the Windows tests; not yet shown by a darkroom on Windows.
 - **Snapshots can be named**: a double click on one (or Rename in its right click menu) types
   its name in place, up to 32 characters; Enter keeps it, Esc leaves it as it was, an empty
   name takes it away. The name shows in the list, in "Before" and on the photo's tag.
   `bayerz snapshot FILE rename N [NAME]` does the same (the MCP tool `snapshots` too). For now
   the name is plain ASCII (no accented letters) and the sidecar keeps format 6 (`.name`).
+
+### Changed
+- `zig build darkroom -- [FILE...]` runs the same program as `bayerz darkroom` (several files,
+  or none); develops are logged only with `--timings`.
 
 ## [0.10.5] - 2026-12-03
 

@@ -312,6 +312,9 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_edit", .module = edit },
             .{ .name = "bz_font", .module = font },
             .{ .name = "bz_platform", .module = platform },
+            .{ .name = "bz_isolate", .module = isolate },
+            .{ .name = "bz_present", .module = present },
+            .{ .name = "bz_codec", .module = codec },
         },
     });
     return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render, .ui = ui, .darkroom = darkroom };
@@ -332,6 +335,7 @@ fn executables(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
             .imports = &.{
                 .{ .name = "bz_core", .module = mods.core },
                 .{ .name = "bz_cli", .module = mods.cli },
+                .{ .name = "bz_darkroom", .module = mods.darkroom },
             },
         }),
     });
@@ -586,7 +590,7 @@ pub fn build(b: *std.Build) void {
     run_ui_demo.stdio = .inherit;
     b.step("ui-demo", "Try the window shell and the widgets: click, drag, Tab, scroll (-- --cpu --png FILE --png-library FILE)").dependOn(&run_ui_demo.step);
 
-    // darkroom: one photo in the darkroom, read by the sandboxed decoder, developed on the GPU.
+    // darkroom: `bayerz darkroom` run from the build, the decoder named (not beside it here).
     const darkroom = b.addExecutable(.{
         .name = "darkroom",
         .root_module = b.createModule(.{
@@ -594,22 +598,7 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = optimize,
             .link_libc = true,
-            .imports = &.{
-                .{ .name = "bz_core", .module = mods.core },
-                .{ .name = "bz_font", .module = mods.font },
-                .{ .name = "bz_codec", .module = mods.codec },
-                .{ .name = "bz_platform", .module = mods.platform },
-                .{ .name = "bz_gpu", .module = mods.gpu },
-                .{ .name = "bz_present", .module = mods.present },
-                .{ .name = "bz_render", .module = mods.render },
-                .{ .name = "bz_isolate", .module = mods.isolate },
-                .{ .name = "bz_kernels", .module = mods.kernels },
-                .{ .name = "bz_pipe", .module = mods.pipe },
-                .{ .name = "bz_modules", .module = mods.modules },
-                .{ .name = "bz_edit", .module = mods.edit },
-                .{ .name = "bz_ui", .module = mods.ui },
-                .{ .name = "bz_darkroom", .module = mods.darkroom },
-            },
+            .imports = &.{.{ .name = "bz_darkroom", .module = mods.darkroom }},
         }),
     });
     test_step.dependOn(&darkroom.step);
@@ -618,7 +607,7 @@ pub fn build(b: *std.Build) void {
     run_darkroom.addArtifactArg(decode);
     run_darkroom.addPassthruArgs();
     run_darkroom.stdio = .inherit;
-    b.step("darkroom", "Open one RAW in the darkroom: fit, zoom, pan, clipping, before and after (-- FILE [--cpu] [--png OUT | --png-100 OUT])").dependOn(&run_darkroom.step);
+    b.step("darkroom", "Open RAWs in the darkroom, as bayerz darkroom (-- [FILE...] [--cpu] [--timings] [--png OUT | --png-100 OUT | --png-library OUT])").dependOn(&run_darkroom.step);
 
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");

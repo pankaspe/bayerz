@@ -70,7 +70,10 @@ it would drift within weeks.
 Other users of `bz_gpu`: `src/cli/developing.zig` (picks the backend, falls back to the CPU),
 `src/render/Renderer.zig` and `src/present/Presenter.zig` (the interface: later, with the
 Cocoa platform layer), and `src/darkroom/Developer.zig` (the canvas's develops, through
-`Pipeline.display`, into the renderer's photos).
+`Pipeline.display`, into the renderer's photos). Since 0.10.6 the darkroom program itself is
+`src/darkroom/app.zig` (`bayerz darkroom`): it opens the Wayland window directly today, where a
+Cocoa window will plug in; its file dialog goes through `bz_platform.chooser` (the portal on
+Linux, `IFileOpenDialog` on Windows; `NSOpenPanel` would be the Mac's).
 
 ## Metal, mapped
 

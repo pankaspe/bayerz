@@ -9,6 +9,10 @@ pub const Document = @import("Document.zig");
 pub const sidebar = @import("sidebar.zig");
 /// The sidebar's History tab.
 pub const history = @import("history.zig");
+/// One folder's RAW photos and folders, to open photos from.
+pub const Library = @import("Library.zig");
+/// The darkroom program itself (`bayerz darkroom`).
+pub const app = @import("app.zig");
 /// The modules' words in the interface.
 pub const words = @import("words.zig");
 
@@ -17,4 +21,5 @@ test {
     _ = @import("tests/developer_test.zig");
     _ = @import("tests/document_test.zig");
     _ = @import("tests/sidebar_test.zig");
+    _ = @import("tests/library_test.zig");
 }
