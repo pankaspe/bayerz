@@ -236,6 +236,16 @@ driver allows.
 
 ## Solved
 
+### Switching tabs showed stripes of another photo (seen 0.10.6)
+- **Seen**: 2026-12-03, the author with six ORFs in tabs: on switching, grey horizontal
+  stripes where the photo goes, until its preview came (screenshot in their Pictures).
+- **Cause**: a tab's canvas kept its layers (offsets into the developer's slots) while
+  another photo's develops overwrote those slots; the first frame after the switch drew them
+  with the old width. The layers were dropped only when the next develop was chosen, after
+  that frame.
+- **Fixed**: `App.claim` drops them before the room is drawn; the canvas draws the picture's
+  frame in the panel's grey while nothing is developed (test in `canvas_test.zig`).
+
 ### Ctrl+O crashed the darkroom: the dialog's thread refused by pthread (seen 0.10.6)
 - **Seen**: 2026-12-03, the author pressed Ctrl+O in `zig build darkroom`: panic "reached
   unreachable code" in `std.Thread` (`pthread_create` → EINVAL), from `Dialog.start`.

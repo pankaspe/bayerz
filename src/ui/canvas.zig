@@ -522,16 +522,17 @@ fn paint(v: *const Paint, p: *Painter, area: Rect) Allocator.Error!void {
     try p.pushClip(area);
     defer p.popClip() catch {};
     const label: Ui.TextStyle = .{ .size = v.theme.small_size, .color = 0xffffffff };
+    const waiting = v.theme.panel;
     if (c.show_before) {
-        try pair(p, c, c.before, x0, y0);
+        try pair(p, c, c.before, x0, y0, waiting);
         try tag(p, area.x + 10, area.y + 10, v.before, label);
     } else if (c.split) {
         const at = area.x + @round(c.split_at * area.w);
         try p.pushClip(.{ .x = area.x, .y = area.y, .w = at - area.x, .h = area.h });
-        try pair(p, c, c.before, x0, y0);
+        try pair(p, c, c.before, x0, y0, waiting);
         try p.popClip();
         try p.pushClip(.{ .x = at, .y = area.y, .w = area.x + area.w - at, .h = area.h });
-        try pair(p, c, c.after, x0, y0);
+        try pair(p, c, c.after, x0, y0, waiting);
         try p.popClip();
         try p.line(.{ .x = at, .y = area.y }, .{ .x = at, .y = area.y + area.h }, 1, 0xe0ffffff);
         const mid = area.y + area.h / 2;
@@ -541,7 +542,7 @@ fn paint(v: *const Paint, p: *Painter, area: Rect) Allocator.Error!void {
         const wa = p.measure(v.after, label).x;
         try tag(p, area.x + area.w - 10 - wa - 12, area.y + 10, v.after, label);
     } else {
-        try pair(p, c, c.after, x0, y0);
+        try pair(p, c, c.after, x0, y0, waiting);
     }
     if (v.pick) |r| {
         // The marked area: a white line with a dark one outside, seen on any photo.
@@ -567,9 +568,30 @@ fn tag(p: *Painter, x: f32, y: f32, s: []const u8, style: Ui.TextStyle) Allocato
     try p.text(x + 6, p.baseline(y + 3, style), s, style);
 }
 
-fn pair(p: *Painter, c: *const Canvas, layers: Pair, x0: i32, y0: i32) Allocator.Error!void {
+fn pair(p: *Painter, c: *const Canvas, layers: Pair, x0: i32, y0: i32, waiting: u32) Allocator.Error!void {
+    // Nothing developed yet: the picture's frame, still, in a quiet grey, so the photo takes
+    // its place without a jump.
+    if (layers.preview == null and layers.sharp == null) return frame(p, c, x0, y0, waiting);
     if (layers.preview) |l| try layer(p, c, l, x0, y0);
     if (layers.sharp) |l| try layer(p, c, l, x0, y0);
+}
+
+/// Where the picture lies at the current view, filled with `color`.
+fn frame(p: *Painter, c: *const Canvas, x0: i32, y0: i32, color: u32) Allocator.Error!void {
+    if (c.view.width == 0 or c.view.height == 0) return;
+    const sz = c.size();
+    if (sz[0] == 0 or sz[1] == 0) return;
+    const f = p.ui.geometry.scale.factor();
+    const sc = c.view.scale(sz[0], sz[1]);
+    const o = c.view.origin(sz[0], sz[1]);
+    const w: f64 = @as(f64, @floatFromInt(c.view.width)) * sc;
+    const h: f64 = @as(f64, @floatFromInt(c.view.height)) * sc;
+    try p.rect(.{
+        .x = @floatCast((@as(f64, @floatFromInt(x0)) + @round(o[0])) / f),
+        .y = @floatCast((@as(f64, @floatFromInt(y0)) + @round(o[1])) / f),
+        .w = @floatCast(@round(w) / f),
+        .h = @floatCast(@round(h) / f),
+    }, color, 0, 0);
 }
 
 fn layer(p: *Painter, c: *const Canvas, l: Layer, x0: i32, y0: i32) Allocator.Error!void {

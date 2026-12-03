@@ -6,7 +6,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- The README follows the author's own outline and tone: what Bayerz is built on (safety, its
+  own engine, Zig, the graphics card first, a scene-referred pipeline, agents), with a new
+  darkroom screenshot.
+
 ### Fixed
+- Switching tabs showed stripes of another photo for a moment (the photo's old views lay in
+  memory another photo had used since): they go at once, and the picture's frame stands in a
+  still grey until its view is developed.
 - Ctrl+O (and "Open photos…") crashed the darkroom on a machine whose graphics driver uses a
   lot of thread-local storage: the file dialog's thread now gets a full stack.
 

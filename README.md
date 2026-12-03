@@ -7,8 +7,8 @@
 </h1>
 
 <p align="center">
-  A RAW photo developer for Linux, written from scratch in <a href="https://ziglang.org/">Zig</a>.<br>
-  Free and open source, made by a photographer.
+  A native, independent RAW editor for Linux. Written from scratch.<br>
+  <b>Fast. Safe. Light.</b>
 </p>
 
 <p align="center">
@@ -20,29 +20,63 @@
 </p>
 
 <p align="center">
-  <img alt="The darkroom: a mountain photo split before and after, the module sidebar on the right with capture sharpening, white balance, exposure and AgX open" src="assets/darkroom.jpg" width="100%">
+  <img alt="The darkroom: a mountain valley split before and after, the module sidebar on the right with white balance, capture sharpening, exposure and AgX open" src="assets/darkroom.jpg" width="100%">
 </p>
 
 > [!NOTE]
-> Bayerz is early. The engine and the command line work and are tested every day; the window
-> (the darkroom) gains a module at a time. Current version: **`0.10.6`**.
+> Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
+> macOS and Windows have started. Current version: **`0.10.6`**.
 
-Bayerz turns the files your camera writes into finished pictures. It never touches the
-original: your edits live in a small text file next to it, so you can undo, try a second
-version, or start over at any time.
+Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
+non-destructive: it never touches your original file, and writes your edits in a small
+sidecar file next to it (`photo.ORF.bz`), so you can undo, try a second version, or start
+over at any time.
 
-The name comes from the *Bayer filter*, the red, green and blue mosaic over most camera
-sensors. Making a photograph out of what that mosaic recorded is the whole job.
+It is independent: it uses no outside library. The RAW decoder, the colour pipeline, the
+graphics card code, the window and the font renderer are all in this repository, written
+with modern, tested algorithms.
+
+The idea came from wanting a modern, light program in the spirit of darktable, without the
+complexity of its pipeline, however sound that pipeline is. Think of Bayerz as the set of
+must-have modules you need to take a picture from the camera to a finished image. The name
+comes from the *Bayer filter*, the red, green and blue mosaic over most camera sensors.
+
+## What it is built on
+
+**Safety.** A RAW file is untrusted input: anyone can send you one, and decoders written in C
+have a long record of memory bugs that a crafted file can exploit. Bayerz never reads a RAW
+inside the program you use. A separate small program, `bayerz-decode`, opens it, locked down
+by the kernel (seccomp, landlock, resource limits): it can read that one file and hand back
+the pixels, nothing else. A broken or hostile file can at worst crash that helper.
+
+**An engine of its own.** The decoder was written from scratch rather than borrowed from
+LibRaw, for that safety and for speed: it reads an OM-1 file in 148 ms where LibRaw takes
+370 ms, with every sample identical to LibRaw's on 1 030 real files. Every part that reads
+outside data is fuzzed (fed millions of random and broken inputs to find crashes first).
+
+**Zig.** A young systems language, as fast as C but with bounds checks, no hidden memory
+allocation and no hidden control flow. It makes low-level code that is easier to read and to
+get right, and builds the whole program with nothing but its own compiler.
+
+**The graphics card first.** Developing runs on the GPU through Vulkan; when there is none,
+the same steps run on the processor, and the two agree to within one step in 8 bits.
+
+**A scene-referred pipeline.** The picture is worked on in the light the scene had, not in
+the brightness of a screen: exposure and white balance act as they would on the light itself,
+and only at the end does AgX tone mapping fit that light to the display, softly, as film did.
+Clipped highlights are rebuilt before demosaicing. The modules always run in the same order,
+and each does one thing well: the result stays close to traditional photography.
+
+**Made for agents too.** A full command line, with `--json` on every command, and an MCP
+server (`bayerz mcp`) let AI agents such as Claude or Gemini develop photos with the same
+tools you use.
 
 ## What it does today
 
-- Reads OM System OM-1 (ORF) and DNG files, matching LibRaw on 1 030 real files.
-- Develops them on the graphics card through Vulkan, or on the processor when there is none.
-  The two agree to within one step in 8 bits.
+- Reads OM System OM-1 (ORF) and DNG files.
 - White balance (as shot, auto, the camera's presets, a picker), exposure, highlight
-  reconstruction, contrast, saturation, capture sharpening and AgX tone mapping, always in
-  the same order: scene-referred, in the spirit of darktable.
-- Masks by brightness, colour, gradient or ellipse, combined and refined, and reusable by name.
+  reconstruction, contrast, saturation, capture sharpening and AgX tone mapping.
+- Masks by brightness, colour, gradient or ellipse, combined, refined and reusable by name.
 - Presets that carry part of an edit across a whole shoot.
 - Exports JPEG, 8 and 16-bit TIFF, and PNG.
 - The darkroom window (`bayerz darkroom`): photos in tabs, opened with your desktop's own file
@@ -51,15 +85,6 @@ sensors. Making a photograph out of what that mosaic recorded is the whole job.
 
 Not yet: the photo library with thumbnails, two photos side by side, lens correction, more
 cameras.
-
-## How it is built
-
-Everything is in this repository: the RAW decoder, the colour pipeline, the GPU code, the
-Wayland and Windows windows, the font renderer, the interface. No third-party library.
-
-RAW files are untrusted input, so they are opened by a separate small program,
-`bayerz-decode`, locked down with seccomp, landlock and resource limits. A broken or hostile
-file can at worst crash that helper.
 
 Releases are built twice to the same bytes and signed. `bayerz update` installs a new version
 only when its signature checks out, and `bayerz update --rollback` goes back.
@@ -139,6 +164,7 @@ Keep `bayerz` and `bayerz-decode` side by side. `zig build test` runs the tests.
 
 ## Credits
 
-Designed and directed by the author, a photographer; written with
-[Claude Opus](https://www.anthropic.com/claude) (Anthropic), every change reviewed and tested
-before release.
+The author is a photographer and a low-level programmer. The co-pilot is
+[Claude](https://www.anthropic.com/claude) (Anthropic's Opus model), which wrote the
+mathematical algorithms and the fuzz testing; the code design was decided and the whole
+project reviewed by a human.

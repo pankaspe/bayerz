@@ -412,6 +412,7 @@ const App = struct {
         if (sh.tabs.active == bz_ui.shell.library) {
             try app.libraryView(ui);
         } else if (app.active()) |p| {
+            app.claim(sh.tabs.active, p);
             try app.room(ui, p);
         } else try app.emptyTab(ui);
         ui.close();
@@ -427,6 +428,15 @@ const App = struct {
         try p.sidebar.apply(&p.doc);
         // A change made by a control let go goes to the history and the sidecar.
         if (!p.sidebar.held) try p.doc.commit();
+    }
+
+    /// The developer's slots for `photo`: views left from when it was last shown lie in slots
+    /// another photo has written since, so they go before anything is drawn.
+    fn claim(app: *App, key: u64, photo: *Photo) void {
+        if (app.developed == key) return;
+        photo.canvas.after = .{};
+        photo.canvas.before = .{};
+        app.developed = key;
     }
 
     fn room(app: *App, ui: *Ui, photo: *Photo) !void {
@@ -533,12 +543,7 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
         c.quiet_from = @max(c.quiet_from, now + cv.settle_ns);
     }
     if (!c.settled(now) or (ui.active != .none and !photo.sidebar.held)) return null;
-    // The developer's slots hold another photo's views.
-    if (app.developed != key) {
-        c.after = .{};
-        c.before = .{};
-        app.developed = key;
-    }
+    app.claim(key, photo);
     const generation = photo.doc.generation;
     const before_key = photo.doc.before_key;
     if (try app.developer.reserve(c.viewport[0], c.viewport[1])) {

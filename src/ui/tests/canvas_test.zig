@@ -157,6 +157,15 @@ const Driver = struct {
         }
     }
 
+    /// Stand-ins for the picture: rects of the panel's grey as wide as the fitted picture.
+    fn frames(d: *const Driver) u32 {
+        var n: u32 = 0;
+        for (d.ui.packet()) |c| if (c == .rect and c.rect.color == d.ui.theme.panel and c.rect.area.x1 - c.rect.area.x0 == 1000) {
+            n += 1;
+        };
+        return n;
+    }
+
     fn photos(d: *const Driver) u32 {
         var n: u32 = 0;
         for (d.ui.packet()) |c| n += @intFromBool(c == .photo);
@@ -185,8 +194,10 @@ test "the canvas: drawn layers, drag pans, the wheel zooms at the pointer, a dou
     try d.run();
     const c = &d.scene.c;
     try testing.expectEqual([2]u32{ 1000, 800 }, c.viewport);
-    // Nothing developed yet: no photo drawn, the preview wanted, no sharp view.
+    // Nothing developed yet: no photo drawn, the preview wanted, no sharp view; the
+    // picture's frame stands in its place, in the panel's grey.
     try testing.expectEqual(@as(u32, 0), d.photos());
+    try testing.expectEqual(@as(u32, 1), d.frames());
     const preview = c.previewWant().?;
     try testing.expectEqual(@as(u32, 1000), preview.width);
     try testing.expectEqual(null, c.sharpWant());
@@ -194,6 +205,7 @@ test "the canvas: drawn layers, drag pans, the wheel zooms at the pointer, a dou
     d.ui.requestFrame();
     try d.run();
     try testing.expectEqual(@as(u32, 1), d.photos());
+    try testing.expectEqual(@as(u32, 0), d.frames());
 
     // A double click: 100 % around it; the sharp view now wanted.
     try d.send(&.{ motion(125, 200), button(125, 200, true), button(125, 200, false), button(125, 200, true), button(125, 200, false) });
