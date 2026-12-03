@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.10.0" src="https://img.shields.io/badge/version-0.10.0-8250df?style=flat-square">
+  <img alt="Current version 0.10.1" src="https://img.shields.io/badge/version-0.10.1-8250df?style=flat-square">
 </p>
 
 > [!IMPORTANT]
@@ -25,7 +25,7 @@
 > core processing pipeline, sidecars/variants, and early adjustments (exposure, masks, presets).
 > More modules and refinements are actively being added. ✅ works today, 🔜 is planned.
 >
-> Current version: **`0.10.0`**.
+> Current version: **`0.10.1`**.
 
 ## Why Bayerz
 
@@ -98,7 +98,9 @@ libraries, nothing to audit elsewhere) and each tested on its own.
 - ✅ **Contrast and saturation** on top of AgX's flat starting picture; black and white kept.
 - ✅ **Capture sharpening.** The softness of the lens and sensor undone (a deconvolution), with no
   halos and no sharpened noise in flat areas; maskable.
-- 🔜 **A first darkroom window** (from `0.9.0`), then the other modules one by one.
+- 🔜 **The darkroom.** The photo is on screen, developed on the graphics card at the size it
+  is shown: fit, 100 %, zoom and pan, clipped highlights and shadows, before and after (from
+  source for now: `zig build darkroom -- FILE`). The modules come next, one by one.
 - ✅ **Checks stay on.** Safety checks stay in every parser of untrusted bytes in release builds;
   tests run leak-checked, allocation failures one by one, fuzzing and valgrind gate releases.
 - ✅ **Signed updates.** `bayerz update` installs a release only when its Ed25519 signature and
@@ -130,15 +132,14 @@ $ bayerz preview _8310007.ORF -o look.jpg       # 1568 px, in a third of a secon
 the file when present. No lens correction yet; a file with no known colour matrix is refused (exit
 code 4) with the reason.
 
-## What's new in 0.10.0
+## What's new in 0.10.1
 
-**The interface's foundations, checked.** The window, the font, the drawing and the controls
-built over the last versions were reviewed line by line by a second reader, and what it found
-is fixed: among others, copying text while the desktop's compositor shuts down could corrupt
-memory, and a malicious compositor or keyboard layout could crash or freeze the program. Then
-the long checks: every RAW file of the test archive developed again, hostile inputs by the
-million, the Windows build. Photos are not shown in the program yet, and nothing changes for
-the command line.
+**The first photo on screen.** A window shows one RAW, developed on the graphics card at the
+size it takes and drawn without a trip back through the processor: fit or 100 %, the wheel and
+a pinch zoom, a drag pans; the sharp view of what you look at follows once you stop. `J` paints
+the clipped highlights red and the shadows blue (the numbers of `bayerz analyze`), `\` shows the
+photo before the edit, `Y` splits it with a line you drag. Not in the installed program yet:
+from source, `zig build darkroom -- FILE`.
 Earlier versions: [changelog](CHANGELOG.md).
 
 ## Install
@@ -163,7 +164,7 @@ which one to get. To run on the graphics card, Bayerz needs the Vulkan driver yo
 already ships; without one it develops on the processor.
 
 ```sh
-git clone --branch v0.10.0 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.1 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # bayerz and bayerz-decode in zig-out/bin/, ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

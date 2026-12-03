@@ -10,6 +10,7 @@ const cmds = common.storage(common.Words, "cmds", 1);
 const bins = common.storage(common.Words, "bins", 2);
 const atlas = common.storage(common.Words, "atlas", 3);
 const images = common.storage(common.Words, "images", 4);
+const photos = common.storage(common.Words, "photos", 5);
 const push = common.push(ui.Push);
 
 export fn main() callconv(.{ .spirv_kernel = .{ .x = k.workgroup, .y = 1, .z = 1 } }) void {
@@ -21,5 +22,5 @@ export fn main() callconv(.{ .spirv_kernel = .{ .x = k.workgroup, .y = 1, .z = 1
     if (x >= push.width or y >= push.height) return;
     const at = push.offset + y * push.stride + x;
     const start = if (push.load != 0) out.v[at] else push.background;
-    out.v[at] = ui.pixel(push, cmds, bins, atlas, images, x, y, t, start);
+    out.v[at] = ui.pixel(push, cmds, bins, atlas, images, photos, x, y, t, start);
 }

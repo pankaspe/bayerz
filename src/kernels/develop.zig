@@ -119,6 +119,28 @@ pub const View = struct {
     }
 };
 
+/// The view of `region` of `image`'s upright picture at `width` × `height` (upright too; at
+/// most the region's size), in the sensor's orientation; `OutOfBounds` when the region is not
+/// within the upright picture.
+pub fn uprightView(image: raw.SensorImage, region: core.Rect, width: u32, height: u32) error{OutOfBounds}!View {
+    const o = image.orientation;
+    const w = image.crop.width;
+    const h = image.crop.height;
+    const upright = o.size(w, h);
+    if (region.isEmpty() or region.right() > upright[0] or region.bottom() > upright[1]) return error.OutOfBounds;
+    if (width == 0 or height == 0 or width > region.width or height > region.height) return error.OutOfBounds;
+    const a = o.unmap(region.x, region.y, w, h);
+    const b = o.unmap(@intCast(region.right() - 1), @intCast(region.bottom() - 1), w, h);
+    const area: core.Rect = .{
+        .x = @min(a[0], b[0]),
+        .y = @min(a[1], b[1]),
+        .width = @max(a[0], b[0]) - @min(a[0], b[0]) + 1,
+        .height = @max(a[1], b[1]) - @min(a[1], b[1]) + 1,
+    };
+    const sensor = o.size(width, height);
+    return .{ .area = area, .width = sensor[0], .height = sensor[1] };
+}
+
 /// Neighbours the demosaic reads on each side, and more.
 pub const margin = 16;
 

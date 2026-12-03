@@ -6,13 +6,48 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-03
+
+The first photo on screen: the darkroom's canvas, tried from source with
+`zig build darkroom -- FILE` (the `bayerz darkroom` command comes with 0.10.4).
+
 ### Added
+- **The image canvas.** The RAW is read by the sandboxed decoder, its sidecar's edit applied,
+  and the photo developed on the GPU at the size it takes on screen; the last kernel writes the
+  screen's pixels straight into the buffer the interface is drawn from, so nothing comes back
+  to the processor. Fit (never enlarged), 100 % (one pixel of the photo per pixel of the
+  screen), zoom by the wheel at the pointer, a pinch, `Ctrl+=`/`Ctrl+-` (steps from 1/16 to
+  1600 %), `Z` or a double click between fit and 100 %, `Ctrl+0` fit; drag (or two fingers) to
+  pan. The whole picture is developed at the fitting size first (the preview); zoomed in, the
+  visible part is then developed sharp, once the view stops moving, and the preview fills in
+  while you pan. Measured on the RX 6650 XT, 20 MP OM-1: the first view 92 ms, a view at 100 %
+  after it 20 ms, the same view with another edit 1 ms.
+- **Clipping on the photo** (`J`, or the bar's first switch): pixels with a channel near white
+  shown red, near black blue, with the same thresholds `bayerz analyze` counts; the bar shows
+  the shares (`Highlights 0.00 %`, `Shadows 50.53 %` where `analyze` says 0.00 % and 50.5 %).
+  The marks travel with the pixels, so switching them costs no develop.
+- **Before and after**: `\` shows the picture before the edit (as it comes, unedited) and back;
+  held, it is a peek that ends on release. `Y` splits the photo, before on the left of a line
+  you drag; each side labelled.
+- A small bar under the photo: the zoom (a click fits or shows 100 %), then the clipping shares
+  and the three switches. The shortcuts sheet (`?`) lists the photo's keys.
 - `render --timings` (and `preview --timings`), for one file: the time of each phase on
   stderr, the edit, reading and decoding in the helper, setting up the GPU (loader and device,
   pipelines), each part of the chain (on the GPU: buffers and the highlight survey, upload,
   normalize to demosaic, scale, input colour to AgX, quantize, download; on the CPU: develop,
   quantize), encoding and writing, freeing. The result line, JSON or not, stays on stdout.
   On the AMD machine a 20 MP OM-1 to JPEG: GPU 460 ms (decode 220, download 55), CPU 780 ms.
+
+### Changed
+- The GPU keeps the last photo's raw samples and its highlight survey between develops, and
+  up to two views of it (the darkroom's preview and sharp view): a second view no longer
+  uploads 40 MB nor surveys the whole picture on the CPU again (73 ms → 20 ms).
+- The near-white and near-black thresholds of `analyze` now live in one place, shared with the
+  darkroom.
+
+### For the 0.11.0 close
+- Bench: no new case yet (the canvas's develops are timed by `darkroom --timings`); the
+  laptop round times the darkroom's first view and a view at 100 % on the UHD 620.
 
 ## [0.10.0] - 2026-11-30
 

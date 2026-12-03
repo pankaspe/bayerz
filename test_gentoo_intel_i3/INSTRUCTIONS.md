@@ -326,6 +326,24 @@ tables of each backend as printed (all lines), and the two `time` lines.
 On the AMD machine (OM-1, 20 MP, Mesa's cache warm): GPU ≈ 460 ms in all (decode 220,
 pipelines 3, normalize to demosaic 50, download 55), CPU ≈ 780 ms (develop 460).
 
+### 10f. The darkroom's first photo (0.10.1)
+
+The darkroom develops what is shown, at its size on screen, on the GPU. Time its develops
+without a window, then (if the author is at the laptop) open it:
+
+```sh
+zig build darkroom -Doptimize=fast -- "$F" --timings --png-100 /tmp/dr100.png
+zig build darkroom -Doptimize=fast -- "$F" --timings --png /tmp/drfit.png
+zig build darkroom -Doptimize=fast -- "$F" --cpu --timings --png /tmp/drcpu.png
+zig build darkroom -Doptimize=fast -- "$F"    # the window: Z, the wheel, a drag, J, \, Y
+```
+
+Report every `info:` line (each develop and its phases). On the AMD machine: the first view
+at 100 % 75 ms (highlight survey 52, upload 17), the preview after it 20 ms, the "before"
+of the same view 1 ms; the CPU's preview ~410 ms. Copy `/tmp/dr100.png` and `/tmp/drfit.png`
+as `round6-darkroom-*.png`; with the window, the author's words (does the sharp view follow
+quickly, does panning feel smooth, do the keys work).
+
 Report every timing line the demos print, any error or validation message, and the author's
 words on each window (did it open, look right, move, resize, respond to keys and touchpad, close).
 Copy `/tmp/render.png`, `/tmp/ui.png` and `/tmp/font.png` into `test_gentoo_intel_i3/` as
@@ -340,6 +358,6 @@ main finding, what you could not do); **Machine** (step 0); **Vulkan facts** (st
 tests** (step 2 and 3, with the exact pass/skip/fail counts); **CLI and the GPU** (step 4);
 **Timing** (step 5: the hyperfine lines and the benchmark table); **Small pictures and parts**
 (step 7); **Masks, batches, presets** (step 8); **Phase 7 modules** (step 9a); **GPU start-up**
-(step 9b); **Window, renderer, interface** (step 10a-d); **Phases of a render** (step 10e); **Anything odd** (a failure, a
+(step 9b); **Window, renderer, interface** (step 10a-d); **Phases of a render** (step 10e); **Darkroom** (step 10f); **Anything odd** (a failure, a
 warning, a surprising number, something that behaved differently from what this file says).
 Finish by telling the author the file's path. Do not commit it.

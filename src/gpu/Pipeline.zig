@@ -6,8 +6,8 @@
 //! the result.
 //!
 //! The first half of the chain (up to the scaled part: the base) is what no edit changes; the
-//! last one made stays in device memory, so developing the same view again with other options
-//! runs only the second half.
+//! last ones made (`keep`) stay in device memory, so developing the same view again with other
+//! options runs only the second half.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -26,6 +26,8 @@ const kmask = kernels.mask;
 
 /// The most named masks one develop evaluates.
 pub const max_named = 64;
+/// Bases kept at most.
+pub const max_keep = 2;
 
 /// Which descriptor set of the mask kernels holds which buffers: named mask `n` is evaluated
 /// with set `n`; the scratch mask of a stage reads named mask `n` through set `reading + n`, and
@@ -80,6 +82,8 @@ scale: Kernel,
 input_color: Kernel,
 agx: Kernel,
 quantize: Kernel,
+/// `kernels.display`.
+screen: Kernel,
 exposure: Kernel,
 mask_part: Kernel,
 mask_refine: Kernel,
@@ -87,10 +91,29 @@ box: Kernel,
 exposure_mask: Kernel,
 matrix_mask: Kernel,
 sharpen: Kernel,
-/// The last base made, kept for the next develop of the same view of the same image.
-cached: ?Base = null,
+/// The last bases made, the newest first, kept for the next develop of the same view of the
+/// same image: `keep` of them (the darkroom keeps its preview and its sharp view).
+bases: [max_keep]?Base = @splat(null),
+keep: u8 = 1,
+/// The last image's raw samples on the device, and its highlight survey.
+kept_raw: ?Source = null,
+surveyed: ?Surveyed = null,
 /// When set, each phase of a develop is marked in it.
 phases: ?*core.Phases = null,
+
+/// An image's raw samples and levels on the device.
+const Source = struct {
+    image: u64,
+    samples: Buffer,
+    params: Buffer,
+};
+
+const Surveyed = struct {
+    image: u64,
+    method: kernels.highlights.Method,
+    multipliers: kernels.Multipliers,
+    result: ?kernels.highlights.Reconstruction,
+};
 
 /// A base on the device: linear camera RGB, `width × height` pixels.
 const Base = struct {
@@ -123,6 +146,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer input_color.deinit(c);
     var agx = try Kernel.init(c, spirv.agx, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.agx.Push) });
     errdefer agx.deinit(c);
+    var screen = try Kernel.init(c, spirv.display, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.display.Push) });
+    errdefer screen.deinit(c);
     var quantize = try Kernel.init(c, spirv.quantize, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.quantize.Push) });
     errdefer quantize.deinit(c);
     var exposure = try Kernel.init(c, spirv.exposure, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.exposure.Push) });
@@ -151,6 +176,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .input_color = input_color,
         .agx = agx,
         .quantize = quantize,
+        .screen = screen,
         .exposure = exposure,
         .mask_part = mask_part,
         .mask_refine = mask_refine,
@@ -173,6 +199,7 @@ pub fn deinit(p: *Pipeline) void {
     p.input_color.deinit(c);
     p.agx.deinit(c);
     p.quantize.deinit(c);
+    p.screen.deinit(c);
     p.exposure.deinit(c);
     p.mask_part.deinit(c);
     p.mask_refine.deinit(c);
@@ -183,16 +210,23 @@ pub fn deinit(p: *Pipeline) void {
     p.* = undefined;
 }
 
-/// Frees the kept base (its device memory).
+/// Frees what is kept of the last images: the bases, the raw samples (device memory).
 pub fn forget(p: *Pipeline) void {
-    if (p.cached) |*b| b.buffer.deinit(p.context);
-    p.cached = null;
+    p.forgetSource();
+    p.surveyed = null;
+    for (&p.bases) |*kept| {
+        if (kept.*) |*b| b.buffer.deinit(p.context);
+        kept.* = null;
+    }
+}
+
+/// The newest base kept, if any.
+pub fn newest(p: *const Pipeline) ?*const Base {
+    return if (p.bases[0]) |*b| b else null;
 }
 
 /// What the first half of the chain holds while it runs.
 const Work = struct {
-    samples: Buffer,
-    params: Buffer,
     mosaic: Buffer,
     /// The balanced mosaic as it was, which the highlight reconstruction reads.
     copy: ?Buffer = null,
@@ -207,8 +241,6 @@ const Work = struct {
         while (i > 0) : (i -= 1) w.planes[i - 1].deinit(c);
         if (w.copy) |*b| b.deinit(c);
         w.mosaic.deinit(c);
-        w.params.deinit(c);
-        w.samples.deinit(c);
     }
 };
 
@@ -229,11 +261,7 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     const n: u64 = area.area();
     const mosaic_cfa = cfa.shifted(area.x, area.y);
 
-    const raw_bytes = std.mem.sliceAsBytes(image.pixels);
-    work.samples = try Buffer.init(c, @max(std.mem.alignForward(usize, raw_bytes.len, 4), 4), .{ .storage_buffer = true }, .device);
-    errdefer work.samples.deinit(c);
-    work.params = try Buffer.init(c, inputs.params.len * 4, .{ .storage_buffer = true }, .device);
-    errdefer work.params.deinit(c);
+    const src = try p.source(image, inputs.params);
     work.mosaic = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
     errdefer work.mosaic.deinit(c);
     work.made = 0;
@@ -244,7 +272,7 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
         b.* = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
         work.made += 1;
     };
-    const rebuild = if (reaches(last, .highlights)) try kernels.highlights.survey(gpa, p.io, image, input.multipliers, method) else null;
+    const rebuild = if (reaches(last, .highlights)) try p.survey(gpa, image, input.multipliers, method) else null;
     // The demosaic's first plane, written before it is read, holds the copy when there is one.
     if (rebuild != null and work.made == 0) work.copy = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
     errdefer if (work.copy) |*b| b.deinit(c);
@@ -254,11 +282,8 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     errdefer if (work.picture) |*b| b.deinit(c);
 
     p.mark("gpu: buffers, highlight survey (CPU)");
-    try c.upload(work.samples, 0, raw_bytes);
-    try c.upload(work.params, 0, std.mem.sliceAsBytes(inputs.params));
-    p.mark("gpu: upload");
 
-    try p.normalize.bind(c, 0, &.{ work.samples, work.mosaic, work.params });
+    try p.normalize.bind(c, 0, &.{ src.samples, work.mosaic, src.params });
     try p.white_balance.bind(c, 0, &.{work.mosaic});
     const count: u32 = @intCast(n);
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
@@ -296,15 +321,61 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     p.mark("gpu: normalize to demosaic");
 }
 
-/// The base of `view` of `image`: the kept one when it is that, else made (and kept).
+/// The raw samples of `image` and its levels (`params`) on the device: kept from the last
+/// develop of the same image, else uploaded (and kept).
+fn source(p: *Pipeline, image: raw.SensorImage, params: []const f32) Error!*const Source {
+    const c = p.context;
+    const id = kernels.develop.identity(image);
+    if (p.kept_raw) |*s| if (s.image == id) return s;
+    p.forgetSource();
+    const raw_bytes = std.mem.sliceAsBytes(image.pixels);
+    var samples = try Buffer.init(c, @max(std.mem.alignForward(usize, raw_bytes.len, 4), 4), .{ .storage_buffer = true }, .device);
+    errdefer samples.deinit(c);
+    var levels = try Buffer.init(c, @max(params.len * 4, 4), .{ .storage_buffer = true }, .device);
+    errdefer levels.deinit(c);
+    try c.upload(samples, 0, raw_bytes);
+    try c.upload(levels, 0, std.mem.sliceAsBytes(params));
+    p.mark("gpu: upload");
+    p.kept_raw = .{ .image = id, .samples = samples, .params = levels };
+    return &p.kept_raw.?;
+}
+
+fn forgetSource(p: *Pipeline) void {
+    if (p.kept_raw) |*s| {
+        s.samples.deinit(p.context);
+        s.params.deinit(p.context);
+    }
+    p.kept_raw = null;
+}
+
+/// `kernels.highlights.survey`, kept for the next develop of the same image (it reads the whole
+/// picture whatever the view).
+fn survey(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, m: kernels.Multipliers, method: kernels.highlights.Method) Error!?kernels.highlights.Reconstruction {
+    const id = kernels.develop.identity(image);
+    if (p.surveyed) |v| if (v.image == id and v.method == method and std.meta.eql(v.multipliers, m)) return v.result;
+    const result = try kernels.highlights.survey(gpa, p.io, image, m, method);
+    p.surveyed = .{ .image = id, .method = method, .multipliers = m, .result = result };
+    return result;
+}
+
+/// The base of `view` of `image`: a kept one when it is that (now the newest), else made (and
+/// kept; the oldest beyond `keep` freed).
 fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, method: kernels.highlights.Method) Error!*const Base {
     const r = try view.resolve(image);
     const id = kernels.develop.identity(image);
-    if (p.cached) |*b| if (b.image == id and b.view.eql(r) and b.highlights == method) {
+    const keep = std.math.clamp(p.keep, 1, max_keep);
+    for (&p.bases, 0..) |*kept, i| if (kept.*) |b| if (b.image == id and b.view.eql(r) and b.highlights == method) {
+        // To the front, the others moved back one.
+        std.mem.copyBackwards(?Base, p.bases[1 .. i + 1], p.bases[0..i]);
+        p.bases[0] = b;
         p.mark("gpu: base kept");
-        return b;
+        return &p.bases[0].?;
     };
-    p.forget();
+    // Room for the new one: the oldest beyond what is kept goes now, before more is allocated.
+    for (p.bases[keep - 1 ..]) |*old| {
+        if (old.*) |*b| b.buffer.deinit(p.context);
+        old.* = null;
+    }
     const c = p.context;
     var work: Work = undefined;
     try p.first(gpa, image, r, method, .demosaic, &work);
@@ -337,8 +408,9 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, method
         p.mark("gpu: scale");
         break :blk b;
     };
-    p.cached = .{ .image = id, .view = r, .highlights = method, .buffer = buffer };
-    return &p.cached.?;
+    std.mem.copyBackwards(?Base, p.bases[1..], p.bases[0 .. max_keep - 1]);
+    p.bases[0] = .{ .image = id, .view = r, .highlights = method, .buffer = buffer };
+    return &p.bases[0].?;
 }
 
 /// The second half of the chain on a copy of `b` (it is kept as it is), as far as `last`: the
@@ -590,6 +662,27 @@ pub fn developView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: V
     try p.context.download(out, 0, std.mem.sliceAsBytes(picture.pixels));
     p.mark("gpu: download");
     return picture;
+}
+
+/// The size of a `display`ed picture: upright.
+pub const Shown = struct { width: u32, height: u32 };
+
+/// `view` of `image` developed and made ready for the screen (`kernels.display`: upright words
+/// with clipping marks) into `out` (a device buffer) from word `offset`, which must leave room
+/// for it. Nothing comes back to the host.
+pub fn display(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, options: Options, out: Buffer, offset: u32) Error!Shown {
+    const c = p.context;
+    const b = try p.base(gpa, image, view, options.highlights);
+    const push = kernels.display.Push.init(b.view.width, b.view.height, image.orientation, offset);
+    if ((@as(u64, offset) + push.count()) * 4 > out.size) return error.TooLarge;
+    var picture = try p.second(gpa, image, b, options, .agx);
+    defer picture.deinit(c);
+    p.mark("gpu: input colour to AgX");
+    try p.screen.bind(c, 0, &.{ picture, out });
+    try p.screen.dispatch(c, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count()), 1, 1 });
+    p.mark("gpu: display");
+    const size = image.orientation.size(b.view.width, b.view.height);
+    return .{ .width = size[0], .height = size[1] };
 }
 
 /// The chain run as far as `last`, and what that stage left (for finding which stage two

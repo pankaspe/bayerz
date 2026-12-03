@@ -33,10 +33,11 @@ const EngineModules = struct {
     font: *std.Build.Module,
     render: *std.Build.Module,
     ui: *std.Build.Module,
+    darkroom: *std.Build.Module,
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
-const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen", "pattern", "ui", "window" };
+const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen", "pattern", "ui", "window", "display" };
 
 /// Compiles every GPU entry point to SPIR-V with Zig's own backend (no external compiler) and
 /// wraps the blobs in a module of aligned byte slices. The entry points import the same
@@ -292,7 +293,22 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_platform", .module = platform },
         },
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render, .ui = ui };
+    // The darkroom's developing: the canvas's views into the renderer's photos.
+    const darkroom = b.createModule(.{
+        .root_source_file = b.path("src/darkroom/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_raw", .module = raw },
+            .{ .name = "bz_kernels", .module = kernels },
+            .{ .name = "bz_gpu", .module = gpu },
+            .{ .name = "bz_render", .module = render },
+            .{ .name = "bz_ui", .module = ui },
+        },
+    });
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render, .ui = ui, .darkroom = darkroom };
 }
 
 const Executables = struct { bayerz: *std.Build.Step.Compile, decode: *std.Build.Step.Compile };
@@ -361,16 +377,16 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run all unit tests");
     // test-module: one module's tests alone (`--fuzz=N` then fuzzes only its targets).
     const module_step = b.step("test-module", "Run some modules' unit tests (-Dmodule=A,B; with --fuzz, fuzz only them)");
-    const only = b.option([]const u8, "module", "test-module step: modules, comma-separated (core, raw, describe, isolate, kernels, codec, gpu, pipe, modules, edit, analysis, dist, cli, platform, present, font, render, ui, bayerz, decode)");
+    const only = b.option([]const u8, "module", "test-module step: modules, comma-separated (core, raw, describe, isolate, kernels, codec, gpu, pipe, modules, edit, analysis, dist, cli, platform, present, font, render, ui, darkroom, bayerz, decode)");
     var found: usize = 0;
     const tested = [_]struct { []const u8, *std.Build.Module }{
-        .{ "core", core },                 .{ "raw", raw },                   .{ "describe", mods.describe },
-        .{ "isolate", mods.isolate },      .{ "kernels", mods.kernels },      .{ "codec", mods.codec },
-        .{ "gpu", mods.gpu },              .{ "pipe", mods.pipe },            .{ "modules", mods.modules },
-        .{ "edit", mods.edit },            .{ "analysis", mods.analysis },    .{ "dist", mods.dist },
-        .{ "cli", cli },                   .{ "platform", mods.platform },    .{ "present", mods.present },
-        .{ "font", mods.font },            .{ "render", mods.render },        .{ "ui", mods.ui },
-        .{ "bayerz", bayerz.root_module }, .{ "decode", decode.root_module },
+        .{ "core", core },              .{ "raw", raw },                   .{ "describe", mods.describe },
+        .{ "isolate", mods.isolate },   .{ "kernels", mods.kernels },      .{ "codec", mods.codec },
+        .{ "gpu", mods.gpu },           .{ "pipe", mods.pipe },            .{ "modules", mods.modules },
+        .{ "edit", mods.edit },         .{ "analysis", mods.analysis },    .{ "dist", mods.dist },
+        .{ "cli", cli },                .{ "platform", mods.platform },    .{ "present", mods.present },
+        .{ "font", mods.font },         .{ "render", mods.render },        .{ "ui", mods.ui },
+        .{ "darkroom", mods.darkroom }, .{ "bayerz", bayerz.root_module }, .{ "decode", decode.root_module },
     };
     for (tested) |entry| {
         const run = b.addRunArtifact(b.addTest(.{ .root_module = entry[1] }));
@@ -563,6 +579,39 @@ pub fn build(b: *std.Build) void {
     run_ui_demo.addPassthruArgs();
     run_ui_demo.stdio = .inherit;
     b.step("ui-demo", "Try the window shell and the widgets: click, drag, Tab, scroll (-- --cpu --png FILE --png-library FILE)").dependOn(&run_ui_demo.step);
+
+    // darkroom: one photo in the darkroom, read by the sandboxed decoder, developed on the GPU.
+    const darkroom = b.addExecutable(.{
+        .name = "darkroom",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/darkroom.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "bz_core", .module = mods.core },
+                .{ .name = "bz_font", .module = mods.font },
+                .{ .name = "bz_codec", .module = mods.codec },
+                .{ .name = "bz_platform", .module = mods.platform },
+                .{ .name = "bz_gpu", .module = mods.gpu },
+                .{ .name = "bz_present", .module = mods.present },
+                .{ .name = "bz_render", .module = mods.render },
+                .{ .name = "bz_isolate", .module = mods.isolate },
+                .{ .name = "bz_kernels", .module = mods.kernels },
+                .{ .name = "bz_modules", .module = mods.modules },
+                .{ .name = "bz_edit", .module = mods.edit },
+                .{ .name = "bz_ui", .module = mods.ui },
+                .{ .name = "bz_darkroom", .module = mods.darkroom },
+            },
+        }),
+    });
+    test_step.dependOn(&darkroom.step);
+    const run_darkroom = b.addRunArtifact(darkroom);
+    run_darkroom.addArg("--helper");
+    run_darkroom.addArtifactArg(decode);
+    run_darkroom.addPassthruArgs();
+    run_darkroom.stdio = .inherit;
+    b.step("darkroom", "Open one RAW in the darkroom: fit, zoom, pan, clipping, before and after (-- FILE [--cpu] [--png OUT | --png-100 OUT])").dependOn(&run_darkroom.step);
 
     // corpus: every RAW file under -Dcorpus=PATH goes through the reading code, leak-checked.
     const corpus_step = b.step("corpus", "Run the reading code on a RAW corpus (-Dcorpus=PATH)");

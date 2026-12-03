@@ -208,10 +208,10 @@ test "the base is kept: another exposure of the same view reuses it, another vie
     defer image.deinit(testing.allocator);
     var a = try pipeline.develop(testing.allocator, image, .{});
     defer a.deinit(testing.allocator);
-    const kept = pipeline.cached.?.buffer.handle;
+    const kept = pipeline.newest().?.buffer.handle;
     var b = try pipeline.develop(testing.allocator, image, .{ .ev = 1 });
     defer b.deinit(testing.allocator);
-    try testing.expectEqual(kept, pipeline.cached.?.buffer.handle);
+    try testing.expectEqual(kept, pipeline.newest().?.buffer.handle);
     // The second picture is what a fresh pipeline makes.
     var fresh = try Pipeline.init(&c, testing.io);
     defer fresh.deinit();
@@ -225,9 +225,67 @@ test "the base is kept: another exposure of the same view reuses it, another vie
 
     var small = try pipeline.developView(testing.allocator, image, .{ .width = 30, .height = 20 }, .{});
     defer small.deinit(testing.allocator);
-    try testing.expect(pipeline.cached.?.view.half);
+    try testing.expect(pipeline.newest().?.view.half);
     pipeline.forget();
-    try testing.expectEqual(null, pipeline.cached);
+    try testing.expectEqual(null, pipeline.newest());
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "display: the screen's words of a view, as the CPU makes them from the same picture; two bases kept" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    pipeline.keep = 2;
+    var image = try photoSensor(testing.allocator, 160, 96, "RGGB", .rotate_90_cw);
+    defer image.deinit(testing.allocator);
+    const Buffer = @import("../Buffer.zig");
+    var out = try Buffer.init(&c, 4 * 4096, .{ .storage_buffer = true }, .device);
+    defer out.deinit(&c);
+    const views = [_]kernels.develop.View{
+        .{ .width = 60, .height = 36 }, // half or less: superpixels
+        .{ .area = .{ .x = 20, .y = 10, .width = 50, .height = 40 } }, // a part at full size
+    };
+    var bases: [2]u64 = undefined;
+    for (views, 0..) |view, n| {
+        const options: kernels.develop.Options = .{ .ev = 0.8 };
+        const offset: u32 = 7;
+        const shown = try pipeline.display(testing.allocator, image, view, options, out, offset);
+        bases[n] = @backingInt(pipeline.newest().?.buffer.handle);
+        var picture = try pipeline.developView(testing.allocator, image, view, options);
+        defer picture.deinit(testing.allocator);
+        // Upright: the sensor's width becomes the height.
+        try testing.expectEqual(picture.width, shown.height);
+        try testing.expectEqual(picture.height, shown.width);
+        const count = shown.width * shown.height;
+        const got = try testing.allocator.alloc(u32, count);
+        defer testing.allocator.free(got);
+        try c.download(out, offset * 4, std.mem.sliceAsBytes(got));
+        const want = try testing.allocator.alloc(u32, count + offset);
+        defer testing.allocator.free(want);
+        try kernels.display.into(testing.io, picture, .init(picture.width, picture.height, image.orientation, offset), want);
+        var marks_apart: u32 = 0;
+        for (got, want[offset..]) |g, w| {
+            // The device may fuse a multiply and an add: one step, on a rounding boundary.
+            inline for (.{ 0, 8, 16 }) |shift| {
+                const a: i32 = @intCast((g >> shift) & 0xff);
+                const b: i32 = @intCast((w >> shift) & 0xff);
+                try testing.expect(@abs(a - b) <= 1);
+            }
+            try testing.expectEqual(@as(u32, 0xfc), (g >> 24) & 0xfc);
+            marks_apart += @intFromBool((g ^ w) & kernels.display.marks != 0);
+        }
+        try testing.expect(marks_apart * 100 <= count);
+    }
+    // Both bases are kept: the first view again makes no new one, and puts it first.
+    _ = try pipeline.display(testing.allocator, image, views[0], .{}, out, 0);
+    try testing.expectEqual(bases[0], @backingInt(pipeline.newest().?.buffer.handle));
+    try testing.expectEqual(bases[1], @backingInt(pipeline.bases[1].?.buffer.handle));
+    // A third view drops the oldest.
+    _ = try pipeline.display(testing.allocator, image, .{ .width = 40, .height = 24 }, .{}, out, 0);
+    try testing.expectEqual(bases[0], @backingInt(pipeline.bases[1].?.buffer.handle));
+    // No room for it: refused.
+    try testing.expectError(error.TooLarge, pipeline.display(testing.allocator, image, .{}, .{}, out, 0));
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 

@@ -1,0 +1,273 @@
+const std = @import("std");
+const testing = std.testing;
+const font = @import("bz_font");
+const platform = @import("bz_platform");
+const Ui = @import("../Ui.zig");
+const cv = @import("../canvas.zig");
+const View = cv.View;
+
+const ms = std.time.ns_per_ms;
+
+test "fitted: the whole picture, centred, never enlarged; developed pixel for pixel" {
+    const v: View = .{ .width = 6000, .height = 4000 };
+    try testing.expectApproxEqAbs(@as(f64, 1.0 / 6.0), v.fitScale(1000, 800), 1e-12);
+    const o = v.origin(1000, 800);
+    try testing.expectEqual(@as(f64, 0), o[0]);
+    try testing.expectEqual(@as(f64, 67), o[1]);
+    const want = v.wanted(1000, 800).?;
+    try testing.expectEqual(cv.Region{ .x = 0, .y = 0, .width = 6000, .height = 4000 }, want.region);
+    try testing.expectEqual(@as(u32, 1000), want.width);
+    try testing.expectEqual(@as(u32, 667), want.height);
+    // Drawn where it was developed for: the box is the develop's size.
+    const placed = v.place(1000, 800, want).?;
+    try testing.expectEqual(cv.Placed{ .part_x = 0, .part_y = 0, .part_width = 1000, .part_height = 667, .x = 0, .y = 67, .width = 1000, .height = 667 }, placed);
+
+    const small: View = .{ .width = 400, .height = 300 };
+    try testing.expectEqual(@as(f64, 1), small.fitScale(1000, 800));
+    try testing.expectEqual([2]f64{ 300, 250 }, small.origin(1000, 800));
+    try testing.expectEqual(@as(u32, 400), small.wanted(1000, 800).?.width);
+    // Nothing to show.
+    try testing.expectEqual(null, (View{}).wanted(1000, 800));
+    try testing.expectEqual(null, v.wanted(0, 800));
+}
+
+test "zoom keeps the point under the pointer, stays over the picture, fits at or under the fit" {
+    var v: View = .{ .width = 6000, .height = 4000 };
+    // The picture's point under (250, 400): x = 1500, y = (400 − 67) × 6 = 1998.
+    v.zoomTo(1000, 800, 1, .{ 250, 400 });
+    try testing.expectEqual(@as(?f64, 1), v.zoom);
+    const o = v.origin(1000, 800);
+    try testing.expectApproxEqAbs(@as(f64, 1500), 250 - o[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 1998), 400 - o[1], 1e-9);
+    // Near a corner: held so the picture covers the viewport.
+    v.zoomTo(1000, 800, 1, .{ 0, 0 });
+    v.pan(1000, 800, 1e6, 1e6);
+    try testing.expectEqual([2]f64{ 0, 0 }, v.origin(1000, 800));
+    v.pan(1000, 800, -1e6, -1e6);
+    try testing.expectEqual([2]f64{ -5000, -3200 }, v.origin(1000, 800));
+    // At most `max_zoom`; at or under the fitting scale, fitted.
+    v.zoomTo(1000, 800, 1000, .{ 500, 400 });
+    try testing.expectEqual(@as(?f64, cv.max_zoom), v.zoom);
+    v.zoomTo(1000, 800, 0.1, .{ 500, 400 });
+    try testing.expectEqual(null, v.zoom);
+    // Not finite: nothing changes.
+    v.zoomTo(1000, 800, std.math.nan(f64), .{ 500, 400 });
+    v.pan(1000, 800, std.math.inf(f64), 0);
+    try testing.expectEqual(null, v.zoom);
+
+    // A picture narrower than the viewport stays centred across.
+    var tall: View = .{ .width = 400, .height = 6000 };
+    tall.zoomTo(1000, 800, 1, .{ 100, 100 });
+    try testing.expectEqual(@as(f64, 300), tall.origin(1000, 800)[0]);
+}
+
+test "steps of the keys" {
+    const v: View = .{ .width = 6000, .height = 4000 };
+    try testing.expectEqual(@as(f64, 0.25), v.step(1000, 800, 1));
+    try testing.expectEqual(@as(f64, 1.0 / 8.0), v.step(1000, 800, -1));
+    var z = v;
+    z.zoom = 1;
+    try testing.expectEqual(@as(f64, 2), z.step(1000, 800, 1));
+    try testing.expectEqual(@as(f64, 2.0 / 3.0), z.step(1000, 800, -1));
+    z.zoom = cv.max_zoom;
+    try testing.expectEqual(@as(f64, cv.max_zoom), z.step(1000, 800, 1));
+    z.zoom = 1.0 / 16.0;
+    try testing.expectEqual(@as(f64, 0), z.step(1000, 800, -1));
+}
+
+test "zoomed: the visible part, at 100 % its own size, past it not enlarged; an older develop placed where its part now is" {
+    var v: View = .{ .width = 6000, .height = 4000 };
+    v.zoomTo(1000, 800, 1, .{ 500, 400 });
+    const a = v.wanted(1000, 800).?;
+    try testing.expectEqual(@as(u32, 1000), a.region.width);
+    try testing.expectEqual(@as(u32, 800), a.region.height);
+    try testing.expectEqual(a.region.width, a.width);
+    v.zoomTo(1000, 800, 2, .{ 500, 400 });
+    const b = v.wanted(1000, 800).?;
+    try testing.expectEqual(@as(u32, 500), b.region.width);
+    try testing.expectEqual(@as(u32, 500), b.width);
+    // Drawn doubled, filling the viewport.
+    const placed = v.place(1000, 800, b).?;
+    try testing.expectEqual(@as(u32, 1000), placed.width);
+    try testing.expectEqual(@as(u32, 500), placed.part_width);
+    // Panned by 101 viewport pixels: the old develop moves with the picture, and its part
+    // now off the viewport is not drawn.
+    v.pan(1000, 800, -101, 0);
+    const moved = v.place(1000, 800, b).?;
+    try testing.expectEqual(@as(u32, 50), moved.part_x);
+    try testing.expectEqual(@as(i32, -1), moved.x);
+    // The preview is drawn enlarged under it.
+    const preview = v.previewWanted(1000, 800).?;
+    const pp = v.place(1000, 800, preview).?;
+    try testing.expect(pp.part_width < preview.width);
+    try testing.expect(pp.width >= 1000);
+    // At 50 %: a quarter of the region's pixels, drawn pixel for pixel.
+    v.zoom = 0.5;
+    v.clamp(1000, 800);
+    const half = v.wanted(1000, 800).?;
+    // Whole pixels around what shows: one more where the edge falls inside a pixel.
+    try testing.expect(half.region.width == 2000 or half.region.width == 2001);
+    try testing.expect(half.width == 1000 or half.width == 1001);
+    const hp = v.place(1000, 800, half).?;
+    try testing.expectEqual(hp.width, hp.part_width);
+}
+
+// The widget, driven by events.
+
+const Fonts = struct {
+    regular: font.Font,
+    semibold: font.Font,
+};
+
+const Scene = struct {
+    c: cv.Canvas = .{},
+    id: Ui.Id = .none,
+
+    fn build(s: *Scene, ui: *Ui) !void {
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+        s.id = ui.id(@src());
+        try cv.canvas(ui, s.id, &s.c);
+        try cv.bar(ui, ui.id(@src()), &s.c);
+        ui.close();
+    }
+};
+
+const Driver = struct {
+    ui: Ui,
+    scene: Scene = .{},
+    now: u64 = 0,
+
+    fn run(d: *Driver) !void {
+        var n: u32 = 0;
+        while (d.ui.needsFrame(d.now)) : (n += 1) {
+            if (n > 16) return error.NeverSettles;
+            try d.ui.begin(d.now);
+            try d.scene.build(&d.ui);
+            _ = try d.ui.end();
+        }
+    }
+
+    fn send(d: *Driver, kinds: []const platform.event.Kind) !void {
+        for (kinds) |k| {
+            d.now += 10 * ms;
+            try d.ui.feed(&.{.{ .time = d.now, .kind = k }});
+            try d.run();
+        }
+    }
+
+    fn photos(d: *const Driver) u32 {
+        var n: u32 = 0;
+        for (d.ui.packet()) |c| n += @intFromBool(c == .photo);
+        return n;
+    }
+};
+
+fn motion(x: f32, y: f32) platform.event.Kind {
+    return .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y } } };
+}
+
+fn button(x: f32, y: f32, pressed: bool) platform.event.Kind {
+    return .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = pressed } };
+}
+
+fn key(k: platform.Key, action: platform.event.KeyAction, mods: platform.Modifiers) platform.event.Kind {
+    return .{ .key = .{ .key = k, .action = action, .mods = mods } };
+}
+
+test "the canvas: drawn layers, drag pans, the wheel zooms at the pointer, a double click toggles, the keys" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    // 500 × 430 logical at scale 2: the canvas is 1000 × 800 physical above the 30 px bar.
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .integer(2)), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(6000, 4000);
+    try d.run();
+    const c = &d.scene.c;
+    try testing.expectEqual([2]u32{ 1000, 800 }, c.viewport);
+    // Nothing developed yet: no photo drawn, the preview wanted, no sharp view.
+    try testing.expectEqual(@as(u32, 0), d.photos());
+    const preview = c.previewWant().?;
+    try testing.expectEqual(@as(u32, 1000), preview.width);
+    try testing.expectEqual(null, c.sharpWant());
+    c.after.preview = .{ .offset = 0, .want = preview, .stamp = 1 };
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqual(@as(u32, 1), d.photos());
+
+    // A double click: 100 % around it; the sharp view now wanted.
+    try d.send(&.{ motion(125, 200), button(125, 200, true), button(125, 200, false), button(125, 200, true), button(125, 200, false) });
+    try testing.expectEqual(@as(?f64, 1), c.view.zoom);
+    const sharp = c.sharpWant().?;
+    try testing.expectEqual(@as(u32, 1000), sharp.width);
+    try testing.expect(!c.dragging);
+    // A drag pans; a develop waits while it lasts.
+    const before = c.view.cx;
+    try d.send(&.{ button(200, 200, true), motion(180, 200) });
+    try testing.expect(c.dragging);
+    try testing.expect(!c.settled(d.now));
+    try d.send(&.{button(180, 200, false)});
+    try testing.expect(c.settled(d.now));
+    try testing.expectApproxEqAbs(before + 40, c.view.cx, 1e-9);
+    // The wheel: a notch towards the user zooms out by `wheel_factor`, and waits to settle.
+    try d.send(&.{.{ .scroll = .{ .pos = .{ .x = 250, .y = 200 }, .delta = .{ .x = 0, .y = 15 }, .steps = .{ .x = 0, .y = 1 }, .source = .wheel } }});
+    try testing.expectApproxEqAbs(@as(f64, 1.0 / cv.wheel_factor), c.view.zoom.?, 1e-9);
+    try testing.expect(!c.settled(d.now));
+    try testing.expect(c.settled(d.now + cv.settle_ns));
+
+    // Keys: Z fits, Ctrl+= a step up, J the clipping, Y the split.
+    try d.send(&.{key(.z, .press, .{})});
+    try testing.expectEqual(null, c.view.zoom);
+    try d.send(&.{key(.equal, .press, .{ .ctrl = true })});
+    try testing.expectEqual(@as(?f64, 0.25), c.view.zoom);
+    try d.send(&.{ key(.j, .press, .{}), key(.y, .press, .{}) });
+    try testing.expect(c.clipping and c.split);
+    try testing.expect(c.needsBefore());
+    // \ tapped toggles "before"; held, it comes back on release.
+    try d.send(&.{ key(.backslash, .press, .{}), key(.backslash, .release, .{}) });
+    try testing.expect(c.show_before);
+    try d.send(&.{ key(.backslash, .press, .{}), key(.backslash, .release, .{}) });
+    try testing.expect(!c.show_before);
+    try d.send(&.{key(.backslash, .press, .{})});
+    try testing.expect(c.show_before);
+    d.now += cv.hold_ns;
+    try d.send(&.{key(.backslash, .release, .{})});
+    try testing.expect(!c.show_before);
+
+    // The split line dragged (at 250 logical: half of 500), not the picture.
+    try d.send(&.{ motion(250, 100), button(250, 100, true), motion(375, 100), button(375, 100, false) });
+    try testing.expectApproxEqAbs(@as(f32, 0.75), c.split_at, 1e-6);
+    // Split: the preview drawn on both sides (no "before" developed yet: only the edit's).
+    try testing.expectEqual(@as(u32, 1), d.photos());
+
+    // The bar's zoom: a click fits, another shows 100 %.
+    try d.send(&.{ motion(30, 415), button(30, 415, true), button(30, 415, false) });
+    try testing.expectEqual(null, c.view.zoom);
+    d.now += 500 * ms;
+    try d.send(&.{ button(30, 415, true), button(30, 415, false) });
+    try testing.expectEqual(@as(?f64, 1), c.view.zoom);
+}
+
+test "the clipped shares show with the clipping" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(600, 400);
+    d.scene.c.shares = .{ .highlights = 0.0123, .shadows = 0.5 };
+    try d.run();
+    const shows = struct {
+        fn f(ui: *const Ui, s: []const u8) bool {
+            for (ui.packet()) |c| switch (c) {
+                .text => |t| if (std.mem.eql(u8, t.s, s)) return true,
+                else => {},
+            };
+            return false;
+        }
+    }.f;
+    try testing.expect(!shows(&d.ui, "Highlights 1.23 %"));
+    try d.send(&.{key(.j, .press, .{})});
+    try testing.expect(shows(&d.ui, "Highlights 1.23 %"));
+    try testing.expect(shows(&d.ui, "Shadows 50.00 %"));
+    // A new photo keeps the clipping switch, and nothing else.
+    d.scene.c.split = true;
+    d.scene.c.reset(10, 10);
+    try testing.expect(d.scene.c.clipping and !d.scene.c.split);
+}

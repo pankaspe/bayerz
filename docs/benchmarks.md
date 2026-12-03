@@ -722,6 +722,22 @@ What these numbers say (0.0.3):
 - **`@log2` on vectors is scalarised** (a libm call per lane): ≈ 24 ns per pixel on one thread.
   A vectorised polynomial log2/exp2 in `core.simd` is needed before AgX (0.3.5).
 
+### Darkroom canvas (0.10.1)
+
+`darkroom --timings` on the reference machine (RX 6650 XT, Mesa's cache warm), the OM-1
+reference (20 MP, upright 3888 × 5184), `--png-100` (a frame 1280 × 820: the canvas
+955 × 729): one develop each, the time from asking to the photo in the renderer's buffer.
+
+| Develop | Time | Where it goes |
+|---|---|---|
+| First view: 100 % of the centre, 955 × 729 | 75 ms | highlight survey (CPU) 52, raw upload 17, normalize → demosaic 5, the rest < 1 |
+| Then the preview, the whole at 546 × 728 (superpixels) | 20 ms | normalize → superpixels 5, scale 1, shares read back ~12 |
+| The same view, the other edit ("before") | 0.9 ms | the base kept: input colour → AgX → display |
+| Before 0.10.1's caches, a second view | 73 ms | survey and upload done again for every view |
+
+On the CPU (`--cpu`) the preview takes ~410 ms. The bar's clipping shares agree with `bayerz
+analyze` (50.53 % vs 50.5 % shadows on the reference).
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

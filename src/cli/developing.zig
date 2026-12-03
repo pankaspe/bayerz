@@ -52,28 +52,16 @@ pub const Frame = struct {
 /// The kernels' view (in the sensor's orientation) of `frame` of `image`; `error.OutOfBounds`
 /// when the region is not within the upright picture.
 pub fn viewOf(image: raw.SensorImage, frame: Frame) error{OutOfBounds}!kernels.develop.View {
-    const o = image.orientation;
-    const w = image.crop.width;
-    const h = image.crop.height;
-    const upright = o.size(w, h);
+    const upright = image.orientation.size(image.crop.width, image.crop.height);
     const r: core.Rect = if (frame.region.isEmpty()) .sized(upright[0], upright[1]) else frame.region;
     if (r.isEmpty() or r.right() > upright[0] or r.bottom() > upright[1]) return error.OutOfBounds;
-    const a = o.unmap(r.x, r.y, w, h);
-    const b = o.unmap(@intCast(r.right() - 1), @intCast(r.bottom() - 1), w, h);
-    const area: core.Rect = .{
-        .x = @min(a[0], b[0]),
-        .y = @min(a[1], b[1]),
-        .width = @max(a[0], b[0]) - @min(a[0], b[0]) + 1,
-        .height = @max(a[1], b[1]) - @min(a[1], b[1]) + 1,
-    };
     var size: [2]u32 = .{ r.width, r.height };
     const long = @max(r.width, r.height);
     if (frame.long_side != 0 and frame.long_side < long) {
         const f = @as(f64, @floatFromInt(frame.long_side)) / @as(f64, @floatFromInt(long));
         for (&size) |*s| s.* = @max(1, @as(u32, @intFromFloat(@round(@as(f64, @floatFromInt(s.*)) * f))));
     }
-    const sensor = o.size(size[0], size[1]);
-    return .{ .area = area, .width = sensor[0], .height = sensor[1] };
+    return kernels.develop.uprightView(image, r, size[0], size[1]);
 }
 
 /// `X,Y,W,H`, whole numbers, W and H not 0.

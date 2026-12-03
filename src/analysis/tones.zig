@@ -9,11 +9,10 @@ const Allocator = std.mem.Allocator;
 const Raster = codec.Raster;
 
 pub const bins = 256;
-/// A channel at or over this is near white, at or under `near_black` near black: 98 % and 2 % of
-/// the scale. AgX approaches white without reaching it, so the very top value alone would
-/// miss highlights that are white to the eye.
-pub const near_white: u16 = 64224;
-pub const near_black: u16 = 1311;
+/// A channel at or over this is near white, at or under `near_black` near black (16-bit
+/// samples); the darkroom's clipping marks use the same.
+pub const near_white = core.quantize.near_white;
+pub const near_black = core.quantize.near_black;
 /// Finer bins of L* for its percentiles: 0.1 apart.
 const fine_bins = 1001;
 

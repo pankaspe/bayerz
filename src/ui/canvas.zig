@@ -1,0 +1,582 @@
+//! The photo in the darkroom: fitted to its area or zoomed (100 % is one pixel of the picture
+//! per pixel of the screen), panned by dragging, zoomed by the wheel, a pinch or the keys. The
+//! canvas draws what the program developed for it (`Layer`s: a preview of the whole picture,
+//! then the sharp view of what is visible, each placed where its part of the picture now
+//! lies) and says what to develop next (`previewWant`, `sharpWant`) once the view has settled.
+//! It also shows the clipped highlights and shadows on the photo, and the picture before the
+//! edit: whole (held or toggled) or on one side of a line dragged across it. A small bar under
+//! it holds the zoom and these switches.
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const Ui = @import("Ui.zig");
+const draw = @import("draw.zig");
+const Id = Ui.Id;
+const Rect = Ui.Rect;
+const Painter = Ui.Painter;
+const platform = @import("bz_platform");
+
+/// The most a picture is enlarged.
+pub const max_zoom = 16;
+/// The zoom steps of the keys.
+pub const steps = [_]f64{ 1.0 / 16.0, 1.0 / 8.0, 1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1, 2, 3, 4, 8, 16 };
+/// A wheel notch zooms by this much.
+pub const wheel_factor = 1.25;
+/// After the wheel or a pinch, a develop waits this long for the next one.
+pub const settle_ns = 150 * std.time.ns_per_ms;
+/// The key for "before" held this long is a peek: released, the edit comes back.
+pub const hold_ns = 300 * std.time.ns_per_ms;
+/// The split line is caught within this many logical pixels.
+pub const split_reach = 6;
+pub const bar_height = 30;
+
+/// A part of the upright picture, in its pixels.
+pub const Region = struct {
+    x: u32 = 0,
+    y: u32 = 0,
+    width: u32 = 0,
+    height: u32 = 0,
+};
+
+/// A develop to make: `region` of the upright picture at `width` × `height` (at most the
+/// region's own size).
+pub const Want = struct {
+    region: Region,
+    width: u32,
+    height: u32,
+
+    pub fn eql(a: Want, b: Want) bool {
+        return std.meta.eql(a, b);
+    }
+};
+
+/// A developed picture the canvas can draw: where it is among the renderer's photos, what it
+/// shows, and a number that changes with its pixels.
+pub const Layer = struct {
+    offset: u32,
+    want: Want,
+    stamp: u64,
+};
+
+/// The preview and the sharp view of one edit.
+pub const Pair = struct {
+    preview: ?Layer = null,
+    sharp: ?Layer = null,
+};
+
+/// The share of the picture near white and near black (what `bayerz analyze` counts).
+pub const Shares = struct {
+    highlights: f64,
+    shadows: f64,
+};
+
+/// How the picture sits in a viewport of physical pixels.
+pub const View = struct {
+    /// The upright picture's size.
+    width: u32 = 0,
+    height: u32 = 0,
+    /// Physical pixels per pixel of the picture; null: fitted.
+    zoom: ?f64 = null,
+    /// The picture's point at the viewport's centre, when zoomed.
+    cx: f64 = 0,
+    cy: f64 = 0,
+
+    fn empty(v: View, vw: f64, vh: f64) bool {
+        return v.width == 0 or v.height == 0 or !(vw >= 1) or !(vh >= 1);
+    }
+
+    /// The scale that shows all of the picture, never enlarged.
+    pub fn fitScale(v: View, vw: f64, vh: f64) f64 {
+        if (v.empty(vw, vh)) return 1;
+        const w: f64 = @floatFromInt(v.width);
+        const h: f64 = @floatFromInt(v.height);
+        return @min(1, @min(vw / w, vh / h));
+    }
+
+    pub fn scale(v: View, vw: f64, vh: f64) f64 {
+        return v.zoom orelse v.fitScale(vw, vh);
+    }
+
+    /// Where the picture's top-left corner lies in the viewport.
+    pub fn origin(v: View, vw: f64, vh: f64) [2]f64 {
+        const s = v.scale(vw, vh);
+        const w: f64 = @floatFromInt(v.width);
+        const h: f64 = @floatFromInt(v.height);
+        if (v.zoom == null) return .{ @round((vw - w * s) / 2), @round((vh - h * s) / 2) };
+        return .{ vw / 2 - v.cx * s, vh / 2 - v.cy * s };
+    }
+
+    /// Keeps the picture over the viewport: centred along an axis it does not fill, else no
+    /// further than its edges.
+    pub fn clamp(v: *View, vw: f64, vh: f64) void {
+        const s = v.zoom orelse return;
+        const w: f64 = @floatFromInt(v.width);
+        const h: f64 = @floatFromInt(v.height);
+        v.cx = axis(v.cx, w, vw / s);
+        v.cy = axis(v.cy, h, vh / s);
+    }
+
+    fn axis(c: f64, size: f64, seen: f64) f64 {
+        if (size <= seen or !std.math.isFinite(c)) return size / 2;
+        return std.math.clamp(c, seen / 2, size - seen / 2);
+    }
+
+    /// Zooms to `s` keeping the picture's point under `at` (viewport pixels) where it is; at
+    /// or under the fitting scale, fits.
+    pub fn zoomTo(v: *View, vw: f64, vh: f64, s: f64, at: [2]f64) void {
+        if (v.empty(vw, vh) or !std.math.isFinite(s)) return;
+        const old = v.scale(vw, vh);
+        const o = v.origin(vw, vh);
+        const px = (at[0] - o[0]) / old;
+        const py = (at[1] - o[1]) / old;
+        if (s <= v.fitScale(vw, vh) * 1.0001) {
+            v.zoom = null;
+            return;
+        }
+        const new = @min(s, max_zoom);
+        v.zoom = new;
+        v.cx = px - (at[0] - vw / 2) / new;
+        v.cy = py - (at[1] - vh / 2) / new;
+        v.clamp(vw, vh);
+    }
+
+    /// Moves the picture by (`dx`, `dy`) viewport pixels, when zoomed.
+    pub fn pan(v: *View, vw: f64, vh: f64, dx: f64, dy: f64) void {
+        const s = v.zoom orelse return;
+        if (!std.math.isFinite(dx) or !std.math.isFinite(dy)) return;
+        v.cx -= dx / s;
+        v.cy -= dy / s;
+        v.clamp(vw, vh);
+    }
+
+    /// The next step of `steps` above (`dir` 1) or below (-1) the scale now.
+    pub fn step(v: View, vw: f64, vh: f64, dir: i2) f64 {
+        const s = v.scale(vw, vh);
+        if (dir > 0) {
+            for (steps) |t| if (t > s * 1.001) return t;
+            return max_zoom;
+        }
+        var i = steps.len;
+        while (i > 0) : (i -= 1) if (steps[i - 1] < s / 1.001) return steps[i - 1];
+        return 0;
+    }
+
+    /// What to develop for the view as it is: the visible part of the picture (whole pixels
+    /// around it) at the size it takes on screen, never enlarged; null when nothing shows.
+    pub fn wanted(v: View, vw: f64, vh: f64) ?Want {
+        if (v.empty(vw, vh)) return null;
+        const s = v.scale(vw, vh);
+        const o = v.origin(vw, vh);
+        const w: f64 = @floatFromInt(v.width);
+        const h: f64 = @floatFromInt(v.height);
+        const x0 = std.math.clamp(@floor(-o[0] / s), 0, w);
+        const y0 = std.math.clamp(@floor(-o[1] / s), 0, h);
+        const x1 = std.math.clamp(@ceil((vw - o[0]) / s), 0, w);
+        const y1 = std.math.clamp(@ceil((vh - o[1]) / s), 0, h);
+        if (x1 <= x0 or y1 <= y0) return null;
+        const region: Region = .{ .x = @intFromFloat(x0), .y = @intFromFloat(y0), .width = @intFromFloat(x1 - x0), .height = @intFromFloat(y1 - y0) };
+        if (s >= 1) return .{ .region = region, .width = region.width, .height = region.height };
+        // The size of the box the region takes, so the develop is drawn pixel for pixel.
+        const bw = @round(o[0] + x1 * s) - @round(o[0] + x0 * s);
+        const bh = @round(o[1] + y1 * s) - @round(o[1] + y0 * s);
+        return .{
+            .region = region,
+            .width = std.math.clamp(@as(u32, @intFromFloat(@max(bw, 1))), 1, region.width),
+            .height = std.math.clamp(@as(u32, @intFromFloat(@max(bh, 1))), 1, region.height),
+        };
+    }
+
+    /// The whole picture at the fitting scale: the preview.
+    pub fn previewWanted(v: View, vw: f64, vh: f64) ?Want {
+        var fitted = v;
+        fitted.zoom = null;
+        return fitted.wanted(vw, vh);
+    }
+
+    /// Where `layer`'s visible pixels go in the viewport: the photo's part and its box, or
+    /// null when none of it shows.
+    pub fn place(v: View, vw: f64, vh: f64, want: Want) ?Placed {
+        if (v.empty(vw, vh) or want.width == 0 or want.height == 0) return null;
+        const s = v.scale(vw, vh);
+        const o = v.origin(vw, vh);
+        const r = want.region;
+        const x = span(o[0] + @as(f64, @floatFromInt(r.x)) * s, @as(f64, @floatFromInt(r.width)) * s, want.width, vw) orelse return null;
+        const y = span(o[1] + @as(f64, @floatFromInt(r.y)) * s, @as(f64, @floatFromInt(r.height)) * s, want.height, vh) orelse return null;
+        return .{ .part_x = x.first, .part_y = y.first, .part_width = x.count, .part_height = y.count, .x = x.at, .y = y.at, .width = x.size, .height = y.size };
+    }
+
+    const Span = struct { first: u32, count: u32, at: i32, size: u32 };
+
+    /// Along one axis: a photo of `n` pixels laid from `start` over `length`, seen in [0, `seen`).
+    fn span(start: f64, length: f64, n: u32, seen: f64) ?Span {
+        if (!(length > 0)) return null;
+        const per = length / @as(f64, @floatFromInt(n));
+        const nf: f64 = @floatFromInt(n);
+        const first = std.math.clamp(@floor((0 - start) / per), 0, nf);
+        const last = std.math.clamp(@ceil((seen - start) / per), 0, nf);
+        if (last <= first) return null;
+        const a = @round(start + first * per);
+        const b = @round(start + last * per);
+        if (b <= a or @abs(a) > 1 << 24 or b - a > 1 << 24) return null;
+        return .{ .first = @intFromFloat(first), .count = @intFromFloat(last - first), .at = @intFromFloat(a), .size = @intFromFloat(b - a) };
+    }
+};
+
+/// A photo's part and the box it fills, in viewport pixels.
+pub const Placed = struct {
+    part_x: u32,
+    part_y: u32,
+    part_width: u32,
+    part_height: u32,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+};
+
+/// What the canvas keeps from frame to frame; the program owns it (one per photo shown) and
+/// fills its layers.
+pub const Canvas = struct {
+    view: View = .{},
+    /// The edit's photos, and those of the picture before it.
+    after: Pair = .{},
+    before: Pair = .{},
+    /// Clipped highlights and shadows shown on the photo.
+    clipping: bool = false,
+    /// Of the edit's preview, when known.
+    shares: ?Shares = null,
+    /// The picture before the edit, whole.
+    show_before: bool = false,
+    /// Before on the left of a line, the edit on the right.
+    split: bool = false,
+    /// Where the line is, from the left, a share of the viewport.
+    split_at: f32 = 0.5,
+    /// The viewport in physical pixels, as the last frame drew it.
+    viewport: [2]u32 = .{ 0, 0 },
+    /// A develop waits until this time (the wheel or a pinch may go on).
+    quiet_from: u64 = 0,
+    /// Dragging the picture, or the split line.
+    dragging: bool = false,
+    splitting: bool = false,
+    /// When the "before" key went down.
+    before_since: u64 = 0,
+
+    /// The picture is `width` × `height` upright: a new photo, fitted.
+    pub fn reset(c: *Canvas, width: u32, height: u32) void {
+        c.* = .{ .view = .{ .width = width, .height = height }, .clipping = c.clipping, .viewport = c.viewport };
+    }
+
+    fn size(c: *const Canvas) [2]f64 {
+        return .{ @floatFromInt(c.viewport[0]), @floatFromInt(c.viewport[1]) };
+    }
+
+    /// The preview to develop: the whole picture at the fitting scale.
+    pub fn previewWant(c: *const Canvas) ?Want {
+        const s = c.size();
+        return c.view.previewWanted(s[0], s[1]);
+    }
+
+    /// The sharp view to develop: what is visible, when zoomed in past the preview.
+    pub fn sharpWant(c: *const Canvas) ?Want {
+        const s = c.size();
+        const want = c.view.wanted(s[0], s[1]) orelse return null;
+        if (c.previewWant()) |p| if (p.eql(want)) return null;
+        return want;
+    }
+
+    /// Whether the view has stopped moving, so a develop is worth making.
+    pub fn settled(c: *const Canvas, now: u64) bool {
+        return !c.dragging and now >= c.quiet_from;
+    }
+
+    /// Whether the picture before the edit is shown.
+    pub fn needsBefore(c: *const Canvas) bool {
+        return c.show_before or c.split;
+    }
+
+    pub fn zoomPercent(c: *const Canvas) f64 {
+        const s = c.size();
+        return c.view.scale(s[0], s[1]) * 100;
+    }
+
+    fn centre(c: *const Canvas) [2]f64 {
+        const s = c.size();
+        return .{ s[0] / 2, s[1] / 2 };
+    }
+
+    /// Fit, or 100 % around `at` (viewport pixels).
+    pub fn toggleZoom(c: *Canvas, at: [2]f64) void {
+        const s = c.size();
+        if (c.view.zoom != null) {
+            c.view.zoom = null;
+        } else {
+            c.view.zoomTo(s[0], s[1], 1, at);
+            // A picture smaller than the viewport is at 100 % already.
+        }
+    }
+};
+
+fn part(id: Id, src: std.builtin.SourceLocation, i: u64) Id {
+    return Id.from(id, src, i);
+}
+
+/// The canvas with `c`'s photos, filling the space its parent gives; it takes the pointer, the
+/// wheel and the canvas's keys.
+pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
+    const in = ui.interaction(id);
+    const f: f64 = ui.geometry.scale.factor();
+    const sz = c.size();
+    const rect = in.rect orelse Rect{ .x = 0, .y = 0, .w = 0, .h = 0 };
+    const now = ui.now;
+    var cursor: ?platform.Cursor = if (c.view.zoom != null) .grab else null;
+    // Viewport pixels of a point in logical window coordinates.
+    const local = struct {
+        fn at(r: Rect, scale: f64, x: f32, y: f32) [2]f64 {
+            return .{ (@as(f64, x) - r.x) * scale, (@as(f64, y) - r.y) * scale };
+        }
+    }.at;
+    const near_split = c.split and !c.show_before and if (ui.pointerPos()) |p|
+        @abs(@as(f64, p.x) - (rect.x + c.split_at * rect.w)) <= split_reach and p.y >= rect.y and p.y < rect.y + rect.h
+    else
+        false;
+    if (in.pressed and in.button == .left) {
+        c.splitting = near_split;
+        c.dragging = !near_split;
+    }
+    if (in.held and in.button == .left) {
+        if (c.splitting) {
+            if (ui.pointerPos()) |p| if (rect.w > 0) {
+                c.split_at = std.math.clamp(@as(f32, @floatCast((p.x - rect.x) / rect.w)), 0, 1);
+            };
+        } else if (in.drag.x != 0 or in.drag.y != 0) {
+            c.view.pan(sz[0], sz[1], in.drag.x * f, in.drag.y * f);
+        }
+    }
+    if (in.released) {
+        c.dragging = false;
+        c.splitting = false;
+    }
+    if (in.clicks == 2 and in.button == .left and !c.splitting) c.toggleZoom(local(rect, f, in.press.x, in.press.y));
+    if (in.steps.y != 0) {
+        const p = ui.pointerPos() orelse Ui.Point{ .x = rect.x + rect.w / 2, .y = rect.y + rect.h / 2 };
+        const s = c.view.scale(sz[0], sz[1]) * std.math.pow(f64, wheel_factor, -in.steps.y);
+        c.view.zoomTo(sz[0], sz[1], s, local(rect, f, p.x, p.y));
+        c.quiet_from = now + settle_ns;
+        ui.wakeAt(c.quiet_from);
+    } else if (in.scroll.x != 0 or in.scroll.y != 0) {
+        // Fingers on a touchpad pan.
+        c.view.pan(sz[0], sz[1], -in.scroll.x * f, -in.scroll.y * f);
+        c.quiet_from = now + settle_ns;
+        ui.wakeAt(c.quiet_from);
+    }
+    if (ui.zoom()) |z| if (in.hovered or in.held) {
+        const s = c.view.scale(sz[0], sz[1]) * z.factor;
+        c.view.zoomTo(sz[0], sz[1], s, local(rect, f, z.pos.x, z.pos.y));
+        c.quiet_from = now + settle_ns;
+        ui.wakeAt(c.quiet_from);
+    };
+    try keys(ui, c);
+    if (c.dragging and in.held) cursor = if (c.view.zoom != null) .grabbing else null;
+    if (near_split or c.splitting) cursor = .resize_ew;
+
+    try ui.open(id, .{
+        .width = .fill,
+        .height = .fill,
+        .fill = ui.theme.workspace,
+        .hit = true,
+        .scrollable = true,
+        .clip = true,
+        .track = c.split,
+        .cursor = cursor,
+        .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = ui.say(.canvas_before), .after = ui.say(.canvas_after) }, paint),
+    });
+    ui.close();
+}
+
+/// The canvas's keys, unless something is typed: Z fit or 100 %, Ctrl+0 fit, Ctrl+= and
+/// Ctrl+- the zoom steps, J the clipping, \ before (held: a peek), Y the split.
+fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
+    if (ui.typing()) return;
+    const k = ui.peekKey() orelse return;
+    const m = k.mods;
+    const sz = c.size();
+    var used = true;
+    if (k.key == .backslash and !m.ctrl and !m.alt) {
+        switch (k.action) {
+            .press => {
+                c.show_before = !c.show_before;
+                c.before_since = ui.now;
+            },
+            .repeat => {},
+            .release => if (ui.now -| c.before_since >= hold_ns) {
+                c.show_before = !c.show_before;
+            },
+        }
+    } else if (k.action == .release) {
+        used = false;
+    } else if (m.ctrl and !m.alt) switch (k.key) {
+        .@"0" => c.view.zoom = null,
+        .equal => c.view.zoomTo(sz[0], sz[1], c.view.step(sz[0], sz[1], 1), c.centre()),
+        .minus => c.view.zoomTo(sz[0], sz[1], c.view.step(sz[0], sz[1], -1), c.centre()),
+        else => used = false,
+    } else if (!m.alt and !m.shift) switch (k.key) {
+        .z => c.toggleZoom(c.centre()),
+        .j => c.clipping = !c.clipping,
+        .y => c.split = !c.split,
+        else => used = false,
+    } else used = false;
+    if (used) {
+        ui.consumeKey();
+        ui.requestFrame();
+    }
+}
+
+const Paint = struct {
+    c: *Canvas,
+    theme: @import("theme.zig").Theme,
+    before: []const u8,
+    after: []const u8,
+};
+
+fn paint(v: *const Paint, p: *Painter, area: Rect) Allocator.Error!void {
+    const c = v.c;
+    const f = p.ui.geometry.scale.factor();
+    const x0: i32 = @intFromFloat(@round(area.x * f));
+    const y0: i32 = @intFromFloat(@round(area.y * f));
+    const x1: i32 = @intFromFloat(@round((area.x + area.w) * f));
+    const y1: i32 = @intFromFloat(@round((area.y + area.h) * f));
+    c.viewport = .{ @intCast(@max(x1 - x0, 0)), @intCast(@max(y1 - y0, 0)) };
+    try p.pushClip(area);
+    defer p.popClip() catch {};
+    const label: Ui.TextStyle = .{ .size = v.theme.small_size, .color = 0xffffffff };
+    if (c.show_before) {
+        try pair(p, c, c.before, x0, y0);
+        try tag(p, area.x + 10, area.y + 10, v.before, label);
+    } else if (c.split) {
+        const at = area.x + @round(c.split_at * area.w);
+        try p.pushClip(.{ .x = area.x, .y = area.y, .w = at - area.x, .h = area.h });
+        try pair(p, c, c.before, x0, y0);
+        try p.popClip();
+        try p.pushClip(.{ .x = at, .y = area.y, .w = area.x + area.w - at, .h = area.h });
+        try pair(p, c, c.after, x0, y0);
+        try p.popClip();
+        try p.line(.{ .x = at, .y = area.y }, .{ .x = at, .y = area.y + area.h }, 1, 0xe0ffffff);
+        const mid = area.y + area.h / 2;
+        try p.rect(.{ .x = at - 7, .y = mid - 7, .w = 14, .h = 14 }, 0xe0ffffff, 7, 0);
+        try p.rect(.{ .x = at - 1, .y = mid - 4, .w = 2, .h = 8 }, 0xff404040, 0, 0);
+        try tag(p, area.x + 10, area.y + 10, v.before, label);
+        const wa = p.measure(v.after, label).x;
+        try tag(p, area.x + area.w - 10 - wa - 12, area.y + 10, v.after, label);
+    } else {
+        try pair(p, c, c.after, x0, y0);
+    }
+}
+
+/// A word on a dark rounded patch, readable over any photo.
+fn tag(p: *Painter, x: f32, y: f32, s: []const u8, style: Ui.TextStyle) Allocator.Error!void {
+    const size = p.measure(s, style);
+    try p.rect(.{ .x = x, .y = y, .w = size.x + 12, .h = size.y + 6 }, 0x99000000, 3, 0);
+    try p.text(x + 6, p.baseline(y + 3, style), s, style);
+}
+
+fn pair(p: *Painter, c: *const Canvas, layers: Pair, x0: i32, y0: i32) Allocator.Error!void {
+    if (layers.preview) |l| try layer(p, c, l, x0, y0);
+    if (layers.sharp) |l| try layer(p, c, l, x0, y0);
+}
+
+fn layer(p: *Painter, c: *const Canvas, l: Layer, x0: i32, y0: i32) Allocator.Error!void {
+    const sz = c.size();
+    const placed = c.view.place(sz[0], sz[1], l.want) orelse return;
+    try p.photo(.{
+        .offset = l.offset,
+        .width = l.want.width,
+        .height = l.want.height,
+        .part_x = placed.part_x,
+        .part_y = placed.part_y,
+        .part_width = placed.part_width,
+        .part_height = placed.part_height,
+        .x = x0 +| placed.x,
+        .y = y0 +| placed.y,
+        .box_width = placed.width,
+        .box_height = placed.height,
+        .highlights = c.clipping,
+        .shadows = c.clipping,
+        .stamp = l.stamp,
+    });
+}
+
+/// The bar under the photo: the zoom (a click fits or shows 100 %), then the clipped shares
+/// when shown, and the switches for the clipping, before, and the split.
+pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
+    const t = &ui.theme;
+    const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
+    try ui.open(.none, .{ .width = .fill, .height = .px(bar_height), .fill = t.bar, .align_y = .center, .padding = .xy(6, 0), .gap = 2 });
+    const zoom_id = part(id, @src(), 0);
+    const zin = ui.interaction(zoom_id);
+    if (zin.clicks > 0) c.toggleZoom(c.centre());
+    const label: Ui.Label = if (c.view.zoom == null)
+        try ui.format(.canvas_fit, &.{try percent(ui, c.zoomPercent())})
+    else
+        try ui.format(.canvas_zoom, &.{try percent(ui, c.zoomPercent())});
+    try ui.textIn(zoom_id, label, .{ .size = t.small_size, .color = t.text }, .{
+        .padding = .xy(8, 0),
+        .height = .px(24),
+        .align_y = .center,
+        .hit = true,
+        .radius = t.radius_sm,
+        .fill = if (zin.held) t.control_press else if (zin.hovered) t.control_hover else 0,
+    });
+    try ui.leaf(.none, .{ .width = .fill });
+    if (c.clipping) if (c.shares) |s| {
+        try ui.text(.none, try ui.format(.canvas_highlights, &.{try share(ui, s.highlights)}), dim);
+        try ui.leaf(.none, .{ .width = .px(10) });
+        try ui.text(.none, try ui.format(.canvas_shadows, &.{try share(ui, s.shadows)}), dim);
+        try ui.leaf(.none, .{ .width = .px(10) });
+    };
+    if (try iconButton(ui, part(id, @src(), 1), c.clipping, .clipping)) c.clipping = !c.clipping;
+    if (try iconButton(ui, part(id, @src(), 2), c.show_before, .before)) c.show_before = !c.show_before;
+    if (try iconButton(ui, part(id, @src(), 3), c.split, .split)) c.split = !c.split;
+    ui.close();
+}
+
+fn percent(ui: *Ui, v: f64) Allocator.Error![]const u8 {
+    return if (v < 10) ui.print("{d:.1}", .{v}) else ui.print("{d:.0}", .{v});
+}
+
+fn share(ui: *Ui, v: f64) Allocator.Error![]const u8 {
+    return ui.print("{d:.2}", .{v * 100});
+}
+
+const Icon = enum { clipping, before, split };
+
+fn iconButton(ui: *Ui, id: Id, on: bool, icon: Icon) Allocator.Error!bool {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const fill = if (in.held) t.control_press else if (in.hovered) t.control_hover else if (on) t.control else 0;
+    try ui.leaf(id, .{
+        .width = .px(30),
+        .height = .px(24),
+        .hit = true,
+        .radius = t.radius_sm,
+        .fill = fill,
+        .paint = try ui.paintWith(IconPaint, .{ .icon = icon, .color = if (on) t.accent else t.text_dim }, paintIcon),
+    });
+    return in.clicks > 0;
+}
+
+const IconPaint = struct { icon: Icon, color: u32 };
+
+/// 14 × 10 frames: clipping marks two corners, before fills the left half, split draws the line.
+fn paintIcon(v: *const IconPaint, p: *Painter, area: Rect) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 10) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, v.color, 1.5, 1);
+    switch (v.icon) {
+        .clipping => {
+            try p.rect(.{ .x = x + 8, .y = y, .w = 6, .h = 4 }, v.color, 0, 0);
+            try p.rect(.{ .x = x, .y = y + 6, .w = 6, .h = 4 }, v.color, 0, 0);
+        },
+        .before => try p.rect(.{ .x = x, .y = y, .w = 7, .h = 10 }, v.color, 0, 0),
+        .split => try p.rect(.{ .x = x + 6, .y = y - 2, .w = 2, .h = 14 }, v.color, 0, 0),
+    }
+}

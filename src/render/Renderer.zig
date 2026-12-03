@@ -91,6 +91,34 @@ pub const Face = struct {
     id: u8,
 };
 
+/// Where the photos are (`setPhotos`): pictures made by `bz_kernels.display` (upright words
+/// with clipping marks), owned by the caller, which may write them between frames (a GPU
+/// buffer: in work submitted and finished before the frame's). On the CPU, words in memory.
+pub const Photos = union(enum) {
+    cpu: []const u32,
+    gpu: gpu.Buffer,
+
+    fn words(p: Photos) u64 {
+        return switch (p) {
+            .cpu => |w| w.len,
+            .gpu => |b| b.size / 4,
+        };
+    }
+};
+
+/// A photo among the `Photos`: its first word and its size.
+pub const Photo = struct {
+    offset: u32,
+    width: u32,
+    height: u32,
+};
+
+/// Which clipping marks a photo shows (`bz_kernels.display`).
+pub const Marks = struct {
+    highlights: bool = false,
+    shadows: bool = false,
+};
+
 /// An image kept by the renderer (`addImage`): valid until `clearImages`.
 pub const Image = struct {
     offset: u32,
@@ -147,6 +175,7 @@ starts: std.ArrayList(u32) = .empty,
 bins: std.ArrayList(u32) = .empty,
 /// Every image's pixels, one after the other.
 store: std.ArrayList(u32) = .empty,
+photos: ?Photos = null,
 frame: ?Frame = null,
 stats: Stats = .{},
 
@@ -160,7 +189,7 @@ pub fn init(gpa: Allocator, io: std.Io, options: Options) Allocator.Error!Render
 pub fn initGpu(gpa: Allocator, io: std.Io, context: *gpu.Context, options: Options) Error!Renderer {
     var r = try init(gpa, io, options);
     errdefer r.deinit();
-    var kernel = try gpu.Kernel.init(context, kernels.spirv.ui, .{ .buffers = 5, .push_bytes = @sizeOf(ui.Push) });
+    var kernel = try gpu.Kernel.init(context, kernels.spirv.ui, .{ .buffers = 6, .push_bytes = @sizeOf(ui.Push) });
     errdefer kernel.deinit(context);
     const atlas = try gpu.Buffer.init(context, r.cache.pixels.len, .{ .storage_buffer = true }, .host);
     r.device = .{ .context = context, .kernel = kernel, .atlas = atlas };
@@ -256,6 +285,32 @@ pub fn clearImages(r: *Renderer) void {
     std.debug.assert(r.frame == null);
     r.store.clearRetainingCapacity();
     if (r.device) |*d| d.images_sent = 0;
+}
+
+/// Where photos come from until the next call (not in a frame): `.gpu` with a renderer on the
+/// GPU, `.cpu` with one on the CPU; null: none.
+pub fn setPhotos(r: *Renderer, photos: ?Photos) void {
+    std.debug.assert(r.frame == null);
+    if (photos) |p| std.debug.assert((p == .gpu) == (r.device != null));
+    r.photos = photos;
+}
+
+/// `part` of `p` (all of it if null), one of the photos, into the box at (`x`, `y`) of
+/// `width` × `height`, nearest pixel, opaque, with the clipping `marks` asked for.
+pub fn photo(r: *Renderer, p: Photo, part: ?Part, x: i32, y: i32, width: u32, height: u32, marks: Marks) Allocator.Error!void {
+    const words = (r.photos orelse return r.cull()).words();
+    const q = part orelse Part{ .x = 0, .y = 0, .width = p.width, .height = p.height };
+    // A photo of the last develop and a draw of the frame before can disagree for a frame:
+    // what lies outside the photos is not drawn.
+    if (q.width == 0 or q.height == 0 or @as(u64, q.x) + q.width > p.width or @as(u64, q.y) + q.height > p.height or
+        @as(u64, p.offset) + @as(u64, p.width) * p.height > words) return r.cull();
+    if (width == 0 or height == 0 or width > ui.max_side or height > ui.max_side) return r.cull();
+    const box: Box = .{ .x0 = x, .y0 = y, .x1 = x +| @as(i32, @intCast(width)), .y1 = y +| @as(i32, @intCast(height)) };
+    const show = @as(u32, if (marks.highlights) ui.show_highlights else 0) | @as(u32, if (marks.shadows) ui.show_shadows else 0);
+    try r.emit(.photo, box, 0xff000000 | show, &.{
+        @bitCast(x),                    @bitCast(y), width,   height,
+        p.offset + q.y * p.width + q.x, p.width,     q.width, q.height,
+    });
 }
 
 /// The part of an image to draw, in its pixels.
@@ -375,6 +430,12 @@ fn emit(r: *Renderer, kind: ui.Kind, bounds: Box, color: u32, args: []const u32)
 
 /// Whether command `c` paints every pixel of `box` opaque.
 fn hides(cmd: []const u32, box: Box) bool {
+    if (cmd[ui.at.kind] == @backingInt(ui.Kind.photo)) {
+        // Opaque over all of its box.
+        const b0 = cmd[ui.at.box0];
+        const b1 = cmd[ui.at.box1];
+        return (b0 & 0xffff) <= box.x0 and (b0 >> 16) <= box.y0 and (b1 & 0xffff) >= box.x1 and (b1 >> 16) >= box.y1;
+    }
     if (cmd[ui.at.kind] != @backingInt(ui.Kind.rect) or cmd[ui.at.color] >> 24 != 255) return false;
     const a = cmd[ui.at.args..];
     const radius: f32 = @bitCast(a[4]);
@@ -481,7 +542,8 @@ fn drawBatch(r: *Renderer, last: bool) Error!void {
     switch (frame.target) {
         .cpu => |c| {
             push.stride = c.stride;
-            try ui.draw(r.io, c.pixels, push, r.cmds.items, r.bins.items, r.cache.words(), r.store.items);
+            const photos: []const u32 = if (r.photos) |p| p.cpu else &.{};
+            try ui.draw(r.io, c.pixels, push, r.cmds.items, r.bins.items, r.cache.words(), r.store.items, photos);
             _ = r.cache.takeDirty();
         },
         .gpu => |g| {
@@ -489,7 +551,9 @@ fn drawBatch(r: *Renderer, last: bool) Error!void {
             push.stride = g.stride;
             try r.send();
             const d = &r.device.?;
-            try d.kernel.bind(d.context, 0, &.{ g.buffer, d.cmds.?, d.bins.?, d.atlas, d.images.? });
+            // With no photos, a buffer nothing reads stands in for them.
+            const photos = if (r.photos) |p| p.gpu else d.images.?;
+            try d.kernel.bind(d.context, 0, &.{ g.buffer, d.cmds.?, d.bins.?, d.atlas, d.images.?, photos });
             const groups: [3]u32 = .{ tiles_x * push.tilesY(), 1, 1 };
             if (last) {
                 try g.recording.dispatch(&d.kernel, 0, std.mem.asBytes(&push), groups);

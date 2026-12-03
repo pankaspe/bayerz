@@ -202,7 +202,7 @@ fn reference(cmds: []const u32, out: Canvas, background: u32, atlas: []const u32
     const W = struct { v: []const u32 };
     const p: ui.Push = .{ .width = out.width, .height = out.height, .offset = 0, .stride = out.width, .tiles_x = 1, .background = background, .load = 0, .atlas_width = atlas_width };
     for (0..out.height) |y| for (0..out.width) |x| {
-        out.pixels[y * out.width + x] = ui.pixel(&p, W{ .v = cmds }, W{ .v = bins }, W{ .v = atlas }, W{ .v = images }, @intCast(x), @intCast(y), 0, background);
+        out.pixels[y * out.width + x] = ui.pixel(&p, W{ .v = cmds }, W{ .v = bins }, W{ .v = atlas }, W{ .v = images }, W{ .v = images }, @intCast(x), @intCast(y), 0, background);
     };
 }
 
@@ -393,4 +393,93 @@ test "the device draws the frame the CPU draws, within a step where an edge roun
     const d = try compareWithGpu(&ctx, 48, 4, 203, 117);
     try testing.expect(d.batches > 1);
     try testing.expect(d.worst <= 1);
+}
+
+/// Photo words: a ramp, some pixels marked highlight, some shadow, some both.
+fn photoWords(words: []u32) void {
+    for (words, 0..) |*w, i| {
+        const v: u32 = @intCast(i * 37 % 256);
+        const m: u32 = @intCast(i % 4);
+        w.* = 0xfc000000 | m << 24 | v << 16 | (255 - v) << 8 | (v ^ 0x5a);
+    }
+}
+
+fn photoScene(r: *Renderer) !void {
+    const p: Renderer.Photo = .{ .offset = 3, .width = 6, .height = 4 };
+    try r.photo(p, null, 2, 2, 6, 4, .{});
+    try r.photo(p, null, 10, 2, 12, 8, .{ .highlights = true, .shadows = true });
+    try r.photo(p, .{ .x = 2, .y = 1, .width = 3, .height = 2 }, 2, 12, 3, 2, .{ .shadows = true });
+    // Out of the photos' words: dropped.
+    try r.photo(.{ .offset = 20, .width = 6, .height = 4 }, null, 0, 0, 6, 4, .{});
+    try r.rect(.{ .x0 = 4, .y0 = 3, .x1 = 6, .y1 = 5 }, .{ .color = 0x80ffffff });
+}
+
+test "photos: opaque, 1:1 and doubled, a part, the clipping marks when asked, the rest dropped" {
+    var r = try Renderer.init(testing.allocator, testing.io, .{ .atlas_width = 64, .atlas_height = 64 });
+    defer r.deinit();
+    var words: [3 + 24]u32 = undefined;
+    photoWords(&words);
+    const c = try Canvas.init(30, 20);
+    defer c.deinit();
+    // No photos set: nothing drawn.
+    r.begin(c.target(), bg);
+    try r.photo(.{ .offset = 0, .width = 1, .height = 1 }, null, 0, 0, 1, 1, .{});
+    try r.end();
+    try testing.expectEqual(@as(u32, 1), r.stats.culled);
+    r.setPhotos(.{ .cpu = &words });
+    r.begin(c.target(), bg);
+    try photoScene(&r);
+    try r.end();
+    try testing.expectEqual(@as(u32, 1), r.stats.culled);
+    const plain = struct {
+        fn f(w: u32) u32 {
+            return 0xff000000 | (w & 0xffffff);
+        }
+    }.f;
+    for (0..4) |y| for (0..6) |x| {
+        const w = words[3 + y * 6 + x];
+        if (x < 2 or x >= 4 or y < 1 or y >= 3) try testing.expectEqual(plain(w), c.at(@intCast(2 + x), @intCast(2 + y)));
+        const m = (w >> 24) & 3;
+        const marked: u32 = if (m & 1 != 0) 0xff000000 | kernels.display.highlight_color else if (m & 2 != 0) 0xff000000 | kernels.display.shadow_color else plain(w);
+        for (0..2) |dy| for (0..2) |dx| try testing.expectEqual(marked, c.at(@intCast(10 + 2 * x + dx), @intCast(2 + 2 * y + dy)));
+    };
+    // The part: shadows only.
+    const w = words[3 + 1 * 6 + 2];
+    const m = (w >> 24) & 3;
+    try testing.expectEqual(if (m & 2 != 0) 0xff000000 | kernels.display.shadow_color else plain(w), c.at(2, 12));
+    // Blending over a photo works on its plain colour.
+    try testing.expectEqual(ui.over(plain(words[3 + 1 * 6 + 2]), 0x80ffffff, 255), c.at(4, 3));
+}
+
+test "photos on the device: the frame the CPU draws, bit for bit" {
+    var ctx = try openOrSkip();
+    defer ctx.deinit();
+    var words: [3 + 24]u32 = undefined;
+    photoWords(&words);
+    const c = try Canvas.init(30, 20);
+    defer c.deinit();
+    {
+        var r = try Renderer.init(testing.allocator, testing.io, .{ .atlas_width = 64, .atlas_height = 64 });
+        defer r.deinit();
+        r.setPhotos(.{ .cpu = &words });
+        r.begin(c.target(), bg);
+        try photoScene(&r);
+        try r.end();
+    }
+    var r = try Renderer.initGpu(testing.allocator, testing.io, &ctx, .{ .atlas_width = 64, .atlas_height = 64 });
+    defer r.deinit();
+    var photos = try gpu.Buffer.init(&ctx, words.len * 4, .{ .storage_buffer = true }, .device);
+    defer photos.deinit(&ctx);
+    try ctx.upload(photos, 0, std.mem.sliceAsBytes(&words));
+    var out = try gpu.Buffer.init(&ctx, 30 * 20 * 4, .{ .storage_buffer = true }, .readback);
+    defer out.deinit(&ctx);
+    r.setPhotos(.{ .gpu = photos });
+    var rec = try ctx.record();
+    errdefer rec.deinit();
+    r.begin(.{ .gpu = .{ .recording = &rec, .buffer = out, .offset = 0, .stride = 30, .width = 30, .height = 20 } }, bg);
+    try photoScene(&r);
+    try r.end();
+    try rec.submit();
+    try testing.expectEqualSlices(u32, c.pixels, out.items(u32));
+    try testing.expectEqual(@as(u32, 0), ctx.validationErrors());
 }

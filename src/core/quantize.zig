@@ -6,6 +6,13 @@
 const simd = @import("simd.zig");
 const Pixel = simd.Pixel;
 
+/// A 16-bit sample at or over this is near white, at or under `near_black` near black: 98 % and
+/// 2 % of the scale. AgX approaches white without reaching it, so the very top value alone
+/// would miss highlights that are white to the eye. `bayerz analyze` and the darkroom's
+/// clipping marks both count these.
+pub const near_white: u16 = 64224;
+pub const near_black: u16 = 1311;
+
 /// `p` clamped to [0, 1] and scaled to `full` (255 or 65535), plus a half: truncating a lane
 /// of the result gives the nearest whole sample. NaN becomes 0 on the CPU.
 pub inline fn scaled(p: Pixel, full: f32) Pixel {

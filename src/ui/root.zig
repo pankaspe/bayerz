@@ -23,6 +23,8 @@ pub const shell = @import("shell.zig");
 pub const tabs = @import("tabs.zig");
 /// Small icons drawn like glyphs.
 pub const icons = @import("icons.zig");
+/// The photo in the darkroom: fit, zoom, pan, clipping, before and after.
+pub const canvas = @import("canvas.zig");
 /// The Bayerz mark as an outline.
 pub const logo = @import("logo.zig");
 
@@ -34,4 +36,5 @@ test {
     _ = @import("tests/widgets_test.zig");
     _ = @import("tests/shell_test.zig");
     _ = @import("tests/tabs_test.zig");
+    _ = @import("tests/canvas_test.zig");
 }

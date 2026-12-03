@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const core = @import("bz_core");
+const display = @import("display.zig");
 
 /// A tile's side in pixels: a tile is one workgroup of the GPU entry point.
 pub const tile = 8;
@@ -32,7 +33,14 @@ pub const Kind = enum(u32) {
     /// x, y (i32), width, height of the result; first source pixel, source row length,
     /// source width, height (u32): nearest pixel, so 1:1 is a copy and 2:1 doubles pixels.
     image,
+    /// As `image`, from the photos (`display` words: drawn opaque); the colour's low bits ask
+    /// for the clipping marks: `show_highlights`, `show_shadows`.
+    photo,
 };
+
+/// A photo command's colour bits.
+pub const show_highlights: u32 = 1;
+pub const show_shadows: u32 = 2;
 
 /// Word positions in a command.
 pub const at = struct {
@@ -141,11 +149,11 @@ inline fn int(cmds: anytype, i: u32) i32 {
 }
 
 /// Pixel (`x`, `y`) of the frame, in tile `t`, starting from `start`. `cmds.v`, `bins.v`,
-/// `atlas.v` and `images.v` are word arrays (slice wrappers on the CPU, storage buffers on the
+/// `atlas.v`, `images.v` and `photos.v` are word arrays (slice wrappers on the CPU, storage buffers on the
 /// GPU); `p` points at the push constants (read field by field). `bins.v` holds, per tile, the
 /// first index of its list (one more entry closing the last), then the lists: indices of
 /// commands, in drawing order.
-pub inline fn pixel(p: anytype, cmds: anytype, bins: anytype, atlas: anytype, images: anytype, x: u32, y: u32, t: u32, start: u32) u32 {
+pub inline fn pixel(p: anytype, cmds: anytype, bins: anytype, atlas: anytype, images: anytype, photos: anytype, x: u32, y: u32, t: u32, start: u32) u32 {
     var out = start;
     const atlas_width = p.atlas_width;
     const fx: f32 = @floatFromInt(x);
@@ -178,16 +186,24 @@ pub inline fn pixel(p: anytype, cmds: anytype, bins: anytype, atlas: anytype, im
             const dy: u32 = @bitCast(@as(i32, @bitCast(y)) - int(cmds, a + 1));
             const sx = dx * cmds.v[a + 6] / cmds.v[a + 2];
             const sy = dy * cmds.v[a + 7] / cmds.v[a + 3];
-            const texel = images.v[cmds.v[a + 4] + sy * cmds.v[a + 5] + sx];
-            // The command's alpha is the image's opacity.
-            out = over(out, (texel & 0xffffff) | div255((texel >> 24) * (color >> 24)) << 24, 255);
+            const from = cmds.v[a + 4] + sy * cmds.v[a + 5] + sx;
+            if (kind == @backingInt(Kind.image)) {
+                const texel = images.v[from];
+                // The command's alpha is the image's opacity.
+                out = over(out, (texel & 0xffffff) | div255((texel >> 24) * (color >> 24)) << 24, 255);
+            } else {
+                const texel = photos.v[from];
+                out = 0xff000000 | (texel & 0xffffff);
+                if (color & show_shadows != 0 and texel & display.mark_shadow != 0) out = 0xff000000 | display.shadow_color;
+                if (color & show_highlights != 0 and texel & display.mark_highlight != 0) out = 0xff000000 | display.highlight_color;
+            }
         }
     }
     return out;
 }
 
 /// The frame on the CPU, every tile; `target` is the buffer `p.offset` and `p.stride` refer to.
-pub fn draw(io: std.Io, target: []u32, p: Push, cmds: []const u32, bins: []const u32, atlas: []const u32, images: []const u32) error{Canceled}!void {
+pub fn draw(io: std.Io, target: []u32, p: Push, cmds: []const u32, bins: []const u32, atlas: []const u32, images: []const u32, photos: []const u32) error{Canceled}!void {
     if (p.width == 0 or p.height == 0) return;
     std.debug.assert(p.width <= max_side and p.height <= max_side);
     std.debug.assert(target.len >= p.offset + (p.height - 1) * p.stride + p.width);
@@ -198,6 +214,7 @@ pub fn draw(io: std.Io, target: []u32, p: Push, cmds: []const u32, bins: []const
         .bins = .{ .v = bins },
         .atlas = .{ .v = atlas },
         .images = .{ .v = images },
+        .photos = .{ .v = photos },
     };
     const rows = p.tilesY();
     const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), rows, 2);
@@ -213,6 +230,7 @@ const Context = struct {
     bins: Words,
     atlas: Words,
     images: Words,
+    photos: Words,
 };
 
 fn band(ctx: *const Context, first: usize, last: usize) void {
@@ -226,7 +244,7 @@ fn band(ctx: *const Context, first: usize, last: usize) void {
                 const row = ctx.target[p.offset + y * p.stride ..];
                 for (x0..@min(x0 + tile, p.width)) |x| {
                     const start = if (p.load != 0) row[x] else p.background;
-                    row[x] = pixel(p, ctx.cmds, ctx.bins, ctx.atlas, ctx.images, @intCast(x), @intCast(y), t, start);
+                    row[x] = pixel(p, ctx.cmds, ctx.bins, ctx.atlas, ctx.images, ctx.photos, @intCast(x), @intCast(y), t, start);
                 }
             }
         }

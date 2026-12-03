@@ -19,8 +19,31 @@ pub const Draw = union(enum) {
     text: struct { weight: Weight, px: f32, x: f32, y: f32, s: []const u8, color: u32 },
     /// A shape drawn like a glyph (the logo), its origin at `x` on the baseline `y`.
     shape: struct { shape: *const Font.Shape, px: f32, x: f32, y: f32, color: u32 },
+    /// A part of one of the renderer's photos (`bz_render.Renderer.photo`) into `box`; `stamp`
+    /// changes whenever the photo's pixels do, so the frame is drawn again.
+    photo: Photo,
     push_clip: Box,
     pop_clip,
+};
+
+pub const Photo = struct {
+    /// Where it is among the photos: its first word, its size.
+    offset: u32,
+    width: u32,
+    height: u32,
+    /// The part drawn, in its pixels.
+    part_x: u32,
+    part_y: u32,
+    part_width: u32,
+    part_height: u32,
+    /// Physical pixels; may reach outside the frame (it is clipped).
+    x: i32,
+    y: i32,
+    box_width: u32,
+    box_height: u32,
+    highlights: bool,
+    shadows: bool,
+    stamp: u64,
 };
 
 /// Plays `draws` into `r`, a renderer between its `begin` and `end`; `faces` holds its faces
@@ -32,6 +55,15 @@ pub fn replay(draws: []const Draw, r: anytype, faces: anytype) !void {
         .line => |v| try r.line(v.ax, v.ay, v.bx, v.by, v.width, v.color),
         .text => |v| _ = try r.text(faces[@backingInt(v.weight)], v.px, v.x, v.y, v.s, v.color),
         .shape => |v| try r.shape(v.shape, v.px, v.x, v.y, v.color),
+        .photo => |v| try r.photo(
+            R.Photo{ .offset = v.offset, .width = v.width, .height = v.height },
+            R.Part{ .x = v.part_x, .y = v.part_y, .width = v.part_width, .height = v.part_height },
+            v.x,
+            v.y,
+            v.box_width,
+            v.box_height,
+            R.Marks{ .highlights = v.highlights, .shadows = v.shadows },
+        ),
         .push_clip => |b| try r.pushClip(R.Box{ .x0 = b.x0, .y0 = b.y0, .x1 = b.x1, .y1 = b.y1 }),
         .pop_clip => r.popClip(),
     };
@@ -52,6 +84,10 @@ pub fn hash(draws: []const Draw, width: u32, height: u32) u64 {
                 h.update(v.s);
             },
             .shape => |v| words(&h, .{ @as(u32, v.shape.id), v.px, v.x, v.y, v.color }),
+            .photo => |v| {
+                words(&h, .{ v.offset, v.width, v.height, v.part_x, v.part_y, v.part_width, v.part_height, v.x, v.y, v.box_width, v.box_height });
+                words(&h, .{ @as(u32, @intFromBool(v.highlights)) | @as(u32, @intFromBool(v.shadows)) << 1, @as(u32, @truncate(v.stamp)), @as(u32, @truncate(v.stamp >> 32)) });
+            },
             .push_clip => |b| words(&h, .{ b.x0, b.y0, b.x1, b.y1 }),
             .pop_clip => {},
         }

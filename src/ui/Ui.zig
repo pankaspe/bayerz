@@ -913,6 +913,12 @@ pub const Painter = struct {
         try p.ui.draws.append(p.ui.gpa, .{ .shape = .{ .shape = sh, .px = px, .x = @round(x * f), .y = @round(y * f) + px, .color = color } });
     }
 
+    /// A part of one of the renderer's photos into a box of physical pixels (a photo is drawn
+    /// pixel for pixel, not at the interface's scale).
+    pub fn photo(p: *Painter, v: draw.Photo) Allocator.Error!void {
+        try p.ui.draws.append(p.ui.gpa, .{ .photo = v });
+    }
+
     /// Cuts what is drawn until `popClip` to `r` (within the clips around it).
     pub fn pushClip(p: *Painter, r: Rect) Allocator.Error!void {
         try p.ui.draws.append(p.ui.gpa, .{ .push_clip = box(r, p.ui.geometry.scale.factor()) });

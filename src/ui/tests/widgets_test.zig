@@ -671,6 +671,7 @@ fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
                 .line => |l| inline for (.{ l.ax, l.ay, l.bx, l.by }) |f| if (!std.math.isFinite(f)) @panic("line not finite"),
                 .text => |tx| if (!std.math.isFinite(tx.x) or !std.math.isFinite(tx.y)) @panic("text not finite"),
                 .shape => |sh| inline for (.{ sh.x, sh.y, sh.px }) |f| if (!std.math.isFinite(f)) @panic("shape not finite"),
+                .photo => {},
             };
             if (depth != 0) @panic("clips unbalanced");
             if (ui.stats.duplicate_ids != 0) @panic("duplicate ids");

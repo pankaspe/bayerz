@@ -646,9 +646,21 @@ fn shortcuts(ui: *Ui) Error!void {
         .{ .key = .{ .str = .key_tab }, .str = .shortcut_next_field },
         .{ .key = .{ .str = .key_escape }, .str = .shortcut_close },
     };
+    const photo = [_]ShortcutRow{
+        .{ .key = .{ .data = "Z" }, .str = .shortcut_fit_or_100 },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{"0"}), .str = .shortcut_fit },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{"="}), .str = .shortcut_zoom_in },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{"-"}), .str = .shortcut_zoom_out },
+        .{ .key = .{ .data = "J" }, .str = .shortcut_clipping },
+        .{ .key = .{ .str = .key_backslash }, .str = .shortcut_before },
+        .{ .key = .{ .data = "Y" }, .str = .shortcut_split },
+    };
     try ui.open(.none, .{ .width = .fill, .gap = 28 });
     try shortcutColumn(ui, .group_window, &window);
+    try ui.open(.none, .{ .width = .fill, .direction = .column, .gap = 12 });
     try shortcutColumn(ui, .group_controls, &view);
+    try shortcutColumn(ui, .group_photo, &photo);
+    ui.close();
     ui.close();
 }
 

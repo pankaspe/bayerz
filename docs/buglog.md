@@ -70,6 +70,10 @@ what to do if it shows again.
   demosaic 49, input colour to AgX 11, quantize 15, download 56, encode 35, free 20), CPU
   781 ms. A cold cache after a new build: pipelines 624 ms. Download is ~1 GB/s (60 MB through
   the 32 MiB staging buffer): a lead if the laptop shows it large.
+- **The darkroom too** (0.10.1): `darkroom --timings` logs each develop's phases; on AMD the
+  first view spends 52 ms in the CPU's highlight survey and 17 ms uploading the raw samples,
+  both now kept for the next views (20 ms, then 1 ms for the same view with another edit). The
+  laptop's round should time `zig build darkroom -- FILE --timings --png-100 OUT` too.
 
 ### GPU demosaic differs from the CPU's at a few dozen values on real photos (seen 2026-11-23, both machines)
 - `zig build gpu-diff` on a 20 MP OM-1 file: normalize and white balance equal; demosaic is the first

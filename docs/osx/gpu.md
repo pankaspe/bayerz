@@ -35,8 +35,10 @@ The model every kernel follows (`src/kernels/gpu/common.zig`):
   few hundred bytes.
 - **Dispatch**: one-dimensional, workgroups of `k.workgroup` (64) invocations, up to 2^20
   workgroups in x. No shared (threadgroup) memory, no atomics, no images or samplers today.
-- The list of entry points is `gpu_kernels` in `build.zig` (19 today, including the
-  interface's `ui` and `window`).
+- The list of entry points is `gpu_kernels` in `build.zig` (20 today, including the
+  interface's `ui` and `window`, and `display`, which turns a developed picture into the
+  screen's words for the darkroom). `ui` has six bindings since 0.10.1: the sixth is the
+  photos, a device buffer the darkroom's develops write and the interface reads.
 
 What Zig 0.17.1's SPIR-V backend emits, worth knowing before translating it: SPIR-V 1.0 that
 uses the `StorageBuffer` class (`tools/spirv_fix.zig` raises the version word to 1.3); the
@@ -57,7 +59,7 @@ no vectors in `extern struct`, no exact division on the device.
 | `Image.zig` | a picture: a device buffer of RGBA `f32` | |
 | `Kernel.zig` | a compute pipeline from SPIR-V, its descriptor sets, push size | shader module, layouts, pipeline, pool |
 | `Recording.zig` | dispatches, copies, fills; a barrier after each; `submit` waits | command buffer |
-| `Pipeline.zig` | **the developing chain**: buffers, which kernels in which order, the cached base | none (one `vk` import) |
+| `Pipeline.zig` | **the developing chain**: buffers, which kernels in which order, the cached bases (up to two), the last image's raw samples and highlight survey | none (one `vk` import) |
 
 `Pipeline.zig` (≈ 640 lines, and growing with every module) speaks almost only through
 `Context`, `Buffer`, `Kernel` and `Recording`. That is the seam: **Metal provides those four
@@ -67,7 +69,8 @@ it would drift within weeks.
 
 Other users of `bz_gpu`: `src/cli/developing.zig` (picks the backend, falls back to the CPU),
 `src/render/Renderer.zig` and `src/present/Presenter.zig` (the interface: later, with the
-Cocoa platform layer).
+Cocoa platform layer), and `src/darkroom/Developer.zig` (the canvas's develops, through
+`Pipeline.display`, into the renderer's photos).
 
 ## Metal, mapped
 

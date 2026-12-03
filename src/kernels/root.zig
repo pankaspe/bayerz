@@ -36,6 +36,9 @@ pub const window = @import("window.zig");
 /// The GPU entry points compiled to SPIR-V, as aligned bytes (built by `build.zig`).
 pub const spirv = @import("bz_spirv");
 
+/// A developed picture as words for the screen, with clipping marks.
+pub const display = @import("display.zig");
+
 /// Output quantisation on the GPU.
 pub const quantize = @import("quantize.zig");
 
