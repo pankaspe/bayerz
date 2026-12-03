@@ -60,6 +60,10 @@ pub const Output = union(enum) {
     }
 };
 
+fn mark(p: *Pipeline, name: []const u8) void {
+    if (p.phases) |ph| ph.mark(name);
+}
+
 fn reaches(last: Stage, stage: Stage) bool {
     return @backingInt(last) >= @backingInt(stage);
 }
@@ -85,6 +89,8 @@ matrix_mask: Kernel,
 sharpen: Kernel,
 /// The last base made, kept for the next develop of the same view of the same image.
 cached: ?Base = null,
+/// When set, each phase of a develop is marked in it.
+phases: ?*core.Phases = null,
 
 /// A base on the device: linear camera RGB, `width × height` pixels.
 const Base = struct {
@@ -247,8 +253,10 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     if (reaches(last, .demosaic)) work.picture = try Buffer.init(c, pixels * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
     errdefer if (work.picture) |*b| b.deinit(c);
 
+    p.mark("gpu: buffers, highlight survey (CPU)");
     try c.upload(work.samples, 0, raw_bytes);
     try c.upload(work.params, 0, std.mem.sliceAsBytes(inputs.params));
+    p.mark("gpu: upload");
 
     try p.normalize.bind(c, 0, &.{ work.samples, work.mosaic, work.params });
     try p.white_balance.bind(c, 0, &.{work.mosaic});
@@ -285,13 +293,17 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
         }
     }
     try rec.submit();
+    p.mark("gpu: normalize to demosaic");
 }
 
 /// The base of `view` of `image`: the kept one when it is that, else made (and kept).
 fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, method: kernels.highlights.Method) Error!*const Base {
     const r = try view.resolve(image);
     const id = kernels.develop.identity(image);
-    if (p.cached) |*b| if (b.image == id and b.view.eql(r) and b.highlights == method) return b;
+    if (p.cached) |*b| if (b.image == id and b.view.eql(r) and b.highlights == method) {
+        p.mark("gpu: base kept");
+        return b;
+    };
     p.forget();
     const c = p.context;
     var work: Work = undefined;
@@ -322,6 +334,7 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, method
         errdefer b.deinit(c);
         try p.scale.bind(c, 0, &.{ work.picture.?, b });
         try p.scale.dispatch(c, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count()), 1, 1 });
+        p.mark("gpu: scale");
         break :blk b;
     };
     p.cached = .{ .image = id, .view = r, .highlights = method, .buffer = buffer };
@@ -571,9 +584,11 @@ pub fn developView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: V
     const b = try p.base(gpa, image, view, options.highlights);
     var out = try p.second(gpa, image, b, options, .agx);
     defer out.deinit(p.context);
+    p.mark("gpu: input colour to AgX");
     var picture = try core.Image.init(gpa, b.view.width, b.view.height);
     errdefer picture.deinit(gpa);
     try p.context.download(out, 0, std.mem.sliceAsBytes(picture.pixels));
+    p.mark("gpu: download");
     return picture;
 }
 
@@ -614,12 +629,14 @@ pub fn renderView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: Vi
     const height = b.view.height;
     var picture = try p.second(gpa, image, b, options, .agx);
     defer picture.deinit(c);
+    p.mark("gpu: input colour to AgX");
     const bits: u32 = if (depth == .@"8") 8 else 16;
     const push = kernels.quantize.Push.init(width, height, image.orientation, bits, @intCast(channels.count()));
     var words = try Buffer.init(c, @as(u64, push.words()) * 4, .{ .storage_buffer = true }, .device);
     defer words.deinit(c);
     try p.quantize.bind(c, 0, &.{ picture, words });
     try p.quantize.dispatch(c, std.mem.asBytes(&push), .{ kernels.groupsFor(push.words()), 1, 1 });
+    p.mark("gpu: quantize");
 
     const size = image.orientation.size(width, height);
     const count = push.samples;
@@ -631,5 +648,6 @@ pub fn renderView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: Vi
     switch (owned.samples) {
         inline else => |s| try c.download(words, 0, std.mem.sliceAsBytes(s)),
     }
+    p.mark("gpu: download");
     return owned;
 }

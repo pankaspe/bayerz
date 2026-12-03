@@ -64,6 +64,12 @@ what to do if it shows again.
   nothing over Mesa's; creating only the pipelines a develop uses would help a cold cache only.
 - **Next**: time each phase of one `render` (read, decode, context, upload, chain, download,
   encode) inside the program and run it on the laptop; then decide. Before 0.10.1.
+- **Instrument ready** (2026-12-03): `render --timings` prints every phase; the laptop's round 6
+  has it as step 10e. On the AMD machine (20 MP OM-1 to JPEG, Mesa's cache warm): GPU 458 ms
+  (decode in the helper 224, context 18, pipelines 3, survey 15, upload 14, normalize to
+  demosaic 49, input colour to AgX 11, quantize 15, download 56, encode 35, free 20), CPU
+  781 ms. A cold cache after a new build: pipelines 624 ms. Download is ~1 GB/s (60 MB through
+  the 32 MiB staging buffer): a lead if the laptop shows it large.
 
 ### GPU demosaic differs from the CPU's at a few dozen values on real photos (seen 2026-11-23, both machines)
 - `zig build gpu-diff` on a 20 MP OM-1 file: normalize and white balance equal; demosaic is the first

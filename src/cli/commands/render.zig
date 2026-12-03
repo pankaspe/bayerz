@@ -52,12 +52,16 @@ pub const command: cli.commands.Command = .{
         "  A file that fails does not stop the others; Ctrl-C stops starting new ones, keeps " ++
         "the finished files (each written whole or not at all) and lists the rest; a second " ++
         "Ctrl-C ends at once.\n" ++
+        "\n" ++
+        "Timing:\n" ++
+        "  --timings (one file) prints to stderr the time of each phase: the edit, reading and " ++
+        "decoding, setting up the GPU, each part of the chain, encoding and writing, freeing.\n" ++
         "\n" ++ developing.description,
     .run = run,
 };
 
 /// The options of `render` and `preview`.
-pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--size N] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE]";
+pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--size N] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
 
 pub const Format = enum {
     png,
@@ -118,6 +122,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var variant: ?[]const u8 = null;
     var backend: Backend = .auto;
     var device: ?usize = null;
+    var timings = false;
     var k: usize = 0;
     while (k < ctx.args.len) : (k += 1) {
         const arg = ctx.args[k];
@@ -175,6 +180,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             }
         } else if (std.mem.eql(u8, arg, "--no-sidecar")) {
             no_sidecar = true;
+        } else if (std.mem.eql(u8, arg, "--timings")) {
+            timings = true;
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
             return ctx.fail(.usage, name ++ ": unknown option '{s}'", .{arg});
         } else try files.append(ctx.gpa, arg);
@@ -187,6 +194,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     // Many files, or a directory to write into: a batch.
     if (files.items.len > 1 or std.mem.endsWith(u8, out, "/") or isDirectory(ctx, out)) {
         if (!frame.region.isEmpty()) return ctx.fail(.usage, name ++ ": --region is for one file", .{});
+        if (timings) return ctx.fail(.usage, name ++ ": --timings is for one file", .{});
         const batch_format = format orelse .jpeg;
         if (batch_format == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
         return batch.run(ctx, .{
@@ -211,6 +219,13 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         return ctx.fail(.usage, name ++ ": cannot tell the format from '{f}': name it with --format", .{cli.text(out)});
     if (fmt == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
     const bits: codec.Raster.Depth = depth orelse if (fmt == .tiff) .@"16" else .@"8";
+    var phases: core.Phases = .start(ctx.io);
+    const recorder: ?*core.Phases = if (timings) &phases else null;
+    // Printed last, after everything below is freed.
+    defer if (recorder) |r| {
+        r.mark("free");
+        printPhases(ctx, r);
+    };
     // The edit: the sidecar's, then the command line's changes.
     var default_path: ?[]u8 = null;
     defer if (default_path) |d| ctx.gpa.free(d);
@@ -242,6 +257,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var plan = try modules.plan.make(ctx.gpa, &edit);
     defer plan.deinit();
     const options = plan.options;
+    if (recorder) |r| r.mark("edit (sidecar, plan)");
 
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, name ++ ": OUT is FILE itself", .{});
     var session = switch (try developing.open(ctx, file, backend, device)) {
@@ -249,6 +265,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         .failed => |code| return code,
     };
     defer session.deinit();
+    if (recorder) |r| r.mark("read and decode (helper)");
+    session.phases = recorder;
     const view = developing.viewOf(session.decoded.image, frame) catch {
         const o = session.decoded.image.orientation;
         const size = o.size(session.decoded.image.crop.width, session.decoded.image.crop.height);
@@ -259,6 +277,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         .failed => |code| return code,
     };
     defer picture.deinit(ctx.gpa);
+    if (recorder) |r| r.skip();
     const used = session.used;
     const fallback = session.fallback;
 
@@ -267,6 +286,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         .bytes => |n| n,
         .failed => |code| return code,
     };
+    if (recorder) |r| r.mark("encode and write");
 
     const format_name = @tagName(fmt);
     if (ctx.json) {
@@ -337,6 +357,22 @@ pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raste
     const size = fw.pos;
     atomic.replace(ctx.io) catch |err| return .{ .failed = try ctx.fail(.failure, "{f}: cannot replace ({t})", .{ cli.text(out), err }) };
     return .{ .bytes = size };
+}
+
+/// The phases of one render, one per line, on stderr (stdout keeps the result, JSON or not).
+fn printPhases(ctx: *const cli.Context, p: *const core.Phases) void {
+    const w = ctx.err;
+    write: {
+        w.writeAll("timings:\n") catch break :write;
+        for (p.list()) |e| w.print("  {s:<40} {d:>9.1} ms\n", .{ e.name, nsToMs(e.ns) }) catch break :write;
+        if (p.rest > 0) w.print("  {s:<40} {d:>9.1} ms\n", .{ "(more)", nsToMs(p.rest) }) catch break :write;
+        w.print("  {s:<40} {d:>9.1} ms\n", .{ "total", nsToMs(p.total()) }) catch break :write;
+        w.flush() catch {};
+    }
+}
+
+fn nsToMs(ns: u64) f64 {
+    return @as(f64, @floatFromInt(ns)) / 1e6;
 }
 
 /// Whether `path` is an existing directory.
@@ -457,6 +493,7 @@ test "render: what is refused, and nothing is left behind" {
         .{ .args = &.{ "render", h.path, "-o", out }, .code = .unsupported, .says = "linear raw" },
         .{ .args = &.{ "render", "build.zig", "-o", out }, .code = .unsupported, .says = "not supported yet" },
         .{ .args = &.{ "render", "/nonexistent.orf", "-o", out }, .code = .failure, .says = "no such file" },
+        .{ .args = &.{ "render", f.path, g.path, "-o", out, "--timings" }, .code = .usage, .says = "--timings is for one file" },
     };
     for (cases) |c| {
         var r = try runCli(c.args);
@@ -465,6 +502,30 @@ test "render: what is refused, and nothing is left behind" {
         try expectContains(r.err.written(), c.says);
     }
     try testing.expectError(error.FileNotFound, f.tmp.dir.access(testing.io, "out.png", .{}));
+}
+
+test "render: --timings lists the phases on stderr, the result line unchanged" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    const out = try sibling(&f, &buf, "a.png");
+    var r = try runCli(&.{ "render", f.path, "-o", out, "--backend", "cpu", "--timings" });
+    defer r.deinit();
+    try testing.expectEqual(.ok, r.code);
+    try expectContains(r.out.written(), ": png, 24 × 16, 8-bit, ");
+    try testing.expect(std.mem.indexOf(u8, r.out.written(), "timings") == null);
+    const err = r.err.written();
+    try testing.expect(std.mem.startsWith(u8, err, "timings:\n"));
+    const order = [_][]const u8{ "edit (sidecar, plan)", "read and decode (helper)", "cpu: develop", "cpu: quantize", "encode and write", "free", "total" };
+    var at: usize = 0;
+    for (order) |name| {
+        const i = std.mem.indexOfPos(u8, err, at, name) orelse return error.TestExpectedPhase;
+        at = i + name.len;
+    }
 }
 
 test "render: --ev, --set and instances that add up to it give the same file" {

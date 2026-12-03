@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `render --timings` (and `preview --timings`), for one file: the time of each phase on
+  stderr, the edit, reading and decoding in the helper, setting up the GPU (loader and device,
+  pipelines), each part of the chain (on the GPU: buffers and the highlight survey, upload,
+  normalize to demosaic, scale, input colour to AgX, quantize, download; on the CPU: develop,
+  quantize), encoding and writing, freeing. The result line, JSON or not, stays on stdout.
+  On the AMD machine a 20 MP OM-1 to JPEG: GPU 460 ms (decode 220, download 55), CPU 780 ms.
+
 ## [0.10.0] - 2026-11-30
 
 Phases 8 and 9 closed together (the platform and the interface's toolkit; 0.9.0 was never

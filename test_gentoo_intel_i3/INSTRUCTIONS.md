@@ -305,6 +305,27 @@ zig build window-demo -Doptimize=fast -- --system-bar 2>&1 | tail -10
 zig build font-demo -Doptimize=fast -- --png /tmp/font.png 2>&1 | tail -5
 ```
 
+### 10e. Where a GPU `render`'s time goes (before the darkroom's canvas)
+
+On this laptop a whole `render` takes ~3.2 s on the GPU and ~2.2 s on the CPU, though the GPU
+chain alone is three times faster than the CPU's: ~1.4 s is unexplained. `render --timings`
+now prints each phase on stderr. Use the same 20 MP file as in step 5 (a copy in `/tmp`, so no
+sidecar is written next to the original), on a quiet machine:
+
+```sh
+zig build -Doptimize=fast
+F=/tmp/round6.ORF    # copy of the step 5 file
+for i in 1 2 3; do ./zig-out/bin/bayerz render "$F" -o /tmp/r.jpg --no-sidecar --backend gpu --timings; done
+for i in 1 2 3; do ./zig-out/bin/bayerz render "$F" -o /tmp/r.jpg --no-sidecar --backend cpu --timings; done
+# The same, timed from outside: what the phases do not cover is process start-up and exit.
+for b in gpu cpu; do /usr/bin/time -f "$b: %e s wall, %M KB max" ./zig-out/bin/bayerz render "$F" -o /tmp/r.jpg --no-sidecar --backend $b; done
+```
+
+(No `/usr/bin/time`? Use the shell's `time` and report its `real` line.) Report the three
+tables of each backend as printed (all lines), and the two `time` lines.
+On the AMD machine (OM-1, 20 MP, Mesa's cache warm): GPU ≈ 460 ms in all (decode 220,
+pipelines 3, normalize to demosaic 50, download 55), CPU ≈ 780 ms (develop 460).
+
 Report every timing line the demos print, any error or validation message, and the author's
 words on each window (did it open, look right, move, resize, respond to keys and touchpad, close).
 Copy `/tmp/render.png`, `/tmp/ui.png` and `/tmp/font.png` into `test_gentoo_intel_i3/` as
@@ -319,6 +340,6 @@ main finding, what you could not do); **Machine** (step 0); **Vulkan facts** (st
 tests** (step 2 and 3, with the exact pass/skip/fail counts); **CLI and the GPU** (step 4);
 **Timing** (step 5: the hyperfine lines and the benchmark table); **Small pictures and parts**
 (step 7); **Masks, batches, presets** (step 8); **Phase 7 modules** (step 9a); **GPU start-up**
-(step 9b); **Window, renderer, interface** (step 10); **Anything odd** (a failure, a
+(step 9b); **Window, renderer, interface** (step 10a-d); **Phases of a render** (step 10e); **Anything odd** (a failure, a
 warning, a surprising number, something that behaved differently from what this file says).
 Finish by telling the author the file's path. Do not commit it.

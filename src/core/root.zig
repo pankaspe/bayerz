@@ -32,6 +32,9 @@ pub const color = @import("color.zig");
 /// Data parallelism on `std.Io`.
 pub const parallel = @import("parallel.zig");
 
+/// The time spent in the named phases of one task.
+pub const Phases = @import("Phases.zig");
+
 /// Leak-checking process allocator for executables.
 pub const ProcessAllocator = @import("ProcessAllocator.zig");
 

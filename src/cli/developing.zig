@@ -105,6 +105,8 @@ pub const Session = struct {
     device_len: usize = 0,
     /// Why the GPU was given up for the CPU, when it was.
     fallback: ?[]const u8 = null,
+    /// When set, the phases of each develop are marked in it.
+    phases: ?*core.Phases = null,
     /// Keep the CPU's base for a next develop: for commands that develop more than once.
     keep: bool = false,
     /// The CPU's last base, kept for the next develop of the same view and highlight method (the
@@ -171,7 +173,10 @@ pub const Session = struct {
         if (!s.keep) {
             var developed = kernels.develop.developView(ctx.gpa, ctx.io, image, view, options) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
             defer developed.deinit(ctx.gpa);
-            return s.quantized(developed, bits);
+            s.mark("cpu: develop");
+            const q = try s.quantized(developed, bits);
+            s.mark("cpu: quantize");
+            return q;
         }
         const r = view.resolve(image) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
         if (s.cpu_base) |*b| if (!b.view.eql(r) or b.highlights != options.highlights) {
@@ -185,6 +190,10 @@ pub const Session = struct {
         var developed = kernels.develop.finish(ctx.gpa, ctx.io, image, s.cpu_base.?.image, r, options) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
         defer developed.deinit(ctx.gpa);
         return s.quantized(developed, bits);
+    }
+
+    fn mark(s: *Session, name: []const u8) void {
+        if (s.phases) |p| p.mark(name);
     }
 
     fn quantized(s: *Session, developed: core.Image, bits: codec.Raster.Depth) cli.Error!Developed {
@@ -202,13 +211,16 @@ pub const Session = struct {
             errdefer s.ctx.gpa.destroy(g);
             g.context = try gpu.Context.init(s.ctx.gpa, .{ .device_index = s.device });
             errdefer g.context.deinit();
+            s.mark("gpu: context (loader, device)");
             g.pipeline = try gpu.Pipeline.init(&g.context, s.ctx.io);
+            s.mark("gpu: pipelines");
             const name = g.context.deviceName();
             s.device_len = @min(name.len, s.device_name.len);
             @memcpy(s.device_name[0..s.device_len], name[0..s.device_len]);
             s.gpu_state = g;
             break :blk g;
         };
+        g.pipeline.phases = s.phases;
         return g.pipeline.renderView(s.ctx.gpa, s.decoded.image, view, options, bits, .rgb);
     }
 };
