@@ -4,6 +4,9 @@
 //! and recorded once it ends, so a drag is one entry. Before each change the file is read again:
 //! a change made meanwhile by another program is kept, and this one goes on top. A sidecar that
 //! cannot be read is never written over: the edit is shown as it can be and nothing changes.
+//! The history is walked the same way (undo, redo, a point chosen), snapshots pinned and
+//! variants made, switched and deleted; what "before" shows is chosen here too: the photo
+//! unedited, a snapshot or a variant.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -11,6 +14,8 @@ const core = @import("bz_core");
 const modules = @import("bz_modules");
 const bz_edit = @import("bz_edit");
 const Sidecar = bz_edit.Sidecar;
+const Variant = bz_edit.Variant;
+const pipe = @import("bz_pipe");
 const Edit = modules.Edit;
 const Document = @This();
 
@@ -25,6 +30,9 @@ sidecar: Sidecar,
 edit: Edit,
 /// Changes with `edit`: a develop of another generation shows an older edit.
 generation: u64 = 1,
+/// The edit was changed outside Bayerz since its history was last written: the history
+/// does not give it (the next change records it first).
+outside: bool = false,
 /// The sidecar's bytes as last read or written; null while there is no file.
 known: ?[]u8 = null,
 /// Why the edit cannot be changed: its sidecar could not be read.
@@ -33,6 +41,38 @@ locked: ?[]const u8 = null,
 unsaved: ?[]const u8 = null,
 /// The change being made: shown, not yet recorded.
 pending: ?Change = null,
+/// What "before" shows.
+compare: Compare = .original,
+/// Changes with what "before" shows: 0 for the photo unedited, else a hash of the edit.
+before_key: u64 = 0,
+
+/// What the edit is compared with.
+pub const Compare = union(enum) {
+    /// The photo unedited.
+    original,
+    /// A snapshot of the current variant, by index.
+    snapshot: usize,
+    /// A variant, by name.
+    variant: Name,
+};
+
+/// A variant's name, kept by value.
+pub const Name = struct {
+    buf: [pipe.max_name]u8 = undefined,
+    len: u8 = 0,
+
+    pub fn of(s: []const u8) Name {
+        var n: Name = .{};
+        const k: u8 = @intCast(@min(s.len, n.buf.len));
+        @memcpy(n.buf[0..k], s[0..k]);
+        n.len = k;
+        return n;
+    }
+
+    pub fn slice(n: *const Name) []const u8 {
+        return n.buf[0..n.len];
+    }
+};
 
 /// One `key=value`, as `Edit.set` takes them.
 pub const Change = struct {
@@ -68,6 +108,12 @@ pub const Change = struct {
 
 pub const Error = Allocator.Error || Edit.Error || error{ Locked, TooLong };
 
+pub const HistoryError = Allocator.Error || error{ Locked, NothingToUndo, NothingToRedo };
+
+pub const SnapshotError = Allocator.Error || error{ Locked, TooMany, NoSuchStep, NotFound };
+
+pub const VariantError = Allocator.Error || Sidecar.ChangeError || error{Locked};
+
 /// The edit of photo `photo` (a path in `dir`, which must outlive the document): its sidecar's
 /// current variant, or none when there is no sidecar. One that cannot be read leaves the edit
 /// empty and locked.
@@ -101,6 +147,8 @@ pub fn open(gpa: Allocator, io: std.Io, dir: std.Io.Dir, photo: []const u8) Allo
     }
     errdefer if (d.known) |k| gpa.free(k);
     d.edit = try d.sidecar.active().edit.clone(gpa);
+    errdefer d.edit.deinit(gpa);
+    d.outside = !try d.sidecar.active().recorded(gpa);
     return d;
 }
 
@@ -173,11 +221,222 @@ pub fn reset(d: *Document, key: []const u8) Error!void {
     try d.reload();
 }
 
+/// Takes back the last change (one pending is recorded first).
+pub fn undo(d: *Document) HistoryError!void {
+    try d.begin();
+    return d.finish(d.undoIn());
+}
+
+fn undoIn(d: *Document) HistoryError!void {
+    const v = d.sidecar.active();
+    if (try v.undoable(d.gpa) == 0) return error.NothingToUndo;
+    try v.undo(d.gpa, 1, d.now());
+    try d.save();
+}
+
+/// Brings back the last change undone.
+pub fn redo(d: *Document) HistoryError!void {
+    try d.begin();
+    return d.finish(d.redoIn());
+}
+
+fn redoIn(d: *Document) HistoryError!void {
+    const v = d.sidecar.active();
+    if (try v.redoable(d.gpa) == 0) return error.NothingToRedo;
+    try v.redo(d.gpa, 1);
+    try d.save();
+}
+
+/// Goes back (or forward again) to the point after the first `steps` entries of the history.
+pub fn goTo(d: *Document, steps: usize) HistoryError!void {
+    try d.begin();
+    return d.finish(d.goToIn(steps));
+}
+
+fn goToIn(d: *Document, steps: usize) HistoryError!void {
+    const v = d.sidecar.active();
+    if (steps == v.inEffect() and try v.recorded(d.gpa)) return;
+    try v.seek(d.gpa, steps, d.now());
+    try d.save();
+}
+
+/// Pins the point after the first `steps` entries of the history (null: the edit as it is now)
+/// as a snapshot, and makes it what "before" shows.
+pub fn pin(d: *Document, steps: ?usize) SnapshotError!void {
+    try d.begin();
+    return d.finish(d.pinIn(steps));
+}
+
+fn pinIn(d: *Document, steps: ?usize) SnapshotError!void {
+    const v = d.sidecar.active();
+    if (steps == null) try v.track(d.gpa, d.now());
+    const i = try v.pin(d.gpa, steps orelse v.inEffect(), d.now());
+    try d.save();
+    d.compare = .{ .snapshot = i };
+}
+
+/// Lets snapshot `index` go.
+pub fn unpin(d: *Document, index: usize) SnapshotError!void {
+    try d.begin();
+    return d.finish(d.unpinIn(index));
+}
+
+fn unpinIn(d: *Document, index: usize) SnapshotError!void {
+    const v = d.sidecar.active();
+    if (index >= v.snapshots.items.len) return error.NotFound;
+    v.unpin(d.gpa, index);
+    switch (d.compare) {
+        .snapshot => |*c| if (c.* == index) {
+            d.compare = .original;
+        } else if (c.* > index) {
+            c.* -= 1;
+        },
+        else => {},
+    }
+    try d.save();
+}
+
+/// A new variant from snapshot `index` of the current one (the history up to its point), made
+/// current; its name is free and can be changed (`renameVariant`). Gives the name.
+pub fn promote(d: *Document, index: usize, name_buf: []u8) VariantError![]const u8 {
+    try d.begin();
+    return d.finish(d.promoteIn(index, name_buf));
+}
+
+fn promoteIn(d: *Document, index: usize, name_buf: []u8) VariantError![]const u8 {
+    const v = d.sidecar.active();
+    if (index >= v.snapshots.items.len) return error.NotFound;
+    const name = d.sidecar.freeName(name_buf, variant_stem) orelse return error.TooMany;
+    try d.sidecar.adopt(d.gpa, name, try v.branch(d.gpa, index));
+    d.compare = .original;
+    try d.save();
+    return name;
+}
+
+/// A new variant, a copy of the current one, made current; gives its name.
+pub fn newVariant(d: *Document, name_buf: []u8) VariantError![]const u8 {
+    try d.begin();
+    return d.finish(d.newVariantIn(name_buf));
+}
+
+fn newVariantIn(d: *Document, name_buf: []u8) VariantError![]const u8 {
+    const name = d.sidecar.freeName(name_buf, variant_stem) orelse return error.TooMany;
+    try d.sidecar.create(d.gpa, name, d.sidecar.currentName());
+    if (d.compare == .snapshot) d.compare = .original;
+    try d.save();
+    return name;
+}
+
+/// The name a new variant is given, numbered when taken.
+pub const variant_stem = "variant";
+
+/// Makes variant `name` current.
+pub fn selectVariant(d: *Document, name: []const u8) VariantError!void {
+    try d.begin();
+    return d.finish(d.selectVariantIn(name));
+}
+
+fn selectVariantIn(d: *Document, name: []const u8) VariantError!void {
+    const was = d.sidecar.current;
+    try d.sidecar.select(name);
+    if (d.sidecar.current == was) return;
+    if (d.compare == .snapshot) d.compare = .original;
+    try d.save();
+}
+
+/// Deletes variant `name` (not the only one).
+pub fn deleteVariant(d: *Document, name: []const u8) VariantError!void {
+    try d.begin();
+    return d.finish(d.deleteVariantIn(name));
+}
+
+fn deleteVariantIn(d: *Document, name: []const u8) VariantError!void {
+    const was = d.sidecar.current;
+    const current = std.mem.eql(u8, name, d.sidecar.currentName());
+    try d.sidecar.delete(d.gpa, name);
+    if (current or d.sidecar.current != was) if (d.compare == .snapshot) {
+        d.compare = .original;
+    };
+    try d.save();
+}
+
+/// Gives variant `name` the name `to`.
+pub fn renameVariant(d: *Document, name: []const u8, to: []const u8) VariantError!void {
+    try d.begin();
+    return d.finish(d.renameVariantIn(name, to));
+}
+
+fn renameVariantIn(d: *Document, name: []const u8, to: []const u8) VariantError!void {
+    try d.sidecar.rename(d.gpa, name, to);
+    switch (d.compare) {
+        .variant => |*n| if (std.mem.eql(u8, n.slice(), name)) {
+            n.* = .of(to);
+        },
+        else => {},
+    }
+    try d.save();
+}
+
+/// Makes `c` what "before" shows; one no longer there shows the photo unedited.
+pub fn compareWith(d: *Document, c: Compare) void {
+    d.compare = c;
+    d.updateBefore();
+}
+
+/// The edit "before" is developed with; null for the photo unedited.
+pub fn beforeEdit(d: *const Document) ?*const Edit {
+    switch (d.compare) {
+        .original => return null,
+        .snapshot => |i| {
+            const v = d.sidecar.active();
+            return if (i < v.snapshots.items.len) &v.snapshots.items[i].edit else null;
+        },
+        .variant => |n| {
+            const i = d.sidecar.find(n.slice()) orelse return null;
+            return &d.sidecar.variants.items[i].variant.edit;
+        },
+    }
+}
+
+/// The plan of what "before" shows; null for the photo unedited.
+pub fn beforePlan(d: *const Document) modules.plan.Error!?modules.plan.Plan {
+    const e = d.beforeEdit() orelse return null;
+    return try modules.plan.make(d.gpa, e);
+}
+
+/// Checks `compare` against the sidecar (one gone: the original) and sets `before_key`.
+fn updateBefore(d: *Document) void {
+    const e = d.beforeEdit() orelse {
+        d.compare = .original;
+        d.before_key = 0;
+        return;
+    };
+    d.before_key = e.hash() | 1;
+}
+
+/// Before a change of the history or of the variants: the change pending recorded, the file
+/// read again; refused while locked.
+fn begin(d: *Document) (Allocator.Error || error{Locked})!void {
+    if (d.locked != null) return error.Locked;
+    try d.commit();
+    try d.refresh();
+    if (d.locked != null) return error.Locked;
+}
+
+/// After one, whatever it gave: the edit shown is the sidecar's.
+fn finish(d: *Document, result: anytype) @TypeOf(result) {
+    try d.reload();
+    return result;
+}
+
+fn now(d: *const Document) i64 {
+    return std.Io.Clock.real.now(d.io).toSeconds();
+}
+
 /// `op` on top of the sidecar's current variant, saved. One the sidecar refuses as it is now
 /// is dropped.
 fn record(d: *Document, op: bz_edit.Variant.Op) Allocator.Error!void {
-    const now = std.Io.Clock.real.now(d.io).toSeconds();
-    if (d.sidecar.active().apply(d.gpa, op, now, null)) {
+    if (d.sidecar.active().apply(d.gpa, op, d.now(), null)) {
         try d.save();
     } else |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -187,10 +446,14 @@ fn record(d: *Document, op: bz_edit.Variant.Op) Allocator.Error!void {
 
 /// The edit shown becomes the sidecar's.
 fn reload(d: *Document) Allocator.Error!void {
-    const next = try d.sidecar.active().edit.clone(d.gpa);
+    const v = d.sidecar.active();
+    const next = try v.edit.clone(d.gpa);
+    // A change of the history alone (a snapshot pinned) develops nothing again.
+    if (d.pending != null or next.hash() != d.edit.hash()) d.generation += 1;
     d.edit.deinit(d.gpa);
     d.edit = next;
-    d.generation += 1;
+    d.outside = !try v.recorded(d.gpa);
+    d.updateBefore();
 }
 
 /// Takes what another program wrote to the sidecar since it was last read or written.

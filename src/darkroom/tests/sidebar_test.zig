@@ -21,6 +21,7 @@ const Scene = struct {
         s.side.held = false;
         try ui.open(.none, .{ .width = .px(320), .height = .fill, .direction = .column });
         try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.canvas, &s.histogram);
+        s.side.keys(ui);
         try s.side.apply(s.doc);
         ui.close();
         if (!s.side.held) try s.doc.commit();
@@ -102,6 +103,15 @@ const Driver = struct {
         d.now += 500 * ms;
     }
 };
+
+fn key(k: platform.Key, mods: platform.Modifiers) platform.event.Kind {
+    return .{ .key = .{ .key = k, .action = .press, .mods = mods } };
+}
+
+fn typed(s: []const u8) platform.event.Kind {
+    var it = platform.text.Pieces.init(s);
+    return .{ .text = it.next().? };
+}
 
 fn motion(x: f32, y: f32) platform.event.Kind {
     return .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y } } };
@@ -201,10 +211,12 @@ test "the modules by section, made from their declarations; each change in the s
     try d.click("Pick a neutral area", 0);
     try testing.expect(!d.scene.canvas.picking);
 
-    // The history's tab: later.
+    // The history's tab: the variants, then the changes, the latest on top.
     try d.click("History", 0);
-    try testing.expect(d.shows("The history comes in a later version."));
-    try testing.expect(!d.shows("White balance"));
+    try testing.expect(d.shows("Variants"));
+    try testing.expect(d.shows("default"));
+    try testing.expect(d.shows("Unedited"));
+    try testing.expect(!d.shows("Pick a neutral area"));
 }
 
 test "white balance: a preset's temperature and tint shown, and a slider moved starts from them" {
@@ -389,4 +401,117 @@ test "a locked edit says so and changes nothing" {
 test "the sidebar only reads the document: a change, which replaces the edit listed, waits for apply" {
     const params = @typeInfo(@TypeOf(sb.sidebar)).@"fn".param_types;
     try testing.expectEqual(*const Document, params[3].?);
+}
+
+test "history: the changes listed, a click goes back, Ctrl+Z and Ctrl+Y; a pin, a variant from it named as typed; before chosen" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    try doc.change("exposure.ev", "0.5");
+    try doc.change("white_balance.preset", "daylight");
+    try doc.change("exposure.ev", "1");
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1000, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    try d.click("History", 0);
+
+    // In words, the latest on top: the exposure's value alone (its parameter is its name).
+    try testing.expect(d.shows("+1.00 EV"));
+    try testing.expect(d.shows("Light Daylight"));
+    try testing.expect(d.at("+1.00 EV", 0).?[1] < d.at("+0.50 EV", 0).?[1]);
+    try testing.expect(d.at("+0.50 EV", 0).?[1] < d.at("Unedited", 0).?[1]);
+
+    // A click goes back there; the later changes stay, to go forward again.
+    try d.click("+0.50 EV", 0);
+    try testing.expectEqual(@as(f32, 0.5), exposureEv(&doc));
+    try testing.expectEqual(1, doc.sidecar.active().inEffect());
+    try testing.expect(d.shows("+1.00 EV"));
+    try d.send(&.{key(.y, .{ .ctrl = true })});
+    try testing.expectEqual(2, doc.sidecar.active().inEffect());
+    try d.send(&.{key(.z, .{ .ctrl = true, .shift = true })});
+    try testing.expectEqual(@as(f32, 1), exposureEv(&doc));
+    try d.send(&.{key(.z, .{ .ctrl = true })});
+    try testing.expectEqual(@as(f32, 0.5), exposureEv(&doc));
+    try d.send(&.{key(.z, .{ .ctrl = true })});
+    try d.send(&.{key(.z, .{ .ctrl = true })});
+    try testing.expectEqual(0, doc.edit.instances.items.len);
+    // Nothing more to undo: nothing happens.
+    try d.send(&.{key(.z, .{ .ctrl = true })});
+    try d.send(&.{ key(.y, .{ .ctrl = true }), key(.y, .{ .ctrl = true }), key(.y, .{ .ctrl = true }) });
+    try testing.expectEqual(@as(f32, 1), exposureEv(&doc));
+
+    // The pin of the heading pins the edit as it is: a snapshot, what "before" shows now.
+    const head = d.at("Changes, the latest on top", 0).?;
+    try d.clickAt(320 - 18, head[1] - 4);
+    try testing.expectEqual(1, doc.sidecar.active().snapshots.items.len);
+    try testing.expectEqual(Document.Compare{ .snapshot = 0 }, doc.compare);
+    try testing.expect(d.shows("Snapshot 1 · Exposure"));
+    try testing.expect(doc.before_key != 0);
+    // A click on it lets "before" be the photo unedited again, another makes it the snapshot.
+    try d.click("Snapshot 1 · Exposure", 0);
+    try testing.expectEqual(Document.Compare.original, doc.compare);
+    try d.click("Snapshot 1 · Exposure", 0);
+    try testing.expectEqual(Document.Compare{ .snapshot = 0 }, doc.compare);
+
+    // Its + makes a variant of it, whose name is typed at once.
+    const snap = d.at("Snapshot 1 · Exposure", 0).?;
+    try d.send(&.{motion(snap[0] + 4, snap[1] - 4)});
+    try d.clickAt(320 - 6 - 24 - 4 - 12, snap[1] - 4);
+    try testing.expectEqual(2, doc.sidecar.variants.items.len);
+    try testing.expectEqualStrings("variant", doc.sidecar.currentName());
+    try testing.expect(d.ui.typing());
+    try d.send(&.{ typed("Punchy"), key(.enter, .{}) });
+    try testing.expectEqualStrings("punchy", doc.sidecar.currentName());
+    try testing.expect(d.shows("punchy"));
+    try testing.expect(!d.ui.typing());
+
+    // "Before": the other variant, from the list.
+    try d.click("The photo unedited", 0);
+    try d.click("Variant default", 0);
+    try testing.expectEqualStrings("default", doc.compare.variant.slice());
+
+    // A click on a variant makes it current.
+    try d.click("default", 0);
+    try testing.expectEqualStrings("default", doc.sidecar.currentName());
+    var s = try history(tmp.dir);
+    defer s.deinit(testing.allocator);
+    try testing.expectEqualStrings("default", s.currentName());
+    try testing.expectEqual(2, s.variants.items.len);
+}
+
+test "history: a long one writes only the rows in view, and scrolls to the start" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    {
+        var s = try edit.Sidecar.init(testing.allocator);
+        defer s.deinit(testing.allocator);
+        for (0..300) |i| {
+            var b: [32]u8 = undefined;
+            try s.active().apply(testing.allocator, .{ .set = try std.fmt.bufPrint(&b, "agx.contrast={d}", .{i % 50}) }, 1795515120, null);
+        }
+        const bytes = try s.serialize(testing.allocator);
+        defer testing.allocator.free(bytes);
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data = bytes });
+    }
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 600, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    try d.click("History", 0);
+    var rows: usize = 0;
+    for (d.ui.packet()) |c| switch (c) {
+        .text => |t| rows += @intFromBool(std.mem.eql(u8, t.s, "AgX")),
+        else => {},
+    };
+    try testing.expect(rows > 10 and rows < 60);
+    try testing.expect(!d.shows("Unedited"));
+    for (0..80) |_| try d.wheel(160, 400, 10, .{});
+    try testing.expect(d.shows("Unedited"));
+    try testing.expect(d.shows("Contrast 0.0"));
 }

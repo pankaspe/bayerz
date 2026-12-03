@@ -702,6 +702,8 @@ fn shortcuts(ui: *Ui) Error!void {
         .{ .key = try ui.format(.shortcut_shift, &.{"J"}), .str = .shortcut_shadows },
         .{ .key = .{ .str = .key_backslash }, .str = .shortcut_before },
         .{ .key = .{ .data = "Y" }, .str = .shortcut_split },
+        .{ .key = try ui.format(.shortcut_ctrl, &.{"Z"}), .str = .shortcut_undo },
+        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"Z"}), .str = .shortcut_redo },
     };
     try ui.open(.none, .{ .width = .fill, .gap = 28 });
     try shortcutColumn(ui, .group_window, &window);

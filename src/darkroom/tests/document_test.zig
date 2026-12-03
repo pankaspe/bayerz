@@ -165,3 +165,124 @@ test "allocation failures leak nothing" {
     d.deinit();
     try testing.checkAllAllocationFailures(testing.allocator, openAndChange, .{tmp.dir});
 }
+
+test "undo, redo and a point chosen walk the history; each saved" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    try testing.expectError(error.NothingToUndo, d.undo());
+    try d.change("exposure.ev", "1");
+    try d.change("exposure.ev", "2");
+    // A change pending is recorded before it is undone.
+    try d.set("exposure.ev", "3");
+    try d.undo();
+    try testing.expectEqual(@as(?f32, 2), ev(&d.edit));
+    try d.undo();
+    try testing.expectEqual(@as(?f32, 1), ev(&d.edit));
+    try d.redo();
+    try testing.expectEqual(@as(?f32, 2), ev(&d.edit));
+    {
+        var s = try readSidecar(tmp.dir);
+        defer s.deinit(testing.allocator);
+        try testing.expectEqual(3, s.active().history.items.len);
+        try testing.expectEqual(1, s.active().undone);
+    }
+    const g = d.generation;
+    try d.goTo(0);
+    try testing.expectEqual(0, d.edit.instances.items.len);
+    try testing.expect(d.generation > g);
+    try d.goTo(3);
+    try testing.expectEqual(@as(?f32, 3), ev(&d.edit));
+    try testing.expectError(error.NothingToRedo, d.redo());
+    try testing.expectError(error.NothingToRedo, d.goTo(4));
+}
+
+test "a snapshot becomes the before; a variant made from it; variants switched, renamed, deleted" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    try testing.expectEqual(null, d.beforeEdit());
+    try testing.expectEqual(0, d.before_key);
+    try d.change("exposure.ev", "1");
+    try d.pin(null);
+    try testing.expectEqual(Document.Compare{ .snapshot = 0 }, d.compare);
+    try testing.expectEqual(@as(?f32, 1), ev(d.beforeEdit().?));
+    const key = d.before_key;
+    try testing.expect(key != 0);
+    // Later changes leave the before as it was.
+    try d.change("exposure.ev", "2");
+    try testing.expectEqual(key, d.before_key);
+    try testing.expectEqual(@as(?f32, 1), ev(d.beforeEdit().?));
+    try d.pin(0);
+    try testing.expectEqual(Document.Compare{ .snapshot = 1 }, d.compare);
+    try testing.expectEqual(null, ev(d.beforeEdit().?));
+    try d.unpin(0);
+    try testing.expectEqual(Document.Compare{ .snapshot = 0 }, d.compare);
+    try d.unpin(0);
+    try testing.expectEqual(Document.Compare.original, d.compare);
+    try testing.expectError(error.NotFound, d.unpin(0));
+
+    try d.pin(1);
+    var buf: [40]u8 = undefined;
+    const name = try d.promote(0, &buf);
+    try testing.expectEqualStrings("variant", name);
+    try testing.expectEqualStrings("variant", d.sidecar.currentName());
+    try testing.expectEqual(@as(?f32, 1), ev(&d.edit));
+    try testing.expectEqual(1, d.sidecar.active().history.items.len);
+
+    d.compareWith(.{ .variant = .of("default") });
+    try testing.expectEqual(@as(?f32, 2), ev(d.beforeEdit().?));
+    try d.renameVariant("default", "natural");
+    try testing.expectEqualStrings("natural", d.compare.variant.slice());
+    try testing.expectEqual(@as(?f32, 2), ev(d.beforeEdit().?));
+    const copy = try d.newVariant(&buf);
+    try testing.expectEqualStrings("variant-2", copy);
+    try d.selectVariant("natural");
+    try testing.expectEqual(@as(?f32, 2), ev(&d.edit));
+    try d.deleteVariant("natural");
+    try testing.expectEqual(Document.Compare.original, d.compare);
+    try testing.expectError(error.NotFound, d.selectVariant("natural"));
+    try testing.expectError(error.Exists, d.renameVariant("variant", "variant-2"));
+
+    var s = try readSidecar(tmp.dir);
+    defer s.deinit(testing.allocator);
+    try testing.expectEqual(2, s.variants.items.len);
+    try testing.expectEqualStrings("variant", s.currentName());
+}
+
+test "a locked sidecar is not walked" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data = ".{ .schema = 99 }" });
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    try testing.expectError(error.Locked, d.undo());
+    try testing.expectError(error.Locked, d.pin(null));
+    var buf: [40]u8 = undefined;
+    try testing.expectError(error.Locked, d.newVariant(&buf));
+}
+
+fn walk(gpa: std.mem.Allocator, dir: std.Io.Dir) !void {
+    // Each run from no sidecar.
+    dir.deleteFile(testing.io, "shot.orf.bz") catch {};
+    var d = try Document.open(gpa, testing.io, dir, "shot.orf");
+    defer d.deinit();
+    try d.change("exposure.ev", "1");
+    try d.undo();
+    try d.redo();
+    try d.pin(null);
+    try d.goTo(0);
+    var buf: [40]u8 = undefined;
+    _ = try d.promote(0, &buf);
+    d.compareWith(.{ .variant = .of("default") });
+    try d.renameVariant("default", "natural");
+    try d.deleteVariant("natural");
+}
+
+test "allocation failures walking the history leak nothing" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try testing.checkAllAllocationFailures(testing.allocator, walk, .{tmp.dir});
+}

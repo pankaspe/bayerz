@@ -208,6 +208,8 @@ pub const IconButtonOptions = struct {
     tip: ?Label = null,
     /// False: drawn faint, and nothing happens (nothing to do now).
     enabled: bool = true,
+    /// The icon in the accent: it marks a state (a point pinned) that the click undoes.
+    accent: bool = false,
 };
 
 /// A button shown as an icon: true when it was clicked (or Enter/Space while focused).
@@ -225,7 +227,7 @@ pub fn iconButton(ui: *Ui, id: Id, paint: IconPaintFn, o: IconButtonOptions) Err
         .fill = if (!live) 0 else if (in.held) t.control_press else t.control_hover,
         .border = ring(in),
         .border_color = t.focus,
-        .paint = try ui.paintWith(SwitchPaint, .{ .paint = paint, .color = if (!o.enabled) t.text_off else if (live) t.text else t.text_dim }, paintSwitch),
+        .paint = try ui.paintWith(SwitchPaint, .{ .paint = paint, .color = if (!o.enabled) t.text_off else if (o.accent) (if (live) t.accent_hover else t.accent) else if (live) t.text else t.text_dim }, paintSwitch),
     });
     if (o.tip) |tip| try tooltip(ui, id, tip);
     return clicked;
@@ -235,6 +237,42 @@ pub fn iconButton(ui: *Ui, id: Id, paint: IconPaintFn, o: IconButtonOptions) Err
 pub fn paintReset(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     const side: f32 = icons.icon_px;
     try p.shape(&icons.reset, @round(a.x + (a.w - side) / 2), @round(a.y + (a.h - side) / 2), side, color);
+}
+
+/// A pushpin, upright: a cap, a body, a flange and the needle.
+pub fn paintPin(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const x = @round(a.x + (a.w - 10) / 2);
+    const y = @round(a.y + (a.h - 14) / 2);
+    try p.rect(.{ .x = x + 2, .y = y + 1, .w = 6, .h = 2 }, color, 0, 0);
+    try p.rect(.{ .x = x + 3, .y = y + 3, .w = 4, .h = 4 }, color, 0, 0);
+    try p.rect(.{ .x = x, .y = y + 7, .w = 10, .h = 2 }, color, 0, 0);
+    try p.rect(.{ .x = x + 4.25, .y = y + 9, .w = 1.5, .h = 4 }, color, 0, 0);
+}
+
+/// A plus, 10 px.
+pub fn paintPlus(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const x = @round(a.x + (a.w - 10) / 2);
+    const y = @round(a.y + (a.h - 10) / 2);
+    try p.rect(.{ .x = x + 4.25, .y = y, .w = 1.5, .h = 10 }, color, 0, 0);
+    try p.rect(.{ .x = x, .y = y + 4.25, .w = 10, .h = 1.5 }, color, 0, 0);
+}
+
+/// An ×, 8 px: delete, let go.
+pub fn paintDelete(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    try paintCross(&.{ .color = color, .size = 8, .width = 1.25 }, p, a);
+}
+
+/// The picture before the edit: a 14 × 10 frame, its left half filled.
+pub fn paintBefore(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 10) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1);
+    try p.rect(.{ .x = x, .y = y, .w = 7, .h = 10 }, color, 0, 0);
+}
+
+/// An icon shown, not used: a mark of what a row is.
+pub fn iconMark(ui: *Ui, paint: IconPaintFn, color: u32, o: struct { width: f32 = 24, height: f32 = 24 }) Error!void {
+    try ui.leaf(.none, .{ .width = .px(o.width), .height = .px(o.height), .paint = try ui.paintWith(SwitchPaint, .{ .paint = paint, .color = color }, paintSwitch) });
 }
 
 /// Draws an icon in `color` in the middle of `area`.
@@ -300,9 +338,9 @@ pub const SliderOptions = struct {
 /// A slider's height: its words over a thin track.
 pub const slider_height = 38;
 
-/// A line being typed in place of a number.
+/// A line being typed: a number in place of a slider, a name.
 pub const Edit = struct {
-    buf: [31]u8 = undefined,
+    buf: [32]u8 = undefined,
     len: u8 = 0,
     caret: u8 = 0,
     /// Everything selected: typing replaces it.
@@ -312,7 +350,7 @@ pub const Edit = struct {
         return e.buf[0..e.len];
     }
 
-    fn set(e: *Edit, s: []const u8) void {
+    pub fn set(e: *Edit, s: []const u8) void {
         const n: u8 = @intCast(@min(s.len, e.buf.len));
         @memcpy(e.buf[0..n], s[0..n]);
         e.len = n;
@@ -347,7 +385,7 @@ pub const Edit = struct {
 
     /// A number typed: a comma for the point too.
     fn number(e: *const Edit) ?f32 {
-        var tmp: [31]u8 = undefined;
+        var tmp: [32]u8 = undefined;
         const s = tmp[0..e.len];
         for (s, e.slice()) |*d, c| d.* = if (c == ',') '.' else c;
         const trimmed = std.mem.trim(u8, s, " ");
@@ -411,7 +449,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
         if (!in.focused) {
             if (st.edit.number()) |n| v = n;
             st.editing = false;
-        } else if (try typeInto(ui, id, &st.edit)) |done| {
+        } else if (try typeInto(ui, id, &st.edit, numberChar)) |done| {
             if (done) if (st.edit.number()) |n| {
                 v = n;
             };
@@ -536,14 +574,29 @@ fn startEdit(ui: *Ui, st: *SliderState, v: f32, o: SliderOptions) Error!void {
     ui.requestFrame();
 }
 
-/// Keys and text into `e` while `id` has the focus: null while typing goes on, true for Enter,
-/// false for Escape. Every key is used, so no shortcut fires while typing (Tab still goes on
-/// to the next field).
-fn typeInto(ui: *Ui, id: Id, e: *Edit) Allocator.Error!?bool {
-    if (ui.textFor(id)) |s| for (s) |c| switch (c) {
-        '0'...'9', '.', ',', '-', '+' => e.insert(c),
-        else => {},
+/// What a number field takes.
+fn numberChar(c: u8) ?u8 {
+    return switch (c) {
+        '0'...'9', '.', ',', '-', '+' => c,
+        else => null,
     };
+}
+
+/// What a name takes (`a-z 0-9 _ -`): capitals as small letters, a space as `-`.
+pub fn nameChar(c: u8) ?u8 {
+    return switch (c) {
+        'a'...'z', '0'...'9', '_', '-' => c,
+        'A'...'Z' => c + ('a' - 'A'),
+        ' ' => '-',
+        else => null,
+    };
+}
+
+/// Keys and text into `e` while `id` has the focus, each character through `accept` (null:
+/// left out): null while typing goes on, true for Enter, false for Escape. Every key is used,
+/// so no shortcut fires while typing (Tab still goes on to the next field).
+fn typeInto(ui: *Ui, id: Id, e: *Edit, accept: *const fn (u8) ?u8) Allocator.Error!?bool {
+    if (ui.textFor(id)) |s| for (s) |c| if (accept(c)) |k| e.insert(k);
     const k = keyDown(ui, id) orelse return null;
     if (k.key == .tab) return null;
     ui.consumeKey();
@@ -571,6 +624,32 @@ fn typeInto(ui: *Ui, id: Id, e: *Edit) Allocator.Error!?bool {
         else => {},
     }
     return null;
+}
+
+pub const FieldOptions = struct {
+    /// What each typed character becomes; null leaves it out.
+    accept: *const fn (u8) ?u8 = nameChar,
+    height: f32 = 26,
+};
+
+/// A line typed in `e` (keep it from frame to frame; `Edit.set` gives what it starts with,
+/// all selected). Give it the focus before its first frame (`Ui.setFocus`). Null while typing goes on; true
+/// for Enter; false for Escape or when it lost the focus.
+pub fn textField(ui: *Ui, id: Id, e: *Edit, o: FieldOptions) Error!?bool {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    var done: ?bool = null;
+    if (!in.focused) {
+        done = false;
+    } else if (try typeInto(ui, id, e, o.accept)) |d| done = d;
+    try ui.open(id, .{ .width = .fill, .height = .px(o.height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = t.focus, .hit = true, .focusable = true, .editable = true, .typing = true, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
+        .edit = e.*,
+        .style = .{ .size = t.text_size, .color = t.text },
+        .select = t.control_press,
+        .caret = t.text,
+    }, paintEdit) });
+    ui.close();
+    return done;
 }
 
 /// The number as shown: rounded to the digits asked, no "-0", a sign above the origin.
@@ -1316,6 +1395,52 @@ fn paintHistogram(v: *const HistogramPaint, p: *Painter, a: Rect) Allocator.Erro
 
 fn scaled(x: f32, log: bool) f32 {
     return if (log) @log(1 + x) else x;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rows of a list.
+
+pub const RowOptions = struct {
+    /// The one chosen (the current variant, the point of the history the edit is at).
+    selected: bool = false,
+    height: f32 = 26,
+    padding: Insets = .{ .left = 12, .right = 6 },
+};
+
+/// An open row: its content written in a line, then `end`.
+pub const ListRow = struct {
+    ui: *Ui,
+    /// Clicked once, or Enter/Space while it has the focus.
+    clicked: bool,
+    /// Clicked twice.
+    double: bool,
+    /// Under the pointer (over its buttons too) or focused: its buttons are shown.
+    live: bool,
+
+    pub fn end(r: *const ListRow) void {
+        r.ui.close();
+    }
+};
+
+/// A row of a list: focusable, a click chooses it; write its content in a line, then `end`.
+pub fn listRow(ui: *Ui, id: Id, o: RowOptions) Error!ListRow {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const over = if (in.rect) |r| (if (ui.pointerPos()) |p| r.contains(p) else false) else false;
+    const clicked = (in.clicks == 1 and in.button == .left) or activates(ui, id);
+    try ui.open(id, .{
+        .width = .fill,
+        .height = .px(o.height),
+        .padding = o.padding,
+        .gap = 4,
+        .align_y = .center,
+        .hit = true,
+        .focusable = true,
+        .fill = if (o.selected) t.selection else if (in.held) t.control_press else if (over) t.control_hover else 0,
+        .border = ring(in),
+        .border_color = t.focus,
+    });
+    return .{ .ui = ui, .clicked = clicked, .double = in.clicks == 2 and in.button == .left, .live = over or in.focused };
 }
 
 // ---------------------------------------------------------------------------------------------

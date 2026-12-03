@@ -1,5 +1,5 @@
 //! `bayerz variant`: the named variants of a picture's edit, kept in its sidecar: list them,
-//! create one (a copy of another, history included), switch to one, delete one.
+//! create one (a copy of another, history included), switch to one, rename or delete one.
 
 const std = @import("std");
 const edit = @import("bz_edit");
@@ -10,22 +10,23 @@ const Sidecar = edit.Sidecar;
 /// The `variant` command.
 pub const command: cli.commands.Command = .{
     .name = "variant",
-    .summary = "list, create, switch to or delete the variants of a picture's edit",
-    .usage = "FILE [list | create NAME [--from VARIANT] | switch NAME | delete NAME]",
+    .summary = "list, create, switch to, rename or delete the variants of a picture's edit",
+    .usage = "FILE [list | create NAME [--from VARIANT] | switch NAME | rename NAME NEW | delete NAME]",
     .description = "A picture's edit lives in its sidecar, FILE.bz, as one or more named variants " ++
         "(\"natural\", \"punchy\"); one is current, the one render uses. A picture without a " ++
         "sidecar has one empty variant, default. list (the default) shows them, the current one " ++
         "marked *. create NAME adds a copy of the current variant, or of --from VARIANT, with its " ++
-        "history, and makes it current; switch NAME makes NAME current; delete NAME removes it " ++
+        "history, and makes it current; switch NAME makes NAME current; rename NAME NEW gives it " ++
+        "another name; delete NAME removes it " ++
         "(the only one cannot be). Names are 1 to 32 of a-z 0-9 _ -, starting with a letter. " ++
         "The sidecar is created when needed and replaced only once the new one is complete.",
     .run = run,
 };
 
-const Action = enum { list, create, @"switch", delete };
+const Action = enum { list, create, @"switch", rename, delete };
 
 fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
-    var positional: [3][]const u8 = undefined;
+    var positional: [4][]const u8 = undefined;
     var count: usize = 0;
     var from: ?[]const u8 = null;
     var k: usize = 0;
@@ -46,10 +47,13 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (count == 0) return ctx.fail(.usage, "variant: missing FILE", .{});
     const file = positional[0];
     const action: Action = if (count < 2) .list else std.meta.stringToEnum(Action, positional[1]) orelse
-        return ctx.fail(.usage, "variant: '{f}' is not list, create, switch or delete", .{cli.text(positional[1])});
+        return ctx.fail(.usage, "variant: '{f}' is not list, create, switch, rename or delete", .{cli.text(positional[1])});
     const wants_name = action != .list;
     if (wants_name and count < 3) return ctx.fail(.usage, "variant {t}: missing NAME", .{action});
     if (!wants_name and count > 2) return ctx.fail(.usage, "variant list takes no NAME", .{});
+    if (action == .rename and count < 4) return ctx.fail(.usage, "variant rename: missing NEW", .{});
+    if (action != .rename and count > 3) return ctx.fail(.usage, "variant: too many arguments", .{});
+    const new_name = if (action == .rename) positional[3] else "";
     if (from != null and action != .create) return ctx.fail(.usage, "variant: --from goes with create", .{});
     const name = if (wants_name) positional[2] else "";
 
@@ -79,6 +83,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             s.create(ctx.gpa, name, source) catch |err| return refuse(ctx, &s, err, if (err == error.NotFound) source else name);
         },
         .@"switch" => s.select(name) catch |err| return refuse(ctx, &s, err, name),
+        .rename => s.rename(ctx.gpa, name, new_name) catch |err| return refuse(ctx, &s, err, if (err == error.NotFound) name else new_name),
         .delete => s.delete(ctx.gpa, name) catch |err| return refuse(ctx, &s, err, name),
     }
     if (try sidecars.save(ctx, path, &s)) |code| return code;
@@ -89,6 +94,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         switch (action) {
             .create => try ctx.out.print("{f}: created {s} from {f}; current: {s}\n", .{ cli.text(path), name, cli.text(source), s.currentName() }),
             .@"switch" => try ctx.out.print("{f}: current: {s}\n", .{ cli.text(path), s.currentName() }),
+            .rename => try ctx.out.print("{f}: renamed {s} to {s}; current: {s}\n", .{ cli.text(path), name, new_name, s.currentName() }),
             .delete => try ctx.out.print("{f}: deleted {s}; current: {s}\n", .{ cli.text(path), name, s.currentName() }),
             .list => unreachable,
         }
@@ -185,6 +191,8 @@ test "variant: create, switch, delete, list" {
         .{ .args = &.{ "create", "punchy" }, .says = "created punchy from default; current: punchy\n", .current = "punchy", .count = 2 },
         .{ .args = &.{ "create", "natural", "--from", "default" }, .says = "current: natural\n", .current = "natural", .count = 3 },
         .{ .args = &.{ "switch", "punchy" }, .says = "current: punchy\n", .current = "punchy", .count = 3 },
+        .{ .args = &.{ "rename", "punchy", "bold" }, .says = "renamed punchy to bold; current: bold\n", .current = "bold", .count = 3 },
+        .{ .args = &.{ "rename", "bold", "punchy" }, .says = "renamed bold to punchy; current: punchy\n", .current = "punchy", .count = 3 },
         .{ .args = &.{ "delete", "punchy" }, .says = "deleted punchy; current: default\n", .current = "default", .count = 2 },
     };
     for (steps) |c| {
@@ -228,7 +236,12 @@ test "variant: what is refused" {
     const missing = try std.fmt.bufPrint(&buf, "{s}x", .{f.path});
     const cases = [_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .args = &.{"variant"}, .code = .usage, .says = "missing FILE" },
-        .{ .args = &.{ "variant", f.path, "rename" }, .code = .usage, .says = "is not list, create, switch or delete" },
+        .{ .args = &.{ "variant", f.path, "rename" }, .code = .usage, .says = "variant rename: missing NAME" },
+        .{ .args = &.{ "variant", f.path, "copy" }, .code = .usage, .says = "is not list, create, switch, rename or delete" },
+        .{ .args = &.{ "variant", f.path, "rename", "default" }, .code = .usage, .says = "variant rename: missing NEW" },
+        .{ .args = &.{ "variant", f.path, "rename", "x", "y" }, .code = .usage, .says = "no variant 'x'" },
+        .{ .args = &.{ "variant", f.path, "rename", "default", "No" }, .code = .usage, .says = "'No' is not a name" },
+        .{ .args = &.{ "variant", f.path, "switch", "a", "b" }, .code = .usage, .says = "too many arguments" },
         .{ .args = &.{ "variant", f.path, "create" }, .code = .usage, .says = "variant create: missing NAME" },
         .{ .args = &.{ "variant", f.path, "list", "x" }, .code = .usage, .says = "takes no NAME" },
         .{ .args = &.{ "variant", f.path, "switch", "a", "--from", "b" }, .code = .usage, .says = "--from goes with create" },

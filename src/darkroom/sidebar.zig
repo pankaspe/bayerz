@@ -1,5 +1,5 @@
-//! The darkroom's one sidebar: the histogram on top, then the modules (and, later, the history)
-//! as two tabs. The modules are listed in the order the picture goes through them, under the
+//! The darkroom's one sidebar: the histogram on top, then the modules and the history (its own
+//! file) as two tabs. The modules are listed in the order the picture goes through them, under the
 //! heading of their section, each made from what
 //! it declares: its switch in the header (none for one always on), a slider for a number, a
 //! switch for a yes or no, side by side choices for an enum of two or three, a dropdown for
@@ -20,6 +20,7 @@ const raw = @import("bz_raw");
 const kernels = @import("bz_kernels");
 const Document = @import("Document.zig");
 const words = @import("words.zig");
+const history = @import("history.zig");
 const Ui = bz_ui.Ui;
 const Id = bz_ui.Id;
 const Str = bz_ui.Str;
@@ -67,6 +68,9 @@ pub const Sidebar = struct {
     /// document is only read while it is (a change replaces the edit being listed).
     changes: [max_changes]Queued = undefined,
     count: u8 = 0,
+    /// What the History tab, or Ctrl+Z, asked this frame.
+    action: ?history.Action = null,
+    history: history.State = .{},
 
     pub const max_changes = 8;
 
@@ -108,6 +112,15 @@ pub const Sidebar = struct {
                 else => {},
             };
         }
+        const a = s.action orelse return;
+        s.action = null;
+        try history.apply(&s.history, doc, a);
+    }
+
+    /// The keys of the edit (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y), whether the sidebar is shown or not;
+    /// `apply` does what they ask.
+    pub fn keys(s: *Sidebar, ui: *Ui) void {
+        history.keys(ui, &s.action);
     }
 };
 
@@ -153,12 +166,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
 
-    if (s.tab == 1) {
-        try ui.open(.none, .{ .width = .fill, .padding = .all(w.module_pad) });
-        try ui.textIn(.none, .{ .str = .sidebar_history_soon }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
-        ui.close();
-        return;
-    }
+    if (s.tab == 1) return history.tab(ui, Id.from(id, @src(), 0), &s.history, &s.action, doc);
     const sc = try w.scroll(ui, Id.from(id, @src(), 0), .{ .padding = .{ .bottom = 12 } });
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), .{ .str = .sidebar_read_only_hint });
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), null);
@@ -385,13 +393,13 @@ fn valueOf(params: modules.Params, k: usize) Value {
 }
 
 /// Digits after the point for a range: none for a wide one (kelvin), one for ±100, two below.
-fn precisionOf(min: f32, max: f32) u8 {
+pub fn precisionOf(min: f32, max: f32) u8 {
     const span = max - min;
     return if (span > 400) 0 else if (span > 20) 1 else 2;
 }
 
 /// `v` to `digits` after the point, as the slider shows it (-0 as 0).
-fn rounded(v: f32, digits: u8) f32 {
+pub fn rounded(v: f32, digits: u8) f32 {
     const scale = std.math.pow(f32, 10, @floatFromInt(digits));
     return @round(v * scale) / scale + 0.0;
 }

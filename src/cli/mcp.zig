@@ -151,11 +151,19 @@ pub const tools = [_]Tool{
         .{ .name = "files", .kind = .strings, .doc = "The RAW files to give it to.", .to = .positional, .required = true },
         variant_param,
     } },
-    .{ .name = "variants", .title = "List, create, switch to or delete variants of an edit", .command = "variant", .read_only = false, .params = &.{
+    .{ .name = "variants", .title = "List, create, switch to, rename or delete variants of an edit", .command = "variant", .read_only = false, .params = &.{
         file_param,
-        .{ .name = "action", .kind = .{ .choice = &.{ "list", "create", "switch", "delete" } }, .doc = "What to do (list by default).", .to = .positional },
-        .{ .name = "name", .kind = .string, .doc = "The variant created, switched to or deleted.", .to = .positional },
+        .{ .name = "action", .kind = .{ .choice = &.{ "list", "create", "switch", "rename", "delete" } }, .doc = "What to do (list by default).", .to = .positional },
+        .{ .name = "name", .kind = .string, .doc = "The variant created, switched to, renamed or deleted.", .to = .positional },
+        .{ .name = "new_name", .kind = .string, .doc = "With rename: its new name.", .to = .positional },
         .{ .name = "from", .kind = .string, .doc = "With create: the variant to copy (the current one by default).", .to = .{ .flag = "--from" } },
+    } },
+    .{ .name = "snapshots", .title = "List, pin or unpin snapshots of an edit, or make a variant of one", .command = "snapshot", .read_only = false, .params = &.{
+        file_param,
+        .{ .name = "action", .kind = .{ .choice = &.{ "list", "pin", "unpin", "variant" } }, .doc = "What to do (list by default).", .to = .positional },
+        .{ .name = "number", .kind = .integer, .doc = "With pin: the step to pin (the edit as it is now when absent); with unpin and variant: the snapshot's number, from 1.", .to = .positional },
+        .{ .name = "name", .kind = .string, .doc = "With variant: the new variant's name.", .to = .positional },
+        variant_param,
     } },
     .{ .name = "analyze", .title = "Measure clipping and tones of a developed picture", .command = "analyze", .read_only = true, .params = &.{
         file_param,

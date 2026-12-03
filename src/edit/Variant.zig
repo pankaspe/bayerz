@@ -1,7 +1,9 @@
 //! One variant of the edit of a picture: the edit, the history of changes (each with the time it
 //! was made) and the base that history starts from; replaying the history on the base gives the
-//! edit, less the changes undone at its end (redone, they come back; a new change drops them). A sidecar holds one or more. Also here: the canonical writing of edits and the reading
-//! of them from the tree of a sidecar, shared with `Sidecar`.
+//! edit, less the changes undone at its end (redone, they come back; a new change drops them).
+//! Points of the history can be pinned as snapshots, to compare against or to start another
+//! variant from. A sidecar holds one or more. Also here: the canonical writing of edits and the
+//! reading of them from the tree of a sidecar, shared with `Sidecar`.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -23,6 +25,8 @@ edit: Edit = .{},
 history: std.ArrayList(Entry) = .empty,
 /// How many entries at the end of the history are undone: the edit is what the others give.
 undone: usize = 0,
+/// Points of the edit pinned, oldest first.
+snapshots: std.ArrayList(Snapshot) = .empty,
 
 /// The most entries kept; older ones are folded into the base.
 pub const max_history = 1000;
@@ -36,6 +40,20 @@ fn holdsEdit(op: Op) bool {
 }
 /// The latest time an entry may carry: 9999-12-31T23:59:59Z.
 pub const max_time: i64 = 253402300799;
+
+/// The most snapshots a variant keeps.
+pub const max_snapshots = 16;
+
+/// The edit as it was at a point of the history, kept whatever the history becomes.
+pub const Snapshot = struct {
+    /// When it was pinned, in seconds since 1970.
+    at: i64,
+    /// The point of the history it was pinned at: the edit after this many entries (0: the
+    /// base). Null once that point is gone (dropped by a new change after an undo, or folded
+    /// into the base); the edit stays.
+    step: ?usize,
+    edit: Edit,
+};
 
 pub const Entry = struct {
     /// Seconds since 1970-01-01T00:00:00Z.
@@ -82,6 +100,8 @@ pub fn deinit(v: *Variant, gpa: Allocator) void {
     v.edit.deinit(gpa);
     for (v.history.items) |*e| freeOp(gpa, &e.op);
     v.history.deinit(gpa);
+    for (v.snapshots.items) |*sn| sn.edit.deinit(gpa);
+    v.snapshots.deinit(gpa);
     v.* = undefined;
 }
 
@@ -94,6 +114,8 @@ pub fn clone(v: *const Variant, gpa: Allocator) Allocator.Error!Variant {
     out.edit = try v.edit.clone(gpa);
     try out.history.ensureTotalCapacity(gpa, v.history.items.len);
     for (v.history.items) |e| out.history.appendAssumeCapacity(.{ .at = e.at, .op = try dupeOp(gpa, e.op) });
+    try out.snapshots.ensureTotalCapacity(gpa, v.snapshots.items.len);
+    for (v.snapshots.items) |sn| out.snapshots.appendAssumeCapacity(.{ .at = sn.at, .step = sn.step, .edit = try sn.edit.clone(gpa) });
     return out;
 }
 
@@ -135,7 +157,10 @@ fn commit(v: *Variant, gpa: Allocator, op: ?Op, at: i64, diag: ?*Diagnostic) Edi
     };
     try v.history.ensureUnusedCapacity(gpa, added);
 
-    // Nothing below fails.
+    // Nothing below fails. Snapshots of points dropped or folded keep only their edit.
+    for (v.snapshots.items) |*sn| if (sn.step) |st| {
+        sn.step = if (st > live or st < drop) null else st - drop;
+    };
     for (v.history.items[live..]) |*e| freeOp(gpa, &e.op);
     v.history.items.len = live;
     v.undone = 0;
@@ -197,6 +222,70 @@ pub fn redo(v: *Variant, gpa: Allocator, steps: usize) UndoError!void {
     std.mem.swap(Edit, &v.edit, &later);
     later.deinit(gpa);
     v.undone -= steps;
+}
+
+/// Undoes or redoes to the point after the first `steps` entries of the history: the edit
+/// becomes what they give. A change made elsewhere is recorded first (as `undo` does); a point
+/// past the history is `error.NothingToRedo`.
+pub fn seek(v: *Variant, gpa: Allocator, steps: usize, at: i64) UndoError!void {
+    if (!try v.recorded(gpa)) v.commit(gpa, null, at, null) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => unreachable, // recording applies nothing
+    };
+    const now = v.inEffect();
+    if (steps < now) return v.undo(gpa, now - steps, at);
+    if (steps > now) return v.redo(gpa, steps - now);
+}
+
+/// Records a change made elsewhere, if any (a `replace` entry): the history gives the edit
+/// again.
+pub fn track(v: *Variant, gpa: Allocator, at: i64) Allocator.Error!void {
+    if (try v.recorded(gpa)) return;
+    v.commit(gpa, null, at, null) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => unreachable, // recording applies nothing
+    };
+}
+
+pub const PinError = error{ OutOfMemory, TooMany, NoSuchStep };
+
+/// Pins the point after the first `steps` entries as a snapshot, made at `at`, and gives its
+/// index; a point already pinned gives the snapshot it has. Nothing changes on error.
+pub fn pin(v: *Variant, gpa: Allocator, steps: usize, at: i64) PinError!usize {
+    if (steps > v.history.items.len) return error.NoSuchStep;
+    if (v.pinnedAt(steps)) |i| return i;
+    if (v.snapshots.items.len == max_snapshots) return error.TooMany;
+    var e = try v.replay(gpa, steps);
+    errdefer e.deinit(gpa);
+    try v.snapshots.append(gpa, .{ .at = std.math.clamp(at, 0, max_time), .step = steps, .edit = e });
+    return v.snapshots.items.len - 1;
+}
+
+/// The snapshot pinned at the point after `steps` entries, if any.
+pub fn pinnedAt(v: *const Variant, steps: usize) ?usize {
+    for (v.snapshots.items, 0..) |sn, i| if (sn.step == steps) return i;
+    return null;
+}
+
+/// Lets snapshot `index` go.
+pub fn unpin(v: *Variant, gpa: Allocator, index: usize) void {
+    var gone = v.snapshots.orderedRemove(index);
+    gone.edit.deinit(gpa);
+}
+
+/// A new variant starting from snapshot `index`: the history up to its point when that point
+/// is still there (so it can be undone further), else its edit as the base; no snapshots.
+pub fn branch(v: *const Variant, gpa: Allocator, index: usize) Allocator.Error!Variant {
+    const sn = v.snapshots.items[index];
+    var out: Variant = .{};
+    errdefer out.deinit(gpa);
+    out.edit = try sn.edit.clone(gpa);
+    if (sn.step) |st| {
+        out.base = try v.base.clone(gpa);
+        try out.history.ensureTotalCapacity(gpa, st);
+        for (v.history.items[0..st]) |e| out.history.appendAssumeCapacity(.{ .at = e.at, .op = try dupeOp(gpa, e.op) });
+    } else out.base = try sn.edit.clone(gpa);
+    return out;
 }
 
 /// The edit as it was after the first `steps` entries of the history. The caller owns it.
@@ -297,9 +386,8 @@ fn freeOp(gpa: Allocator, op: *Op) void {
 
 // --- Writing --------------------------------------------------------------------------------
 
-/// The variant's fields, `.edit`, `.base` (when not empty), `.history` and `.undone` (when not
-/// 0), each starting a line
-/// at `level`, in canonical form.
+/// The variant's fields, `.edit`, `.base` (when not empty), `.history`, `.undone` (when not
+/// 0) and `.snapshots` (when any), each starting a line at `level`, in canonical form.
 pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!void {
     try indent(w, level);
     try w.writeAll(".edit = ");
@@ -312,8 +400,7 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
         try w.writeAll(",\n");
     }
     try indent(w, level);
-    if (v.history.items.len == 0) return w.writeAll(".history = .{},\n");
-    try w.writeAll(".history = .{\n");
+    if (v.history.items.len == 0) try w.writeAll(".history = .{},\n") else try w.writeAll(".history = .{\n");
     for (v.history.items) |e| {
         try indent(w, level + 1);
         try w.writeAll(".{ .at = \"");
@@ -350,12 +437,29 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
         }
         try w.writeAll(" },\n");
     }
-    try indent(w, level);
-    try w.writeAll("},\n");
+    if (v.history.items.len != 0) {
+        try indent(w, level);
+        try w.writeAll("},\n");
+    }
     if (v.undone != 0) {
         try indent(w, level);
         try w.print(".undone = {d},\n", .{v.undone});
     }
+    if (v.snapshots.items.len == 0) return;
+    try indent(w, level);
+    try w.writeAll(".snapshots = .{\n");
+    for (v.snapshots.items) |sn| {
+        try indent(w, level + 1);
+        try w.writeAll(".{ .at = \"");
+        try writeTime(w, sn.at);
+        try w.writeAll("\", ");
+        if (sn.step) |st| try w.print(".step = {d}, ", .{st});
+        try w.writeAll(".edit = ");
+        try writeEdit(w, &sn.edit, level + 1);
+        try w.writeAll(" },\n");
+    }
+    try indent(w, level);
+    try w.writeAll("},\n");
 }
 
 pub fn indent(w: *Writer, level: usize) Writer.Error!void {
@@ -549,10 +653,11 @@ fn daysFromCivil(year: u32, month: u32, day: u32) i64 {
 
 // --- Reading --------------------------------------------------------------------------------
 
-/// Reads a variant from the fields of `o` (`.edit`, and `.base`, `.history`, `.undone` when there), the
-/// object at `at`. The result owns its memory and is checked as a whole: every value in range,
-/// every reference resolved, and the history replays from the base (that it gives the edit is
-/// not required: `recorded` tells).
+/// Reads a variant from the fields of `o` (`.edit`, and `.base`, `.history`, `.undone`,
+/// `.snapshots` when there), the object at `at`. The result owns its memory and is checked as a
+/// whole: every value in range, every reference resolved, and the history replays from the base
+/// (that it gives the edit is not required: `recorded` tells). A snapshot whose point no longer
+/// gives its edit (the history changed by hand) keeps the edit alone.
 pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
     const gpa = r.gpa;
     var v: Variant = .{};
@@ -582,6 +687,30 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
         const undone = try r.integer(n);
         if (undone > v.history.items.len) return r.fail(n.offset, "more changes undone than in the history", error.InvalidEdit);
         v.undone = undone;
+    }
+    if (o.get("snapshots")) |sns| {
+        const items = try r.list(sns, max_snapshots, "too many snapshots");
+        try v.snapshots.ensureTotalCapacity(gpa, items.len);
+        for (items) |item| {
+            const so = try r.object(item, &.{ "at", "step", "edit" });
+            const at_node = try r.need(so, item, "at");
+            const when = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
+            var step: ?usize = null;
+            if (so.get("step")) |n| {
+                const st = try r.integer(n);
+                if (st > v.history.items.len) return r.fail(n.offset, "a snapshot past the history", error.InvalidEdit);
+                step = st;
+            }
+            var e = try r.edit(try r.need(so, item, "edit"));
+            errdefer e.deinit(gpa);
+            if (step) |st| {
+                if (v.pinnedAt(st) != null) return r.fail(item.offset, "two snapshots of one point", error.InvalidEdit);
+                var replayed = try v.replay(gpa, st);
+                defer replayed.deinit(gpa);
+                if (!try same(gpa, &replayed, &e)) step = null;
+            }
+            v.snapshots.appendAssumeCapacity(.{ .at = when, .step = step, .edit = e });
+        }
     }
     return v;
 }

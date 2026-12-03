@@ -5,10 +5,13 @@
 //! clipped highlights, Shift+J the clipped shadows, \ the picture before the edit (held: a peek), Y both
 //! split by a line you drag. The sidebar shows the histogram and the modules: every change is
 //! developed as it is made and saved in the sidecar once made (a drag: when let go); the white
-//! balance's picker takes a clicked or dragged area as neutral. Tab hides the bars, Ctrl+B the
+//! balance's picker takes a clicked or dragged area as neutral; the History tab lists the
+//! changes (a click goes back), the snapshots and the variants, and chooses what "before" shows;
+//! Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Tab hides the bars, Ctrl+B the
 //! sidebar. Each develop's time is
 //! logged (`--timings`: its phases too). `--png OUT` writes one frame drawn on the CPU (fitted, split, the clipping shown)
-//! and `--png-100 OUT` one at 100 %, instead of opening a window.
+//! and `--png-100 OUT` one at 100 %, instead of opening a window; `--history` opens the sidebar on
+//! the History tab.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -33,7 +36,7 @@ const Developer = darkroom.Developer;
 const Document = darkroom.Document;
 const Sidebar = darkroom.sidebar.Sidebar;
 
-const usage = "usage: darkroom FILE --helper DECODER [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--png OUT | --png-100 OUT]";
+const usage = "usage: darkroom FILE --helper DECODER [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--history] [--png OUT | --png-100 OUT]";
 
 /// The photo and what is made of it.
 const Photo = struct {
@@ -44,8 +47,10 @@ const Photo = struct {
     /// What the edit's generation `plan_of` develops with.
     plan: modules.plan.Plan,
     plan_of: u64,
-    /// The picture before the edit: as it comes, unedited.
-    before: kernels.develop.Options = .{},
+    /// What "before" is developed with when it is a snapshot or a variant, and its key
+    /// (`Document.before_key`); the photo unedited needs no plan.
+    before_plan: ?modules.plan.Plan = null,
+    before_of: u64 = 0,
     /// Its white balance presets' lights, for the sidebar.
     lights: darkroom.sidebar.Lights,
     width: u32,
@@ -93,6 +98,9 @@ const App = struct {
             app.canvas.picked = null;
             try app.pickWhite(pick);
         }
+        // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
+        app.sidebar.keys(ui);
+        try app.sidebar.apply(&app.photo.doc);
         // A change made by a control let go goes to the history and the sidecar.
         if (!app.sidebar.held) try app.photo.doc.commit();
     }
@@ -150,10 +158,35 @@ const App = struct {
         return photo.plan.options;
     }
 
+    /// The develop options of what "before" shows.
+    fn beforeOptions(app: *App) !kernels.develop.Options {
+        const photo = app.photo;
+        const key = photo.doc.before_key;
+        if (key == 0) return .{};
+        if (photo.before_of != key) {
+            const fresh = try photo.doc.beforePlan();
+            if (photo.before_plan) |*p| p.deinit();
+            photo.before_plan = fresh;
+            photo.before_of = key;
+        }
+        return if (photo.before_plan) |p| p.options else .{};
+    }
+
+    /// What "before" is called on the photo: plain for the photo unedited.
+    fn beforeLabel(app: *App, ui: *Ui) !?[]const u8 {
+        const doc = &app.photo.doc;
+        const name: []const u8 = switch (doc.compare) {
+            .original => return null,
+            .snapshot => |k| try ui.resolve(try ui.format(.history_snapshot, &.{try ui.print("{d}", .{k + 1})})),
+            .variant => |*n| n.slice(),
+        };
+        return try ui.resolve(try ui.format(.canvas_before_named, &.{name}));
+    }
     fn room(app: *App, ui: *Ui) !void {
         const t = &ui.theme;
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         app.canvas.stripes = app.shell.stripes;
+        app.canvas.before_label = try app.beforeLabel(ui);
         try cv.canvas(ui, ui.id(@src()), &app.canvas);
         if (!app.shell.hidden) try cv.bar(ui, ui.id(@src()), &app.canvas);
         ui.close();
@@ -172,7 +205,6 @@ const App = struct {
             .over = panel_h,
         });
         try darkroom.sidebar.sidebar(ui, ui.id(@src()), &app.sidebar, &app.photo.doc, &app.canvas, if (app.histogram) |*h| h else null);
-        try app.sidebar.apply(&app.photo.doc);
         ui.close();
     }
 };
@@ -193,6 +225,7 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     }
     if (!c.settled(now) or (ui.active != .none and !app.sidebar.held)) return null;
     const generation = app.photo.doc.generation;
+    const before_key = app.photo.doc.before_key;
     if (try app.developer.reserve(c.viewport[0], c.viewport[1])) {
         c.after = .{};
         c.before = .{};
@@ -204,23 +237,20 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
         c.before.sharp = null;
     }
     const Need = struct {
-        fn of(have: ?cv.Layer, want: cv.Want) bool {
-            return if (have) |l| !l.want.eql(want) else true;
-        }
         fn current(have: ?cv.Layer, want: cv.Want, shown: u64) bool {
             return if (have) |l| !l.want.eql(want) or l.edit != shown else true;
         }
     };
     const before = c.needsBefore();
     if (c.show_before) {
-        if (sharp) |s| if (Need.of(c.before.sharp, s)) return .{ .slot = .before_sharp, .want = s };
-        if (Need.of(c.before.preview, preview)) return .{ .slot = .before_preview, .want = preview };
+        if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .slot = .before_sharp, .want = s };
+        if (Need.current(c.before.preview, preview, before_key)) return .{ .slot = .before_preview, .want = preview };
     }
     if (sharp) |s| if (Need.current(c.after.sharp, s, generation)) return .{ .slot = .sharp, .want = s };
     if (Need.current(c.after.preview, preview, generation)) return .{ .slot = .preview, .want = preview };
     if (before) {
-        if (sharp) |s| if (Need.of(c.before.sharp, s)) return .{ .slot = .before_sharp, .want = s };
-        if (Need.of(c.before.preview, preview)) return .{ .slot = .before_preview, .want = preview };
+        if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .slot = .before_sharp, .want = s };
+        if (Need.current(c.before.preview, preview, before_key)) return .{ .slot = .before_preview, .want = preview };
     }
     return null;
 }
@@ -233,10 +263,10 @@ fn run(app: *App, job: Job, io: std.Io) !void {
     defer app.developer.phases = null;
     const options = switch (job.slot) {
         .preview, .sharp => try app.options(),
-        .before_preview, .before_sharp => photo.before,
+        .before_preview, .before_sharp => try app.beforeOptions(),
     };
     var layer = try app.developer.develop(job.slot, photo.decoded.image, job.want, options);
-    if (job.slot == .preview or job.slot == .sharp) layer.edit = photo.doc.generation;
+    layer.edit = if (job.slot == .preview or job.slot == .sharp) photo.doc.generation else photo.doc.before_key;
     const c = &app.canvas;
     switch (job.slot) {
         .preview => {
@@ -268,6 +298,7 @@ pub fn main(init: std.process.Init) !u8 {
     var cpu = false;
     var timings = false;
     var stripes = false;
+    var history_tab = false;
     var theme: bz_ui.Theme.Kind = .dark;
     var a: usize = 1;
     while (a < args.len) : (a += 1) {
@@ -278,6 +309,8 @@ pub fn main(init: std.process.Init) !u8 {
             timings = true;
         } else if (std.mem.eql(u8, arg, "--stripes")) {
             stripes = true;
+        } else if (std.mem.eql(u8, arg, "--history")) {
+            history_tab = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--helper")) {
             a += 1;
             helper = args[a];
@@ -328,6 +361,7 @@ pub fn main(init: std.process.Init) !u8 {
     };
     defer photo.doc.deinit();
     defer photo.plan.deinit();
+    defer if (photo.before_plan) |*bp| bp.deinit();
     defer photo.decoded.deinit(gpa);
 
     const regular = try font.Font.init(font.plex.regular);
@@ -343,6 +377,7 @@ pub fn main(init: std.process.Init) !u8 {
         var app: App = .{ .shell = .init(gpa), .photo = &photo, .developer = &developer, .timings = timings, .sidebar = .{ .lights = photo.lights } };
         defer app.shell.deinit();
         app.shell.stripes = stripes;
+        if (history_tab) app.sidebar.tab = 1;
         return writePng(gpa, io, fonts, faces, &app, theme, out, png_100);
     }
 
@@ -357,6 +392,7 @@ pub fn main(init: std.process.Init) !u8 {
     if (context) |*ctx| app.shell.device = ctx.deviceName();
     app.shell.setTheme(theme);
     app.shell.stripes = stripes;
+    if (history_tab) app.sidebar.tab = 1;
     _ = try app.shell.tabs.add(photo.name);
     app.canvas.reset(photo.width, photo.height);
 

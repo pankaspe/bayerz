@@ -261,6 +261,9 @@ pub const Canvas = struct {
     shares: ?Shares = null,
     /// The picture before the edit, whole.
     show_before: bool = false,
+    /// What "before" is called on the photo, when not just "Before" (a snapshot, a variant):
+    /// set each frame, kept by the frame's arena.
+    before_label: ?[]const u8 = null,
     /// Before on the left of a line, the edit on the right.
     split: bool = false,
     /// Where the line is, from the left, a share of the viewport.
@@ -446,7 +449,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .clip = true,
         .track = c.split,
         .cursor = cursor,
-        .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
+        .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = c.before_label orelse ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
     });
     ui.close();
 }
@@ -628,7 +631,7 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     const shift_j = try ui.format(.shortcut_shift, &.{"J"});
     _ = try widgets.iconSwitch(ui, part(id, @src(), 1), &c.highlights, paintSun, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_highlights }, .{ .data = "J" }) });
     _ = try widgets.iconSwitch(ui, part(id, @src(), 4), &c.shadows, paintMoon, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_shadows }, shift_j) });
-    _ = try widgets.iconSwitch(ui, part(id, @src(), 2), &c.show_before, paintBefore, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_before }, .{ .data = "\\" }) });
+    _ = try widgets.iconSwitch(ui, part(id, @src(), 2), &c.show_before, widgets.paintBefore, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_before }, .{ .data = "\\" }) });
     _ = try widgets.iconSwitch(ui, part(id, @src(), 3), &c.split, paintSplit, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_split }, .{ .data = "Y" }) });
     ui.close();
 }
@@ -652,14 +655,6 @@ fn paintMoon(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
 fn shapeIn(p: *Painter, area: Rect, sh: *const @import("bz_font").Font.Shape, color: u32) Allocator.Error!void {
     const side: f32 = icons.icon_px;
     try p.shape(sh, @round(area.x + (area.w - side) / 2), @round(area.y + (area.h - side) / 2), side, color);
-}
-
-/// A 14 × 10 frame, its left half filled.
-fn paintBefore(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
-    const x = @round(area.x + (area.w - 14) / 2);
-    const y = @round(area.y + (area.h - 10) / 2);
-    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1);
-    try p.rect(.{ .x = x, .y = y, .w = 7, .h = 10 }, color, 0, 0);
 }
 
 /// A 14 × 10 frame cut by a line.

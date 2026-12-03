@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.10.4" src="https://img.shields.io/badge/version-0.10.4-8250df?style=flat-square">
+  <img alt="Current version 0.10.5" src="https://img.shields.io/badge/version-0.10.5-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is early. The engine and the command line work and are tested every day; the window
-> (the darkroom) runs from source and gains a module at a time. Current version: **`0.10.4`**.
+> (the darkroom) runs from source and gains a module at a time. Current version: **`0.10.5`**.
 
 Bayerz turns the files your camera writes into finished pictures. It never touches the
 original: your edits live in a small text file next to it, so you can undo, try a second
@@ -45,8 +45,9 @@ sensors. Making a photograph out of what that mosaic recorded is the whole job.
 - Masks by brightness, colour, gradient or ellipse, combined and refined, and reusable by name.
 - Presets that carry part of an edit across a whole shoot.
 - Exports JPEG, 8 and 16-bit TIFF, and PNG.
-- The darkroom window: the photo, zoom and pan, clipping, before and after, and a sidebar
-  with the modules (from source: `zig build darkroom -- FILE`).
+- The darkroom window: the photo, zoom and pan, clipping, before and after, a sidebar with
+  the modules, and the history with snapshots and variants (from source: `zig build darkroom
+  -- FILE`).
 
 Not yet: several photos open at once in tabs, as in a code editor (the tab bar is there, the
 photos come with the library), the photo library, lens correction, more cameras, the darkroom
@@ -98,12 +99,13 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.10.4
+## What's new in 0.10.5
 
-In the darkroom, ↺ in a module's header puts it back to its defaults (`bayerz edit FILE reset
-INSTANCE` from the command line). A button beside the gear goes round the three grey themes.
-The wheel scrolls the module list and moves a slider only when it has the focus or with Ctrl;
-Shift for fine steps. Older versions: [changelog](CHANGELOG.md).
+The darkroom's History tab lists every change in words; a click goes back to one, Ctrl+Z and
+Ctrl+Y undo and redo. A pin keeps a point of the history as a snapshot, which becomes the
+"before" of the before/after and can start a variant; variants are made, named, switched and
+deleted there too (`bayerz snapshot` and `bayerz variant rename` from the command line).
+Older versions: [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -124,7 +126,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.10.4 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.5 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

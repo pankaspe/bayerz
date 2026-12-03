@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 5,
+    \\    .schema = 6,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -131,7 +131,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 5,
+        \\    .schema = 6,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -205,7 +205,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 6, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 7, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -512,6 +512,7 @@ test "allocation failures while reading" {
     try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 2, .current = \"b\", .variants = .{ .{ .name = \"a\", .edit = .{} }, .{ .name = \"b\", .edit = .{} }, .{ .name = \"b\", .edit = .{} } } }");
     try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .replace = .{ .instances = .{ .{ .module = .exposure, .name = \"a\" } } } } } }");
     try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx }, .{ .module = .exposure } } } }");
+    try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } }, .snapshots = .{ .{ .at = \"2026-01-30T00:00:00Z\", .step = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } } } } } } }");
 }
 
 fn applyAll(a: std.mem.Allocator) !void {
@@ -674,6 +675,7 @@ test "fuzz sidecars" {
         ".{ .schema = 1, .edit = .{} }",
         ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure:b.ev=1\" }, .{ .at = \"2026-01-30T00:00:01Z\", .remove = \"exposure:b\" } }, .undone = 1 } } }",
         ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } }, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }",
+        ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } }, .snapshots = .{ .{ .at = \"2026-01-30T00:00:00Z\", .step = 0, .edit = .{} }, .{ .at = \"2026-01-30T00:00:00Z\", .edit = .{ .instances = .{ .{ .module = .exposure } } } } } } } }",
     });
 }
 
@@ -740,4 +742,156 @@ test "presets fold like replaces: a sidecar given many stays within its limits" 
     var why: Diagnostic = .{ .reason = "" };
     try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, w.written(), &why));
     try testing.expectEqualStrings("too many replace or preset entries", why.reason);
+}
+
+test "snapshots: pinned, written, read back, kept when their point goes" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    try v.apply(gpa, .{ .set = "exposure.ev=1" }, t0, null);
+    try v.apply(gpa, .{ .set = "exposure.ev=2" }, t0 + 1, null);
+    try v.apply(gpa, .{ .set = "exposure.ev=3" }, t0 + 2, null);
+    try testing.expectEqual(@as(usize, 0), try v.pin(gpa, 1, t0 + 3));
+    try testing.expectEqual(@as(usize, 1), try v.pin(gpa, 3, t0 + 4));
+    // The same point again: the snapshot it has.
+    try testing.expectEqual(@as(usize, 0), try v.pin(gpa, 1, t0 + 5));
+    try testing.expectError(error.NoSuchStep, v.pin(gpa, 4, t0));
+    try testing.expectEqual(@as(f32, 1), v.snapshots.items[0].edit.find(.exposure, "").?.params.exposure.ev);
+
+    const text = try written(gpa, &s);
+    defer gpa.free(text);
+    try testing.expect(std.mem.indexOf(u8, text,
+        \\            .snapshots = .{
+        \\                .{ .at = "2026-11-24T10:12:03Z", .step = 1, .edit = .{
+    ) != null);
+    var back = try Sidecar.parse(gpa, text, null);
+    defer back.deinit(gpa);
+    const again = try written(gpa, &back);
+    defer gpa.free(again);
+    try testing.expectEqualStrings(text, again);
+    try testing.expectEqual(@as(?usize, 3), back.active().snapshots.items[1].step);
+
+    // Undo to the first point and change: the point of the second is dropped, its edit kept.
+    try v.seek(gpa, 1, t0 + 6);
+    try testing.expectEqual(@as(?f32, 1), evOf(v, ""));
+    try v.seek(gpa, 2, t0 + 6);
+    try testing.expectEqual(@as(?f32, 2), evOf(v, ""));
+    try testing.expectError(error.NothingToRedo, v.seek(gpa, 9, t0 + 6));
+    try v.seek(gpa, 1, t0 + 6);
+    try v.apply(gpa, .{ .set = "exposure.ev=5" }, t0 + 7, null);
+    try testing.expectEqual(@as(?usize, 1), v.snapshots.items[0].step);
+    try testing.expectEqual(@as(?usize, null), v.snapshots.items[1].step);
+    try testing.expectEqual(@as(f32, 3), v.snapshots.items[1].edit.find(.exposure, "").?.params.exposure.ev);
+    try testing.expectEqual(@as(?usize, null), v.pinnedAt(3));
+
+    // A variant from each: the history up to an attached point, the edit alone otherwise.
+    var a = try v.branch(gpa, 0);
+    defer a.deinit(gpa);
+    try testing.expectEqual(@as(usize, 1), a.history.items.len);
+    try testing.expect(try a.recorded(gpa));
+    try testing.expectEqual(@as(usize, 0), a.snapshots.items.len);
+    var b = try v.branch(gpa, 1);
+    defer b.deinit(gpa);
+    try testing.expectEqual(@as(usize, 0), b.history.items.len);
+    try testing.expectEqual(@as(?f32, 3), evOf(&b, ""));
+    try testing.expect(try b.recorded(gpa));
+
+    v.unpin(gpa, 0);
+    try testing.expectEqual(@as(usize, 1), v.snapshots.items.len);
+}
+
+test "snapshots fold with the history" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    for (0..Variant.max_history) |i| {
+        var buf: [32]u8 = undefined;
+        try v.apply(gpa, .{ .set = try std.fmt.bufPrint(&buf, "exposure.ev={d}", .{@as(f32, @floatFromInt(i % 10))}) }, t0, null);
+    }
+    _ = try v.pin(gpa, 0, t0);
+    _ = try v.pin(gpa, 2, t0);
+    _ = try v.pin(gpa, Variant.max_history, t0);
+    try v.apply(gpa, .{ .set = "exposure.ev=9" }, t0, null);
+    try v.apply(gpa, .{ .set = "exposure.ev=8" }, t0, null);
+    // Two entries folded: the base's point is gone, the others move down.
+    try testing.expectEqual(@as(?usize, null), v.snapshots.items[0].step);
+    try testing.expectEqual(@as(?usize, 0), v.snapshots.items[1].step);
+    try testing.expectEqual(@as(?usize, Variant.max_history - 2), v.snapshots.items[2].step);
+    var replayed = try v.replay(gpa, 0);
+    defer replayed.deinit(gpa);
+    try testing.expect(try Variant.same(gpa, &replayed, &v.snapshots.items[1].edit));
+}
+
+test "snapshots: what is refused, and one whose point no longer gives its edit" {
+    const head = ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } }, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } }, .snapshots = .{ ";
+    const tail = " } } } }";
+    const cases = [_]struct { text: []const u8, err: anyerror, reason: []const u8 }{
+        .{ .text = head ++ ".{ .at = \"2026-01-30T00:00:00Z\", .step = 2, .edit = .{} }" ++ tail, .err = error.InvalidEdit, .reason = "a snapshot past the history" },
+        .{ .text = head ++ ".{ .at = \"2026-01-30T00:00:00Z\", .step = 0, .edit = .{} }, .{ .at = \"2026-01-30T00:00:00Z\", .step = 0, .edit = .{} }" ++ tail, .err = error.InvalidEdit, .reason = "two snapshots of one point" },
+        .{ .text = head ++ ".{ .at = \"yesterday\", .edit = .{} }" ++ tail, .err = error.Schema, .reason = "time not YYYY-MM-DDTHH:MM:SSZ from 1970" },
+        .{ .text = head ++ ".{ .at = \"2026-01-30T00:00:00Z\" }" ++ tail, .err = error.Schema, .reason = "missing field .edit" },
+        .{ .text = head ++ ".{ .at = \"2026-01-30T00:00:00Z\", .edit = .{}, .name = \"x\" }" ++ tail, .err = error.Schema, .reason = "unknown field" },
+    };
+    for (cases) |c| {
+        var d: Diagnostic = .{ .reason = "" };
+        try testing.expectError(c.err, Sidecar.parse(gpa, c.text, &d));
+        try testing.expectEqualStrings(c.reason, d.reason);
+    }
+    var s = try Sidecar.parse(gpa, head ++ ".{ .at = \"2026-01-30T00:00:00Z\", .step = 1, .edit = .{} }" ++ tail, null);
+    defer s.deinit(gpa);
+    try testing.expectEqual(@as(?usize, null), s.active().snapshots.items[0].step);
+}
+
+test "variants: adopt, rename, a free name" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    var buf: [40]u8 = undefined;
+    try testing.expectEqualStrings("variant", s.freeName(&buf, "variant").?);
+    try s.adopt(gpa, "variant", .{});
+    try testing.expectEqualStrings("variant-2", s.freeName(&buf, "variant").?);
+    try testing.expectEqual(@as(?[]const u8, null), s.freeName(&buf, "Bad"));
+    try testing.expectError(error.Exists, s.adopt(gpa, "default", .{}));
+    try testing.expectError(error.InvalidName, s.adopt(gpa, "No", .{}));
+    try s.rename(gpa, "variant", "punchy");
+    try testing.expectEqualStrings("punchy", s.currentName());
+    try s.rename(gpa, "punchy", "punchy");
+    try testing.expectError(error.Exists, s.rename(gpa, "punchy", "default"));
+    try testing.expectError(error.NotFound, s.rename(gpa, "gone", "x"));
+    try testing.expectError(error.InvalidName, s.rename(gpa, "punchy", "-x"));
+}
+
+fn snapshotAll(a: std.mem.Allocator) !void {
+    var s = try Sidecar.init(a);
+    defer s.deinit(a);
+    try sample(a, &s);
+    const v = s.active();
+    _ = try v.pin(a, 2, t0);
+    _ = try v.pin(a, 4, t0);
+    try v.seek(a, 1, t0);
+    try v.apply(a, .{ .set = "exposure.ev=3" }, t0, null);
+    try s.adopt(a, "branch", try v.branch(a, 1));
+    try s.rename(a, "branch", "other");
+    var copy = try s.active().clone(a);
+    copy.deinit(a);
+    const text = try written(a, &s);
+    defer a.free(text);
+    var back = try Sidecar.parse(a, text, null);
+    back.deinit(a);
+}
+
+test "allocation failures with snapshots" {
+    try testing.checkAllAllocationFailures(gpa, snapshotAll, .{});
+}
+
+test "a snapshot of an empty history is written and read back" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    _ = try s.active().pin(gpa, 0, t0);
+    const text = try written(gpa, &s);
+    defer gpa.free(text);
+    try testing.expect(std.mem.indexOf(u8, text, "            .history = .{},\n            .snapshots = .{\n") != null);
+    var back = try Sidecar.parse(gpa, text, null);
+    defer back.deinit(gpa);
+    try testing.expectEqual(1, back.active().snapshots.items.len);
+    try testing.expectEqual(@as(?usize, 0), back.active().snapshots.items[0].step);
 }

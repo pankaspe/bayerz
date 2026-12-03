@@ -27,8 +27,8 @@ pub const Named = struct {
 /// The version of the format this code writes; it reads this one and older.
 /// 1: one edit and its history. 2: named variants. 3: undo (`.undone`), `.remove` entries.
 /// 4: instances switched off (`.enabled = false`), presets applied (`.preset` entries).
-/// 5: instances back to their defaults (`.reset` entries).
-pub const schema = 5;
+/// 5: instances back to their defaults (`.reset` entries). 6: snapshots (`.snapshots`).
+pub const schema = 6;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;
@@ -100,6 +100,45 @@ pub fn create(s: *Sidecar, gpa: Allocator, name: []const u8, from: []const u8) C
     s.current = s.variants.items.len - 1;
 }
 
+/// Adds `variant` (taken: the sidecar owns it from here, also on error) as variant `name`,
+/// after the others, and makes it current.
+pub fn adopt(s: *Sidecar, gpa: Allocator, name: []const u8, variant: Variant) ChangeError!void {
+    var v = variant;
+    errdefer v.deinit(gpa);
+    if (!pipe.validName(name)) return error.InvalidName;
+    if (s.find(name) != null) return error.Exists;
+    if (s.variants.items.len == max_variants) return error.TooMany;
+    const owned = try gpa.dupe(u8, name);
+    errdefer gpa.free(owned);
+    try s.variants.append(gpa, .{ .name = owned, .variant = v });
+    s.current = s.variants.items.len - 1;
+}
+
+/// Gives variant `name` the name `to`.
+pub fn rename(s: *Sidecar, gpa: Allocator, name: []const u8, to: []const u8) ChangeError!void {
+    const i = s.find(name) orelse return error.NotFound;
+    if (!pipe.validName(to)) return error.InvalidName;
+    if (std.mem.eql(u8, name, to)) return;
+    if (s.find(to) != null) return error.Exists;
+    const owned = try gpa.dupe(u8, to);
+    gpa.free(s.variants.items[i].name);
+    s.variants.items[i].name = owned;
+}
+
+/// A name no variant has: `stem`, else `stem-2`, `stem-3`… written in `buf`; null when the
+/// stem is not a name or all are taken.
+pub fn freeName(s: *const Sidecar, buf: []u8, stem: []const u8) ?[]const u8 {
+    if (!pipe.validName(stem)) return null;
+    if (s.find(stem) == null) return stem;
+    var n: usize = 2;
+    while (n <= max_variants + 1) : (n += 1) {
+        const name = std.fmt.bufPrint(buf, "{s}-{d}", .{ stem, n }) catch return null;
+        if (!pipe.validName(name)) return null;
+        if (s.find(name) == null) return name;
+    }
+    return null;
+}
+
 /// Makes variant `name` the current one.
 pub fn select(s: *Sidecar, name: []const u8) ChangeError!void {
     s.current = s.find(name) orelse return error.NotFound;
@@ -161,7 +200,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Sideca
     if (items.len == 0) return r.fail(root.offset, "no variants", error.Schema);
     try s.variants.ensureTotalCapacity(gpa, items.len);
     for (items) |item| {
-        const o = try r.object(item, &.{ "name", "edit", "base", "history", "undone" });
+        const o = try r.object(item, &.{ "name", "edit", "base", "history", "undone", "snapshots" });
         const name_node = try r.need(o, item, "name");
         const name_text = try r.string(name_node);
         if (!pipe.validName(name_text)) return r.fail(name_node.offset, "variant name not of 1 to 32 a-z 0-9 _ -, from a letter", error.InvalidEdit);

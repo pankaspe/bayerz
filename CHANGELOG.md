@@ -6,6 +6,39 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.5] - 2026-12-03
+
+History, snapshots and variants in the darkroom: before/after, snapshots and variants are one
+idea, a point of the edit to compare against.
+
+### Added
+- **The History tab** of the sidebar lists the changes in words, the latest on top ("Exposure
+  +0.70 EV", "White balance · Light Daylight", "Exposure · Back to the defaults"), down to the
+  photo unedited. A click on a change goes back to it (or forward again): the changes after it
+  stay, dimmed, until a new change is made. **Ctrl+Z** undoes, **Ctrl+Shift+Z** or **Ctrl+Y**
+  redoes, whether the sidebar is shown or not; both are in the keyboard shortcuts sheet.
+- **Snapshots**: the pin beside a change (shown under the pointer) pins that point, the pin of
+  the heading pins the edit as it is now. A snapshot keeps the edit as it was there, whatever
+  the history becomes. Pinned, it becomes what **"before"** shows (\ and the split line), and
+  the photo says so ("Before · Snapshot 1"); a click on it goes back to the photo unedited,
+  another makes it "before" again. Its + makes a **variant** of it (the history up to it), its
+  × lets it go.
+- **Variants** listed on top of the tab: a click makes one current, + makes a copy of the
+  current one, a double click (or the right click's Rename) names one, × deletes one. A new
+  variant's name is typed at once (a-z, 0-9, _ and -; capitals become small, a space a -;
+  Enter keeps it, Esc leaves the name given).
+- **"Before"** chosen in the tab: the photo unedited, a snapshot, or another variant; the
+  photo's tag names it.
+- A right click on a variant, a snapshot or a change offers the same actions in words.
+- **`bayerz snapshot FILE [list | pin [STEP] | unpin N | variant N NAME] [--variant V]`** and
+  the MCP tool `snapshots`: the same from the command line. **`bayerz variant FILE rename NAME
+  NEW`** (the MCP tool `variants` too). Sidecars are now of format 6 (`.snapshots`); an older
+  Bayerz says a sidecar with snapshots was written by a newer one.
+
+### Changed
+- Pinning a snapshot, or another change to the history alone, no longer develops the photo
+  again; a drag let go neither (its last view is already the edit's).
+
 ## [0.10.4] - 2026-12-03
 
 Reset, a theme button and the wheel: three more points of the author's first test as a
