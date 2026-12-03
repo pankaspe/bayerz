@@ -110,7 +110,7 @@ pub const Error = Allocator.Error || Edit.Error || error{ Locked, TooLong };
 
 pub const HistoryError = Allocator.Error || error{ Locked, NothingToUndo, NothingToRedo };
 
-pub const SnapshotError = Allocator.Error || error{ Locked, TooMany, NoSuchStep, NotFound };
+pub const SnapshotError = Allocator.Error || error{ Locked, TooMany, NoSuchStep, NotFound, InvalidName };
 
 pub const VariantError = Allocator.Error || Sidecar.ChangeError || error{Locked};
 
@@ -293,6 +293,19 @@ fn unpinIn(d: *Document, index: usize) SnapshotError!void {
         },
         else => {},
     }
+    try d.save();
+}
+
+/// Names snapshot `index` (an empty name: back to its number).
+pub fn nameSnapshot(d: *Document, index: usize, name: []const u8) SnapshotError!void {
+    try d.begin();
+    return d.finish(d.nameSnapshotIn(index, name));
+}
+
+fn nameSnapshotIn(d: *Document, index: usize, name: []const u8) SnapshotError!void {
+    const v = d.sidecar.active();
+    if (index >= v.snapshots.items.len) return error.NotFound;
+    try v.nameSnapshot(d.gpa, index, name);
     try d.save();
 }
 

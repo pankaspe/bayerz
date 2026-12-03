@@ -225,6 +225,10 @@ test "a snapshot becomes the before; a variant made from it; variants switched, 
     try testing.expectError(error.NotFound, d.unpin(0));
 
     try d.pin(1);
+    try d.nameSnapshot(0, "warm");
+    try testing.expectEqualStrings("warm", d.sidecar.active().snapshots.items[0].name);
+    try testing.expectError(error.InvalidName, d.nameSnapshot(0, "\\"));
+    try testing.expectError(error.NotFound, d.nameSnapshot(5, "x"));
     var buf: [40]u8 = undefined;
     const name = try d.promote(0, &buf);
     try testing.expectEqualStrings("variant", name);

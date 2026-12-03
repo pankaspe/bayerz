@@ -592,6 +592,11 @@ pub fn nameChar(c: u8) ?u8 {
     };
 }
 
+/// What a free label takes (a snapshot's name): printable ASCII but `"` and `\`.
+pub fn labelChar(c: u8) ?u8 {
+    return if (c >= 0x20 and c <= 0x7e and c != '"' and c != '\\') c else null;
+}
+
 /// Keys and text into `e` while `id` has the focus, each character through `accept` (null:
 /// left out): null while typing goes on, true for Enter, false for Escape. Every key is used,
 /// so no shortcut fires while typing (Tab still goes on to the next field).

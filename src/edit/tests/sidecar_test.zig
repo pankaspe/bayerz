@@ -830,7 +830,7 @@ test "snapshots: what is refused, and one whose point no longer gives its edit" 
         .{ .text = head ++ ".{ .at = \"2026-01-30T00:00:00Z\", .step = 0, .edit = .{} }, .{ .at = \"2026-01-30T00:00:00Z\", .step = 0, .edit = .{} }" ++ tail, .err = error.InvalidEdit, .reason = "two snapshots of one point" },
         .{ .text = head ++ ".{ .at = \"yesterday\", .edit = .{} }" ++ tail, .err = error.Schema, .reason = "time not YYYY-MM-DDTHH:MM:SSZ from 1970" },
         .{ .text = head ++ ".{ .at = \"2026-01-30T00:00:00Z\" }" ++ tail, .err = error.Schema, .reason = "missing field .edit" },
-        .{ .text = head ++ ".{ .at = \"2026-01-30T00:00:00Z\", .edit = .{}, .name = \"x\" }" ++ tail, .err = error.Schema, .reason = "unknown field" },
+        .{ .text = head ++ ".{ .at = \"2026-01-30T00:00:00Z\", .edit = .{}, .label = \"x\" }" ++ tail, .err = error.Schema, .reason = "unknown field" },
     };
     for (cases) |c| {
         var d: Diagnostic = .{ .reason = "" };
@@ -869,6 +869,7 @@ fn snapshotAll(a: std.mem.Allocator) !void {
     _ = try v.pin(a, 4, t0);
     try v.seek(a, 1, t0);
     try v.apply(a, .{ .set = "exposure.ev=3" }, t0, null);
+    try v.nameSnapshot(a, 0, "first look");
     try s.adopt(a, "branch", try v.branch(a, 1));
     try s.rename(a, "branch", "other");
     var copy = try s.active().clone(a);
@@ -894,4 +895,33 @@ test "a snapshot of an empty history is written and read back" {
     defer back.deinit(gpa);
     try testing.expectEqual(1, back.active().snapshots.items.len);
     try testing.expectEqual(@as(?usize, 0), back.active().snapshots.items[0].step);
+}
+
+test "a snapshot's name: given, written, read back, taken away; what is refused" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    try v.apply(gpa, .{ .set = "exposure.ev=1" }, t0, null);
+    _ = try v.pin(gpa, 1, t0);
+    try v.nameSnapshot(gpa, 0, "Before the sky (v2)");
+    try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, "a \"quote\""));
+    try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, " padded"));
+    try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+    try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, "caff\xc3\xa8"));
+    const text = try written(gpa, &s);
+    defer gpa.free(text);
+    try testing.expect(std.mem.indexOf(u8, text, ".{ .at = \"2026-11-24T10:12:00Z\", .name = \"Before the sky (v2)\", .step = 1, .edit = ") != null);
+    var back = try Sidecar.parse(gpa, text, null);
+    defer back.deinit(gpa);
+    try testing.expectEqualStrings("Before the sky (v2)", back.active().snapshots.items[0].name);
+    var copy = try back.active().clone(gpa);
+    defer copy.deinit(gpa);
+    try testing.expectEqualStrings("Before the sky (v2)", copy.snapshots.items[0].name);
+    try v.nameSnapshot(gpa, 0, "");
+    try testing.expectEqualStrings("", v.snapshots.items[0].name);
+
+    var d: Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .snapshots = .{ .{ .at = \"2026-01-30T00:00:00Z\", .name = \"\", .edit = .{} } } } } }", &d));
+    try testing.expectEqualStrings("snapshot name not of 1 to 32 printable characters", d.reason);
+    try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .snapshots = .{ .{ .at = \"2026-01-30T00:00:00Z\", .name = \"x\", .step = 0, .edit = .{} } } } } }");
 }

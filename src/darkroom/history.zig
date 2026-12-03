@@ -36,12 +36,17 @@ pub const Action = union(enum) {
     select: Name,
     delete: Name,
     rename: struct { from: Name, to: Name },
+    /// A snapshot named (empty: back to its number).
+    name_snapshot: struct { index: usize, to: Name },
 };
+
+/// What is being named.
+pub const Renaming = union(enum) { variant: Name, snapshot: usize };
 
 /// What the tab keeps from frame to frame.
 pub const State = struct {
-    /// The variant whose name is being typed, and the line typed.
-    renaming: ?Name = null,
+    /// The variant or snapshot whose name is being typed, and the line typed.
+    renaming: ?Renaming = null,
     typed: w.Edit = .{},
     /// The name's field takes the focus in the next frame.
     focus_name: bool = false,
@@ -51,7 +56,15 @@ pub const State = struct {
 
     /// Starts typing a new name for variant `name`.
     pub fn rename(st: *State, name: []const u8) void {
-        st.renaming = .of(name);
+        st.renaming = .{ .variant = .of(name) };
+        st.typed = .{};
+        st.typed.set(name);
+        st.focus_name = true;
+    }
+
+    /// Starts typing a name for snapshot `index`, from the one it has.
+    pub fn nameSnapshot(st: *State, index: usize, name: []const u8) void {
+        st.renaming = .{ .snapshot = index };
         st.typed = .{};
         st.typed.set(name);
         st.focus_name = true;
@@ -81,6 +94,7 @@ pub fn apply(st: *State, doc: *Document, a: Action) Allocator.Error!void {
         .select => |n| doc.selectVariant(n.slice()) catch |err| return fail(st, err, n.slice()),
         .delete => |n| doc.deleteVariant(n.slice()) catch |err| return fail(st, err, n.slice()),
         .rename => |r| doc.renameVariant(r.from.slice(), r.to.slice()) catch |err| return fail(st, err, r.to.slice()),
+        .name_snapshot => |r| doc.nameSnapshot(r.index, r.to.slice()) catch |err| return quiet(err),
     }
 }
 
@@ -126,11 +140,11 @@ pub fn tab(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document) 
     try variants(ui, id, st, action, doc);
     if (st.note) |n| try note(ui, try ui.format(n, &.{st.note_name.slice()}), t.text_dim);
     try before(ui, id, action, doc);
-    try snapshots(ui, id, action, doc);
+    try snapshots(ui, id, st, action, doc);
     try changes(ui, id, scroll_id, action, doc);
     try sc.end();
     // What it asks changes what is shown.
-    if (action.* != null) ui.requestFrame();
+    if (action.* != null or st.focus_name) ui.requestFrame();
 }
 
 fn note(ui: *Ui, line: Ui.Label, color: u32) Ui.Error!void {
@@ -159,7 +173,7 @@ fn variants(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document)
         const rid = Id.from(id, @src(), std.hash.Wyhash.hash(0, v.name));
         const current = i == s.current;
         const r = try w.listRow(ui, rid, .{ .selected = current });
-        const renaming = if (st.renaming) |n| std.mem.eql(u8, n.slice(), v.name) else false;
+        const renaming = if (st.renaming) |n| n == .variant and std.mem.eql(u8, n.variant.slice(), v.name) else false;
         if (renaming) {
             const fid = Id.from(rid, @src(), 0);
             if (st.focus_name) {
@@ -213,7 +227,7 @@ fn before(ui: *Ui, id: Id, action: *?Action, doc: *const Document) Ui.Error!void
     var n: usize = 1;
     var selected: usize = 0;
     for (0..snaps) |k| {
-        labels[n] = try ui.format(.history_snapshot, &.{try ui.print("{d}", .{k + 1})});
+        labels[n] = .{ .data = try snapshotName(ui, s.active(), k) };
         choices[n] = .{ .snapshot = k };
         if (doc.compare == .snapshot and doc.compare.snapshot == k) selected = n;
         n += 1;
@@ -231,7 +245,14 @@ fn before(ui: *Ui, id: Id, action: *?Action, doc: *const Document) Ui.Error!void
     ui.close();
 }
 
-fn snapshots(ui: *Ui, id: Id, action: *?Action, doc: *const Document) Ui.Error!void {
+/// What snapshot `k` of `v` is called: its name, or its number.
+pub fn snapshotName(ui: *Ui, v: *const Variant, k: usize) Ui.Error![]const u8 {
+    const name = v.snapshots.items[k].name;
+    if (name.len != 0) return name;
+    return ui.resolve(try ui.format(.history_snapshot, &.{try ui.print("{d}", .{k + 1})}));
+}
+
+fn snapshots(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document) Ui.Error!void {
     const t = &ui.theme;
     const v = doc.sidecar.active();
     if (v.snapshots.items.len == 0) return;
@@ -241,23 +262,45 @@ fn snapshots(ui: *Ui, id: Id, action: *?Action, doc: *const Document) Ui.Error!v
         const rid = Id.from(id, @src(), k);
         const compared = doc.compare == .snapshot and doc.compare.snapshot == k;
         const r = try w.listRow(ui, rid, .{});
-        const number = try ui.print("{d}", .{k + 1});
-        const where: ?Ui.Label = if (sn.step) |step| (if (step == 0) .{ .str = startWord(v) } else (try describe(ui, v.history.items[step - 1].op)).title) else null;
-        const label = if (where) |l| try ui.format(.history_snapshot_of, &.{ number, try ui.resolve(l) }) else try ui.format(.history_snapshot, &.{number});
-        try ui.textIn(.none, label, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill, .clip = true });
+        const renaming = if (st.renaming) |n| n == .snapshot and n.snapshot == k else false;
+        if (renaming) {
+            const fid = Id.from(rid, @src(), 0);
+            if (st.focus_name) {
+                ui.setFocus(fid);
+                st.focus_name = false;
+            }
+            if (try w.textField(ui, fid, &st.typed, .{ .accept = w.labelChar, .height = row_height - 4 })) |done| {
+                st.renaming = null;
+                const typed = std.mem.trim(u8, st.typed.slice(), " ");
+                if (done and !std.mem.eql(u8, typed, sn.name)) action.* = .{ .name_snapshot = .{ .index = k, .to = .of(typed) } };
+            }
+        } else {
+            const where: ?Ui.Label = if (sn.step) |step| (if (step == 0) .{ .str = startWord(v) } else (try describe(ui, v.history.items[step - 1].op)).title) else null;
+            try ui.textIn(.none, .{ .data = try snapshotName(ui, v, k) }, .{ .size = t.text_size, .color = t.text }, .{ .clip = true });
+            if (where) |l| {
+                try ui.leaf(.none, .{ .width = .px(4) });
+                try ui.textIn(.none, l, .{ .size = t.text_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+            } else try ui.leaf(.none, .{ .width = .fill });
+        }
         if (compared) try w.iconMark(ui, w.paintBefore, t.text_dim, .{});
-        if (r.live and editable) {
+        if (r.live and editable and !renaming) {
             if (try w.iconButton(ui, Id.from(rid, @src(), 0), w.paintPlus, .{ .tip = .{ .str = .tip_promote } })) action.* = .{ .promote = k };
             if (try w.iconButton(ui, Id.from(rid, @src(), 0), w.paintDelete, .{ .tip = .{ .str = .tip_unpin } })) action.* = .{ .unpin = k };
         }
         r.end();
-        if (r.clicked) action.* = .{ .compare = if (compared) .original else .{ .snapshot = k } };
+        if (renaming) continue;
+        if (r.double and editable) {
+            st.nameSnapshot(k, sn.name);
+            // Its first click changed "before": back as it was.
+            action.* = .{ .compare = if (compared) .original else .{ .snapshot = k } };
+        } else if (r.clicked) action.* = .{ .compare = if (compared) .original else .{ .snapshot = k } };
         if (try w.contextMenu(ui, rid)) |m_| {
             var m = m_;
             if (compared) {
                 if (try m.item(.{ .str = .menu_compare_unedited }, .{})) action.* = .{ .compare = .original };
             } else if (try m.item(.{ .str = .menu_compare }, .{})) action.* = .{ .compare = .{ .snapshot = k } };
             if (try m.item(.{ .str = .menu_promote }, .{ .enabled = editable })) action.* = .{ .promote = k };
+            if (try m.item(.{ .str = .menu_rename }, .{ .enabled = editable })) st.nameSnapshot(k, sn.name);
             try m.separator();
             if (try m.item(.{ .str = .menu_unpin }, .{ .enabled = editable })) action.* = .{ .unpin = k };
             m.end();

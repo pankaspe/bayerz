@@ -7,6 +7,8 @@ const std = @import("std");
 pub const Developer = @import("Developer.zig");
 pub const Document = @import("Document.zig");
 pub const sidebar = @import("sidebar.zig");
+/// The sidebar's History tab.
+pub const history = @import("history.zig");
 /// The modules' words in the interface.
 pub const words = @import("words.zig");
 

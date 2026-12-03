@@ -448,16 +448,32 @@ test "history: the changes listed, a click goes back, Ctrl+Z and Ctrl+Y; a pin, 
     try d.clickAt(320 - 18, head[1] - 4);
     try testing.expectEqual(1, doc.sidecar.active().snapshots.items.len);
     try testing.expectEqual(Document.Compare{ .snapshot = 0 }, doc.compare);
-    try testing.expect(d.shows("Snapshot 1 · Exposure"));
+    try testing.expect(d.shows("Snapshot 1"));
+    try testing.expect(d.at("Exposure", 0) != null);
+    // The first is the Before list's.
+    const s0 = d.at("Snapshot 1", 1).?;
+    const sx = s0[0] + 4;
+    const sy = s0[1] - 4;
     try testing.expect(doc.before_key != 0);
     // A click on it lets "before" be the photo unedited again, another makes it the snapshot.
-    try d.click("Snapshot 1 · Exposure", 0);
+    try d.click("Snapshot 1", 1);
     try testing.expectEqual(Document.Compare.original, doc.compare);
-    try d.click("Snapshot 1 · Exposure", 0);
+    // The list now says the photo unedited: the row's is the only one.
+    try d.click("Snapshot 1", 0);
+    try testing.expectEqual(Document.Compare{ .snapshot = 0 }, doc.compare);
+
+    // A double click names it.
+    try d.send(&.{ motion(sx, sy), button(sx, sy, true), button(sx, sy, false), button(sx, sy, true), button(sx, sy, false) });
+    d.now += 500 * ms;
+    try testing.expect(d.ui.typing());
+    try d.send(&.{ typed("Warm sky "), key(.enter, .{}) });
+    try testing.expectEqualStrings("Warm sky", doc.sidecar.active().snapshots.items[0].name);
+    try testing.expect(d.shows("Warm sky"));
+    // "Before" is still the snapshot: the double click's first click is undone.
     try testing.expectEqual(Document.Compare{ .snapshot = 0 }, doc.compare);
 
     // Its + makes a variant of it, whose name is typed at once.
-    const snap = d.at("Snapshot 1 · Exposure", 0).?;
+    const snap = d.at("Warm sky", 1).?;
     try d.send(&.{motion(snap[0] + 4, snap[1] - 4)});
     try d.clickAt(320 - 6 - 24 - 4 - 12, snap[1] - 4);
     try testing.expectEqual(2, doc.sidecar.variants.items.len);

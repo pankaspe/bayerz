@@ -6,6 +6,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Snapshots can be named**: a double click on one (or Rename in its right click menu) types
+  its name in place, up to 32 characters; Enter keeps it, Esc leaves it as it was, an empty
+  name takes it away. The name shows in the list, in "Before" and on the photo's tag.
+  `bayerz snapshot FILE rename N [NAME]` does the same (the MCP tool `snapshots` too). For now
+  the name is plain ASCII (no accented letters) and the sidecar keeps format 6 (`.name`).
+
 ## [0.10.5] - 2026-12-03
 
 History, snapshots and variants in the darkroom: before/after, snapshots and variants are one

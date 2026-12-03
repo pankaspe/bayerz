@@ -177,7 +177,7 @@ const App = struct {
         const doc = &app.photo.doc;
         const name: []const u8 = switch (doc.compare) {
             .original => return null,
-            .snapshot => |k| try ui.resolve(try ui.format(.history_snapshot, &.{try ui.print("{d}", .{k + 1})})),
+            .snapshot => |k| if (k < doc.sidecar.active().snapshots.items.len) try darkroom.history.snapshotName(ui, doc.sidecar.active(), k) else return null,
             .variant => |*n| n.slice(),
         };
         return try ui.resolve(try ui.format(.canvas_before_named, &.{name}));

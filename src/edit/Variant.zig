@@ -44,10 +44,23 @@ pub const max_time: i64 = 253402300799;
 /// The most snapshots a variant keeps.
 pub const max_snapshots = 16;
 
+/// The longest name of a snapshot, in bytes.
+pub const max_label = 32;
+
+/// Whether `s` can name a snapshot: 1 to 32 printable ASCII characters but `"` and `\`, not
+/// starting or ending with a space.
+pub fn validLabel(s: []const u8) bool {
+    if (s.len == 0 or s.len > max_label or s[0] == ' ' or s[s.len - 1] == ' ') return false;
+    for (s) |c| if (c < 0x20 or c > 0x7e or c == '"' or c == '\\') return false;
+    return true;
+}
+
 /// The edit as it was at a point of the history, kept whatever the history becomes.
 pub const Snapshot = struct {
     /// When it was pinned, in seconds since 1970.
     at: i64,
+    /// Given by the user (`validLabel`); empty: none, it goes by its number.
+    name: []const u8 = "",
     /// The point of the history it was pinned at: the edit after this many entries (0: the
     /// base). Null once that point is gone (dropped by a new change after an undo, or folded
     /// into the base); the edit stays.
@@ -100,7 +113,7 @@ pub fn deinit(v: *Variant, gpa: Allocator) void {
     v.edit.deinit(gpa);
     for (v.history.items) |*e| freeOp(gpa, &e.op);
     v.history.deinit(gpa);
-    for (v.snapshots.items) |*sn| sn.edit.deinit(gpa);
+    for (v.snapshots.items) |*sn| freeSnapshot(gpa, sn);
     v.snapshots.deinit(gpa);
     v.* = undefined;
 }
@@ -115,8 +128,25 @@ pub fn clone(v: *const Variant, gpa: Allocator) Allocator.Error!Variant {
     try out.history.ensureTotalCapacity(gpa, v.history.items.len);
     for (v.history.items) |e| out.history.appendAssumeCapacity(.{ .at = e.at, .op = try dupeOp(gpa, e.op) });
     try out.snapshots.ensureTotalCapacity(gpa, v.snapshots.items.len);
-    for (v.snapshots.items) |sn| out.snapshots.appendAssumeCapacity(.{ .at = sn.at, .step = sn.step, .edit = try sn.edit.clone(gpa) });
+    for (v.snapshots.items) |sn| {
+        var e = try sn.edit.clone(gpa);
+        errdefer e.deinit(gpa);
+        out.snapshots.appendAssumeCapacity(.{ .at = sn.at, .step = sn.step, .edit = e, .name = try gpa.dupe(u8, sn.name) });
+    }
     return out;
+}
+
+fn freeSnapshot(gpa: Allocator, sn: *Snapshot) void {
+    sn.edit.deinit(gpa);
+    gpa.free(sn.name);
+}
+
+/// Names snapshot `index` (`validLabel`); an empty name takes its name away.
+pub fn nameSnapshot(v: *Variant, gpa: Allocator, index: usize, name: []const u8) error{ OutOfMemory, InvalidName }!void {
+    if (name.len != 0 and !validLabel(name)) return error.InvalidName;
+    const owned = try gpa.dupe(u8, name);
+    gpa.free(v.snapshots.items[index].name);
+    v.snapshots.items[index].name = owned;
 }
 
 /// Applies `op` to the edit and records it, made at `at` (seconds since 1970, clamped to
@@ -270,7 +300,7 @@ pub fn pinnedAt(v: *const Variant, steps: usize) ?usize {
 /// Lets snapshot `index` go.
 pub fn unpin(v: *Variant, gpa: Allocator, index: usize) void {
     var gone = v.snapshots.orderedRemove(index);
-    gone.edit.deinit(gpa);
+    freeSnapshot(gpa, &gone);
 }
 
 /// A new variant starting from snapshot `index`: the history up to its point when that point
@@ -453,6 +483,7 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
         try w.writeAll(".{ .at = \"");
         try writeTime(w, sn.at);
         try w.writeAll("\", ");
+        if (sn.name.len != 0) try w.print(".name = \"{s}\", ", .{sn.name});
         if (sn.step) |st| try w.print(".step = {d}, ", .{st});
         try w.writeAll(".edit = ");
         try writeEdit(w, &sn.edit, level + 1);
@@ -692,7 +723,7 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
         const items = try r.list(sns, max_snapshots, "too many snapshots");
         try v.snapshots.ensureTotalCapacity(gpa, items.len);
         for (items) |item| {
-            const so = try r.object(item, &.{ "at", "step", "edit" });
+            const so = try r.object(item, &.{ "at", "name", "step", "edit" });
             const at_node = try r.need(so, item, "at");
             const when = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
             var step: ?usize = null;
@@ -700,6 +731,11 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
                 const st = try r.integer(n);
                 if (st > v.history.items.len) return r.fail(n.offset, "a snapshot past the history", error.InvalidEdit);
                 step = st;
+            }
+            var label: []const u8 = "";
+            if (so.get("name")) |n| {
+                label = try r.string(n);
+                if (!validLabel(label)) return r.fail(n.offset, "snapshot name not of 1 to 32 printable characters", error.InvalidEdit);
             }
             var e = try r.edit(try r.need(so, item, "edit"));
             errdefer e.deinit(gpa);
@@ -709,7 +745,7 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
                 defer replayed.deinit(gpa);
                 if (!try same(gpa, &replayed, &e)) step = null;
             }
-            v.snapshots.appendAssumeCapacity(.{ .at = when, .step = step, .edit = e });
+            v.snapshots.appendAssumeCapacity(.{ .at = when, .step = step, .edit = e, .name = try gpa.dupe(u8, label) });
         }
     }
     return v;

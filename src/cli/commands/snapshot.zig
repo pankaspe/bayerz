@@ -1,5 +1,5 @@
 //! `bayerz snapshot`: points of a variant's history pinned, to compare against or to start
-//! another variant from: list them, pin one, let one go, make a variant of one.
+//! another variant from: list them, pin one, name one, let one go, make a variant of one.
 
 const std = @import("std");
 const edit = @import("bz_edit");
@@ -11,21 +11,23 @@ const Variant = edit.Variant;
 /// The `snapshot` command.
 pub const command: cli.commands.Command = .{
     .name = "snapshot",
-    .summary = "list, pin or unpin snapshots of a picture's edit, or make a variant of one",
-    .usage = "FILE [list | pin [STEP] | unpin N | variant N NAME] [--variant VARIANT]",
+    .summary = "list, pin, name or unpin snapshots of a picture's edit, or make a variant of one",
+    .usage = "FILE [list | pin [STEP] | rename N [NAME] | unpin N | variant N NAME] [--variant VARIANT]",
     .description = "A snapshot is a point of a variant's history pinned: the edit as it was " ++
         "there, kept whatever the history becomes (undone and changed, or merged into its base, " ++
         "the point is gone but the edit stays). The darkroom shows one as \"before\". list (the " ++
         "default) shows the current variant's, or --variant VARIANT's, numbered from 1, each with " ++
         "the step of the history it was pinned at (the changes before it; 0: the start) and the " ++
-        "change made there. pin pins the edit as it is now, or after STEP changes; unpin N lets " ++
+        "change made there. pin pins the edit as it is now, or after STEP changes; rename N NAME " ++
+        "names snapshot N (1 to 32 printable ASCII characters but \" and \\; quote it for spaces), " ++
+        "rename N alone takes its name away; unpin N lets " ++
         "snapshot N go; variant N NAME makes a variant NAME of snapshot N (the history up to it " ++
         "when its point is still there) and makes it current. " ++
         "A sidecar holds 16 snapshots per variant at most.",
     .run = run,
 };
 
-const Action = enum { list, pin, unpin, variant };
+const Action = enum { list, pin, rename, unpin, variant };
 
 fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var positional: [4][]const u8 = undefined;
@@ -49,12 +51,13 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (count == 0) return ctx.fail(.usage, "snapshot: missing FILE", .{});
     const file = positional[0];
     const action: Action = if (count < 2) .list else std.meta.stringToEnum(Action, positional[1]) orelse
-        return ctx.fail(.usage, "snapshot: '{f}' is not list, pin, unpin or variant", .{cli.text(positional[1])});
+        return ctx.fail(.usage, "snapshot: '{f}' is not list, pin, rename, unpin or variant", .{cli.text(positional[1])});
     const operands = positional[@min(count, 2)..count];
     const wanted: usize = switch (action) {
         .list => 0,
         .pin => @min(operands.len, 1),
         .unpin => 1,
+        .rename => std.math.clamp(operands.len, 1, 2),
         .variant => 2,
     };
     if (operands.len < wanted) return ctx.fail(.usage, "snapshot {t}: missing {s}", .{ action, if (operands.len == 0) "N" else "NAME" });
@@ -98,10 +101,16 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 error.NoSuchStep => return ctx.fail(.usage, "snapshot pin: {d} is past the history ({d} changes)", .{ step, v.history.items.len }),
             });
         },
-        .unpin, .variant => {
+        .unpin, .variant, .rename => {
             if (number == 0 or number > v.snapshots.items.len)
                 return ctx.fail(.usage, "snapshot {t}: no snapshot {d} ({s} has {d})", .{ action, number, name, v.snapshots.items.len });
-            if (action == .unpin) {
+            if (action == .rename) {
+                const label = if (operands.len > 1) operands[1] else "";
+                v.nameSnapshot(ctx.gpa, number - 1, label) catch |err| return switch (err) {
+                    error.OutOfMemory => error.OutOfMemory,
+                    error.InvalidName => ctx.fail(.usage, "snapshot rename: '{f}' is not 1 to 32 printable ASCII characters but \" and \\, no space at either end", .{cli.text(label)}),
+                };
+            } else if (action == .unpin) {
                 v.unpin(ctx.gpa, number - 1);
             } else {
                 const to = operands[1];
@@ -122,6 +131,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     } else switch (action) {
         .pin => try ctx.out.print("{f} ({s}): pinned snapshot {d}\n", .{ cli.text(path), name, number }),
         .unpin => try ctx.out.print("{f} ({s}): let snapshot {d} go\n", .{ cli.text(path), name, number }),
+        .rename => if (operands.len > 1)
+            try ctx.out.print("{f} ({s}): snapshot {d} is \"{s}\"\n", .{ cli.text(path), name, number, operands[1] })
+        else
+            try ctx.out.print("{f} ({s}): snapshot {d} has no name\n", .{ cli.text(path), name, number }),
         .variant => try ctx.out.print("{f}: created {s} from snapshot {d} of {s}; current: {s}\n", .{ cli.text(path), operands[1], number, name, s.currentName() }),
         .list => unreachable,
     }
@@ -137,7 +150,7 @@ fn list(ctx: *const cli.Context, v: *const Variant, path: []const u8, name: []co
         try ctx.out.writeAll(",\"snapshots\":[");
         for (v.snapshots.items, 0..) |sn, i| {
             if (i != 0) try ctx.out.writeByte(',');
-            try std.json.Stringify.value(.{ .number = i + 1, .step = sn.step, .instances = sn.edit.instances.items.len }, .{}, ctx.out);
+            try std.json.Stringify.value(.{ .number = i + 1, .name = if (sn.name.len == 0) null else sn.name, .step = sn.step, .instances = sn.edit.instances.items.len }, .{}, ctx.out);
         }
         try ctx.out.writeAll("]}\n");
         return .ok;
@@ -148,6 +161,7 @@ fn list(ctx: *const cli.Context, v: *const Variant, path: []const u8, name: []co
     }
     for (v.snapshots.items, 0..) |sn, i| {
         try ctx.out.print("{d:>2}  ", .{i + 1});
+        if (sn.name.len != 0) try ctx.out.print("\"{s}\", ", .{sn.name});
         if (sn.step) |step| {
             try ctx.out.print("step {d}", .{step});
             if (step > 0) try describe(ctx.out, v.history.items[step - 1].op);
@@ -204,7 +218,11 @@ test "snapshot: pin, list, a variant of one, unpin" {
     try expectRun(&.{ "snapshot", f.path, "pin", "1" }, "pinned snapshot 2\n");
     try expectRun(&.{ "snapshot", f.path, "pin", "1" }, "pinned snapshot 2\n");
     try expectRun(&.{ "snapshot", f.path, "list" }, " 1  step 2, after exposure.ev=1  (1 instance)\n 2  step 1, after exposure.ev=0.5  (1 instance)\n");
-    try expectRun(&.{ "--json", "snapshot", f.path }, "\"snapshots\":[{\"number\":1,\"step\":2,\"instances\":1},{\"number\":2,\"step\":1,\"instances\":1}]");
+    try expectRun(&.{ "--json", "snapshot", f.path }, "\"snapshots\":[{\"number\":1,\"name\":null,\"step\":2,\"instances\":1},{\"number\":2,\"name\":null,\"step\":1,\"instances\":1}]");
+    try expectRun(&.{ "snapshot", f.path, "rename", "2", "Softer (first)" }, "(default): snapshot 2 is \"Softer (first)\"\n");
+    try expectRun(&.{ "snapshot", f.path, "list" }, " 2  \"Softer (first)\", step 1, after exposure.ev=0.5  (1 instance)\n");
+    try expectRun(&.{ "snapshot", f.path, "rename", "2" }, "(default): snapshot 2 has no name\n");
+    try expectRun(&.{ "snapshot", f.path, "rename", "2", "Softer" }, "snapshot 2 is \"Softer\"\n");
 
     try expectRun(&.{ "snapshot", f.path, "variant", "2", "softer" }, "created softer from snapshot 2 of default; current: softer\n");
     {
@@ -226,7 +244,8 @@ test "snapshot: what is refused" {
     defer f.deinit();
     const cases = [_]struct { args: []const []const u8, says: []const u8 }{
         .{ .args = &.{"snapshot"}, .says = "missing FILE" },
-        .{ .args = &.{ "snapshot", f.path, "take" }, .says = "is not list, pin, unpin or variant" },
+        .{ .args = &.{ "snapshot", f.path, "take" }, .says = "is not list, pin, rename, unpin or variant" },
+        .{ .args = &.{ "snapshot", f.path, "rename" }, .says = "snapshot rename: missing N" },
         .{ .args = &.{ "snapshot", f.path, "unpin" }, .says = "snapshot unpin: missing N" },
         .{ .args = &.{ "snapshot", f.path, "variant", "1" }, .says = "snapshot variant: missing NAME" },
         .{ .args = &.{ "snapshot", f.path, "list", "1" }, .says = "snapshot list: too many arguments" },
@@ -247,6 +266,7 @@ test "snapshot: what is refused" {
     const bad = [_]struct { args: []const []const u8, says: []const u8 }{
         .{ .args = &.{ "snapshot", f.path, "variant", "1", "default" }, .says = "there is a variant default already" },
         .{ .args = &.{ "snapshot", f.path, "variant", "1", "Bad" }, .says = "'Bad' is not a name" },
+        .{ .args = &.{ "snapshot", f.path, "rename", "1", "a\"b" }, .says = "is not 1 to 32 printable ASCII characters" },
     };
     for (bad) |c| {
         var r = try runCli(c.args);
