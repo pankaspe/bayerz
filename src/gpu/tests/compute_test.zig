@@ -77,3 +77,40 @@ test "a kernel of the wrong shape is refused before it runs" {
     try testing.expectError(error.TooManyBuffers, kernel.bind(&c, 0, &.{}));
     try testing.expectError(error.NoSuchSet, kernel.bind(&c, 3, &.{}));
 }
+
+/// Each round: a device buffer made, filled through a recording, written through the staging
+/// buffer, read back through the readback buffer, freed.
+fn churn(c: *Context, seed: u32, rounds: u32, failed: *std.atomic.Value(bool)) void {
+    churnRounds(c, seed, rounds) catch failed.store(true, .release);
+}
+
+fn churnRounds(c: *Context, seed: u32, rounds: u32) !void {
+    var data: [4096]u32 = undefined;
+    var back: [4096]u32 = undefined;
+    for (0..rounds) |round| {
+        const n = 1024 + (seed * 997 + @as(u32, @intCast(round)) * 131) % 3072;
+        var b = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
+        defer b.deinit(c);
+        var r = try c.record();
+        errdefer r.deinit();
+        r.fill(b, 0, n * 4, seed);
+        try r.submit();
+        try c.download(b, 0, std.mem.sliceAsBytes(back[0..n]));
+        for (back[0..n]) |v| if (v != seed) return error.Mixed;
+        for (data[0..n], 0..) |*v, i| v.* = seed ^ @as(u32, @intCast(i));
+        try c.upload(b, 0, std.mem.sliceAsBytes(data[0..n]));
+        try c.download(b, 0, std.mem.sliceAsBytes(back[0..n]));
+        if (!std.mem.eql(u32, data[0..n], back[0..n])) return error.Mixed;
+    }
+}
+
+test "two threads use one context at once: buffers, recordings and transfers never mix" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    var failed: std.atomic.Value(bool) = .init(false);
+    var threads: [3]std.Thread = undefined;
+    for (&threads, 0..) |*t, i| t.* = try std.Thread.spawn(.{}, churn, .{ &c, @as(u32, @intCast(i)) + 1, 60, &failed });
+    for (threads) |t| t.join();
+    try testing.expect(!failed.load(.acquire));
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

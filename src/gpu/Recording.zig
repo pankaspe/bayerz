@@ -13,21 +13,29 @@ const Kernel = @import("Kernel.zig");
 const Recording = @This();
 
 context: *const Context,
+/// Its own, so recordings on two threads never share one.
+pool: vk.CommandPool,
 buffer: vk.CommandBuffer,
 /// The command buffer is still ours: not yet submitted, not yet given back.
 open: bool,
 
 pub fn begin(c: *const Context) Context.Error!Recording {
     const cmd = &c.device.commands;
+    var pool: vk.CommandPool = .null_handle;
+    _ = try vk.check(cmd.createCommandPool(c.device.handle, &.{
+        .flags = .{ .transient = true },
+        .queue_family_index = c.queue_family,
+    }, null, &pool));
+    // The pool frees its buffer with it.
+    errdefer cmd.destroyCommandPool(c.device.handle, pool, null);
     var buffer: vk.CommandBuffer = .null_handle;
     _ = try vk.check(cmd.allocateCommandBuffers(c.device.handle, &.{
-        .command_pool = c.pool,
+        .command_pool = pool,
         .level = .primary,
         .command_buffer_count = 1,
     }, @ptrCast(&buffer)));
-    errdefer cmd.freeCommandBuffers(c.device.handle, c.pool, 1, @ptrCast(&buffer));
     _ = try vk.check(cmd.beginCommandBuffer(buffer, &.{ .flags = .{ .one_time_submit = true } }));
-    return .{ .context = c, .buffer = buffer, .open = true };
+    return .{ .context = c, .pool = pool, .buffer = buffer, .open = true };
 }
 
 /// Gives the command buffer back without running it (after an error). Harmless on a recording
@@ -36,7 +44,7 @@ pub fn begin(c: *const Context) Context.Error!Recording {
 pub fn deinit(r: *Recording) void {
     if (!r.open) return;
     const c = r.context;
-    c.device.commands.freeCommandBuffers(c.device.handle, c.pool, 1, @ptrCast(&r.buffer));
+    c.device.commands.destroyCommandPool(c.device.handle, r.pool, null);
     r.open = false;
 }
 
@@ -98,6 +106,10 @@ pub fn submit(r: *Recording) Context.Error!void {
     _ = try vk.check(cmd.createFence(dev, &.{}, null, &fence));
     defer cmd.destroyFence(dev, fence, null);
     const info: vk.SubmitInfo = .{ .command_buffer_count = 1, .p_command_buffers = @ptrCast(&r.buffer) };
-    _ = try vk.check(cmd.queueSubmit(c.queue, 1, @ptrCast(&info), fence));
+    {
+        Context.Locks.hold(&c.locks.queue);
+        defer c.locks.queue.unlock();
+        _ = try vk.check(cmd.queueSubmit(c.queue, 1, @ptrCast(&info), fence));
+    }
     _ = try vk.check(cmd.waitForFences(dev, 1, @ptrCast(&fence), .true, std.math.maxInt(u64)));
 }

@@ -50,8 +50,16 @@ pub fn init(c: *Context, size: u64, usage: vk.BufferUsageFlags, location: Locati
         .device => c.findMemoryType(req.memory_type_bits, .{ .device_local = true }, .{ .host_visible = true }) catch
             try c.findMemoryType(req.memory_type_bits, .{ .device_local = true }, .{}),
     };
-    const allocation = try c.memory.alloc(c, kind, req.size, req.alignment);
-    errdefer c.memory.free(c, allocation);
+    const allocation = blk: {
+        Context.Locks.hold(&c.locks.memory);
+        defer c.locks.memory.unlock();
+        break :blk try c.memory.alloc(c, kind, req.size, req.alignment);
+    };
+    errdefer {
+        Context.Locks.hold(&c.locks.memory);
+        c.memory.free(c, allocation);
+        c.locks.memory.unlock();
+    }
     _ = try vk.check(cmd.bindBufferMemory(dev, handle, allocation.block.memory, allocation.offset));
     return .{
         .handle = handle,
@@ -64,6 +72,8 @@ pub fn init(c: *Context, size: u64, usage: vk.BufferUsageFlags, location: Locati
 
 pub fn deinit(b: *Buffer, c: *Context) void {
     c.device.commands.destroyBuffer(c.device.handle, b.handle, null);
+    Context.Locks.hold(&c.locks.memory);
+    defer c.locks.memory.unlock();
     c.memory.free(c, b.allocation);
     b.* = undefined;
 }

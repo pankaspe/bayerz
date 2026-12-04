@@ -60,15 +60,19 @@ fn shoot(d: *Developer, image: raw.SensorImage) !Shot {
     try testing.expect(try d.reserve(50, 80));
     try testing.expect(!try d.reserve(40, 70));
     // Pushed up: AgX keeps all but the brightest under the near-white mark.
-    const p = try d.develop(.preview, image, preview, .{ .ev = 4 });
+    const p = try d.develop(0, image, preview, .{ .ev = 4 });
     view.zoomTo(50, 80, 1, .{ 10, 10 });
     const want = view.wanted(50, 80).?;
     try testing.expect(want.width == 50 or want.width == 51);
-    const s = try d.develop(.sharp, image, want, .{ .ev = 0.5 });
+    const s = try d.develop(1, image, want, .{ .ev = 0.5 });
     try testing.expect(s.stamp != p.stamp);
     try testing.expectEqual(d.slot_words, s.offset);
+    // The spare slot is one neither lies in.
+    try testing.expectEqual(2, d.spare(&.{ p, s }));
+    try testing.expectEqual(0, d.spare(&.{ null, s }));
+    try testing.expectEqual(1, d.spare(&.{ p, null, null, null }));
     // A develop larger than a slot is refused.
-    try testing.expectError(error.OutOfBounds, d.develop(.sharp, image, .{ .region = .{ .width = 120, .height = 200 }, .width = 120, .height = 200 }, .{}));
+    try testing.expectError(error.OutOfBounds, d.develop(1, image, .{ .region = .{ .width = 120, .height = 200 }, .width = 120, .height = 200 }, .{}));
     const words = try testing.allocator.alloc(u32, want.width * want.height);
     errdefer testing.allocator.free(words);
     switch (d.photos().?) {

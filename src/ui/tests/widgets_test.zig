@@ -1006,3 +1006,46 @@ test "a slider's track: the accent from where it starts to the value, none at it
     try std.testing.expect(first.? >> 8 & 0xff > 0xf0 and first.? >> 16 & 0xff < 0x08);
     try std.testing.expect(last >> 16 & 0xff > 0xf0 and last >> 8 & 0xff < 0x08);
 }
+
+test "the busy mark moves one dot on every half second, waking the window for it, and never faster" {
+    const S = struct {
+        fn build(_: *@This(), ui: *Ui) !void {
+            try column(ui);
+            try w.busy(ui, 12);
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    const Lit = struct {
+        /// The lit dot's top left, in the frame's packet.
+        fn of(ui: *Ui) [2]f32 {
+            var at: ?[2]f32 = null;
+            var dots: u32 = 0;
+            for (ui.packet()) |c| switch (c) {
+                .rect => |r| {
+                    dots += 1;
+                    if (r.color == ui.theme.text) at = .{ r.area.x0, r.area.y0 };
+                },
+                else => {},
+            };
+            std.debug.assert(dots == w.busy_dots);
+            return at.?;
+        }
+    };
+    const first = Lit.of(&d.ui);
+    // The next step is asked for, no sooner.
+    try std.testing.expectEqual(w.busy_step_ns, d.ui.timeout(d.now).?);
+    d.now = w.busy_step_ns - 1;
+    try std.testing.expect(!d.ui.needsFrame(d.now));
+    d.now = w.busy_step_ns;
+    try d.run();
+    const second = Lit.of(&d.ui);
+    try std.testing.expect(!std.mem.eql(f32, &first, &second));
+    // Eight steps go round the ring.
+    d.now = (w.busy_dots + 1) * w.busy_step_ns;
+    try d.run();
+    try std.testing.expectEqualSlices(f32, &second, &Lit.of(&d.ui));
+    try std.testing.expect(w.busy_step_ns * 3 > std.time.ns_per_s);
+}

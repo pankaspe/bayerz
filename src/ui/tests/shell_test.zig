@@ -627,3 +627,34 @@ test "a tab made active while the bars are hidden is in view when they come back
     const last = shell.tabRect(&s.ui, &s.sh, keys[19]).?;
     try testing.expect(last.x + last.w <= 600 + 0.01);
 }
+
+test "a tab whose photo is being read shows a busy mark and says so on rest; it goes when the photo is in" {
+    var s: Scene = undefined;
+    try s.init(900);
+    defer s.deinit();
+    const a = try s.sh.tabs.add("photo_of_a_pyramid.ORF");
+    s.ui.requestFrame();
+    try s.run();
+    const plain = shell.tabRect(&s.ui, &s.sh, a).?.w;
+    s.sh.tabs.setBusy(a, true);
+    try testing.expect(s.sh.tabs.isBusy(a));
+    s.ui.requestFrame();
+    try s.run();
+    // Wider by the mark, the name still whole.
+    try testing.expect(shell.tabRect(&s.ui, &s.sh, a).?.w > plain);
+    try testing.expect(s.shows("photo_of_a_pyramid.ORF"));
+    // Its words once the pointer rests on it.
+    const r = shell.tabRect(&s.ui, &s.sh, a).?;
+    try s.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = r.x + 20, .y = r.y + r.h / 2 } } }});
+    try testing.expect(!s.shows("Opening photo_of_a_pyramid.ORF…"));
+    try s.wait(widgets.tooltip_delay_ns + 10 * ms);
+    try testing.expect(s.shows("Opening photo_of_a_pyramid.ORF…"));
+    s.sh.tabs.setBusy(a, false);
+    s.ui.requestFrame();
+    try s.run();
+    try testing.expect(!s.shows("Opening photo_of_a_pyramid.ORF…"));
+    try testing.expectEqual(plain, shell.tabRect(&s.ui, &s.sh, a).?.w);
+    // Not open: nothing to mark.
+    s.sh.tabs.setBusy(a + 100, true);
+    try testing.expect(!s.sh.tabs.isBusy(a + 100));
+}

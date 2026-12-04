@@ -1,8 +1,9 @@
 //! Develops what the canvas asks for into the photos the renderer draws, without bringing the
 //! picture back to the host: on the GPU, the chain's last kernel writes the screen's words
 //! straight into a device buffer the renderer reads (`bz_render.Renderer.Photos`). On the CPU
-//! the same words land in memory. The photos are `slots` of the viewport's size: the edit's
-//! preview and sharp view, and the same two of the picture before the edit.
+//! the same words land in memory. The photos are `slots` of the viewport's size: four shown (the
+//! edit's preview and sharp view, the same two of the picture before the edit) and one more,
+//! so a develop on another thread writes into a slot nothing on screen reads.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -15,8 +16,9 @@ const canvas = @import("bz_ui").canvas;
 
 const Developer = @This();
 
-pub const Slot = enum(u2) { preview, sharp, before_preview, before_sharp };
-pub const slots = 4;
+/// A slot's number, below `slots`.
+pub const Slot = u8;
+pub const slots = 5;
 
 pub const Error = gpu.Pipeline.Error || error{ OutOfMemory, OutOfBounds, Canceled };
 
@@ -81,6 +83,18 @@ pub fn reserve(d: *Developer, width: u32, height: u32) Error!bool {
     return true;
 }
 
+/// The first slot none of `shown` lies in.
+pub fn spare(d: *const Developer, shown: []const ?canvas.Layer) Slot {
+    std.debug.assert(shown.len < slots);
+    var used: [slots]bool = @splat(false);
+    for (shown) |l| if (l) |layer| if (d.slot_words > 0) {
+        const i = layer.offset / d.slot_words;
+        if (i < slots) used[i] = true;
+    };
+    for (used, 0..) |u, i| if (!u) return @intCast(i);
+    unreachable;
+}
+
 /// The photos for the renderer.
 pub fn photos(d: *const Developer) ?render.Renderer.Photos {
     if (d.slot_words == 0) return null;
@@ -95,10 +109,11 @@ pub fn forget(d: *Developer) void {
 
 /// Develops `want` of `image` with `options` into `slot`.
 pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.Want, options: kernels.develop.Options) Error!canvas.Layer {
+    std.debug.assert(slot < slots);
     if (@as(u64, want.width) * want.height > d.slot_words) return error.OutOfBounds;
     const r = want.region;
     const view = try kernels.develop.uprightView(image, .{ .x = r.x, .y = r.y, .width = r.width, .height = r.height }, want.width, want.height);
-    const offset = @as(u32, @backingInt(slot)) * d.slot_words;
+    const offset = @as(u32, slot) * d.slot_words;
     if (d.device) |*v| {
         v.pipeline.phases = d.phases;
         const shown = try v.pipeline.display(d.gpa, image, view, options, v.store.?, offset);

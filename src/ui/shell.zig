@@ -346,11 +346,16 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
     return command;
 }
 
-/// The width of a photo's tab: its name, the space round it and the close button.
-fn tabWidth(ui: *const Ui, name: []const u8) f32 {
-    const w = ui.measure(name, .{ .size = ui.theme.text_size }).x + 12 + 6 + 18 + 6;
+/// The width of a photo's tab: its name, the space round it, the busy mark while its photo
+/// is read, and the close button.
+fn tabWidth(ui: *const Ui, tab: tabs_mod.Tab) f32 {
+    const busy: f32 = if (tab.busy) busy_px + 6 else 0;
+    const w = ui.measure(tabName(ui, tab), .{ .size = ui.theme.text_size }).x + 12 + busy + 6 + 18 + 6;
     return std.math.clamp(@ceil(w), tab_min, tab_max);
 }
+
+/// The busy mark's side in a tab.
+const busy_px = 12;
 
 fn tabName(ui: *const Ui, tab: tabs_mod.Tab) []const u8 {
     return tab.name orelse ui.say(.tab_new);
@@ -443,7 +448,7 @@ fn tabBar(ui: *Ui, s: *Shell) Error!?Command {
     var content: f32 = 0;
     var active_x: ?[2]f32 = null;
     for (tabs.items.items) |tab| {
-        const w = tabWidth(ui, tabName(ui, tab));
+        const w = tabWidth(ui, tab);
         if (tab.key == tabs.active) active_x = .{ content, content + w };
         content += w;
     }
@@ -484,7 +489,7 @@ fn photoTab(ui: *Ui, s: *const Shell, tab: tabs_mod.Tab) Error!void {
     const chosen = tab.key == s.tabs.active;
     const name = tabName(ui, tab);
     try ui.open(id, .{
-        .width = .px(tabWidth(ui, name)),
+        .width = .px(tabWidth(ui, tab)),
         .height = .fill,
         .padding = .{ .left = 12, .right = 6 },
         .gap = 6,
@@ -494,6 +499,7 @@ fn photoTab(ui: *Ui, s: *const Shell, tab: tabs_mod.Tab) Error!void {
         .fill = if (chosen) t.workspace else if (in.hovered or x.hovered) t.panel else t.bar,
         .paint = try ui.paintWith(TabPaint, .{ .chosen = chosen, .accent = t.accent, .divider = t.divider, .first = false }, paintTab),
     });
+    if (tab.busy) try widgets.busy(ui, busy_px);
     try ui.textIn(.none, .{ .data = name }, .{
         .size = t.text_size,
         .color = if (chosen or in.hovered or x.hovered) t.text else t.text_dim,
@@ -508,6 +514,7 @@ fn photoTab(ui: *Ui, s: *const Shell, tab: tabs_mod.Tab) Error!void {
         .paint = if (shown) try ui.paintWith(widgets.CrossPaint, .{ .color = if (x.hovered) t.text else t.text_dim, .size = 8, .width = 1 }, widgets.paintCross) else null,
     });
     ui.close();
+    if (tab.busy) try widgets.tooltip(ui, id, try ui.format(.opening, &.{name}));
 }
 
 /// The strip's edge fading into the bar, over the tabs cut there.

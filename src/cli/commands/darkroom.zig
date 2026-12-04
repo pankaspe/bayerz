@@ -7,17 +7,17 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "darkroom",
     .summary = "open photos in the darkroom, a window to develop them by eye",
-    .usage = "[FILE...] [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--history] [--png OUT | --png-100 OUT | --png-library OUT]",
+    .usage = "[FILE...] [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--history] [--png OUT | --png-100 OUT | --png-library OUT | --png-opening OUT]",
     .description =
-    \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos). Ctrl+O
-    \\shows the desktop's file dialog; a double click in the Library opens a photo or goes into
-    \\a folder. Every change is saved in the photo's sidecar as it is made. Press ? in the
+    \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos); the photos
+    \\are read one after another while the window answers. Ctrl+O shows the desktop's file
+    \\dialog; a double click in the Library opens a photo or goes into a folder. Every change is saved in the photo's sidecar as it is made. Press ? in the
     \\window for every key.
     \\
     \\--cpu develops and draws on the CPU; --timings logs each develop's phases; --theme picks
     \\the grey; --stripes shows clipping as stripes; --history opens the sidebar's History tab.
-    \\--png, --png-100 and --png-library write one frame (fitted, at 100 %, the Library) to a
-    \\PNG instead of opening a window.
+    \\--png, --png-100, --png-library and --png-opening write one frame (fitted, at 100 %, the
+    \\Library, the last file's tab while it is read) to a PNG instead of opening a window.
     ,
     .run = run,
 };

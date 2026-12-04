@@ -6,12 +6,43 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.7] - 2026-12-04
+
+Many photos open: the window answers while photos are read and views developed.
+
+### Added
+- **Photos open in the background.** Each photo named, chosen in the file dialog or double
+  clicked in the Library gets its tab at once, with its name and a calm busy mark: a small
+  ring of dots, one lit, moving on twice a second (a shape, not a colour alone, and far from
+  flashing). Resting the pointer on the tab says "Opening NAME…", and so does the tab itself
+  if you look at it. The photos are read one after another on a thread of their own (the tab
+  you are looking at first), while the window keeps answering. Closing a tab still opening
+  drops its photo when it arrives; a photo that cannot be read turns its tab into the reason,
+  with a button to open another.
+- `--png-opening OUT` draws the last file's tab while it is being read.
+
+For the 0.11.0 close: the bench's `gpu.*` and `render.*` with a command pool per recording
+(a first run on a busy machine read +2 %), the darkroom on the laptop (a zoom while a sharp
+view develops), test-windows (the GPU locks under winevulkan).
+
 ### Changed
+- **Views develop off the window's thread.** The sharp view after a zoom, the preview after a
+  change, the "before": each develops on a thread of its own, one at a time, into a fifth
+  slot of the screen's memory that nothing on screen reads, so the window keeps drawing and
+  taking keys meanwhile. A sharp view the view has already left (you zoomed again) is dropped
+  when it arrives; a preview always lands, so a dragged slider still shows its way. On the
+  laptop's integrated GPU a sharp view takes up to a second: the next zoom no longer waits for
+  it.
+- The graphics card can be used from two threads at once: each recording has its own command
+  pool, and the queue, the device memory and the transfer buffers are taken in turn (tested
+  with three threads under the validation layer, which aborts if one is missing).
 - The README follows the author's own outline and tone: what Bayerz is built on (safety, its
   own engine, Zig, the graphics card first, a scene-referred pipeline, agents), with a new
   darkroom screenshot.
 
 ### Fixed
+- A tooltip waited for its own wake-up: a frame drawn for something else in between (the busy
+  mark, a caret) took it, and the tooltip never came. It asks again on every frame now.
 - Switching tabs showed stripes of another photo for a moment (the photo's old views lay in
   memory another photo had used since): they go at once, and the picture's frame stands in a
   still grey until its view is developed.

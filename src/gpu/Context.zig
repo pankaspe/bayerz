@@ -1,6 +1,8 @@
 //! A Vulkan device for compute, with no window: an instance (with the validation layer and
-//! debug messages when asked and present), the best suited physical device, one compute queue
-//! and a command pool. Buffers and kernels are made from it (`Buffer.zig`, `Kernel.zig`).
+//! debug messages when asked and present), the best suited physical device, one compute queue.
+//! Buffers and kernels are made from it (`Buffer.zig`, `Kernel.zig`). Two threads may use one
+//! context at once (the window drawing, a picture developing): the queue, the memory and the
+//! transfer buffers are each taken in turn, and each recording has a command pool of its own.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -64,7 +66,8 @@ memory_properties: vk.PhysicalDeviceMemoryProperties,
 device: loading.Device,
 queue: vk.Queue,
 queue_family: u32,
-pool: vk.CommandPool,
+/// What two threads take in turn.
+locks: *Locks,
 /// The validation layer is on.
 validation: bool,
 /// Memory can be handed to other processes as dma-buf (Linux: a compositor shows it).
@@ -83,6 +86,22 @@ readback: ?Buffer,
 
 /// The size of the staging buffer: bigger transfers go through it in pieces.
 pub const staging_size: u64 = 32 << 20;
+
+/// The parts of a context threads share: each taken by one thread at a time.
+pub const Locks = struct {
+    queue: std.atomic.Mutex = .unlocked,
+    memory: std.atomic.Mutex = .unlocked,
+    /// The staging and readback buffers, for a whole transfer.
+    transfer: std.atomic.Mutex = .unlocked,
+
+    /// Waits for `m` (held briefly, or for one transfer), then holds it.
+    pub fn hold(m: *std.atomic.Mutex) void {
+        var spins: u32 = 0;
+        while (!m.tryLock()) : (spins +|= 1) {
+            if (spins < 100) std.atomic.spinLoopHint() else std.Thread.yield() catch {};
+        }
+    }
+};
 
 /// What the debug messenger counts, from whatever thread the driver calls it.
 const DebugState = struct {
@@ -121,6 +140,9 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
     const debug = try gpa.create(DebugState);
     errdefer gpa.destroy(debug);
     debug.* = .{};
+    const locks = try gpa.create(Locks);
+    errdefer gpa.destroy(locks);
+    locks.* = .{};
     // Asking for debug messages at creation too, so the messages about the instance's own
     // creation are not lost.
     const messenger_info: vk.DebugUtilsMessengerCreateInfoEXT = .{
@@ -184,13 +206,6 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
 
     var queue: vk.Queue = .null_handle;
     device.commands.getDeviceQueue(device.handle, choice.family, 0, &queue);
-    var pool: vk.CommandPool = .null_handle;
-    _ = try vk.check(device.commands.createCommandPool(device.handle, &.{
-        .flags = .{ .transient = true, .reset_command_buffer = true },
-        .queue_family_index = choice.family,
-    }, null, &pool));
-    errdefer device.commands.destroyCommandPool(device.handle, pool, null);
-
     var memory_properties: vk.PhysicalDeviceMemoryProperties = undefined;
     instance.commands.getPhysicalDeviceMemoryProperties(choice.physical, &memory_properties);
 
@@ -206,7 +221,7 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
         .device = device,
         .queue = queue,
         .queue_family = choice.family,
-        .pool = pool,
+        .locks = locks,
         .validation = has_layer,
         .dma_buf = dma_buf and device.commands.getMemoryFdKHR != null,
         .drm_nodes = drm_nodes,
@@ -222,12 +237,12 @@ pub fn deinit(c: *Context) void {
     if (c.staging) |*s| s.deinit(c);
     if (c.readback) |*s| s.deinit(c);
     c.memory.deinit(c);
-    c.device.commands.destroyCommandPool(c.device.handle, c.pool, null);
     c.device.destroy();
     if (c.messenger != .null_handle) c.instance.commands.destroyDebugUtilsMessengerEXT.?(c.instance.handle, c.messenger, null);
     c.instance.destroy();
     c.loader.close();
     c.gpa.destroy(c.debug);
+    c.gpa.destroy(c.locks);
     c.* = undefined;
 }
 
@@ -248,6 +263,8 @@ pub fn validationWarnings(c: *const Context) u32 {
 
 /// Waits until the device has finished everything it was given.
 pub fn waitIdle(c: *const Context) Error!void {
+    Locks.hold(&c.locks.queue);
+    defer c.locks.queue.unlock();
     _ = try vk.check(c.device.commands.deviceWaitIdle(c.device.handle));
 }
 
@@ -288,6 +305,8 @@ pub fn upload(c: *Context, dst: Buffer, offset: u64, data: []const u8) Error!voi
         @memcpy(dst.bytes[@intCast(offset)..][0..data.len], data);
         return;
     }
+    Locks.hold(&c.locks.transfer);
+    defer c.locks.transfer.unlock();
     const stage = try c.stagingBuffer();
     var done: usize = 0;
     while (done < data.len) {
@@ -307,6 +326,8 @@ pub fn download(c: *Context, src: Buffer, offset: u64, out: []u8) Error!void {
         @memcpy(out, src.bytes[@intCast(offset)..][0..out.len]);
         return;
     }
+    Locks.hold(&c.locks.transfer);
+    defer c.locks.transfer.unlock();
     const stage = try c.readbackBuffer();
     var done: usize = 0;
     while (done < out.len) {

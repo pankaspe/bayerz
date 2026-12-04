@@ -240,6 +240,7 @@ pub const Str = enum(u16) {
     library_folder_tip,
     open_failed,
     open_busy,
+    opening,
 };
 
 pub const Language = enum { english };
@@ -481,6 +482,7 @@ const english: Table = .init(.{
     .library_folder_tip = "Folder",
     .open_failed = "{0} cannot be opened: {1}",
     .open_busy = "The file dialog is already open",
+    .opening = "Opening {0}…",
 });
 
 pub fn get(language: Language, s: Str) []const u8 {

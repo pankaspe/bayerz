@@ -141,10 +141,9 @@ pub fn tooltip(ui: *Ui, id: Id, label: Label) Error!void {
         st.* = .{};
     } else {
         if (in.pressed or in.held) st.dismissed = true;
-        if (st.since == 0) {
-            st.since = @max(ui.now, 1);
-            ui.wakeAt(st.since + tooltip_delay_ns);
-        }
+        if (st.since == 0) st.since = @max(ui.now, 1);
+        // Asked again each frame: a frame made for something else in between takes the wake.
+        if (!st.dismissed and ui.now < st.since + tooltip_delay_ns) ui.wakeAt(st.since + tooltip_delay_ns);
     }
     const rested = in.hovered and !st.dismissed and ui.now >= st.since + tooltip_delay_ns;
     if (!(rested or (in.focus_visible and !in.held))) return;
@@ -282,6 +281,45 @@ const SwitchPaint = struct { paint: IconPaintFn, color: u32 };
 
 fn paintSwitch(v: *const SwitchPaint, p: *Painter, a: Rect) Allocator.Error!void {
     try v.paint(p, a, v.color);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Busy mark.
+
+/// How long the busy mark holds each step: two changes a second, far from a flash.
+pub const busy_step_ns = 500 * std.time.ns_per_ms;
+pub const busy_dots = 8;
+
+/// Something under way: a ring of dots, one lit and the one behind it half lit, moving on by
+/// one every half second. A shape, not a colour alone; calm, never flashing.
+pub fn busy(ui: *Ui, size: f32) Error!void {
+    const t = &ui.theme;
+    const steps = ui.now / busy_step_ns;
+    ui.wakeAt((steps + 1) * busy_step_ns);
+    try ui.leaf(.none, .{ .width = .px(size), .height = .px(size), .paint = try ui.paintWith(BusyPaint, .{
+        .lit = @intCast(steps % busy_dots),
+        .on = t.text,
+        .trail = t.text_dim,
+        .off = t.text_off,
+    }, paintBusy) });
+}
+
+const BusyPaint = struct { lit: u8, on: u32, trail: u32, off: u32 };
+
+fn paintBusy(v: *const BusyPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const side = @min(a.w, a.h);
+    const dot = @max(2, @round(side / 5));
+    const r = (side - dot) / 2;
+    const cx = a.x + a.w / 2;
+    const cy = a.y + a.h / 2;
+    for (0..busy_dots) |i| {
+        // Clockwise from the top.
+        const angle = @as(f32, @floatFromInt(i)) * std.math.tau / busy_dots;
+        const x = @round(cx + r * @sin(angle) - dot / 2);
+        const y = @round(cy - r * @cos(angle) - dot / 2);
+        const color = if (i == v.lit) v.on else if ((i + 1) % busy_dots == v.lit) v.trail else v.off;
+        try p.rect(.{ .x = x, .y = y, .w = dot, .h = dot }, color, dot / 2, 0);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

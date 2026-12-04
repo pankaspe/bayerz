@@ -107,9 +107,9 @@ what to do if it shows again.
   larger regions (~2300 px wide) take 443-1081 ms. The author tried every key: all works, but
   zooming in, pausing, then zooming out has "un leggero delay". **Cause, known**: the sharp
   develop starts 150 ms after the view settles and runs on the UI thread, so the next zoom
-  waits for it (up to ~1 s here, ~20-75 ms on AMD). **To do**: develop off the UI thread (or
-  submit without waiting and poll the fence), dropping a develop the view has already left;
-  and on this iGPU consider the CPU for previews. Before 0.10.5 (many photos) at the latest.
+  waits for it (up to ~1 s here, ~20-75 ms on AMD). **Done in 0.10.7**: views develop on a
+  thread of their own; a sharp view the view has left is dropped when it arrives. To check on
+  the laptop at the 0.11.0 close; still open: the CPU for previews on this iGPU.
 
 ### GPU demosaic differs from the CPU's at a few dozen values on real photos (seen 2026-11-23, both machines)
 - `zig build gpu-diff` on a 20 MP OM-1 file: normalize and white balance equal; demosaic is the first
@@ -235,6 +235,15 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### A tooltip never showed when another frame came first (found 0.10.7, fixed)
+- **Seen**: 2026-12-04, writing the test of the busy tab's tooltip: the pointer rested on the
+  tab, but the tooltip did not come.
+- **Cause**: `widgets.tooltip` asked for a wake-up only on its first hovered frame, and every
+  frame drops the wake-ups not asked again; the busy mark's frame (every 500 ms) came first
+  and took it. Any other frame in between (a caret's blink) would have done the same.
+- **Fixed**: the tooltip asks again on each frame while it waits (test: the busy tab's
+  tooltip shows after the delay).
 
 ### Switching tabs showed stripes of another photo (seen 0.10.6)
 - **Seen**: 2026-12-03, the author with six ORFs in tabs: on switching, grey horizontal

@@ -13,6 +13,8 @@ pub const history = @import("history.zig");
 pub const Library = @import("Library.zig");
 /// The darkroom program itself (`bayerz darkroom`).
 pub const app = @import("app.zig");
+/// One task at a time on a thread of its own.
+pub const Lane = @import("Lane.zig").Lane;
 /// The modules' words in the interface.
 pub const words = @import("words.zig");
 
@@ -22,4 +24,5 @@ test {
     _ = @import("tests/document_test.zig");
     _ = @import("tests/sidebar_test.zig");
     _ = @import("tests/library_test.zig");
+    _ = @import("tests/lane_test.zig");
 }

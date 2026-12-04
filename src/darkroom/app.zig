@@ -13,8 +13,10 @@
 //! chooses what "before" shows; Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Tab hides the
 //! bars, Ctrl+B the sidebar. `--timings` logs each develop and its phases. `--png OUT` writes
 //! one frame drawn on the CPU (fitted, split, the clipping shown), `--png-100 OUT` one at
-//! 100 %, `--png-library OUT` the Library, instead of opening a window; `--history` opens the
-//! sidebar on the History tab.
+//! 100 %, `--png-library OUT` the Library, `--png-opening OUT` the last file's tab while it is
+//! read, instead of opening a window; `--history` opens the sidebar on the History tab.
+//! Photos are read one at a time on a thread of their own, each tab there at once with a
+//! busy mark; views are developed on another, so the window always answers.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -35,6 +37,7 @@ const Document = @import("Document.zig");
 const sidebar_mod = @import("sidebar.zig");
 const history = @import("history.zig");
 const Library = @import("Library.zig");
+const Lane = @import("Lane.zig").Lane;
 const Allocator = std.mem.Allocator;
 const Renderer = render.Renderer;
 const Ui = bz_ui.Ui;
@@ -45,7 +48,7 @@ const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--history] [--png OUT | --png-100 OUT | --png-library OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--history] [--png OUT | --png-100 OUT | --png-library OUT | --png-opening OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -64,13 +67,6 @@ const Photo = struct {
     decoded: isolate.Isolation.Decoded,
     /// The edit, kept in the sidecar.
     doc: Document,
-    /// What the edit's generation `plan_of` develops with.
-    plan: modules.plan.Plan,
-    plan_of: u64,
-    /// What "before" is developed with when it is a snapshot or a variant, and its key
-    /// (`Document.before_key`); the photo unedited needs no plan.
-    before_plan: ?modules.plan.Plan = null,
-    before_of: u64 = 0,
     width: u32,
     height: u32,
     canvas: cv.Canvas = .{},
@@ -79,7 +75,7 @@ const Photo = struct {
     histogram: ?sidebar_mod.Histogram = null,
 
     /// Reads the RAW at `path` (any form) through the pool, its edit from its sidecar.
-    /// On a decoder's failure, `report` says why.
+    /// On a decoder's failure, `report` says why. On the opening lane.
     fn load(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path_in: []const u8, report: *isolate.Pool.Report) !*Photo {
         const path = try std.Io.Dir.cwd().realPathFileAlloc(io, path_in, gpa);
         defer gpa.free(path);
@@ -95,8 +91,6 @@ const Photo = struct {
         var doc = try Document.open(gpa, io, std.Io.Dir.cwd(), owned);
         errdefer doc.deinit();
         if (doc.locked) |why| std.log.warn("{s}{s}: cannot be read ({s}); the edit is shown as it can be and not changed", .{ owned, edit.extension, why });
-        var plan = try doc.plan();
-        errdefer plan.deinit();
         const image = decoded.image;
         const size = image.orientation.size(image.crop.width, image.crop.height);
         p.* = .{
@@ -104,8 +98,6 @@ const Photo = struct {
             .path = owned,
             .name = std.fs.path.basename(owned),
             .decoded = decoded,
-            .plan = plan,
-            .plan_of = doc.generation,
             .doc = doc,
             .width = size[0],
             .height = size[1],
@@ -118,35 +110,9 @@ const Photo = struct {
     fn destroy(p: *Photo) void {
         const gpa = p.gpa;
         p.doc.deinit();
-        p.plan.deinit();
-        if (p.before_plan) |*bp| bp.deinit();
         p.decoded.deinit(gpa);
         gpa.free(p.path);
         gpa.destroy(p);
-    }
-
-    /// The develop options of the edit shown.
-    fn options(photo: *Photo) !kernels.develop.Options {
-        if (photo.plan_of != photo.doc.generation) {
-            const fresh = try photo.doc.plan();
-            photo.plan.deinit();
-            photo.plan = fresh;
-            photo.plan_of = photo.doc.generation;
-        }
-        return photo.plan.options;
-    }
-
-    /// The develop options of what "before" shows.
-    fn beforeOptions(photo: *Photo) !kernels.develop.Options {
-        const key = photo.doc.before_key;
-        if (key == 0) return .{};
-        if (photo.before_of != key) {
-            const fresh = try photo.doc.beforePlan();
-            if (photo.before_plan) |*p| p.deinit();
-            photo.before_plan = fresh;
-            photo.before_of = key;
-        }
-        return if (photo.before_plan) |p| p.options else .{};
     }
 
     /// The white balance of the instance whose picker marked the photo, from the mark.
@@ -201,6 +167,98 @@ const Photo = struct {
     }
 };
 
+/// A photo read on the opening lane.
+const Opening = struct {
+    gpa: Allocator,
+    io: std.Io,
+    pool: *isolate.Pool,
+    /// Its tab.
+    key: u64,
+    /// As asked for (owned).
+    path: []u8,
+    timings: bool = false,
+    outcome: union(enum) {
+        photo: *Photo,
+        /// Why it cannot be opened (owned).
+        failed: []u8,
+        out_of_memory,
+    } = .out_of_memory,
+
+    pub fn run(t: *Opening) void {
+        const start: std.Io.Timestamp = .now(t.io, .awake);
+        var report: isolate.Pool.Report = .{};
+        const photo = Photo.load(t.gpa, t.io, t.pool, t.path, &report) catch |err| {
+            if (err == error.OutOfMemory) {
+                t.outcome = .out_of_memory;
+                return;
+            }
+            const reason = report.diagnostic.reason;
+            std.log.err("{s}: cannot open ({t}{s}{s})", .{ t.path, err, if (reason.len > 0) ": " else "", reason });
+            const why = if (reason.len > 0) reason else plainWhy(@errorName(err));
+            t.outcome = if (t.gpa.dupe(u8, why)) |copy| .{ .failed = copy } else |_| .out_of_memory;
+            return;
+        };
+        t.outcome = .{ .photo = photo };
+        if (t.timings) std.log.info("{s}: read in {d:.0} ms", .{ photo.name, @as(f64, @floatFromInt(start.durationTo(.now(t.io, .awake)).nanoseconds)) / 1e6 });
+    }
+
+    /// Frees the path, and the outcome unless it was taken (set to `.out_of_memory`).
+    fn deinit(t: *Opening) void {
+        t.gpa.free(t.path);
+        switch (t.outcome) {
+            .photo => |p| p.destroy(),
+            .failed => |why| t.gpa.free(why),
+            .out_of_memory => {},
+        }
+    }
+};
+
+/// Which of the canvas's four views.
+const Kind = enum { preview, sharp, before_preview, before_sharp };
+
+/// One view developed on the developing lane, into a slot nothing on screen reads.
+const Developing = struct {
+    developer: *Developer,
+    io: std.Io,
+    photo: *Photo,
+    key: u64,
+    kind: Kind,
+    slot: Developer.Slot,
+    want: cv.Want,
+    /// What it is developed with (owned); null: the photo unedited.
+    plan: ?modules.plan.Plan,
+    /// The edit's generation, or the key of what "before" is.
+    edit: u64,
+    timings: bool = false,
+    layer: Developer.Error!cv.Layer = error.Canceled,
+    /// Of a preview of the edit.
+    reading: ?Developer.Reading = null,
+
+    pub fn run(t: *Developing) void {
+        const io = t.io;
+        const start: std.Io.Timestamp = .now(io, .awake);
+        var phases: core.Phases = .start(io);
+        t.developer.phases = if (t.timings) &phases else null;
+        defer t.developer.phases = null;
+        t.layer = t.developer.develop(t.slot, t.photo.decoded.image, t.want, if (t.plan) |p| p.options else .{});
+        const layer = t.layer catch return;
+        if (t.kind == .preview) t.reading = t.developer.read(layer) catch |err| {
+            t.layer = err;
+            return;
+        };
+        if (t.timings) {
+            const ns = start.durationTo(.now(io, .awake)).nanoseconds;
+            const r = t.want.region;
+            std.log.info("{t}: {d}×{d} of {d},{d} {d}×{d} in {d:.1} ms", .{ t.kind, t.want.width, t.want.height, r.x, r.y, r.width, r.height, @as(f64, @floatFromInt(ns)) / 1e6 });
+            for (phases.list()) |e| std.log.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
+        }
+    }
+
+    fn deinit(t: *Developing) void {
+        if (t.plan) |*p| p.deinit();
+    }
+};
+
 /// An error's name in words, for the ones a person meets.
 fn plainWhy(name: []const u8) []const u8 {
     const plain = [_][2][]const u8{
@@ -221,6 +279,9 @@ fn say(s: Str) []const u8 {
 
 const raw_globs = [_][]const u8{ "*.orf", "*.ORF", "*.dng", "*.DNG" };
 
+/// A photo asked for, and the tab waiting for it.
+const Pending = struct { key: u64, path: []u8 };
+
 const App = struct {
     gpa: Allocator,
     io: std.Io,
@@ -230,6 +291,17 @@ const App = struct {
     pool: *isolate.Pool,
     /// Each photo's tab key → the photo.
     photos: std.AutoArrayHashMapUnmanaged(u64, *Photo) = .empty,
+    /// Photos to read, in the order asked (the tab shown goes first), one at a time on
+    /// `opening`; each tab shows a busy mark meanwhile.
+    pending: std.ArrayList(Pending) = .empty,
+    opening: Lane(Opening),
+    /// Why a tab's photo could not be opened (owned), by its key.
+    failures: std.AutoArrayHashMapUnmanaged(u64, []u8) = .empty,
+    developing: Lane(Developing),
+    /// Photos whose tab closed while a develop of theirs ran: freed when it ends.
+    retired: std.ArrayList(*Photo) = .empty,
+    /// A develop failed: the program ends.
+    develop_failed: ?anyerror = null,
     library: Library,
     /// A line for the Library and empty tabs (a photo that could not be opened), owned.
     notice: ?[]u8 = null,
@@ -252,9 +324,25 @@ const App = struct {
     window: ?platform.Platform = null,
     /// The title shown, by the tab it names.
     titled: ?u64 = null,
+    /// Photos open on the History tab.
+    history_tab: bool = false,
 
     fn deinit(app: *App) void {
         if (app.dialog) |d| d.finish();
+        if (app.developing.stop()) |t| {
+            var left = t;
+            left.deinit();
+        }
+        if (app.opening.stop()) |t| {
+            var left = t;
+            left.deinit();
+        }
+        for (app.retired.items) |p| p.destroy();
+        app.retired.deinit(app.gpa);
+        for (app.pending.items) |p| app.gpa.free(p.path);
+        app.pending.deinit(app.gpa);
+        for (app.failures.values()) |why| app.gpa.free(why);
+        app.failures.deinit(app.gpa);
         for (app.photos.values()) |p| p.destroy();
         app.photos.deinit(app.gpa);
         for (app.to_open.items) |p| app.gpa.free(p);
@@ -267,6 +355,13 @@ const App = struct {
 
     fn active(app: *const App) ?*Photo {
         return app.photos.get(app.shell.tabs.active);
+    }
+
+    /// The tab's name: its photo's, or the one being read.
+    fn activeName(app: *const App) ?[]const u8 {
+        const tabs = &app.shell.tabs;
+        if (tabs.active == bz_ui.shell.library) return null;
+        return tabs.nameOf(tabs.active);
     }
 
     fn setNotice(app: *App, comptime fmt: []const u8, args: anytype) void {
@@ -285,37 +380,82 @@ const App = struct {
         try app.to_open.append(app.gpa, owned);
     }
 
-    /// Opens `path` in a tab, or shows the tab already showing it. False when it could not
-    /// be read (the notice says why).
-    fn open(app: *App, path: []const u8) !bool {
+    /// Gives `path` a tab at once, its photo to be read on the opening lane; or shows the tab
+    /// already showing (or reading) it. An empty tab shown takes it.
+    fn open(app: *App, path: []const u8) !void {
         const tabs = &app.shell.tabs;
+        // A path that cannot be resolved is still tried: its tab says why it failed.
         const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, path, app.gpa) catch null;
         defer if (real) |r| app.gpa.free(r);
-        if (real) |r| for (app.photos.keys(), app.photos.values()) |k, p| if (std.mem.eql(u8, p.path, r)) {
-            tabs.activate(k);
-            return true;
-        };
-        const start: std.Io.Timestamp = .now(app.io, .awake);
-        var report: isolate.Pool.Report = .{};
-        const photo = Photo.load(app.gpa, app.io, app.pool, path, &report) catch |err| {
-            if (err == error.OutOfMemory) return error.OutOfMemory;
-            const name = std.fs.path.basename(path);
-            const why: []const u8 = if (report.diagnostic.reason.len > 0) report.diagnostic.reason else plainWhy(@errorName(err));
-            app.setNotice("{s} cannot be opened: {s}", .{ name, why });
-            std.log.err("{s}: cannot open ({t}{s}{s})", .{ path, err, if (report.diagnostic.reason.len > 0) ": " else "", report.diagnostic.reason });
-            return false;
-        };
-        errdefer photo.destroy();
-        // An empty tab takes the photo; else a new tab after the one shown.
-        const key = if (tabs.active != bz_ui.shell.library and tabs.indexOf(tabs.active) != null and app.photos.get(tabs.active) == null) blk: {
-            try tabs.rename(tabs.active, photo.name);
+        if (real) |r| {
+            for (app.photos.keys(), app.photos.values()) |k, p| if (std.mem.eql(u8, p.path, r)) return tabs.activate(k);
+            for (app.pending.items) |p| if (std.mem.eql(u8, p.path, r)) return tabs.activate(p.key);
+            if (app.opening.current()) |t| if (tabs.isOpen(t.key) and std.mem.eql(u8, t.path, r)) return tabs.activate(t.key);
+        }
+        const owned = try app.gpa.dupe(u8, if (real) |r| r else path);
+        errdefer app.gpa.free(owned);
+        const name = std.fs.path.basename(owned);
+        const key = if (app.isEmpty(tabs.active)) blk: {
+            try tabs.rename(tabs.active, name);
             break :blk tabs.active;
-        } else try tabs.add(photo.name);
-        try app.photos.put(app.gpa, key, photo);
-        if (app.timings) std.log.info("{s}: read in {d:.0} ms", .{ photo.name, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
+        } else try tabs.add(name);
+        try app.pending.append(app.gpa, .{ .key = key, .path = owned });
+        tabs.setBusy(key, true);
         if (app.notice) |n| app.gpa.free(n);
         app.notice = null;
-        return true;
+    }
+
+    /// A photo's tab that holds nothing yet: no photo, none being read, no failure.
+    fn isEmpty(app: *const App, key: u64) bool {
+        const tabs = &app.shell.tabs;
+        return key != bz_ui.shell.library and tabs.indexOf(key) != null and tabs.nameOf(key) == null and
+            app.photos.get(key) == null and app.failures.get(key) == null and !tabs.isBusy(key);
+    }
+
+    /// The next photo to read: the tab shown's if it waits, else the first asked for.
+    fn nextOpening(app: *App) ?Pending {
+        if (app.pending.items.len == 0) return null;
+        var at: usize = 0;
+        for (app.pending.items, 0..) |p, i| if (p.key == app.shell.tabs.active) {
+            at = i;
+        };
+        return app.pending.orderedRemove(at);
+    }
+
+    fn openingTask(app: *App, p: Pending) Opening {
+        return .{ .gpa = app.gpa, .io = app.io, .pool = app.pool, .key = p.key, .path = p.path, .timings = app.timings };
+    }
+
+    /// A photo read (or not): into its tab, if the tab is still open.
+    fn arrived(app: *App, done: Opening) !void {
+        var t = done;
+        defer t.deinit();
+        const tabs = &app.shell.tabs;
+        if (t.outcome == .out_of_memory) return error.OutOfMemory;
+        if (!tabs.isOpen(t.key)) return;
+        tabs.setBusy(t.key, false);
+        switch (t.outcome) {
+            .photo => |p| {
+                try app.photos.ensureUnusedCapacity(app.gpa, 1);
+                try tabs.rename(t.key, p.name);
+                app.photos.putAssumeCapacity(t.key, p);
+                if (app.history_tab) p.sidebar.tab = 1;
+            },
+            .failed => |why| try app.failures.put(app.gpa, t.key, why),
+            .out_of_memory => unreachable,
+        }
+        t.outcome = .out_of_memory;
+        // The window's title follows the tab's name.
+        app.titled = null;
+    }
+
+    /// Reads every photo asked for now, on this thread (pictures written to files).
+    fn openAll(app: *App) !void {
+        while (app.nextOpening()) |p| {
+            var t = app.openingTask(p);
+            t.run();
+            try app.arrived(t);
+        }
     }
 
     /// The desktop's file dialog, on its thread; none to be had → the Library.
@@ -344,16 +484,36 @@ const App = struct {
         app.shell.tabs.activate(bz_ui.shell.library);
     }
 
-    /// What the frame asked: tabs closed, the dialog, paths to open, the Library's folder.
-    /// True when something changed.
+    /// What the frame asked: tabs closed, the dialog, paths to open, the Library's folder;
+    /// and what the lanes finished. True when something changed.
     fn service(app: *App) !bool {
         var changed = false;
         for (app.closed.items) |key| {
-            if (app.photos.fetchSwapRemove(key)) |kv| kv.value.destroy();
+            if (app.photos.fetchSwapRemove(key)) |kv| {
+                // A develop of it may still be running: freed when it ends.
+                const busy = if (app.developing.current()) |t| t.photo == kv.value else false;
+                if (busy) try app.retired.append(app.gpa, kv.value) else kv.value.destroy();
+            }
+            if (app.failures.fetchSwapRemove(key)) |kv| app.gpa.free(kv.value);
+            var i: usize = 0;
+            while (i < app.pending.items.len) {
+                if (app.pending.items[i].key == key) {
+                    app.gpa.free(app.pending.orderedRemove(i).path);
+                } else i += 1;
+            }
             if (app.developed == key) app.developed = null;
             changed = true;
         }
         app.closed.clearRetainingCapacity();
+        if (app.opening.take()) |t| {
+            try app.arrived(t);
+            changed = true;
+        }
+        if (!app.opening.busy()) if (app.nextOpening()) |p| app.opening.give(app.openingTask(p));
+        if (app.developing.take()) |t| {
+            try landed(app, t);
+            changed = true;
+        }
         if (app.dialog) |d| if (d.take()) |result| {
             d.finish();
             app.dialog = null;
@@ -382,7 +542,7 @@ const App = struct {
                 for (paths) |p| app.gpa.free(p);
                 app.gpa.free(paths);
             }
-            for (paths) |p| _ = try app.open(p);
+            for (paths) |p| try app.open(p);
             changed = true;
         }
         if (app.library_go) |go| {
@@ -398,8 +558,7 @@ const App = struct {
         defer ui.close();
         const sh = &app.shell;
         if (sh.id == .none) sh.id = ui.id(@src());
-        const photo = app.active();
-        sh.context = if (photo) |p| .{ .data = p.name } else if (sh.tabs.active == bz_ui.shell.library) .{ .data = app.library.folder } else null;
+        sh.context = if (app.activeName()) |n| .{ .data = n } else if (sh.tabs.active == bz_ui.shell.library) .{ .data = app.library.folder } else null;
         if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
             .quit => app.quit = true,
             .open => app.wants_dialog = true,
@@ -414,6 +573,10 @@ const App = struct {
         } else if (app.active()) |p| {
             app.claim(sh.tabs.active, p);
             try app.room(ui, p);
+        } else if (sh.tabs.isBusy(sh.tabs.active)) {
+            try app.openingView(ui, sh.tabs.nameOf(sh.tabs.active) orelse "");
+        } else if (app.failures.get(sh.tabs.active)) |why| {
+            try app.failedView(ui, sh.tabs.nameOf(sh.tabs.active) orelse "", why);
         } else try app.emptyTab(ui);
         ui.close();
         try bz_ui.shell.sheets(ui, sh);
@@ -463,6 +626,26 @@ const App = struct {
         });
         try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &photo.canvas, if (photo.histogram) |*h| h else null);
         ui.close();
+    }
+
+    /// A tab whose photo is being read: the busy mark, larger, and what is under way.
+    fn openingView(app: *App, ui: *Ui, name: []const u8) !void {
+        _ = app;
+        const t = &ui.theme;
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .align_x = .center, .align_y = .center, .gap = 12 });
+        defer ui.close();
+        try w.busy(ui, 24);
+        try ui.text(.none, try ui.format(.opening, &.{name}), .{ .size = t.text_size, .color = t.text_dim });
+    }
+
+    /// A tab whose photo could not be opened: why, and how to open another.
+    fn failedView(app: *App, ui: *Ui, name: []const u8, why: []const u8) !void {
+        const t = &ui.theme;
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .align_x = .center, .align_y = .center, .gap = 8 });
+        defer ui.close();
+        try ui.text(.none, try ui.format(.open_failed, &.{ name, why }), .{ .size = t.text_size, .color = t.text });
+        try ui.leaf(.none, .{ .height = .px(4) });
+        if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{ .kind = .primary })) app.wants_dialog = true;
     }
 
     /// A tab with no photo yet: how to open one.
@@ -529,7 +712,7 @@ const App = struct {
 /// What to develop next, if anything: the edit's view the user is looking at first, then its
 /// preview, then the same two of the picture before (when shown). Stale sharp views go when
 /// the canvas is fitted.
-const Job = struct { photo: *Photo, slot: Developer.Slot, want: cv.Want };
+const Job = struct { photo: *Photo, key: u64, kind: Kind, want: cv.Want };
 
 fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     const photo = app.active() orelse return null;
@@ -563,52 +746,78 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     };
     const before = c.needsBefore();
     if (c.show_before) {
-        if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .photo = photo, .slot = .before_sharp, .want = s };
-        if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .slot = .before_preview, .want = preview };
+        if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .photo = photo, .key = key, .kind = .before_sharp, .want = s };
+        if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .key = key, .kind = .before_preview, .want = preview };
     }
-    if (sharp) |s| if (Need.current(c.after.sharp, s, generation)) return .{ .photo = photo, .slot = .sharp, .want = s };
-    if (Need.current(c.after.preview, preview, generation)) return .{ .photo = photo, .slot = .preview, .want = preview };
+    if (sharp) |s| if (Need.current(c.after.sharp, s, generation)) return .{ .photo = photo, .key = key, .kind = .sharp, .want = s };
+    if (Need.current(c.after.preview, preview, generation)) return .{ .photo = photo, .key = key, .kind = .preview, .want = preview };
     if (before) {
-        if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .photo = photo, .slot = .before_sharp, .want = s };
-        if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .slot = .before_preview, .want = preview };
+        if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .photo = photo, .key = key, .kind = .before_sharp, .want = s };
+        if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .key = key, .kind = .before_preview, .want = preview };
     }
     return null;
 }
 
-fn run(app: *App, job: Job) !void {
+/// The task that develops `job`, into a slot none of the canvas's views lies in.
+fn task(app: *App, job: Job) !Developing {
     const photo = job.photo;
-    const io = app.io;
-    const start: std.Io.Timestamp = .now(io, .awake);
-    var phases: core.Phases = .start(io);
-    app.developer.phases = if (app.timings) &phases else null;
-    defer app.developer.phases = null;
-    const options = switch (job.slot) {
-        .preview, .sharp => try photo.options(),
-        .before_preview, .before_sharp => try photo.beforeOptions(),
-    };
-    var layer = try app.developer.develop(job.slot, photo.decoded.image, job.want, options);
-    layer.edit = if (job.slot == .preview or job.slot == .sharp) photo.doc.generation else photo.doc.before_key;
     const c = &photo.canvas;
-    switch (job.slot) {
+    const after = job.kind == .preview or job.kind == .sharp;
+    const plan = if (after) try photo.doc.plan() else try photo.doc.beforePlan();
+    return .{
+        .developer = app.developer,
+        .io = app.io,
+        .photo = photo,
+        .key = job.key,
+        .kind = job.kind,
+        .slot = app.developer.spare(&.{ c.after.preview, c.after.sharp, c.before.preview, c.before.sharp }),
+        .want = job.want,
+        .plan = plan,
+        .edit = if (after) photo.doc.generation else photo.doc.before_key,
+        .timings = app.timings,
+    };
+}
+
+/// A develop done: its view onto the canvas, unless the canvas moved on. A preview always
+/// lands (a newer edit's comes next); a sharp view the view has left is dropped.
+fn landed(app: *App, done: Developing) !void {
+    var t = done;
+    defer t.deinit();
+    for (app.retired.items, 0..) |p, i| if (p == t.photo) {
+        _ = app.retired.swapRemove(i);
+        p.destroy();
+        return;
+    };
+    var layer = try t.layer;
+    if (app.developed != t.key) return;
+    layer.edit = t.edit;
+    const c = &t.photo.canvas;
+    const current = c.sharpWant();
+    switch (t.kind) {
         .preview => {
             c.after.preview = layer;
-            const reading = try app.developer.read(layer);
-            c.shares = reading.shares;
-            photo.histogram = reading.histogram;
+            if (t.reading) |r| {
+                c.shares = r.shares;
+                t.photo.histogram = r.histogram;
+            }
         },
-        .sharp => c.after.sharp = layer,
         .before_preview => c.before.preview = layer,
-        .before_sharp => c.before.sharp = layer,
-    }
-    if (app.timings) {
-        const ns = start.durationTo(.now(io, .awake)).nanoseconds;
-        const r = job.want.region;
-        std.log.info("{t}: {d}×{d} of {d},{d} {d}×{d} in {d:.1} ms", .{ job.slot, job.want.width, job.want.height, r.x, r.y, r.width, r.height, @as(f64, @floatFromInt(ns)) / 1e6 });
-        for (phases.list()) |e| std.log.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
+        .sharp, .before_sharp => {
+            const still = if (current) |s| s.eql(t.want) else false;
+            if (!still) return;
+            if (t.kind == .sharp) c.after.sharp = layer else c.before.sharp = layer;
+        },
     }
 }
 
-const Png = enum { fitted, at_100, library };
+/// Develops `job` on this thread (pictures written to files).
+fn developNow(app: *App, job: Job) !void {
+    var t = try task(app, job);
+    t.run();
+    try landed(app, t);
+}
+
+const Png = enum { fitted, at_100, library, opening };
 
 /// Runs the darkroom with `args` (after the command's name); `decoder` is `bayerz-decode`.
 /// Returns the exit code: 2 for arguments not understood.
@@ -637,7 +846,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-opening")) .opening else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
@@ -654,7 +863,19 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var developer = try Developer.init(gpa, io, if (context) |*ctx| ctx else null);
     defer developer.deinit();
 
-    var app: App = .{ .gpa = gpa, .io = io, .env = env, .shell = .init(gpa), .developer = &developer, .pool = &pool, .library = .init(gpa, io), .timings = timings };
+    var app: App = .{
+        .gpa = gpa,
+        .io = io,
+        .env = env,
+        .shell = .init(gpa),
+        .developer = &developer,
+        .pool = &pool,
+        .library = .init(gpa, io),
+        .timings = timings,
+        .history_tab = history_tab,
+        .opening = .{ .io = io },
+        .developing = .{ .io = io },
+    };
     defer app.deinit();
     // The Library starts in the first photo's folder, else where the program was started
     // (the home folder when that is the root, as from a desktop's launcher).
@@ -672,17 +893,10 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     if (context) |*ctx| app.shell.device = ctx.deviceName();
     app.shell.setTheme(theme);
     app.shell.stripes = stripes;
-    var opened: usize = 0;
-    for (files.items) |f| {
-        if (try app.open(f)) opened += 1;
-    }
-    if (history_tab) for (app.photos.values()) |p| {
-        p.sidebar.tab = 1;
-    };
-    // None could be read: the Library says why.
-    if (opened == 0) app.shell.tabs.activate(bz_ui.shell.library);
-    // The first photo shown.
-    if (opened > 0) if (app.shell.tabs.keyAt(1)) |k| app.shell.tabs.activate(k);
+    // Each file has its tab at once; the photos are read after, one at a time.
+    for (files.items) |f| try app.open(f);
+    // The first photo's tab shown, else the Library.
+    app.shell.tabs.activate(app.shell.tabs.keyAt(1) orelse bz_ui.shell.library);
 
     const regular = try font.Font.init(font.plex.regular);
     const semibold = try font.Font.init(font.plex.semibold);
@@ -690,9 +904,22 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     const fonts: Ui.Fonts = .{ .regular = &regular, .semibold = &semibold };
 
     if (png) |out| {
-        if (png_kind == .library) app.shell.tabs.activate(bz_ui.shell.library) else if (opened == 0) return 1;
+        if (png_kind == .opening) {
+            // All read but the last, whose tab is shown while it is being read.
+            while (app.pending.items.len > 1) {
+                var t = app.openingTask(app.pending.orderedRemove(0));
+                t.run();
+                try app.arrived(t);
+            }
+            app.shell.tabs.activate(app.pending.items[0].key);
+            return writePng(gpa, io, fonts, faces, &app, out, png_kind);
+        }
+        try app.openAll();
+        if (png_kind == .library) app.shell.tabs.activate(bz_ui.shell.library) else if (app.photos.count() == 0) return 1;
         return writePng(gpa, io, fonts, faces, &app, out, png_kind);
     }
+    try app.opening.start();
+    try app.developing.start();
 
     const wayland_env: platform.wayland.Env = .{ .wayland_display = env.wayland_display, .xdg_runtime_dir = env.xdg_runtime_dir };
     var ui: Ui = .init(gpa, fonts, try .fromLogical(1280, 820, .one), .{});
@@ -701,6 +928,8 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     defer window.deinit();
     const p = window.platform();
     app.window = p;
+    app.opening.setWake(p);
+    app.developing.setWake(p);
     ui.geometry = p.windowGeometry();
     ui.window_state = p.windowState();
     var r = if (context) |*ctx| try Renderer.initGpu(gpa, io, ctx, .{}) else try Renderer.init(gpa, io, .{});
@@ -715,7 +944,14 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var cursor: platform.Cursor = .default;
     var buf: [64]platform.Event = undefined;
     while (!app.quit) {
-        if (try app.service()) ui.requestFrame();
+        const served = app.service() catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {
+                std.log.err("cannot develop ({t})", .{err});
+                return 1;
+            },
+        };
+        if (served) ui.requestFrame();
         while (ui.needsFrame(p.now())) {
             try ui.begin(p.now());
             if (app.active()) |ph| ph.sidebar.held = false;
@@ -738,7 +974,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             }
             if (app.titled != app.shell.tabs.active) {
                 app.titled = app.shell.tabs.active;
-                p.setTitle(if (app.active()) |ph| ph.name else "Bayerz") catch {};
+                p.setTitle(app.activeName() orelse "Bayerz") catch {};
             }
             if (app.quit) break;
             // A tab closed or a photo asked for: done before the next frame.
@@ -767,18 +1003,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         }
         if (app.quit) break;
         if (app.closed.items.len > 0 or app.to_open.items.len > 0 or app.wants_dialog or app.library_go != null) continue;
-        // A develop between frames: the screen first, then one view at a time, so input is
-        // answered between them.
-        var developing = false;
-        if (!unshown) if (try next(&app, &ui, p.now())) |job| {
-            run(&app, job) catch |err| {
-                std.log.err("cannot develop ({t})", .{err});
-                return 1;
-            };
-            ui.requestFrame();
-            developing = true;
-        };
-        const timeout: ?u64 = if (developing) 0 else if (unshown and !ready) null else blk: {
+        // One view at a time on the developing lane, which wakes the window when done.
+        if (!app.developing.busy()) if (try next(&app, &ui, p.now())) |job| app.developing.give(try task(&app, job));
+        const timeout: ?u64 = if (unshown and !ready) null else blk: {
             const t = ui.timeout(p.now());
             // Waiting for the view to settle.
             const q = if (app.active()) |ph| ph.canvas.quiet_from else 0;
@@ -818,7 +1045,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .library => {},
+            .library, .opening => {},
         }
     }
     ui.requestFrame();
@@ -828,7 +1055,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
     _ = try next(app, &ui, now);
     now += cv.settle_ns;
     while (try next(app, &ui, now)) |job| : (developed += 1) {
-        try run(app, job);
+        try developNow(app, job);
         ui.requestFrame();
         now += 1;
         try settle(&ui, app, now);

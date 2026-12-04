@@ -13,6 +13,8 @@ pub const Tab = struct {
     key: u64,
     /// The photo's name (owned), or null for an empty tab.
     name: ?[]u8,
+    /// Its photo is being read: the tab shows a busy mark.
+    busy: bool = false,
 };
 
 /// The keys of tabs seen, the newest last; the oldest is forgotten when it is full.
@@ -108,6 +110,17 @@ pub const Tabs = struct {
     }
 
     /// Shows `key`; the tab left goes in the history, the forward history is dropped.
+    /// Marks `key`'s tab busy or not (its photo being read); nothing if it is not open.
+    pub fn setBusy(t: *Tabs, key: u64, busy: bool) void {
+        const i = t.indexOf(key) orelse return;
+        t.items.items[i].busy = busy;
+    }
+
+    pub fn isBusy(t: *const Tabs, key: u64) bool {
+        const i = t.indexOf(key) orelse return false;
+        return t.items.items[i].busy;
+    }
+
     pub fn activate(t: *Tabs, key: u64) void {
         if (key == t.active or !t.isOpen(key)) return;
         t.back.push(t.active);

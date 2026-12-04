@@ -53,13 +53,19 @@ no vectors in `extern struct`, no exact division on the device.
 
 | File | Role | Vulkan objects |
 |---|---|---|
-| `Context.zig` | device and compute queue; `upload`/`download` through a 32 MiB staging buffer | instance, device, queue, command pool, fence |
+| `Context.zig` | device and compute queue; `upload`/`download` through a 32 MiB staging buffer; `Locks` (queue, memory, transfer) so two threads can share it | instance, device, queue, fence |
 | `Memory.zig` | 128 MiB blocks cut by a best-fit allocator (`block_allocator.zig`) | `VkDeviceMemory` |
 | `Buffer.zig` | `host` (mapped, coherent), `readback` (cached, for reading), `device` | `VkBuffer` |
 | `Image.zig` | a picture: a device buffer of RGBA `f32` | |
 | `Kernel.zig` | a compute pipeline from SPIR-V, its descriptor sets, push size | shader module, layouts, pipeline, pool |
-| `Recording.zig` | dispatches, copies, fills; a barrier after each; `submit` waits | command buffer |
+| `Recording.zig` | dispatches, copies, fills; a barrier after each; `submit` waits (the queue taken only for the submit) | its own command pool and buffer |
 | `Pipeline.zig` | **the developing chain**: buffers, which kernels in which order, the cached bases (up to two), the last image's raw samples and highlight survey | none (one `vk` import) |
+
+**Two threads at once** (since 0.10.7): the darkroom draws on its window's thread while a
+picture develops on another, both on one `Context`. Everything a context shares must be safe
+for that: the Metal backend takes the same locks (an `MTLCommandQueue` is thread-safe, but the
+staging buffers and the memory blocks are ours), and the test "two threads use one context at
+once" in `src/gpu/tests/compute_test.zig` must pass on it.
 
 `Pipeline.zig` (≈ 640 lines, and growing with every module) speaks almost only through
 `Context`, `Buffer`, `Kernel` and `Recording`. That is the seam: **Metal provides those four

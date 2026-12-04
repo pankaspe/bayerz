@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.10.6" src="https://img.shields.io/badge/version-0.10.6-8250df?style=flat-square">
+  <img alt="Current version 0.10.7" src="https://img.shields.io/badge/version-0.10.7-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.10.6`**.
+> macOS and Windows have started. Current version: **`0.10.7`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -123,12 +123,11 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.10.6
+## What's new in 0.10.7
 
-The darkroom is part of the installed program: `bayerz darkroom` opens the photos named, each
-in its tab. Ctrl+O shows your desktop's own file dialog (bookmarks, recent places, network
-folders) through its portal, spoken to by Bayerz's own small D-Bus client; without one, a
-folder list opens photos and folders with a double click. Snapshots can be named.
+Opening several photos no longer freezes the window: each gets its tab at once, with a calm
+busy mark until it is read, one after another in the background. Views develop on a thread of
+their own too, so zooming or moving a slider never waits for the last develop.
 Older versions: [changelog](CHANGELOG.md).
 
 ## Install
@@ -150,7 +149,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.10.6 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.7 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg
