@@ -6,6 +6,30 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.8] - 2026-12-04
+
+Memory tiers: many photos open, few RAWs in memory.
+
+### Added
+- **Only the photos you are using keep their RAW in memory.** The photo shown is *active*:
+  its RAW, and on the graphics card its samples and views. The last three seen are *warm*:
+  their RAW stays, so going back to one is only a develop (26-37 ms measured on the RX 6650
+  XT, OM-1 files). The others are *cold*: their path, their edit (already in the sidecar, so
+  nothing is lost) and a thumbnail of their last preview, at most 512 pixels on its long side
+  (under 1 MB). Showing a cold photo puts its thumbnail on screen at once, with the busy mark
+  in its tab, while the RAW is read again; then its view develops (about 290 ms in all on the
+  reference machine: 245 ms reading, 45 ms the preview). The least recently seen go first,
+  within a budget for all the RAWs together, the active one included: 1 GiB, or `--memory
+  MIB`. The graphics card keeps the copies of one photo only, let go when it goes cold or its
+  tab closes.
+- `--png-cold OUT` draws the first file's tab from its thumbnail after every photo was shown
+  and let go, then reads it again and logs the time (`cold → shown`).
+- `--tour MS` shows each photo's tab in turn, twice, `MS` apart, then ends: with `--timings`,
+  each switch's time from warm or cold (and a way to try the tiers without a hand on the
+  mouse).
+
+For the 0.11.0 close: `--tour` on the laptop, warm and cold (`--memory 50`).
+
 ## [0.10.7] - 2026-12-04
 
 Many photos open: the window answers while photos are read and views developed.

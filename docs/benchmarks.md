@@ -738,6 +738,20 @@ reference (20 MP, upright 3888 × 5184), `--png-100` (a frame 1280 × 820: the c
 On the CPU (`--cpu`) the preview takes ~410 ms. The bar's clipping shares agree with `bayerz
 analyze` (50.53 % vs 50.5 % shadows on the reference).
 
+### Darkroom tab switch (0.10.8)
+
+`bayerz darkroom A B C --timings --tour 1500 [--memory 50]` (ReleaseFast, three OM-1 files of
+`piramide vincent`, RX 6650 XT, window 1280 × 820): from the tab switch to its preview in the
+renderer's buffer. Cold photos show their thumbnail (≤ 512 px) at once.
+
+| Switch to | Time | Where it goes |
+|---|---|---|
+| A warm photo (RAW in memory) | 26-37 ms | upload, survey and demosaic of the preview |
+| A cold photo | 282-299 ms | the sandboxed read again 240-249 ms, then the preview ~45 ms |
+
+`--png-cold`: cold → shown 285 ms (read 250 ms). Memory: an OM-1 RAW is ~41 MB decoded; a
+cold photo keeps its edit and a thumbnail (≤ 1 MB).
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

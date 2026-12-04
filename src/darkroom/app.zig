@@ -14,9 +14,15 @@
 //! bars, Ctrl+B the sidebar. `--timings` logs each develop and its phases. `--png OUT` writes
 //! one frame drawn on the CPU (fitted, split, the clipping shown), `--png-100 OUT` one at
 //! 100 %, `--png-library OUT` the Library, `--png-opening OUT` the last file's tab while it is
-//! read, instead of opening a window; `--history` opens the sidebar on the History tab.
+//! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
+//! and let go (then it is read again and developed, timed), instead of opening a window;
+//! `--history` opens the sidebar on the History tab; `--tour MS` shows each photo's tab in
+//! turn, twice, `MS` apart, then ends (to time a switch).
 //! Photos are read one at a time on a thread of their own, each tab there at once with a
-//! busy mark; views are developed on another, so the window always answers.
+//! busy mark; views are developed on another, so the window always answers. Only the photo
+//! shown and the last few seen keep their RAW in memory (`--memory MIB` all of them together,
+//! 1024 by default); the others keep their edit and a thumbnail, shown at once when their tab
+//! is, while the RAW is read again.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -38,6 +44,7 @@ const sidebar_mod = @import("sidebar.zig");
 const history = @import("history.zig");
 const Library = @import("Library.zig");
 const Lane = @import("Lane.zig").Lane;
+const tiers = @import("tiers.zig");
 const Allocator = std.mem.Allocator;
 const Renderer = render.Renderer;
 const Ui = bz_ui.Ui;
@@ -48,7 +55,7 @@ const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--history] [--png OUT | --png-100 OUT | --png-library OUT | --png-opening OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--history] [--tour MS] [--png OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -64,7 +71,8 @@ const Photo = struct {
     /// Absolute.
     path: []const u8,
     name: []const u8,
-    decoded: isolate.Isolation.Decoded,
+    /// The RAW; null while the photo is cold (let go to save memory, read again when shown).
+    decoded: ?isolate.Isolation.Decoded,
     /// The edit, kept in the sidecar.
     doc: Document,
     width: u32,
@@ -73,16 +81,29 @@ const Photo = struct {
     sidebar: Sidebar,
     /// Of the edit's preview, once developed.
     histogram: ?sidebar_mod.Histogram = null,
+    /// The last preview of the edit made small, shown at once when the tab is.
+    thumb: ?Developer.Thumb = null,
+    /// When it was last shown, as the program counts (0: never).
+    seen: u64 = 0,
+    /// When it was last shown, and whether its RAW had to be read again (`--timings`).
+    shown_at: ?std.Io.Timestamp = null,
+    shown_cold: bool = false,
+
+    /// Reads the RAW at `path` (resolved) through the pool. On the opening lane.
+    fn read(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path: []const u8, report: *isolate.Pool.Report) !isolate.Isolation.Decoded {
+        const handle = try std.Io.Dir.cwd().openFile(io, path, .{});
+        defer handle.close(io);
+        const decoded = try pool.decode(gpa, handle, report);
+        _ = pool.stop();
+        return decoded;
+    }
 
     /// Reads the RAW at `path` (any form) through the pool, its edit from its sidecar.
     /// On a decoder's failure, `report` says why. On the opening lane.
     fn load(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path_in: []const u8, report: *isolate.Pool.Report) !*Photo {
         const path = try std.Io.Dir.cwd().realPathFileAlloc(io, path_in, gpa);
         defer gpa.free(path);
-        const handle = try std.Io.Dir.cwd().openFile(io, path, .{});
-        defer handle.close(io);
-        var decoded = try pool.decode(gpa, handle, report);
-        _ = pool.stop();
+        var decoded = try read(gpa, io, pool, path, report);
         errdefer decoded.deinit(gpa);
         const p = try gpa.create(Photo);
         errdefer gpa.destroy(p);
@@ -110,14 +131,30 @@ const Photo = struct {
     fn destroy(p: *Photo) void {
         const gpa = p.gpa;
         p.doc.deinit();
-        p.decoded.deinit(gpa);
+        p.letGo();
+        if (p.thumb) |*t| t.deinit(gpa);
         gpa.free(p.path);
         gpa.destroy(p);
+    }
+
+    /// Frees the RAW: the photo is cold.
+    fn letGo(p: *Photo) void {
+        if (p.decoded) |*d| d.deinit(p.gpa);
+        p.decoded = null;
+    }
+
+    /// What its RAW takes in memory.
+    fn bytes(p: *const Photo) u64 {
+        const d = p.decoded orelse return 0;
+        return switch (d.memory) {
+            inline else => |m| m.len,
+        };
     }
 
     /// The white balance of the instance whose picker marked the photo, from the mark.
     fn pickWhite(photo: *Photo, pick: cv.Pick) !void {
         const key = photo.sidebar.picker orelse return;
+        const decoded = photo.decoded orelse return;
         const wp = kernels.white_point;
         var area: [4]f64 = switch (pick) {
             .area => |a| a,
@@ -128,7 +165,7 @@ const Photo = struct {
             std.math.clamp(area[0] + area[2] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
             std.math.clamp(area[1] + area[3] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
         );
-        const tt = wp.pickedLight(photo.decoded.image, area) catch |err| {
+        const tt = wp.pickedLight(decoded.image, area) catch |err| {
             photo.sidebar.note = switch (err) {
                 error.Unreadable, error.Outside => .pick_white_unreadable,
                 error.NoCalibration, error.NoLight => .pick_white_failed,
@@ -176,9 +213,12 @@ const Opening = struct {
     key: u64,
     /// As asked for (owned).
     path: []u8,
+    /// The RAW only, of a photo open but cold (`path` resolved).
+    reread: bool = false,
     timings: bool = false,
     outcome: union(enum) {
         photo: *Photo,
+        decoded: isolate.Isolation.Decoded,
         /// Why it cannot be opened (owned).
         failed: []u8,
         out_of_memory,
@@ -187,19 +227,25 @@ const Opening = struct {
     pub fn run(t: *Opening) void {
         const start: std.Io.Timestamp = .now(t.io, .awake);
         var report: isolate.Pool.Report = .{};
-        const photo = Photo.load(t.gpa, t.io, t.pool, t.path, &report) catch |err| {
-            if (err == error.OutOfMemory) {
-                t.outcome = .out_of_memory;
-                return;
-            }
-            const reason = report.diagnostic.reason;
-            std.log.err("{s}: cannot open ({t}{s}{s})", .{ t.path, err, if (reason.len > 0) ": " else "", reason });
-            const why = if (reason.len > 0) reason else plainWhy(@errorName(err));
-            t.outcome = if (t.gpa.dupe(u8, why)) |copy| .{ .failed = copy } else |_| .out_of_memory;
+        if (t.reread) {
+            t.outcome = .{ .decoded = Photo.read(t.gpa, t.io, t.pool, t.path, &report) catch |err| return t.failed(err, &report) };
+            if (t.timings) std.log.info("{s}: read again in {d:.0} ms", .{ std.fs.path.basename(t.path), @as(f64, @floatFromInt(start.durationTo(.now(t.io, .awake)).nanoseconds)) / 1e6 });
             return;
-        };
+        }
+        const photo = Photo.load(t.gpa, t.io, t.pool, t.path, &report) catch |err| return t.failed(err, &report);
         t.outcome = .{ .photo = photo };
         if (t.timings) std.log.info("{s}: read in {d:.0} ms", .{ photo.name, @as(f64, @floatFromInt(start.durationTo(.now(t.io, .awake)).nanoseconds)) / 1e6 });
+    }
+
+    fn failed(t: *Opening, err: anyerror, report: *const isolate.Pool.Report) void {
+        if (err == error.OutOfMemory) {
+            t.outcome = .out_of_memory;
+            return;
+        }
+        const reason = report.diagnostic.reason;
+        std.log.err("{s}: cannot open ({t}{s}{s})", .{ t.path, err, if (reason.len > 0) ": " else "", reason });
+        const why = if (reason.len > 0) reason else plainWhy(@errorName(err));
+        t.outcome = if (t.gpa.dupe(u8, why)) |copy| .{ .failed = copy } else |_| .out_of_memory;
     }
 
     /// Frees the path, and the outcome unless it was taken (set to `.out_of_memory`).
@@ -207,6 +253,7 @@ const Opening = struct {
         t.gpa.free(t.path);
         switch (t.outcome) {
             .photo => |p| p.destroy(),
+            .decoded => |*d| d.deinit(t.gpa),
             .failed => |why| t.gpa.free(why),
             .out_of_memory => {},
         }
@@ -240,7 +287,8 @@ const Developing = struct {
         var phases: core.Phases = .start(io);
         t.developer.phases = if (t.timings) &phases else null;
         defer t.developer.phases = null;
-        t.layer = t.developer.develop(t.slot, t.photo.decoded.image, t.want, if (t.plan) |p| p.options else .{});
+        // The photo stays warm while this runs (`App.service`).
+        t.layer = t.developer.develop(t.slot, t.photo.decoded.?.image, t.want, if (t.plan) |p| p.options else .{});
         const layer = t.layer catch return;
         if (t.kind == .preview) t.reading = t.developer.read(layer) catch |err| {
             t.layer = err;
@@ -256,6 +304,7 @@ const Developing = struct {
 
     fn deinit(t: *Developing) void {
         if (t.plan) |*p| p.deinit();
+        if (t.reading) |*r| if (r.thumb) |*th| th.deinit(t.developer.gpa);
     }
 };
 
@@ -279,8 +328,8 @@ fn say(s: Str) []const u8 {
 
 const raw_globs = [_][]const u8{ "*.orf", "*.ORF", "*.dng", "*.DNG" };
 
-/// A photo asked for, and the tab waiting for it.
-const Pending = struct { key: u64, path: []u8 };
+/// A photo asked for, and the tab waiting for it; or only the RAW of a cold photo shown.
+const Pending = struct { key: u64, path: []u8, reread: bool = false };
 
 const App = struct {
     gpa: Allocator,
@@ -326,6 +375,14 @@ const App = struct {
     titled: ?u64 = null,
     /// Photos open on the History tab.
     history_tab: bool = false,
+    /// How many photos keep their RAW, and how much they may take.
+    limits: tiers.Limits = .{},
+    /// Counts the photos shown, for which were seen last.
+    seen: u64 = 0,
+    /// The tab whose showing was counted last.
+    counted: ?u64 = null,
+    /// The photo whose RAW and views the GPU keeps (its pipeline's caches).
+    gpu_holds: ?u64 = null,
 
     fn deinit(app: *App) void {
         if (app.dialog) |d| d.finish();
@@ -423,7 +480,7 @@ const App = struct {
     }
 
     fn openingTask(app: *App, p: Pending) Opening {
-        return .{ .gpa = app.gpa, .io = app.io, .pool = app.pool, .key = p.key, .path = p.path, .timings = app.timings };
+        return .{ .gpa = app.gpa, .io = app.io, .pool = app.pool, .key = p.key, .path = p.path, .reread = p.reread, .timings = app.timings };
     }
 
     /// A photo read (or not): into its tab, if the tab is still open.
@@ -435,13 +492,25 @@ const App = struct {
         if (!tabs.isOpen(t.key)) return;
         tabs.setBusy(t.key, false);
         switch (t.outcome) {
+            .decoded => |d| {
+                const p = app.photos.get(t.key) orelse return;
+                if (p.decoded != null) return;
+                p.decoded = d;
+            },
             .photo => |p| {
                 try app.photos.ensureUnusedCapacity(app.gpa, 1);
                 try tabs.rename(t.key, p.name);
                 app.photos.putAssumeCapacity(t.key, p);
                 if (app.history_tab) p.sidebar.tab = 1;
+                // Its tab already shown: seen now.
+                if (t.key == tabs.active) app.counted = null;
             },
-            .failed => |why| try app.failures.put(app.gpa, t.key, why),
+            .failed => |why| {
+                try app.failures.ensureUnusedCapacity(app.gpa, 1);
+                // A cold photo's RAW gone meanwhile: its tab says why.
+                if (app.photos.fetchSwapRemove(t.key)) |kv| app.drop(kv.value);
+                app.failures.putAssumeCapacity(t.key, why);
+            },
             .out_of_memory => unreachable,
         }
         t.outcome = .out_of_memory;
@@ -484,16 +553,89 @@ const App = struct {
         app.shell.tabs.activate(bz_ui.shell.library);
     }
 
+    /// Frees `photo`, out of the map, once no develop of it runs.
+    fn retire(app: *App, photo: *Photo) !void {
+        if (app.developing.current()) |t| if (t.photo == photo) return app.retired.append(app.gpa, photo);
+        photo.destroy();
+    }
+
+    /// `retire`, the photo leaked rather than freed under a running develop when memory fails.
+    fn drop(app: *App, photo: *Photo) void {
+        app.retire(photo) catch std.log.err("{s}: not freed (out of memory)", .{photo.name});
+    }
+
+    /// The photo whose develop is running, if any.
+    fn developingPhoto(app: *App) ?*Photo {
+        const t = app.developing.current() orelse return null;
+        return t.photo;
+    }
+
+    /// The tab shown counted as seen; a cold photo shown has its RAW read again (first in
+    /// line), the photos past the limits let theirs go, and the GPU keeps no photo but one
+    /// still warm. True when a tab's busy mark changed.
+    fn tier(app: *App) !bool {
+        const tabs = &app.shell.tabs;
+        var changed = false;
+        if (app.counted != tabs.active) {
+            app.counted = tabs.active;
+            if (app.photos.get(tabs.active)) |p| {
+                app.seen += 1;
+                p.seen = app.seen;
+                // Timed when its views are developed again.
+                p.shown_at = if (app.developed == tabs.active) null else .now(app.io, .awake);
+                p.shown_cold = p.decoded == null;
+            }
+        }
+        if (app.active()) |p| if (p.decoded == null and !app.reading(tabs.active)) {
+            const path = try app.gpa.dupe(u8, p.path);
+            errdefer app.gpa.free(path);
+            try app.pending.append(app.gpa, .{ .key = tabs.active, .path = path, .reread = true });
+            tabs.setBusy(tabs.active, true);
+            changed = true;
+        };
+        const photos = app.photos.values();
+        const entries = try app.gpa.alloc(tiers.Entry, photos.len);
+        defer app.gpa.free(entries);
+        const cold = try app.gpa.alloc(bool, photos.len);
+        defer app.gpa.free(cold);
+        const busy = app.developingPhoto();
+        for (photos, app.photos.keys(), entries) |p, k, *e| e.* = .{ .seen = p.seen, .bytes = p.bytes(), .active = k == tabs.active, .pinned = p == busy };
+        tiers.demote(entries, app.limits, cold);
+        for (photos, cold) |p, c| if (c) {
+            if (app.timings) std.log.info("{s}: cold (its RAW let go)", .{p.name});
+            p.letGo();
+        };
+        // The GPU's copies of a photo closed or cold go too, once no develop reads them.
+        if (app.gpu_holds) |k| if (!app.developing.busy()) {
+            const warm = if (app.photos.get(k)) |p| p.decoded != null else false;
+            if (!warm) {
+                app.developer.forget();
+                app.gpu_holds = null;
+            }
+        };
+        return changed;
+    }
+
+    /// Whether the RAW of the tab `key` is waiting to be read, or being read.
+    fn reading(app: *App, key: u64) bool {
+        for (app.pending.items) |p| if (p.key == key) return true;
+        if (app.opening.current()) |t| if (t.key == key) return true;
+        return false;
+    }
+
+    /// Something to do between frames before waiting: a tab to close, a photo asked for, the
+    /// dialog, a folder to go in, another tab shown.
+    fn queued(app: *const App) bool {
+        return app.closed.items.len > 0 or app.to_open.items.len > 0 or app.wants_dialog or app.library_go != null or
+            app.counted != app.shell.tabs.active;
+    }
+
     /// What the frame asked: tabs closed, the dialog, paths to open, the Library's folder;
     /// and what the lanes finished. True when something changed.
     fn service(app: *App) !bool {
         var changed = false;
         for (app.closed.items) |key| {
-            if (app.photos.fetchSwapRemove(key)) |kv| {
-                // A develop of it may still be running: freed when it ends.
-                const busy = if (app.developing.current()) |t| t.photo == kv.value else false;
-                if (busy) try app.retired.append(app.gpa, kv.value) else kv.value.destroy();
-            }
+            if (app.photos.fetchSwapRemove(key)) |kv| try app.retire(kv.value);
             if (app.failures.fetchSwapRemove(key)) |kv| app.gpa.free(kv.value);
             var i: usize = 0;
             while (i < app.pending.items.len) {
@@ -509,7 +651,6 @@ const App = struct {
             try app.arrived(t);
             changed = true;
         }
-        if (!app.opening.busy()) if (app.nextOpening()) |p| app.opening.give(app.openingTask(p));
         if (app.developing.take()) |t| {
             try landed(app, t);
             changed = true;
@@ -550,6 +691,8 @@ const App = struct {
             try app.library.go(go);
             changed = true;
         }
+        if (try app.tier()) changed = true;
+        if (!app.opening.busy()) if (app.nextOpening()) |p| app.opening.give(app.openingTask(p));
         return changed;
     }
 
@@ -600,6 +743,23 @@ const App = struct {
         photo.canvas.after = .{};
         photo.canvas.before = .{};
         app.developed = key;
+        app.showThumb(photo);
+    }
+
+    /// The photo's thumbnail as its preview until one is developed, in a slot no develop
+    /// writes.
+    fn showThumb(app: *App, photo: *Photo) void {
+        const thumb = photo.thumb orelse return;
+        if (thumb.words.len > app.developer.slot_words) return;
+        const running: ?Developer.Slot = if (app.developing.current()) |t| t.slot else null;
+        const slot = app.developer.spare(&.{}, running);
+        var layer = app.developer.show(slot, thumb) catch |err| {
+            std.log.warn("{s}: thumbnail not shown ({t})", .{ photo.name, err });
+            return;
+        };
+        // Of no edit: a preview takes its place.
+        layer.edit = std.math.maxInt(u64);
+        photo.canvas.after.preview = layer;
     }
 
     fn room(app: *App, ui: *Ui, photo: *Photo) !void {
@@ -732,7 +892,10 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     if (try app.developer.reserve(c.viewport[0], c.viewport[1])) {
         c.after = .{};
         c.before = .{};
+        app.showThumb(photo);
     }
+    // A cold photo waits for its RAW.
+    if (photo.decoded == null) return null;
     const preview = c.previewWant() orelse return null;
     const sharp = c.sharpWant();
     if (sharp == null) {
@@ -758,6 +921,16 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     return null;
 }
 
+/// `next`, the GPU's copies of another photo let go first (only the photo shown is kept there).
+fn nextJob(app: *App, ui: *const Ui, now: u64) !?Job {
+    const job = try next(app, ui, now) orelse return null;
+    if (app.gpu_holds != job.key) {
+        if (app.gpu_holds != null) app.developer.forget();
+        app.gpu_holds = job.key;
+    }
+    return job;
+}
+
 /// The task that develops `job`, into a slot none of the canvas's views lies in.
 fn task(app: *App, job: Job) !Developing {
     const photo = job.photo;
@@ -770,7 +943,7 @@ fn task(app: *App, job: Job) !Developing {
         .photo = photo,
         .key = job.key,
         .kind = job.kind,
-        .slot = app.developer.spare(&.{ c.after.preview, c.after.sharp, c.before.preview, c.before.sharp }),
+        .slot = app.developer.spare(&.{ c.after.preview, c.after.sharp, c.before.preview, c.before.sharp }, null),
         .want = job.want,
         .plan = plan,
         .edit = if (after) photo.doc.generation else photo.doc.before_key,
@@ -789,6 +962,12 @@ fn landed(app: *App, done: Developing) !void {
         return;
     };
     var layer = try t.layer;
+    // The photo's thumbnail, from its newest preview, even when another photo is shown now.
+    if (t.reading) |*r| if (r.thumb) |th| {
+        if (t.photo.thumb) |*old| old.deinit(t.photo.gpa);
+        t.photo.thumb = th;
+        r.thumb = null;
+    };
     if (app.developed != t.key) return;
     layer.edit = t.edit;
     const c = &t.photo.canvas;
@@ -796,9 +975,13 @@ fn landed(app: *App, done: Developing) !void {
     switch (t.kind) {
         .preview => {
             c.after.preview = layer;
-            if (t.reading) |r| {
+            if (t.reading) |*r| {
                 c.shares = r.shares;
                 t.photo.histogram = r.histogram;
+            }
+            if (t.photo.shown_at) |at| {
+                t.photo.shown_at = null;
+                if (app.timings) std.log.info("{s}: shown from {s} in {d:.0} ms", .{ t.photo.name, if (t.photo.shown_cold) "cold" else "warm", @as(f64, @floatFromInt(at.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
             }
         },
         .before_preview => c.before.preview = layer,
@@ -817,7 +1000,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, at_100, library, opening };
+const Png = enum { fitted, at_100, library, opening, cold };
 
 /// Runs the darkroom with `args` (after the command's name); `decoder` is `bayerz-decode`.
 /// Returns the exit code: 2 for arguments not understood.
@@ -830,6 +1013,8 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var timings = false;
     var stripes = false;
     var history_tab = false;
+    var memory: u64 = (tiers.Limits{}).budget;
+    var tour: ?u64 = null;
     var theme: bz_ui.Theme.Kind = .dark;
     var a: usize = 0;
     while (a < args.len) : (a += 1) {
@@ -842,11 +1027,18 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             stripes = true;
         } else if (std.mem.eql(u8, arg, "--history")) {
             history_tab = true;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tour")) {
+            a += 1;
+            tour = @as(u64, std.fmt.parseInt(u32, args[a], 10) catch return fail()) * std.time.ns_per_ms;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--memory")) {
+            a += 1;
+            const mib = std.fmt.parseInt(u32, args[a], 10) catch return fail();
+            memory = @as(u64, mib) << 20;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--theme")) {
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-opening")) .opening else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
@@ -873,6 +1065,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .library = .init(gpa, io),
         .timings = timings,
         .history_tab = history_tab,
+        .limits = .{ .budget = memory },
         .opening = .{ .io = io },
         .developing = .{ .io = io },
     };
@@ -943,7 +1136,17 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var unshown = false;
     var cursor: platform.Cursor = .default;
     var buf: [64]platform.Event = undefined;
+    var tour_at: ?u64 = if (tour) |t| p.now() + t else null;
+    var tour_step: usize = 0;
     while (!app.quit) {
+        if (tour_at) |at| if (p.now() >= at) {
+            const photos = app.shell.tabs.count() - 1;
+            tour_step += 1;
+            if (photos == 0 or tour_step > 2 * photos) break;
+            app.shell.tabs.activate(app.shell.tabs.keyAt(1 + tour_step % photos).?);
+            ui.requestFrame();
+            tour_at = p.now() + tour.?;
+        };
         const served = app.service() catch |err| switch (err) {
             error.OutOfMemory => return err,
             else => {
@@ -978,7 +1181,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             }
             if (app.quit) break;
             // A tab closed or a photo asked for: done before the next frame.
-            if (app.closed.items.len > 0 or app.to_open.items.len > 0 or app.wants_dialog or app.library_go != null) break;
+            if (app.queued()) break;
         }
         if (unshown and ready) {
             r.setPhotos(developer.photos());
@@ -1002,15 +1205,16 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             ready = false;
         }
         if (app.quit) break;
-        if (app.closed.items.len > 0 or app.to_open.items.len > 0 or app.wants_dialog or app.library_go != null) continue;
+        if (app.queued()) continue;
         // One view at a time on the developing lane, which wakes the window when done.
-        if (!app.developing.busy()) if (try next(&app, &ui, p.now())) |job| app.developing.give(try task(&app, job));
+        if (!app.developing.busy()) if (try nextJob(&app, &ui, p.now())) |job| app.developing.give(try task(&app, job));
         const timeout: ?u64 = if (unshown and !ready) null else blk: {
             const t = ui.timeout(p.now());
             // Waiting for the view to settle.
             const q = if (app.active()) |ph| ph.canvas.quiet_from else 0;
-            if (q > p.now()) break :blk @min(t orelse std.math.maxInt(u64), q - p.now());
-            break :blk t;
+            const tick = if (q > p.now()) @min(t orelse std.math.maxInt(u64), q - p.now()) else t;
+            const at = tour_at orelse break :blk tick;
+            break :blk @min(tick orelse std.math.maxInt(u64), at -| p.now());
         };
         const batch = try p.wait(&buf, timeout);
         for (batch.events) |e| if (e.kind == .frame_ready) {
@@ -1045,21 +1249,28 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .library, .opening => {},
+            .library, .opening, .cold => {},
         }
     }
     ui.requestFrame();
     try settle(&ui, app, now);
     var developed: u32 = 0;
-    // Past the wait after the viewport is first seen.
-    _ = try next(app, &ui, now);
-    now += cv.settle_ns;
-    while (try next(app, &ui, now)) |job| : (developed += 1) {
-        try developNow(app, job);
+    if (kind == .cold) {
+        // Each photo shown and developed in turn (a thumbnail each), then all let go: the
+        // first shown again, from its thumbnail.
+        const keys = try gpa.dupe(u64, app.photos.keys());
+        defer gpa.free(keys);
+        for (keys) |k| {
+            app.shell.tabs.activate(k);
+            developed += try developAll(&ui, app, &now);
+        }
+        app.limits.warm = 0;
+        app.shell.tabs.activate(bz_ui.shell.library);
+        _ = try app.tier();
+        app.shell.tabs.activate(keys[0]);
         ui.requestFrame();
-        now += 1;
         try settle(&ui, app, now);
-    }
+    } else developed += try developAll(&ui, app, &now);
     var rr = try Renderer.init(gpa, io, .{});
     defer rr.deinit();
     // Drawn on the CPU: the GPU's photos are copied back first.
@@ -1090,7 +1301,35 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
     try codec.png.encode(gpa, io, &out.writer, .{ .width = width, .height = height, .channels = .rgb, .samples = .{ .@"8" = rgb } }, .{ .color = .srgb });
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.written() });
     std.log.info("{s}: {d} develops", .{ path, developed });
+    if (kind == .cold) {
+        // Shown from cold: read again, then its preview.
+        const start: std.Io.Timestamp = .now(io, .awake);
+        _ = try app.tier();
+        try app.openAll();
+        const read_ns = start.durationTo(.now(io, .awake)).nanoseconds;
+        const more = try developAll(&ui, app, &now);
+        const ns = start.durationTo(.now(io, .awake)).nanoseconds;
+        if (app.active() == null or app.active().?.decoded == null or more == 0) return 1;
+        std.log.info("cold → shown: {d:.0} ms (read {d:.0} ms, {d} develops)", .{ @as(f64, @floatFromInt(ns)) / 1e6, @as(f64, @floatFromInt(read_ns)) / 1e6, more });
+    }
     return 0;
+}
+
+/// Develops what the photo shown asks for, on this thread; how many views.
+fn developAll(ui: *Ui, app: *App, now: *u64) !u32 {
+    var developed: u32 = 0;
+    ui.requestFrame();
+    try settle(ui, app, now.*);
+    // Past the wait after the viewport is first seen.
+    _ = try next(app, ui, now.*);
+    now.* += cv.settle_ns;
+    while (try nextJob(app, ui, now.*)) |job| : (developed += 1) {
+        try developNow(app, job);
+        ui.requestFrame();
+        now.* += 1;
+        try settle(ui, app, now.*);
+    }
+    return developed;
 }
 
 fn settle(ui: *Ui, app: *App, now: u64) !void {

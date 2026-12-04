@@ -15,6 +15,8 @@ pub const Library = @import("Library.zig");
 pub const app = @import("app.zig");
 /// One task at a time on a thread of its own.
 pub const Lane = @import("Lane.zig").Lane;
+/// Which open photos keep their decoded RAW.
+pub const tiers = @import("tiers.zig");
 /// The modules' words in the interface.
 pub const words = @import("words.zig");
 
@@ -25,4 +27,5 @@ test {
     _ = @import("tests/sidebar_test.zig");
     _ = @import("tests/library_test.zig");
     _ = @import("tests/lane_test.zig");
+    _ = @import("tests/tiers_test.zig");
 }

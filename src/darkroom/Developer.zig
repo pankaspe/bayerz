@@ -35,8 +35,10 @@ device: ?Device,
 host: []u32 = &.{},
 /// Words of one slot.
 slot_words: u32 = 0,
-/// Gives each develop a stamp of its own.
+/// Gives each develop a stamp of its own (on the developing thread).
 next_stamp: u64 = 1,
+/// Gives each thumbnail shown a stamp of its own (on the interface's thread).
+next_thumb_stamp: u64 = 1 << 63,
 /// When set, each phase of a develop is marked in it.
 phases: ?*core.Phases = null,
 
@@ -83,10 +85,11 @@ pub fn reserve(d: *Developer, width: u32, height: u32) Error!bool {
     return true;
 }
 
-/// The first slot none of `shown` lies in.
-pub fn spare(d: *const Developer, shown: []const ?canvas.Layer) Slot {
-    std.debug.assert(shown.len < slots);
+/// The first slot none of `shown` lies in, nor `busy` (a develop writing it).
+pub fn spare(d: *const Developer, shown: []const ?canvas.Layer, busy: ?Slot) Slot {
+    std.debug.assert(shown.len + @intFromBool(busy != null) < slots);
     var used: [slots]bool = @splat(false);
+    if (busy) |b| used[b] = true;
     for (shown) |l| if (l) |layer| if (d.slot_words > 0) {
         const i = layer.offset / d.slot_words;
         if (i < slots) used[i] = true;
@@ -134,10 +137,71 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
 pub const Reading = struct {
     shares: canvas.Shares,
     histogram: [3][256]u32,
+    /// The picture made small (owned; null for an empty layer).
+    thumb: ?Thumb = null,
 };
 
-/// Reads `layer`'s pixels: the share marked near white and near black, and the histogram. On
-/// the GPU its words are read back (a preview: a few MB).
+/// A small copy of a preview, kept with a photo whose RAW is let go, and shown at once when it
+/// comes back: words as the screen's, without the clipping marks.
+pub const Thumb = struct {
+    words: []u32,
+    width: u32,
+    height: u32,
+    /// What it shows of the picture (all of it, from a preview).
+    region: canvas.Region,
+
+    /// The longest side.
+    pub const side = 512;
+
+    pub fn deinit(t: *Thumb, gpa: Allocator) void {
+        gpa.free(t.words);
+        t.* = undefined;
+    }
+
+    /// `words` (`width` × `height`, the picture's `region`) averaged down to fit `side`.
+    pub fn of(gpa: Allocator, words: []const u32, width: u32, height: u32, region: canvas.Region) Allocator.Error!Thumb {
+        std.debug.assert(words.len == @as(usize, width) * height and width > 0 and height > 0);
+        const long = @max(width, height);
+        const tw: u32 = if (long <= side) width else @max(1, @as(u32, @intCast(@as(u64, width) * side / long)));
+        const th: u32 = if (long <= side) height else @max(1, @as(u32, @intCast(@as(u64, height) * side / long)));
+        const out = try gpa.alloc(u32, @as(usize, tw) * th);
+        for (0..th) |y| {
+            const y0 = y * height / th;
+            const y1 = @max(y0 + 1, (y + 1) * height / th);
+            for (0..tw) |x| {
+                const x0 = x * width / tw;
+                const x1 = @max(x0 + 1, (x + 1) * width / tw);
+                var sum: [3]u64 = @splat(0);
+                for (y0..y1) |sy| for (words[sy * width ..][x0..x1]) |w| {
+                    sum[0] += (w >> 16) & 0xff;
+                    sum[1] += (w >> 8) & 0xff;
+                    sum[2] += w & 0xff;
+                };
+                const n: u64 = (y1 - y0) * (x1 - x0);
+                var px: u32 = 0;
+                for (sum) |s| px = (px << 8) | @as(u32, @intCast((s + n / 2) / n));
+                out[y * tw + x] = px;
+            }
+        }
+        return .{ .words = out, .width = tw, .height = th, .region = region };
+    }
+};
+
+/// Puts `thumb` into `slot`, a layer of the photos the canvas can draw until a develop takes
+/// its place. On the GPU it is uploaded; the slot must be one no develop is writing.
+pub fn show(d: *Developer, slot: Slot, thumb: Thumb) Error!canvas.Layer {
+    std.debug.assert(slot < slots);
+    if (thumb.words.len > d.slot_words) return error.OutOfBounds;
+    const offset = @as(u32, slot) * d.slot_words;
+    if (d.device) |*v| {
+        try v.context.upload(v.store.?, @as(u64, offset) * 4, std.mem.sliceAsBytes(thumb.words));
+    } else @memcpy(d.host[offset..][0..thumb.words.len], thumb.words);
+    defer d.next_thumb_stamp += 1;
+    return .{ .offset = offset, .want = .{ .region = thumb.region, .width = thumb.width, .height = thumb.height }, .stamp = d.next_thumb_stamp };
+}
+
+/// Reads `layer`'s pixels: the share marked near white and near black, the histogram, and a
+/// thumbnail. On the GPU its words are read back (a preview: a few MB).
 pub fn read(d: *Developer, layer: canvas.Layer) Error!Reading {
     var out: Reading = .{ .shares = .{ .highlights = 0, .shadows = 0 }, .histogram = @splat(@splat(0)) };
     const n = @as(usize, layer.want.width) * layer.want.height;
@@ -160,5 +224,6 @@ pub fn read(d: *Developer, layer: canvas.Layer) Error!Reading {
     }
     const total: f64 = @floatFromInt(n);
     out.shares = .{ .highlights = @as(f64, @floatFromInt(high)) / total, .shadows = @as(f64, @floatFromInt(low)) / total };
+    out.thumb = try .of(d.gpa, words, layer.want.width, layer.want.height, layer.want.region);
     return out;
 }

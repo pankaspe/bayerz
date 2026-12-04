@@ -68,9 +68,11 @@ fn shoot(d: *Developer, image: raw.SensorImage) !Shot {
     try testing.expect(s.stamp != p.stamp);
     try testing.expectEqual(d.slot_words, s.offset);
     // The spare slot is one neither lies in.
-    try testing.expectEqual(2, d.spare(&.{ p, s }));
-    try testing.expectEqual(0, d.spare(&.{ null, s }));
-    try testing.expectEqual(1, d.spare(&.{ p, null, null, null }));
+    try testing.expectEqual(2, d.spare(&.{ p, s }, null));
+    try testing.expectEqual(0, d.spare(&.{ null, s }, null));
+    try testing.expectEqual(1, d.spare(&.{ p, null, null, null }, null));
+    try testing.expectEqual(3, d.spare(&.{ p, s }, 2));
+    try testing.expectEqual(2, d.spare(&.{ null, s }, 0));
     // A develop larger than a slot is refused.
     try testing.expectError(error.OutOfBounds, d.develop(1, image, .{ .region = .{ .width = 120, .height = 200 }, .width = 120, .height = 200 }, .{}));
     const words = try testing.allocator.alloc(u32, want.width * want.height);
@@ -80,6 +82,31 @@ fn shoot(d: *Developer, image: raw.SensorImage) !Shot {
         .gpu => |b| try d.device.?.context.download(b, s.offset * 4, std.mem.sliceAsBytes(words)),
     }
     const reading = try d.read(p);
+    // The preview is smaller than a thumbnail's side: its words, the marks left out.
+    var thumb = reading.thumb.?;
+    defer thumb.deinit(testing.allocator);
+    try testing.expectEqual(p.want.width, thumb.width);
+    try testing.expectEqual(p.want.height, thumb.height);
+    try testing.expect(std.meta.eql(p.want.region, thumb.region));
+    const back = try testing.allocator.alloc(u32, thumb.words.len);
+    defer testing.allocator.free(back);
+    switch (d.photos().?) {
+        .cpu => |w| @memcpy(back, w[p.offset..][0..back.len]),
+        .gpu => |b| try d.device.?.context.download(b, p.offset * 4, std.mem.sliceAsBytes(back)),
+    }
+    for (thumb.words, back) |t, w| try testing.expectEqual(w & 0xffffff, t);
+    // Shown in a slot of its own: the same words, a stamp no develop gives.
+    const shown = try d.show(3, thumb);
+    try testing.expectEqual(3 * d.slot_words, shown.offset);
+    try testing.expect(shown.want.eql(p.want));
+    try testing.expect(shown.stamp >= 1 << 63);
+    switch (d.photos().?) {
+        .cpu => |w| try testing.expectEqualSlices(u32, thumb.words, w[shown.offset..][0..thumb.words.len]),
+        .gpu => |b| {
+            try d.device.?.context.download(b, shown.offset * 4, std.mem.sliceAsBytes(back));
+            try testing.expectEqualSlices(u32, thumb.words, back);
+        },
+    }
     return .{ .words = words, .shares = reading.shares, .histogram = reading.histogram };
 }
 
@@ -127,4 +154,37 @@ test "the GPU's photos are the CPU's, within a step" {
     try testing.expectApproxEqAbs(want.shares.highlights, got.shares.highlights, 0.01);
     try testing.expectApproxEqAbs(want.shares.shadows, got.shares.shadows, 0.01);
     try testing.expectEqual(@as(u32, 0), ctx.validationErrors());
+}
+
+test "a thumbnail averages the preview down to its side" {
+    const gpa = testing.allocator;
+    // 1024 × 300 of two halves, with marks: 512 × 150, each pixel the mean of 2 × 2.
+    const words = try gpa.alloc(u32, 1024 * 300);
+    defer gpa.free(words);
+    for (0..300) |y| for (0..1024) |x| {
+        const left = x < 512;
+        const odd: u32 = @intCast((x + y) % 2);
+        words[y * 1024 + x] = (if (left) @as(u32, 0x102030) else 0xf0e0d0) + odd * 0x020202 | kernels.display.mark_highlight;
+    };
+    var t = try Developer.Thumb.of(gpa, words, 1024, 300, .{ .width = 2048, .height = 600 });
+    defer t.deinit(gpa);
+    try testing.expectEqual(512, t.width);
+    try testing.expectEqual(150, t.height);
+    try testing.expectEqual(0x112131, t.words[0]);
+    try testing.expectEqual(0xf1e1d1, t.words[150 * 512 - 1]);
+    try testing.expectEqual(2048, t.region.width);
+    // Upright and narrow: the height is the side; never below a pixel.
+    const tall = try gpa.alloc(u32, 3 * 2000);
+    defer gpa.free(tall);
+    @memset(tall, 0x808080);
+    var n = try Developer.Thumb.of(gpa, tall, 3, 2000, .{});
+    defer n.deinit(gpa);
+    try testing.expectEqual(1, n.width);
+    try testing.expectEqual(512, n.height);
+    try testing.expectEqual(0x808080, n.words[100]);
+    // Too large for a slot: refused.
+    var d = try Developer.init(gpa, testing.io, null);
+    defer d.deinit();
+    _ = try d.reserve(10, 10);
+    try testing.expectError(error.OutOfBounds, d.show(0, t));
 }

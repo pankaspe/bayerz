@@ -7,17 +7,22 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "darkroom",
     .summary = "open photos in the darkroom, a window to develop them by eye",
-    .usage = "[FILE...] [--cpu] [--timings] [--theme light|medium|dark] [--stripes] [--history] [--png OUT | --png-100 OUT | --png-library OUT | --png-opening OUT]",
+    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--history] [--tour MS] [--png OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]",
     .description =
     \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos); the photos
     \\are read one after another while the window answers. Ctrl+O shows the desktop's file
-    \\dialog; a double click in the Library opens a photo or goes into a folder. Every change is saved in the photo's sidecar as it is made. Press ? in the
-    \\window for every key.
+    \\dialog; a double click in the Library opens a photo or goes into a folder. Every change is
+    \\saved in the photo's sidecar as it is made. Only the photo shown and the last three seen
+    \\keep their RAW in memory; another shows its last preview at once while it is read again.
+    \\Press ? in the window for every key.
     \\
-    \\--cpu develops and draws on the CPU; --timings logs each develop's phases; --theme picks
-    \\the grey; --stripes shows clipping as stripes; --history opens the sidebar's History tab.
-    \\--png, --png-100, --png-library and --png-opening write one frame (fitted, at 100 %, the
-    \\Library, the last file's tab while it is read) to a PNG instead of opening a window.
+    \\--cpu develops and draws on the CPU; --timings logs each develop's phases; --memory caps
+    \\the RAWs kept in memory (MiB, 1024 by default); --theme picks the grey; --stripes shows
+    \\clipping as stripes; --history opens the sidebar's History tab; --tour shows each tab in
+    \\turn, twice, MS apart, then ends. --png, --png-100, --png-library, --png-opening and
+    \\--png-cold write one frame (fitted, at 100 %, the Library, the last file's tab while it
+    \\is read, the first file's tab from its thumbnail after all were let go) to a PNG instead
+    \\of opening a window.
     ,
     .run = run,
 };
