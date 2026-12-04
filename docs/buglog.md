@@ -19,7 +19,9 @@ what to do if it shows again.
   lag on this machine. Developing only the preview while held (the planned fix) was slower:
   5.3 ms GPU, 98 ms CPU, as the preview reads the whole sensor and its histogram is read back,
   while at 100 % the sharp view is a crop; developing only the view seen (C) was as today.
-- **To do**: ask the author when it happens (slider, fitted or zoomed, maximised, laptop) and
+- **Tried again**: 2026-12-04, the author with 0.10.15: "very fluid now", perhaps only a
+  feeling before; they recheck at each try and report.
+- **To do**: if it comes back, ask when (slider, fitted or zoomed, maximised, laptop) and
   time that case with `--drag-sweep`; time a real drag to the frame presented, not only to the
   develop landed; the laptop.
 
@@ -88,8 +90,10 @@ what to do if it shows again.
   58 steps passed, and twice more.
 - **Suspect**: a time limit or valgrind's slowness under load, not a leak (no valgrind report
   was kept: the gate output was cut to its last line).
+- **Seen again**: 2026-12-04, after 0.10.15 (70/72 steps), right after `test` and `test
+  -Doptimize=safe` in the same command; again cut to the last line. Run again: 72/72.
 - **If it shows again**: keep the full output (`zig build memcheck 2>&1 | tee`), note the step
-  and the load on the machine.
+  and the load on the machine. Run the gates with `tee` to a file from now on.
 
 ### On the laptop's Intel UHD 620, `render` is slower on the GPU than on the CPU (seen 0.6.0)
 - **Seen**: the laptop's round 4 (`test_gentoo_intel_i3/report-2026-11-26.md`, Python timing loop,

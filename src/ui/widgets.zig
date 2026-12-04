@@ -1271,8 +1271,13 @@ pub fn heading(ui: *Ui, id: Id, label: Label, o: HeadingOptions) Error!bool {
 /// Words wrapped to the width `id`'s box had in the last frame, each line under the last; the
 /// first time (no box yet) one line, clipped. A box of another width makes the frame again.
 pub fn paragraph(ui: *Ui, id: Id, label: Label, style: Ui.TextStyle, padding: Insets) Error!void {
+    return paragraphAligned(ui, id, label, style, padding, .start);
+}
+
+/// `paragraph`, each line placed by `align_x` (`.center`: centred).
+pub fn paragraphAligned(ui: *Ui, id: Id, label: Label, style: Ui.TextStyle, padding: Insets, align_x: Ui.Align) Error!void {
     const s = try ui.resolve(label);
-    try ui.open(id, .{ .width = .fill, .direction = .column, .padding = padding });
+    try ui.open(id, .{ .width = .fill, .direction = .column, .padding = padding, .align_x = align_x });
     defer ui.close();
     const box = ui.interaction(id).rect orelse {
         try ui.builtFor(id, -1);
@@ -1283,7 +1288,7 @@ pub fn paragraph(ui: *Ui, id: Id, label: Label, style: Ui.TextStyle, padding: In
     var rest = std.mem.trim(u8, s, " ");
     while (rest.len > 0) {
         const n = fitWords(ui, rest, style, room);
-        try ui.textIn(.none, .{ .data = rest[0..n] }, style, .{ .width = .fill, .clip = true });
+        try ui.textIn(.none, .{ .data = rest[0..n] }, style, if (align_x == .start) .{ .width = .fill, .clip = true } else .{});
         rest = std.mem.trimStart(u8, rest[n..], " ");
     }
 }
@@ -1365,6 +1370,21 @@ fn moduleGap(ui: *Ui, first: bool, after_open: bool) Error!void {
 }
 
 const DrawerPaint = struct { divider: u32, shade: u8 };
+
+/// An open part inside an opened module (its Advanced): its rows in a drawer a step darker,
+/// sunk under its header as the module's own. The caller writes the rows, then `end`.
+pub fn nested(ui: *Ui) Error!Module {
+    const t = &ui.theme;
+    try ui.open(.none, .{
+        .width = .fill,
+        .direction = .column,
+        .padding = .{ .left = 8, .right = 8, .top = 8, .bottom = 10 },
+        .gap = 4,
+        .fill = t.module_nested,
+        .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade }, paintDrawer),
+    });
+    return .{ .ui = ui };
+}
 
 /// A drawer's edges: sunk under the header (a dark line, then a shade fading down over four
 /// pixels, each a fraction of the line's) and closed by a line at the bottom.

@@ -69,6 +69,20 @@ const Driver = struct {
         return d.at(s, 0) != null;
     }
 
+    /// The texts drawn, joined by spaces in the order drawn, hold `s` (words wrapped over lines).
+    fn showsPart(d: *const Driver, s: []const u8) bool {
+        var all: std.ArrayList(u8) = .empty;
+        defer all.deinit(testing.allocator);
+        for (d.ui.packet()) |c| switch (c) {
+            .text => |t| {
+                all.appendSlice(testing.allocator, t.s) catch return false;
+                all.append(testing.allocator, ' ') catch return false;
+            },
+            else => {},
+        };
+        return std.mem.indexOf(u8, all.items, s) != null;
+    }
+
     /// A click on the `nth` text `s`.
     fn click(d: *Driver, s: []const u8, nth: usize) !void {
         const p = d.at(s, nth) orelse return error.NotShown;
@@ -155,8 +169,8 @@ test "the modules by section, made from their declarations; each change in the s
     try testing.expect(!d.shows("Demosaic"));
     try testing.expect(d.at("RAW", 0).?[1] < d.at("Highlights", 0).?[1]);
     try testing.expect(d.at("Exposure", 0).?[1] < d.at("TONE", 0).?[1]);
-    // In the order the picture goes through them, said once on top.
-    try testing.expect(d.shows("Applied in this order, top to bottom."));
+    // In the order the picture goes through them, said once on top (wrapped, centred).
+    try testing.expect(d.showsPart("The modules apply in this order, top to bottom."));
     try testing.expect(d.at("White balance", 0).?[1] < d.at("Capture sharpening", 0).?[1]);
     try testing.expect(!d.shows("Contrast"));
 
@@ -329,7 +343,7 @@ test "the wheel scrolls the sidebar; it moves a slider with the focus or Ctrl, S
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
     // Short: the list scrolls.
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 450, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 560, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     try d.click("Exposure", 0);

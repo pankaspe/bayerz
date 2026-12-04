@@ -10,9 +10,11 @@ At the top of the sidebar is the histogram of the photo as developed. Under it, 
 The modules are listed in the order the picture goes through them, top to bottom, under the
 heading of their section (RAW, TONE): a band across the sidebar that also says how many of
 its modules are on (`2/4`) and folds the whole section with a click (or `Enter`, `Space`,
-`←` `→` when focused). Under an open section's band one line says what it holds; a line with
-an arrow **↓** leads from one section to the next, the way the photo goes. An open module
-starts with one short sentence on what it does. Whatever folds shows **[+]** while closed and **[−]** while open, in the accent colour.
+`←` `→` when focused). Under an open section's band one line says what it holds; an arrow
+**↓** leads from one section to the next, the way the photo goes. An open module starts with
+one short sentence on what it does. Above the list, a short note says how the modules work:
+on the light of the scene, as the camera took it in, until AgX forms the picture for the
+screen, in order from top to bottom. Whatever folds shows **[+]** while closed and **[−]** while open, in the accent colour.
 Each module's header holds:
 
 - **[+]** or **[−]** and its name (a click folds or opens it);
@@ -20,7 +22,8 @@ Each module's header holds:
   already);
 - its switch, on or off. Modules that form every picture (Highlights, AgX) have none.
 
-Parameters marked advanced are folded under their own **Advanced** header. A module whose
+Parameters marked advanced are folded under their own **Advanced** header; opened, they sit
+in a drawer a step darker, sunk inside the module. A module whose
 parameters come in groups (AgX: Input range, Curve, Look) shows a caption over each, and each group
 has its own Advanced. What each module does is in [Modules](../modules/overview.md).
 

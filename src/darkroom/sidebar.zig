@@ -190,7 +190,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     const sc = try w.scroll(ui, scroll_id, .{ .padding = .{ .bottom = 12 } });
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), .{ .str = .sidebar_read_only_hint });
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), null);
-    try note(ui, .{ .str = .sidebar_order }, null);
+    try w.paragraphAligned(ui, Id.from(id, @src(), 0), .{ .str = .sidebar_order }, .{ .size = t.small_size, .color = t.text }, .{ .left = w.module_pad + 6, .right = w.module_pad + 6, .top = 12, .bottom = 6 }, .center);
     // How many of each section's modules are on, for its heading.
     const n_sections = std.enums.values(pipe.Section).len;
     var shown_in: [n_sections]u8 = @splat(0);
@@ -256,13 +256,11 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     try sc.end();
 }
 
-/// What parts one section from the next: a line with an arrow down, the way the photo goes.
+/// What parts one section from the next: an arrow down, the way the photo goes.
 fn divider(ui: *Ui) Ui.Error!void {
     const t = &ui.theme;
-    try ui.open(.none, .{ .width = .fill, .height = .px(26), .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 4 }, .gap = 8, .align_y = .center });
-    try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
-    try ui.text(.none, .{ .data = "\u{2193}" }, .{ .size = t.small_size, .weight = .semibold, .color = t.accent });
-    try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
+    try ui.open(.none, .{ .width = .fill, .padding = .{ .top = 12, .bottom = 6 }, .align_x = .center });
+    try ui.text(.none, .{ .data = "\u{2193}" }, .{ .size = t.text_size + 2, .weight = .semibold, .color = t.text_dim });
     ui.close();
 }
 
@@ -337,6 +335,8 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
         if (id == .agx and k == range_group) try autoRange(ui, Id.from(mod_id, @src(), 0), s, key);
         if (advanced) {
             if (try w.section(ui, Id.from(mod_id, @src(), k), .{ .str = .sidebar_advanced }, .{ .open = false })) {
+                const nest = try w.nested(ui);
+                defer nest.end();
                 for (k..end) |j| if (fields[j].advanced) try field(ui, mod_id, s, key, inst.params, j);
             }
         }

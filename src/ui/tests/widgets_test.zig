@@ -442,6 +442,33 @@ test "a paragraph wraps at whole words to its width, and again when its width ch
     try std.testing.expect(d.shows("Forms") and d.shows("picture"));
 }
 
+test "a nested part sits in a drawer a step darker than the module's body, sunk under its header" {
+    const S = struct {
+        fn build(_: *@This(), ui: *Ui) !void {
+            try column(ui);
+            const m = try w.nested(ui);
+            try ui.text(.none, .{ .data = "Threshold" }, .{});
+            m.end();
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    var box: ?Ui.Rect = null;
+    var shaded = false;
+    for (d.ui.packet()) |c| switch (c) {
+        .rect => |r| {
+            if (r.color == d.ui.theme.module_nested) box = .{ .x = r.area.x0, .y = r.area.y0, .w = r.area.x1 - r.area.x0, .h = r.area.y1 - r.area.y0 };
+            // The shade's first line, on the drawer's top edge.
+            if (box != null and r.color >> 24 != 0xff and r.area.y0 == box.?.y) shaded = true;
+        },
+        else => {},
+    };
+    try std.testing.expect(box != null and shaded and d.shows("Threshold"));
+    try std.testing.expect(d.ui.theme.module_nested != d.ui.theme.module_body);
+}
+
 test "a histogram follows the pointer with frames of its own and says where it is" {
     const S = struct {
         at: ?f32 = null,

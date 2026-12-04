@@ -13,6 +13,8 @@ pub const Theme = struct {
     panel: u32,
     /// An opened module's body in a sidebar: a step darker than the panel.
     module_body: u32,
+    /// A part folded inside an opened module (its Advanced), open: a step darker again.
+    module_nested: u32,
     /// A control at rest, hovered, pressed.
     control: u32,
     control_hover: u32,
@@ -77,6 +79,7 @@ pub const Theme = struct {
         .bar = 0xff1b1b1b,
         .panel = 0xff2b2b2b,
         .module_body = 0xff242424,
+        .module_nested = 0xff1d1d1d,
         .control = 0xff383838,
         .control_hover = 0xff424242,
         .control_press = 0xff4c4c4c,
@@ -103,6 +106,7 @@ pub const Theme = struct {
         .bar = 0xff3a3a3a,
         .panel = 0xff515151,
         .module_body = 0xff494949,
+        .module_nested = 0xff414141,
         .control = 0xff5f5f5f,
         .control_hover = 0xff696969,
         .control_press = 0xff737373,
@@ -129,6 +133,7 @@ pub const Theme = struct {
         .bar = 0xffd4d4d4,
         .panel = 0xffe4e4e4,
         .module_body = 0xffdadada,
+        .module_nested = 0xffcfcfcf,
         .control = 0xffcfcfcf,
         .control_hover = 0xffc5c5c5,
         .control_press = 0xffbbbbbb,
