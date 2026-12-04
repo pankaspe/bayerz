@@ -13,12 +13,17 @@
 //! chooses what "before" shows; Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes; Ctrl+Shift+C
 //! copies the photo's edit and Ctrl+Shift+V pastes it on the photo shown. Tab hides the
 //! bars, Ctrl+B the sidebar. `--timings` logs each develop and its phases. `--png OUT` writes
-//! one frame drawn on the CPU (fitted, split, the clipping shown), `--png-100 OUT` one at
+//! one frame drawn on the CPU (fitted, split, the clipping shown), `--png-plain OUT` fitted
+//! and nothing more, `--png-100 OUT` one at
 //! 100 %, `--png-library OUT` the Library, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab; `--tour MS` shows each photo's tab in
-//! turn, twice, `MS` apart, then ends (to time a switch).
+//! turn, twice, `MS` apart, then ends (to time a switch). The photo has air round it
+//! (`--margin PX`, Settings), a backdrop of 18 % grey in every theme unless Settings choose
+//! another (`--backdrop grey|theme|black|white`); A or the bar's button shows the colour
+//! assessment (`--assess`): the photo in a white frame (`--frame PCT` of the shorter side) on
+//! 18 % grey.
 //! Photos are read one at a time on a thread of their own, each tab there at once with a
 //! busy mark; views are developed on another, so the window always answers. Only the photo
 //! shown and the last few seen keep their RAW in memory (`--memory MIB` all of them together,
@@ -56,7 +61,7 @@ const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--history] [--tour MS] [--png OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history] [--tour MS] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -770,9 +775,15 @@ const App = struct {
         const t = &ui.theme;
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         photo.canvas.stripes = app.shell.stripes;
+        photo.canvas.margin = app.shell.margin;
+        photo.canvas.backdrop = app.shell.backdrop;
+        photo.canvas.assess = app.shell.assess;
+        photo.canvas.frame = app.shell.frame;
         photo.canvas.before_label = try photo.beforeLabel(ui);
         try cv.canvas(ui, ui.id(@src()), &photo.canvas);
         if (!app.shell.hidden) try cv.bar(ui, ui.id(@src()), &photo.canvas);
+        // Assessment is for every photo: switched on one, it stays on the next.
+        app.shell.assess = photo.canvas.assess;
         ui.close();
         if (!app.shell.showsSidebar()) return;
         // The handle lies over the panel's edge: the panel's content starts at its line.
@@ -1004,7 +1015,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, at_100, library, opening, cold };
+const Png = enum { fitted, plain, at_100, library, opening, cold };
 
 /// Runs the darkroom with `args` (after the command's name); `decoder` is `bayerz-decode`.
 /// Returns the exit code: 2 for arguments not understood.
@@ -1016,6 +1027,10 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var cpu = false;
     var timings = false;
     var stripes = false;
+    var margin: ?f32 = null;
+    var frame: ?f32 = null;
+    var assess = false;
+    var backdrop: ?cv.Backdrop = null;
     var history_tab = false;
     var memory: u64 = (tiers.Limits{}).budget;
     var tour: ?u64 = null;
@@ -1029,6 +1044,19 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             timings = true;
         } else if (std.mem.eql(u8, arg, "--stripes")) {
             stripes = true;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--margin")) {
+            a += 1;
+            margin = @floatFromInt(std.fmt.parseInt(u8, args[a], 10) catch return fail());
+        } else if (std.mem.eql(u8, arg, "--assess")) {
+            assess = true;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--frame")) {
+            a += 1;
+            const pct = std.fmt.parseInt(u8, args[a], 10) catch return fail();
+            if (pct < 1 or pct > 20) return fail();
+            frame = @as(f32, @floatFromInt(pct)) / 100;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--backdrop")) {
+            a += 1;
+            backdrop = std.meta.stringToEnum(cv.Backdrop, args[a]) orelse return fail();
         } else if (std.mem.eql(u8, arg, "--history")) {
             history_tab = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tour")) {
@@ -1042,7 +1070,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
@@ -1090,6 +1118,10 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     if (context) |*ctx| app.shell.device = ctx.deviceName();
     app.shell.setTheme(theme);
     app.shell.stripes = stripes;
+    if (margin) |m| app.shell.margin = m;
+    if (frame) |fr| app.shell.frame = fr;
+    if (backdrop) |b| app.shell.backdrop = b;
+    app.shell.assess = assess;
     // Each file has its tab at once; the photos are read after, one at a time.
     for (files.items) |f| try app.open(f);
     // The first photo's tab shown, else the Library.
@@ -1253,7 +1285,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .library, .opening, .cold => {},
+            .plain, .library, .opening, .cold => {},
         }
     }
     ui.requestFrame();

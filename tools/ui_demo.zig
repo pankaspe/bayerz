@@ -9,7 +9,7 @@
 //! something happens. `--theme light|medium|dark` starts with it. `--cpu` draws on the CPU; `--png FILE`
 //! writes one CPU frame of a photo's tab with the white balance list open, `--png-library
 //! FILE` one of the Library with our name beside the logo and the gear's menu open,
-//! `--png-empty FILE` an empty tab, `--png-about FILE` the About sheet, `--png-licences FILE` the licences; none opens a window.
+//! `--png-empty FILE` an empty tab, `--png-about FILE` the About sheet, `--png-licences FILE` the licences, `--png-settings FILE` the settings; none opens a window.
 
 const std = @import("std");
 const font = @import("bz_font");
@@ -24,7 +24,7 @@ const Ui = bz_ui.Ui;
 const w = bz_ui.widgets;
 const Str = bz_ui.Str;
 
-const usage = "usage: ui-demo [--cpu] [--theme light|medium|dark] [--png FILE | --png-library FILE | --png-empty FILE | --png-about FILE | --png-licences FILE]";
+const usage = "usage: ui-demo [--cpu] [--theme light|medium|dark] [--png FILE | --png-library FILE | --png-empty FILE | --png-about FILE | --png-licences FILE | --png-settings FILE]";
 const version = @import("bz_core").version;
 const sample_photos = [_][]const u8{ "_8310007.ORF", "_8310012.ORF", "_8310015.ORF", "_8310021.ORF", "_8310030.ORF", "_8310044.ORF", "_8310052.ORF", "P1010233.RW2" };
 const sample_folder = "fotografia";
@@ -236,6 +236,7 @@ pub fn main(init: std.process.Init) !u8 {
     var png_library = false;
     var png_about = false;
     var png_licences = false;
+    var png_settings = false;
     var png_empty = false;
     var cpu = false;
     var theme: bz_ui.Theme.Kind = .dark;
@@ -249,10 +250,11 @@ pub fn main(init: std.process.Init) !u8 {
                 std.log.err(usage, .{});
                 return 2;
             };
-        } else if (a + 1 < args.len and (std.mem.eql(u8, args[a], "--png") or std.mem.eql(u8, args[a], "--png-library") or std.mem.eql(u8, args[a], "--png-about") or std.mem.eql(u8, args[a], "--png-licences") or std.mem.eql(u8, args[a], "--png-empty"))) {
+        } else if (a + 1 < args.len and (std.mem.eql(u8, args[a], "--png") or std.mem.eql(u8, args[a], "--png-library") or std.mem.eql(u8, args[a], "--png-about") or std.mem.eql(u8, args[a], "--png-licences") or std.mem.eql(u8, args[a], "--png-settings") or std.mem.eql(u8, args[a], "--png-empty"))) {
             png_library = std.mem.eql(u8, args[a], "--png-library");
             png_about = std.mem.eql(u8, args[a], "--png-about");
             png_licences = std.mem.eql(u8, args[a], "--png-licences");
+            png_settings = std.mem.eql(u8, args[a], "--png-settings");
             png_empty = std.mem.eql(u8, args[a], "--png-empty");
             a += 1;
             png = args[a];
@@ -271,8 +273,9 @@ pub fn main(init: std.process.Init) !u8 {
     app.shell.setTheme(theme);
     if (png_about) app.shell.sheet = .about;
     if (png_licences) app.shell.sheet = .licences;
+    if (png_settings) app.shell.sheet = .settings;
 
-    if (png) |path| return writePng(gpa, io, fonts, faces, &app, path, if (png_library) .library else if (png_empty) .empty else if (png_about or png_licences) .about else .photo);
+    if (png) |path| return writePng(gpa, io, fonts, faces, &app, path, if (png_library) .library else if (png_empty) .empty else if (png_about or png_licences or png_settings) .about else .photo);
 
     const env: platform.wayland.Env = .{
         .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),

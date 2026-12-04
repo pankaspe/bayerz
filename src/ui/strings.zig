@@ -256,6 +256,19 @@ pub const Str = enum(u16) {
     open_failed,
     open_busy,
     opening,
+    tip_assess,
+    shortcut_assess,
+    settings_backdrop,
+    settings_backdrop_hint,
+    backdrop_grey,
+    backdrop_theme,
+    backdrop_black,
+    backdrop_white,
+    settings_margin,
+    settings_frame,
+    settings_frame_hint,
+    unit_px,
+    value_percent,
 };
 
 pub const Language = enum { english };
@@ -513,6 +526,19 @@ const english: Table = .init(.{
     .open_failed = "{0} cannot be opened: {1}",
     .open_busy = "The file dialog is already open",
     .opening = "Opening {0}…",
+    .tip_assess = "Colour assessment: the photo in a white frame on 18 % grey",
+    .shortcut_assess = "Colour assessment",
+    .settings_backdrop = "Behind the photo",
+    .settings_backdrop_hint = "A neutral grey shows a photo's tones as they are. The Library keeps the theme.",
+    .backdrop_grey = "Medium grey (18 %)",
+    .backdrop_theme = "The theme's grey",
+    .backdrop_black = "Black",
+    .backdrop_white = "White",
+    .settings_margin = "Space around the photo",
+    .settings_frame = "Assessment frame",
+    .settings_frame_hint = "The white frame's width, a share of the shorter side. {0} shows it.",
+    .unit_px = "{0} px",
+    .value_percent = "{0} %",
 });
 
 pub fn get(language: Language, s: Str) []const u8 {

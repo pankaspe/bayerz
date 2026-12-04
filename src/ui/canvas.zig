@@ -31,6 +31,29 @@ pub const hold_ns = 300 * std.time.ns_per_ms;
 /// The split line is caught within this many logical pixels.
 pub const split_reach = 6;
 pub const bar_height = 30;
+/// The colour assessment's surround: 18 % grey (encoded), the same in every theme.
+pub const assess_grey: u32 = 0xff767676;
+/// The assessment frame's width, a share of the canvas's shorter side: the least and most.
+pub const frame_min = 0.01;
+pub const frame_max = 0.2;
+
+/// What lies behind the photo. The grey keeps a photo's tones honest: a dark surround makes
+/// it look lighter and harder than it is, a light one the other way.
+pub const Backdrop = enum(u8) {
+    grey,
+    theme,
+    black,
+    white,
+
+    pub fn color(b: Backdrop, theme: u32) u32 {
+        return switch (b) {
+            .grey => assess_grey,
+            .theme => theme,
+            .black => 0xff000000,
+            .white => 0xffffffff,
+        };
+    }
+};
 
 /// A part of the upright picture, in its pixels.
 pub const Region = struct {
@@ -268,8 +291,18 @@ pub const Canvas = struct {
     split: bool = false,
     /// Where the line is, from the left, a share of the viewport.
     split_at: f32 = 0.5,
-    /// The viewport in physical pixels, as the last frame drew it.
+    /// Air around the photo, logical pixels, and what fills it (settings of the program's).
+    margin: f32 = 0,
+    backdrop: Backdrop = .theme,
+    /// Colour assessment: the photo in a white frame on 18 % grey.
+    assess: bool = false,
+    /// The white frame's width, a share of the canvas's shorter side (a setting).
+    frame: f32 = 0.06,
+    /// The viewport in physical pixels, as the last frame drew it: the canvas less the margin
+    /// (and the frame).
     viewport: [2]u32 = .{ 0, 0 },
+    /// Where the viewport starts within the canvas, logical pixels.
+    inset: f32 = 0,
     /// A develop waits until this time (the wheel or a pinch may go on).
     quiet_from: u64 = 0,
     /// Dragging the picture, or the split line.
@@ -288,7 +321,25 @@ pub const Canvas = struct {
 
     /// The picture is `width` × `height` upright: a new photo, fitted.
     pub fn reset(c: *Canvas, width: u32, height: u32) void {
-        c.* = .{ .view = .{ .width = width, .height = height }, .highlights = c.highlights, .shadows = c.shadows, .stripes = c.stripes, .viewport = c.viewport };
+        c.* = .{ .view = .{ .width = width, .height = height }, .highlights = c.highlights, .shadows = c.shadows, .stripes = c.stripes, .margin = c.margin, .backdrop = c.backdrop, .assess = c.assess, .frame = c.frame, .viewport = c.viewport, .inset = c.inset };
+    }
+
+    /// The margin and the white frame's width (0 unless assessing) in a canvas of `area`,
+    /// logical pixels, leaving a pixel of photo at least.
+    pub fn insets(c: *const Canvas, area: Rect) struct { margin: f32, frame: f32 } {
+        const most = @max(@min(area.w, area.h) / 2 - 1, 0);
+        const m = std.math.clamp(c.margin, 0, most);
+        if (!c.assess) return .{ .margin = m, .frame = 0 };
+        const side = @min(area.w, area.h) - 2 * m;
+        const fr = @round(std.math.clamp(c.frame, frame_min, frame_max) * side);
+        return .{ .margin = m, .frame = std.math.clamp(fr, 0, most - m) };
+    }
+
+    /// The canvas less the margin and the frame: where the photo is shown.
+    pub fn inner(c: *const Canvas, area: Rect) Rect {
+        const i = c.insets(area);
+        const in = i.margin + i.frame;
+        return .{ .x = area.x + in, .y = area.y + in, .w = @max(area.w - 2 * in, 0), .h = @max(area.h - 2 * in, 0) };
     }
 
     fn size(c: *const Canvas) [2]f64 {
@@ -371,7 +422,9 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     const in = ui.interaction(id);
     const f: f64 = ui.geometry.scale.factor();
     const sz = c.size();
-    const rect = in.rect orelse Rect{ .x = 0, .y = 0, .w = 0, .h = 0 };
+    const whole = in.rect orelse Rect{ .x = 0, .y = 0, .w = 0, .h = 0 };
+    // The photo's viewport within the canvas, as the last frame drew it.
+    const rect = c.inner(whole);
     const now = ui.now;
     var cursor: ?platform.Cursor = if (c.view.zoom != null) .grab else null;
     // Viewport pixels of a point in logical window coordinates.
@@ -443,7 +496,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     try ui.open(id, .{
         .width = .fill,
         .height = .fill,
-        .fill = ui.theme.workspace,
+        .fill = if (c.assess) assess_grey else c.backdrop.color(ui.theme.workspace),
         .hit = true,
         .scrollable = true,
         .clip = true,
@@ -455,7 +508,8 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
 }
 
 /// The canvas's keys, unless something is typed: Z fit or 100 %, Ctrl+0 fit, Ctrl+= and
-/// Ctrl+- the zoom steps, J the clipped highlights, Shift+J the shadows, \ before (held: a peek), Y the split.
+/// Ctrl+- the zoom steps, J the clipped highlights, Shift+J the shadows, \ before (held: a peek), Y the split,
+/// A the colour assessment.
 fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
     if (ui.typing()) return;
     const k = ui.peekKey() orelse return;
@@ -494,6 +548,7 @@ fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
     } else if (!m.alt and !m.shift) switch (k.key) {
         .z => c.toggleZoom(c.centre()),
         .y => c.split = !c.split,
+        .a => c.assess = !c.assess,
         else => used = false,
     } else used = false;
     if (used) {
@@ -511,14 +566,17 @@ const Paint = struct {
     pick: ?[4]f64,
 };
 
-fn paint(v: *const Paint, p: *Painter, area: Rect) Allocator.Error!void {
+fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
     const c = v.c;
     const f = p.ui.geometry.scale.factor();
+    const area = c.inner(whole);
+    c.inset = area.x - whole.x;
     const x0: i32 = @intFromFloat(@round(area.x * f));
     const y0: i32 = @intFromFloat(@round(area.y * f));
     const x1: i32 = @intFromFloat(@round((area.x + area.w) * f));
     const y1: i32 = @intFromFloat(@round((area.y + area.h) * f));
     c.viewport = .{ @intCast(@max(x1 - x0, 0)), @intCast(@max(y1 - y0, 0)) };
+    if (c.assess) try assessFrame(p, c, x0, y0, c.insets(whole).frame);
     try p.pushClip(area);
     defer p.popClip() catch {};
     const label: Ui.TextStyle = .{ .size = v.theme.small_size, .color = 0xffffffff };
@@ -559,6 +617,29 @@ fn paint(v: *const Paint, p: *Painter, area: Rect) Allocator.Error!void {
         try p.rect(.{ .x = box.x - 1, .y = box.y - 1, .w = box.w + 2, .h = box.h + 2 }, 0xc0000000, 0, 1);
         try p.rect(box, 0xffffffff, 0, 1);
     }
+}
+
+/// The white frame around the photo's visible box, `width` logical pixels wide.
+fn assessFrame(p: *Painter, c: *const Canvas, x0: i32, y0: i32, width: f32) Allocator.Error!void {
+    if (c.view.width == 0 or c.view.height == 0 or width <= 0) return;
+    const sz = c.size();
+    if (sz[0] == 0 or sz[1] == 0) return;
+    const f = p.ui.geometry.scale.factor();
+    const sc = c.view.scale(sz[0], sz[1]);
+    const o = c.view.origin(sz[0], sz[1]);
+    const w: f64 = @as(f64, @floatFromInt(c.view.width)) * sc;
+    const h: f64 = @as(f64, @floatFromInt(c.view.height)) * sc;
+    const left = std.math.clamp(@round(o[0]), 0, sz[0]);
+    const top = std.math.clamp(@round(o[1]), 0, sz[1]);
+    const right = std.math.clamp(@round(o[0] + w), 0, sz[0]);
+    const bottom = std.math.clamp(@round(o[1] + h), 0, sz[1]);
+    if (right <= left or bottom <= top) return;
+    try p.rect(.{
+        .x = @as(f32, @floatCast((@as(f64, @floatFromInt(x0)) + left) / f)) - width,
+        .y = @as(f32, @floatCast((@as(f64, @floatFromInt(y0)) + top) / f)) - width,
+        .w = @as(f32, @floatCast((right - left) / f)) + 2 * width,
+        .h = @as(f32, @floatCast((bottom - top) / f)) + 2 * width,
+    }, 0xffffffff, 0, 0);
 }
 
 /// A word on a dark rounded patch, readable over any photo.
@@ -618,7 +699,7 @@ fn layer(p: *Painter, c: *const Canvas, l: Layer, x0: i32, y0: i32) Allocator.Er
 
 /// The bar under the photo: the zoom (a click fits or shows 100 %), then the clipped shares
 /// when shown, and the switches for the clipped highlights (a sun), the shadows (a moon),
-/// before, and the split; each says what it is and its key in a tooltip.
+/// before, the split and the colour assessment; each says what it is and its key in a tooltip.
 pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     const t = &ui.theme;
     const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
@@ -655,6 +736,7 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     _ = try widgets.iconSwitch(ui, part(id, @src(), 4), &c.shadows, paintMoon, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_shadows }, shift_j) });
     _ = try widgets.iconSwitch(ui, part(id, @src(), 2), &c.show_before, widgets.paintBefore, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_before }, .{ .data = "\\" }) });
     _ = try widgets.iconSwitch(ui, part(id, @src(), 3), &c.split, paintSplit, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_split }, .{ .data = "Y" }) });
+    _ = try widgets.iconSwitch(ui, part(id, @src(), 5), &c.assess, paintAssess, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_assess }, .{ .data = "A" }) });
     ui.close();
 }
 
@@ -685,4 +767,12 @@ fn paintSplit(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     const y = @round(area.y + (area.h - 10) / 2);
     try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1);
     try p.rect(.{ .x = x + 6, .y = y - 2, .w = 2, .h = 14 }, color, 0, 0);
+}
+
+/// A photo in a wide frame: a 14 × 12 outline round a filled 6 × 4.
+fn paintAssess(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 12) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 12 }, color, 1.5, 1);
+    try p.rect(.{ .x = x + 4, .y = y + 4, .w = 6, .h = 4 }, color, 0, 0);
 }

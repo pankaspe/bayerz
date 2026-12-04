@@ -312,12 +312,14 @@ test "the bar: a sun and a moon for the clipping switches, each naming itself an
         if (c.shape.shape.id == icons.moon.id) shapes[1] = true;
     };
     try testing.expect(shapes[0] and shapes[1]);
-    // The switches from the right: split, before, shadows, highlights, 30 wide with 2 between.
+    // The switches from the right: assessment, split, before, shadows, highlights, 30 wide
+    // with 2 between.
     const tips = [_]struct { x: f32, s: []const u8 }{
-        .{ .x = 383, .s = "Clipped highlights · J" },
-        .{ .x = 415, .s = "Clipped shadows · Shift+J" },
-        .{ .x = 447, .s = "Before the edit · \\" },
-        .{ .x = 479, .s = "Before and after, side by side · Y" },
+        .{ .x = 351, .s = "Clipped highlights · J" },
+        .{ .x = 383, .s = "Clipped shadows · Shift+J" },
+        .{ .x = 415, .s = "Before the edit · \\" },
+        .{ .x = 447, .s = "Before and after, side by side · Y" },
+        .{ .x = 479, .s = "Colour assessment: the photo in a white frame on 18 % grey · A" },
         .{ .x = 30, .s = "Fit or 100 % · Z" },
     };
     for (tips) |tip| {
@@ -327,7 +329,7 @@ test "the bar: a sun and a moon for the clipping switches, each naming itself an
         try testing.expect(shows(&d.ui, tip.s));
     }
     // A click on the sun: the highlights on.
-    try d.send(&.{ motion(383, 415), button(383, 415, true), button(383, 415, false) });
+    try d.send(&.{ motion(351, 415), button(351, 415, true), button(351, 415, false) });
     try testing.expect(d.scene.c.highlights);
     d.scene.c.stripes = true;
     d.scene.c.after.preview = .{ .offset = 0, .want = d.scene.c.previewWant().?, .stamp = 1 };
@@ -386,4 +388,104 @@ test "picking: a click marks a point, a drag an area (shown as it goes), Esc giv
     try d.send(&.{key(.escape, .press, .{})});
     try testing.expect(!c.picking);
     try testing.expectEqual(null, c.picked);
+}
+
+fn rects(ui: *const Ui, color: u32) u32 {
+    var n: u32 = 0;
+    for (ui.packet()) |c| n += @intFromBool(c == .rect and c.rect.color == color);
+    return n;
+}
+
+test "the margin: the photo fitted inside it, zoomed still within it; the pointer maps through it" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    // A 500 × 400 canvas, margin 24: a 452 × 352 viewport from (24, 24).
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(904, 704);
+    d.scene.c.margin = 24;
+    d.ui.requestFrame();
+    try d.run();
+    const c = &d.scene.c;
+    try testing.expectEqual([2]u32{ 452, 352 }, c.viewport);
+    try testing.expectEqual(@as(f32, 24), c.inset);
+    try testing.expectApproxEqAbs(@as(f64, 50), c.zoomPercent(), 1e-9);
+    // Fitted: the photo's frame sits at the margin.
+    var seen = false;
+    for (d.ui.packet()) |p| if (p == .rect and p.rect.color == d.ui.theme.panel and p.rect.area.x0 == 24 and p.rect.area.y0 == 24) {
+        seen = true;
+    };
+    try testing.expect(seen);
+    // A double click on the photo's top-left corner (at the margin): 100 % with that corner
+    // kept, the view clipped to the viewport.
+    try d.send(&.{ motion(24, 24), button(24, 24, true), button(24, 24, false), button(24, 24, true), button(24, 24, false) });
+    try testing.expectEqual(@as(?f64, 1), c.view.zoom);
+    const want = c.sharpWant().?;
+    try testing.expectEqual(cv.Region{ .x = 0, .y = 0, .width = 452, .height = 352 }, want.region);
+    // The margin is clamped so a pixel of photo stays.
+    c.margin = 1000;
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(c.viewport[0] >= 1 and c.viewport[1] >= 1);
+    // Picking maps through the margin: fitted, the viewport's corner is the picture's.
+    c.margin = 24;
+    c.view.zoom = null;
+    c.picking = true;
+    d.ui.requestFrame();
+    try d.run();
+    try d.send(&.{ motion(24, 24), button(24, 24, true), button(24, 24, false) });
+    try testing.expectEqual(cv.Pick{ .point = .{ 0, 0 } }, c.picked.?);
+    c.picked = null;
+    c.picking = true;
+    try d.send(&.{ motion(250, 200), button(250, 200, true), button(250, 200, false) });
+    try testing.expectEqual(cv.Pick{ .point = .{ 0.5, 0.5 } }, c.picked.?);
+}
+
+test "colour assessment: A or the button, 18 % grey behind a white frame round the photo, the frame a share of the shorter side" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(800, 400);
+    d.scene.c.margin = 20;
+    d.scene.c.frame = 0.1;
+    try d.run();
+    const c = &d.scene.c;
+    try testing.expectEqual(@as(u32, 0), rects(&d.ui, 0xffffffff));
+    try d.send(&.{key(.a, .press, .{})});
+    try testing.expect(c.assess);
+    // 400 - 2·20 = 360 shorter side: a frame of 36; the viewport 500 - 2·56 by 400 - 2·56.
+    try testing.expectEqual([2]u32{ 388, 288 }, c.viewport);
+    try testing.expectEqual(@as(f32, 56), c.inset);
+    // The canvas in the grey, whatever the backdrop; the frame white round the fitted photo
+    // (388 × 194, centred), 36 wide.
+    var grey = false;
+    var frame: ?Ui.Rect = null;
+    for (d.ui.packet()) |p| if (p == .rect) {
+        if (p.rect.color == cv.assess_grey) grey = true;
+        if (p.rect.color == 0xffffffff) frame = .{ .x = p.rect.area.x0, .y = p.rect.area.y0, .w = p.rect.area.x1 - p.rect.area.x0, .h = p.rect.area.y1 - p.rect.area.y0 };
+    };
+    try testing.expect(grey);
+    try testing.expectEqual(Ui.Rect{ .x = 20, .y = 67, .w = 460, .h = 266 }, frame.?);
+    // The button turns it off; A again on.
+    try d.send(&.{ motion(479, 415), button(479, 415, true), button(479, 415, false) });
+    try testing.expect(!c.assess);
+    try testing.expectEqual(@as(u32, 0), rects(&d.ui, 0xffffffff));
+    // A new photo keeps it, and the margin, frame and backdrop.
+    c.assess = true;
+    c.backdrop = .black;
+    c.reset(10, 10);
+    try testing.expect(c.assess and c.margin == 20 and c.frame == 0.1 and c.backdrop == .black);
+}
+
+test "the backdrop: the theme's, 18 % grey, black or white behind the photo" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(800, 400);
+    for ([_]cv.Backdrop{ .theme, .grey, .black, .white }) |b| {
+        d.scene.c.backdrop = b;
+        d.ui.requestFrame();
+        try d.run();
+        try testing.expect(rects(&d.ui, b.color(d.ui.theme.workspace)) >= 1);
+    }
+    try testing.expectEqual(cv.assess_grey, cv.Backdrop.grey.color(0));
 }

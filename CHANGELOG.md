@@ -4,6 +4,32 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.11] - 2026-12-04
+
+The photo on a neutral grey, with air round it, and a colour assessment view.
+
+### Added
+- **Colour assessment.** In the darkroom, A or the new button at the right of the bar under
+  the photo (a frame round a picture) shows the photo in a white frame on an 18 % grey, the
+  same in every theme, as ISO 12646 asks for judging colour. The frame hugs the photo (fitted,
+  or the part in view when zoomed), its width a share of the canvas's shorter side: 10 % at
+  first, 3 % or 6 % in Settings. It stays on from photo to photo until switched off. The key
+  is in the shortcuts sheet (`?`).
+- **Settings** gain three choices: what lies behind the photo (medium grey 18 % at first, the
+  theme's grey, black or white), the space around the photo (12, 24 at first, or 40 px) and
+  the assessment frame's width. They last while the window is open; saving them comes next.
+- `bayerz darkroom` takes `--assess`, `--frame PCT`, `--margin PX`, `--backdrop
+  grey|theme|black|white` and `--png-plain OUT` (fitted, nothing else shown); `ui-demo
+  --png-settings FILE` draws the Settings sheet.
+
+### Changed
+- **The photo no longer touches the bars.** It sits 24 px from every edge of its area, fitted
+  or zoomed; panning stops at that edge, and the split line, the picker and the "Before" /
+  "After" labels keep to the photo's area.
+- **Behind the photo is a neutral 18 % grey in every theme** (it was the theme's grey): a
+  dark surround makes a photo look lighter and harder than it is, a light one the opposite,
+  so the theme no longer changes how a photo is judged. The Library keeps the theme.
+
 ## [0.10.10] - 2026-12-04
 
 The font's licence ships with the program.

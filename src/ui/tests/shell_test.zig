@@ -682,3 +682,26 @@ test "a tab whose photo is being read shows a busy mark and says so on rest; it 
     s.sh.tabs.setBusy(a + 100, true);
     try testing.expect(!s.sh.tabs.isBusy(a + 100));
 }
+
+test "the settings choose what lies behind the photo, the space around it and the assessment frame; A is listed" {
+    var s: Scene = undefined;
+    try s.init(900);
+    defer s.deinit();
+    try s.key(.comma, .{ .ctrl = true });
+    // The defaults: 18 % grey, 24 px, 10 %.
+    try testing.expectEqual(.grey, s.sh.backdrop);
+    try testing.expect(s.shows("Medium grey (18 %)") and s.shows("24 px") and s.shows("10 %"));
+    try s.click(centre(s.textRect("Medium grey (18 %)").?));
+    try s.click(centre(s.textRect("Black").?));
+    try testing.expectEqual(.black, s.sh.backdrop);
+    try s.click(centre(s.textRect("24 px").?));
+    try s.click(centre(s.textRect("40 px").?));
+    try testing.expectEqual(@as(f32, 40), s.sh.margin);
+    try s.click(centre(s.textRect("10 %").?));
+    try s.click(centre(s.textRect("3 %").?));
+    try testing.expectEqual(@as(f32, 0.03), s.sh.frame);
+    try testing.expect(s.shows("The white frame's width, a share of the shorter side. A shows it."));
+    try s.key(.escape, .{});
+    try s.send(&.{.{ .text = piece("?") }});
+    try testing.expect(s.shows("Colour assessment"));
+}

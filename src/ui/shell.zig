@@ -12,6 +12,7 @@ const Allocator = std.mem.Allocator;
 const platform = @import("bz_platform");
 const Ui = @import("Ui.zig");
 const widgets = @import("widgets.zig");
+const canvas = @import("canvas.zig");
 const logo = @import("logo.zig");
 const icons = @import("icons.zig");
 const tabs_mod = @import("tabs.zig");
@@ -67,6 +68,11 @@ pub const SheetKind = enum { settings, shortcuts, about, licences };
 
 pub const Backend = enum { gpu, cpu };
 
+/// The spaces round the photo Settings offers, logical pixels.
+pub const margins = [_]f32{ 12, 24, 40 };
+/// The assessment frame's widths Settings offers.
+pub const frames = [_]f32{ 0.03, 0.06, 0.10 };
+
 /// The shell's state, kept by the program.
 pub const Shell = struct {
     tabs: Tabs,
@@ -88,6 +94,13 @@ pub const Shell = struct {
     sidebar_width: f32 = sidebar_default,
     /// Clipping marks on the photo as diagonal stripes (Settings).
     stripes: bool = false,
+    /// Air around the photo, logical pixels, and what lies behind it (Settings).
+    margin: f32 = margins[1],
+    backdrop: canvas.Backdrop = .grey,
+    /// Colour assessment (every photo), and its white frame's width, a share of the canvas's
+    /// shorter side (Settings).
+    assess: bool = false,
+    frame: f32 = frames[2],
 
     pub fn init(gpa: Allocator) Shell {
         return .{ .tabs = .init(gpa) };
@@ -712,8 +725,56 @@ fn settings(ui: *Ui, s: *Shell) Error!void {
     }
     ui.close();
     try ui.text(.none, .{ .str = .settings_marks_hint }, dim);
+    try ui.leaf(.none, .{ .height = .px(8) });
+    var backdrop: usize = @backingInt(s.backdrop);
+    const backdrops = [_]Label{ .{ .str = .backdrop_grey }, .{ .str = .backdrop_theme }, .{ .str = .backdrop_black }, .{ .str = .backdrop_white } };
+    if (try settingRow(ui, backdropId(s), .settings_backdrop, &backdrops, &backdrop)) s.backdrop = @fromBackingInt(@intCast(backdrop));
+    try ui.text(.none, .{ .str = .settings_backdrop_hint }, dim);
+    try ui.leaf(.none, .{ .height = .px(8) });
+    var margin = nearest(&margins, s.margin);
+    var margin_names: [margins.len]Label = undefined;
+    for (margins, &margin_names) |m, *n| n.* = try ui.format(.unit_px, &.{try ui.print("{d:.0}", .{m})});
+    if (try settingRow(ui, marginId(s), .settings_margin, &margin_names, &margin)) s.margin = margins[margin];
+    try ui.leaf(.none, .{ .height = .px(8) });
+    var frame = nearest(&frames, s.frame);
+    var frame_names: [frames.len]Label = undefined;
+    for (frames, &frame_names) |f, *n| n.* = try ui.format(.value_percent, &.{try ui.print("{d:.0}", .{f * 100})});
+    if (try settingRow(ui, frameId(s), .settings_frame, &frame_names, &frame)) s.frame = frames[frame];
+    try ui.text(.none, try ui.format(.settings_frame_hint, &.{"A"}), dim);
     try ui.leaf(.none, .{ .height = .px(4) });
     try ui.text(.none, .{ .str = .settings_soon }, dim);
+}
+
+/// A setting's name and its dropdown on one line; true when the choice changed.
+fn settingRow(ui: *Ui, id: Id, name: Str, choices: []const Label, chosen: *usize) Error!bool {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 12 });
+    try ui.textIn(.none, .{ .str = name }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill });
+    const changed = try widgets.dropdown(ui, id, choices, chosen, .{ .width = .px(180) });
+    ui.close();
+    if (changed) ui.requestFrame();
+    return changed;
+}
+
+/// The index of the value in `values` closest to `v`.
+fn nearest(values: []const f32, v: f32) usize {
+    var best: usize = 0;
+    for (values, 0..) |x, i| if (@abs(x - v) < @abs(values[best] - v)) {
+        best = i;
+    };
+    return best;
+}
+
+fn backdropId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn marginId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn frameId(s: *const Shell) Id {
+    return part(s, @src(), 0);
 }
 
 fn themeName(kind: Theme.Kind) Str {
@@ -768,6 +829,7 @@ fn shortcuts(ui: *Ui) Error!void {
         .{ .key = try ui.format(.shortcut_shift, &.{"J"}), .str = .shortcut_shadows },
         .{ .key = .{ .str = .key_backslash }, .str = .shortcut_before },
         .{ .key = .{ .data = "Y" }, .str = .shortcut_split },
+        .{ .key = .{ .data = "A" }, .str = .shortcut_assess },
         .{ .key = try ui.format(.shortcut_ctrl, &.{"Z"}), .str = .shortcut_undo },
         .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"Z"}), .str = .shortcut_redo },
         .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"C"}), .str = .shortcut_copy_edit },

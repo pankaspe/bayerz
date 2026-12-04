@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.10.10" src="https://img.shields.io/badge/version-0.10.10-8250df?style=flat-square">
+  <img alt="Current version 0.10.11" src="https://img.shields.io/badge/version-0.10.11-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.10.10`**.
+> macOS and Windows have started. Current version: **`0.10.11`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -81,7 +81,8 @@ tools you use.
   pasted on another.
 - Exports JPEG, 8 and 16-bit TIFF, and PNG.
 - The darkroom window (`bayerz darkroom`): photos in tabs, opened with your desktop's own file
-  dialog or from a folder list; zoom and pan, clipping, before and after, a sidebar with the
+  dialog or from a folder list; zoom and pan, clipping, before and after, a colour assessment
+  view, a sidebar with the
   modules, and the history with snapshots and variants.
 
 Not yet: the photo library with thumbnails, comparing shots side by side, lens correction,
@@ -124,10 +125,11 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.10.10
+## What's new in 0.10.11
 
-The licence of the interface's font, IBM Plex Sans (SIL Open Font License 1.1), now travels
-with the program: its text follows the AGPL in `LICENSE`, and About → Licences shows it.
+The darkroom shows the photo on a neutral 18 % grey in every theme, with some air round it, and
+a colour assessment view (A): the photo in a white frame on that grey. What lies behind the
+photo, the space and the frame's width can be changed in Settings.
 Older versions: [changelog](CHANGELOG.md).
 
 ## Install
@@ -149,7 +151,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.10.10 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.11 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg
