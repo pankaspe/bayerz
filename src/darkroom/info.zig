@@ -1,0 +1,105 @@
+//! The sidebar's Info tab: what the file says about the photo (camera, lens, the shot) and
+//! the file itself, a row each, in three groups.
+
+const std = @import("std");
+const bz_ui = @import("bz_ui");
+const Facts = @import("bz_describe").Facts;
+const Ui = bz_ui.Ui;
+const Id = bz_ui.Id;
+const Str = bz_ui.strings.Str;
+const w = bz_ui.widgets;
+
+/// What the tab shows of a photo.
+pub const Info = struct {
+    /// Null: the file's facts could not be read.
+    facts: ?*const Facts,
+    /// The file's name and its folder.
+    name: []const u8,
+    folder: []const u8,
+    /// The photo upright, in pixels.
+    width: u32,
+    height: u32,
+};
+
+/// Width of a row's name.
+const name_width = 104;
+
+const Row = struct { Facts.Field, Str };
+
+const camera = [_]Row{
+    .{ .camera, .info_camera },
+    .{ .camera_serial, .info_serial },
+    .{ .lens, .info_lens },
+    .{ .lens_serial, .info_lens_serial },
+    .{ .software, .info_software },
+};
+
+const shot = [_]Row{
+    .{ .taken, .info_taken },
+    .{ .shutter, .info_shutter },
+    .{ .aperture, .info_aperture },
+    .{ .iso, .info_iso },
+    .{ .bias, .info_bias },
+    .{ .focal, .info_focal },
+    .{ .program, .info_program },
+    .{ .metering, .info_metering },
+    .{ .flash, .info_flash },
+    .{ .white_balance, .info_white_balance },
+};
+
+pub fn tab(ui: *Ui, id: Id, info: Info) Ui.Error!void {
+    const t = &ui.theme;
+    const sc = try w.scroll(ui, Id.from(id, @src(), 0), .{ .padding = .{ .bottom = 12 } });
+    if (info.facts) |f| {
+        var any = false;
+        inline for (.{ .{ Str.info_section_camera, &camera }, .{ Str.info_section_shot, &shot } }) |group| {
+            if (has(f, group[1])) {
+                any = true;
+                try heading(ui, group[0]);
+                for (group[1]) |r| if (f.get(r[0])) |v| try row(ui, Id.from(id, @src(), @backingInt(r[0])), r[1], .{ .data = v });
+            }
+        }
+        if (!any) try note(ui, .{ .str = .info_nothing }, t.text_dim);
+    } else try note(ui, .{ .str = .info_unread }, t.text_dim);
+    try heading(ui, .info_section_file);
+    try row(ui, Id.from(id, @src(), 0), .info_name, .{ .data = info.name });
+    try rowIn(ui, Id.from(id, @src(), 0), .info_folder, .{ .data = info.folder }, true);
+    const mp = @as(f64, @floatFromInt(@as(u64, info.width) * info.height)) / 1e6;
+    try row(ui, Id.from(id, @src(), 0), .info_size, try ui.format(.info_size_value, &.{
+        try ui.print("{d}", .{info.width}), try ui.print("{d}", .{info.height}), try ui.print("{d:.1}", .{mp}),
+    }));
+    try sc.end();
+}
+
+fn has(f: *const Facts, rows: []const Row) bool {
+    for (rows) |r| if (f.get(r[0]) != null) return true;
+    return false;
+}
+
+fn heading(ui: *Ui, label: Str) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 14, .bottom = 4 } });
+    try ui.textIn(.none, .{ .str = label }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+    ui.close();
+}
+
+/// A name and its value, the value wrapped under itself when long.
+fn row(ui: *Ui, id: Id, name: Str, value: Ui.Label) Ui.Error!void {
+    return rowIn(ui, id, name, value, false);
+}
+
+/// `row`; a `path` wraps after its slashes too.
+fn rowIn(ui: *Ui, id: Id, name: Str, value: Ui.Label, path: bool) Ui.Error!void {
+    const t = &ui.theme;
+    const style: Ui.TextStyle = .{ .size = t.small_size, .color = t.text };
+    try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 3, .bottom = 3 } });
+    try ui.textIn(.none, .{ .str = name }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .px(name_width), .clip = true });
+    if (path) try w.pathParagraph(ui, id, value, style, .{}) else try w.paragraph(ui, id, value, style, .{});
+    ui.close();
+}
+
+fn note(ui: *Ui, line: Ui.Label, color: u32) Ui.Error!void {
+    try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 12 } });
+    try w.paragraph(ui, Id.from(.none, @src(), 0), line, .{ .size = ui.theme.small_size, .color = color }, .{});
+    ui.close();
+}

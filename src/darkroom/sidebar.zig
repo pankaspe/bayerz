@@ -24,6 +24,8 @@ const kernels = @import("bz_kernels");
 const Document = @import("Document.zig");
 const words = @import("words.zig");
 const history = @import("history.zig");
+const info_tab = @import("info.zig");
+pub const Info = info_tab.Info;
 const Ui = bz_ui.Ui;
 const Id = bz_ui.Id;
 const Str = bz_ui.Str;
@@ -62,7 +64,7 @@ pub fn lightsOf(gpa: Allocator, image: raw.SensorImage) Allocator.Error!Lights {
 
 /// What the sidebar keeps from frame to frame.
 pub const Sidebar = struct {
-    /// 0: the modules; 1: the history.
+    /// 0: the modules; 1: the history; 2: the file's info.
     tab: usize = 0,
     /// A control of the sidebar is held (a slider dragged): the photo follows it as it moves,
     /// and the change is recorded once it is let go. The program clears it before each frame.
@@ -166,18 +168,19 @@ pub const Key = struct {
 
 /// The sidebar's content, filling the panel the caller opened (no padding across: modules span
 /// it). The changes its controls make are queued: `Sidebar.apply` makes them once it is drawn.
-pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const history.Clipboard, c: *cv.Canvas, scope: Scope) Ui.Error!void {
+pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const history.Clipboard, c: *cv.Canvas, scope: Scope, file: Info) Ui.Error!void {
     const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
     try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 10, .bottom = 8 }, .gap = 8 });
     _ = try bz_ui.scopes.scope(ui, Id.from(id, @src(), 0), scope.kind, scope.data, .{ .height = scope_height });
-    const labels = [_]Ui.Label{ .{ .str = .sidebar_modules }, .{ .str = .sidebar_history } };
+    const labels = [_]Ui.Label{ .{ .str = .sidebar_modules }, .{ .str = .sidebar_history }, .{ .str = .sidebar_info } };
     _ = try w.segmented(ui, Id.from(id, @src(), 0), &labels, &s.tab, .{});
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
 
     if (s.tab == 1) return history.tab(ui, Id.from(id, @src(), 0), &s.history, &s.action, doc, clip);
+    if (s.tab == 2) return info_tab.tab(ui, Id.from(id, @src(), 0), file);
     const scroll_id = Id.from(id, @src(), 0);
     if (s.goto) |g| {
         const target = moduleId(id, Key.of(.{ .name = "", .params = modules.defaults(g), .enabled = true }));

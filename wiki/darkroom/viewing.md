@@ -18,6 +18,13 @@ read as they are. Both can be changed in [Settings](settings.md).
 The photo is developed at the size it takes on screen: a quick preview of the whole picture
 first, then the sharp view of the part you see once you stop moving.
 
+## The bar under the photo
+
+At its left, the zoom (a click fits or shows 100 %). In the middle, what the photo is: the
+camera, the lens, the focal length, the aperture, the shutter and the ISO, as the file says
+(all of it is in the sidebar's [Info](sidebar.md#info) tab). At its right, the clipping
+shares and the buttons below.
+
 ## Clipping
 
 `J` marks the highlights that are blown, `Shift+J` the shadows that are blocked. They are also

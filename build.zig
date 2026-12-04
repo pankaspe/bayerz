@@ -315,6 +315,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_isolate", .module = isolate },
             .{ .name = "bz_present", .module = present },
             .{ .name = "bz_codec", .module = codec },
+            .{ .name = "bz_describe", .module = describe },
         },
     });
     return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render, .ui = ui, .darkroom = darkroom };

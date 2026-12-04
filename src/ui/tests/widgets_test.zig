@@ -443,6 +443,34 @@ test "a paragraph wraps at whole words to its width, and again when its width ch
     try std.testing.expect(d.shows("Forms") and d.shows("picture"));
 }
 
+test "a path wraps after its slashes, every byte kept in order" {
+    const path = "/run/media/someone/DATA/fotografia/piramide_vincent/2026";
+    const S = struct {
+        fn build(_: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{ .width = .px(120), .direction = .column });
+            try w.pathParagraph(ui, ui.id(@src()), .{ .data = path }, .{ .size = 12 }, .{});
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    var joined: std.ArrayList(u8) = .empty;
+    defer joined.deinit(std.testing.allocator);
+    var n: usize = 0;
+    for (d.ui.packet()) |c| switch (c) {
+        .text => |t| {
+            try std.testing.expect(d.ui.measure(t.s, .{ .size = 12 }).x <= 120);
+            try std.testing.expect(std.mem.endsWith(u8, t.s, "/") or std.mem.endsWith(u8, path, t.s));
+            try joined.appendSlice(std.testing.allocator, t.s);
+            n += 1;
+        },
+        else => {},
+    };
+    try std.testing.expect(n >= 3);
+    try std.testing.expectEqualStrings(path, joined.items);
+}
+
 test "a nested part sits in a drawer a step darker than the module's body, sunk under its header" {
     const S = struct {
         fn build(_: *@This(), ui: *Ui) !void {

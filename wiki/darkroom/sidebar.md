@@ -1,6 +1,7 @@
 # The module sidebar
 
-The scope, the modules and their controls, and how a change is made and saved.
+The scope, the modules and their controls, how a change is made and saved, and the photo's
+information.
 
 At the top of the sidebar is a scope of the photo as developed, as the screen shows it. Four
 icons in its top right corner pick which (each has a tooltip; the one shown is in the accent
@@ -15,8 +16,21 @@ colour), and the choice is kept for the next time:
   from the centre the way skin tones lie.
 
 The histogram counts every pixel of the preview; the others one pixel in four, enough for
-their detail. Under the scope, two tabs: **Modules** and **History** (see
-[History and snapshots](../editing/history.md)).
+their detail. Under the scope, three tabs: **Modules**, **History** (see
+[History and snapshots](../editing/history.md)) and **Info**.
+
+## Info
+
+What the file says about the photo, a row each, in three groups:
+
+- **Camera**: the camera, its serial number, the lens, its serial number, the firmware.
+- **Shot**: when it was taken (with the time zone the camera was set to), shutter, aperture,
+  ISO, exposure compensation, focal length (and its 35 mm equivalent when the file gives
+  it), program, metering, flash and white balance.
+- **File**: its name, its folder and the photo's size in pixels.
+
+A row the file says nothing about is left out. The file is read by the sandboxed decoder,
+as for `bayerz info` (see [info](../command-line/info.md)).
 
 ## The modules
 

@@ -4,6 +4,35 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.18] - 2026-12-05
+
+What the photo is, in the darkroom.
+
+### Added
+- **A caption under the photo.** The bar under the photo names, in its middle, the camera's
+  model, the lens, the focal length, the aperture, the shutter and the ISO (the author's pick
+  of three PNG variants: centred, in the text's colour).
+- **An Info tab** in the sidebar, after Modules and History: what the file says, a row each,
+  in three groups: Camera (camera, serial number, lens, its serial number, firmware), Shot
+  (taken, with the time zone; shutter, aperture, ISO, exposure compensation, focal length and
+  its 35 mm equivalent, program, metering, flash, white balance), File (name, folder, size in
+  pixels). A row the file says nothing of is left out; a folder wraps after its slashes
+  (`widgets.pathParagraph`).
+- **`darkroom --info`** opens the sidebar on the Info tab (for `--png`).
+- `bz_describe.Facts`: the summary's JSON, as `bayerz info --json` writes it, read back into
+  short texts, each field leniently (missing or misshapen: left out; texts cut at 256 bytes
+  and cleaned again). Fuzz target and allocation-failure tests.
+
+### Changed
+- The facts are read by the sandboxed decoder, as for `bayerz info`, when a photo is opened
+  (about 3 ms; the open measures the same, 240 ms), and kept while the photo is cold.
+
+### Fixed
+- `bz_describe.Text` wrote a text's own U+FFFD as three.
+
+### For the 0.11.0 close
+- Fuzz with the new `fuzz: facts` target.
+
 ## [0.10.17] - 2026-12-04
 
 Scopes atop the darkroom's sidebar.

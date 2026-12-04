@@ -124,12 +124,13 @@ const Fonts = struct {
 const Scene = struct {
     c: cv.Canvas = .{},
     id: Ui.Id = .none,
+    caption: []const u8 = "",
 
     fn build(s: *Scene, ui: *Ui) !void {
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         s.id = ui.id(@src());
         try cv.canvas(ui, s.id, &s.c);
-        try cv.bar(ui, ui.id(@src()), &s.c);
+        try cv.bar(ui, ui.id(@src()), &s.c, s.caption);
         ui.close();
     }
 };
@@ -290,6 +291,33 @@ test "each clipped share shows with its switch" {
     d.scene.c.compare = .side_by_side;
     d.scene.c.reset(10, 10);
     try testing.expect(!d.scene.c.highlights and d.scene.c.shadows and d.scene.c.compare == .off);
+}
+
+test "the bar's caption: in the middle of the room the zoom and the switches leave" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(900, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(600, 400);
+    d.scene.caption = "OM-1 · 80 mm · f/5.6 · 1/640 s · ISO 200";
+    try d.run();
+    var zoom_end: ?f32 = null;
+    var caption: ?Ui.Rect = null;
+    for (d.ui.packet()) |c| switch (c) {
+        .text => |t| {
+            if (std.mem.startsWith(u8, t.s, "Fit")) zoom_end = t.x + d.ui.measure(t.s, .{ .size = d.ui.theme.small_size }).x;
+            if (std.mem.eql(u8, t.s, d.scene.caption)) caption = .{ .x = t.x, .y = t.y, .w = d.ui.measure(t.s, .{ .size = d.ui.theme.small_size }).x, .h = 0 };
+        },
+        else => {},
+    };
+    const cap = caption orelse return error.NotShown;
+    try testing.expect(cap.x > zoom_end.?);
+    // Room left on either side: the switches take the right, so it sits left of the bar's middle.
+    try testing.expect(cap.x + cap.w < 900 - 100 and cap.x > 150);
+    // None: nothing drawn for it.
+    d.scene.caption = "";
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(!shows(&d.ui, "OM-1 · 80 mm · f/5.6 · 1/640 s · ISO 200"));
 }
 
 fn shows(ui: *const Ui, s: []const u8) bool {

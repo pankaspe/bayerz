@@ -8,6 +8,7 @@ const modules = @import("bz_modules");
 const Document = @import("../Document.zig");
 const sb = @import("../sidebar.zig");
 const Ui = bz_ui.Ui;
+const Facts = @import("bz_describe").Facts;
 
 const ms = std.time.ns_per_ms;
 
@@ -17,11 +18,12 @@ const Scene = struct {
     clip: sb.Clipboard = null,
     canvas: bz_ui.canvas.Canvas = .{},
     scope: bz_ui.scopes.Kind = .histogram,
+    info: sb.Info = .{ .facts = null, .name = "shot.orf", .folder = "/photos/2026", .width = 5184, .height = 3888 },
 
     fn build(s: *Scene, ui: *Ui) !void {
         s.side.held = false;
         try ui.open(.none, .{ .width = .px(320), .height = .fill, .direction = .column });
-        try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.clip, &s.canvas, .{ .kind = &s.scope, .data = null });
+        try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.clip, &s.canvas, .{ .kind = &s.scope, .data = null }, s.info);
         s.side.keys(ui);
         try s.side.apply(s.doc, &s.clip);
         ui.close();
@@ -602,4 +604,37 @@ test "copy and paste: the tab's buttons and Ctrl+Shift+C, Ctrl+Shift+V; one entr
     try d.send(&.{key(.c, .{ .ctrl = true, .shift = true })});
     try testing.expect(d.shows("Copied: the edit of shot.orf"));
     try testing.expectEqual(2, d.scene.clip.?.edit.find(.exposure, "").?.params.exposure.ev);
+}
+
+test "info: the camera, the shot and the file in rows; a group the file says nothing of left out" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    var facts = try Facts.read(testing.allocator,
+        \\{"camera":{"make":"OM Digital Solutions","model":"OM-1"},"lens":{"model":"OLYMPUS M.12-100mm F4.0"},
+        \\"capture":{"exposure_time_s":{"numerator":1,"denominator":640},"iso":200}}
+    );
+    defer facts.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 900, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    d.scene.info.facts = &facts;
+    try d.run();
+    try d.click("Info", 0);
+    try testing.expectEqual(2, d.scene.side.tab);
+    for ([_][]const u8{ "Camera", "OM Digital Solutions OM-1", "Lens", "OLYMPUS M.12-100mm F4.0", "Shot", "Shutter", "1/640 s", "ISO", "200", "File", "shot.orf", "/photos/2026", "5184 × 3888 px, 20.2 MP" }) |s| {
+        if (!d.shows(s)) {
+            std.debug.print("not shown: {s}\n", .{s});
+            return error.NotShown;
+        }
+    }
+    try testing.expect(!d.shows("Aperture") and !d.shows("Firmware"));
+
+    // Facts that could not be read: said so; the file's rows stay.
+    d.scene.info.facts = null;
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.shows("What the file says about the shot could not be read.") and d.shows("shot.orf") and !d.shows("Lens"));
 }

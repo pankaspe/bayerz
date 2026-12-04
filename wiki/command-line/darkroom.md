@@ -19,6 +19,7 @@ described in [The darkroom](../darkroom/window.md).
 | `--assess` | Starts in the colour assessment view. |
 | `--frame PCT` | The assessment frame’s width, 1 to 20 % of the shorter side. |
 | `--history` | Opens the sidebar on the History tab. |
+| `--info` | Opens the sidebar on the Info tab. |
 | `--memory MIB` | The most memory the RAWs kept open may take together (1024 by default). |
 | `--timings` | Logs each develop and its phases. |
 

@@ -282,6 +282,14 @@ driver allows.
 
 ## Solved
 
+### A text's own U+FFFD came out as three (found 0.10.18, fixed)
+- **Seen**: 2026-12-05, writing the darkroom's Info tab: a camera name already cleaned once
+  (a control character turned into U+FFFD) showed three U+FFFD when cleaned again.
+- **Cause**: `bz_describe.Text` took a well-formed U+FFFD in its input for a decoding failure
+  and moved on one byte, so each of its three bytes became a replacement of its own. Only
+  texts holding a real U+FFFD were touched (`bayerz info` of such a file too).
+- **Fixed**: a decoded U+FFFD is a character like any other; a test keeps it.
+
 ### AgX's auto range crushed the shadows (found 0.10.14, fixed)
 - **Seen**: 2026-12-04, first auto range (white and black at the 99.95 % and 0.1 % light, a
   tenth further out): `_6240057.ORF` went from 3.2 % to 14-20 % of pixels near black.

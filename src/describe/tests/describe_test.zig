@@ -117,3 +117,10 @@ test "text from a file loses what reorders or drives a terminal" {
     try w.print("{f}", .{describe.text("OM\u{202E}-1\x1b\u{2028}\u{061C}é")});
     try testing.expectEqualStrings("OM\u{FFFD}-1\u{FFFD}\u{FFFD}\u{FFFD}é", w.buffered());
 }
+
+test "a text's own U+FFFD is written once, as any other character" {
+    var buf: [32]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try w.print("{f}", .{describe.text("a\u{FFFD}b\x1b\xffc")});
+    try testing.expectEqualStrings("a\u{FFFD}b\u{FFFD}\u{FFFD}c", w.buffered());
+}

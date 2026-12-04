@@ -10,6 +10,8 @@ const Tiff = raw.Tiff;
 const Fraction = Tiff.Fraction;
 const olympus = raw.olympus;
 
+pub const Facts = @import("Facts.zig");
+
 /// What to describe, and how.
 pub const Options = struct {
     /// The IFD tree instead of the summary.
@@ -86,11 +88,9 @@ pub const Text = struct {
         var i: usize = 0;
         while (i < t.bytes.len) {
             const len = std.unicode.utf8ByteSequenceLength(t.bytes[i]) catch 0;
-            const ok = len != 0 and i + len <= t.bytes.len;
-            const cp: u21 = if (ok) std.unicode.utf8Decode(t.bytes[i..][0..len]) catch 0xFFFD else 0xFFFD;
-            const control = isControl(cp);
-            if (ok and cp != 0xFFFD and !control) try w.writeAll(t.bytes[i..][0..len]) else try w.writeAll("\u{FFFD}");
-            i += if (ok and cp != 0xFFFD) len else 1;
+            const cp: ?u21 = if (len != 0 and i + len <= t.bytes.len) std.unicode.utf8Decode(t.bytes[i..][0..len]) catch null else null;
+            if (cp != null and !isControl(cp.?)) try w.writeAll(t.bytes[i..][0..len]) else try w.writeAll("\u{FFFD}");
+            i += if (cp != null) len else 1;
         }
     }
 
@@ -244,7 +244,7 @@ fn asMultiplier(level: u64) f64 {
 }
 
 /// "1/2000 s", "2.5 s"; the stored fraction when it is not a duration.
-const Seconds = struct {
+pub const Seconds = struct {
     f: Fraction,
     pub fn format(s: Seconds, w: *Writer) Writer.Error!void {
         const n = s.f.numerator;
@@ -259,7 +259,7 @@ const Seconds = struct {
 };
 
 /// "+0.7 EV", "0 EV".
-const Ev = struct {
+pub const Ev = struct {
     f: Fraction,
     pub fn format(e: Ev, w: *Writer) Writer.Error!void {
         const v = e.f.value();
@@ -269,7 +269,7 @@ const Ev = struct {
 };
 
 /// "25 mm", "12.5 mm".
-const Millimetres = struct {
+pub const Millimetres = struct {
     f: Fraction,
     pub fn format(m: Millimetres, w: *Writer) Writer.Error!void {
         const v = m.f.value();
@@ -692,4 +692,5 @@ fn writeValueJson(j: *std.json.Stringify, ifd: Tiff.Ifd, e: Tiff.Entry) Writer.E
 
 test {
     _ = @import("tests/describe_test.zig");
+    _ = Facts;
 }

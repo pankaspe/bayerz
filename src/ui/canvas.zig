@@ -832,11 +832,12 @@ fn layer(p: *Painter, c: *const Canvas, l: Layer, x0: i32, y0: i32) Allocator.Er
     });
 }
 
-/// The bar under the photo: the zoom (a click fits or shows 100 %), then the clipped shares
+/// The bar under the photo: the zoom (a click fits or shows 100 %), `caption` in the middle
+/// (what the photo is: camera, lens, exposure), then the clipped shares
 /// when shown, and the switches for the clipped highlights (a sun), the shadows (a moon),
 /// before, before and after (a click shows the next way) and the colour assessment; each says
 /// what it is and its key in a tooltip.
-pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
+pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8) Ui.Error!void {
     const t = &ui.theme;
     const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
     try ui.open(.none, .{ .width = .fill, .height = .px(bar_height), .fill = t.bar, .align_y = .center, .padding = .xy(6, 0), .gap = 2 });
@@ -856,7 +857,12 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .fill = if (zin.held) t.control_press else if (zin.hovered) t.control_hover else 0,
     });
     try widgets.tooltip(ui, zoom_id, try widgets.withKey(ui, .{ .str = .tip_zoom }, .{ .data = "Z" }));
+    // The caption in the middle of the room left, clipped when the bar is narrow.
     try ui.leaf(.none, .{ .width = .fill });
+    if (caption.len > 0) {
+        try ui.textIn(.none, .{ .data = caption }, .{ .size = t.small_size, .color = t.text }, .{ .clip = true });
+        try ui.leaf(.none, .{ .width = .fill });
+    }
     if (c.shares) |s| {
         if (c.highlights) {
             try ui.text(.none, try ui.format(.canvas_highlights, &.{try share(ui, s.highlights)}), dim);

@@ -22,7 +22,7 @@
 //! 100 %, `--png-library OUT` the Library, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
-//! `--history` opens the sidebar on the History tab; `--tour MS` shows each photo's tab in
+//! `--history` opens the sidebar on the History tab, `--info` on the Info tab; `--tour MS` shows each photo's tab in
 //! turn, twice, `MS` apart, then ends (to time a switch); `--drag MS` zooms the first photo to
 //! 100 % and moves its exposure (`--drag-sweep KEY=FROM..TO` another value) as a slider held,
 //! a step every `MS`, then lets go and ends, logging how soon each step was shown (to time a
@@ -46,6 +46,7 @@ const gpu = @import("bz_gpu");
 const present = @import("bz_present");
 const render = @import("bz_render");
 const isolate = @import("bz_isolate");
+const Facts = @import("bz_describe").Facts;
 const kernels = @import("bz_kernels");
 const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
@@ -69,7 +70,7 @@ const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--tour MS] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--tour MS] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -100,19 +101,46 @@ const Photo = struct {
     scopes: ?*bz_ui.scopes.Data = null,
     /// The last preview of the edit made small, shown at once when the tab is.
     thumb: ?Developer.Thumb = null,
+    /// What the file says about the shot; null when it could not be read. Kept while cold.
+    facts: ?Facts = null,
+    /// `facts`' short line, for the bar under the photo (in `facts`' memory).
+    caption: []const u8 = "",
     /// When it was last shown, as the program counts (0: never).
     seen: u64 = 0,
     /// When it was last shown, and whether its RAW had to be read again (`--timings`).
     shown_at: ?std.Io.Timestamp = null,
     shown_cold: bool = false,
 
-    /// Reads the RAW at `path` (resolved) through the pool. On the opening lane.
-    fn read(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path: []const u8, report: *isolate.Pool.Report) !isolate.Isolation.Decoded {
+    /// Reads the RAW at `path` (resolved) through the pool, and what the file says about the
+    /// shot into `facts` when given. On the opening lane.
+    fn read(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path: []const u8, report: *isolate.Pool.Report, facts: ?*?Facts) !isolate.Isolation.Decoded {
         const handle = try std.Io.Dir.cwd().openFile(io, path, .{});
         defer handle.close(io);
+        if (facts) |f| f.* = try factsOf(gpa, pool, handle, path);
+        errdefer if (facts) |f| if (f.*) |*x| x.deinit();
         const decoded = try pool.decode(gpa, handle, report);
         _ = pool.stop();
         return decoded;
+    }
+
+    /// The file's facts through the pool; null, said in the log, when they cannot be had.
+    fn factsOf(gpa: Allocator, pool: *isolate.Pool, handle: std.Io.File, path: []const u8) Allocator.Error!?Facts {
+        var report: isolate.Pool.Report = .{};
+        var doc = pool.describe(gpa, handle, .{ .json = true }, &report) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                std.log.warn("{s}: what the file says about the shot cannot be read ({t})", .{ path, err });
+                return null;
+            },
+        };
+        defer doc.deinit(gpa);
+        return Facts.read(gpa, doc.bytes) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.InvalidDocument => {
+                std.log.warn("{s}: what the file says about the shot cannot be read (not a summary)", .{path});
+                return null;
+            },
+        };
     }
 
     /// Reads the RAW at `path` (any form) through the pool, its edit from its sidecar.
@@ -120,8 +148,10 @@ const Photo = struct {
     fn load(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path_in: []const u8, report: *isolate.Pool.Report) !*Photo {
         const path = try std.Io.Dir.cwd().realPathFileAlloc(io, path_in, gpa);
         defer gpa.free(path);
-        var decoded = try read(gpa, io, pool, path, report);
+        var facts: ?Facts = null;
+        var decoded = try read(gpa, io, pool, path, report, &facts);
         errdefer decoded.deinit(gpa);
+        errdefer if (facts) |*f| f.deinit();
         const p = try gpa.create(Photo);
         errdefer gpa.destroy(p);
         const owned = try gpa.dupe(u8, path);
@@ -140,7 +170,13 @@ const Photo = struct {
             .width = size[0],
             .height = size[1],
             .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image) },
+            .facts = facts,
         };
+        if (p.facts) |*f| {
+            var line: std.Io.Writer.Allocating = .init(f.arena.allocator());
+            f.line(&line.writer) catch return error.OutOfMemory;
+            p.caption = line.written();
+        }
         p.canvas.reset(p.width, p.height);
         return p;
     }
@@ -151,6 +187,7 @@ const Photo = struct {
         p.letGo();
         if (p.thumb) |*t| t.deinit(gpa);
         if (p.scopes) |sc| gpa.destroy(sc);
+        if (p.facts) |*f| f.deinit();
         gpa.free(p.path);
         gpa.destroy(p);
     }
@@ -282,7 +319,7 @@ const Opening = struct {
         const start: std.Io.Timestamp = .now(t.io, .awake);
         var report: isolate.Pool.Report = .{};
         if (t.reread) {
-            t.outcome = .{ .decoded = Photo.read(t.gpa, t.io, t.pool, t.path, &report) catch |err| return t.failed(err, &report) };
+            t.outcome = .{ .decoded = Photo.read(t.gpa, t.io, t.pool, t.path, &report, null) catch |err| return t.failed(err, &report) };
             if (t.timings) std.log.info("{s}: read again in {d:.0} ms", .{ std.fs.path.basename(t.path), @as(f64, @floatFromInt(start.durationTo(.now(t.io, .awake)).nanoseconds)) / 1e6 });
             return;
         }
@@ -429,8 +466,8 @@ const App = struct {
     window: ?platform.Platform = null,
     /// The title shown, by the tab it names.
     titled: ?u64 = null,
-    /// Photos open on the History tab.
-    history_tab: bool = false,
+    /// The sidebar tab photos open on (`Sidebar.tab`).
+    start_tab: usize = 0,
     /// How many photos keep their RAW, and how much they may take.
     limits: tiers.Limits = .{},
     /// Counts the photos shown, for which were seen last.
@@ -554,7 +591,7 @@ const App = struct {
                 try app.photos.ensureUnusedCapacity(app.gpa, 1);
                 try tabs.rename(t.key, p.name);
                 app.photos.putAssumeCapacity(t.key, p);
-                if (app.history_tab) p.sidebar.tab = 1;
+                p.sidebar.tab = app.start_tab;
                 // Its tab already shown: seen now.
                 if (t.key == tabs.active) app.counted = null;
             },
@@ -841,7 +878,7 @@ const App = struct {
         photo.canvas.frame = app.shell.frame;
         photo.canvas.before_label = try photo.beforeLabel(ui);
         try cv.canvas(ui, ui.id(@src()), &photo.canvas);
-        if (!app.shell.hidden) try cv.bar(ui, ui.id(@src()), &photo.canvas);
+        if (!app.shell.hidden) try cv.bar(ui, ui.id(@src()), &photo.canvas, photo.caption);
         // Assessment is for every photo: switched on one, it stays on the next.
         app.shell.assess = photo.canvas.assess;
         ui.close();
@@ -859,7 +896,13 @@ const App = struct {
             .default = bz_ui.shell.sidebar_default,
             .over = panel_h,
         });
-        try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &app.clip, &photo.canvas, .{ .kind = &app.shell.scope, .data = photo.scopes });
+        try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &app.clip, &photo.canvas, .{ .kind = &app.shell.scope, .data = photo.scopes }, .{
+            .facts = if (photo.facts) |*f| f else null,
+            .name = photo.name,
+            .folder = std.fs.path.dirname(photo.path) orelse "",
+            .width = photo.width,
+            .height = photo.height,
+        });
         ui.close();
     }
 
@@ -1210,7 +1253,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var frame: ?f32 = null;
     var assess = false;
     var backdrop: ?cv.Backdrop = null;
-    var history_tab = false;
+    var start_tab: usize = 0;
     var compare: ?cv.Compare = null;
     var scope: ?bz_ui.scopes.Kind = null;
     var memory: u64 = (tiers.Limits{}).budget;
@@ -1248,7 +1291,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             a += 1;
             scope = std.meta.stringToEnum(bz_ui.scopes.Kind, args[a]) orelse return fail();
         } else if (std.mem.eql(u8, arg, "--history")) {
-            history_tab = true;
+            start_tab = 1;
+        } else if (std.mem.eql(u8, arg, "--info")) {
+            start_tab = 2;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tour")) {
             a += 1;
             tour = @as(u64, std.fmt.parseInt(u32, args[a], 10) catch return fail()) * std.time.ns_per_ms;
@@ -1292,7 +1337,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .pool = &pool,
         .library = .init(gpa, io),
         .timings = timings,
-        .history_tab = history_tab,
+        .start_tab = start_tab,
         .limits = .{ .budget = memory },
         .opening = .{ .io = io },
         .developing = .{ .io = io },
