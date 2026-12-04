@@ -270,6 +270,30 @@ test "the logo shows our name, version and engine beside it, sliding; a second c
     try testing.expectEqual(4, s.shapes());
 }
 
+test "About opens the licences: ours in words, the font's as it travels with it, scrolled to its end" {
+    var s: Scene = undefined;
+    try s.init(900);
+    defer s.deinit();
+    s.sh.sheet = .about;
+    s.ui.requestFrame();
+    try s.run();
+    try s.click(centre(shell.licencesRect(&s.ui, &s.sh).?));
+    try testing.expectEqual(shell.SheetKind.licences, s.sh.sheet.?);
+    try testing.expect(s.shows("Licences"));
+    try testing.expect(s.shows("Copyright © 2017 IBM Corp. with Reserved Font Name \"Plex\""));
+    try testing.expect(s.shows("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007"));
+    const last = "OTHER DEALINGS IN THE FONT SOFTWARE.";
+    try testing.expect(!s.shows(last));
+    const at = s.textRect("http://scripts.sil.org/OFL").?;
+    try s.send(&.{.{ .scroll = .{ .pos = .{ .x = at.x + 20, .y = at.y + 6 }, .delta = .{ .x = 0, .y = 100_000 }, .source = .wheel } }});
+    try s.run();
+    try testing.expect(s.shows(last));
+    try testing.expect(!s.shows("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007"));
+    // Escape closes it.
+    try s.key(.escape, .{});
+    try testing.expectEqual(null, s.sh.sheet);
+}
+
 test "tabs: a click shows one, its × or a middle click closes it, the Library shows its name only when shown" {
     var s: Scene = undefined;
     try s.init(900);

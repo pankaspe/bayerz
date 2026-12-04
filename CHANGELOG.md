@@ -4,6 +4,22 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.10] - 2026-12-04
+
+The font's licence ships with the program.
+
+### Added
+- **About → Licences.** The About sheet has a Licences button: a sheet saying that Bayerz is
+  under the GNU AGPL, version 3 or later (its text in the file `LICENSE`), followed by the
+  whole SIL Open Font License 1.1 of IBM Plex Sans, the interface's font, scrolled with the
+  wheel or its bar. `ui-demo --png-licences FILE` draws it.
+
+### Changed
+- `LICENSE` now ends with the Open Font License of IBM Plex Sans, which `bayerz` embeds, after
+  the AGPL and a line saying what it covers. The release archive keeps its three files, so
+  older `bayerz update` installs it as before; a test keeps the text word for word equal to
+  the one beside the font files.
+
 ## [0.10.9] - 2026-12-04
 
 Copy and paste an edit.

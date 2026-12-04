@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.10.9" src="https://img.shields.io/badge/version-0.10.9-8250df?style=flat-square">
+  <img alt="Current version 0.10.10" src="https://img.shields.io/badge/version-0.10.10-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.10.9`**.
+> macOS and Windows have started. Current version: **`0.10.10`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -124,11 +124,10 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.10.9
+## What's new in 0.10.10
 
-Copy and paste an edit: Ctrl+Shift+C in the darkroom copies the photo's edit, Ctrl+Shift+V
-puts it on the photo shown, as one change that Ctrl+Z takes back. The History tab has the same
-two as buttons; on the command line, `bayerz edit FILE paste OTHER`.
+The licence of the interface's font, IBM Plex Sans (SIL Open Font License 1.1), now travels
+with the program: its text follows the AGPL in `LICENSE`, and About → Licences shows it.
 Older versions: [changelog](CHANGELOG.md).
 
 ## Install
@@ -150,7 +149,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.10.9 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.10 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg
@@ -160,7 +159,8 @@ Keep `bayerz` and `bayerz-decode` side by side. `zig build test` runs the tests.
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE).
+[AGPL-3.0-or-later](LICENSE). The interface's font, IBM Plex Sans, is under the SIL Open Font
+License 1.1; its text follows the AGPL in the same file.
 
 ## Credits
 

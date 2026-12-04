@@ -482,6 +482,16 @@ pub fn build(b: *std.Build) void {
     readme_module.addAnonymousImport("readme", .{ .root_source_file = b.path("README.md") });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = readme_module })).step);
 
+    // LICENSE carries the embedded font's licence too.
+    const license_module = b.createModule(.{
+        .root_source_file = b.path("tests/license_test.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+    });
+    license_module.addAnonymousImport("license", .{ .root_source_file = b.path("LICENSE") });
+    license_module.addAnonymousImport("ofl", .{ .root_source_file = b.path("src/font/plex/OFL.txt") });
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = license_module })).step);
+
     // window-demo: a Wayland window to look at by hand (resize it, close it).
     const window_demo = b.addExecutable(.{
         .name = "window-demo",

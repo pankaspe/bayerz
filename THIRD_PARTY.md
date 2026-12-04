@@ -95,5 +95,7 @@ with where it comes from and under what terms.
   Copyright © 2017 IBM Corp., with Reserved Font Name "Plex"; the copyright and licence also
   sit in each font's own name table.
 - **Terms:** SIL Open Font License 1.1: the fonts may be used, embedded and redistributed with
-  any software, the licence travelling with them; they may not be sold by themselves. A
-  release whose programs embed them carries `OFL.txt` too.
+  any software, the licence travelling with them; they may not be sold by themselves. The
+  licence travels with `bayerz` twice: its text follows the GNU AGPL in `LICENSE`, the file
+  every release archive carries (a test keeps it word for word equal to `OFL.txt`), and the
+  program shows it (About → Licences).

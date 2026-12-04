@@ -63,7 +63,7 @@ pub const Command = union(enum) {
     closed: u64,
 };
 
-pub const SheetKind = enum { settings, shortcuts, about };
+pub const SheetKind = enum { settings, shortcuts, about, licences };
 
 pub const Backend = enum { gpu, cpu };
 
@@ -599,9 +599,11 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
         .settings => .sheet_settings,
         .shortcuts => .sheet_shortcuts,
         .about => .sheet_about,
+        .licences => .sheet_licences,
     } };
     const opened = try widgets.sheet(ui, sheetId(s), &open, title, .{ .area = area, .width = switch (kind) {
         .about => 400,
+        .licences => 560,
         .settings => 520,
         .shortcuts => 760,
     } });
@@ -629,10 +631,61 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
             }
             try ui.leaf(.none, .{ .height = .px(6) });
             try ui.text(.none, .{ .str = .about_license }, .{ .size = t.small_size, .color = t.text_dim });
+            try ui.leaf(.none, .{ .height = .px(2) });
+            if (try widgets.button(ui, licencesId(s), .{ .str = .about_licences }, .{})) {
+                s.sheet = .licences;
+                ui.requestFrame();
+            }
             ui.close();
         },
+        .licences => try licences(ui, s, area.h),
     }
 }
+
+fn licencesId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn licencesScrollId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+/// Bayerz's licence in two lines, then the font's licence as it travels with the font, line
+/// by line (only the lines in view are written).
+fn licences(ui: *Ui, s: *Shell, area_h: f32) Error!void {
+    const t = &ui.theme;
+    const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
+    try ui.open(.none, .{ .direction = .column, .gap = 2 });
+    try ui.text(.none, .{ .str = .licences_bayerz }, dim);
+    try ui.text(.none, .{ .str = .licences_bayerz_text }, dim);
+    ui.close();
+    try ui.text(.none, .{ .str = .licences_font }, .{ .size = t.text_size, .color = t.text });
+    const style: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
+    const row = @ceil(t.small_size * 1.5);
+    // The sheet sits 48 below the bars' edge; its title, words and margins take about 200.
+    const height = std.math.clamp(area_h - 48 - 200, 120, 520);
+    const sc = try widgets.scroll(ui, licencesScrollId(s), .{ .height = .px(height) });
+    const r = sc.rows(licence_lines.len, row);
+    if (r.before > 0) try ui.leaf(.none, .{ .height = .px(r.before) });
+    for (licence_lines[r.first..r.end]) |line| try ui.textIn(.none, .{ .data = line }, style, .{ .height = .px(row) });
+    if (r.after > 0) try ui.leaf(.none, .{ .height = .px(r.after) });
+    try sc.end();
+}
+
+/// The OFL's text cut into lines once, at compile time.
+const licence_lines = blk: {
+    @setEvalBranchQuota(100_000);
+    const text = @import("bz_font").plex.licence;
+    var count: usize = 0;
+    var it = std.mem.splitScalar(u8, text, '\n');
+    while (it.next()) |_| count += 1;
+    var lines: [count][]const u8 = undefined;
+    it = std.mem.splitScalar(u8, text, '\n');
+    var i: usize = 0;
+    while (it.next()) |line| : (i += 1) lines[i] = std.mem.trimEnd(u8, line, " \r");
+    const out = lines;
+    break :blk &out;
+};
 
 /// The theme, chosen from the three greys; the clipping marks, coloured or striped.
 fn settings(ui: *Ui, s: *Shell) Error!void {
@@ -769,6 +822,11 @@ pub fn gearRect(ui: *const Ui, s: *const Shell) ?Rect {
 
 pub fn themeButtonRect(ui: *const Ui, s: *const Shell) ?Rect {
     return ui.interaction(themeButtonId(s)).rect;
+}
+
+/// The About sheet's button that opens the licences.
+pub fn licencesRect(ui: *const Ui, s: *const Shell) ?Rect {
+    return ui.interaction(licencesId(s)).rect;
 }
 
 pub fn logoRect(ui: *const Ui, s: *const Shell) ?Rect {
