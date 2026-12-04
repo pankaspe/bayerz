@@ -44,7 +44,8 @@ Every key of the darkroom, as `?` shows them in the window.
 | `J` | Clipped highlights |
 | `Shift+J` | Clipped shadows |
 | `\` | Before the edit (hold to peek) |
-| `Y` | Before and after, split |
+| `Y` | Before and after: split down, split across, two photos, off |
+| `Shift+Y` | Before and after, in the other order |
 | `A` | Colour assessment |
 | `Ctrl+Z` | Undo the last change |
 | `Ctrl+Shift+Z` | Redo |

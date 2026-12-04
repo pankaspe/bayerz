@@ -4,8 +4,9 @@
 //! then the sharp view of what is visible, each placed where its part of the picture now
 //! lies) and says what to develop next (`previewWant`, `sharpWant`) once the view has settled.
 //! It also shows the clipped highlights and shadows on the photo, and the picture before the
-//! edit: whole (held or toggled) or on one side of a line dragged across it. A small bar under
-//! it holds the zoom and these switches.
+//! edit: whole (held or toggled), on one side of a line dragged across it (down or across the
+//! photo), or as a second photo beside it at the same zoom. A small bar under it holds the zoom
+//! and these switches.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -30,6 +31,8 @@ pub const settle_ns = 150 * std.time.ns_per_ms;
 pub const hold_ns = 300 * std.time.ns_per_ms;
 /// The split line is caught within this many logical pixels.
 pub const split_reach = 6;
+/// Between the two photos shown side by side, logical pixels of the backdrop.
+pub const side_gap = 8;
 pub const bar_height = 30;
 /// The colour assessment's surround: 18 % grey (encoded), the same in every theme.
 pub const assess_grey: u32 = 0xff767676;
@@ -52,6 +55,29 @@ pub const Backdrop = enum(u8) {
             .black => 0xff000000,
             .white => 0xffffffff,
         };
+    }
+};
+
+/// How the picture before the edit is shown with it: not at all, on the left of a line down the
+/// photo, above a line across it, or as a second photo (above a landscape one, left of a
+/// portrait one). The bar's button and Y go through them in this order.
+pub const Compare = enum(u8) {
+    off,
+    vertical,
+    horizontal,
+    side_by_side,
+
+    pub fn next(m: Compare) Compare {
+        return @fromBackingInt(@intCast((@backingInt(m) + 1) % 4));
+    }
+
+    pub fn previous(m: Compare) Compare {
+        return @fromBackingInt(@intCast((@backingInt(m) + 3) % 4));
+    }
+
+    /// Split by a line.
+    pub fn splits(m: Compare) bool {
+        return m == .vertical or m == .horizontal;
     }
 };
 
@@ -287,9 +313,9 @@ pub const Canvas = struct {
     /// What "before" is called on the photo, when not just "Before" (a snapshot, a variant):
     /// set each frame, kept by the frame's arena.
     before_label: ?[]const u8 = null,
-    /// Before on the left of a line, the edit on the right.
-    split: bool = false,
-    /// Where the line is, from the left, a share of the viewport.
+    /// The picture before the edit with it: split by a line, or a second photo.
+    compare: Compare = .off,
+    /// Where the split line is, from the left (or the top), a share of the viewport.
     split_at: f32 = 0.5,
     /// Air around the photo, logical pixels, and what fills it (settings of the program's).
     margin: f32 = 0,
@@ -299,7 +325,7 @@ pub const Canvas = struct {
     /// The white frame's width, a share of the canvas's shorter side (a setting).
     frame: f32 = 0.06,
     /// The viewport in physical pixels, as the last frame drew it: the canvas less the margin
-    /// (and the frame).
+    /// (and the frame); side by side, one of the two.
     viewport: [2]u32 = .{ 0, 0 },
     /// Where the viewport starts within the canvas, logical pixels.
     inset: f32 = 0,
@@ -340,6 +366,38 @@ pub const Canvas = struct {
         const i = c.insets(area);
         const in = i.margin + i.frame;
         return .{ .x = area.x + in, .y = area.y + in, .w = @max(area.w - 2 * in, 0), .h = @max(area.h - 2 * in, 0) };
+    }
+
+    /// Side by side, whether the two photos lie one above the other (a landscape picture).
+    pub fn stacked(c: *const Canvas) bool {
+        return c.view.width >= c.view.height;
+    }
+
+    /// The canvas less the margin and the frame (`whole`), as one viewport or, side by side,
+    /// two of the same size with the gap between: before, then the edit.
+    pub fn panes(c: *const Canvas, whole: Rect) [2]Rect {
+        if (c.compare != .side_by_side) return .{ whole, whole };
+        const gap: f32 = side_gap;
+        if (c.stacked()) {
+            const h = @max(@floor((whole.h - gap) / 2), 0);
+            return .{
+                .{ .x = whole.x, .y = whole.y, .w = whole.w, .h = h },
+                .{ .x = whole.x, .y = whole.y + whole.h - h, .w = whole.w, .h = h },
+            };
+        }
+        const w = @max(@floor((whole.w - gap) / 2), 0);
+        return .{
+            .{ .x = whole.x, .y = whole.y, .w = w, .h = whole.h },
+            .{ .x = whole.x + whole.w - w, .y = whole.y, .w = w, .h = whole.h },
+        };
+    }
+
+    /// The viewport a point (logical) of `whole` is in, side by side the nearer of the two.
+    pub fn paneAt(c: *const Canvas, whole: Rect, x: f32, y: f32) Rect {
+        const two = c.panes(whole);
+        if (c.compare != .side_by_side) return two[0];
+        const second = if (c.stacked()) y >= (two[0].y + two[0].h + two[1].y) / 2 else x >= (two[0].x + two[0].w + two[1].x) / 2;
+        return two[@intFromBool(second)];
     }
 
     fn size(c: *const Canvas) [2]f64 {
@@ -387,7 +445,7 @@ pub const Canvas = struct {
 
     /// Whether the picture before the edit is shown.
     pub fn needsBefore(c: *const Canvas) bool {
-        return c.show_before or c.split;
+        return c.show_before or c.compare != .off;
     }
 
     pub fn zoomPercent(c: *const Canvas) f64 {
@@ -425,6 +483,11 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     const whole = in.rect orelse Rect{ .x = 0, .y = 0, .w = 0, .h = 0 };
     // The photo's viewport within the canvas, as the last frame drew it.
     const rect = c.inner(whole);
+    const pane = struct {
+        fn at(cc: *const Canvas, r: Rect, p: anytype) Rect {
+            return cc.paneAt(r, p.x, p.y);
+        }
+    }.at;
     const now = ui.now;
     var cursor: ?platform.Cursor = if (c.view.zoom != null) .grab else null;
     // Viewport pixels of a point in logical window coordinates.
@@ -433,18 +496,18 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
             return .{ (@as(f64, x) - r.x) * scale, (@as(f64, y) - r.y) * scale };
         }
     }.at;
-    const near_split = c.split and !c.show_before and !c.picking and if (ui.pointerPos()) |p|
-        @abs(@as(f64, p.x) - (rect.x + c.split_at * rect.w)) <= split_reach and p.y >= rect.y and p.y < rect.y + rect.h
+    const near_split = c.compare.splits() and !c.show_before and !c.picking and if (ui.pointerPos()) |p|
+        nearLine(c, rect, p)
     else
         false;
     if (c.picking) {
         cursor = .crosshair;
         if (in.pressed and in.button == .left) {
-            c.pick_from = c.fraction(local(rect, f, in.press.x, in.press.y));
+            c.pick_from = c.fraction(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
             c.pick_to = c.pick_from.?;
         }
         if (in.held and c.pick_from != null) if (ui.pointerPos()) |p| {
-            c.pick_to = c.fraction(local(rect, f, p.x, p.y));
+            c.pick_to = c.fraction(local(pane(c, rect, in.press), f, p.x, p.y));
         };
         if (in.released) if (c.pick_from) |from| {
             const end = ui.pointerPos() orelse in.press;
@@ -459,9 +522,11 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     }
     if (in.held and in.button == .left and !c.picking) {
         if (c.splitting) {
-            if (ui.pointerPos()) |p| if (rect.w > 0) {
-                c.split_at = std.math.clamp(@as(f32, @floatCast((p.x - rect.x) / rect.w)), 0, 1);
-            };
+            if (ui.pointerPos()) |p| {
+                if (c.compare == .horizontal) {
+                    if (rect.h > 0) c.split_at = std.math.clamp((p.y - rect.y) / rect.h, 0, 1);
+                } else if (rect.w > 0) c.split_at = std.math.clamp((p.x - rect.x) / rect.w, 0, 1);
+            }
         } else if (in.drag.x != 0 or in.drag.y != 0) {
             c.view.pan(sz[0], sz[1], in.drag.x * f, in.drag.y * f);
         }
@@ -470,11 +535,12 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.dragging = false;
         c.splitting = false;
     }
-    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and c.picked == null) c.toggleZoom(local(rect, f, in.press.x, in.press.y));
+    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and c.picked == null) c.toggleZoom(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
     if (in.steps.y != 0) {
-        const p = ui.pointerPos() orelse Ui.Point{ .x = rect.x + rect.w / 2, .y = rect.y + rect.h / 2 };
+        const edit = c.panes(rect)[1];
+        const p = ui.pointerPos() orelse Ui.Point{ .x = edit.x + edit.w / 2, .y = edit.y + edit.h / 2 };
         const s = c.view.scale(sz[0], sz[1]) * std.math.pow(f64, wheel_factor, -in.steps.y);
-        c.view.zoomTo(sz[0], sz[1], s, local(rect, f, p.x, p.y));
+        c.view.zoomTo(sz[0], sz[1], s, local(pane(c, rect, p), f, p.x, p.y));
         c.quiet_from = now + settle_ns;
         ui.wakeAt(c.quiet_from);
     } else if (in.scroll.x != 0 or in.scroll.y != 0) {
@@ -485,13 +551,13 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     }
     if (ui.zoom()) |z| if (in.hovered or in.held) {
         const s = c.view.scale(sz[0], sz[1]) * z.factor;
-        c.view.zoomTo(sz[0], sz[1], s, local(rect, f, z.pos.x, z.pos.y));
+        c.view.zoomTo(sz[0], sz[1], s, local(pane(c, rect, z.pos), f, z.pos.x, z.pos.y));
         c.quiet_from = now + settle_ns;
         ui.wakeAt(c.quiet_from);
     };
     try keys(ui, c);
     if (c.dragging and in.held) cursor = if (c.view.zoom != null) .grabbing else null;
-    if (near_split or c.splitting) cursor = .resize_ew;
+    if (near_split or c.splitting) cursor = if (c.compare == .horizontal) .resize_ns else .resize_ew;
 
     try ui.open(id, .{
         .width = .fill,
@@ -500,16 +566,23 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .hit = true,
         .scrollable = true,
         .clip = true,
-        .track = c.split,
+        .track = c.compare.splits(),
         .cursor = cursor,
         .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = c.before_label orelse ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
     });
     ui.close();
 }
 
+/// Whether `p` (logical) is on the split line of `area`.
+fn nearLine(c: *const Canvas, area: Rect, p: Ui.Point) bool {
+    if (c.compare == .horizontal)
+        return @abs(p.y - (area.y + c.split_at * area.h)) <= split_reach and p.x >= area.x and p.x < area.x + area.w;
+    return @abs(p.x - (area.x + c.split_at * area.w)) <= split_reach and p.y >= area.y and p.y < area.y + area.h;
+}
+
 /// The canvas's keys, unless something is typed: Z fit or 100 %, Ctrl+0 fit, Ctrl+= and
-/// Ctrl+- the zoom steps, J the clipped highlights, Shift+J the shadows, \ before (held: a peek), Y the split,
-/// A the colour assessment.
+/// Ctrl+- the zoom steps, J the clipped highlights, Shift+J the shadows, \ before (held: a peek), Y the next way
+/// of showing before and after (Shift+Y the one before), A the colour assessment.
 fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
     if (ui.typing()) return;
     const k = ui.peekKey() orelse return;
@@ -545,9 +618,10 @@ fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
         else => used = false,
     } else if (k.key == .j and !m.alt) {
         if (m.shift) c.shadows = !c.shadows else c.highlights = !c.highlights;
+    } else if (k.key == .y and !m.alt) {
+        c.compare = if (m.shift) c.compare.previous() else c.compare.next();
     } else if (!m.alt and !m.shift) switch (k.key) {
         .z => c.toggleZoom(c.centre()),
-        .y => c.split = !c.split,
         .a => c.assess = !c.assess,
         else => used = false,
     } else used = false;
@@ -571,52 +645,113 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
     const f = p.ui.geometry.scale.factor();
     const area = c.inner(whole);
     c.inset = area.x - whole.x;
-    const x0: i32 = @intFromFloat(@round(area.x * f));
-    const y0: i32 = @intFromFloat(@round(area.y * f));
-    const x1: i32 = @intFromFloat(@round((area.x + area.w) * f));
-    const y1: i32 = @intFromFloat(@round((area.y + area.h) * f));
-    c.viewport = .{ @intCast(@max(x1 - x0, 0)), @intCast(@max(y1 - y0, 0)) };
+    const two = c.panes(area);
+    const first = pixels(two[0], f);
+    c.viewport = .{ @intCast(@max(first[2] - first[0], 0)), @intCast(@max(first[3] - first[1], 0)) };
+    const label: Ui.TextStyle = .{ .size = v.theme.small_size, .color = 0xffffffff };
+    const waiting = v.theme.panel;
+    if (c.compare == .side_by_side and !c.show_before) {
+        for (two, 0..) |r, i| {
+            const o = pixels(r, f);
+            if (c.assess) try assessFrame(p, c, o[0], o[1], c.insets(whole).frame);
+            try p.pushClip(r);
+            defer p.popClip() catch {};
+            try pair(p, c, if (i == 0) c.before else c.after, o[0], o[1], waiting);
+            // On the photo's corner, which may not fill its half.
+            const box = photoBox(c, r, f) orelse r;
+            try tag(p, box.x + 10, box.y + 10, if (i == 0) v.before else v.after, label);
+            if (v.pick) |pick| try pickBox(p, c, r, pick);
+        }
+        return;
+    }
+    const x0 = first[0];
+    const y0 = first[1];
     if (c.assess) try assessFrame(p, c, x0, y0, c.insets(whole).frame);
     try p.pushClip(area);
     defer p.popClip() catch {};
-    const label: Ui.TextStyle = .{ .size = v.theme.small_size, .color = 0xffffffff };
-    const waiting = v.theme.panel;
     if (c.show_before) {
         try pair(p, c, c.before, x0, y0, waiting);
         try tag(p, area.x + 10, area.y + 10, v.before, label);
-    } else if (c.split) {
-        const at = area.x + @round(c.split_at * area.w);
-        try p.pushClip(.{ .x = area.x, .y = area.y, .w = at - area.x, .h = area.h });
+    } else if (c.compare.splits()) {
+        const down = c.compare == .vertical;
+        const at = if (down) area.x + @round(c.split_at * area.w) else area.y + @round(c.split_at * area.h);
+        const sides: [2]Rect = if (down)
+            .{ .{ .x = area.x, .y = area.y, .w = at - area.x, .h = area.h }, .{ .x = at, .y = area.y, .w = area.x + area.w - at, .h = area.h } }
+        else
+            .{ .{ .x = area.x, .y = area.y, .w = area.w, .h = at - area.y }, .{ .x = area.x, .y = at, .w = area.w, .h = area.y + area.h - at } };
+        try p.pushClip(sides[0]);
         try pair(p, c, c.before, x0, y0, waiting);
         try p.popClip();
-        try p.pushClip(.{ .x = at, .y = area.y, .w = area.x + area.w - at, .h = area.h });
+        try p.pushClip(sides[1]);
         try pair(p, c, c.after, x0, y0, waiting);
         try p.popClip();
-        try p.line(.{ .x = at, .y = area.y }, .{ .x = at, .y = area.y + area.h }, 1, 0xe0ffffff);
-        const mid = area.y + area.h / 2;
-        try p.rect(.{ .x = at - 7, .y = mid - 7, .w = 14, .h = 14 }, 0xe0ffffff, 7, 0);
-        try p.rect(.{ .x = at - 1, .y = mid - 4, .w = 2, .h = 8 }, 0xff404040, 0, 0);
+        const line: u32 = 0xe0ffffff;
+        const knob: u32 = 0xff404040;
+        if (down) {
+            try p.line(.{ .x = at, .y = area.y }, .{ .x = at, .y = area.y + area.h }, 1, line);
+            const mid = area.y + area.h / 2;
+            try p.rect(.{ .x = at - 7, .y = mid - 7, .w = 14, .h = 14 }, line, 7, 0);
+            try p.rect(.{ .x = at - 1, .y = mid - 4, .w = 2, .h = 8 }, knob, 0, 0);
+        } else {
+            try p.line(.{ .x = area.x, .y = at }, .{ .x = area.x + area.w, .y = at }, 1, line);
+            const mid = area.x + area.w / 2;
+            try p.rect(.{ .x = mid - 7, .y = at - 7, .w = 14, .h = 14 }, line, 7, 0);
+            try p.rect(.{ .x = mid - 4, .y = at - 1, .w = 8, .h = 2 }, knob, 0, 0);
+        }
         try tag(p, area.x + 10, area.y + 10, v.before, label);
-        const wa = p.measure(v.after, label).x;
-        try tag(p, area.x + area.w - 10 - wa - 12, area.y + 10, v.after, label);
+        const size = p.measure(v.after, label);
+        if (down)
+            try tag(p, area.x + area.w - 10 - size.x - 12, area.y + 10, v.after, label)
+        else
+            try tag(p, area.x + 10, area.y + area.h - 10 - size.y - 6, v.after, label);
     } else {
         try pair(p, c, c.after, x0, y0, waiting);
     }
-    if (v.pick) |r| {
-        // The marked area: a white line with a dark one outside, seen on any photo.
-        const sz = c.size();
-        const sc = c.view.scale(sz[0], sz[1]);
-        const o = c.view.origin(sz[0], sz[1]);
-        const pw: f64 = @floatFromInt(c.view.width);
-        const ph: f64 = @floatFromInt(c.view.height);
-        const lx: f32 = @floatCast(@round(o[0] + r[0] * pw * sc) / f);
-        const ly: f32 = @floatCast(@round(o[1] + r[1] * ph * sc) / f);
-        const lw: f32 = @floatCast(@max(@round(r[2] * pw * sc) / f, 1));
-        const lh: f32 = @floatCast(@max(@round(r[3] * ph * sc) / f, 1));
-        const box: Rect = .{ .x = area.x + lx, .y = area.y + ly, .w = lw, .h = lh };
-        try p.rect(.{ .x = box.x - 1, .y = box.y - 1, .w = box.w + 2, .h = box.h + 2 }, 0xc0000000, 0, 1);
-        try p.rect(box, 0xffffffff, 0, 1);
-    }
+    if (v.pick) |pick| try pickBox(p, c, area, pick);
+}
+
+/// Where the photo's visible part lies in the viewport `area` (logical pixels).
+fn photoBox(c: *const Canvas, area: Rect, f: f32) ?Rect {
+    if (c.view.width == 0 or c.view.height == 0) return null;
+    const sz = c.size();
+    if (sz[0] == 0 or sz[1] == 0) return null;
+    const sc = c.view.scale(sz[0], sz[1]);
+    const o = c.view.origin(sz[0], sz[1]);
+    const left = std.math.clamp(@round(o[0]), 0, sz[0]);
+    const top = std.math.clamp(@round(o[1]), 0, sz[1]);
+    const right = std.math.clamp(@round(o[0] + @as(f64, @floatFromInt(c.view.width)) * sc), 0, sz[0]);
+    const bottom = std.math.clamp(@round(o[1] + @as(f64, @floatFromInt(c.view.height)) * sc), 0, sz[1]);
+    if (right <= left or bottom <= top) return null;
+    const fd: f64 = f;
+    return .{ .x = area.x + @as(f32, @floatCast(left / fd)), .y = area.y + @as(f32, @floatCast(top / fd)), .w = @floatCast((right - left) / fd), .h = @floatCast((bottom - top) / fd) };
+}
+
+/// A rectangle's corners in physical pixels: x0, y0, x1, y1.
+fn pixels(r: Rect, f: f32) [4]i32 {
+    return .{
+        @intFromFloat(@round(r.x * f)),
+        @intFromFloat(@round(r.y * f)),
+        @intFromFloat(@round((r.x + r.w) * f)),
+        @intFromFloat(@round((r.y + r.h) * f)),
+    };
+}
+
+/// The area being marked (fractions of the picture) over the viewport `area`: a white line
+/// with a dark one outside, seen on any photo.
+fn pickBox(p: *Painter, c: *const Canvas, area: Rect, r: [4]f64) Allocator.Error!void {
+    const f = p.ui.geometry.scale.factor();
+    const sz = c.size();
+    const sc = c.view.scale(sz[0], sz[1]);
+    const o = c.view.origin(sz[0], sz[1]);
+    const pw: f64 = @floatFromInt(c.view.width);
+    const ph: f64 = @floatFromInt(c.view.height);
+    const lx: f32 = @floatCast(@round(o[0] + r[0] * pw * sc) / f);
+    const ly: f32 = @floatCast(@round(o[1] + r[1] * ph * sc) / f);
+    const lw: f32 = @floatCast(@max(@round(r[2] * pw * sc) / f, 1));
+    const lh: f32 = @floatCast(@max(@round(r[3] * ph * sc) / f, 1));
+    const box: Rect = .{ .x = area.x + lx, .y = area.y + ly, .w = lw, .h = lh };
+    try p.rect(.{ .x = box.x - 1, .y = box.y - 1, .w = box.w + 2, .h = box.h + 2 }, 0xc0000000, 0, 1);
+    try p.rect(box, 0xffffffff, 0, 1);
 }
 
 /// The white frame around the photo's visible box, `width` logical pixels wide.
@@ -699,7 +834,8 @@ fn layer(p: *Painter, c: *const Canvas, l: Layer, x0: i32, y0: i32) Allocator.Er
 
 /// The bar under the photo: the zoom (a click fits or shows 100 %), then the clipped shares
 /// when shown, and the switches for the clipped highlights (a sun), the shadows (a moon),
-/// before, the split and the colour assessment; each says what it is and its key in a tooltip.
+/// before, before and after (a click shows the next way) and the colour assessment; each says
+/// what it is and its key in a tooltip.
 pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     const t = &ui.theme;
     const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
@@ -735,7 +871,19 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     _ = try widgets.iconSwitch(ui, part(id, @src(), 1), &c.highlights, paintSun, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_highlights }, .{ .data = "J" }) });
     _ = try widgets.iconSwitch(ui, part(id, @src(), 4), &c.shadows, paintMoon, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_shadows }, shift_j) });
     _ = try widgets.iconSwitch(ui, part(id, @src(), 2), &c.show_before, widgets.paintBefore, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_before }, .{ .data = "\\" }) });
-    _ = try widgets.iconSwitch(ui, part(id, @src(), 3), &c.split, paintSplit, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_split }, .{ .data = "Y" }) });
+    var on = c.compare != .off;
+    const tip: Ui.Label = .{ .str = switch (c.compare) {
+        .off => .tip_compare_off,
+        .vertical => .tip_compare_vertical,
+        .horizontal => .tip_compare_horizontal,
+        .side_by_side => .tip_compare_side,
+    } };
+    const icon: widgets.IconPaintFn = switch (c.compare) {
+        .off, .vertical => paintSplit,
+        .horizontal => paintAcross,
+        .side_by_side => if (c.stacked()) paintStacked else paintSide,
+    };
+    if (try widgets.iconSwitch(ui, part(id, @src(), 3), &on, icon, .{ .tip = try widgets.withKey(ui, tip, .{ .data = "Y" }) })) c.compare = c.compare.next();
     _ = try widgets.iconSwitch(ui, part(id, @src(), 5), &c.assess, paintAssess, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_assess }, .{ .data = "A" }) });
     ui.close();
 }
@@ -767,6 +915,30 @@ fn paintSplit(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     const y = @round(area.y + (area.h - 10) / 2);
     try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1);
     try p.rect(.{ .x = x + 6, .y = y - 2, .w = 2, .h = 14 }, color, 0, 0);
+}
+
+/// A 14 × 10 frame cut across.
+fn paintAcross(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 10) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1);
+    try p.rect(.{ .x = x - 2, .y = y + 4, .w = 18, .h = 2 }, color, 0, 0);
+}
+
+/// Two 7 × 10 frames side by side.
+fn paintSide(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 16) / 2);
+    const y = @round(area.y + (area.h - 10) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 7, .h = 10 }, color, 1.5, 1);
+    try p.rect(.{ .x = x + 9, .y = y, .w = 7, .h = 10 }, color, 1.5, 1);
+}
+
+/// Two 14 × 5 frames one above the other.
+fn paintStacked(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 12) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 5 }, color, 1.5, 1);
+    try p.rect(.{ .x = x, .y = y + 7, .w = 14, .h = 5 }, color, 1.5, 1);
 }
 
 /// A photo in a wide frame: a 14 × 12 outline round a filled 6 × 4.

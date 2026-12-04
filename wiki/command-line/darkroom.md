@@ -32,7 +32,7 @@ on the processor:
 
 | Option | The frame |
 | --- | --- |
-| `--png OUT` | The photo fitted, split before and after, the clipping shown |
+| `--png OUT` | The photo fitted, before and after split down the photo (`--compare horizontal` across it, `--compare side_by_side` two photos), the clipping shown |
 | `--png-plain OUT` | The photo fitted, nothing more |
 | `--png-100 OUT` | The photo at 100 % |
 | `--png-library OUT` | The Library |

@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.16] - 2026-12-04
+
+Before and after, three ways.
+
+### Added
+- **Before and after modes.** `Y`, or the bar's button, goes through a split down the photo
+  (before on the left), a split across it (before above, the line dragged up and down), two
+  photos, and off; `Shift+Y` goes the other way. The button's icon and tooltip show the way
+  shown. `\` still shows the picture before the edit whole, held or toggled.
+- **Two photos.** Before and after as two whole pictures with 8 px of the backdrop between,
+  at the same zoom: the wheel, a pinch, a drag or a double click on either moves both. A
+  landscape photo is shown with before above, a portrait one with before on the left; each
+  word sits on its photo's corner (the author's pick of two PNG variants). Each half is
+  developed at its own size, so the views are as sharp as one photo's.
+- **`darkroom --compare vertical|horizontal|side_by_side`** chooses the way `--png` shows
+  before and after.
+
+### Changed
+- **The darkroom's module list starts with a note**, centred: Bayerz works on the scene's
+  light until AgX forms the picture for the screen. The arrow between sections is grey and
+  centred, alone, with air above and below; an open Advanced sits in a drawer a step darker
+  (the author's picks from PNGs, made after 0.10.15).
+
 ## [0.10.15] - 2026-12-04
 
 The sidebar reads top to bottom as the photo goes through it.

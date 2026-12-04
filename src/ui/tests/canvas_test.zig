@@ -233,7 +233,7 @@ test "the canvas: drawn layers, drag pans, the wheel zooms at the pointer, a dou
     try d.send(&.{key(.equal, .press, .{ .ctrl = true })});
     try testing.expectEqual(@as(?f64, 0.25), c.view.zoom);
     try d.send(&.{ key(.j, .press, .{}), key(.y, .press, .{}) });
-    try testing.expect(c.highlights and !c.shadows and c.split);
+    try testing.expect(c.highlights and !c.shadows and c.compare == .vertical);
     try d.send(&.{ key(.j, .press, .{ .shift = true }), key(.j, .press, .{}) });
     try testing.expect(!c.highlights and c.shadows);
     try testing.expect(c.needsBefore());
@@ -287,9 +287,9 @@ test "each clipped share shows with its switch" {
     };
     try testing.expect(seen);
     // A new photo keeps the clipping switches, and nothing else.
-    d.scene.c.split = true;
+    d.scene.c.compare = .side_by_side;
     d.scene.c.reset(10, 10);
-    try testing.expect(!d.scene.c.highlights and d.scene.c.shadows and !d.scene.c.split);
+    try testing.expect(!d.scene.c.highlights and d.scene.c.shadows and d.scene.c.compare == .off);
 }
 
 fn shows(ui: *const Ui, s: []const u8) bool {
@@ -312,13 +312,13 @@ test "the bar: a sun and a moon for the clipping switches, each naming itself an
         if (c.shape.shape.id == icons.moon.id) shapes[1] = true;
     };
     try testing.expect(shapes[0] and shapes[1]);
-    // The switches from the right: assessment, split, before, shadows, highlights, 30 wide
+    // The switches from the right: assessment, before and after, before, shadows, highlights, 30 wide
     // with 2 between.
     const tips = [_]struct { x: f32, s: []const u8 }{
         .{ .x = 351, .s = "Clipped highlights · J" },
         .{ .x = 383, .s = "Clipped shadows · Shift+J" },
         .{ .x = 415, .s = "Before the edit · \\" },
-        .{ .x = 447, .s = "Before and after, side by side · Y" },
+        .{ .x = 447, .s = "Before and after · Y" },
         .{ .x = 479, .s = "Colour assessment: the photo in a white frame on 18 % grey · A" },
         .{ .x = 30, .s = "Fit or 100 % · Z" },
     };
@@ -488,4 +488,109 @@ test "the backdrop: the theme's, 18 % grey, black or white behind the photo" {
         try testing.expect(rects(&d.ui, b.color(d.ui.theme.workspace)) >= 1);
     }
     try testing.expectEqual(cv.assess_grey, cv.Backdrop.grey.color(0));
+}
+
+test "before and after: Y goes through a line down, a line across, two photos, off (Shift+Y back); so does the bar's button" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(1000, 800);
+    try d.run();
+    const c = &d.scene.c;
+    try testing.expect(!c.needsBefore());
+    const order = [_]cv.Compare{ .vertical, .horizontal, .side_by_side, .off };
+    for (order) |m| {
+        try d.send(&.{key(.y, .press, .{})});
+        try testing.expectEqual(m, c.compare);
+        try testing.expectEqual(m != .off, c.needsBefore());
+    }
+    try d.send(&.{key(.y, .press, .{ .shift = true })});
+    try testing.expectEqual(cv.Compare.side_by_side, c.compare);
+    try d.send(&.{key(.y, .press, .{ .shift = true })});
+    try testing.expectEqual(cv.Compare.horizontal, c.compare);
+
+    // Across: the line is caught and dragged up and down (at 200 of the 400 high canvas).
+    try d.send(&.{ motion(100, 200), button(100, 200, true), motion(100, 300), button(100, 300, false) });
+    try testing.expectApproxEqAbs(@as(f32, 0.75), c.split_at, 1e-6);
+    try testing.expectEqual(null, c.view.zoom);
+
+    // The bar's button: each click the next way, its tooltip the way shown.
+    const tips = [_]struct { m: cv.Compare, s: []const u8 }{
+        .{ .m = .side_by_side, .s = "Before and after: two photos · Y" },
+        .{ .m = .off, .s = "Before and after · Y" },
+        .{ .m = .vertical, .s = "Before and after: split left and right · Y" },
+        .{ .m = .horizontal, .s = "Before and after: split top and bottom · Y" },
+    };
+    for (tips) |t| {
+        d.now += 500 * ms;
+        try d.send(&.{ motion(447, 415), button(447, 415, true), button(447, 415, false) });
+        try testing.expectEqual(t.m, c.compare);
+        // A click hides the tooltip: away and back.
+        try d.send(&.{ motion(300, 415), motion(447, 415) });
+        d.now += w.tooltip_delay_ns;
+        try d.run();
+        try testing.expect(shows(&d.ui, t.s));
+    }
+}
+
+test "two photos: one above the other when landscape, side by side when portrait; same view, the pointer in either" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    const c = &d.scene.c;
+    c.reset(1000, 600);
+    c.compare = .side_by_side;
+    d.ui.requestFrame();
+    try d.run();
+    // A 500 × 400 canvas: two of 500 × 196 with 8 between.
+    try testing.expect(c.stacked());
+    try testing.expectEqual([2]u32{ 500, 196 }, c.viewport);
+    const area: Ui.Rect = .{ .x = 0, .y = 0, .w = 500, .h = 400 };
+    const two = c.panes(area);
+    try testing.expectEqual(@as(f32, 204), two[1].y);
+    try testing.expectEqual(two[1], c.paneAt(area, 10, 390));
+    try testing.expectEqual(two[0], c.paneAt(area, 10, 199));
+    // Both developed: the before in the first, the edit in the second, at the same place
+    // in each.
+    const preview = c.previewWant().?;
+    c.before.preview = .{ .offset = 0, .want = preview, .stamp = 1 };
+    c.after.preview = .{ .offset = 100, .want = preview, .stamp = 2 };
+    d.ui.requestFrame();
+    try d.run();
+    var ys: [2]i32 = .{ -1, -1 };
+    var xs: [2]i32 = .{ -1, -1 };
+    for (d.ui.packet()) |p| if (p == .photo) {
+        const i: usize = if (p.photo.offset == 0) 0 else 1;
+        ys[i] = p.photo.y;
+        xs[i] = p.photo.x;
+    };
+    try testing.expectEqual(xs[0], xs[1]);
+    try testing.expectEqual(ys[0] + 204, ys[1]);
+    // Each word on its photo's corner (the photo, 327 wide, starts at 87), not the half's.
+    var tags: u32 = 0;
+    for (d.ui.packet()) |p| if (p == .rect and p.rect.color == 0x99000000) {
+        try testing.expectEqual(@as(i32, 97), p.rect.area.x0);
+        tags += 1;
+    };
+    try testing.expectEqual(@as(u32, 2), tags);
+
+    // The wheel over the second photo's centre zooms there: the picture's centre stays (as
+    // near as the fitted photo's rounded corner allows).
+    try d.send(&.{ motion(250, 302), .{ .scroll = .{ .pos = .{ .x = 250, .y = 302 }, .delta = .{ .x = 0, .y = -15 }, .steps = .{ .x = 0, .y = -8 }, .source = .wheel } } });
+    try testing.expect(c.view.zoom != null);
+    try testing.expectApproxEqAbs(@as(f64, 500), c.view.cx, 2);
+    try testing.expectApproxEqAbs(@as(f64, 300), c.view.cy, 2);
+
+    // Portrait: two of 246 × 400 side by side.
+    c.reset(600, 1000);
+    c.compare = .side_by_side;
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(!c.stacked());
+    try testing.expectEqual([2]u32{ 246, 400 }, c.viewport);
+    // Off: one viewport again.
+    c.compare = .off;
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqual([2]u32{ 500, 400 }, c.viewport);
 }

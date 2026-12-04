@@ -59,11 +59,11 @@ Bayerz never looks for updates on its own. An update is checked exactly like an 
 Bayerz can always be built from source. It needs one thing: the Zig compiler, version 0.17.1 exactly, from `ziglang.org/download`. No other libraries, no other compilers.
 
 ```console
-git clone --branch v0.10.15 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.16 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast       # about 3 minutes the first time
 ./zig-out/bin/bayerz version
-bayerz 0.10.15
+bayerz 0.10.16
 ```
 
 > [!NOTE]

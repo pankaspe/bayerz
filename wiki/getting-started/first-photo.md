@@ -16,7 +16,7 @@ sidebar, from top to bottom in the order the picture goes through the modules.
 2. **Exposure.** Drag the slider, or hover it and turn the wheel (Shift for fine steps).
 3. **AgX.** Contrast and saturation on top of the finished picture.
 4. **Before and after.** Press `\` to see the photo unedited while you hold it, or `Y` for a
-   split view.
+   split view (again: split across, then two photos side by side).
 5. **Clipping.** `J` marks blown highlights, `Shift+J` blocked shadows.
 
 Every change is saved in `photo.ORF.bz` as you make it: close the window whenever you like.

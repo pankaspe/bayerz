@@ -28,7 +28,12 @@ on colour alone.
 ## Before and after
 
 - `\` shows the photo before the edit; held down, only while you hold it.
-- `Y` splits the photo: before on the left, after on the right, divided by a line you drag.
+- `Y`, or the button left of the frame button in the bar, goes through the ways of showing
+  before and after, then back to the edit alone (`Shift+Y` goes the other way):
+  - split down the photo: before on the left, after on the right, divided by a line you drag;
+  - split across: before above, after below, the line dragged up and down;
+  - two photos, before and after, at the same zoom: zoom and pan either and both follow. A
+    landscape photo is shown with before above, a portrait one with before on the left.
 
 What "before" means is chosen in the [History](../editing/history.md) tab: the photo unedited
 (the default), a snapshot, or another variant.
