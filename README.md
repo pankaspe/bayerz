@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.10.8" src="https://img.shields.io/badge/version-0.10.8-8250df?style=flat-square">
+  <img alt="Current version 0.10.9" src="https://img.shields.io/badge/version-0.10.9-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.10.8`**.
+> macOS and Windows have started. Current version: **`0.10.9`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -77,14 +77,15 @@ tools you use.
 - White balance (as shot, auto, the camera's presets, a picker), exposure, highlight
   reconstruction, contrast, saturation, capture sharpening and AgX tone mapping.
 - Masks by brightness, colour, gradient or ellipse, combined, refined and reusable by name.
-- Presets that carry part of an edit across a whole shoot.
+- Presets that carry part of an edit across a whole shoot; one photo's whole edit copied and
+  pasted on another.
 - Exports JPEG, 8 and 16-bit TIFF, and PNG.
 - The darkroom window (`bayerz darkroom`): photos in tabs, opened with your desktop's own file
   dialog or from a folder list; zoom and pan, clipping, before and after, a sidebar with the
   modules, and the history with snapshots and variants.
 
-Not yet: the photo library with thumbnails, two photos side by side, lens correction, more
-cameras.
+Not yet: the photo library with thumbnails, comparing shots side by side, lens correction,
+more cameras.
 
 Releases are built twice to the same bytes and signed. `bayerz update` installs a new version
 only when its signature checks out, and `bayerz update --rollback` goes back.
@@ -123,12 +124,11 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.10.8
+## What's new in 0.10.9
 
-Many photos open no longer means many RAWs in memory: only the photo you look at and the last
-three you saw keep theirs (going back to one takes about 30 ms on the graphics card). The
-others keep their edit and a small copy of their last preview, shown the moment you switch to
-them while the RAW is read again (about 0.3 s on the reference machine).
+Copy and paste an edit: Ctrl+Shift+C in the darkroom copies the photo's edit, Ctrl+Shift+V
+puts it on the photo shown, as one change that Ctrl+Z takes back. The History tab has the same
+two as buttons; on the command line, `bayerz edit FILE paste OTHER`.
 Older versions: [changelog](CHANGELOG.md).
 
 ## Install
@@ -150,7 +150,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.10.8 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.9 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

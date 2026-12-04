@@ -182,6 +182,7 @@ fn describe(out: *std.Io.Writer, op: Variant.Op) std.Io.Writer.Error!void {
         .named_mask => |m| try out.print(", after mask {f}", .{cli.text(m.name)}),
         .preset => |p| try out.print(", after preset {f}", .{cli.text(p.name)}),
         .replace => try out.writeAll(", after a change made outside Bayerz"),
+        .paste => |p| try out.print(", after pasting the edit of {f}", .{cli.text(p.from)}),
     }
 }
 

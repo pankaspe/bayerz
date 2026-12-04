@@ -30,6 +30,9 @@ const cv = bz_ui.canvas;
 /// Red, green and blue: 256 levels of what the screen shows.
 pub const Histogram = [3][256]u32;
 
+/// The edit copied, kept by the program for every photo.
+pub const Clipboard = history.Clipboard;
+
 pub const histogram_height = 96;
 
 const Preset = modules.white_balance.Preset;
@@ -68,7 +71,7 @@ pub const Sidebar = struct {
     /// document is only read while it is (a change replaces the edit being listed).
     changes: [max_changes]Queued = undefined,
     count: u8 = 0,
-    /// What the History tab, or Ctrl+Z, asked this frame.
+    /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
     history: history.State = .{},
 
@@ -103,7 +106,8 @@ pub const Sidebar = struct {
     /// Makes the queued changes to `doc`, in order: shown, and recorded unless a control is
     /// still held. A change the edit refuses (locked, a value out of range) is dropped and the
     /// control goes back to the edit's value.
-    pub fn apply(s: *Sidebar, doc: *Document) Allocator.Error!void {
+    /// `clip` holds the edit copied, for every photo.
+    pub fn apply(s: *Sidebar, doc: *Document, clip: *history.Clipboard) Allocator.Error!void {
         defer s.count = 0;
         for (s.changes[0..s.count]) |*q| {
             const r = if (q.reset) doc.reset(q.change.key()) else if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());
@@ -114,10 +118,11 @@ pub const Sidebar = struct {
         }
         const a = s.action orelse return;
         s.action = null;
-        try history.apply(&s.history, doc, a);
+        try history.apply(&s.history, doc, clip, a);
     }
 
-    /// The keys of the edit (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y), whether the sidebar is shown or not;
+    /// The keys of the edit (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+Shift+C, Ctrl+Shift+V), whether
+    /// the sidebar is shown or not;
     /// `apply` does what they ask.
     pub fn keys(s: *Sidebar, ui: *Ui) void {
         history.keys(ui, &s.action);
@@ -149,7 +154,7 @@ pub const Key = struct {
 /// The sidebar's content, filling the panel the caller opened (no padding across: modules span
 /// it). `histogram` is the edit's preview's, once developed. The changes its controls make
 /// are queued: `Sidebar.apply` makes them once it is drawn.
-pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas, histogram: ?*const Histogram) Ui.Error!void {
+pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const history.Clipboard, c: *cv.Canvas, histogram: ?*const Histogram) Ui.Error!void {
     const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
@@ -166,7 +171,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
 
-    if (s.tab == 1) return history.tab(ui, Id.from(id, @src(), 0), &s.history, &s.action, doc);
+    if (s.tab == 1) return history.tab(ui, Id.from(id, @src(), 0), &s.history, &s.action, doc, clip);
     const sc = try w.scroll(ui, Id.from(id, @src(), 0), .{ .padding = .{ .bottom = 12 } });
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), .{ .str = .sidebar_read_only_hint });
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), null);

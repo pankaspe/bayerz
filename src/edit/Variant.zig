@@ -30,13 +30,13 @@ snapshots: std.ArrayList(Snapshot) = .empty,
 
 /// The most entries kept; older ones are folded into the base.
 pub const max_history = 1000;
-/// The most entries holding a whole edit (`replace`, `preset`) kept; older ones are folded
+/// The most entries holding a whole edit (`replace`, `preset`, `paste`) kept; older ones are folded
 /// likewise, so a sidecar never grows past what can be written.
 pub const max_replaces = 16;
 
 /// Whether `op` holds a whole edit, counted against `max_replaces`.
 fn holdsEdit(op: Op) bool {
-    return op == .replace or op == .preset;
+    return op == .replace or op == .preset or op == .paste;
 }
 /// The latest time an entry may carry: 9999-12-31T23:59:59Z.
 pub const max_time: i64 = 253402300799;
@@ -53,6 +53,50 @@ pub fn validLabel(s: []const u8) bool {
     if (s.len == 0 or s.len > max_label or s[0] == ' ' or s[s.len - 1] == ' ') return false;
     for (s) |c| if (c < 0x20 or c > 0x7e or c == '"' or c == '\\') return false;
     return true;
+}
+
+/// The longest name of the photo an edit was pasted from, in bytes.
+pub const max_from = 64;
+
+/// Whether `s` can name the photo an edit was pasted from: 1 to 64 printable ASCII characters
+/// but `"` and `\`, not starting or ending with a space (`fromLabel` makes one).
+pub fn validFrom(s: []const u8) bool {
+    if (s.len == 0 or s.len > max_from or s[0] == ' ' or s[s.len - 1] == ' ') return false;
+    for (s) |c| if (c < 0x20 or c > 0x7e or c == '"' or c == '\\') return false;
+    return true;
+}
+
+/// The file name of `path` (either slash) as `validFrom` takes it, in `buf`: each character it
+/// cannot hold (beyond ASCII, a quote, a backslash, a control) becomes one `_`, spaces at the
+/// ends go, and a long name keeps its start and its extension. A name with nothing left is
+/// "photo".
+pub fn fromLabel(buf: *[max_from]u8, path: []const u8) []const u8 {
+    const name = path[if (std.mem.lastIndexOfAny(u8, path, "/\\")) |i| i + 1 else 0..];
+    // The name in printable ASCII, a UTF-8 sequence one `_`.
+    var full: [4 * max_from]u8 = undefined;
+    var n: usize = 0;
+    for (name) |c| {
+        if (c >= 0x80 and c < 0xc0) continue;
+        if (n == full.len) break;
+        full[n] = if (c < 0x20 or c > 0x7e or c == '"' or c == '\\') '_' else c;
+        n += 1;
+    }
+    const text = std.mem.trim(u8, full[0..n], " ");
+    if (text.len == 0) {
+        @memcpy(buf[0..5], "photo");
+        return buf[0..5];
+    }
+    if (text.len <= max_from) {
+        @memcpy(buf[0..text.len], text);
+        return buf[0..text.len];
+    }
+    // Its start, `~`, its extension when short.
+    const ext = if (std.mem.lastIndexOfScalar(u8, text, '.')) |d| (if (text.len - d <= 8) text[d..] else "") else "";
+    const head = std.mem.trimEnd(u8, text[0 .. max_from - 1 - ext.len], " ");
+    @memcpy(buf[0..head.len], head);
+    buf[head.len] = '~';
+    @memcpy(buf[head.len + 1 ..][0..ext.len], ext);
+    return buf[0 .. head.len + 1 + ext.len];
 }
 
 /// The edit as it was at a point of the history, kept whatever the history becomes.
@@ -92,6 +136,8 @@ pub const Op = union(enum) {
     /// A preset applied (`Edit.merge`): its name, and what it held then, so the history replays
     /// the same whatever the preset becomes later.
     preset: struct { name: []const u8, edit: Edit },
+    /// Another photo's edit pasted: the edit became it. `from` names that photo (`validFrom`).
+    paste: struct { from: []const u8, edit: Edit },
 };
 
 pub const Error = error{
@@ -361,14 +407,24 @@ fn applyOp(e: *Edit, gpa: Allocator, op: Op, diag: ?*Diagnostic) Edit.Error!void
         .named_mask => |m| try e.setMask(gpa, m.name, m.components, m.refine, diag),
         .remove => |key| try e.remove(gpa, key, diag),
         .reset => |key| try e.reset(key, diag),
-        .replace => |r| {
-            r.check(diag) catch |err| return err;
-            var copy = try r.clone(gpa);
-            std.mem.swap(Edit, e, &copy);
-            copy.deinit(gpa);
-        },
+        .replace => |r| try become(gpa, e, &r, diag),
         .preset => |p| try e.merge(gpa, &p.edit, diag),
+        .paste => |p| {
+            if (!validFrom(p.from)) {
+                Diagnostic.set(diag, .{ .reason = "pasted from a name not of 1 to 64 printable characters" });
+                return error.InvalidValue;
+            }
+            try become(gpa, e, &p.edit, diag);
+        },
     }
+}
+
+/// `e` becomes `to`, checked first.
+fn become(gpa: Allocator, e: *Edit, to: *const Edit, diag: ?*Diagnostic) Edit.Error!void {
+    try to.check(diag);
+    var copy = try to.clone(gpa);
+    std.mem.swap(Edit, e, &copy);
+    copy.deinit(gpa);
 }
 
 fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
@@ -392,6 +448,11 @@ fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
             errdefer gpa.free(name);
             return .{ .preset = .{ .name = name, .edit = try p.edit.clone(gpa) } };
         },
+        .paste => |p| {
+            const from = try gpa.dupe(u8, p.from);
+            errdefer gpa.free(from);
+            return .{ .paste = .{ .from = from, .edit = try p.edit.clone(gpa) } };
+        },
     }
 }
 
@@ -409,6 +470,10 @@ fn freeOp(gpa: Allocator, op: *Op) void {
         .replace => |*r| r.deinit(gpa),
         .preset => |*p| {
             gpa.free(p.name);
+            p.edit.deinit(gpa);
+        },
+        .paste => |*p| {
+            gpa.free(p.from);
             p.edit.deinit(gpa);
         },
     }
@@ -461,6 +526,11 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
             },
             .preset => |*p| {
                 try w.print(".preset = .{{ .name = \"{s}\", .edit = ", .{p.name});
+                try writeEdit(w, &p.edit, level + 1);
+                try w.writeAll(" }");
+            },
+            .paste => |*p| {
+                try w.print(".paste = .{{ .from = \"{s}\", .edit = ", .{p.from});
                 try writeEdit(w, &p.edit, level + 1);
                 try w.writeAll(" }");
             },
@@ -705,7 +775,7 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
             var entry = try r.entry(item);
             errdefer freeOp(gpa, &entry.op);
             replaces += @intFromBool(holdsEdit(entry.op));
-            if (replaces > max_replaces) return r.fail(item.offset, "too many replace or preset entries", error.InvalidEdit);
+            if (replaces > max_replaces) return r.fail(item.offset, "too many replace, preset or paste entries", error.InvalidEdit);
             var why: Diagnostic = .{ .reason = "invalid change" };
             applyOp(&replayed, gpa, entry.op, &why) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
@@ -998,10 +1068,10 @@ pub const Reader = struct {
     }
 
     pub fn entry(r: *const Reader, node: zon.Node) Error!Entry {
-        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "remove", "reset", "replace", "preset" });
+        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "remove", "reset", "replace", "preset", "paste" });
         const at_node = try r.need(o, node, "at");
         const at = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
-        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset", error.Schema);
+        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset, .paste", error.Schema);
         if (o.get("set")) |n| return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("remove")) |n| return .{ .at = at, .op = .{ .remove = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("reset")) |n| return .{ .at = at, .op = .{ .reset = try r.gpa.dupe(u8, try r.string(n)) } };
@@ -1028,6 +1098,15 @@ pub const Reader = struct {
             var preset_edit = try r.edit(try r.need(po, n, "edit"));
             errdefer preset_edit.deinit(r.gpa);
             return .{ .at = at, .op = .{ .preset = .{ .name = try r.gpa.dupe(u8, name), .edit = preset_edit } } };
+        }
+        if (o.get("paste")) |n| {
+            const po = try r.object(n, &.{ "from", "edit" });
+            const from_node = try r.need(po, n, "from");
+            const from = try r.string(from_node);
+            if (!validFrom(from)) return r.fail(from_node.offset, "pasted from a name not of 1 to 64 printable characters", error.InvalidEdit);
+            var pasted = try r.edit(try r.need(po, n, "edit"));
+            errdefer pasted.deinit(r.gpa);
+            return .{ .at = at, .op = .{ .paste = .{ .from = try r.gpa.dupe(u8, from), .edit = pasted } } };
         }
         const n = o.get("replace").?;
         return .{ .at = at, .op = .{ .replace = try r.edit(n) } };

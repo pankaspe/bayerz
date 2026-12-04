@@ -290,3 +290,77 @@ test "allocation failures walking the history leak nothing" {
     defer tmp.cleanup();
     try testing.checkAllAllocationFailures(testing.allocator, walk, .{tmp.dir});
 }
+
+test "an edit copied from one photo is pasted on another as one entry, undone by one undo" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var a = try Document.open(testing.allocator, testing.io, tmp.dir, "first.orf");
+    defer a.deinit();
+    var b = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer b.deinit();
+    try a.change("exposure.ev", "1");
+    try a.change("exposure:sky.ev", "-0.5");
+    // A change still held is part of the copy.
+    try a.set("agx.contrast", "12");
+    var c = try a.copy();
+    defer c.deinit(testing.allocator);
+    try testing.expectEqual(null, a.pending);
+    try testing.expectEqualStrings("first.orf", c.from());
+    try testing.expect(c.edit.find(.agx, "") != null);
+
+    try b.change("exposure.ev", "-2");
+    try b.set("white_balance.temperature", "4000");
+    const g = b.generation;
+    try testing.expect(try b.paste(&c));
+    try testing.expect(b.generation > g);
+    try testing.expect(try edit.Variant.same(testing.allocator, &b.edit, &c.edit));
+    var s = try readSidecar(tmp.dir);
+    defer s.deinit(testing.allocator);
+    const h = s.active().history.items;
+    // The change pending recorded first, then the paste.
+    try testing.expectEqual(3, h.len);
+    try testing.expectEqualStrings("white_balance.temperature=4000", h[1].op.set);
+    try testing.expectEqualStrings("first.orf", h[2].op.paste.from);
+
+    // The same edit again: nothing recorded.
+    try testing.expect(!try b.paste(&c));
+    var s2 = try readSidecar(tmp.dir);
+    defer s2.deinit(testing.allocator);
+    try testing.expectEqual(3, s2.active().history.items.len);
+
+    // One undo brings this photo's edit back.
+    try b.undo();
+    try testing.expectEqual(@as(?f32, -2), ev(&b.edit));
+    try testing.expect(b.edit.find(.exposure, "sky") == null);
+    try testing.expectEqual(4000, b.edit.find(.white_balance, "").?.params.white_balance.temperature);
+
+    // A locked sidecar takes no paste; its edit can still be copied.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "locked.orf.bz", .data = ".{ .schema = 99 }" });
+    var l = try Document.open(testing.allocator, testing.io, tmp.dir, "locked.orf");
+    defer l.deinit();
+    try testing.expectError(error.Locked, l.paste(&c));
+    var lc = try l.copy();
+    lc.deinit(testing.allocator);
+}
+
+fn copyAndPaste(gpa: std.mem.Allocator, dir: std.Io.Dir) !void {
+    dir.deleteFile(testing.io, "shot.orf.bz") catch {};
+    var a = try Document.open(gpa, testing.io, dir, "first.orf");
+    defer a.deinit();
+    var b = try Document.open(gpa, testing.io, dir, "shot.orf");
+    defer b.deinit();
+    var c = try a.copy();
+    defer c.deinit(gpa);
+    try b.change("exposure.ev", "1");
+    _ = try b.paste(&c);
+    try b.undo();
+}
+
+test "allocation failures copying and pasting leak nothing" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "first.orf");
+    try d.change("exposure:sky.ev", "-1");
+    d.deinit();
+    try testing.checkAllAllocationFailures(testing.allocator, copyAndPaste, .{tmp.dir});
+}

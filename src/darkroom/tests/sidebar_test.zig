@@ -14,15 +14,16 @@ const ms = std.time.ns_per_ms;
 const Scene = struct {
     doc: *Document,
     side: sb.Sidebar = .{},
+    clip: sb.Clipboard = null,
     canvas: bz_ui.canvas.Canvas = .{},
     histogram: sb.Histogram = @splat(@splat(1)),
 
     fn build(s: *Scene, ui: *Ui) !void {
         s.side.held = false;
         try ui.open(.none, .{ .width = .px(320), .height = .fill, .direction = .column });
-        try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.canvas, &s.histogram);
+        try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.clip, &s.canvas, &s.histogram);
         s.side.keys(ui);
-        try s.side.apply(s.doc);
+        try s.side.apply(s.doc, &s.clip);
         ui.close();
         if (!s.side.held) try s.doc.commit();
     }
@@ -530,4 +531,61 @@ test "history: a long one writes only the rows in view, and scrolls to the start
     for (0..80) |_| try d.wheel(160, 400, 10, .{});
     try testing.expect(d.shows("Unedited"));
     try testing.expect(d.shows("Contrast 0.0"));
+}
+
+test "copy and paste: the tab's buttons and Ctrl+Shift+C, Ctrl+Shift+V; one entry, one undo" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var first = try Document.open(testing.allocator, testing.io, tmp.dir, "first.orf");
+    defer first.deinit();
+    try first.change("exposure.ev", "1.5");
+    try first.change("exposure:sky.ev", "-1");
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    try doc.change("exposure.ev", "0.5");
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1000, .one), .{}), .scene = .{ .doc = &first } };
+    defer d.ui.deinit();
+    defer if (d.scene.clip) |*c| c.deinit(testing.allocator);
+    try d.run();
+    try d.click("History", 0);
+    try testing.expect(d.shows("Nothing copied yet"));
+    // Nothing to paste: the key does nothing.
+    try d.send(&.{key(.v, .{ .ctrl = true, .shift = true })});
+    try testing.expectEqual(2, first.sidecar.active().history.items.len);
+
+    try d.click("Copy edit", 0);
+    try testing.expect(d.shows("Copied: the edit of first.orf"));
+    try testing.expectEqualStrings("first.orf", d.scene.clip.?.from());
+
+    // Another photo shown: its button pastes, the history says from where.
+    d.scene.doc = &doc;
+    try d.run();
+    try d.click("Paste edit", 0);
+    try testing.expectEqual(@as(f32, 1.5), exposureEv(&doc));
+    try testing.expect(doc.edit.find(.exposure, "sky") != null);
+    try testing.expect(d.shows("Pasted from first.orf"));
+    var s = try history(tmp.dir);
+    try testing.expectEqual(2, s.active().history.items.len);
+    s.deinit(testing.allocator);
+    // Again: the same edit, nothing recorded, and it says so.
+    try d.click("Paste edit", 0);
+    try testing.expect(d.shows("This photo has that edit already"));
+    s = try history(tmp.dir);
+    try testing.expectEqual(2, s.active().history.items.len);
+    s.deinit(testing.allocator);
+
+    // Ctrl+Z takes it back; Ctrl+Shift+V pastes again.
+    try d.send(&.{key(.z, .{ .ctrl = true })});
+    try testing.expectEqual(@as(f32, 0.5), exposureEv(&doc));
+    try testing.expect(doc.edit.find(.exposure, "sky") == null);
+    try d.send(&.{key(.v, .{ .ctrl = true, .shift = true })});
+    try testing.expectEqual(@as(f32, 1.5), exposureEv(&doc));
+
+    // Ctrl+Shift+C copies this photo's edit, a change made on it after the paste included.
+    try doc.change("exposure.ev", "2");
+    try d.send(&.{key(.c, .{ .ctrl = true, .shift = true })});
+    try testing.expect(d.shows("Copied: the edit of shot.orf"));
+    try testing.expectEqual(2, d.scene.clip.?.edit.find(.exposure, "").?.params.exposure.ev);
 }

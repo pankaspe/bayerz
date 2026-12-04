@@ -14,7 +14,8 @@ pub const command: cli.commands.Command = .{
     \\dialog; a double click in the Library opens a photo or goes into a folder. Every change is
     \\saved in the photo's sidecar as it is made. Only the photo shown and the last three seen
     \\keep their RAW in memory; another shows its last preview at once while it is read again.
-    \\Press ? in the window for every key.
+    \\Ctrl+Shift+C copies a photo's edit, Ctrl+Shift+V pastes it on the photo shown (one change,
+    \\undone by Ctrl+Z). Press ? in the window for every key.
     \\
     \\--cpu develops and draws on the CPU; --timings logs each develop's phases; --memory caps
     \\the RAWs kept in memory (MiB, 1024 by default); --theme picks the grey; --stripes shows

@@ -10,7 +10,8 @@
 //! modules: every change is developed as it is made and saved in the sidecar once made (a
 //! drag: when let go); the white balance's picker takes a clicked or dragged area as neutral;
 //! the History tab lists the changes (a click goes back), the snapshots and the variants, and
-//! chooses what "before" shows; Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Tab hides the
+//! chooses what "before" shows; Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes; Ctrl+Shift+C
+//! copies the photo's edit and Ctrl+Shift+V pastes it on the photo shown. Tab hides the
 //! bars, Ctrl+B the sidebar. `--timings` logs each develop and its phases. `--png OUT` writes
 //! one frame drawn on the CPU (fitted, split, the clipping shown), `--png-100 OUT` one at
 //! 100 %, `--png-library OUT` the Library, `--png-opening OUT` the last file's tab while it is
@@ -383,6 +384,8 @@ const App = struct {
     counted: ?u64 = null,
     /// The photo whose RAW and views the GPU keeps (its pipeline's caches).
     gpu_holds: ?u64 = null,
+    /// The edit copied (Ctrl+Shift+C), to paste on any photo.
+    clip: sidebar_mod.Clipboard = null,
 
     fn deinit(app: *App) void {
         if (app.dialog) |d| d.finish();
@@ -407,6 +410,7 @@ const App = struct {
         app.closed.deinit(app.gpa);
         app.library.deinit();
         if (app.notice) |n| app.gpa.free(n);
+        if (app.clip) |*c| c.deinit(app.gpa);
         app.shell.deinit();
     }
 
@@ -728,7 +732,7 @@ const App = struct {
         }
         // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
         p.sidebar.keys(ui);
-        try p.sidebar.apply(&p.doc);
+        try p.sidebar.apply(&p.doc, &app.clip);
         // A change made by a control let go goes to the history and the sidecar.
         if (!p.sidebar.held) try p.doc.commit();
     }
@@ -784,7 +788,7 @@ const App = struct {
             .default = bz_ui.shell.sidebar_default,
             .over = panel_h,
         });
-        try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &photo.canvas, if (photo.histogram) |*h| h else null);
+        try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &app.clip, &photo.canvas, if (photo.histogram) |*h| h else null);
         ui.close();
     }
 

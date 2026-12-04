@@ -717,6 +717,8 @@ fn shortcuts(ui: *Ui) Error!void {
         .{ .key = .{ .data = "Y" }, .str = .shortcut_split },
         .{ .key = try ui.format(.shortcut_ctrl, &.{"Z"}), .str = .shortcut_undo },
         .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"Z"}), .str = .shortcut_redo },
+        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"C"}), .str = .shortcut_copy_edit },
+        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"V"}), .str = .shortcut_paste_edit },
     };
     try ui.open(.none, .{ .width = .fill, .gap = 28 });
     try shortcutColumn(ui, .group_window, &window);

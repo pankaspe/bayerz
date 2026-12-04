@@ -6,7 +6,8 @@
 //! cannot be read is never written over: the edit is shown as it can be and nothing changes.
 //! The history is walked the same way (undo, redo, a point chosen), snapshots pinned and
 //! variants made, switched and deleted; what "before" shows is chosen here too: the photo
-//! unedited, a snapshot or a variant.
+//! unedited, a snapshot or a variant. An edit copied from one photo is pasted on another as one
+//! entry, the whole edit becoming the copy.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -388,6 +389,45 @@ fn renameVariantIn(d: *Document, name: []const u8, to: []const u8) VariantError!
         else => {},
     }
     try d.save();
+}
+
+/// An edit copied from a photo, to paste on others.
+pub const Copied = struct {
+    edit: Edit,
+    /// The photo's file name, as the history keeps it (`Variant.fromLabel`).
+    from_buf: [Variant.max_from]u8 = undefined,
+    from_len: u8 = 0,
+
+    pub fn from(c: *const Copied) []const u8 {
+        return c.from_buf[0..c.from_len];
+    }
+
+    pub fn deinit(c: *Copied, gpa: Allocator) void {
+        c.edit.deinit(gpa);
+        c.* = undefined;
+    }
+};
+
+/// A copy of the edit shown, a change pending recorded first. The caller owns it.
+pub fn copy(d: *Document) Allocator.Error!Copied {
+    try d.commit();
+    var c: Copied = .{ .edit = try d.edit.clone(d.gpa) };
+    const photo = d.path[0 .. d.path.len - bz_edit.extension.len];
+    c.from_len = @intCast(Variant.fromLabel(&c.from_buf, photo).len);
+    return c;
+}
+
+/// The edit becomes `c`'s: one entry, recorded at once (a change pending first). False when
+/// it was already the same, and nothing is recorded.
+pub fn paste(d: *Document, c: *const Copied) (Allocator.Error || error{Locked})!bool {
+    try d.begin();
+    return d.finish(d.pasteIn(c));
+}
+
+fn pasteIn(d: *Document, c: *const Copied) Allocator.Error!bool {
+    if (try Variant.same(d.gpa, &d.sidecar.active().edit, &c.edit)) return false;
+    try d.record(.{ .paste = .{ .from = c.from(), .edit = c.edit } });
+    return Variant.same(d.gpa, &d.sidecar.active().edit, &c.edit);
 }
 
 /// Makes `c` what "before" shows; one no longer there shows the photo unedited.

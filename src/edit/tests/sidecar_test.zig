@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 6,
+    \\    .schema = 7,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -131,7 +131,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 6,
+        \\    .schema = 7,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -205,7 +205,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 7, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 8, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -230,8 +230,8 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 50, 60, 70 } } } } } } } }", .err = error.Schema, .reason = "wrong count of numbers" },
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .named = \"b\" } } } } } }", .err = error.InvalidEdit, .reason = "a named mask cannot use another" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-02-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }", .err = error.Schema, .reason = "time not YYYY-MM-DDTHH:MM:SSZ from 1970" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset, .paste" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset, .paste" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=99\" } } }", .err = error.InvalidEdit, .reason = "out of range" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev\" } } }", .err = error.InvalidEdit, .reason = "a change that is not KEY=VALUE" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .mask = .{ .instance = \"exposure\", .components = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
@@ -512,6 +512,7 @@ test "allocation failures while reading" {
     try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 2, .current = \"b\", .variants = .{ .{ .name = \"a\", .edit = .{} }, .{ .name = \"b\", .edit = .{} }, .{ .name = \"b\", .edit = .{} } } }");
     try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .replace = .{ .instances = .{ .{ .module = .exposure, .name = \"a\" } } } } } }");
     try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx }, .{ .module = .exposure } } } }");
+    try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 7, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } }, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .paste = .{ .from = \"b.orf\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } } } } } } } }");
     try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } }, .snapshots = .{ .{ .at = \"2026-01-30T00:00:00Z\", .step = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } } } } } } }");
 }
 
@@ -676,6 +677,7 @@ test "fuzz sidecars" {
         ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure:b.ev=1\" }, .{ .at = \"2026-01-30T00:00:01Z\", .remove = \"exposure:b\" } }, .undone = 1 } } }",
         ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } }, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }",
         ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } }, .snapshots = .{ .{ .at = \"2026-01-30T00:00:00Z\", .step = 0, .edit = .{} }, .{ .at = \"2026-01-30T00:00:00Z\", .edit = .{ .instances = .{ .{ .module = .exposure } } } } } } } }",
+        ".{ .schema = 7, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } }, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .paste = .{ .from = \"b.orf\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } } } } } } } }",
     });
 }
 
@@ -741,7 +743,7 @@ test "presets fold like replaces: a sidecar given many stays within its limits" 
     try w.writer.writeAll("} } } }");
     var why: Diagnostic = .{ .reason = "" };
     try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, w.written(), &why));
-    try testing.expectEqualStrings("too many replace or preset entries", why.reason);
+    try testing.expectEqualStrings("too many replace, preset or paste entries", why.reason);
 }
 
 test "snapshots: pinned, written, read back, kept when their point goes" {
@@ -924,4 +926,88 @@ test "a snapshot's name: given, written, read back, taken away; what is refused"
     try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .snapshots = .{ .{ .at = \"2026-01-30T00:00:00Z\", .name = \"\", .edit = .{} } } } } }", &d));
     try testing.expectEqualStrings("snapshot name not of 1 to 32 printable characters", d.reason);
     try core.testing.expectAllocationFailureSafe(parseAndUse, ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .snapshots = .{ .{ .at = \"2026-01-30T00:00:00Z\", .name = \"x\", .step = 0, .edit = .{} } } } } }");
+}
+
+test "a paste: the edit becomes the one pasted, one step; written, read back, undone" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    try v.apply(gpa, .{ .set = "exposure:face.ev=0.3" }, 100, null);
+    var other: modules.Edit = .{};
+    defer other.deinit(gpa);
+    try other.setMask(gpa, "top", sky, .{}, null);
+    try other.set(gpa, "exposure.ev", "1.5", null);
+    try other.set(gpa, "exposure:sky.ev", "-1", null);
+    try other.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .named = "top" } }}, .{}, 1, null);
+    try v.apply(gpa, .{ .paste = .{ .from = "_7230017.ORF", .edit = other } }, 200, null);
+    try testing.expect(try Variant.same(gpa, &v.edit, &other));
+    try testing.expect(v.edit.find(.exposure, "face") == null);
+
+    const bytes = try s.serialize(gpa);
+    defer gpa.free(bytes);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 7,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".paste = .{ .from = \"_7230017.ORF\", .edit = .{") != null);
+    var back = try Sidecar.parse(gpa, bytes, null);
+    defer back.deinit(gpa);
+    const again = try back.serialize(gpa);
+    defer gpa.free(again);
+    try testing.expectEqualStrings(bytes, again);
+    try testing.expect(try back.active().recorded(gpa));
+    try testing.expectEqualStrings("_7230017.ORF", back.active().history.items[1].op.paste.from);
+
+    // One step: one undo brings the edit back.
+    try back.active().undo(gpa, 1, 300);
+    try testing.expectEqual(0.3, back.active().edit.find(.exposure, "face").?.params.exposure.ev);
+    try testing.expect(back.active().edit.find(.exposure, "sky") == null);
+    try back.active().redo(gpa, 1);
+    try testing.expect(try Variant.same(gpa, &back.active().edit, &other));
+
+    // What is refused: a name the history cannot keep, written or applied.
+    const head = ".{ .schema = 7, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .paste = .{ ";
+    const tail = " } } } } } }";
+    var why: Diagnostic = .{ .reason = "" };
+    inline for (.{ ".from = \"\", .edit = .{}", ".from = \" a\", .edit = .{}", ".from = \"" ++ rep(65, 'a') ++ "\", .edit = .{}" }) |mid| {
+        try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, head ++ mid ++ tail, &why));
+        try testing.expectEqualStrings("pasted from a name not of 1 to 64 printable characters", why.reason);
+    }
+    try testing.expectError(error.Schema, Sidecar.parse(gpa, head ++ ".from = \"a\"" ++ tail, &why));
+    try testing.expectError(error.InvalidValue, v.apply(gpa, .{ .paste = .{ .from = "", .edit = other } }, 400, &why));
+    try testing.expect(try Variant.same(gpa, &v.edit, &other));
+}
+
+test "pastes fold like replaces" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    var p: modules.Edit = .{};
+    defer p.deinit(gpa);
+    try p.set(gpa, "exposure:look.ev", "0.5", null);
+    for (0..Variant.max_replaces + 5) |i| {
+        try v.apply(gpa, .{ .set = "exposure.ev=1" }, @intCast(1000 + 2 * i), null);
+        try v.apply(gpa, .{ .paste = .{ .from = "a.orf", .edit = p } }, @intCast(1001 + 2 * i), null);
+    }
+    var held: usize = 0;
+    for (v.history.items) |e| held += @intFromBool(e.op == .paste);
+    try testing.expect(held <= Variant.max_replaces);
+    try testing.expect(try v.recorded(gpa));
+}
+
+test "the name a paste keeps of the photo" {
+    var buf: [Variant.max_from]u8 = undefined;
+    try testing.expectEqualStrings("_7230017.ORF", Variant.fromLabel(&buf, "/photos/piramide vincent/_7230017.ORF"));
+    try testing.expectEqualStrings("a.nef", Variant.fromLabel(&buf, "C:\\photos\\a.nef"));
+    try testing.expectEqualStrings("citt_ _a__.cr3", Variant.fromLabel(&buf, "citt\xc3\xa0 \"a\"\x01.cr3"));
+    try testing.expectEqualStrings("photo", Variant.fromLabel(&buf, "dir/"));
+    try testing.expectEqualStrings("x", Variant.fromLabel(&buf, "  x  "));
+    const long = Variant.fromLabel(&buf, rep(70, 'a') ++ ".orf");
+    try testing.expectEqual(Variant.max_from, long.len);
+    try testing.expectEqualStrings(rep(59, 'a') ++ "~.orf", long);
+    try testing.expectEqualStrings(rep(63, 'b') ++ "~", Variant.fromLabel(&buf, rep(80, 'b') ++ ".averylongextension"));
+    for ([_][]const u8{ "/photos/_7230017.ORF", "citt\xc3\xa0.cr3", "", "\xff\xfe", rep(300, 'a'), " . " }) |path|
+        try testing.expect(Variant.validFrom(Variant.fromLabel(&buf, path)));
+}
+
+fn rep(comptime n: usize, comptime c: u8) *const [n]u8 {
+    const a: [n]u8 = @splat(c);
+    return &a;
 }

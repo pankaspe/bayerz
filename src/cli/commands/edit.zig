@@ -17,9 +17,9 @@ const Variant = edit.Variant;
 /// The `edit` command.
 pub const command: cli.commands.Command = .{
     .name = "edit",
-    .summary = "change a picture's edit: set parameters, masks, remove or reset instances, undo, redo",
+    .summary = "change a picture's edit: set parameters, masks, remove or reset instances, paste another's, undo, redo",
     .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | reset INSTANCE... | off INSTANCE... | on INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
-        "named-mask NAME [PART...] [SETTING...] | pick-white [INSTANCE] X Y [W H] | undo [N] | redo [N])",
+        "named-mask NAME [PART...] [SETTING...] | pick-white [INSTANCE] X Y [W H] | paste OTHER | undo [N] | redo [N])",
     .description = "Changes the edit kept in the picture's sidecar, FILE.bz (created when needed), " ++
         "in its current variant or --variant NAME. Each change is one entry of the history; all " ++
         "the changes of one run are saved together or not at all.\n" ++
@@ -50,6 +50,10 @@ pub const command: cli.commands.Command = .{
         "of the upright picture at X Y, W wide and H high (fractions, as for shapes; a point by " ++
         "default), is read from the RAW file and its colour taken as grey. Sets the temperature " ++
         "and tint of INSTANCE (white_balance by default), which makes it custom.\n" ++
+        "  paste OTHER\n" ++
+        "      The edit becomes the one of picture OTHER (its current variant; unedited when it has " ++
+        "no sidecar), all of it, as one change: the darkroom's Ctrl+Shift+C and Ctrl+Shift+V. " ++
+        "Nothing changes when it is that edit already.\n" ++
         "  undo [N] / redo [N]\n" ++
         "      undo takes back the last N changes (1 by default), redo brings back what was " ++
         "undone; a new change drops what is left to redo. A change made to the sidecar by hand " ++
@@ -95,7 +99,7 @@ pub const command: cli.commands.Command = .{
     .run = run,
 };
 
-const Action = enum { set, remove, reset, off, on, mask, @"named-mask", @"pick-white", undo, redo };
+const Action = enum { set, remove, reset, off, on, mask, @"named-mask", @"pick-white", paste, undo, redo };
 
 /// Most operands of one run.
 const max_operands = 256;
@@ -120,10 +124,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         }
     }
     if (count == 0) return ctx.fail(.usage, "edit: missing FILE", .{});
-    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, reset, off, on, mask, named-mask, pick-white, undo or redo", .{});
+    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, reset, off, on, mask, named-mask, pick-white, paste, undo or redo", .{});
     const file = positional[0];
     const action = std.meta.stringToEnum(Action, positional[1]) orelse
-        return ctx.fail(.usage, "edit: '{f}' is not set, remove, reset, off, on, mask, named-mask, pick-white, undo or redo", .{cli.text(positional[1])});
+        return ctx.fail(.usage, "edit: '{f}' is not set, remove, reset, off, on, mask, named-mask, pick-white, paste, undo or redo", .{cli.text(positional[1])});
     const operands = positional[2..count];
 
     var steps: usize = 1;
@@ -133,6 +137,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         .mask, .@"named-mask" => if (operands.len == 0)
             return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .mask) "INSTANCE" else "NAME" }),
         .@"pick-white" => {},
+        .paste => if (operands.len != 1) return ctx.fail(.usage, "edit paste: one picture to take the edit of", .{}),
         .undo, .redo => {
             if (operands.len > 1) return ctx.fail(.usage, "edit {t}: takes one number at most", .{action});
             if (operands.len == 1) steps = std.fmt.parseInt(u16, operands[0], 10) catch 0;
@@ -146,6 +151,21 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         .picked => |p| p,
         .failed => |code| return code,
     };
+
+    var pasted: ?edit.Variant.Op = null;
+    defer if (pasted) |p| ctx.gpa.free(p.paste.from);
+    var source: ?sidecars.Opened = null;
+    defer if (source) |*o| o.deinit(ctx.gpa);
+    if (action == .paste) {
+        source = switch (try sidecars.open(ctx, operands[0])) {
+            .opened => |o| o,
+            .failed => |code| return code,
+        };
+        const sc = &source.?.sidecar;
+        var buf: [Variant.max_from]u8 = undefined;
+        const from = try ctx.gpa.dupe(u8, Variant.fromLabel(&buf, operands[0]));
+        pasted = .{ .paste = .{ .from = from, .edit = sc.variants.items[sc.current].variant.edit } };
+    }
 
     var opened = switch (try sidecars.open(ctx, file)) {
         .opened => |o| o,
@@ -163,6 +183,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 
     // An instance `mask` added (it did not exist): said, so a typo in its name shows.
     var new_instance: ?[]const u8 = null;
+    // A paste of the edit it has: nothing saved.
+    var already = false;
     // What was changed, for the report: the `set` texts and the keys removed.
     var done: std.ArrayList([]u8) = .empty;
     defer {
@@ -304,6 +326,22 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 try done.append(ctx.gpa, text);
             }
         },
+        .paste => {
+            const p = pasted.?.paste;
+            if (try Variant.same(ctx.gpa, &v.edit, &p.edit)) {
+                already = true;
+            } else {
+                var why: core.Diagnostic = .{ .reason = "invalid" };
+                v.apply(ctx.gpa, pasted.?, now, &why) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return ctx.fail(.invalid_input, "edit paste {f}: {s}", .{ cli.text(operands[0]), why.reason }),
+                };
+                const n = p.edit.instances.items.len;
+                const text = try std.fmt.allocPrint(ctx.gpa, "pasted the edit of {s} ({d} instance{s})", .{ p.from, n, plural(n) });
+                errdefer ctx.gpa.free(text);
+                try done.append(ctx.gpa, text);
+            }
+        },
         .undo => {
             const can = try v.undoable(ctx.gpa);
             v.undo(ctx.gpa, steps, now) catch |err| switch (err) {
@@ -319,7 +357,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             };
         },
     }
-    if (try sidecars.save(ctx, opened.path, s)) |code| return code;
+    if (!already) if (try sidecars.save(ctx, opened.path, s)) |code| return code;
 
     const undo_left = try v.undoable(ctx.gpa);
     const redo_left = try v.redoable(ctx.gpa);
@@ -344,7 +382,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             try jw.endObject();
         }
         switch (action) {
-            .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"pick-white" => {
+            .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"pick-white", .paste => {
                 try jw.objectField("changes");
                 try jw.beginArray();
                 for (done.items) |d| try jw.write(cli.text(d));
@@ -354,6 +392,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 try jw.objectField("steps");
                 try jw.write(steps);
             },
+        }
+        if (already) {
+            try jw.objectField("unchanged");
+            try jw.write(true);
         }
         if (new_instance) |n| {
             try jw.objectField("added");
@@ -379,13 +421,15 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         },
         .remove => try ctx.out.print("removed {f}\n", .{cli.text(d)}),
         .reset => try ctx.out.print("reset {f} to its defaults\n", .{cli.text(d)}),
-        .mask, .@"named-mask" => try ctx.out.print("{f}\n", .{cli.text(d)}),
+        .mask, .@"named-mask", .paste => try ctx.out.print("{f}\n", .{cli.text(d)}),
         .undo, .redo => unreachable,
     };
     if (new_instance) |n| try ctx.out.print("{f} is a new instance: its values are the defaults\n", .{cli.text(n)});
+    if (already) try ctx.out.print("the edit of {f} already\n", .{cli.text(operands[0])});
     try ctx.out.print("{f} ({s}): ", .{ cli.text(opened.path), name });
     switch (action) {
         .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"pick-white" => try ctx.out.writeAll("saved"),
+        .paste => try ctx.out.writeAll(if (already) "nothing changed" else "saved"),
         .undo => try ctx.out.print("undid {d} change{s}", .{ steps, plural(steps) }),
         .redo => try ctx.out.print("redid {d} change{s}", .{ steps, plural(steps) }),
     }
@@ -482,6 +526,70 @@ fn runArgs(f: *Fixture, extra: []const []const u8) !cli_testing.Run {
     try args.appendSlice(testing.allocator, &.{ "edit", f.path });
     try args.appendSlice(testing.allocator, extra);
     return runCli(args.items);
+}
+
+test "edit: paste gives the picture another's edit, one entry; the same again changes nothing" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "other.orf", .data = "not read" });
+    var other_buf: [160]u8 = undefined;
+    const other = try std.fmt.bufPrint(&other_buf, "{s}/other.orf", .{std.fs.path.dirname(f.path).?});
+    {
+        var r = try runCli(&.{ "edit", other, "set", "exposure.ev=1.5", "exposure:sky.ev=-1" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+    }
+    {
+        var r = try runArgs(&f, &.{ "set", "exposure.ev=0.5" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+    }
+    {
+        var r = try runArgs(&f, &.{ "paste", other });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), "pasted the edit of other.orf (2 instances)\n");
+        try expectContains(r.out.written(), "saved; 2 to undo, 0 to redo\n");
+    }
+    {
+        var s = try sidecarOf(&f);
+        defer s.deinit(testing.allocator);
+        const v = s.active();
+        try testing.expectEqualStrings("other.orf", v.history.items[1].op.paste.from);
+        try testing.expectEqual(1.5, v.edit.find(.exposure, "").?.params.exposure.ev);
+        try testing.expect(v.edit.find(.exposure, "sky") != null);
+    }
+    {
+        var r = try runCli(&.{ "--json", "edit", f.path, "paste", other });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, r.out.written(), .{});
+        defer parsed.deinit();
+        try testing.expect(parsed.value.object.get("unchanged").?.bool);
+        try testing.expectEqual(0, parsed.value.object.get("changes").?.array.items.len);
+    }
+    {
+        var r = try runArgs(&f, &.{"undo"});
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        var s = try sidecarOf(&f);
+        defer s.deinit(testing.allocator);
+        try testing.expectEqual(0.5, s.active().edit.find(.exposure, "").?.params.exposure.ev);
+        try testing.expect(s.active().edit.find(.exposure, "sky") == null);
+    }
+    {
+        var r = try runArgs(&f, &.{"paste"});
+        defer r.deinit();
+        try testing.expectEqual(.usage, r.code);
+        try expectContains(r.err.written(), "edit paste: one picture to take the edit of");
+    }
+    {
+        var r = try runArgs(&f, &.{ "paste", "nowhere.orf" });
+        defer r.deinit();
+        try testing.expectEqual(.failure, r.code);
+        try expectContains(r.err.written(), "nowhere.orf: no such file");
+    }
 }
 
 test "edit: reset puts an instance's values back, its switch and mask kept, one entry" {
@@ -620,8 +728,8 @@ test "edit: what is refused, and nothing is written then" {
     const missing = try std.fmt.bufPrint(&buf, "{s}x", .{f.path});
     const cases = [_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .args = &.{"edit"}, .code = .usage, .says = "edit: missing FILE" },
-        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, reset, off, on, mask, named-mask, pick-white, undo or redo" },
-        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, reset, off, on, mask, named-mask, pick-white, undo or redo" },
+        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, reset, off, on, mask, named-mask, pick-white, paste, undo or redo" },
+        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, reset, off, on, mask, named-mask, pick-white, paste, undo or redo" },
         .{ .args = &.{ "edit", f.path, "mask" }, .code = .usage, .says = "edit mask: missing INSTANCE" },
         .{ .args = &.{ "edit", f.path, "named-mask" }, .code = .usage, .says = "edit named-mask: missing NAME" },
         .{ .args = &.{ "edit", f.path, "mask", "exposure:a", "add", "luminance", "1" }, .code = .usage, .says = "edit mask exposure:a: a range needs four numbers" },

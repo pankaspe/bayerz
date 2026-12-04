@@ -4,7 +4,28 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.9] - 2026-12-04
+
+Copy and paste an edit.
+
+### Added
+- **One photo's edit on another.** In the darkroom, Ctrl+Shift+C copies the edit of the photo
+  shown (a change still being made included), and Ctrl+Shift+V pastes it on the photo shown:
+  its edit becomes the one copied, all of it, as a single change of its history ("Pasted from
+  NAME"), so Ctrl+Z takes it back in one go. The History tab has the same two as buttons, with
+  their keys in the tooltips, and a line saying whose edit is copied (or that nothing is yet);
+  pasting the edit a photo already has records nothing and says so. The copy is kept while
+  the window is open, for any number of photos. The keys are in the shortcuts sheet (`?`).
+- `bayerz edit FILE paste OTHER` gives FILE the edit of OTHER (its current variant; the
+  photo unedited when OTHER has no sidecar), one entry of the history; and the MCP tool
+  `edit_paste`. With the same edit already, nothing is saved (`nothing changed`; JSON
+  `"unchanged": true`).
+
+### Changed
+- Sidecars are now **schema 7**: a history entry `.paste = .{ .from = NAME, .edit = ... }`
+  (the photo's file name, kept in printable ASCII). Older sidecars read as before; a sidecar
+  with a paste is refused by older Bayerz as written by a newer one, as for every schema
+  change. Pastes count with replaces and presets towards the 16 whole edits a history keeps.
 
 ### Fixed
 - `--timings` logged a tab switch's time (`shown from warm|cold`) only for switches made by

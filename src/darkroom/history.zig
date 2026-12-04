@@ -3,6 +3,8 @@
 //! next change made drops what came after. A snapshot is a point of the history pinned: it can
 //! be what "before" shows, or start a variant. Before/after, snapshots and variants are one
 //! idea: a point of the edit to compare against. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes.
+//! Ctrl+Shift+C copies the photo's edit (or the tab's button), Ctrl+Shift+V pastes it on the
+//! photo shown, one change.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -38,7 +40,14 @@ pub const Action = union(enum) {
     rename: struct { from: Name, to: Name },
     /// A snapshot named (empty: back to its number).
     name_snapshot: struct { index: usize, to: Name },
+    /// The edit copied, to paste on other photos.
+    copy,
+    /// The edit copied pasted on this photo.
+    paste,
 };
+
+/// The edit copied, kept by the program for every photo.
+pub const Clipboard = ?Document.Copied;
 
 /// What is being named.
 pub const Renaming = union(enum) { variant: Name, snapshot: usize };
@@ -71,9 +80,9 @@ pub const State = struct {
     }
 };
 
-/// Does `a` to `doc`. What it cannot do is said under the variants (`State.note`); a locked
-/// edit, or nothing to undo, is no news.
-pub fn apply(st: *State, doc: *Document, a: Action) Allocator.Error!void {
+/// Does `a` to `doc`, `clip` holding what is copied. What it cannot do is said under the
+/// variants (`State.note`); a locked edit, or nothing to undo, is no news.
+pub fn apply(st: *State, doc: *Document, clip: *Clipboard, a: Action) Allocator.Error!void {
     st.note = null;
     var buf: [pipe.max_name + 8]u8 = undefined;
     switch (a) {
@@ -95,6 +104,16 @@ pub fn apply(st: *State, doc: *Document, a: Action) Allocator.Error!void {
         .delete => |n| doc.deleteVariant(n.slice()) catch |err| return fail(st, err, n.slice()),
         .rename => |r| doc.renameVariant(r.from.slice(), r.to.slice()) catch |err| return fail(st, err, r.to.slice()),
         .name_snapshot => |r| doc.nameSnapshot(r.index, r.to.slice()) catch |err| return quiet(err),
+        .copy => {
+            const c = try doc.copy();
+            if (clip.*) |*old| old.deinit(doc.gpa);
+            clip.* = c;
+        },
+        .paste => {
+            // The tab says nothing is copied.
+            const c = if (clip.*) |*c| c else return;
+            if (!(doc.paste(c) catch |err| return quiet(err))) st.note = .history_same;
+        },
     }
 }
 
@@ -113,7 +132,8 @@ fn fail(st: *State, err: anyerror, name: []const u8) Allocator.Error!void {
     st.note_name = .of(name);
 }
 
-/// Ctrl+Z undoes, Ctrl+Shift+Z and Ctrl+Y redo, unless something is typed.
+/// Ctrl+Z undoes, Ctrl+Shift+Z and Ctrl+Y redo, Ctrl+Shift+C copies the edit and Ctrl+Shift+V
+/// pastes it, unless something is typed.
 pub fn keys(ui: *Ui, action: *?Action) void {
     if (ui.typing()) return;
     const k = ui.peekKey() orelse return;
@@ -121,6 +141,8 @@ pub fn keys(ui: *Ui, action: *?Action) void {
     action.* = switch (k.key) {
         .z => if (k.mods.shift) .redo else .undo,
         .y => if (k.mods.shift) return else .redo,
+        .c => if (k.mods.shift) .copy else return,
+        .v => if (k.mods.shift) .paste else return,
         else => return,
     };
     ui.consumeKey();
@@ -129,14 +151,15 @@ pub fn keys(ui: *Ui, action: *?Action) void {
 
 const row_height = 26;
 
-/// The tab's content, in the panel under the sidebar's tabs. What a click asks is put in
-/// `action`.
-pub fn tab(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document) Ui.Error!void {
+/// The tab's content, in the panel under the sidebar's tabs, `clip` what is copied. What a
+/// click asks is put in `action`.
+pub fn tab(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document, clip: *const Clipboard) Ui.Error!void {
     const t = &ui.theme;
     const scroll_id = Id.from(id, @src(), 0);
     const sc = try w.scroll(ui, scroll_id, .{ .padding = .{ .bottom = 12 } });
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), t.text);
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), t.text);
+    try copyPaste(ui, id, action, doc, clip);
     try variants(ui, id, st, action, doc);
     if (st.note) |n| try note(ui, try ui.format(n, &.{st.note_name.slice()}), t.text_dim);
     try before(ui, id, action, doc);
@@ -145,6 +168,22 @@ pub fn tab(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document) 
     try sc.end();
     // What it asks changes what is shown.
     if (action.* != null or st.focus_name) ui.requestFrame();
+}
+
+/// Copy and paste of the whole edit, and what is copied.
+fn copyPaste(ui: *Ui, id: Id, action: *?Action, doc: *const Document, clip: *const Clipboard) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 10 }, .gap = 8 });
+    const copy_id = Id.from(id, @src(), 0);
+    if (try w.button(ui, copy_id, .{ .str = .history_copy }, .{})) action.* = .copy;
+    try w.tooltip(ui, copy_id, try w.withKey(ui, .{ .str = .tip_copy_edit }, try ui.format(.shortcut_ctrl_shift, &.{"C"})));
+    const paste_id = Id.from(id, @src(), 0);
+    const can = clip.* != null and doc.locked == null;
+    if (try w.button(ui, paste_id, .{ .str = .history_paste }, .{ .enabled = can })) action.* = .paste;
+    try w.tooltip(ui, paste_id, try w.withKey(ui, .{ .str = .tip_paste_edit }, try ui.format(.shortcut_ctrl_shift, &.{"V"})));
+    ui.close();
+    const line: Ui.Label = if (clip.*) |*c| try ui.format(.history_copied, &.{c.from()}) else .{ .str = .history_nothing_copied };
+    try note(ui, line, t.text_dim);
 }
 
 fn note(ui: *Ui, line: Ui.Label, color: u32) Ui.Error!void {
@@ -425,6 +464,7 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
         .mask => |m| return .{ .title = try keyTitle(ui, m.instance), .detail = .{ .str = .change_mask } },
         .named_mask => |m| return .{ .title = try ui.format(.change_named_mask, &.{m.name}) },
         .preset => |p| return .{ .title = try ui.format(.change_preset, &.{p.name}) },
+        .paste => |p| return .{ .title = try ui.format(.change_pasted, &.{p.from}) },
         .replace => return .{ .title = .{ .str = .history_outside } },
     }
 }
