@@ -512,8 +512,10 @@ fn reload(d: *Document) Allocator.Error!void {
 /// Takes what another program wrote to the sidecar since it was last read or written.
 fn refresh(d: *Document) Allocator.Error!void {
     switch (try d.read()) {
-        // Gone, or unreadable for now: what is here is saved over it.
-        .none, .failed => {},
+        // Gone: what is here is saved again.
+        .none => {},
+        // Unreadable (too large, no permission): never written over.
+        .failed => |reason| d.locked = reason,
         .bytes => |bytes| {
             if (d.known) |k| if (std.mem.eql(u8, k, bytes)) {
                 d.gpa.free(bytes);

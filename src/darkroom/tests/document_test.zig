@@ -139,6 +139,23 @@ test "a sidecar that cannot be read is never written over" {
     try testing.expectEqual(@as(?f32, 1), ev(&d2.edit));
 }
 
+test "a sidecar grown too large to read while open is never written over" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    try d.change("exposure.ev", "1");
+    const big = try testing.allocator.alloc(u8, edit.Sidecar.max_bytes + 1);
+    defer testing.allocator.free(big);
+    @memset(big, ' ');
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data = big });
+    try d.change("exposure.ev", "2");
+    try testing.expectEqualStrings("over 16 MB", d.locked.?);
+    const kept = try tmp.dir.readFileAlloc(testing.io, "shot.orf.bz", testing.allocator, .unlimited);
+    defer testing.allocator.free(kept);
+    try testing.expectEqualSlices(u8, big, kept);
+}
+
 test "a sidecar written by a newer Bayerz is locked" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

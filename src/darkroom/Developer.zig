@@ -67,12 +67,12 @@ pub fn deinit(d: *Developer) void {
 /// Makes room for photos of up to `width` × `height` (a viewport, with a pixel to spare each
 /// way); true when the photos were made again (every layer is then gone).
 pub fn reserve(d: *Developer, width: u32, height: u32) Error!bool {
-    const need = std.math.cast(u32, @as(u64, width + 2) * (height + 2)) orelse return error.OutOfBounds;
+    // A screen larger than the device's buffer can hold is developed smaller (`max_slot_words`).
+    const need: u32 = @intCast(@min(@as(u64, width + 2) * (height + 2), max_slot_words));
     if (need <= d.slot_words) return false;
     // Some room to grow, so a window widened by hand does not start again at each step.
-    const words = std.math.cast(u32, @as(u64, need) * 5 / 4) orelse need;
+    const words: u32 = @intCast(@min(@as(u64, need) * 5 / 4, max_slot_words));
     const total = @as(u64, words) * slots;
-    if (total > kernels.gpu_max_pixels) return error.OutOfBounds;
     if (d.device) |*v| {
         const fresh = try gpu.Buffer.init(v.context, total * 4, .{ .storage_buffer = true }, .device);
         if (v.store) |*b| b.deinit(v.context);
@@ -85,6 +85,9 @@ pub fn reserve(d: *Developer, width: u32, height: u32) Error!bool {
     d.slot_words = words;
     return true;
 }
+
+/// The most words a slot holds: all slots within one buffer the kernels can address.
+pub const max_slot_words: u32 = kernels.gpu_max_pixels / slots;
 
 /// The first slot none of `shown` lies in, nor `busy` (a develop writing it).
 pub fn spare(d: *const Developer, shown: []const ?canvas.Layer, busy: ?Slot) Slot {

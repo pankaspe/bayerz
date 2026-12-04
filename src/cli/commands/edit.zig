@@ -225,9 +225,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                     v.apply(ctx.gpa, .{ .set = text }, now, &why) catch |err| switch (err) {
                         error.OutOfMemory => return error.OutOfMemory,
                         else => {
-                            // `errdefer` does not run on a reported failure (it returns a code).
+                            // A reported failure returns a code: `errdefer` frees only when the report fails.
+                            const code = try ctx.fail(.usage, "edit set {f}={f}: {s}", .{ cli.text(key), cli.text(value), why.reason });
                             ctx.gpa.free(text);
-                            return ctx.fail(.usage, "edit set {f}={f}: {s}", .{ cli.text(key), cli.text(value), why.reason });
+                            return code;
                         },
                     };
                     try done.append(ctx.gpa, text);
@@ -252,8 +253,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             v.apply(ctx.gpa, .{ .set = text }, now, &why) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
+                    // A reported failure returns a code: `errdefer` frees only when the report fails.
+                    const code = try ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(key), why.reason });
                     ctx.gpa.free(text);
-                    return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(key), why.reason });
+                    return code;
                 },
             };
             try done.append(ctx.gpa, text);
@@ -328,8 +331,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 v.apply(ctx.gpa, .{ .set = text }, now, &why) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     else => {
+                        // A reported failure returns a code: `errdefer` frees only when the report fails.
+                        const code = try ctx.fail(.usage, "edit pick-white {f}: {s}", .{ cli.text(p.instance), why.reason });
                         ctx.gpa.free(text);
-                        return ctx.fail(.usage, "edit pick-white {f}: {s}", .{ cli.text(p.instance), why.reason });
+                        return code;
                     },
                 };
                 try done.append(ctx.gpa, text);
@@ -357,8 +362,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 v.apply(ctx.gpa, .{ .set = text }, now, &why) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     else => {
+                        // A reported failure returns a code: `errdefer` frees only when the report fails.
+                        const code = try ctx.fail(.failure, "edit auto-range: {s}", .{why.reason});
                         ctx.gpa.free(text);
-                        return ctx.fail(.failure, "edit auto-range: {s}", .{why.reason});
+                        return code;
                     },
                 };
                 try done.append(ctx.gpa, text);

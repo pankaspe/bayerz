@@ -601,6 +601,18 @@ test "two photos: one above the other when landscape, side by side when portrait
         tags += 1;
     };
     try testing.expectEqual(@as(u32, 2), tags);
+    // "Before" held: the before in both halves, at the size each is developed at.
+    c.show_before = true;
+    d.ui.requestFrame();
+    try d.run();
+    var befores: u32 = 0;
+    for (d.ui.packet()) |p| if (p == .photo) {
+        try testing.expectEqual(@as(u32, 0), p.photo.offset);
+        befores += 1;
+    };
+    try testing.expectEqual(@as(u32, 2), befores);
+    try testing.expectEqual([2]u32{ 500, 196 }, c.viewport);
+    c.show_before = false;
 
     // The wheel over the second photo's centre zooms there: the picture's centre stays (as
     // near as the fitted photo's rounded corner allows).

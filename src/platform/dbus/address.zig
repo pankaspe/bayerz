@@ -62,7 +62,9 @@ fn unescape(value: []const u8, out: *[max_path]u8) ?u8 {
         if (n >= out.len) return null;
         if (value[i] == '%') {
             if (value.len - i < 3) return null;
-            out[n] = std.fmt.parseInt(u8, value[i + 1 ..][0..2], 16) catch return null;
+            const hex = value[i + 1 ..][0..2];
+            if (!std.ascii.isHex(hex[0]) or !std.ascii.isHex(hex[1])) return null;
+            out[n] = std.fmt.parseInt(u8, hex, 16) catch unreachable;
             i += 3;
         } else {
             out[n] = value[i];

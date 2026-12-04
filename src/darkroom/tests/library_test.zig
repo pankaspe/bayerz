@@ -99,3 +99,11 @@ test "the file dialog's thread starts with a GPU driver loaded (its TLS needs a 
     defer o.deinit(testing.allocator);
     try testing.expectEqual(.no_portal, std.meta.activeTag(o));
 }
+
+test "an entry of no kind said is opened to see, as a link is" {
+    try testing.expect(Library.kindOf(.unknown) == .look);
+    try testing.expect(Library.kindOf(.sym_link) == .look);
+    try testing.expect(Library.kindOf(.directory) == .folder);
+    try testing.expect(Library.kindOf(.file) == .file);
+    try testing.expect(Library.kindOf(.block_device) == .skip);
+}

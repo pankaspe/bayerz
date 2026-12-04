@@ -620,6 +620,8 @@ pub const Outgoing = struct {
     error_name: ?[]const u8 = null,
     reply_serial: ?u32 = null,
     destination: ?[]const u8 = null,
+    /// Set by the bus; a test's fake bus sets it by hand.
+    sender: ?[]const u8 = null,
     signature: []const u8 = "",
     body: []const Value = &.{},
 };
@@ -642,6 +644,7 @@ pub fn encode(gpa: Allocator, m: Outgoing) EncodeError![]u8 {
         if (m.error_name) |s| .{ .code = 4, .value = .{ .string = s }, .sig = "s" } else null,
         if (m.reply_serial) |s| .{ .code = 5, .value = .{ .uint32 = s }, .sig = "u" } else null,
         if (m.destination) |s| .{ .code = 6, .value = .{ .string = s }, .sig = "s" } else null,
+        if (m.sender) |s| .{ .code = 7, .value = .{ .string = s }, .sig = "s" } else null,
         if (m.signature.len > 0) .{ .code = 8, .value = .{ .signature = m.signature }, .sig = "g" } else null,
     };
     for (all) |f| if (f) |x| {

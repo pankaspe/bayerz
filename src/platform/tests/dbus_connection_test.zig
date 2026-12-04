@@ -157,6 +157,10 @@ test "signals met while waiting for a reply are kept, in order" {
 const raw_filter: portal.Filter = .{ .name = "RAW photos", .globs = &.{ "*.orf", "*.ORF" } };
 
 fn responseBytes(gpa: Allocator, path: []const u8, code: u32, uris: []const []const u8) ![]u8 {
+    return responseFrom(gpa, null, path, code, uris);
+}
+
+fn responseFrom(gpa: Allocator, sender: ?[]const u8, path: []const u8, code: u32, uris: []const []const u8) ![]u8 {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const a = arena_state.allocator();
@@ -172,6 +176,7 @@ fn responseBytes(gpa: Allocator, path: []const u8, code: u32, uris: []const []co
         .path = path,
         .interface = "org.freedesktop.portal.Request",
         .member = "Response",
+        .sender = sender,
         .signature = "ua{sv}",
         .body = &.{ .{ .uint32 = code }, .{ .array = &.{.{ .entry = pair }} } },
     });
@@ -213,6 +218,27 @@ test "the portal's dialog: the request, its answer" {
     try testing.expectEqualStrings("ssa{sv}", call.signature);
     try testing.expectEqualStrings("Open photos", call.body[1].string);
     try testing.expectEqualStrings("bayerz_open", call.body[2].lookup("handle_token").?.unwrap().string);
+}
+
+test "the portal's dialog: an answer from another than the portal is not taken" {
+    var bus = try Bus.init();
+    defer bus.deinit();
+    const gpa = testing.allocator;
+    try bus.greet(gpa);
+    try bus.reply(gpa, 2); // AddMatch
+    try bus.message(gpa, .{ .type = .method_return, .serial = 103, .reply_serial = 3, .sender = ":1.5", .signature = "o", .body = &.{.{ .object_path = request }} });
+    const forged = try responseFrom(gpa, ":1.99", request, 0, &.{"file:///etc/shadow"});
+    defer gpa.free(forged);
+    try bus.write(forged);
+    const ours = try responseFrom(gpa, ":1.5", request, 0, &.{"file:///p/a.ORF"});
+    defer gpa.free(ours);
+    try bus.write(ours);
+    var c = try Connection.fromFd(gpa, bus.client, 1, 1000);
+    defer c.deinit();
+    var o = try portal.openFile(gpa, &c, .{ .title = "t" }, "bayerz_open");
+    defer o.deinit(gpa);
+    try testing.expectEqual(@as(usize, 1), o.chosen.len);
+    try testing.expectEqualStrings("/p/a.ORF", o.chosen[0]);
 }
 
 test "the portal's dialog: cancelled, no portal, an older portal's own path" {
@@ -372,6 +398,21 @@ test "the dialog on its thread: answered, or closed while open" {
         _ = linux.nanosleep(&.{ .sec = 0, .nsec = 20 * std.time.ns_per_ms }, null);
         try testing.expect(d.take() == null);
         d.finish();
+    }
+    {
+        // A bus that takes the connection and never says a word: `finish` ends the
+        // handshake's wait at once, not after its 10 s.
+        var l = try Listener.init("");
+        try l.start();
+        defer l.deinit();
+        const d = try dbus.Dialog.start(gpa, l.socket, .{ .title = "t" }, null);
+        _ = linux.nanosleep(&.{ .sec = 0, .nsec = 20 * std.time.ns_per_ms }, null);
+        var t0: linux.timespec = undefined;
+        _ = linux.clock_gettime(.MONOTONIC, &t0);
+        d.finish();
+        var t1: linux.timespec = undefined;
+        _ = linux.clock_gettime(.MONOTONIC, &t1);
+        try testing.expect(t1.sec - t0.sec < 2);
     }
     {
         // Answered but never taken: `finish` frees the paths.

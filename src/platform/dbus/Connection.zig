@@ -57,9 +57,22 @@ pub const Received = struct {
 
 /// Connects to the bus at `socket`, authenticates and says `Hello`.
 pub fn open(gpa: Allocator, socket: address.Socket, timeout_ms: u32) Error!Connection {
+    return dial(gpa, try newSocket(), socket, timeout_ms);
+}
+
+/// A stream socket not yet connected, for `dial`: shut down from another thread, it ends
+/// `dial`'s waits.
+pub fn newSocket() Error!linux.fd_t {
     const rc = linux.socket(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0);
     if (linux.errno(rc) != .SUCCESS) return error.SystemResources;
-    const fd: linux.fd_t = @intCast(rc);
+    return @intCast(rc);
+}
+
+/// Takes `fd` from `newSocket`, always (closed on error): connects it to `socket` (waiting at
+/// most `timeout_ms` for a full backlog), authenticates and says `Hello`.
+pub fn dial(gpa: Allocator, fd: linux.fd_t, socket: address.Socket, timeout_ms: u32) Error!Connection {
+    const tv: linux.timeval = .{ .sec = timeout_ms / 1000, .usec = (timeout_ms % 1000) * 1000 };
+    _ = linux.setsockopt(fd, linux.SOL.SOCKET, linux.SO.SNDTIMEO, std.mem.asBytes(&tv), @sizeOf(linux.timeval));
     var addr: linux.sockaddr.un = .{ .path = @splat(0) };
     const p = socket.path();
     // Abstract: a leading NUL and no trailing one, the length saying where the name ends.
@@ -73,6 +86,10 @@ pub fn open(gpa: Allocator, socket: address.Socket, timeout_ms: u32) Error!Conne
             .NOENT, .CONNREFUSED, .NOTDIR, .ACCES => {
                 _ = linux.close(fd);
                 return error.NoBus;
+            },
+            .AGAIN, .TIMEDOUT => {
+                _ = linux.close(fd);
+                return error.Timeout;
             },
             else => {
                 _ = linux.close(fd);

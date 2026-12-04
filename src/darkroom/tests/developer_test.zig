@@ -188,3 +188,19 @@ test "a thumbnail averages the preview down to its side" {
     _ = try d.reserve(10, 10);
     try testing.expectError(error.OutOfBounds, d.show(0, t));
 }
+
+test "a screen larger than the slots hold is developed smaller, never refused" {
+    try testing.expect(@as(u64, Developer.max_slot_words) * Developer.slots <= kernels.gpu_max_pixels);
+    // An 8K screen's preview, in what a slot holds: the same region, the shape kept.
+    var c: canvas.Canvas = .{};
+    c.view = .{ .width = 10368, .height = 7776 };
+    c.viewport = .{ 7680, 4320 };
+    c.max_pixels = Developer.max_slot_words;
+    const big = c.view.previewWanted(7680, 4320).?;
+    const p = c.previewWant().?;
+    try testing.expect(@as(u64, p.width) * p.height <= Developer.max_slot_words);
+    try testing.expectEqual(big.region, p.region);
+    const ratio = @as(f64, @floatFromInt(big.width)) / @as(f64, @floatFromInt(big.height));
+    const kept = @as(f64, @floatFromInt(p.width)) / @as(f64, @floatFromInt(p.height));
+    try testing.expectApproxEqRel(ratio, kept, 0.01);
+}

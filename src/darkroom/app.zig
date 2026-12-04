@@ -161,6 +161,13 @@ const Photo = struct {
         if (doc.locked) |why| std.log.warn("{s}{s}: cannot be read ({s}); the edit is shown as it can be and not changed", .{ owned, edit.extension, why });
         const image = decoded.image;
         const size = image.orientation.size(image.crop.width, image.crop.height);
+        // Written in the facts' arena before the photo takes a copy of it.
+        var caption: []const u8 = "";
+        if (facts) |*f| {
+            var line: std.Io.Writer.Allocating = .init(f.arena.allocator());
+            f.line(&line.writer) catch return error.OutOfMemory;
+            caption = line.written();
+        }
         p.* = .{
             .gpa = gpa,
             .path = owned,
@@ -171,12 +178,8 @@ const Photo = struct {
             .height = size[1],
             .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image) },
             .facts = facts,
+            .caption = caption,
         };
-        if (p.facts) |*f| {
-            var line: std.Io.Writer.Allocating = .init(f.arena.allocator());
-            f.line(&line.writer) catch return error.OutOfMemory;
-            p.caption = line.written();
-        }
         p.canvas.reset(p.width, p.height);
         return p;
     }
@@ -1012,6 +1015,7 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
         c.before = .{};
         app.showThumb(photo);
     }
+    c.max_pixels = app.developer.slot_words;
     // A cold photo waits for its RAW.
     if (photo.decoded == null) return null;
     const preview = c.previewWant() orelse return null;
@@ -1546,7 +1550,10 @@ const Keeper = struct {
                     std.log.warn("{s}: written by a newer Bayerz; what this one knows is used, the file is not written over", .{path});
                 }
             },
-            .failed => |f| if (f.line > 0)
+            .failed => |f| if (!settings.replaceable(f.err)) {
+                frozen = true;
+                std.log.warn("{s}: {s} ({t}); the default settings, the file not written over", .{ path, f.why.reason, f.err });
+            } else if (f.line > 0)
                 std.log.warn("{s}, line {d}: {s} ({t}); the default settings, the file replaced when one is changed", .{ path, f.line, f.why.reason, f.err })
             else
                 std.log.warn("{s}: {s} ({t}); the default settings, the file replaced when one is changed", .{ path, f.why.reason, f.err }),

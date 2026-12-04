@@ -79,20 +79,30 @@ fn list(lib: *Library) !void {
     while (try it.next(lib.io)) |e| {
         if (lib.entries.items.len >= max_entries) break;
         if (e.name.len == 0 or e.name[0] == '.') continue;
-        const folder = switch (e.kind) {
-            .directory => true,
+        const folder = switch (kindOf(e.kind)) {
+            .folder => true,
             .file => false,
-            // A link: what it points to.
-            .sym_link => if (dir.openDir(lib.io, e.name, .{})) |d| blk: {
+            .look => if (dir.openDir(lib.io, e.name, .{})) |d| blk: {
                 d.close(lib.io);
                 break :blk true;
             } else |_| false,
-            else => continue,
+            .skip => continue,
         };
         if (!folder and !isRaw(e.name)) continue;
         try lib.entries.append(lib.gpa, .{ .name = try a.dupe(u8, e.name), .folder = folder });
     }
     std.mem.sort(Entry, lib.entries.items, {}, before);
+}
+
+/// What a listed entry is taken for: a link, or an entry whose kind the file system does not
+/// say (some network and FUSE ones say none), is opened to see.
+pub fn kindOf(kind: std.Io.File.Kind) enum { folder, file, look, skip } {
+    return switch (kind) {
+        .directory => .folder,
+        .file => .file,
+        .sym_link, .unknown => .look,
+        else => .skip,
+    };
 }
 
 fn before(_: void, x: Entry, y: Entry) bool {

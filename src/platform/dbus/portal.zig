@@ -82,6 +82,9 @@ fn openFileOn(gpa: Allocator, c: *Connection, options: Options, token: []const u
     }
     if (!std.mem.eql(u8, reply.message.signature, "o")) return error.PortalFailed;
     const handle = try arena.dupe(u8, reply.message.body[0].object_path);
+    // The bus delivers a signal sent to us whatever our match rules say: only the portal
+    // that answered may answer the request.
+    const portal_name: ?[]const u8 = if (reply.message.sender) |n| try arena.dupe(u8, n) else null;
     // An older portal chose its own path.
     if (!std.mem.eql(u8, handle, expected)) try c.addMatch(try matchRule(arena, handle), 10_000);
 
@@ -90,10 +93,16 @@ fn openFileOn(gpa: Allocator, c: *Connection, options: Options, token: []const u
         defer r.deinit();
         const m = &r.message;
         if (m.type != .signal) continue;
+        if (!sameName(m.sender, portal_name)) continue;
         if (!std.mem.eql(u8, m.path.?, handle) or !std.mem.eql(u8, m.member.?, "Response") or
             !std.mem.eql(u8, m.interface.?, "org.freedesktop.portal.Request")) continue;
         return responseOf(gpa, m);
     }
+}
+
+fn sameName(a: ?[]const u8, b: ?[]const u8) bool {
+    if (a == null or b == null) return a == null and b == null;
+    return std.mem.eql(u8, a.?, b.?);
 }
 
 fn matchRule(arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
@@ -154,7 +163,9 @@ pub fn pathOfUri(gpa: Allocator, uri: []const u8) error{ NotAFile, OutOfMemory }
     while (i < encoded.len) : (n += 1) {
         if (encoded[i] == '%') {
             if (encoded.len - i < 3) return error.NotAFile;
-            out[n] = std.fmt.parseInt(u8, encoded[i + 1 ..][0..2], 16) catch return error.NotAFile;
+            const hex = encoded[i + 1 ..][0..2];
+            if (!std.ascii.isHex(hex[0]) or !std.ascii.isHex(hex[1])) return error.NotAFile;
+            out[n] = std.fmt.parseInt(u8, hex, 16) catch unreachable;
             i += 3;
         } else {
             out[n] = encoded[i];

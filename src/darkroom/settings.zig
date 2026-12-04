@@ -148,10 +148,16 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
     }
     out.newer = version > schema;
     const s = &out.settings;
-    for (fields, 0..) |f, i| {
+    // Each known field once, the first kept (a set, so a file of thousands of fields reads in
+    // time linear in its length).
+    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope" };
+    var seen: [known.len]bool = @splat(false);
+    for (fields) |f| {
         const refused: ?[]const u8 = blk: {
-            // Given twice: the first kept.
-            for (fields[0..i]) |g| if (std.mem.eql(u8, g.name, f.name)) break :blk "field given twice";
+            for (known, &seen) |name, *was| if (std.mem.eql(u8, name, f.name)) {
+                if (was.*) break :blk "field given twice";
+                was.* = true;
+            };
             if (std.mem.eql(u8, f.name, "schema")) break :blk null;
             if (std.mem.eql(u8, f.name, "theme")) {
                 s.theme = literal(Kind, f.node) orelse break :blk "theme not light, medium or dark";
@@ -192,6 +198,13 @@ fn integer(node: zon.Node, min: u32, max: u32) ?u32 {
     };
     const v = std.fmt.parseInt(u32, text, 10) catch return null;
     return if (v < min or v > max) null else v;
+}
+
+/// Whether a file that failed with `err` may be replaced by the window's settings: only one
+/// read and found not to be settings, never one too large or unreadable (perhaps a newer
+/// Bayerz's, or for now).
+pub fn replaceable(err: anyerror) bool {
+    return err == error.Syntax or err == error.Schema;
 }
 
 /// What `load` found.

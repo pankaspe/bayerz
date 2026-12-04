@@ -221,7 +221,7 @@ test "the bus address" {
     try testing.expect(s.abstract);
     s = try address.parse("unix:guid=1,path=/a%2cb");
     try testing.expectEqualStrings("/a,b", s.path());
-    for ([_][]const u8{ "", "unix:", "unix:path=", "unix:path=rel", "unix:path=/a%2", "unix:path=/a%zz", "unix:path=/a%00b", "unix:path=/a,abstract=b", "tcp:host=localhost", "unix:path=/" ++ comptime rep("a", 107) }) |bad|
+    for ([_][]const u8{ "", "unix:", "unix:path=", "unix:path=rel", "unix:path=/a%2", "unix:path=/a%zz", "unix:path=/a%+1", "unix:path=/a%00b", "unix:path=/a,abstract=b", "tcp:host=localhost", "unix:path=/" ++ comptime rep("a", 107) }) |bad|
         try testing.expectError(error.NoBus, address.parse(bad));
     s = try address.session(null, "/run/user/7/");
     try testing.expectEqualStrings("/run/user/7/bus", s.path());
@@ -243,7 +243,7 @@ test "file URIs to paths" {
         defer gpa.free(p);
         try testing.expectEqualStrings(c[1], p);
     }
-    for ([_][]const u8{ "", "file:/a", "file://host/a", "http://x/a", "file:///a%2", "file:///a%00", "file:///a?b", "file://" }) |bad|
+    for ([_][]const u8{ "", "file:/a", "file://host/a", "http://x/a", "file:///a%2", "file:///a%00", "file:///a%+1", "file:///a%-1", "file:///a?b", "file://" }) |bad|
         try testing.expectError(error.NotAFile, portal.pathOfUri(gpa, bad));
 }
 

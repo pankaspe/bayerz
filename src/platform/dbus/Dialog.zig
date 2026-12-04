@@ -66,22 +66,41 @@ fn run(d: *Dialog) void {
 }
 
 fn work(d: *Dialog) portal.Error!portal.Outcome {
-    var c = Connection.open(d.gpa, d.socket, 10_000) catch |err| switch (err) {
-        error.NoBus => return .no_portal,
-        else => return err,
-    };
+    // `finish` is shown a copy of the socket before it connects (so a bus that never answers
+    // cannot hold the window's close), and the copy is closed only once hidden again.
+    const fd = try Connection.newSocket();
+    const rc = std.os.linux.dup(fd);
+    if (std.os.linux.errno(rc) != .SUCCESS) {
+        _ = std.os.linux.close(fd);
+        return error.SystemResources;
+    }
+    const watch: std.os.linux.fd_t = @intCast(rc);
+    d.hold();
+    d.fd = watch;
+    const stop = d.cancelled;
+    d.lock.unlock();
     defer {
         d.hold();
         d.fd = null;
         d.lock.unlock();
-        c.deinit();
+        _ = std.os.linux.close(watch);
     }
-    d.hold();
-    d.fd = c.fd;
-    const stop = d.cancelled;
-    d.lock.unlock();
-    if (stop) return .cancelled;
+    if (stop) {
+        _ = std.os.linux.close(fd);
+        return .cancelled;
+    }
+    var c = Connection.dial(d.gpa, fd, d.socket, 10_000) catch |err| switch (err) {
+        error.NoBus => return .no_portal,
+        else => return if (d.isCancelled()) .cancelled else err,
+    };
+    defer c.deinit();
     return portal.openFile(d.gpa, &c, d.options, "bayerz_open");
+}
+
+fn isCancelled(d: *Dialog) bool {
+    d.hold();
+    defer d.lock.unlock();
+    return d.cancelled;
 }
 
 /// The dialog's outcome once it closed, else null; once (the outcome is the caller's).

@@ -128,6 +128,18 @@ fn parseAny(gpa: Allocator, bytes: []const u8) anyerror!void {
     if (!r.settings.eql(r.settings.normal())) @panic("settings read are not whole");
 }
 
+test "a field given many times: the first kept" {
+    const gpa = testing.allocator;
+    var file: std.ArrayList(u8) = .empty;
+    defer file.deinit(gpa);
+    try file.appendSlice(gpa, ".{ .schema = 2, .margin = 7,");
+    for (0..60) |_| try file.appendSlice(gpa, " .margin = 9,");
+    try file.appendSlice(gpa, " }");
+    const r = try settings.parse(gpa, file.items, null);
+    try testing.expectEqual(@as(f32, 7), r.settings.margin);
+    try testing.expectEqualStrings("field given twice", r.refused.?.reason);
+}
+
 test "reading settings fails cleanly when memory runs out" {
     var buf: [512]u8 = undefined;
     try core.testing.expectAllocationFailureSafe(parseAny, text(chosen, &buf));
@@ -184,9 +196,15 @@ test "load: no file gives none; a bad one says why; save writes it whole, folder
     @memset(big, ' ');
     try tmp.dir.writeFile(io, .{ .sub_path = path, .data = big });
     switch (try settings.load(gpa, io, tmp.dir, path)) {
-        .failed => |f| try testing.expectEqual(error.TooLarge, f.err),
+        .failed => |f| {
+            try testing.expectEqual(error.TooLarge, f.err);
+            // Perhaps a newer Bayerz's: never replaced.
+            try testing.expect(!settings.replaceable(f.err));
+        },
         else => return error.TestUnexpectedResult,
     }
+    try testing.expect(settings.replaceable(error.Syntax));
+    try testing.expect(!settings.replaceable(error.AccessDenied));
     // A folder where the file should be.
     try tmp.dir.deleteFile(io, path);
     try tmp.dir.createDirPath(io, path);

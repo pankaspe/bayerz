@@ -99,6 +99,21 @@ pub const Want = struct {
     pub fn eql(a: Want, b: Want) bool {
         return std.meta.eql(a, b);
     }
+
+    /// The same region in at most `max` pixels (a screen larger than the developer holds),
+    /// the shape kept: drawn scaled up.
+    pub fn within(w: Want, max: u64) Want {
+        const n = @as(u64, w.width) * w.height;
+        if (n <= max or max == 0) return w;
+        const f = @sqrt(@as(f64, @floatFromInt(max)) / @as(f64, @floatFromInt(n)));
+        var out = w;
+        out.width = @max(1, @as(u32, @intFromFloat(@floor(@as(f64, @floatFromInt(w.width)) * f))));
+        out.height = @max(1, @as(u32, @intFromFloat(@floor(@as(f64, @floatFromInt(w.height)) * f))));
+        while (@as(u64, out.width) * out.height > max) {
+            if (out.width >= out.height) out.width -= 1 else out.height -= 1;
+        }
+        return out;
+    }
 };
 
 /// A developed picture the canvas can draw: where it is among the renderer's photos, what it
@@ -327,6 +342,9 @@ pub const Canvas = struct {
     /// The viewport in physical pixels, as the last frame drew it: the canvas less the margin
     /// (and the frame); side by side, one of the two.
     viewport: [2]u32 = .{ 0, 0 },
+    /// The most pixels a develop may have (what the developer holds); larger views are
+    /// developed smaller and drawn scaled up.
+    max_pixels: u64 = std.math.maxInt(u64),
     /// Where the viewport starts within the canvas, logical pixels.
     inset: f32 = 0,
     /// A develop waits until this time (the wheel or a pinch may go on).
@@ -427,13 +445,13 @@ pub const Canvas = struct {
     /// The preview to develop: the whole picture at the fitting scale.
     pub fn previewWant(c: *const Canvas) ?Want {
         const s = c.size();
-        return c.view.previewWanted(s[0], s[1]);
+        return (c.view.previewWanted(s[0], s[1]) orelse return null).within(c.max_pixels);
     }
 
     /// The sharp view to develop: what is visible, when zoomed in past the preview.
     pub fn sharpWant(c: *const Canvas) ?Want {
         const s = c.size();
-        const want = c.view.wanted(s[0], s[1]) orelse return null;
+        const want = (c.view.wanted(s[0], s[1]) orelse return null).within(c.max_pixels);
         if (c.previewWant()) |p| if (p.eql(want)) return null;
         return want;
     }
@@ -650,16 +668,18 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
     c.viewport = .{ @intCast(@max(first[2] - first[0], 0)), @intCast(@max(first[3] - first[1], 0)) };
     const label: Ui.TextStyle = .{ .size = v.theme.small_size, .color = 0xffffffff };
     const waiting = v.theme.panel;
-    if (c.compare == .side_by_side and !c.show_before) {
+    if (c.compare == .side_by_side) {
         for (two, 0..) |r, i| {
             const o = pixels(r, f);
             if (c.assess) try assessFrame(p, c, o[0], o[1], c.insets(whole).frame);
             try p.pushClip(r);
             defer p.popClip() catch {};
-            try pair(p, c, if (i == 0) c.before else c.after, o[0], o[1], waiting);
+            // "Before" held or toggled: in both, at the size each half is developed at.
+            const before = i == 0 or c.show_before;
+            try pair(p, c, if (before) c.before else c.after, o[0], o[1], waiting);
             // On the photo's corner, which may not fill its half.
             const box = photoBox(c, r, f) orelse r;
-            try tag(p, box.x + 10, box.y + 10, if (i == 0) v.before else v.after, label);
+            try tag(p, box.x + 10, box.y + 10, if (before) v.before else v.after, label);
             if (v.pick) |pick| try pickBox(p, c, r, pick);
         }
         return;

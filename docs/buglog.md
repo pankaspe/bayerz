@@ -10,6 +10,26 @@ what to do if it shows again.
 
 ## Open
 
+### The GPU's locks spin while another thread holds them (0.11.0 review)
+- **Seen**: 2026-12-05, the review at the 0.11.0 close: `gpu.Context.Locks.hold` spins and
+  yields. `transfer` is held for a whole upload or download (fences included), so the
+  interface's thread switching photos (`Developer.show`) while a lane uploads a 20 MP RAW
+  (40 MB) spins for as long, one core busy. No deadlock (always `transfer` before `queue` or
+  `memory`).
+- **To do**: a futex wait (`std.Io.Mutex` or the like) in place of the spin; time a tab switch
+  during a first open, before and after.
+
+### The sidebar keeps one action a frame (0.11.0 review)
+- **Seen**: 2026-12-05, the review: `Sidebar.action` is one optional, so a Ctrl+Z in the same
+  frame as a click in the History tab loses one; the queue of changes (8) drops any more in
+  one frame. Not seen by hand.
+- **To do**: if ever seen, a small queue of actions as for the changes.
+
+### A tab whose photo fails to be retired when memory runs out (0.11.0 review)
+- **Seen**: 2026-12-05, the review: in `App.service`, `retire` failing for memory halfway
+  through the closed photos leaves one off the map but not freed (a small leak, no crash).
+- **To do**: retire before taking the photo off the map, or reserve the room first.
+
 ### Waveform and parade show faint vertical stripes (seen 0.10.17)
 - **Seen**: 2026-12-04, in the PNGs of the scopes: the waveform's 256 columns (the parade's
   128 a channel) are stretched to the scope's width nearest pixel, so some columns are drawn
