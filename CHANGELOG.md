@@ -4,6 +4,22 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.13] - 2026-12-04
+
+A sidebar that reads at a glance.
+
+### Changed
+- **Sections are bands you can fold.** Each section of the darkroom's sidebar starts with a
+  band across it, a step lighter than the panel: its name in capitals, how many of its
+  modules are on (`2/4`) and [−] or [+]. A click on it, or `Enter`, `Space`, `←` `→` while it
+  has the focus, folds or opens the whole section.
+- **[+] and [−] instead of arrows** wherever something folds: modules, Advanced, sections,
+  as on the website's wiki.
+- **The Base section is now RAW**: it holds the stages that work on the sensor's data
+  (highlights, demosaic, white balance, capture sharpening, exposure).
+- **Highlights takes one line**: its name, the method side by side (Reconstruct, Clip) and
+  ↺; nothing to fold.
+
 ## [0.10.12] - 2026-12-04
 
 The darkroom remembers its settings.

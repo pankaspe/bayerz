@@ -176,31 +176,53 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), .{ .str = .sidebar_read_only_hint });
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), null);
     try note(ui, .{ .str = .sidebar_order }, null);
+    // How many of each section's modules are on, for its heading.
+    const n_sections = std.enums.values(pipe.Section).len;
+    var shown_in: [n_sections]u8 = @splat(0);
+    var on_in: [n_sections]u8 = @splat(0);
+    inline for (modules.list, 0..) |M, mi| {
+        const info = modules.infos[mi];
+        if (!(info.always_on and info.fields.len == 0)) {
+            const k = @backingInt(info.section);
+            shown_in[k] += 1;
+            const id_ = @field(modules.Id, M.name);
+            var on = info.always_on;
+            for (doc.edit.instances.items) |inst| if (inst.id() == id_ and inst.enabled) {
+                on = true;
+            };
+            if (on) on_in[k] += 1;
+        }
+    }
     var first = true;
+    var first_heading = true;
     var after_open = false;
     var last: ?pipe.Section = null;
+    var folded = false;
     inline for (modules.list, 0..) |M, mi| {
         const info = modules.infos[mi];
         // A module always on with nothing to set (the demosaic) has nothing to show.
         if (!(info.always_on and info.fields.len == 0)) {
             if (last != info.section) {
                 last = info.section;
-                try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = if (first) 10 else 18, .bottom = 2 } });
-                try ui.text(.none, .{ .str = words.section(info.section) }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim });
-                ui.close();
+                const k = @backingInt(info.section);
+                const count = try ui.print("{d}/{d}", .{ on_in[k], shown_in[k] });
+                folded = !try w.heading(ui, Id.from(id, @src(), k), .{ .str = words.section(info.section) }, .{ .count = .{ .data = count }, .first = first_heading });
+                first_heading = false;
                 first = true;
                 after_open = false;
             }
-            const id_ = @field(modules.Id, M.name);
-            var shown = false;
-            for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
-                shown = true;
-                after_open = try instance(ui, id, s, c, inst, true, first, after_open);
-                first = false;
-            };
-            if (!shown) {
-                after_open = try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first, after_open);
-                first = false;
+            if (!folded) {
+                const id_ = @field(modules.Id, M.name);
+                var shown = false;
+                for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
+                    shown = true;
+                    after_open = try instance(ui, id, s, c, inst, true, first, after_open);
+                    first = false;
+                };
+                if (!shown) {
+                    after_open = try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first, after_open);
+                    first = false;
+                }
             }
         }
     }
@@ -226,9 +248,26 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
         .{ .str = words.module(id) }
     else
         try ui.format(.instance_named, &.{ ui.say(words.module(id)), inst.name });
+    var reset = false;
+    // Always on with one choice and nothing more (highlights): one line, nothing folds.
+    if (compact(info)) {
+        const k = 0;
+        const names = words.choices(id, k);
+        const labels = try ui.arena().alloc(Ui.Label, names.len);
+        for (names, labels) |n, *l| l.* = .{ .str = n };
+        var sel = valueOf(inst.params, k).choice;
+        if (try w.compactModule(ui, mod_id, title, labels, &sel, .{
+            .first = first,
+            .after_open = after_open,
+            .reset = &reset,
+            .can_reset = exists and !std.meta.eql(inst.params, modules.defaults(id)),
+            .reset_tip = .{ .str = .tip_reset_module },
+        })) s.queue(key.slice(), info.fields[k].name, info.fields[k].kind.choice.names[sel], true);
+        if (reset) s.queueReset(key.slice());
+        return false;
+    }
     var on = exists and inst.enabled;
     const was = on;
-    var reset = false;
     const m = try w.module(ui, mod_id, title, .{
         .open = exists,
         .first = first,
@@ -257,6 +296,11 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
     }
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
     return true;
+}
+
+/// A module shown on one line: always on, one choice, nothing more.
+fn compact(info: pipe.Info) bool {
+    return info.always_on and info.fields.len == 1 and info.fields[0].kind == .choice and !info.fields[0].advanced;
 }
 
 /// The control of parameter `k` of an instance.

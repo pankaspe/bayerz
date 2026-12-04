@@ -8,12 +8,18 @@ At the top of the sidebar is the histogram of the photo as developed. Under it, 
 ## The modules
 
 The modules are listed in the order the picture goes through them, top to bottom, under the
-heading of their section (Base, Tone). Each one's header holds:
+heading of their section (RAW, TONE): a band across the sidebar that also says how many of
+its modules are on (`2/4`) and folds the whole section with a click (or `Enter`, `Space`,
+`←` `→` when focused). Whatever folds shows **[+]** while closed and **[−]** while open.
+Each module's header holds:
 
-- its name (a click folds or opens it);
+- **[+]** or **[−]** and its name (a click folds or opens it);
 - **↺**, which puts its values back to the defaults (faint while they are the defaults
   already);
 - its switch, on or off. Modules that form every picture (Highlights, AgX) have none.
+
+Highlights, with only its method to choose, takes one line: its name, the method side by
+side, and ↺.
 
 Parameters marked advanced are folded under their own **Advanced** header. What each module
 does is in [Modules](../modules/overview.md).

@@ -379,6 +379,50 @@ test "a section opens and closes; its switch flips without folding it" {
     try std.testing.expect(d.scene.open);
 }
 
+test "a heading folds what follows, in capitals with its count and sign" {
+    const S = struct {
+        open: bool = false,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            s.open = try w.heading(ui, ui.id(@src()), .{ .data = "Tone" }, .{ .count = .{ .data = "1/2" }, .first = true });
+            if (s.open) try ui.text(.none, .{ .data = "inside" }, .{});
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try std.testing.expect(d.scene.open and d.shows("inside") and d.shows("TONE") and d.shows("1/2") and d.shows("[\u{2212}]"));
+    try d.click(50, 20);
+    try std.testing.expect(!d.scene.open and !d.shows("inside") and d.shows("[+]"));
+    try d.send(&.{key(.right, .{})});
+    try std.testing.expect(d.scene.open);
+    try d.send(&.{key(.left, .{})});
+    try std.testing.expect(!d.scene.open);
+    try d.send(&.{key(.enter, .{})});
+    try std.testing.expect(d.scene.open);
+}
+
+test "a compact module: one line, its choice side by side, the reset beside it" {
+    const S = struct {
+        choice: usize = 0,
+        changed: bool = false,
+        reset: bool = false,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            if (try w.compactModule(ui, ui.id(@src()), .{ .data = "Highlights" }, &.{ .{ .data = "A" }, .{ .data = "B" } }, &s.choice, .{ .first = true, .reset = &s.reset })) s.changed = true;
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try std.testing.expect(d.shows("Highlights") and !d.shows("[+]"));
+    // The choice is the first thing on the line to take the focus.
+    try d.send(&.{ key(.down, .{}), key(.right, .{}) });
+    try std.testing.expect(d.scene.changed and d.scene.choice == 1);
+}
+
 test "a histogram follows the pointer with frames of its own and says where it is" {
     const S = struct {
         at: ?f32 = null,

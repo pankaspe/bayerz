@@ -149,12 +149,12 @@ test "the modules by section, made from their declarations; each change in the s
 
     // Sections in order, modules closed (the edit has none); the demosaic, with nothing to
     // set, is not listed.
-    for ([_][]const u8{ "Modules", "History", "Base", "Tone", "Highlights", "Capture sharpening", "White balance", "Exposure", "AgX" }) |s| {
+    for ([_][]const u8{ "Modules", "History", "RAW", "TONE", "Highlights", "Capture sharpening", "White balance", "Exposure", "AgX" }) |s| {
         try testing.expect(d.shows(s));
     }
     try testing.expect(!d.shows("Demosaic"));
-    try testing.expect(d.at("Base", 0).?[1] < d.at("Highlights", 0).?[1]);
-    try testing.expect(d.at("Exposure", 0).?[1] < d.at("Tone", 0).?[1]);
+    try testing.expect(d.at("RAW", 0).?[1] < d.at("Highlights", 0).?[1]);
+    try testing.expect(d.at("Exposure", 0).?[1] < d.at("TONE", 0).?[1]);
     // In the order the picture goes through them, said once on top.
     try testing.expect(d.shows("Applied in this order, top to bottom."));
     try testing.expect(d.at("White balance", 0).?[1] < d.at("Capture sharpening", 0).?[1]);

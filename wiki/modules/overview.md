@@ -7,11 +7,11 @@ sidebar lists them:
 
 | Module | Section | What it does |
 | --- | --- | --- |
-| [Highlights](highlights.md) | Base | Gives clipped highlights a likely colour instead of a pink cast |
-| [Demosaic](demosaic.md) | Base | Turns the sensor's colour mosaic into full colour pixels |
-| [White balance](white-balance.md) | Base | Makes neutral what was neutral under the light of the scene |
-| [Capture sharpening](capture-sharpening.md) | Base | Undoes the softness the lens and the sensor give every picture |
-| [Exposure](exposure.md) | Base | Brightens or darkens the light, in stops |
+| [Highlights](highlights.md) | RAW | Gives clipped highlights a likely colour instead of a pink cast |
+| [Demosaic](demosaic.md) | RAW | Turns the sensor's colour mosaic into full colour pixels |
+| [White balance](white-balance.md) | RAW | Makes neutral what was neutral under the light of the scene |
+| [Capture sharpening](capture-sharpening.md) | RAW | Undoes the softness the lens and the sensor give every picture |
+| [Exposure](exposure.md) | RAW | Brightens or darkens the light, in stops |
 | [AgX](agx.md) | Tone | Forms the picture from the scene's light and fits it to the display |
 
 ## Scene-referred

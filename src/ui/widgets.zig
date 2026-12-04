@@ -1204,7 +1204,7 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
         .hit = true,
         .focusable = true,
     });
-    try icon(ui, if (open.*) .chevron_down else .chevron_right, t.text_dim, 14);
+    try foldSign(ui, open.*, t.text_dim);
     try ui.textIn(.none, label, .{ .size = t.text_size, .weight = .semibold, .color = t.text }, .{ .width = .fill });
     if (o.reset) |r| {
         if (try iconButton(ui, part(id, @src(), 0), paintReset, .{ .tip = o.reset_tip, .enabled = o.can_reset })) r.* = true;
@@ -1215,6 +1215,54 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
         // Where a switch would be: the ↺ lines up with those of the headers that have one.
         try ui.leaf(.none, .{ .width = .px(30) });
     }
+    ui.close();
+    return open.*;
+}
+
+/// What folds shows [−] while open, [+] while closed, in words rather than a shape.
+pub fn foldSign(ui: *Ui, open: bool, color: u32) Error!void {
+    const t = &ui.theme;
+    try ui.textIn(.none, .{ .data = if (open) "[\u{2212}]" else "[+]" }, .{ .size = t.small_size, .color = color }, .{ .width = .px(22) });
+}
+
+pub const HeadingOptions = struct {
+    /// Open the first time it is shown.
+    open: bool = true,
+    /// Words at the right before the sign (how many of its modules are on).
+    count: ?Label = null,
+    /// The first on its panel: less air above it.
+    first: bool = false,
+};
+
+/// A group's heading on a panel (a sidebar's section): a band a step lighter than the panel,
+/// its name in capitals, a count and the sign at the right; click, Enter or Space fold what follows (written only when this returns
+/// true), Right opens, Left closes.
+pub fn heading(ui: *Ui, id: Id, label: Label, o: HeadingOptions) Error!bool {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const open = try ui.state(bool, id, o.open);
+    if (in.clicks > 0 or activates(ui, id)) open.* = !open.*;
+    if (keyDown(ui, id)) |k| switch (k.key) {
+        .right => {
+            open.* = true;
+            ui.consumeKey();
+        },
+        .left => {
+            open.* = false;
+            ui.consumeKey();
+        },
+        else => {},
+    };
+    const words = try ui.resolve(label);
+    const caps = try ui.arena().alloc(u8, words.len);
+    for (words, caps) |c, *d| d.* = std.ascii.toUpper(c);
+    const name: Label = .{ .data = caps };
+    const top: f32 = if (o.first) 8 else 20;
+    try ui.leaf(.none, .{ .width = .fill, .height = .px(top - 6) });
+    try ui.open(id, .{ .width = .fill, .height = .px(26), .padding = .xy(module_pad, 0), .gap = 8, .align_y = .center, .fill = if (in.hovered) t.control_hover else t.control, .border = ring(in), .border_color = t.focus, .hit = true, .focusable = true });
+    try ui.textIn(.none, name, .{ .size = t.small_size, .weight = .semibold, .color = t.text }, .{ .width = .fill });
+    if (o.count) |c| try ui.text(.none, c, .{ .size = t.small_size, .color = t.text_dim });
+    try foldSign(ui, open.*, t.text_dim);
     ui.close();
     return open.*;
 }
@@ -1254,13 +1302,7 @@ pub const Module = struct {
 /// surface of its own, a step darker, across the sidebar's width. Null while closed.
 pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
     const t = &ui.theme;
-    if (o.after_open) {
-        try ui.leaf(.none, .{ .width = .fill, .height = .px(8) });
-    } else if (!o.first) try ui.leaf(.none, .{
-        .width = .fill,
-        .height = .px(17),
-        .paint = try ui.paintWith(u32, t.divider, paintMiddleLine),
-    });
+    try moduleGap(ui, o.first, o.after_open);
     try ui.open(.none, .{ .width = .fill, .padding = .xy(module_pad - 4, 0) });
     const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled, .reset = o.reset, .can_reset = o.can_reset, .reset_tip = o.reset_tip });
     ui.close();
@@ -1274,6 +1316,46 @@ pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
         .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade }, paintDrawer),
     });
     return .{ .ui = ui };
+}
+
+/// What parts a module from the one above: nothing for the first, air under an open one, else
+/// a divider with air on both sides.
+fn moduleGap(ui: *Ui, first: bool, after_open: bool) Error!void {
+    if (after_open) {
+        try ui.leaf(.none, .{ .width = .fill, .height = .px(8) });
+    } else if (!first) try ui.leaf(.none, .{
+        .width = .fill,
+        .height = .px(17),
+        .paint = try ui.paintWith(u32, ui.theme.divider, paintMiddleLine),
+    });
+}
+
+pub const CompactOptions = struct {
+    first: bool = false,
+    after_open: bool = false,
+    reset: ?*bool = null,
+    can_reset: bool = true,
+    reset_tip: ?Label = null,
+};
+
+/// A module with one choice and nothing more, on one line: its name where a header's is, the
+/// choice side by side (`segmented`), the ↺ lined up with the headers'. True when `selected`
+/// changed.
+pub fn compactModule(ui: *Ui, id: Id, label: Label, choices: []const Label, selected: *usize, o: CompactOptions) Error!bool {
+    const t = &ui.theme;
+    try moduleGap(ui, o.first, o.after_open);
+    try ui.open(.none, .{ .width = .fill, .height = .px(t.control_height + 4), .padding = .xy(module_pad, 0), .gap = 6, .align_y = .center });
+    // Where a header's sign is: the names line up.
+    try ui.leaf(.none, .{ .width = .px(22) });
+    try ui.text(.none, label, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+    try ui.leaf(.none, .{ .width = .fill });
+    const changed = try segmented(ui, part(id, @src(), 0), choices, selected, .{ .width = .fit_content });
+    if (o.reset) |r| {
+        if (try iconButton(ui, part(id, @src(), 0), paintReset, .{ .tip = o.reset_tip, .enabled = o.can_reset })) r.* = true;
+        try ui.leaf(.none, .{ .width = .px(30) });
+    }
+    ui.close();
+    return changed;
 }
 
 const DrawerPaint = struct { divider: u32, shade: u8 };

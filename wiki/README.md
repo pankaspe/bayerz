@@ -30,7 +30,7 @@ are plain Markdown, kept in step with the code in every release.
 ## Modules
 
 - [How modules work](modules/overview.md)
-- Base
+- RAW
   - [Highlights](modules/highlights.md)
   - [Demosaic](modules/demosaic.md)
   - [White balance](modules/white-balance.md)
