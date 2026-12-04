@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="The darkroom: a mountain valley split before and after, the module sidebar on the right with white balance, capture sharpening, exposure and AgX open" src="assets/darkroom.jpg" width="100%">
+  <img alt="The darkroom: a mountain valley at dusk as two photos, before and after, side by side, the clipped highlights marked on the river; the module sidebar on the right with AgX open" src="assets/darkroom.jpg" width="100%">
 </p>
 
 > [!NOTE]
