@@ -364,11 +364,11 @@ pub const Push = extern struct {
 
 /// x / (1 + x^p)^(1/p) for x ≥ 0, in the log domain so a large x^p cannot overflow (it tends
 /// to 1 there).
-inline fn shapedSigmoid(z: Pixel, p: f32) Pixel {
+inline fn shapedSigmoid(z: Pixel, p: Pixel) Pixel {
     const l = fastmath.log2(@max(z, simd.splat(1e-30)));
-    const q = @min(@max(l * simd.splat(p), simd.splat(-126)), simd.splat(126));
+    const q = @min(@max(l * p, simd.splat(-126)), simd.splat(126));
     const inner = @select(f32, q > simd.splat(24), q, fastmath.log2(simd.splat(1) + fastmath.exp2(q)));
-    return fastmath.exp2(l - inner / simd.splat(p));
+    return fastmath.exp2(l - inner / p);
 }
 
 /// The parametric curve on light (four lanes at once), `k` a pointer to a `Push`.
@@ -377,15 +377,27 @@ pub inline fn shapedCurve(light: Pixel, k: anytype) Pixel {
     const x = simd.clamp((stops - simd.splat(k.lo)) * simd.splat(k.inv), 0, 1);
     const slope = simd.splat(k.slope);
     const line = @mulAdd(Pixel, slope, x, simd.splat(k.intercept));
+    const in_toe = x < simd.splat(k.toe_x);
+    if (k.toe_fallback == 0 and k.shoulder_fallback == 0) {
+        // One sigmoid a lane, the toe's or the shoulder's (the same values as both, at half
+        // the cost).
+        const sx = @select(f32, in_toe, simd.splat(k.toe_x), simd.splat(k.shoulder_x));
+        const ss = @select(f32, in_toe, simd.splat(k.toe_scale), simd.splat(k.shoulder_scale));
+        const sy = @select(f32, in_toe, simd.splat(k.toe_y), simd.splat(k.shoulder_y));
+        const sp = @select(f32, in_toe, simd.splat(k.toe_power), simd.splat(k.shoulder_power));
+        const bent = ss * shapedSigmoid(slope * (x - sx) / ss, sp) + sy;
+        const y = @select(f32, in_toe, bent, @select(f32, x <= simd.splat(k.shoulder_x), line, bent));
+        return @min(@max(y, simd.splat(k.black)), simd.splat(k.white));
+    }
     const toe = if (k.toe_fallback != 0)
         simd.splat(k.black) + simd.splat(k.toe_coeff) * fastmath.pow(x, simd.splat(k.toe_exp))
     else
-        simd.splat(k.toe_scale) * shapedSigmoid(slope * (x - simd.splat(k.toe_x)) / simd.splat(k.toe_scale), k.toe_power) + simd.splat(k.toe_y);
+        simd.splat(k.toe_scale) * shapedSigmoid(slope * (x - simd.splat(k.toe_x)) / simd.splat(k.toe_scale), simd.splat(k.toe_power)) + simd.splat(k.toe_y);
     const shoulder = if (k.shoulder_fallback != 0)
         simd.splat(k.white) - simd.splat(k.shoulder_coeff) * fastmath.pow(simd.splat(1) - x, simd.splat(k.shoulder_exp))
     else
-        simd.splat(k.shoulder_scale) * shapedSigmoid(slope * (x - simd.splat(k.shoulder_x)) / simd.splat(k.shoulder_scale), k.shoulder_power) + simd.splat(k.shoulder_y);
-    const y = @select(f32, x < simd.splat(k.toe_x), toe, @select(f32, x <= simd.splat(k.shoulder_x), line, shoulder));
+        simd.splat(k.shoulder_scale) * shapedSigmoid(slope * (x - simd.splat(k.shoulder_x)) / simd.splat(k.shoulder_scale), simd.splat(k.shoulder_power)) + simd.splat(k.shoulder_y);
+    const y = @select(f32, in_toe, toe, @select(f32, x <= simd.splat(k.shoulder_x), line, shoulder));
     return @min(@max(y, simd.splat(k.black)), simd.splat(k.white));
 }
 
