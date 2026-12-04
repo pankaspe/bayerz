@@ -10,6 +10,13 @@ what to do if it shows again.
 
 ## Open
 
+### Waveform and parade show faint vertical stripes (seen 0.10.17)
+- **Seen**: 2026-12-04, in the PNGs of the scopes: the waveform's 256 columns (the parade's
+  128 a channel) are stretched to the scope's width nearest pixel, so some columns are drawn
+  one pixel wider than their neighbours and the trace looks finely striped.
+- **To do**: if the author minds, draw the image at the box's width in physical pixels
+  (count columns from the box, or blend neighbouring columns when stretching).
+
 ### A held slider feels laggy at times (seen 0.10.14)
 - **Seen**: 2026-12-04, by the author trying 0.10.14 (which slider, zoom, window size and
   machine not known yet).
