@@ -4,6 +4,26 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.12] - 2026-12-04
+
+The darkroom remembers its settings.
+
+### Added
+- **Settings are kept between runs.** The theme (chosen in Settings, with the button or
+  Ctrl+Shift+L), the clipping marks, what lies behind the photo, the space round it, the
+  assessment frame's width and the sidebar's width are written to `settings.zon` in Bayerz's
+  folder (`$XDG_CONFIG_HOME/bayerz`, else `~/.config/bayerz`) as soon as one changes, and read
+  when the darkroom opens. The file is plain text and may be edited by hand: a value it cannot
+  use leaves that setting at its default and keeps the rest; a file it cannot read at all
+  gives the defaults; either is said once, with the line, and the window opens all the same.
+  A file written by a newer Bayerz is read for what this one knows and never written over.
+  An option on the command line (`--theme`, `--stripes`, …) counts for that run only; the
+  PNGs `--png*` draw the defaults.
+
+### Fixed
+- The darkroom no longer crashes when it closes while a photo is being read or developed (a
+  thread woke the window after it was gone).
+
 ## [0.10.11] - 2026-12-04
 
 The photo on a neutral grey, with air round it, and a colour assessment view.

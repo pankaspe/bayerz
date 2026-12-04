@@ -74,6 +74,7 @@ pub fn main(init: std.process.Init) !u8 {
         .xdg_runtime_dir = env.get("XDG_RUNTIME_DIR"),
         .dbus_session_bus_address = env.get("DBUS_SESSION_BUS_ADDRESS"),
         .home = env.get("HOME"),
+        .config_dir = config_dir orelse home_config,
     } };
     const code = cli.run(gpa, init.io, .{ .darkroom = .{ .ctx = &room, .run = Room.run }, .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config, .update = .{ .exe = exe } }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;

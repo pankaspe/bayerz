@@ -742,7 +742,7 @@ fn settings(ui: *Ui, s: *Shell) Error!void {
     if (try settingRow(ui, frameId(s), .settings_frame, &frame_names, &frame)) s.frame = frames[frame];
     try ui.text(.none, try ui.format(.settings_frame_hint, &.{"A"}), dim);
     try ui.leaf(.none, .{ .height = .px(4) });
-    try ui.text(.none, .{ .str = .settings_soon }, dim);
+    try ui.text(.none, .{ .str = .settings_kept }, dim);
 }
 
 /// A setting's name and its dropdown on one line; true when the choice changed.

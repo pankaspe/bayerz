@@ -51,6 +51,7 @@ const history = @import("history.zig");
 const Library = @import("Library.zig");
 const Lane = @import("Lane.zig").Lane;
 const tiers = @import("tiers.zig");
+const settings = @import("settings.zig");
 const Allocator = std.mem.Allocator;
 const Renderer = render.Renderer;
 const Ui = bz_ui.Ui;
@@ -69,6 +70,9 @@ pub const Env = struct {
     xdg_runtime_dir: ?[]const u8 = null,
     dbus_session_bus_address: ?[]const u8 = null,
     home: ?[]const u8 = null,
+    /// Bayerz's own folder (`$XDG_CONFIG_HOME/bayerz`, else `~/.config/bayerz`), absolute;
+    /// null: settings are not kept.
+    config_dir: ?[]const u8 = null,
 };
 
 /// A photo open in a tab, and what is made of it.
@@ -393,15 +397,7 @@ const App = struct {
     clip: sidebar_mod.Clipboard = null,
 
     fn deinit(app: *App) void {
-        if (app.dialog) |d| d.finish();
-        if (app.developing.stop()) |t| {
-            var left = t;
-            left.deinit();
-        }
-        if (app.opening.stop()) |t| {
-            var left = t;
-            left.deinit();
-        }
+        app.stopThreads();
         for (app.retired.items) |p| p.destroy();
         app.retired.deinit(app.gpa);
         for (app.pending.items) |p| app.gpa.free(p.path);
@@ -555,6 +551,21 @@ const App = struct {
             std.log.warn("file dialog: {t}", .{err});
             return app.noDialog();
         };
+    }
+
+    /// Ends the dialog and the lanes, which wake the window: before the window goes. Again
+    /// later, nothing.
+    fn stopThreads(app: *App) void {
+        if (app.dialog) |d| d.finish();
+        app.dialog = null;
+        if (app.developing.stop()) |t| {
+            var left = t;
+            left.deinit();
+        }
+        if (app.opening.stop()) |t| {
+            var left = t;
+            left.deinit();
+        }
     }
 
     fn noDialog(app: *App) void {
@@ -1034,7 +1045,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var history_tab = false;
     var memory: u64 = (tiers.Limits{}).budget;
     var tour: ?u64 = null;
-    var theme: bz_ui.Theme.Kind = .dark;
+    var theme: ?bz_ui.Theme.Kind = null;
     var a: usize = 0;
     while (a < args.len) : (a += 1) {
         const arg = args[a];
@@ -1116,12 +1127,21 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     app.shell.version = core.version;
     app.shell.backend = if (cpu) .cpu else .gpu;
     if (context) |*ctx| app.shell.device = ctx.deviceName();
-    app.shell.setTheme(theme);
-    app.shell.stripes = stripes;
+    // The settings kept between runs (not for a PNG: those show the defaults), then the
+    // command's options over them, for this run.
+    var keeper: ?Keeper = null;
+    if (png == null) if (env.config_dir) |dir| if (dir.len > 0 and dir[0] == '/') {
+        keeper = try Keeper.open(gpa, io, dir);
+        keeper.?.keeper.file.apply(&app.shell);
+    };
+    defer if (keeper) |*k| k.deinit(gpa);
+    if (theme) |t| app.shell.setTheme(t);
+    if (stripes) app.shell.stripes = true;
     if (margin) |m| app.shell.margin = m;
     if (frame) |fr| app.shell.frame = fr;
     if (backdrop) |b| app.shell.backdrop = b;
     app.shell.assess = assess;
+    if (keeper) |*k| k.keeper.start = .of(&app.shell);
     // Each file has its tab at once; the photos are read after, one at a time.
     for (files.items) |f| try app.open(f);
     // The first photo's tab shown, else the Library.
@@ -1155,6 +1175,8 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     defer ui.deinit();
     const window = try platform.wayland.Window.open(gpa, wayland_env, .{ .title = "Bayerz", .width = 1280, .height = 820 });
     defer window.deinit();
+    // The threads that wake the window end before it does.
+    defer app.stopThreads();
     const p = window.platform();
     app.window = p;
     app.opening.setWake(p);
@@ -1215,6 +1237,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
                 app.titled = app.shell.tabs.active;
                 p.setTitle(app.activeName() orelse "Bayerz") catch {};
             }
+            if (keeper) |*k| if (ui.active == .none) k.keep(io, &app.shell);
             if (app.quit) break;
             // A tab closed or a photo asked for: done before the next frame.
             if (app.queued()) break;
@@ -1258,8 +1281,57 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         };
         try ui.feed(batch.events);
     }
+    if (keeper) |*k| k.keep(io, &app.shell);
     return 0;
 }
+
+/// The settings file of a window: read once, written when a setting changes, and when that
+/// fails said once.
+const Keeper = struct {
+    path: []const u8,
+    keeper: settings.Keeper,
+    said: bool = false,
+
+    fn open(gpa: Allocator, io: std.Io, dir: []const u8) !Keeper {
+        const path = try std.fs.path.join(gpa, &.{ dir, settings.file_name });
+        errdefer gpa.free(path);
+        var file: settings.Settings = .{};
+        var frozen = false;
+        switch (try settings.load(gpa, io, std.Io.Dir.cwd(), path)) {
+            .none => {},
+            .read => |r| {
+                file = r.read.settings;
+                if (r.read.refused) |why| std.log.warn("{s}, line {d}: {s}; that setting left at its default", .{ path, r.line, why.reason });
+                if (r.read.newer) {
+                    frozen = true;
+                    std.log.warn("{s}: written by a newer Bayerz; what this one knows is used, the file is not written over", .{path});
+                }
+            },
+            .failed => |f| if (f.line > 0)
+                std.log.warn("{s}, line {d}: {s} ({t}); the default settings, the file replaced when one is changed", .{ path, f.line, f.why.reason, f.err })
+            else
+                std.log.warn("{s}: {s} ({t}); the default settings, the file replaced when one is changed", .{ path, f.why.reason, f.err }),
+        }
+        var k: settings.Keeper = .init(file, file);
+        k.frozen = frozen;
+        return .{ .path = path, .keeper = k };
+    }
+
+    fn deinit(k: *Keeper, gpa: Allocator) void {
+        gpa.free(k.path);
+    }
+
+    /// Writes the settings when the window's differ from the file's.
+    fn keep(k: *Keeper, io: std.Io, shell: *const bz_ui.shell.Shell) void {
+        const due = k.keeper.due(.of(shell)) orelse return;
+        // Tried once per change: a folder that refuses is not asked again on every frame.
+        k.keeper.written(due);
+        settings.save(io, std.Io.Dir.cwd(), k.path, due) catch |err| {
+            if (!k.said) std.log.warn("{s}: cannot save the settings ({t})", .{ k.path, err });
+            k.said = true;
+        };
+    }
+};
 
 fn fail() u8 {
     std.log.err("usage: bayerz darkroom " ++ usage, .{});

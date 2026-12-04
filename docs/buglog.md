@@ -236,6 +236,15 @@ driver allows.
 
 ## Solved
 
+### The darkroom crashed on closing while a lane worked (found 0.10.12, fixed)
+- **Seen**: 2026-12-04, `zig build darkroom -- FILE --tour 400`: a segmentation fault in
+  `Platform.wake` from `Lane.loop` every time the tour ended (also at v0.10.11, so since the
+  lanes of 0.10.7).
+- **Cause**: `main` frees the window (its `defer` runs first) before `App.deinit` stops the
+  lanes and the file dialog's thread, which wake the window when done.
+- **Fixed**: `App.stopThreads` runs in a `defer` after the window's, so before it; `deinit`
+  calls it again harmlessly. Three tour runs closed cleanly.
+
 ### A tooltip never showed when another frame came first (found 0.10.7, fixed)
 - **Seen**: 2026-12-04, writing the test of the busy tab's tooltip: the pointer rested on the
   tab, but the tooltip did not come.

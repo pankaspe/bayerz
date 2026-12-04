@@ -17,6 +17,8 @@ pub const app = @import("app.zig");
 pub const Lane = @import("Lane.zig").Lane;
 /// Which open photos keep their decoded RAW.
 pub const tiers = @import("tiers.zig");
+/// The darkroom's settings, kept between runs.
+pub const settings = @import("settings.zig");
 /// The modules' words in the interface.
 pub const words = @import("words.zig");
 
@@ -28,4 +30,5 @@ test {
     _ = @import("tests/library_test.zig");
     _ = @import("tests/lane_test.zig");
     _ = @import("tests/tiers_test.zig");
+    _ = @import("tests/settings_test.zig");
 }
