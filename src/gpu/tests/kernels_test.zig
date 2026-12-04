@@ -93,14 +93,23 @@ test "AgX: the device and the CPU agree" {
 test "AgX with a look: the device and the CPU agree" {
     var c = try openOrSkip();
     defer c.deinit();
+    const looks = [_]kernels.agx.Look{
+        .{ .contrast = 1.6, .pivot = -0.7, .saturation = 1.4, .hue = 0.6, .brightness = 0.8 },
+        .{ .white = 3, .black = -7, .toe = 6, .shoulder = 1, .toe_start = 0.3, .target_black = 0.05 },
+        .{ .saturation = 0.5, .hue = 1 },
+    };
+    for (looks) |look| try agxLook(&c, look);
+}
+
+fn agxLook(c: *Context, look: kernels.agx.Look) !void {
     const input = try testPixels(testing.allocator, 20000);
     defer testing.allocator.free(input);
-    const look: kernels.agx.Look = .{ .contrast = 1.6, .pivot = -0.7, .saturation = 1.4 };
-    const got = try runInPlace(&c, kernels.spirv.agx, kernels.agx.Push.init(@intCast(input.len), look), input);
+    const push: kernels.agx.Push = .init(@intCast(input.len), look);
+    const got = try runInPlace(c, kernels.spirv.agx, push, input);
     defer testing.allocator.free(got);
     const want = try testing.allocator.dupe(core.Pixel, input);
     defer testing.allocator.free(want);
-    for (want) |*p| p.* = kernels.agx.toSrgbLook(p.*, look.kernel());
+    for (want) |*p| p.* = kernels.agx.toSrgbWith(p.*, &push);
     // Both are within `max_look_error` of the exact form.
     try testing.expect(maxDifference(got, want) <= 2 * kernels.agx.max_look_error);
     try testing.expectEqual(@as(u32, 0), c.validationErrors());

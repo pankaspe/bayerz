@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 7,
+    \\    .schema = 8,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -131,7 +131,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 7,
+        \\    .schema = 8,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -205,7 +205,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 8, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 9, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -945,7 +945,7 @@ test "a paste: the edit becomes the one pasted, one step; written, read back, un
 
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 7,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 8,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".paste = .{ .from = \"_7230017.ORF\", .edit = .{") != null);
     var back = try Sidecar.parse(gpa, bytes, null);
     defer back.deinit(gpa);
@@ -1010,4 +1010,19 @@ test "the name a paste keeps of the photo" {
 fn rep(comptime n: usize, comptime c: u8) *const [n]u8 {
     const a: [n]u8 = @splat(c);
     return &a;
+}
+
+test "an AgX of schema 7 reads with the fields it lacks at their defaults, and is written whole" {
+    var s = try Sidecar.parse(gpa, ".{ .schema = 7, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .agx, .params = .{ .contrast = 20, .saturation = -10, .pivot = 0.5 } } } } } } }", null);
+    defer s.deinit(gpa);
+    const p = s.active().edit.find(.agx, "").?.params.agx;
+    try testing.expectEqual(@as(f32, 20), p.contrast);
+    try testing.expectEqual(@as(f32, -10), p.saturation);
+    try testing.expectEqual(@as(f32, 0.5), p.pivot);
+    try testing.expectEqual(@as(f32, 6.5), p.white);
+    try testing.expectEqual(@as(f32, 100), p.target_white);
+    const bytes = try s.serialize(gpa);
+    defer gpa.free(bytes);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 8,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".params = .{ .white = 6.5, .black = -10, .range_scaling = 0, .contrast = 20,") != null);
 }

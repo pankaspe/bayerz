@@ -12,7 +12,7 @@ A sidecar is written whole or not at all: the new one is complete before it repl
 
 ```zig
 .{
-    .schema = 7,
+    .schema = 8,
     .current = "punchy",
     .variants = .{
         .{

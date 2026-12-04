@@ -17,6 +17,7 @@ Changes the edit kept in the photo’s sidecar, `FILE.bz` (created when needed),
 | `mask INSTANCE [PART...] [SETTING...]` | Gives an instance a mask (ranges, shapes, named masks), replacing the one it had; adds the instance when needed, and says so. See Masks. |
 | `named-mask NAME [PART...] [SETTING...]` | Defines a mask any instance may use (no opacity). |
 | `pick-white [INSTANCE] X Y [W H]` | Balances the picture for the light of something that should be neutral: the area of the upright picture at X Y, W wide and H high (fractions; a point by default), read from the RAW file and taken as grey. Sets the temperature and tint of INSTANCE (`white_balance` by default), which makes it custom. |
+| `auto-range` | Sets AgX’s white and black to hold the picture’s light: developed at half size with its edit so far and read, its brightest light (but for a few highlights) lands near white and its darkest (but for a few shadows) near black. With `--json`, the range found. |
 | `paste OTHER` | The edit becomes the one of picture OTHER (its current variant; unedited when it has no sidecar), all of it, as one change: the darkroom’s `Ctrl+Shift+C` and `Ctrl+Shift+V`. |
 | `undo [N]` | Takes back the last N changes (1 by default). |
 | `redo [N]` | Brings back what was undone. A new change drops what is left to redo. |

@@ -106,8 +106,41 @@ test "alpha is kept, on a pixel and on an image" {
 }
 
 fn fastLook(rgb: [3]f32, l: agx.Look) [3]f32 {
-    const out: [4]f32 = agx.toSrgbLook(.{ rgb[0], rgb[1], rgb[2], 0.7 }, l.kernel());
+    const k: agx.Push = .init(0, l);
+    const out: [4]f32 = agx.toSrgbWith(.{ rgb[0], rgb[1], rgb[2], 0.7 }, &k);
     return .{ out[0], out[1], out[2] };
+}
+
+/// A look with every field drawn within the module's ranges.
+fn randomLook(r: std.Random) agx.Look {
+    return .{
+        .white = 0.5 + r.float(f32) * 19.5,
+        .black = -20 + r.float(f32) * 19.5,
+        .scaling = r.float(f32) * 1.5 - 0.5,
+        .contrast = std.math.exp2(r.float(f32) * 2 - 1),
+        .pivot = r.float(f32) * 6 - 3,
+        .pivot_output = r.float(f32) * 4 - 2,
+        .toe = 0.5 + r.float(f32) * 9.5,
+        .shoulder = 0.5 + r.float(f32) * 9.5,
+        .toe_start = r.float(f32),
+        .shoulder_start = r.float(f32),
+        .target_black = r.float(f32) * 0.15,
+        .target_white = 0.2 + r.float(f32) * 0.8,
+        .saturation = r.float(f32) * 2,
+        .brightness = std.math.exp2(r.float(f32) * 2 - 1),
+        .hue = if (r.boolean()) r.float(f32) else 0,
+    };
+}
+
+fn randomLight(r: std.Random, i: usize) [3]f32 {
+    var v: [3]f32 = undefined;
+    if (i % 4 == 0) {
+        const g = std.math.exp2(r.float(f32) * 30 - 18);
+        v = .{ g, g, g };
+    } else for (&v) |*c| {
+        c.* = std.math.exp2(r.float(f32) * 24 - 14) * (if (i % 7 == 0 and r.boolean()) @as(f32, -0.2) else 1);
+    }
+    return v;
 }
 
 test "the look's pixel form stays within its stated error of the exact one" {
@@ -116,18 +149,8 @@ test "the look's pixel form stays within its stated error of the exact one" {
     const r = prng.random();
     var i: usize = 0;
     while (i < 200_000) : (i += 1) {
-        const l: agx.Look = .{
-            .contrast = std.math.exp2(r.float(f32) * 2 - 1),
-            .pivot = r.float(f32) * 6 - 3,
-            .saturation = r.float(f32) * 2,
-        };
-        var v: [3]f32 = undefined;
-        if (i % 4 == 0) {
-            const g = std.math.exp2(r.float(f32) * 30 - 18);
-            v = .{ g, g, g };
-        } else for (&v) |*c| {
-            c.* = std.math.exp2(r.float(f32) * 24 - 14) * (if (i % 7 == 0 and r.boolean()) @as(f32, -0.2) else 1);
-        }
+        const l = randomLook(r);
+        const v = randomLight(r, i);
         const got = fastLook(v, l);
         const want = agx.exactLook(.{ v[0], v[1], v[2] }, l);
         for (got, want) |g, w| {
@@ -138,50 +161,71 @@ test "the look's pixel form stays within its stated error of the exact one" {
     try testing.expect(worst <= agx.max_look_error);
 }
 
-test "contrast keeps black, white and the pivot, and moves the tones apart around it" {
-    for ([_]f32{ -2, 0, 1.5 }) |pivot| {
-        for ([_]f32{ 0.5, 0.8, 1.25, 2 }) |a| {
-            const k = (agx.Look{ .contrast = a, .pivot = pivot }).kernel();
-            const shape = struct {
-                fn f(y: f32, kk: agx.LookKernel) f32 {
-                    return agx.look(.{ y, y, y, 0 }, kk)[0];
-                }
-            }.f;
-            try testing.expectEqual(@as(f32, 0), shape(0, k));
-            try testing.expectApproxEqAbs(@as(f32, 1), shape(1, k), 1e-6);
-            try testing.expectApproxEqAbs(k.pivot, shape(k.pivot, k), 1e-6);
-            // The slope at the pivot is the contrast, from both sides.
-            const h = 1e-3;
-            try testing.expectApproxEqRel(a, (shape(k.pivot, k) - shape(k.pivot - h, k)) / h, 0.01);
-            try testing.expectApproxEqRel(a, (shape(k.pivot + h, k) - shape(k.pivot, k)) / h, 0.01);
-            // More contrast: shadows darker, highlights lighter; less: the other way round.
-            const dark = shape(k.pivot / 2, k);
-            const light = shape((1 + k.pivot) / 2, k);
-            if (a > 1) {
-                try testing.expect(dark < k.pivot / 2 and light > (1 + k.pivot) / 2);
-            } else {
-                try testing.expect(dark > k.pivot / 2 and light < (1 + k.pivot) / 2);
-            }
-            // A grey ramp stays a ramp.
-            var last: f32 = -1;
-            var y: f32 = 0;
-            while (y <= 1) : (y += 1.0 / 4096.0) {
-                const o = shape(y, k);
-                try testing.expect(o >= last);
-                last = o;
-            }
+test "the curve at its own powers stays within two 8-bit steps of the polynomial" {
+    // Anything but the defaults takes the curve: moving a control must not jump the picture.
+    const d = (agx.Look{}).derive();
+    var worst: f64 = 0;
+    var x: f64 = -14;
+    while (x < 8) : (x += 1.0 / 64.0) {
+        const v = 0.18 * std.math.exp2(x);
+        worst = @max(worst, @abs(d.ofLight(v) - std.math.clamp(agx.formedGrey(v), 0, 1)));
+    }
+    try testing.expect(worst < 0.0066);
+    try testing.expect(!(agx.Look{ .contrast = 1.0001 }).ownCurve());
+    try testing.expect((agx.Look{ .saturation = 1.2 }).ownCurve());
+}
+
+test "the curve goes through the pivot at its slope, from black to white, never down" {
+    var prng: std.Random.DefaultPrng = .init(21);
+    const r = prng.random();
+    for (0..400) |_| {
+        const l = randomLook(r);
+        const d = l.derive();
+        try testing.expectApproxEqAbs(d.pivot_y, d.at(d.pivot_x), 1e-9);
+        const h = 1e-6;
+        const left = (d.at(d.pivot_x) - d.at(d.pivot_x - h)) / h;
+        const right = (d.at(d.pivot_x + h) - d.at(d.pivot_x)) / h;
+        if (d.pivot_x - h > d.toe_x or d.toe_x == d.pivot_x) try testing.expectApproxEqRel(d.slope, right, 1e-3);
+        if (d.pivot_y > d.black + 0.01 and d.pivot_y < d.white - 0.01 and d.pivot_x > 0.01 and d.pivot_x < 0.99) {
+            try testing.expect(left > 0 and right > 0);
+        }
+        try testing.expectApproxEqAbs(d.black, d.at(0), 2e-3);
+        try testing.expectApproxEqAbs(d.white, d.at(1), 2e-3);
+        var last: f64 = -1;
+        var x: f64 = 0;
+        while (x <= 1) : (x += 1.0 / 2048.0) {
+            const y = d.at(x);
+            try testing.expect(std.math.isFinite(y) and y >= last - 1e-9);
+            last = y;
         }
     }
 }
 
-test "the pivot's grey comes out as AgX's own" {
-    for ([_]f32{ -3, -1, 0, 2.5 }) |pivot| {
-        const g = 0.18 * std.math.exp2(pivot);
-        const own = sdr(.{ g, g, g });
-        const shaped = agx.exactLook(.{ g, g, g }, .{ .contrast = 1.7, .pivot = pivot });
-        // The matrices keep a grey grey to within rounding, which the contrast magnifies.
-        for (own, shaped) |o, s| try testing.expectApproxEqAbs(o, s, 1e-7);
-    }
+test "a narrower range keeps the mid grey and brings the white in" {
+    const own = (agx.Look{ .contrast = 1.0001 }).derive();
+    const narrow = (agx.Look{ .white = 3, .black = -7 }).derive();
+    try testing.expectApproxEqAbs(own.ofLight(0.18), narrow.ofLight(0.18), 1e-3);
+    // 3 stops over grey is the top now, and the top of the range reaches white.
+    try testing.expect(narrow.ofLight(0.18 * 8.0) > 0.99);
+    try testing.expect(own.ofLight(0.18 * 8.0) < 0.95);
+    try testing.expect(narrow.ofLight(0.18 / 128.0) < 0.002);
+    // Scaling widens both ends.
+    const wide = (agx.Look{ .white = 3, .black = -7, .scaling = 1 }).derive();
+    try testing.expect(wide.ofLight(0.18 * 8.0) < narrow.ofLight(0.18 * 8.0));
+    try testing.expectApproxEqAbs(own.ofLight(0.18), wide.ofLight(0.18), 1e-3);
+}
+
+test "contrast steepens the mid tones, pivot output moves them, targets move the ends" {
+    const own = (agx.Look{ .contrast = 1.0001 }).derive();
+    const more = (agx.Look{ .contrast = 2 }).derive();
+    try testing.expectApproxEqRel(own.slope * 2, more.slope, 1e-3);
+    try testing.expect(more.ofLight(0.18 / 4.0) < own.ofLight(0.18 / 4.0));
+    try testing.expect(more.ofLight(0.18 * 4.0) > own.ofLight(0.18 * 4.0));
+    const lifted = (agx.Look{ .pivot_output = 1 }).derive();
+    try testing.expectApproxEqRel(own.pivot_y * std.math.exp2(1.0 / agx.display_gamma), lifted.pivot_y, 1e-3);
+    const faded = (agx.Look{ .target_black = 0.05, .target_white = 0.9 }).derive();
+    try testing.expectApproxEqAbs(std.math.pow(f64, 0.05, 1.0 / agx.display_gamma), faded.ofLight(1e-9), 1e-6);
+    try testing.expectApproxEqAbs(std.math.pow(f64, 0.9, 1.0 / agx.display_gamma), faded.ofLight(1e9), 1e-6);
 }
 
 test "saturation 0 is black and white, more saturation is more colour, greys stay grey" {
@@ -192,9 +236,40 @@ test "saturation 0 is black and white, more saturation is more colour, greys sta
     const own = sdr(colour);
     const more = agx.exactLook(colour, .{ .saturation = 1.5 });
     try testing.expect(more[0] - more[2] > own[0] - own[2]);
-    const grey = agx.exactLook(.{ 0.4, 0.4, 0.4 }, .{ .saturation = 2, .contrast = 1.3 });
+    const grey = agx.exactLook(.{ 0.4, 0.4, 0.4 }, .{ .saturation = 2, .contrast = 1.3, .hue = 1 });
     try testing.expectApproxEqAbs(grey[0], grey[1], 1e-9);
     try testing.expectApproxEqAbs(grey[1], grey[2], 1e-9);
+}
+
+test "brightness lifts the mid tones and keeps black and white" {
+    const own = sdr(.{ 0.18, 0.18, 0.18 });
+    const brighter = agx.exactLook(.{ 0.18, 0.18, 0.18 }, .{ .brightness = 0.7 });
+    try testing.expect(brighter[1] > own[1] + 0.03);
+    try testing.expect(agx.exactLook(.{ 1e-9, 1e-9, 1e-9 }, .{ .brightness = 0.5 })[1] < 0.001);
+    try testing.expect(agx.exactLook(.{ 1e9, 1e9, 1e9 }, .{ .brightness = 2 })[1] > 0.99);
+}
+
+fn hueDistance(a: [3]f64, b: [3]f64) f64 {
+    const ha = std.math.atan2(@sqrt(3.0) * (a[1] - a[2]), 2 * a[0] - a[1] - a[2]);
+    const hb = std.math.atan2(@sqrt(3.0) * (b[1] - b[2]), 2 * b[0] - b[1] - b[2]);
+    var d = @abs(ha - hb);
+    if (d > std.math.pi) d = 2 * std.math.pi - d;
+    return d;
+}
+
+test "preserving the hue brings a bright colour's hue back toward the scene's" {
+    // A bright orange: AgX's curve pushes it toward yellow.
+    const scene = [3]f64{ 4, 1.2, 0.2 };
+    const in_srgb = blk: {
+        const m = core.color.rgbToRgb(.rec2020, .srgb, .cat16) orelse unreachable;
+        break :blk m.apply(scene);
+    };
+    const own = sdr(scene);
+    const kept = agx.exactLook(scene, .{ .hue = 1 });
+    const half = agx.exactLook(scene, .{ .hue = 0.5 });
+    try testing.expect(hueDistance(kept, in_srgb) < hueDistance(own, in_srgb));
+    try testing.expect(hueDistance(half, in_srgb) < hueDistance(own, in_srgb));
+    try testing.expect(hueDistance(kept, in_srgb) <= hueDistance(half, in_srgb) + 1e-9);
 }
 
 test "the neutral look is AgX's own, bit for bit; a look on an image is the pixel form" {
@@ -209,16 +284,59 @@ test "the neutral look is AgX's own, bit for bit; a look on an image is the pixe
     try agx.apply(testing.io, image, .{});
     for (image.pixels, copy) |got, in| try testing.expectEqual(agx.toSrgb(in), got);
     try testing.expect((agx.Look{}).isNeutral());
-    const l: agx.Look = .{ .contrast = 1.4, .saturation = 0.6, .pivot = -0.5 };
+    const l: agx.Look = .{ .contrast = 1.4, .saturation = 0.6, .pivot = -0.5, .hue = 0.3 };
+    const k: agx.Push = .init(0, l);
     @memcpy(image.pixels, copy);
     try agx.apply(testing.io, image, l);
-    for (image.pixels, copy) |got, in| try testing.expectEqual(agx.toSrgbLook(in, l.kernel()), got);
+    for (image.pixels, copy) |got, in| try testing.expectEqual(agx.toSrgbWith(in, &k), got);
 }
 
 test "a look keeps odd values finite and in range" {
-    for ([_][3]f32{ .{ -1, 0.5, 2 }, .{ 0, 0, 0 }, .{ 1e30, 0, 0 }, .{ -1e5, -1e5, -1e5 }, .{ 1e-30, 1e-30, 1e-30 }, .{ 3, -2, 0.001 } }) |v| {
-        for ([_]agx.Look{ .{ .contrast = 2, .saturation = 2, .pivot = 3 }, .{ .contrast = 0.5, .saturation = 0, .pivot = -3 } }) |l| {
-            for (fastLook(v, l)) |c| try testing.expect(std.math.isFinite(c) and c >= 0 and c <= 1);
-        }
+    const odd = [_][3]f32{ .{ -1, 0.5, 2 }, .{ 0, 0, 0 }, .{ 1e30, 0, 0 }, .{ -1e5, -1e5, -1e5 }, .{ 1e-30, 1e-30, 1e-30 }, .{ 3, -2, 0.001 } };
+    const extremes = [_]agx.Look{
+        .{ .contrast = 2, .saturation = 2, .pivot = 3, .white = 0.5, .black = -0.5, .toe = 10, .shoulder = 10, .hue = 1 },
+        .{ .contrast = 0.5, .saturation = 0, .pivot = -3, .white = 20, .black = -20, .scaling = 1, .toe = 0.5, .shoulder = 0.5, .brightness = 2 },
+        .{ .toe_start = 1, .shoulder_start = 1, .target_black = 0.15, .target_white = 0.2, .pivot_output = 2, .brightness = 0.5 },
+        .{ .pivot = 3, .white = 0.5, .scaling = -0.5, .pivot_output = -2 },
+    };
+    for (odd) |v| for (extremes) |l| {
+        for (fastLook(v, l)) |c| try testing.expect(std.math.isFinite(c) and c >= 0 and c <= 1);
+        for (agx.exactLook(.{ v[0], v[1], v[2] }, l)) |c| try testing.expect(std.math.isFinite(c));
+    };
+}
+
+test "auto range finds the picture's white and black" {
+    const gpa = testing.allocator;
+    var image = try core.Image.init(gpa, 100, 100);
+    defer image.deinit(gpa);
+    // A ramp from 5 stops under grey to 3 over it.
+    for (image.pixels, 0..) |*p, i| {
+        const ev = -5 + 8 * @as(f32, @floatFromInt(i)) / 9999;
+        const v = 0.18 * std.math.exp2(ev);
+        p.* = .{ v, v, v, 1 };
     }
+    // The ramp's ends land near white and near black, on the default curve and on another.
+    const looks = [_]agx.Look{ .{}, .{ .contrast = 1.4, .toe = 1.5, .shoulder = 4, .pivot = 1, .scaling = 0.2 } };
+    for (looks) |l| {
+        const r = agx.autoRange(image, l);
+        var fitted = l;
+        fitted.white = r.white;
+        fitted.black = r.black;
+        const d = fitted.derive();
+        const share = struct {
+            fn of(dd: agx.Derived, ev: f64) f64 {
+                return (dd.ofLight(0.18 * std.math.exp2(ev)) - dd.black) / (dd.white - dd.black);
+            }
+        }.of;
+        try testing.expectApproxEqAbs(agx.auto_bright, share(d, 3), 0.01);
+        try testing.expectApproxEqAbs(agx.auto_dark, share(d, -5), 0.01);
+    }
+    // Light too deep for any black to lift it to near black: the farthest black.
+    try testing.expectEqual(@as(f32, -20), agx.fitRange(3, -12, .{}).black);
+    // Limits: black never above −0.5, white never under 0.5; zero and negatives are dark.
+    image.view().fill(.{ 0.18, 0.18, 0.18, 1 });
+    image.pixels[0] = .{ -1, 0, std.math.nan(f32), 1 };
+    const flat = agx.autoRange(image, .{});
+    try testing.expectEqual(@as(f32, 0.5), flat.white);
+    try testing.expectEqual(@as(f32, -0.5), flat.black);
 }

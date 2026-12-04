@@ -1638,6 +1638,17 @@ pub fn scroll(ui: *Ui, id: Id, o: ScrollOptions) Error!Scroll {
     return .{ .ui = ui, .id = id, .offset = offset, .view = view, .content = content };
 }
 
+/// Moves scroll `id` so that element `target` (as laid out last frame) stands `margin` under
+/// its top. False while either was not laid out yet: call again the next frame.
+pub fn scrollTo(ui: *Ui, id: Id, target: Id, margin: f32) Error!bool {
+    const view = ui.interaction(id).rect orelse return false;
+    const at = ui.interaction(target).rect orelse return false;
+    const st = try ui.state(ScrollState, id, .{});
+    st.offset = @max(st.offset + (at.y - view.y) - margin, 0);
+    ui.requestFrame();
+    return true;
+}
+
 fn thumbId(owner: Id) Id {
     return part(owner, @src(), 0);
 }

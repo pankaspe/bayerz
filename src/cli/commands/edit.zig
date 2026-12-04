@@ -11,6 +11,7 @@ const cli = @import("../root.zig");
 const sidecars = @import("../sidecar.zig");
 const mask_words = @import("../mask_words.zig");
 const reading = @import("../reading.zig");
+const developing = @import("../developing.zig");
 const kernels = @import("bz_kernels");
 const Variant = edit.Variant;
 
@@ -19,7 +20,7 @@ pub const command: cli.commands.Command = .{
     .name = "edit",
     .summary = "change a picture's edit: set parameters, masks, remove or reset instances, paste another's, undo, redo",
     .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | reset INSTANCE... | off INSTANCE... | on INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
-        "named-mask NAME [PART...] [SETTING...] | pick-white [INSTANCE] X Y [W H] | paste OTHER | undo [N] | redo [N])",
+        "named-mask NAME [PART...] [SETTING...] | pick-white [INSTANCE] X Y [W H] | auto-range | paste OTHER | undo [N] | redo [N])",
     .description = "Changes the edit kept in the picture's sidecar, FILE.bz (created when needed), " ++
         "in its current variant or --variant NAME. Each change is one entry of the history; all " ++
         "the changes of one run are saved together or not at all.\n" ++
@@ -50,6 +51,11 @@ pub const command: cli.commands.Command = .{
         "of the upright picture at X Y, W wide and H high (fractions, as for shapes; a point by " ++
         "default), is read from the RAW file and its colour taken as grey. Sets the temperature " ++
         "and tint of INSTANCE (white_balance by default), which makes it custom.\n" ++
+        "  auto-range\n" ++
+        "      Sets AgX's white and black exposure to hold the picture's light: the picture is " ++
+        "developed at half size with its edit so far (exposure and white balance in) and read: " ++
+        "its brightest light but for a few highlights lands near white and its darkest but for a " ++
+        "few shadows near black, on AgX's curve as the edit has it.\n" ++
         "  paste OTHER\n" ++
         "      The edit becomes the one of picture OTHER (its current variant; unedited when it has " ++
         "no sidecar), all of it, as one change: the darkroom's Ctrl+Shift+C and Ctrl+Shift+V. " ++
@@ -99,7 +105,7 @@ pub const command: cli.commands.Command = .{
     .run = run,
 };
 
-const Action = enum { set, remove, reset, off, on, mask, @"named-mask", @"pick-white", paste, undo, redo };
+const Action = enum { set, remove, reset, off, on, mask, @"named-mask", @"pick-white", @"auto-range", paste, undo, redo };
 
 /// Most operands of one run.
 const max_operands = 256;
@@ -124,10 +130,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         }
     }
     if (count == 0) return ctx.fail(.usage, "edit: missing FILE", .{});
-    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, reset, off, on, mask, named-mask, pick-white, paste, undo or redo", .{});
+    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, reset, off, on, mask, named-mask, pick-white, auto-range, paste, undo or redo", .{});
     const file = positional[0];
     const action = std.meta.stringToEnum(Action, positional[1]) orelse
-        return ctx.fail(.usage, "edit: '{f}' is not set, remove, reset, off, on, mask, named-mask, pick-white, paste, undo or redo", .{cli.text(positional[1])});
+        return ctx.fail(.usage, "edit: '{f}' is not set, remove, reset, off, on, mask, named-mask, pick-white, auto-range, paste, undo or redo", .{cli.text(positional[1])});
     const operands = positional[2..count];
 
     var steps: usize = 1;
@@ -137,6 +143,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         .mask, .@"named-mask" => if (operands.len == 0)
             return ctx.fail(.usage, "edit {t}: missing {s}", .{ action, if (action == .mask) "INSTANCE" else "NAME" }),
         .@"pick-white" => {},
+        .@"auto-range" => if (operands.len != 0) return ctx.fail(.usage, "edit auto-range: takes nothing more", .{}),
         .paste => if (operands.len != 1) return ctx.fail(.usage, "edit paste: one picture to take the edit of", .{}),
         .undo, .redo => {
             if (operands.len > 1) return ctx.fail(.usage, "edit {t}: takes one number at most", .{action});
@@ -185,6 +192,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var new_instance: ?[]const u8 = null;
     // A paste of the edit it has: nothing saved.
     var already = false;
+    // What auto-range read.
+    var ranged: ?Range = null;
     // What was changed, for the report: the `set` texts and the keys removed.
     var done: std.ArrayList([]u8) = .empty;
     defer {
@@ -326,6 +335,35 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 try done.append(ctx.gpa, text);
             }
         },
+        .@"auto-range" => {
+            const r = switch (try autoRange(ctx, file, &v.edit)) {
+                .range => |r| r,
+                .failed => |code| return code,
+            };
+            ranged = r;
+            var buf: [2][64]u8 = undefined;
+            const texts = [2][]const u8{
+                std.fmt.bufPrint(&buf[0], "agx.white={d}", .{r.white}) catch unreachable,
+                std.fmt.bufPrint(&buf[1], "agx.black={d}", .{r.black}) catch unreachable,
+            };
+            for (texts) |t| {
+                const eq = std.mem.indexOfScalar(u8, t, '=').?;
+                var why: core.Diagnostic = .{ .reason = "invalid" };
+                const text = modules.Edit.normalize(ctx.gpa, t[0..eq], t[eq + 1 ..], &why) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return ctx.fail(.failure, "edit auto-range: {s}", .{why.reason}),
+                };
+                errdefer ctx.gpa.free(text);
+                v.apply(ctx.gpa, .{ .set = text }, now, &why) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => {
+                        ctx.gpa.free(text);
+                        return ctx.fail(.failure, "edit auto-range: {s}", .{why.reason});
+                    },
+                };
+                try done.append(ctx.gpa, text);
+            }
+        },
         .paste => {
             const p = pasted.?.paste;
             if (try Variant.same(ctx.gpa, &v.edit, &p.edit)) {
@@ -370,6 +408,15 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try jw.write(name);
         try jw.objectField("action");
         try jw.write(@tagName(action));
+        if (ranged) |r| {
+            try jw.objectField("range");
+            try jw.beginObject();
+            try jw.objectField("white");
+            try jw.write(r.white);
+            try jw.objectField("black");
+            try jw.write(r.black);
+            try jw.endObject();
+        }
         if (picked) |p| {
             try jw.objectField("picked");
             try jw.beginObject();
@@ -382,7 +429,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             try jw.endObject();
         }
         switch (action) {
-            .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"pick-white", .paste => {
+            .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"pick-white", .@"auto-range", .paste => {
                 try jw.objectField("changes");
                 try jw.beginArray();
                 for (done.items) |d| try jw.write(cli.text(d));
@@ -409,13 +456,14 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try ctx.out.writeByte('\n');
         return .ok;
     }
+    if (ranged) |r| try ctx.out.print("read a range of {d} EV over a mid grey to {d} under it\n", .{ r.white, -r.black });
     if (picked) |p| {
         try ctx.out.print("picked a light of {d} K, tint {d}", .{ p.kelvin, p.tint });
         if (p.clamped) try ctx.out.writeAll(" (beyond the sliders' range: brought within it)");
         try ctx.out.writeByte('\n');
     }
     for (done.items) |d| switch (action) {
-        .set, .off, .on, .@"pick-white" => {
+        .set, .off, .on, .@"pick-white", .@"auto-range" => {
             const eq = std.mem.indexOfScalar(u8, d, '=').?;
             try ctx.out.print("{s} = {s}\n", .{ d[0..eq], d[eq + 1 ..] });
         },
@@ -428,7 +476,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (already) try ctx.out.print("the edit of {f} already\n", .{cli.text(operands[0])});
     try ctx.out.print("{f} ({s}): ", .{ cli.text(opened.path), name });
     switch (action) {
-        .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"pick-white" => try ctx.out.writeAll("saved"),
+        .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"pick-white", .@"auto-range" => try ctx.out.writeAll("saved"),
         .paste => try ctx.out.writeAll(if (already) "nothing changed" else "saved"),
         .undo => try ctx.out.print("undid {d} change{s}", .{ steps, plural(steps) }),
         .redo => try ctx.out.print("redid {d} change{s}", .{ steps, plural(steps) }),
@@ -490,6 +538,29 @@ fn pick(ctx: *const cli.Context, file: []const u8, operands: []const []const u8)
     } };
     const p = modules.white_balance.pickedOf(tt.kelvin, tt.tint);
     return .{ .picked = .{ .instance = instance, .kelvin = p.temperature, .tint = p.tint, .clamped = p.clamped } };
+}
+
+/// What `auto-range` read: AgX's white and black exposure, as the parameters take them.
+const Range = struct { white: f32, black: f32 };
+
+/// The range of `file` developed with `e`.
+fn autoRange(ctx: *const cli.Context, file: []const u8, e: *const modules.Edit) cli.Error!union(enum) { range: Range, failed: cli.ExitCode } {
+    const handle = std.Io.Dir.cwd().openFile(ctx.io, file, .{}) catch |err| switch (err) {
+        error.FileNotFound => return .{ .failed = try ctx.fail(.failure, "{f}: no such file", .{cli.text(file)}) },
+        else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot open ({t})", .{ cli.text(file), err }) },
+    };
+    defer handle.close(ctx.io);
+    var why: reading.Report = .{};
+    var decoded = reading.decode(ctx, handle, &why) catch |err| return .{ .failed = try reading.fail(ctx, file, err, why.diagnostic) };
+    defer decoded.deinit(ctx.gpa);
+    var plan = try modules.plan.make(ctx.gpa, e);
+    defer plan.deinit();
+    const r = kernels.develop.autoRange(ctx.gpa, ctx.io, decoded.image, plan.options) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .{ .failed = try developing.failure(ctx, file, err) },
+    };
+    const p = modules.agx.rangeOf(r);
+    return .{ .range = .{ .white = p.white, .black = p.black } };
 }
 
 fn nothing(ctx: *const cli.Context, action: Action, path: []const u8, name: []const u8, can: usize) cli.Error!cli.ExitCode {
@@ -728,8 +799,8 @@ test "edit: what is refused, and nothing is written then" {
     const missing = try std.fmt.bufPrint(&buf, "{s}x", .{f.path});
     const cases = [_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .args = &.{"edit"}, .code = .usage, .says = "edit: missing FILE" },
-        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, reset, off, on, mask, named-mask, pick-white, paste, undo or redo" },
-        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, reset, off, on, mask, named-mask, pick-white, paste, undo or redo" },
+        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, reset, off, on, mask, named-mask, pick-white, auto-range, paste, undo or redo" },
+        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, reset, off, on, mask, named-mask, pick-white, auto-range, paste, undo or redo" },
         .{ .args = &.{ "edit", f.path, "mask" }, .code = .usage, .says = "edit mask: missing INSTANCE" },
         .{ .args = &.{ "edit", f.path, "named-mask" }, .code = .usage, .says = "edit named-mask: missing NAME" },
         .{ .args = &.{ "edit", f.path, "mask", "exposure:a", "add", "luminance", "1" }, .code = .usage, .says = "edit mask exposure:a: a range needs four numbers" },
@@ -1057,4 +1128,46 @@ test "edit: setting a temperature or tint makes the white balance custom" {
     var s = try sidecarOf(&f);
     defer s.deinit(testing.allocator);
     try testing.expectEqual(.custom, s.active().edit.find(.white_balance, "").?.params.white_balance.preset);
+}
+
+test "edit auto-range: AgX's white and black read from the picture" {
+    var f: Fixture = .{ .tmp = undefined };
+    try cli_testing.developableFile(&f);
+    defer f.deinit();
+    {
+        var r = try runArgs(&f, &.{"auto-range"});
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), "read a range of ");
+        try expectContains(r.out.written(), "\nagx.white = ");
+        try expectContains(r.out.written(), "\nagx.black = ");
+        try expectContains(r.out.written(), "saved; 2 to undo, 0 to redo\n");
+    }
+    {
+        var s = try sidecarNamed(&f, "shot.dng.bz");
+        defer s.deinit(testing.allocator);
+        const p = s.active().edit.find(.agx, "").?.params.agx;
+        try testing.expect(p.white >= 0.5 and p.white <= 20 and p.black >= -20 and p.black <= -0.5);
+        try testing.expect(p.white != 6.5 or p.black != -10);
+    }
+    {
+        var r = try runCli(&.{ "--json", "edit", f.path, "auto-range" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, r.out.written(), .{});
+        defer parsed.deinit();
+        const o = parsed.value.object;
+        try testing.expectEqualStrings("auto-range", o.get("action").?.string);
+        try testing.expect(o.get("range").?.object.get("white") != null);
+    }
+    var bad = try runArgs(&f, &.{ "auto-range", "agx" });
+    defer bad.deinit();
+    try testing.expectEqual(.usage, bad.code);
+    try expectContains(bad.err.written(), "takes nothing more");
+    var g: Fixture = .{ .tmp = undefined };
+    try g.init("shot.orf", "not read");
+    defer g.deinit();
+    var r = try runArgs(&g, &.{"auto-range"});
+    defer r.deinit();
+    try testing.expect(r.code != .ok);
 }

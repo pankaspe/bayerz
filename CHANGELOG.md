@@ -4,6 +4,46 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.14] - 2026-12-04
+
+AgX becomes the heart of the tone: its range, its curve and a look, each yours to set.
+
+### Added
+- **AgX's range.** `agx.white` and `agx.black` say which light of the scene is shown as white
+  and which as black, in stops from a mid grey (6.5 and −10 by default, AgX's own);
+  `agx.range_scaling` (advanced) widens or narrows both together. A narrower range moves the
+  ends, not the mid tones: the pivot keeps the brightness AgX gives it.
+- **AgX's curve.** `agx.contrast` (the slope at the pivot, half to twice AgX's own),
+  `agx.pivot` (the tone it turns around), `agx.toe` and `agx.shoulder` (how the shadows and
+  highlights roll into black and white); advanced: `agx.pivot_output`, `agx.toe_start`,
+  `agx.shoulder_start`, `agx.target_black` (a faded look), `agx.target_white`. At their
+  defaults AgX's own curve is used, bit for bit: unedited pictures do not change.
+- **AgX's look.** `agx.saturation`, `agx.brightness` (black and white kept) and
+  `agx.preserve_hue` (how much of the scene's hue is given back where the curve shifts it:
+  skies drifting to cyan, fire to yellow).
+- **Auto range.** `bayerz edit FILE auto-range` (MCP `edit_auto_range`, the "Auto range"
+  button in the darkroom) develops the picture at half size with its edit so far and sets
+  white and black so that its brightest light, but for 0.05 % of the pixels, lands near
+  white and its darkest, but for 0.1 %, near black, on the curve as the edit has it (contrast,
+  toe and shoulder included): the shadows are not crushed. About 0.45 s for a 20 MP ORF,
+  reading the file included. `--json` gives the range found.
+- **Parameters in groups.** A module's parameters may belong to a group (AgX: Input range, Curve,
+  Look): `modules --schema` and its JSON show it; the darkroom's sidebar gives each group a
+  caption and its own Advanced.
+- **Highlight reconstruction from AgX.** AgX's panel shows the method highlights use, and a
+  click on it opens the RAW section at Highlights.
+
+### Changed
+- The sidecar's schema is now 8 (AgX's new parameters). Older sidecars are read as before.
+- An edit made before 0.10.14 with AgX's contrast or pivot moved now takes the new curve:
+  its pixels change slightly.
+- Highlights is a module like the others again (one format everywhere); [+] and [−] are
+  drawn in the accent colour, semibold.
+
+### Fixed
+- AgX's GPU kernel with a look now passes `spirv-val` (the push constants were handed to a
+  function as a pointer the SPIR-V rules refuse; RADV ran it all the same).
+
 ## [0.10.13] - 2026-12-04
 
 A sidebar that reads at a glance.

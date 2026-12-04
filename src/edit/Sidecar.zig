@@ -28,8 +28,9 @@ pub const Named = struct {
 /// 1: one edit and its history. 2: named variants. 3: undo (`.undone`), `.remove` entries.
 /// 4: instances switched off (`.enabled = false`), presets applied (`.preset` entries).
 /// 5: instances back to their defaults (`.reset` entries). 6: snapshots (`.snapshots`).
-/// 7: another photo's edit pasted (`.paste` entries).
-pub const schema = 7;
+/// 7: another photo's edit pasted (`.paste` entries). 8: AgX's range, curve and look (an
+/// older edit's AgX takes the new fields' defaults).
+pub const schema = 8;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;

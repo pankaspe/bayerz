@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.10.13" src="https://img.shields.io/badge/version-0.10.13-8250df?style=flat-square">
+  <img alt="Current version 0.10.14" src="https://img.shields.io/badge/version-0.10.14-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.10.13`**.
+> macOS and Windows have started. Current version: **`0.10.14`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -75,7 +75,8 @@ tools you use.
 
 - Reads OM System OM-1 (ORF) and DNG files.
 - White balance (as shot, auto, the camera's presets, a picker), exposure, highlight
-  reconstruction, contrast, saturation, capture sharpening and AgX tone mapping.
+  reconstruction, capture sharpening and AgX tone mapping with its range (set by hand or
+  read from the photo), curve and look.
 - Masks by brightness, colour, gradient or ellipse, combined, refined and reusable by name.
 - Presets that carry part of an edit across a whole shoot; one photo's whole edit copied and
   pasted on another.
@@ -127,11 +128,11 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.10.13
+## What's new in 0.10.14
 
-The darkroom's sidebar reads at a glance: each section (RAW, Tone) is a band you can fold,
-with how many of its modules are on; whatever folds shows [+] or [−]
-in the accent colour.
+AgX is now yours to shape: which light becomes white and black (or **Auto range**, read from
+the photo), a curve with its own toe and shoulder, and a look (saturation, brightness, the
+scene's hue kept). Left at its defaults it is AgX as before, exactly.
 Older versions: [changelog](CHANGELOG.md).
 
 ## Install
@@ -153,7 +154,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.10.13 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.10.14 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

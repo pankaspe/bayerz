@@ -294,7 +294,7 @@ test "get: every value in pipeline order, or the keys asked for" {
         var r = try runCli(&.{ "get", f.path });
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
-        try testing.expectEqualStrings("highlights.method = reconstruct\nagx.contrast = 0\nagx.saturation = 0\nagx.pivot = 0\n", r.out.written());
+        try testing.expectEqualStrings("highlights.method = reconstruct\n" ++ agx_lines, r.out.written());
     }
     try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data =
         \\.{ .schema = 3, .current = "a", .variants = .{ .{ .name = "a", .edit = .{ .instances = .{
@@ -311,19 +311,19 @@ test "get: every value in pipeline order, or the keys asked for" {
                 "mask exposure:sky = opacity 0.5\n" ++
                 "exposure:sky.ev = -1\n" ++
                 "exposure.ev = 0.7\n" ++
-                "agx.contrast = 0\nagx.saturation = 0\nagx.pivot = 0\n",
+                agx_lines,
             r.out.written(),
         );
     }
     {
         var r = try runCli(&.{ "get", f.path, "exposure.ev", "exposure:sky", "agx" });
         defer r.deinit();
-        try testing.expectEqualStrings("exposure.ev = 0.7\nmask exposure:sky = opacity 0.5\nexposure:sky.ev = -1\nagx.contrast = 0\nagx.saturation = 0\nagx.pivot = 0\n", r.out.written());
+        try testing.expectEqualStrings("exposure.ev = 0.7\nmask exposure:sky = opacity 0.5\nexposure:sky.ev = -1\n" ++ agx_lines, r.out.written());
     }
     {
         var r = try runCli(&.{ "get", f.path, "--variant", "b" });
         defer r.deinit();
-        try testing.expectEqualStrings("highlights.method = reconstruct\nagx.contrast = 0\nagx.saturation = 0\nagx.pivot = 0\n", r.out.written());
+        try testing.expectEqualStrings("highlights.method = reconstruct\n" ++ agx_lines, r.out.written());
     }
     {
         var r = try runCli(&.{ "--json", "get", f.path });
@@ -334,7 +334,7 @@ test "get: every value in pipeline order, or the keys asked for" {
             "{\"key\":\"demosaic\",\"module\":\"demosaic\",\"instance\":\"\",\"enabled\":true,\"params\":{}}," ++
             "{\"key\":\"exposure:sky\",\"module\":\"exposure\",\"instance\":\"sky\",\"enabled\":true,\"params\":{\"ev\":-1},\"opacity\":0.5,\"mask_parts\":0,\"mask\":\"opacity 0.5\"}," ++
             "{\"key\":\"exposure\",\"module\":\"exposure\",\"instance\":\"\",\"enabled\":true,\"params\":{\"ev\":0.7},\"opacity\":1,\"mask_parts\":0,\"mask\":\"\"}," ++
-            "{\"key\":\"agx\",\"module\":\"agx\",\"instance\":\"\",\"enabled\":true,\"params\":{\"contrast\":0,\"saturation\":0,\"pivot\":0}}]}\n");
+            "{\"key\":\"agx\",\"module\":\"agx\",\"instance\":\"\",\"enabled\":true,\"params\":{\"white\":6.5,\"black\":-10,\"range_scaling\":0,\"contrast\":0,\"pivot\":0,\"toe\":2.65,\"shoulder\":2.54,\"pivot_output\":0,\"toe_start\":0,\"shoulder_start\":0,\"target_black\":0,\"target_white\":100,\"saturation\":0,\"brightness\":0,\"preserve_hue\":0}}]}\n");
     }
 }
 
@@ -345,7 +345,7 @@ test "get: aligned on a terminal" {
     try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 0.7 } }, .{ .module = .exposure, .name = \"sky\", .params = .{ .ev = -1 } } } } } } }" });
     var r = try cli_testing.runCliOnTerminal(&.{ "get", f.path });
     defer r.deinit();
-    try testing.expectEqualStrings("highlights.method = reconstruct\n\nexposure.ev       = 0.7\n\nexposure:sky.ev   = -1\n\nagx.contrast      = 0\nagx.saturation    = 0\nagx.pivot         = 0\n", r.out.written());
+    try testing.expectEqualStrings("highlights.method  = reconstruct\n\nexposure.ev        = 0.7\n\nexposure:sky.ev    = -1\n\nagx.white          = 6.5\nagx.black          = -10\nagx.range_scaling  = 0\nagx.contrast       = 0\nagx.pivot          = 0\nagx.toe            = 2.65\nagx.shoulder       = 2.54\nagx.pivot_output   = 0\nagx.toe_start      = 0\nagx.shoulder_start = 0\nagx.target_black   = 0\nagx.target_white   = 100\nagx.saturation     = 0\nagx.brightness     = 0\nagx.preserve_hue   = 0\n", r.out.written());
 }
 
 test "get: what goes back into edit set gives the same edit" {
@@ -401,7 +401,7 @@ test "get: masks print as edit takes them, and go back the same" {
         "highlights.method = reconstruct\n" ++
         "mask exposure:sky = add mask sky subtract hue 20 40 80 100 invert feather 12 opacity 0.9\n" ++
         "exposure:sky.ev = -1.5\n" ++
-        "agx.contrast = 0\nagx.saturation = 0\nagx.pivot = 0\n";
+        agx_lines;
     try testing.expectEqualStrings(want, got.out.written());
     {
         var j = try runCli(&.{ "--json", "get", f.path });
@@ -451,3 +451,6 @@ test "get: what is refused" {
         try expectContains(r.err.written(), c.says);
     }
 }
+
+/// What `get` prints for AgX at its defaults.
+const agx_lines = "agx.white = 6.5\nagx.black = -10\nagx.range_scaling = 0\nagx.contrast = 0\nagx.pivot = 0\nagx.toe = 2.65\nagx.shoulder = 2.54\nagx.pivot_output = 0\nagx.toe_start = 0\nagx.shoulder_start = 0\nagx.target_black = 0\nagx.target_white = 100\nagx.saturation = 0\nagx.brightness = 0\nagx.preserve_hue = 0\n";

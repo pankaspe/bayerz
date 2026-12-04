@@ -61,8 +61,12 @@ pub fn defaults(id: Id) Params {
 }
 
 pub const Edit = @import("Edit.zig");
+/// The highlights' own: how clipped light is rebuilt.
+pub const highlights = list[0];
 /// The white balance's own: what a picked light becomes.
 pub const white_balance = list[2];
+/// AgX's own: a range read from a picture as its parameters take it.
+pub const agx = list[5];
 /// What the fixed chain of the kernels needs from an edit.
 pub const plan = @import("plan.zig");
 

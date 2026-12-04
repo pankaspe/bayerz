@@ -258,6 +258,23 @@ driver allows.
 
 ## Solved
 
+### AgX's auto range crushed the shadows (found 0.10.14, fixed)
+- **Seen**: 2026-12-04, first auto range (white and black at the 99.95 % and 0.1 % light, a
+  tenth further out): `_6240057.ORF` went from 3.2 % to 14-20 % of pixels near black.
+- **Cause**: the slope per stop at the pivot is the polynomial's whatever the range, so a black
+  brought near the darkest light leaves a short, hard toe that drops it to 0 (darktable's AgX
+  does the same). The first read, at 512 px with area means, lifted the darkest light too.
+- **Fixed**: read at half size (superpixels, no means), and white and black found by
+  bisection on the curve itself so the darkest light lands at 4 % of the formed range and
+  the brightest at 95 %. `_6240057` now 3.2 % → 1.25 %; six photos checked by eye.
+
+### AgX's GPU kernel with a look failed `spirv-val` (found 0.10.14, fixed)
+- **Seen**: 2026-12-04, gates of 0.10.14: `OpFunctionCall` argument type does not match the
+  parameter (`toSrgbWith` taking the push block as a pointer). RADV ran it and the GPU test
+  passed.
+- **Fixed**: `toSrgbWith` is `inline`, as every function reading a push block through a pointer
+  already was; `common.push` for the block. Lesson: spirv-val catches what RADV forgives.
+
 ### The darkroom crashed on closing while a lane worked (found 0.10.12, fixed)
 - **Seen**: 2026-12-04, `zig build darkroom -- FILE --tour 400`: a segmentation fault in
   `Platform.wake` from `Lane.loop` every time the tour ended (also at v0.10.11, so since the

@@ -62,6 +62,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 },
             }
             if (fd.advanced) try ctx.out.writeAll(", advanced");
+            if (fd.group) |g| try ctx.out.print(", group {s}", .{g});
             try ctx.out.print(". {s}\n", .{fd.doc});
         }
     }
@@ -113,6 +114,10 @@ fn param(jw: *std.json.Stringify, fd: Field) std.Io.Writer.Error!void {
         try jw.objectField("advanced");
         try jw.write(true);
     }
+    if (fd.group) |g| {
+        try jw.objectField("group");
+        try jw.write(g);
+    }
     switch (fd.kind) {
         .float => |f| {
             try jw.objectField("type");
@@ -159,7 +164,7 @@ test "modules: the list, the schema, and the JSON of it" {
                 "white_balance       base           repeatable masks    switchable Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
                 "capture_sharpening  base           once       masks    switchable Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
                 "exposure            base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
-                "agx                 tone           once       no masks always on  Forms the picture from the scene's light and fits it to the display; contrast and saturation on top\n",
+                "agx                 tone           once       no masks always on  Forms the picture from the scene's light and fits it to the display: the range of light it takes, its curve, and a look on top\n",
             r.out.written(),
         );
     }
@@ -168,7 +173,7 @@ test "modules: the list, the schema, and the JSON of it" {
         defer r.deinit();
         try cli_testing.expectContains(r.out.written(), "\n    exposure.ev: number -10 to 10 ev, default 0. Exposure change: +1 doubles the light\nagx ");
         try cli_testing.expectContains(r.out.written(), "\n    white_balance.adaptation: number 0 to 100 percent, default 100, advanced. How fully");
-        try cli_testing.expectContains(r.out.written(), "\n    agx.pivot: number -3 to 3 ev, default 0, advanced. The tone contrast turns around");
+        try cli_testing.expectContains(r.out.written(), "\n    agx.pivot: number -3 to 3 ev, default 0, group curve. The tone the curve turns around");
         try cli_testing.expectContains(r.out.written(), "\n    capture_sharpening.threshold: number 0 to 10, default 1, advanced. Local contrast");
         try cli_testing.expectContains(r.out.written(), "\n    white_balance.preset: as_shot | auto | daylight | cloudy | shade | tungsten | fluorescent | flash | custom, default as_shot. ");
     }
@@ -188,6 +193,10 @@ test "modules: the list, the schema, and the JSON of it" {
         try testing.expectEqualStrings("ev", ev.get("unit").?.string);
         try testing.expectEqual(-10, ev.get("min").?.integer);
         try testing.expectEqual(0, ev.get("default").?.integer);
+        try testing.expectEqual(null, ev.get("group"));
+        const white = list[5].object.get("params").?.array.items[0].object;
+        try testing.expectEqualStrings("white", white.get("name").?.string);
+        try testing.expectEqualStrings("range", white.get("group").?.string);
     }
     var bad = try runCli(&.{ "modules", "--scheme" });
     defer bad.deinit();

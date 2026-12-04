@@ -202,6 +202,42 @@ const Photo = struct {
         std.log.info("picked: {s} {d} K, tint {d}", .{ key.slice(), p.temperature, p.tint });
     }
 
+    /// AgX's white and black of the instance whose "Auto range" was pressed, read from the photo
+    /// developed at half size with its edit (on this thread).
+    fn autoRange(photo: *Photo, io: std.Io) !void {
+        const key = photo.sidebar.auto_range orelse return;
+        photo.sidebar.auto_range = null;
+        const decoded = photo.decoded orelse {
+            photo.sidebar.range_note = .agx_auto_range_failed;
+            return;
+        };
+        var plan = try photo.doc.plan();
+        defer plan.deinit();
+        const found = kernels.develop.autoRange(photo.gpa, io, decoded.image, plan.options) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                photo.sidebar.range_note = .agx_auto_range_failed;
+                return;
+            },
+        };
+        const r = modules.agx.rangeOf(found);
+        var buf: [2][96]u8 = undefined;
+        const keys = [2][]const u8{
+            try std.fmt.bufPrint(&buf[0], "{s}.white", .{key.slice()}),
+            try std.fmt.bufPrint(&buf[1], "{s}.black", .{key.slice()}),
+        };
+        for (keys, [2]f32{ r.white, r.black }) |k, v| {
+            var vb: [64]u8 = undefined;
+            var wr: std.Io.Writer = .fixed(&vb);
+            try pipe.param.writeFloat(&wr, v);
+            photo.doc.change(k, wr.buffered()) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return,
+            };
+        }
+        std.log.info("auto range: {s} white {d} EV, black {d} EV", .{ key.slice(), r.white, r.black });
+    }
+
     /// What "before" is called on the photo: plain for the photo unedited.
     fn beforeLabel(photo: *Photo, ui: *Ui) !?[]const u8 {
         const doc = &photo.doc;
@@ -746,6 +782,7 @@ const App = struct {
             p.canvas.picked = null;
             try p.pickWhite(pick);
         }
+        try p.autoRange(app.io);
         // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
         p.sidebar.keys(ui);
         try p.sidebar.apply(&p.doc, &app.clip);

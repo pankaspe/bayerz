@@ -19,6 +19,8 @@ const Module = struct {
     params: []const Str,
     /// One list per field: its choices' words (empty for numbers and switches).
     choices: []const []const Str,
+    /// One per field: its group's name, null for none.
+    groups: []const ?Str,
 };
 
 const table: [modules.list.len]Module = blk: {
@@ -26,7 +28,9 @@ const table: [modules.list.len]Module = blk: {
     for (modules.infos, 0..) |info, i| {
         var params: [info.fields.len]Str = undefined;
         var lists: [info.fields.len][]const Str = undefined;
+        var groups: [info.fields.len]?Str = undefined;
         for (info.fields, 0..) |f, k| {
+            groups[k] = if (f.group) |g| word("group_" ++ info.name ++ "_" ++ g) else null;
             params[k] = word("param_" ++ info.name ++ "_" ++ f.name);
             lists[k] = switch (f.kind) {
                 .choice => |c| names: {
@@ -40,7 +44,8 @@ const table: [modules.list.len]Module = blk: {
         }
         const p = params;
         const c = lists;
-        out[i] = .{ .title = word("module_" ++ info.name), .params = &p, .choices = &c };
+        const g = groups;
+        out[i] = .{ .title = word("module_" ++ info.name), .params = &p, .choices = &c, .groups = &g };
     }
     break :blk out;
 };
@@ -52,6 +57,11 @@ pub fn module(id: modules.Id) Str {
 /// The word of module `id`'s `field`th parameter.
 pub fn param(id: modules.Id, field: usize) Str {
     return table[@backingInt(id)].params[field];
+}
+
+/// The name of the group of module `id`'s `field`th parameter, null for none.
+pub fn group(id: modules.Id, field: usize) ?Str {
+    return table[@backingInt(id)].groups[field];
 }
 
 /// The words of the choices of module `id`'s `field`th parameter.
@@ -92,6 +102,8 @@ test "every module, parameter and choice has its word" {
     try std.testing.expectEqualStrings("White balance", strings.get(.english, module(.white_balance)));
     try std.testing.expectEqualStrings("As shot", strings.get(.english, choices(.white_balance, 0)[0]));
     try std.testing.expectEqualStrings("Tone", strings.get(.english, section(.tone)));
+    try std.testing.expectEqualStrings("Input range", strings.get(.english, group(.agx, 0).?));
+    try std.testing.expectEqual(null, group(.exposure, 0));
     try std.testing.expectEqualStrings("EV", strings.get(.english, unit(.ev).?));
     try std.testing.expectEqual(null, unit(.none));
 }

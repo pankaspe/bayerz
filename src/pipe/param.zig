@@ -24,6 +24,9 @@ pub const Field = struct {
     /// Kept out of sight until asked for (the GUI's "advanced"): `meta`'s `.advanced = true`.
     advanced: bool = false,
     track: Track = .plain,
+    /// The group it is shown in (`meta`'s `.group = .name`): fields of one group stand
+    /// together, under its name; null for none.
+    group: ?[]const u8 = null,
 
     pub const Kind = union(enum) {
         float: struct { min: f32, max: f32, default: f32 },
@@ -74,7 +77,13 @@ pub fn fields(comptime P: type) []const Field {
             const advanced = @hasField(@TypeOf(m), "advanced") and m.advanced;
             const track: Track = if (@hasField(@TypeOf(m), "track")) m.track else .plain;
             if (track != .plain and kind != .float) @compileError(@typeName(P) ++ "." ++ name ++ ": a track is a number's");
-            out[i] = .{ .name = name, .doc = m.doc, .unit = unit, .kind = kind, .advanced = advanced, .track = track };
+            const group: ?[]const u8 = if (@hasField(@TypeOf(m), "group")) @tagName(m.group) else null;
+            if (i > 0 and (group == null) != (out[i - 1].group == null))
+                @compileError(@typeName(P) ++ "." ++ name ++ ": every field in a group, or none");
+            if (group) |g| if (i > 0 and !std.mem.eql(u8, out[i - 1].group.?, g)) for (out[0..i]) |o| {
+                if (std.mem.eql(u8, o.group.?, g)) @compileError(@typeName(P) ++ "." ++ name ++ ": a group's fields stand together");
+            };
+            out[i] = .{ .name = name, .doc = m.doc, .unit = unit, .kind = kind, .advanced = advanced, .track = track, .group = group };
         }
         const final = out;
         return &final;
@@ -246,6 +255,14 @@ test "fields come from the declaration" {
     try testing.expectEqual(0, comptime fields(struct {
         pub const meta = .{};
     }).len);
+    try testing.expectEqual(null, fs[0].group);
+    const grouped = comptime fields(struct {
+        a: f32 = 0,
+        b: bool = false,
+        pub const meta = .{ .a = .{ .min = 0.0, .max = 1.0, .group = .one, .doc = "A" }, .b = .{ .group = .two, .doc = "B" } };
+    });
+    try testing.expectEqualStrings("one", grouped[0].group.?);
+    try testing.expectEqualStrings("two", grouped[1].group.?);
 }
 
 test "values are parsed, checked and refused" {

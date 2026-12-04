@@ -18,8 +18,15 @@ Each module's header holds:
   already);
 - its switch, on or off. Modules that form every picture (Highlights, AgX) have none.
 
-Parameters marked advanced are folded under their own **Advanced** header. What each module
-does is in [Modules](../modules/overview.md).
+Parameters marked advanced are folded under their own **Advanced** header. A module whose
+parameters come in groups (AgX: Input range, Curve, Look) shows a caption over each, and each group
+has its own Advanced. What each module does is in [Modules](../modules/overview.md).
+
+## AgX
+
+Under the range, **Auto range** sets white and black from the photo's own light (see
+[AgX](../modules/agx.md)); one change of the history for each. The line **Highlight
+reconstruction: METHOD →** opens the RAW section at Highlights.
 
 ## Changing a value
 

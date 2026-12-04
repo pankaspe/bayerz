@@ -9,7 +9,10 @@
 //! defaults (its switch and mask kept), a double click on a slider that value alone; each is one
 //! change of the history, as is a turn of the wheel over a slider. The white balance has a picker: a click or a dragged area of the
 //! photo taken as neutral; while it follows a preset, its temperature and tint show that
-//! preset's light, and moving one starts from there.
+//! preset's light, and moving one starts from there. A module whose parameters are grouped
+//! (AgX: input range, curve, look) shows each group under its name, with its own "advanced";
+//! AgX's input range reads its white and black from the photo ("Auto range") and says how the
+//! highlights are rebuilt, a row that leads to their module.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -65,6 +68,13 @@ pub const Sidebar = struct {
     picker: ?Key = null,
     /// What its last pick said, shown under its button.
     note: ?Str = null,
+    /// AgX's "Auto range" was pressed: the program reads the photo (`auto_range` holds the
+    /// instance) and clears it.
+    auto_range: ?Key = null,
+    /// What the last auto range said, shown under its button.
+    range_note: ?Str = null,
+    /// A module to bring into view: its section and itself opened, the list scrolled to it.
+    goto: ?modules.Id = null,
     /// The photo's presets' lights (`lightsOf`).
     lights: Lights = .initFill(null),
     /// The changes made by this frame's controls, for `apply` once the sidebar is drawn: the
@@ -172,7 +182,12 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
 
     if (s.tab == 1) return history.tab(ui, Id.from(id, @src(), 0), &s.history, &s.action, doc, clip);
-    const sc = try w.scroll(ui, Id.from(id, @src(), 0), .{ .padding = .{ .bottom = 12 } });
+    const scroll_id = Id.from(id, @src(), 0);
+    if (s.goto) |g| {
+        const target = moduleId(id, Key.of(.{ .name = "", .params = modules.defaults(g), .enabled = true }));
+        if (try w.scrollTo(ui, scroll_id, target, 8)) s.goto = null;
+    }
+    const sc = try w.scroll(ui, scroll_id, .{ .padding = .{ .bottom = 12 } });
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), .{ .str = .sidebar_read_only_hint });
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), null);
     try note(ui, .{ .str = .sidebar_order }, null);
@@ -193,6 +208,12 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
             if (on) on_in[k] += 1;
         }
     }
+    var highlights: modules.highlights.Params = .{};
+    for (doc.edit.instances.items) |inst| switch (inst.params) {
+        .highlights => |p| highlights = p,
+        else => {},
+    };
+    const extras: Extras = .{ .highlights = words.choices(.highlights, 0)[@backingInt(highlights.method)] };
     var first = true;
     var first_heading = true;
     var after_open = false;
@@ -206,7 +227,12 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
                 last = info.section;
                 const k = @backingInt(info.section);
                 const count = try ui.print("{d}/{d}", .{ on_in[k], shown_in[k] });
-                folded = !try w.heading(ui, Id.from(id, @src(), k), .{ .str = words.section(info.section) }, .{ .count = .{ .data = count }, .first = first_heading });
+                const hid = Id.from(id, @src(), k);
+                // A module asked for opens its section.
+                if (s.goto) |g| if (modules.info(g).section == info.section) {
+                    (try ui.state(bool, hid, true)).* = true;
+                };
+                folded = !try w.heading(ui, hid, .{ .str = words.section(info.section) }, .{ .count = .{ .data = count }, .first = first_heading });
                 first_heading = false;
                 first = true;
                 after_open = false;
@@ -216,11 +242,11 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
                 var shown = false;
                 for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
                     shown = true;
-                    after_open = try instance(ui, id, s, c, inst, true, first, after_open);
+                    after_open = try instance(ui, id, s, c, inst, true, first, after_open, extras);
                     first = false;
                 };
                 if (!shown) {
-                    after_open = try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first, after_open);
+                    after_open = try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first, after_open, extras);
                     first = false;
                 }
             }
@@ -238,12 +264,27 @@ fn note(ui: *Ui, line: Ui.Label, hint: ?Ui.Label) Ui.Error!void {
     ui.close();
 }
 
+/// What a module shows of the rest of the edit.
+const Extras = struct {
+    /// The highlights' method, in words (AgX's input range names it).
+    highlights: Str,
+};
+
+/// The id of an instance's header in the list `list`.
+fn moduleId(list: Id, key: Key) Id {
+    return Id.from(list, @src(), std.hash.Wyhash.hash(0, key.slice()));
+}
+
 /// One instance: the module's header with its switch, and while open its parameters.
-fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.Instance, exists: bool, first: bool, after_open: bool) Ui.Error!bool {
+fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.Instance, exists: bool, first: bool, after_open: bool, extras: Extras) Ui.Error!bool {
     const id = inst.id();
     const info = modules.info(id);
     const key = Key.of(inst);
-    const mod_id = Id.from(list, @src(), std.hash.Wyhash.hash(0, key.slice()));
+    const mod_id = moduleId(list, key);
+    // A module asked for opens.
+    if (s.goto) |g| if (g == id and inst.name.len == 0) {
+        (try ui.state(bool, mod_id, exists)).* = true;
+    };
     const title: Ui.Label = if (inst.name.len == 0)
         .{ .str = words.module(id) }
     else
@@ -264,21 +305,75 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
     if (reset) s.queueReset(key.slice());
     const body = m orelse return false;
     defer body.end();
-    var advanced = false;
-    for (info.fields, 0..) |f, k| {
-        if (f.advanced) {
-            advanced = true;
-            continue;
+    const fields = info.fields;
+    var k: usize = 0;
+    while (k < fields.len) {
+        // The fields of one group (all of them, for a module without groups).
+        const g = fields[k].group;
+        var end = k + 1;
+        while (end < fields.len and sameGroup(fields[end].group, g)) end += 1;
+        if (words.group(id, k)) |name| try groupCaption(ui, name, k == 0);
+        if (id == .agx and k == range_group) try highlightsRow(ui, Id.from(mod_id, @src(), 0), s, extras.highlights);
+        var advanced = false;
+        for (k..end) |j| {
+            if (fields[j].advanced) {
+                advanced = true;
+                continue;
+            }
+            try field(ui, mod_id, s, key, inst.params, j);
         }
-        try field(ui, mod_id, s, key, inst.params, k);
-    }
-    if (advanced) {
-        if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
-            for (info.fields, 0..) |f, k| if (f.advanced) try field(ui, mod_id, s, key, inst.params, k);
+        if (id == .agx and k == range_group) try autoRange(ui, Id.from(mod_id, @src(), 0), s, key);
+        if (advanced) {
+            if (try w.section(ui, Id.from(mod_id, @src(), k), .{ .str = .sidebar_advanced }, .{ .open = false })) {
+                for (k..end) |j| if (fields[j].advanced) try field(ui, mod_id, s, key, inst.params, j);
+            }
         }
+        k = end;
     }
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
     return true;
+}
+
+fn sameGroup(a: ?[]const u8, b: ?[]const u8) bool {
+    if (a == null or b == null) return a == null and b == null;
+    return std.mem.eql(u8, a.?, b.?);
+}
+
+/// AgX's input range: its first field's place.
+const range_group = fieldIndex(.agx, "white");
+
+/// A group's name over its fields, in small capitals of the dim text.
+fn groupCaption(ui: *Ui, name: Str, first: bool) Ui.Error!void {
+    const t = &ui.theme;
+    const text = ui.say(name);
+    const caps = try ui.arena().alloc(u8, text.len);
+    for (text, caps) |ch, *d| d.* = std.ascii.toUpper(ch);
+    try ui.open(.none, .{ .width = .fill, .padding = .{ .top = if (first) 0 else 10, .bottom = 2 } });
+    try ui.textIn(.none, .{ .data = caps }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+    ui.close();
+}
+
+/// "Highlight reconstruction: METHOD": a row that leads to the highlights' module.
+fn highlightsRow(ui: *Ui, rid: Id, s: *Sidebar, method: Str) Ui.Error!void {
+    const t = &ui.theme;
+    const row = try w.listRow(ui, rid, .{ .height = 24, .padding = .{ .left = 0, .right = 4 } });
+    try ui.textIn(.none, try ui.format(.agx_highlights, &.{ui.say(method)}), .{ .size = t.small_size, .color = t.text }, .{ .width = .fill, .clip = true });
+    try ui.text(.none, .{ .data = "\u{2192}" }, .{ .size = t.small_size, .weight = .semibold, .color = t.accent });
+    row.end();
+    if (row.clicked) s.goto = .highlights;
+    try w.tooltip(ui, rid, .{ .str = .tip_agx_highlights });
+}
+
+/// AgX's "Auto range": the program reads the photo for instance `key`.
+fn autoRange(ui: *Ui, bid: Id, s: *Sidebar, key: Key) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.leaf(.none, .{ .height = .px(2) });
+    if (try w.button(ui, bid, .{ .str = .agx_auto_range }, .{ .width = .fill })) {
+        s.auto_range = key;
+        s.range_note = null;
+    }
+    try w.tooltip(ui, bid, .{ .str = .tip_agx_auto_range });
+    if (s.range_note) |n| try ui.textIn(.none, .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
 }
 
 /// The control of parameter `k` of an instance.

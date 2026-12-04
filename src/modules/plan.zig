@@ -303,11 +303,13 @@ test "AgX's look reaches the kernels; its own look is neutral" {
     try e.set(gpa, "agx.contrast", "100", null);
     try e.set(gpa, "agx.saturation", "-100", null);
     try e.set(gpa, "agx.pivot", "1", null);
+    try e.set(gpa, "agx.white", "3", null);
     var p = try make(gpa, &e);
     defer p.deinit();
     try testing.expectEqual(@as(f32, 2), p.options.look.contrast);
     try testing.expectEqual(@as(f32, 0), p.options.look.saturation);
     try testing.expectEqual(@as(f32, 1), p.options.look.pivot);
+    try testing.expectEqual(@as(f32, 3), p.options.look.white);
 }
 
 test "capture sharpening: off unless asked, then a stage after white balance" {

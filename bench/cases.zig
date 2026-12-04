@@ -544,13 +544,14 @@ pub const Sharpen = struct {
 pub const Agx = PerPixel("kernel.agx_srgb_20mp", core_agx, false);
 pub const AgxParallel = PerPixel("kernel.agx_srgb_20mp_mt", core_agx, true);
 
-/// With a look: contrast, pivot and saturation, all moved.
+/// With a look: contrast, pivot and saturation, all moved (since 0.10.14 the parametric
+/// curve, not the polynomial).
 pub const AgxLook = PerPixel("kernel.agx_look_20mp", core_agx_look, false);
 
-const bench_look = (kernels.agx.Look{ .contrast = 1.4, .pivot = 0.3, .saturation = 1.2 }).kernel();
+const bench_look: kernels.agx.Push = .init(0, .{ .contrast = 1.4, .pivot = 0.3, .saturation = 1.2 });
 
 fn core_agx_look(p: core.Pixel) core.Pixel {
-    return kernels.agx.toSrgbLook(p, bench_look);
+    return kernels.agx.toSrgbWith(p, &bench_look);
 }
 
 fn core_agx(p: core.Pixel) core.Pixel {

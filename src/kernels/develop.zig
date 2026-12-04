@@ -282,10 +282,30 @@ pub fn finish(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, from: 
 /// `finish` in place, for a base used once; `place` is `Resolved.place` of its view (where the
 /// masks' shapes fall, and how much their radii shrink).
 pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options) Error!void {
+    try sceneInPlace(gpa, io, image, rgb, place, options);
+    try agx.apply(io, rgb, options.look);
+}
+
+/// `finishInPlace` but AgX: the scene's light as AgX takes it.
+fn sceneInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options) Error!void {
     const input = try inputOf(gpa, image, options);
     try input_color.apply(io, rgb, input.withExposure(options.inputEv(image)).kernel());
     try stages(gpa, io, image, input.matrix, rgb, place, options);
-    try agx.apply(io, rgb, options.look);
+}
+
+/// AgX's range for `image` developed as `options` say (exposure, white balance and masked
+/// stages in): the whole picture at half its size (a superpixel per 2 × 2 cell: no mean over
+/// an area, which would lift the darkest light), on the CPU, read by `agx.autoRange`.
+pub fn autoRange(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, options: Options) Error!agx.Range {
+    const w = image.crop.width;
+    const h = image.crop.height;
+    if (w < 2 or h < 2) return error.OutOfBounds;
+    const view: View = .{ .width = w / 2, .height = h / 2 };
+    const r = try view.resolve(image);
+    var rgb = try base(gpa, io, image, view, options.highlights);
+    defer rgb.deinit(gpa);
+    try sceneInPlace(gpa, io, image, rgb, r.place(image), options);
+    return agx.autoRange(rgb, options.look);
 }
 
 /// The named masks, then each stage, on `rgb` (after input colour).

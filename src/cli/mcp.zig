@@ -120,6 +120,10 @@ pub const tools = [_]Tool{
         .{ .name = "height", .kind = .number, .doc = "The area's height as a fraction.", .to = .positional },
         variant_param,
     } },
+    .{ .name = "edit_auto_range", .title = "Set AgX's range from the light of a picture", .command = "edit", .words = &.{"auto-range"}, .read_only = false, .note = "This tool is its auto-range action only: the picture is developed small with its edit and read; it sets agx.white and agx.black.", .params = &.{
+        file_param,
+        variant_param,
+    } },
     .{ .name = "edit_undo", .title = "Undo changes of a picture's edit", .command = "edit", .words = &.{"undo"}, .read_only = false, .params = &.{
         file_param,
         .{ .name = "steps", .kind = .integer, .doc = "How many changes to take back (1 by default).", .to = .positional },
@@ -800,6 +804,7 @@ test "arguments become the command line, checked against the tool" {
         .{ .tool = "edit_undo", .json = "{\"file\":\"a.orf\",\"steps\":2}", .want = "--json edit a.orf undo 2" },
         .{ .tool = "edit_pick_white", .json = "{\"file\":\"a.orf\",\"x\":0.4,\"y\":0.25,\"width\":0.1,\"height\":0.05}", .want = "--json edit a.orf pick-white 0.4 0.25 0.1 0.05" },
         .{ .tool = "edit_pick_white", .json = "{\"file\":\"a.orf\",\"instance\":\"white_balance:lamp\",\"x\":0.5,\"y\":0.5}", .want = "--json edit a.orf pick-white white_balance:lamp 0.5 0.5" },
+        .{ .tool = "edit_auto_range", .json = "{\"file\":\"a.orf\",\"variant\":\"warm\"}", .want = "--json edit a.orf auto-range --variant warm" },
         .{ .tool = "modules", .json = "{}", .want = "--json modules" },
         .{ .tool = "info", .json = "{}", .want = "info needs the argument 'file'" },
         .{ .tool = "info", .json = "{\"file\":\"a\",\"verbose\":true}", .want = "unknown argument 'verbose' for info" },
