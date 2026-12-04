@@ -40,3 +40,9 @@ on the processor:
 | `--png-cold OUT` | The first file’s tab from its thumbnail, once every photo was let go |
 
 `--tour MS` shows each tab in turn, twice, MS milliseconds apart, then ends (to time a switch).
+
+`--drag MS` zooms the first photo to 100 % and moves its exposure as a slider held, a step
+every MS milliseconds (40 steps), then lets go and ends; with `--timings` it logs how soon each
+step was shown and how soon the sharp view followed the let-go. `--drag-sweep KEY=FROM..TO`
+moves another value, for example `--drag-sweep agx.contrast=0..20`. Edits write the photo's
+sidecar: use a copy.

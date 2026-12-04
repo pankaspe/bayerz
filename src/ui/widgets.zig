@@ -1268,6 +1268,39 @@ pub fn heading(ui: *Ui, id: Id, label: Label, o: HeadingOptions) Error!bool {
     return open.*;
 }
 
+/// Words wrapped to the width `id`'s box had in the last frame, each line under the last; the
+/// first time (no box yet) one line, clipped. A box of another width makes the frame again.
+pub fn paragraph(ui: *Ui, id: Id, label: Label, style: Ui.TextStyle, padding: Insets) Error!void {
+    const s = try ui.resolve(label);
+    try ui.open(id, .{ .width = .fill, .direction = .column, .padding = padding });
+    defer ui.close();
+    const box = ui.interaction(id).rect orelse {
+        try ui.builtFor(id, -1);
+        return ui.textIn(.none, .{ .data = s }, style, .{ .width = .fill, .clip = true });
+    };
+    try ui.builtFor(id, box.w);
+    const room = box.w - padding.left - padding.right;
+    var rest = std.mem.trim(u8, s, " ");
+    while (rest.len > 0) {
+        const n = fitWords(ui, rest, style, room);
+        try ui.textIn(.none, .{ .data = rest[0..n] }, style, .{ .width = .fill, .clip = true });
+        rest = std.mem.trimStart(u8, rest[n..], " ");
+    }
+}
+
+/// How many bytes of `s` fit in `room` on one line, cut after a whole word (at least one word).
+fn fitWords(ui: *const Ui, s: []const u8, style: Ui.TextStyle, room: f32) usize {
+    var end: usize = 0;
+    var i: usize = 0;
+    while (i <= s.len) : (i += 1) {
+        if (i < s.len and s[i] != ' ') continue;
+        if (end > 0 and ui.measure(s[0..i], style).x > room) return end;
+        end = i;
+        if (i == s.len) return end;
+    }
+    return s.len;
+}
+
 // ---------------------------------------------------------------------------------------------
 // A module in a sidebar.
 

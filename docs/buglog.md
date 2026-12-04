@@ -10,6 +10,19 @@ what to do if it shows again.
 
 ## Open
 
+### A held slider feels laggy at times (seen 0.10.14)
+- **Seen**: 2026-12-04, by the author trying 0.10.14 (which slider, zoom, window size and
+  machine not known yet).
+- **Measured** (0.10.15, `darkroom --timings --drag 30`, 100 %, 40 steps, RX 6650 XT, window
+  1280 × 820, 20 MP ORF): each step is shown 2.7 ms after it is made on the GPU (max 5.5),
+  45 ms on the CPU (max 99); 8 ms steps: 3.6 ms GPU, 57 ms CPU. The develop does not explain a
+  lag on this machine. Developing only the preview while held (the planned fix) was slower:
+  5.3 ms GPU, 98 ms CPU, as the preview reads the whole sensor and its histogram is read back,
+  while at 100 % the sharp view is a crop; developing only the view seen (C) was as today.
+- **To do**: ask the author when it happens (slider, fitted or zoomed, maximised, laptop) and
+  time that case with `--drag-sweep`; time a real drag to the frame presented, not only to the
+  develop landed; the laptop.
+
 ### Uncompressed and packed DNG read 5-10× slower than rawler (seen 0.10.12)
 - **Seen**: 2026-12-04, comparing decoders (`docs/benchmarks.md`, "Decoders compared"):
   DJI FC3170 (48 MP, 16-bit uncompressed) 62.9 ms against rawler's 9.7; Samsung GX20 (15 MP,

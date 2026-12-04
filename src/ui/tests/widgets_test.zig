@@ -403,6 +403,45 @@ test "a heading folds what follows, in capitals with its count and sign" {
     try std.testing.expect(d.scene.open);
 }
 
+test "a paragraph wraps at whole words to its width, and again when its width changes" {
+    const S = struct {
+        width: f32 = 200,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{ .width = .px(s.width), .direction = .column });
+            try w.paragraph(ui, ui.id(@src()), .{ .data = "Forms the picture from the light: its range, curve and look." }, .{ .size = 12 }, .{ .left = 10, .right = 10 });
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    // Settled: lines that each fit, every word kept in order.
+    var lines: [8][]const u8 = undefined;
+    var n: usize = 0;
+    for (d.ui.packet()) |c| switch (c) {
+        .text => |t| {
+            try std.testing.expect(d.ui.measure(t.s, .{ .size = 12 }).x <= 180);
+            lines[n] = t.s;
+            n += 1;
+        },
+        else => {},
+    };
+    try std.testing.expect(n >= 2);
+    const joined = try std.mem.join(std.testing.allocator, " ", lines[0..n]);
+    defer std.testing.allocator.free(joined);
+    try std.testing.expectEqualStrings("Forms the picture from the light: its range, curve and look.", joined);
+    // Wider: one line.
+    d.scene.width = 600;
+    d.ui.requestFrame();
+    try d.run();
+    try std.testing.expect(d.shows("Forms the picture from the light: its range, curve and look."));
+    // A word longer than the room stays whole on its own line.
+    d.scene.width = 30;
+    d.ui.requestFrame();
+    try d.run();
+    try std.testing.expect(d.shows("Forms") and d.shows("picture"));
+}
+
 test "a histogram follows the pointer with frames of its own and says where it is" {
     const S = struct {
         at: ?f32 = null,

@@ -19,7 +19,10 @@
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab; `--tour MS` shows each photo's tab in
-//! turn, twice, `MS` apart, then ends (to time a switch). The photo has air round it
+//! turn, twice, `MS` apart, then ends (to time a switch); `--drag MS` zooms the first photo to
+//! 100 % and moves its exposure (`--drag-sweep KEY=FROM..TO` another value) as a slider held,
+//! a step every `MS`, then lets go and ends, logging how soon each step was shown (to time a
+//! held slider). The photo has air round it
 //! (`--margin PX`, Settings), a backdrop of 18 % grey in every theme unless Settings choose
 //! another (`--backdrop grey|theme|black|white`); A or the bar's button shows the colour
 //! assessment (`--assess`): the photo in a white frame (`--frame PCT` of the shorter side) on
@@ -431,6 +434,8 @@ const App = struct {
     gpu_holds: ?u64 = null,
     /// The edit copied (Ctrl+Shift+C), to paste on any photo.
     clip: sidebar_mod.Clipboard = null,
+    /// `--drag MS`: a slider held, timed.
+    drag: ?Drag = null,
 
     fn deinit(app: *App) void {
         app.stopThreads();
@@ -1033,6 +1038,7 @@ fn landed(app: *App, done: Developing) !void {
     };
     if (app.developed != t.key) return;
     layer.edit = t.edit;
+    if (app.drag) |*d| d.landed(app.io, t.kind, t.edit);
     const c = &t.photo.canvas;
     const current = c.sharpWant();
     switch (t.kind) {
@@ -1056,6 +1062,48 @@ fn landed(app: *App, done: Developing) !void {
     }
 }
 
+/// The drag's next step, when due; true when the edit changed.
+fn dragStep(app: *App, d: *Drag, now: u64) !bool {
+    if (d.done or d.released != null) return false;
+    const photo = app.active() orelse return false;
+    const c = &photo.canvas;
+    if (d.at == null) {
+        // Shown: zoomed to 100 % at the centre, then the steps.
+        if (photo.shown_at != null or c.after.preview == null or c.viewport[0] == 0) return false;
+        c.toggleZoom(.{ @as(f64, @floatFromInt(c.viewport[0])) / 2, @as(f64, @floatFromInt(c.viewport[1])) / 2 });
+        d.at = now + cv.settle_ns + 500 * std.time.ns_per_ms;
+        return true;
+    }
+    if (now < d.at.?) return false;
+    if (d.step == Drag.steps) {
+        // Let go.
+        d.report();
+        try photo.doc.commit();
+        d.at = null;
+        if (c.after.sharp) |l| if (l.edit == d.last()) {
+            std.log.info("drag: let go → sharp view already shown", .{});
+            d.done = true;
+            return true;
+        };
+        d.released = .now(app.io, .awake);
+        return true;
+    }
+    var buf: [32]u8 = undefined;
+    photo.doc.set(d.key, d.value(d.step, &buf)) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            std.log.err("drag: exposure not set ({t})", .{err});
+            d.done = true;
+            return false;
+        },
+    };
+    d.gens[d.step] = photo.doc.generation;
+    d.made[d.step] = .now(app.io, .awake);
+    d.step += 1;
+    d.at = now + d.every;
+    return true;
+}
+
 /// Develops `job` on this thread (pictures written to files).
 fn developNow(app: *App, job: Job) !void {
     var t = try task(app, job);
@@ -1064,6 +1112,78 @@ fn developNow(app: *App, job: Job) !void {
 }
 
 const Png = enum { fitted, plain, at_100, library, opening, cold };
+
+/// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
+/// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
+/// timed until a view of it, or of a later step, lands, and the let-go until the sharp view
+/// does.
+const Drag = struct {
+    every: u64,
+    /// What is moved, from and to (`--drag-sweep KEY=FROM..TO`).
+    key: []const u8 = "exposure.ev",
+    from: f64 = 0.3,
+    to: f64 = 0.6,
+    /// When the next step is made; null until the photo is shown.
+    at: ?u64 = null,
+    step: u32 = 0,
+    /// Each step's generation and when it was made; its time until shown (ns), once it is.
+    gens: [steps]u64 = @splat(0),
+    made: [steps]std.Io.Timestamp = undefined,
+    shown: [steps]?u64 = @splat(null),
+    /// Let go: waiting for the sharp view of the last step.
+    released: ?std.Io.Timestamp = null,
+    done: bool = false,
+
+    const steps = 40;
+
+    /// The value at step `i`: from `to` down to `from` and back.
+    fn value(d: *const Drag, i: u32, buf: []u8) []const u8 {
+        const x: f64 = @as(f64, @floatFromInt(i % 20)) / 20.0;
+        return std.fmt.bufPrint(buf, "{d:.3}", .{d.from + (d.to - d.from) * 2 * @abs(x - 0.5)}) catch unreachable;
+    }
+
+    /// `KEY=FROM..TO`.
+    fn sweep(d: *Drag, text: []const u8) error{Invalid}!void {
+        const eq = std.mem.indexOfScalar(u8, text, '=') orelse return error.Invalid;
+        const dots = std.mem.indexOf(u8, text[eq..], "..") orelse return error.Invalid;
+        d.key = text[0..eq];
+        d.from = std.fmt.parseFloat(f64, text[eq + 1 .. eq + dots]) catch return error.Invalid;
+        d.to = std.fmt.parseFloat(f64, text[eq + dots + 2 ..]) catch return error.Invalid;
+    }
+
+    fn last(d: *const Drag) u64 {
+        return if (d.step == 0) 0 else d.gens[d.step - 1];
+    }
+
+    fn landed(d: *Drag, io: std.Io, kind: Kind, of: u64) void {
+        if (kind != .preview and kind != .sharp) return;
+        const now: std.Io.Timestamp = .now(io, .awake);
+        for (d.gens[0..d.step], d.made[0..d.step], d.shown[0..d.step]) |g, m, *s| if (s.* == null and g <= of) {
+            s.* = @intCast(m.durationTo(now).nanoseconds);
+        };
+        if (kind == .sharp) if (d.released) |r| if (of == d.last()) {
+            std.log.info("drag: let go → sharp view in {d:.1} ms", .{ms(r.durationTo(now).nanoseconds)});
+            d.released = null;
+            d.done = true;
+        };
+    }
+
+    fn report(d: *const Drag) void {
+        var list: [steps]u64 = undefined;
+        var n: usize = 0;
+        for (d.shown[0..d.step]) |s| if (s) |v| {
+            list[n] = v;
+            n += 1;
+        };
+        if (n == 0) return std.log.info("drag: none of {d} steps shown", .{d.step});
+        std.mem.sort(u64, list[0..n], {}, std.sort.asc(u64));
+        std.log.info("drag: {d} steps, change → shown median {d:.1} ms, max {d:.1} ms", .{ d.step, ms(list[n / 2]), ms(list[n - 1]) });
+    }
+
+    fn ms(ns: anytype) f64 {
+        return @as(f64, @floatFromInt(ns)) / 1e6;
+    }
+};
 
 /// Runs the darkroom with `args` (after the command's name); `decoder` is `bayerz-decode`.
 /// Returns the exit code: 2 for arguments not understood.
@@ -1082,6 +1202,8 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var history_tab = false;
     var memory: u64 = (tiers.Limits{}).budget;
     var tour: ?u64 = null;
+    var drag: ?u64 = null;
+    var sweep: ?[]const u8 = null;
     var theme: ?bz_ui.Theme.Kind = null;
     var a: usize = 0;
     while (a < args.len) : (a += 1) {
@@ -1110,6 +1232,12 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tour")) {
             a += 1;
             tour = @as(u64, std.fmt.parseInt(u32, args[a], 10) catch return fail()) * std.time.ns_per_ms;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--drag")) {
+            a += 1;
+            drag = @as(u64, std.fmt.parseInt(u32, args[a], 10) catch return fail()) * std.time.ns_per_ms;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--drag-sweep")) {
+            a += 1;
+            sweep = args[a];
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--memory")) {
             a += 1;
             const mib = std.fmt.parseInt(u32, args[a], 10) catch return fail();
@@ -1148,8 +1276,10 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .limits = .{ .budget = memory },
         .opening = .{ .io = io },
         .developing = .{ .io = io },
+        .drag = if (drag) |every| .{ .every = every } else null,
     };
     defer app.deinit();
+    if (sweep) |sw| if (app.drag) |*d| d.sweep(sw) catch return fail();
     // The Library starts in the first photo's folder, else where the program was started
     // (the home folder when that is the root, as from a desktop's launcher).
     {
@@ -1242,6 +1372,10 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             ui.requestFrame();
             tour_at = p.now() + tour.?;
         };
+        if (app.drag) |*d| {
+            if (try dragStep(&app, d, p.now())) ui.requestFrame();
+            if (d.done) break;
+        }
         const served = app.service() catch |err| switch (err) {
             error.OutOfMemory => return err,
             else => {
@@ -1252,7 +1386,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         if (served) ui.requestFrame();
         while (ui.needsFrame(p.now())) {
             try ui.begin(p.now());
-            if (app.active()) |ph| ph.sidebar.held = false;
+            if (app.active()) |ph| ph.sidebar.held = if (app.drag) |d| d.at != null and d.released == null and !d.done else false;
             try app.build(&ui);
             const out = try ui.end();
             p.setChrome(&bz_ui.shell.chrome(&ui, &app.shell));
@@ -1309,7 +1443,8 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             // Waiting for the view to settle.
             const q = if (app.active()) |ph| ph.canvas.quiet_from else 0;
             const tick = if (q > p.now()) @min(t orelse std.math.maxInt(u64), q - p.now()) else t;
-            const at = tour_at orelse break :blk tick;
+            const drag_at = if (app.drag) |d| d.at else null;
+            const at = tour_at orelse drag_at orelse break :blk tick;
             break :blk @min(tick orelse std.math.maxInt(u64), at -| p.now());
         };
         const batch = try p.wait(&buf, timeout);

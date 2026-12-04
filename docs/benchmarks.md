@@ -792,6 +792,23 @@ renderer's buffer. Cold photos show their thumbnail (≤ 512 px) at once.
 `--png-cold`: cold → shown 285 ms (read 250 ms). Memory: an OM-1 RAW is ~41 MB decoded; a
 cold photo keeps its edit and a thumbnail (≤ 1 MB).
 
+### Darkroom held slider (0.10.15)
+
+`bayerz darkroom _7230017.ORF --timings --drag MS` (ReleaseFast, OM-1 file of `piramide
+vincent`, RX 6650 XT, window 1280 × 820, canvas 742 wide): zoomed to 100 %, exposure moved
+40 steps as a slider held; from each step to the first view of it (or of a later step)
+landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 ms (CPU).
+
+| What is developed while held | GPU, 30 ms steps | CPU, 30 ms steps | GPU, 8 ms | CPU, 8 ms |
+|---|---|---|---|---|
+| The view seen, then the preview (kept) | 2.7 ms (max 5.5) | 45 ms (max 99) | 3.6 ms | 57 ms |
+| Only the preview (tried, not kept) | 5.3 ms | 98 ms | 5.9 ms | 102 ms |
+| Only the view seen (tried, not kept) | 3.0 ms | 45 ms (max 55) | 3.7 ms | 61 ms |
+
+`agx.contrast=0..20`: 2.6 ms GPU, 64 ms CPU, same order. A preview here: 741 × 556 of the
+whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
+60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

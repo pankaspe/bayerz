@@ -15,6 +15,8 @@ fn word(comptime name: []const u8) Str {
 
 const Module = struct {
     title: Str,
+    /// What it does, in one short sentence.
+    about: Str,
     /// One per field, in order.
     params: []const Str,
     /// One list per field: its choices' words (empty for numbers and switches).
@@ -45,13 +47,18 @@ const table: [modules.list.len]Module = blk: {
         const p = params;
         const c = lists;
         const g = groups;
-        out[i] = .{ .title = word("module_" ++ info.name), .params = &p, .choices = &c, .groups = &g };
+        out[i] = .{ .title = word("module_" ++ info.name), .about = word("about_module_" ++ info.name), .params = &p, .choices = &c, .groups = &g };
     }
     break :blk out;
 };
 
 pub fn module(id: modules.Id) Str {
     return table[@backingInt(id)].title;
+}
+
+/// What module `id` does, in one short sentence.
+pub fn about(id: modules.Id) Str {
+    return table[@backingInt(id)].about;
 }
 
 /// The word of module `id`'s `field`th parameter.
@@ -80,6 +87,18 @@ pub fn section(s: pipe.Section) Str {
     return sections[@backingInt(s)];
 }
 
+const section_abouts = blk: {
+    const tags = std.enums.values(pipe.Section);
+    var out: [tags.len]Str = undefined;
+    for (tags, 0..) |t, i| out[i] = word("about_section_" ++ @tagName(t));
+    break :blk out;
+};
+
+/// What section `s` holds, in one short line.
+pub fn sectionAbout(s: pipe.Section) Str {
+    return section_abouts[@backingInt(s)];
+}
+
 /// The unit's symbol, or null for none.
 pub fn unit(u: pipe.param.Unit) ?Str {
     return switch (u) {
@@ -93,6 +112,7 @@ test "every module, parameter and choice has its word" {
     for (modules.infos, 0..) |info, i| {
         const id: modules.Id = @fromBackingInt(@intCast(i));
         try std.testing.expect(strings.get(.english, module(id)).len > 0);
+        try std.testing.expect(strings.get(.english, about(id)).len > 0);
         for (info.fields, 0..) |f, k| {
             try std.testing.expect(strings.get(.english, param(id, k)).len > 0);
             const n = if (f.kind == .choice) f.kind.choice.names.len else 0;
@@ -102,6 +122,7 @@ test "every module, parameter and choice has its word" {
     try std.testing.expectEqualStrings("White balance", strings.get(.english, module(.white_balance)));
     try std.testing.expectEqualStrings("As shot", strings.get(.english, choices(.white_balance, 0)[0]));
     try std.testing.expectEqualStrings("Tone", strings.get(.english, section(.tone)));
+    for (std.enums.values(pipe.Section)) |sec| try std.testing.expect(strings.get(.english, sectionAbout(sec)).len > 0);
     try std.testing.expectEqualStrings("Input range", strings.get(.english, group(.agx, 0).?));
     try std.testing.expectEqual(null, group(.exposure, 0));
     try std.testing.expectEqualStrings("EV", strings.get(.english, unit(.ev).?));

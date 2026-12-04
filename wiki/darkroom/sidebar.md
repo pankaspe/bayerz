@@ -10,7 +10,9 @@ At the top of the sidebar is the histogram of the photo as developed. Under it, 
 The modules are listed in the order the picture goes through them, top to bottom, under the
 heading of their section (RAW, TONE): a band across the sidebar that also says how many of
 its modules are on (`2/4`) and folds the whole section with a click (or `Enter`, `Space`,
-`←` `→` when focused). Whatever folds shows **[+]** while closed and **[−]** while open, in the accent colour.
+`←` `→` when focused). Under an open section's band one line says what it holds; a line with
+an arrow **↓** leads from one section to the next, the way the photo goes. An open module
+starts with one short sentence on what it does. Whatever folds shows **[+]** while closed and **[−]** while open, in the accent colour.
 Each module's header holds:
 
 - **[+]** or **[−]** and its name (a click folds or opens it);

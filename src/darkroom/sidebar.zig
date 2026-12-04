@@ -215,7 +215,6 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     };
     const extras: Extras = .{ .highlights = words.choices(.highlights, 0)[@backingInt(highlights.method)] };
     var first = true;
-    var first_heading = true;
     var after_open = false;
     var last: ?pipe.Section = null;
     var folded = false;
@@ -224,6 +223,8 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
         // A module always on with nothing to set (the demosaic) has nothing to show.
         if (!(info.always_on and info.fields.len == 0)) {
             if (last != info.section) {
+                // Each section leads to the next.
+                if (last != null) try divider(ui);
                 last = info.section;
                 const k = @backingInt(info.section);
                 const count = try ui.print("{d}/{d}", .{ on_in[k], shown_in[k] });
@@ -232,8 +233,8 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
                 if (s.goto) |g| if (modules.info(g).section == info.section) {
                     (try ui.state(bool, hid, true)).* = true;
                 };
-                folded = !try w.heading(ui, hid, .{ .str = words.section(info.section) }, .{ .count = .{ .data = count }, .first = first_heading });
-                first_heading = false;
+                folded = !try w.heading(ui, hid, .{ .str = words.section(info.section) }, .{ .count = .{ .data = count }, .first = true });
+                if (!folded) try w.paragraph(ui, Id.from(hid, @src(), 0), .{ .str = words.sectionAbout(info.section) }, .{ .size = ui.theme.small_size, .color = ui.theme.text_dim }, .{ .left = w.module_pad, .right = w.module_pad, .top = 6, .bottom = 2 });
                 first = true;
                 after_open = false;
             }
@@ -253,6 +254,16 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
         }
     }
     try sc.end();
+}
+
+/// What parts one section from the next: a line with an arrow down, the way the photo goes.
+fn divider(ui: *Ui) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .height = .px(26), .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 4 }, .gap = 8, .align_y = .center });
+    try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
+    try ui.text(.none, .{ .data = "\u{2193}" }, .{ .size = t.small_size, .weight = .semibold, .color = t.accent });
+    try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
+    ui.close();
 }
 
 /// A line or two of words on the panel.
@@ -305,6 +316,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
     if (reset) s.queueReset(key.slice());
     const body = m orelse return false;
     defer body.end();
+    try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = ui.theme.small_size, .color = ui.theme.text_dim }, .{ .bottom = 4 });
     const fields = info.fields;
     var k: usize = 0;
     while (k < fields.len) {

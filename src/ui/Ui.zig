@@ -224,6 +224,8 @@ clip_ends: std.ArrayList(u32) = .empty,
 floats: std.ArrayList(u32) = .empty,
 focus_order: std.ArrayList(Id) = .empty,
 edit_order: std.ArrayList(Id) = .empty,
+/// Elements built for a width (words wrapped): another frame when their box has another.
+widths: std.ArrayList(struct { id: Id, w: f32 }) = .empty,
 /// The element being typed in, in this frame and in the last.
 typing_id: Id = .none,
 typing_last: Id = .none,
@@ -285,7 +287,7 @@ pub fn deinit(ui: *Ui) void {
     var it = ui.states.valueIterator();
     while (it.next()) |s| ui.gpa.free(s.bytes);
     ui.states.deinit(ui.gpa);
-    inline for (.{ &ui.nodes, &ui.elems, &ui.stack, &ui.draws, &ui.clips, &ui.clip_ends, &ui.floats, &ui.focus_order, &ui.edit_order, &ui.hits, &ui.queue }) |l| l.deinit(ui.gpa);
+    inline for (.{ &ui.nodes, &ui.elems, &ui.stack, &ui.draws, &ui.clips, &ui.clip_ends, &ui.floats, &ui.focus_order, &ui.edit_order, &ui.widths, &ui.hits, &ui.queue }) |l| l.deinit(ui.gpa);
     ui.seen.deinit(ui.gpa);
     ui.rects.deinit(ui.gpa);
     ui.arena_state.deinit();
@@ -313,6 +315,12 @@ pub fn feed(ui: *Ui, events: []const Event) Allocator.Error!void {
         if (e.kind == .frame_ready) continue;
         ui.queue.appendAssumeCapacity(e);
     }
+}
+
+/// Element `element_id` was built for a box `width` wide: if its box turns out another, the
+/// frame is made again.
+pub fn builtFor(ui: *Ui, element_id: Id, width: f32) Allocator.Error!void {
+    try ui.widths.append(ui.gpa, .{ .id = element_id, .w = width });
 }
 
 /// A frame asked for by the program (data changed: a render finished).
@@ -375,6 +383,7 @@ pub fn begin(ui: *Ui, now: u64) Allocator.Error!void {
     ui.draws.clearRetainingCapacity();
     ui.focus_order.clearRetainingCapacity();
     ui.edit_order.clearRetainingCapacity();
+    ui.widths.clearRetainingCapacity();
     ui.typing_id = .none;
     ui.takeEvents();
     // The window: a column filling it.
@@ -550,6 +559,9 @@ pub fn end(ui: *Ui) Error!Outcome {
     const logical = ui.geometry.logical();
     layout.solve(nodes, .{ logical.w, logical.h });
     try ui.paint();
+    for (ui.widths.items) |b| if (ui.rects.get(b.id)) |r| if (r.w != b.w) {
+        ui.requested = true;
+    };
     ui.stats.elements = @intCast(nodes.len - 1);
     ui.stats.draws = @intCast(ui.draws.items.len);
 

@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.15] - 2026-12-04
+
+The sidebar reads top to bottom as the photo goes through it.
+
+### Added
+- **Sections linked.** A line with an arrow ↓ leads from each section of the darkroom's
+  sidebar to the next (RAW ↓ TONE), the way the photo goes (the author's pick of three PNG
+  variants).
+- **What a section holds.** Under an open section's band, one line: "The sensor's light,
+  before it is a picture.", "The light formed into a picture for the screen."
+- **What a module does.** An open module starts with one short sentence ("Brightens or darkens
+  the light, in stops."), wrapped to the sidebar's width.
+- **`darkroom --drag MS`** zooms the first photo to 100 % and moves its exposure as a slider
+  held (`--drag-sweep KEY=FROM..TO` another value), a step every MS, then lets go and ends;
+  with `--timings` it logs how soon each step was shown. Here (RX 6650 XT, 20 MP ORF, 30 ms
+  steps): 2.7 ms median on the GPU, 45 ms on the CPU.
+
+### Measured
+- A held slider still develops the view you look at first and then the preview. Developing
+  only the preview while a slider is held, as planned, measured slower here (5.3 ms GPU,
+  98 ms CPU: the preview reads the whole sensor and the histogram, the view at 100 % only a
+  crop), so it was not made; the lag felt at times is still to be found.
+
 ## [0.10.14] - 2026-12-04
 
 AgX becomes the heart of the tone: its range, its curve and a look, each yours to set.
