@@ -30,13 +30,16 @@ const Str = bz_ui.Str;
 const w = bz_ui.widgets;
 const cv = bz_ui.canvas;
 
-/// Red, green and blue: 256 levels of what the screen shows.
-pub const Histogram = [3][256]u32;
+/// The scope atop the sidebar: which one, and the counts of the edit's preview once developed.
+pub const Scope = struct {
+    kind: *bz_ui.scopes.Kind,
+    data: ?*const bz_ui.scopes.Data,
+};
 
 /// The edit copied, kept by the program for every photo.
 pub const Clipboard = history.Clipboard;
 
-pub const histogram_height = 96;
+pub const scope_height = 120;
 
 const Preset = modules.white_balance.Preset;
 const Picked = modules.white_balance.Picked;
@@ -162,20 +165,13 @@ pub const Key = struct {
 };
 
 /// The sidebar's content, filling the panel the caller opened (no padding across: modules span
-/// it). `histogram` is the edit's preview's, once developed. The changes its controls make
-/// are queued: `Sidebar.apply` makes them once it is drawn.
-pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const history.Clipboard, c: *cv.Canvas, histogram: ?*const Histogram) Ui.Error!void {
+/// it). The changes its controls make are queued: `Sidebar.apply` makes them once it is drawn.
+pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const history.Clipboard, c: *cv.Canvas, scope: Scope) Ui.Error!void {
     const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
     try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 10, .bottom = 8 }, .gap = 8 });
-    const empty: [0]u32 = .{};
-    const channels: [3]w.Channel = if (histogram) |h| .{
-        .{ .bins = &h[0], .color = 0x90e04040 },
-        .{ .bins = &h[1], .color = 0x9040c040 },
-        .{ .bins = &h[2], .color = 0x904070f0 },
-    } else @splat(.{ .bins = &empty, .color = 0 });
-    _ = try w.histogram(ui, Id.from(id, @src(), 0), &channels, .{ .height = histogram_height });
+    _ = try bz_ui.scopes.scope(ui, Id.from(id, @src(), 0), scope.kind, scope.data, .{ .height = scope_height });
     const labels = [_]Ui.Label{ .{ .str = .sidebar_modules }, .{ .str = .sidebar_history } };
     _ = try w.segmented(ui, Id.from(id, @src(), 0), &labels, &s.tab, .{});
     ui.close();

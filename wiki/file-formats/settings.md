@@ -9,13 +9,14 @@ the command line are never saved.
 
 ```zig
 .{
-    .schema = 1,
+    .schema = 2,
     .theme = .dark,
     .clipping_marks = .colour,
     .backdrop = .grey,
     .margin = 24,
     .frame = 10,
     .sidebar_width = 320,
+    .scope = .histogram,
 }
 ```
 
@@ -27,8 +28,10 @@ the command line are never saved.
 | `margin` | Pixels round the photo, 0 to 100 | 24 |
 | `frame` | The assessment frame, 1 to 20 % of the shorter side | 10 |
 | `sidebar_width` | 240 to 560 pixels | 320 |
+| `scope` | Atop the sidebar: `.histogram`, `.waveform`, `.parade`, `.vectorscope` | `.histogram` |
 
 The file may be edited by hand. A value Bayerz refuses leaves that setting at its default,
 with one warning naming the line; the other settings are still read. A file that cannot be
 read at all gives the defaults. Neither stops the window. A file written by a newer Bayerz is
-read for what this one knows and never written over.
+read for what this one knows and never written over. A file of schema 1 (before 0.10.17)
+reads as it is, the scope at its default.

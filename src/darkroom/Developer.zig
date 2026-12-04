@@ -13,6 +13,7 @@ const kernels = @import("bz_kernels");
 const gpu = @import("bz_gpu");
 const render = @import("bz_render");
 const canvas = @import("bz_ui").canvas;
+const scopes = @import("bz_ui").scopes;
 
 const Developer = @This();
 
@@ -132,13 +133,20 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
     return .{ .offset = offset, .want = want, .stamp = d.next_stamp };
 }
 
-/// What a preview tells about the picture: its clipped shares and the histogram of what the
-/// screen shows, 256 levels of red, green and blue.
+/// What a preview tells about the picture: its clipped shares and the scopes of what the
+/// screen shows.
 pub const Reading = struct {
     shares: canvas.Shares,
-    histogram: [3][256]u32,
+    /// Owned; null for an empty layer.
+    scopes: ?*scopes.Data = null,
     /// The picture made small (owned; null for an empty layer).
     thumb: ?Thumb = null,
+
+    pub fn deinit(r: *Reading, gpa: Allocator) void {
+        if (r.scopes) |s| gpa.destroy(s);
+        if (r.thumb) |*t| t.deinit(gpa);
+        r.* = undefined;
+    }
 };
 
 /// A small copy of a preview, kept with a photo whose RAW is let go, and shown at once when it
@@ -200,10 +208,10 @@ pub fn show(d: *Developer, slot: Slot, thumb: Thumb) Error!canvas.Layer {
     return .{ .offset = offset, .want = .{ .region = thumb.region, .width = thumb.width, .height = thumb.height }, .stamp = d.next_thumb_stamp };
 }
 
-/// Reads `layer`'s pixels: the share marked near white and near black, the histogram, and a
+/// Reads `layer`'s pixels: the share marked near white and near black, the scopes, and a
 /// thumbnail. On the GPU its words are read back (a preview: a few MB).
 pub fn read(d: *Developer, layer: canvas.Layer) Error!Reading {
-    var out: Reading = .{ .shares = .{ .highlights = 0, .shadows = 0 }, .histogram = @splat(@splat(0)) };
+    var out: Reading = .{ .shares = .{ .highlights = 0, .shadows = 0 } };
     const n = @as(usize, layer.want.width) * layer.want.height;
     if (n == 0) return out;
     const words: []const u32 = if (d.device) |*v| blk: {
@@ -218,12 +226,15 @@ pub fn read(d: *Developer, layer: canvas.Layer) Error!Reading {
     for (words) |w| {
         high += @intFromBool(w & kernels.display.mark_highlight != 0);
         low += @intFromBool(w & kernels.display.mark_shadow != 0);
-        out.histogram[0][@as(u8, @truncate(w >> 16))] += 1;
-        out.histogram[1][@as(u8, @truncate(w >> 8))] += 1;
-        out.histogram[2][@as(u8, @truncate(w))] += 1;
     }
     const total: f64 = @floatFromInt(n);
     out.shares = .{ .highlights = @as(f64, @floatFromInt(high)) / total, .shadows = @as(f64, @floatFromInt(low)) / total };
+    const data = try d.gpa.create(scopes.Data);
+    errdefer d.gpa.destroy(data);
+    if (d.phases) |p| p.mark("read: back, clipping");
+    data.count(words, layer.want.width, layer.want.height);
+    if (d.phases) |p| p.mark("read: scopes");
     out.thumb = try .of(d.gpa, words, layer.want.width, layer.want.height, layer.want.region);
+    out.scopes = data;
     return out;
 }

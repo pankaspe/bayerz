@@ -4,6 +4,30 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.17] - 2026-12-04
+
+Scopes atop the darkroom's sidebar.
+
+### Added
+- **Four scopes.** The histogram, a **waveform** (the photo's luma from left to right, lines
+  at 0, 25, 50, 75 and 100 %), an **RGB parade** (red, green and blue side by side) and a
+  **vectorscope** (the colours round a circle, squares at the primaries and secondaries at
+  75 %, a skin-tone line). Four icons in the scope's top right corner pick one, the chosen
+  in the accent, each with a tooltip (the author's pick of three PNG variants; the
+  vectorscope at the standard scale, the author's choice too).
+- **The scope is kept** in `settings.zon` (schema 2, field `.scope`; schema 1 files read as
+  they are, an older Bayerz reads a schema 2 file and never writes over it).
+- **`darkroom --scope histogram|waveform|parade|vectorscope`** chooses the scope `--png`
+  shows.
+- Bench case `ui.scopes_count_1mp`: 3.3 ms.
+
+### Changed
+- The scopes are counted from each preview on the developing lane: the histogram every
+  pixel, the others one pixel in four (11.3 → 3.3 ms per megapixel; a held slider measures
+  as before). The scope's box is 120 px high (the histogram was 96).
+- The renderer draws images that last one frame (`Renderer.imageOnce`), and the interface's
+  packet carries them (`Draw.image`).
+
 ## [0.10.16] - 2026-12-04
 
 Before and after, three ways.

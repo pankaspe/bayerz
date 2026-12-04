@@ -25,6 +25,7 @@ pub const tabs = @import("tabs.zig");
 pub const icons = @import("icons.zig");
 /// The photo in the darkroom: fit, zoom, pan, clipping, before and after.
 pub const canvas = @import("canvas.zig");
+pub const scopes = @import("scopes.zig");
 /// The Bayerz mark as an outline.
 pub const logo = @import("logo.zig");
 
@@ -38,4 +39,5 @@ test {
     _ = @import("tests/tabs_test.zig");
     _ = @import("tests/canvas_test.zig");
     _ = @import("tests/icons_test.zig");
+    _ = @import("tests/scopes_test.zig");
 }

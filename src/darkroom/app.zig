@@ -7,15 +7,17 @@
 //! On a photo: fit, 100 % (Z, a double click), the wheel and a pinch zoom, a drag pans; J
 //! shows the clipped highlights, Shift+J the clipped shadows, \ the picture before the edit
 //! (held: a peek), Y before and after: split by a line you drag (down the photo, then across
-//! it), then two photos at the same zoom (one above the other when landscape), then off. The sidebar shows the histogram and the
-//! modules: every change is developed as it is made and saved in the sidecar once made (a
+//! it), then two photos at the same zoom (one above the other when landscape), then off. The
+//! sidebar shows a scope (histogram, waveform, RGB parade or vectorscope, picked in its
+//! corner) and the modules: every change is developed as it is made and saved in the sidecar once made (a
 //! drag: when let go); the white balance's picker takes a clicked or dragged area as neutral;
 //! the History tab lists the changes (a click goes back), the snapshots and the variants, and
 //! chooses what "before" shows; Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes; Ctrl+Shift+C
 //! copies the photo's edit and Ctrl+Shift+V pastes it on the photo shown. Tab hides the
 //! bars, Ctrl+B the sidebar. `--timings` logs each develop and its phases. `--png OUT` writes
 //! one frame drawn on the CPU (fitted, split down the photo or `--compare
-//! vertical|horizontal|side_by_side`, the clipping shown), `--png-plain OUT` fitted
+//! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
+//! `--png-plain OUT` fitted
 //! and nothing more, `--png-100 OUT` one at
 //! 100 %, `--png-library OUT` the Library, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
@@ -67,7 +69,7 @@ const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history] [--compare vertical|horizontal|side_by_side] [--tour MS] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--tour MS] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -94,8 +96,8 @@ const Photo = struct {
     height: u32,
     canvas: cv.Canvas = .{},
     sidebar: Sidebar,
-    /// Of the edit's preview, once developed.
-    histogram: ?sidebar_mod.Histogram = null,
+    /// Of the edit's preview, once developed (owned).
+    scopes: ?*bz_ui.scopes.Data = null,
     /// The last preview of the edit made small, shown at once when the tab is.
     thumb: ?Developer.Thumb = null,
     /// When it was last shown, as the program counts (0: never).
@@ -148,6 +150,7 @@ const Photo = struct {
         p.doc.deinit();
         p.letGo();
         if (p.thumb) |*t| t.deinit(gpa);
+        if (p.scopes) |sc| gpa.destroy(sc);
         gpa.free(p.path);
         gpa.destroy(p);
     }
@@ -355,7 +358,7 @@ const Developing = struct {
 
     fn deinit(t: *Developing) void {
         if (t.plan) |*p| p.deinit();
-        if (t.reading) |*r| if (r.thumb) |*th| th.deinit(t.developer.gpa);
+        if (t.reading) |*r| r.deinit(t.developer.gpa);
     }
 };
 
@@ -856,7 +859,7 @@ const App = struct {
             .default = bz_ui.shell.sidebar_default,
             .over = panel_h,
         });
-        try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &app.clip, &photo.canvas, if (photo.histogram) |*h| h else null);
+        try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &app.clip, &photo.canvas, .{ .kind = &app.shell.scope, .data = photo.scopes });
         ui.close();
     }
 
@@ -1050,7 +1053,11 @@ fn landed(app: *App, done: Developing) !void {
             c.after.preview = layer;
             if (t.reading) |*r| {
                 c.shares = r.shares;
-                t.photo.histogram = r.histogram;
+                if (r.scopes) |sc| {
+                    if (t.photo.scopes) |old| t.photo.gpa.destroy(old);
+                    t.photo.scopes = sc;
+                    r.scopes = null;
+                }
             }
             if (t.photo.shown_at) |at| {
                 t.photo.shown_at = null;
@@ -1205,6 +1212,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var backdrop: ?cv.Backdrop = null;
     var history_tab = false;
     var compare: ?cv.Compare = null;
+    var scope: ?bz_ui.scopes.Kind = null;
     var memory: u64 = (tiers.Limits{}).budget;
     var tour: ?u64 = null;
     var drag: ?u64 = null;
@@ -1236,6 +1244,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             a += 1;
             compare = std.meta.stringToEnum(cv.Compare, args[a]) orelse return fail();
             if (compare == .off) return fail();
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--scope")) {
+            a += 1;
+            scope = std.meta.stringToEnum(bz_ui.scopes.Kind, args[a]) orelse return fail();
         } else if (std.mem.eql(u8, arg, "--history")) {
             history_tab = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tour")) {
@@ -1318,6 +1329,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     if (backdrop) |b| app.shell.backdrop = b;
     app.shell.assess = assess;
     if (compare) |m| app.png_compare = m;
+    if (scope) |k| app.shell.scope = k;
     if (keeper) |*k| k.keeper.start = .of(&app.shell);
     // Each file has its tab at once; the photos are read after, one at a time.
     for (files.items) |f| try app.open(f);

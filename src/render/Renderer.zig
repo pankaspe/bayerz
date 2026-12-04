@@ -143,6 +143,8 @@ const Frame = struct {
     target: Target,
     background: u32,
     load: bool = false,
+    /// Words of `store` kept past the frame (images added before it).
+    kept: usize = 0,
 };
 
 const Device = struct {
@@ -216,7 +218,7 @@ pub fn begin(r: *Renderer, target: Target, background: u32) void {
         .cpu => |c| std.debug.assert(c.height == 0 or c.pixels.len >= (c.height - 1) * @as(usize, c.stride) + c.width),
         .gpu => |g| std.debug.assert(g.height == 0 or g.buffer.size >= ((g.height - 1) * @as(u64, g.stride) + g.width + g.offset) * 4),
     }
-    r.frame = .{ .target = target, .background = 0xff000000 | background };
+    r.frame = .{ .target = target, .background = 0xff000000 | background, .kept = r.store.items.len };
     r.cmds.clearRetainingCapacity();
     r.clips.clearRetainingCapacity();
     r.stats = .{};
@@ -224,7 +226,13 @@ pub fn begin(r: *Renderer, target: Target, background: u32) void {
 
 /// Draws what is left and ends the frame (on the GPU: recorded, for the caller to submit).
 pub fn end(r: *Renderer) Error!void {
-    defer r.frame = null;
+    defer {
+        // The frame's own images are forgotten.
+        const kept = r.frame.?.kept;
+        r.store.shrinkRetainingCapacity(kept);
+        if (r.device) |*d| d.images_sent = @min(d.images_sent, kept);
+        r.frame = null;
+    }
     std.debug.assert(r.clips.items.len == 0);
     try r.drawBatch(true);
 }
@@ -335,6 +343,15 @@ pub fn image(r: *Renderer, img: Image, part: ?Part, x: i32, y: i32, width: u32, 
         @bitCast(x),                        @bitCast(y), width,   height,
         img.offset + p.y * img.width + p.x, img.width,   p.width, p.height,
     });
+}
+
+/// An image of `width` × `height` pixels (`0xAARRGGBB`, straight alpha) drawn into the box at
+/// (`x`, `y`) of `box_width` × `box_height`, nearest pixel; kept for this frame only.
+pub fn imageOnce(r: *Renderer, width: u32, height: u32, pixels: []const u32, x: i32, y: i32, box_width: u32, box_height: u32) Allocator.Error!void {
+    std.debug.assert(r.frame != null);
+    if (width == 0 or height == 0 or width > ui.max_side or height > ui.max_side or pixels.len != @as(usize, width) * height) return r.cull();
+    const img = try r.addImage(width, height, pixels);
+    try r.image(img, null, x, y, box_width, box_height, 255);
 }
 
 /// A bitmap of the glyph atlas at (`x`, `y`) (its top-left pixel), as coverage of `color`.

@@ -450,6 +450,7 @@ const FakeRenderer = struct {
     pub const Part = struct { x: u32, y: u32, width: u32, height: u32 };
     pub const Marks = struct { highlights: bool, shadows: bool, stripes: bool };
     pub fn photo(_: *FakeRenderer, _: Photo, _: Part, _: i32, _: i32, _: u32, _: u32, _: Marks) !void {}
+    pub fn imageOnce(_: *FakeRenderer, _: u32, _: u32, _: []const u32, _: i32, _: i32, _: u32, _: u32) !void {}
 };
 
 test "an element's own drawing gets its box; the packet replays into a renderer" {
@@ -596,6 +597,7 @@ fn check(ui: *Ui) !void {
         .rect => |v| inline for (.{ v.area.x0, v.area.y0, v.area.x1, v.area.y1 }) |f| if (!std.math.isFinite(f)) @panic("rect not finite"),
         .text => |v| if (!std.math.isFinite(v.x) or !std.math.isFinite(v.y)) @panic("text not finite"),
         .line, .shape, .photo => {},
+        .image => |v| if (v.pixels.len != @as(usize, v.width) * v.height) @panic("image not its size"),
     };
     if (depth != 0) @panic("clips unbalanced");
     if (ui.focus != .none and !ui.seen.contains(ui.focus)) @panic("focus on a box not shown");

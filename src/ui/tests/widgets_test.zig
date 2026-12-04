@@ -6,6 +6,7 @@ const Ui = @import("../Ui.zig");
 const w = @import("../widgets.zig");
 const shell = @import("../shell.zig");
 const theme = @import("../theme.zig");
+const scopes = @import("../scopes.zig");
 const Id = Ui.Id;
 const Label = Ui.Label;
 
@@ -709,6 +710,7 @@ const All = struct {
             _ = try w.button(ui, ui.id(@src()), .{ .data = "B" }, .{});
         }
         _ = try w.histogram(ui, ui.id(@src()), &.{.{ .bins = &s.bins, .color = 0x80ffffff }}, .{ .height = 40 });
+        _ = try scopes.scope(ui, ui.id(@src()), &s.shell.scope, null, .{ .height = 40 });
         for (0..8) |i| try ui.leaf(.none, .{ .height = .px(20 + @as(f32, @floatFromInt(i))) });
         try sc.end();
         const target = ui.id(@src());
@@ -768,6 +770,7 @@ fn session(gpa: std.mem.Allocator, bytes: []const u8) !void {
                 .text => |tx| if (!std.math.isFinite(tx.x) or !std.math.isFinite(tx.y)) @panic("text not finite"),
                 .shape => |sh| inline for (.{ sh.x, sh.y, sh.px }) |f| if (!std.math.isFinite(f)) @panic("shape not finite"),
                 .photo => {},
+                .image => |im| if (im.pixels.len != @as(usize, im.width) * im.height) @panic("image not its size"),
             };
             if (depth != 0) @panic("clips unbalanced");
             if (ui.stats.duplicate_ids != 0) @panic("duplicate ids");

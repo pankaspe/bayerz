@@ -81,10 +81,10 @@ fn shoot(d: *Developer, image: raw.SensorImage) !Shot {
         .cpu => |w| @memcpy(words, w[s.offset..][0..words.len]),
         .gpu => |b| try d.device.?.context.download(b, s.offset * 4, std.mem.sliceAsBytes(words)),
     }
-    const reading = try d.read(p);
+    var reading = try d.read(p);
+    defer reading.deinit(testing.allocator);
     // The preview is smaller than a thumbnail's side: its words, the marks left out.
-    var thumb = reading.thumb.?;
-    defer thumb.deinit(testing.allocator);
+    const thumb = reading.thumb.?;
     try testing.expectEqual(p.want.width, thumb.width);
     try testing.expectEqual(p.want.height, thumb.height);
     try testing.expect(std.meta.eql(p.want.region, thumb.region));
@@ -107,7 +107,7 @@ fn shoot(d: *Developer, image: raw.SensorImage) !Shot {
             try testing.expectEqualSlices(u32, thumb.words, back);
         },
     }
-    return .{ .words = words, .shares = reading.shares, .histogram = reading.histogram };
+    return .{ .words = words, .shares = reading.shares, .histogram = reading.scopes.?.histogram };
 }
 
 test "the CPU's photos: developed in their slots, clipping counted" {

@@ -16,12 +16,12 @@ const Scene = struct {
     side: sb.Sidebar = .{},
     clip: sb.Clipboard = null,
     canvas: bz_ui.canvas.Canvas = .{},
-    histogram: sb.Histogram = @splat(@splat(1)),
+    scope: bz_ui.scopes.Kind = .histogram,
 
     fn build(s: *Scene, ui: *Ui) !void {
         s.side.held = false;
         try ui.open(.none, .{ .width = .px(320), .height = .fill, .direction = .column });
-        try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.clip, &s.canvas, &s.histogram);
+        try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.clip, &s.canvas, .{ .kind = &s.scope, .data = null });
         s.side.keys(ui);
         try s.side.apply(s.doc, &s.clip);
         ui.close();

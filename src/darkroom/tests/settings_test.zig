@@ -13,20 +13,21 @@ fn text(v: Settings, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401 };
+const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope };
 
 test "settings written read back the same, in one canonical form" {
     var buf: [512]u8 = undefined;
     const bytes = text(chosen, &buf);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 1,
+        \\    .schema = 2,
         \\    .theme = .light,
         \\    .clipping_marks = .stripes,
         \\    .backdrop = .black,
         \\    .margin = 40,
         \\    .frame = 3,
         \\    .sidebar_width = 401,
+        \\    .scope = .vectorscope,
         \\}
         \\
     , bytes);
@@ -60,6 +61,8 @@ test "a value refused leaves that setting at its default and the rest read" {
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = \"24\" }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .colour = .red }", .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .theme = .light, .theme = .dark }", .reason = "given twice" },
+        .{ .text = ".{ .schema = 2, .theme = .light, .scope = .loupe }", .reason = "scope" },
+        .{ .text = ".{ .schema = 2, .theme = .light, .scope = 1 }", .reason = "scope" },
     };
     for (cases) |c| {
         const r = try settings.parse(testing.allocator, c.text, null);
@@ -76,9 +79,16 @@ test "a value refused leaves that setting at its default and the rest read" {
 }
 
 test "a newer file is read for what is known, unknown fields allowed" {
-    const r = try settings.parse(testing.allocator, ".{ .schema = 2, .margin = 12, .loupe = .on }", null);
+    const r = try settings.parse(testing.allocator, ".{ .schema = 3, .margin = 12, .loupe = .on }", null);
     try testing.expect(r.newer);
     try testing.expect(r.refused == null);
+    try testing.expectEqual(@as(f32, 12), r.settings.margin);
+}
+
+test "a file of the first schema reads, the scope at its default" {
+    const r = try settings.parse(testing.allocator, ".{ .schema = 1, .margin = 12 }", null);
+    try testing.expect(!r.newer and r.refused == null);
+    try testing.expectEqual(bz_ui.scopes.Kind.histogram, r.settings.scope);
     try testing.expectEqual(@as(f32, 12), r.settings.margin);
 }
 

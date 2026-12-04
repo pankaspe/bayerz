@@ -22,6 +22,8 @@ pub const Draw = union(enum) {
     /// A part of one of the renderer's photos (`bz_render.Renderer.photo`) into `box`; `stamp`
     /// changes whenever the photo's pixels do, so the frame is drawn again.
     photo: Photo,
+    /// Pixels (`0xAARRGGBB`, straight alpha, the frame's own) stretched into `box`, nearest.
+    image: Image,
     push_clip: Box,
     pop_clip,
 };
@@ -48,6 +50,13 @@ pub const Photo = struct {
     stamp: u64,
 };
 
+pub const Image = struct {
+    box: Box,
+    width: u32,
+    height: u32,
+    pixels: []const u32,
+};
+
 /// Plays `draws` into `r`, a renderer between its `begin` and `end`; `faces` holds its faces
 /// for the regular and the semibold weight.
 pub fn replay(draws: []const Draw, r: anytype, faces: anytype) !void {
@@ -66,6 +75,8 @@ pub fn replay(draws: []const Draw, r: anytype, faces: anytype) !void {
             v.box_height,
             R.Marks{ .highlights = v.highlights, .shadows = v.shadows, .stripes = v.stripes },
         ),
+        .image => |v| if (v.box.x1 > v.box.x0 and v.box.y1 > v.box.y0)
+            try r.imageOnce(v.width, v.height, v.pixels, v.box.x0, v.box.y0, @intCast(v.box.x1 - v.box.x0), @intCast(v.box.y1 - v.box.y0)),
         .push_clip => |b| try r.pushClip(R.Box{ .x0 = b.x0, .y0 = b.y0, .x1 = b.x1, .y1 = b.y1 }),
         .pop_clip => r.popClip(),
     };
@@ -89,6 +100,10 @@ pub fn hash(draws: []const Draw, width: u32, height: u32) u64 {
             .photo => |v| {
                 words(&h, .{ v.offset, v.width, v.height, v.part_x, v.part_y, v.part_width, v.part_height, v.x, v.y, v.box_width, v.box_height });
                 words(&h, .{ @as(u32, @intFromBool(v.highlights)) | @as(u32, @intFromBool(v.shadows)) << 1 | @as(u32, @intFromBool(v.stripes)) << 2, @as(u32, @truncate(v.stamp)), @as(u32, @truncate(v.stamp >> 32)) });
+            },
+            .image => |v| {
+                words(&h, .{ v.box.x0, v.box.y0, v.box.x1, v.box.y1, v.width, v.height });
+                h.update(std.mem.sliceAsBytes(v.pixels));
             },
             .push_clip => |b| words(&h, .{ b.x0, b.y0, b.x1, b.y1 }),
             .pop_clip => {},

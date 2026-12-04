@@ -13,6 +13,7 @@ const platform = @import("bz_platform");
 const Ui = @import("Ui.zig");
 const widgets = @import("widgets.zig");
 const canvas = @import("canvas.zig");
+const scopes = @import("scopes.zig");
 const logo = @import("logo.zig");
 const icons = @import("icons.zig");
 const tabs_mod = @import("tabs.zig");
@@ -101,6 +102,8 @@ pub const Shell = struct {
     /// shorter side (Settings).
     assess: bool = false,
     frame: f32 = frames[2],
+    /// The scope atop the darkroom's sidebar.
+    scope: scopes.Kind = .histogram,
 
     pub fn init(gpa: Allocator) Shell {
         return .{ .tabs = .init(gpa) };

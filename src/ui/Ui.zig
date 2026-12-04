@@ -948,6 +948,15 @@ pub const Painter = struct {
         try p.ui.draws.append(p.ui.gpa, .{ .photo = v });
     }
 
+    /// `width` × `height` pixels (`0xAARRGGBB`, straight alpha) stretched over `r`, nearest
+    /// pixel; copied into the frame.
+    pub fn image(p: *Painter, r: Rect, width: u32, height: u32, pixels: []const u32) Allocator.Error!void {
+        std.debug.assert(pixels.len == @as(usize, width) * height);
+        if (width == 0 or height == 0) return;
+        const copy = try p.ui.arena().dupe(u32, pixels);
+        try p.ui.draws.append(p.ui.gpa, .{ .image = .{ .box = box(r, p.ui.geometry.scale.factor()), .width = width, .height = height, .pixels = copy } });
+    }
+
     /// Cuts what is drawn until `popClip` to `r` (within the clips around it).
     pub fn pushClip(p: *Painter, r: Rect) Allocator.Error!void {
         try p.ui.draws.append(p.ui.gpa, .{ .push_clip = box(r, p.ui.geometry.scale.factor()) });

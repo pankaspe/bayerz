@@ -17,7 +17,7 @@ const bz_ui = @import("bz_ui");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame, UiWidgets, UiShell };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame, UiWidgets, UiShell, UiScopes };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -1526,5 +1526,41 @@ pub const UiShell = struct {
         c.shell.deinit();
         c.ui.deinit();
         gpa.destroy(c.fonts);
+    }
+};
+
+/// The scopes of a 1280 × 800 preview (about 1 MP, the screen's words): histogram, waveform,
+/// parade, vectorscope.
+pub const UiScopes = struct {
+    pub const name = "ui.scopes_count_1mp";
+    words: []u32,
+    data: *bz_ui.scopes.Data,
+
+    const across = 1280;
+    const down = 800;
+
+    pub fn init(gpa: Allocator, io: std.Io) !UiScopes {
+        _ = io;
+        const words = try gpa.alloc(u32, across * down);
+        errdefer gpa.free(words);
+        var rng: std.Random.DefaultPrng = .init(7);
+        // A smooth picture with some noise, as a photo's words.
+        for (words, 0..) |*w, i| {
+            const x: u32 = @intCast(i % across);
+            const y: u32 = @intCast(i / across);
+            const n = rng.random().int(u8) & 15;
+            w.* = (((x * 255 / across) +| n) & 0xff) << 16 | ((y * 255 / down) & 0xff) << 8 | ((128 + n) & 0xff);
+        }
+        return .{ .words = words, .data = try gpa.create(bz_ui.scopes.Data) };
+    }
+
+    pub fn run(c: *UiScopes) void {
+        c.data.count(c.words, across, down);
+        std.mem.doNotOptimizeAway(c.data.vector[64][64]);
+    }
+
+    pub fn deinit(c: *UiScopes, gpa: Allocator) void {
+        gpa.free(c.words);
+        gpa.destroy(c.data);
     }
 };

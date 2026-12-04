@@ -809,6 +809,21 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Darkroom scopes (0.10.17)
+
+The sidebar's scopes are counted on the developing lane from each preview read back:
+`zig build bench -- --only ui.scopes` (ReleaseFast), median for 1280 × 800 words:
+
+| Counted | `ui.scopes_count_1mp` |
+|---|---|
+| Every pixel in every scope (tried, not kept) | 11.3 ms |
+| Histogram every pixel, the other scopes one pixel in four (kept) | **3.3 ms** |
+
+Fixed-point columns instead of two divisions a pixel changed nothing (11.3 → 11.3 ms): the
+cost is the counters' increments. In the window (`--timings`, the OM-1 file of `piramide
+vincent`, preview 907 × 680): 2.4 ms a preview. `--drag 30` as in 0.10.15: 2.4 and 3.3 ms
+(two runs; 2.7 ms before), so a held slider is not slower.
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

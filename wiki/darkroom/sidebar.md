@@ -1,9 +1,22 @@
 # The module sidebar
 
-The histogram, the modules and their controls, and how a change is made and saved.
+The scope, the modules and their controls, and how a change is made and saved.
 
-At the top of the sidebar is the histogram of the photo as developed. Under it, two tabs:
-**Modules** and **History** (see [History and snapshots](../editing/history.md)).
+At the top of the sidebar is a scope of the photo as developed, as the screen shows it. Four
+icons in its top right corner pick which (each has a tooltip; the one shown is in the accent
+colour), and the choice is kept for the next time:
+
+- **Histogram**: how many pixels at each level of red, green and blue, dark on the left.
+- **Waveform**: the photo's brightness (luma) from left to right as it is across the photo,
+  black at the bottom, white at the top; lines at 0, 25, 50, 75 and 100 %.
+- **RGB parade**: the same for red, green and blue, side by side.
+- **Vectorscope**: the colours round a circle, grey at the centre, the stronger the farther
+  out; small squares mark red, yellow, green, cyan, blue and magenta at 75 %, and a line
+  from the centre the way skin tones lie.
+
+The histogram counts every pixel of the preview; the others one pixel in four, enough for
+their detail. Under the scope, two tabs: **Modules** and **History** (see
+[History and snapshots](../editing/history.md)).
 
 ## The modules
 

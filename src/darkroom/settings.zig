@@ -3,13 +3,14 @@
 //!
 //! ```
 //! .{
-//!     .schema = 1,
+//!     .schema = 2,
 //!     .theme = .dark,
 //!     .clipping_marks = .colour,
 //!     .backdrop = .grey,
 //!     .margin = 24,
 //!     .frame = 10,
 //!     .sidebar_width = 320,
+//!     .scope = .histogram,
 //! }
 //! ```
 //!
@@ -28,11 +29,12 @@ const Diagnostic = core.Diagnostic;
 const Shell = bz_ui.shell.Shell;
 const Backdrop = bz_ui.canvas.Backdrop;
 const Kind = bz_ui.Theme.Kind;
+const Scope = bz_ui.scopes.Kind;
 
 /// The file's name in Bayerz's folder.
 pub const file_name = "settings.zon";
 /// The version of the format this code writes.
-pub const schema = 1;
+pub const schema = 2;
 /// The largest file read.
 pub const max_bytes = 64 << 10;
 /// The space round the photo, logical pixels, a file may ask for.
@@ -52,9 +54,11 @@ pub const Settings = struct {
     /// A share of the canvas's shorter side.
     frame: f32 = bz_ui.shell.frames[2],
     sidebar_width: f32 = bz_ui.shell.sidebar_default,
+    /// Atop the sidebar (since schema 2).
+    scope: Scope = .histogram,
 
     pub fn of(s: *const Shell) Settings {
-        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width };
+        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope };
     }
 
     pub fn apply(v: Settings, s: *Shell) void {
@@ -64,6 +68,7 @@ pub const Settings = struct {
         s.margin = v.margin;
         s.frame = v.frame;
         s.sidebar_width = v.sidebar_width;
+        s.scope = v.scope;
     }
 
     /// As the file holds it: whole pixels, whole percents, within the bounds.
@@ -92,9 +97,10 @@ pub fn write(v: Settings, w: *Writer) Writer.Error!void {
         \\    .margin = {d:.0},
         \\    .frame = {d:.0},
         \\    .sidebar_width = {d:.0},
+        \\    .scope = .{t},
         \\}}
         \\
-    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width });
+    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope });
 }
 
 pub const Read = struct {
@@ -160,6 +166,8 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
                 s.frame = @as(f32, @floatFromInt(pct)) / 100;
             } else if (std.mem.eql(u8, f.name, "sidebar_width")) {
                 s.sidebar_width = @floatFromInt(integer(f.node, bz_ui.shell.sidebar_min, bz_ui.shell.sidebar_max) orelse break :blk "sidebar width not whole pixels from 240 to 560");
+            } else if (std.mem.eql(u8, f.name, "scope")) {
+                s.scope = literal(Scope, f.node) orelse break :blk "scope not histogram, waveform, parade or vectorscope";
             } else if (!out.newer) break :blk "unknown field";
             break :blk null;
         };

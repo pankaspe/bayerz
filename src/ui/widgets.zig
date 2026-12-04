@@ -1513,9 +1513,9 @@ pub fn histogram(ui: *Ui, id: Id, channels: []const Channel, o: HistogramOptions
     return at;
 }
 
-const HistogramPaint = struct { channels: []const Channel, log: bool, at: ?f32, line: u32 };
+pub const HistogramPaint = struct { channels: []const Channel, log: bool, at: ?f32, line: u32 };
 
-fn paintHistogram(v: *const HistogramPaint, p: *Painter, a: Rect) Allocator.Error!void {
+pub fn paintHistogram(v: *const HistogramPaint, p: *Painter, a: Rect) Allocator.Error!void {
     var peak: u32 = 0;
     for (v.channels) |c| for (c.bins) |b| {
         peak = @max(peak, b);

@@ -12,7 +12,7 @@ What the Settings sheet changes, and where it is kept.
 | Space around the photo | 12, 24 (the default) or 40 pixels |
 | Assessment frame | The white frame's width: 3, 6 or 10 % (the default) of the shorter side |
 
-These settings and the sidebar's width are kept for the next time, in `settings.zon` in
+These settings, the sidebar's width and the scope atop it are kept for the next time, in `settings.zon` in
 Bayerz's folder: `$XDG_CONFIG_HOME/bayerz`, or `~/.config/bayerz`. See
 [settings.zon](../file-formats/settings.md).
 

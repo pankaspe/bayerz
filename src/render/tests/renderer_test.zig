@@ -165,6 +165,32 @@ test "images: a copy at 1:1, pixels doubled at 2:1, a part, opacity" {
     try testing.expectEqual(ui.over(bg, src[11], 128), c.at(1, 17));
 }
 
+test "a frame's own images are drawn, then forgotten; images kept before stay" {
+    var r = try Renderer.init(testing.allocator, testing.io, .{ .atlas_width = 64, .atlas_height = 64 });
+    defer r.deinit();
+    const kept_px: [4]u32 = @splat(0xff00ff00);
+    const kept = try r.addImage(2, 2, &kept_px);
+    const c = try Canvas.init(16, 8);
+    defer c.deinit();
+    // Half transparent red over the background; transparent pixels leave it.
+    const once = [_]u32{ 0x80ff0000, 0 };
+    for (0..2) |_| {
+        r.begin(c.target(), bg);
+        try r.imageOnce(2, 1, &once, 0, 0, 4, 2);
+        try r.image(kept, null, 8, 0, 2, 2, 255);
+        try r.end();
+        try testing.expectEqual(@as(usize, 4), r.store.items.len);
+        try testing.expectEqual(ui.over(bg, 0x80ff0000, 255), c.at(1, 1));
+        try testing.expectEqual(bg, c.at(3, 0));
+        try testing.expectEqual(@as(u32, 0xff00ff00), c.at(9, 1));
+    }
+    // A wrong size is not drawn.
+    r.begin(c.target(), bg);
+    try r.imageOnce(3, 1, &once, 0, 0, 4, 2);
+    try r.end();
+    try testing.expectEqual(bg, c.at(1, 1));
+}
+
 fn plexFace() !font.Font {
     return font.Font.init(font.plex.regular);
 }

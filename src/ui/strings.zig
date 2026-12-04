@@ -307,6 +307,10 @@ pub const Str = enum(u16) {
     settings_frame_hint,
     unit_px,
     value_percent,
+    scope_histogram,
+    scope_waveform,
+    scope_parade,
+    scope_vectorscope,
 };
 
 pub const Language = enum { english };
@@ -615,6 +619,10 @@ const english: Table = .init(.{
     .settings_frame_hint = "The white frame's width, a share of the shorter side. {0} shows it.",
     .unit_px = "{0} px",
     .value_percent = "{0} %",
+    .scope_histogram = "Histogram",
+    .scope_waveform = "Waveform",
+    .scope_parade = "RGB parade",
+    .scope_vectorscope = "Vectorscope",
 });
 
 pub fn get(language: Language, s: Str) []const u8 {
