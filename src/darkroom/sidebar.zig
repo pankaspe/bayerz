@@ -249,23 +249,6 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
     else
         try ui.format(.instance_named, &.{ ui.say(words.module(id)), inst.name });
     var reset = false;
-    // Always on with one choice and nothing more (highlights): one line, nothing folds.
-    if (compact(info)) {
-        const k = 0;
-        const names = words.choices(id, k);
-        const labels = try ui.arena().alloc(Ui.Label, names.len);
-        for (names, labels) |n, *l| l.* = .{ .str = n };
-        var sel = valueOf(inst.params, k).choice;
-        if (try w.compactModule(ui, mod_id, title, labels, &sel, .{
-            .first = first,
-            .after_open = after_open,
-            .reset = &reset,
-            .can_reset = exists and !std.meta.eql(inst.params, modules.defaults(id)),
-            .reset_tip = .{ .str = .tip_reset_module },
-        })) s.queue(key.slice(), info.fields[k].name, info.fields[k].kind.choice.names[sel], true);
-        if (reset) s.queueReset(key.slice());
-        return false;
-    }
     var on = exists and inst.enabled;
     const was = on;
     const m = try w.module(ui, mod_id, title, .{
@@ -296,11 +279,6 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
     }
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
     return true;
-}
-
-/// A module shown on one line: always on, one choice, nothing more.
-fn compact(info: pipe.Info) bool {
-    return info.always_on and info.fields.len == 1 and info.fields[0].kind == .choice and !info.fields[0].advanced;
 }
 
 /// The control of parameter `k` of an instance.

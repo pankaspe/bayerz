@@ -1204,7 +1204,7 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
         .hit = true,
         .focusable = true,
     });
-    try foldSign(ui, open.*, t.text_dim);
+    try foldSign(ui, open.*, t.accent);
     try ui.textIn(.none, label, .{ .size = t.text_size, .weight = .semibold, .color = t.text }, .{ .width = .fill });
     if (o.reset) |r| {
         if (try iconButton(ui, part(id, @src(), 0), paintReset, .{ .tip = o.reset_tip, .enabled = o.can_reset })) r.* = true;
@@ -1219,10 +1219,11 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
     return open.*;
 }
 
-/// What folds shows [−] while open, [+] while closed, in words rather than a shape.
+/// What folds shows [−] while open, [+] while closed, in words rather than a shape, in the
+/// accent's colour.
 pub fn foldSign(ui: *Ui, open: bool, color: u32) Error!void {
     const t = &ui.theme;
-    try ui.textIn(.none, .{ .data = if (open) "[\u{2212}]" else "[+]" }, .{ .size = t.small_size, .color = color }, .{ .width = .px(22) });
+    try ui.textIn(.none, .{ .data = if (open) "[\u{2212}]" else "[+]" }, .{ .size = t.small_size, .weight = .semibold, .color = color }, .{ .width = .px(22) });
 }
 
 pub const HeadingOptions = struct {
@@ -1262,7 +1263,7 @@ pub fn heading(ui: *Ui, id: Id, label: Label, o: HeadingOptions) Error!bool {
     try ui.open(id, .{ .width = .fill, .height = .px(26), .padding = .xy(module_pad, 0), .gap = 8, .align_y = .center, .fill = if (in.hovered) t.control_hover else t.control, .border = ring(in), .border_color = t.focus, .hit = true, .focusable = true });
     try ui.textIn(.none, name, .{ .size = t.small_size, .weight = .semibold, .color = t.text }, .{ .width = .fill });
     if (o.count) |c| try ui.text(.none, c, .{ .size = t.small_size, .color = t.text_dim });
-    try foldSign(ui, open.*, t.text_dim);
+    try foldSign(ui, open.*, t.accent);
     ui.close();
     return open.*;
 }
@@ -1328,34 +1329,6 @@ fn moduleGap(ui: *Ui, first: bool, after_open: bool) Error!void {
         .height = .px(17),
         .paint = try ui.paintWith(u32, ui.theme.divider, paintMiddleLine),
     });
-}
-
-pub const CompactOptions = struct {
-    first: bool = false,
-    after_open: bool = false,
-    reset: ?*bool = null,
-    can_reset: bool = true,
-    reset_tip: ?Label = null,
-};
-
-/// A module with one choice and nothing more, on one line: its name where a header's is, the
-/// choice side by side (`segmented`), the ↺ lined up with the headers'. True when `selected`
-/// changed.
-pub fn compactModule(ui: *Ui, id: Id, label: Label, choices: []const Label, selected: *usize, o: CompactOptions) Error!bool {
-    const t = &ui.theme;
-    try moduleGap(ui, o.first, o.after_open);
-    try ui.open(.none, .{ .width = .fill, .height = .px(t.control_height + 4), .padding = .xy(module_pad, 0), .gap = 6, .align_y = .center });
-    // Where a header's sign is: the names line up.
-    try ui.leaf(.none, .{ .width = .px(22) });
-    try ui.text(.none, label, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
-    try ui.leaf(.none, .{ .width = .fill });
-    const changed = try segmented(ui, part(id, @src(), 0), choices, selected, .{ .width = .fit_content });
-    if (o.reset) |r| {
-        if (try iconButton(ui, part(id, @src(), 0), paintReset, .{ .tip = o.reset_tip, .enabled = o.can_reset })) r.* = true;
-        try ui.leaf(.none, .{ .width = .px(30) });
-    }
-    ui.close();
-    return changed;
 }
 
 const DrawerPaint = struct { divider: u32, shade: u8 };

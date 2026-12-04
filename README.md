@@ -130,8 +130,8 @@ $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and wh
 ## What's new in 0.10.13
 
 The darkroom's sidebar reads at a glance: each section (RAW, Tone) is a band you can fold,
-with how many of its modules are on; whatever folds shows [+] or [−]; Highlights takes one
-line.
+with how many of its modules are on; whatever folds shows [+] or [−]
+in the accent colour.
 Older versions: [changelog](CHANGELOG.md).
 
 ## Install

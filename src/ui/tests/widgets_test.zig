@@ -403,26 +403,6 @@ test "a heading folds what follows, in capitals with its count and sign" {
     try std.testing.expect(d.scene.open);
 }
 
-test "a compact module: one line, its choice side by side, the reset beside it" {
-    const S = struct {
-        choice: usize = 0,
-        changed: bool = false,
-        reset: bool = false,
-        fn build(s: *@This(), ui: *Ui) !void {
-            try column(ui);
-            if (try w.compactModule(ui, ui.id(@src()), .{ .data = "Highlights" }, &.{ .{ .data = "A" }, .{ .data = "B" } }, &s.choice, .{ .first = true, .reset = &s.reset })) s.changed = true;
-            ui.close();
-        }
-    };
-    const fonts = try Fonts.init();
-    var d = try driver(S, &fonts, .{});
-    defer d.deinit();
-    try std.testing.expect(d.shows("Highlights") and !d.shows("[+]"));
-    // The choice is the first thing on the line to take the focus.
-    try d.send(&.{ key(.down, .{}), key(.right, .{}) });
-    try std.testing.expect(d.scene.changed and d.scene.choice == 1);
-}
-
 test "a histogram follows the pointer with frames of its own and says where it is" {
     const S = struct {
         at: ?f32 = null,
