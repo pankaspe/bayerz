@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- `--timings` logged a tab switch's time (`shown from warm|cold`) only for switches made by
+  `--tour`: a tab clicked takes its view within the frame, before the clock was started.
+
 ## [0.10.8] - 2026-12-04
 
 Memory tiers: many photos open, few RAWs in memory.

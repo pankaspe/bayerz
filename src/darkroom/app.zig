@@ -581,9 +581,6 @@ const App = struct {
             if (app.photos.get(tabs.active)) |p| {
                 app.seen += 1;
                 p.seen = app.seen;
-                // Timed when its views are developed again.
-                p.shown_at = if (app.developed == tabs.active) null else .now(app.io, .awake);
-                p.shown_cold = p.decoded == null;
             }
         }
         if (app.active()) |p| if (p.decoded == null and !app.reading(tabs.active)) {
@@ -743,6 +740,9 @@ const App = struct {
         photo.canvas.after = .{};
         photo.canvas.before = .{};
         app.developed = key;
+        // Timed until its preview lands.
+        photo.shown_at = .now(app.io, .awake);
+        photo.shown_cold = photo.decoded == null;
         app.showThumb(photo);
     }
 
