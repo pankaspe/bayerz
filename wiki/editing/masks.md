@@ -1,0 +1,77 @@
+# Masks
+
+Make an adjustment act on part of the photo: by brightness, colour or saturation, or by a shape.
+
+> [!NOTE]
+> Masks are made on the command line for now: the darkroom develops them and keeps them
+> through every change, but drawing them by hand in the window comes later. White balance,
+> exposure and capture sharpening take a mask.
+
+A mask says where an instance acts, pixel by pixel, from not at all to fully. You build it from ranges, combine them, and soften the result.
+
+```console
+bayerz edit photo.ORF mask exposure:sky add luminance 60 70 100 100 intersect hue 200 220 270 290 feather 20
+```
+
+## Ranges
+
+A range is a channel and four numbers, `P0 P1 P2 P3`: no effect up to P0, rising to full at P1, full up to P2, fading to nothing at P3. Add `invert` after the numbers to take everything else instead.
+
+| Option | What it does |
+| --- | --- |
+| `luminance` | How light the pixel looks in the finished picture: 0 black, about 53 a mid grey, 66 a stop brighter, 16 three stops darker, 100 white. Shadows: `luminance 0 0 25 35`. Highlights: `luminance 65 75 100 100`. |
+| `red, green, blue` | Each channel on the same scale as luminance. |
+| `hue` | In degrees: red about 30, yellow 110, green 140, cyan 195, blue 265, magenta 330. Past 360 to wrap round: `hue 340 350 400 410` goes from magenta to red. Greys have no hue and are left out. |
+| `chroma` | How saturated, 0 to 100. A colour under 6 counts as grey. |
+
+## Shapes
+
+A part can also be a shape drawn on the photo. Positions are fractions of the upright photo, 0 0 its top left corner and 1 1 its bottom right; sizes are fractions of its longer side, so a circle stays round. Shapes stay on the same spot whatever way the camera was held, and in a preview or a crop.
+
+| Option | What it does |
+| --- | --- |
+| `gradient X1 Y1 X2 Y2` | No effect at the first point, full at the second and beyond, easing in between: a graduated filter. `gradient 0.5 0.6 0.5 0.2` covers the top of the photo, fading out towards its middle. |
+| `ellipse X Y RX RY` | Full inside, fading out around it. `angle A` turns it clockwise by A degrees; `soft S` sets how far it fades, S times its radii (0.5 by default, 0 for a hard edge). |
+
+```console
+bayerz edit photo.ORF mask exposure:sky add gradient 0.5 0.6 0.5 0.2
+bayerz edit photo.ORF set exposure:sky.ev=-1
+bayerz edit photo.ORF mask exposure:face add ellipse 0.45 0.35 0.08 0.11 angle -10 soft 0.8
+bayerz edit photo.ORF set exposure:face.ev=0.5
+```
+
+Shapes combine with ranges like any other part: `add gradient 0.5 0.6 0.5 0.2 intersect luminance 50 60 100 100` darkens only the bright sky, leaving a mountain that rises into it alone.
+
+## Combining
+
+Each part starts with an operation. `add` joins it to the mask (either one), `intersect` keeps only what both share, `subtract` takes it away. A mask whose first part is `intersect` or `subtract` starts from the whole picture, so `subtract luminance 0 0 25 35` alone means “everything but the shadows”. No parts at all: the whole picture.
+
+## Refining
+
+| Option | What it does |
+| --- | --- |
+| `feather R` | Edges that follow the picture’s own, over R pixels (0 to 500). 10 to 40 keep a hue or a narrow range from looking speckled. |
+| `blur R` | A plain soft blur of the mask, over R pixels (0 to 500). |
+| `contrast C` | From -1 (flatter) to 1 (firmer): pushes the mask towards all or nothing. |
+| `opacity O` | From 0 to 1: how much of the effect, at most. |
+
+They apply in that order. Radii are in pixels of the full-size photo, so a preview looks the same as the export.
+
+## Named masks
+
+A mask you need more than once gets a name. It reads the photo before any exposure, so it is the same zone wherever it is used, even after other instances have brightened the picture.
+
+```console
+bayerz edit photo.ORF named-mask sky add luminance 60 70 100 100 intersect hue 200 220 270 290
+bayerz edit photo.ORF mask exposure:sky add mask sky feather 20
+bayerz edit photo.ORF mask exposure:land subtract mask sky
+```
+
+`bayerz edit photo.ORF remove named-mask:sky` deletes it, once no instance uses it.
+
+## Seeing what you have
+
+`bayerz get photo.ORF` prints every mask in the same words you typed. A mask can also be quoted as one argument: `mask exposure:sky "add luminance 60 70 100 100"`.
+
+> [!WARNING]
+> A big change on a narrow range can turn tones over (the brightest of the range ending darker than its neighbours): widen the range, or soften it with `feather`.

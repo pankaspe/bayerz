@@ -1,0 +1,54 @@
+# Keyboard shortcuts
+
+Every key of the darkroom, as `?` shows them in the window.
+
+<!-- Generated from the darkroom's shortcuts sheet (fn shortcuts in src/ui/shell.zig): keep the two equal. -->
+
+## Window and tabs
+
+| Key | What it does |
+| --- | --- |
+| `Ctrl+O` | Open photos |
+| `Ctrl+T` | Open a new tab |
+| `Ctrl+W` | Close the tab |
+| `Ctrl+Tab` | Next tab |
+| `Ctrl+Shift+Tab` | Previous tab |
+| `Ctrl+1…9` | Go to a tab (1 is the Library) |
+| `Alt+←` | Back to the tab seen before |
+| `Alt+→` | Forward again |
+| `Ctrl+,` | Open the settings |
+| `?` | Show the keyboard shortcuts |
+| `Ctrl+Q` | Quit Bayerz |
+
+## View and controls
+
+| Key | What it does |
+| --- | --- |
+| `Tab` | Hide or show every bar and panel |
+| `Ctrl+B` | Hide or show the sidebar |
+| `Ctrl+Shift+L` | Next theme: light, medium, dark grey |
+| `↑ ↓` | Move between the controls |
+| `← →` | Change the value |
+| `Enter` | Type a number |
+| `Tab` | Next number, while typing |
+| `Esc` | Close a menu or a sheet; leave a control |
+
+## Photo
+
+| Key | What it does |
+| --- | --- |
+| `Z` | Fit or 100 % (or double click) |
+| `Ctrl+0` | Fit |
+| `Ctrl+=` | Zoom in (or the wheel) |
+| `Ctrl+-` | Zoom out |
+| `J` | Clipped highlights |
+| `Shift+J` | Clipped shadows |
+| `\` | Before the edit (hold to peek) |
+| `Y` | Before and after, split |
+| `A` | Colour assessment |
+| `Ctrl+Z` | Undo the last change |
+| `Ctrl+Shift+Z` | Redo |
+| `Ctrl+Shift+C` | Copy the photo's edit |
+| `Ctrl+Shift+V` | Paste the edit copied |
+
+`Ctrl+Y` redoes too. Keys wait while you are typing a number.

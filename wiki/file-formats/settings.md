@@ -1,0 +1,34 @@
+# settings.zon
+
+Where the darkroom keeps its settings between runs, and what a hand edit may change.
+
+The file is `settings.zon` in Bayerz’s folder: `$XDG_CONFIG_HOME/bayerz`, or
+`~/.config/bayerz` when that is not set. It is written as soon as a setting is changed in the
+window (a drag of the sidebar’s edge: when you let go). Options given to `bayerz darkroom` on
+the command line are never saved.
+
+```zig
+.{
+    .schema = 1,
+    .theme = .dark,
+    .clipping_marks = .colour,
+    .backdrop = .grey,
+    .margin = 24,
+    .frame = 10,
+    .sidebar_width = 320,
+}
+```
+
+| Field | Values | Default |
+| --- | --- | --- |
+| `theme` | `.light`, `.medium`, `.dark` | `.dark` |
+| `clipping_marks` | `.colour`, `.stripes` | `.colour` |
+| `backdrop` | `.grey` (18 %), `.theme`, `.black`, `.white` | `.grey` |
+| `margin` | Pixels round the photo, 0 to 100 | 24 |
+| `frame` | The assessment frame, 1 to 20 % of the shorter side | 10 |
+| `sidebar_width` | 240 to 560 pixels | 320 |
+
+The file may be edited by hand. A value Bayerz refuses leaves that setting at its default,
+with one warning naming the line; the other settings are still read. A file that cannot be
+read at all gives the defaults. Neither stops the window. A file written by a newer Bayerz is
+read for what this one knows and never written over.

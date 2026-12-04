@@ -1,0 +1,36 @@
+# Supported files
+
+The RAW files Bayerz reads and the pictures it writes.
+
+## Read
+
+| Format | Cameras | Notes |
+| --- | --- | --- |
+| ORF | OM System and Olympus | Tested every day on the OM-1; every sample identical to LibRaw’s on 1 030 real files |
+| DNG | Any camera or converter writing Bayer DNG | Files without a colour matrix, linear DNGs and sensors that are not Bayer (X-Trans, Foveon) are not read yet |
+
+Other RAW formats (Canon CR2/CR3, Nikon NEF, Sony ARW, Fujifilm RAF, Panasonic RW2…) are not
+read yet. A file Bayerz cannot read is refused with a message saying why (exit code 4), never
+half developed.
+
+Every RAW is read by `bayerz-decode`, a small separate program locked down by the kernel: it
+can read that one file and hand back the pixels, nothing else.
+
+## Write
+
+| Format | Depth | Notes |
+| --- | --- | --- |
+| JPEG | 8 bit | `--quality 1-100` (90 by default) |
+| TIFF | 8 or 16 bit | `--depth 16` for more room to edit elsewhere |
+| PNG | 8 or 16 bit | Marked sRGB |
+
+Pictures are in sRGB. `render` picks the format from the file’s extension, or `--format`.
+A picture is written whole or not at all: an interrupted export never leaves half a file.
+
+## Bayerz’s own files
+
+| File | Where | What |
+| --- | --- | --- |
+| `photo.ORF.bz` | Beside the photo | The [sidecar](sidecar.md): the edit, its history, snapshots and variants |
+| `NAME.bzp` | Bayerz’s presets folder | A [preset](../editing/presets.md) |
+| `settings.zon` | `~/.config/bayerz` | The darkroom’s [settings](settings.md) |

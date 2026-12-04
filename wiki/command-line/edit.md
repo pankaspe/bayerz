@@ -1,0 +1,34 @@
+# edit
+
+Change a photo’s edit: parameters, masks, instances, paste another’s, undo and redo.
+
+```console
+bayerz edit FILE [--variant NAME] ACTION ...
+```
+
+Changes the edit kept in the photo’s sidecar, `FILE.bz` (created when needed), in its current variant or `--variant NAME`.
+
+| Option | What it does |
+| --- | --- |
+| `set KEY=VALUE...` | Sets parameters: `module.field` or `module:instance.field`. An instance the edit lacks is added. `KEY = VALUE` in three words, as `get` prints it, works too. |
+| `remove INSTANCE...` | Takes out `module:instance`, or a module’s unnamed one (a module that runs once goes back to its defaults). `remove named-mask:NAME` deletes a named mask no instance uses. |
+| `reset INSTANCE...` | Puts an instance’s values back to its module’s defaults; it stays where it is, on or off, with its mask. |
+| `off INSTANCE... / on INSTANCE...` | Switches instances off (they keep their values and do nothing) or back on. The demosaic, highlights and AgX are always on. `on` adds a module that runs once at its defaults when the edit lacks it (`on capture_sharpening`). |
+| `mask INSTANCE [PART...] [SETTING...]` | Gives an instance a mask (ranges, shapes, named masks), replacing the one it had; adds the instance when needed, and says so. See Masks. |
+| `named-mask NAME [PART...] [SETTING...]` | Defines a mask any instance may use (no opacity). |
+| `pick-white [INSTANCE] X Y [W H]` | Balances the picture for the light of something that should be neutral: the area of the upright picture at X Y, W wide and H high (fractions; a point by default), read from the RAW file and taken as grey. Sets the temperature and tint of INSTANCE (`white_balance` by default), which makes it custom. |
+| `paste OTHER` | The edit becomes the one of picture OTHER (its current variant; unedited when it has no sidecar), all of it, as one change: the darkroom’s `Ctrl+Shift+C` and `Ctrl+Shift+V`. |
+| `undo [N]` | Takes back the last N changes (1 by default). |
+| `redo [N]` | Brings back what was undone. A new change drops what is left to redo. |
+
+```console
+bayerz edit photo.ORF set exposure.ev=0.5
+bayerz edit photo.ORF mask exposure:shadows add luminance 0 0 25 35 feather 20
+bayerz edit photo.ORF set exposure:shadows.ev=0.8
+bayerz edit photo.ORF undo 2
+bayerz edit photo.ORF remove exposure:shadows
+bayerz edit photo.ORF reset white_balance
+bayerz edit photo.ORF paste other.ORF
+```
+
+Each change is one entry of the history. All the changes of one run are saved together, or not at all.

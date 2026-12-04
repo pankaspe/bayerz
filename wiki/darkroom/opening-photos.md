@@ -1,0 +1,40 @@
+# Opening photos
+
+Opening photos from the command line, the file dialog or the Library, and how many can stay
+open.
+
+## From the command line
+
+```console
+bayerz darkroom                 # the Library of the current folder
+bayerz darkroom photo.ORF       # one photo
+bayerz darkroom *.ORF           # many, each in its tab
+```
+
+## The file dialog
+
+`Ctrl+O`, or **Open photos…** in the gear menu, shows your desktop's own file dialog (through
+the desktop portal, the same dialog every other program uses). Choose one photo or many.
+
+## The Library
+
+When the desktop has no portal, or when the darkroom starts with no file, the Library tab
+lists the current folder's RAW photos and its folders. A double click (or `Enter`) opens a
+photo in a tab, or shows its tab if it is open already; on a folder it goes in.
+
+> [!NOTE]
+> This is a first Library: a list, without thumbnails. The real one, with thumbnails, ratings
+> and comparing shots, comes later.
+
+## While photos open
+
+Each photo gets its tab at once, with a busy mark, while it is read and developed in the
+background: the window keeps answering, and you can work on another photo meanwhile. Resting
+the pointer on the tab says "Opening NAME…". If a photo cannot be opened, its tab says why.
+
+## Many photos, little memory
+
+You can keep many photos open. Only the one shown and the last three you looked at keep their
+RAW data in memory (together at most 1 GiB, set with `--memory MIB`); going back to one of
+them is immediate. The others keep their edit and a small picture: going back to one shows
+that picture at once, while the RAW is read again (a fraction of a second).

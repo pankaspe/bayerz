@@ -1,0 +1,55 @@
+# Troubleshooting
+
+What to do when something does not work, and how to report a bug.
+
+## The photo is developed on the processor, not the graphics card
+
+The end of `render`’s line, and the title bar’s logo in the darkroom, say where a photo was
+developed. If it says `cpu` and you have a graphics card:
+
+- Check that a Vulkan driver is installed: `vulkaninfo --summary` should list your card
+  (Mesa’s RADV for AMD, ANV for Intel, the proprietary driver for NVIDIA).
+- `bayerz render photo.ORF -o test.jpg --backend gpu` fails with a message instead of falling
+  back, which says what went wrong.
+
+The processor gives the same picture, only slower.
+
+## “not supported yet” (exit code 4)
+
+The file is valid but Bayerz does not read it yet: another camera brand, a linear DNG, a
+sensor that is not Bayer. See [Supported files](file-formats/supported-files.md).
+
+## “malformed or damaged” (exit code 3)
+
+The file is broken or not what its name says. Try another file from the same card; if the
+camera’s own viewer opens it, please report it.
+
+## The edit is locked in the darkroom
+
+The photo’s sidecar could not be read (damaged, or written by a newer Bayerz). Nothing is
+written over it. `bayerz get photo.ORF` prints the reason and the line; fix the line by hand,
+or move the sidecar away to start fresh.
+
+## The file dialog does not open
+
+`Ctrl+O` uses the desktop portal (`xdg-desktop-portal` with your desktop’s backend). Without
+it the darkroom shows the Library instead: a list of the folder’s photos to open by double
+click. You can also name the photos when starting: `bayerz darkroom *.ORF`.
+
+## A setting is not kept
+
+Settings are written to `~/.config/bayerz/settings.zon`. If that folder cannot be written,
+the darkroom says so once on its output and keeps working with the settings of this run. See
+[settings.zon](file-formats/settings.md).
+
+## `bayerz update` refuses
+
+- A copy built from source is never updated: update it with `git` and build again.
+- The release’s signature must check out: install `minisign`.
+- `bayerz update --rollback` always goes back to the version you had.
+
+## Reporting a bug
+
+Open an issue on GitHub with the command you ran, what it printed, `bayerz version`, your
+graphics card and, if you can share it, the RAW file. Exit code 70 means Bayerz itself leaked
+memory: always a bug, please report it.

@@ -1,0 +1,48 @@
+# Overview
+
+Options every command takes, machine-readable output, exit codes.
+
+```console
+bayerz [OPTIONS] COMMAND [ARGS]
+```
+
+| Command | What it does |
+| --- | --- |
+| `darkroom` | Open photos in the darkroom, a window to develop them by eye. |
+| `info` | Show what a RAW file says about itself. |
+| `dump` | Write a RAW file’s sensor data or embedded preview to a file. |
+| `render` | Develop RAW files to PNG, TIFF or JPEG, one or many. |
+| `preview` | Develop a small picture of a RAW file, quickly. |
+| `variant` | List, create, switch to, rename or delete the variants of a picture’s edit. |
+| `snapshot` | List, pin, name or unpin snapshots of a picture’s edit, or make a variant of one. |
+| `preset` | Save part of an edit under a name, and apply it to other pictures. |
+| `edit` | Change a picture’s edit: set parameters, masks, remove or reset instances, paste another’s, undo, redo. |
+| `get` | Show the values of a picture’s edit. |
+| `modules` | List the processing modules and their parameters. |
+| `analyze` | Measure clipping and tones of a picture as developed. |
+| `compare` | Show how an edit changes a picture. |
+| `mcp` | Serve the commands to AI agents. |
+| `update` | Install the latest release (`--check` only looks). |
+| `help [COMMAND]` | Show help for Bayerz or for one command. |
+| `version` | Print the version. |
+
+## Options for every command
+
+| Option | What it does |
+| --- | --- |
+| `--json` | Machine-readable output: exactly one JSON document on standard output. Errors are JSON too. |
+| `-h, --help` | Help, for the command when one is given. |
+| `-V, --version` | The version. |
+
+## Exit codes
+
+| Code | What it does |
+| --- | --- |
+| `0` | Success. |
+| `1` | The operation failed (input/output, out of memory…). |
+| `2` | The command line could not be understood. |
+| `3` | An input file is malformed or damaged. |
+| `4` | Valid input that Bayerz does not handle yet (the message says why). |
+| `70` | A build with safety checks leaked memory: a bug in Bayerz, please report it. |
+
+Files Bayerz writes (pictures, sidecars) are replaced only once the new one is complete: an interrupted command never leaves half a file.

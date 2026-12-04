@@ -10,6 +10,17 @@ what to do if it shows again.
 
 ## Open
 
+### `bayerz help darkroom` and `help mcp` are behind the code (seen 0.10.12)
+- **Seen**: 2026-12-04, writing the wiki. `help darkroom` breaks its lines in odd places
+  ("the photos\nare read", "file\ndialog"): the text has hard line breaks that the wrapper
+  then wraps again. It also lacks 0.10.11's options (`--assess`, `--frame PCT`, `--margin PX`,
+  `--backdrop`, `--png-plain`), which the parser accepts. `help mcp` lists the tools of 0.10.4
+  and earlier: `edit_reset`, `edit_paste`, `edit_pick_white` and `snapshots` are served but
+  not named.
+- **To do**: in a patch, take the hard breaks out of the darkroom's help, add the options,
+  and build `help mcp`'s list from the tool table so it cannot fall behind; a test per help
+  that every option the parser accepts is named.
+
 ### Colour speckles on fine detail: demosaic false colour, not lateral CA (seen 0.10.2)
 - **Seen**: 2026-12-03, the author in the darkroom zoomed in on `_6140057.ORF` (Val Tignaga,
   Monte Rosa; OM-1, 12-100 mm f/4 at 66 mm, f/4, ISO 200): red and blue dots along the edges

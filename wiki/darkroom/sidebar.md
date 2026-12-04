@@ -1,0 +1,46 @@
+# The module sidebar
+
+The histogram, the modules and their controls, and how a change is made and saved.
+
+At the top of the sidebar is the histogram of the photo as developed. Under it, two tabs:
+**Modules** and **History** (see [History and snapshots](../editing/history.md)).
+
+## The modules
+
+The modules are listed in the order the picture goes through them, top to bottom, under the
+heading of their section (Base, Tone). Each one's header holds:
+
+- its name (a click folds or opens it);
+- **↺**, which puts its values back to the defaults (faint while they are the defaults
+  already);
+- its switch, on or off. Modules that form every picture (Highlights, AgX) have none.
+
+Parameters marked advanced are folded under their own **Advanced** header. What each module
+does is in [Modules](../modules/overview.md).
+
+## Changing a value
+
+- **Drag** a slider. The photo follows as you move; the change is saved when you let go.
+- **Double click** a slider to put that value alone back to its default.
+- **Type** a number: press `Enter` on a focused slider, type, `Enter` again.
+- **The wheel**: over a focused slider, or with `Ctrl` held over any slider, it moves the
+  value; `Shift` makes the steps finer. Otherwise the wheel scrolls the sidebar.
+- **The keyboard**: `↑` `↓` move the focus between controls, `←` `→` change the value,
+  `Tab` goes to the next field while typing, `Esc` leaves.
+
+Every change is one entry of the history, saved in the photo's sidecar as soon as it is made.
+There is no Save button and nothing to lose when the window closes.
+
+## White balance
+
+The **Light** list holds the presets: As shot, Auto, Daylight, Cloudy, Shade, Tungsten,
+Fluorescent, Flash, Custom. While a preset is chosen, Temperature and Tint show that preset's
+light; moving either makes the light Custom, starting from there.
+
+**Pick a neutral area**: click on, or drag over, something in the photo that should be grey;
+the light is set so that it is. `Esc` gives up.
+
+## When the sidecar cannot be read
+
+If a photo's sidecar is damaged or was written by a newer Bayerz, the photo opens with its
+edit locked: you can look, but no change is made, and the sidecar is never written over.
