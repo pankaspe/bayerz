@@ -50,8 +50,8 @@ by the kernel (seccomp, landlock, resource limits): it can read that one file an
 the pixels, nothing else. A broken or hostile file can at worst crash that helper.
 
 **An engine of its own.** The decoder was written from scratch rather than borrowed from
-LibRaw, for that safety and for speed: it reads an OM-1 file in 148 ms where LibRaw takes
-370 ms, with every sample identical to LibRaw's on 1 030 real files. Every part that reads
+LibRaw, for that safety and for speed: it reads an OM-1 file in 160 ms where LibRaw takes
+417 ms, with every sample identical to LibRaw's on 1 030 real files. Every part that reads
 outside data is fuzzed (fed millions of random and broken inputs to find crashes first).
 
 **Zig.** A young systems language, as fast as C but with bounds checks, no hidden memory
@@ -93,21 +93,23 @@ only when its signature checks out, and `bayerz update --rollback` goes back.
 
 ## Speed
 
-Ryzen 7 5700G with a Radeon RX 6650 XT, same files for every program. Method and every
-number: [`docs/benchmarks.md`](docs/benchmarks.md).
+How long it takes to read a RAW file, against the decoders inside darktable (rawspeed),
+dnglab and RapidRAW (rawler) and many others (LibRaw); Ryzen 7 5700G, same files for every
+decoder. Bayerz is the fastest on the OM-1's ORF; on DNG it is behind rawspeed on all six
+files measured and behind rawler on three. Method and every number:
+[`docs/benchmarks.md`](docs/benchmarks.md).
 
 <p align="center">
-  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render.svg" width="100%">
+  <img alt="Reading the RAW data: OM-1 ORF, Bayerz 160 ms, rawspeed 220 ms, rawler 283 ms, LibRaw 417 ms; Leica M240 DNG, Bayerz 161 ms, rawspeed 133 ms, rawler 210 ms, LibRaw 506 ms" src="assets/chart-decode.svg" width="100%">
 </p>
 <p align="center">
-  <img alt="Reading RAW data: Bayerz against LibRaw and exiv2" src="assets/chart-decode.svg" width="49%">
+  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render.svg" width="49%">
   <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export.svg" width="49%">
 </p>
 
 A shoot of 100 OM-1 files exports in 15 s on the graphics card. On a small laptop (Intel UHD
 620) the GPU is slower than the processor for a plain develop (3.2 s against 2.2 s) and twice
-as fast once masks are involved. Comparisons with darktable, RawTherapee and others will
-follow, including the cases where Bayerz loses.
+as fast once masks are involved.
 
 ## Command line
 

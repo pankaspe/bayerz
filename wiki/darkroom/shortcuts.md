@@ -2,7 +2,7 @@
 
 Every key of the darkroom, as `?` shows them in the window.
 
-<!-- Generated from the darkroom's shortcuts sheet (fn shortcuts in src/ui/shell.zig): keep the two equal. -->
+<!-- Generated from the darkroom's shortcuts sheet (`sheet` in src/ui/shell.zig): a test keeps the two equal. -->
 
 ## Window and tabs
 

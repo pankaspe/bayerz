@@ -24,5 +24,5 @@ The colour difference is CIE ΔE 2000: about 1 is just noticeable, 2 visible sid
 | `--threshold DE` | The difference that counts, 2 by default. `match` is true when no pixel is over it. |
 | `--ignore X,Y,W,H` | Leaves a rectangle out (in the upright picture’s pixels); may repeat. |
 | `-o DIFF.png` | A picture of the difference: dim grey where the two agree, yellow to red where they differ. |
-| `--backend auto|gpu|cpu` | Where the picture is developed: the graphics card, the processor, or `auto` (the default). |
+| `--backend auto\|gpu\|cpu` | Where the picture is developed: the graphics card, the processor, or `auto` (the default). |
 | `--device N` | The N-th graphics device Vulkan lists, instead of the best one. |

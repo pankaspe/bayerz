@@ -20,7 +20,7 @@ lightness:  L* mean 14.6, median 3.7; 1 % under 0.0, 1 % over 75.5
 | Option | What it does |
 | --- | --- |
 | `--set KEY=VALUE` | Measures with a change, without saving it. |
-| `--backend auto|gpu|cpu` | Where the picture is developed: the graphics card, the processor, or `auto` (the default). |
+| `--backend auto\|gpu\|cpu` | Where the picture is developed: the graphics card, the processor, or `auto` (the default). |
 | `--device N` | The N-th graphics device Vulkan lists, instead of the best one. |
 
 `--json` adds the histograms of R, G, B and L*, 256 bins each.

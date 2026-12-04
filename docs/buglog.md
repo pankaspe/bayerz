@@ -10,6 +10,17 @@ what to do if it shows again.
 
 ## Open
 
+### Uncompressed and packed DNG read 5-10× slower than rawler (seen 0.10.12)
+- **Seen**: 2026-12-04, comparing decoders (`docs/benchmarks.md`, "Decoders compared"):
+  DJI FC3170 (48 MP, 16-bit uncompressed) 62.9 ms against rawler's 9.7; Samsung GX20 (15 MP,
+  12-bit packed) 43.6 ms against 4.1 (rawspeed 11.3). Lossless JPEG DNG are also behind
+  rawspeed (M240 161 against 133 ms).
+- **Likely**: those layouts are unpacked on one core, sample by sample; rawler splits the rows
+  over threads and copies 16-bit data almost as a memcpy. Fresh memory for the 96 MB of the DJI
+  file (page faults) is paid by every decoder alike.
+- **To do**: time the unpack alone; split rows over `std.Io` threads; a plain copy path for
+  16-bit little-endian. Then measure again with the same harnesses.
+
 ### `bayerz help darkroom` and `help mcp` are behind the code (seen 0.10.12)
 - **Seen**: 2026-12-04, writing the wiki. `help darkroom` breaks its lines in odd places
   ("the photos\nare read", "file\ndialog"): the text has hard line breaks that the wrapper

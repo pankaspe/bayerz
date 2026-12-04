@@ -1,35 +1,42 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="620" height="440" viewBox="0 0 620 440" role="img" aria-label="Reading the RAW data" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="474" viewBox="0 0 620 474" role="img" aria-label="Reading the RAW data" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Reading the RAW data</title>
 <style>.text{fill:#1f2328}.muted{fill:#656d76}.other{fill:#9aa4af}.track{fill:#eaeef2}@media (prefers-color-scheme: dark){.text{fill:#f0f6fc}.muted{fill:#9198a1}.other{fill:#6e7681}.track{fill:#21262d}}</style>
 <text x="20" y="38" font-size="20" font-weight="700" class="text">Reading the RAW data</text>
-<text x="20" y="66" font-size="13" class="muted">Same files, same machine, pixel-identical to LibRaw. Shorter is faster.</text>
-<text x="20" y="96" font-size="14" font-weight="600" class="text">OM-1 ORF, 20 MP, compressed (one core)</text>
-<text x="20" y="124" font-size="14" class="text">Bayerz</text>
+<text x="20" y="66" font-size="13" class="muted">File in memory to 16-bit samples, median of 21 runs. Shorter is faster.</text>
+<text x="20" y="96" font-size="14" font-weight="600" class="text">OM-1 ORF, 20 MP, compressed</text>
+<text x="20" y="124" font-size="14" class="text">Bayerz 0.10.12</text>
 <rect x="236" y="108" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="108" width="116.0" height="22" rx="4" fill="#F7A41D"/>
-<text x="538" y="124" font-size="14" font-weight="700" class="text">148 ms</text>
-<text x="20" y="158" font-size="14" class="text">LibRaw 0.22</text>
+<rect x="236" y="108" width="111.2" height="22" rx="4" fill="#F7A41D"/>
+<text x="538" y="124" font-size="14" font-weight="700" class="text">160 ms</text>
+<text x="20" y="158" font-size="14" class="text">rawspeed (darktable)</text>
 <rect x="236" y="142" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="142" width="290.0" height="22" rx="4" class="other"/>
-<text x="538" y="158" font-size="14" font-weight="400" class="text">370 ms</text>
-<text x="20" y="198" font-size="14" font-weight="600" class="text">The same shot as a tiled Adobe DNG (one core)</text>
-<text x="20" y="226" font-size="14" class="text">Bayerz</text>
+<rect x="236" y="142" width="153.2" height="22" rx="4" class="other"/>
+<text x="538" y="158" font-size="14" font-weight="400" class="text">220 ms</text>
+<text x="20" y="192" font-size="14" class="text">rawler 0.8 (dnglab)</text>
+<rect x="236" y="176" width="290" height="22" rx="4" class="track"/>
+<rect x="236" y="176" width="196.9" height="22" rx="4" class="other"/>
+<text x="538" y="192" font-size="14" font-weight="400" class="text">283 ms</text>
+<text x="20" y="226" font-size="14" class="text">LibRaw 0.22.3</text>
 <rect x="236" y="210" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="210" width="11.3" height="22" rx="4" fill="#F7A41D"/>
-<text x="538" y="226" font-size="14" font-weight="700" class="text">16.9 ms</text>
-<text x="20" y="260" font-size="14" class="text">LibRaw 0.22</text>
-<rect x="236" y="244" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="244" width="290.0" height="22" rx="4" class="other"/>
-<text x="538" y="260" font-size="14" font-weight="400" class="text">435 ms</text>
-<text x="20" y="300" font-size="14" font-weight="600" class="text">Metadata of a 17 MB ORF, whole process</text>
-<text x="20" y="328" font-size="14" class="text">bayerz info</text>
+<rect x="236" y="210" width="290.0" height="22" rx="4" class="other"/>
+<text x="538" y="226" font-size="14" font-weight="400" class="text">417 ms</text>
+<text x="20" y="266" font-size="14" font-weight="600" class="text">Leica M240 DNG, 24 MP, one lossless JPEG strip</text>
+<text x="20" y="294" font-size="14" class="text">Bayerz 0.10.12</text>
+<rect x="236" y="278" width="290" height="22" rx="4" class="track"/>
+<rect x="236" y="278" width="92.4" height="22" rx="4" fill="#F7A41D"/>
+<text x="538" y="294" font-size="14" font-weight="700" class="text">161 ms</text>
+<text x="20" y="328" font-size="14" class="text">rawspeed (darktable)</text>
 <rect x="236" y="312" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="312" width="64.8" height="22" rx="4" fill="#F7A41D"/>
-<text x="538" y="328" font-size="14" font-weight="700" class="text">2.1 ms</text>
-<text x="20" y="362" font-size="14" class="text">exiv2</text>
+<rect x="236" y="312" width="76.2" height="22" rx="4" class="other"/>
+<text x="538" y="328" font-size="14" font-weight="400" class="text">133 ms</text>
+<text x="20" y="362" font-size="14" class="text">rawler 0.8 (dnglab)</text>
 <rect x="236" y="346" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="346" width="290.0" height="22" rx="4" class="other"/>
-<text x="538" y="362" font-size="14" font-weight="400" class="text">9.4 ms</text>
-<text x="20" y="402" font-size="12" class="muted">Bars compare the two rows of each group.</text>
-<text x="20" y="420" font-size="12" class="muted">DNG from 4 makers: 2.8x to 18x faster than LibRaw.</text>
+<rect x="236" y="346" width="120.2" height="22" rx="4" class="other"/>
+<text x="538" y="362" font-size="14" font-weight="400" class="text">210 ms</text>
+<text x="20" y="396" font-size="14" class="text">LibRaw 0.22.3</text>
+<rect x="236" y="380" width="290" height="22" rx="4" class="track"/>
+<rect x="236" y="380" width="290.0" height="22" rx="4" class="other"/>
+<text x="538" y="396" font-size="14" font-weight="400" class="text">506 ms</text>
+<text x="20" y="436" font-size="12" class="muted">Every decoder with all its threads. On the other five DNG files</text>
+<text x="20" y="454" font-size="12" class="muted">rawspeed is faster than Bayerz on all, rawler on three: see docs/benchmarks.md.</text>
 </svg>

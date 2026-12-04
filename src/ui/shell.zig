@@ -793,65 +793,99 @@ fn marksId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 
-const ShortcutRow = struct { key: Label, str: Str };
+/// A key of the shortcuts sheet: alone, or inside a modifier pattern such as "Ctrl+{0}".
+pub const SheetKey = struct {
+    with: ?Str = null,
+    key: union(enum) { str: Str, data: []const u8 },
+};
+pub const SheetRow = struct { key: SheetKey, str: Str };
+pub const SheetGroup = struct { heading: Str, rows: []const SheetRow };
+
+fn alone(k: []const u8) SheetKey {
+    return .{ .key = .{ .data = k } };
+}
+fn named(k: Str) SheetKey {
+    return .{ .key = .{ .str = k } };
+}
+fn ctrl(k: []const u8) SheetKey {
+    return .{ .with = .shortcut_ctrl, .key = .{ .data = k } };
+}
+fn ctrlShift(k: []const u8) SheetKey {
+    return .{ .with = .shortcut_ctrl_shift, .key = .{ .data = k } };
+}
+
+/// Every key, as `?` shows them: the window and its tabs in the first column, the controls
+/// and the photo in the second. The wiki's shortcuts page is checked against it.
+pub const sheet = [_]SheetGroup{
+    .{ .heading = .group_window, .rows = &.{
+        .{ .key = ctrl("O"), .str = .shortcut_open },
+        .{ .key = ctrl("T"), .str = .shortcut_new_tab },
+        .{ .key = ctrl("W"), .str = .shortcut_close_tab },
+        .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_tab } }, .str = .shortcut_next_tab },
+        .{ .key = .{ .with = .shortcut_ctrl_shift, .key = .{ .str = .key_tab } }, .str = .shortcut_previous_tab },
+        .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_digits } }, .str = .shortcut_tab_n },
+        .{ .key = .{ .with = .shortcut_alt, .key = .{ .str = .key_left } }, .str = .shortcut_back },
+        .{ .key = .{ .with = .shortcut_alt, .key = .{ .str = .key_right } }, .str = .shortcut_forward },
+        .{ .key = ctrl(","), .str = .shortcut_settings },
+        .{ .key = named(.key_question), .str = .shortcut_shortcuts },
+        .{ .key = ctrl("Q"), .str = .shortcut_quit },
+    } },
+    .{ .heading = .group_controls, .rows = &.{
+        .{ .key = named(.key_tab), .str = .shortcut_hide_panels },
+        .{ .key = ctrl("B"), .str = .shortcut_sidebar },
+        .{ .key = ctrlShift("L"), .str = .shortcut_theme },
+        .{ .key = named(.key_up_down), .str = .shortcut_focus },
+        .{ .key = named(.key_left_right), .str = .shortcut_change },
+        .{ .key = named(.key_enter), .str = .shortcut_type },
+        .{ .key = named(.key_tab), .str = .shortcut_next_field },
+        .{ .key = named(.key_escape), .str = .shortcut_close },
+    } },
+    .{ .heading = .group_photo, .rows = &.{
+        .{ .key = alone("Z"), .str = .shortcut_fit_or_100 },
+        .{ .key = ctrl("0"), .str = .shortcut_fit },
+        .{ .key = ctrl("="), .str = .shortcut_zoom_in },
+        .{ .key = ctrl("-"), .str = .shortcut_zoom_out },
+        .{ .key = alone("J"), .str = .shortcut_highlights },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "J" } }, .str = .shortcut_shadows },
+        .{ .key = named(.key_backslash), .str = .shortcut_before },
+        .{ .key = alone("Y"), .str = .shortcut_split },
+        .{ .key = alone("A"), .str = .shortcut_assess },
+        .{ .key = ctrl("Z"), .str = .shortcut_undo },
+        .{ .key = ctrlShift("Z"), .str = .shortcut_redo },
+        .{ .key = ctrlShift("C"), .str = .shortcut_copy_edit },
+        .{ .key = ctrlShift("V"), .str = .shortcut_paste_edit },
+    } },
+};
 
 /// Every key, in two columns: the window and its tabs, the view and the controls.
 fn shortcuts(ui: *Ui) Error!void {
-    const window = [_]ShortcutRow{
-        .{ .key = try ui.format(.shortcut_ctrl, &.{"O"}), .str = .shortcut_open },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{"T"}), .str = .shortcut_new_tab },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{"W"}), .str = .shortcut_close_tab },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{ui.say(.key_tab)}), .str = .shortcut_next_tab },
-        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{ui.say(.key_tab)}), .str = .shortcut_previous_tab },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{ui.say(.key_digits)}), .str = .shortcut_tab_n },
-        .{ .key = try ui.format(.shortcut_alt, &.{ui.say(.key_left)}), .str = .shortcut_back },
-        .{ .key = try ui.format(.shortcut_alt, &.{ui.say(.key_right)}), .str = .shortcut_forward },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{","}), .str = .shortcut_settings },
-        .{ .key = .{ .str = .key_question }, .str = .shortcut_shortcuts },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{"Q"}), .str = .shortcut_quit },
-    };
-    const view = [_]ShortcutRow{
-        .{ .key = .{ .str = .key_tab }, .str = .shortcut_hide_panels },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{"B"}), .str = .shortcut_sidebar },
-        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"L"}), .str = .shortcut_theme },
-        .{ .key = .{ .str = .key_up_down }, .str = .shortcut_focus },
-        .{ .key = .{ .str = .key_left_right }, .str = .shortcut_change },
-        .{ .key = .{ .str = .key_enter }, .str = .shortcut_type },
-        .{ .key = .{ .str = .key_tab }, .str = .shortcut_next_field },
-        .{ .key = .{ .str = .key_escape }, .str = .shortcut_close },
-    };
-    const photo = [_]ShortcutRow{
-        .{ .key = .{ .data = "Z" }, .str = .shortcut_fit_or_100 },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{"0"}), .str = .shortcut_fit },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{"="}), .str = .shortcut_zoom_in },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{"-"}), .str = .shortcut_zoom_out },
-        .{ .key = .{ .data = "J" }, .str = .shortcut_highlights },
-        .{ .key = try ui.format(.shortcut_shift, &.{"J"}), .str = .shortcut_shadows },
-        .{ .key = .{ .str = .key_backslash }, .str = .shortcut_before },
-        .{ .key = .{ .data = "Y" }, .str = .shortcut_split },
-        .{ .key = .{ .data = "A" }, .str = .shortcut_assess },
-        .{ .key = try ui.format(.shortcut_ctrl, &.{"Z"}), .str = .shortcut_undo },
-        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"Z"}), .str = .shortcut_redo },
-        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"C"}), .str = .shortcut_copy_edit },
-        .{ .key = try ui.format(.shortcut_ctrl_shift, &.{"V"}), .str = .shortcut_paste_edit },
-    };
     try ui.open(.none, .{ .width = .fill, .gap = 28 });
-    try shortcutColumn(ui, .group_window, &window);
+    try shortcutColumn(ui, sheet[0]);
     try ui.open(.none, .{ .width = .fill, .direction = .column, .gap = 12 });
-    try shortcutColumn(ui, .group_controls, &view);
-    try shortcutColumn(ui, .group_photo, &photo);
+    for (sheet[1..]) |g| try shortcutColumn(ui, g);
     ui.close();
     ui.close();
 }
 
-fn shortcutColumn(ui: *Ui, heading: Str, rows: []const ShortcutRow) Error!void {
+fn sheetLabel(ui: *Ui, k: SheetKey) Error!Label {
+    const with = k.with orelse return switch (k.key) {
+        .str => |s| .{ .str = s },
+        .data => |d| .{ .data = d },
+    };
+    return ui.format(with, &.{switch (k.key) {
+        .str => |s| ui.say(s),
+        .data => |d| d,
+    }});
+}
+
+fn shortcutColumn(ui: *Ui, group: SheetGroup) Error!void {
     const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .direction = .column });
-    try ui.textIn(.none, .{ .str = heading }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim }, .{ .height = .px(t.row_height), .align_y = .center });
-    for (rows) |r| {
+    try ui.textIn(.none, .{ .str = group.heading }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim }, .{ .height = .px(t.row_height), .align_y = .center });
+    for (group.rows) |r| {
         try ui.open(.none, .{ .width = .fill, .height = .px(t.row_height), .align_y = .center, .gap = 12 });
         try ui.textIn(.none, .{ .str = r.str }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill, .clip = true });
-        try ui.textIn(.none, r.key, .{ .size = t.small_size, .color = t.text }, .{
+        try ui.textIn(.none, try sheetLabel(ui, r.key), .{ .size = t.small_size, .color = t.text }, .{
             .padding = .xy(8, 3),
             .fill = t.control,
             .radius = t.radius_sm,

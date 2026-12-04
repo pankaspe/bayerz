@@ -144,6 +144,46 @@ to those of the ORF through `raw.orf`, and to LibRaw's. Bayerz: median of 5 proc
 The same 20 MP decode from the ORF takes ≈ 148 ms: Olympus' stream has no restart points
 and decodes on one core, a tiled DNG on all of them.
 
+#### Decoders compared (0.10.12, 2026-12-04; the machine in use, load ≈ 0.5)
+
+Bayerz's decoder against the ones other editors use: rawspeed (darktable), rawler (dnglab,
+RapidRAW) and LibRaw (many; RawTherapee's own dcraw-derived code cannot be run apart). The
+same work for each: the file's bytes already in memory → 16-bit sensor samples with the
+metadata the decoder needs (no demosaic, no colour). Per file 2 warm-up runs, then 21 timed;
+the median, two rounds averaged (rounds within 1 %). Each decoder with its own threading:
+rawspeed OpenMP (16 threads), rawler rayon, Bayerz `std.Io` threads (tiles and strips in
+parallel; an ORF or a single strip on one core), LibRaw one thread.
+
+- Bayerz: `zig build decode-bench -Doptimize=ReleaseFast -- --runs 21 FILE...`
+  (`tools/decode_bench.zig`: `raw.loader.load` on the bytes).
+- rawspeed git `63a618a` (2026-12-03), `-DCMAKE_BUILD_TYPE=Release`, OpenMP, `-march=native`
+  (its default), GCC 14.2: a small harness doing what `rsbench` times (`RawParser`,
+  `getDecoder`, `checkSupport`, `decodeRaw`, `decodeMetaData`), timed with `steady_clock`.
+- rawler 0.8.0 from crates.io, `cargo build --release`, `-C target-cpu=native`, rustc 1.99:
+  `rawler::decode` on a `RawSource::new_from_slice`.
+- LibRaw 0.22.3 (Void package), harness `gcc -O2 -march=native`: `libraw_init` +
+  `libraw_open_buffer` + `libraw_unpack`.
+
+The harnesses are not in the repository (scratch, like any third-party code); each is under
+60 lines and prints `name width height median fastest`. All four agree on every picture's
+size.
+
+| File | Kind | Bayerz | rawspeed | rawler | LibRaw |
+|---|---|---|---|---|---|
+| OM-1 `_A130029.ORF` | 20 MP, Olympus compressed | **159.8 ms** | 220.1 ms | 282.9 ms | 416.6 ms |
+| Leica M240 DNG | 24 MP, one lossless JPEG strip | 161.1 ms | **132.9 ms** | 209.6 ms | 505.5 ms |
+| Samsung phone DNG | 12 MP, linear, one lossless JPEG strip | 218.5 ms | **177.7 ms** | 309.7 ms | 640.9 ms |
+| DJI FC3170 DNG | 48 MP, 16-bit uncompressed | 62.9 ms | 57.8 ms | **9.7 ms** | 173.0 ms |
+| Samsung GX20 DNG | 15 MP, 12-bit packed | 43.6 ms | 11.3 ms | **4.1 ms** | 136.4 ms |
+| Canon 350D DNG (converted) | 8 MP, lossless JPEG tiles | 8.5 ms | **3.7 ms** | 11.2 ms | 165.2 ms |
+| Leica M8 DNG | 10 MP, 8-bit + curve | 6.3 ms | **3.4 ms** | 3.8 ms | 84.2 ms |
+
+Read: Bayerz leads on the ORF, the format it was tuned for (the Olympus stream has no restart
+points: one core for everyone). On DNG rawspeed is ahead on all six files; rawler is 5 to 10×
+faster than Bayerz on uncompressed and packed data, where Bayerz unpacks on one core (buglog).
+LibRaw is the slowest everywhere. Against 0.1.4 (148.5 ms over 61 files) the ORF reads
+≈ 160 ms here: a different file, and the machine in use.
+
 #### `bayerz dump` (from 0.1.8)
 
 `hyperfine -N --warmup 3 --runs 20`, `-Doptimize=fast`, warm cache, `fotografia/test/_8310007.ORF`

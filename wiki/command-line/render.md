@@ -11,8 +11,8 @@ Develops the picture the camera meant (its crop), with the photo’s edit: white
 | Option | What it does |
 | --- | --- |
 | `-o OUT` | The file to write, or a directory (or a path ending in `/`) for several pictures. The format follows the extension: `.png`, `.tif`/`.tiff`, `.jpg`/`.jpeg`. |
-| `--format png|tiff|jpeg` | The format, when the extension should not decide it. |
-| `--depth 8|16` | Bits per channel: 16 by default for TIFF, 8 otherwise. JPEG is always 8. |
+| `--format png\|tiff\|jpeg` | The format, when the extension should not decide it. |
+| `--depth 8\|16` | Bits per channel: 16 by default for TIFF, 8 otherwise. JPEG is always 8. |
 | `--quality 1-100` | JPEG quality, 90 by default. |
 | `--size N` | The longest side, in pixels (never larger than the picture). Each pixel is the mean of the area it covers. |
 | `--region X,Y,W,H` | Develops only that part of the upright picture: the same pixels it has in the whole one. |
@@ -21,7 +21,7 @@ Develops the picture the camera meant (its crop), with the photo’s edit: white
 | `--edit SIDECAR` | Uses another sidecar instead of the one next to the file. |
 | `--no-sidecar` | Ignores the sidecar: the default look. |
 | `--variant NAME` | Uses that variant of the edit instead of the current one. |
-| `--backend auto|gpu|cpu` | Where the picture is developed. `auto` (the default) uses the graphics card when there is a suitable one, and the processor when there is not or when the card fails. |
+| `--backend auto\|gpu\|cpu` | Where the picture is developed. `auto` (the default) uses the graphics card when there is a suitable one, and the processor when there is not or when the card fails. |
 | `--device N` | The N-th graphics device Vulkan lists, instead of the best one. |
 | `--jobs N` | Several files only: how many are read at once. |
 | `--memory-limit SIZE` | Several files only: the memory the batch may use, such as `4G`. Half the free memory by default. |

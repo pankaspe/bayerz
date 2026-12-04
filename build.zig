@@ -482,6 +482,20 @@ pub fn build(b: *std.Build) void {
     readme_module.addAnonymousImport("readme", .{ .root_source_file = b.path("README.md") });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = readme_module })).step);
 
+    // The wiki follows the program: shortcuts page and clone tag.
+    const wiki_module = b.createModule(.{
+        .root_source_file = b.path("tests/wiki_test.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "options", .module = readme_options.createModule() },
+            .{ .name = "bz_ui", .module = mods.ui },
+        },
+    });
+    wiki_module.addAnonymousImport("shortcuts_md", .{ .root_source_file = b.path("wiki/darkroom/shortcuts.md") });
+    wiki_module.addAnonymousImport("install_md", .{ .root_source_file = b.path("wiki/getting-started/install.md") });
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = wiki_module })).step);
+
     // LICENSE carries the embedded font's licence too.
     const license_module = b.createModule(.{
         .root_source_file = b.path("tests/license_test.zig"),
@@ -673,6 +687,24 @@ pub fn build(b: *std.Build) void {
     const run_demosaic_eval = b.addRunArtifact(demosaic_eval);
     run_demosaic_eval.addPassthruArgs();
     b.step("demosaic-eval", "Measure demosaicing on real photos (-- FILE...)").dependOn(&run_demosaic_eval.step);
+
+    // decode-bench: the RAW decoder timed alone, as the comparison with other decoders needs.
+    const decode_bench = b.addExecutable(.{
+        .name = "decode-bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/decode_bench.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "bz_core", .module = core },
+                .{ .name = "bz_raw", .module = raw },
+            },
+        }),
+    });
+    test_step.dependOn(&decode_bench.step);
+    const run_decode_bench = b.addRunArtifact(decode_bench);
+    run_decode_bench.addPassthruArgs();
+    b.step("decode-bench", "Time the RAW decoder on files in memory (-- [--runs N] FILE...)").dependOn(&run_decode_bench.step);
 
     // encode-eval: the encoders' size and speed on a real picture.
     const encode_eval = b.addExecutable(.{

@@ -30,31 +30,37 @@ are plain Markdown, kept in step with the code in every release.
 ## Modules
 
 - [How modules work](modules/overview.md)
-- [Highlights](modules/highlights.md)
-- [Demosaic](modules/demosaic.md)
-- [White balance](modules/white-balance.md)
-- [Capture sharpening](modules/capture-sharpening.md)
-- [Exposure](modules/exposure.md)
-- [AgX](modules/agx.md)
+- Base
+  - [Highlights](modules/highlights.md)
+  - [Demosaic](modules/demosaic.md)
+  - [White balance](modules/white-balance.md)
+  - [Capture sharpening](modules/capture-sharpening.md)
+  - [Exposure](modules/exposure.md)
+- Tone
+  - [AgX](modules/agx.md)
 
 ## Command line
 
 - [Overview](command-line/overview.md)
-- [darkroom](command-line/darkroom.md)
-- [info](command-line/info.md)
-- [dump](command-line/dump.md)
-- [render](command-line/render.md)
-- [preview](command-line/preview.md)
-- [edit](command-line/edit.md)
-- [get](command-line/get.md)
-- [variant](command-line/variant.md)
-- [snapshot](command-line/snapshot.md)
-- [preset](command-line/preset.md)
-- [modules](command-line/modules.md)
-- [analyze](command-line/analyze.md)
-- [compare](command-line/compare.md)
-- [mcp](command-line/mcp.md)
-- [update](command-line/update.md)
+- Developing
+  - [render](command-line/render.md)
+  - [preview](command-line/preview.md)
+- Editing
+  - [edit](command-line/edit.md)
+  - [get](command-line/get.md)
+  - [variant](command-line/variant.md)
+  - [snapshot](command-line/snapshot.md)
+  - [preset](command-line/preset.md)
+- Inspecting
+  - [info](command-line/info.md)
+  - [dump](command-line/dump.md)
+  - [analyze](command-line/analyze.md)
+  - [compare](command-line/compare.md)
+  - [modules](command-line/modules.md)
+- Other
+  - [darkroom](command-line/darkroom.md)
+  - [mcp](command-line/mcp.md)
+  - [update](command-line/update.md)
 
 ## File formats
 
