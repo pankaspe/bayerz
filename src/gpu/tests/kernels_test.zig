@@ -568,6 +568,77 @@ test "capture sharpening: every pass on the device agrees with the CPU, masked o
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "denoise: every pass on the device agrees with the CPU, the half-size level included" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const gpa = testing.allocator;
+    const w = 211;
+    const h = 173;
+    const n = w * h;
+    const cfa: raw.SensorImage.Cfa = .bayer("GRBG");
+    const balance: kernels.Multipliers = .{ .rgb = .{ 2.1, 1, 1.6 } };
+    const model: kernels.denoise.Model = .{ .a = 1e-3, .b = 1e-5 };
+    // Patches of light over a ramp, with the model's noise: edges, flats, a few negative sites.
+    const samples = try gpa.alloc(f32, n);
+    defer gpa.free(samples);
+    var prng: std.Random.DefaultPrng = .init(0xD3);
+    const rng = prng.random();
+    for (samples, 0..) |*v, i| {
+        const x = i % w;
+        const y = i / w;
+        const light: f32 = (if ((x / 23 + y / 17) % 2 == 0) @as(f32, 0.4) else 0.05) + 0.001 * @as(f32, @floatFromInt(x));
+        const col = cfa.at(@intCast(x), @intCast(y));
+        const pre = light / balance.rgb[col];
+        v.* = (pre + model.sigma(pre) * rng.floatNorm(f32)) * balance.rgb[col];
+    }
+    // At an odd place of the sensor: the half level's blocks start inside the first ones.
+    const ox = 7;
+    const oy = 5;
+    var want: kernels.Mosaic = .{ .width = w, .height = h, .samples = try gpa.dupe(f32, samples), .cfa = cfa };
+    defer want.deinit(gpa);
+    try kernels.denoise.apply(gpa, testing.io, &want, ox, oy, model, balance, .{}, false);
+    const push = kernels.denoise.Push.init(model, balance, cfa, .{}, w, h, ox, oy).?;
+    const half = push.half().?;
+    const hn = half.count;
+    var mosaic = try deviceBuffer(&c, std.mem.sliceAsBytes(samples));
+    defer mosaic.deinit(&c);
+    var full: [3]Buffer = undefined;
+    for (&full, 0..) |*b, made| b.* = emptyBuffer(&c, n * 4) catch |e| {
+        for (full[0..made]) |*q| q.deinit(&c);
+        return e;
+    };
+    defer for (&full) |*b| b.deinit(&c);
+    var small: [5]Buffer = undefined;
+    for (&small, 0..) |*b, made| b.* = emptyBuffer(&c, hn * 4) catch |e| {
+        for (small[0..made]) |*q| q.deinit(&c);
+        return e;
+    };
+    defer for (&small) |*b| b.deinit(&c);
+    var kernel = try Kernel.init(&c, kernels.spirv.denoise, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = 5 });
+    defer kernel.deinit(&c);
+    try kernel.bind(&c, 0, &.{ mosaic, full[0], full[1], full[2] });
+    try kernel.bind(&c, 1, &.{ small[0], small[1], small[2], small[3] });
+    try kernel.bind(&c, 2, &.{ mosaic, small[0], small[0], small[0] });
+    try kernel.bind(&c, 3, &.{ full[2], small[4], small[4], small[4] });
+    try kernel.bind(&c, 4, &.{ full[2], small[3], small[4], small[4] });
+    var rec = try c.record();
+    errdefer rec.deinit();
+    for (kernels.denoise.steps(.full)) |st| {
+        const q = (if (st.half) half else push).with(st.mode);
+        try rec.dispatch(&kernel, @backingInt(st.planes), std.mem.asBytes(&q), .{ kernels.groupsFor(q.count), 1, 1 });
+    }
+    try rec.submit();
+    const got = try downloadAs(&c, f32, full[1], n);
+    defer gpa.free(got);
+    var worst: f32 = 0;
+    for (want.samples, got) |x, y| worst = @max(worst, @abs(x - y));
+    try testing.expect(worst <= 1e-4);
+    var changed: f32 = 0;
+    for (want.samples, samples) |x, y| changed = @max(changed, @abs(x - y));
+    try testing.expect(changed > 1e-2);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "test pattern: the device and the CPU make the same bits, at an offset in long rows" {
     var c = try openOrSkip();
     defer c.deinit();

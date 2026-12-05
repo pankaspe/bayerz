@@ -37,7 +37,7 @@ const EngineModules = struct {
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
-const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen", "pattern", "ui", "window", "display" };
+const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "sharpen", "denoise", "pattern", "ui", "window", "display" };
 
 /// Compiles every GPU entry point to SPIR-V with Zig's own backend (no external compiler) and
 /// wraps the blobs in a module of aligned byte slices. The entry points import the same
@@ -688,6 +688,24 @@ pub fn build(b: *std.Build) void {
     const run_demosaic_eval = b.addRunArtifact(demosaic_eval);
     run_demosaic_eval.addPassthruArgs();
     b.step("demosaic-eval", "Measure demosaicing on real photos (-- FILE...)").dependOn(&run_demosaic_eval.step);
+
+    // denoise-eval: denoise on a series of the same frame at several ISOs.
+    const denoise_eval = b.addExecutable(.{
+        .name = "denoise-eval",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/denoise_eval.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "bz_core", .module = core },
+                .{ .name = "bz_raw", .module = raw },
+                .{ .name = "bz_kernels", .module = mods.kernels },
+            },
+        }),
+    });
+    const run_denoise_eval = b.addRunArtifact(denoise_eval);
+    run_denoise_eval.addPassthruArgs();
+    b.step("denoise-eval", "Measure denoise on an ISO series (-- REFERENCE FILE...)").dependOn(&run_denoise_eval.step);
 
     // decode-bench: the RAW decoder timed alone, as the comparison with other decoders needs.
     const decode_bench = b.addExecutable(.{

@@ -1,5 +1,6 @@
 //! The whole developing chain on the device: normalise, white balance, highlight reconstruction
-//! (what it needs of the whole picture surveyed on the CPU), demosaic (or superpixels
+//! (what it needs of the whole picture surveyed on the CPU), denoise (its noise model read on
+//! the CPU), demosaic (or superpixels
 //! for a picture of half the size or less), the part asked for at its size, input colour, the
 //! masks and the stages of the edit, AgX, and optionally the quantisation to output samples. The same stages as `kernels.develop` on the
 //! CPU (which it is tested against), the picture staying on the device from the raw samples to
@@ -91,6 +92,7 @@ box: Kernel,
 exposure_mask: Kernel,
 matrix_mask: Kernel,
 sharpen: Kernel,
+denoise: Kernel,
 /// The last bases made, the newest first, kept for the next develop of the same view of the
 /// same image: `keep` of them (the darkroom keeps its preview and its sharp view).
 bases: [max_keep]?Base = @splat(null),
@@ -98,6 +100,8 @@ keep: u8 = 1,
 /// The last image's raw samples on the device, and its highlight survey.
 kept_raw: ?Source = null,
 surveyed: ?Surveyed = null,
+/// The last image's noise model.
+noise: ?Noise = null,
 /// When set, each phase of a develop is marked in it.
 phases: ?*core.Phases = null,
 
@@ -115,11 +119,16 @@ const Surveyed = struct {
     result: ?kernels.highlights.Reconstruction,
 };
 
+const Noise = struct {
+    image: u64,
+    model: ?kernels.denoise.Model,
+};
+
 /// A base on the device: linear camera RGB, `width × height` pixels.
 const Base = struct {
     image: u64,
     view: kernels.develop.Resolved,
-    highlights: kernels.highlights.Method,
+    made: kernels.develop.Making,
     buffer: Buffer,
 
     fn pixels(b: Base) u32 {
@@ -164,6 +173,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer matrix_mask.deinit(c);
     var sharpen = try Kernel.init(c, spirv.sharpen, .{ .buffers = 6, .push_bytes = @sizeOf(kernels.sharpen.Push) });
     errdefer sharpen.deinit(c);
+    var denoise = try Kernel.init(c, spirv.denoise, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = denoise_sets });
+    errdefer denoise.deinit(c);
     return .{
         .context = c,
         .io = io,
@@ -184,8 +195,12 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .exposure_mask = exposure_mask,
         .matrix_mask = matrix_mask,
         .sharpen = sharpen,
+        .denoise = denoise,
     };
 }
+
+/// The denoise kernel's sets: one per `kernels.denoise.Planes`.
+const denoise_sets = std.enums.values(kernels.denoise.Planes).len;
 
 pub fn deinit(p: *Pipeline) void {
     const c = p.context;
@@ -207,6 +222,7 @@ pub fn deinit(p: *Pipeline) void {
     p.exposure_mask.deinit(c);
     p.matrix_mask.deinit(c);
     p.sharpen.deinit(c);
+    p.denoise.deinit(c);
     p.* = undefined;
 }
 
@@ -214,6 +230,7 @@ pub fn deinit(p: *Pipeline) void {
 pub fn forget(p: *Pipeline) void {
     p.forgetSource();
     p.surveyed = null;
+    p.noise = null;
     for (&p.bases) |*kept| {
         if (kept.*) |*b| b.buffer.deinit(p.context);
         kept.* = null;
@@ -234,8 +251,13 @@ const Work = struct {
     made: u8 = 0,
     /// The demosaiced (or superpixel) picture, before the part is cut and scaled.
     picture: ?Buffer = null,
+    /// The denoise's planes the demosaic's cannot lend: the half level's, and the full level's
+    /// for superpixels.
+    extra: [8]Buffer = undefined,
+    extra_made: u8 = 0,
 
     fn deinit(w: *Work, c: *Context) void {
+        for (w.extra[0..w.extra_made]) |*b| b.deinit(c);
         if (w.picture) |*b| b.deinit(c);
         var i: usize = w.made;
         while (i > 0) : (i -= 1) w.planes[i - 1].deinit(c);
@@ -245,9 +267,9 @@ const Work = struct {
 };
 
 /// Runs the first half of the chain on `view` of `image`, as far as `last` (at most the
-/// demosaic), with highlight method `method`. The mosaic is in `work.mosaic`; from the demosaic on, the picture before the part
-/// is cut is in `work.picture`.
-fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develop.Resolved, method: kernels.highlights.Method, last: Stage, work: *Work) Error!void {
+/// demosaic), made as `made` says. The mosaic is in `work.mosaic`; from the demosaic on, the
+/// picture before the part is cut is in `work.picture`.
+fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develop.Resolved, made: kernels.develop.Making, last: Stage, work: *Work) Error!void {
     const c = p.context;
     const cfa = image.cfa orelse return error.NotMosaic;
     if (!cfa.isBayer()) return error.NotBayer;
@@ -267,12 +289,17 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     work.made = 0;
     work.picture = null;
     work.copy = null;
+    work.extra_made = 0;
     errdefer for (work.planes[0..work.made]) |*b| b.deinit(c);
     if (reaches(last, .demosaic) and !r.half) for (&work.planes) |*b| {
         b.* = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
         work.made += 1;
     };
-    const rebuild = if (reaches(last, .highlights)) try p.survey(gpa, image, input.multipliers, method) else null;
+    const rebuild = if (reaches(last, .highlights)) try p.survey(gpa, image, input.multipliers, made.highlights) else null;
+    const quiet: ?kernels.denoise.Push = if (!reaches(last, .demosaic)) null else if (made.denoise) |settings| blk: {
+        const model = (try p.noiseOf(gpa, image)) orelse break :blk null;
+        break :blk kernels.denoise.Push.init(model, input.multipliers, mosaic_cfa, settings, area.width, area.height, area.x, area.y);
+    } else null;
     // The demosaic's first plane, written before it is read, holds the copy when there is one.
     if (rebuild != null and work.made == 0) work.copy = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
     errdefer if (work.copy) |*b| b.deinit(c);
@@ -280,6 +307,17 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     const pixels: u64 = if (r.half) @as(u64, area.width / 2) * (area.height / 2) else n;
     if (reaches(last, .demosaic)) work.picture = try Buffer.init(c, pixels * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
     errdefer if (work.picture) |*b| b.deinit(c);
+    errdefer for (work.extra[0..work.extra_made]) |*b| b.deinit(c);
+    // The denoise's full planes are the demosaic's first three (written before the demosaic
+    // reads them; the highlights' copy is read before), or its own for superpixels.
+    const depth: ?kernels.denoise.Depth = if (quiet) |q| kernels.denoise.depthOf(q, r.half) else null;
+    var full: [3]Buffer = undefined;
+    var small: [5]Buffer = undefined;
+    if (depth) |dp| {
+        for (&full, 0..) |*b, i| b.* = if (dp == .preview) work.mosaic else if (work.made != 0) work.planes[i] else try p.extraBuffer(work, n * 4);
+        const half: u64 = if (quiet.?.half()) |h| h.count else 1;
+        for (&small) |*b| b.* = try p.extraBuffer(work, half * 4);
+    }
 
     p.mark("gpu: buffers, highlight survey (CPU)");
 
@@ -305,6 +343,23 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
         try rec.dispatch(&p.highlights, 0, std.mem.asBytes(&push), groups);
     }
     if (!reaches(last, .demosaic)) return rec.submit();
+    if (depth) |dp| {
+        const q = quiet.?;
+        const d = &p.denoise;
+        const Planes = kernels.denoise.Planes;
+        try d.bind(c, @backingInt(Planes.full), &.{ work.mosaic, full[0], full[1], full[2] });
+        try d.bind(c, @backingInt(Planes.half), &.{ small[0], small[1], small[2], small[3] });
+        try d.bind(c, @backingInt(Planes.down_mosaic), &.{ work.mosaic, small[0], small[0], small[0] });
+        try d.bind(c, @backingInt(Planes.down_estimate), &.{ full[2], small[4], small[4], small[4] });
+        try d.bind(c, @backingInt(Planes.up), &.{ full[2], small[3], small[4], small[4] });
+        try d.bind(c, @backingInt(Planes.preview_up), &.{ work.mosaic, small[3], small[0], small[0] });
+        const half = q.half();
+        for (kernels.denoise.steps(dp)) |st| {
+            const push = (if (st.half) half.? else q).with(st.mode);
+            try rec.dispatch(d, @backingInt(st.planes), std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
+        }
+        if (!kernels.denoise.inMosaic(dp)) rec.copy(full[1], 0, work.mosaic, 0, n * 4);
+    }
     if (r.half) {
         try p.superpixel.bind(c, 0, &.{ work.mosaic, work.picture.? });
         const push = kernels.demosaic.SuperpixelPush.init(mosaic);
@@ -358,13 +413,31 @@ fn survey(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, m: kernels.Multi
     return result;
 }
 
+/// The noise model of `image` (`kernels.denoise.readModel`), kept for the next develop of the
+/// same image.
+fn noiseOf(p: *Pipeline, gpa: Allocator, image: raw.SensorImage) Error!?kernels.denoise.Model {
+    const id = kernels.develop.identity(image);
+    if (p.noise) |v| if (v.image == id) return v.model;
+    const model = try kernels.denoise.readModel(gpa, p.io, image);
+    p.noise = .{ .image = id, .model = model };
+    p.mark("gpu: noise model (CPU)");
+    return model;
+}
+
+fn extraBuffer(p: *Pipeline, work: *Work, bytes: u64) Error!Buffer {
+    const b = try Buffer.init(p.context, @max(bytes, 4), .{ .storage_buffer = true }, .device);
+    work.extra[work.extra_made] = b;
+    work.extra_made += 1;
+    return b;
+}
+
 /// The base of `view` of `image`: a kept one when it is that (now the newest), else made (and
 /// kept; the oldest beyond `keep` freed).
-fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, method: kernels.highlights.Method) Error!*const Base {
+fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: kernels.develop.Making) Error!*const Base {
     const r = try view.resolve(image);
     const id = kernels.develop.identity(image);
     const keep = std.math.clamp(p.keep, 1, max_keep);
-    for (&p.bases, 0..) |*kept, i| if (kept.*) |b| if (b.image == id and b.view.eql(r) and b.highlights == method) {
+    for (&p.bases, 0..) |*kept, i| if (kept.*) |b| if (b.image == id and b.view.eql(r) and b.made.eql(made)) {
         // To the front, the others moved back one.
         std.mem.copyBackwards(?Base, p.bases[1 .. i + 1], p.bases[0..i]);
         p.bases[0] = b;
@@ -378,7 +451,7 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, method
     }
     const c = p.context;
     var work: Work = undefined;
-    try p.first(gpa, image, r, method, .demosaic, &work);
+    try p.first(gpa, image, r, made, .demosaic, &work);
     defer work.deinit(c);
 
     // The part asked for, at its size; the demosaiced picture itself when that is all of it.
@@ -409,7 +482,7 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, method
         break :blk b;
     };
     std.mem.copyBackwards(?Base, p.bases[1..], p.bases[0 .. max_keep - 1]);
-    p.bases[0] = .{ .image = id, .view = r, .highlights = method, .buffer = buffer };
+    p.bases[0] = .{ .image = id, .view = r, .made = made, .buffer = buffer };
     return &p.bases[0].?;
 }
 
@@ -662,7 +735,7 @@ pub fn develop(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Op
 
 /// `develop` of a view: a part of the picture, at a size.
 pub fn developView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
-    const b = try p.base(gpa, image, view, options.highlights);
+    const b = try p.base(gpa, image, view, options.making());
     var out = try p.second(gpa, image, b, options, .agx);
     defer out.deinit(p.context);
     p.mark("gpu: input colour to AgX");
@@ -681,7 +754,7 @@ pub const Shown = struct { width: u32, height: u32 };
 /// for it. Nothing comes back to the host.
 pub fn display(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, options: Options, out: Buffer, offset: u32) Error!Shown {
     const c = p.context;
-    const b = try p.base(gpa, image, view, options.highlights);
+    const b = try p.base(gpa, image, view, options.making());
     const push = kernels.display.Push.init(b.view.width, b.view.height, image.orientation, offset);
     if ((@as(u64, offset) + push.count()) * 4 > out.size) return error.TooLarge;
     var picture = try p.second(gpa, image, b, options, .agx);
@@ -701,14 +774,14 @@ pub fn developUpTo(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options
     if (!reaches(last, .demosaic)) {
         const r = try (View{}).resolve(image);
         var work: Work = undefined;
-        try p.first(gpa, image, r, options.highlights, last, &work);
+        try p.first(gpa, image, r, options.making(), last, &work);
         defer work.deinit(c);
         const mosaic = try gpa.alloc(f32, @intCast(r.developed.area()));
         errdefer gpa.free(mosaic);
         try c.download(work.mosaic, 0, std.mem.sliceAsBytes(mosaic));
         return .{ .mosaic = mosaic };
     }
-    const b = try p.base(gpa, image, .{}, options.highlights);
+    const b = try p.base(gpa, image, .{}, options.making());
     var out = try p.second(gpa, image, b, options, last);
     defer out.deinit(c);
     var picture = try core.Image.init(gpa, b.view.width, b.view.height);
@@ -726,7 +799,7 @@ pub fn render(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Opt
 /// `render` of a view (in the sensor's orientation; the result is turned upright).
 pub fn renderView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, options: Options, depth: codec.Raster.Depth, channels: codec.Raster.Channels) Error!codec.Raster.Owned {
     const c = p.context;
-    const b = try p.base(gpa, image, view, options.highlights);
+    const b = try p.base(gpa, image, view, options.making());
     const width = b.view.width;
     const height = b.view.height;
     var picture = try p.second(gpa, image, b, options, .agx);

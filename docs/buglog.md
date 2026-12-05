@@ -10,6 +10,21 @@ what to do if it shows again.
 
 ## Open
 
+### Hot pixels survive denoise (0.11.3)
+- **Seen**: 2026-12-05, 0.11.3: on `_C050007_ISO12800.ORF` a few single white sites with a
+  dark ring stay after denoise: impulses no similar patch matches, so the non-local mean keeps
+  them. Not noise of the model's kind.
+- **To do**: a hot-pixel check (a site far above all its colour's neighbours) before denoise,
+  or in the raw prepare.
+
+### A view at half size or less is denoised with no margin (0.11.3)
+- **Seen**: 2026-12-05, 0.11.3, by reading the code: a view shown at half size or less
+  (superpixels) develops its area with no margin, so its edges are denoised from mirrored
+  sites, a little less than inside (the darkroom's whole-photo view is the whole: no edge).
+  A part of a zoomed-out view then differs from the whole within ~30 px of its edge.
+- **To do**: an even margin for superpixel views too (the scale step then cuts the area).
+
+
 ### The scope and the clipped shares count the mask view (0.11.2)
 - **Seen**: 2026-12-05, 0.11.2: while a mask is shown over the photo, the histogram and the
   bar's clipped shares are those of the grey-and-yellow view (shadows 0.95 % on
@@ -598,6 +613,10 @@ driver allows.
 - **`@intCast` between `u32` and `i32` is broken in the SPIR-V backend of Zig 0.17.1**: the
   unsigned value is stored in the signed variable without a conversion (`spirv-val`: "OpStore
   type does not match"). Use `@bitCast` (values below 2^31).
+- **`@max(i32, 0)` narrows to `u31` (seen 0.11.3)**: with a comptime 0 the result type is
+  `u31`; assigned back to an `i32` the SPIR-V backend stores it untyped (`spirv-val`: "OpStore
+  type does not match"), and RADV crashed compiling the pipeline. Clamp with branches
+  (`if (r < 0) r = 0`).
 - **Vectors in `extern struct`** are refused on the CPU target; push structures use arrays of
   `f32` and the entry point makes the vectors.
 - **The device is not bit for bit**: it fuses `a * b + c` and reassociates where the CPU does

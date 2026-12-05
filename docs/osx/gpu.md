@@ -46,7 +46,7 @@ capabilities `Shader`, `Int64` and `PhysicalStorageBufferAddresses` with the
 `PhysicalStorageBuffer64` addressing model even when no physical pointer is used; built in
 **Debug only** (every release mode crashes the backend). Read "GPU surprises" in
 `docs/buglog.md` before writing or changing any kernel: run-time indexing of push constants,
-no whole-struct copies out of push constants, `@bitCast` not `@intCast` between `u32` and `i32`,
+no whole-struct copies out of push constants, `@bitCast` not `@intCast` between `u32` and `i32`, no `@max(i32, 0)` (narrows to `u31`: clamp with branches),
 no vectors in `extern struct`, no exact division on the device.
 
 ## The host side (`bz_gpu`, `src/gpu`)

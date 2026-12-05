@@ -11,7 +11,8 @@
 //! stage that rebalances its part from the picture's balance (mixed light).
 //!
 //! Capture sharpening, on unless switched off, follows the white balance: after the input
-//! colour and after any white balance stage.
+//! colour and after any white balance stage. Denoise, when on, is part of the base (on the
+//! mosaic, before the demosaic).
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -23,6 +24,7 @@ const Stage = kernels.develop.Stage;
 const white_balance = @import("white_balance.zig");
 const agx = @import("agx.zig");
 const capture_sharpening = @import("capture_sharpening.zig");
+const denoise = @import("denoise.zig");
 const White = kernels.white_point.White;
 
 pub const Error = error{OutOfMemory};
@@ -140,6 +142,7 @@ const Builder = struct {
             },
             .capture_sharpening => |p| try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .highlights => |p| b.options.highlights = p.method,
+            .denoise => |p| b.options.denoise = denoise.settingsOf(p),
             .agx => |p| b.options.look = agx.lookOf(p),
             .demosaic => {},
         }

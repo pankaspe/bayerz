@@ -1,5 +1,5 @@
 //! The whole chain on one decoded Bayer image, on the CPU: normalise, white balance, highlight
-//! reconstruction, demosaic,
+//! reconstruction, denoise, demosaic,
 //! camera colour to linear Rec.2020 (with the exposure change folded into the matrix), the named
 //! masks, the stages an edit adds (masked white balance, capture sharpening, exposures), AgX
 //! to sRGB. What `bayerz render` runs;
@@ -19,10 +19,13 @@ const mask = @import("mask.zig");
 const highlights = @import("highlights.zig");
 const white_point = @import("white_point.zig");
 const sharpen = @import("sharpen.zig");
+const denoise = @import("denoise.zig");
 
 pub const Options = struct {
     /// What becomes of the clipped highlights (in the base: the first half of the chain).
     highlights: highlights.Method = .reconstruct,
+    /// The sensor's noise taken out of the mosaic (in the base too); null: left as it is.
+    denoise: ?denoise.Settings = null,
     /// The light the picture is balanced for, folded into the input colour matrix.
     white: white_point.White = .as_shot,
     /// How fully its colours are adapted to the working white, 0 to 1.
@@ -62,6 +65,11 @@ pub const Options = struct {
         return false;
     }
 
+    /// What the base is made with.
+    pub fn making(o: Options) Making {
+        return .{ .highlights = o.highlights, .denoise = o.denoise };
+    }
+
     /// The scene `white` and `adaptation` stand for in `image`.
     pub fn scene(o: Options, gpa: std.mem.Allocator, image: raw.SensorImage) std.mem.Allocator.Error!input_color.Scene {
         return sceneOf(gpa, image, o.white, o.adaptation);
@@ -86,6 +94,16 @@ pub fn rebalance(gpa: std.mem.Allocator, image: raw.SensorImage, primary: core.M
     if (!m.isFinite()) return error.Singular;
     return m;
 }
+
+/// What the first half of the chain (the base) is made with: what a cache of bases is keyed by.
+pub const Making = struct {
+    highlights: highlights.Method = .reconstruct,
+    denoise: ?denoise.Settings = null,
+
+    pub fn eql(a: Making, b: Making) bool {
+        return std.meta.eql(a, b);
+    }
+};
 
 pub const Stage = union(enum) {
     /// The capture blur undone, through a mask (null: everywhere) at an opacity.
@@ -151,8 +169,8 @@ pub fn uprightView(image: raw.SensorImage, region: core.Rect, width: u32, height
     return .{ .area = area, .width = sensor[0], .height = sensor[1] };
 }
 
-/// Neighbours the demosaic reads on each side, and more.
-pub const margin = 16;
+/// Neighbours the demosaic and the denoise read on each side, and more.
+pub const margin = 16 + denoise.reach;
 
 /// A view made concrete for one image, in the sensor's coordinates.
 pub const Resolved = struct {
@@ -235,7 +253,7 @@ pub fn develop(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, optio
 /// `develop` of a view: a part of the picture, at a size.
 pub fn developView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
     const r = try view.resolve(image);
-    var rgb = try base(gpa, io, image, view, options.highlights);
+    var rgb = try base(gpa, io, image, view, options.making());
     errdefer rgb.deinit(gpa);
     try finishInPlace(gpa, io, image, rgb, r.place(image), options);
     return rgb;
@@ -245,17 +263,17 @@ pub fn developView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, v
 /// what a mask reads (the picker's sample). A new image the caller frees.
 pub fn sceneView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
     const r = try view.resolve(image);
-    var rgb = try base(gpa, io, image, view, options.highlights);
+    var rgb = try base(gpa, io, image, view, options.making());
     errdefer rgb.deinit(gpa);
     try sceneInPlace(gpa, io, image, rgb, r.place(image), options);
     return rgb;
 }
 
-/// The first half of the chain, which only the highlight method of an edit changes: the view of
-/// `image` normalised, balanced, its highlights rebuilt, demosaiced (or made of superpixels) and
-/// scaled, in the camera's linear RGB. What a cache keeps: the second half (`finish`) starts
-/// from it.
-pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, method: highlights.Method) Error!core.Image {
+/// The first half of the chain, which only the highlight method and the denoise of an edit
+/// change: the view of `image` normalised, balanced, its highlights rebuilt, denoised,
+/// demosaiced (or made of superpixels) and scaled, in the camera's linear RGB. What a cache
+/// keeps: the second half (`finish`) starts from it.
+pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, made: Making) Error!core.Image {
     const cfa = image.cfa orelse return error.NotMosaic;
     if (!cfa.isBayer()) return error.NotBayer;
     // The colour first: it is cheap, and a file that cannot be developed says so before the
@@ -266,9 +284,12 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
     var mosaic = try prepare.normalize(gpa, io, image, r.developed);
     defer mosaic.deinit(gpa);
     try input.multipliers.apply(io, &mosaic);
-    if (try highlights.survey(gpa, io, image, input.multipliers, method)) |rec| {
+    if (try highlights.survey(gpa, io, image, input.multipliers, made.highlights)) |rec| {
         try highlights.apply(gpa, io, &mosaic, input.multipliers, rec);
     }
+    if (made.denoise) |settings| if (try denoise.readModel(gpa, io, image)) |model| {
+        try denoise.apply(gpa, io, &mosaic, r.developed.x, r.developed.y, model, input.multipliers, settings, r.half);
+    };
     var rgb = if (r.half) blk: {
         var half = try core.Image.init(gpa, mosaic.width / 2, mosaic.height / 2);
         errdefer half.deinit(gpa);
@@ -322,7 +343,7 @@ pub fn autoRange(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, opt
     if (w < 2 or h < 2) return error.OutOfBounds;
     const view: View = .{ .width = w / 2, .height = h / 2 };
     const r = try view.resolve(image);
-    var rgb = try base(gpa, io, image, view, options.highlights);
+    var rgb = try base(gpa, io, image, view, options.making());
     defer rgb.deinit(gpa);
     try sceneInPlace(gpa, io, image, rgb, r.place(image), options);
     return agx.autoRange(rgb, options.look);
@@ -584,7 +605,7 @@ test "base then finish is develop, and finish leaves the base as it was" {
     const gpa = testing.allocator;
     var img = try texture(gpa, 64, 48);
     defer img.deinit(gpa);
-    var b = try base(gpa, testing.io, img, .{}, .reconstruct);
+    var b = try base(gpa, testing.io, img, .{}, .{ .highlights = .reconstruct });
     defer b.deinit(gpa);
     const copy = try gpa.dupe(core.Pixel, b.pixels);
     defer gpa.free(copy);

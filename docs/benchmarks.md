@@ -846,6 +846,20 @@ cost is the counters' increments. In the window (`--timings`, the OM-1 file of `
 vincent`, preview 907 × 680): 2.4 ms a preview. `--drag 30` as in 0.10.15: 2.4 and 3.3 ms
 (two runs; 2.7 ms before), so a held slider is not slower.
 
+### Denoise (0.11.3)
+
+`bayerz render _C050007_ISO12800.ORF --set denoise.strength=100 --timings` (ReleaseFast, OM-1
+20 MP, RX 6650 XT), the phase "normalize to demosaic" with and without denoise, two runs:
+
+| | Without | With denoise | Denoise |
+|---|---|---|---|
+| Whole photo, full size (both levels) | 52 ms | 347 ms | **295 ms** (435 before the patch's centre was kept in registers) |
+| `--size 1600` (half level only, `Depth.preview`) | 6 ms | 72 ms | **66 ms** |
+| Noise model (CPU, once per photo) | | | 54 ms |
+
+CPU (`denoise-eval`, 1 Mpx part, 16 threads of a Ryzen 7 5700G): ~0.75 s per megapixel
+(full chain): ~15 s for a 20 MP export; the GPU is the path meant.
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

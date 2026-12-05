@@ -4,6 +4,54 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.3] - 2026-12-05
+
+Denoise (author's plan, 2026-12-05: deterministic, as close to AI denoisers as classical
+methods go; on the raw, before the demosaic; the noise read from the photo; one Strength).
+
+### Added
+- **Denoise** (`denoise`, Raw section of the sidebar, off until switched on, no mask):
+  Strength (0-200 %, 100 = the noise the photo has) and, advanced, Grain kept (0-100 %,
+  15). On the balanced mosaic after the highlights, before the demosaic
+  (`kernels.denoise`, CPU and GPU, the same to 1e-4):
+  - the noise model `a·x + b` read from the photo's flattest 32 × 32 blocks (a low quantile
+    of their variance per band of light, fitted against the line found so far, bias
+    calibrated on synthetic noise: within 5 %); on the OM-1 it follows the ISO (a × 1.9, 7.3,
+    28, 57, 114 for ISO × 2 … × 128), 54 ms a photo, kept per image;
+  - a non-local pilot (3 × 3-site patches, sites 2 × 2 cells apart so the pattern lines up,
+    11 × 11 cells searched, distances in units of the noise expected), then a Wiener step
+    weighed on the pilot whose signal variance is read on the pilot (NL-Bayes's second step:
+    a noisy site's own noise never passes for detail; this removed the coloured speckles at
+    high ISO, +0.9 dB real, +1.7 dB synthetic at ISO 12 800);
+  - the same at half the size (blocks aligned to the sensor, so a part is the whole's), its
+    change of the low frequencies added (no blotches: +1 dB at 12 800); a share of the
+    removed noise's luminance put back (grain).
+  - Shown at half size or less, only the half level runs (`Depth.preview`): 66 ms on the
+    whole OM-1 photo against 295 ms for the full chain (RX 6650 XT).
+- `zig build denoise-eval -- REFERENCE FILE...`: an ISO series scored against its lowest
+  ISO (PSNR after the demosaic, luma and chroma), real or with each file's noise added to the
+  reference (`--synthetic`), `--out` for crops.
+
+### Changed
+- The base (the kept first half of the chain) is keyed by what makes it
+  (`develop.Making`: the highlights' method and the denoise), on the CPU, the GPU and the
+  CLI's session. A view is developed with 80 sites of margin (16 + denoise's reach), so a
+  part denoised is the whole's.
+
+### Measured (OM-1 ISO series, a still part of the frame, 1024 × 1024)
+| ISO | real pair, dB | noise added to ISO 200, dB |
+|---|---|---|
+| 1600 | (frame moved) | 26.3 → 33.8 |
+| 3200 | 23.3 → 30.7 | 23.5 → 32.6 |
+| 6400 | 20.1 → 28.3 | 20.7 → 31.4 |
+| 12 800 | 16.8 → 23.9 | 17.5 → 29.8 |
+| 25 600 | 14.5 → 19.7 | 15.0 → 28.1 |
+
+### For the close
+- Bench: no existing case changes; add a denoise case (CPU ~0.75 s per megapixel, GPU 295 ms
+  for 20 MP). Laptop round: denoise on the UHD 620 (memory: 3 planes + 5 quarter planes).
+- Corpus: denoise on every Bayer file (finite, in range).
+
 ## [0.11.2] - 2026-12-05
 
 Parametric masks in the darkroom, exposure first (author, 2026-12-05: masks before the other

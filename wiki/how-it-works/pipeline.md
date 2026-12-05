@@ -10,7 +10,7 @@ The darkroom's sidebar lists the modules in this order, top to bottom.
 
 The drawing, in words: three rows, followed in order.
 
-1. **Sensor data**: decode, normalise, highlights, demosaic.
+1. **Sensor data**: decode, normalise, highlights, denoise, demosaic.
 2. **The light of the scene**: input colour with the white balance, the masks read, further
    white balances with a mask, capture sharpening, exposure.
 3. **The picture for the display**: AgX forms the picture, then it is encoded for your
@@ -25,6 +25,7 @@ The sensor's own numbers, one colour per pixel.
 | Decode | The sealed helper `bayerz-decode` reads the RAW file and hands back the sensor's counts and what the camera says about them. See [From sensor to picture](sensor-to-picture.md). |
 | Normalise | Takes off the sensor's black level and scales its white level to 1, keeping only the part of the sensor the camera meant as the picture. |
 | [Highlights](../modules/highlights.md) | Where the sensor was full (clipped), rebuilds a likely colour from the colours that were not, so a bright sky is not pink. |
+| [Denoise](../modules/denoise.md) | When switched on, takes the sensor's noise out, measured on the photo itself, before the demosaic can turn it into coloured mazes. |
 | [Demosaic](../modules/demosaic.md) | Estimates, for every pixel, the two colours its filter did not let through. Now each pixel has red, green and blue. |
 
 ## 2. The light of the scene
@@ -54,11 +55,12 @@ From here the picture is light, in a wide colour space, with no ceiling. This is
   8-bit colour.
 - **Only what changed runs again.** The first part, up to the demosaic, is kept while you
   edit. Moving a slider redevelops from input colour onwards, which is why it is quick.
-  Only a change of the highlights' method develops the photo again from the start.
+  Only a change of the highlights' method or of denoise develops the photo again from the
+  start.
 - **When the picture is shown small**, the demosaic is replaced by a quicker way that takes
   each 2 × 2 group of pixels as one. You do not see the difference at that size.
 - **Every module is optional to touch, never to run.** Highlights, demosaic, the first white
   balance, the first exposure and AgX always run. Capture sharpening runs until you switch
-  it off.
-- **New modules take their place in this chain** as they arrive: denoise, colour grading,
+  it off. Denoise runs once you switch it on.
+- **New modules take their place in this chain** as they arrive: colour grading,
   local contrast and others. Their pages say where they sit.
