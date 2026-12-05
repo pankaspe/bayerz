@@ -357,6 +357,28 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### The close of Phase 10 (0.11.0, 2026-12-05)
+
+`zig build bench` three times on a quiet machine, then once with `--save`; v0.10.0 built in a
+worktree and its flagged cases benched alongside (three runs each).
+
+| Case | Baseline (0.10.0) | v0.10.0 today | 0.11.0 today | Reading |
+|---|---|---|---|---|
+| `kernel.agx_look_20mp` | 1 565 ms | — | 3 405 ms, then 2 967 ms | the parametric curve since 0.10.14 (two sigmoids a channel, then one); saved |
+| `ui.frame_widgets` | 0.359 ms | 0.358-0.360 ms | 0.380-0.383 ms | the thin sliders, drawers and [+]/[−] since 0.10.2; saved |
+| `render.ui_cpu_1280x800` | 1.959 ms | 1.93-2.06 ms | 2.09, 2.09, 1.96 ms | noise; kept |
+| `kernel.mask_shapes_20mp_mt` | 29.1 ms | 33.0 ms (+13.5 %) | 31.5-32.4 ms | the machine, as at 0.10.0; kept |
+| `codec.tiff_rgb16_20mp` | 81.7 ms | — | 86.7-87.0 ms in the last two runs | untouched code; kept |
+
+New in the baseline: `ui.scopes_count_1mp` 3.28 ms. Every other case within 5 %.
+
+**Corpus** (`zig build corpus -Doptimize=safe`, 1 076 files): 0 failures; 4 219 s. Load median
+158.7 ms in memory, 158.3 ms through the sandboxed helper; raw prepare median 50.7 ms;
+demosaic median 244.8 ms. **Fuzz** (`test-module -Doptimize=safe`, three campaigns side by side): the eleven engine
+modules' targets (the helper's facts too) 29.1 M runs in 72 min, the platform's 10.0 M in 26 min,
+`bz_ui`'s targets 50K each (103 K runs) in 47 min; no crash and no leak. **Windows** (`zig build test-windows -fwine`): 785 of 793 pass, 8 skipped; 68 s. The laptop's round is left for the next
+time on the laptop.
+
 #### The close of Phases 8 and 9 (0.10.0, 2026-11-30)
 
 `zig build bench` four times on a quiet machine (the fourth with `--save`) and the two flagged

@@ -4,6 +4,86 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-05
+
+Phase 10 closed: the darkroom that 0.10.1-0.10.18 built, reviewed and put through the long
+gates.
+
+### Fixed
+- **A sidecar that could no longer be read while its photo was open was written over** at
+  the next change (one grown past 16 MB, or no longer readable): the photo now locks, as it
+  does for a sidecar it cannot read on opening, and the file is left as it is.
+- **A screen larger than the developer holds ended the program** (above about 10.7 million
+  pixels for the photo: a 5K or 8K monitor maximised). Such a view is now developed at the
+  most the developer holds and drawn scaled up.
+- **Closing the window could wait 20 s or more for a session bus that never answers**: the
+  file dialog's thread shows its socket to the window before connecting, so closing shuts it
+  at once; connecting waits at most 10 s.
+- **The file dialog took an answer from anyone on the session bus**: only the portal that
+  answered the request may now say which photos were chosen.
+- **A settings file too large or unreadable was replaced** by the window's settings at the
+  next change; only one read and found not to be settings is replaced now (a newer Bayerz's
+  larger file stays).
+- **"Before" held in two-photos mode** drew the before at half size in one half: it now shows
+  in both.
+- The Library listed nothing in folders whose file system says no entry's kind (some network
+  and FUSE ones): such entries are opened to see, as links are.
+- A `%` escape with a sign (`%+1`) was taken as a byte in a bus address and a file URI.
+- `bayerz edit` freed a text twice when writing its error message failed.
+- The darkroom's photo kept a little memory when it ran out while writing the caption.
+- `bayerz help darkroom` broke its lines in odd places and left out options the window takes
+  (`--assess`, `--frame`, `--margin`, `--backdrop`, `--compare`, `--scope`, `--png-plain`);
+  `help mcp` named the tools of 0.10.4. Both now come from what the program takes, and a test
+  keeps them so.
+
+### Changed
+- AgX's parametric curve works out one sigmoid a channel, the toe's or the shoulder's, not
+  both: the same values bit for bit, 13 % faster on the CPU.
+- A RAW Bayerz does not read says which ones it does: "a Fujifilm RAF (only ORF and DNG are
+  read so far)", "format not read yet (ORF and DNG are)".
+- The README points to the wiki.
+
+### Checked
+- Independent review of everything since 0.10.0 (two subagents: one on the code that reads
+  untrusted bytes, the D-Bus client, the facts, the settings and the sidecar; one on the
+  darkroom, the interface, AgX and the GPU): ten fixed above, eight with a test (the double
+  free needs a failing terminal, the caption's leak memory running out mid-open). Left in
+  the buglog: the GPU's locks spin while another thread uploads (a futex wait to come), the
+  sidebar keeps one action a frame, a closed photo not freed when memory runs out
+  mid-retire. Not defects: the settings' fields are already capped at 64 by the reader;
+  minor notes on the Windows dialog's filter globs and a sidecar's largest size (refused on
+  writing, never corrupted).
+- A user test by a subagent, as a photographer, on five RAWs from three makers: every
+  command and the darkroom's PNGs. What it found is fixed above (the help, the format
+  messages) or left for the author below; its "before darker than after" on an unedited
+  photo was the sky's own gradient at the split line (side by side, the two are the same).
+
+### Measured (the close's gates; `docs/benchmarks.md`)
+- Bench on a quiet machine, three runs, v0.10.0 benched alongside from a worktree:
+  `kernel.agx_look_20mp` 2.97 s (was 1.57 s with the polynomial; the parametric curve since
+  0.10.14, now 3.40 → 2.97 s), `ui.frame_widgets` 0.381 ms (0.359 ms at v0.10.0 today: the
+  thinner sliders, drawers and [+]/[−] chosen since), both saved; `ui.scopes_count_1mp`
+  3.28 ms new. `kernel.mask_shapes_20mp_mt` (+8 to +13 %, v0.10.0 the same: the machine) and
+  `codec.tiff_rgb16_20mp` (+6 % in one run; untouched) keep their baseline;
+  `render.ui_cpu_1280x800` read +6.7 % twice, then −0.0 %.
+- Corpus (1 076 files, `safe`): 0 failures; 4 219 s.
+- Fuzz (`safe`, each campaign alongside the others): the eleven engine modules' targets (the
+  helper's facts too) 29 M runs in 72 min, the platform's 10 M in 26 min, `bz_ui`'s 50K in
+  47 min; no crash, no leak.
+- Windows (`zig build test-windows -fwine`): 785 of 793 pass, 8 skipped (Linux only); 68 s.
+- The laptop's round (the darkroom on the UHD 620, `--tour` warm and cold, a zoom while a
+  sharp view develops, `--drag`) is left for the next time on the laptop (author).
+
+### Open for the author (from the user test)
+- Clipping marks in a flat blue can hide a blue photo's detail; the stripes are busy.
+- Auto range on a bright snow scene narrowed the range to 2.98 / −3.96 EV and crushed a
+  little; it writes two history rows (white, black), not one "Auto range".
+- Naming a snapshot from the command line takes two steps (`pin`, then `rename`).
+- In the light theme the scope's icons are faint; in History the module and value greys make
+  the current row hard to tell.
+- The Library is a plain list (no thumbnails, nothing marks an edited photo): the browser is
+  Phase 13.
+
 ## [0.10.18] - 2026-12-05
 
 What the photo is, in the darkroom.
