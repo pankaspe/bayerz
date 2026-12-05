@@ -14,7 +14,7 @@
 //! the History tab lists the changes (a click goes back), the snapshots and the variants, and
 //! chooses what "before" shows; Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes; Ctrl+Shift+C
 //! copies the photo's edit and Ctrl+Shift+V pastes it on the photo shown. Tab hides the
-//! bars, Ctrl+B the sidebar. `--timings` logs each develop and its phases. `--png OUT` writes
+//! bars, Ctrl+B the sidebar. `--timings` logs each develop and its phases, how soon a click is shown and any part of the window's turn over 10 ms. `--png OUT` writes
 //! one frame drawn on the CPU (fitted, split down the photo or `--compare
 //! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
 //! `--png-plain OUT` fitted
@@ -1485,6 +1485,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var buf: [64]platform.Event = undefined;
     var tour_at: ?u64 = if (tour) |t| p.now() + t else null;
     var tour_step: usize = 0;
+    var click: Click = .{};
     while (!app.quit) {
         if (tour_at) |at| if (p.now() >= at) {
             const photos = app.shell.tabs.count() - 1;
@@ -1492,12 +1493,14 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             if (photos == 0 or tour_step > 2 * photos) break;
             app.shell.tabs.activate(app.shell.tabs.keyAt(1 + tour_step % photos).?);
             ui.requestFrame();
+            if (app.timings) click.released(p.now(), ready);
             tour_at = p.now() + tour.?;
         };
         if (app.drag) |*d| {
             if (try dragStep(&app, d, p.now())) ui.requestFrame();
             if (d.done) break;
         }
+        var turn = p.now();
         const served = app.service() catch |err| switch (err) {
             error.OutOfMemory => return err,
             else => {
@@ -1505,6 +1508,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
                 return 1;
             },
         };
+        lap(app.timings, p, &turn, "service");
         if (served) ui.requestFrame();
         while (ui.needsFrame(p.now())) {
             try ui.begin(p.now());
@@ -1535,6 +1539,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             // A tab closed or a photo asked for: done before the next frame.
             if (app.queued()) break;
         }
+        lap(app.timings, p, &turn, "build");
         if (unshown and ready) {
             r.setPhotos(developer.photos());
             if (presenter) |*pr| {
@@ -1555,11 +1560,14 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             }
             unshown = false;
             ready = false;
+            if (app.timings) click.shown(p.now(), if (presenter) |*pr| pr.timing else .{});
         }
         if (app.quit) break;
+        lap(app.timings, p, &turn, "present");
         if (app.queued()) continue;
         // One view at a time on the developing lane, which wakes the window when done.
         if (!app.developing.busy()) if (try nextJob(&app, &ui, p.now())) |job| app.developing.give(try task(&app, job));
+        lap(app.timings, p, &turn, "next job");
         const timeout: ?u64 = if (unshown and !ready) null else blk: {
             const t = ui.timeout(p.now());
             // Waiting for the view to settle.
@@ -1570,14 +1578,60 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             break :blk @min(tick orelse std.math.maxInt(u64), at -| p.now());
         };
         const batch = try p.wait(&buf, timeout);
-        for (batch.events) |e| if (e.kind == .frame_ready) {
-            ready = true;
+        for (batch.events) |e| switch (e.kind) {
+            .frame_ready => {
+                ready = true;
+                if (app.timings) click.frameReady(e.time, unshown);
+            },
+            .pointer_button => |b| if (app.timings and !b.pressed) click.released(e.time, ready),
+            else => {},
         };
+        turn = p.now();
         try ui.feed(batch.events);
+        lap(app.timings, p, &turn, "feed");
     }
     if (keeper) |*k| k.keep(io, &app.shell);
     return 0;
 }
+
+/// `--timings`: a part of the window's turn over 10 ms, logged (it delays what is shown).
+fn lap(on: bool, p: platform.Platform, t: *u64, what: []const u8) void {
+    const n = p.now();
+    if (on and n - t.* > 10 * std.time.ns_per_ms) std.log.info("slow turn: {s} {d:.1} ms", .{ what, Drag.ms(n - t.*) });
+    t.* = n;
+}
+
+/// `--timings`: how soon a click's frame is handed to the compositor and then shown, with
+/// what it waited for (the compositor's frame, the buffer, the GPU).
+const Click = struct {
+    at: ?u64 = null,
+    /// Ready for a frame when the click came, or when it became so.
+    ready_at: ?u64 = null,
+    /// The frame handed over; waiting for the compositor to show it.
+    handed: ?u64 = null,
+
+    fn released(c: *Click, time: u64, ready: bool) void {
+        c.* = .{ .at = time, .ready_at = if (ready) time else null };
+    }
+
+    fn frameReady(c: *Click, time: u64, unshown: bool) void {
+        if (c.handed) |h| {
+            const at = c.at.?;
+            std.log.info("click: shown by the compositor {d:.1} ms after the click ({d:.1} after handed over)", .{ Drag.ms(time - at), Drag.ms(time - h) });
+            c.* = .{};
+            return;
+        }
+        if (c.at != null and c.ready_at == null and unshown) c.ready_at = time;
+    }
+
+    fn shown(c: *Click, now: u64, t: present.Presenter.Timing) void {
+        const at = c.at orelse return;
+        if (c.handed != null) return;
+        c.handed = now;
+        const waited = if (c.ready_at) |r| r - at else 0;
+        std.log.info("click: frame handed over in {d:.1} ms (waited for the compositor's frame {d:.1}, buffer {d:.1}, gpu {d:.1}, commit {d:.1})", .{ Drag.ms(now - at), Drag.ms(waited), Drag.ms(t.wait), Drag.ms(t.gpu), Drag.ms(t.present) });
+    }
+};
 
 /// The settings file of a window: read once, written when a setting changes, and when that
 /// fails said once.

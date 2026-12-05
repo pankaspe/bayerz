@@ -74,6 +74,21 @@ what to do if it shows again.
   time that case with `--drag-sweep`; time a real drag to the frame presented, not only to the
   develop landed; the laptop.
 
+### A module's on/off switch flips late after a pause (seen 0.11.2)
+- **Seen**: 2026-12-05, by the author: an exposure instance with a mask, switched on, then off
+  after waiting 1-2 s: the switch flips a moment after the click. Clicked again and again
+  quickly, it does not lag. The held slider now feels fine to them.
+- **Measured** (`darkroom --timings --drag`, exposure without a mask, 100 %, RX 6650 XT): edit →
+  view landed median 6.9 ms (max 12.3) with 30 ms between steps, 8.5 ms (max 10.5) with 1.5 s.
+  The develop barely slows after a pause: it does not explain a visible delay.
+- **Measured live** (`--timings` click log, the author, folder of 13 ORFs opened): the first
+  9 clicks 48-200 ms click → frame handed over, with no wait on the compositor, the buffer or
+  the GPU (≤ 3 ms): the window's own turn. Every later click 4-7 ms (a few 14-28 ms waiting on
+  the compositor's frame). Not reproduced here: tabs switched every 400 ms while the 13 RAWs
+  are read stay ≤ 34 ms; no part of the turn over 10 ms with no click. Sidecar save 0.2-0.5 ms.
+- **To do**: `--timings` now logs `slow turn: PART N ms` (service, build, present, next job,
+  feed): catch it live and see which part; ask what was clicked at the start.
+
 ### Uncompressed and packed DNG read 5-10× slower than rawler (seen 0.10.12)
 - **Seen**: 2026-12-04, comparing decoders (`docs/benchmarks.md`, "Decoders compared"):
   DJI FC3170 (48 MP, 16-bit uncompressed) 62.9 ms against rawler's 9.7; Samsung GX20 (15 MP,
