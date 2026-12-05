@@ -1,0 +1,64 @@
+# The pipeline
+
+Every step from the sensor's counts to your picture, in the order Bayerz takes them.
+
+The **pipeline** is the chain of steps that develops a photo. Bayerz always runs it in the
+same order. You cannot reorder it, and you do not need to: each step is where it works best.
+The darkroom's sidebar lists the modules in this order, top to bottom.
+
+![The pipeline in three rows: sensor data, the light of the scene, the picture for the display.](../images/pipeline.svg)
+
+The drawing, in words: three rows, followed in order.
+
+1. **Sensor data**: decode, normalise, highlights, demosaic.
+2. **The light of the scene**: input colour with the white balance, the masks read, further
+   white balances with a mask, capture sharpening, exposure.
+3. **The picture for the display**: AgX forms the picture, then it is encoded for your
+   screen or a file.
+
+## 1. Sensor data
+
+The sensor's own numbers, one colour per pixel.
+
+| Step | What it does |
+| --- | --- |
+| Decode | The sealed helper `bayerz-decode` reads the RAW file and hands back the sensor's counts and what the camera says about them. See [From sensor to picture](sensor-to-picture.md). |
+| Normalise | Takes off the sensor's black level and scales its white level to 1, keeping only the part of the sensor the camera meant as the picture. |
+| [Highlights](../modules/highlights.md) | Where the sensor was full (clipped), rebuilds a likely colour from the colours that were not, so a bright sky is not pink. |
+| [Demosaic](../modules/demosaic.md) | Estimates, for every pixel, the two colours its filter did not let through. Now each pixel has red, green and blue. |
+
+## 2. The light of the scene
+
+From here the picture is light, in a wide colour space, with no ceiling. This is the
+[scene-referred](scene-referred.md) part.
+
+| Step | What it does |
+| --- | --- |
+| Input colour | Turns the camera's own red, green and blue into a standard colour space (linear Rec. 2020), with your [white balance](../modules/white-balance.md) and your first [exposure](../modules/exposure.md) built in. |
+| Masks | Every [mask](../editing/masks.md) is read here, once, on the light as the camera exposed it. So brightening one part never moves the selection of another. |
+| [White balance](../modules/white-balance.md), more | Further white balances, each through its mask: a second light in the same scene. |
+| [Capture sharpening](../modules/capture-sharpening.md) | Takes back the slight softness that the lens and the sensor give every photo. |
+| [Exposure](../modules/exposure.md), more | Further exposures, each through its mask: darken the sky, lift a face. |
+
+## 3. The picture for the display
+
+| Step | What it does |
+| --- | --- |
+| [AgX](../modules/agx.md) | Forms the picture: chooses which light becomes white and which black, rolls the highlights and shadows softly in between, and gives the look (contrast, saturation). |
+| Output | Turns the picture into sRGB, the colour space of screens and of the web, and writes it: to your screen in the darkroom, or to a JPEG, PNG or TIFF file. The picture is also turned upright here, as the camera was held. |
+
+## Things worth knowing
+
+- **The picture develops on the graphics card**, through Vulkan, and on the processor when
+  there is no usable graphics card. The two give the same picture, to within one step of
+  8-bit colour.
+- **Only what changed runs again.** The first part, up to the demosaic, is kept while you
+  edit. Moving a slider redevelops from input colour onwards, which is why it is quick.
+  Only a change of the highlights' method develops the photo again from the start.
+- **When the picture is shown small**, the demosaic is replaced by a quicker way that takes
+  each 2 × 2 group of pixels as one. You do not see the difference at that size.
+- **Every module is optional to touch, never to run.** Highlights, demosaic, the first white
+  balance, the first exposure and AgX always run. Capture sharpening runs until you switch
+  it off.
+- **New modules take their place in this chain** as they arrive: denoise, colour grading,
+  local contrast and others. Their pages say where they sit.

@@ -1,21 +1,55 @@
 # Highlights
 
-Gives blown highlights a likely colour instead of a pink cast.
+Gives clipped highlights a likely colour, instead of a pink cast.
 
-**Key** `highlights` · runs once · always on · no mask
+**In the darkroom:** Raw section · **Key** `highlights` · runs once · always on · no mask
 
-When the sensor saturates, the centre of a light or a white sky used to turn pink: one colour
-of the mosaic stopped while the others went on. Each saturated point is rebuilt from the
-neighbouring colours that did not saturate, with a colour correction measured once on the
-whole photo: a burnt sky becomes a creamy white, the sun against the light a warm white, and
-lit strands of hair lose their pink fringes.
+## What it does
 
-| Parameter | Values | Default |
-| --- | --- | --- |
-| `method` | `reconstruct`: rebuilt from the colours that did not clip; `clip`: a plain neutral white, no detail | `reconstruct` |
+When part of the sensor is full (**clipped**), it stops counting. Often only one or two of
+the three colours clip, and the others go on. A white sky or the centre of a lamp then comes
+out **pink or magenta**, because white balance raises red and blue above the green that
+clipped first.
+
+Highlights finds those points and rebuilds each from the colours around it that did not clip.
+A burnt sky becomes a soft, creamy white, the sun against the light a warm white, and backlit
+hair loses its pink fringes.
+
+## When to use it
+
+You rarely need to touch it: it is on for every photo. Look at it when:
+
+- a bright area has an odd colour: pink, magenta, or a hard edge of colour around a white;
+- you prefer clean, flat white in clipped areas to a rebuilt guess: choose **Clip**.
+
+## Controls
+
+| Control | Choices | Default | What it does |
+| --- | --- | --- | --- |
+| Method (`method`) | Reconstruct, Clip | Reconstruct | **Reconstruct**: each clipped point is rebuilt from the colours that did not clip. **Clip**: a plain neutral white, no detail. |
+
+The darkroom also shows the method in AgX's panel (**Highlight reconstruction**), with a link
+back here.
+
+## How it works
+
+Highlights works on the sensor's own mosaic, before the demosaic. A clipped point takes the
+average of its neighbours of the two other colours, plus how much its own colour usually
+stands apart from theirs. That difference is measured once, on the whole photo, just outside
+the clipped areas. So a part of the photo developed alone gets the same result as in the
+whole photo. A point is never made darker than what the sensor recorded.
+
+Detail that the sensor never recorded cannot come back: where all three colours clipped over a
+large area, the result is a smooth, plausible white.
+
+## Where it sits in the pipeline
+
+First of the modules: after the file is decoded and normalised, before the
+[demosaic](demosaic.md). See [The pipeline](../how-it-works/pipeline.md).
+
+## From the command line
 
 ```console
 bayerz edit photo.ORF set highlights.method=clip
+bayerz analyze photo.ORF        # how much of the photo the sensor clipped
 ```
-
-It runs first, on the sensor's data, before the demosaic.

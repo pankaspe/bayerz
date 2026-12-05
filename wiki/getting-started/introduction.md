@@ -43,8 +43,20 @@ A change made in one is seen by the other: both read and write the same sidecar.
 
 ## How to read these pages
 
-Start with [Install](install.md) and [Your first photo](first-photo.md).
-[The darkroom](../darkroom/window.md) explains the window, [Edits](../editing/edits.md) how
-changes are kept, [Modules](../modules/overview.md) what each module does, and
-[Command line](../command-line/overview.md) is the reference of every command, one page each.
-The same text is always one command away: `bayerz help COMMAND`.
+The pages follow the order of the list at the side:
+
+1. **Getting started**: [Install](install.md), then [Your first photo](first-photo.md).
+2. **How Bayerz works**: what a RAW file is, why Bayerz works on the
+   [light of the scene](../how-it-works/scene-referred.md), and
+   [the pipeline](../how-it-works/pipeline.md) a photo goes through. Unfamiliar words are in
+   the [Glossary](../how-it-works/glossary.md).
+3. **The darkroom**: the [window](../darkroom/window.md) and how to work in it.
+4. **Edits**: how [changes are kept](../editing/edits.md), history, variants, masks.
+5. **Modules**: [what each module does](../modules/overview.md), and when to use it.
+6. **File formats** and **Help**.
+7. **Command line**, last: you never need it to edit, but it can develop a whole folder at
+   once. [Reading this section](../command-line/reading.md) starts from zero.
+
+On the website, the list of pages can be used with the keyboard: `Tab` moves between entries,
+`Enter` opens or closes a part, `→` opens it and `←` closes it. A **Skip to the page** link
+comes first, to jump straight to the text.

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="bzd" viewBox="0 0 640 250" width="640" height="250" role="img" aria-labelledby="bayer-mosaic-t bayer-mosaic-d">
+<title id="bayer-mosaic-t">The Bayer mosaic and the demosaic</title>
+<desc id="bayer-mosaic-d">Left: a 4 by 4 patch of sensor pixels, each behind a red, green or blue filter, in the repeating pattern red green, green blue. Each pixel records one colour only. An arrow labelled demosaic leads right to the same 4 by 4 patch where every pixel has all three colours, red, green and blue.</desc>
+<style>
+svg.bzd{--bzd-text:#1e1e1e;--bzd-muted:#595959;--bzd-box:#cfcfcf;--bzd-line:#9a9a9a;--bzd-band:#f6f6f6;--bzd-accent:#a8620a;--bzd-bg:#e4e4e4}
+@media (prefers-color-scheme: dark){svg.bzd{--bzd-text:#dcdcdc;--bzd-muted:#9a9a9a;--bzd-box:#383838;--bzd-line:#6a6a6a;--bzd-band:#2b2b2b;--bzd-accent:#f7a41d;--bzd-bg:#262626}}
+.bzd text{font-family:var(--font,'IBM Plex Sans',system-ui,sans-serif);fill:var(--text,var(--bzd-text))}
+.bzd .bzd-m{fill:var(--muted,var(--bzd-muted))}
+.bzd .bzd-bg{fill:var(--panel,var(--bzd-bg))}
+.bzd .bzd-box{fill:var(--control,var(--bzd-box));stroke:var(--muted,var(--bzd-line));stroke-width:1}
+.bzd .bzd-key{fill:var(--control,var(--bzd-box));stroke:var(--accent,var(--bzd-accent));stroke-width:2}
+.bzd .bzd-band{fill:var(--bg-raised,var(--bzd-band));stroke:var(--line,var(--bzd-line));stroke-width:1}
+.bzd .bzd-ln{stroke:var(--muted,var(--bzd-muted));stroke-width:1.5;fill:none}
+.bzd .bzd-ar{fill:var(--muted,var(--bzd-muted))}
+.bzd .bzd-acc{stroke:var(--accent,var(--bzd-accent));stroke-width:3;fill:none}
+.bzd .bzd-dash{stroke:var(--muted,var(--bzd-muted));stroke-width:2;stroke-dasharray:6 5;fill:none}
+.bzd .bzd-grid{stroke:var(--line,var(--bzd-line));stroke-width:1;fill:none;opacity:.6}
+.bzd .bzd-b{font-weight:600}
+</style>
+<rect class="bzd-bg" x="0" y="0" width="640" height="250" rx="4"/>
+<rect x="40" y="40" width="42" height="42" rx="2" fill="#b3261e"/><text x="61.0" y="66.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">R</text>
+<rect x="84" y="40" width="42" height="42" rx="2" fill="#2d6a2f"/><text x="105.0" y="66.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">G</text>
+<rect x="128" y="40" width="42" height="42" rx="2" fill="#b3261e"/><text x="149.0" y="66.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">R</text>
+<rect x="172" y="40" width="42" height="42" rx="2" fill="#2d6a2f"/><text x="193.0" y="66.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">G</text>
+<rect x="40" y="84" width="42" height="42" rx="2" fill="#2d6a2f"/><text x="61.0" y="110.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">G</text>
+<rect x="84" y="84" width="42" height="42" rx="2" fill="#1f4e9c"/><text x="105.0" y="110.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">B</text>
+<rect x="128" y="84" width="42" height="42" rx="2" fill="#2d6a2f"/><text x="149.0" y="110.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">G</text>
+<rect x="172" y="84" width="42" height="42" rx="2" fill="#1f4e9c"/><text x="193.0" y="110.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">B</text>
+<rect x="40" y="128" width="42" height="42" rx="2" fill="#b3261e"/><text x="61.0" y="154.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">R</text>
+<rect x="84" y="128" width="42" height="42" rx="2" fill="#2d6a2f"/><text x="105.0" y="154.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">G</text>
+<rect x="128" y="128" width="42" height="42" rx="2" fill="#b3261e"/><text x="149.0" y="154.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">R</text>
+<rect x="172" y="128" width="42" height="42" rx="2" fill="#2d6a2f"/><text x="193.0" y="154.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">G</text>
+<rect x="40" y="172" width="42" height="42" rx="2" fill="#2d6a2f"/><text x="61.0" y="198.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">G</text>
+<rect x="84" y="172" width="42" height="42" rx="2" fill="#1f4e9c"/><text x="105.0" y="198.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">B</text>
+<rect x="128" y="172" width="42" height="42" rx="2" fill="#2d6a2f"/><text x="149.0" y="198.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">G</text>
+<rect x="172" y="172" width="42" height="42" rx="2" fill="#1f4e9c"/><text x="193.0" y="198.0" text-anchor="middle" font-size="15" class="bzd-b" style="fill:#fff">B</text>
+<text x="128" y="26" text-anchor="middle" font-size="13" class="bzd-b">The sensor: one colour a pixel</text>
+<path class="bzd-ln" d="M240.0 128.0L344.0 128.0"/><path class="bzd-ar" d="M352.0 128.0L344.0 132.5L344.0 123.5Z"/>
+<text x="296" y="116" text-anchor="middle" font-size="13" class="bzd-b">Demosaic</text>
+<text x="296" y="152" text-anchor="middle" font-size="11" class="bzd-m">the two missing</text>
+<text x="296" y="166" text-anchor="middle" font-size="11" class="bzd-m">colours estimated</text>
+<rect class="bzd-box" x="376" y="40" width="42" height="42" rx="2"/><rect x="380.0" y="48" width="10.3" height="26" fill="#b3261e"/><rect x="391.3" y="48" width="10.3" height="26" fill="#2d6a2f"/><rect x="402.7" y="48" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="420" y="40" width="42" height="42" rx="2"/><rect x="424.0" y="48" width="10.3" height="26" fill="#b3261e"/><rect x="435.3" y="48" width="10.3" height="26" fill="#2d6a2f"/><rect x="446.7" y="48" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="464" y="40" width="42" height="42" rx="2"/><rect x="468.0" y="48" width="10.3" height="26" fill="#b3261e"/><rect x="479.3" y="48" width="10.3" height="26" fill="#2d6a2f"/><rect x="490.7" y="48" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="508" y="40" width="42" height="42" rx="2"/><rect x="512.0" y="48" width="10.3" height="26" fill="#b3261e"/><rect x="523.3" y="48" width="10.3" height="26" fill="#2d6a2f"/><rect x="534.7" y="48" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="376" y="84" width="42" height="42" rx="2"/><rect x="380.0" y="92" width="10.3" height="26" fill="#b3261e"/><rect x="391.3" y="92" width="10.3" height="26" fill="#2d6a2f"/><rect x="402.7" y="92" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="420" y="84" width="42" height="42" rx="2"/><rect x="424.0" y="92" width="10.3" height="26" fill="#b3261e"/><rect x="435.3" y="92" width="10.3" height="26" fill="#2d6a2f"/><rect x="446.7" y="92" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="464" y="84" width="42" height="42" rx="2"/><rect x="468.0" y="92" width="10.3" height="26" fill="#b3261e"/><rect x="479.3" y="92" width="10.3" height="26" fill="#2d6a2f"/><rect x="490.7" y="92" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="508" y="84" width="42" height="42" rx="2"/><rect x="512.0" y="92" width="10.3" height="26" fill="#b3261e"/><rect x="523.3" y="92" width="10.3" height="26" fill="#2d6a2f"/><rect x="534.7" y="92" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="376" y="128" width="42" height="42" rx="2"/><rect x="380.0" y="136" width="10.3" height="26" fill="#b3261e"/><rect x="391.3" y="136" width="10.3" height="26" fill="#2d6a2f"/><rect x="402.7" y="136" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="420" y="128" width="42" height="42" rx="2"/><rect x="424.0" y="136" width="10.3" height="26" fill="#b3261e"/><rect x="435.3" y="136" width="10.3" height="26" fill="#2d6a2f"/><rect x="446.7" y="136" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="464" y="128" width="42" height="42" rx="2"/><rect x="468.0" y="136" width="10.3" height="26" fill="#b3261e"/><rect x="479.3" y="136" width="10.3" height="26" fill="#2d6a2f"/><rect x="490.7" y="136" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="508" y="128" width="42" height="42" rx="2"/><rect x="512.0" y="136" width="10.3" height="26" fill="#b3261e"/><rect x="523.3" y="136" width="10.3" height="26" fill="#2d6a2f"/><rect x="534.7" y="136" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="376" y="172" width="42" height="42" rx="2"/><rect x="380.0" y="180" width="10.3" height="26" fill="#b3261e"/><rect x="391.3" y="180" width="10.3" height="26" fill="#2d6a2f"/><rect x="402.7" y="180" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="420" y="172" width="42" height="42" rx="2"/><rect x="424.0" y="180" width="10.3" height="26" fill="#b3261e"/><rect x="435.3" y="180" width="10.3" height="26" fill="#2d6a2f"/><rect x="446.7" y="180" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="464" y="172" width="42" height="42" rx="2"/><rect x="468.0" y="180" width="10.3" height="26" fill="#b3261e"/><rect x="479.3" y="180" width="10.3" height="26" fill="#2d6a2f"/><rect x="490.7" y="180" width="10.3" height="26" fill="#1f4e9c"/>
+<rect class="bzd-box" x="508" y="172" width="42" height="42" rx="2"/><rect x="512.0" y="180" width="10.3" height="26" fill="#b3261e"/><rect x="523.3" y="180" width="10.3" height="26" fill="#2d6a2f"/><rect x="534.7" y="180" width="10.3" height="26" fill="#1f4e9c"/>
+<text x="464" y="26" text-anchor="middle" font-size="13" class="bzd-b">After: red, green and blue in each</text>
+<text x="320.0" y="236" text-anchor="middle" font-size="12" class="bzd-m">Half the pixels are green: the eye is most sensitive to green, where most of the detail is seen.</text>
+</svg>

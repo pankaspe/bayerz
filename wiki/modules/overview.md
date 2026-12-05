@@ -1,39 +1,65 @@
 # How modules work
 
-The modules, the order they run in, and the light they work on.
+What a module is, the ones Bayerz has today, and how each page about them is laid out.
 
-A photo is developed by modules, always in the same order, top to bottom as the darkroom's
-sidebar lists them:
+A **module** is one step of the [pipeline](../how-it-works/pipeline.md) that you can see and
+set: exposure, white balance, AgX… In the darkroom, each is a panel in the sidebar, under the
+heading of its section (Raw, Tone). The sidebar lists them in the order the photo goes through
+them, top to bottom.
 
-| Module | Section | What it does |
-| --- | --- | --- |
-| [Highlights](highlights.md) | RAW | Gives clipped highlights a likely colour instead of a pink cast |
-| [Demosaic](demosaic.md) | RAW | Turns the sensor's colour mosaic into full colour pixels |
-| [White balance](white-balance.md) | RAW | Makes neutral what was neutral under the light of the scene |
-| [Capture sharpening](capture-sharpening.md) | RAW | Undoes the softness the lens and the sensor give every picture |
-| [Exposure](exposure.md) | RAW | Brightens or darkens the light, in stops |
-| [AgX](agx.md) | Tone | Forms the picture from the scene's light and fits it to the display |
+## The modules today
 
-## Scene-referred
+These pages come in the order the modules were made, newest last. New modules are added at
+the end as they arrive. The order in which they **run** is the pipeline's, shown in the last
+column.
 
-Up to AgX the picture is light, as the scene had it, not brightness on a screen: exposure
-and white balance act as they would on the light itself, with no ceiling. Only AgX, at the
-end, fits that light to what a display can show, softly, as film did. This is why a picture
-pushed two stops brighter does not clip harshly: AgX rolls the highlights off.
+| Module | Section | What it does | Runs |
+| --- | --- | --- | --- |
+| [Exposure](exposure.md) | Raw | Brightens or darkens the light, in stops | 5th |
+| [Highlights](highlights.md) | Raw | Gives clipped highlights a likely colour, not a pink cast | 1st |
+| [White balance](white-balance.md) | Raw | Makes neutral what was neutral under the light of the scene | 3rd |
+| [AgX](agx.md) | Tone | Forms the picture from the light and fits it to the screen | 6th, last |
+| [Capture sharpening](capture-sharpening.md) | Raw | Takes back the softness of lens and sensor | 4th |
+| [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels | 2nd |
+
+Next to come: denoise, then colour grading, local contrast and the others. See the
+[Introduction](../getting-started/introduction.md) for what works today.
+
+## Every module page has the same parts
+
+- **What it does**, in plain words.
+- **When to use it**: the situations where it helps.
+- **Controls**: a table of each control's name as the darkroom shows it, its key in the
+  sidecar (in `code`), its range, its default and what it does. Controls marked
+  **advanced** are folded under their own **Advanced** header in the darkroom.
+- **With a mask**, for the modules that take one.
+- **How it works**, for the curious.
+- **Where it sits in the pipeline**: what comes just before and just after.
+- **From the command line**: a few examples. The [Command line](../command-line/overview.md)
+  section has the rest.
 
 ## Once or repeatable
 
-Highlights, demosaic, capture sharpening and AgX run once. White balance and exposure can
-repeat: the first of each is the picture's own, always there, with no switch and no mask;
-every further copy is an instance with its own values, its own switch and its own
-[mask](../editing/masks.md), so a second exposure can darken only the sky. See [Edits and sidecars](../editing/edits.md).
+- **Once**: highlights, demosaic, capture sharpening and AgX run once per photo.
+- **Repeatable**: white balance and exposure can be added again. The first of each is the
+  photo's own: always there, with no switch and no mask. Each further copy (an **instance**)
+  has its own values, its own switch and its own [mask](../editing/masks.md): a second
+  exposure can darken only the sky. See [Edits and sidecars](../editing/edits.md).
 
-## Defaults
+## Defaults: a photo with no edit is not flat
 
-A photo with no edit is not flat: white balance is the camera's ("as shot"), exposure starts
-at the camera's own (+0.37 EV for the OM-1, from the file; the slider shows it), highlights
-are rebuilt, capture sharpening gives back the capture's softness, and AgX forms the picture.
-Capture sharpening is the only one of these with a switch: turn it off to compare.
+Open a photo you have never edited, and every module already does its job:
+
+- white balance is the camera's own (**As shot**);
+- exposure starts from the camera's own exposure (+0.37 EV for the OM-1, read from the file);
+- highlights are rebuilt;
+- capture sharpening gives back the capture's softness;
+- AgX forms the picture.
+
+Capture sharpening is the only one of these with a switch: turn it off to compare. **↺** in a
+module's header puts its values back to these defaults.
+
+## Every parameter, from the command line
 
 ```console
 bayerz modules --schema     # every module and parameter, with ranges and defaults

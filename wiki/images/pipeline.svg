@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="bzd" viewBox="0 0 812 430" width="812" height="430" role="img" aria-labelledby="pipeline-t pipeline-d">
+<title id="pipeline-t">The pipeline: how Bayerz develops a RAW file</title>
+<desc id="pipeline-d">Three rows, followed in order. Row 1, the sensor data: decode, normalise, highlights, demosaic. Row 2, the light of the scene: input colour with the white balance, the masks read, white balance instances with a mask, capture sharpening, exposure. Row 3, the picture for the display: AgX forms the picture, then it is encoded for the screen or a file.</desc>
+<style>
+svg.bzd{--bzd-text:#1e1e1e;--bzd-muted:#595959;--bzd-box:#cfcfcf;--bzd-line:#9a9a9a;--bzd-band:#f6f6f6;--bzd-accent:#a8620a;--bzd-bg:#e4e4e4}
+@media (prefers-color-scheme: dark){svg.bzd{--bzd-text:#dcdcdc;--bzd-muted:#9a9a9a;--bzd-box:#383838;--bzd-line:#6a6a6a;--bzd-band:#2b2b2b;--bzd-accent:#f7a41d;--bzd-bg:#262626}}
+.bzd text{font-family:var(--font,'IBM Plex Sans',system-ui,sans-serif);fill:var(--text,var(--bzd-text))}
+.bzd .bzd-m{fill:var(--muted,var(--bzd-muted))}
+.bzd .bzd-bg{fill:var(--panel,var(--bzd-bg))}
+.bzd .bzd-box{fill:var(--control,var(--bzd-box));stroke:var(--muted,var(--bzd-line));stroke-width:1}
+.bzd .bzd-key{fill:var(--control,var(--bzd-box));stroke:var(--accent,var(--bzd-accent));stroke-width:2}
+.bzd .bzd-band{fill:var(--bg-raised,var(--bzd-band));stroke:var(--line,var(--bzd-line));stroke-width:1}
+.bzd .bzd-ln{stroke:var(--muted,var(--bzd-muted));stroke-width:1.5;fill:none}
+.bzd .bzd-ar{fill:var(--muted,var(--bzd-muted))}
+.bzd .bzd-acc{stroke:var(--accent,var(--bzd-accent));stroke-width:3;fill:none}
+.bzd .bzd-dash{stroke:var(--muted,var(--bzd-muted));stroke-width:2;stroke-dasharray:6 5;fill:none}
+.bzd .bzd-grid{stroke:var(--line,var(--bzd-line));stroke-width:1;fill:none;opacity:.6}
+.bzd .bzd-b{font-weight:600}
+</style>
+<rect class="bzd-bg" x="0" y="0" width="812" height="430" rx="4"/>
+<rect class="bzd-band" x="12" y="16" width="788" height="118" rx="4"/>
+<text x="52" y="40" font-size="14" class="bzd-b">1  Sensor data: one colour per pixel, as the camera counted it</text>
+<rect class="bzd-box" x="52" y="54" width="128" height="64" rx="3"/>
+<text x="116.0" y="81.9" text-anchor="middle" font-size="14" class="bzd-b">Decode</text>
+<text x="116.0" y="98.2" text-anchor="middle" font-size="12" class="bzd-m">sealed helper</text>
+<rect class="bzd-box" x="204" y="54" width="128" height="64" rx="3"/>
+<text x="268.0" y="81.9" text-anchor="middle" font-size="14" class="bzd-b">Normalise</text>
+<text x="268.0" y="98.2" text-anchor="middle" font-size="12" class="bzd-m">black and white level</text>
+<path class="bzd-ln" d="M182.0 86.0L194.0 86.0"/><path class="bzd-ar" d="M202.0 86.0L194.0 90.5L194.0 81.5Z"/>
+<rect class="bzd-box" x="356" y="54" width="128" height="64" rx="3"/>
+<text x="420.0" y="81.9" text-anchor="middle" font-size="14" class="bzd-b">Highlights</text>
+<text x="420.0" y="98.2" text-anchor="middle" font-size="12" class="bzd-m">clipped light rebuilt</text>
+<path class="bzd-ln" d="M334.0 86.0L346.0 86.0"/><path class="bzd-ar" d="M354.0 86.0L346.0 90.5L346.0 81.5Z"/>
+<rect class="bzd-box" x="508" y="54" width="128" height="64" rx="3"/>
+<text x="572.0" y="81.9" text-anchor="middle" font-size="14" class="bzd-b">Demosaic</text>
+<text x="572.0" y="98.2" text-anchor="middle" font-size="12" class="bzd-m">full colour pixels</text>
+<path class="bzd-ln" d="M486.0 86.0L498.0 86.0"/><path class="bzd-ar" d="M506.0 86.0L498.0 90.5L498.0 81.5Z"/>
+<rect class="bzd-band" x="12" y="158" width="788" height="118" rx="4"/>
+<text x="52" y="182" font-size="14" class="bzd-b">2  The light of the scene: linear, no ceiling (scene-referred)</text>
+<rect class="bzd-box" x="52" y="196" width="128" height="64" rx="3"/>
+<text x="116.0" y="223.9" text-anchor="middle" font-size="14" class="bzd-b">Input colour</text>
+<text x="116.0" y="240.2" text-anchor="middle" font-size="12" class="bzd-m">+ white balance</text>
+<rect class="bzd-box" x="204" y="196" width="128" height="64" rx="3"/>
+<text x="268.0" y="223.9" text-anchor="middle" font-size="14" class="bzd-b">Masks</text>
+<text x="268.0" y="240.2" text-anchor="middle" font-size="12" class="bzd-m">read here, once</text>
+<path class="bzd-ln" d="M182.0 228.0L194.0 228.0"/><path class="bzd-ar" d="M202.0 228.0L194.0 232.5L194.0 223.5Z"/>
+<rect class="bzd-box" x="356" y="196" width="128" height="64" rx="3"/>
+<text x="420.0" y="223.9" text-anchor="middle" font-size="14" class="bzd-b">White balance</text>
+<text x="420.0" y="240.2" text-anchor="middle" font-size="12" class="bzd-m">more, masked</text>
+<path class="bzd-ln" d="M334.0 228.0L346.0 228.0"/><path class="bzd-ar" d="M354.0 228.0L346.0 232.5L346.0 223.5Z"/>
+<rect class="bzd-box" x="508" y="196" width="128" height="64" rx="3"/>
+<text x="572.0" y="223.9" text-anchor="middle" font-size="14" class="bzd-b">Capture</text>
+<text x="572.0" y="241.9" text-anchor="middle" font-size="14" class="bzd-b">sharpening</text>
+<path class="bzd-ln" d="M486.0 228.0L498.0 228.0"/><path class="bzd-ar" d="M506.0 228.0L498.0 232.5L498.0 223.5Z"/>
+<rect class="bzd-box" x="660" y="196" width="128" height="64" rx="3"/>
+<text x="724.0" y="223.9" text-anchor="middle" font-size="14" class="bzd-b">Exposure</text>
+<text x="724.0" y="240.2" text-anchor="middle" font-size="12" class="bzd-m">+ masked ones</text>
+<path class="bzd-ln" d="M638.0 228.0L650.0 228.0"/><path class="bzd-ar" d="M658.0 228.0L650.0 232.5L650.0 223.5Z"/>
+<rect class="bzd-band" x="12" y="300" width="788" height="118" rx="4"/>
+<text x="52" y="324" font-size="14" class="bzd-b">3  The picture for the display (display-referred)</text>
+<rect class="bzd-key" x="52" y="338" width="128" height="64" rx="3"/>
+<text x="116.0" y="365.9" text-anchor="middle" font-size="14" class="bzd-b">AgX</text>
+<text x="116.0" y="382.2" text-anchor="middle" font-size="12" class="bzd-m">forms the picture</text>
+<rect class="bzd-box" x="204" y="338" width="128" height="64" rx="3"/>
+<text x="268.0" y="356.9" text-anchor="middle" font-size="14" class="bzd-b">Output</text>
+<text x="268.0" y="374.2" text-anchor="middle" font-size="12" class="bzd-m">sRGB: screen, JPEG,</text>
+<text x="268.0" y="390.2" text-anchor="middle" font-size="12" class="bzd-m">PNG, TIFF</text>
+<path class="bzd-ln" d="M182.0 370.0L194.0 370.0"/><path class="bzd-ar" d="M202.0 370.0L194.0 374.5L194.0 365.5Z"/>
+<path class="bzd-ln" d="M572.0 120L572.0 150L30 150L30 228.0L42 228.0"/><path class="bzd-ln" d="M40.0 228.0L42.0 228.0"/><path class="bzd-ar" d="M50.0 228.0L42.0 232.5L42.0 223.5Z"/>
+<path class="bzd-ln" d="M724.0 262L724.0 292L30 292L30 370.0L42 370.0"/><path class="bzd-ln" d="M40.0 370.0L42.0 370.0"/><path class="bzd-ar" d="M50.0 370.0L42.0 374.5L42.0 365.5Z"/>
+</svg>

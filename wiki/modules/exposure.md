@@ -1,39 +1,68 @@
 # Exposure
 
-Brightens or darkens the light before tone mapping, in stops.
+Brightens or darkens the light, in stops, as the camera's exposure would have.
 
-**Key** `exposure` · repeatable · the first always on · further ones switchable and masked
+**In the darkroom:** Raw section · **Key** `exposure` · the first always there · more can be
+added, each with its own mask
 
-| Parameter | Values | Default |
-| --- | --- | --- |
-| `ev` | −10 to 10 EV: +1 doubles the light, −1 halves it | the camera's (first), 0 (others) |
+## What it does
 
-The first exposure (`exposure`, the unnamed instance) is the picture's own exposure, and it
-is always there: no switch, no mask. It starts from the camera's own exposure, the
-brightening its maker gives every picture (the file's BaselineExposure, +0.37 EV for the
-OM-1), so the slider shows +0.37 on an unedited OM-1 photo and ↺ (or `edit reset exposure`)
-brings it back there. `exposure.ev=1` means the picture at +1 EV, whatever the camera. Because
-it works on the scene's light, before AgX, a brighter exposure rolls off into the highlights
-instead of clipping.
+Exposure multiplies the light of the whole picture. **+1 EV** doubles it, as one more stop in
+the camera would; **−1 EV** halves it. Because it works on the light of the scene, before AgX
+forms the picture, a brighter exposure does not clip the highlights into flat white: AgX rolls
+them off softly. See [Scene-referred](../how-it-works/scene-referred.md).
 
-`bayerz get` shows the camera's value while the edit leaves it alone (it reads the RAW for it,
-a quarter of a second).
+## When to use it
+
+- **First, almost always.** Set how bright your subject should be: a face, a landscape's mid
+  tones. Use exposure for that, and AgX for how much of the brightest and darkest light is
+  kept.
+- **A photo exposed to protect the highlights** (darker on purpose) comes back up here, with
+  the shadows' detail the sensor recorded.
+- **Dodging and burning**: more exposures, each with a mask, brighten or darken parts of the
+  photo. See below.
+
+## Controls
+
+| Control | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Exposure (`ev`) | −10 to +10 EV | the camera's own, for the first; 0 for the others | +1 doubles the light, −1 halves it. |
+
+The first exposure is the photo's own. It is always there, with no switch and no mask. Its
+slider starts from **the camera's own exposure**: the brightening the camera's maker gives
+every photo (+0.37 EV for the OM-1, read from the file). So an unedited OM-1 photo shows
++0.37, and **↺** brings it back there. `ev=1` always means the photo at +1 EV, whatever the
+camera.
+
+## With a mask: local exposure
+
+Under the exposure, **+ Exposure with a mask** adds another exposure that acts only where its
+mask says. Each one adds its stops to the first. Pick a start (Shadows, Mid-tones,
+Highlights, Sky, or Empty), set its stops, and refine the mask. This is how to darken a bright
+sky, lift a face in shade, or burn a corner. See [Masks](../editing/masks.md).
+
+## How it works
+
+Exposure is a single multiplication of the light. The first exposure costs nothing at all:
+it is folded into the colour step that comes just before it. A masked exposure multiplies each
+pixel by its stops, weighted by its mask, from not at all to fully.
+
+Masks read the light **before** any extra exposure. So brightening the sky does not change
+which pixels the sky's mask picks, and two masked exposures never disturb each other.
+
+## Where it sits in the pipeline
+
+After [capture sharpening](capture-sharpening.md), just before [AgX](agx.md). The first
+exposure is applied earlier, together with the input colour. See
+[The pipeline](../how-it-works/pipeline.md).
+
+## From the command line
 
 ```console
 bayerz edit photo.ORF set exposure.ev=0.5
-bayerz render photo.ORF -o bright.jpg --ev 1      # try, not saved
-```
-
-## Local exposure
-
-More instances, each with a mask, dodge and burn parts of the picture; each adds its stops to
-the first one's:
-
-```console
-bayerz edit photo.ORF mask exposure:sky add gradient 0.5 0.6 0.5 0.2
+bayerz edit photo.ORF mask exposure:sky add luminance 60 70 100 100
 bayerz edit photo.ORF set exposure:sky.ev=-1
-bayerz edit photo.ORF mask exposure:face add ellipse 0.45 0.35 0.08 0.11 soft 0.8
-bayerz edit photo.ORF set exposure:face.ev=0.5
 ```
 
-In the darkroom: **+ Exposure with a mask** under the exposures. See [Masks](../editing/masks.md).
+`bayerz get` shows the camera's value while your edit leaves the first exposure alone. More
+in [edit](../command-line/edit.md).

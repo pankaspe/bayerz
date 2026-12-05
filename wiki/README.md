@@ -3,11 +3,22 @@
 How to use Bayerz, written for photographers. The same pages are on the website; here they
 are plain Markdown, kept in step with the code in every release.
 
+New to RAW developing? Start with [Getting started](getting-started/introduction.md), then
+read [How Bayerz works](how-it-works/sensor-to-picture.md). The command line comes last: you
+never need it to edit your photos.
+
 ## Getting started
 
 - [Introduction](getting-started/introduction.md)
 - [Install](getting-started/install.md)
 - [Your first photo](getting-started/first-photo.md)
+
+## How Bayerz works
+
+- [From sensor to picture](how-it-works/sensor-to-picture.md)
+- [Scene-referred](how-it-works/scene-referred.md)
+- [The pipeline](how-it-works/pipeline.md)
+- [Glossary](how-it-works/glossary.md)
 
 ## The darkroom
 
@@ -30,17 +41,26 @@ are plain Markdown, kept in step with the code in every release.
 ## Modules
 
 - [How modules work](modules/overview.md)
-- RAW
-  - [Highlights](modules/highlights.md)
-  - [Demosaic](modules/demosaic.md)
-  - [White balance](modules/white-balance.md)
-  - [Capture sharpening](modules/capture-sharpening.md)
-  - [Exposure](modules/exposure.md)
-- Tone
-  - [AgX](modules/agx.md)
+- [Exposure](modules/exposure.md)
+- [Highlights](modules/highlights.md)
+- [White balance](modules/white-balance.md)
+- [AgX](modules/agx.md)
+- [Capture sharpening](modules/capture-sharpening.md)
+- [Demosaic](modules/demosaic.md)
+
+## File formats
+
+- [Supported files](file-formats/supported-files.md)
+- [The sidecar](file-formats/sidecar.md)
+- [settings.zon](file-formats/settings.md)
+
+## Help
+
+- [Troubleshooting](troubleshooting.md)
 
 ## Command line
 
+- [Reading this section](command-line/reading.md)
 - [Overview](command-line/overview.md)
 - Developing
   - [render](command-line/render.md)
@@ -61,13 +81,3 @@ are plain Markdown, kept in step with the code in every release.
   - [darkroom](command-line/darkroom.md)
   - [mcp](command-line/mcp.md)
   - [update](command-line/update.md)
-
-## File formats
-
-- [Supported files](file-formats/supported-files.md)
-- [The sidecar](file-formats/sidecar.md)
-- [settings.zon](file-formats/settings.md)
-
-## Help
-
-- [Troubleshooting](troubleshooting.md)
