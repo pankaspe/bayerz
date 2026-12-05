@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="The darkroom: a mountain valley at dusk as two photos, before and after, side by side, the clipped highlights marked on the river; the module sidebar on the right with AgX open" src="assets/darkroom.jpg" width="100%">
+  <img alt="The darkroom: dewy grass at dawn split down the middle, before on the left, and on the right the highlights' mask shown in yellow over a grey photo; the sidebar lists three masked exposures (shadows, mid-tones, highlights) and the open one's mask, with its lightness, hue and chroma bars" src="assets/darkroom.jpg" width="100%">
 </p>
 
 > [!NOTE]
