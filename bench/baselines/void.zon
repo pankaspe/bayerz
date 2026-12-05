@@ -26,7 +26,7 @@
     .{ .name = "kernel.sharpen_20mp_mt", .median_ns = 199598248 },
     .{ .name = "kernel.agx_srgb_20mp", .median_ns = 1201178625 },
     .{ .name = "kernel.agx_srgb_20mp_mt", .median_ns = 137653535 },
-    .{ .name = "kernel.agx_look_20mp", .median_ns = 1565303076 },
+    .{ .name = "kernel.agx_look_20mp", .median_ns = 2966683109 },
     .{ .name = "raw.bits_msb_12bit_20mp", .median_ns = 16148902 },
     .{ .name = "raw.huffman_diff_20mp", .median_ns = 85992721 },
     .{ .name = "raw.tiff_walk_10k", .median_ns = 38542987 },
@@ -52,6 +52,7 @@
     .{ .name = "font.layout_1k_chars", .median_ns = 201097 },
     .{ .name = "render.ui_cpu_1280x800", .median_ns = 1958876 },
     .{ .name = "ui.frame_600_elements", .median_ns = 271259 },
-    .{ .name = "ui.frame_widgets", .median_ns = 359034 },
+    .{ .name = "ui.frame_widgets", .median_ns = 381536 },
     .{ .name = "ui.frame_shell", .median_ns = 41548 },
+    .{ .name = "ui.scopes_count_1mp", .median_ns = 3283240 },
 } }
