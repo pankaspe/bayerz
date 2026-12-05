@@ -176,7 +176,7 @@ test "info: errors and their exit codes" {
     defer f.deinit();
     var r = try runCli(&.{ "info", f.path });
     try testing.expectEqual(.unsupported, r.code);
-    try expectContains(r.err.written(), "not supported yet: no tiff byte order mark (at offset 0x0)");
+    try expectContains(r.err.written(), "not supported yet: a Fujifilm RAF (only ORF and DNG are read so far) (at offset 0x0)");
     r.deinit();
 
     var damaged: Fixture = .{ .tmp = undefined };

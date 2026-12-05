@@ -57,7 +57,7 @@ pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metada
     else if (m.tiff.kind == .orf)
         try fromOrf(gpa, pixels, m, diag)
     else
-        return fail(error.Unsupported, diag, "format not read yet");
+        return fail(error.Unsupported, diag, "format not read yet (ORF and DNG are)");
     errdefer discard(&image, gpa, pixels);
     try image.validate(diag);
     return image;
