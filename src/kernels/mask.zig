@@ -273,6 +273,67 @@ pub inline fn rangeWeight(p: Pixel, prescale: f32, channel: Channel, p0: f32, p1
     return if (invert) 1 - w else w;
 }
 
+/// What a sample of pixels holds, as a mask reads them: the span of most of their lightness
+/// and chroma, and of their hue when enough of them have one; each `[low, high]`, a hue's high
+/// past 360 when the span crosses 0°.
+pub const Sampled = struct {
+    lightness: [2]f32,
+    hue: ?[2]f32,
+    chroma: [2]f32,
+};
+
+/// The share of a sample left out at each end of a span (stray pixels, noise).
+pub const sample_trim = 0.05;
+
+/// `pixels` (linear Rec.2020, scaled by `prescale` first) as `Sampled`; null for none. `work`
+/// holds as many floats as there are pixels.
+pub fn sampled(pixels: []const Pixel, prescale: f32, work: []f32) ?Sampled {
+    std.debug.assert(work.len >= pixels.len);
+    if (pixels.len == 0) return null;
+    const n = pixels.len;
+    var out: Sampled = .{ .lightness = undefined, .hue = null, .chroma = undefined };
+    const s = simd.splat(prescale);
+    for (pixels, work[0..n]) |p, *v| v.* = channelValue(simd.withAlpha(p * s, 0), .luminance);
+    out.lightness = span(work[0..n]);
+    for (pixels, work[0..n]) |p, *v| v.* = channelValue(simd.withAlpha(p * s, 0), .chroma);
+    out.chroma = span(work[0..n]);
+    // Hues of the pixels with a colour; too few of them: no hue.
+    var k: usize = 0;
+    for (pixels) |p| {
+        const q = simd.withAlpha(p * s, 0);
+        if (channelValue(q, .chroma) < grey_chroma) continue;
+        work[k] = channelValue(q, .hue);
+        k += 1;
+    }
+    if (k * 2 < n) return out;
+    const hues = work[0..k];
+    std.mem.sort(f32, hues, {}, std.sort.asc(f32));
+    // The arc they fill: the circle without its widest empty gap.
+    var gap_at: usize = 0;
+    var gap: f32 = hues[0] + 360 - hues[k - 1];
+    for (1..k) |i| if (hues[i] - hues[i - 1] > gap) {
+        gap = hues[i] - hues[i - 1];
+        gap_at = i;
+    };
+    // From the gap's far side round: trimmed at both ends.
+    const drop: usize = @intFromFloat(@floor(@as(f32, @floatFromInt(k)) * sample_trim));
+    const first = (gap_at + drop) % k;
+    const last = (gap_at + k - 1 - drop) % k;
+    var lo = hues[first];
+    var hi = hues[last];
+    if (hi < lo) hi += 360;
+    if (lo >= 360) lo -= 360;
+    out.hue = .{ lo, hi };
+    return out;
+}
+
+/// The span of `v` without `sample_trim` at each end (sorted in place).
+fn span(v: []f32) [2]f32 {
+    std.mem.sort(f32, v, {}, std.sort.asc(f32));
+    const drop: usize = @intFromFloat(@floor(@as(f32, @floatFromInt(v.len)) * sample_trim));
+    return .{ v[drop], v[v.len - 1 - drop] };
+}
+
 /// Where a mask starts when its first part is `op`.
 pub inline fn start(op: Op) f32 {
     return if (op == .add) 0 else 1;
@@ -304,9 +365,10 @@ pub inline fn exposed(p: Pixel, factor: f32, w: f32) Pixel {
     return simd.withAlpha(p * simd.splat(@mulAdd(f32, factor - 1, w, 1)), p[3]);
 }
 
-/// A pixel mixed with itself through matrix `k` by weight `w`: `p + (k·p − p) × w`.
-pub inline fn rebalanced(p: Pixel, k: core.Mat3.Kernel, w: f32) Pixel {
-    const q = k.apply(p);
+/// A pixel mixed with itself through matrix `k` plus `offset` by weight `w`:
+/// `p + (k·p + offset − p) × w`.
+pub inline fn rebalanced(p: Pixel, k: core.Mat3.Kernel, offset: Pixel, w: f32) Pixel {
+    const q = k.apply(p) + offset;
     return simd.withAlpha(@mulAdd(Pixel, q - p, simd.splat(w), p), p[3]);
 }
 
@@ -479,17 +541,32 @@ pub const ExposurePush = extern struct {
     opacity: f32,
 };
 
+/// A mask shown over the picture, in the scene's light (AgX forms it after): the picture made
+/// a dim grey (its luminance at half), then mixed towards a yellow by the mask's weight times
+/// `strength`, so shadows picked show as clearly as highlights.
+pub const overlay = struct {
+    pub const grey: core.Mat3.Kernel = .{ .cols = .{
+        @splat(luminance_row[0] * 0.5),
+        @splat(luminance_row[1] * 0.5),
+        @splat(luminance_row[2] * 0.5),
+    } };
+    pub const yellow: Pixel = .{ 0.9, 0.55, 0.02, 0 };
+    pub const strength: f32 = 0.75;
+};
+
 /// The push constants of a matrix through a mask (`rebalanced`).
 pub const MatrixPush = extern struct {
     /// The matrix as `Mat3.Kernel` holds it: three columns of four.
     cols: [3][4]f32,
+    /// Added after the matrix (the fourth lane unused).
+    offset: [4]f32,
     count: u32,
     opacity: f32,
     /// 0: no mask, the opacity alone weighs every pixel.
     masked: u32,
 
-    pub fn init(k: core.Mat3.Kernel, count: u32, opacity: f32, masked: bool) MatrixPush {
-        return .{ .cols = .{ k.cols[0], k.cols[1], k.cols[2] }, .count = count, .opacity = opacity, .masked = @intFromBool(masked) };
+    pub fn init(k: core.Mat3.Kernel, offset: Pixel, count: u32, opacity: f32, masked: bool) MatrixPush {
+        return .{ .cols = .{ k.cols[0], k.cols[1], k.cols[2] }, .offset = .{ offset[0], offset[1], offset[2], 0 }, .count = count, .opacity = opacity, .masked = @intFromBool(masked) };
     }
 };
 
@@ -645,23 +722,25 @@ pub fn applyExposure(io: std.Io, picture: core.Image, mask: ?[]const f32, factor
     try rows(io, picture, &ctx, Ctx.band);
 }
 
-/// Matrix `k` on `picture` through `mask` (null: everywhere) at `opacity`, in place.
-pub fn applyMatrix(io: std.Io, picture: core.Image, mask: ?[]const f32, k: core.Mat3.Kernel, opacity: f32) error{Canceled}!void {
+/// Matrix `k` plus `offset` on `picture` through `mask` (null: everywhere) at `opacity`, in
+/// place.
+pub fn applyMatrix(io: std.Io, picture: core.Image, mask: ?[]const f32, k: core.Mat3.Kernel, offset: Pixel, opacity: f32) error{Canceled}!void {
     const Ctx = struct {
         picture: core.Image,
         mask: ?[]const f32,
         kernel: core.Mat3.Kernel,
+        offset: Pixel,
         opacity: f32,
 
         fn band(c: *const @This(), begin: usize, end: usize) void {
             const w = c.picture.width;
             for (begin * w..end * w) |i| {
                 const weight = if (c.mask) |m| m[i] * c.opacity else c.opacity;
-                c.picture.pixels[i] = rebalanced(c.picture.pixels[i], c.kernel, weight);
+                c.picture.pixels[i] = rebalanced(c.picture.pixels[i], c.kernel, c.offset, weight);
             }
         }
     };
-    const ctx: Ctx = .{ .picture = picture, .mask = mask, .kernel = k, .opacity = opacity };
+    const ctx: Ctx = .{ .picture = picture, .mask = mask, .kernel = k, .offset = offset, .opacity = opacity };
     try rows(io, picture, &ctx, Ctx.band);
 }
 

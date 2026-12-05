@@ -26,6 +26,8 @@ pub const icons = @import("icons.zig");
 /// The photo in the darkroom: fit, zoom, pan, clipping, before and after.
 pub const canvas = @import("canvas.zig");
 pub const scopes = @import("scopes.zig");
+/// A parametric mask's ranges: a bar with four handles per scale.
+pub const ranges = @import("ranges.zig");
 /// The Bayerz mark as an outline.
 pub const logo = @import("logo.zig");
 
@@ -40,4 +42,5 @@ test {
     _ = @import("tests/canvas_test.zig");
     _ = @import("tests/icons_test.zig");
     _ = @import("tests/scopes_test.zig");
+    _ = @import("tests/ranges_test.zig");
 }

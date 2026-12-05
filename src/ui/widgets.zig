@@ -238,6 +238,14 @@ pub fn paintReset(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     try p.shape(&icons.reset, @round(a.x + (a.w - side) / 2), @round(a.y + (a.h - side) / 2), side, color);
 }
 
+/// A mask: a 14 × 10 frame with a disc in it.
+pub fn paintMask(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const x = @round(a.x + (a.w - 14) / 2);
+    const y = @round(a.y + (a.h - 10) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1.25);
+    try p.rect(.{ .x = x + 4, .y = y + 2, .w = 6, .h = 6 }, color, 3, 0);
+}
+
 /// A pushpin, upright: a cap, a body, a flange and the needle.
 pub fn paintPin(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     const x = @round(a.x + (a.w - 10) / 2);
@@ -1171,6 +1179,12 @@ pub const SectionOptions = struct {
     can_reset: bool = true,
     /// The ↺'s tooltip.
     reset_tip: ?Label = null,
+    /// A mask icon before the ↺: a switch (the mask shown over the photo).
+    mask: ?*bool = null,
+    mask_tip: ?Label = null,
+    /// An × before the ↺, set true when clicked (an instance taken out).
+    remove: ?*bool = null,
+    remove_tip: ?Label = null,
 };
 
 /// A header that opens and closes what follows it (the caller writes that only when this
@@ -1206,6 +1220,10 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
     });
     try foldSign(ui, open.*, t.accent);
     try ui.textIn(.none, label, .{ .size = t.text_size, .weight = .semibold, .color = t.text }, .{ .width = .fill });
+    if (o.mask) |m| _ = try iconSwitch(ui, part(id, @src(), 0), m, paintMask, .{ .width = 26, .tip = o.mask_tip });
+    if (o.remove) |r| {
+        if (try iconButton(ui, part(id, @src(), 0), paintDelete, .{ .tip = o.remove_tip })) r.* = true;
+    }
     if (o.reset) |r| {
         if (try iconButton(ui, part(id, @src(), 0), paintReset, .{ .tip = o.reset_tip, .enabled = o.can_reset })) r.* = true;
     }
@@ -1339,6 +1357,12 @@ pub const ModuleOptions = struct {
     reset: ?*bool = null,
     can_reset: bool = true,
     reset_tip: ?Label = null,
+    /// The header's mask icon (`SectionOptions.mask`).
+    mask: ?*bool = null,
+    mask_tip: ?Label = null,
+    /// The header's × (`SectionOptions.remove`).
+    remove: ?*bool = null,
+    remove_tip: ?Label = null,
 };
 
 /// An open module's body: the caller writes its rows, then `end`.
@@ -1357,7 +1381,7 @@ pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
     const t = &ui.theme;
     try moduleGap(ui, o.first, o.after_open);
     try ui.open(.none, .{ .width = .fill, .padding = .xy(module_pad - 4, 0) });
-    const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled, .reset = o.reset, .can_reset = o.can_reset, .reset_tip = o.reset_tip });
+    const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled, .reset = o.reset, .can_reset = o.can_reset, .reset_tip = o.reset_tip, .mask = o.mask, .mask_tip = o.mask_tip, .remove = o.remove, .remove_tip = o.remove_tip });
     ui.close();
     if (!open) return null;
     try ui.open(.none, .{

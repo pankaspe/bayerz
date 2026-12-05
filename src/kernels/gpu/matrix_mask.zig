@@ -18,6 +18,7 @@ export fn main() callconv(.{ .spirv_kernel = .{ .x = k.workgroup, .y = 1, .z = 1
     if (i >= push.count) return;
     // Read lane by lane, as input colour does: no copy of an array out of the push constants.
     const matrix: core.Mat3.Kernel = .{ .cols = .{ column(0), column(1), column(2) } };
+    const offset: core.Pixel = .{ push.offset[0], push.offset[1], push.offset[2], 0 };
     const w = if (push.masked != 0) mask.v[i] * push.opacity else push.opacity;
-    picture.v[i] = m.rebalanced(picture.v[i], matrix, w);
+    picture.v[i] = m.rebalanced(picture.v[i], matrix, offset, w);
 }

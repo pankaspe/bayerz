@@ -4,6 +4,43 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.2] - 2026-12-05
+
+Parametric masks in the darkroom, exposure first (author, 2026-12-05: masks before the other
+modules, to judge each of them with masks; the author's way of grading is several exposures,
+a mask each).
+
+### Added
+- **+ Exposure with a mask** (and + White balance with a mask, for mixed light) under the
+  module's instances: a menu of starts, Shadows, Mid-tones, Highlights, Sky (light blue with
+  some colour: not the snow) or Empty; the instance is added with its mask as one entry,
+  named after the start (`exposure:shadows`, `shadows-2`…). An × in the header of an added
+  instance takes it out (one entry).
+- **A Mask section** in the panel of every masked instance (capture sharpening's folded):
+  three range bars, Lightness, Hue (a wrapping hue circle) and Chroma, each painted with its
+  scale and veiled where the range leaves it out (the author's pick, A, of three looks drawn
+  in PNGs); four handles each (inner filled: full effect; outer hollow: faded out), the
+  middle drags the range, Shift finely, double click the whole scale, Invert per bar; then
+  Opacity and Refine (follow edges, blur, contrast). A drag is one history entry, shown as it
+  moves. A mask the panel cannot show (shapes, subtractions) says so and is left alone.
+- **Pick from the photo**: a click or a dragged area sets the three ranges from what is there
+  (most of its lightness, chroma and, when most of it is coloured, its hue arc; feathered by
+  10, 15° and 8 beyond), read as that instance's mask reads the picture: developed up to it,
+  in the scene's light (`kernels.develop.sceneView`, `plan.makeBefore`, `mask.sampled`).
+- **The mask over the photo**: the picture a dim grey, the mask in yellow, while a range is
+  dragged, while the header's mask icon is on, or with **M** (the mask last touched). The
+  developed picture stops at that instance (`plan.makeShowing`, `Options.show_mask`); the
+  masked-matrix kernel takes an offset (CPU and GPU, `MatrixPush.offset`); no clipping marks
+  meanwhile. `zig build darkroom -- FILE --mask KEY` shows one in a PNG.
+- **Named masks** from the panel: "Save as a named mask" keeps the ranges under a name (one
+  entry) and the instance starts from it; another instance picks it in "Start from" and
+  narrows it with ranges of its own.
+
+### For the close
+- Bench: none of the existing cases changes (the matrix kernel's offset adds one add); the
+  mask view costs two passes of it.
+- Laptop round: the mask view and the picker on the UHD 620.
+
 ## [0.11.1] - 2026-12-05
 
 Modules on by default (author, 2026-12-05: an "off" switch on a module the engine applies

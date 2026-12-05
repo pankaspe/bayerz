@@ -44,20 +44,51 @@ fn isMasked(i: Edit.Instance) bool {
 }
 
 pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
+    return makeShowing(gpa, e, null);
+}
+
+/// An instance whose mask is shown, by module and name.
+pub const Shown = struct { module: modules.Id, name: []const u8 };
+
+/// `make`, with the mask of instance `shown` over the picture as it leaves that instance
+/// (`Options.show_mask`; what comes after it left out). An instance that has no mask, or none
+/// by that name, shows nothing: the plan is `make`'s.
+pub fn makeShowing(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown) Error!Plan {
+    return build(gpa, e, shown, .show);
+}
+
+/// What instance `at`'s mask reads: the plan of what comes before it, without it (`make`'s
+/// when the edit lacks it).
+pub fn makeBefore(gpa: std.mem.Allocator, e: *const Edit, at: Shown) Error!Plan {
+    return build(gpa, e, at, .before);
+}
+
+fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { show, before }) Error!Plan {
     var plan: Plan = .{ .arena = .init(gpa), .options = .{} };
     errdefer plan.arena.deinit();
     var b: Builder = .{ .arena = plan.arena.allocator(), .edit = e };
+    const showing: ?*const Edit.Instance = if (shown) |sh| if (e.find(sh.module, sh.name)) |i| (if (mode == .before or isMasked(i.*)) i else null) else null else null;
+    var stopped = false;
     var sharpened = false;
-    for (e.instances.items) |i| {
+    for (e.instances.items) |*i| {
         // Capture sharpening runs with its defaults when the edit lacks it.
         if (!sharpened and @backingInt(i.id()) > @backingInt(modules.Id.capture_sharpening)) {
             try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(.{}) } });
             sharpened = true;
         }
         if (i.id() == .capture_sharpening) sharpened = true;
-        if (i.enabled) try b.add(i);
+        if (showing == i) {
+            stopped = true;
+            if (mode == .before) break;
+            // Shown even while off: its mask is what is looked at.
+            b.staged = true;
+            try b.add(i.*);
+            b.options.show_mask = true;
+            break;
+        }
+        if (i.enabled) try b.add(i.*);
     }
-    if (!sharpened) try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(.{}) } });
+    if (!sharpened and !stopped) try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(.{}) } });
     b.options.ev = @floatCast(b.ev);
     b.options.named = b.named.items;
     b.options.stages = b.stages.items;
@@ -236,6 +267,55 @@ test "from the first masked instance on, stages in order; named masks once each"
     try testing.expectEqual(kmask.Op.intersect, a.mask.?.parts[1].op);
     try testing.expectEqual(@as(?kmask.Mask, null), o.stages[1].exposure.mask);
     try testing.expectEqual(@as(u32, 0), o.stages[2].exposure.mask.?.parts[0].source.plane);
+}
+
+test "a mask shown: the plan stops at its instance, even off; one without a mask shows nothing" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    const bright: pipe.mask.Component = .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } };
+    try e.set(gpa, "exposure:a.ev", "-1", null);
+    try e.setInstanceMask(gpa, "exposure:a", &.{bright}, .{}, 0.8, null);
+    try e.set(gpa, "exposure:a.enabled", "false", null);
+    try e.set(gpa, "exposure:b.ev", "0.5", null);
+    try e.setInstanceMask(gpa, "exposure:b", &.{bright}, .{}, 1, null);
+    try e.set(gpa, "exposure:c.ev", "0.25", null);
+    {
+        var p = try makeShowing(gpa, &e, .{ .module = .exposure, .name = "a" });
+        defer p.deinit();
+        try testing.expect(p.options.show_mask);
+        const st = p.options.stages;
+        // Capture sharpening at its defaults, then the instance shown, nothing after it.
+        try testing.expectEqual(@as(usize, 2), st.len);
+        try testing.expectEqual(@as(f32, -1), st[1].exposure.ev);
+        try testing.expect(st[1].exposure.mask != null);
+    }
+    for ([_]Shown{ .{ .module = .exposure, .name = "c" }, .{ .module = .exposure, .name = "none" } }) |sh| {
+        var p = try makeShowing(gpa, &e, sh);
+        defer p.deinit();
+        var q = try make(gpa, &e);
+        defer q.deinit();
+        try testing.expect(!p.options.show_mask);
+        try testing.expectEqual(q.options.stages.len, p.options.stages.len);
+    }
+}
+
+test "what an instance's mask reads: the plan before it" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "exposure:a.ev", "-1", null);
+    try e.setInstanceMask(gpa, "exposure:a", &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } }}, .{}, 1, null);
+    try e.set(gpa, "exposure:b.ev", "0.5", null);
+    try e.setInstanceMask(gpa, "exposure:b", &.{.{ .op = .add, .source = .{ .range = .{ .channel = .hue, .points = .{ 0, 10, 20, 30 } } } }}, .{}, 1, null);
+    var p = try makeBefore(gpa, &e, .{ .module = .exposure, .name = "b" });
+    defer p.deinit();
+    try testing.expect(!p.options.show_mask);
+    try testing.expectEqual(@as(usize, 2), p.options.stages.len);
+    try testing.expectEqual(@as(f32, -1), p.options.stages[1].exposure.ev);
+    var all = try makeBefore(gpa, &e, .{ .module = .exposure, .name = "new" });
+    defer all.deinit();
+    try testing.expectEqual(@as(usize, 3), all.options.stages.len);
 }
 
 test "the highlight method reaches the kernels" {

@@ -8,6 +8,7 @@ const modules = @import("bz_modules");
 const Document = @import("../Document.zig");
 const sb = @import("../sidebar.zig");
 const Ui = bz_ui.Ui;
+const ranges = bz_ui.ranges;
 const Facts = @import("bz_describe").Facts;
 
 const ms = std.time.ns_per_ms;
@@ -647,4 +648,122 @@ test "info: the camera, the shot and the file in rows; a group the file says not
     d.ui.requestFrame();
     try d.run();
     try testing.expect(d.shows("What the file says about the shot could not be read.") and d.shows("shot.orf") and !d.shows("Lens"));
+}
+
+test "the panel's mask: three ranges met together, a whole scale left out" {
+    const pipe = @import("bz_pipe");
+    const P = sb.Parametric;
+    var m: P = .{};
+    var buf: [P.max_parts]pipe.mask.Component = undefined;
+    try testing.expectEqual(0, m.components(&buf).len);
+    m.points[1] = .{ 190, 210, 250, 270 };
+    m.points[0] = .{ 55, 70, 100, 100 };
+    m.invert[2] = true;
+    const c = m.components(&buf);
+    try testing.expectEqual(3, c.len);
+    try testing.expectEqual(pipe.mask.Op.add, c[0].op);
+    try testing.expectEqual(pipe.mask.Channel.luminance, c[0].source.range.channel);
+    try testing.expectEqual(pipe.mask.Op.intersect, c[1].op);
+    try testing.expectEqual(pipe.mask.Channel.hue, c[1].source.range.channel);
+    try testing.expect(c[2].source.range.invert);
+
+    // Read back from an instance as written.
+    const inst: modules.Edit.Instance = .{ .name = "sky", .params = modules.defaults(.exposure), .mask = c, .opacity = 0.85, .refine = .{ .blur = 3 } };
+    const back = P.of(inst).?;
+    try testing.expectEqual(m.points, back.points);
+    try testing.expectEqual(m.invert, back.invert);
+    try testing.expectEqual(@as(f32, 0.85), back.opacity);
+    try testing.expectEqual(@as(f32, 3), back.refine.blur);
+
+    // A first part that intersects is the part itself.
+    const first = [_]pipe.mask.Component{.{ .op = .intersect, .source = c[1].source }};
+    try testing.expectEqual(m.points[1], P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &first }).?.points[1]);
+
+    // What the panel cannot show: a shape, a second range on one scale, a subtraction.
+    const shape = [_]pipe.mask.Component{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 1 } } } }};
+    try testing.expectEqual(null, P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &shape }));
+    const twice = [_]pipe.mask.Component{ c[0], .{ .op = .intersect, .source = c[0].source } };
+    try testing.expectEqual(null, P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &twice }));
+    const sub = [_]pipe.mask.Component{ c[0], .{ .op = .subtract, .source = c[1].source } };
+    try testing.expectEqual(null, P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &sub }));
+}
+
+test "ranges from a sample: full over its span, feathered beyond, kept within the scales" {
+    const P = sb.Parametric;
+    const before: P = .{ .opacity = 0.6, .refine = .{ .blur = 2 }, .invert = .{ true, false, false } };
+    const m = before.fromSample(.{ .lightness = .{ 40, 95 }, .hue = .{ 350, 380 }, .chroma = .{ 3, 20 } });
+    try testing.expectEqual([4]f32{ 30, 40, 95, 100 }, m.points[0]);
+    try testing.expectEqual([4]f32{ 335, 350, 380, 395 }, m.points[1]);
+    try testing.expectEqual([4]f32{ 0, 3, 20, 28 }, m.points[2]);
+    try testing.expectEqual([3]bool{ false, false, false }, m.invert);
+    try testing.expectEqual(@as(f32, 0.6), m.opacity);
+    try testing.expectEqual(@as(f32, 2), m.refine.blur);
+    // Starting before 0 degrees: read a turn on.
+    const n = before.fromSample(.{ .lightness = .{ 0, 10 }, .hue = .{ 5, 30 }, .chroma = .{ 50, 60 } });
+    try testing.expectEqual([4]f32{ 350, 365, 390, 405 }, n.points[1]);
+    try testing.expectEqual([4]f32{ 0, 0, 10, 20 }, n.points[0]);
+    // No hue, or nearly all of them: every hue.
+    try testing.expectEqual(ranges.Scale.hue.whole(), before.fromSample(.{ .lightness = .{ 0, 10 }, .hue = null, .chroma = .{ 0, 1 } }).points[1]);
+    try testing.expectEqual(ranges.Scale.hue.whole(), before.fromSample(.{ .lightness = .{ 0, 10 }, .hue = .{ 10, 340 }, .chroma = .{ 0, 1 } }).points[1]);
+    // What comes out is a mask the edit takes.
+    var buf: [P.max_parts]@import("bz_pipe").mask.Component = undefined;
+    try @import("bz_pipe").mask.check(m.components(&buf), false);
+    try @import("bz_pipe").mask.check(n.components(&buf), false);
+}
+
+test "masks: an exposure added with a start, a range dragged as one entry shown meanwhile, M, a named mask saved" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+
+    // The start chosen from the menu: one entry, the instance and its mask.
+    try d.click("+ Exposure with a mask", 0);
+    try d.click("Shadows", 0);
+    const added = doc.edit.find(.exposure, "shadows") orelse return error.NotAdded;
+    try testing.expectEqual(1, try entries(tmp.dir));
+    try testing.expectEqual([4]f32{ 0, 0, 25, 45 }, sb.Parametric.of(added.*).?.points[0]);
+    try d.run();
+    try testing.expect(d.shows("Exposure · shadows"));
+    try testing.expect(d.showsPart("0 – 25"));
+
+    // The middle of the lightness range dragged right: shown over the photo while held, one
+    // entry once let go.
+    const label = d.at("Lightness", 0) orelse return error.NoRange;
+    const x = label[0] + 37;
+    const y = label[1];
+    try d.send(&.{ motion(x, y), button(x, y, true), motion(x + 20, y), motion(x + 40, y) });
+    try testing.expectEqualStrings("exposure:shadows", doc.maskShown() orelse return error.NotShown);
+    try testing.expectEqual(1, try entries(tmp.dir));
+    try d.send(&.{button(x + 40, y, false)});
+    d.now += 500 * ms;
+    try testing.expectEqual(null, doc.maskShown());
+    try testing.expectEqual(2, try entries(tmp.dir));
+    const moved = sb.Parametric.of(doc.edit.find(.exposure, "shadows").?.*).?.points[0];
+    try testing.expect(moved[0] > 5 and moved[3] - moved[0] == 45);
+
+    // M shows the mask last touched, M again hides it.
+    try d.send(&.{key(.m, .{})});
+    try testing.expectEqualStrings("exposure:shadows", doc.maskShown() orelse return error.NotShown);
+    try d.send(&.{key(.m, .{})});
+    try testing.expectEqual(null, doc.maskShown());
+
+    // Saved under a name: the edit holds it, the instance starts from it.
+    try d.click("Save as a named mask", 0);
+    try d.send(&.{ typed("d"), typed("a"), typed("r"), typed("k"), key(.enter, .{}) });
+    try testing.expectEqual(1, doc.edit.masks.items.len);
+    try testing.expectEqualStrings("dark", doc.edit.masks.items[0].name);
+    try testing.expectEqual(moved, doc.edit.masks.items[0].components[0].source.range.points);
+    const uses = sb.Parametric.of(doc.edit.find(.exposure, "shadows").?.*).?;
+    try testing.expectEqualStrings("dark", uses.named.?.slice());
+    try testing.expectEqual(4, try entries(tmp.dir));
+    try d.run();
+    try testing.expect(d.shows("Start from"));
+    try testing.expect(d.shows("dark"));
+    try testing.expect(!d.shows("Save as a named mask"));
 }

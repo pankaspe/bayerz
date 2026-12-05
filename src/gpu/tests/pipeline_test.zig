@@ -419,6 +419,37 @@ test "white balance: presets, auto and masked instances agree with the CPU, in v
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "a mask shown over the picture: the device agrees with the CPU, masked or not" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const masked = [_]kernels.develop.Stage{
+        .{ .exposure = .{ .ev = 0.5, .mask = .{ .parts = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 20, 40, 70, 90 } } } }} }, .opacity = 0.7 } },
+    };
+    const whole = [_]kernels.develop.Stage{.{ .white_balance = .{ .white = .{ .preset = .tungsten }, .opacity = 0.5 } }};
+    for ([_]kernels.develop.Options{
+        .{ .stages = &masked, .show_mask = true },
+        .{ .stages = &whole, .show_mask = true },
+    }) |options| {
+        var image = try photoSensor(testing.allocator, 203, 101, "RGGB", .normal);
+        defer image.deinit(testing.allocator);
+        for ([_]Pipeline.View{ .{}, .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } } }) |view| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, options);
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 5e-4);
+            var hidden = options;
+            hidden.show_mask = false;
+            var plain = try kernels.develop.developView(testing.allocator, testing.io, image, view, hidden);
+            defer plain.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, plain.pixels) > 0.05);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "capture sharpening: masked and not, the device agrees with the CPU, in views" {
     var c = try k.openOrSkip();
     defer c.deinit();

@@ -321,6 +321,8 @@ pub const Canvas = struct {
     shadows: bool = false,
     /// The marks as diagonal stripes, not whole pixels of colour (a setting).
     stripes: bool = false,
+    /// A mask is shown over the photo: no clipping marks on it (the program sets it).
+    masking: bool = false,
     /// Of the edit's preview, when known.
     shares: ?Shares = null,
     /// The picture before the edit, whole.
@@ -845,8 +847,8 @@ fn layer(p: *Painter, c: *const Canvas, l: Layer, x0: i32, y0: i32) Allocator.Er
         .y = y0 +| placed.y,
         .box_width = placed.width,
         .box_height = placed.height,
-        .highlights = c.highlights,
-        .shadows = c.shadows,
+        .highlights = c.highlights and !c.masking,
+        .shadows = c.shadows and !c.masking,
         .stripes = c.stripes,
         .stamp = l.stamp,
     });

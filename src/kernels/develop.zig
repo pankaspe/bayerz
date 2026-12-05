@@ -39,6 +39,9 @@ pub const Options = struct {
     stages: []const Stage = &.{},
     /// AgX's look: contrast and saturation on the formed picture.
     look: agx.Look = .{},
+    /// The last stage's mask shown over the picture: the picture a dim grey, the mask yellow
+    /// over it (`mask.overlay`).
+    show_mask: bool = false,
 
     /// The stops folded into `image`'s input colour matrix: the picture's own, then `ev`.
     pub fn inputEv(o: Options, image: raw.SensorImage) f64 {
@@ -238,6 +241,16 @@ pub fn developView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, v
     return rgb;
 }
 
+/// `developView` without AgX: the scene's light of a view as the stages of `options` leave it,
+/// what a mask reads (the picker's sample). A new image the caller frees.
+pub fn sceneView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
+    const r = try view.resolve(image);
+    var rgb = try base(gpa, io, image, view, options.highlights);
+    errdefer rgb.deinit(gpa);
+    try sceneInPlace(gpa, io, image, rgb, r.place(image), options);
+    return rgb;
+}
+
 /// The first half of the chain, which only the highlight method of an edit changes: the view of
 /// `image` normalised, balanced, its highlights rebuilt, demosaiced (or made of superpixels) and
 /// scaled, in the camera's linear RGB. What a cache keeps: the second half (`finish`) starts
@@ -346,9 +359,16 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
             const m = try rebalance(gpa, image, primary, w.white, w.adaptation);
             // White balance comes before exposure: its mask reads the picture without it.
             if (w.mask) |mk| try mask.evaluate(gpa, io, rgb, mk, planes, undo, place, scratch);
-            try mask.applyMatrix(io, rgb, if (w.mask != null) scratch else null, m.kernel(), w.opacity);
+            try mask.applyMatrix(io, rgb, if (w.mask != null) scratch else null, m.kernel(), @splat(0), w.opacity);
         },
     };
+    if (options.show_mask) {
+        const shown = switch (options.stages[options.stages.len - 1]) {
+            inline else => |e| e.mask != null,
+        };
+        try mask.applyMatrix(io, rgb, null, mask.overlay.grey, @splat(0), 1);
+        try mask.applyMatrix(io, rgb, if (shown) scratch else null, .{ .cols = @splat(@splat(0)) }, mask.overlay.yellow, mask.overlay.strength);
+    }
 }
 
 const testing = std.testing;

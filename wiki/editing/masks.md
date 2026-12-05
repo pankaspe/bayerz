@@ -3,11 +3,35 @@
 Make an adjustment act on part of the photo: by brightness, colour or saturation, or by a shape.
 
 > [!NOTE]
-> Masks are made on the command line for now: the darkroom develops them and keeps them
-> through every change, but drawing them by hand in the window comes later. White balance,
-> exposure and capture sharpening take a mask.
+> Ranges by lightness, hue and chroma are set in the darkroom (below); shapes (gradient,
+> ellipse) are made on the command line for now, drawing them on the photo comes later.
+> White balance, exposure and capture sharpening take a mask; the photo's own white balance
+> and exposure do not: add another instance.
 
 A mask says where an instance acts, pixel by pixel, from not at all to fully. You build it from ranges, combine them, and soften the result.
+
+## In the darkroom
+
+Under the exposures (and the white balances), **+ Exposure with a mask** adds an instance
+with a start: **Shadows**, **Mid-tones**, **Highlights**, **Sky** (light blue with some colour,
+not the snow), or **Empty**. Give it its stops and refine the mask in its panel:
+
+- Three bars, **Lightness**, **Hue** and **Chroma**, each painted with what it reads. The mask
+  acts where all three agree; what a bar leaves out is veiled. Of its four handles the inner
+  two (filled) mark where the effect is full, the outer two (hollow) where it has faded out.
+  Drag a handle, or the middle to move the range; Shift drags finely; a double click takes
+  the whole scale. **Invert** acts outside the range. The hue bar wraps round: a range of reds
+  can cross 0°.
+- **Pick from the photo**: click or drag over what the mask should take; its lightness, hue and
+  chroma set the three ranges, read as this instance reads the photo (after what comes before
+  it). Esc gives up.
+- **Opacity** and, under **Refine**, follow edges (`feather`), blur and contrast.
+- **Save as a named mask**: type a name, Enter. Any other instance can then **start from** it
+  (a dropdown at the top of its mask) and narrow it with its own ranges.
+
+The mask shows over the photo in yellow (the rest a dim grey) while a range is dragged, and
+whenever the mask icon in the module's header is on, or **M** for the mask last touched. The ×
+in the header takes the instance out. Every change is one step of the history.
 
 ```console
 bayerz edit photo.ORF mask exposure:sky add luminance 60 70 100 100 intersect hue 200 220 270 290 feather 20

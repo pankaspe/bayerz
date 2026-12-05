@@ -70,7 +70,7 @@ const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -248,6 +248,41 @@ const Photo = struct {
         }
         photo.sidebar.note = if (p.clamped) .pick_white_clamped else null;
         std.log.info("picked: {s} {d} K, tint {d}", .{ key.slice(), p.temperature, p.tint });
+    }
+
+    /// The mask of the instance whose mask picker marked the photo, its ranges read from the
+    /// marked area as that mask reads the picture (developed up to it, on this thread).
+    fn pickMask(photo: *Photo, io: std.Io, pick: cv.Pick) !void {
+        const key = photo.sidebar.mask_picker orelse return;
+        const decoded = photo.decoded orelse return;
+        const image = decoded.image;
+        const wp = kernels.white_point;
+        var area: [4]f64 = switch (pick) {
+            .area => |a| a,
+            .point => |pt| wp.pointArea(std.math.clamp(pt[0], wp.point_size / 2, 1 - wp.point_size / 2), std.math.clamp(pt[1], wp.point_size / 2, 1 - wp.point_size / 2)),
+        };
+        if (area[2] < wp.point_size / 4 or area[3] < wp.point_size / 4) area = wp.pointArea(
+            std.math.clamp(area[0] + area[2] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
+            std.math.clamp(area[1] + area[3] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
+        );
+        const sample = sidebar_mod.sampleArea(photo.gpa, io, image, &photo.doc, key.slice(), area) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        } orelse {
+            photo.sidebar.mask_note = .mask_pick_failed;
+            return;
+        };
+        const k = modules.Edit.parseKey(key.slice(), null) catch return;
+        const inst = photo.doc.edit.find(k.module, k.instance) orelse return;
+        const now = sidebar_mod.Parametric.of(inst.*) orelse sidebar_mod.Parametric{ .refine = inst.refine, .opacity = inst.opacity };
+        const m = now.fromSample(sample);
+        var parts: [sidebar_mod.Parametric.max_parts]pipe.mask.Component = undefined;
+        photo.doc.changeMask(key.slice(), m.components(&parts), m.refine, m.opacity) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return,
+        };
+        photo.sidebar.mask_note = null;
+        std.log.info("mask picked: {s} L {d:.0}-{d:.0}, chroma {d:.0}-{d:.0}", .{ key.slice(), sample.lightness[0], sample.lightness[1], sample.chroma[0], sample.chroma[1] });
     }
 
     /// AgX's white and black of the instance whose "Auto range" was pressed, read from the photo
@@ -471,6 +506,8 @@ const App = struct {
     titled: ?u64 = null,
     /// The sidebar tab photos open on (`Sidebar.tab`).
     start_tab: usize = 0,
+    /// `--mask KEY`: that instance's mask shown over each photo opened.
+    start_mask: ?[]const u8 = null,
     /// How many photos keep their RAW, and how much they may take.
     limits: tiers.Limits = .{},
     /// Counts the photos shown, for which were seen last.
@@ -595,6 +632,14 @@ const App = struct {
                 try tabs.rename(t.key, p.name);
                 app.photos.putAssumeCapacity(t.key, p);
                 p.sidebar.tab = app.start_tab;
+                if (app.start_mask) |k| if (k.len <= sidebar_mod.Key.max) {
+                    var key: sidebar_mod.Key = .{};
+                    @memcpy(key.buf[0..k.len], k);
+                    key.len = @intCast(k.len);
+                    p.sidebar.mask_key = key;
+                    p.sidebar.show_mask = true;
+                    p.doc.showMask(k) catch {};
+                };
                 // Its tab already shown: seen now.
                 if (t.key == tabs.active) app.counted = null;
             },
@@ -832,12 +877,13 @@ const App = struct {
         const p = app.active() orelse return;
         if (p.canvas.picked) |pick| {
             p.canvas.picked = null;
-            try p.pickWhite(pick);
+            if (p.sidebar.mask_picker != null) try p.pickMask(app.io, pick) else try p.pickWhite(pick);
         }
         try p.autoRange(app.io);
         // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
         p.sidebar.keys(ui);
         try p.sidebar.apply(&p.doc, &app.clip);
+        p.canvas.masking = p.doc.maskShown() != null;
         // A change made by a control let go goes to the history and the sidecar.
         if (!p.sidebar.held) try p.doc.commit();
     }
@@ -1258,6 +1304,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var assess = false;
     var backdrop: ?cv.Backdrop = null;
     var start_tab: usize = 0;
+    var start_mask: ?[]const u8 = null;
     var compare: ?cv.Compare = null;
     var scope: ?bz_ui.scopes.Kind = null;
     var memory: u64 = (tiers.Limits{}).budget;
@@ -1298,6 +1345,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             start_tab = 1;
         } else if (std.mem.eql(u8, arg, "--info")) {
             start_tab = 2;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--mask")) {
+            a += 1;
+            start_mask = args[a];
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tour")) {
             a += 1;
             tour = @as(u64, std.fmt.parseInt(u32, args[a], 10) catch return fail()) * std.time.ns_per_ms;
@@ -1342,6 +1392,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .library = .init(gpa, io),
         .timings = timings,
         .start_tab = start_tab,
+        .start_mask = start_mask,
         .limits = .{ .budget = memory },
         .opening = .{ .io = io },
         .developing = .{ .io = io },

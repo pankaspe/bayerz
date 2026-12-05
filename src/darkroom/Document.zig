@@ -42,6 +42,10 @@ locked: ?[]const u8 = null,
 unsaved: ?[]const u8 = null,
 /// The change being made: shown, not yet recorded.
 pending: ?Change = null,
+/// The instance whose mask is shown over the photo (`showMask`), by key.
+shown_mask: ?Change = null,
+/// The mask being changed: shown, not yet recorded (its components owned).
+pending_mask: ?PendingMask = null,
 /// What "before" shows.
 compare: Compare = .original,
 /// Changes with what "before" shows: 0 for the photo unedited, else a hash of the edit.
@@ -107,6 +111,15 @@ pub const Change = struct {
     }
 };
 
+/// An instance's mask as `Edit.setInstanceMask` takes it.
+pub const PendingMask = struct {
+    /// The instance's key, in `key` of a change with no value.
+    key: Change,
+    components: []const pipe.mask.Component,
+    refine: pipe.mask.Refine,
+    opacity: f32,
+};
+
 pub const Error = Allocator.Error || Edit.Error || error{ Locked, TooLong };
 
 pub const HistoryError = Allocator.Error || error{ Locked, NothingToUndo, NothingToRedo };
@@ -155,6 +168,7 @@ pub fn open(gpa: Allocator, io: std.Io, dir: std.Io.Dir, photo: []const u8) Allo
 
 pub fn deinit(d: *Document) void {
     d.gpa.free(d.path);
+    if (d.pending_mask) |m| Edit.freeComponents(d.gpa, m.components);
     d.sidecar.deinit(d.gpa);
     d.edit.deinit(d.gpa);
     if (d.known) |k| d.gpa.free(k);
@@ -178,6 +192,7 @@ fn read(d: *const Document) Allocator.Error!Read {
 pub fn set(d: *Document, key: []const u8, value: []const u8) Error!void {
     if (d.locked != null) return error.Locked;
     const made = try Change.init(key, value);
+    if (d.pending_mask != null) try d.commit();
     if (d.pending) |p| if (!std.mem.eql(u8, p.key(), key)) try d.commit();
     var next = try d.sidecar.active().edit.clone(d.gpa);
     errdefer next.deinit(d.gpa);
@@ -194,9 +209,41 @@ pub fn change(d: *Document, key: []const u8, value: []const u8) Error!void {
     try d.commit();
 }
 
+/// Shows instance `key`'s mask as `components`, `refine` and `opacity` without recording it;
+/// `commit` records it. A change of something else still pending is recorded first.
+pub fn setMask(d: *Document, key: []const u8, components: []const pipe.mask.Component, refine: pipe.mask.Refine, opacity: f32) Error!void {
+    if (d.locked != null) return error.Locked;
+    const made = try Change.init(key, "");
+    if (d.pending != null) try d.commit();
+    if (d.pending_mask) |m| if (!std.mem.eql(u8, m.key.key(), key)) try d.commit();
+    var next = try d.sidecar.active().edit.clone(d.gpa);
+    errdefer next.deinit(d.gpa);
+    try next.setInstanceMask(d.gpa, key, components, refine, opacity, null);
+    const owned = try Edit.dupeComponents(d.gpa, components);
+    d.edit.deinit(d.gpa);
+    d.edit = next;
+    if (d.pending_mask) |m| Edit.freeComponents(d.gpa, m.components);
+    d.pending_mask = .{ .key = made, .components = owned, .refine = refine, .opacity = opacity };
+    d.generation += 1;
+}
+
+/// `setMask`, recorded at once.
+pub fn changeMask(d: *Document, key: []const u8, components: []const pipe.mask.Component, refine: pipe.mask.Refine, opacity: f32) Error!void {
+    try d.setMask(key, components, refine, opacity);
+    try d.commit();
+}
+
 /// Records the change pending, if any, in the history of the current variant (on top of what
 /// the sidecar holds now) and saves the sidecar. A failed save is kept in `unsaved`.
 pub fn commit(d: *Document) Allocator.Error!void {
+    if (d.pending_mask) |m| {
+        d.pending_mask = null;
+        defer Edit.freeComponents(d.gpa, m.components);
+        try d.refresh();
+        if (d.locked == null) try d.record(.{ .mask = .{ .instance = m.key.key(), .components = m.components, .refine = m.refine, .opacity = m.opacity } });
+        try d.reload();
+        return;
+    }
     const p = d.pending orelse return;
     d.pending = null;
     try d.refresh();
@@ -219,6 +266,35 @@ pub fn reset(d: *Document, key: []const u8) Error!void {
     try d.commit();
     try d.refresh();
     if (d.locked == null) try d.record(.{ .reset = key });
+    try d.reload();
+}
+
+/// Takes instance `key` out of the edit (a named mask, `named-mask:NAME`): one entry, recorded
+/// at once. A change pending is recorded first; the mask shown goes with it.
+pub fn remove(d: *Document, key: []const u8) Error!void {
+    if (d.locked != null) return error.Locked;
+    try d.commit();
+    var next = try d.sidecar.active().edit.clone(d.gpa);
+    defer next.deinit(d.gpa);
+    try next.remove(d.gpa, key, null);
+    try d.refresh();
+    if (d.locked == null) try d.record(.{ .remove = key });
+    if (d.maskShown()) |k| if (std.mem.eql(u8, k, key)) {
+        d.shown_mask = null;
+    };
+    try d.reload();
+}
+
+/// Adds or replaces the named mask `name` (a mask any instance can use): one entry, recorded at
+/// once, after a change pending.
+pub fn changeNamedMask(d: *Document, name: []const u8, components: []const pipe.mask.Component, refine: pipe.mask.Refine) Error!void {
+    if (d.locked != null) return error.Locked;
+    try d.commit();
+    var next = try d.sidecar.active().edit.clone(d.gpa);
+    defer next.deinit(d.gpa);
+    try next.setMask(d.gpa, name, components, refine, null);
+    try d.refresh();
+    if (d.locked == null) try d.record(.{ .named_mask = .{ .name = name, .components = components, .refine = refine } });
     try d.reload();
 }
 
@@ -566,7 +642,31 @@ fn write(d: *const Document, bytes: []const u8) !void {
     try atomic.replace(d.io);
 }
 
-/// The plan of the edit shown.
+/// The plan of the edit shown, with the mask asked for (`showMask`) over it.
 pub fn plan(d: *const Document) modules.plan.Error!modules.plan.Plan {
-    return modules.plan.make(d.gpa, &d.edit);
+    const shown: ?modules.plan.Shown = if (d.shown_mask) |*c| blk: {
+        const k = Edit.parseKey(c.key(), null) catch break :blk null;
+        break :blk .{ .module = k.module, .name = k.instance };
+    } else null;
+    return modules.plan.makeShowing(d.gpa, &d.edit, shown);
+}
+
+/// What instance `key`'s mask reads: the plan of the edit shown up to it, without it.
+pub fn planBefore(d: *const Document, key: []const u8) (modules.plan.Error || Edit.Error)!modules.plan.Plan {
+    const k = try Edit.parseKey(key, null);
+    return modules.plan.makeBefore(d.gpa, &d.edit, .{ .module = k.module, .name = k.instance });
+}
+
+/// Shows the mask of instance `key` over the photo (null: none); not part of the edit.
+pub fn showMask(d: *Document, key: ?[]const u8) error{TooLong}!void {
+    const next: ?Change = if (key) |k| try Change.init(k, "") else null;
+    const same = if (next) |n| (if (d.shown_mask) |c| std.mem.eql(u8, c.key(), n.key()) else false) else d.shown_mask == null;
+    if (same) return;
+    d.shown_mask = next;
+    d.generation += 1;
+}
+
+/// The instance whose mask is shown, by key.
+pub fn maskShown(d: *const Document) ?[]const u8 {
+    return if (d.shown_mask) |*c| c.key() else null;
 }

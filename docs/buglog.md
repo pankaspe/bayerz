@@ -10,6 +10,20 @@ what to do if it shows again.
 
 ## Open
 
+### The scope and the clipped shares count the mask view (0.11.2)
+- **Seen**: 2026-12-05, 0.11.2: while a mask is shown over the photo, the histogram and the
+  bar's clipped shares are those of the grey-and-yellow view (shadows 0.95 % on
+  `_6140057.ORF`, from 0.04 %), not of the photo. The clipping marks are hidden meanwhile.
+- **To do**: keep the scope and shares of the last develop without the mask while one is
+  shown, or say "mask" over the scope.
+
+### A hue range speckles on a noisy sky (0.11.2)
+- **Seen**: 2026-12-05, 0.11.2: `exposure:sky` by hue alone on `_6140057.ORF` (ISO 200,
+  dark blue sky) leaves pixels in and out at random: the noise moves their hue across the
+  range's edge. "Follow edges" (feather 10-40) smooths it, as the wiki says.
+- **To do**: judge with the author whether masked instances should start with some feather
+  (the starts have none), or the hue read from a lightly blurred picture.
+
 ### `get` decodes the whole RAW for one number (0.11.1)
 - **Seen**: 2026-12-05, 0.11.1: while an edit leaves the picture's own exposure to the camera,
   `bayerz get` reads the camera's (BaselineExposure, or the camera table's) by decoding the

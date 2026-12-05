@@ -6,6 +6,7 @@ const kernels = @import("bz_kernels");
 const gpu = @import("bz_gpu");
 const canvas = @import("bz_ui").canvas;
 const Developer = @import("../Developer.zig");
+const Document = @import("../Document.zig");
 
 /// A smooth mosaic of `width` × `height` with a bright corner (clipped) and a dark one, turned
 /// a quarter clockwise, calibrated.
@@ -203,4 +204,27 @@ test "a screen larger than the slots hold is developed smaller, never refused" {
     const ratio = @as(f64, @floatFromInt(big.width)) / @as(f64, @floatFromInt(big.height));
     const kept = @as(f64, @floatFromInt(p.width)) / @as(f64, @floatFromInt(p.height));
     try testing.expectApproxEqRel(ratio, kept, 0.01);
+}
+
+test "a mask's picker reads the marked area as that mask reads the picture" {
+    const gpa = testing.allocator;
+    var image = try sensor(gpa, 200, 120);
+    defer image.deinit(gpa);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(gpa, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    try doc.change("exposure:a.ev", "1");
+    const sb = @import("../sidebar.zig");
+    // Upright, the picture grows lighter downwards (the sensor's right turned a quarter).
+    const top = (try sb.sampleArea(gpa, testing.io, image, &doc, "exposure:a", .{ 0.1, 0.05, 0.8, 0.1 })).?;
+    const low = (try sb.sampleArea(gpa, testing.io, image, &doc, "exposure:a", .{ 0.1, 0.85, 0.8, 0.1 })).?;
+    try testing.expect(top.lightness[1] < low.lightness[0]);
+    // A point is read too; an exposure before the instance lightens what it reads.
+    const point = (try sb.sampleArea(gpa, testing.io, image, &doc, "exposure:a", .{ 0.5, 0.5, 0, 0 })).?;
+    try doc.change("exposure:a.ev", "0");
+    try doc.change("exposure.ev", "2");
+    const brighter = (try sb.sampleArea(gpa, testing.io, image, &doc, "exposure:a", .{ 0.5, 0.5, 0, 0 })).?;
+    try testing.expect(brighter.lightness[0] > point.lightness[0] + 5);
+    try testing.expectError(error.UnknownModule, sb.sampleArea(gpa, testing.io, image, &doc, "nonsense..", .{ 0.5, 0.5, 0, 0 }));
 }

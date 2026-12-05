@@ -20,6 +20,7 @@ const bz_ui = @import("bz_ui");
 const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
 const raw = @import("bz_raw");
+const core = @import("bz_core");
 const kernels = @import("bz_kernels");
 const Document = @import("Document.zig");
 const words = @import("words.zig");
@@ -31,6 +32,7 @@ const Id = bz_ui.Id;
 const Str = bz_ui.Str;
 const w = bz_ui.widgets;
 const cv = bz_ui.canvas;
+const ranges = bz_ui.ranges;
 
 /// The scope atop the sidebar: which one, and the counts of the edit's preview once developed.
 pub const Scope = struct {
@@ -94,6 +96,22 @@ pub const Sidebar = struct {
     /// document is only read while it is (a change replaces the edit being listed).
     changes: [max_changes]Queued = undefined,
     count: u8 = 0,
+    /// A mask changed by this frame's controls (`apply` makes it after the other changes).
+    mask: ?QueuedMask = null,
+    /// The instance whose mask the header's icon or M last named: shown over the photo while
+    /// `show_mask`, and while one of its ranges is dragged (`peek_mask`, set each frame).
+    mask_key: ?Key = null,
+    show_mask: bool = false,
+    peek_mask: bool = false,
+    /// The instance whose mask picker last marked the photo, and what it said.
+    mask_picker: ?Key = null,
+    mask_note: ?Str = null,
+    /// The instance whose mask is being saved under a name, and the name typed.
+    naming: ?Key = null,
+    typed: w.Edit = .{},
+    focus_name: bool = false,
+    /// A mask to save under a name, then used by its instance (`apply`).
+    save_named: ?SaveNamed = null,
     /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
     history: history.State = .{},
@@ -106,6 +124,20 @@ pub const Sidebar = struct {
         record: bool,
         /// The instance named by the change's key back to its defaults (`Document.reset`).
         reset: bool = false,
+        /// The instance named by the change's key taken out (`Document.remove`).
+        remove: bool = false,
+    };
+
+    pub const SaveNamed = struct {
+        key: Key,
+        name: Document.Name,
+        mask: Parametric,
+    };
+
+    pub const QueuedMask = struct {
+        key: Key,
+        mask: Parametric,
+        record: bool,
     };
 
     /// The defaults of module `id`'s instance called `name` in this photo: the picture's own
@@ -121,6 +153,14 @@ pub const Sidebar = struct {
         if (s.count == max_changes) return;
         const change = Document.Change.init(key, "") catch return;
         s.changes[s.count] = .{ .change = change, .record = true, .reset = true };
+        s.count += 1;
+    }
+
+    /// Instance `key` taken out, queued.
+    fn queueRemove(s: *Sidebar, key: []const u8) void {
+        if (s.count == max_changes) return;
+        const change = Document.Change.init(key, "") catch return;
+        s.changes[s.count] = .{ .change = change, .record = true, .remove = true };
         s.count += 1;
     }
 
@@ -141,7 +181,36 @@ pub const Sidebar = struct {
     pub fn apply(s: *Sidebar, doc: *Document, clip: *history.Clipboard) Allocator.Error!void {
         defer s.count = 0;
         for (s.changes[0..s.count]) |*q| {
-            const r = if (q.reset) doc.reset(q.change.key()) else if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());
+            const r = if (q.remove) doc.remove(q.change.key()) else if (q.reset) doc.reset(q.change.key()) else if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());
+            r catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {},
+            };
+        }
+        const shown: ?[]const u8 = if (s.mask_key) |*k| (if (s.show_mask or s.peek_mask) k.slice() else null) else null;
+        doc.showMask(shown) catch {};
+        if (s.save_named) |q| {
+            s.save_named = null;
+            var parts: [Parametric.max_parts]pipe.mask.Component = undefined;
+            var own = q.mask;
+            own.named = null;
+            const ok = if (doc.changeNamedMask(q.name.slice(), own.components(&parts), own.refine)) true else |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => false,
+            };
+            if (ok) {
+                var uses: Parametric = .{ .named = q.name, .opacity = q.mask.opacity };
+                doc.changeMask(q.key.slice(), uses.components(&parts), uses.refine, uses.opacity) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => {},
+                };
+            }
+        }
+        if (s.mask) |q| {
+            s.mask = null;
+            var parts: [Parametric.max_parts]pipe.mask.Component = undefined;
+            const comps = q.mask.components(&parts);
+            const r = if (q.record) doc.changeMask(q.key.slice(), comps, q.mask.refine, q.mask.opacity) else doc.setMask(q.key.slice(), comps, q.mask.refine, q.mask.opacity);
             r catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {},
@@ -152,18 +221,22 @@ pub const Sidebar = struct {
         try history.apply(&s.history, doc, clip, a);
     }
 
-    /// The keys of the edit (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+Shift+C, Ctrl+Shift+V), whether
+    /// The keys of the edit (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+Shift+C, Ctrl+Shift+V) and M (the
+    /// mask last named shown over the photo, or not), whether
     /// the sidebar is shown or not;
     /// `apply` does what they ask.
     pub fn keys(s: *Sidebar, ui: *Ui) void {
         history.keys(ui, &s.action);
+        maskKey(ui, s);
     }
 };
 
 /// An instance's key: `module` or `module:name`.
 pub const Key = struct {
-    buf: [2 * pipe.max_name + 1]u8 = undefined,
+    buf: [max]u8 = undefined,
     len: u8 = 0,
+
+    pub const max = 2 * pipe.max_name + 1;
 
     pub fn of(i: modules.Edit.Instance) Key {
         var k: Key = .{};
@@ -186,6 +259,7 @@ pub const Key = struct {
 /// it). The changes its controls make are queued: `Sidebar.apply` makes them once it is drawn.
 pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const history.Clipboard, c: *cv.Canvas, scope: Scope, file: Info) Ui.Error!void {
     const t = &ui.theme;
+    s.peek_mask = false;
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
     try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 10, .bottom = 8 }, .gap = 8 });
@@ -262,17 +336,21 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
                 var shown = false;
                 if (info.implied() and doc.edit.find(id_, "") == null) {
                     shown = true;
-                    after_open = try instance(ui, id, s, c, absent, false, first, after_open, extras);
+                    after_open = try instance(ui, id, s, c, doc, absent, false, first, after_open, extras);
                     first = false;
                 }
                 for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
                     shown = true;
-                    after_open = try instance(ui, id, s, c, inst, true, first, after_open, extras);
+                    after_open = try instance(ui, id, s, c, doc, inst, true, first, after_open, extras);
                     first = false;
                 };
                 if (!shown) {
-                    after_open = try instance(ui, id, s, c, absent, false, first, after_open, extras);
+                    after_open = try instance(ui, id, s, c, doc, absent, false, first, after_open, extras);
                     first = false;
+                }
+                if (id_ == .exposure or id_ == .white_balance) {
+                    try addMasked(ui, Id.from(id, @src(), @backingInt(id_)), s, doc, id_);
+                    after_open = false;
                 }
             }
         }
@@ -309,7 +387,7 @@ fn moduleId(list: Id, key: Key) Id {
 }
 
 /// One instance: the module's header with its switch, and while open its parameters.
-fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.Instance, exists: bool, first: bool, after_open: bool, extras: Extras) Ui.Error!bool {
+fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, inst: modules.Edit.Instance, exists: bool, first: bool, after_open: bool, extras: Extras) Ui.Error!bool {
     const id = inst.id();
     const info = modules.info(id);
     const key = Key.of(inst);
@@ -326,7 +404,15 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
     var on = inst.enabled;
     const was = on;
     const defaults = s.defaultsOf(id, inst.name);
+    const masked = exists and inst.mask.len != 0;
+    const named_here = if (s.mask_key) |k| k.eql(key) else false;
+    var shown = named_here and s.show_mask;
+    var removed = false;
     const m = try w.module(ui, mod_id, title, .{
+        .remove = if (exists and inst.name.len != 0) &removed else null,
+        .remove_tip = .{ .str = .tip_remove_instance },
+        .mask = if (masked) &shown else null,
+        .mask_tip = .{ .str = .tip_mask_show },
         .open = exists,
         .first = first,
         .after_open = after_open,
@@ -337,6 +423,11 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
     });
     if (on != was) s.queue(key.slice(), pipe.enabled_field, if (on) "true" else "false", true);
     if (reset) s.queueReset(key.slice());
+    if (removed) s.queueRemove(key.slice());
+    if (shown != (named_here and s.show_mask)) {
+        s.mask_key = key;
+        s.show_mask = shown;
+    }
     const body = m orelse return false;
     defer body.end();
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = ui.theme.small_size, .color = ui.theme.text_dim }, .{ .bottom = 4 });
@@ -368,7 +459,361 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
         k = end;
     }
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
+    if (exists and info.masks and !info.fixed(inst.name)) try maskSection(ui, mod_id, s, c, doc, key, inst);
     return true;
+}
+
+/// What the panel shows of a mask: a range on each of lightness, hue and chroma (the whole
+/// scale: left out), all three to be met, then refined and mixed by the opacity.
+pub const Parametric = struct {
+    points: [n][4]f32 = .{ ranges.Scale.lightness.whole(), ranges.Scale.hue.whole(), ranges.Scale.chroma.whole() },
+    invert: [n]bool = @splat(false),
+    refine: pipe.mask.Refine = .{},
+    opacity: f32 = 1,
+    /// A named mask of the edit the ranges are met with.
+    named: ?Document.Name = null,
+
+    pub const n = 3;
+    /// The most parts the panel's mask has: a named mask and the three ranges.
+    pub const max_parts = n + 1;
+    pub const scales = [n]ranges.Scale{ .lightness, .hue, .chroma };
+    const channels = [n]pipe.mask.Channel{ .luminance, .hue, .chroma };
+
+    /// `inst`'s mask as the panel shows it; null when it has parts the panel cannot show
+    /// (shapes, named masks, other channels, two ranges on one, another way of combining).
+    pub fn of(inst: modules.Edit.Instance) ?Parametric {
+        var out: Parametric = .{ .refine = inst.refine, .opacity = inst.opacity };
+        var seen: [n]bool = @splat(false);
+        for (inst.mask, 0..) |c, k| {
+            // The first part met with the whole picture is the part itself.
+            if (c.op != .intersect and !(k == 0 and c.op == .add)) return null;
+            const r = switch (c.source) {
+                .range => |r| r,
+                .named => |name| {
+                    if (k != 0 or name.len > pipe.max_name) return null;
+                    out.named = .of(name);
+                    continue;
+                },
+                else => return null,
+            };
+            const j = std.mem.findScalar(pipe.mask.Channel, &channels, r.channel) orelse return null;
+            if (seen[j]) return null;
+            seen[j] = true;
+            out.points[j] = r.points;
+            out.invert[j] = r.invert;
+        }
+        return out;
+    }
+
+    /// Feathering added around a sample's span, per scale: where the mask fades out.
+    pub const sample_feather = [n]f32{ 10, 15, 8 };
+
+    /// `m` with its ranges taken from a sample of the photo: each scale full over the sample's
+    /// span and fading out beyond it; a hue only when the sample has one (else all hues).
+    /// Its inversions are cleared; refinements and opacity kept.
+    pub fn fromSample(m: Parametric, sample: kernels.mask.Sampled) Parametric {
+        var out = m;
+        out.invert = @splat(false);
+        out.points[0] = linear(sample.lightness, sample_feather[0], 100);
+        out.points[2] = linear(sample.chroma, sample_feather[2], 100);
+        out.points[1] = ranges.Scale.hue.whole();
+        if (sample.hue) |h| if (h[1] - h[0] + 2 * sample_feather[1] < 360) {
+            var p: [4]f32 = .{ h[0] - sample_feather[1], h[0], h[1], h[1] + sample_feather[1] };
+            if (p[0] < 0) for (&p) |*v| {
+                v.* += 360;
+            };
+            out.points[1] = tenths(p);
+        };
+        return out;
+    }
+
+    fn linear(span: [2]f32, feather: f32, top: f32) [4]f32 {
+        const lo = std.math.clamp(span[0], 0, top);
+        const hi = std.math.clamp(span[1], lo, top);
+        return tenths(.{ @max(lo - feather, 0), lo, hi, @min(hi + feather, top) });
+    }
+
+    fn tenths(p: [4]f32) [4]f32 {
+        var out = p;
+        for (&out) |*v| v.* = @round(v.* * 10) / 10 + 0.0;
+        return out;
+    }
+
+    /// The mask's parts, in `buf`: a range that takes the whole scale is left out.
+    pub fn components(m: *const Parametric, buf: *[max_parts]pipe.mask.Component) []const pipe.mask.Component {
+        var len: usize = 0;
+        if (m.named) |*name| {
+            buf[0] = .{ .op = .add, .source = .{ .named = name.slice() } };
+            len = 1;
+        }
+        for (0..n) |j| {
+            if (!m.invert[j] and std.meta.eql(m.points[j], scales[j].whole())) continue;
+            buf[len] = .{ .op = if (len == 0) .add else .intersect, .source = .{ .range = .{ .channel = channels[j], .points = m.points[j], .invert = m.invert[j] } } };
+            len += 1;
+        }
+        return buf[0..len];
+    }
+};
+
+/// The mask of instance `key`: its ranges, opacity and refinements.
+fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, key: Key, inst: modules.Edit.Instance) Ui.Error!void {
+    const t = &ui.theme;
+    const sid = Id.from(mod_id, @src(), 0);
+    // Capture sharpening's mask is for the few: folded at first.
+    if (!try w.section(ui, sid, .{ .str = .mask }, .{ .open = inst.id() != .capture_sharpening })) return;
+    const nest = try w.nested(ui);
+    defer nest.end();
+    var m = Parametric.of(inst) orelse {
+        try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_elsewhere }, .{ .size = t.small_size, .color = t.text_dim }, .{});
+        return;
+    };
+    var changed = false;
+    var held = false;
+    var peek = false;
+    const labels = [Parametric.n]Str{ .mask_lightness, .mask_hue, .mask_chroma };
+    for (0..Parametric.n) |j| {
+        const bid = Id.from(sid, @src(), j);
+        if (try ranges.rangeBar(ui, bid, &m.points[j], .{ .scale = Parametric.scales[j], .label = .{ .str = labels[j] }, .invert = &m.invert[j] })) changed = true;
+        if (ranges.rangeHeld(ui, bid)) {
+            held = true;
+            peek = true;
+        }
+        try w.tooltip(ui, bid, .{ .str = .tip_mask_range });
+    }
+    try maskPicker(ui, Id.from(sid, @src(), 0), s, c, key);
+    if (try namedMasks(ui, Id.from(sid, @src(), 0), s, doc, key, &m)) changed = true;
+    const Slider = struct { label: Str, max: f32, min: f32 = 0, precision: u8 };
+    const opacity_id = Id.from(sid, @src(), 0);
+    var pct = m.opacity * 100;
+    if (try w.slider(ui, opacity_id, &pct, .{ .min = 0, .max = 100, .default = 100, .precision = 0, .unit = "%", .label = .{ .str = .mask_opacity } })) {
+        m.opacity = rounded(pct, 0) / 100;
+        changed = true;
+    }
+    if (try w.sliderHeld(ui, opacity_id)) held = true;
+    if (try w.section(ui, Id.from(sid, @src(), 0), .{ .str = .mask_refine }, .{ .open = !m.refine.isNone() })) {
+        const refines = [_]Slider{
+            .{ .label = .mask_feather, .max = 100, .precision = 1 },
+            .{ .label = .mask_blur, .max = 100, .precision = 1 },
+            .{ .label = .mask_contrast, .min = -1, .max = 1, .precision = 2 },
+        };
+        const values = [_]*f32{ &m.refine.feather, &m.refine.blur, &m.refine.contrast };
+        for (refines, values, 0..) |r, v, j| {
+            const rid = Id.from(sid, @src(), j);
+            if (try w.slider(ui, rid, v, .{ .min = r.min, .max = r.max, .default = 0, .origin = if (r.min < 0) 0 else null, .precision = r.precision, .label = .{ .str = r.label } })) {
+                v.* = rounded(v.*, r.precision);
+                changed = true;
+            }
+            if (try w.sliderHeld(ui, rid)) held = true;
+        }
+    }
+    if (held) s.held = true;
+    if (changed) s.mask = .{ .key = key, .mask = m, .record = !held };
+    if (changed or held) if (s.mask_key == null or !s.mask_key.?.eql(key)) {
+        s.mask_key = key;
+        s.show_mask = false;
+    };
+    if (peek) s.peek_mask = true;
+}
+
+/// A way to start a masked instance: what it takes, as a mask the panel shows.
+pub const Start = enum {
+    shadows,
+    midtones,
+    highlights,
+    sky,
+    empty,
+
+    pub fn mask(st: Start) Parametric {
+        var m: Parametric = .{};
+        switch (st) {
+            .shadows => m.points[0] = .{ 0, 0, 25, 45 },
+            .midtones => m.points[0] = .{ 25, 40, 65, 80 },
+            .highlights => m.points[0] = .{ 55, 75, 100, 100 },
+            .sky => {
+                // Any light but the darkest, blue, with some colour (not the bluish snow).
+                m.points[0] = .{ 15, 30, 100, 100 };
+                m.points[1] = .{ 200, 215, 265, 285 };
+                m.points[2] = .{ 6, 12, 100, 100 };
+            },
+            .empty => {},
+        }
+        return m;
+    }
+
+    /// The new instance's name before a number makes it unique.
+    pub fn name(st: Start) []const u8 {
+        return switch (st) {
+            .empty => "mask",
+            else => @tagName(st),
+        };
+    }
+
+    fn label(st: Start) Str {
+        return switch (st) {
+            .shadows => .mask_start_shadows,
+            .midtones => .mask_start_midtones,
+            .highlights => .mask_start_highlights,
+            .sky => .mask_start_sky,
+            .empty => .mask_start_empty,
+        };
+    }
+};
+
+/// The key of a new instance of `id` named after `base`, unique in `e` (`base`, then
+/// `base-2`, `base-3`…).
+pub fn newKey(e: *const modules.Edit, id: modules.Id, base: []const u8) Key {
+    var k: Key = .{};
+    var n: usize = 1;
+    while (true) : (n += 1) {
+        var name_buf: [pipe.max_name]u8 = undefined;
+        const name = if (n == 1) base else std.fmt.bufPrint(&name_buf, "{s}-{d}", .{ base, n }) catch unreachable; // short bases
+        if (e.find(id, name) != null) continue;
+        var wr: std.Io.Writer = .fixed(&k.buf);
+        wr.print("{s}:{s}", .{ @tagName(id), name }) catch unreachable;
+        k.len = @intCast(wr.end);
+        return k;
+    }
+}
+
+/// "+ Exposure with a mask": a menu of starts; the one chosen adds an instance with its mask.
+fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document, id: modules.Id) Ui.Error!void {
+    const menu_id = Id.from(bid, @src(), 0);
+    try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 8, .bottom = 4 } });
+    if (try w.button(ui, bid, try ui.format(.mask_add, &.{ui.say(words.module(id))}), .{ .width = .fill })) try w.openMenu(ui, menu_id);
+    try w.tooltip(ui, bid, .{ .str = .tip_mask_add });
+    ui.close();
+    const r = ui.interaction(bid).rect orelse return;
+    var menu = try w.menu(ui, menu_id, .{ .anchor = .{ .rect = r } }) orelse return;
+    defer menu.end();
+    for (std.enums.values(Start)) |st| {
+        if (st == .empty) try menu.separator();
+        if (try menu.item(.{ .str = st.label() }, .{})) {
+            const key = newKey(&doc.edit, id, st.name());
+            s.mask = .{ .key = key, .mask = st.mask(), .record = true };
+            s.mask_key = key;
+            s.show_mask = false;
+        }
+    }
+}
+
+/// The mask's picker: a button that lets the photo be marked; the program reads the mark for
+/// the instance in `Sidebar.mask_picker` and sets the ranges from it.
+fn maskPicker(ui: *Ui, bid: Id, s: *Sidebar, c: *cv.Canvas, key: Key) Ui.Error!void {
+    const t = &ui.theme;
+    const mine = if (s.mask_picker) |p| p.eql(key) else false;
+    const active = mine and c.picking;
+    try ui.leaf(.none, .{ .height = .px(2) });
+    if (try w.button(ui, bid, .{ .str = .mask_pick }, .{ .kind = if (active) .primary else .normal, .width = .fill })) {
+        if (active) {
+            c.picking = false;
+            c.pick_from = null;
+        } else {
+            c.picking = true;
+            c.picked = null;
+            s.mask_picker = key;
+            s.mask_note = null;
+            s.picker = null;
+        }
+    }
+    try w.tooltip(ui, bid, .{ .str = .tip_mask_pick });
+    if (mine) if (s.mask_note) |n| try ui.textIn(.none, .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+    try ui.leaf(.none, .{ .height = .px(2) });
+}
+
+/// What instance `key`'s mask would read of `area` (fractions of the upright photo): the area
+/// developed small up to that instance, in the scene's light; null when nothing can be read.
+pub fn sampleArea(gpa: Allocator, io: std.Io, image: raw.SensorImage, doc: *const Document, key: []const u8, area: [4]f64) !?kernels.mask.Sampled {
+    const up = image.orientation.size(image.crop.width, image.crop.height);
+    const fw: f64 = @floatFromInt(up[0]);
+    const fh: f64 = @floatFromInt(up[1]);
+    const x0: u32 = @intFromFloat(std.math.clamp(@floor(area[0] * fw), 0, fw - 1));
+    const y0: u32 = @intFromFloat(std.math.clamp(@floor(area[1] * fh), 0, fh - 1));
+    const x1: u32 = @intFromFloat(std.math.clamp(@ceil((area[0] + area[2]) * fw), @as(f64, @floatFromInt(x0 + 1)), fw));
+    const y1: u32 = @intFromFloat(std.math.clamp(@ceil((area[1] + area[3]) * fh), @as(f64, @floatFromInt(y0 + 1)), fh));
+    const region: core.Rect = .{ .x = x0, .y = y0, .width = x1 - x0, .height = y1 - y0 };
+    // Small: a sample, not the picture.
+    const long = @max(region.width, region.height);
+    const div = @max(1, (long + max_sample - 1) / max_sample);
+    const view = try kernels.develop.uprightView(image, region, @max(region.width / div, 1), @max(region.height / div, 1));
+    var plan = try doc.planBefore(key);
+    defer plan.deinit();
+    var rgb = try kernels.develop.sceneView(gpa, io, image, view, plan.options);
+    defer rgb.deinit(gpa);
+    const work = try gpa.alloc(f32, rgb.pixels.len);
+    defer gpa.free(work);
+    // An exposure's mask reads the light with the edit's exposures in; the others without.
+    const k = try modules.Edit.parseKey(key, null);
+    const prescale: f32 = if (k.module == .exposure) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
+    return kernels.mask.sampled(rgb.pixels, prescale, work);
+}
+
+/// The longest side of a picker's sample, in pixels.
+const max_sample = 96;
+
+/// The edit's named masks: which one the ranges are met with (none, or one of them), and the
+/// mask saved under a name to use in other modules. True when `m` changed.
+fn namedMasks(ui: *Ui, rid: Id, s: *Sidebar, doc: *const Document, key: Key, m: *Parametric) Ui.Error!bool {
+    const t = &ui.theme;
+    var changed = false;
+    const masks = doc.edit.masks.items;
+    if (masks.len != 0) {
+        const labels = try ui.arena().alloc(Ui.Label, masks.len + 1);
+        labels[0] = .{ .str = .mask_named_none };
+        var sel: usize = 0;
+        for (masks, labels[1..], 1..) |nm, *l, k| {
+            l.* = .{ .data = nm.name };
+            if (m.named) |*cur| if (std.mem.eql(u8, cur.slice(), nm.name)) {
+                sel = k;
+            };
+        }
+        try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 8 });
+        try ui.textIn(.none, .{ .str = .mask_named }, .{ .size = t.text_size, .color = t.text }, .{ .width = .px(96) });
+        if (try w.dropdown(ui, Id.from(rid, @src(), 0), labels, &sel, .{})) {
+            if (sel == 0) m.named = null else {
+                // Starting from a named mask: its own ranges take the whole scales again.
+                m.* = .{ .refine = m.refine, .opacity = m.opacity, .named = .of(masks[sel - 1].name) };
+            }
+            changed = true;
+        }
+        ui.close();
+    }
+    // Saving needs ranges of its own (a named mask uses no other).
+    if (m.named != null) return changed;
+    const mine = if (s.naming) |k| k.eql(key) else false;
+    if (mine) {
+        const fid = Id.from(rid, @src(), 0);
+        if (s.focus_name) {
+            ui.setFocus(fid);
+            s.focus_name = false;
+        }
+        try ui.text(.none, .{ .str = .mask_name_hint }, .{ .size = t.small_size, .color = t.text_dim });
+        if (try w.textField(ui, fid, &s.typed, .{})) |done| {
+            s.naming = null;
+            ui.requestFrame();
+            if (done and pipe.validName(s.typed.slice())) s.save_named = .{ .key = key, .name = .of(s.typed.slice()), .mask = m.* };
+        }
+    } else {
+        const bid = Id.from(rid, @src(), 0);
+        if (try w.button(ui, bid, .{ .str = .mask_save_named }, .{ .width = .fill })) {
+            s.naming = key;
+            s.typed = .{};
+            s.typed.set("mask");
+            s.focus_name = true;
+        }
+        try w.tooltip(ui, bid, .{ .str = .tip_mask_save_named });
+    }
+    return changed;
+}
+
+/// M: the mask last named shown over the photo, or not.
+fn maskKey(ui: *Ui, s: *Sidebar) void {
+    if (ui.typing()) return;
+    const k = ui.peekKey() orelse return;
+    if (k.key != .m or k.action != .press or k.mods.ctrl or k.mods.alt or k.mods.shift) return;
+    if (s.mask_key == null) return;
+    s.show_mask = !s.show_mask;
+    ui.consumeKey();
+    ui.requestFrame();
 }
 
 fn sameGroup(a: ?[]const u8, b: ?[]const u8) bool {
@@ -508,6 +953,7 @@ fn picker(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key) Ui.Error!vo
             c.picked = null;
             s.picker = key;
             s.note = null;
+            s.mask_picker = null;
         }
     }
     try w.tooltip(ui, bid, .{ .str = .tip_pick_white });

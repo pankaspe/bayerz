@@ -388,3 +388,87 @@ test "allocation failures copying and pasting leak nothing" {
     d.deinit();
     try testing.checkAllAllocationFailures(testing.allocator, copyAndPaste, .{tmp.dir});
 }
+
+test "a mask dragged is shown at once and recorded once let go, as one entry" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    try d.change("exposure:sky.ev", "-0.7");
+    const Component = @import("bz_pipe").mask.Component;
+    var parts = [_]Component{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } }};
+    const g0 = d.generation;
+    try d.setMask("exposure:sky", &parts, .{}, 0.8);
+    parts[0].source.range.points[0] = 55;
+    try d.setMask("exposure:sky", &parts, .{ .blur = 4 }, 0.8);
+    try testing.expect(d.generation > g0);
+    const shown = d.edit.find(.exposure, "sky").?;
+    try testing.expectEqual(@as(f32, 55), shown.mask[0].source.range.points[0]);
+    try testing.expectEqual(@as(f32, 4), shown.refine.blur);
+    {
+        var s = try readSidecar(tmp.dir);
+        defer s.deinit(testing.allocator);
+        try testing.expectEqual(1, s.active().history.items.len);
+    }
+    // A slider's change records the mask pending first.
+    try d.set("exposure:sky.ev", "-0.5");
+    try d.commit();
+    var s = try readSidecar(tmp.dir);
+    defer s.deinit(testing.allocator);
+    const h = s.active().history.items;
+    try testing.expectEqual(3, h.len);
+    try testing.expectEqualStrings("exposure:sky", h[1].op.mask.instance);
+    try testing.expectEqual(@as(f32, 0.8), h[1].op.mask.opacity);
+    try testing.expectEqual(@as(f32, 55), s.active().edit.find(.exposure, "sky").?.mask[0].source.range.points[0]);
+    try testing.expectEqual(null, d.pending_mask);
+
+    // The picture's own exposure takes no mask; nothing is left pending.
+    try testing.expectError(error.InvalidMask, d.setMask("exposure", &parts, .{}, 1));
+    try testing.expectEqual(null, d.pending_mask);
+    // Left pending when the document closes: freed.
+    try d.setMask("exposure:sky", &parts, .{}, 0.5);
+}
+
+test "a mask change fails cleanly when memory runs out" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    {
+        var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+        defer d.deinit();
+        try d.change("exposure:sky.ev", "-0.7");
+    }
+    const Component = @import("bz_pipe").mask.Component;
+    const parts = [_]Component{.{ .op = .add, .source = .{ .range = .{ .channel = .hue, .points = .{ 340, 350, 370, 380 } } } }};
+    const run = struct {
+        fn f(gpa: std.mem.Allocator, dir: std.Io.Dir, p: []const Component) !void {
+            var d = try Document.open(gpa, testing.io, dir, "shot.orf");
+            defer d.deinit();
+            try d.setMask("exposure:sky", p, .{}, 1);
+            try d.changeMask("exposure:sky", p, .{ .feather = 2 }, 1);
+        }
+    }.f;
+    try testing.checkAllAllocationFailures(testing.allocator, run, .{ tmp.dir, &parts });
+}
+
+test "an instance taken out and a named mask saved: one entry each" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    const Component = @import("bz_pipe").mask.Component;
+    const dark = [_]Component{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 0, 0, 20, 40 } } } }};
+    try d.changeNamedMask("dark", &dark, .{ .blur = 3 });
+    try testing.expectEqualStrings("dark", d.edit.masks.items[0].name);
+    try d.changeMask("exposure:a", &.{.{ .op = .add, .source = .{ .named = "dark" } }}, .{}, 1);
+    try d.showMask("exposure:a");
+    try d.remove("exposure:a");
+    try testing.expectEqual(null, d.edit.find(.exposure, "a"));
+    try testing.expectEqual(null, d.maskShown());
+    var s = try readSidecar(tmp.dir);
+    defer s.deinit(testing.allocator);
+    try testing.expectEqual(3, s.active().history.items.len);
+    try testing.expectEqualStrings("exposure:a", s.active().history.items[2].op.remove);
+    // Wrong names change nothing.
+    try testing.expectError(error.InvalidKey, d.changeNamedMask("Bad Name", &dark, .{}));
+    try testing.expectError(error.NoSuchInstance, d.remove("exposure:none"));
+}

@@ -36,4 +36,4 @@ bayerz edit photo.ORF mask exposure:face add ellipse 0.45 0.35 0.08 0.11 soft 0.
 bayerz edit photo.ORF set exposure:face.ev=0.5
 ```
 
-See [Masks](../editing/masks.md).
+In the darkroom: **+ Exposure with a mask** under the exposures. See [Masks](../editing/masks.md).

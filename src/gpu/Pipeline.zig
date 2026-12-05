@@ -563,10 +563,19 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
         .white_balance => |w| {
             const matrix = try kernels.develop.rebalance(gpa, image, primary, w.white, w.adaptation);
             if (w.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
-            const push: kmask.MatrixPush = .init(matrix.kernel(), count, w.opacity, w.mask != null);
+            const push: kmask.MatrixPush = .init(matrix.kernel(), @splat(0), count, w.opacity, w.mask != null);
             try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&push), groups);
         },
     };
+    if (options.show_mask) {
+        const shown = switch (options.stages[options.stages.len - 1]) {
+            inline else => |e| e.mask != null,
+        };
+        const grey: kmask.MatrixPush = .init(kmask.overlay.grey, @splat(0), count, 1, false);
+        try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&grey), groups);
+        const yellow: kmask.MatrixPush = .init(.{ .cols = @splat(@splat(0)) }, kmask.overlay.yellow, count, kmask.overlay.strength, shown);
+        try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&yellow), groups);
+    }
 }
 
 /// Records mask `mk` into `target`: its parts with set `own` (ranges) or `reading + n` (named mask

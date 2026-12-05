@@ -247,6 +247,26 @@ test "exposure through a mask, at an opacity" {
     try testing.expectApproxEqAbs(@as(f32, 0.25), img.pixels[0][0], 1e-7);
 }
 
+test "a mask shown: the picture a dim grey, yellow over it by the weight" {
+    const gpa = testing.allocator;
+    var img = try core.Image.init(gpa, 2, 1);
+    defer img.deinit(gpa);
+    for (img.pixels) |*p| p.* = .{ 0.4, 0.2, 0.1, 0.5 };
+    const m = [_]f32{ 0, 1 };
+    const o = mask.overlay;
+    try mask.applyMatrix(testing.io, img, null, o.grey, @splat(0), 1);
+    const g = img.pixels[0];
+    // A grey: the three alike, half the luminance.
+    try testing.expectApproxEqAbs(g[0], g[1], 1e-7);
+    try testing.expectApproxEqAbs(g[0], g[2], 1e-7);
+    try testing.expectApproxEqAbs(0.5 * mask.luminance(.{ 0.4, 0.2, 0.1, 0 }), g[0], 1e-6);
+    try mask.applyMatrix(testing.io, img, &m, .{ .cols = @splat(@splat(0)) }, o.yellow, o.strength);
+    try testing.expectEqual(g, img.pixels[0]);
+    const y = img.pixels[1];
+    inline for (0..3) |c| try testing.expectApproxEqAbs(g[c] + (o.yellow[c] - g[c]) * o.strength, y[c], 1e-6);
+    try testing.expectEqual(@as(f32, 0.5), y[3]);
+}
+
 test "refining fails cleanly when memory runs out" {
     const Run = struct {
         fn run(gpa: std.mem.Allocator) !void {
@@ -335,4 +355,48 @@ test "shapes combine with ranges in a mask" {
     try testing.expectEqual(@as(f32, 0), out[5 * 40 + 30]);
     try testing.expectEqual(@as(f32, 1), out[5 * 40 + 37]);
     try testing.expectEqual(@as(f32, 0), out[5 * 40 + 10]);
+}
+
+test "a sample: the span of most of its lightness and chroma; a hue only when most have one" {
+    var px: [100]Pixel = undefined;
+    var work: [100]f32 = undefined;
+    // Greys from dark to mid: no hue.
+    for (&px, 0..) |*p, i| {
+        const v = 0.02 + 0.002 * @as(f32, @floatFromInt(i));
+        p.* = .{ v, v, v, 1 };
+    }
+    const g = mask.sampled(&px, 1, &work).?;
+    try testing.expectEqual(null, g.hue);
+    try testing.expect(g.lightness[0] < g.lightness[1]);
+    // The ends left out: 5 of each side.
+    try testing.expectApproxEqAbs(mask.channelValue(px[5], .luminance), g.lightness[0], 1e-4);
+    try testing.expectApproxEqAbs(mask.channelValue(px[94], .luminance), g.lightness[1], 1e-4);
+    try testing.expect(g.chroma[1] < 1);
+    // Prescaled: brighter.
+    try testing.expect(mask.sampled(&px, 4, &work).?.lightness[0] > g.lightness[0]);
+    try testing.expectEqual(null, mask.sampled(&.{}, 1, &work));
+}
+
+test "a sample of reds on both sides of 0 degrees gives an arc across it" {
+    var px: [40]Pixel = undefined;
+    var work: [40]f32 = undefined;
+    // From red (Oklab's hue near 30 degrees) towards magenta (near 330) in steps.
+    for (&px, 0..) |*p, i| {
+        const f = @as(f32, @floatFromInt(i)) / 39;
+        p.* = .{ 0.4, 0.02, 0.3 * f, 1 };
+    }
+    var lo: f32 = 360;
+    var hi: f32 = 0;
+    for (px) |p| {
+        const h = mask.channelValue(p, .hue);
+        const u = if (h > 180) h - 360 else h;
+        lo = @min(lo, u);
+        hi = @max(hi, u);
+    }
+    // The colours do cross 0.
+    try testing.expect(lo < 0 and hi > 0);
+    const s = mask.sampled(&px, 1, &work).?;
+    const h = s.hue.?;
+    try testing.expect(h[0] > 180 and h[0] < 360);
+    try testing.expect(h[1] > 360 and h[1] - h[0] < 90);
 }

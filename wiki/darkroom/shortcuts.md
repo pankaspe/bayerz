@@ -47,6 +47,7 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Y` | Before and after: split down, split across, two photos, off |
 | `Shift+Y` | Before and after, in the other order |
 | `A` | Colour assessment |
+| `M` | The mask last touched, shown over the photo |
 | `Ctrl+Z` | Undo the last change |
 | `Ctrl+Shift+Z` | Redo |
 | `Ctrl+Shift+C` | Copy the photo's edit |
