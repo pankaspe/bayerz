@@ -8,6 +8,7 @@ const modules = @import("bz_modules");
 const cli = @import("../root.zig");
 const sidecars = @import("../sidecar.zig");
 const mask_words = @import("../mask_words.zig");
+const reading = @import("../reading.zig");
 const Edit = modules.Edit;
 const Writer = std.Io.Writer;
 
@@ -18,10 +19,12 @@ pub const command: cli.commands.Command = .{
     .usage = "FILE [KEY...] [--variant NAME]",
     .description = "Prints every parameter of the edit in the picture's sidecar, FILE.bz (its " ++
         "current variant, or --variant NAME), defaults included, one 'key = value' line each " ++
-        "in pipeline order: what bayerz edit FILE set takes back. A module always on shows " ++
-        "its values even when the edit does not set them; one off until asked for (capture " ++
-        "sharpening) shows once the edit has it; a repeatable one shows each of its " ++
-        "instances. KEY narrows it to a parameter (exposure.ev, exposure:sky.ev) or an instance " ++
+        "in pipeline order: what bayerz edit FILE set takes back. A module that runs without " ++
+        "the edit naming it (the highlights, capture sharpening, the picture's own white " ++
+        "balance and exposure, AgX) shows its values all the same: the picture's own exposure " ++
+        "is then the camera's, read from FILE (left out, with a note, when FILE cannot be " ++
+        "read); a repeatable one shows each of its instances. A white balance following a " ++
+        "preset shows no temperature and tint (KEY asks for them). KEY narrows it to a parameter (exposure.ev, exposure:sky.ev) or an instance " ++
         "(exposure:sky) or a named mask (named-mask:sky), in the order given. An instance " ++
         "switched off shows 'INSTANCE.enabled = false' first. Masks are 'mask INSTANCE = ...' and 'named-mask " ++
         "NAME = ...' lines (named masks first), in the words bayerz edit FILE mask and " ++
@@ -77,19 +80,18 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 
     var rows: std.ArrayList(Row) = .empty;
     defer rows.deinit(ctx.gpa);
+    var camera: Camera = .{ .file = positional[0] };
     // Named masks asked for by key (`named-mask:NAME`); with no keys, all of them.
     var named: std.ArrayList([]const u8) = .empty;
     defer named.deinit(ctx.gpa);
     if (keys.len == 0) {
         for (modules.infos, 0..) |about, id_index| {
             const id: modules.Id = @fromBackingInt(@intCast(id_index));
-            var any = false;
-            for (e.instances.items) |i| if (i.id() == id) {
-                try rows.append(ctx.gpa, .{ .instance = i });
-                any = true;
-            };
-            // A module off until asked for (capture sharpening) shows only once the edit has it.
-            if (!any and !about.repeatable and about.always_on) try rows.append(ctx.gpa, .{ .instance = absent(id) });
+            // What runs without the edit naming it, first: the picture's own comes first.
+            if (about.implied() and e.find(id, "") == null) {
+                if (try camera.absent(ctx, id)) |i| try rows.append(ctx.gpa, .{ .instance = i });
+            }
+            for (e.instances.items) |i| if (i.id() == id) try rows.append(ctx.gpa, .{ .instance = i });
         }
     } else for (keys) |key| {
         if (std.mem.startsWith(u8, key, Edit.named_mask_prefix)) {
@@ -99,8 +101,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         }
         var why: core.Diagnostic = .{ .reason = "invalid" };
         const parsed = Edit.parseKey(key, &why) catch return ctx.fail(.usage, "get {f}: {s}", .{ cli.text(key), why.reason });
-        const instance: Edit.Instance = if (e.find(parsed.module, parsed.instance)) |i| i.* else if (!modules.info(parsed.module).repeatable)
-            absent(parsed.module)
+        const instance: Edit.Instance = if (e.find(parsed.module, parsed.instance)) |i| i.* else if (parsed.instance.len == 0 and modules.info(parsed.module).implied())
+            try camera.absent(ctx, parsed.module) orelse return ctx.fail(.failure, "get {f}: the camera's exposure is read from the picture, which cannot be", .{cli.text(key)})
         else
             return ctx.fail(.usage, "get {f}: the edit has no such instance", .{cli.text(key)});
         var row: Row = .{ .instance = instance };
@@ -132,7 +134,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (ctx.terminal) for (rows.items) |row| {
         const fields = modules.info(row.instance.id()).fields;
         if (showsSwitch(row)) width = @max(width, keyLength(row.instance) + 1 + pipe.enabled_field.len);
-        if (!row.switch_only) for (fields, 0..) |fd, n| if (row.field == null or row.field == n) {
+        if (!row.switch_only) for (fields, 0..) |fd, n| if (row.field == n or (row.field == null and acts(row.instance.params, fd.name))) {
             width = @max(width, keyLength(row.instance) + 1 + fd.name.len);
         };
     };
@@ -156,7 +158,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             try mask_words.write(ctx.out, row.instance.mask, row.instance.refine, row.instance.opacity);
             try ctx.out.writeByte('\n');
         }
-        for (fields, 0..) |fd, n| if (row.field == null or row.field == n) {
+        for (fields, 0..) |fd, n| if (row.field == n or (row.field == null and acts(row.instance.params, fd.name))) {
             try Edit.writeKey(row.instance, ctx.out);
             try ctx.out.print(".{s}", .{fd.name});
             const used = keyLength(row.instance) + 1 + fd.name.len;
@@ -169,11 +171,50 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     return .ok;
 }
 
-/// Whether the switch of `row` is printed: asked for, or off (on is the default, not shown).
-/// What a module that runs once does when the edit lacks it: its defaults, off unless it is
-/// always on (capture sharpening is off until asked for).
-fn absent(id: modules.Id) Edit.Instance {
-    return .{ .name = "", .params = modules.defaults(id), .enabled = modules.info(id).always_on };
+/// The camera's own exposure, read from the picture once when an edit leaves it to the camera.
+const Camera = struct {
+    file: []const u8,
+    read: bool = false,
+    exposure: ?f32 = null,
+
+    /// What the unnamed instance of module `id` (one that runs without the edit naming it) is
+    /// when the edit lacks it: its defaults, and for exposure the camera's; null when that cannot
+    /// be read (said once on the error output).
+    fn absent(c: *Camera, ctx: *const cli.Context, id: modules.Id) cli.Error!?Edit.Instance {
+        var params = modules.defaults(id);
+        if (id == .exposure) {
+            params.exposure.ev = try c.ev(ctx) orelse return null;
+        }
+        return .{ .name = "", .params = params };
+    }
+
+    fn ev(c: *Camera, ctx: *const cli.Context) cli.Error!?f32 {
+        if (c.read) return c.exposure;
+        c.read = true;
+        const handle = std.Io.Dir.cwd().openFile(ctx.io, c.file, .{}) catch |err| {
+            try ctx.err.print("get: {f}: cannot open ({t}): exposure.ev, the camera's, left out\n", .{ cli.text(c.file), err });
+            return null;
+        };
+        defer handle.close(ctx.io);
+        var why: reading.Report = .{};
+        var decoded = reading.decode(ctx, handle, &why) catch |err| {
+            try ctx.err.print("get: {f}: unread ({t}): exposure.ev, the camera's, left out\n", .{ cli.text(c.file), err });
+            return null;
+        };
+        defer decoded.deinit(ctx.gpa);
+        c.exposure = std.math.clamp(@as(f32, @floatCast(decoded.image.color.baseline_exposure)), -10, 10);
+        return c.exposure;
+    }
+};
+
+/// Whether field `name` of `params` changes the picture: a white balance's temperature and tint
+/// only for custom (a preset's light is its own). The listing leaves out those that do not, so
+/// its lines set back give the same picture (a temperature set makes the preset custom).
+fn acts(params: modules.Params, name: []const u8) bool {
+    return switch (params) {
+        .white_balance => |p| p.preset == .custom or !(std.mem.eql(u8, name, "temperature") or std.mem.eql(u8, name, "tint")),
+        else => true,
+    };
 }
 
 fn showsSwitch(row: Row) bool {
@@ -290,11 +331,13 @@ test "get: every value in pipeline order, or the keys asked for" {
     try f.init("shot.orf", "not read");
     defer f.deinit();
     {
-        // No sidecar: nothing set; the modules always on show their defaults.
+        // No sidecar: nothing set; what runs all the same shows its defaults, the exposure the
+        // camera's (this file is no picture: left out, said).
         var r = try runCli(&.{ "get", f.path });
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
-        try testing.expectEqualStrings("highlights.method = reconstruct\n" ++ agx_lines, r.out.written());
+        try testing.expectEqualStrings(implied_lines ++ agx_lines, r.out.written());
+        try expectContains(r.err.written(), "exposure.ev, the camera's, left out");
     }
     try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data =
         \\.{ .schema = 3, .current = "a", .variants = .{ .{ .name = "a", .edit = .{ .instances = .{
@@ -306,14 +349,16 @@ test "get: every value in pipeline order, or the keys asked for" {
         var r = try runCli(&.{ "get", f.path });
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
+        // The picture's own exposure first.
         try testing.expectEqualStrings(
-            "highlights.method = reconstruct\n" ++
+            implied_lines ++
+                "exposure.ev = 0.7\n" ++
                 "mask exposure:sky = opacity 0.5\n" ++
                 "exposure:sky.ev = -1\n" ++
-                "exposure.ev = 0.7\n" ++
                 agx_lines,
             r.out.written(),
         );
+        try testing.expectEqualStrings("", r.err.written());
     }
     {
         var r = try runCli(&.{ "get", f.path, "exposure.ev", "exposure:sky", "agx" });
@@ -323,7 +368,7 @@ test "get: every value in pipeline order, or the keys asked for" {
     {
         var r = try runCli(&.{ "get", f.path, "--variant", "b" });
         defer r.deinit();
-        try testing.expectEqualStrings("highlights.method = reconstruct\n" ++ agx_lines, r.out.written());
+        try testing.expectEqualStrings(implied_lines ++ agx_lines, r.out.written());
     }
     {
         var r = try runCli(&.{ "--json", "get", f.path });
@@ -332,8 +377,10 @@ test "get: every value in pipeline order, or the keys asked for" {
         try expectContains(r.out.written(), "\"variant\":\"a\",\"named_masks\":[],\"instances\":[" ++
             "{\"key\":\"highlights\",\"module\":\"highlights\",\"instance\":\"\",\"enabled\":true,\"params\":{\"method\":\"reconstruct\"}}," ++
             "{\"key\":\"demosaic\",\"module\":\"demosaic\",\"instance\":\"\",\"enabled\":true,\"params\":{}}," ++
-            "{\"key\":\"exposure:sky\",\"module\":\"exposure\",\"instance\":\"sky\",\"enabled\":true,\"params\":{\"ev\":-1},\"opacity\":0.5,\"mask_parts\":0,\"mask\":\"opacity 0.5\"}," ++
+            "{\"key\":\"white_balance\",\"module\":\"white_balance\",\"instance\":\"\",\"enabled\":true,\"params\":{\"preset\":\"as_shot\",\"temperature\":5500,\"tint\":0,\"adaptation\":100},\"opacity\":1,\"mask_parts\":0,\"mask\":\"\"}," ++
+            "{\"key\":\"capture_sharpening\",\"module\":\"capture_sharpening\",\"instance\":\"\",\"enabled\":true,\"params\":{\"amount\":100,\"radius\":0.7,\"threshold\":1},\"opacity\":1,\"mask_parts\":0,\"mask\":\"\"}," ++
             "{\"key\":\"exposure\",\"module\":\"exposure\",\"instance\":\"\",\"enabled\":true,\"params\":{\"ev\":0.7},\"opacity\":1,\"mask_parts\":0,\"mask\":\"\"}," ++
+            "{\"key\":\"exposure:sky\",\"module\":\"exposure\",\"instance\":\"sky\",\"enabled\":true,\"params\":{\"ev\":-1},\"opacity\":0.5,\"mask_parts\":0,\"mask\":\"opacity 0.5\"}," ++
             "{\"key\":\"agx\",\"module\":\"agx\",\"instance\":\"\",\"enabled\":true,\"params\":{\"white\":6.5,\"black\":-10,\"range_scaling\":0,\"contrast\":0,\"pivot\":0,\"toe\":2.65,\"shoulder\":2.54,\"pivot_output\":0,\"toe_start\":0,\"shoulder_start\":0,\"target_black\":0,\"target_white\":100,\"saturation\":0,\"brightness\":0,\"preserve_hue\":0}}]}\n");
     }
 }
@@ -345,7 +392,7 @@ test "get: aligned on a terminal" {
     try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 0.7 } }, .{ .module = .exposure, .name = \"sky\", .params = .{ .ev = -1 } } } } } } }" });
     var r = try cli_testing.runCliOnTerminal(&.{ "get", f.path });
     defer r.deinit();
-    try testing.expectEqualStrings("highlights.method  = reconstruct\n\nexposure.ev        = 0.7\n\nexposure:sky.ev    = -1\n\nagx.white          = 6.5\nagx.black          = -10\nagx.range_scaling  = 0\nagx.contrast       = 0\nagx.pivot          = 0\nagx.toe            = 2.65\nagx.shoulder       = 2.54\nagx.pivot_output   = 0\nagx.toe_start      = 0\nagx.shoulder_start = 0\nagx.target_black   = 0\nagx.target_white   = 100\nagx.saturation     = 0\nagx.brightness     = 0\nagx.preserve_hue   = 0\n", r.out.written());
+    try testing.expectEqualStrings("highlights.method            = reconstruct\n\nwhite_balance.preset         = as_shot\nwhite_balance.adaptation     = 100\n\ncapture_sharpening.amount    = 100\ncapture_sharpening.radius    = 0.7\ncapture_sharpening.threshold = 1\n\nexposure.ev                  = 0.7\n\nexposure:sky.ev              = -1\n\nagx.white                    = 6.5\nagx.black                    = -10\nagx.range_scaling            = 0\nagx.contrast                 = 0\nagx.pivot                    = 0\nagx.toe                      = 2.65\nagx.shoulder                 = 2.54\nagx.pivot_output             = 0\nagx.toe_start                = 0\nagx.shoulder_start           = 0\nagx.target_black             = 0\nagx.target_white             = 100\nagx.saturation               = 0\nagx.brightness               = 0\nagx.preserve_hue             = 0\n", r.out.written());
 }
 
 test "get: what goes back into edit set gives the same edit" {
@@ -398,7 +445,7 @@ test "get: masks print as edit takes them, and go back the same" {
     defer got.deinit();
     const want =
         "named-mask sky = add luminance 45 55 100 100 blur 4\n" ++
-        "highlights.method = reconstruct\n" ++
+        implied_lines ++
         "mask exposure:sky = add mask sky subtract hue 20 40 80 100 invert feather 12 opacity 0.9\n" ++
         "exposure:sky.ev = -1.5\n" ++
         agx_lines;
@@ -452,5 +499,38 @@ test "get: what is refused" {
     }
 }
 
-/// What `get` prints for AgX at its defaults.
-const agx_lines = "agx.white = 6.5\nagx.black = -10\nagx.range_scaling = 0\nagx.contrast = 0\nagx.pivot = 0\nagx.toe = 2.65\nagx.shoulder = 2.54\nagx.pivot_output = 0\nagx.toe_start = 0\nagx.shoulder_start = 0\nagx.target_black = 0\nagx.target_white = 100\nagx.saturation = 0\nagx.brightness = 0\nagx.preserve_hue = 0\n";
+const implied_lines = cli_testing.implied_lines;
+const agx_lines = cli_testing.agx_lines;
+
+test "get: the picture's own exposure is the camera's while the edit lacks it" {
+    var f: Fixture = .{ .tmp = undefined };
+    const dng = try cli_testing.brightenedDng(testing.allocator, .{ 37, 100 });
+    defer testing.allocator.free(dng);
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    {
+        var r = try runCli(&.{ "get", f.path, "exposure" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try testing.expectEqualStrings("exposure.ev = 0.37\n", r.out.written());
+    }
+    {
+        var r = try runCli(&.{ "get", f.path });
+        defer r.deinit();
+        try expectContains(r.out.written(), "capture_sharpening.threshold = 1\nexposure.ev = 0.37\nagx.white");
+    }
+    // Set, it is the edit's.
+    var set = try runCli(&.{ "edit", f.path, "set", "exposure.ev=1" });
+    defer set.deinit();
+    var r = try runCli(&.{ "get", f.path, "exposure.ev" });
+    defer r.deinit();
+    try testing.expectEqualStrings("exposure.ev = 1\n", r.out.written());
+    // A file that is no picture: asked for, the camera's exposure is a failure.
+    var g: Fixture = .{ .tmp = undefined };
+    try g.init("shot.orf", "not read");
+    defer g.deinit();
+    var bad = try runCli(&.{ "get", g.path, "exposure.ev" });
+    defer bad.deinit();
+    try testing.expectEqual(.failure, bad.code);
+    try expectContains(bad.err.written(), "the camera's exposure is read from the picture");
+}

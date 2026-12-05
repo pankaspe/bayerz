@@ -15,7 +15,9 @@ pub const command: cli.commands.Command = .{
     .usage = "[--schema]",
     .description = "Lists the modules in the order the pipeline runs them: name, section, whether " ++
         "an edit may have several instances of it (repeatable), whether it takes a mask, and " ++
-        "whether it is always on (the base of every picture) or can be switched off. " ++
+        "how it is present: always on (the base of every picture), first always (its first " ++
+        "instance is the picture's own, with no switch and no mask; others are switched), on " ++
+        "with a switch (it runs until switched off) or off with a switch (only once added). " ++
         "--schema adds each parameter: its type, range or choices, unit and default, the keys " ++
         "bayerz edit set takes (module.field). With --json the schema is always complete.",
     .run = run,
@@ -35,11 +37,11 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     for (modules.infos) |m| {
         try ctx.out.writeAll(m.name);
         try ctx.out.splatByteAll(' ', width - m.name.len + 2);
-        try ctx.out.print("{s:<14} {s:<10} {s:<8} {s:<10} {s}\n", .{
+        try ctx.out.print("{s:<14} {s:<10} {s:<8} {s:<12} {s}\n", .{
             @tagName(m.section),
             if (m.repeatable) "repeatable" else "once",
             if (m.masks) "masks" else "no masks",
-            if (m.always_on) "always on" else "switchable",
+            presenceWords(m.presence),
             m.doc,
         });
         if (!schema) continue;
@@ -69,6 +71,16 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     return .ok;
 }
 
+/// How a module is present in an edit, in a few words.
+fn presenceWords(p: pipe.Presence) []const u8 {
+    return switch (p) {
+        .always => "always on",
+        .main => "first always",
+        .on => "on, switch",
+        .off => "off, switch",
+    };
+}
+
 fn json(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var jw: std.json.Stringify = .{ .writer = ctx.out };
     try jw.beginObject();
@@ -88,8 +100,8 @@ fn json(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try jw.write(m.repeatable);
         try jw.objectField("masks");
         try jw.write(m.masks);
-        try jw.objectField("always_on");
-        try jw.write(m.always_on);
+        try jw.objectField("presence");
+        try jw.write(@tagName(m.presence));
         try jw.objectField("params");
         try jw.beginArray();
         for (m.fields) |fd| try param(&jw, fd);
@@ -159,19 +171,19 @@ test "modules: the list, the schema, and the JSON of it" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try testing.expectEqualStrings(
-            "highlights          base           once       no masks always on  Gives clipped highlights a likely colour instead of a pink cast\n" ++
-                "demosaic            base           once       no masks always on  Turns the sensor's colour mosaic into full colour pixels\n" ++
-                "white_balance       base           repeatable masks    switchable Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
-                "capture_sharpening  base           once       masks    switchable Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
-                "exposure            base           repeatable masks    switchable Brightens or darkens the light before tone mapping, in stops\n" ++
-                "agx                 tone           once       no masks always on  Forms the picture from the scene's light and fits it to the display: the range of light it takes, its curve, and a look on top\n",
+            "highlights          base           once       no masks always on    Gives clipped highlights a likely colour instead of a pink cast\n" ++
+                "demosaic            base           once       no masks always on    Turns the sensor's colour mosaic into full colour pixels\n" ++
+                "white_balance       base           repeatable masks    first always Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
+                "capture_sharpening  base           once       masks    on, switch   Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
+                "exposure            base           repeatable masks    first always Brightens or darkens the light before tone mapping, in stops\n" ++
+                "agx                 tone           once       no masks always on    Forms the picture from the scene's light and fits it to the display: the range of light it takes, its curve, and a look on top\n",
             r.out.written(),
         );
     }
     {
         var r = try runCli(&.{ "modules", "--schema" });
         defer r.deinit();
-        try cli_testing.expectContains(r.out.written(), "\n    exposure.ev: number -10 to 10 ev, default 0. Exposure change: +1 doubles the light\nagx ");
+        try cli_testing.expectContains(r.out.written(), "\n    exposure.ev: number -10 to 10 ev, default 0. Exposure in stops: +1 doubles the light. The first exposure starts from the camera's own; another adds to it\nagx ");
         try cli_testing.expectContains(r.out.written(), "\n    white_balance.adaptation: number 0 to 100 percent, default 100, advanced. How fully");
         try cli_testing.expectContains(r.out.written(), "\n    agx.pivot: number -3 to 3 ev, default 0, group curve. The tone the curve turns around");
         try cli_testing.expectContains(r.out.written(), "\n    capture_sharpening.threshold: number 0 to 10, default 1, advanced. Local contrast");

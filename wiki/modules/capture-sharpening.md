@@ -3,7 +3,7 @@
 Undoes the softness the lens and the sensor give every picture, without halos or sharpened
 noise.
 
-**Key** `capture_sharpening` · runs once · switchable · takes a mask · off until turned on
+**Key** `capture_sharpening` · runs once · switchable · takes a mask · on until switched off
 
 Every picture comes out of the camera a little soft: the lens, the sensor's anti-aliasing and
 the demosaic each blur it slightly. Capture sharpening models that blur and takes it back
@@ -17,7 +17,7 @@ noise as it is.
 | `threshold` | 0 to 10, advanced: local contrast under which nothing is sharpened; 0 sharpens everything | 1 |
 
 ```console
-bayerz edit photo.ORF on capture_sharpening
+bayerz edit photo.ORF off capture_sharpening       # without it
 bayerz render photo.ORF -o test.jpg --set capture_sharpening.amount=150   # try, not saved
 ```
 

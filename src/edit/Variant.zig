@@ -406,7 +406,7 @@ fn applyOp(e: *Edit, gpa: Allocator, op: Op, diag: ?*Diagnostic) Edit.Error!void
         .mask => |m| try e.setInstanceMask(gpa, m.instance, m.components, m.refine, m.opacity, diag),
         .named_mask => |m| try e.setMask(gpa, m.name, m.components, m.refine, diag),
         .remove => |key| try e.remove(gpa, key, diag),
-        .reset => |key| try e.reset(key, diag),
+        .reset => |key| try e.reset(gpa, key, diag),
         .replace => |r| try become(gpa, e, &r, diag),
         .preset => |p| try e.merge(gpa, &p.edit, diag),
         .paste => |p| {
@@ -821,6 +821,28 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
     return v;
 }
 
+/// A change as a later Bayerz reads it: switching off an instance that is now always on (the
+/// picture's own white balance or exposure, switchable before 0.11.1) becomes switching it on,
+/// so the histories of older sidecars still replay.
+fn switchedOn(text: []const u8) []const u8 {
+    const eq = std.mem.indexOfScalar(u8, text, '=') orelse return text;
+    if (!std.mem.eql(u8, text[eq + 1 ..], "false")) return text;
+    const k = Edit.parseKey(text[0..eq], null) catch return text;
+    if (!std.mem.eql(u8, k.field, pipe.enabled_field) or k.instance.len != 0 or modules.info(k.module).presence != .main) return text;
+    // "KEY.enabled=false" → "KEY.enabled=true": the same text with its last word changed.
+    return switched_on_texts.get(text[0..eq]) orelse text;
+}
+
+/// "KEY.enabled=true" for every picture's own instance, by "KEY.enabled".
+const switched_on_texts = blk: {
+    var pairs: []const struct { []const u8, []const u8 } = &.{};
+    for (modules.infos) |about| if (about.presence == .main) {
+        const key = about.name ++ "." ++ pipe.enabled_field;
+        pairs = pairs ++ .{.{ key, key ++ "=true" }};
+    };
+    break :blk std.StaticStringMap([]const u8).initComptime(pairs);
+};
+
 /// Turns the tree of a sidecar into its values; every allocation that outlives it is from `gpa`.
 pub const Reader = struct {
     gpa: Allocator,
@@ -956,9 +978,14 @@ pub const Reader = struct {
             for (items) |item| {
                 // In pipeline order, the file's order among the instances of one module: an
                 // older Bayerz ran some modules in another order.
+                // The picture's own white balance and exposure first among their module's.
                 const i = try r.instance(item);
+                const main = i.name.len == 0 and modules.info(i.id()).presence == .main;
                 var at = e.instances.items.len;
-                while (at > 0 and @backingInt(e.instances.items[at - 1].id()) > @backingInt(i.id())) at -= 1;
+                while (at > 0) : (at -= 1) {
+                    const before = e.instances.items[at - 1].id();
+                    if (@backingInt(before) < @backingInt(i.id()) or (before == i.id() and !main)) break;
+                }
                 e.instances.insertAssumeCapacity(at, i);
                 try r.check(&e, item);
             }
@@ -983,9 +1010,12 @@ pub const Reader = struct {
         var params = modules.defaults(id);
         if (o.get("params")) |p| try r.parameters(id, &params, p);
         const opacity = if (o.get("opacity")) |n| try r.float(n) else 1;
-        const enabled = if (o.get("enabled")) |n| try r.boolean(n) else true;
+        var enabled = if (o.get("enabled")) |n| try r.boolean(n) else true;
         const refine = try r.refinement(o);
         const name = try r.gpa.dupe(u8, if (o.get("name")) |n| try r.string(n) else "");
+        // Switched off before it was always on (the picture's own white balance and exposure):
+        // on, like every edit of a later Bayerz.
+        if (name.len == 0 and modules.info(id).presence == .main) enabled = true;
         errdefer r.gpa.free(name);
         const mask = if (o.get("mask")) |m| try r.components(m) else &.{};
         return .{ .name = name, .params = params, .mask = mask, .opacity = opacity, .refine = refine, .enabled = enabled };
@@ -1072,7 +1102,7 @@ pub const Reader = struct {
         const at_node = try r.need(o, node, "at");
         const at = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
         if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset, .paste", error.Schema);
-        if (o.get("set")) |n| return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, try r.string(n)) } };
+        if (o.get("set")) |n| return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, switchedOn(try r.string(n))) } };
         if (o.get("remove")) |n| return .{ .at = at, .op = .{ .remove = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("reset")) |n| return .{ .at = at, .op = .{ .reset = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("mask")) |n| {

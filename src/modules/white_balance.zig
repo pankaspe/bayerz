@@ -11,7 +11,7 @@ pub const doc = "Makes neutral what was neutral under the light of the scene: pr
 pub const section: pipe.Section = .base;
 /// A second instance with a mask balances a part lit by another light.
 pub const masks = true;
-pub const always_on = false;
+pub const presence: pipe.Presence = .main;
 pub const repeatable = true;
 
 pub const Preset = enum { as_shot, auto, daylight, cloudy, shade, tungsten, fluorescent, flash, custom };

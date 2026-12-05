@@ -176,7 +176,7 @@ const Photo = struct {
             .doc = doc,
             .width = size[0],
             .height = size[1],
-            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image) },
+            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image) },
             .facts = facts,
             .caption = caption,
         };

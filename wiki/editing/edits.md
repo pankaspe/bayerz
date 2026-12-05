@@ -10,9 +10,10 @@ to its default look. The darkroom and the command line read and write the same s
 
 A photo is developed by [modules](../modules/overview.md), always in the same order. Some run
 once, such as the demosaic and AgX. Others can repeat: white balance and exposure. Each copy
-is an instance, with a name of your choice after a colon: `exposure` is the unnamed one,
-`exposure:sky` and `exposure:face` are two more, each with its own
-[mask](masks.md). Instances of a module run in the order they were added.
+is an instance, with a name of your choice after a colon: `exposure` is the unnamed one, the
+picture's own (always there, first, with no mask), and `exposure:sky` and `exposure:face`
+are two more, each with its own [mask](masks.md). Further instances of a module run in the
+order they were added.
 
 ## Keys
 
@@ -23,9 +24,12 @@ A parameter is named by its module, an optional instance and the field: `exposur
 bayerz edit photo.ORF set exposure.ev=0.5 exposure:sky.ev=-0.7
 bayerz get photo.ORF
 highlights.method = reconstruct
+white_balance.preset = as_shot
+…
 exposure.ev = 0.5
 mask exposure:sky = add luminance 60 70 100 100 intersect hue 200 220 270 290 feather 20
 exposure:sky.ev = -0.7
+…
 ```
 
 What `get` prints can be pasted back into `edit … set`: `KEY = VALUE` as three words works as
@@ -35,10 +39,13 @@ well as `KEY=VALUE`.
 
 `bayerz edit photo.ORF off exposure:sky` switches an instance off: it keeps its settings and
 does nothing until `on exposure:sky` (in the darkroom, the switch in the module's header).
-The demosaic, highlights and AgX form every picture and are always on.
+The demosaic, highlights and AgX form every picture and are always on, and so are the
+picture's own white balance and exposure (`white_balance`, `exposure`). Capture sharpening
+is on until switched off.
 
-`bayerz edit photo.ORF reset exposure` puts an instance's values back to their defaults,
-keeping it on or off and keeping its mask (in the darkroom, ↺ in the header).
+`bayerz edit photo.ORF reset exposure:sky` puts an instance's values back to their defaults,
+keeping it on or off and keeping its mask (in the darkroom, ↺ in the header); `reset
+exposure` and `reset white_balance` go back to the camera's.
 `remove exposure:sky` takes an instance out altogether.
 
 ## Every change is kept

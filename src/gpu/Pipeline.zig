@@ -535,7 +535,7 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
 fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, image: raw.SensorImage, primary: core.Mat3, size: Size, place: kmask.Place, options: Options) Error!void {
     if (options.stages.len == 0) return;
     const count = size.width * size.height;
-    const prescale = 1 / kernels.exposure.gain(options.ev);
+    const prescale = 1 / kernels.exposure.gain(options.change(image));
     for (options.named, 0..) |named, n| {
         try p.recordMask(rec, m.named[n], named, size, @intCast(n), Sets.reading, @intCast(n), prescale, place);
     }

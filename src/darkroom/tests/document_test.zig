@@ -44,15 +44,17 @@ test "a change is shown at once and saved once made; a drag is one entry" {
     // Another key's change records the one pending first; a switch is recorded at once.
     try d.set("exposure.ev", "1.5");
     try d.set("agx.contrast", "10");
-    try d.change("exposure.enabled", "false");
+    try d.change("capture_sharpening.enabled", "false");
     var s2 = try readSidecar(tmp.dir);
     defer s2.deinit(testing.allocator);
     const h = s2.active().history.items;
     try testing.expectEqual(4, h.len);
     try testing.expectEqualStrings("exposure.ev=1.5", h[1].op.set);
     try testing.expectEqualStrings("agx.contrast=10", h[2].op.set);
-    try testing.expectEqualStrings("exposure.enabled=false", h[3].op.set);
-    try testing.expect(!d.edit.find(.exposure, "").?.enabled);
+    try testing.expectEqualStrings("capture_sharpening.enabled=false", h[3].op.set);
+    try testing.expect(!d.edit.find(.capture_sharpening, "").?.enabled);
+    // The picture's own exposure has no switch.
+    try testing.expectError(error.AlwaysOn, d.change("exposure.enabled", "false"));
 
     // A value the module refuses changes nothing.
     const g = d.generation;
@@ -66,23 +68,28 @@ test "a reset is one entry, after the change pending; the switch stays" {
     defer tmp.cleanup();
     var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
     defer d.deinit();
-    try d.change("exposure.enabled", "false");
-    try d.set("exposure.ev", "1.5");
-    try d.reset("exposure");
+    try d.change("exposure:sky.enabled", "false");
+    try d.set("exposure:sky.ev", "1.5");
+    try d.reset("exposure:sky");
     try testing.expectEqual(null, d.pending);
-    try testing.expectEqual(@as(?f32, 0), ev(&d.edit));
-    try testing.expect(!d.edit.find(.exposure, "").?.enabled);
+    const sky = d.edit.find(.exposure, "sky").?;
+    try testing.expectEqual(@as(f32, 0), sky.params.exposure.ev);
+    try testing.expect(!sky.enabled);
     var s = try readSidecar(tmp.dir);
     defer s.deinit(testing.allocator);
     const h = s.active().history.items;
     try testing.expectEqual(3, h.len);
-    try testing.expectEqualStrings("exposure.ev=1.5", h[1].op.set);
-    try testing.expectEqualStrings("exposure", h[2].op.reset);
+    try testing.expectEqualStrings("exposure:sky.ev=1.5", h[1].op.set);
+    try testing.expectEqualStrings("exposure:sky", h[2].op.reset);
     // An instance the edit lacks: nothing recorded.
     try d.reset("capture_sharpening");
     var s2 = try readSidecar(tmp.dir);
     defer s2.deinit(testing.allocator);
     try testing.expectEqual(3, s2.active().history.items.len);
+    // The picture's own exposure goes back to the camera's: the edit no longer has it.
+    try d.change("exposure.ev", "1");
+    try d.reset("exposure");
+    try testing.expectEqual(null, d.edit.find(.exposure, ""));
 }
 
 test "a change made meanwhile by another program is kept, this one on top" {

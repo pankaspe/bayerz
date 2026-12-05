@@ -51,6 +51,12 @@ const Picked = modules.white_balance.Picked;
 /// cannot say (no colour matrix); `custom` is the instance's own.
 pub const Lights = std.EnumArray(Preset, ?Picked);
 
+/// The camera's own exposure in `image`: the picture's own while the edit lacks it, where its
+/// slider starts and returns.
+pub fn cameraEv(image: raw.SensorImage) f32 {
+    return std.math.clamp(@as(f32, @floatCast(image.color.baseline_exposure)), -10, 10);
+}
+
 /// The lights of `image`'s presets: once per photo (auto reads its samples).
 pub fn lightsOf(gpa: Allocator, image: raw.SensorImage) Allocator.Error!Lights {
     var out: Lights = .initFill(null);
@@ -82,6 +88,8 @@ pub const Sidebar = struct {
     goto: ?modules.Id = null,
     /// The photo's presets' lights (`lightsOf`).
     lights: Lights = .initFill(null),
+    /// The photo's own exposure as its camera gives it (`cameraEv`).
+    camera_ev: f32 = 0,
     /// The changes made by this frame's controls, for `apply` once the sidebar is drawn: the
     /// document is only read while it is (a change replaces the edit being listed).
     changes: [max_changes]Queued = undefined,
@@ -99,6 +107,14 @@ pub const Sidebar = struct {
         /// The instance named by the change's key back to its defaults (`Document.reset`).
         reset: bool = false,
     };
+
+    /// The defaults of module `id`'s instance called `name` in this photo: the picture's own
+    /// exposure starts from the camera's.
+    pub fn defaultsOf(s: *const Sidebar, id: modules.Id, name: []const u8) modules.Params {
+        var p = modules.defaults(id);
+        if (id == .exposure and name.len == 0) p.exposure.ev = s.camera_ev;
+        return p;
+    }
 
     /// Instance `key` back to its defaults, queued.
     fn queueReset(s: *Sidebar, key: []const u8) void {
@@ -196,11 +212,12 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     var on_in: [n_sections]u8 = @splat(0);
     inline for (modules.list, 0..) |M, mi| {
         const info = modules.infos[mi];
-        if (!(info.always_on and info.fields.len == 0)) {
+        if (!(info.presence == .always and info.fields.len == 0)) {
             const k = @backingInt(info.section);
             shown_in[k] += 1;
             const id_ = @field(modules.Id, M.name);
-            var on = info.always_on;
+            // What runs without the edit naming it counts while the edit lacks it.
+            var on = info.implied() and doc.edit.find(id_, "") == null;
             for (doc.edit.instances.items) |inst| if (inst.id() == id_ and inst.enabled) {
                 on = true;
             };
@@ -220,7 +237,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     inline for (modules.list, 0..) |M, mi| {
         const info = modules.infos[mi];
         // A module always on with nothing to set (the demosaic) has nothing to show.
-        if (!(info.always_on and info.fields.len == 0)) {
+        if (!(info.presence == .always and info.fields.len == 0)) {
             if (last != info.section) {
                 // Each section leads to the next.
                 if (last != null) try divider(ui);
@@ -239,14 +256,22 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
             }
             if (!folded) {
                 const id_ = @field(modules.Id, M.name);
+                // The unnamed instance while the edit lacks it: running with its defaults when
+                // the module runs without being named (the picture's own first), else off.
+                const absent: modules.Edit.Instance = .{ .name = "", .params = s.defaultsOf(id_, ""), .enabled = info.implied() };
                 var shown = false;
+                if (info.implied() and doc.edit.find(id_, "") == null) {
+                    shown = true;
+                    after_open = try instance(ui, id, s, c, absent, false, first, after_open, extras);
+                    first = false;
+                }
                 for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
                     shown = true;
                     after_open = try instance(ui, id, s, c, inst, true, first, after_open, extras);
                     first = false;
                 };
                 if (!shown) {
-                    after_open = try instance(ui, id, s, c, .{ .name = "", .params = modules.defaults(id_), .enabled = info.always_on }, false, first, after_open, extras);
+                    after_open = try instance(ui, id, s, c, absent, false, first, after_open, extras);
                     first = false;
                 }
             }
@@ -298,15 +323,16 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
     else
         try ui.format(.instance_named, &.{ ui.say(words.module(id)), inst.name });
     var reset = false;
-    var on = exists and inst.enabled;
+    var on = inst.enabled;
     const was = on;
+    const defaults = s.defaultsOf(id, inst.name);
     const m = try w.module(ui, mod_id, title, .{
         .open = exists,
         .first = first,
         .after_open = after_open,
-        .enabled = if (info.always_on) null else &on,
+        .enabled = if (info.fixed(inst.name)) null else &on,
         .reset = &reset,
-        .can_reset = exists and !std.meta.eql(inst.params, modules.defaults(id)),
+        .can_reset = exists and !std.meta.eql(inst.params, defaults),
         .reset_tip = .{ .str = .tip_reset_module },
     });
     if (on != was) s.queue(key.slice(), pipe.enabled_field, if (on) "true" else "false", true);
@@ -329,14 +355,14 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, inst: modules.Edit.In
                 advanced = true;
                 continue;
             }
-            try field(ui, mod_id, s, key, inst.params, j);
+            try field(ui, mod_id, s, key, inst.params, defaults, j);
         }
         if (id == .agx and k == range_group) try autoRange(ui, Id.from(mod_id, @src(), 0), s, key);
         if (advanced) {
             if (try w.section(ui, Id.from(mod_id, @src(), k), .{ .str = .sidebar_advanced }, .{ .open = false })) {
                 const nest = try w.nested(ui);
                 defer nest.end();
-                for (k..end) |j| if (fields[j].advanced) try field(ui, mod_id, s, key, inst.params, j);
+                for (k..end) |j| if (fields[j].advanced) try field(ui, mod_id, s, key, inst.params, defaults, j);
             }
         }
         k = end;
@@ -387,8 +413,8 @@ fn autoRange(ui: *Ui, bid: Id, s: *Sidebar, key: Key) Ui.Error!void {
     if (s.range_note) |n| try ui.textIn(.none, .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
 }
 
-/// The control of parameter `k` of an instance.
-fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, k: usize) Ui.Error!void {
+/// The control of parameter `k` of an instance whose defaults are `defaults`.
+fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, defaults: modules.Params, k: usize) Ui.Error!void {
     const id = std.meta.activeTag(params);
     const f = modules.info(id).fields[k];
     const fid = Id.from(mod_id, @src(), k);
@@ -407,9 +433,9 @@ fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, k: 
             const changed = try w.slider(ui, fid, &v, .{
                 .min = r.min,
                 .max = r.max,
-                .default = r.default,
+                .default = valueOf(defaults, k).float,
                 .origin = if (r.min < 0 and r.max > 0) 0 else null,
-                .from = r.default,
+                .from = valueOf(defaults, k).float,
                 .precision = precision,
                 .unit = unit,
                 .label = label,

@@ -4,7 +4,7 @@
 //!
 //! ```
 //! .{
-//!     .schema = 8,
+//!     .schema = 9,
 //!     .edit = .{ .instances = .{ ... }, .masks = .{ ... } },
 //! }
 //! ```
@@ -141,7 +141,8 @@ test "what is not a preset says why" {
         .{ .text = ".{ .schema = 4, .edit = .{} }", .err = error.InvalidEdit, .reason = "no instances" },
         .{ .text = ".{ .schema = 4 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 4, .edit = .{ .instances = .{ .{ .module = .agx, .enabled = false } } } }", .err = error.InvalidEdit, .reason = "always on" },
-        .{ .text = ".{ .schema = 4, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .named = \"gone\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask" },
+        .{ .text = ".{ .schema = 4, .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"a\", .mask = .{ .{ .op = .add, .named = \"gone\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask" },
+        .{ .text = ".{ .schema = 4, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 1 } } } } } } } }", .err = error.InvalidEdit, .reason = "takes no mask" },
         .{ .text = ".{ .schema = 4, .edit = .{}, .extra = 1 }", .err = error.Schema, .reason = "unknown field" },
     };
     for (cases) |c| {

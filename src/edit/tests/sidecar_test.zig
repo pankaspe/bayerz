@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 8,
+    \\    .schema = 9,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -131,7 +131,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 8,
+        \\    .schema = 9,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -189,10 +189,11 @@ test "instances read in pipeline order: what an older order wrote still reads" {
     , null);
     defer s.deinit(gpa);
     const items = s.active().edit.instances.items;
+    // The picture's own white balance first among its module's.
     try testing.expectEqual(.white_balance, items[0].id());
-    try testing.expectEqualStrings("lamp", items[0].name);
+    try testing.expectEqualStrings("", items[0].name);
     try testing.expectEqual(.white_balance, items[1].id());
-    try testing.expectEqualStrings("", items[1].name);
+    try testing.expectEqualStrings("lamp", items[1].name);
     try testing.expectEqual(.capture_sharpening, items[2].id());
     try testing.expectEqual(.exposure, items[3].id());
     try testing.expectEqual(.agx, items[4].id());
@@ -205,7 +206,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 9, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 10, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -222,7 +223,9 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"Sky\" } } } }", .err = error.InvalidEdit, .reason = "invalid instance name" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx, .opacity = 0.5 } } } }", .err = error.InvalidEdit, .reason = "module takes no mask" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .opacity = 2 } } } }", .err = error.InvalidEdit, .reason = "opacity out of 0 to 1" },
-        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
+        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"a\", .mask = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
+        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .opacity = 0.5 } } } }", .err = error.InvalidEdit, .reason = "the picture's own white balance or exposure takes no mask: give another instance one" },
+        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx, .enabled = false } } } }", .err = error.InvalidEdit, .reason = "always on: it cannot be switched off" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add } } } } } }", .err = error.Schema, .reason = "a component needs one of .range, .gradient, .ellipse, .named" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .named = \"a\", .gradient = .{} } } } } } }", .err = error.Schema, .reason = "a component needs one of .range, .gradient, .ellipse, .named" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .xor, .named = \"a\" } } } } } }", .err = error.Schema, .reason = "op is .add, .intersect or .subtract" },
@@ -234,7 +237,8 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset, .paste" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=99\" } } }", .err = error.InvalidEdit, .reason = "out of range" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev\" } } }", .err = error.InvalidEdit, .reason = "a change that is not KEY=VALUE" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .mask = .{ .instance = \"exposure\", .components = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .mask = .{ .instance = \"exposure:a\", .components = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"agx.enabled=false\" } } }", .err = error.InvalidEdit, .reason = "always on: it cannot be switched off" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure } } }", .err = error.Syntax, .reason = "unclosed '.{'" },
     };
     for (cases) |c| {
@@ -624,7 +628,7 @@ test "undone and remove entries that cannot be" {
         .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .undone = -1 } } }", .err = error.Schema, .reason = "expected a whole number" },
         .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .remove = \"exposure\" } } } } }", .err = error.InvalidEdit, .reason = "the edit has no such instance" },
         .{ .text = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .remove = \"exposure.ev\" } } } } }", .err = error.InvalidEdit, .reason = "key names a parameter, not an instance" },
-        .{ .text = ".{ .schema = 5, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .reset = \"exposure\" } } } } }", .err = error.InvalidEdit, .reason = "the edit has no such instance" },
+        .{ .text = ".{ .schema = 5, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .reset = \"exposure:sky\" } } } } }", .err = error.InvalidEdit, .reason = "the edit has no such instance" },
     };
     for (cases) |c| {
         var d: Diagnostic = .{ .reason = "" };
@@ -945,7 +949,7 @@ test "a paste: the edit becomes the one pasted, one step; written, read back, un
 
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 8,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 9,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".paste = .{ .from = \"_7230017.ORF\", .edit = .{") != null);
     var back = try Sidecar.parse(gpa, bytes, null);
     defer back.deinit(gpa);
@@ -1023,6 +1027,32 @@ test "an AgX of schema 7 reads with the fields it lacks at their defaults, and i
     try testing.expectEqual(@as(f32, 100), p.target_white);
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 8,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 9,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".params = .{ .white = 6.5, .black = -10, .range_scaling = 0, .contrast = 20,") != null);
+}
+
+test "an older sidecar's picture's own white balance and exposure switched off read as on" {
+    // Before 0.11.1 they had a switch: an edit and a history that used it still read, on.
+    var s = try Sidecar.parse(gpa,
+        \\.{ .schema = 8, .current = "a", .variants = .{ .{ .name = "a",
+        \\    .edit = .{ .instances = .{ .{ .module = .white_balance, .enabled = false }, .{ .module = .exposure, .name = "sky", .enabled = false } } },
+        \\    .history = .{
+        \\        .{ .at = "2026-12-04T22:53:48Z", .set = "white_balance.enabled=false" },
+        \\        .{ .at = "2026-12-04T22:53:49Z", .set = "exposure.enabled=false" },
+        \\        .{ .at = "2026-12-04T22:53:50Z", .set = "exposure:sky.enabled=false" },
+        \\    },
+        \\} } }
+    , null);
+    defer s.deinit(gpa);
+    const v = s.active();
+    try testing.expect(v.edit.find(.white_balance, "").?.enabled);
+    try testing.expect(v.edit.find(.exposure, "") == null);
+    try testing.expect(!v.edit.find(.exposure, "sky").?.enabled);
+    try testing.expectEqualStrings("white_balance.enabled=true", v.history.items[0].op.set);
+    try testing.expectEqualStrings("exposure.enabled=true", v.history.items[1].op.set);
+    try testing.expectEqualStrings("exposure:sky.enabled=false", v.history.items[2].op.set);
+    // From now on they are refused.
+    var why: Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.AlwaysOn, v.apply(gpa, .{ .set = "exposure.enabled=false" }, t0, &why));
+    try testing.expectEqualStrings("always on: it cannot be switched off", why.reason);
 }

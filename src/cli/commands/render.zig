@@ -40,7 +40,8 @@ pub const command: cli.commands.Command = .{
         "  --set sets a module's parameter, MODULE.PARAM=VALUE or, for one more instance of a " ++
         "module that can repeat, MODULE:NAME.PARAM=VALUE (exposure:sky.ev=-0.5); instances of a " ++
         "module apply in the order they are named. --ev STOPS is --set exposure.ev=STOPS: the " ++
-        "exposure changed by that many stops (-10 to 10) before tone mapping. --set and --ev " ++
+        "picture's exposure in stops (-10 to 10; without it, the camera's own: +0.37 on the " ++
+        "OM-1), before tone mapping. --set and --ev " ++
         "change the edit for this render only.\n" ++
         "\n" ++
         "Many files:\n" ++
@@ -758,8 +759,8 @@ test "render: sidecars that cannot be used" {
     const cases = [_]struct { sidecar: []const u8, args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .sidecar = ".{\n    .schema = 1,\n    .edit = .{ .colour = 1 },\n}", .args = &.{}, .code = .invalid_input, .says = "shot.dng.bz:3:16: unknown field" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 20 } } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:87: out of range" },
-        .{ .sidecar = ".{ .schema = 9, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 9; this one reads up to " ++ std.fmt.comptimePrint("{d}", .{@import("bz_edit").Sidecar.schema}) ++ ")" },
-        .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .invalid_input, .says = "a gradient needs two different points" },
+        .{ .sidecar = ".{ .schema = 10, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 10; this one reads up to " ++ std.fmt.comptimePrint("{d}", .{@import("bz_edit").Sidecar.schema}) ++ ")" },
+        .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"a\", .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .invalid_input, .says = "a gradient needs two different points" },
         .{ .sidecar = "", .args = &.{ "--edit", missing }, .code = .failure, .says = "none.bz: no such file" },
         .{ .sidecar = "", .args = &.{ "--edit", missing, "--no-sidecar" }, .code = .usage, .says = "--edit and --no-sidecar together" },
     };
@@ -788,9 +789,9 @@ test "golden: the render of a fixed DNG is the same bytes in every build" {
     defer f.deinit();
     var buf: [256]u8 = undefined;
     const cases = [_]struct { name: []const u8, crc: u32 }{
-        .{ .name = "g.png", .crc = 0x5e841065 },
-        .{ .name = "g.tif", .crc = 0x52e9d75e },
-        .{ .name = "g.jpg", .crc = 0x605b4e21 },
+        .{ .name = "g.png", .crc = 0x64fe2cb3 },
+        .{ .name = "g.tif", .crc = 0xcba976bd },
+        .{ .name = "g.jpg", .crc = 0x7dc8f3ff },
     };
     for (cases) |c| {
         const out = try sibling(&f, &buf, c.name);
@@ -808,10 +809,10 @@ test "golden: render: the picture comes out upright, whatever way the camera was
     const gpa = testing.allocator;
     // Orientations 5 to 8 swap the sides of the 24 x 16 sensor image; 1 to 4 keep them.
     const cases = [_]struct { tag: u16, width: i64, height: i64, crc: u32 }{
-        .{ .tag = 1, .width = 24, .height = 16, .crc = 0x5e841065 },
-        .{ .tag = 3, .width = 24, .height = 16, .crc = 0xa7560c25 },
-        .{ .tag = 6, .width = 16, .height = 24, .crc = 0x77c13dae },
-        .{ .tag = 8, .width = 16, .height = 24, .crc = 0x407832a7 },
+        .{ .tag = 1, .width = 24, .height = 16, .crc = 0x64fe2cb3 },
+        .{ .tag = 3, .width = 24, .height = 16, .crc = 0x552d85ec },
+        .{ .tag = 6, .width = 16, .height = 24, .crc = 0x77efbd76 },
+        .{ .tag = 8, .width = 16, .height = 24, .crc = 0x85366483 },
     };
     for (cases) |c| {
         const dng = try developableDng(gpa, true, 1, c.tag);

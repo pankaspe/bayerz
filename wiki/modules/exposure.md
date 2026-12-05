@@ -2,15 +2,22 @@
 
 Brightens or darkens the light before tone mapping, in stops.
 
-**Key** `exposure` · repeatable · switchable · takes a mask
+**Key** `exposure` · repeatable · the first always on · further ones switchable and masked
 
 | Parameter | Values | Default |
 | --- | --- | --- |
-| `ev` | −10 to 10 EV: +1 doubles the light, −1 halves it | 0 |
+| `ev` | −10 to 10 EV: +1 doubles the light, −1 halves it | the camera's (first), 0 (others) |
 
-The picture starts at the camera's default exposure (the file's own, +0.37 EV for the OM-1),
-and `ev` is added to it. Because it works on the scene's light, before AgX, a brighter
-exposure rolls off into the highlights instead of clipping.
+The first exposure (`exposure`, the unnamed instance) is the picture's own exposure, and it
+is always there: no switch, no mask. It starts from the camera's own exposure, the
+brightening its maker gives every picture (the file's BaselineExposure, +0.37 EV for the
+OM-1), so the slider shows +0.37 on an unedited OM-1 photo and ↺ (or `edit reset exposure`)
+brings it back there. `exposure.ev=1` means the picture at +1 EV, whatever the camera. Because
+it works on the scene's light, before AgX, a brighter exposure rolls off into the highlights
+instead of clipping.
+
+`bayerz get` shows the camera's value while the edit leaves it alone (it reads the RAW for it,
+a quarter of a second).
 
 ```console
 bayerz edit photo.ORF set exposure.ev=0.5
@@ -19,7 +26,8 @@ bayerz render photo.ORF -o bright.jpg --ev 1      # try, not saved
 
 ## Local exposure
 
-More instances, each with a mask, dodge and burn parts of the picture:
+More instances, each with a mask, dodge and burn parts of the picture; each adds its stops to
+the first one's:
 
 ```console
 bayerz edit photo.ORF mask exposure:sky add gradient 0.5 0.6 0.5 0.2

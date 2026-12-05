@@ -8,7 +8,7 @@ pub const name = "capture_sharpening";
 pub const doc = "Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise";
 pub const section: pipe.Section = .base;
 pub const masks = true;
-pub const always_on = false;
+pub const presence: pipe.Presence = .on;
 pub const repeatable = false;
 
 pub const Params = struct {

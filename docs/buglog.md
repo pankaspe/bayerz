@@ -10,6 +10,14 @@ what to do if it shows again.
 
 ## Open
 
+### `get` decodes the whole RAW for one number (0.11.1)
+- **Seen**: 2026-12-05, 0.11.1: while an edit leaves the picture's own exposure to the camera,
+  `bayerz get` reads the camera's (BaselineExposure, or the camera table's) by decoding the
+  RAW in the helper: 250 ms on an OM-1 file (release), where `get` otherwise takes 2 ms. A
+  file that cannot be read leaves `exposure.ev` out, with a note.
+- **To do**: carry the baseline exposure in the facts the helper already reads cheaply
+  (`bz_describe.Facts`, 3 ms), and read that instead.
+
 ### The GPU's locks spin while another thread holds them (0.11.0 review)
 - **Seen**: 2026-12-05, the review at the 0.11.0 close: `gpu.Context.Locks.hold` spins and
   yields. `transfer` is held for a whole upload or download (fences included), so the

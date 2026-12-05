@@ -516,12 +516,13 @@ test "preset: save, list, show, apply to several pictures (one step each), delet
         try expectContains(r.err.written(), "nope.orf: no such file");
         var g = try runIn(cfg, &.{ "get", b });
         defer g.deinit();
-        try testing.expectEqualStrings("named-mask top = add gradient 0.5 0.6 0.5 0.2\nhighlights.method = reconstruct\nexposure:face.ev = 0.3\nexposure.ev = 0.4\nexposure:sky.enabled = false\nmask exposure:sky = add mask top\nexposure:sky.ev = -1\n" ++ agx_lines, g.out.written());
+        // The picture's own exposure first among the exposures.
+        try testing.expectEqualStrings("named-mask top = add gradient 0.5 0.6 0.5 0.2\n" ++ implied_lines ++ "exposure.ev = 0.4\nexposure:face.ev = 0.3\nexposure:sky.enabled = false\nmask exposure:sky = add mask top\nexposure:sky.ev = -1\n" ++ agx_lines, g.out.written());
         var u = try runIn(cfg, &.{ "edit", b, "undo" });
         defer u.deinit();
         var after = try runIn(cfg, &.{ "get", b });
         defer after.deinit();
-        try testing.expectEqualStrings("highlights.method = reconstruct\nexposure:face.ev = 0.3\n" ++ agx_lines, after.out.written());
+        try testing.expectEqualStrings(implied_lines ++ "exposure:face.ev = 0.3\n" ++ agx_lines, after.out.written());
     }
     {
         // A preset file given by its path; --json.
@@ -580,5 +581,5 @@ test "preset: what is refused says why" {
     try expectContains(none.err.written(), "no folder for presets");
 }
 
-/// What `get` prints for AgX at its defaults.
-const agx_lines = "agx.white = 6.5\nagx.black = -10\nagx.range_scaling = 0\nagx.contrast = 0\nagx.pivot = 0\nagx.toe = 2.65\nagx.shoulder = 2.54\nagx.pivot_output = 0\nagx.toe_start = 0\nagx.shoulder_start = 0\nagx.target_black = 0\nagx.target_white = 100\nagx.saturation = 0\nagx.brightness = 0\nagx.preserve_hue = 0\n";
+const implied_lines = cli_testing.implied_lines;
+const agx_lines = cli_testing.agx_lines;

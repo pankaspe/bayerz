@@ -24,14 +24,16 @@ pushed two stops brighter does not clip harshly: AgX rolls the highlights off.
 ## Once or repeatable
 
 Highlights, demosaic, capture sharpening and AgX run once. White balance and exposure can
-repeat: each copy is an instance with its own values and its own [mask](../editing/masks.md),
-so a second exposure can darken only the sky. See [Edits and sidecars](../editing/edits.md).
+repeat: the first of each is the picture's own, always there, with no switch and no mask;
+every further copy is an instance with its own values, its own switch and its own
+[mask](../editing/masks.md), so a second exposure can darken only the sky. See [Edits and sidecars](../editing/edits.md).
 
 ## Defaults
 
 A photo with no edit is not flat: white balance is the camera's ("as shot"), exposure starts
-at the camera's default (+0.37 EV for the OM-1, from the file), highlights are rebuilt, and
-AgX forms the picture. Capture sharpening is off until you turn it on.
+at the camera's own (+0.37 EV for the OM-1, from the file; the slider shows it), highlights
+are rebuilt, capture sharpening gives back the capture's softness, and AgX forms the picture.
+Capture sharpening is the only one of these with a switch: turn it off to compare.
 
 ```console
 bayerz modules --schema     # every module and parameter, with ranges and defaults

@@ -199,11 +199,17 @@ test "the modules by section, made from their declarations; each change in the s
         try testing.expectApproxEqAbs(@round(v * 100) / 100, v, 1e-6);
     }
 
-    // Its switch, at the right of its header: off, recorded at once.
+    // The picture's own exposure has no switch: where it would be, nothing happens.
     const header = d.at("Exposure", 0).?;
     try d.clickAt(320 - 25, header[1] - 4);
-    try testing.expectEqualStrings("exposure.enabled=false", try lastEntry(tmp.dir, &buf));
-    try testing.expect(!doc.edit.find(.exposure, "").?.enabled);
+    try testing.expect(std.mem.startsWith(u8, try lastEntry(tmp.dir, &buf), "exposure.ev="));
+    try testing.expect(doc.edit.find(.exposure, "").?.enabled);
+    // Capture sharpening's, at the right of its header: on while the edit lacks it, then off,
+    // recorded at once.
+    const sharpening = d.at("Capture sharpening", 0).?;
+    try d.clickAt(320 - 25, sharpening[1] - 4);
+    try testing.expectEqualStrings("capture_sharpening.enabled=false", try lastEntry(tmp.dir, &buf));
+    try testing.expect(!doc.edit.find(.capture_sharpening, "").?.enabled);
 
     // An enum of two: side by side. Highlights is always on: no switch in its header.
     try d.click("Highlights", 0);
@@ -283,6 +289,7 @@ fn entries(dir: std.Io.Dir) !usize {
 }
 
 fn exposureEv(doc: *const Document) f32 {
+    // Without it, the camera's: none in these tests' scenes but one.
     const i = doc.edit.find(.exposure, "") orelse return 0;
     return i.params.exposure.ev;
 }
@@ -294,7 +301,8 @@ test "reset: the ↺ puts a module back to its defaults, a double click one slid
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    // A camera that brightens its pictures by 0.37 stops: where the exposure starts.
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .camera_ev = 0.37 } } };
     defer d.ui.deinit();
     try d.run();
 
@@ -307,17 +315,19 @@ test "reset: the ↺ puts a module back to its defaults, a double click one slid
     const label = d.at("Exposure", 1) orelse return error.NoSlider;
     const x = label[0] + 4;
     const y = label[1] - 4;
+    try testing.expect(d.showsPart("0.37"));
     try d.send(&.{ motion(x, y), button(x, y, true), motion(x + 40, y), button(x + 40, y, false) });
     d.now += 500 * ms;
-    try testing.expect(exposureEv(&doc) > 0);
+    try testing.expect(exposureEv(&doc) > 0.37);
     try testing.expectEqual(1, try entries(tmp.dir));
 
-    // The ↺, now drawn brighter: one entry, the value back to 0.
+    // The ↺, now drawn brighter: one entry, back to the camera's (the edit no longer has it).
     const live = d.resetOf("Exposure").?;
     try testing.expect(live.color != faint.color);
     try d.clickAt(live.x, live.y);
-    try testing.expectEqual(@as(f32, 0), exposureEv(&doc));
-    try testing.expect(doc.edit.find(.exposure, "").?.enabled);
+    try testing.expectEqual(null, doc.edit.find(.exposure, ""));
+    try d.run();
+    try testing.expect(d.showsPart("0.37"));
     {
         var s = try history(tmp.dir);
         defer s.deinit(testing.allocator);
@@ -331,9 +341,9 @@ test "reset: the ↺ puts a module back to its defaults, a double click one slid
     d.now += 500 * ms;
     try testing.expectEqual(3, try entries(tmp.dir));
     try d.send(&.{ motion(x, y), button(x, y, true), button(x, y, false), button(x, y, true), button(x, y, false) });
-    try testing.expectEqual(@as(f32, 0), exposureEv(&doc));
+    try testing.expectEqual(@as(f32, 0.37), exposureEv(&doc));
     var buf: [128]u8 = undefined;
-    try testing.expectEqualStrings("exposure.ev=0", try lastEntry(tmp.dir, &buf));
+    try testing.expectEqualStrings("exposure.ev=0.37", try lastEntry(tmp.dir, &buf));
     try testing.expectEqual(4, try entries(tmp.dir));
 }
 

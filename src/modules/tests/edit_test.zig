@@ -41,8 +41,10 @@ test "set adds instances in pipeline order, the user's order within a module" {
     try e.set(gpa, "exposure:sky.ev", "-1", null);
     try e.set(gpa, "exposure.ev", "0.25", null);
     try testing.expectEqualStrings("eee", ids(&e, &buf));
-    try testing.expectEqualStrings("face", e.instances.items[0].name);
-    try testing.expectEqualStrings("", e.instances.items[2].name);
+    // The picture's own exposure first, the others in the order they came.
+    try testing.expectEqualStrings("", e.instances.items[0].name);
+    try testing.expectEqualStrings("face", e.instances.items[1].name);
+    try testing.expectEqualStrings("sky", e.instances.items[2].name);
     try testing.expectEqual(@as(f32, -1), e.find(.exposure, "sky").?.params.exposure.ev);
     try testing.expectEqual(@as(f32, 0.25), e.find(.exposure, "").?.params.exposure.ev);
     try testing.expectEqual(null, e.find(.exposure, "none"));
@@ -93,11 +95,17 @@ test "named masks: defined once, used by instances, checked" {
     try testing.expectEqualStrings("module takes no mask", d.reason);
     try testing.expectError(error.InvalidMask, e.setMask(gpa, "both", uses_sky, .{}, null)); // a mask naming a mask
     try testing.expectError(error.InvalidKey, e.setMask(gpa, "Sky", sky, .{}, null));
-    try testing.expectError(error.OutOfRange, e.setInstanceMask(gpa, "exposure", sky, .{}, 1.5, null));
+    try testing.expectError(error.OutOfRange, e.setInstanceMask(gpa, "exposure:sky", sky, .{}, 1.5, null));
     try testing.expectError(error.InvalidKey, e.setInstanceMask(gpa, "exposure.ev", sky, .{}, 1, null));
-    try testing.expectError(error.InvalidMask, e.setInstanceMask(gpa, "exposure", &.{
+    try testing.expectError(error.InvalidMask, e.setInstanceMask(gpa, "exposure:sky", &.{
         .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 40, 60, 70 } } } },
     }, .{}, 1, null));
+
+    // The picture's own white balance and exposure take none.
+    try testing.expectError(error.InvalidMask, e.setInstanceMask(gpa, "exposure", sky, .{}, 1, &d));
+    try testing.expectEqualStrings("the picture's own white balance or exposure takes no mask: give another instance one", d.reason);
+    try testing.expectError(error.InvalidMask, e.setInstanceMask(gpa, "white_balance", &.{}, .{}, 0.5, null));
+    try testing.expectEqual(null, e.find(.exposure, ""));
 
     // Replacing a mask keeps one of that name.
     try e.setMask(gpa, "sky", sky[0..1], .{}, null);
@@ -126,6 +134,16 @@ test "check refuses what the setters never make" {
     items[1].opacity = std.math.nan(f32);
     try testing.expectError(error.OutOfRange, e.check(null));
     items[1].opacity = 1;
+    try e.check(null);
+
+    // The picture's own exposure after another, or masked.
+    try e.set(gpa, "exposure.ev", "1", null);
+    std.mem.swap(Edit.Instance, &e.instances.items[0], &e.instances.items[1]);
+    try testing.expectError(error.InvalidEdit, e.check(null));
+    std.mem.swap(Edit.Instance, &e.instances.items[0], &e.instances.items[1]);
+    e.instances.items[0].opacity = 0.5;
+    try testing.expectError(error.InvalidMask, e.check(null));
+    e.instances.items[0].opacity = 1;
     try e.check(null);
 
     // Out of pipeline order: AgX before an exposure.
@@ -165,9 +183,9 @@ test "the hash: same picture, same hash" {
     try b.setMask(gpa, "r", r, .{}, null);
     try b.setMask(gpa, "g", g, .{}, null);
     try testing.expectEqual(a.hash(), b.hash());
-    try a.setInstanceMask(gpa, "exposure", &.{.{ .op = .add, .source = .{ .named = "g" } }}, .{}, 1, null);
+    try a.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .named = "g" } }}, .{}, 1, null);
     try testing.expect(a.hash() != b.hash());
-    try b.setInstanceMask(gpa, "exposure", &.{.{ .op = .add, .source = .{ .named = "g" } }}, .{}, 1, null);
+    try b.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .named = "g" } }}, .{}, 1, null);
     try testing.expectEqual(a.hash(), b.hash());
     try b.setMask(gpa, "g", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0.5 } } } }}, .{}, null);
     try testing.expect(a.hash() != b.hash());
@@ -342,15 +360,16 @@ test "an instance switched off keeps its values and does nothing; the base canno
     const on = e.hash();
     var plan_on = try modules.plan.make(gpa, &e);
     defer plan_on.deinit();
-    try testing.expectEqual(@as(usize, 1), plan_on.options.stages.len);
+    // The exposure and capture sharpening, on unless switched off.
+    try testing.expectEqual(@as(usize, 2), plan_on.options.stages.len);
 
     try e.set(gpa, "exposure:sky.enabled", "false", null);
     try testing.expect(!e.find(.exposure, "sky").?.enabled);
     try testing.expectEqual(@as(f32, -0.5), e.find(.exposure, "sky").?.params.exposure.ev);
     var plan_off = try modules.plan.make(gpa, &e);
     defer plan_off.deinit();
-    try testing.expectEqual(@as(usize, 0), plan_off.options.stages.len);
-    try testing.expectEqual(@as(f32, 1), plan_off.options.ev);
+    try testing.expectEqual(@as(usize, 1), plan_off.options.stages.len);
+    try testing.expectEqual(@as(?f32, 1), plan_off.options.exposure);
     // Off, its values change nothing; on again, the edit is what it was.
     const off = e.hash();
     try testing.expect(off != on);
@@ -359,15 +378,14 @@ test "an instance switched off keeps its values and does nothing; the base canno
     try e.set(gpa, "exposure:sky.ev", "-0.5", null);
     try e.set(gpa, "exposure:sky.enabled", "true", null);
     try testing.expectEqual(on, e.hash());
-    // The unnamed exposure off: the factor is gone too.
-    try e.set(gpa, "exposure.enabled", "false", null);
-    var plan_none = try modules.plan.make(gpa, &e);
-    defer plan_none.deinit();
-    try testing.expectEqual(@as(f32, 0), plan_none.options.ev);
-
     var why: core.Diagnostic = .{ .reason = "" };
     try testing.expectError(error.AlwaysOn, e.set(gpa, "agx.enabled", "false", &why));
-    try testing.expectEqualStrings("a module always on cannot be switched off", why.reason);
+    try testing.expectEqualStrings("always on: it cannot be switched off", why.reason);
+    // Nor the picture's own white balance and exposure; switching them on changes nothing.
+    try testing.expectError(error.AlwaysOn, e.set(gpa, "exposure.enabled", "false", null));
+    try testing.expectError(error.AlwaysOn, e.set(gpa, "white_balance.enabled", "false", null));
+    try e.set(gpa, "white_balance.enabled", "true", null);
+    try testing.expectEqual(null, e.find(.white_balance, ""));
     try testing.expectError(error.InvalidValue, e.set(gpa, "exposure.enabled", "no", null));
     // Normalized as `set` stores it.
     const text = try Edit.normalize(gpa, "exposure:sky.enabled", "false", null);
@@ -375,10 +393,31 @@ test "an instance switched off keeps its values and does nothing; the base canno
     try testing.expectEqualStrings("exposure:sky.enabled=false", text);
     try testing.expectError(error.AlwaysOn, Edit.normalize(gpa, "demosaic.enabled", "false", null));
     // A copy keeps the switch; `check` refuses a base switched off.
+    try e.set(gpa, "exposure:sky.enabled", "false", null);
     var copy = try e.clone(gpa);
     defer copy.deinit(gpa);
-    try testing.expect(!copy.find(.exposure, "").?.enabled);
-    try copy.set(gpa, "agx.enabled", "true", null);
+    try testing.expect(!copy.find(.exposure, "sky").?.enabled);
+    try copy.set(gpa, "agx.contrast", "10", null);
     copy.find(.agx, "").?.enabled = false;
     try testing.expectError(error.AlwaysOn, copy.check(null));
+    copy.find(.agx, "").?.enabled = true;
+    copy.find(.exposure, "").?.enabled = false;
+    try testing.expectError(error.AlwaysOn, copy.check(null));
+}
+
+test "the picture's own exposure and white balance reset to the camera's: out of the edit" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.reset(gpa, "exposure", null); // nothing to do
+    try e.set(gpa, "exposure.ev", "1.2", null);
+    try e.set(gpa, "exposure:sky.ev", "-1", null);
+    try e.set(gpa, "white_balance.preset", "shade", null);
+    try e.reset(gpa, "exposure", null);
+    try e.reset(gpa, "white_balance", null);
+    try testing.expectEqual(null, e.find(.exposure, ""));
+    try testing.expectEqual(null, e.find(.white_balance, ""));
+    // Another instance keeps its place, its values back to its module's defaults.
+    try e.reset(gpa, "exposure:sky", null);
+    try testing.expectEqual(@as(f32, 0), e.find(.exposure, "sky").?.params.exposure.ev);
+    try testing.expectError(error.NoSuchInstance, e.reset(gpa, "exposure:nope", null));
 }

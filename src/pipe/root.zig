@@ -6,13 +6,11 @@
 //! pub const section: Section = .base;
 //! pub const masks = true;           // takes a mask and an opacity
 //! pub const repeatable = true;      // several instances in one edit
-//! pub const always_on = false;      // false: an instance can be switched off, keeping its values
+//! pub const presence: Presence = .main; // what runs when the edit says nothing (see `Presence`)
 //! pub const Params = struct { ... pub const meta = .{ ... }; };
 //! ```
 //!
-//! and everything else (parsing, checking, hashing, listing) is derived from that. A module
-//! that is not repeatable runs once, with its defaults unless the edit sets them; a repeatable
-//! one runs once per instance the edit has, and not at all without one.
+//! and everything else (parsing, checking, hashing, listing) is derived from that.
 
 const std = @import("std");
 
@@ -24,6 +22,20 @@ pub const mask = @import("mask.zig");
 /// Where a module is listed (the GUI's sidebar, `bayerz modules`, the MCP server).
 pub const Section = enum { base, tone, color_grading, detail, retouch, geometry, effects };
 
+/// Whether a module runs when the edit says nothing of it, and what can be switched off.
+pub const Presence = enum {
+    /// The base of every picture (the demosaic, the image formation): it runs once, with its
+    /// defaults unless the edit sets them, and has no switch.
+    always,
+    /// Its unnamed instance is the picture's own (white balance, exposure): always there, with
+    /// no switch and no mask. Further instances are switched, and masked where it takes masks.
+    main,
+    /// It runs once, with its defaults, until switched off (capture sharpening).
+    on,
+    /// It runs only as the instances the edit has.
+    off,
+};
+
 /// A module as its declarations describe it.
 pub const Info = struct {
     name: []const u8,
@@ -31,9 +43,18 @@ pub const Info = struct {
     section: Section,
     masks: bool,
     repeatable: bool,
-    /// The base of every picture (the demosaic, the image formation): it cannot be switched off.
-    always_on: bool,
+    presence: Presence,
     fields: []const param.Field,
+
+    /// Whether its instance called `instance` (empty: the unnamed one) is always on: no switch.
+    pub fn fixed(i: Info, instance: []const u8) bool {
+        return i.presence == .always or (i.presence == .main and instance.len == 0);
+    }
+
+    /// Whether its unnamed instance runs, with its defaults, when the edit lacks it.
+    pub fn implied(i: Info) bool {
+        return i.presence != .off;
+    }
 };
 
 /// The pseudo-parameter of every instance that switches it on or off: `exposure:sky.enabled`.
@@ -43,14 +64,15 @@ pub const enabled_field = "enabled";
 /// The description of module `M`, checked: a mistake in its declarations is a compile error.
 pub fn info(comptime M: type) Info {
     comptime {
-        for (.{ "name", "doc", "section", "masks", "repeatable", "always_on", "Params" }) |d| {
+        for (.{ "name", "doc", "section", "masks", "repeatable", "presence", "Params" }) |d| {
             if (!@hasDecl(M, d)) @compileError(@typeName(M) ++ " does not declare " ++ d);
         }
         if (M.name.len == 0 or M.name.len > max_name) @compileError("module name of 1 to 32 characters: " ++ M.name);
         for (M.name) |c| if (!(std.ascii.isLower(c) or c == '_')) @compileError("module name of lowercase letters and _: " ++ M.name);
         if (M.doc.len == 0) @compileError(M.name ++ " has no doc");
         if (@hasField(M.Params, enabled_field)) @compileError(M.name ++ ": `enabled` is every instance's switch, not a parameter");
-        if (M.always_on and M.repeatable) @compileError(M.name ++ ": a module always on runs once");
+        if (M.presence == .always and M.repeatable) @compileError(M.name ++ ": a module always on runs once");
+        if (M.presence == .main and !M.repeatable) @compileError(M.name ++ ": a module with a main instance takes others");
         // A sidecar's reader takes 64 fields per object at most (`zon.max_fields`).
         if (@typeInfo(M.Params).@"struct".field_names.len > 64) @compileError(M.name ++ ": 64 parameters at most");
         return .{
@@ -59,7 +81,7 @@ pub fn info(comptime M: type) Info {
             .section = M.section,
             .masks = M.masks,
             .repeatable = M.repeatable,
-            .always_on = M.always_on,
+            .presence = M.presence,
             .fields = param.fields(M.Params),
         };
     }

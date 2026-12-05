@@ -1,20 +1,23 @@
 //! From an edit to what the chain of the kernels runs (`kernels.develop.Options`, the same on
-//! the CPU and the GPU). Exposures without a mask scale every pixel alike: those before the
-//! first one with a mask are one factor, folded into the input colour matrix; from that one on,
-//! each instance is a stage of its own, in order, so every mask reads the picture its instance
-//! gets. Named masks are evaluated once, before any exposure. Instances switched off are left out.
+//! the CPU and the GPU). The unnamed exposure is the picture's own (the camera's without it).
+//! Exposures without a mask scale every pixel alike: those before the first one with a mask
+//! are one factor, folded into the input colour matrix with the picture's own; from that one
+//! on, each instance is a stage of its own, in order, so every mask reads the picture its
+//! instance gets. Named masks are evaluated once, before any exposure. Instances switched off
+//! are left out.
 //!
 //! White balance instances without a mask, at full opacity, set the picture's balance, folded
 //! into the input colour matrix (the last one wins); one with a mask or a lower opacity is a
 //! stage that rebalances its part from the picture's balance (mixed light).
 //!
-//! Capture sharpening, when on, follows the white balance: after the input colour and after
-//! any white balance stage.
+//! Capture sharpening, on unless switched off, follows the white balance: after the input
+//! colour and after any white balance stage.
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
 const pipe = @import("bz_pipe");
 const Edit = @import("Edit.zig");
+const modules = @import("root.zig");
 const kmask = kernels.mask;
 const Stage = kernels.develop.Stage;
 const white_balance = @import("white_balance.zig");
@@ -43,50 +46,80 @@ fn isMasked(i: Edit.Instance) bool {
 pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
     var plan: Plan = .{ .arena = .init(gpa), .options = .{} };
     errdefer plan.arena.deinit();
-    const arena = plan.arena.allocator();
-    var stages: std.ArrayList(Stage) = .empty;
-    var named: std.ArrayList(kmask.Mask) = .empty;
-    var names: std.ArrayList([]const u8) = .empty;
-    var ev: f64 = 0;
-    var staged = false;
-    var method: kernels.highlights.Method = .reconstruct;
-    var white: White = .as_shot;
-    var adaptation: f32 = 1;
-    var look: kernels.agx.Look = .{};
-    for (e.instances.items) |i| if (i.enabled) switch (i.params) {
-        .exposure => |p| {
-            staged = staged or isMasked(i);
-            if (!staged) {
-                // Without a mask, opacity blends the scaled light with the light itself: a factor
-                // of 1 + (2^ev − 1)·opacity, which stays a factor. At full opacity the stops add.
-                ev += if (i.opacity == 1) p.ev else std.math.log2(1 + (std.math.exp2(@as(f64, p.ev)) - 1) * i.opacity);
-                continue;
-            }
-            const m: ?kmask.Mask = if (isMasked(i)) try maskOf(arena, e, i.mask, i.refine, &named, &names) else null;
-            try stages.append(arena, .{ .exposure = .{ .ev = p.ev, .mask = m, .opacity = i.opacity } });
-        },
-        .white_balance => |p| {
-            if (!isMasked(i) and i.opacity == 1) {
-                white = whiteOf(p);
-                adaptation = p.adaptation / 100;
-                continue;
-            }
-            // White balance comes before every exposure: its masks read the picture before
-            // them, so exposures still fold into the matrix after it.
-            const m: ?kmask.Mask = if (isMasked(i)) try maskOf(arena, e, i.mask, i.refine, &named, &names) else null;
-            try stages.append(arena, .{ .white_balance = .{ .white = whiteOf(p), .adaptation = p.adaptation / 100, .mask = m, .opacity = i.opacity } });
-        },
-        .capture_sharpening => |p| {
-            const m: ?kmask.Mask = if (isMasked(i)) try maskOf(arena, e, i.mask, i.refine, &named, &names) else null;
-            try stages.append(arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(p), .mask = m, .opacity = i.opacity } });
-        },
-        .highlights => |p| method = p.method,
-        .agx => |p| look = agx.lookOf(p),
-        .demosaic => {},
-    };
-    plan.options = .{ .highlights = method, .white = white, .adaptation = adaptation, .ev = @floatCast(ev), .named = named.items, .stages = stages.items, .look = look };
+    var b: Builder = .{ .arena = plan.arena.allocator(), .edit = e };
+    var sharpened = false;
+    for (e.instances.items) |i| {
+        // Capture sharpening runs with its defaults when the edit lacks it.
+        if (!sharpened and @backingInt(i.id()) > @backingInt(modules.Id.capture_sharpening)) {
+            try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(.{}) } });
+            sharpened = true;
+        }
+        if (i.id() == .capture_sharpening) sharpened = true;
+        if (i.enabled) try b.add(i);
+    }
+    if (!sharpened) try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(.{}) } });
+    b.options.ev = @floatCast(b.ev);
+    b.options.named = b.named.items;
+    b.options.stages = b.stages.items;
+    plan.options = b.options;
     return plan;
 }
+
+/// A plan being made, instance after instance.
+const Builder = struct {
+    arena: std.mem.Allocator,
+    edit: *const Edit,
+    options: kernels.develop.Options = .{},
+    stages: std.ArrayList(Stage) = .empty,
+    named: std.ArrayList(kmask.Mask) = .empty,
+    names: std.ArrayList([]const u8) = .empty,
+    /// The exposures folded so far, beyond the picture's own.
+    ev: f64 = 0,
+    /// Whether an exposure with a mask came: every exposure from there is a stage.
+    staged: bool = false,
+
+    /// What instance `i`, on, adds.
+    fn add(b: *Builder, i: Edit.Instance) Error!void {
+        switch (i.params) {
+            .exposure => |p| {
+                // The picture's own: first and unmasked (the edit's rules).
+                if (i.name.len == 0) {
+                    b.options.exposure = p.ev;
+                    return;
+                }
+                b.staged = b.staged or isMasked(i);
+                if (!b.staged) {
+                    // Without a mask, opacity blends the scaled light with the light itself: a
+                    // factor of 1 + (2^ev − 1)·opacity, which stays a factor. At full opacity
+                    // the stops add.
+                    b.ev += if (i.opacity == 1) p.ev else std.math.log2(1 + (std.math.exp2(@as(f64, p.ev)) - 1) * i.opacity);
+                    return;
+                }
+                try b.stages.append(b.arena, .{ .exposure = .{ .ev = p.ev, .mask = try b.maskOf(i), .opacity = i.opacity } });
+            },
+            .white_balance => |p| {
+                if (!isMasked(i) and i.opacity == 1) {
+                    b.options.white = whiteOf(p);
+                    b.options.adaptation = p.adaptation / 100;
+                    return;
+                }
+                // White balance comes before every exposure: its masks read the picture before
+                // them, so exposures still fold into the matrix after it.
+                try b.stages.append(b.arena, .{ .white_balance = .{ .white = whiteOf(p), .adaptation = p.adaptation / 100, .mask = try b.maskOf(i), .opacity = i.opacity } });
+            },
+            .capture_sharpening => |p| try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
+            .highlights => |p| b.options.highlights = p.method,
+            .agx => |p| b.options.look = agx.lookOf(p),
+            .demosaic => {},
+        }
+    }
+
+    /// The kernels' form of `i`'s mask; null when it has none.
+    fn maskOf(b: *Builder, i: Edit.Instance) Error!?kmask.Mask {
+        if (!isMasked(i)) return null;
+        return try kernelMask(b.arena, b.edit, i.mask, i.refine, &b.named, &b.names);
+    }
+};
 
 /// The kernels' form of a white balance choice.
 pub fn whiteOf(p: white_balance.Params) White {
@@ -103,7 +136,7 @@ fn refineOf(r: pipe.mask.Refine) kmask.Refine {
 }
 
 /// The kernels' form of a mask; named masks it uses are added to `named` once each.
-fn maskOf(arena: std.mem.Allocator, e: *const Edit, components: []const pipe.mask.Component, refine: pipe.mask.Refine, named: *std.ArrayList(kmask.Mask), names: *std.ArrayList([]const u8)) Error!kmask.Mask {
+fn kernelMask(arena: std.mem.Allocator, e: *const Edit, components: []const pipe.mask.Component, refine: pipe.mask.Refine, named: *std.ArrayList(kmask.Mask), names: *std.ArrayList([]const u8)) Error!kmask.Mask {
     const parts = try arena.alloc(kmask.Part, components.len);
     for (components, parts) |c, *part| {
         const op: kmask.Op = switch (c.op) {
@@ -120,7 +153,7 @@ fn maskOf(arena: std.mem.Allocator, e: *const Edit, components: []const pipe.mas
                         if (std.mem.eql(u8, have, n)) break @intCast(k);
                     } else blk: {
                         const m = e.findMask(n) orelse unreachable; // the edit's check keeps references good
-                        const own = try maskOf(arena, e, m.components, m.refine, named, names);
+                        const own = try kernelMask(arena, e, m.components, m.refine, named, names);
                         try named.append(arena, own);
                         try names.append(arena, n);
                         break :blk @intCast(named.items.len - 1);
@@ -143,29 +176,33 @@ fn rangeOf(r: pipe.mask.Range) kmask.Range {
 
 const testing = std.testing;
 
-test "exposures add up, opacity scales the light" {
+test "the picture's own exposure, the camera's without it; others add up, opacity scales the light" {
     const gpa = testing.allocator;
     var e: Edit = .{};
     defer e.deinit(gpa);
     {
         var p = try make(gpa, &e);
         defer p.deinit();
+        try testing.expectEqual(@as(?f32, null), p.options.exposure);
         try testing.expectEqual(@as(f32, 0), p.options.ev);
-        try testing.expectEqual(@as(usize, 0), p.options.stages.len);
+        // Capture sharpening only, at its defaults.
+        try testing.expectEqual(@as(usize, 1), p.options.stages.len);
+        try testing.expectEqual(capture_sharpening.settingsOf(.{}), p.options.stages[0].sharpen.settings);
     }
     try e.set(gpa, "exposure.ev", "1.5", null);
     try e.set(gpa, "exposure:sky.ev", "-0.5", null);
     {
         var p = try make(gpa, &e);
         defer p.deinit();
-        try testing.expectEqual(@as(f32, 1), p.options.ev);
+        try testing.expectEqual(@as(?f32, 1.5), p.options.exposure);
+        try testing.expectEqual(@as(f32, -0.5), p.options.ev);
     }
     // Half of a doubling: a factor of 1.5.
     try e.set(gpa, "exposure:sky.ev", "1", null);
     try e.setInstanceMask(gpa, "exposure:sky", &.{}, .{}, 0.5, null);
     var p = try make(gpa, &e);
     defer p.deinit();
-    try testing.expectApproxEqAbs(@as(f32, 1.5 + std.math.log2(1.5)), p.options.ev, 1e-6);
+    try testing.expectApproxEqAbs(@as(f32, std.math.log2(1.5)), p.options.ev, 1e-6);
 }
 
 test "from the first masked instance on, stages in order; named masks once each" {
@@ -180,10 +217,12 @@ test "from the first masked instance on, stages in order; named masks once each"
     try e.set(gpa, "exposure:b.ev", "0.5", null);
     try e.set(gpa, "exposure:c.ev", "0.25", null);
     try e.setInstanceMask(gpa, "exposure:c", &.{.{ .op = .subtract, .source = .{ .named = "sky" } }}, .{}, 1, null);
+    try e.set(gpa, "capture_sharpening.enabled", "false", null);
     var p = try make(gpa, &e);
     defer p.deinit();
     const o = p.options;
-    try testing.expectEqual(@as(f32, 1), o.ev);
+    try testing.expectEqual(@as(?f32, 1), o.exposure);
+    try testing.expectEqual(@as(f32, 0), o.ev);
     try testing.expectEqual(@as(usize, 1), o.named.len);
     try testing.expectEqual(@as(f32, 2), o.named[0].refine.blur);
     try testing.expectEqual(kmask.Channel.luminance, o.named[0].parts[0].source.range.channel);
@@ -223,6 +262,7 @@ test "drawn shapes reach the kernels as they are" {
         .{ .op = .add, .source = .{ .named = "top" } },
         .{ .op = .subtract, .source = .{ .ellipse = .{ .centre = .{ 0.3, 0.4 }, .radii = .{ 0.1, 0.05 }, .angle = 30, .feather = 0.2 } } },
     }, .{}, 1, null);
+    try e.set(gpa, "capture_sharpening.enabled", "false", null);
     var p = try make(gpa, &e);
     defer p.deinit();
     const g = p.options.named[0].parts[0].source.shape.gradient;
@@ -271,8 +311,11 @@ test "white balance: unmasked instances set the picture's, masked ones are stage
     try testing.expectEqual(White{ .preset = .tungsten }, o.white);
     try testing.expectApproxEqAbs(@as(f32, 0.8), o.adaptation, 1e-6);
     // White balance runs before exposure: the exposures still fold into the matrix.
-    try testing.expectEqual(@as(f32, 1.5), o.ev);
-    try testing.expectEqual(@as(usize, 1), o.stages.len);
+    try testing.expectEqual(@as(?f32, 1), o.exposure);
+    try testing.expectEqual(@as(f32, 0.5), o.ev);
+    // The white balance stage, then capture sharpening at its defaults.
+    try testing.expectEqual(@as(usize, 2), o.stages.len);
+    try testing.expect(o.stages[1] == .sharpen);
     const lamp = o.stages[0].white_balance;
     // Setting the temperature made the instance custom.
     try testing.expectEqual(White{ .custom = .{ .kelvin = 3000, .tint = 0 } }, lamp.white);
@@ -312,16 +355,23 @@ test "AgX's look reaches the kernels; its own look is neutral" {
     try testing.expectEqual(@as(f32, 3), p.options.look.white);
 }
 
-test "capture sharpening: off unless asked, then a stage after white balance" {
+test "capture sharpening: on unless switched off, a stage after white balance" {
     const gpa = testing.allocator;
     var e: Edit = .{};
     defer e.deinit(gpa);
     try e.set(gpa, "white_balance:lamp.temperature", "3000", null);
     try e.setInstanceMask(gpa, "white_balance:lamp", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0 } } } }}, .{}, 1, null);
+    try e.set(gpa, "exposure:sky.ev", "1", null);
+    try e.setInstanceMask(gpa, "exposure:sky", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0 } } } }}, .{}, 1, null);
     {
+        // The edit lacks it: at its defaults, between the white balance and the exposure.
         var p = try make(gpa, &e);
         defer p.deinit();
-        try testing.expectEqual(@as(usize, 1), p.options.stages.len);
+        const st = p.options.stages;
+        try testing.expectEqual(@as(usize, 3), st.len);
+        try testing.expect(st[0] == .white_balance and st[2] == .exposure);
+        try testing.expectEqual(capture_sharpening.settingsOf(.{}), st[1].sharpen.settings);
+        try testing.expectEqual(@as(?kmask.Mask, null), st[1].sharpen.mask);
     }
     try e.set(gpa, "capture_sharpening.amount", "150", null);
     try e.set(gpa, "capture_sharpening.radius", "0.9", null);
@@ -330,7 +380,7 @@ test "capture sharpening: off unless asked, then a stage after white balance" {
         var p = try make(gpa, &e);
         defer p.deinit();
         const o = p.options;
-        try testing.expectEqual(@as(usize, 2), o.stages.len);
+        try testing.expectEqual(@as(usize, 3), o.stages.len);
         try testing.expect(o.stages[0] == .white_balance);
         const s = o.stages[1].sharpen;
         try testing.expectEqual(@as(f32, 1.5), s.settings.amount);
@@ -342,5 +392,5 @@ test "capture sharpening: off unless asked, then a stage after white balance" {
     try e.set(gpa, "capture_sharpening.enabled", "false", null);
     var p = try make(gpa, &e);
     defer p.deinit();
-    try testing.expectEqual(@as(usize, 1), p.options.stages.len);
+    try testing.expectEqual(@as(usize, 2), p.options.stages.len);
 }

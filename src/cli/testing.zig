@@ -90,6 +90,28 @@ pub fn developableDng(gpa: std.mem.Allocator, with_color: bool, samples: u8, ori
     });
 }
 
+/// `developableDng` (with colour, one sample) whose camera brightens its pictures by
+/// `stops[0] / stops[1]` (the DNG's BaselineExposure).
+pub fn brightenedDng(gpa: std.mem.Allocator, stops: [2]i32) ![]u8 {
+    const v = try gpa.alloc(u16, @as(usize, 24) * 16);
+    defer gpa.free(v);
+    for (v, 0..) |*x, k| x.* = @intCast(300 + (k * 37) % 2500);
+    const ifd0 = [_]raw.testing.TiffBuilder.Field{
+        .{ .tag = T.color_matrix1, .value = .{ .srationals = &cm_d65 } },
+        .{ .tag = T.calibration_illuminant1, .value = .{ .shorts = &.{21} } },
+        .{ .tag = T.as_shot_neutral, .value = .{ .rationals = &.{ .{ 5, 10 }, .{ 1, 1 }, .{ 7, 10 } } } },
+        .{ .tag = T.baseline_exposure, .value = .{ .srationals = &.{stops} } },
+    };
+    return raw.testing.dngFile(gpa, v, .{
+        .width = 24,
+        .height = 16,
+        .bits = 12,
+        .samples = 1,
+        .ifd0_extra = &ifd0,
+        .extra = &.{.{ .tag = T.white_level, .value = .{ .shorts = &.{4095} } }},
+    });
+}
+
 pub fn sibling(f: *const Fixture, buf: []u8, name: []const u8) ![]const u8 {
     const dir = std.Io.Dir.path.dirname(f.path).?;
     return std.fmt.bufPrint(buf, "{s}/{s}", .{ dir, name });
@@ -101,3 +123,9 @@ pub fn developableFile(f: *Fixture) !void {
     defer testing.allocator.free(dng);
     try f.init("shot.dng", dng);
 }
+
+/// What `get` prints, before the exposures, for what runs without an edit naming it.
+pub const implied_lines = "highlights.method = reconstruct\nwhite_balance.preset = as_shot\nwhite_balance.adaptation = 100\ncapture_sharpening.amount = 100\ncapture_sharpening.radius = 0.7\ncapture_sharpening.threshold = 1\n";
+
+/// What `get` prints for AgX at its defaults.
+pub const agx_lines = "agx.white = 6.5\nagx.black = -10\nagx.range_scaling = 0\nagx.contrast = 0\nagx.pivot = 0\nagx.toe = 2.65\nagx.shoulder = 2.54\nagx.pivot_output = 0\nagx.toe_start = 0\nagx.shoulder_start = 0\nagx.target_black = 0\nagx.target_white = 100\nagx.saturation = 0\nagx.brightness = 0\nagx.preserve_hue = 0\n";

@@ -27,7 +27,9 @@ pub const Options = struct {
     white: white_point.White = .as_shot,
     /// How fully its colours are adapted to the working white, 0 to 1.
     adaptation: f32 = 1,
-    /// Exposure change in stops, folded into the input colour matrix.
+    /// The picture's own exposure in stops; null: the camera's own (its baseline exposure).
+    exposure: ?f32 = null,
+    /// Exposure change in stops beyond it; both are folded into the input colour matrix.
     ev: f32 = 0,
     /// Masks evaluated once, on the picture after input colour read as it was before `ev`:
     /// the same zone for every stage that uses them (they use no other named mask).
@@ -38,10 +40,15 @@ pub const Options = struct {
     /// AgX's look: contrast and saturation on the formed picture.
     look: agx.Look = .{},
 
-    /// The stops folded into `image`'s input colour matrix: its default exposure, then `ev`.
-    /// Masks read the picture with the default exposure in it, as it is shown unedited.
+    /// The stops folded into `image`'s input colour matrix: the picture's own, then `ev`.
     pub fn inputEv(o: Options, image: raw.SensorImage) f64 {
-        return image.color.baseline_exposure + o.ev;
+        return (if (o.exposure) |e| e else image.color.baseline_exposure) + o.ev;
+    }
+
+    /// The stops folded beyond the camera's own. Masks read the picture without them: with the
+    /// camera's exposure in it, as it is shown unedited.
+    pub fn change(o: Options, image: raw.SensorImage) f32 {
+        return @floatCast(o.inputEv(image) - image.color.baseline_exposure);
     }
 
     /// Whether a stage needs a mask evaluated.
@@ -317,7 +324,7 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
     var made: usize = 0;
     defer for (planes[0..made]) |p| gpa.free(p);
     // What the light was before the exposure folded into the matrix.
-    const undo = 1 / exposure.gain(options.ev);
+    const undo = 1 / exposure.gain(options.change(image));
     for (options.named, planes) |m, *plane| {
         plane.* = try gpa.alloc(f32, n);
         made += 1;

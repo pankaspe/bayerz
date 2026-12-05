@@ -76,7 +76,7 @@ pub const tools = [_]Tool{
     .{ .name = "modules", .title = "List the processing modules and their parameters", .command = "modules", .read_only = true, .params = &.{} },
     .{ .name = "get", .title = "Read the values of a picture's edit", .command = "get", .read_only = true, .params = &.{
         file_param,
-        .{ .name = "keys", .kind = .strings, .doc = "Parameters (exposure.ev) or instances (exposure:sky) to read; all when absent.", .to = .positional },
+        .{ .name = "keys", .kind = .strings, .doc = "Parameters (exposure.ev) or instances (exposure:sky) to read; all when absent. The picture's own exposure (exposure.ev) is the camera's while the edit lacks it, read from the file.", .to = .positional },
         variant_param,
     } },
     .{ .name = "edit_set", .title = "Set parameters of a picture's edit", .command = "edit", .words = &.{"set"}, .read_only = false, .params = &.{
@@ -91,7 +91,7 @@ pub const tools = [_]Tool{
     } },
     .{ .name = "edit_reset", .title = "Put instances of a picture's edit back to their defaults", .command = "edit", .words = &.{"reset"}, .read_only = false, .params = &.{
         file_param,
-        .{ .name = "instances", .kind = .strings, .doc = "The instances to reset: module:name, or a module for its unnamed one. Each keeps its switch and mask.", .to = .positional, .required = true },
+        .{ .name = "instances", .kind = .strings, .doc = "The instances to reset: module:name, or a module for its unnamed one. Each keeps its switch and mask; the picture's own white balance and exposure go back to the camera's.", .to = .positional, .required = true },
         variant_param,
     } },
     .{ .name = "edit_paste", .title = "Give a picture the edit of another", .command = "edit", .words = &.{"paste"}, .read_only = false, .params = &.{
@@ -134,7 +134,7 @@ pub const tools = [_]Tool{
         .{ .name = "steps", .kind = .integer, .doc = "How many changes to bring back (1 by default).", .to = .positional },
         variant_param,
     } },
-    .{ .name = "edit_off", .title = "Switch instances of a picture's edit off", .command = "edit", .words = &.{"off"}, .read_only = false, .note = "An instance switched off keeps its values and does nothing until edit_on; the demosaic and AgX are always on.", .params = &.{
+    .{ .name = "edit_off", .title = "Switch instances of a picture's edit off", .command = "edit", .words = &.{"off"}, .read_only = false, .note = "An instance switched off keeps its values and does nothing until edit_on. Always on: the highlights, the demosaic, AgX, and the picture's own white balance and exposure (their unnamed instances); capture sharpening is on until switched off.", .params = &.{
         file_param,
         .{ .name = "instances", .kind = .strings, .doc = "The instances: module:name, or a module for its unnamed one.", .to = .positional, .required = true },
         variant_param,

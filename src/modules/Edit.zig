@@ -5,7 +5,9 @@
 //! An instance is named in keys as `module` (its unnamed instance) or `module:name`; a key
 //! for a parameter adds `.field`: `exposure.ev`, `exposure:sky.ev`. Every instance also has the
 //! pseudo-parameter `enabled` (`exposure:sky.enabled=false`): switched off, it keeps its values
-//! and does nothing; a module always on (the demosaic, AgX) cannot be.
+//! and does nothing; a module always on (the demosaic, AgX) cannot be, nor the picture's own
+//! white balance and exposure (their unnamed instances, which take no mask either: they come
+//! first among their module's).
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -64,7 +66,7 @@ pub const Error = error{
     InvalidEdit,
     /// An instance the edit does not have.
     NoSuchInstance,
-    /// A module always on, switched off.
+    /// An instance always on, switched off.
     AlwaysOn,
 } || pipe.param.Error;
 
@@ -156,7 +158,10 @@ pub fn set(e: *Edit, gpa: Allocator, key: []const u8, value: []const u8, diag: ?
     const k = try parseKey(key, diag);
     if (k.field.len == 0) return fail(diag, "key names no parameter", error.InvalidKey);
     if (std.mem.eql(u8, k.field, pipe.enabled_field)) {
-        const on = try parseSwitch(k.module, value, diag);
+        const on = try parseSwitch(k, value, diag);
+        // Always on: nothing to change (nor an instance to add, at defaults that may not be
+        // the picture's: its own exposure is the camera's while the edit lacks it).
+        if (modules.info(k.module).fixed(k.instance)) return;
         const i = try e.instanceFor(gpa, k, diag);
         i.enabled = on;
         return;
@@ -176,7 +181,7 @@ pub fn normalize(gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Dia
     const k = try parseKey(key, diag);
     if (k.field.len == 0) return fail(diag, "key names no parameter", error.InvalidKey);
     if (std.mem.eql(u8, k.field, pipe.enabled_field)) {
-        const on = try parseSwitch(k.module, value, diag);
+        const on = try parseSwitch(k, value, diag);
         return std.fmt.allocPrint(gpa, "{s}={s}", .{ key, if (on) "true" else "false" });
     }
     var params = modules.defaults(k.module);
@@ -196,12 +201,20 @@ pub fn normalize(gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Dia
     return w.toOwnedSlice() catch error.OutOfMemory;
 }
 
-/// The value of an `enabled` key for module `id`: `true` or `false`; a module always on cannot
-/// be switched off.
-fn parseSwitch(id: Id, value: []const u8, diag: ?*Diagnostic) Error!bool {
+/// The value of an `enabled` key for instance `k`: `true` or `false`; an instance always on
+/// cannot be switched off.
+fn parseSwitch(k: Key, value: []const u8, diag: ?*Diagnostic) Error!bool {
     const on = if (std.mem.eql(u8, value, "true")) true else if (std.mem.eql(u8, value, "false")) false else return fail(diag, "enabled is true or false", error.InvalidValue);
-    if (!on and modules.info(id).always_on) return fail(diag, "a module always on cannot be switched off", error.AlwaysOn);
+    if (!on and modules.info(k.module).fixed(k.instance)) return fail(diag, always_on, error.AlwaysOn);
     return on;
+}
+
+const always_on = "always on: it cannot be switched off";
+const own_unmasked = "the picture's own white balance or exposure takes no mask: give another instance one";
+
+/// Whether `i` is the picture's own white balance or exposure (always on, unmasked, first).
+fn isMain(i: Instance) bool {
+    return i.name.len == 0 and modules.info(i.id()).presence == .main;
 }
 
 /// The prefix of a key that names a named mask: `named-mask:sky`.
@@ -226,10 +239,16 @@ pub fn remove(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Err
 }
 
 /// Puts instance `key`'s parameters back to its module's defaults; its switch, its mask and
-/// its place stay. Nothing changes on error.
-pub fn reset(e: *Edit, key: []const u8, diag: ?*Diagnostic) Error!void {
+/// its place stay. The picture's own white balance and exposure go back to the camera's (the
+/// instance leaves the edit: the camera's exposure is the picture's, not a value). Nothing
+/// changes on error.
+pub fn reset(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Error!void {
     const k = try parseKey(key, diag);
     if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
+    if (k.instance.len == 0 and modules.info(k.module).presence == .main) {
+        if (e.find(k.module, "") != null) try e.remove(gpa, key, diag);
+        return;
+    }
     const i = e.find(k.module, k.instance) orelse return fail(diag, "the edit has no such instance", error.NoSuchInstance);
     i.params = modules.defaults(k.module);
 }
@@ -260,6 +279,7 @@ pub fn setInstanceMask(e: *Edit, gpa: Allocator, key: []const u8, components: []
     const k = try parseKey(key, diag);
     if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
     if (!modules.info(k.module).masks) return fail(diag, "module takes no mask", error.InvalidMask);
+    if (k.instance.len == 0 and modules.info(k.module).presence == .main) return fail(diag, own_unmasked, error.InvalidMask);
     if (!(opacity >= 0 and opacity <= 1)) return fail(diag, "opacity out of 0 to 1", error.OutOfRange);
     refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
     try e.checkComponents(components, true, diag);
@@ -357,10 +377,11 @@ fn instanceFor(e: *Edit, gpa: Allocator, k: Key, diag: ?*Diagnostic) Error!*Inst
     const name = try gpa.dupe(u8, k.instance);
     errdefer gpa.free(name);
     // After every instance of this module and of those before it: pipeline order, and the
-    // user's order among the instances of one module.
+    // user's order among the instances of one module. The picture's own comes first.
+    const main = k.instance.len == 0 and modules.info(k.module).presence == .main;
     var at: usize = 0;
     for (e.instances.items, 0..) |i, n| {
-        if (@backingInt(i.id()) <= @backingInt(k.module)) at = n + 1;
+        if (@backingInt(i.id()) < @backingInt(k.module) or (!main and i.id() == k.module)) at = n + 1;
     }
     try e.instances.insert(gpa, at, .{ .name = name, .params = modules.defaults(k.module) });
     return &e.instances.items[at];
@@ -395,11 +416,13 @@ pub fn check(e: *const Edit, diag: ?*Diagnostic) Error!void {
         for (e.instances.items[0..n]) |o| {
             if (o.id() == id and std.mem.eql(u8, o.name, i.name)) return fail(diag, "two instances of one name", error.InvalidEdit);
         }
+        if (n > 0 and isMain(i) and e.instances.items[n - 1].id() == id) return fail(diag, "the picture's own white balance or exposure after another instance", error.InvalidEdit);
         switch (i.params) {
             inline else => |p| pipe.param.check(@TypeOf(p), p) catch return fail(diag, "parameter out of range", error.OutOfRange),
         }
         if (!(i.opacity >= 0 and i.opacity <= 1)) return fail(diag, "opacity out of 0 to 1", error.OutOfRange);
-        if (!i.enabled and about.always_on) return fail(diag, "a module always on cannot be switched off", error.AlwaysOn);
+        if (!i.enabled and about.fixed(i.name)) return fail(diag, always_on, error.AlwaysOn);
+        if (isMain(i) and (i.mask.len != 0 or i.opacity != 1 or !i.refine.isNone())) return fail(diag, own_unmasked, error.InvalidMask);
         if (!about.masks and (i.mask.len != 0 or i.opacity != 1 or !i.refine.isNone())) return fail(diag, "module takes no mask", error.InvalidMask);
         i.refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
         try e.checkComponents(i.mask, true, diag);

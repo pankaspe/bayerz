@@ -29,8 +29,11 @@ pub const Named = struct {
 /// 4: instances switched off (`.enabled = false`), presets applied (`.preset` entries).
 /// 5: instances back to their defaults (`.reset` entries). 6: snapshots (`.snapshots`).
 /// 7: another photo's edit pasted (`.paste` entries). 8: AgX's range, curve and look (an
-/// older edit's AgX takes the new fields' defaults).
-pub const schema = 8;
+/// older edit's AgX takes the new fields' defaults). 9: the unnamed exposure is the picture's
+/// own, in stops (the camera's when missing; an older one's change from the camera's is read
+/// as the whole), it and the unnamed white balance always on, capture sharpening on unless
+/// switched off.
+pub const schema = 9;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;

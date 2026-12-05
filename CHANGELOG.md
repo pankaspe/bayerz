@@ -4,6 +4,42 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1] - 2026-12-05
+
+Modules on by default (author, 2026-12-05: an "off" switch on a module the engine applies
+anyway confuses).
+
+### Changed
+- **The photo's own white balance and exposure are always there**: their first instance has
+  no switch and no mask, like AgX's, only ↺. Further instances keep their switch and take
+  masks (mixed light, local exposure). A module now says how it is present
+  (`pipe.Presence`: always, main, on, off) instead of `always_on`; `bayerz modules` says
+  "first always", `--json` gives `presence`.
+- **The exposure starts from the camera's own** (the file's BaselineExposure, or the camera
+  table's: +0.37 EV on the OM-1) instead of a hidden correction under a 0: the slider shows
+  +0.37 on an unedited OM-1 photo, and ↺ (`edit reset exposure`) goes back there. The value
+  is the picture's exposure: `exposure.ev=1` is +1 EV whatever the camera (`--ev` too).
+  Further exposures add their stops to it.
+- **Capture sharpening is on by default**, keeping its switch to compare: the edit lacking it,
+  it runs at its defaults (100 %, 0.7 px). It costs about 37 ms a develop on the graphics
+  card, 217 ms on the CPU (20 MP).
+- `bayerz get` shows what runs without the edit naming it: the white balance, capture
+  sharpening and the exposure (the camera's, read from the RAW: 250 ms, buglog). A white
+  balance following a preset leaves out its temperature and tint, so the lines set back
+  give the same picture.
+- `edit reset` of the photo's own white balance or exposure takes the instance out of the
+  edit ("reset exposure to the camera's"); `edit off exposure` is refused ("always on").
+- Sidecar schema 9. An older sidecar reads as it is: its first exposure, a change from the
+  camera's before, is now the whole exposure (the author's trials: about 0.37 EV darker), its
+  white balance or exposure switched off is on (history entries that switched them off read
+  as switching them on), and its capture sharpening runs unless it was switched off.
+- Goldens: the fixed DNG's renders change by the sharpening alone (with it off, the same
+  bytes as 0.11.0).
+
+### For the close
+- Bench: every develop now sharpens (`render.*`, the darkroom's develops); compare with the
+  0.11.0 baseline.
+
 ## [0.11.0] - 2026-12-05
 
 Phase 10 closed: the darkroom that 0.10.1-0.10.18 built, reviewed and put through the long

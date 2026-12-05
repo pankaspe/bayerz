@@ -46,8 +46,9 @@ Each module's header holds:
 
 - **[+]** or **[−]** and its name (a click folds or opens it);
 - **↺**, which puts its values back to the defaults (faint while they are the defaults
-  already);
-- its switch, on or off. Modules that form every picture (Highlights, AgX) have none.
+  already); the exposure's default is the camera's own (+0.37 EV on the OM-1);
+- its switch, on or off. Modules that form every picture (Highlights, AgX) have none, nor
+  the photo's own White balance and Exposure; Capture sharpening is on until switched off.
 
 Parameters marked advanced are folded under their own **Advanced** header; opened, they sit
 in a drawer a step darker, sunk inside the module. A module whose

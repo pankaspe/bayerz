@@ -35,11 +35,13 @@ pub const command: cli.commands.Command = .{
         "back to its defaults). remove named-mask:NAME takes out a named mask no instance uses.\n" ++
         "  reset INSTANCE...\n" ++
         "      Puts an instance's values back to its module's defaults; it stays where it is, on " ++
-        "or off, with its mask.\n" ++
+        "or off, with its mask. The picture's own white balance and exposure go back to the " ++
+        "camera's (as shot, and the camera's own exposure).\n" ++
         "  off INSTANCE... / on INSTANCE...\n" ++
         "      Switches an instance off: it keeps its values and does nothing until on (the same " ++
-        "as set INSTANCE.enabled=false or true). The demosaic and AgX are always on. on adds a " ++
-        "module that runs once at its defaults when the edit lacks it (on capture_sharpening).\n" ++
+        "as set INSTANCE.enabled=false or true). Always on: the highlights, the demosaic, AgX, " ++
+        "and the picture's own white balance and exposure (their unnamed instances); capture " ++
+        "sharpening is on until switched off.\n" ++
         "  mask INSTANCE [PART...] [SETTING...]\n" ++
         "      Gives an instance a mask, replacing the one it had (the instance is added when the " ++
         "edit lacks it, and the output says so). No parts: the whole picture.\n" ++
@@ -242,10 +244,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 else => return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(key), why.reason }),
             };
             if (parsed_key.field.len != 0) return ctx.fail(.usage, "edit {t} {f}: key names a parameter, not an instance", .{ action, cli.text(key) });
-            if (modules.info(parsed_key.module).always_on) return ctx.fail(.usage, "edit {t} {f}: {t} is always on", .{ action, cli.text(key), parsed_key.module });
-            // Only an instance the edit has, so a typo adds none; but `on` adds the one instance
-            // of a module that runs once (capture sharpening: a switch).
-            const adds = action == .on and !modules.info(parsed_key.module).repeatable;
+            if (modules.info(parsed_key.module).fixed(parsed_key.instance)) return ctx.fail(.usage, "edit {t} {f}: always on", .{ action, cli.text(key) });
+            // Only an instance the edit has, so a typo adds none; but a module that runs once
+            // (capture sharpening, on until switched off) is there without the edit having it.
+            const adds = !modules.info(parsed_key.module).repeatable;
             if (!adds and v.edit.find(parsed_key.module, parsed_key.instance) == null)
                 return ctx.fail(.usage, "edit {t} {f}: the edit has no such instance", .{ action, cli.text(key) });
             const text = try std.fmt.allocPrint(ctx.gpa, "{s}.{s}={s}", .{ key, pipe.enabled_field, if (action == .on) "true" else "false" });
@@ -475,7 +477,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             try ctx.out.print("{s} = {s}\n", .{ d[0..eq], d[eq + 1 ..] });
         },
         .remove => try ctx.out.print("removed {f}\n", .{cli.text(d)}),
-        .reset => try ctx.out.print("reset {f} to its defaults\n", .{cli.text(d)}),
+        .reset => {
+            const own = if (modules.Edit.parseKey(d, null)) |key| key.instance.len == 0 and modules.info(key.module).presence == .main else |_| false;
+            try ctx.out.print("reset {f} to {s}\n", .{ cli.text(d), if (own) "the camera's" else "its defaults" });
+        },
         .mask, .@"named-mask", .paste => try ctx.out.print("{f}\n", .{cli.text(d)}),
         .undo, .redo => unreachable,
     };
@@ -714,6 +719,18 @@ test "edit: reset puts an instance's values back, its switch and mask kept, one 
         var s = try sidecarOf(&f);
         defer s.deinit(testing.allocator);
         try testing.expectEqual(@as(f32, -1), s.active().edit.find(.exposure, "sky").?.params.exposure.ev);
+    }
+    {
+        // The picture's own exposure: back to the camera's, the edit no longer having it.
+        var set = try runArgs(&f, &.{ "set", "exposure.ev=2" });
+        defer set.deinit();
+        var r = try runArgs(&f, &.{ "reset", "exposure" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), "reset exposure to the camera's\n");
+        var s = try sidecarOf(&f);
+        defer s.deinit(testing.allocator);
+        try testing.expectEqual(null, s.active().edit.find(.exposure, ""));
     }
 }
 
@@ -961,12 +978,14 @@ test "edit: off and on, shown by get, refused for the base and for instances the
         try testing.expectEqualStrings("exposure:sky.ev = -1\n", g.out.written());
     }
     const cases = [_]struct { args: []const []const u8, says: []const u8 }{
-        .{ .args = &.{ "off", "agx" }, .says = "agx is always on" },
+        .{ .args = &.{ "off", "agx" }, .says = "edit off agx: always on" },
+        .{ .args = &.{ "off", "exposure" }, .says = "edit off exposure: always on" },
+        .{ .args = &.{ "set", "white_balance.enabled=false" }, .says = "cannot be switched off" },
+        .{ .args = &.{ "mask", "exposure", "add", "luminance", "50", "60", "100", "100" }, .says = "takes no mask" },
         .{ .args = &.{ "off", "exposure:nope" }, .says = "the edit has no such instance" },
         .{ .args = &.{ "on", "exposure:nope" }, .says = "the edit has no such instance" },
-        .{ .args = &.{ "off", "capture_sharpening" }, .says = "the edit has no such instance" },
         .{ .args = &.{ "on", "exposure.ev" }, .says = "names a parameter" },
-        .{ .args = &.{ "set", "demosaic.enabled=false" }, .says = "always on cannot be switched off" },
+        .{ .args = &.{ "set", "demosaic.enabled=false" }, .says = "cannot be switched off" },
         .{ .args = &.{"off"}, .says = "missing INSTANCE" },
     };
     for (cases) |c| {
@@ -977,27 +996,29 @@ test "edit: off and on, shown by get, refused for the base and for instances the
     }
 }
 
-test "edit: on adds a module that runs once, at its defaults" {
+test "edit: capture sharpening is on until switched off, the edit lacking it or not" {
     var f: Fixture = .{ .tmp = undefined };
     try f.init("shot.orf", "not read");
     defer f.deinit();
     {
-        var g = try runCli(&.{ "get", f.path });
+        var g = try runCli(&.{ "get", f.path, "capture_sharpening" });
         defer g.deinit();
-        try testing.expect(std.mem.indexOf(u8, g.out.written(), "capture_sharpening") == null);
+        try testing.expectEqualStrings("capture_sharpening.amount = 100\ncapture_sharpening.radius = 0.7\ncapture_sharpening.threshold = 1\n", g.out.written());
+    }
+    var off = try runArgs(&f, &.{ "off", "capture_sharpening" });
+    defer off.deinit();
+    try testing.expectEqual(.ok, off.code);
+    {
+        var all = try runCli(&.{ "get", f.path });
+        defer all.deinit();
+        try expectContains(all.out.written(), "capture_sharpening.enabled = false\n");
     }
     var on = try runArgs(&f, &.{ "on", "capture_sharpening" });
     defer on.deinit();
     try testing.expectEqual(.ok, on.code);
-    var g = try runCli(&.{ "get", f.path, "capture_sharpening" });
+    var g = try runCli(&.{ "get", f.path, "capture_sharpening.enabled" });
     defer g.deinit();
-    try testing.expectEqualStrings("capture_sharpening.amount = 100\ncapture_sharpening.radius = 0.7\ncapture_sharpening.threshold = 1\n", g.out.written());
-    var off = try runArgs(&f, &.{ "off", "capture_sharpening" });
-    defer off.deinit();
-    try testing.expectEqual(.ok, off.code);
-    var all = try runCli(&.{ "get", f.path });
-    defer all.deinit();
-    try expectContains(all.out.written(), "capture_sharpening.enabled = false\n");
+    try testing.expectEqualStrings("capture_sharpening.enabled = true\n", g.out.written());
 }
 
 test "edit: a change refused after it was read frees what it held" {
@@ -1038,7 +1059,7 @@ test "edit and get: out of memory anywhere is reported as such, and the sidecar 
         &.{ "edit", f.path, "set", "exposure.ev=1", "exposure:sky.ev=-1" },
         &.{ "edit", f.path, "remove", "exposure:sky" },
         &.{ "edit", f.path, "named-mask", "sky", "add", "blue", "0", "10", "20", "30", "blur", "2" },
-        &.{ "edit", f.path, "mask", "exposure", "add", "mask", "sky", "opacity", "0.5" },
+        &.{ "edit", f.path, "mask", "exposure:sky", "add", "mask", "sky", "opacity", "0.5" },
         &.{ "edit", f.path, "undo", "2" },
         &.{ "edit", f.path, "redo" },
         &.{ "get", f.path },

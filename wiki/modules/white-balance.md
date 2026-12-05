@@ -2,7 +2,7 @@
 
 Makes neutral what was neutral under the light of the scene.
 
-**Key** `white_balance` · repeatable · switchable · takes a mask
+**Key** `white_balance` · repeatable · the first always on · further ones switchable and masked (mixed light)
 
 One control for the light of the scene: choose it by name, by temperature and tint, by
 picking something grey, or let Bayerz find it.
