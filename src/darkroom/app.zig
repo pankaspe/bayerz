@@ -70,7 +70,7 @@ const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--tour MS] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {

@@ -115,7 +115,8 @@ as fast once masks are involved.
 ## Command line
 
 Every command takes `--json` for scripts, and `bayerz mcp` serves the same commands to AI
-agents.
+agents. Every command, the darkroom's keys and the file formats are explained in the
+[wiki](wiki/README.md).
 
 ```console
 $ bayerz info _8310007.ORF                       # camera, lens, exposure, white balance...

@@ -10,14 +10,19 @@ pub const command: cli.commands.Command = .{
     .summary = "serve the commands to AI agents (Model Context Protocol, over stdio)",
     .usage = "",
     .description = "Reads JSON-RPC 2.0 requests from standard input, one per line, and answers on " ++
-        "standard output, until the input ends. Each tool is a command of this CLI (info, " ++
-        "modules, get, edit_set, edit_remove, edit_undo, edit_redo, edit_mask, edit_named_mask, edit_off, edit_on, variants, " ++
-        "preset_list, preset_show, preset_save, preset_apply, analyze, compare, " ++
-        "render, preview): its arguments are the command's, its result is what the command " ++
+        "standard output, until the input ends. Each tool is a command of this CLI (" ++ tool_names ++
+        "): its arguments are the command's, its result is what the command " ++
         "prints with --json, and preview also returns the picture. To use it, register " ++
         "'bayerz mcp' as a stdio server in the agent (for example: claude mcp add bayerz -- " ++
         "bayerz mcp).",
     .run = run,
+};
+
+/// Every tool served, by name, so the help never falls behind the server.
+const tool_names = blk: {
+    var text: []const u8 = "";
+    for (mcp.tools, 0..) |t, i| text = text ++ (if (i == 0) "" else ", ") ++ t.name;
+    break :blk text;
 };
 
 fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {

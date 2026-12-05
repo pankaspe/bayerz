@@ -63,17 +63,6 @@ what to do if it shows again.
 - **To do**: time the unpack alone; split rows over `std.Io` threads; a plain copy path for
   16-bit little-endian. Then measure again with the same harnesses.
 
-### `bayerz help darkroom` and `help mcp` are behind the code (seen 0.10.12)
-- **Seen**: 2026-12-04, writing the wiki. `help darkroom` breaks its lines in odd places
-  ("the photos\nare read", "file\ndialog"): the text has hard line breaks that the wrapper
-  then wraps again. It also lacks 0.10.11's options (`--assess`, `--frame PCT`, `--margin PX`,
-  `--backdrop`, `--png-plain`), which the parser accepts. `help mcp` lists the tools of 0.10.4
-  and earlier: `edit_reset`, `edit_paste`, `edit_pick_white` and `snapshots` are served but
-  not named.
-- **To do**: in a patch, take the hard breaks out of the darkroom's help, add the options,
-  and build `help mcp`'s list from the tool table so it cannot fall behind; a test per help
-  that every option the parser accepts is named.
-
 ### Colour speckles on fine detail: demosaic false colour, not lateral CA (seen 0.10.2)
 - **Seen**: 2026-12-03, the author in the darkroom zoomed in on `_6140057.ORF` (Val Tignaga,
   Monte Rosa; OM-1, 12-100 mm f/4 at 66 mm, f/4, ISO 200): red and blue dots along the edges
@@ -301,6 +290,20 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### `bayerz help darkroom` and `help mcp` are behind the code (seen 0.10.12)
+- **Seen**: 2026-12-04, writing the wiki. `help darkroom` breaks its lines in odd places
+  ("the photos\nare read", "file\ndialog"): the text has hard line breaks that the wrapper
+  then wraps again. It also lacks 0.10.11's options (`--assess`, `--frame PCT`, `--margin PX`,
+  `--backdrop`, `--png-plain`), which the parser accepts. `help mcp` lists the tools of 0.10.4
+  and earlier: `edit_reset`, `edit_paste`, `edit_pick_white` and `snapshots` are served but
+  not named.
+- **To do**: in a patch, take the hard breaks out of the darkroom's help, add the options,
+  and build `help mcp`'s list from the tool table so it cannot fall behind; a test per help
+  that every option the parser accepts is named.
+- **Solved** 2026-12-05 (0.11.0): the darkroom's help wrapped to 78 columns, every option
+  named, its usage the window's own (`app.usage`, a test in `src/main.zig` keeps them equal and
+  the lines within the width); `help mcp` lists the tools from the server's table.
 
 ### A text's own U+FFFD came out as three (found 0.10.18, fixed)
 - **Seen**: 2026-12-05, writing the darkroom's Info tab: a camera name already cleaned once

@@ -7,27 +7,35 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "darkroom",
     .summary = "open photos in the darkroom, a window to develop them by eye",
-    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--history | --info] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]",
+    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]",
     .description =
-    \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos); the photos
-    \\are read one after another while the window answers. Ctrl+O shows the desktop's file
-    \\dialog; a double click in the Library opens a photo or goes into a folder. Every change is
-    \\saved in the photo's sidecar as it is made. Only the photo shown and the last three seen
-    \\keep their RAW in memory; another shows its last preview at once while it is read again.
-    \\Ctrl+Shift+C copies a photo's edit, Ctrl+Shift+V pastes it on the photo shown (one change,
-    \\undone by Ctrl+Z). Press ? in the window for every key.
+    \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos);
+    \\the photos are read one after another while the window answers. Ctrl+O shows
+    \\the desktop's file dialog; a double click in the Library opens a photo or goes
+    \\into a folder. Every change is saved in the photo's sidecar as it is made.
+    \\Only the photo shown and the last three seen keep their RAW in memory; another
+    \\shows its last preview at once while it is read again. Ctrl+Shift+C copies a
+    \\photo's edit, Ctrl+Shift+V pastes it on the photo shown (one change, undone by
+    \\Ctrl+Z). Press ? in the window for every key.
     \\
     \\--cpu develops and draws on the CPU; --timings logs each develop's phases;
-    \\--memory caps the RAWs kept in memory (MiB, 1024 by default); --theme picks the
-    \\grey; --stripes shows clipping as stripes; --history opens the sidebar's History
-    \\tab, --info its Info tab (the camera, the lens, the shot); --tour shows each tab
-    \\in turn, twice, MS apart, then ends; --drag zooms the first photo to 100 % and
-    \\moves its exposure (or --drag-sweep's KEY) as a slider held, a step every MS,
-    \\then lets go and ends, saying how soon each step was shown (with --timings).
-    \\--png, --png-100, --png-library, --png-opening and --png-cold write one frame
-    \\(fitted, at 100 %, the Library, the last file's tab while it is read, the first
-    \\file's tab from its thumbnail after all were let go) to a PNG instead of opening
-    \\a window.
+    \\--memory caps the RAWs kept in memory (MiB, 1024 by default); --theme picks
+    \\the grey; --stripes shows clipping as stripes; --assess shows the photo in a
+    \\white frame on 18 % grey (--frame its width, 1 to 20 % of the shorter side);
+    \\--margin sets the space round the photo (in px); --backdrop the colour
+    \\behind it; --history opens the sidebar's History tab, --info its Info tab (the
+    \\camera, the lens, the shot); --compare shows before and after: split down the
+    \\photo (vertical), split across it (horizontal) or as two photos
+    \\(side_by_side); --scope picks the scope atop the sidebar. --tour shows each
+    \\tab in turn, twice, MS apart, then ends; --drag zooms the first photo to 100 %
+    \\and moves its exposure (or --drag-sweep's KEY) as a slider held, a step every
+    \\MS, then lets go and ends, saying how soon each step was shown (with
+    \\--timings). --png, --png-plain, --png-100, --png-library, --png-opening and
+    \\--png-cold write one frame to a PNG instead of opening a window: fitted,
+    \\before and after split down the photo (or as --compare says) and the clipping
+    \\shown; fitted and nothing more; at 100 %; the Library; the last file's tab
+    \\while it is read; the first file's tab from its thumbnail after all were let
+    \\go.
     ,
     .run = run,
 };

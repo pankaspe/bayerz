@@ -81,3 +81,11 @@ pub fn main(init: std.process.Init) !u8 {
     err_file.interface.flush() catch return failure;
     return @backingInt(code);
 }
+
+test "the darkroom's help names every option its window takes" {
+    const command = cli.commands.byName("darkroom").?;
+    try std.testing.expectEqualStrings(darkroom.app.usage, command.usage);
+    // Each line of the description fits the help's width, so it is never wrapped twice.
+    var lines = std.mem.splitScalar(u8, command.description, '\n');
+    while (lines.next()) |line| try std.testing.expect(line.len <= 80);
+}
