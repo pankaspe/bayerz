@@ -860,6 +860,21 @@ vincent`, preview 907 × 680): 2.4 ms a preview. `--drag 30` as in 0.10.15: 2.4 
 CPU (`denoise-eval`, 1 Mpx part, 16 threads of a Ryzen 7 5700G): ~0.75 s per megapixel
 (full chain): ~15 s for a 20 MP export; the GPU is the path meant.
 
+### Denoise on cells, hot pixels (0.11.4)
+
+The same command and photo as 0.11.3 (`_C050007_ISO12800.ORF`, ReleaseFast, RX 6650 XT), the
+phase "normalize to demosaic", two runs alike:
+
+| | Without | With | Cost |
+|---|---|---|---|
+| Hot pixels, whole photo, full size | 52 ms | 55 ms | **3 ms** |
+| Denoise, whole photo, full size (both levels) | 55 ms | 289 ms | **234 ms** (295 in 0.11.3) |
+| Denoise, `--size 1600` (half level only) | 6 ms | 62 ms | **56 ms** (66) |
+
+The cells' four channels sit side by side in memory and a patch distance is scaled by the
+centre cell's noise: the first version of the cell kernel (channels in planes of their own,
+a scale per tap) took 550 ms.
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

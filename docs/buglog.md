@@ -10,12 +10,20 @@ what to do if it shows again.
 
 ## Open
 
-### Hot pixels survive denoise (0.11.3)
-- **Seen**: 2026-12-05, 0.11.3: on `_C050007_ISO12800.ORF` a few single white sites with a
-  dark ring stay after denoise: impulses no similar patch matches, so the non-local mean keeps
-  them. Not noise of the model's kind.
-- **To do**: a hot-pixel check (a site far above all its colour's neighbours) before denoise,
-  or in the raw prepare.
+### Denoise in the darkroom: capture sharpening on top of the grain (0.11.4)
+- **Seen**: 2026-12-05, 0.11.4, by eye on `_C050005_ISO3200.ORF` at 200 %: with denoise
+  on, capture sharpening (on by default) sharpens the grain left (Luminance 80 %) a little;
+  0.11.3's flat patches it turned into hard steps (the author's "pasty" look was partly that).
+  Its threshold does not know the noise model.
+- **To do**: ask the author after the live test; if it shows, let the sharpening's threshold
+  follow the noise read for denoise.
+
+### The preview shows only the half level of denoise (0.11.3, still in 0.11.4)
+- **Seen**: 2026-12-05: a photo shown at a quarter of its size or less runs only denoise's
+  half level (cheaper); the finest noise is averaged by the scaling. The author asked whether
+  the whole-photo look matches the zoomed one: to judge live.
+- **To do**: if it does not, run the full chain for previews too (234 ms instead of 56 ms,
+  only when a denoise slider moves: the base is kept).
 
 ### A view at half size or less is denoised with no margin (0.11.3)
 - **Seen**: 2026-12-05, 0.11.3, by reading the code: a view shown at half size or less
@@ -342,6 +350,23 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Hot pixels survive denoise (0.11.3) → fixed in 0.11.4
+- **Seen**: 2026-12-05, 0.11.3: on `_C050007_ISO12800.ORF` single red, blue or white sites
+  stay after denoise (the author: "the red dots bother me"): impulses no similar patch
+  matches, so the non-local mean keeps them.
+- **Cause and fix**: not noise of the model's kind; the new Hot pixels module (on by
+  default) fixes them before the highlights and denoise.
+
+### Denoise made steps of edges and painted flats (0.11.3) → fixed in 0.11.4
+- **Seen**: 2026-12-05, the author's live test at ISO 3200 and 12 800: cleaner but pasty,
+  the fish's outline in steps; darktable's raw denoise looked better.
+- **Cause**: each colour's sites were weighed on patches centred on themselves, so red,
+  green and blue of an edge were smoothed differently and moved apart; the demosaic made
+  steps of it, capture sharpening hardened them. PSNR, which the 0.11.3 tuning followed,
+  favours the smoothest result.
+- **Fix**: denoise on 2 × 2 cells, the four channels weighed alike, luminance and colour
+  apart (Luminance 80 %: a grey grain left); judged by eye on 100 % crops.
 
 ### `bayerz help darkroom` and `help mcp` are behind the code (seen 0.10.12)
 - **Seen**: 2026-12-04, writing the wiki. `help darkroom` breaks its lines in odd places

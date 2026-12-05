@@ -599,11 +599,12 @@ test "denoise: every pass on the device agrees with the CPU, the half-size level
     try kernels.denoise.apply(gpa, testing.io, &want, ox, oy, model, balance, .{}, false);
     const push = kernels.denoise.Push.init(model, balance, cfa, .{}, w, h, ox, oy).?;
     const half = push.half().?;
-    const hn = half.count;
+    const fn_ = push.planeLen();
+    const hn = half.planeLen();
     var mosaic = try deviceBuffer(&c, std.mem.sliceAsBytes(samples));
     defer mosaic.deinit(&c);
-    var full: [3]Buffer = undefined;
-    for (&full, 0..) |*b, made| b.* = emptyBuffer(&c, n * 4) catch |e| {
+    var full: [4]Buffer = undefined;
+    for (&full, 0..) |*b, made| b.* = emptyBuffer(&c, fn_ * 4) catch |e| {
         for (full[0..made]) |*q| q.deinit(&c);
         return e;
     };
@@ -614,13 +615,17 @@ test "denoise: every pass on the device agrees with the CPU, the half-size level
         return e;
     };
     defer for (&small) |*b| b.deinit(&c);
-    var kernel = try Kernel.init(&c, kernels.spirv.denoise, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = 5 });
+    const Planes = kernels.denoise.Planes;
+    var kernel = try Kernel.init(&c, kernels.spirv.denoise, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = std.enums.values(Planes).len });
     defer kernel.deinit(&c);
-    try kernel.bind(&c, 0, &.{ mosaic, full[0], full[1], full[2] });
-    try kernel.bind(&c, 1, &.{ small[0], small[1], small[2], small[3] });
-    try kernel.bind(&c, 2, &.{ mosaic, small[0], small[0], small[0] });
-    try kernel.bind(&c, 3, &.{ full[2], small[4], small[4], small[4] });
-    try kernel.bind(&c, 4, &.{ full[2], small[3], small[4], small[4] });
+    try kernel.bind(&c, @backingInt(Planes.pack_full), &.{ mosaic, full[0], full[0], full[0] });
+    try kernel.bind(&c, @backingInt(Planes.full), &.{ full[0], full[1], full[2], full[3] });
+    try kernel.bind(&c, @backingInt(Planes.pack_half), &.{ mosaic, small[0], small[0], small[0] });
+    try kernel.bind(&c, @backingInt(Planes.down), &.{ full[3], small[4], small[4], small[4] });
+    try kernel.bind(&c, @backingInt(Planes.half), &.{ small[0], small[1], small[2], small[3] });
+    try kernel.bind(&c, @backingInt(Planes.up), &.{ full[3], small[3], small[4], small[4] });
+    try kernel.bind(&c, @backingInt(Planes.unpack), &.{ mosaic, full[0], full[3], full[3] });
+    try kernel.bind(&c, @backingInt(Planes.unpack_half), &.{ mosaic, small[0], small[3], small[3] });
     var rec = try c.record();
     errdefer rec.deinit();
     for (kernels.denoise.steps(.full)) |st| {
@@ -628,7 +633,7 @@ test "denoise: every pass on the device agrees with the CPU, the half-size level
         try rec.dispatch(&kernel, @backingInt(st.planes), std.mem.asBytes(&q), .{ kernels.groupsFor(q.count), 1, 1 });
     }
     try rec.submit();
-    const got = try downloadAs(&c, f32, full[1], n);
+    const got = try downloadAs(&c, f32, mosaic, n);
     defer gpa.free(got);
     var worst: f32 = 0;
     for (want.samples, got) |x, y| worst = @max(worst, @abs(x - y));
@@ -636,6 +641,43 @@ test "denoise: every pass on the device agrees with the CPU, the half-size level
     var changed: f32 = 0;
     for (want.samples, samples) |x, y| changed = @max(changed, @abs(x - y));
     try testing.expect(changed > 1e-2);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "hot pixels: the device fixes the same sites as the CPU" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const gpa = testing.allocator;
+    const w = 157;
+    const h = 91;
+    const n = w * h;
+    // Noise over a ramp, with lone spikes, a spread point of light and a border to mirror.
+    const samples = try gpa.alloc(f32, n);
+    defer gpa.free(samples);
+    var prng: std.Random.DefaultPrng = .init(0x407);
+    const rng = prng.random();
+    for (samples, 0..) |*v, i| v.* = 0.05 + 0.002 * @as(f32, @floatFromInt(i % w)) + 0.01 * rng.floatNorm(f32);
+    for (0..60) |k| samples[(k * 7919) % n] = 0.9;
+    samples[0] = 0.8;
+    var want: kernels.Mosaic = .{ .width = w, .height = h, .samples = try gpa.dupe(f32, samples), .cfa = .bayer("GRBG") };
+    defer want.deinit(gpa);
+    const fixed = try kernels.hot_pixels.apply(gpa, testing.io, &want, .{});
+    try testing.expect(fixed >= 50);
+    const push = kernels.hot_pixels.Push.init(.{}, w, h).?;
+    var in = try deviceBuffer(&c, std.mem.sliceAsBytes(samples));
+    defer in.deinit(&c);
+    var out = try emptyBuffer(&c, n * 4);
+    defer out.deinit(&c);
+    var kernel = try Kernel.init(&c, kernels.spirv.hot_pixels, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.hot_pixels.Push) });
+    defer kernel.deinit(&c);
+    try kernel.bind(&c, 0, &.{ in, out });
+    var rec = try c.record();
+    errdefer rec.deinit();
+    try rec.dispatch(&kernel, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
+    try rec.submit();
+    const got = try downloadAs(&c, f32, out, n);
+    defer gpa.free(got);
+    for (want.samples, got) |x, y| try testing.expectApproxEqAbs(x, y, 1e-6);
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 

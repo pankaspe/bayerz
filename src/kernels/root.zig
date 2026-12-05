@@ -25,6 +25,7 @@ pub const demosaic = @import("demosaic.zig");
 pub const sharpen = @import("sharpen.zig");
 /// The sensor's noise taken out of the mosaic, before the demosaic.
 pub const denoise = @import("denoise.zig");
+pub const hot_pixels = @import("hot_pixels.zig");
 /// A part of a picture at a smaller size.
 pub const scale = @import("scale.zig");
 

@@ -4,6 +4,61 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.4] - 2026-12-05
+
+Denoise reworked and Hot pixels added, after the author's live test of 0.11.3 (2026-12-05):
+cleaner but "pasty", edges in steps (worse with capture sharpening), darktable's raw denoise
+looked better; colour noise removal right; red and blue dots at high ISO.
+
+### Added
+- **Hot pixels** (`hot_pixels`, Raw section, first, on until switched off, no mask; advanced
+  Threshold 0.5-4, 2): on the balanced mosaic right after the white balance
+  (`kernels.hot_pixels`, CPU and GPU, the same to 1e-6). A site is hot when it stands above
+  all 8 nearest sites of its colour by more than threshold × max(their range, a quarter of
+  their light, 0.002), and its 4 nearest sites (other colours) do not rise above that ring by
+  a tenth of its peak (a point the lens drew lights them; a hot site stands alone): it takes
+  the mean of those 8 but the brightest. OM-1 ISO series, sites fixed in the whole photo: 24
+  at ISO 200, 557 at 1600, 6 796 at 12 800, 7 794 at 25 600; stars and edges in the tests
+  untouched. About 3 ms for 20 MP on the GPU.
+- Denoise: **Luminance** (80 %) and **Colour** (100 %), the shares of the brightness and
+  colour noise taken out; advanced **Detail** (30 %: the luminance noise the Wiener step
+  assumes, × (1 − 0.6·detail)²) and **Coarse noise** (100 %: the half level's change).
+- `denoise-eval --set FIELD=VALUE` (any denoise setting), `--hot THRESHOLD` (hot sites per
+  photo).
+
+### Changed
+- **Denoise on 2 × 2 cells**: each cell (red, two greens, blue, aligned with the sensor)
+  becomes one luminance and three colour differences (orthonormal, so the noise keeps its
+  size); the pilot and the Wiener step weigh the four channels of a cell alike (3 × 3-cell
+  patches, 11 × 11 cells searched, distances scaled by the centre cell's noise per channel).
+  Before, each colour's sites had weights of their own, so the three colours' edges moved
+  apart and the demosaic made steps of them. Half level on 2 × 2 cells (4 × 4-site blocks of
+  the sensor, so a part is still the whole's); the result is added to the mosaic as each
+  kind's share of its cell's change. Cells side by side in memory: 234 ms for the OM-1's 20 MP
+  on the RX 6650 XT (295 before), 56 ms for a view at `--size 1600` (66).
+- Grain kept replaced by Luminance: a sidecar or a history entry with `denoise.grain = G`
+  reads as `denoise.luminance = 100 − G` (the same picture).
+- A view is developed with 82 sites of margin (16 + hot pixels' 2 + denoise's 64).
+
+### Measured (OM-1 ISO series, the same 1024 × 1024 part as 0.11.3, the defaults)
+| ISO | real pair, dB | noise added to ISO 200, dB |
+|---|---|---|
+| 1600 | (frame moved) | 26.3 → 33.1 |
+| 3200 | 23.3 → 30.4 | 23.5 → 31.9 |
+| 6400 | 20.1 → 28.1 | 20.7 → 30.7 |
+| 12 800 | 16.8 → 23.8 | 17.5 → 28.8 |
+| 25 600 | 14.5 → 19.6 | 15.0 → 27.1 |
+
+Up to 1 dB under 0.11.3 by design: a fifth of the luminance noise is left as grain, which
+PSNR counts as error and the eye reads as texture; judged by eye on 100 % crops against
+0.11.3 and darktable's raw denoise.
+
+### For the close
+- Bench: the denoise case (GPU 234 ms for 20 MP) and hot pixels (3 ms).
+- Laptop round: denoise on the UHD 620 (4 cell planes, now as large as the mosaic plus a
+  border, + 5 quarter planes).
+- Corpus: hot pixels and denoise on every Bayer file (finite, in range).
+
 ## [0.11.3] - 2026-12-05
 
 Denoise (author's plan, 2026-12-05: deterministic, as close to AI denoisers as classical

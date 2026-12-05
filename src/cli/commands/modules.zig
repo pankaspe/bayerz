@@ -171,7 +171,8 @@ test "modules: the list, the schema, and the JSON of it" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try testing.expectEqualStrings(
-            "highlights          base           once       no masks always on    Gives clipped highlights a likely colour instead of a pink cast\n" ++
+            "hot_pixels          base           once       no masks on, switch   Fixes the sensor's hot pixels, the lone red, green or blue dots of long exposures and high ISO\n" ++
+                "highlights          base           once       no masks always on    Gives clipped highlights a likely colour instead of a pink cast\n" ++
                 "denoise             base           once       no masks off, switch  Takes the sensor's noise out before the demosaic, reading how much there is from the photo itself\n" ++
                 "demosaic            base           once       no masks always on    Turns the sensor's colour mosaic into full colour pixels\n" ++
                 "white_balance       base           repeatable masks    first always Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
@@ -197,9 +198,9 @@ test "modules: the list, the schema, and the JSON of it" {
         defer parsed.deinit();
         const list = parsed.value.object.get("modules").?.array.items;
         try testing.expectEqual(modules.infos.len, list.len);
-        const exposure = list[5].object;
+        const exposure = list[6].object;
         try testing.expectEqualStrings("exposure", exposure.get("name").?.string);
-        try testing.expectEqual(5, exposure.get("order").?.integer);
+        try testing.expectEqual(6, exposure.get("order").?.integer);
         try testing.expect(exposure.get("repeatable").?.bool and exposure.get("masks").?.bool);
         const ev = exposure.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("number", ev.get("type").?.string);
@@ -207,7 +208,7 @@ test "modules: the list, the schema, and the JSON of it" {
         try testing.expectEqual(-10, ev.get("min").?.integer);
         try testing.expectEqual(0, ev.get("default").?.integer);
         try testing.expectEqual(null, ev.get("group"));
-        const white = list[6].object.get("params").?.array.items[0].object;
+        const white = list[7].object.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("white", white.get("name").?.string);
         try testing.expectEqualStrings("range", white.get("group").?.string);
     }

@@ -356,7 +356,7 @@ test "the wheel scrolls the sidebar; it moves a slider with the focus or Ctrl, S
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
     // Short: the list scrolls.
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 620, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 680, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     try d.click("Exposure", 0);
@@ -402,7 +402,7 @@ test "the wheel scrolls the sidebar; it moves a slider with the focus or Ctrl, S
 }
 
 test "the modules in the order the picture goes through them" {
-    const order = [_]modules.Id{ .highlights, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .agx };
+    const order = [_]modules.Id{ .hot_pixels, .highlights, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .agx };
     for (order, 0..) |id, i| try testing.expectEqual(i, @as(usize, @backingInt(id)));
 }
 

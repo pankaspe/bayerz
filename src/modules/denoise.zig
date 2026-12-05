@@ -13,16 +13,22 @@ pub const presence: pipe.Presence = .off;
 pub const repeatable = false;
 
 pub const Params = struct {
+    luminance: f32 = 80,
+    colour: f32 = 100,
     strength: f32 = 100,
-    grain: f32 = 15,
+    detail: f32 = 30,
+    coarse: f32 = 100,
 
     pub const meta = .{
-        .strength = .{ .min = 0.0, .max = 200.0, .unit = .percent, .doc = "How much of the noise read from the photo is taken out: 100 all of it, 200 as if it were twice as strong" },
-        .grain = .{ .min = 0.0, .max = 100.0, .unit = .percent, .advanced = true, .doc = "How much of the finest luminance noise is left, so texture never turns to plastic" },
+        .luminance = .{ .min = 0.0, .max = 100.0, .unit = .percent, .doc = "How much of the luminance noise is taken out: what is left stays as a fine grey grain, so texture never turns to plastic" },
+        .colour = .{ .min = 0.0, .max = 100.0, .unit = .percent, .doc = "How much of the colour noise (the coloured speckles) is taken out" },
+        .strength = .{ .min = 0.0, .max = 200.0, .unit = .percent, .doc = "How much noise is assumed: 100 what the photo shows, 200 as if it were twice as strong (smoother, less detail)" },
+        .detail = .{ .min = 0.0, .max = 100.0, .unit = .percent, .advanced = true, .doc = "How much fine texture is kept in the luminance: higher keeps more detail and a little more noise" },
+        .coarse = .{ .min = 0.0, .max = 100.0, .unit = .percent, .advanced = true, .doc = "How much of the coarse noise (blotches a few pixels wide, at high ISO) is taken out" },
     };
 };
 
 /// The kernels' form of the parameters.
 pub fn settingsOf(p: Params) kernels.denoise.Settings {
-    return .{ .strength = p.strength / 100, .grain = p.grain / 100 };
+    return .{ .strength = p.strength / 100, .luminance = p.luminance / 100, .colour = p.colour / 100, .detail = p.detail / 100, .coarse = p.coarse / 100 };
 }

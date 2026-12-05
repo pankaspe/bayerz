@@ -3,16 +3,17 @@
 //!
 //! The noise of a raw sample grows with its light: variance a·x + b (photon noise and read
 //! noise). `readModel` reads a and b from the photo itself: the flattest blocks at each level of
-//! light show the noise alone. Then two non-local passes, on sites of one colour 2 × 2 cells
-//! apart (so a patch always lines up with the same pattern): a pilot, the mean of sites whose
-//! neighbourhoods look alike, weighed by how alike (distances read in units of the noise
-//! expected there); then a Wiener step, its neighbours weighed on the pilot (far less noisy)
-//! and each site shrunk towards their mean as much as the pilot's spread there is not signal
-//! (as NL-Bayes's second step: the signal read on the pilot, so a site's own noise never
-//! passes for detail). The same is done at half the size, where the noise is half and a search
-//! reaches twice as far, and its change of the low frequencies taken: no blotches left. A
-//! little of the luminance noise is put back last (grain), so fine texture never turns to
-//! plastic.
+//! light show the noise alone. The mosaic is taken as cells of 2 × 2 sites (red, two greens,
+//! blue, lined up with the sensor), each turned into a luminance and three colour differences
+//! (an orthonormal change, so the noise keeps its size). Every pass weighs the four channels of
+//! a cell alike: the colours of an edge stay together, so the demosaic makes no steps of it.
+//! Two non-local passes: a pilot, the mean of cells whose neighbourhoods look alike, weighed by
+//! how alike (distances read in units of the noise expected there); then a Wiener step, its
+//! neighbours weighed on the pilot (far less noisy) and each channel shrunk towards their mean
+//! as much as the pilot's spread there is not signal (as NL-Bayes's second step). The same is
+//! done at half the size, where the noise is half and a search reaches twice as far, and its
+//! change of the low frequencies taken: no blotches left. Last, a share of the change is kept,
+//! luminance and colour apart: what is left of the luminance noise is a fine, grey grain.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -36,66 +37,85 @@ pub const Model = struct {
 
 /// What an instance asks for.
 pub const Settings = struct {
-    /// 1: the noise the model says taken out; 2: as if it were twice as strong.
+    /// 1: the noise the model says; 2: as if it were twice as strong.
     strength: f32 = 1,
-    /// 0 to 1: how much of the luminance noise is put back.
-    grain: f32 = 0.15,
+    /// 0 to 1: how much of the luminance noise is taken out (the rest is left as grain).
+    luminance: f32 = 0.8,
+    /// 0 to 1: how much of the colour noise is taken out.
+    colour: f32 = 1,
+    /// 0 to 1: how much fine texture the Wiener step keeps of the luminance.
+    detail: f32 = 0.3,
+    /// 0 to 1: how much of the half-size level's change (the coarse, blotchy noise) is taken.
+    coarse: f32 = 1,
 };
 
-/// Cells (2 × 2 sites) searched on each side of a site.
+/// Cells searched on each side of a cell.
 pub const search = 5;
-/// Sites on each side of a patch's centre (3 × 3 sites: every colour of the pattern).
+/// Cells on each side of a patch's centre.
 pub const patch = 1;
-/// How far a non-local pass reads, in sites.
-const pass_reach = 2 * search + patch;
-/// How far one level's estimate reads, in its sites.
-const level_reach = 4 + 2 * pass_reach;
+/// How far one level's estimate reads, in its cells.
+const level_reach = 2 * (search + patch) + 2;
 /// How far a site's result reads, in sites, through all the passes: what a part developed
-/// alone needs around it to be the same as in the whole picture (the half-size level's reach,
-/// in full-size sites, and its blocks of 4 × 4).
-pub const reach = 2 * (level_reach + 2) + 8;
-/// Below this size (either side) a level is not denoised: no room to search.
-pub const min_size = 4 * pass_reach;
+/// alone needs around it to be the same as in the whole picture (the half-size level's reach in
+/// full-size cells, its interpolation, and a cell's two sites).
+pub const reach = 2 * (2 * (level_reach + 1) + 1) + 2;
+/// Below this many cells (either side) a level is not denoised: no room to search.
+const min_cells = 4 * (search + patch);
+/// Below this size in sites (either side) a picture is not denoised.
+pub const min_size = 2 * min_cells - 1;
 
 /// The width of the pilot's weights: a patch distance this far above the noise's own weighs
-/// 1 / e (measured on the OM-1's ISO series: flat between 0.3 and 0.5).
+/// 1 / e.
 const pilot_h: f32 = 0.4;
 /// The same for the Wiener step's, read on the pilot.
 const wiener_h: f32 = 0.35;
+/// How much less noise the Wiener step assumes in the luminance at full detail.
+const detail_range: f32 = 0.6;
 
-/// Each pass of the chain, one site per invocation. The planes are named `a`, `b`, `c`, `d`
-/// as a pass binds them.
+/// Each pass of the chain. The planes are named `a`, `b`, `c`, `d` as a pass binds them; a
+/// level's planes hold its cells' four channels side by side.
 pub const Mode = enum(u32) {
-    /// b = 1 / (2 σ²) at the light around a site of a (the mosaic)
+    /// b = the cells of mosaic a (averaged over 2 × 2 cells at the half level), changed
+    pack,
+    /// b = 1 / (2 σ²) of each channel, at the light around a cell of a
     variance,
     /// c = non-local mean of a, weighed on a in units of b
     pilot,
     /// d = Wiener step on a, weighed on the pilot c
     wiener,
-    /// c = d plus a share of the luminance of a − d (grain)
-    grain,
-    /// b (half size) = a at half the size, one invocation per site of b
+    /// b (half size) = a at half the size, one invocation per cell of b
     down,
-    /// a += b − c (half size), interpolated
+    /// a += (b − c) (half size) interpolated, times the coarse share
     up,
+    /// mosaic a += the change c − b, its shares kept, one invocation per site
+    unpack,
+    /// the same with b and c at half the size, interpolated
+    unpack_half,
 };
 
 pub const Push = extern struct {
-    /// The sites a pass runs over.
+    /// The invocations a pass runs.
     count: u32,
-    /// The level's size (the full one's for `down` and `up`).
+    /// The level's cells.
     width: u32,
     height: u32,
     mode: u32 = 0,
-    /// The colour of the 2 × 2 cell's sites, row by row, a byte each (0 red, 1 green, 2 blue).
-    colors: u32,
-    /// The same at half the size, whose cells line up with the sensor's 4 × 4 blocks.
-    half_colors: u32,
-    /// The half size, and where the full level's first site is in its first block.
-    half_width: u32,
-    half_height: u32,
+    /// The mosaic's sites, and where its first site is in its first cell block (4 × 4 sites,
+    /// lined up with the sensor).
+    mosaic_width: u32,
+    mosaic_height: u32,
     ox: u32,
     oy: u32,
+    /// Sites per side of a cell's slot this level packs: 1 full size, 2 half.
+    factor: u32,
+    /// The slot (0 to 3, row by row) of red, the first green, the second green, blue: a byte
+    /// each.
+    slots: u32,
+    /// The full level's cells, and the half level's.
+    cells_width: u32,
+    cells_height: u32,
+    half_width: u32,
+    half_height: u32,
     /// Per colour, the variance's slope and floor after the white balance, times the strength
     /// squared.
     slope_r: f32,
@@ -107,7 +127,11 @@ pub const Push = extern struct {
     /// −1 / (h² ln 2) of the pilot's and of the Wiener step's weights.
     pilot_k: f32,
     wiener_k: f32,
-    grain: f32,
+    /// The share of the luminance's noise the Wiener step assumes.
+    luma_noise: f32,
+    luminance: f32,
+    colour: f32,
+    coarse: f32,
 
     /// The passes for `s` on a `width × height` mosaic with pattern `cfa` (Bayer) whose first
     /// site is (`x`, `y`) of the sensor, balanced by `m`, with noise `model`; null when there is
@@ -116,19 +140,30 @@ pub const Push = extern struct {
         if (!(s.strength > 0) or width < min_size or height < min_size) return null;
         if (!(model.a >= 0 and model.b >= 0 and model.a + model.b > 0)) return null;
         if (!(std.math.isFinite(model.a) and std.math.isFinite(model.b) and std.math.isFinite(s.strength))) return null;
+        const luminance = clamp01(s.luminance);
+        const colour = clamp01(s.colour);
+        if (luminance == 0 and colour == 0) return null;
         const ox = x % 4;
         const oy = y % 4;
         const s2 = s.strength * s.strength;
+        const cw = (width + ox + 1) / 2;
+        const ch = (height + oy + 1) / 2;
+        if (cw < min_cells or ch < min_cells) return null;
+        const lw = 1 - detail_range * clamp01(s.detail);
         return .{
-            .count = width * height,
-            .width = width,
-            .height = height,
-            .colors = colorsOf(cfa),
-            .half_colors = colorsOf(cfa.shifted(ox, oy)),
-            .half_width = 2 * ((width + ox + 3) / 4),
-            .half_height = 2 * ((height + oy + 3) / 4),
+            .count = cw * ch,
+            .width = cw,
+            .height = ch,
+            .mosaic_width = width,
+            .mosaic_height = height,
             .ox = ox,
             .oy = oy,
+            .factor = 1,
+            .slots = slotsOf(cfa.shifted(ox, oy)),
+            .cells_width = cw,
+            .cells_height = ch,
+            .half_width = (cw + 1) / 2,
+            .half_height = (ch + 1) / 2,
             .slope_r = m.rgb[0] * model.a * s2,
             .slope_g = m.rgb[1] * model.a * s2,
             .slope_b = m.rgb[2] * model.a * s2,
@@ -137,19 +172,22 @@ pub const Push = extern struct {
             .floor_b = m.rgb[2] * m.rgb[2] * model.b * s2,
             .pilot_k = -1 / (pilot_h * std.math.ln2),
             .wiener_k = -1 / (wiener_h * std.math.ln2),
-            .grain = std.math.clamp(s.grain, 0, 1),
+            .luma_noise = lw * lw,
+            .luminance = luminance,
+            .colour = colour,
+            .coarse = clamp01(s.coarse),
         };
     }
 
-    /// The level at half the size: its sites the mean of four, their noise a quarter. Null
-    /// when it is too small to denoise.
+    /// The level at half the size: its slots the mean of four sites, their noise a quarter.
+    /// Null when it is too small to denoise.
     pub fn half(p: Push) ?Push {
-        if (p.half_width < min_size or p.half_height < min_size) return null;
+        if (p.half_width < min_cells or p.half_height < min_cells) return null;
         var q = p;
         q.width = p.half_width;
         q.height = p.half_height;
         q.count = q.width * q.height;
-        q.colors = p.half_colors;
+        q.factor = 2;
         q.slope_r = p.slope_r / 4;
         q.slope_g = p.slope_g / 4;
         q.slope_b = p.slope_b / 4;
@@ -159,22 +197,46 @@ pub const Push = extern struct {
         return q;
     }
 
-    /// This push for `mode`, its count the sites that pass runs over.
+    /// This push for `mode`, its count the invocations that pass runs.
     pub fn with(p: Push, mode: Mode) Push {
         var q = p;
         q.mode = @backingInt(mode);
-        q.count = if (mode == .down) p.half_width * p.half_height else p.width * p.height;
+        q.count = switch (mode) {
+            .unpack, .unpack_half => p.mosaic_width * p.mosaic_height,
+            else => p.width * p.height,
+        };
         return q;
+    }
+
+    /// Floats in one of the level's planes.
+    pub fn planeLen(p: Push) u32 {
+        return 4 * p.width * p.height;
     }
 };
 
-fn colorsOf(cfa: raw.SensorImage.Cfa) u32 {
-    var colors: u32 = 0;
-    for (0..4) |k| colors |= @as(u32, cfa.at(@intCast(k % 2), @intCast(k / 2))) << @intCast(8 * k);
-    return colors;
+fn clamp01(v: f32) f32 {
+    return if (v >= 0) @min(v, 1) else 0;
 }
 
-/// `v` mirrored into [0, `n`) about the first and last site: the pattern's parity is kept.
+/// Per kind (red, first green, second green, blue), the slot of a cell that holds it.
+fn slotsOf(cfa: raw.SensorImage.Cfa) u32 {
+    var slots: u32 = 0;
+    var greens: u32 = 0;
+    for (0..4) |k| {
+        const q: u32 = switch (cfa.at(@intCast(k % 2), @intCast(k / 2))) {
+            0 => 0,
+            2 => 3,
+            else => blk: {
+                greens += 1;
+                break :blk greens;
+            },
+        };
+        slots |= @as(u32, @intCast(k)) << @intCast(8 * q);
+    }
+    return slots;
+}
+
+/// `v` mirrored into [0, `n`) about the first and last site: a site's colour is kept.
 inline fn mirror(v: i32, n: i32) i32 {
     var r = v;
     if (r < 0) r = -r;
@@ -185,65 +247,143 @@ inline fn mirror(v: i32, n: i32) i32 {
     return r;
 }
 
-/// `buf` at (`x`, `y`), mirrored at the borders when `edge`.
-inline fn read(p: anytype, buf: anytype, x: i32, y: i32, comptime edge: bool) f32 {
+/// The index of cell (`x`, `y`) of a level, mirrored at its borders when `edge`.
+inline fn cellIndex(p: anytype, x: i32, y: i32, comptime edge: bool) u32 {
     const w: i32 = @bitCast(p.width);
     if (edge) {
         const h: i32 = @bitCast(p.height);
-        const i: u32 = @bitCast(mirror(y, h) * w + mirror(x, w));
-        return buf.v[i];
+        return @bitCast(mirror(y, h) * w + mirror(x, w));
     }
-    const i: u32 = @bitCast(y * w + x);
-    return buf.v[i];
+    return @bitCast(y * w + x);
 }
 
-/// The variance of the noise at light `level` of colour `color`, after the strength.
-inline fn varianceOf(p: anytype, color: u32, level: f32) f32 {
-    const l = @max(level, 0);
-    if (color == 0) return @mulAdd(f32, p.slope_r, l, p.floor_r);
-    if (color == 2) return @mulAdd(f32, p.slope_b, l, p.floor_b);
-    return @mulAdd(f32, p.slope_g, l, p.floor_g);
+/// Channel `c` of cell `i` of `buf` (a cell's four channels side by side).
+inline fn get(buf: anytype, comptime c: u32, i: u32) f32 {
+    return buf.v[4 * i + c];
 }
 
-inline fn colorAt(p: anytype, x: i32, y: i32) u32 {
-    const k: u32 = @bitCast((x & 1) + 2 * (y & 1));
-    return (p.colors >> @intCast(8 * k)) & 0xff;
+inline fn put(buf: anytype, comptime c: u32, i: u32, v: f32) void {
+    buf.v[4 * i + c] = v;
 }
 
-/// Sites in a patch.
+const Cell = [4]f32;
+const sqrt1_2: f32 = std.math.sqrt1_2;
+
+/// Red, two greens, blue → luminance, greens against red and blue, red against blue, green
+/// against green (orthonormal).
+inline fn forward(r: f32, g1: f32, g2: f32, b: f32) Cell {
+    return .{ 0.5 * (r + g1 + g2 + b), 0.5 * (g1 + g2 - r - b), sqrt1_2 * (r - b), sqrt1_2 * (g1 - g2) };
+}
+
+/// Kind `q` (red, first green, second green, blue) of the cell whose channels are `t`.
+inline fn backward(t: Cell, q: u32) f32 {
+    const base = 0.5 * t[0];
+    if (q == 0) return base - 0.5 * t[1] + sqrt1_2 * t[2];
+    if (q == 1) return base + 0.5 * t[1] + sqrt1_2 * t[3];
+    if (q == 2) return base + 0.5 * t[1] - sqrt1_2 * t[3];
+    return base - 0.5 * t[1] - sqrt1_2 * t[2];
+}
+
+inline fn slotOf(p: anytype, q: u32) u32 {
+    return (p.slots >> @intCast(8 * q)) & 0xff;
+}
+
+/// The mean of slot `slot` over the `factor × factor` cells of the mosaic cell (`cx`, `cy`) of
+/// this level covers (sites past the border mirrored).
+inline fn slotMean(p: anytype, mosaic: anytype, cx: u32, cy: u32, slot: u32) f32 {
+    const w: i32 = @bitCast(p.mosaic_width);
+    const h: i32 = @bitCast(p.mosaic_height);
+    const ox: i32 = @bitCast(p.ox);
+    const oy: i32 = @bitCast(p.oy);
+    const sx: i32 = @bitCast(slot % 2);
+    const sy: i32 = @bitCast(slot / 2);
+    const f: i32 = @bitCast(p.factor);
+    const x0: i32 = 2 * f * @as(i32, @bitCast(cx)) + sx - ox;
+    const y0: i32 = 2 * f * @as(i32, @bitCast(cy)) + sy - oy;
+    var sum: f32 = 0;
+    var j: i32 = 0;
+    while (j < f) : (j += 1) {
+        var i: i32 = 0;
+        while (i < f) : (i += 1) {
+            const k: u32 = @bitCast(mirror(y0 + 2 * j, h) * w + mirror(x0 + 2 * i, w));
+            sum += mosaic.v[k];
+        }
+    }
+    return if (f == 1) sum else 0.25 * sum;
+}
+
+inline fn packAt(p: anytype, mosaic: anytype, out: anytype, cx: u32, cy: u32, i: u32) void {
+    const t = forward(
+        slotMean(p, mosaic, cx, cy, slotOf(p, 0)),
+        slotMean(p, mosaic, cx, cy, slotOf(p, 1)),
+        slotMean(p, mosaic, cx, cy, slotOf(p, 2)),
+        slotMean(p, mosaic, cx, cy, slotOf(p, 3)),
+    );
+    inline for (0..4) |c| put(out, c, i, t[c]);
+}
+
+inline fn varianceAt(p: anytype, x: anytype, out: anytype, cx: i32, cy: i32, i: u32, comptime edge: bool) void {
+    // The local light: the mean of the 5 × 5 cells around (fewer would let the noise of a dark
+    // area read as no light, hence no noise).
+    var sum: Cell = @splat(0);
+    var jy: i32 = -2;
+    while (jy <= 2) : (jy += 1) {
+        var jx: i32 = -2;
+        while (jx <= 2) : (jx += 1) {
+            const k = cellIndex(p, cx + jx, cy + jy, edge);
+            inline for (0..3) |c| sum[c] += get(x, c, k);
+        }
+    }
+    inline for (&sum) |*v| v.* *= 1.0 / 25.0;
+    const r = @max(backward(sum, 0), 0);
+    const g = @max(0.5 * (sum[0] + sum[1]), 0);
+    const b = @max(backward(sum, 3), 0);
+    const vr = @mulAdd(f32, p.slope_r, r, p.floor_r);
+    const vg = @mulAdd(f32, p.slope_g, g, p.floor_g);
+    const vb = @mulAdd(f32, p.slope_b, b, p.floor_b);
+    const luma = 0.25 * (vr + 2 * vg + vb);
+    put(out, 0, i, 0.5 / @max(luma, 1e-12));
+    put(out, 1, i, 0.5 / @max(luma, 1e-12));
+    put(out, 2, i, 0.5 / @max(0.5 * (vr + vb), 1e-12));
+    put(out, 3, i, 0.5 / @max(vg, 1e-12));
+}
+
+/// Cells in a patch, and channels.
 const taps = (2 * patch + 1) * (2 * patch + 1);
-const Patch = [taps]f32;
+const Patch = [4 * taps]f32;
 
-/// The patch of `buf` around (`x`, `y`), row by row.
-inline fn patchOf(p: anytype, buf: anytype, x: i32, y: i32, comptime edge: bool) Patch {
+/// The patch of `buf` around (`x`, `y`), cell by cell, row by row.
+inline fn patchOf(buf: anytype, p: anytype, x: i32, y: i32, comptime edge: bool) Patch {
     var out: Patch = undefined;
     inline for (0..2 * patch + 1) |jy| inline for (0..2 * patch + 1) |jx| {
-        out[jy * (2 * patch + 1) + jx] = read(p, buf, x + @as(i32, jx) - patch, y + @as(i32, jy) - patch, edge);
+        const k = cellIndex(p, x + @as(i32, jx) - patch, y + @as(i32, jy) - patch, edge);
+        inline for (0..4) |c| out[4 * (jy * (2 * patch + 1) + jx) + c] = get(buf, c, k);
     };
     return out;
 }
 
-/// The mean squared difference of patch `centre` and the patch of `buf` around (`x`, `y`), each
-/// site's in units of its noise (`scale`: 1 / (2 σ²) over the taps): 1 for two patches of the
-/// same light. Also the other patch's centre, which the callers read next.
-inline fn distanceTo(p: anytype, centre: Patch, scale: Patch, buf: anytype, x: i32, y: i32, comptime edge: bool) [2]f32 {
-    var d: f32 = 0;
-    var mid: f32 = 0;
-    inline for (0..2 * patch + 1) |jy| inline for (0..2 * patch + 1) |jx| {
-        const k = jy * (2 * patch + 1) + jx;
-        const v = read(p, buf, x + @as(i32, jx) - patch, y + @as(i32, jy) - patch, edge);
-        if (k == taps / 2) mid = v;
-        const t = centre[k] - v;
-        d = @mulAdd(f32, t * t, scale[k], d);
-    };
-    return .{ d, mid };
+/// What a channel's squared difference is weighed by in a distance: 1 / (2 σ²) of the centre
+/// cell, over the patch's values.
+inline fn scaleOf(vinv: anytype, i: u32) Cell {
+    var s: Cell = undefined;
+    inline for (0..4) |c| s[c] = get(vinv, c, i) * (1.0 / @as(f32, 4 * taps));
+    return s;
 }
 
-/// The patch of `vinv` around (`x`, `y`) over the taps: what `distanceTo` scales by.
-inline fn scaleOf(p: anytype, vinv: anytype, x: i32, y: i32, comptime edge: bool) Patch {
-    var s = patchOf(p, vinv, x, y, edge);
-    inline for (&s) |*v| v.* *= 1.0 / @as(f32, taps);
-    return s;
+/// The mean squared difference of patch `centre` and the patch of `buf` around (`x`, `y`), each
+/// value's in units of its noise (`scale`): 1 for two patches of the same light.
+inline fn distanceTo(p: anytype, centre: Patch, scale: Cell, buf: anytype, x: i32, y: i32, comptime edge: bool) f32 {
+    var d: Cell = @splat(0);
+    inline for (0..2 * patch + 1) |jy| inline for (0..2 * patch + 1) |jx| {
+        const k = cellIndex(p, x + @as(i32, jx) - patch, y + @as(i32, jy) - patch, edge);
+        inline for (0..4) |c| {
+            const t = centre[4 * (jy * (2 * patch + 1) + jx) + c] - get(buf, c, k);
+            d[c] = @mulAdd(f32, t, t, d[c]);
+        }
+    };
+    var sum: f32 = 0;
+    inline for (0..4) |c| sum = @mulAdd(f32, d[c], scale[c], sum);
+    return sum;
 }
 
 /// `exp(−max(d, 0) / h)` with `k` = −1 / (h ln 2).
@@ -251,23 +391,10 @@ inline fn weightOf(d: f32, k: f32) f32 {
     return @exp2(@max(d, 0) * k);
 }
 
-inline fn varianceAt(p: anytype, x: anytype, cx: i32, cy: i32, comptime edge: bool) f32 {
-    // The local light: the mean of the colour's 5 × 5 sites around (fewer would let the noise
-    // of a dark area read as no light, hence no noise).
-    var sum: f32 = 0;
-    var jy: i32 = -4;
-    while (jy <= 4) : (jy += 2) {
-        var jx: i32 = -4;
-        while (jx <= 4) : (jx += 2) sum += read(p, x, cx + jx, cy + jy, edge);
-    }
-    const v = varianceOf(p, colorAt(p, cx, cy), sum * (1.0 / 25.0));
-    return 0.5 / @max(v, 1e-12);
-}
-
-inline fn pilotAt(p: anytype, x: anytype, vinv: anytype, cx: i32, cy: i32, comptime edge: bool) f32 {
-    const centre = patchOf(p, x, cx, cy, edge);
-    const scale = scaleOf(p, vinv, cx, cy, edge);
-    var sum: f32 = 0;
+inline fn pilotAt(p: anytype, x: anytype, vinv: anytype, out: anytype, cx: i32, cy: i32, i: u32, comptime edge: bool) void {
+    const centre = patchOf(x, p, cx, cy, edge);
+    const scale = scaleOf(vinv, i);
+    var sum: Cell = @splat(0);
     var wsum: f32 = 0;
     var wmax: f32 = 0;
     const k = p.pilot_k;
@@ -276,114 +403,133 @@ inline fn pilotAt(p: anytype, x: anytype, vinv: anytype, cx: i32, cy: i32, compt
         var u: i32 = -search;
         while (u <= search) : (u += 1) {
             if (u == 0 and v == 0) continue;
-            const d = distanceTo(p, centre, scale, x, cx + 2 * u, cy + 2 * v, edge);
-            const w = weightOf(d[0] - 1, k);
-            sum = @mulAdd(f32, w, d[1], sum);
+            const w = weightOf(distanceTo(p, centre, scale, x, cx + u, cy + v, edge) - 1, k);
+            const j = cellIndex(p, cx + u, cy + v, edge);
+            inline for (0..4) |c| sum[c] = @mulAdd(f32, w, get(x, c, j), sum[c]);
             wsum += w;
             wmax = @max(wmax, w);
         }
     }
-    // The site itself counts as much as its likest neighbour.
-    const c = @max(wmax, 1e-3);
-    return (sum + c * centre[taps / 2]) / (wsum + c);
+    // The cell itself counts as much as its likest neighbour.
+    const self = @max(wmax, 1e-3);
+    inline for (0..4) |c| put(out, c, i, (sum[c] + self * centre[4 * (taps / 2) + c]) / (wsum + self));
 }
 
-inline fn wienerAt(p: anytype, x: anytype, vinv: anytype, pilot: anytype, cx: i32, cy: i32, comptime edge: bool) f32 {
-    const centre = read(p, x, cx, cy, edge);
-    const guide = patchOf(p, pilot, cx, cy, edge);
-    const scale = scaleOf(p, vinv, cx, cy, edge);
+inline fn wienerAt(p: anytype, x: anytype, vinv: anytype, pilot: anytype, out: anytype, cx: i32, cy: i32, i: u32, comptime edge: bool) void {
+    const guide = patchOf(pilot, p, cx, cy, edge);
+    const scale = scaleOf(vinv, i);
+    var centre: Cell = undefined;
+    inline for (0..4) |c| centre[c] = get(x, c, i);
     // Sums of the weights, of the differences to the centre, and of the pilot's differences
     // to its centre and their squares.
     var sw: f32 = 1;
-    var st: f32 = 0;
-    var sp: f32 = 0;
-    var spp: f32 = 0;
+    var st: Cell = @splat(0);
+    var sp: Cell = @splat(0);
+    var spp: Cell = @splat(0);
     const k = p.wiener_k;
     var v: i32 = -search;
     while (v <= search) : (v += 1) {
         var u: i32 = -search;
         while (u <= search) : (u += 1) {
             if (u == 0 and v == 0) continue;
-            const d = distanceTo(p, guide, scale, pilot, cx + 2 * u, cy + 2 * v, edge);
-            const w = weightOf(d[0], k);
-            const t = read(p, x, cx + 2 * u, cy + 2 * v, edge) - centre;
-            const q = d[1] - guide[taps / 2];
+            const w = weightOf(distanceTo(p, guide, scale, pilot, cx + u, cy + v, edge), k);
+            const j = cellIndex(p, cx + u, cy + v, edge);
             sw += w;
-            st = @mulAdd(f32, w, t, st);
-            sp = @mulAdd(f32, w, q, sp);
-            spp = @mulAdd(f32, w * q, q, spp);
+            inline for (0..4) |c| {
+                const t = get(x, c, j) - centre[c];
+                const q = get(pilot, c, j) - guide[4 * (taps / 2) + c];
+                st[c] = @mulAdd(f32, w, t, st[c]);
+                sp[c] = @mulAdd(f32, w, q, sp[c]);
+                spp[c] = @mulAdd(f32, w * q, q, spp[c]);
+            }
         }
     }
-    const mean_t = st / sw;
-    const mean_q = sp / sw;
-    // The signal's variance read on the pilot, whose noise is mostly gone: the noisy centre's
-    // own noise never passes for signal.
-    const signal = @max(spp / sw - mean_q * mean_q, 0);
-    const noise = 0.5 / read(p, vinv, cx, cy, edge);
-    // centre + (mean − centre) · noise / (signal + noise)
-    return centre + mean_t * (noise / (signal + noise));
+    inline for (0..4) |c| {
+        const mean_t = st[c] / sw;
+        const mean_q = sp[c] / sw;
+        // The signal's variance read on the pilot, whose noise is mostly gone: the noisy
+        // centre's own noise never passes for signal.
+        const signal = @max(spp[c] / sw - mean_q * mean_q, 0);
+        var noise = 0.5 / get(vinv, c, i);
+        if (c == 0) noise *= p.luma_noise;
+        put(out, c, i, centre[c] + mean_t * (noise / (signal + noise)));
+    }
 }
 
-inline fn grainAt(p: anytype, x: anytype, estimate: anytype, cx: i32, cy: i32, comptime edge: bool) f32 {
-    // The removed noise's luminance: a 1 2 1 filter both ways weighs the pattern's colours
-    // 1 : 2 : 1 around any site.
-    const kw = [3]f32{ 1, 2, 1 };
-    var sum: f32 = 0;
-    inline for (0..3) |jy| inline for (0..3) |jx| {
-        const sx = cx + @as(i32, jx) - 1;
-        const sy = cy + @as(i32, jy) - 1;
-        sum += kw[jx] * kw[jy] * (read(p, x, sx, sy, edge) - read(p, estimate, sx, sy, edge));
-    };
-    return @mulAdd(f32, p.grain * (1.0 / 16.0), sum, read(p, estimate, cx, cy, edge));
+/// Cell (`hx`, `hy`) of the half level: the mean of the 2 × 2 cells of `fine` it covers (past
+/// the border mirrored).
+inline fn downAt(p: anytype, fine: anytype, out: anytype, hx: u32, hy: u32, i: u32) void {
+    const fw: i32 = @bitCast(p.cells_width);
+    const fh: i32 = @bitCast(p.cells_height);
+    const x0: i32 = @bitCast(2 * hx);
+    const y0: i32 = @bitCast(2 * hy);
+    inline for (0..4) |c| {
+        var sum: f32 = 0;
+        inline for (0..2) |v| inline for (0..2) |u| {
+            const k: u32 = @bitCast(mirror(y0 + @as(i32, v), fh) * fw + mirror(x0 + @as(i32, u), fw));
+            sum += fine.v[4 * k + c];
+        };
+        put(out, c, i, 0.25 * sum);
+    }
 }
 
-/// Site (`hx`, `hy`) of the half-size level: the mean of the four sites of its colour in its
-/// 4 × 4 block of `fine` (the blocks line up with the sensor's; sites past the border mirrored).
-inline fn downAt(p: anytype, fine: anytype, hx: u32, hy: u32) f32 {
-    const w: i32 = @bitCast(p.width);
-    const h: i32 = @bitCast(p.height);
-    const ox: i32 = @bitCast(p.ox);
-    const oy: i32 = @bitCast(p.oy);
-    const x0: i32 = @bitCast(4 * (hx / 2) + hx % 2);
-    const y0: i32 = @bitCast(4 * (hy / 2) + hy % 2);
-    var sum: f32 = 0;
-    inline for (0..2) |v| inline for (0..2) |u| {
-        const fx = mirror(x0 + 2 * @as(i32, u) - ox, w);
-        const fy = mirror(y0 + 2 * @as(i32, v) - oy, h);
-        const i: u32 = @bitCast(fy * w + fx);
-        sum += fine.v[i];
-    };
-    return 0.25 * sum;
-}
-
-/// What the half-size level changed (`coarse` − `before`) at full-size site (`x`, `y`),
-/// interpolated between the four nearest half-size sites of its colour.
-inline fn upAt(p: anytype, coarse: anytype, before: anytype, x: u32, y: u32) f32 {
-    // In the half level's frame, whose blocks start at the sensor's.
-    const sx = x + p.ox;
-    const sy = y + p.oy;
-    const tx = @as(f32, @floatFromInt(sx / 2)) * 0.5 - 0.25;
-    const ty = @as(f32, @floatFromInt(sy / 2)) * 0.5 - 0.25;
+/// `after` − `before` (half level) at full-size cell (`cx`, `cy`), interpolated between the
+/// four nearest half-size cells, channel by channel.
+inline fn changeAt(p: anytype, after: anytype, before: anytype, cx: u32, cy: u32) Cell {
+    const tx = @as(f32, @floatFromInt(cx)) * 0.5 - 0.25;
+    const ty = @as(f32, @floatFromInt(cy)) * 0.5 - 0.25;
     const fx = tx - @floor(tx);
     const fy = ty - @floor(ty);
-    const cells_w: i32 = @bitCast(p.half_width / 2);
-    const cells_h: i32 = @bitCast(p.half_height / 2);
+    const hw: i32 = @bitCast(p.half_width);
+    const hh: i32 = @bitCast(p.half_height);
     const x0: i32 = @intFromFloat(@floor(tx));
     const y0: i32 = @intFromFloat(@floor(ty));
-    const px: u32 = sx % 2;
-    const py: u32 = sy % 2;
-    const xa = within(x0, cells_w);
-    const xb = within(x0 + 1, cells_w);
-    const ya = within(y0, cells_h);
-    const yb = within(y0 + 1, cells_h);
-    const hw = p.half_width;
-    const ia = (2 * ya + py) * hw + px;
-    const ib = (2 * yb + py) * hw + px;
-    const a = coarse.v[ia + 2 * xa] - before.v[ia + 2 * xa];
-    const b = coarse.v[ia + 2 * xb] - before.v[ia + 2 * xb];
-    const c = coarse.v[ib + 2 * xa] - before.v[ib + 2 * xa];
-    const d = coarse.v[ib + 2 * xb] - before.v[ib + 2 * xb];
-    return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+    const xa = within(x0, hw);
+    const xb = within(x0 + 1, hw);
+    const ya = within(y0, hh);
+    const yb = within(y0 + 1, hh);
+    var out: Cell = undefined;
+    const ia = 4 * (ya * p.half_width + xa);
+    const ib = 4 * (ya * p.half_width + xb);
+    const ic = 4 * (yb * p.half_width + xa);
+    const id = 4 * (yb * p.half_width + xb);
+    inline for (0..4) |c| {
+        const a = after.v[ia + c] - before.v[ia + c];
+        const b = after.v[ib + c] - before.v[ib + c];
+        const cc = after.v[ic + c] - before.v[ic + c];
+        const d = after.v[id + c] - before.v[id + c];
+        out[c] = (a + (b - a) * fx) * (1 - fy) + (cc + (d - cc) * fx) * fy;
+    }
+    return out;
+}
+
+inline fn upAt(p: anytype, est: anytype, after: anytype, before: anytype, cx: u32, cy: u32, i: u32) void {
+    const change = changeAt(p, after, before, cx, cy);
+    inline for (0..4) |c| put(est, c, i, @mulAdd(f32, p.coarse, change[c], get(est, c, i)));
+}
+
+/// Site (`x`, `y`) of the mosaic plus its kind's share of the cell's change (`unpack`: `after`
+/// − `before` at full size; `unpack_half`: at half size, interpolated).
+inline fn unpackAt(p: anytype, mosaic: anytype, before: anytype, after: anytype, x: u32, y: u32, i: u32, comptime half: bool) void {
+    const sx = x + p.ox;
+    const sy = y + p.oy;
+    const cx = sx / 2;
+    const cy = sy / 2;
+    var change: Cell = undefined;
+    if (half) {
+        change = changeAt(p, after, before, cx, cy);
+    } else {
+        const k = cy * p.cells_width + cx;
+        inline for (0..4) |c| change[c] = get(after, c, k) - get(before, c, k);
+    }
+    change[0] *= p.luminance;
+    inline for (1..4) |c| change[c] *= p.colour;
+    const slot = sx % 2 + 2 * (sy % 2);
+    var q: u32 = 0;
+    inline for (0..4) |kind| {
+        if (slotOf(p, kind) == slot) q = kind;
+    }
+    mosaic.v[i] += backward(change, q);
 }
 
 /// `v` clamped to [0, `n`).
@@ -394,37 +540,62 @@ inline fn within(v: i32, n: i32) u32 {
     return @bitCast(c);
 }
 
-/// Whether every site a pass at (`x`, `y`) reads is within the level.
+/// Whether every cell a pass at (`x`, `y`) reads is within the level.
 inline fn inside(p: anytype, x: u32, y: u32, r: u32) bool {
     return x >= r and y >= r and x + r < p.width and y + r < p.height;
 }
 
-/// Site `i` (column `x`, row `y`) of one pass (`p` a pointer to a `Push`: on the device the push
-/// constants, read field by field); the planes are indexable through `v`, and named as `Mode`
-/// says.
+/// Invocation `i` (column `x`, row `y`: a cell, or a site of the mosaic for `unpack`) of one
+/// pass (`p` a pointer to a `Push`: on the device the push constants, read field by field); the
+/// planes are indexable through `v`, and named as `Mode` says.
 pub inline fn site(p: anytype, a: anytype, b: anytype, c: anytype, d: anytype, i: u32, x: u32, y: u32) void {
+    // Every pass is unrolled into one function.
+    @setEvalBranchQuota(20000);
     const cx: i32 = @bitCast(x);
     const cy: i32 = @bitCast(y);
+    const r = search + patch;
     switch (@as(Mode, @fromBackingInt(@intCast(p.mode)))) {
-        .variance => b.v[i] = if (inside(p, x, y, 4)) varianceAt(p, a, cx, cy, false) else varianceAt(p, a, cx, cy, true),
-        .pilot => c.v[i] = if (inside(p, x, y, pass_reach)) pilotAt(p, a, b, cx, cy, false) else pilotAt(p, a, b, cx, cy, true),
-        .wiener => d.v[i] = if (inside(p, x, y, pass_reach)) wienerAt(p, a, b, c, cx, cy, false) else wienerAt(p, a, b, c, cx, cy, true),
-        .grain => c.v[i] = if (inside(p, x, y, 1)) grainAt(p, a, d, cx, cy, false) else grainAt(p, a, d, cx, cy, true),
-        .down => b.v[i] = downAt(p, a, x, y),
-        .up => a.v[i] += upAt(p, b, c, x, y),
+        .pack => packAt(p, a, b, x, y, i),
+        .variance => if (inside(p, x, y, 2)) varianceAt(p, a, b, cx, cy, i, false) else varianceAt(p, a, b, cx, cy, i, true),
+        .pilot => if (inside(p, x, y, r)) pilotAt(p, a, b, c, cx, cy, i, false) else pilotAt(p, a, b, c, cx, cy, i, true),
+        .wiener => if (inside(p, x, y, r)) wienerAt(p, a, b, c, d, cx, cy, i, false) else wienerAt(p, a, b, c, d, cx, cy, i, true),
+        .down => downAt(p, a, b, x, y, i),
+        .up => upAt(p, a, b, c, x, y, i),
+        .unpack => unpackAt(p, a, b, c, x, y, i, false),
+        .unpack_half => unpackAt(p, a, b, c, x, y, i, true),
     }
 }
 
-/// The site a pass's invocation `i` is: its column and row.
+/// The place invocation `i` of a pass is: its column and row.
 pub inline fn place(p: anytype, i: u32) [2]u32 {
-    const w = if (p.mode == @backingInt(Mode.down)) p.half_width else p.width;
+    const unpacking = p.mode == @backingInt(Mode.unpack) or p.mode == @backingInt(Mode.unpack_half);
+    const w = if (unpacking) p.mosaic_width else p.width;
     return .{ i % w, i / w };
 }
 
-/// The passes in the order they run, and which planes they bind (`Planes`): the full level's,
-/// the half level's, or one of those that link them.
+/// The passes in the order they run, which level's push each takes, and which planes they bind
+/// (`Planes`).
 pub const Step = struct { mode: Mode, half: bool = false, planes: Planes };
-pub const Planes = enum { full, half, down_mosaic, down_estimate, up, preview_up };
+/// The bindings: the mosaic (M), the full level's input (X), variance (V), pilot (P) and
+/// estimate (E), the half level's (hX, hV, hP, hE) and the full estimate made small (hB).
+pub const Planes = enum {
+    /// M, X
+    pack_full,
+    /// X, V, P, E
+    full,
+    /// M, hX
+    pack_half,
+    /// E, hB
+    down,
+    /// hX, hV, hP, hE
+    half,
+    /// E, hE, hB
+    up,
+    /// M, X, E
+    unpack,
+    /// M, hX, hE
+    unpack_half,
+};
 
 /// How much of the chain runs.
 pub const Depth = enum {
@@ -440,19 +611,20 @@ pub const Depth = enum {
 /// The chain for `depth`.
 pub fn steps(depth: Depth) []const Step {
     const all = [_]Step{
+        .{ .mode = .pack, .planes = .pack_full },
         .{ .mode = .variance, .planes = .full },
         .{ .mode = .pilot, .planes = .full },
         .{ .mode = .wiener, .planes = .full },
-        .{ .mode = .down, .planes = .down_mosaic },
-        .{ .mode = .down, .planes = .down_estimate },
+        .{ .mode = .pack, .half = true, .planes = .pack_half },
+        .{ .mode = .down, .half = true, .planes = .down },
         .{ .mode = .variance, .half = true, .planes = .half },
         .{ .mode = .pilot, .half = true, .planes = .half },
         .{ .mode = .wiener, .half = true, .planes = .half },
         .{ .mode = .up, .planes = .up },
-        .{ .mode = .grain, .planes = .full },
+        .{ .mode = .unpack, .planes = .unpack },
     };
-    const fine = [_]Step{ all[0], all[1], all[2], all[9] };
-    const preview = [_]Step{ all[3], all[5], all[6], all[7], .{ .mode = .up, .planes = .preview_up } };
+    const fine = [_]Step{ all[0], all[1], all[2], all[3], all[10] };
+    const preview = [_]Step{ all[4], all[6], all[7], all[8], .{ .mode = .unpack_half, .planes = .unpack_half } };
     return switch (depth) {
         .full => &all,
         .fine => &fine,
@@ -466,11 +638,6 @@ pub fn depthOf(push: Push, preview: bool) ?Depth {
     return if (preview) .preview else .full;
 }
 
-/// Where the result is: `Depth.preview` leaves it in the mosaic, the others in the pilot plane.
-pub fn inMosaic(depth: Depth) bool {
-    return depth == .preview;
-}
-
 // --- The CPU driver -------------------------------------------------------------------------
 
 const Plane = struct { v: []f32 };
@@ -482,20 +649,22 @@ pub fn apply(gpa: Allocator, io: std.Io, mosaic: *Mosaic, x: u32, y: u32, model:
     const push = Push.init(model, m, mosaic.cfa, s, mosaic.width, mosaic.height, x, y) orelse return;
     const depth = depthOf(push, preview) orelse return;
     const half = push.half();
-    const n: usize = if (depth == .preview) 0 else mosaic.samples.len;
-    const hn: usize = if (half) |h| h.count else 0;
-    const planes = try gpa.alloc(f32, 3 * n + 5 * hn);
+    const n: usize = if (depth == .preview) 0 else push.planeLen();
+    const hn: usize = if (half) |h| h.planeLen() else 0;
+    const planes = try gpa.alloc(f32, 4 * n + 5 * hn);
     defer gpa.free(planes);
-    const full: [4]Plane = .{ .{ .v = mosaic.samples }, .{ .v = planes[0..n] }, .{ .v = planes[n..][0..n] }, .{ .v = planes[2 * n ..][0..n] } };
-    const hp = planes[3 * n ..];
-    // The half level's mosaic, variance, pilot and estimate, and the full estimate made small.
-    const small: [5]Plane = .{ .{ .v = hp[0..hn] }, .{ .v = hp[hn..][0..hn] }, .{ .v = hp[2 * hn ..][0..hn] }, .{ .v = hp[3 * hn ..][0..hn] }, .{ .v = hp[4 * hn ..][0..hn] } };
+    const M: Plane = .{ .v = mosaic.samples };
+    var full: [4]Plane = undefined;
+    for (&full, 0..) |*f, k| f.* = .{ .v = planes[k * n ..][0..n] };
+    var small: [5]Plane = undefined;
+    for (&small, 0..) |*f, k| f.* = .{ .v = planes[4 * n + k * hn ..][0..hn] };
     const Ctx = struct {
         push: Push,
         planes: [4]Plane,
 
         fn rows(c: *const @This(), begin: usize, end: usize) void {
-            const w = if (c.push.mode == @backingInt(Mode.down)) c.push.half_width else c.push.width;
+            const unpacking = c.push.mode == @backingInt(Mode.unpack) or c.push.mode == @backingInt(Mode.unpack_half);
+            const w = if (unpacking) c.push.mosaic_width else c.push.width;
             for (begin..end) |row| for (0..w) |col| {
                 const i: u32 = @intCast(row * w + col);
                 site(&c.push, c.planes[0], c.planes[1], c.planes[2], c.planes[3], i, @intCast(col), @intCast(row));
@@ -505,18 +674,20 @@ pub fn apply(gpa: Allocator, io: std.Io, mosaic: *Mosaic, x: u32, y: u32, model:
     for (steps(depth)) |st| {
         const p = (if (st.half) half.? else push).with(st.mode);
         const bound: [4]Plane = switch (st.planes) {
+            .pack_full => .{ M, full[0], full[0], full[0] },
             .full => full,
+            .pack_half => .{ M, small[0], small[0], small[0] },
+            .down => .{ full[3], small[4], small[4], small[4] },
             .half => small[0..4].*,
-            .down_mosaic => .{ full[0], small[0], small[0], small[0] },
-            .down_estimate => .{ full[3], small[4], small[4], small[4] },
             .up => .{ full[3], small[3], small[4], small[4] },
-            .preview_up => .{ full[0], small[3], small[0], small[0] },
+            .unpack => .{ M, full[0], full[3], full[3] },
+            .unpack_half => .{ M, small[0], small[3], small[3] },
         };
         var ctx: Ctx = .{ .push = p, .planes = bound };
-        const rows = p.count / (if (st.mode == .down) p.half_width else p.width);
+        const unpacking = st.mode == .unpack or st.mode == .unpack_half;
+        const rows = if (unpacking) p.mosaic_height else p.height;
         try core.parallel.forRange(io, rows, core.parallel.suggestGrain(core.parallel.cpuCount(), rows, 4), &ctx, Ctx.rows);
     }
-    if (!inMosaic(depth)) @memcpy(mosaic.samples, full[2].v);
 }
 
 // --- The noise read from the photo ----------------------------------------------------------

@@ -10,6 +10,8 @@
 //! into the input colour matrix (the last one wins); one with a mask or a lower opacity is a
 //! stage that rebalances its part from the picture's balance (mixed light).
 //!
+//! Hot pixels are fixed unless switched off, first of the base.
+//!
 //! Capture sharpening, on unless switched off, follows the white balance: after the input
 //! colour and after any white balance stage. Denoise, when on, is part of the base (on the
 //! mosaic, before the demosaic).
@@ -25,6 +27,7 @@ const white_balance = @import("white_balance.zig");
 const agx = @import("agx.zig");
 const capture_sharpening = @import("capture_sharpening.zig");
 const denoise = @import("denoise.zig");
+const hot_pixels = @import("hot_pixels.zig");
 const White = kernels.white_point.White;
 
 pub const Error = error{OutOfMemory};
@@ -79,6 +82,8 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
             sharpened = true;
         }
         if (i.id() == .capture_sharpening) sharpened = true;
+        // Hot pixels are fixed unless switched off.
+        if (i.id() == .hot_pixels and !i.enabled) b.options.hot_pixels = null;
         if (showing == i) {
             stopped = true;
             if (mode == .before) break;
@@ -141,6 +146,7 @@ const Builder = struct {
                 try b.stages.append(b.arena, .{ .white_balance = .{ .white = whiteOf(p), .adaptation = p.adaptation / 100, .mask = try b.maskOf(i), .opacity = i.opacity } });
             },
             .capture_sharpening => |p| try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
+            .hot_pixels => |p| b.options.hot_pixels = hot_pixels.settingsOf(p),
             .highlights => |p| b.options.highlights = p.method,
             .denoise => |p| b.options.denoise = denoise.settingsOf(p),
             .agx => |p| b.options.look = agx.lookOf(p),
@@ -476,4 +482,32 @@ test "capture sharpening: on unless switched off, a stage after white balance" {
     var p = try make(gpa, &e);
     defer p.deinit();
     try testing.expectEqual(@as(usize, 2), p.options.stages.len);
+}
+
+test "hot pixels are fixed unless switched off; denoise only when on, as its parameters say" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        try testing.expectEqual(@as(?kernels.hot_pixels.Settings, .{}), p.options.hot_pixels);
+        try testing.expectEqual(@as(?kernels.denoise.Settings, null), p.options.denoise);
+        try testing.expect(p.options.making().hot_pixels != null);
+    }
+    try e.set(gpa, "hot_pixels.threshold", "3", null);
+    try e.set(gpa, "denoise.enabled", "true", null);
+    try e.set(gpa, "denoise.luminance", "50", null);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        try testing.expectEqual(@as(f32, 3), p.options.hot_pixels.?.threshold);
+        try testing.expectEqual(@as(f32, 0.5), p.options.denoise.?.luminance);
+        try testing.expectEqual(@as(f32, 1), p.options.denoise.?.colour);
+    }
+    try e.set(gpa, "hot_pixels.enabled", "false", null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    try testing.expectEqual(@as(?kernels.hot_pixels.Settings, null), p.options.hot_pixels);
+    try testing.expectEqual(@as(?kernels.hot_pixels.Settings, null), p.options.making().hot_pixels);
 }

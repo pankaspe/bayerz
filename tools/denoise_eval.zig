@@ -6,7 +6,7 @@
 //! `--synthetic` the reference itself, given the file's noise as its model says, is denoised
 //! instead (the truth then known but for the reference's own little noise).
 //!
-//! Usage: denoise-eval [--region X,Y,W,H] [--strength S] [--grain G] [--synthetic]
+//! Usage: denoise-eval [--region X,Y,W,H] [--strength S] [--set FIELD=VALUE] [--synthetic]
 //!                     [--out PREFIX] REFERENCE FILE...
 //! `--out` writes PREFIX-N-{noisy,denoised}.ppm and PREFIX-ref.ppm to look at.
 
@@ -32,6 +32,7 @@ pub fn main(init: std.process.Init) !u8 {
     var region: ?core.Rect = null;
     var settings: denoise.Settings = .{};
     var synthetic = false;
+    var hot: ?kernels.hot_pixels.Settings = null;
     var prefix: ?[]const u8 = null;
     var files: std.ArrayList([]const u8) = .empty;
     var i: usize = 1;
@@ -46,21 +47,44 @@ pub fn main(init: std.process.Init) !u8 {
         } else if (std.mem.eql(u8, a, "--strength") and i + 1 < args.len) {
             i += 1;
             settings.strength = try std.fmt.parseFloat(f32, args[i]);
-        } else if (std.mem.eql(u8, a, "--grain") and i + 1 < args.len) {
-            i += 1;
-            settings.grain = try std.fmt.parseFloat(f32, args[i]);
         } else if (std.mem.eql(u8, a, "--out") and i + 1 < args.len) {
             i += 1;
             prefix = args[i];
+        } else if (std.mem.eql(u8, a, "--set") and i + 1 < args.len) {
+            i += 1;
+            var it = std.mem.splitScalar(u8, args[i], '=');
+            const key = it.next().?;
+            const value = try std.fmt.parseFloat(f32, it.next() orelse return error.BadSetting);
+            const info = @typeInfo(denoise.Settings).@"struct";
+            inline for (info.field_names) |name| {
+                if (std.mem.eql(u8, key, name)) @field(settings, name) = value;
+            }
+        } else if (std.mem.eql(u8, a, "--hot") and i + 1 < args.len) {
+            i += 1;
+            hot = .{ .threshold = try std.fmt.parseFloat(f32, args[i]) };
         } else if (std.mem.eql(u8, a, "--synthetic")) {
             synthetic = true;
         } else try files.append(arena, a);
     }
     if (files.items.len < 2) {
-        try out.writeAll("Usage: denoise-eval [--region X,Y,W,H] [--strength S] [--grain G] [--synthetic] [--out PREFIX] REFERENCE FILE...\n");
+        try out.writeAll("Usage: denoise-eval [--region X,Y,W,H] [--strength S] [--set FIELD=VALUE] [--synthetic] [--hot THRESHOLD] [--out PREFIX] REFERENCE FILE...\n");
         return 2;
     }
 
+    if (hot) |hs| {
+        // How many hot sites each whole picture has.
+        for (files.items) |path| {
+            var image = try load(gpa, io, path);
+            defer image.deinit(gpa);
+            var m = try kernels.normalize(gpa, io, image, image.crop);
+            defer m.deinit(gpa);
+            const b = kernels.Multipliers.asShot(image.color) orelse return error.NoBalance;
+            try b.apply(io, &m);
+            const fixed = try kernels.hot_pixels.apply(gpa, io, &m, hs);
+            try out.print("{s}: {d} hot sites ({d:.4} %)\n", .{ std.fs.path.basename(path), fixed, 100 * @as(f64, @floatFromInt(fixed)) / @as(f64, @floatFromInt(m.samples.len)) });
+        }
+        return 0;
+    }
     var ref_image = try load(gpa, io, files.items[0]);
     defer ref_image.deinit(gpa);
     const crop = ref_image.crop;

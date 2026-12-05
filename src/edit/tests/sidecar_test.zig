@@ -1056,3 +1056,33 @@ test "an older sidecar's picture's own white balance and exposure switched off r
     try testing.expectError(error.AlwaysOn, v.apply(gpa, .{ .set = "exposure.enabled=false" }, t0, &why));
     try testing.expectEqualStrings("always on: it cannot be switched off", why.reason);
 }
+
+test "an older sidecar's denoise grain reads as its luminance, in the edit and the history" {
+    // Before 0.11.3b denoise kept a share of the luminance noise ("grain"); now it takes out a
+    // share ("luminance"): the same picture, the other way round.
+    var s = try Sidecar.parse(gpa,
+        \\.{ .schema = 9, .current = "a", .variants = .{ .{ .name = "a",
+        \\    .edit = .{ .instances = .{ .{ .module = .denoise, .params = .{ .strength = 116, .grain = 56 } } } },
+        \\    .history = .{
+        \\        .{ .at = "2026-12-05T20:26:58Z", .set = "denoise.enabled=true" },
+        \\        .{ .at = "2026-12-05T20:27:06Z", .set = "denoise.grain=79.3" },
+        \\        .{ .at = "2026-12-05T20:27:07Z", .set = "denoise.grain=56" },
+        \\        .{ .at = "2026-12-05T20:31:17Z", .set = "denoise.strength=116" },
+        \\    },
+        \\} } }
+    , null);
+    defer s.deinit(gpa);
+    const v = s.active();
+    const p = v.edit.find(.denoise, "").?.params.denoise;
+    try testing.expectEqual(@as(f32, 44), p.luminance);
+    try testing.expectEqual(@as(f32, 116), p.strength);
+    try testing.expectApproxEqAbs(@as(f32, 20.7), try std.fmt.parseFloat(f32, v.history.items[1].op.set["denoise.luminance=".len..]), 1e-4);
+    try testing.expect(std.mem.startsWith(u8, v.history.items[1].op.set, "denoise.luminance="));
+    try testing.expectEqualStrings("denoise.luminance=44", v.history.items[2].op.set);
+    try testing.expectEqualStrings("denoise.strength=116", v.history.items[3].op.set);
+    try testing.expect(try v.recorded(gpa));
+    // Written back in today's words.
+    const bytes = try s.serialize(gpa);
+    defer gpa.free(bytes);
+    try testing.expect(std.mem.indexOf(u8, bytes, "grain") == null);
+}

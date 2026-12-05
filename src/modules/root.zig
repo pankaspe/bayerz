@@ -6,6 +6,7 @@ const pipe = @import("bz_pipe");
 
 /// Every module, in the order the pipeline runs them.
 pub const list = .{
+    @import("hot_pixels.zig"),
     @import("highlights.zig"),
     @import("denoise.zig"),
     @import("demosaic.zig"),
@@ -63,11 +64,11 @@ pub fn defaults(id: Id) Params {
 
 pub const Edit = @import("Edit.zig");
 /// The highlights' own: how clipped light is rebuilt.
-pub const highlights = list[0];
+pub const highlights = list[1];
 /// The white balance's own: what a picked light becomes.
-pub const white_balance = list[3];
+pub const white_balance = list[4];
 /// AgX's own: a range read from a picture as its parameters take it.
-pub const agx = list[6];
+pub const agx = list[7];
 /// What the fixed chain of the kernels needs from an edit.
 pub const plan = @import("plan.zig");
 

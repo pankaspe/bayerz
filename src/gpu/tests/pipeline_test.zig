@@ -486,3 +486,37 @@ test "capture sharpening: masked and not, the device agrees with the CPU, in vie
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "denoise and hot pixels: the device agrees with the CPU, in views and at half size" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 420, 300, "GRBG", .normal);
+    defer image.deinit(testing.allocator);
+    // Noise that grows with the light, and a few hot sites.
+    var prng: std.Random.DefaultPrng = .init(0xD0);
+    for (image.pixels) |*p| {
+        const v: f32 = @floatFromInt(p.*);
+        p.* = @intFromFloat(std.math.clamp(v + @sqrt(v) * 1.5 * prng.random().floatNorm(f32), 0, 4095));
+    }
+    for (0..30) |n| image.pixels[(n * 7919) % image.pixels.len] = 4000;
+    try testing.expect(try kernels.denoise.readModel(testing.allocator, testing.io, image) != null);
+    const crop = image.crop;
+    const settings: kernels.denoise.Settings = .{ .luminance = 0.9, .detail = 0.5 };
+    for ([_]Pipeline.View{
+        .{},
+        .{ .area = .{ .x = 37, .y = 41, .width = 200, .height = 150 } },
+        .{ .width = crop.width / 3, .height = crop.height / 3 },
+    }) |view| {
+        var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .denoise = settings });
+        defer want.deinit(testing.allocator);
+        var got = try pipeline.developView(testing.allocator, image, view, .{ .denoise = settings });
+        defer got.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+        var undenoised = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{});
+        defer undenoised.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(want.pixels, undenoised.pixels) > 0.01);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

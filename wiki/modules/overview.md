@@ -15,13 +15,14 @@ column.
 
 | Module | Section | What it does | Runs |
 | --- | --- | --- | --- |
-| [Exposure](exposure.md) | Raw | Brightens or darkens the light, in stops | 6th |
-| [Highlights](highlights.md) | Raw | Gives clipped highlights a likely colour, not a pink cast | 1st |
-| [White balance](white-balance.md) | Raw | Makes neutral what was neutral under the light of the scene | 4th |
-| [AgX](agx.md) | Tone | Forms the picture from the light and fits it to the screen | 7th, last |
-| [Capture sharpening](capture-sharpening.md) | Raw | Takes back the softness of lens and sensor | 5th |
-| [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels | 3rd |
-| [Denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 2nd |
+| [Exposure](exposure.md) | Raw | Brightens or darkens the light, in stops | 7th |
+| [Highlights](highlights.md) | Raw | Gives clipped highlights a likely colour, not a pink cast | 2nd |
+| [White balance](white-balance.md) | Raw | Makes neutral what was neutral under the light of the scene | 5th |
+| [AgX](agx.md) | Tone | Forms the picture from the light and fits it to the screen | 8th, last |
+| [Capture sharpening](capture-sharpening.md) | Raw | Takes back the softness of lens and sensor | 6th |
+| [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels | 4th |
+| [Denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 3rd |
+| [Hot pixels](hot-pixels.md) | Raw | Fixes the sensor's hot pixels, lone coloured dots | 1st |
 
 Next to come: colour grading, local contrast and the others. See the
 [Introduction](../getting-started/introduction.md) for what works today.
@@ -41,7 +42,8 @@ Next to come: colour grading, local contrast and the others. See the
 
 ## Once or repeatable
 
-- **Once**: highlights, denoise, demosaic, capture sharpening and AgX run once per photo.
+- **Once**: hot pixels, highlights, denoise, demosaic, capture sharpening and AgX run once per
+  photo.
 - **Repeatable**: white balance and exposure can be added again. The first of each is the
   photo's own: always there, with no switch and no mask. Each further copy (an **instance**)
   has its own values, its own switch and its own [mask](../editing/masks.md): a second
@@ -53,11 +55,13 @@ Open a photo you have never edited, and every module already does its job:
 
 - white balance is the camera's own (**As shot**);
 - exposure starts from the camera's own exposure (+0.37 EV for the OM-1, read from the file);
+- hot pixels are fixed;
 - highlights are rebuilt;
 - capture sharpening gives back the capture's softness;
 - AgX forms the picture.
 
-Capture sharpening is the only one of these with a switch: turn it off to compare.
+Hot pixels and capture sharpening are the only ones of these with a switch: turn them off to
+compare.
 Denoise is off until you switch it on. **↺** in a
 module's header puts its values back to these defaults.
 

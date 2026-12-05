@@ -1,5 +1,5 @@
-//! The whole chain on one decoded Bayer image, on the CPU: normalise, white balance, highlight
-//! reconstruction, denoise, demosaic,
+//! The whole chain on one decoded Bayer image, on the CPU: normalise, white balance, hot
+//! pixels, highlight reconstruction, denoise, demosaic,
 //! camera colour to linear Rec.2020 (with the exposure change folded into the matrix), the named
 //! masks, the stages an edit adds (masked white balance, capture sharpening, exposures), AgX
 //! to sRGB. What `bayerz render` runs;
@@ -20,9 +20,13 @@ const highlights = @import("highlights.zig");
 const white_point = @import("white_point.zig");
 const sharpen = @import("sharpen.zig");
 const denoise = @import("denoise.zig");
+const hot_pixels = @import("hot_pixels.zig");
 
 pub const Options = struct {
-    /// What becomes of the clipped highlights (in the base: the first half of the chain).
+    /// The hot sites of the sensor fixed (in the base: the first half of the chain); null: left
+    /// as they are.
+    hot_pixels: ?hot_pixels.Settings = .{},
+    /// What becomes of the clipped highlights (in the base too).
     highlights: highlights.Method = .reconstruct,
     /// The sensor's noise taken out of the mosaic (in the base too); null: left as it is.
     denoise: ?denoise.Settings = null,
@@ -67,7 +71,7 @@ pub const Options = struct {
 
     /// What the base is made with.
     pub fn making(o: Options) Making {
-        return .{ .highlights = o.highlights, .denoise = o.denoise };
+        return .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .denoise = o.denoise };
     }
 
     /// The scene `white` and `adaptation` stand for in `image`.
@@ -97,6 +101,7 @@ pub fn rebalance(gpa: std.mem.Allocator, image: raw.SensorImage, primary: core.M
 
 /// What the first half of the chain (the base) is made with: what a cache of bases is keyed by.
 pub const Making = struct {
+    hot_pixels: ?hot_pixels.Settings = .{},
     highlights: highlights.Method = .reconstruct,
     denoise: ?denoise.Settings = null,
 
@@ -170,7 +175,7 @@ pub fn uprightView(image: raw.SensorImage, region: core.Rect, width: u32, height
 }
 
 /// Neighbours the demosaic and the denoise read on each side, and more.
-pub const margin = 16 + denoise.reach;
+pub const margin = 16 + hot_pixels.reach + denoise.reach;
 
 /// A view made concrete for one image, in the sensor's coordinates.
 pub const Resolved = struct {
@@ -269,8 +274,9 @@ pub fn sceneView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, vie
     return rgb;
 }
 
-/// The first half of the chain, which only the highlight method and the denoise of an edit
-/// change: the view of `image` normalised, balanced, its highlights rebuilt, denoised,
+/// The first half of the chain, which only the hot pixels, the highlight method and the denoise
+/// of an edit change: the view of `image` normalised, balanced, its hot sites fixed, its
+/// highlights rebuilt, denoised,
 /// demosaiced (or made of superpixels) and scaled, in the camera's linear RGB. What a cache
 /// keeps: the second half (`finish`) starts from it.
 pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, made: Making) Error!core.Image {
@@ -284,6 +290,7 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
     var mosaic = try prepare.normalize(gpa, io, image, r.developed);
     defer mosaic.deinit(gpa);
     try input.multipliers.apply(io, &mosaic);
+    if (made.hot_pixels) |settings| _ = try hot_pixels.apply(gpa, io, &mosaic, settings);
     if (try highlights.survey(gpa, io, image, input.multipliers, made.highlights)) |rec| {
         try highlights.apply(gpa, io, &mosaic, input.multipliers, rec);
     }

@@ -99,7 +99,7 @@ test "a flat grey gets quieter and keeps its light" {
     var m = try balanced(gpa, image, image.crop);
     defer m.deinit(gpa);
     const before = spread(m.samples, 96, 16, 16, 64);
-    try denoise.apply(gpa, testing.io, &m, 0, 0, iso3200, balance, .{ .grain = 0 }, false);
+    try denoise.apply(gpa, testing.io, &m, 0, 0, iso3200, balance, .{ .luminance = 1 }, false);
     const after = spread(m.samples, 96, 16, 16, 64);
     try testing.expectApproxEqAbs(before[0], after[0], 0.002);
     try testing.expect(after[1] < before[1] / 4);
@@ -111,12 +111,8 @@ test "an edge stays where and as steep as it was" {
     defer image.deinit(gpa);
     var m = try balanced(gpa, image, image.crop);
     defer m.deinit(gpa);
-    try denoise.apply(gpa, testing.io, &m, 0, 0, iso3200, balance, .{ .grain = 0 }, false);
+    try denoise.apply(gpa, testing.io, &m, 0, 0, iso3200, balance, .{ .luminance = 1 }, false);
     // The greens either side of the edge, one site from it.
-    const left = spread(m.samples, 96, 46, 16, 1);
-    const right = spread(m.samples, 96, 49, 16, 1);
-    _ = left;
-    _ = right;
     var dark: f64 = 0;
     var light: f64 = 0;
     for (16..80) |y| {
@@ -164,4 +160,92 @@ test "a part denoised alone is the whole's away from its border" {
     for (r..area.height - r) |y| for (r..area.width - r) |x| {
         try testing.expectEqual(whole.samples[(area.y + y) * size + area.x + x], part.samples[y * area.width + x]);
     };
+}
+
+test "the luminance share left is grain: grey, and as much as asked" {
+    const gpa = testing.allocator;
+    var image = try scene(gpa, 96, 96, grey, iso3200, 6);
+    defer image.deinit(gpa);
+    var full = try balanced(gpa, image, image.crop);
+    defer full.deinit(gpa);
+    var half = try balanced(gpa, image, image.crop);
+    defer half.deinit(gpa);
+    const before = spread(full.samples, 96, 16, 16, 64);
+    try denoise.apply(gpa, testing.io, &full, 0, 0, iso3200, balance, .{ .luminance = 1 }, false);
+    try denoise.apply(gpa, testing.io, &half, 0, 0, iso3200, balance, .{ .luminance = 0.5 }, false);
+    const quiet = spread(full.samples, 96, 16, 16, 64);
+    const grainy = spread(half.samples, 96, 16, 16, 64);
+    try testing.expect(grainy[1] > 2 * quiet[1]);
+    try testing.expect(grainy[1] < before[1]);
+    // The colour noise is taken out all the same: the cells' red against blue as quiet.
+    try testing.expectApproxEqRel(colourSpread(full.samples), colourSpread(half.samples), 0.05);
+}
+
+/// The spread of red against blue over the cells of the middle of a 96 × 96 RGGB mosaic,
+/// balanced as `balance` (a grey is equal in both).
+fn colourSpread(values: []const f32) f64 {
+    var sum: f64 = 0;
+    var squares: f64 = 0;
+    var n: f64 = 0;
+    var y: usize = 16;
+    while (y < 80) : (y += 2) {
+        var x: usize = 16;
+        while (x < 80) : (x += 2) {
+            const d: f64 = values[y * 96 + x] - values[(y + 1) * 96 + x + 1];
+            sum += d;
+            squares += d * d;
+            n += 1;
+        }
+    }
+    const mean = sum / n;
+    return @sqrt(@max(squares / n - mean * mean, 0));
+}
+
+test "luminance and colour both 0 leave the mosaic as it is" {
+    const gpa = testing.allocator;
+    var image = try scene(gpa, 96, 96, grey, iso3200, 7);
+    defer image.deinit(gpa);
+    var m = try balanced(gpa, image, image.crop);
+    defer m.deinit(gpa);
+    const copy = try gpa.dupe(f32, m.samples);
+    defer gpa.free(copy);
+    try denoise.apply(gpa, testing.io, &m, 0, 0, iso3200, balance, .{ .luminance = 0, .colour = 0 }, false);
+    try testing.expectEqualSlices(f32, copy, m.samples);
+}
+
+test "a preview takes the noise out of what a picture at a quarter of its size shows" {
+    const gpa = testing.allocator;
+    var image = try scene(gpa, 256, 256, grey, iso3200, 8);
+    defer image.deinit(gpa);
+    var m = try balanced(gpa, image, image.crop);
+    defer m.deinit(gpa);
+    const before = cellGreens(m.samples);
+    try denoise.apply(gpa, testing.io, &m, 0, 0, iso3200, balance, .{ .luminance = 1 }, true);
+    const after = cellGreens(m.samples);
+    try testing.expectApproxEqAbs(before[0], after[0], 0.002);
+    try testing.expect(after[1] < before[1] / 2);
+}
+
+/// Mean and spread of the greens of each 4 × 4 block (about what a pixel of a picture shown at
+/// a quarter of its size or less averages) in the middle of a 256 × 256 RGGB mosaic.
+fn cellGreens(values: []const f32) [2]f64 {
+    var sum: f64 = 0;
+    var squares: f64 = 0;
+    var n: f64 = 0;
+    var y: usize = 32;
+    while (y < 224) : (y += 4) {
+        var x: usize = 32;
+        while (x < 224) : (x += 4) {
+            var g: f64 = 0;
+            for (0..4) |v| for (0..4) |u| {
+                if ((x + u + y + v) % 2 == 1) g += values[(y + v) * 256 + x + u];
+            };
+            g /= 8;
+            sum += g;
+            squares += g * g;
+            n += 1;
+        }
+    }
+    const mean = sum / n;
+    return .{ mean, @sqrt(@max(squares / n - mean * mean, 0)) };
 }

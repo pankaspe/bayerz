@@ -375,7 +375,7 @@ test "get: every value in pipeline order, or the keys asked for" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try expectContains(r.out.written(), "\"variant\":\"a\",\"named_masks\":[],\"instances\":[" ++
-            "{\"key\":\"highlights\",\"module\":\"highlights\",\"instance\":\"\",\"enabled\":true,\"params\":{\"method\":\"reconstruct\"}}," ++
+            "{\"key\":\"hot_pixels\",\"module\":\"hot_pixels\",\"instance\":\"\",\"enabled\":true,\"params\":{\"threshold\":2}},{\"key\":\"highlights\",\"module\":\"highlights\",\"instance\":\"\",\"enabled\":true,\"params\":{\"method\":\"reconstruct\"}}," ++
             "{\"key\":\"demosaic\",\"module\":\"demosaic\",\"instance\":\"\",\"enabled\":true,\"params\":{}}," ++
             "{\"key\":\"white_balance\",\"module\":\"white_balance\",\"instance\":\"\",\"enabled\":true,\"params\":{\"preset\":\"as_shot\",\"temperature\":5500,\"tint\":0,\"adaptation\":100},\"opacity\":1,\"mask_parts\":0,\"mask\":\"\"}," ++
             "{\"key\":\"capture_sharpening\",\"module\":\"capture_sharpening\",\"instance\":\"\",\"enabled\":true,\"params\":{\"amount\":100,\"radius\":0.7,\"threshold\":1},\"opacity\":1,\"mask_parts\":0,\"mask\":\"\"}," ++
@@ -392,7 +392,7 @@ test "get: aligned on a terminal" {
     try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf.bz", .data = ".{ .schema = 3, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 0.7 } }, .{ .module = .exposure, .name = \"sky\", .params = .{ .ev = -1 } } } } } } }" });
     var r = try cli_testing.runCliOnTerminal(&.{ "get", f.path });
     defer r.deinit();
-    try testing.expectEqualStrings("highlights.method            = reconstruct\n\nwhite_balance.preset         = as_shot\nwhite_balance.adaptation     = 100\n\ncapture_sharpening.amount    = 100\ncapture_sharpening.radius    = 0.7\ncapture_sharpening.threshold = 1\n\nexposure.ev                  = 0.7\n\nexposure:sky.ev              = -1\n\nagx.white                    = 6.5\nagx.black                    = -10\nagx.range_scaling            = 0\nagx.contrast                 = 0\nagx.pivot                    = 0\nagx.toe                      = 2.65\nagx.shoulder                 = 2.54\nagx.pivot_output             = 0\nagx.toe_start                = 0\nagx.shoulder_start           = 0\nagx.target_black             = 0\nagx.target_white             = 100\nagx.saturation               = 0\nagx.brightness               = 0\nagx.preserve_hue             = 0\n", r.out.written());
+    try testing.expectEqualStrings("hot_pixels.threshold         = 2\n\nhighlights.method            = reconstruct\n\nwhite_balance.preset         = as_shot\nwhite_balance.adaptation     = 100\n\ncapture_sharpening.amount    = 100\ncapture_sharpening.radius    = 0.7\ncapture_sharpening.threshold = 1\n\nexposure.ev                  = 0.7\n\nexposure:sky.ev              = -1\n\nagx.white                    = 6.5\nagx.black                    = -10\nagx.range_scaling            = 0\nagx.contrast                 = 0\nagx.pivot                    = 0\nagx.toe                      = 2.65\nagx.shoulder                 = 2.54\nagx.pivot_output             = 0\nagx.toe_start                = 0\nagx.shoulder_start           = 0\nagx.target_black             = 0\nagx.target_white             = 100\nagx.saturation               = 0\nagx.brightness               = 0\nagx.preserve_hue             = 0\n", r.out.written());
 }
 
 test "get: what goes back into edit set gives the same edit" {

@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.3" src="https://img.shields.io/badge/version-0.11.3-8250df?style=flat-square">
+  <img alt="Current version 0.11.4" src="https://img.shields.io/badge/version-0.11.4-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.11.3`**.
+> macOS and Windows have started. Current version: **`0.11.4`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -74,10 +74,10 @@ tools you use.
 ## What it does today
 
 - Reads OM System OM-1 (ORF) and DNG files.
-- White balance (as shot, auto, the camera's presets, a picker), exposure, highlight
-  reconstruction, denoise on the raw (the noise read from the photo itself), capture
-  sharpening and AgX tone mapping with its range (set by hand or
-  read from the photo), curve and look.
+- White balance (as shot, auto, the camera's presets, a picker), exposure, hot pixels,
+  highlight reconstruction, denoise on the raw (the noise read from the photo itself,
+  luminance and colour apart), capture sharpening and AgX tone mapping with its range (set by
+  hand or read from the photo), curve and look.
 - Masks by brightness, colour, gradient or ellipse, combined, refined and reusable by name;
   in the darkroom, range bars for lightness, hue and chroma, a picker, and the mask shown
   over the photo.
@@ -132,13 +132,15 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.11.3
+## What's new in 0.11.4
 
-Denoise: the sensor's noise taken out before the demosaic, with the amount of noise measured
-on the photo itself, so one Strength slider fits any camera and ISO. On the OM-1 at ISO 3200
-the result is close to the same frame shot at ISO 200. About 0.3 s on the graphics card for a
-20-megapixel export, 70 ms for the whole photo on the screen.
-Older versions: [changelog](CHANGELOG.md).
+Denoise, reworked after the first test on real photos: the sensor's four pixels of each
+colour square are now cleaned together, as one brightness and three colour differences, so
+edges no longer come out in steps and flat areas no longer look painted. Colour noise is taken
+out fully; a fifth of the brightness noise is left as a fine grey grain (Luminance, Colour,
+Strength, and Detail and Coarse noise for finer control). About 0.24 s on the graphics card
+for a 20-megapixel export, 60 ms for the whole photo on the screen. New: Hot pixels, on by
+default, fixes the sensor's lone red, green or blue dots and leaves stars and glints alone.
 
 ## Install
 
@@ -159,7 +161,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.3 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.4 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

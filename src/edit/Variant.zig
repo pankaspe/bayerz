@@ -843,6 +843,28 @@ const switched_on_texts = blk: {
     break :blk std.StaticStringMap([]const u8).initComptime(pairs);
 };
 
+/// Room for a parameter's value as a later Bayerz writes it.
+const legacy_max = 32;
+
+/// A parameter of an older Bayerz as a later one reads it: denoise's "grain" (the luminance
+/// noise kept, before 0.11.3b) is its "luminance", 100 − grain. Null for any other.
+fn legacyParam(id: modules.Id, name: []const u8, value: []const u8, buf: *[legacy_max]u8) ?[2][]const u8 {
+    if (id != .denoise or !std.mem.eql(u8, name, "grain")) return null;
+    const v = pipe.param.parseNumber(value) orelse return null;
+    const text = std.fmt.bufPrint(buf, "{d}", .{100 - v}) catch return null;
+    return .{ "luminance", text };
+}
+
+/// A change of an older Bayerz as a later one reads it (`legacyParam`), else `text` itself.
+fn legacySet(text: []const u8, buf: *[legacy_max + 64]u8) []const u8 {
+    const eq = std.mem.indexOfScalar(u8, text, '=') orelse return text;
+    const k = Edit.parseKey(text[0..eq], null) catch return text;
+    var value: [legacy_max]u8 = undefined;
+    const l = legacyParam(k.module, k.field, text[eq + 1 ..], &value) orelse return text;
+    const key = text[0 .. eq - k.field.len];
+    return std.fmt.bufPrint(buf, "{s}{s}={s}", .{ key, l[0], l[1] }) catch text;
+}
+
 /// Turns the tree of a sidecar into its values; every allocation that outlives it is from `gpa`.
 pub const Reader = struct {
     gpa: Allocator,
@@ -1035,10 +1057,13 @@ pub const Reader = struct {
     pub fn parameters(r: *const Reader, id: modules.Id, params: *modules.Params, node: zon.Node) Error!void {
         const o = try r.anyObject(node);
         for (o.fields) |f| {
+            var buf: [legacy_max]u8 = undefined;
+            const old = if (f.node.value == .number) legacyParam(id, f.name, f.node.value.number, &buf) else null;
+            const name = if (old) |l| l[0] else f.name;
             const field = for (modules.info(id).fields) |fd| {
-                if (std.mem.eql(u8, fd.name, f.name)) break fd;
+                if (std.mem.eql(u8, fd.name, name)) break fd;
             } else return r.fail(f.offset, "unknown parameter", error.Schema);
-            const text: []const u8 = switch (field.kind) {
+            const text: []const u8 = if (old) |l| l[1] else switch (field.kind) {
                 .float => switch (f.node.value) {
                     .number => |t| t,
                     else => return r.fail(f.node.offset, "expected a number", error.Schema),
@@ -1048,7 +1073,7 @@ pub const Reader = struct {
             };
             var why: Diagnostic = .{ .reason = "invalid value" };
             switch (params.*) {
-                inline else => |*p| pipe.param.set(@TypeOf(p.*), p, f.name, text, &why) catch
+                inline else => |*p| pipe.param.set(@TypeOf(p.*), p, name, text, &why) catch
                     return r.fail(f.node.offset, why.reason, error.InvalidEdit),
             }
         }
@@ -1102,7 +1127,10 @@ pub const Reader = struct {
         const at_node = try r.need(o, node, "at");
         const at = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
         if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset, .paste", error.Schema);
-        if (o.get("set")) |n| return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, switchedOn(try r.string(n))) } };
+        if (o.get("set")) |n| {
+            var buf: [legacy_max + 64]u8 = undefined;
+            return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, legacySet(switchedOn(try r.string(n)), &buf)) } };
+        }
         if (o.get("remove")) |n| return .{ .at = at, .op = .{ .remove = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("reset")) |n| return .{ .at = at, .op = .{ .reset = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("mask")) |n| {
