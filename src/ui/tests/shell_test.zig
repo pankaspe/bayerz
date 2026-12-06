@@ -23,8 +23,12 @@ const Scene = struct {
     slider: Ui.Id = .none,
 
     fn init(s: *Scene, width: u32) !void {
+        return s.initSized(width, 400);
+    }
+
+    fn initSized(s: *Scene, width: u32, height: u32) !void {
         s.* = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
-        s.ui = .init(testing.allocator, .{ .regular = &s.regular, .semibold = &s.semibold }, try .fromLogical(width, 400, .one), .{});
+        s.ui = .init(testing.allocator, .{ .regular = &s.regular, .semibold = &s.semibold }, try .fromLogical(width, height, .one), .{});
         s.sh = .init(testing.allocator);
         s.sh.version = "1.2.3";
         s.sh.device = "Test GPU";
@@ -683,9 +687,9 @@ test "a tab whose photo is being read shows a busy mark and says so on rest; it 
     try testing.expect(!s.sh.tabs.isBusy(a + 100));
 }
 
-test "the settings choose what lies behind the photo, the space around it and the assessment frame; A is listed" {
+test "the settings choose what lies behind the photo, the space around it, the assessment frame and how modules open; A is listed" {
     var s: Scene = undefined;
-    try s.init(900);
+    try s.initSized(900, 700);
     defer s.deinit();
     try s.key(.comma, .{ .ctrl = true });
     // The defaults: 18 % grey, 24 px, 10 %.
@@ -701,6 +705,11 @@ test "the settings choose what lies behind the photo, the space around it and th
     try s.click(centre(s.textRect("3 %").?));
     try testing.expectEqual(@as(f32, 0.03), s.sh.frame);
     try testing.expect(s.shows("The white frame's width, a share of the shorter side. A shows it."));
+    // Modules one at a time by default; any number once chosen.
+    try testing.expect(s.sh.one_module);
+    try s.click(centre(s.textRect("One at a time").?));
+    try s.click(centre(s.textRect("Any number").?));
+    try testing.expect(!s.sh.one_module);
     try s.key(.escape, .{});
     try s.send(&.{.{ .text = piece("?") }});
     try testing.expect(s.shows("Colour assessment"));

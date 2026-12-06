@@ -11,6 +11,7 @@
 //!     .frame = 10,
 //!     .sidebar_width = 320,
 //!     .scope = .histogram,
+//!     .modules_open = .one,
 //! }
 //! ```
 //!
@@ -34,7 +35,7 @@ const Scope = bz_ui.scopes.Kind;
 /// The file's name in Bayerz's folder.
 pub const file_name = "settings.zon";
 /// The version of the format this code writes.
-pub const schema = 2;
+pub const schema = 3;
 /// The largest file read.
 pub const max_bytes = 64 << 10;
 /// The space round the photo, logical pixels, a file may ask for.
@@ -44,6 +45,7 @@ pub const min_frame = 1;
 pub const max_frame = 20;
 
 pub const Marks = enum { colour, stripes };
+pub const Opening = enum { one, many };
 
 pub const Settings = struct {
     theme: Kind = .dark,
@@ -56,9 +58,11 @@ pub const Settings = struct {
     sidebar_width: f32 = bz_ui.shell.sidebar_default,
     /// Atop the sidebar (since schema 2).
     scope: Scope = .histogram,
+    /// The sidebar's modules open one at a time (since schema 3).
+    one_module: bool = true,
 
     pub fn of(s: *const Shell) Settings {
-        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope };
+        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module };
     }
 
     pub fn apply(v: Settings, s: *Shell) void {
@@ -69,6 +73,7 @@ pub const Settings = struct {
         s.frame = v.frame;
         s.sidebar_width = v.sidebar_width;
         s.scope = v.scope;
+        s.one_module = v.one_module;
     }
 
     /// As the file holds it: whole pixels, whole percents, within the bounds.
@@ -98,9 +103,10 @@ pub fn write(v: Settings, w: *Writer) Writer.Error!void {
         \\    .frame = {d:.0},
         \\    .sidebar_width = {d:.0},
         \\    .scope = .{t},
+        \\    .modules_open = .{t},
         \\}}
         \\
-    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope });
+    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many });
 }
 
 pub const Read = struct {
@@ -150,7 +156,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
     const s = &out.settings;
     // Each known field once, the first kept (a set, so a file of thousands of fields reads in
     // time linear in its length).
-    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope" };
+    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open" };
     var seen: [known.len]bool = @splat(false);
     for (fields) |f| {
         const refused: ?[]const u8 = blk: {
@@ -174,6 +180,8 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
                 s.sidebar_width = @floatFromInt(integer(f.node, bz_ui.shell.sidebar_min, bz_ui.shell.sidebar_max) orelse break :blk "sidebar width not whole pixels from 240 to 560");
             } else if (std.mem.eql(u8, f.name, "scope")) {
                 s.scope = literal(Scope, f.node) orelse break :blk "scope not histogram, waveform, parade or vectorscope";
+            } else if (std.mem.eql(u8, f.name, "modules_open")) {
+                s.one_module = (literal(Opening, f.node) orelse break :blk "modules open not one or many") == .one;
             } else if (!out.newer) break :blk "unknown field";
             break :blk null;
         };

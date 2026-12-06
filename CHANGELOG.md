@@ -4,6 +4,28 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.6] - 2026-12-06
+
+The sidebar's modules open one at a time, the open one in focus (the author's idea,
+darktable's "expand a single module" made better; the look picked from PNGs of three in the
+three themes: an accent bar down the side).
+
+### Added
+- **One module open at a time** (on by default): opening a module closes the one open; the
+  open one is in focus, an accent bar down the left of its header and drawer, while the other
+  modules' names step back to a quieter grey and regular weight (the open one keeps its [−]
+  and its drawer: never colour alone). Opened, it moves to the top of the list when the list
+  can scroll that far. **Shift+click** opens a second one beside it, both in focus (comparing
+  two masked exposures); closing the first hands the focus to the second. An exposure or
+  white balance added with a mask opens in focus.
+- Settings: **Modules open**, one at a time or any number (as before); `settings.zon`
+  schema 3, `.modules_open = .one | .many` (older files read with one at a time).
+- `bayerz darkroom --open INSTANCE[,INSTANCE]`: a module opened in focus, a second beside it.
+
+### For the 0.12.0 close
+- Nothing measured changes (the sidebar's drawing only); the laptop round may try the focus
+  by hand.
+
 ## [0.11.5] - 2026-12-06
 
 Fixes after the author's live use of 0.11.4, and the laptop's round 7.

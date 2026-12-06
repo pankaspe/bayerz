@@ -70,7 +70,7 @@ const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE]] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -513,6 +513,8 @@ const App = struct {
     start_tab: usize = 0,
     /// `--mask KEY`: that instance's mask shown over each photo opened.
     start_mask: ?[]const u8 = null,
+    /// `--open KEY[,KEY]`: that instance in focus in each photo opened, the second beside it.
+    start_open: ?[]const u8 = null,
     /// How many photos keep their RAW, and how much they may take.
     limits: tiers.Limits = .{},
     /// Counts the photos shown, for which were seen last.
@@ -645,6 +647,17 @@ const App = struct {
                     p.sidebar.show_mask = true;
                     p.doc.showMask(k) catch {};
                 };
+                if (app.start_open) |list| {
+                    var it = std.mem.splitScalar(u8, list, ',');
+                    var ask: bz_ui.widgets.Fold = .toggle;
+                    while (it.next()) |k| if (k.len <= sidebar_mod.Key.max) {
+                        var key: sidebar_mod.Key = .{};
+                        @memcpy(key.buf[0..k.len], k);
+                        key.len = @intCast(k.len);
+                        p.sidebar.fold(key, ask, false);
+                        ask = .beside;
+                    };
+                }
                 // Its tab already shown: seen now.
                 if (t.key == tabs.active) app.counted = null;
             },
@@ -949,6 +962,7 @@ const App = struct {
             .default = bz_ui.shell.sidebar_default,
             .over = panel_h,
         });
+        photo.sidebar.accordion = app.shell.one_module;
         try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &app.clip, &photo.canvas, .{ .kind = &app.shell.scope, .data = photo.scopes }, .{
             .facts = if (photo.facts) |*f| f else null,
             .name = photo.name,
@@ -1317,6 +1331,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var backdrop: ?cv.Backdrop = null;
     var start_tab: usize = 0;
     var start_mask: ?[]const u8 = null;
+    var start_open: ?[]const u8 = null;
     var compare: ?cv.Compare = null;
     var scope: ?bz_ui.scopes.Kind = null;
     var memory: u64 = (tiers.Limits{}).budget;
@@ -1360,6 +1375,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--mask")) {
             a += 1;
             start_mask = args[a];
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--open")) {
+            a += 1;
+            start_open = args[a];
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tour")) {
             a += 1;
             tour = @as(u64, std.fmt.parseInt(u32, args[a], 10) catch return fail()) * std.time.ns_per_ms;
@@ -1405,6 +1423,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .timings = timings,
         .start_tab = start_tab,
         .start_mask = start_mask,
+        .start_open = start_open,
         .limits = .{ .budget = memory },
         .opening = .{ .io = io },
         .developing = .{ .io = io },

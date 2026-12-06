@@ -1185,7 +1185,24 @@ pub const SectionOptions = struct {
     /// An × before the ↺, set true when clicked (an instance taken out).
     remove: ?*bool = null,
     remove_tip: ?Label = null,
+    /// Open or closed as the caller keeps it, not by itself: what is asked of it is told in
+    /// `asked` (and shown at once).
+    shown: ?bool = null,
+    asked: ?*Fold = null,
+    look: Look = .plain,
 };
+
+/// What a header held by its caller was asked.
+pub const Fold = enum {
+    none,
+    /// Opened or closed.
+    toggle,
+    /// Opened with Shift: beside the open one rather than instead of it.
+    beside,
+};
+
+/// A header's place among others where one is in focus.
+pub const Look = enum { plain, focused, quiet };
 
 /// A header that opens and closes what follows it (the caller writes that only when this
 /// returns true). Click, Enter or Space toggle; Right opens, Left closes.
@@ -1193,7 +1210,10 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
     const t = &ui.theme;
     const in = ui.interaction(id);
     const open = try ui.state(bool, id, o.open);
-    if (in.clicks > 0 or activates(ui, id)) open.* = !open.*;
+    if (o.shown) |v| open.* = v;
+    const was = open.*;
+    const clicked = in.clicks > 0;
+    if (clicked or activates(ui, id)) open.* = !open.*;
     if (keyDown(ui, id)) |k| switch (k.key) {
         .right => {
             open.* = true;
@@ -1204,6 +1224,10 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
             ui.consumeKey();
         },
         else => {},
+    };
+    if (o.asked) |a| if (open.* != was) {
+        a.* = if (clicked and in.mods.shift) .beside else .toggle;
+        ui.requestFrame();
     };
     try ui.open(id, .{
         .width = .fill,
@@ -1218,8 +1242,9 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
         .hit = true,
         .focusable = true,
     });
-    try foldSign(ui, open.*, t.accent);
-    try ui.textIn(.none, label, .{ .size = t.text_size, .weight = .semibold, .color = t.text }, .{ .width = .fill });
+    const quiet = o.look == .quiet;
+    try foldSign(ui, open.*, if (quiet) t.text_dim else t.accent);
+    try ui.textIn(.none, label, .{ .size = t.text_size, .weight = if (quiet) .regular else .semibold, .color = if (quiet) t.text_dim else t.text }, .{ .width = .fill });
     if (o.mask) |m| _ = try iconSwitch(ui, part(id, @src(), 0), m, paintMask, .{ .width = 26, .tip = o.mask_tip });
     if (o.remove) |r| {
         if (try iconButton(ui, part(id, @src(), 0), paintDelete, .{ .tip = o.remove_tip })) r.* = true;
@@ -1344,6 +1369,9 @@ fn fitWords(ui: *const Ui, s: []const u8, style: Ui.TextStyle, room: f32, slashe
 /// A sidebar's room on each side of a module's header and body.
 pub const module_pad = 10;
 
+/// The width of the bar marking a module in focus.
+pub const focus_edge = 3;
+
 pub const ModuleOptions = struct {
     /// Open the first time it is shown.
     open: bool = false,
@@ -1363,14 +1391,21 @@ pub const ModuleOptions = struct {
     /// The header's × (`SectionOptions.remove`).
     remove: ?*bool = null,
     remove_tip: ?Label = null,
+    /// `SectionOptions.shown`, `asked`, `look`.
+    shown: ?bool = null,
+    asked: ?*Fold = null,
+    look: Look = .plain,
 };
 
 /// An open module's body: the caller writes its rows, then `end`.
 pub const Module = struct {
     ui: *Ui,
+    /// Header and body inside a box of their own (in focus).
+    wrapped: bool = false,
 
     pub fn end(m: *const Module) void {
         m.ui.close();
+        if (m.wrapped) m.ui.close();
     }
 };
 
@@ -1380,19 +1415,30 @@ pub const Module = struct {
 pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
     const t = &ui.theme;
     try moduleGap(ui, o.first, o.after_open);
+    // In focus: an accent bar down the left of its header and drawer.
+    const boxed = o.look == .focused;
+    if (boxed) try ui.open(.none, .{ .width = .fill, .direction = .column, .paint = try ui.paintWith(u32, t.accent, paintFocusEdge) });
     try ui.open(.none, .{ .width = .fill, .padding = .xy(module_pad - 4, 0) });
-    const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled, .reset = o.reset, .can_reset = o.can_reset, .reset_tip = o.reset_tip, .mask = o.mask, .mask_tip = o.mask_tip, .remove = o.remove, .remove_tip = o.remove_tip });
+    const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled, .reset = o.reset, .can_reset = o.can_reset, .reset_tip = o.reset_tip, .mask = o.mask, .mask_tip = o.mask_tip, .remove = o.remove, .remove_tip = o.remove_tip, .shown = o.shown, .asked = o.asked, .look = o.look });
     ui.close();
-    if (!open) return null;
+    if (!open) {
+        if (boxed) ui.close();
+        return null;
+    }
     try ui.open(.none, .{
         .width = .fill,
         .direction = .column,
         .padding = .{ .left = module_pad, .right = module_pad, .top = 10, .bottom = 12 },
         .gap = 4,
         .fill = t.module_body,
-        .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade }, paintDrawer),
+        .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade, .edge = if (boxed) t.accent else 0 }, paintDrawer),
     });
-    return .{ .ui = ui };
+    return .{ .ui = ui, .wrapped = boxed };
+}
+
+/// A focused module's bar down the box's left edge.
+fn paintFocusEdge(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
+    try p.rect(.{ .x = a.x, .y = a.y, .w = focus_edge, .h = a.h }, color.*, 0, 0);
 }
 
 /// What parts a module from the one above: nothing for the first, air under an open one, else
@@ -1407,7 +1453,12 @@ fn moduleGap(ui: *Ui, first: bool, after_open: bool) Error!void {
     });
 }
 
-const DrawerPaint = struct { divider: u32, shade: u8 };
+const DrawerPaint = struct {
+    divider: u32,
+    shade: u8,
+    /// A focused module's bar down the left edge in this colour (none if clear).
+    edge: u32 = 0,
+};
 
 /// An open part inside an opened module (its Advanced): its rows in a drawer a step darker,
 /// sunk under its header as the module's own. The caller writes the rows, then `end`.
@@ -1434,6 +1485,7 @@ fn paintDrawer(v: *const DrawerPaint, p: *Painter, a: Rect) Allocator.Error!void
         const alpha = line * n / 96;
         try p.rect(.{ .x = a.x, .y = a.y + 1 + @as(f32, @floatFromInt(i)), .w = a.w, .h = 1 }, alpha << 24, 0, 0);
     }
+    if (v.edge >> 24 != 0) try p.rect(.{ .x = a.x, .y = a.y, .w = focus_edge, .h = a.h }, v.edge, 0, 0);
     try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, v.divider, 0, 0);
 }
 

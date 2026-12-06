@@ -50,6 +50,20 @@ Each module's header holds:
 - its switch, on or off. Modules that form every picture (Highlights, AgX) have none, nor
   the photo's own White balance and Exposure; Hot pixels and Capture sharpening are on until switched off, Denoise off until switched on.
 
+### One module at a time
+
+Opening a module closes the one that was open, so the list stays short and the module you
+work on is the one in sight: it is **in focus**, an accent bar down the left of its header and
+drawer, while the other modules' names step back to a quieter grey and regular weight (the
+open one also keeps its **[−]** and its drawer, so the focus is never shown by colour alone).
+Opened, it moves to the top of the list when the list can scroll that far. Its header again,
+or `←` when the header is focused, closes it.
+
+**Shift+click** a second module's header to open it beside the first, both in focus: to
+compare two masked exposures, say. A plain click on another header goes back to one. In
+Settings, **Modules open: any number** lets each header open and close its own module, as
+before 0.11.6 (see [Settings](settings.md)).
+
 Parameters marked advanced are folded under their own **Advanced** header; opened, they sit
 in a drawer a step darker, sunk inside the module. A module whose
 parameters come in groups (AgX: Input range, Curve, Look) shows a caption over each, and each group

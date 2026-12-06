@@ -132,13 +132,12 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.11.5
+## What's new in 0.11.6
 
-AgX's "Auto range" no longer freezes the window: it used to take up to 1.6 s on the processor
-with denoise on; it now runs beside the screen's views, on the graphics card, in about
-0.18 s for a 20-megapixel photo, with the same white and black as before. With the mask view
-on it reads the whole edit, not the yellow picture. The mask view on capture sharpening no
-longer shows stripes when zoomed out.
+The sidebar's modules open one at a time: opening one closes the other, and the open module
+is in focus, marked by a bar down its side while the others step back. It moves to the top of
+the list. Shift+click opens a second one beside it, to compare two masked exposures. Settings
+can go back to opening any number.
 
 ## Install
 

@@ -120,6 +120,24 @@ const Driver = struct {
         // Past a double click.
         d.now += 500 * ms;
     }
+
+    /// The colour the `nth` text `s` is drawn in.
+    fn colorOf(d: *const Driver, s: []const u8) ?u32 {
+        for (d.ui.packet()) |c| switch (c) {
+            .text => |t| if (std.mem.eql(u8, t.s, s)) return t.color,
+            else => {},
+        };
+        return null;
+    }
+
+    /// A click with Shift held on the first text `s`.
+    fn shiftClick(d: *Driver, s: []const u8) !void {
+        const p = d.at(s, 0) orelse return error.NotShown;
+        const x = p[0] + 4;
+        const y = p[1] - 4;
+        try d.send(&.{ motion(x, y), .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = true, .mods = .{ .shift = true } } }, .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = false, .mods = .{ .shift = true } } } });
+        d.now += 500 * ms;
+    }
 };
 
 fn key(k: platform.Key, mods: platform.Modifiers) platform.event.Kind {
@@ -355,8 +373,8 @@ test "the wheel scrolls the sidebar; it moves a slider with the focus or Ctrl, S
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    // Short: the list scrolls.
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 680, .one), .{}), .scene = .{ .doc = &doc } };
+    // Short: the list scrolls. Modules open freely: one in focus would be brought to the top.
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 680, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .accordion = false } } };
     defer d.ui.deinit();
     try d.run();
     try d.click("Exposure", 0);
@@ -766,4 +784,78 @@ test "masks: an exposure added with a start, a range dragged as one entry shown 
     try testing.expect(d.shows("Start from"));
     try testing.expect(d.shows("dark"));
     try testing.expect(!d.shows("Save as a named mask"));
+}
+
+test "one module open at a time: opening one closes the other, Shift opens a second beside it, the rest step back" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    const exposure = "Brightens or darkens the light, in stops.";
+    const agx = "Forms the picture from the light: its range, curve and look.";
+    const t = &d.ui.theme;
+    // Nothing open, nothing stepping back.
+    try testing.expect(!d.showsPart(exposure) and !d.showsPart(agx));
+    try testing.expectEqual(t.text, d.colorOf("Highlights").?);
+
+    // Opened: in focus, the others quieter.
+    try d.click("Exposure", 0);
+    try testing.expect(d.showsPart(exposure) and !d.showsPart(agx));
+    try testing.expectEqual(t.text, d.colorOf("Exposure").?);
+    try testing.expectEqual(t.text_dim, d.colorOf("Highlights").?);
+    try testing.expectEqual(t.text_dim, d.colorOf("AgX").?);
+
+    // Another opened: the first closes.
+    try d.click("AgX", 0);
+    try testing.expect(!d.showsPart(exposure) and d.showsPart(agx));
+    try testing.expectEqual(t.text_dim, d.colorOf("Exposure").?);
+
+    // With Shift: beside it, both in focus.
+    try d.shiftClick("Exposure");
+    try testing.expect(d.showsPart(exposure) and d.showsPart(agx));
+    try testing.expectEqual(t.text, d.colorOf("Exposure").?);
+    try testing.expectEqual(t.text, d.colorOf("AgX").?);
+
+    // The first closed: the one beside it takes the focus.
+    try d.click("AgX", 0);
+    try testing.expect(d.showsPart(exposure) and !d.showsPart(agx));
+    try testing.expect(d.scene.side.focus.?.eql(sb.Key.of(.{ .name = "", .params = modules.defaults(.exposure), .enabled = true })));
+    try testing.expect(d.scene.side.beside == null);
+
+    // Closed too: nothing open, nothing stepping back.
+    try d.click("Exposure", 0);
+    try testing.expect(!d.showsPart(exposure) and d.scene.side.focus == null);
+    try testing.expectEqual(t.text, d.colorOf("Highlights").?);
+
+    // Any number open (Settings): each header opens and closes its own.
+    d.scene.side.accordion = false;
+    d.ui.requestFrame();
+    try d.run();
+    try d.click("Exposure", 0);
+    try d.click("AgX", 0);
+    try testing.expect(d.showsPart(exposure) and d.showsPart(agx));
+    try testing.expectEqual(t.text, d.colorOf("Highlights").?);
+}
+
+test "the module put in focus is brought to the top of a list that scrolls" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 600, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    const before = d.at("White balance", 0).?;
+    try d.click("White balance", 0);
+    const after = d.at("White balance", 0).?;
+    try testing.expect(after[1] < before[1]);
+    // Its header at the top of the list, under the tabs.
+    try testing.expect(after[1] < d.at("Modules", 0).?[1] + 80);
 }

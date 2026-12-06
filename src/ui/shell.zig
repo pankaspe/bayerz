@@ -95,6 +95,8 @@ pub const Shell = struct {
     sidebar_width: f32 = sidebar_default,
     /// Clipping marks on the photo as diagonal stripes (Settings).
     stripes: bool = false,
+    /// The sidebar's modules open one at a time, the open one in focus (Settings).
+    one_module: bool = true,
     /// Air around the photo, logical pixels, and what lies behind it (Settings).
     margin: f32 = margins[1],
     backdrop: canvas.Backdrop = .grey,
@@ -744,6 +746,11 @@ fn settings(ui: *Ui, s: *Shell) Error!void {
     for (frames, &frame_names) |f, *n| n.* = try ui.format(.value_percent, &.{try ui.print("{d:.0}", .{f * 100})});
     if (try settingRow(ui, frameId(s), .settings_frame, &frame_names, &frame)) s.frame = frames[frame];
     try ui.text(.none, try ui.format(.settings_frame_hint, &.{"A"}), dim);
+    try ui.leaf(.none, .{ .height = .px(8) });
+    var opening: usize = @intFromBool(!s.one_module);
+    const openings = [_]Label{ .{ .str = .modules_one }, .{ .str = .modules_many } };
+    if (try settingRow(ui, modulesId(s), .settings_modules, &openings, &opening)) s.one_module = opening == 0;
+    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_modules_hint }, dim, .{});
     try ui.leaf(.none, .{ .height = .px(4) });
     try ui.text(.none, .{ .str = .settings_kept }, dim);
 }
@@ -789,6 +796,10 @@ fn themeName(kind: Theme.Kind) Str {
 }
 
 fn themeId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn modulesId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 

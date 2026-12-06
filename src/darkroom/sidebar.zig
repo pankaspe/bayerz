@@ -88,6 +88,18 @@ pub const Sidebar = struct {
     range_note: ?Str = null,
     /// A module to bring into view: its section and itself opened, the list scrolled to it.
     goto: ?modules.Id = null,
+    /// One module open at a time (Settings; the program sets it each frame): opening one
+    /// closes the one open, which is in focus while the others step back.
+    accordion: bool = true,
+    /// The open module, and one opened beside it with Shift.
+    focus: ?Key = null,
+    beside: ?Key = null,
+    /// The open module was listed in the last frame (the others step back only then).
+    focus_seen: bool = false,
+    /// A module just put in focus, brought to the top of the list over the next frames
+    /// (laid out anew, its place moves once the one closed above it is gone).
+    bring: ?Key = null,
+    bring_frames: u8 = 0,
     /// The photo's presets' lights (`lightsOf`).
     lights: Lights = .initFill(null),
     /// The photo's own exposure as its camera gives it (`cameraEv`).
@@ -117,6 +129,34 @@ pub const Sidebar = struct {
     history: history.State = .{},
 
     pub const max_changes = 8;
+
+    /// A module's header asked to open or close (`accordion`); `open` as it was.
+    pub fn fold(s: *Sidebar, key: Key, ask: w.Fold, open: bool) void {
+        if (open) {
+            if (s.beside != null and s.beside.?.eql(key)) {
+                s.beside = null;
+            } else {
+                s.focus = s.beside;
+                s.beside = null;
+            }
+            return;
+        }
+        if (ask == .beside and s.focus != null) {
+            s.beside = key;
+            return;
+        }
+        s.focus = key;
+        s.beside = null;
+        s.bring = key;
+        s.bring_frames = 3;
+    }
+
+    /// `key` is open (`accordion`).
+    pub fn opened(s: *const Sidebar, key: Key) bool {
+        if (s.focus) |f| if (f.eql(key)) return true;
+        if (s.beside) |b| if (b.eql(key)) return true;
+        return false;
+    }
 
     pub const Queued = struct {
         change: Document.Change,
@@ -273,9 +313,17 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     if (s.tab == 2) return info_tab.tab(ui, Id.from(id, @src(), 0), file);
     const scroll_id = Id.from(id, @src(), 0);
     if (s.goto) |g| {
-        const target = moduleId(id, Key.of(.{ .name = "", .params = modules.defaults(g), .enabled = true }));
-        if (try w.scrollTo(ui, scroll_id, target, 8)) s.goto = null;
+        const key = Key.of(.{ .name = "", .params = modules.defaults(g), .enabled = true });
+        if (s.accordion and !s.opened(key)) s.fold(key, .toggle, false);
+        if (try w.scrollTo(ui, scroll_id, moduleId(id, key), 8)) s.goto = null;
     }
+    if (s.bring) |key| {
+        _ = try w.scrollTo(ui, scroll_id, moduleId(id, key), 8);
+        s.bring_frames -|= 1;
+        if (s.bring_frames == 0) s.bring = null else ui.requestFrame();
+    }
+    const seen_before = s.focus_seen;
+    s.focus_seen = false;
     const sc = try w.scroll(ui, scroll_id, .{ .padding = .{ .bottom = 12 } });
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), .{ .str = .sidebar_read_only_hint });
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), null);
@@ -303,7 +351,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
         .highlights => |p| highlights = p,
         else => {},
     };
-    const extras: Extras = .{ .highlights = words.choices(.highlights, 0)[@backingInt(highlights.method)] };
+    const extras: Extras = .{ .highlights = words.choices(.highlights, 0)[@backingInt(highlights.method)], .focus_shown = seen_before };
     var first = true;
     var after_open = false;
     var last: ?pipe.Section = null;
@@ -379,6 +427,8 @@ fn note(ui: *Ui, line: Ui.Label, hint: ?Ui.Label) Ui.Error!void {
 const Extras = struct {
     /// The highlights' method, in words (AgX's input range names it).
     highlights: Str,
+    /// The module in focus was listed in the last frame: the others step back.
+    focus_shown: bool = false,
 };
 
 /// The id of an instance's header in the list `list`.
@@ -393,9 +443,12 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     const key = Key.of(inst);
     const mod_id = moduleId(list, key);
     // A module asked for opens.
-    if (s.goto) |g| if (g == id and inst.name.len == 0) {
+    if (!s.accordion) if (s.goto) |g| if (g == id and inst.name.len == 0) {
         (try ui.state(bool, mod_id, exists)).* = true;
     };
+    const held = s.accordion and s.opened(key);
+    if (held and s.focus.?.eql(key)) s.focus_seen = true;
+    var asked: w.Fold = .none;
     const title: Ui.Label = if (inst.name.len == 0)
         .{ .str = words.module(id) }
     else
@@ -420,7 +473,11 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         .reset = &reset,
         .can_reset = exists and !std.meta.eql(inst.params, defaults),
         .reset_tip = .{ .str = .tip_reset_module },
+        .shown = if (s.accordion) held else null,
+        .asked = if (s.accordion) &asked else null,
+        .look = if (!s.accordion or !extras.focus_shown) .plain else if (held) .focused else .quiet,
     });
+    if (asked != .none) s.fold(key, asked, held);
     if (on != was) s.queue(key.slice(), pipe.enabled_field, if (on) "true" else "false", true);
     if (reset) s.queueReset(key.slice());
     if (removed) s.queueRemove(key.slice());
@@ -692,6 +749,7 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document, id: modules.Id
             s.mask = .{ .key = key, .mask = st.mask(), .record = true };
             s.mask_key = key;
             s.show_mask = false;
+            if (s.accordion) s.fold(key, .toggle, false);
         }
     }
 }
