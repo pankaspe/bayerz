@@ -22,7 +22,8 @@
 //! 100 %, `--png-library OUT` the Library, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
-//! `--history` opens the sidebar on the History tab, `--info` on the Info tab; `--tour MS` shows each photo's tab in
+//! `--history` opens the sidebar on the History tab, `--info` on the Info tab, `--task NAME` on
+//! that modules' tab; `--tour MS` shows each photo's tab in
 //! turn, twice, `MS` apart, then ends (to time a switch); `--drag MS` zooms the first photo to
 //! 100 % and moves its exposure (`--drag-sweep KEY=FROM..TO` another value) as a slider held,
 //! a step every `MS`, then lets go and ends, logging how soon each step was shown (to time a
@@ -70,7 +71,7 @@ const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE]] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --task TAB] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE]] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -511,6 +512,8 @@ const App = struct {
     titled: ?u64 = null,
     /// The sidebar tab photos open on (`Sidebar.tab`).
     start_tab: usize = 0,
+    /// `--task NAME`: the modules' tab photos open on.
+    start_task: sidebar_mod.Task = .base,
     /// `--mask KEY`: that instance's mask shown over each photo opened.
     start_mask: ?[]const u8 = null,
     /// `--open KEY[,KEY]`: that instance in focus in each photo opened, the second beside it.
@@ -639,6 +642,7 @@ const App = struct {
                 try tabs.rename(t.key, p.name);
                 app.photos.putAssumeCapacity(t.key, p);
                 p.sidebar.tab = app.start_tab;
+                p.sidebar.task = app.start_task;
                 if (app.start_mask) |k| if (k.len <= sidebar_mod.Key.max) {
                     var key: sidebar_mod.Key = .{};
                     @memcpy(key.buf[0..k.len], k);
@@ -1331,6 +1335,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var backdrop: ?cv.Backdrop = null;
     var start_tab: usize = 0;
     var start_mask: ?[]const u8 = null;
+    var start_task: sidebar_mod.Task = .base;
     var start_open: ?[]const u8 = null;
     var compare: ?cv.Compare = null;
     var scope: ?bz_ui.scopes.Kind = null;
@@ -1372,6 +1377,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             start_tab = 1;
         } else if (std.mem.eql(u8, arg, "--info")) {
             start_tab = 2;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--task")) {
+            a += 1;
+            start_task = std.meta.stringToEnum(sidebar_mod.Task, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--mask")) {
             a += 1;
             start_mask = args[a];
@@ -1423,6 +1431,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .timings = timings,
         .start_tab = start_tab,
         .start_mask = start_mask,
+        .start_task = start_task,
         .start_open = start_open,
         .limits = .{ .budget = memory },
         .opening = .{ .io = io },

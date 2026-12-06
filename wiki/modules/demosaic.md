@@ -2,7 +2,7 @@
 
 Turns the sensor's mosaic of single colours into pixels with full colour.
 
-**In the darkroom:** not shown yet (it has no controls) · **Key** `demosaic` · runs once ·
+**In the darkroom:** not shown (it has no controls) · **Key** `demosaic` · runs once ·
 always on · no mask
 
 ## What it does

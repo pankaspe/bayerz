@@ -134,7 +134,7 @@ pub const tools = [_]Tool{
         .{ .name = "steps", .kind = .integer, .doc = "How many changes to bring back (1 by default).", .to = .positional },
         variant_param,
     } },
-    .{ .name = "edit_off", .title = "Switch instances of a picture's edit off", .command = "edit", .words = &.{"off"}, .read_only = false, .note = "An instance switched off keeps its values and does nothing until edit_on. Always on: the highlights, the demosaic, AgX, and the picture's own white balance and exposure (their unnamed instances); capture sharpening is on until switched off.", .params = &.{
+    .{ .name = "edit_off", .title = "Switch instances of a picture's edit off", .command = "edit", .words = &.{"off"}, .read_only = false, .note = "An instance switched off keeps its values and does nothing until edit_on. Always on: the demosaic, AgX, and the picture's own white balance and exposure (their unnamed instances); hot pixels, the highlights and capture sharpening are on until switched off (the highlights off: clipped light keeps the colour the white balance gives it).", .params = &.{
         file_param,
         .{ .name = "instances", .kind = .strings, .doc = "The instances: module:name, or a module for its unnamed one.", .to = .positional, .required = true },
         variant_param,

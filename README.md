@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.7" src="https://img.shields.io/badge/version-0.11.7-8250df?style=flat-square">
+  <img alt="Current version 0.11.8" src="https://img.shields.io/badge/version-0.11.8-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.11.7`**.
+> macOS and Windows have started. Current version: **`0.11.8`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -89,7 +89,7 @@ tools you use.
 - The darkroom window (`bayerz darkroom`): photos in tabs, opened with your desktop's own file
   dialog or from a folder list; zoom and pan, clipping, before and after, a colour assessment
   view, a sidebar with a scope (histogram, waveform, RGB parade or vectorscope) and the
-  modules, the history with snapshots and variants, and what the file says about the shot.
+  modules in tabs by task, the history with snapshots and variants, and what the file says about the shot.
 
 Not yet: the photo library with thumbnails, comparing shots side by side, lens correction,
 more cameras.
@@ -134,14 +134,14 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.11.7
+## What's new in 0.11.8
 
-Sharpening in three stages. Capture sharpening now reads how soft each photo is from its
-sharpest points of light (0.64-0.9 px on OM-1 photos in focus, against the fixed 0.7 before).
-A new Sharpen module adds bite after AgX, on the brightness only so edges gain no coloured
-rims, with the light and dark halos limited apart and an "Edges only" control that keeps skies
-and skin smooth. `bayerz render --sharpen-for screen` or `print` sharpens an export at its
-final size.
+The darkroom's modules are grouped by task in tabs: Base (white balance, exposure, highlights,
+AgX), Detail (hot pixels, denoise, sharpening) and Active, which gathers everything changed.
+Every module's header now looks the same: a switch always there (locked on where a module
+cannot go off), a mask icon that shows whether it takes a mask or has one, and three small
+red, green and blue dots on the modules that work on the raw. One "+ Add a masked adjustment"
+per tab adds a masked instance of any module. Highlights can be switched off.
 
 ## Install
 
@@ -162,7 +162,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.7 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.8 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

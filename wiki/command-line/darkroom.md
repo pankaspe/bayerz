@@ -19,6 +19,7 @@ described in [The darkroom](../darkroom/window.md).
 | `--assess` | Starts in the colour assessment view. |
 | `--frame PCT` | The assessment frame’s width, 1 to 20 % of the shorter side. |
 | `--history` | Opens the sidebar on the History tab. |
+| `--task active\|base\|detail` | Opens the modules on that tab (Base by default). |
 | `--info` | Opens the sidebar on the Info tab. |
 | `--open INSTANCE[,INSTANCE]` | Opens a module in the sidebar, in focus (`exposure`, `exposure:sky`), and a second one beside it. |
 | `--memory MIB` | The most memory the RAWs kept open may take together (1024 by default). |

@@ -121,7 +121,7 @@ const Source = struct {
 
 const Surveyed = struct {
     image: u64,
-    method: kernels.highlights.Method,
+    method: ?kernels.highlights.Method,
     multipliers: kernels.Multipliers,
     result: ?kernels.highlights.Reconstruction,
 };
@@ -440,7 +440,7 @@ fn forgetSource(p: *Pipeline) void {
 
 /// `kernels.highlights.survey`, kept for the next develop of the same image (it reads the whole
 /// picture whatever the view).
-fn survey(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, m: kernels.Multipliers, method: kernels.highlights.Method) Error!?kernels.highlights.Reconstruction {
+fn survey(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, m: kernels.Multipliers, method: ?kernels.highlights.Method) Error!?kernels.highlights.Reconstruction {
     const id = kernels.develop.identity(image);
     if (p.surveyed) |v| if (v.image == id and v.method == method and std.meta.eql(v.multipliers, m)) return v.result;
     const result = try kernels.highlights.survey(gpa, p.io, image, m, method);

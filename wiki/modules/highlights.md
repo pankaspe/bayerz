@@ -2,7 +2,7 @@
 
 Gives clipped highlights a likely colour, instead of a pink cast.
 
-**In the darkroom:** Raw section · **Key** `highlights` · runs once · always on · no mask
+**In the darkroom:** Base tab · **Key** `highlights` · runs once · on until you switch it off · no mask
 
 ## What it does
 
@@ -20,7 +20,9 @@ hair loses its pink fringes.
 You rarely need to touch it: it is on for every photo. Look at it when:
 
 - a bright area has an odd colour: pink, magenta, or a hard edge of colour around a white;
-- you prefer clean, flat white in clipped areas to a rebuilt guess: choose **Clip**.
+- you prefer clean, flat white in clipped areas to a rebuilt guess: choose **Clip**;
+- you want to see what the sensor clipped, as it is: switch it **off**. Nothing is done to
+  the clipped light, which keeps the colour the white balance gives it (often pink).
 
 ## Controls
 
@@ -28,8 +30,8 @@ You rarely need to touch it: it is on for every photo. Look at it when:
 | --- | --- | --- | --- |
 | Method (`method`) | Reconstruct, Clip | Reconstruct | **Reconstruct**: each clipped point is rebuilt from the colours that did not clip. **Clip**: a plain neutral white, no detail. |
 
-The darkroom also shows the method in AgX's panel (**Highlight reconstruction**), with a link
-back here.
+The darkroom also shows the method in AgX's panel (**Highlight reconstruction**, or **off**),
+with a link back here. On the command line: `bayerz edit photo.ORF off highlights`.
 
 ## How it works
 

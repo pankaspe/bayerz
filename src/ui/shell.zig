@@ -847,6 +847,7 @@ pub const sheet = [_]SheetGroup{
     .{ .heading = .group_controls, .rows = &.{
         .{ .key = named(.key_tab), .str = .shortcut_hide_panels },
         .{ .key = ctrl("B"), .str = .shortcut_sidebar },
+        .{ .key = .{ .with = .shortcut_alt, .key = .{ .data = "1…3" } }, .str = .shortcut_task },
         .{ .key = ctrlShift("L"), .str = .shortcut_theme },
         .{ .key = named(.key_up_down), .str = .shortcut_focus },
         .{ .key = named(.key_left_right), .str = .shortcut_change },

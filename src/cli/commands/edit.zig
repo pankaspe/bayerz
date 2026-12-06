@@ -39,9 +39,10 @@ pub const command: cli.commands.Command = .{
         "camera's (as shot, and the camera's own exposure).\n" ++
         "  off INSTANCE... / on INSTANCE...\n" ++
         "      Switches an instance off: it keeps its values and does nothing until on (the same " ++
-        "as set INSTANCE.enabled=false or true). Always on: the highlights, the demosaic, AgX, " ++
-        "and the picture's own white balance and exposure (their unnamed instances); capture " ++
-        "sharpening is on until switched off.\n" ++
+        "as set INSTANCE.enabled=false or true). Always on: the demosaic, AgX, and the " ++
+        "picture's own white balance and exposure (their unnamed instances); hot pixels, the " ++
+        "highlights and capture sharpening are on until switched off (the highlights off: " ++
+        "clipped light keeps the colour the white balance gives it).\n" ++
         "  mask INSTANCE [PART...] [SETTING...]\n" ++
         "      Gives an instance a mask, replacing the one it had (the instance is added when the " ++
         "edit lacks it, and the output says so). No parts: the whole picture.\n" ++

@@ -3,7 +3,7 @@
 Adds bite to the formed picture's detail, on its brightness only: no coloured fringes, and
 halos kept under control.
 
-**In the darkroom:** Detail section · **Key** `sharpen` · repeatable · off until you switch it
+**In the darkroom:** Detail tab · **Key** `sharpen` · repeatable · off until you switch it
 on · takes a mask
 
 ## What it does

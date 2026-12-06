@@ -86,7 +86,7 @@ test "the registry" {
     try std.testing.expect(!info(.agx).masks and !info(.agx).repeatable);
     try std.testing.expectEqual(@as(f32, 0), defaults(.exposure).exposure.ev);
     try std.testing.expectEqualStrings("ev", info(.exposure).fields[0].name);
-    try std.testing.expect(info(.highlights).presence == .always and !info(.highlights).masks);
+    try std.testing.expect(info(.highlights).presence == .on and !info(.highlights).masks);
     try std.testing.expect(info(.exposure).fixed("") and !info(.exposure).fixed("sky") and info(.white_balance).fixed(""));
     try std.testing.expect(!info(.capture_sharpening).fixed("") and info(.capture_sharpening).implied());
     try std.testing.expectEqual(.reconstruct, defaults(.highlights).highlights.method);

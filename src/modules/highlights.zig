@@ -8,7 +8,7 @@ pub const doc = "Gives clipped highlights a likely colour instead of a pink cast
 pub const section: pipe.Section = .base;
 /// It works on the raw mosaic, before there is a picture to mask.
 pub const masks = false;
-pub const presence: pipe.Presence = .always;
+pub const presence: pipe.Presence = .on;
 pub const repeatable = false;
 
 pub const Params = struct {

@@ -9,7 +9,7 @@ bayerz modules [--schema]
 The modules in the order the pipeline runs them: name, section, whether it can repeat, whether it takes a mask, and how it is there: *always on* (the base of every picture), *first always* (the first instance is the picture's own, with no switch and no mask; further ones switch), *on, switch* (it runs until switched off).
 
 ```console
-highlights          base           once       no masks always on    Gives clipped highlights a likely colour instead of a pink cast
+highlights          base           once       no masks on, switch   Gives clipped highlights a likely colour instead of a pink cast
 demosaic            base           once       no masks always on    Turns the sensor's colour mosaic into full colour pixels
 white_balance       base           repeatable masks    first always Makes neutral what was neutral under the light of the scene: …
 capture_sharpening  base           once       masks    on, switch   Undoes the softness the lens and the sensor give every picture, …

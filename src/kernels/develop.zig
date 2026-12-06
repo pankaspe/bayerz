@@ -28,8 +28,9 @@ pub const Options = struct {
     /// The hot sites of the sensor fixed (in the base: the first half of the chain); null: left
     /// as they are.
     hot_pixels: ?hot_pixels.Settings = .{},
-    /// What becomes of the clipped highlights (in the base too).
-    highlights: highlights.Method = .reconstruct,
+    /// What becomes of the clipped highlights (in the base too); null: nothing, they keep the
+    /// colour the white balance gives them.
+    highlights: ?highlights.Method = .reconstruct,
     /// The sensor's noise taken out of the mosaic (in the base too); null: left as it is.
     denoise: ?denoise.Settings = null,
     /// The light the picture is balanced for, folded into the input colour matrix.
@@ -126,7 +127,7 @@ pub fn rebalance(gpa: std.mem.Allocator, image: raw.SensorImage, primary: core.M
 /// What the first half of the chain (the base) is made with: what a cache of bases is keyed by.
 pub const Making = struct {
     hot_pixels: ?hot_pixels.Settings = .{},
-    highlights: highlights.Method = .reconstruct,
+    highlights: ?highlights.Method = .reconstruct,
     denoise: ?denoise.Settings = null,
 
     pub fn eql(a: Making, b: Making) bool {

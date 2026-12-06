@@ -2,7 +2,7 @@
 
 Brightens or darkens the light, in stops, as the camera's exposure would have.
 
-**In the darkroom:** Raw section · **Key** `exposure` · the first always there · more can be
+**In the darkroom:** Base tab · **Key** `exposure` · the first always there · more can be
 added, each with its own mask
 
 ## What it does

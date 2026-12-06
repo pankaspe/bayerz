@@ -39,9 +39,9 @@ well as `KEY=VALUE`.
 
 `bayerz edit photo.ORF off exposure:sky` switches an instance off: it keeps its settings and
 does nothing until `on exposure:sky` (in the darkroom, the switch in the module's header).
-The demosaic, highlights and AgX form every picture and are always on, and so are the
-picture's own white balance and exposure (`white_balance`, `exposure`). Capture sharpening
-is on until switched off.
+The demosaic and AgX form every picture and are always on, and so are the picture's own
+white balance and exposure (`white_balance`, `exposure`); in the darkroom their switch is
+locked on. Hot pixels, highlights and capture sharpening are on until switched off.
 
 `bayerz edit photo.ORF reset exposure:sky` puts an instance's values back to their defaults,
 keeping it on or off and keeping its mask (in the darkroom, ↺ in the header); `reset

@@ -3,7 +3,7 @@
 Takes the sensor's noise out of the photo before the demosaic, reading how much noise there
 is from the photo itself.
 
-**In the darkroom:** Raw section · **Key** `denoise` · runs once · off until you switch it
+**In the darkroom:** Detail tab · **Key** `denoise` · runs once · off until you switch it
 on · no mask
 
 ## What it does

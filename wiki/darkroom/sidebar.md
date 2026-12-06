@@ -34,21 +34,42 @@ as for `bayerz info` (see [info](../command-line/info.md)).
 
 ## The modules
 
-The modules are listed in the order the picture goes through them, top to bottom, under the
-heading of their section (RAW, TONE): a band across the sidebar that also says how many of
-its modules are on (`2/4`) and folds the whole section with a click (or `Enter`, `Space`,
-`←` `→` when focused). Under an open section's band one line says what it holds; an arrow
-**↓** leads from one section to the next, the way the photo goes. An open module starts with
-one short sentence on what it does. Above the list, a short note says how the modules work:
-on the light of the scene, as the camera took it in, until AgX forms the picture for the
-screen, in order from top to bottom. Whatever folds shows **[+]** while closed and **[−]** while open, in the accent colour.
-Each module's header holds:
+The modules are grouped by task in tabs under **Modules**:
+
+- **Active**: every module switched on or changed from its defaults, and every instance added
+  with a mask, from all the tabs, in the order the picture goes through them. Empty, it
+  says so.
+- **Base**: Highlights, White balance, Exposure, AgX.
+- **Detail**: Hot pixels, Denoise, Capture sharpening, Sharpen.
+- **Colour** and **Effects** appear once they have modules.
+
+The sidebar opens on **Base**. `Alt+1`, `Alt+2`, `Alt+3` choose the tabs in the order shown
+(each tab's tooltip names its key). Within a tab the modules are in the order the picture goes
+through them, top to bottom; a note under the list says so: Bayerz works on the light of the
+scene, as the camera took it in, until AgX forms the picture for the screen. An open module
+starts with one short sentence on what it does. Whatever folds shows **[+]** while closed and
+**[−]** while open, in the accent colour.
+
+Every module's header holds the same things, in the same places:
 
 - **[+]** or **[−]** and its name (a click folds or opens it);
+- three small **red, green and blue dots** after the name of a module that works on the raw,
+  before the demosaic (Hot pixels, Highlights, Denoise; the tooltip says so);
+- the **mask icon**: an outline (a frame with an empty disc) where the module can take a
+  mask, filled in the accent colour where it has one, none where it takes none. A click opens
+  the module at its **Mask** part;
+- an **×** on an instance added with a mask, to take it out;
 - **↺**, which puts its values back to the defaults (faint while they are the defaults
   already); the exposure's default is the camera's own (+0.37 EV on the OM-1);
-- its switch, on or off. Modules that form every picture (Highlights, AgX) have none, nor
-  the photo's own White balance and Exposure; Hot pixels and Capture sharpening are on until switched off, Denoise off until switched on.
+- its **switch**. It is always there: where a module cannot go off (AgX, and the photo's own
+  White balance and Exposure) it is locked on, dimmed, and its tooltip says why. Hot pixels,
+  Highlights and Capture sharpening are on until switched off; Denoise and Sharpen off until
+  switched on.
+
+Instances added with a mask are listed under their module, indented. **+ Add a masked
+adjustment**, under each tab's modules, adds one: choose the module (White balance or
+Exposure in Base; in Detail it goes straight on to Sharpen), then a start (see
+[Masks](../editing/masks.md)).
 
 ### One module at a time
 
@@ -73,7 +94,7 @@ has its own Advanced. What each module does is in [Modules](../modules/overview.
 
 Under the range, **Auto range** sets white and black from the photo's own light (see
 [AgX](../modules/agx.md)); one change of the history for each. The line **Highlight
-reconstruction: METHOD →** opens the RAW section at Highlights.
+reconstruction: METHOD →** (or **off**) opens Highlights.
 
 ## Changing a value
 

@@ -130,6 +130,13 @@ const Driver = struct {
         return null;
     }
 
+    /// A click on the last text `s` drawn (one in a menu, over the list).
+    fn clickLast(d: *Driver, s: []const u8) !void {
+        var n: usize = 0;
+        while (d.at(s, n + 1) != null) n += 1;
+        try d.click(s, n);
+    }
+
     /// A click with Shift held on the first text `s`.
     fn shiftClick(d: *Driver, s: []const u8) !void {
         const p = d.at(s, 0) orelse return error.NotShown;
@@ -170,7 +177,7 @@ fn lastEntry(dir: std.Io.Dir, buf: []u8) ![]const u8 {
     return std.fmt.bufPrint(buf, "{s}", .{h[h.len - 1].op.set});
 }
 
-test "the modules by section, made from their declarations; each change in the sidecar" {
+test "the modules by task, made from their declarations; each change in the sidecar" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
@@ -182,17 +189,17 @@ test "the modules by section, made from their declarations; each change in the s
     try d.run();
     var buf: [128]u8 = undefined;
 
-    // Sections in order, modules closed (the edit has none); the demosaic, with nothing to
-    // set, is not listed.
-    for ([_][]const u8{ "Modules", "History", "RAW", "TONE", "Highlights", "Capture sharpening", "White balance", "Exposure", "AgX" }) |s| {
+    // The tabs by task, Base first shown: its modules closed (the edit has none), in the order
+    // the picture goes through them; tabs without modules are not shown.
+    for ([_][]const u8{ "Modules", "History", "Active", "Base", "Detail", "Highlights", "White balance", "Exposure", "AgX", "+ Add a masked adjustment" }) |s| {
         try testing.expect(d.shows(s));
     }
-    try testing.expect(!d.shows("Demosaic"));
-    try testing.expect(d.at("RAW", 0).?[1] < d.at("Highlights", 0).?[1]);
-    try testing.expect(d.at("Exposure", 0).?[1] < d.at("TONE", 0).?[1]);
-    // In the order the picture goes through them, said once on top (wrapped, centred).
+    try testing.expect(!d.shows("Colour") and !d.shows("Effects"));
+    try testing.expect(!d.shows("Demosaic") and !d.shows("Capture sharpening"));
+    try testing.expect(d.at("Highlights", 0).?[1] < d.at("White balance", 0).?[1]);
+    try testing.expect(d.at("Exposure", 0).?[1] < d.at("AgX", 0).?[1]);
+    // The order said once, under them (wrapped, centred).
     try testing.expect(d.showsPart("The modules apply in this order, top to bottom."));
-    try testing.expect(d.at("White balance", 0).?[1] < d.at("Capture sharpening", 0).?[1]);
     try testing.expect(!d.shows("Contrast"));
 
     // Opened, the exposure shows its slider; a drag is shown as it goes and saved when let go.
@@ -223,14 +230,33 @@ test "the modules by section, made from their declarations; each change in the s
     try d.clickAt(320 - 25, header[1] - 4);
     try testing.expect(std.mem.startsWith(u8, try lastEntry(tmp.dir, &buf), "exposure.ev="));
     try testing.expect(doc.edit.find(.exposure, "").?.enabled);
-    // Capture sharpening's, at the right of its header: on while the edit lacks it, then off,
-    // recorded at once.
+    // The highlights' switch, at the right of its header: on while the edit lacks it, then
+    // off, recorded at once; and back on.
+    const lights = d.at("Highlights", 0).?;
+    try d.clickAt(320 - 25, lights[1] - 4);
+    try testing.expectEqualStrings("highlights.enabled=false", try lastEntry(tmp.dir, &buf));
+    try testing.expect(!doc.edit.find(.highlights, "").?.enabled);
+    try d.clickAt(320 - 25, lights[1] - 4);
+    try testing.expectEqualStrings("highlights.enabled=true", try lastEntry(tmp.dir, &buf));
+
+    // The Detail tab: capture sharpening's switch the same, on while the edit lacks it.
+    try d.click("Detail", 0);
+    try testing.expect(d.shows("Hot pixels") and d.shows("Denoise") and d.shows("Capture sharpening") and d.shows("Sharpen"));
+    try testing.expect(!d.shows("White balance"));
     const sharpening = d.at("Capture sharpening", 0).?;
     try d.clickAt(320 - 25, sharpening[1] - 4);
     try testing.expectEqualStrings("capture_sharpening.enabled=false", try lastEntry(tmp.dir, &buf));
     try testing.expect(!doc.edit.find(.capture_sharpening, "").?.enabled);
 
-    // An enum of two: side by side. Highlights is always on: no switch in its header.
+    // Active: what is changed, of every tab, in run order.
+    try d.click("Active", 0);
+    try testing.expect(d.shows("Capture sharpening") and d.shows("Exposure") and !d.shows("Highlights") and !d.shows("AgX"));
+    try testing.expect(d.at("Capture sharpening", 0).?[1] < d.at("Exposure", 0).?[1]);
+    // Alt+2: Base again.
+    try d.send(&.{key(.@"2", .{ .alt = true })});
+    try testing.expectEqual(sb.Task.base, d.scene.side.task);
+
+    // An enum of two: side by side.
     try d.click("Highlights", 0);
     try testing.expect(d.shows("Reconstruct"));
     try d.click("Clip", 0);
@@ -374,7 +400,7 @@ test "the wheel scrolls the sidebar; it moves a slider with the focus or Ctrl, S
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
     // Short: the list scrolls. Modules open freely: one in focus would be brought to the top.
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 680, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .accordion = false } } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 440, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .accordion = false } } };
     defer d.ui.deinit();
     try d.run();
     try d.click("Exposure", 0);
@@ -740,9 +766,10 @@ test "masks: an exposure added with a start, a range dragged as one entry shown 
     defer d.ui.deinit();
     try d.run();
 
-    // The start chosen from the menu: one entry, the instance and its mask.
-    try d.click("+ Exposure with a mask", 0);
-    try d.click("Shadows", 0);
+    // The module, then the start chosen from the menus: one entry, the instance and its mask.
+    try d.click("+ Add a masked adjustment", 0);
+    try d.clickLast("Exposure");
+    try d.click("Exposure · Shadows", 0);
     const added = doc.edit.find(.exposure, "shadows") orelse return error.NotAdded;
     try testing.expectEqual(1, try entries(tmp.dir));
     try testing.expectEqual([4]f32{ 0, 0, 25, 45 }, sb.Parametric.of(added.*).?.points[0]);
@@ -769,6 +796,11 @@ test "masks: an exposure added with a start, a range dragged as one entry shown 
     try d.send(&.{key(.m, .{})});
     try testing.expectEqualStrings("exposure:shadows", doc.maskShown() orelse return error.NotShown);
     try d.send(&.{key(.m, .{})});
+    try testing.expectEqual(null, doc.maskShown());
+    // So does the switch in its Mask part.
+    try d.click("Show over the photo", 0);
+    try testing.expectEqualStrings("exposure:shadows", doc.maskShown() orelse return error.NotShown);
+    try d.click("Show over the photo", 0);
     try testing.expectEqual(null, doc.maskShown());
 
     // Saved under a name: the edit holds it, the instance starts from it.
@@ -858,4 +890,56 @@ test "the module put in focus is brought to the top of a list that scrolls" {
     try testing.expect(after[1] < before[1]);
     // Its header at the top of the list, under the tabs.
     try testing.expect(after[1] < d.at("Modules", 0).?[1] + 80);
+}
+
+test "tabs by task: each module in one, the empty ones not shown; raw modules marked; Active lists what differs" {
+    try testing.expectEqualSlices(sb.Task, &.{ .active, .base, .detail }, sb.Task.shown);
+    for (std.enums.values(modules.Id)) |id| {
+        if (id == .demosaic) try testing.expectEqual(null, sb.taskOf(id)) else try testing.expect(sb.taskOf(id) != null);
+    }
+    try testing.expect(sb.onRaw(.hot_pixels) and sb.onRaw(.highlights) and sb.onRaw(.denoise));
+    try testing.expect(!sb.onRaw(.white_balance) and !sb.onRaw(.agx) and !sb.onRaw(.sharpen));
+
+    const wb: modules.Edit.Instance = .{ .name = "", .params = modules.defaults(.white_balance) };
+    try testing.expect(!sb.differs(wb, modules.defaults(.white_balance)));
+    var hot: modules.Edit.Instance = .{ .name = "", .params = modules.defaults(.hot_pixels) };
+    try testing.expect(!sb.differs(hot, modules.defaults(.hot_pixels)));
+    // Off where it runs by default; on where it does not.
+    hot.enabled = false;
+    try testing.expect(sb.differs(hot, modules.defaults(.hot_pixels)));
+    const sharpen: modules.Edit.Instance = .{ .name = "", .params = modules.defaults(.sharpen) };
+    try testing.expect(sb.differs(sharpen, modules.defaults(.sharpen)));
+    // A named one, even with its defaults.
+    const sky: modules.Edit.Instance = .{ .name = "sky", .params = modules.defaults(.exposure) };
+    try testing.expect(sb.differs(sky, modules.defaults(.exposure)));
+    var ev = modules.defaults(.exposure);
+    ev.exposure.ev = 1;
+    try testing.expect(sb.differs(.{ .name = "", .params = ev }, modules.defaults(.exposure)));
+}
+
+test "the Active tab says when nothing is changed; a mask asked for by its header opens with its module" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .task = .active } } };
+    defer d.ui.deinit();
+    try d.run();
+    try testing.expect(d.showsPart("Nothing changed yet"));
+    try testing.expect(!d.shows("Exposure"));
+
+    // Capture sharpening's mask, folded at first, opened by its header's icon with its module.
+    try d.click("Detail", 0);
+    try testing.expect(!d.shows("Lightness"));
+    var k: sb.Key = .{};
+    @memcpy(k.buf[0.."capture_sharpening".len], "capture_sharpening");
+    k.len = "capture_sharpening".len;
+    d.scene.side.open_mask = k;
+    d.scene.side.fold(k, .toggle, false);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.shows("Lightness") and d.shows("Pick from the photo"));
+    try testing.expectEqual(null, d.scene.side.open_mask);
 }

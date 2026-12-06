@@ -12,8 +12,8 @@ A mask says where an instance acts, pixel by pixel, from not at all to fully. Yo
 
 ## In the darkroom
 
-Under the exposures (and the white balances, and Sharpen), **+ Exposure with a mask** adds an instance
-with a start: **Shadows**, **Mid-tones**, **Highlights**, **Sky** (light blue with some colour,
+Under each tab's modules, **+ Add a masked adjustment** adds an instance: choose the module
+(White balance or Exposure in Base, Sharpen in Detail), then a start: **Shadows**, **Mid-tones**, **Highlights**, **Sky** (light blue with some colour,
 not the snow), or **Empty**. Give it its stops and refine the mask in its panel:
 
 - Three bars, **Lightness**, **Hue** and **Chroma**, each painted with what it reads. The mask
@@ -30,7 +30,8 @@ not the snow), or **Empty**. Give it its stops and refine the mask in its panel:
   (a dropdown at the top of its mask) and narrow it with its own ranges.
 
 The mask shows over the photo in yellow (the rest a dim grey) while a range is dragged, and
-whenever the mask icon in the module's header is on, or **M** for the mask last touched. The ×
+whenever **Show over the photo**, at the top of its Mask part, is on, or **M** for the mask
+last touched. The mask icon in a module's header opens that part. The ×
 in the header takes the instance out. Every change is one step of the history.
 
 ```console

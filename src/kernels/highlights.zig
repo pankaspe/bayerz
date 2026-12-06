@@ -121,9 +121,10 @@ pub inline fn site(src: anytype, p: anytype, x: u32, y: u32) f32 {
 pub const Error = prepare.Error;
 
 /// What `apply` needs of `image` for multipliers `m`: null when the method changes nothing (no
-/// site clipped, for reconstruction). Reads the whole camera's picture from its raw samples,
+/// site clipped, for reconstruction; no method). Reads the whole camera's picture from its raw samples,
 /// normalised as `prepare` does, in 2 × 2 cells.
-pub fn survey(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, m: Multipliers, method: Method) Error!?Reconstruction {
+pub fn survey(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, m: Multipliers, asked: ?Method) Error!?Reconstruction {
+    const method = asked orelse return null;
     if (method == .clip) return .{ .method = .clip };
     try image.validate(null);
     const cfa = image.cfa orelse return error.NotMosaic;

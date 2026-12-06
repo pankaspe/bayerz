@@ -87,6 +87,8 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
         if (i.id() == .capture_sharpening) sharpened = true;
         // Hot pixels are fixed unless switched off.
         if (i.id() == .hot_pixels and !i.enabled) b.options.hot_pixels = null;
+        // Highlights switched off: nothing done to them.
+        if (i.id() == .highlights and !i.enabled) b.options.highlights = null;
         if (showing == i) {
             stopped = true;
             if (mode == .before) break;
@@ -352,12 +354,17 @@ test "the highlight method reaches the kernels" {
     {
         var p = try make(gpa, &e);
         defer p.deinit();
-        try testing.expectEqual(kernels.highlights.Method.reconstruct, p.options.highlights);
+        try testing.expectEqual(@as(?kernels.highlights.Method, .reconstruct), p.options.highlights);
     }
     try e.set(gpa, "highlights.method", "clip", null);
     var p = try make(gpa, &e);
     defer p.deinit();
-    try testing.expectEqual(kernels.highlights.Method.clip, p.options.highlights);
+    try testing.expectEqual(@as(?kernels.highlights.Method, .clip), p.options.highlights);
+    try e.set(gpa, "highlights.enabled", "false", null);
+    var off = try make(gpa, &e);
+    defer off.deinit();
+    try testing.expectEqual(@as(?kernels.highlights.Method, null), off.options.highlights);
+    try testing.expectEqual(@as(?kernels.highlights.Method, null), off.options.making().highlights);
 }
 
 test "drawn shapes reach the kernels as they are" {

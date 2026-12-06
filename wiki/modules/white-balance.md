@@ -2,7 +2,7 @@
 
 Makes neutral what was neutral under the light of the scene.
 
-**In the darkroom:** Raw section · **Key** `white_balance` · the first always there · more can
+**In the darkroom:** Base tab · **Key** `white_balance` · the first always there · more can
 be added, each with its own mask (for mixed light)
 
 ## What it does

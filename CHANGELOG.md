@@ -4,6 +4,40 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.8] - 2026-12-06
+
+The sidebar by task: the modules in tabs, every header alike.
+
+### Added
+- **Tabs by task** under Modules: **Active** (every module switched on or off against its
+  default, changed, named or masked, in run order; a line says when nothing is), **Base**
+  (Highlights, White balance, Exposure, AgX) and **Detail** (Hot pixels, Denoise, Capture
+  sharpening, Sharpen). Tabs with no module are not shown (Colour and Effects, for now). The
+  sidebar opens on Base; Alt+1…3 choose a tab. Text tabs, the chosen one underlined in the
+  accent (picked by the author from PNGs of three looks in the three themes).
+- **One header for all**: [+] name … mask icon · ↺ · switch, each in its place down the list.
+  The switch is always there: **locked** on and dimmed, with a tooltip, where a module cannot
+  go off (AgX, the photo's own white balance and exposure). The **mask icon** is an outline
+  where the module takes a mask, filled in the accent where it has one, absent where it takes
+  none; a click opens the module at its Mask part.
+- **Raw badge**: three small red, green and blue dots after the name of the modules that work
+  on the raw (Hot pixels, Highlights, Denoise), with a tooltip.
+- **+ Add a masked adjustment**, one per tab: the module, then the start (straight to the
+  starts where the tab has one such module). Masked instances are indented under their module.
+- The Mask part starts with **Show over the photo** (as M does).
+- `bayerz darkroom --task active|base|detail` opens photos on that tab.
+
+### Changed
+- **Highlights has a switch** (on until switched off, as hot pixels). Off, nothing is done to
+  the clipped light: it keeps the colour the white balance gives it. `bayerz edit FILE off
+  highlights`; the `edit` and MCP help say so; AgX's row reads "off".
+- The section headings (Raw, Tone) and the arrows between them are gone from the sidebar; the
+  note on the order sits under the list.
+- The header's mask icon no longer shows the mask over the photo: it opens the Mask part.
+
+### For the 0.12.0 close
+- Nothing new to bench; the laptop round may try the tabs and the locked switches.
+
 ## [0.11.7] - 2026-12-06
 
 Sharpening in three stages: capture sharpening reads its radius from the photo, a new Sharpen

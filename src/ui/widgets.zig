@@ -27,7 +27,7 @@ fn part(owner: Id, src: std.builtin.SourceLocation, index: u64) Id {
 }
 
 /// Enter or Space on the focused `id` (a press, not a repeat): used.
-fn activates(ui: *Ui, id: Id) bool {
+pub fn activates(ui: *Ui, id: Id) bool {
     const k = ui.keyFor(id) orelse return false;
     if (k.action != .press) return false;
     switch (k.key) {
@@ -45,7 +45,7 @@ fn keyDown(ui: *Ui, id: Id) ?platform.event.KeyEvent {
     return if (k.action == .release) null else k;
 }
 
-fn ring(in: Interaction) f32 {
+pub fn ring(in: Interaction) f32 {
     return if (in.focus_visible) 2 else 0;
 }
 
@@ -244,6 +244,14 @@ pub fn paintMask(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     const y = @round(a.y + (a.h - 10) / 2);
     try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1.25);
     try p.rect(.{ .x = x + 4, .y = y + 2, .w = 6, .h = 6 }, color, 3, 0);
+}
+
+/// A mask it could take: the frame, an empty disc in it.
+pub fn paintMaskOutline(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const x = @round(a.x + (a.w - 14) / 2);
+    const y = @round(a.y + (a.h - 10) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1.25);
+    try p.rect(.{ .x = x + 4, .y = y + 2, .w = 6, .h = 6 }, color, 3, 1.25);
 }
 
 /// A pushpin, upright: a cap, a body, a flange and the needle.
@@ -1179,9 +1187,19 @@ pub const SectionOptions = struct {
     can_reset: bool = true,
     /// The ↺'s tooltip.
     reset_tip: ?Label = null,
-    /// A mask icon before the ↺: a switch (the mask shown over the photo).
-    mask: ?*bool = null,
+    /// A switch that cannot go off: shown on and dimmed, its tooltip saying why.
+    locked: bool = false,
+    locked_tip: ?Label = null,
+    /// A mask icon before the ↺: whether it takes a mask and has one; set true in `mask_clicked`
+    /// when clicked.
+    mask: MaskMark = .none,
+    mask_clicked: ?*bool = null,
     mask_tip: ?Label = null,
+    /// Three small red, green and blue dots after the name (a module working on the raw), with
+    /// their tooltip.
+    raw_tip: ?Label = null,
+    /// More room at the left of the fold sign (an instance under its module).
+    indent: f32 = 0,
     /// An × before the ↺, set true when clicked (an instance taken out).
     remove: ?*bool = null,
     remove_tip: ?Label = null,
@@ -1203,6 +1221,10 @@ pub const Fold = enum {
 
 /// A header's place among others where one is in focus.
 pub const Look = enum { plain, focused, quiet };
+
+/// A header's mask icon: none (it takes no mask), an outline (it takes one), filled (it has
+/// one).
+pub const MaskMark = enum { none, takes, has };
 
 /// A header that opens and closes what follows it (the caller writes that only when this
 /// returns true). Click, Enter or Space toggle; Right opens, Left closes.
@@ -1232,7 +1254,7 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
     try ui.open(id, .{
         .width = .fill,
         .height = .px(t.control_height + 4),
-        .padding = .{ .left = 4, .right = 4 },
+        .padding = .{ .left = 4 + o.indent, .right = 4 },
         .gap = 6,
         .align_y = .center,
         .fill = if (in.hovered) t.control else 0,
@@ -1244,15 +1266,33 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
     });
     const quiet = o.look == .quiet;
     try foldSign(ui, open.*, if (quiet) t.text_dim else t.accent);
-    try ui.textIn(.none, label, .{ .size = t.text_size, .weight = if (quiet) .regular else .semibold, .color = if (quiet) t.text_dim else t.text }, .{ .width = .fill });
-    if (o.mask) |m| _ = try iconSwitch(ui, part(id, @src(), 0), m, paintMask, .{ .width = 26, .tip = o.mask_tip });
+    const style: Ui.TextStyle = .{ .size = t.text_size, .weight = if (quiet) .regular else .semibold, .color = if (quiet) t.text_dim else t.text };
+    if (o.raw_tip) |tip| {
+        try ui.textIn(.none, label, style, .{ .width = .fit_content, .clip = true });
+        const bid = part(id, @src(), 0);
+        try ui.leaf(bid, .{ .width = .px(20), .height = .px(t.control_height), .hit = true, .paint = try ui.paintWith(u8, if (quiet) 0x90 else 0xff, paintRawDots) });
+        try tooltip(ui, bid, tip);
+        try ui.leaf(.none, .{ .width = .fill });
+    } else try ui.textIn(.none, label, style, .{ .width = .fill });
+    if (o.mask != .none) {
+        const mid = part(id, @src(), 0);
+        const has = o.mask == .has;
+        if (try iconButton(ui, mid, if (has) paintMask else paintMaskOutline, .{ .width = 26, .tip = o.mask_tip, .accent = has })) {
+            if (o.mask_clicked) |c| c.* = true;
+        }
+    } else if (o.reset != null) {
+        // Where a mask icon would be: the ↺ lines up down the list.
+        try ui.leaf(.none, .{ .width = .px(26) });
+    }
     if (o.remove) |r| {
         if (try iconButton(ui, part(id, @src(), 0), paintDelete, .{ .tip = o.remove_tip })) r.* = true;
     }
     if (o.reset) |r| {
         if (try iconButton(ui, part(id, @src(), 0), paintReset, .{ .tip = o.reset_tip, .enabled = o.can_reset })) r.* = true;
     }
-    if (o.enabled) |on| {
+    if (o.locked) {
+        try lockedSwitch(ui, part(id, @src(), 0), o.locked_tip);
+    } else if (o.enabled) |on| {
         _ = try toggle(ui, part(id, @src(), 0), on, null);
     } else if (o.reset != null) {
         // Where a switch would be: the ↺ lines up with those of the headers that have one.
@@ -1260,6 +1300,28 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
     }
     ui.close();
     return open.*;
+}
+
+/// A switch that cannot go off: on, dimmed, its tooltip saying why.
+fn lockedSwitch(ui: *Ui, id: Id, tip: ?Label) Error!void {
+    const t = &ui.theme;
+    try ui.open(id, .{ .height = .px(t.control_height), .align_y = .center, .hit = true });
+    try ui.open(.none, .{ .width = .px(30), .height = .px(16), .radius = 8, .fill = (t.accent & 0x00ffffff) | 0x58000000, .padding = .all(2), .align_x = .end });
+    try ui.leaf(.none, .{ .width = .px(12), .height = .px(12), .radius = 6, .fill = (t.on_accent & 0x00ffffff) | 0xa0000000 });
+    ui.close();
+    ui.close();
+    if (tip) |l| try tooltip(ui, id, l);
+}
+
+/// Three dots, red, green and blue, at the given alpha: the raw's colours.
+fn paintRawDots(alpha: *const u8, p: *Painter, a: Rect) Allocator.Error!void {
+    const colors = [_]u32{ 0xd9473f, 0x3fae55, 0x3f74d9 };
+    const d: f32 = 4;
+    const y = @round(a.y + (a.h - d) / 2);
+    for (colors, 0..) |c, i| {
+        const x = a.x + 4 + @as(f32, @floatFromInt(i)) * (d + 1.5);
+        try p.rect(.{ .x = x, .y = y, .w = d, .h = d }, c | @as(u32, alpha.*) << 24, d / 2, 0);
+    }
 }
 
 /// What folds shows [−] while open, [+] while closed, in words rather than a shape, in the
@@ -1385,9 +1447,16 @@ pub const ModuleOptions = struct {
     reset: ?*bool = null,
     can_reset: bool = true,
     reset_tip: ?Label = null,
+    /// `SectionOptions.locked`, `locked_tip`.
+    locked: bool = false,
+    locked_tip: ?Label = null,
     /// The header's mask icon (`SectionOptions.mask`).
-    mask: ?*bool = null,
+    mask: MaskMark = .none,
+    mask_clicked: ?*bool = null,
     mask_tip: ?Label = null,
+    /// `SectionOptions.raw_tip`, `indent`.
+    raw_tip: ?Label = null,
+    indent: f32 = 0,
     /// The header's × (`SectionOptions.remove`).
     remove: ?*bool = null,
     remove_tip: ?Label = null,
@@ -1419,7 +1488,7 @@ pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
     const boxed = o.look == .focused;
     if (boxed) try ui.open(.none, .{ .width = .fill, .direction = .column, .paint = try ui.paintWith(u32, t.accent, paintFocusEdge) });
     try ui.open(.none, .{ .width = .fill, .padding = .xy(module_pad - 4, 0) });
-    const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled, .reset = o.reset, .can_reset = o.can_reset, .reset_tip = o.reset_tip, .mask = o.mask, .mask_tip = o.mask_tip, .remove = o.remove, .remove_tip = o.remove_tip, .shown = o.shown, .asked = o.asked, .look = o.look });
+    const open = try section(ui, id, label, .{ .open = o.open, .enabled = o.enabled, .reset = o.reset, .can_reset = o.can_reset, .reset_tip = o.reset_tip, .locked = o.locked, .locked_tip = o.locked_tip, .mask = o.mask, .mask_clicked = o.mask_clicked, .mask_tip = o.mask_tip, .raw_tip = o.raw_tip, .indent = o.indent, .remove = o.remove, .remove_tip = o.remove_tip, .shown = o.shown, .asked = o.asked, .look = o.look });
     ui.close();
     if (!open) {
         if (boxed) ui.close();
