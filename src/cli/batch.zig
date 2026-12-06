@@ -39,6 +39,8 @@ pub const Settings = struct {
     bits: codec.Raster.Depth,
     quality: u8,
     long_side: u32,
+    /// Sharpening at the final size (`--sharpen-for`).
+    output: ?kernels.unsharp.Settings = null,
     changes: []const render.Change,
     sidecar: Sidecar,
     variant: ?[]const u8,
@@ -244,6 +246,7 @@ const Batch = struct {
             return null;
         }
         job.plan = try modules.plan.make(ctx.gpa, &e);
+        job.plan.?.options.output = s.output;
 
         const handle = std.Io.Dir.cwd().openFile(ctx.io, job.input, .{}) catch |err| {
             job.failed(switch (err) {

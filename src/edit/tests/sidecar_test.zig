@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 9,
+    \\    .schema = 10,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -131,7 +131,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 9,
+        \\    .schema = 10,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -206,7 +206,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 10, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 11, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -949,7 +949,7 @@ test "a paste: the edit becomes the one pasted, one step; written, read back, un
 
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 9,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 10,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".paste = .{ .from = \"_7230017.ORF\", .edit = .{") != null);
     var back = try Sidecar.parse(gpa, bytes, null);
     defer back.deinit(gpa);
@@ -1027,7 +1027,7 @@ test "an AgX of schema 7 reads with the fields it lacks at their defaults, and i
     try testing.expectEqual(@as(f32, 100), p.target_white);
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 9,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 10,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".params = .{ .white = 6.5, .black = -10, .range_scaling = 0, .contrast = 20,") != null);
 }
 
@@ -1085,4 +1085,42 @@ test "an older sidecar's denoise grain reads as its luminance, in the edit and t
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
     try testing.expect(std.mem.indexOf(u8, bytes, "grain") == null);
+}
+
+test "an older sidecar's capture sharpening keeps its radius, in the edit and the history" {
+    // Before schema 10 the radius was always the one set: it stays so, and the history,
+    // replayed, still gives the edit.
+    var s = try Sidecar.parse(gpa,
+        \\.{ .schema = 9, .current = "a", .variants = .{ .{ .name = "a",
+        \\    .edit = .{ .instances = .{ .{ .module = .capture_sharpening, .params = .{ .amount = 150, .radius = 0.7, .threshold = 1 } } } },
+        \\    .history = .{ .{ .at = "2026-12-05T20:26:58Z", .set = "capture_sharpening.amount=150" } },
+        \\    .snapshots = .{ .{ .at = "2026-12-05T20:27:00Z", .step = 1, .edit = .{ .instances = .{ .{ .module = .capture_sharpening, .params = .{ .amount = 150, .radius = 0.7, .threshold = 1 } } } } } },
+        \\} } }
+    , null);
+    defer s.deinit(gpa);
+    const v = s.active();
+    const p = v.edit.find(.capture_sharpening, "").?.params.capture_sharpening;
+    try testing.expect(!p.auto_radius);
+    try testing.expectEqual(@as(f32, 150), p.amount);
+    try testing.expect(try v.recorded(gpa));
+    // The snapshot still sits at its step.
+    try testing.expectEqual(@as(?usize, 1), v.snapshots.items[0].step);
+    // An older edit without it: the photo's radius, like a new one.
+    var plain = try Sidecar.parse(gpa,
+        \\.{ .schema = 9, .current = "a", .variants = .{ .{ .name = "a",
+        \\    .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 0.5 } } } },
+        \\    .history = .{ .{ .at = "2026-12-05T20:26:58Z", .set = "exposure.ev=0.5" } },
+        \\} } }
+    , null);
+    defer plain.deinit(gpa);
+    try testing.expectEqual(null, plain.active().edit.find(.capture_sharpening, ""));
+    try testing.expect(try plain.active().recorded(gpa));
+    // Today's: read as written.
+    var now = try Sidecar.parse(gpa,
+        \\.{ .schema = 10, .current = "a", .variants = .{ .{ .name = "a",
+        \\    .edit = .{ .instances = .{ .{ .module = .capture_sharpening, .params = .{ .amount = 150, .radius = 0.7, .auto_radius = true } } } },
+        \\} } }
+    , null);
+    defer now.deinit(gpa);
+    try testing.expect(now.active().edit.find(.capture_sharpening, "").?.params.capture_sharpening.auto_radius);
 }

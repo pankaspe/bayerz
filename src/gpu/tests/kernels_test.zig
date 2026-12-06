@@ -550,7 +550,7 @@ test "capture sharpening: every pass on the device agrees with the CPU, masked o
         const push = kernels.sharpen.Push.init(case.s, w, h, 1, 0.8, case.opacity, case.masked).?;
         var rec = try c.record();
         errdefer rec.deinit();
-        for (kernels.sharpen.passes()) |mode| {
+        for (kernels.sharpen.passes(push).slice()) |mode| {
             const q = push.with(mode);
             try rec.dispatch(&kernel, 0, std.mem.asBytes(&q), .{ kernels.groupsFor(n), 1, 1 });
         }
@@ -563,6 +563,70 @@ test "capture sharpening: every pass on the device agrees with the CPU, masked o
             worst = @max(worst, @abs(a[ch] - b[ch]) / @max(@abs(a[ch]), 1e-3));
         };
         try testing.expect(worst <= 1e-3);
+        try testing.expect(maxDifference(want, image.pixels) > 1e-3);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "sharpening on the formed picture: every pass on the device agrees with the CPU, masked or not" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const gpa = testing.allocator;
+    const w = 101;
+    const h = 67;
+    const n = w * h;
+    var image = try core.Image.init(gpa, w, h);
+    defer image.deinit(gpa);
+    var prng: std.Random.DefaultPrng = .init(0x5A4F);
+    const rng = prng.random();
+    // Edges and texture in encoded values, a few at black and white.
+    for (image.pixels, 0..) |*p, i| {
+        const x = i % w;
+        const y = i / w;
+        const base: f32 = if ((x / 7 + y / 5) % 2 == 0) 0.7 else 0.15;
+        const v = base + 0.03 * (rng.float(f32) - 0.5);
+        p.* = .{ v * 0.9, v, v * 0.8, 1 };
+        if (i % 251 == 0) p.* = .{ 0, 0, 0, 1 };
+        if (i % 397 == 0) p.* = .{ 1, 1, 1, 1 };
+    }
+    const mask = try gpa.alloc(f32, n);
+    defer gpa.free(mask);
+    for (mask, 0..) |*m, i| m.* = @as(f32, @floatFromInt(i % w)) / w;
+    for ([_]struct { s: kernels.unsharp.Settings, masked: bool, opacity: f32 }{
+        .{ .s = .{}, .masked = false, .opacity = 1 },
+        .{ .s = .{ .amount = 3, .radius = 1.5, .edges = 0.4, .halo_light = 0, .halo_dark = 0.5, .medium = 1, .coarse = 0.5 }, .masked = true, .opacity = 0.7 },
+        .{ .s = .{ .amount = 0.5, .radius = 0.4, .threshold = 0.02 }, .masked = false, .opacity = 0.5 },
+    }) |case| {
+        var sharpened = try core.Image.init(gpa, w, h);
+        defer sharpened.deinit(gpa);
+        @memcpy(sharpened.pixels, image.pixels);
+        const want = sharpened.pixels;
+        try kernels.unsharp.apply(gpa, testing.io, sharpened, case.s, if (case.masked) mask else null, case.opacity, 1);
+        var picture = try deviceBuffer(&c, std.mem.sliceAsBytes(image.pixels));
+        defer picture.deinit(&c);
+        var planes: [5]Buffer = undefined;
+        for (&planes, 0..) |*b, made| b.* = emptyBuffer(&c, n * 4) catch |e| {
+            for (planes[0..made]) |*q| q.deinit(&c);
+            return e;
+        };
+        defer for (&planes) |*b| b.deinit(&c);
+        var m = try deviceBuffer(&c, std.mem.sliceAsBytes(mask));
+        defer m.deinit(&c);
+        var kernel = try Kernel.init(&c, kernels.spirv.unsharp, .{ .buffers = 7, .push_bytes = @sizeOf(kernels.unsharp.Push) });
+        defer kernel.deinit(&c);
+        try kernel.bind(&c, 0, &.{ picture, planes[0], planes[1], planes[2], planes[3], planes[4], m });
+        const push = kernels.unsharp.Push.init(case.s, w, h, 1, case.opacity, case.masked).?;
+        var rec = try c.record();
+        errdefer rec.deinit();
+        const passes = push.passes();
+        for (passes.slice()) |step| {
+            const q = push.with(step.mode, step.scale);
+            try rec.dispatch(&kernel, 0, std.mem.asBytes(&q), .{ kernels.groupsFor(n), 1, 1 });
+        }
+        try rec.submit();
+        const got = try downloadAs(&c, core.Pixel, picture, n);
+        defer gpa.free(got);
+        try testing.expect(maxDifference(want, got) <= 1e-4);
         try testing.expect(maxDifference(want, image.pixels) > 1e-3);
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());

@@ -10,6 +10,19 @@ what to do if it shows again.
 
 ## Open
 
+### Capture sharpening's auto radius: few points read high, half the photos fall back (0.11.7)
+- **Seen**: 2026-12-06, `bayerz analyze` on the 14 OM-1 photos of `fotografia/test/`: 7 read a
+  radius (0.71-1.00 px), 7 have fewer than 100 sharp points and use Radius (0.7). The two
+  read from barely more than 100 points (`_4090016` 1.00, `_4230051` 0.97) sit near the top
+  clamp; those read from many (`_5070034` 1 094 points: 0.71, `_9010025` 669: 0.76) are near
+  the old fixed 0.7. By eye at 200 % (`_4090016`, `_A130039`), auto is a little crisper than
+  0.7, no halos or noise steps.
+- **Lead**: with few points the sharpest 2 % may still hold noise peaks or slightly soft
+  points; a minimum of points before trusting a high value, or blending toward 0.7 by the
+  count, would temper it.
+- **To do**: the author judges live; if a photo looks over-sharpened, run `analyze` on it and
+  note its points and radius here.
+
 ### Denoise on the laptop's UHD 620: 20.8 s on the GPU, 47.8 s on the CPU (seen 0.11.4)
 - **Seen**: laptop round 7 (`test_gentoo_intel_i3/report-2026-12-06.md`, `render --timings`,
   `_1090016.ORF` 20 MP, denoise on): GPU 20.8 s, of it **16.6 s in "normalize to demosaic"**

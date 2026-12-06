@@ -17,7 +17,7 @@ const bz_ui = @import("bz_ui");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame, UiWidgets, UiShell, UiScopes };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, CaptureBlur, Unsharp, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame, UiWidgets, UiShell, UiScopes };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -535,6 +535,54 @@ pub const Sharpen = struct {
     }
 
     pub fn deinit(c: *Sharpen, gpa: Allocator) void {
+        c.image.deinit(gpa);
+    }
+};
+
+/// The capture blur read from a 20 MP noisy sensor (every site a candidate, few points), all
+/// threads.
+pub const CaptureBlur = struct {
+    pub const name = "kernel.capture_blur_20mp_mt";
+    image: raw.SensorImage,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !CaptureBlur {
+        return .{ .image = try sensor(gpa), .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *CaptureBlur) void {
+        const e = kernels.capture_blur.estimate(c.gpa, c.io, c.image) catch unreachable;
+        std.mem.doNotOptimizeAway(e);
+    }
+
+    pub fn deinit(c: *CaptureBlur, gpa: Allocator) void {
+        c.image.deinit(gpa);
+    }
+};
+
+/// The Sharpen module on a 20 MP formed picture, its three scales on, all threads.
+pub const Unsharp = struct {
+    pub const name = "kernel.unsharp_20mp_mt";
+    image: core.Image,
+    io: std.Io,
+    gpa: Allocator,
+
+    pub fn init(gpa: Allocator, io: std.Io) !Unsharp {
+        const image = try core.Image.init(gpa, width, height);
+        for (0..height) |y| for (0..width) |x| {
+            const v: f32 = 0.05 + 0.5 * @as(f32, @floatFromInt((x / 3 + y / 5) % 4)) / 4;
+            image.pixels[y * width + x] = .{ v * 0.8, v, v * 0.6, 1 };
+        };
+        return .{ .image = image, .io = io, .gpa = gpa };
+    }
+
+    pub fn run(c: *Unsharp) void {
+        kernels.unsharp.apply(c.gpa, c.io, c.image, .{ .medium = 1, .coarse = 1, .edges = 0.5 }, null, 1, 1) catch unreachable;
+        std.mem.doNotOptimizeAway(c.image.pixels.ptr);
+    }
+
+    pub fn deinit(c: *Unsharp, gpa: Allocator) void {
         c.image.deinit(gpa);
     }
 };

@@ -49,6 +49,7 @@ never need it to edit your photos.
 - [Demosaic](modules/demosaic.md)
 - [Denoise](modules/denoise.md)
 - [Hot pixels](modules/hot-pixels.md)
+- [Sharpen](modules/sharpen.md)
 
 ## File formats
 

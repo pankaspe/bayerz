@@ -188,7 +188,7 @@ fn wholePlanes(img: core.Image, s: sharpen.Settings, mask: ?[]const f32, opacity
     const F = struct { v: []f32 };
     const push = sharpen.Push.init(s, img.width, img.height, 1, 1, opacity, mask != null).?;
     const m: F = .{ .v = @constCast(mask orelse planes[0..n]) };
-    for (sharpen.passes()) |mode| {
+    for (sharpen.passes(push).slice()) |mode| {
         const p = push.with(mode);
         for (0..img.height) |y| for (0..img.width) |x| {
             sharpen.pixel(&p, P{ .v = img.pixels }, F{ .v = planes[0..n] }, F{ .v = planes[n..][0..n] }, F{ .v = planes[2 * n ..][0..n] }, F{ .v = planes[3 * n ..][0..n] }, m, @intCast(y * img.width + x), @intCast(x), @intCast(y));
@@ -196,9 +196,14 @@ fn wholePlanes(img: core.Image, s: sharpen.Settings, mask: ?[]const f32, opacity
     }
 }
 
-test "in tiles, the same bits as whole planes: several tiles, odd sizes, every radius" {
-    for ([_][2]u32{ .{ 420, 300 }, .{ 193, 40 }, .{ 40, 193 }, .{ 385, 386 } }) |size| {
+test "in tiles, the same bits as whole planes: several tiles, odd sizes, every radius and iterations" {
+    for ([_][2]u32{ .{ 420, 300 }, .{ 193, 40 }, .{ 40, 193 }, .{ 385, 386 } }, 0..) |size, case| {
         for ([_]f32{ 0.3, 0.7, 1.5 }) |radius| {
+            const iterations: u32 = switch (case) {
+                0 => 1,
+                1 => 10,
+                else => sharpen.max_iterations,
+            };
             var a = try edge(size[0], size[1], 0.9, 0.03, 0.6, 0.02);
             defer a.deinit(gpa);
             // Edges both ways, so seams between tiles would show in rows and columns.
@@ -210,10 +215,26 @@ test "in tiles, the same bits as whole planes: several tiles, odd sizes, every r
             const mask = try gpa.alloc(f32, a.pixels.len);
             defer gpa.free(mask);
             for (mask, 0..) |*m, i| m.* = @as(f32, @floatFromInt(i % 7)) / 6;
-            const s: sharpen.Settings = .{ .amount = 1.5, .radius = radius, .threshold = 0.5 };
+            const s: sharpen.Settings = .{ .amount = 1.5, .radius = radius, .threshold = 0.5, .iterations = iterations };
             try sharpen.apply(gpa, testing.io, a, s, mask, 0.8, 1, 1);
             try wholePlanes(b, s, mask, 0.8);
             try testing.expectEqualSlices(core.Pixel, b.pixels, a.pixels);
         }
     }
+}
+
+test "more iterations undo more of the blur; out of range is held to 1 and the most" {
+    var steps: [3]f32 = undefined;
+    for ([_]u32{ 2, 10, 20 }, &steps) |n, *out| {
+        var img = try edge(64, 8, 1.0, 0.05, 0.5, 0);
+        defer img.deinit(gpa);
+        try sharpen.apply(gpa, testing.io, img, .{ .radius = 1.0, .threshold = 0, .iterations = n }, null, 1, 1, 1);
+        // The steepest step across the edge.
+        var most: f32 = 0;
+        for (1..64) |x| most = @max(most, img.pixels[4 * 64 + x][1] - img.pixels[4 * 64 + x - 1][1]);
+        out.* = most;
+    }
+    try testing.expect(steps[0] < steps[1] and steps[1] < steps[2]);
+    try testing.expectEqual(@as(u32, 1), sharpen.Push.init(.{ .iterations = 0 }, 8, 8, 1, 1, 1, false).?.iterations);
+    try testing.expectEqual(@as(u32, sharpen.max_iterations), sharpen.Push.init(.{ .iterations = 99 }, 8, 8, 1, 1, 1, false).?.iterations);
 }

@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const modules = @import("bz_modules");
+const kernels = @import("bz_kernels");
 const analysis = @import("bz_analysis");
 const cli = @import("../root.zig");
 const sidecars = @import("../sidecar.zig");
@@ -14,10 +15,14 @@ pub const command: cli.commands.Command = .{
     .name = "analyze",
     .summary = "measure clipping and tones of a picture as developed",
     .usage = "FILE [--variant NAME] [--set KEY=VALUE]... [--no-sidecar] " ++ developing.usage,
-    .description = "Two measures:\n" ++
+    .description = "Three measures:\n" ++
         "  The sensor\n" ++
         "      The share of the photosites of the camera's picture at the white level, per " ++
         "colour: light lost whatever the edit.\n" ++
+        "  The capture\n" ++
+        "      The blur the lens and the sensor gave the picture, as a radius in pixels (what " ++
+        "capture sharpening's auto radius uses), read from the sharpest small points of light; " ++
+        "not read when the photo has too few of them.\n" ++
         "  The picture\n" ++
         "      Developed with its edit (FILE.bz's current variant, --variant NAME, or none with " ++
         "--no-sidecar; --set changes it for this run only): the pixels with a channel near white " ++
@@ -89,6 +94,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     };
     defer session.deinit();
     const sensor = analysis.sensor.clipping(session.decoded.image) catch |err| return developing.failure(ctx, path, err);
+    const blur = kernels.capture_blur.estimate(ctx.gpa, ctx.io, session.decoded.image) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Canceled => return ctx.fail(.failure, "{f}: canceled", .{cli.text(path)}),
+    };
     var picture = switch (try session.develop(options, .@"16")) {
         .picture => |p| p,
         .failed => |code| return code,
@@ -123,6 +132,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             .clipped = .{ .red = sensor.clipped[0], .green = sensor.clipped[1], .blue = sensor.clipped[2] },
             .share = sensor.total(),
         });
+        try jw.objectField("capture_blur");
+        try jw.write(.{ .points = blur.points, .radius = blur.sigma });
         try jw.objectField("picture");
         try jw.write(.{
             .pixels = tones.pixels,
@@ -145,6 +156,9 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     try w.print("sensor:     {f} of photosites clipped (red {f}, green {f}, blue {f})\n", .{
         percent(sensor.total()), percent(sensor.share(0)), percent(sensor.share(1)), percent(sensor.share(2)),
     });
+    if (blur.sigma) |sigma| {
+        try w.print("capture:    blur radius {d:.2} px, read from {d} points\n", .{ sigma, blur.points });
+    } else try w.print("capture:    blur radius not read (only {d} sharp points)\n", .{blur.points});
     try w.print("highlights: {f} of pixels with a channel near white, {f} all three\n", .{ percent(tones.share(tones.highlights_any)), percent(tones.share(tones.white)) });
     try w.print("shadows:    {f} of pixels with a channel near black, {f} all three\n", .{ percent(tones.share(tones.shadows_any)), percent(tones.share(tones.black)) });
     try w.print("lightness:  L* mean {d:.1}, median {d:.1}; 1 % under {d:.1}, 1 % over {d:.1}\n", .{ tones.mean, tones.median, tones.p1, tones.p99 });
@@ -199,6 +213,7 @@ test "analyze: the sensor, the picture, and what an edit changes" {
     defer plain.deinit();
     try testing.expectEqual(.ok, plain.code);
     try expectContains(plain.out.written(), "developed on the CPU\nsensor:     ");
+    try expectContains(plain.out.written(), "\ncapture:    blur radius not read (only ");
     try expectContains(plain.out.written(), "\nlightness:  L* mean ");
     try expectContains(plain.out.written(), "  L* 90-100 ");
 
@@ -208,6 +223,8 @@ test "analyze: the sensor, the picture, and what an edit changes" {
     try testing.expectEqual(.ok, bright.code);
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, bright.out.written(), .{});
     defer parsed.deinit();
+    const blur = parsed.value.object.get("capture_blur").?.object;
+    try testing.expect(blur.get("radius").? == .null and blur.get("points").? == .integer);
     const picture = parsed.value.object.get("picture").?.object;
     const highlights = picture.get("highlights").?.object;
     const share = highlights.get("share").?;

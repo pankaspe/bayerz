@@ -396,7 +396,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
                     after_open = try instance(ui, id, s, c, doc, absent, false, first, after_open, extras);
                     first = false;
                 }
-                if (id_ == .exposure or id_ == .white_balance) {
+                if (id_ == .exposure or id_ == .white_balance or id_ == .sharpen) {
                     try addMasked(ui, Id.from(id, @src(), @backingInt(id_)), s, doc, id_);
                     after_open = false;
                 }
@@ -799,9 +799,10 @@ pub fn sampleArea(gpa: Allocator, io: std.Io, image: raw.SensorImage, doc: *cons
     defer rgb.deinit(gpa);
     const work = try gpa.alloc(f32, rgb.pixels.len);
     defer gpa.free(work);
-    // An exposure's mask reads the light with the edit's exposures in; the others without.
+    // An exposure's or a sharpening's mask reads the light with the edit's exposures in; the
+    // others without.
     const k = try modules.Edit.parseKey(key, null);
-    const prescale: f32 = if (k.module == .exposure) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
+    const prescale: f32 = if (k.module == .exposure or k.module == .sharpen) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
     return kernels.mask.sampled(rgb.pixels, prescale, work);
 }
 
@@ -931,7 +932,7 @@ fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, def
                 else => null,
             };
             var v = if (preset_light) |l| (if (k == temperature) l.temperature else l.tint) else valueOf(params, k).float;
-            const precision = precisionOf(r.min, r.max);
+            const precision = if (f.whole) 0 else precisionOf(r.min, r.max);
             const unit = if (words.unit(f.unit)) |u| ui.say(u) else "";
             const changed = try w.slider(ui, fid, &v, .{
                 .min = r.min,

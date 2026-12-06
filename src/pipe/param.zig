@@ -24,6 +24,8 @@ pub const Field = struct {
     /// Kept out of sight until asked for (the GUI's "advanced"): `meta`'s `.advanced = true`.
     advanced: bool = false,
     track: Track = .plain,
+    /// A number counted in whole steps (`meta`'s `.whole = true`): shown without decimals.
+    whole: bool = false,
     /// The group it is shown in (`meta`'s `.group = .name`): fields of one group stand
     /// together, under its name; null for none.
     group: ?[]const u8 = null,
@@ -75,6 +77,8 @@ pub fn fields(comptime P: type) []const Field {
                 else => @compileError(@typeName(P) ++ "." ++ name ++ ": f32, bool or enum only"),
             };
             const advanced = @hasField(@TypeOf(m), "advanced") and m.advanced;
+            const whole = @hasField(@TypeOf(m), "whole") and m.whole;
+            if (whole and kind != .float) @compileError(@typeName(P) ++ "." ++ name ++ ": only a number is whole");
             const track: Track = if (@hasField(@TypeOf(m), "track")) m.track else .plain;
             if (track != .plain and kind != .float) @compileError(@typeName(P) ++ "." ++ name ++ ": a track is a number's");
             const group: ?[]const u8 = if (@hasField(@TypeOf(m), "group")) @tagName(m.group) else null;
@@ -83,7 +87,7 @@ pub fn fields(comptime P: type) []const Field {
             if (group) |g| if (i > 0 and !std.mem.eql(u8, out[i - 1].group.?, g)) for (out[0..i]) |o| {
                 if (std.mem.eql(u8, o.group.?, g)) @compileError(@typeName(P) ++ "." ++ name ++ ": a group's fields stand together");
             };
-            out[i] = .{ .name = name, .doc = m.doc, .unit = unit, .kind = kind, .advanced = advanced, .track = track, .group = group };
+            out[i] = .{ .name = name, .doc = m.doc, .unit = unit, .kind = kind, .advanced = advanced, .track = track, .whole = whole, .group = group };
         }
         const final = out;
         return &final;
@@ -230,17 +234,20 @@ const Sample = struct {
     gain: f32 = 0.5,
     on: bool = true,
     mode: enum { soft, hard } = .hard,
+    steps: f32 = 3,
 
     pub const meta = .{
         .gain = .{ .min = -2.0, .max = 2.0, .unit = .ev, .track = .exposure, .doc = "How much" },
         .on = .{ .doc = "Whether" },
         .mode = .{ .doc = "Which" },
+        .steps = .{ .min = 1.0, .max = 9.0, .whole = true, .doc = "How many" },
     };
 };
 
 test "fields come from the declaration" {
     const fs = comptime fields(Sample);
-    try testing.expectEqual(3, fs.len);
+    try testing.expectEqual(4, fs.len);
+    try testing.expect(fs[3].whole and !fs[0].whole);
     try testing.expectEqualStrings("gain", fs[0].name);
     try testing.expectEqual(Unit.ev, fs[0].unit);
     try testing.expectEqual(Track.exposure, fs[0].track);

@@ -16,8 +16,8 @@ const fastmath = core.fastmath;
 
 /// Taps on each side of the Gaussian, at most.
 pub const max_radius = 5;
-/// Deconvolution steps.
-pub const iterations = 10;
+/// Deconvolution steps, at most.
+pub const max_iterations = 20;
 /// Below this (in pixels of the result) the blur is too small to undo: nothing is done.
 pub const min_sigma: f32 = 0.25;
 /// The luminance a deconvolution never goes under (it divides by it).
@@ -31,6 +31,8 @@ pub const Settings = struct {
     radius: f32 = 0.7,
     /// Local contrast (L* per pixel) under which nothing is sharpened; twice it, all.
     threshold: f32 = 1,
+    /// Deconvolution steps, 1 to `max_iterations`: more undo more blur, and sharpen noise more.
+    iterations: u32 = 10,
 };
 
 /// Rec.2020's luminance weights (the working space).
@@ -73,6 +75,8 @@ pub const Push = extern struct {
     opacity: f32,
     /// 0: no mask, the opacity alone.
     masked: u32,
+    /// Deconvolution steps.
+    iterations: u32,
 
     /// The passes for `s` on a `width × height` picture at `scale` (its pixels per pixel of the
     /// full picture); null when there is nothing to do.
@@ -104,6 +108,7 @@ pub const Push = extern struct {
             .prescale = prescale,
             .opacity = opacity,
             .masked = @intFromBool(masked),
+            .iterations = std.math.clamp(s.iterations, 1, max_iterations),
         };
     }
 
@@ -115,14 +120,24 @@ pub const Push = extern struct {
     }
 };
 
-/// The passes in the order they run.
-pub fn passes() [2 + 4 * iterations]Mode {
-    var out: [2 + 4 * iterations]Mode = undefined;
-    out[0] = .luma;
-    for (0..iterations) |k| {
-        out[1 + 4 * k ..][0..4].* = .{ .rows_estimate, .columns_ratio, .rows_ratio, .columns_update };
+/// The passes of one sharpening, in the order they run.
+pub const Passes = struct {
+    modes: [2 + 4 * max_iterations]Mode,
+    len: u32,
+
+    pub fn slice(p: *const Passes) []const Mode {
+        return p.modes[0..p.len];
     }
-    out[out.len - 1] = .apply;
+};
+
+/// The passes for `push`, in the order they run.
+pub fn passes(push: Push) Passes {
+    var out: Passes = .{ .modes = undefined, .len = 2 + 4 * push.iterations };
+    out.modes[0] = .luma;
+    for (0..push.iterations) |k| {
+        out.modes[1 + 4 * k ..][0..4].* = .{ .rows_estimate, .columns_ratio, .rows_ratio, .columns_update };
+    }
+    out.modes[out.len - 1] = .apply;
     return out;
 }
 
@@ -233,7 +248,7 @@ const Floats = struct { v: []f32 };
 const tile = 192;
 
 fn haloOf(push: Push) u32 {
-    return 2 * iterations * push.radius + 1;
+    return 2 * push.iterations * push.radius + 1;
 }
 
 const lanes = 8;
@@ -372,7 +387,7 @@ pub fn apply(gpa: Allocator, io: std.Io, picture: core.Image, s: Settings, mask:
             // The passes of `pixel`, on the tile, eight pixels at a time.
             const weights = [_]f32{ local.w0, local.w1, local.w2, local.w3, local.w4, local.w5 };
             switch (local.radius) {
-                inline 1...max_radius => |r| for (0..iterations) |_| {
+                inline 1...max_radius => |r| for (0..local.iterations) |_| {
                     for (0..rh) |y| blurRow(r, &weights, temp.v[y * rw ..][0..rw], estimate.v[y * rw ..][0..rw]);
                     for (0..rh) |y| blurColumns(r, &weights, .ratio, ratio.v, temp.v, luma.v, rw, rh, @intCast(y));
                     for (0..rh) |y| blurRow(r, &weights, temp.v[y * rw ..][0..rw], ratio.v[y * rw ..][0..rw]);

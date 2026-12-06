@@ -1003,7 +1003,7 @@ test "edit: capture sharpening is on until switched off, the edit lacking it or 
     {
         var g = try runCli(&.{ "get", f.path, "capture_sharpening" });
         defer g.deinit();
-        try testing.expectEqualStrings("capture_sharpening.amount = 100\ncapture_sharpening.radius = 0.7\ncapture_sharpening.threshold = 1\n", g.out.written());
+        try testing.expectEqualStrings("capture_sharpening.amount = 100\ncapture_sharpening.radius = 0.7\ncapture_sharpening.auto_radius = true\ncapture_sharpening.iterations = 10\ncapture_sharpening.threshold = 1\n", g.out.written());
     }
     var off = try runArgs(&f, &.{ "off", "capture_sharpening" });
     defer off.deinit();

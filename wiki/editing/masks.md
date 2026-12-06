@@ -5,14 +5,14 @@ Make an adjustment act on part of the photo: by brightness, colour or saturation
 > [!NOTE]
 > Ranges by lightness, hue and chroma are set in the darkroom (below); shapes (gradient,
 > ellipse) are made on the command line for now, drawing them on the photo comes later.
-> White balance, exposure and capture sharpening take a mask; the photo's own white balance
+> White balance, exposure, capture sharpening and sharpen take a mask; the photo's own white balance
 > and exposure do not: add another instance.
 
 A mask says where an instance acts, pixel by pixel, from not at all to fully. You build it from ranges, combine them, and soften the result.
 
 ## In the darkroom
 
-Under the exposures (and the white balances), **+ Exposure with a mask** adds an instance
+Under the exposures (and the white balances, and Sharpen), **+ Exposure with a mask** adds an instance
 with a start: **Shadows**, **Mid-tones**, **Highlights**, **Sky** (light blue with some colour,
 not the snow), or **Empty**. Give it its stops and refine the mask in its panel:
 

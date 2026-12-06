@@ -32,8 +32,9 @@ pub const Named = struct {
 /// older edit's AgX takes the new fields' defaults). 9: the unnamed exposure is the picture's
 /// own, in stops (the camera's when missing; an older one's change from the camera's is read
 /// as the whole), it and the unnamed white balance always on, capture sharpening on unless
-/// switched off.
-pub const schema = 9;
+/// switched off. 10: capture sharpening's radius read from the photo (`auto_radius`); in an
+/// older edit it keeps the radius it had.
+pub const schema = Variant.auto_radius_schema;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;
@@ -180,9 +181,10 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Sideca
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const root = try zon.parse(arena.allocator(), bytes, diag);
-    const r: Variant.Reader = .{ .gpa = gpa, .diag = diag };
+    var r: Variant.Reader = .{ .gpa = gpa, .diag = diag };
     const version_node = try r.need(try r.anyObject(root), root, "schema");
     const version = try r.integer(version_node);
+    r.version = version;
     if (version == 0) return r.fail(version_node.offset, "schema version 0", error.Schema);
     if (version > schema) {
         Diagnostic.set(diag, .{ .reason = "written by a newer Bayerz", .offset = version_node.offset, .value = version, .expected = schema });

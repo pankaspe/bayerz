@@ -32,6 +32,11 @@ pub const command: cli.commands.Command = .{
         "  --region X,Y,W,H develops only that part of the upright picture (the same pixels as " ++
         "in the whole one); --size N makes the longest side N pixels (never larger than the " ++
         "picture), the light of each pixel the mean of the area it covers.\n" ++
+        "  --sharpen-for screen|print[:low|standard|high] sharpens the result at its final " ++
+        "size, after --size: what a picture made smaller needs (sharpening at full size is mostly " ++
+        "lost in the resize). For a screen the finest detail; for print (about 300 pixels per " ++
+        "inch) a wider radius and more of it; standard unless said. Luminance only, light halos " ++
+        "kept in check.\n" ++
         "\n" ++
         "Edit:\n" ++
         "  The edit kept next to FILE (FILE.bz, its sidecar) is used when there is one; --edit " ++
@@ -62,7 +67,7 @@ pub const command: cli.commands.Command = .{
 };
 
 /// The options of `render` and `preview`.
-pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--size N] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
+pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--size N] [--sharpen-for screen|print[:low|standard|high]] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
 
 pub const Format = enum {
     png,
@@ -83,6 +88,23 @@ const Backend = developing.Backend;
 
 /// A change from the command line: `--set KEY=VALUE` (`arg` is the whole of it) or `--ev`.
 pub const Change = struct { key: []const u8, value: []const u8, arg: ?[]const u8 };
+
+/// `screen` or `print`, then `:low`, `:standard` or `:high` (standard when left out).
+pub fn parseSharpenFor(text: []const u8) ?kernels.unsharp.Settings {
+    const colon = std.mem.indexOfScalar(u8, text, ':');
+    const medium = std.meta.stringToEnum(kernels.unsharp.Medium, text[0 .. colon orelse text.len]) orelse return null;
+    const strength = if (colon) |c| std.meta.stringToEnum(kernels.unsharp.Strength, text[c + 1 ..]) orelse return null else .standard;
+    return kernels.unsharp.output(medium, strength);
+}
+
+test parseSharpenFor {
+    try std.testing.expectEqual(kernels.unsharp.output(.screen, .standard), parseSharpenFor("screen").?);
+    try std.testing.expectEqual(kernels.unsharp.output(.print, .high), parseSharpenFor("print:high").?);
+    try std.testing.expectEqual(null, parseSharpenFor("web"));
+    try std.testing.expectEqual(null, parseSharpenFor("screen:max"));
+    try std.testing.expectEqual(null, parseSharpenFor("screen:"));
+    try std.testing.expectEqual(null, parseSharpenFor(""));
+}
 
 fn formatOfExtension(path: []const u8) ?Format {
     const ext = std.fs.path.extension(path);
@@ -124,6 +146,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var backend: Backend = .auto;
     var device: ?usize = null;
     var timings = false;
+    var sharpen_for: ?kernels.unsharp.Settings = null;
     var k: usize = 0;
     while (k < ctx.args.len) : (k += 1) {
         const arg = ctx.args[k];
@@ -131,7 +154,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             std.mem.eql(u8, arg, "--quality") or std.mem.eql(u8, arg, "--ev") or std.mem.eql(u8, arg, "--set") or
             std.mem.eql(u8, arg, "--backend") or std.mem.eql(u8, arg, "--device") or std.mem.eql(u8, arg, "--edit") or
             std.mem.eql(u8, arg, "--variant") or std.mem.eql(u8, arg, "--region") or std.mem.eql(u8, arg, "--size") or
-            std.mem.eql(u8, arg, "--jobs") or std.mem.eql(u8, arg, "--memory-limit"))
+            std.mem.eql(u8, arg, "--jobs") or std.mem.eql(u8, arg, "--memory-limit") or std.mem.eql(u8, arg, "--sharpen-for"))
         {
             k += 1;
             if (k == ctx.args.len) return ctx.fail(.usage, name ++ ": {s} needs a value", .{arg});
@@ -166,6 +189,9 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             } else if (std.mem.eql(u8, arg, "--region")) {
                 frame.region = developing.parseRect(value) orelse
                     return ctx.fail(.usage, name ++ ": --region is X,Y,W,H in pixels, not '{f}'", .{cli.text(value)});
+            } else if (std.mem.eql(u8, arg, "--sharpen-for")) {
+                sharpen_for = parseSharpenFor(value) orelse
+                    return ctx.fail(.usage, name ++ ": --sharpen-for is screen or print, then :low, :standard or :high, not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--size")) {
                 frame.long_side = std.fmt.parseInt(u32, value, 10) catch 0;
                 if (frame.long_side == 0 or frame.long_side > core.limits.max_dimension)
@@ -205,6 +231,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             .bits = depth orelse if (batch_format == .tiff) .@"16" else .@"8",
             .quality = quality,
             .long_side = frame.long_side,
+            .output = sharpen_for,
             .changes = sets.items,
             .sidecar = if (no_sidecar) .none else if (sidecar_path) |p| .{ .path = p } else .own,
             .variant = variant,
@@ -257,7 +284,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     if (try applyChanges(ctx, name, &edit, sets.items)) |code| return code;
     var plan = try modules.plan.make(ctx.gpa, &edit);
     defer plan.deinit();
-    const options = plan.options;
+    var options = plan.options;
+    options.output = sharpen_for;
     if (recorder) |r| r.mark("edit (sidecar, plan)");
 
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, name ++ ": OUT is FILE itself", .{});
@@ -562,6 +590,32 @@ test "render: --ev, --set and instances that add up to it give the same file" {
     }
 }
 
+test "render: --sharpen-for sharpens the result at its size; a wrong value is refused" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    const out = try sibling(&f, &buf, "s.png");
+    var plain = try runCli(&.{ "render", f.path, "-o", out, "--backend", "cpu", "--size", "12" });
+    defer plain.deinit();
+    try testing.expectEqual(.ok, plain.code);
+    const a = try f.tmp.dir.readFileAlloc(testing.io, "s.png", gpa, .unlimited);
+    defer gpa.free(a);
+    var sharp = try runCli(&.{ "render", f.path, "-o", out, "--backend", "cpu", "--size", "12", "--sharpen-for", "screen:high" });
+    defer sharp.deinit();
+    try testing.expectEqual(.ok, sharp.code);
+    const b = try f.tmp.dir.readFileAlloc(testing.io, "s.png", gpa, .unlimited);
+    defer gpa.free(b);
+    try testing.expect(!std.mem.eql(u8, a, b));
+    var bad = try runCli(&.{ "render", f.path, "-o", out, "--sharpen-for", "web" });
+    defer bad.deinit();
+    try testing.expectEqual(.usage, bad.code);
+    try expectContains(bad.err.written(), "--sharpen-for is screen or print");
+}
+
 test "render: an edit made with edit renders as --set does, and undone as none" {
     const gpa = testing.allocator;
     const dng = try developableDng(gpa, true, 1, null);
@@ -759,7 +813,7 @@ test "render: sidecars that cannot be used" {
     const cases = [_]struct { sidecar: []const u8, args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .sidecar = ".{\n    .schema = 1,\n    .edit = .{ .colour = 1 },\n}", .args = &.{}, .code = .invalid_input, .says = "shot.dng.bz:3:16: unknown field" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 20 } } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:87: out of range" },
-        .{ .sidecar = ".{ .schema = 10, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 10; this one reads up to " ++ std.fmt.comptimePrint("{d}", .{@import("bz_edit").Sidecar.schema}) ++ ")" },
+        .{ .sidecar = ".{ .schema = 11, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 11; this one reads up to " ++ std.fmt.comptimePrint("{d}", .{@import("bz_edit").Sidecar.schema}) ++ ")" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"a\", .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .invalid_input, .says = "a gradient needs two different points" },
         .{ .sidecar = "", .args = &.{ "--edit", missing }, .code = .failure, .says = "none.bz: no such file" },
         .{ .sidecar = "", .args = &.{ "--edit", missing, "--no-sidecar" }, .code = .usage, .says = "--edit and --no-sidecar together" },

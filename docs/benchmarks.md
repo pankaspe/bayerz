@@ -894,6 +894,23 @@ Laptop round 7 (i3-8145U, UHD 620, `powersave` governor), `render --timings`, 20
 on **GPU 20.8 s** (normalize to demosaic 16.6 s) / CPU 47.8 s; plain `render` GPU 5.1 s / CPU
 3.3 s; darkroom fitted preview 330-420 ms, 100 % view 270-290 ms, switch from cold 640-715 ms.
 
+### Sharpening in three stages (0.11.7)
+
+`_A130039.ORF` (20 MP OM-1), ReleaseFast, RX 6650 XT; GPU medians of five renders ("input
+colour to AgX", which now includes the Sharpen stages):
+
+| | GPU | CPU (bench, all threads) |
+|---|---|---|
+| Capture blur estimate (auto radius, on the CPU before the GPU work) | **7-13 ms** | 6.6 ms (`kernel.capture_blur_20mp_mt`) |
+| Without Sharpen | 56 ms | — |
+| Sharpen on, fine scale only | 63 ms (**+6.5 ms**) | — |
+| Sharpen on, three scales and Edges | 70 ms (**+14 ms**) | 182 ms (`kernel.unsharp_20mp_mt`) |
+| Capture sharpening, 10 iterations | — | 202 ms (`kernel.sharpen_20mp_mt`, 200 in 0.11.6) |
+
+`--size 1600 --sharpen-for screen`: total 419 ms against 386 ms without (one run each; most
+of the difference is noise between runs). CPU and GPU give the same picture (RMSE 1.6e-5 on
+an 8-bit crop).
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

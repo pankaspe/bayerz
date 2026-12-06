@@ -784,6 +784,7 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
             v.history.appendAssumeCapacity(entry);
         }
     }
+    if (r.version < auto_radius_schema) try legacyBase(&v, gpa);
     if (o.get("undone")) |n| {
         const undone = try r.integer(n);
         if (undone > v.history.items.len) return r.fail(n.offset, "more changes undone than in the history", error.InvalidEdit);
@@ -855,6 +856,26 @@ fn legacyParam(id: modules.Id, name: []const u8, value: []const u8, buf: *[legac
     return .{ "luminance", text };
 }
 
+/// The first schema whose capture sharpening may read its radius from the photo.
+pub const auto_radius_schema = 10;
+
+/// For an edit of an older schema (its capture sharpening never read the radius from the
+/// photo), the base gets capture sharpening with `auto_radius` off when the edit or the history
+/// has it and the base does not: so the history, replayed, gives the edit as read.
+fn legacyBase(v: *Variant, gpa: Allocator) Allocator.Error!void {
+    if (v.base.find(.capture_sharpening, "") != null) return;
+    var touched = v.edit.find(.capture_sharpening, "") != null;
+    for (v.history.items) |entry| switch (entry.op) {
+        .set => |text| touched = touched or std.mem.startsWith(u8, text, "capture_sharpening."),
+        else => {},
+    };
+    if (!touched) return;
+    v.base.set(gpa, "capture_sharpening.auto_radius", "false", null) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => unreachable, // a known module's switch
+    };
+}
+
 /// A change of an older Bayerz as a later one reads it (`legacyParam`), else `text` itself.
 fn legacySet(text: []const u8, buf: *[legacy_max + 64]u8) []const u8 {
     const eq = std.mem.indexOfScalar(u8, text, '=') orelse return text;
@@ -869,6 +890,8 @@ fn legacySet(text: []const u8, buf: *[legacy_max + 64]u8) []const u8 {
 pub const Reader = struct {
     gpa: Allocator,
     diag: ?*Diagnostic,
+    /// The schema of what is read.
+    version: u64 = auto_radius_schema,
 
     pub fn fail(r: *const Reader, offset: usize, reason: []const u8, err: Error) Error {
         Diagnostic.set(r.diag, .{ .reason = reason, .offset = offset });
@@ -1056,6 +1079,9 @@ pub const Reader = struct {
 
     pub fn parameters(r: *const Reader, id: modules.Id, params: *modules.Params, node: zon.Node) Error!void {
         const o = try r.anyObject(node);
+        // Capture sharpening from before its radius could be read from the photo: the radius
+        // stays the one it had.
+        if (id == .capture_sharpening and r.version < auto_radius_schema) params.capture_sharpening.auto_radius = false;
         for (o.fields) |f| {
             var buf: [legacy_max]u8 = undefined;
             const old = if (f.node.value == .number) legacyParam(id, f.name, f.node.value.number, &buf) else null;

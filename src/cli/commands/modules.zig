@@ -178,7 +178,8 @@ test "modules: the list, the schema, and the JSON of it" {
                 "white_balance       base           repeatable masks    first always Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
                 "capture_sharpening  base           once       masks    on, switch   Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
                 "exposure            base           repeatable masks    first always Brightens or darkens the light before tone mapping, in stops\n" ++
-                "agx                 tone           once       no masks always on    Forms the picture from the scene's light and fits it to the display: the range of light it takes, its curve, and a look on top\n",
+                "agx                 tone           once       no masks always on    Forms the picture from the scene's light and fits it to the display: the range of light it takes, its curve, and a look on top\n" ++
+                "sharpen             detail         repeatable masks    off, switch  Sharpens the formed picture's detail, on its luminance only: no colour fringes, halos under control\n",
             r.out.written(),
         );
     }

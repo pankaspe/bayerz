@@ -512,6 +512,67 @@ test "capture sharpening's mask shown on a view too small to sharpen: the device
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "sharpening after AgX and for the output: the device agrees with the CPU, masked, in views, shown" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const bright: kernels.mask.Mask = .{ .parts = &.{
+        .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 10, 30, 100, 100 } } } },
+    } };
+    const post = [_]kernels.develop.Post{
+        .{ .settings = .{ .amount = 2, .radius = 1.2, .edges = 0.2, .halo_light = 0.3 } },
+        .{ .settings = .{ .amount = 1, .radius = 0.8, .medium = 0.5, .coarse = 0.5, .threshold = 0 }, .mask = bright, .opacity = 0.8 },
+    };
+    const wb = [_]kernels.develop.Stage{.{ .white_balance = .{ .white = .{ .preset = .tungsten }, .opacity = 0.5, .mask = bright } }};
+    for ([_]kernels.develop.Options{
+        .{ .ev = 0.3, .post = &post },
+        .{ .ev = -0.2, .stages = &wb, .post = &post, .output = .{ .amount = 1.5, .radius = 0.6 } },
+        .{ .post = &post, .show_mask = true },
+    }) |options| {
+        var image = try photoSensor(testing.allocator, 203, 101, "RGGB", .rotate_90_cw);
+        defer image.deinit(testing.allocator);
+        const crop = image.crop;
+        for ([_]Pipeline.View{
+            .{},
+            .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+            .{ .width = crop.width * 2 / 3, .height = crop.height * 2 / 3 },
+        }) |view| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, options);
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+            if (options.show_mask) continue;
+            var unsharpened = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .ev = options.ev, .stages = options.stages });
+            defer unsharpened.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, unsharpened.pixels) > 0.01);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "capture sharpening's auto radius: the device reads it as the CPU does" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const stages = [_]kernels.develop.Stage{.{ .sharpen = .{ .settings = .{ .radius = 1.1, .threshold = 0 }, .auto = true } }};
+    const options: kernels.develop.Options = .{ .stages = &stages };
+    var image = try photoSensor(testing.allocator, 203, 101, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    var want = try kernels.develop.develop(testing.allocator, testing.io, image, options);
+    defer want.deinit(testing.allocator);
+    var got = try pipeline.develop(testing.allocator, image, options);
+    defer got.deinit(testing.allocator);
+    try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+    // Twice: the radius kept for the same image.
+    var again = try pipeline.develop(testing.allocator, image, options);
+    defer again.deinit(testing.allocator);
+    try testing.expectEqualSlices(core.Pixel, got.pixels, again.pixels);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "denoise and hot pixels: the device agrees with the CPU, in views and at half size" {
     var c = try k.openOrSkip();
     defer c.deinit();

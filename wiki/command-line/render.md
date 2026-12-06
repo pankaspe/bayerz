@@ -15,6 +15,7 @@ Develops the picture the camera meant (its crop), with the photo’s edit: white
 | `--depth 8\|16` | Bits per channel: 16 by default for TIFF, 8 otherwise. JPEG is always 8. |
 | `--quality 1-100` | JPEG quality, 90 by default. |
 | `--size N` | The longest side, in pixels (never larger than the picture). Each pixel is the mean of the area it covers. |
+| `--sharpen-for screen\|print[:low\|standard\|high]` | Sharpens the result at its own size, after `--size`: `screen` with a radius of half a pixel, `print` of one pixel and stronger; `standard` unless said. See [Sharpen](../modules/sharpen.md). |
 | `--region X,Y,W,H` | Develops only that part of the upright picture: the same pixels it has in the whole one. |
 | `--ev STOPS` | The picture's exposure in stops (-10 to 10; without it, the camera's own: +0.37 on the OM-1), for this run only. The same as `--set exposure.ev=STOPS`. |
 | `--set KEY=VALUE` | Sets a parameter for this run only, over the sidecar’s edit; may repeat. `exposure:sky.ev=-0.5` adds an instance. |
@@ -32,6 +33,7 @@ Develops the picture the camera meant (its crop), with the photo’s edit: white
 bayerz render photo.ORF -o photo.jpg
 bayerz render photo.ORF -o photo.tif --depth 16
 bayerz render photo.ORF -o small.jpg --size 2000 --quality 85
+bayerz render photo.ORF -o web.jpg --size 2000 --sharpen-for screen
 bayerz render photo.ORF -o detail.png --region 1000,1500,800,600
 bayerz render photo.ORF -o bright.jpg --ev 1 --no-sidecar
 ```

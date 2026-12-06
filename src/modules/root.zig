@@ -14,6 +14,7 @@ pub const list = .{
     @import("capture_sharpening.zig"),
     @import("exposure.zig"),
     @import("agx.zig"),
+    @import("sharpen.zig"),
 };
 
 /// A module, by name.

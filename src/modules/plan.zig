@@ -14,7 +14,8 @@
 //!
 //! Capture sharpening, on unless switched off, follows the white balance: after the input
 //! colour and after any white balance stage. Denoise, when on, is part of the base (on the
-//! mosaic, before the demosaic).
+//! mosaic, before the demosaic). Sharpen instances run on the formed picture, after AgX
+//! (`Options.post`).
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -28,6 +29,8 @@ const agx = @import("agx.zig");
 const capture_sharpening = @import("capture_sharpening.zig");
 const denoise = @import("denoise.zig");
 const hot_pixels = @import("hot_pixels.zig");
+const sharpen = @import("sharpen.zig");
+const Post = kernels.develop.Post;
 const White = kernels.white_point.White;
 
 pub const Error = error{OutOfMemory};
@@ -78,7 +81,7 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
     for (e.instances.items) |*i| {
         // Capture sharpening runs with its defaults when the edit lacks it.
         if (!sharpened and @backingInt(i.id()) > @backingInt(modules.Id.capture_sharpening)) {
-            try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(.{}) } });
+            try b.stages.append(b.arena, capturedAt(.{}));
             sharpened = true;
         }
         if (i.id() == .capture_sharpening) sharpened = true;
@@ -95,10 +98,11 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
         }
         if (i.enabled) try b.add(i.*);
     }
-    if (!sharpened and !stopped) try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(.{}) } });
+    if (!sharpened and !stopped) try b.stages.append(b.arena, capturedAt(.{}));
     b.options.ev = @floatCast(b.ev);
     b.options.named = b.named.items;
     b.options.stages = b.stages.items;
+    b.options.post = b.post.items;
     plan.options = b.options;
     return plan;
 }
@@ -109,6 +113,7 @@ const Builder = struct {
     edit: *const Edit,
     options: kernels.develop.Options = .{},
     stages: std.ArrayList(Stage) = .empty,
+    post: std.ArrayList(Post) = .empty,
     named: std.ArrayList(kmask.Mask) = .empty,
     names: std.ArrayList([]const u8) = .empty,
     /// The exposures folded so far, beyond the picture's own.
@@ -145,7 +150,13 @@ const Builder = struct {
                 // them, so exposures still fold into the matrix after it.
                 try b.stages.append(b.arena, .{ .white_balance = .{ .white = whiteOf(p), .adaptation = p.adaptation / 100, .mask = try b.maskOf(i), .opacity = i.opacity } });
             },
-            .capture_sharpening => |p| try b.stages.append(b.arena, .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
+            .capture_sharpening => |p| {
+                var st = capturedAt(p);
+                st.sharpen.mask = try b.maskOf(i);
+                st.sharpen.opacity = i.opacity;
+                try b.stages.append(b.arena, st);
+            },
+            .sharpen => |p| try b.post.append(b.arena, .{ .settings = sharpen.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity }),
             .hot_pixels => |p| b.options.hot_pixels = hot_pixels.settingsOf(p),
             .highlights => |p| b.options.highlights = p.method,
             .denoise => |p| b.options.denoise = denoise.settingsOf(p),
@@ -160,6 +171,11 @@ const Builder = struct {
         return try kernelMask(b.arena, b.edit, i.mask, i.refine, &b.named, &b.names);
     }
 };
+
+/// Capture sharpening's stage for `p`, everywhere.
+fn capturedAt(p: capture_sharpening.Params) Stage {
+    return .{ .sharpen = .{ .settings = capture_sharpening.settingsOf(p), .auto = p.auto_radius } };
+}
 
 /// The kernels' form of a white balance choice.
 pub fn whiteOf(p: white_balance.Params) White {
@@ -228,6 +244,8 @@ test "the picture's own exposure, the camera's without it; others add up, opacit
         // Capture sharpening only, at its defaults.
         try testing.expectEqual(@as(usize, 1), p.options.stages.len);
         try testing.expectEqual(capture_sharpening.settingsOf(.{}), p.options.stages[0].sharpen.settings);
+        try testing.expect(p.options.stages[0].sharpen.auto);
+        try testing.expectEqual(@as(usize, 0), p.options.post.len);
     }
     try e.set(gpa, "exposure.ev", "1.5", null);
     try e.set(gpa, "exposure:sky.ev", "-0.5", null);
@@ -510,4 +528,55 @@ test "hot pixels are fixed unless switched off; denoise only when on, as its par
     defer p.deinit();
     try testing.expectEqual(@as(?kernels.hot_pixels.Settings, null), p.options.hot_pixels);
     try testing.expectEqual(@as(?kernels.hot_pixels.Settings, null), p.options.making().hot_pixels);
+}
+
+test "sharpen: after AgX, each instance in order with its mask; shown, it stops there" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "sharpen.enabled", "true", null);
+    try e.set(gpa, "sharpen.amount", "300", null);
+    try e.set(gpa, "sharpen:sky.radius", "2", null);
+    try e.setInstanceMask(gpa, "sharpen:sky", &.{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 0 } } } }}, .{}, 0.6, null);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        const post = p.options.post;
+        try testing.expectEqual(@as(usize, 2), post.len);
+        try testing.expectEqual(@as(f32, 3), post[0].settings.amount);
+        try testing.expectEqual(@as(?kmask.Mask, null), post[0].mask);
+        try testing.expectEqual(@as(f32, 2), post[1].settings.radius);
+        try testing.expectEqual(@as(f32, 0.6), post[1].opacity);
+        try testing.expect(post[1].mask != null);
+        // Capture sharpening is still the only scene stage.
+        try testing.expectEqual(@as(usize, 1), p.options.stages.len);
+    }
+    {
+        var p = try makeShowing(gpa, &e, .{ .module = .sharpen, .name = "sky" });
+        defer p.deinit();
+        try testing.expect(p.options.show_mask and p.options.showsPost());
+        try testing.expectEqual(@as(usize, 2), p.options.post.len);
+    }
+    try e.set(gpa, "sharpen.enabled", "false", null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    try testing.expectEqual(@as(usize, 1), p.options.post.len);
+}
+
+test "capture sharpening: its radius read from the photo until set by hand" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "capture_sharpening.iterations", "15", null);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        try testing.expect(p.options.stages[0].sharpen.auto);
+        try testing.expectEqual(@as(u32, 15), p.options.stages[0].sharpen.settings.iterations);
+    }
+    try e.set(gpa, "capture_sharpening.radius", "0.9", null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    try testing.expect(!p.options.stages[0].sharpen.auto);
+    try testing.expectEqual(@as(f32, 0.9), p.options.stages[0].sharpen.settings.radius);
 }

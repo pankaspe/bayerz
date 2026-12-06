@@ -29,6 +29,8 @@ const kmask = kernels.mask;
 pub const max_named = 64;
 /// Bases kept at most.
 pub const max_keep = 2;
+/// The most post stages (sharpening on the formed picture) one develop runs.
+pub const max_post = 16;
 
 /// Which descriptor set of the mask kernels holds which buffers: named mask `n` is evaluated
 /// with set `n`; the scratch mask of a stage reads named mask `n` through set `reading + n`, and
@@ -92,6 +94,8 @@ box: Kernel,
 exposure_mask: Kernel,
 matrix_mask: Kernel,
 sharpen: Kernel,
+/// Sharpening on the formed picture: set `k` for post stage `k`, `max_post` for the output's.
+unsharp: Kernel,
 denoise: Kernel,
 hot_pixels: Kernel,
 /// The last bases made, the newest first, kept for the next develop of the same view of the
@@ -103,6 +107,8 @@ kept_raw: ?Source = null,
 surveyed: ?Surveyed = null,
 /// The last image's noise model.
 noise: ?Noise = null,
+/// The last image's capture blur.
+blur: ?Blur = null,
 /// When set, each phase of a develop is marked in it.
 phases: ?*core.Phases = null,
 
@@ -123,6 +129,11 @@ const Surveyed = struct {
 const Noise = struct {
     image: u64,
     model: ?kernels.denoise.Model,
+};
+
+const Blur = struct {
+    image: u64,
+    radius: ?f32,
 };
 
 /// A base on the device: linear camera RGB, `width × height` pixels.
@@ -174,6 +185,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer matrix_mask.deinit(c);
     var sharpen = try Kernel.init(c, spirv.sharpen, .{ .buffers = 6, .push_bytes = @sizeOf(kernels.sharpen.Push) });
     errdefer sharpen.deinit(c);
+    var unsharp = try Kernel.init(c, spirv.unsharp, .{ .buffers = 7, .push_bytes = @sizeOf(kernels.unsharp.Push), .sets = max_post + 1 });
+    errdefer unsharp.deinit(c);
     var denoise = try Kernel.init(c, spirv.denoise, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = denoise_sets });
     errdefer denoise.deinit(c);
     var hot_pixels = try Kernel.init(c, spirv.hot_pixels, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.hot_pixels.Push) });
@@ -198,6 +211,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .exposure_mask = exposure_mask,
         .matrix_mask = matrix_mask,
         .sharpen = sharpen,
+        .unsharp = unsharp,
         .denoise = denoise,
         .hot_pixels = hot_pixels,
     };
@@ -226,6 +240,7 @@ pub fn deinit(p: *Pipeline) void {
     p.exposure_mask.deinit(c);
     p.matrix_mask.deinit(c);
     p.sharpen.deinit(c);
+    p.unsharp.deinit(c);
     p.denoise.deinit(c);
     p.hot_pixels.deinit(c);
     p.* = undefined;
@@ -236,6 +251,7 @@ pub fn forget(p: *Pipeline) void {
     p.forgetSource();
     p.surveyed = null;
     p.noise = null;
+    p.blur = null;
     for (&p.bases) |*kept| {
         if (kept.*) |*b| b.buffer.deinit(p.context);
         kept.* = null;
@@ -443,6 +459,17 @@ fn noiseOf(p: *Pipeline, gpa: Allocator, image: raw.SensorImage) Error!?kernels.
     return model;
 }
 
+/// Capture sharpening's radius read from `image` (`kernels.develop.captureRadius`), kept for
+/// the next develop of the same image.
+fn blurOf(p: *Pipeline, gpa: Allocator, image: raw.SensorImage) Error!?f32 {
+    const id = kernels.develop.identity(image);
+    if (p.blur) |v| if (v.image == id) return v.radius;
+    const radius = try kernels.develop.captureRadius(gpa, p.io, image);
+    p.blur = .{ .image = id, .radius = radius };
+    p.mark("gpu: capture blur (CPU)");
+    return radius;
+}
+
 fn extraBuffer(p: *Pipeline, work: *Work, bytes: u64) Error!Buffer {
     const b = try Buffer.init(p.context, @max(bytes, 4), .{ .storage_buffer = true }, .device);
     work.extra[work.extra_made] = b;
@@ -520,21 +547,39 @@ fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, 
     var masks: Masks = .{};
     defer masks.deinit(c);
     const place = b.view.place(image);
-    if (reaches(last, .input_color)) try p.prepareStages(&masks, out, count, place.scale, options);
+    const size: Size = .{ .width = b.view.width, .height = b.view.height };
+    const post = reaches(last, .agx);
+    const radius: ?f32 = if (reaches(last, .input_color) and options.readsBlur()) try p.blurOf(gpa, image) else null;
+    if (reaches(last, .input_color)) try p.prepareStages(&masks, out, count, place.scale, options, post);
     var rec = try c.record();
     errdefer rec.deinit();
     rec.copy(b.buffer, 0, out, 0, bytes);
     if (reaches(last, .input_color)) {
         const colour = kernels.input_color.Push.init(input.withExposure(options.inputEv(image)).kernel(), count);
         try rec.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
-        try p.recordStages(&rec, &masks, gpa, image, input.matrix, .{ .width = b.view.width, .height = b.view.height }, place, options);
+        try p.recordStages(&rec, &masks, gpa, image, input.matrix, size, place, options, radius, post);
     }
-    if (reaches(last, .agx)) {
+    if (post) {
         const tone: kernels.agx.Push = .init(count, options.look);
         try rec.dispatch(&p.agx, 0, std.mem.asBytes(&tone), groups);
+        if (!options.showsPost()) {
+            for (options.post, 0..) |ps, k| {
+                if (kernels.unsharp.Push.init(ps.settings, size.width, size.height, place.scale, ps.opacity, ps.mask != null)) |push| try recordUnsharp(p, &rec, push, @intCast(k), groups);
+            }
+            if (options.output) |o| if (kernels.unsharp.Push.init(o, size.width, size.height, 1, 1, false)) |push| try recordUnsharp(p, &rec, push, max_post, groups);
+        }
     }
     try rec.submit();
     return out;
+}
+
+/// The passes of one sharpening on the formed picture, with descriptor set `set`.
+fn recordUnsharp(p: *Pipeline, rec: *Recording, push: kernels.unsharp.Push, set: u32, groups: [3]u32) Error!void {
+    const passes = push.passes();
+    for (passes.slice()) |step| {
+        const q = push.with(step.mode, step.scale);
+        try rec.dispatch(&p.unsharp, set, std.mem.asBytes(&q), groups);
+    }
 }
 
 /// The device memory of a develop's masks.
@@ -546,8 +591,15 @@ const Masks = struct {
     work: ?[2]Buffer = null,
     /// Capture sharpening's luma, estimate, temp and ratio planes.
     sharpen: ?[4]Buffer = null,
+    /// Sharpening's luma, temp and three blur planes.
+    unsharp: ?[5]Buffer = null,
+    /// The masks of the post stages, kept for after AgX (`post_made` made; a post stage without
+    /// a mask has none, and its set reads the picture in its place).
+    post: [max_post]?Buffer = @splat(null),
 
     fn deinit(m: *Masks, c: *Context) void {
+        for (&m.post) |*b| if (b.*) |*x| x.deinit(c);
+        if (m.unsharp) |*s| for (s) |*b| b.deinit(c);
         if (m.sharpen) |*s| for (s) |*b| b.deinit(c);
         if (m.work) |*w| for (w) |*b| b.deinit(c);
         if (m.scratch) |*b| b.deinit(c);
@@ -561,11 +613,14 @@ fn spatial(r: kmask.Refine, scale: f32) bool {
     return kmask.scaledRadius(r.feather, scale) != 0 or kmask.blurRadius(r.blur, scale) != 0;
 }
 
-/// Makes the buffers the stages of `options` need and binds the mask kernels to them.
-fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f32, options: Options) Error!void {
+/// Makes the buffers the stages of `options` need (with `post`, those after AgX too) and binds
+/// the mask kernels to them.
+fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f32, options: Options, post: bool) Error!void {
     const c = p.context;
-    if (options.stages.len == 0) return;
+    const posts = post and (options.post.len != 0 or options.output != null);
+    if (options.stages.len == 0 and !posts) return;
     if (options.named.len > max_named) return error.TooLarge;
+    if (options.post.len > max_post) return error.TooLarge;
     const plane_bytes = @as(u64, count) * 4;
     var needs_work = false;
     var needs_scratch = false;
@@ -579,6 +634,10 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
             needs_scratch = true;
             needs_work = needs_work or spatial(mk.refine, scale);
         },
+    };
+    if (post) for (options.post) |ps| if (ps.mask) |mk| {
+        needs_scratch = true;
+        needs_work = needs_work or spatial(mk.refine, scale);
     };
     for (options.named) |_| {
         m.named[m.made] = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
@@ -600,6 +659,24 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
             made += 1;
         }
         m.sharpen = planes;
+    }
+    if (posts and !options.showsPost()) {
+        var planes: [5]Buffer = undefined;
+        var made: usize = 0;
+        errdefer for (planes[0..made]) |*b| b.deinit(c);
+        for (&planes) |*b| {
+            b.* = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
+            made += 1;
+        }
+        m.unsharp = planes;
+        for (options.post, 0..) |ps, k| if (ps.mask != null) {
+            m.post[k] = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
+        };
+        const u = m.unsharp.?;
+        for (0..max_post + 1) |k| {
+            const mask_plane = if (k < max_post) m.post[k] orelse picture else picture;
+            try p.unsharp.bind(c, @intCast(k), &.{ picture, u[0], u[1], u[2], u[3], u[4], mask_plane });
+        }
     }
     // A binding a pass does not read still needs a buffer: the picture stands in.
     const work = if (m.work) |w| w[0] else picture;
@@ -623,9 +700,11 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     if (m.sharpen) |sp| try p.sharpen.bind(c, 0, &.{ picture, sp[0], sp[1], sp[2], sp[3], m.scratch orelse picture });
 }
 
-/// Records the named masks, then each stage, on the picture (after input colour).
-fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, image: raw.SensorImage, primary: core.Mat3, size: Size, place: kmask.Place, options: Options) Error!void {
-    if (options.stages.len == 0) return;
+/// Records the named masks, then each stage, on the picture (after input colour); with `post`,
+/// then the masks of the post stages, each into its own plane (or the one shown). `radius`:
+/// capture sharpening's, read from the photo.
+fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, image: raw.SensorImage, primary: core.Mat3, size: Size, place: kmask.Place, options: Options, radius: ?f32, post: bool) Error!void {
+    if (options.stages.len == 0 and !(post and options.post.len != 0)) return;
     const count = size.width * size.height;
     const prescale = 1 / kernels.exposure.gain(options.change(image));
     for (options.named, 0..) |named, n| {
@@ -636,8 +715,12 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
         .sharpen => |sh| {
             // The mask is made even when the sharpening vanishes at this scale: the mask view reads it.
             if (sh.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
-            const push = kernels.sharpen.Push.init(sh.settings, size.width, size.height, place.scale, prescale, sh.opacity, sh.mask != null) orelse continue;
-            for (kernels.sharpen.passes()) |mode| {
+            var settings = sh.settings;
+            if (sh.auto) if (radius) |r| {
+                settings.radius = r;
+            };
+            const push = kernels.sharpen.Push.init(settings, size.width, size.height, place.scale, prescale, sh.opacity, sh.mask != null) orelse continue;
+            for (kernels.sharpen.passes(push).slice()) |mode| {
                 const q = push.with(mode);
                 try rec.dispatch(&p.sharpen, 0, std.mem.asBytes(&q), groups);
             }
@@ -660,15 +743,32 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
             try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&push), groups);
         },
     };
-    if (options.show_mask) {
+    if (post and options.showsPost()) {
+        // The last post stage's mask, read like an exposure's.
+        const last = options.post[options.post.len - 1];
+        if (last.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+        try recordOverlay(p, rec, count, last.mask != null);
+        return;
+    }
+    if (post) for (options.post, 0..) |ps, k| if (ps.mask) |mk| {
+        try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+        rec.copy(m.scratch.?, 0, m.post[k].?, 0, @as(u64, count) * 4);
+    };
+    if (options.show_mask and options.post.len == 0) {
         const shown = switch (options.stages[options.stages.len - 1]) {
             inline else => |e| e.mask != null,
         };
-        const grey: kmask.MatrixPush = .init(kmask.overlay.grey, @splat(0), count, 1, false);
-        try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&grey), groups);
-        const yellow: kmask.MatrixPush = .init(.{ .cols = @splat(@splat(0)) }, kmask.overlay.yellow, count, kmask.overlay.strength, shown);
-        try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&yellow), groups);
+        try recordOverlay(p, rec, count, shown);
     }
+}
+
+/// The picture a dim grey, the scratch mask (`shown`; else everywhere) yellow over it.
+fn recordOverlay(p: *Pipeline, rec: *Recording, count: u32, shown: bool) Error!void {
+    const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
+    const grey: kmask.MatrixPush = .init(kmask.overlay.grey, @splat(0), count, 1, false);
+    try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&grey), groups);
+    const yellow: kmask.MatrixPush = .init(.{ .cols = @splat(@splat(0)) }, kmask.overlay.yellow, count, kmask.overlay.strength, shown);
+    try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&yellow), groups);
 }
 
 /// Records mask `mk` into `target`: its parts with set `own` (ranges) or `reading + n` (named mask

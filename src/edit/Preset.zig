@@ -4,7 +4,7 @@
 //!
 //! ```
 //! .{
-//!     .schema = 9,
+//!     .schema = 10,
 //!     .edit = .{ .instances = .{ ... }, .masks = .{ ... } },
 //! }
 //! ```
@@ -55,10 +55,11 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Edit {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const root = try zon.parse(arena.allocator(), bytes, diag);
-    const r: Variant.Reader = .{ .gpa = gpa, .diag = diag };
+    var r: Variant.Reader = .{ .gpa = gpa, .diag = diag };
     const top = try r.object(root, &.{ "schema", "edit" });
     const version_node = try r.need(top, root, "schema");
     const version = try r.integer(version_node);
+    r.version = version;
     if (version < 4) return r.fail(version_node.offset, "presets start at schema 4", error.Schema);
     if (version > Sidecar.schema) {
         Diagnostic.set(diag, .{ .reason = "written by a newer Bayerz", .offset = version_node.offset, .value = version, .expected = Sidecar.schema });

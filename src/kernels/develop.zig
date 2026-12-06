@@ -21,6 +21,8 @@ const white_point = @import("white_point.zig");
 const sharpen = @import("sharpen.zig");
 const denoise = @import("denoise.zig");
 const hot_pixels = @import("hot_pixels.zig");
+const unsharp = @import("unsharp.zig");
+const capture_blur = @import("capture_blur.zig");
 
 pub const Options = struct {
     /// The hot sites of the sensor fixed (in the base: the first half of the chain); null: left
@@ -46,8 +48,15 @@ pub const Options = struct {
     stages: []const Stage = &.{},
     /// AgX's look: contrast and saturation on the formed picture.
     look: agx.Look = .{},
-    /// The last stage's mask shown over the picture: the picture a dim grey, the mask yellow
-    /// over it (`mask.overlay`).
+    /// What runs on the formed picture, after AgX, in order: sharpening. Their masks read the
+    /// scene as the stages leave it.
+    post: []const Post = &.{},
+    /// Sharpening for the output, last, in the result's own pixels (not scaled with the view):
+    /// for a picture made smaller, sharpening at its final size.
+    output: ?unsharp.Settings = null,
+    /// The last stage's mask shown over the picture (the last post stage's when there are
+    /// any, which then do not run): the picture a dim grey, the mask yellow over it
+    /// (`mask.overlay`).
     show_mask: bool = false,
 
     /// The stops folded into `image`'s input colour matrix: the picture's own, then `ev`.
@@ -65,6 +74,21 @@ pub const Options = struct {
     fn masked(o: Options) bool {
         for (o.stages) |s| switch (s) {
             inline else => |e| if (e.mask != null) return true,
+        };
+        for (o.post) |p| if (p.mask != null) return true;
+        return false;
+    }
+
+    /// Whether the mask shown is a post stage's.
+    pub fn showsPost(o: Options) bool {
+        return o.show_mask and o.post.len != 0;
+    }
+
+    /// Whether capture sharpening reads its radius from the photo.
+    pub fn readsBlur(o: Options) bool {
+        for (o.stages) |s| switch (s) {
+            .sharpen => |sh| if (sh.auto) return true,
+            else => {},
         };
         return false;
     }
@@ -111,13 +135,27 @@ pub const Making = struct {
 };
 
 pub const Stage = union(enum) {
-    /// The capture blur undone, through a mask (null: everywhere) at an opacity.
-    sharpen: struct { settings: sharpen.Settings = .{}, mask: ?mask.Mask = null, opacity: f32 = 1 },
+    /// The capture blur undone, through a mask (null: everywhere) at an opacity; `auto`: its
+    /// radius read from the photo (`captureRadius`), the settings' when it cannot be.
+    sharpen: struct { settings: sharpen.Settings = .{}, auto: bool = false, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// Light times 2^ev, through a mask (null: everywhere) at an opacity.
     exposure: struct { ev: f32, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// The picture rebalanced for another light, through a mask at an opacity: mixed light.
     white_balance: struct { white: white_point.White, adaptation: f32 = 1, mask: ?mask.Mask = null, opacity: f32 = 1 },
 };
+
+/// A stage on the formed picture: sharpening, through a mask (null: everywhere) at an opacity.
+pub const Post = struct {
+    settings: unsharp.Settings = .{},
+    mask: ?mask.Mask = null,
+    opacity: f32 = 1,
+};
+
+/// The capture blur of `image` as capture sharpening's radius takes it; null when the photo
+/// does not show it.
+pub fn captureRadius(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage) (std.mem.Allocator.Error || error{Canceled})!?f32 {
+    return (try capture_blur.estimate(gpa, io, image)).sigma;
+}
 
 /// Which part of the camera's picture is developed, and at what size. In the sensor's own
 /// orientation (the picture is turned upright after).
@@ -330,15 +368,38 @@ pub fn finish(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, from: 
 /// `finish` in place, for a base used once; `place` is `Resolved.place` of its view (where the
 /// masks' shapes fall, and how much their radii shrink).
 pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options) Error!void {
-    try sceneInPlace(gpa, io, image, rgb, place, options);
+    var kept: Kept = .{};
+    defer kept.deinit(gpa);
+    try sceneKeeping(gpa, io, image, rgb, place, options, &kept);
     try agx.apply(io, rgb, options.look);
+    if (options.showsPost()) return;
+    for (options.post, 0..) |p, k| {
+        try unsharp.apply(gpa, io, rgb, p.settings, if (p.mask != null) kept.planes[k] else null, p.opacity, place.scale);
+    }
+    if (options.output) |o| try unsharp.apply(gpa, io, rgb, o, null, 1, 1);
 }
+
+/// The post stages' masks, made with the scene and kept for after AgX.
+const Kept = struct {
+    planes: [][]f32 = &.{},
+    made: usize = 0,
+
+    fn deinit(k: *Kept, gpa: std.mem.Allocator) void {
+        for (k.planes[0..k.made]) |p| gpa.free(p);
+        gpa.free(k.planes);
+    }
+};
 
 /// `finishInPlace` but AgX: the scene's light as AgX takes it.
 fn sceneInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options) Error!void {
+    return sceneKeeping(gpa, io, image, rgb, place, options, null);
+}
+
+/// `sceneInPlace`, keeping in `kept` (when given) the masks of the post stages.
+fn sceneKeeping(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options, kept: ?*Kept) Error!void {
     const input = try inputOf(gpa, image, options);
     try input_color.apply(io, rgb, input.withExposure(options.inputEv(image)).kernel());
-    try stages(gpa, io, image, input.matrix, rgb, place, options);
+    try stages(gpa, io, image, input.matrix, rgb, place, options, kept);
 }
 
 /// AgX's range for `image` developed as `options` say (exposure, white balance and masked
@@ -368,9 +429,11 @@ pub fn rangeView(image: raw.SensorImage) Error!View {
     return .{ .width = w / 2, .height = h / 2 };
 }
 
-/// The named masks, then each stage, on `rgb` (after input colour).
-fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: core.Mat3, rgb: core.Image, place: mask.Place, options: Options) Error!void {
-    if (options.stages.len == 0) return;
+/// The named masks, then each stage, on `rgb` (after input colour); then, into `kept` when
+/// given, the masks of the post stages (or the one shown).
+fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: core.Mat3, rgb: core.Image, place: mask.Place, options: Options, kept: ?*Kept) Error!void {
+    const post = kept != null or options.showsPost();
+    if (options.stages.len == 0 and !(post and options.post.len != 0)) return;
     const n = rgb.pixels.len;
     const planes = try gpa.alloc([]f32, options.named.len);
     defer gpa.free(planes);
@@ -385,11 +448,17 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
     }
     const scratch: []f32 = if (options.masked()) try gpa.alloc(f32, n) else &.{};
     defer gpa.free(scratch);
+    var radius: ?f32 = null;
+    if (options.readsBlur()) radius = try captureRadius(gpa, io, image);
     for (options.stages) |s| switch (s) {
         .sharpen => |sh| {
             // It comes before exposure: its mask and its threshold read the picture without it.
             if (sh.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, undo, place, scratch);
-            try sharpen.apply(gpa, io, rgb, sh.settings, if (sh.mask != null) scratch else null, sh.opacity, undo, place.scale);
+            var settings = sh.settings;
+            if (sh.auto) if (radius) |r| {
+                settings.radius = r;
+            };
+            try sharpen.apply(gpa, io, rgb, settings, if (sh.mask != null) scratch else null, sh.opacity, undo, place.scale);
         },
         .exposure => |e| {
             if (e.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
@@ -402,13 +471,39 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
             try mask.applyMatrix(io, rgb, if (w.mask != null) scratch else null, m.kernel(), @splat(0), w.opacity);
         },
     };
+    if (options.showsPost()) {
+        // The last post stage's mask, read like an exposure's: the scene as the stages leave it.
+        const last = options.post[options.post.len - 1];
+        if (last.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
+        try overlay(io, rgb, if (last.mask != null) scratch else null);
+        return;
+    }
+    if (kept) |k| {
+        k.planes = try gpa.alloc([]f32, options.post.len);
+        for (options.post) |p| {
+            if (p.mask) |m| {
+                const plane = try gpa.alloc(f32, n);
+                k.planes[k.made] = plane;
+                k.made += 1;
+                try mask.evaluate(gpa, io, rgb, m, planes, 1, place, plane);
+            } else {
+                k.planes[k.made] = &.{};
+                k.made += 1;
+            }
+        }
+    }
     if (options.show_mask) {
         const shown = switch (options.stages[options.stages.len - 1]) {
             inline else => |e| e.mask != null,
         };
-        try mask.applyMatrix(io, rgb, null, mask.overlay.grey, @splat(0), 1);
-        try mask.applyMatrix(io, rgb, if (shown) scratch else null, .{ .cols = @splat(@splat(0)) }, mask.overlay.yellow, mask.overlay.strength);
+        try overlay(io, rgb, if (shown) scratch else null);
     }
+}
+
+/// The picture a dim grey, `plane` (null: everywhere) yellow over it.
+fn overlay(io: std.Io, rgb: core.Image, plane: ?[]const f32) Error!void {
+    try mask.applyMatrix(io, rgb, null, mask.overlay.grey, @splat(0), 1);
+    try mask.applyMatrix(io, rgb, plane, .{ .cols = @splat(@splat(0)) }, mask.overlay.yellow, mask.overlay.strength);
 }
 
 const testing = std.testing;
@@ -517,6 +612,12 @@ test "failing allocations end cleanly" {
             defer img.deinit(gpa);
             var out = try develop(gpa, testing.io, img, .{});
             out.deinit(gpa);
+            // With post stages, one masked, auto radius and output sharpening.
+            const full: mask.Mask = .{ .parts = &.{} };
+            const post = [_]Post{ .{ .mask = full, .opacity = 0.5 }, .{}, .{ .mask = full } };
+            const auto = [_]Stage{.{ .sharpen = .{ .auto = true } }};
+            var more = try develop(gpa, testing.io, img, .{ .stages = &auto, .post = &post, .output = .{} });
+            more.deinit(gpa);
         }
     };
     try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{});
@@ -815,7 +916,7 @@ test "capture sharpening: sharper, and a part developed alone is the whole's awa
     defer part.deinit(gpa);
     // The part's border reads no neighbours beyond it: the deconvolution reaches 2·10·3 + 1
     // pixels (radius 0.7: three taps), so only that far inside is it the whole's, to the bit.
-    const border = 2 * sharpen.iterations * 3 + 1;
+    const border = 2 * (sharpen.Settings{}).iterations * 3 + 1;
     for (border..area.height - border) |y| {
         const want = whole.row(@intCast(area.y + y))[area.x..][border .. area.width - border];
         try testing.expectEqualSlices(core.Pixel, want, part.row(@intCast(y))[border .. area.width - border]);
@@ -824,4 +925,75 @@ test "capture sharpening: sharper, and a part developed alone is the whole's awa
     var near: usize = 0;
     for (0..area.width) |x| near += @intFromBool(@reduce(.Max, @abs(whole.row(area.y)[area.x + x] - part.row(0)[x])) > 1e-6);
     try testing.expect(near > 0);
+}
+
+/// How much neighbouring pixels differ, along rows, in green.
+fn roughness(img: core.Image) f64 {
+    var sum: f64 = 0;
+    for (0..img.height) |y| for (1..img.width) |x| {
+        sum += @abs(img.row(@intCast(y))[x][1] - img.row(@intCast(y))[x - 1][1]);
+    };
+    return sum;
+}
+
+test "sharpening after AgX: through a mask read before it; shown, it only shows its mask" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 160, 120);
+    defer img.deinit(gpa);
+    var plain = try develop(gpa, testing.io, img, .{});
+    defer plain.deinit(gpa);
+    const everywhere = [_]Post{.{ .settings = .{ .amount = 2, .radius = 1.5 } }};
+    var sharp = try develop(gpa, testing.io, img, .{ .post = &everywhere });
+    defer sharp.deinit(gpa);
+    try testing.expect(roughness(sharp) > roughness(plain) * 1.05);
+    // The same through an empty mask (the top half of the picture, no light there), then
+    // through a full one at half opacity: in between.
+    const none: mask.Mask = .{ .parts = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 200, 200, 200, 200 } } } }} };
+    const masked = [_]Post{.{ .settings = everywhere[0].settings, .mask = none }};
+    var spared = try develop(gpa, testing.io, img, .{ .post = &masked });
+    defer spared.deinit(gpa);
+    try testing.expectEqualSlices(core.Pixel, plain.pixels, spared.pixels);
+    const half = [_]Post{.{ .settings = everywhere[0].settings, .mask = .{ .parts = &.{} }, .opacity = 0.5 }};
+    var between = try develop(gpa, testing.io, img, .{ .post = &half });
+    defer between.deinit(gpa);
+    const r = roughness(between);
+    try testing.expect(r > roughness(plain) and r < roughness(sharp));
+    // Shown: the overlay, no sharpening.
+    var shown = try develop(gpa, testing.io, img, .{ .post = &half, .show_mask = true });
+    defer shown.deinit(gpa);
+    var shown_exposure = try develop(gpa, testing.io, img, .{ .stages = &.{.{ .exposure = .{ .ev = 0, .mask = .{ .parts = &.{} }, .opacity = 0.5 } }}, .show_mask = true });
+    defer shown_exposure.deinit(gpa);
+    try testing.expectEqualSlices(core.Pixel, shown_exposure.pixels, shown.pixels);
+}
+
+test "output sharpening in the result's own pixels: it acts on a small view, the edit's does not" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 320, 240);
+    defer img.deinit(gpa);
+    const small: View = .{ .width = 80, .height = 60 };
+    var plain = try developView(gpa, testing.io, img, small, .{});
+    defer plain.deinit(gpa);
+    // A radius of 0.8 in full-size pixels is 0.2 at a quarter of the size: under the smallest.
+    const edit = [_]Post{.{ .settings = .{ .amount = 2, .radius = 0.8 } }};
+    var scaled = try developView(gpa, testing.io, img, small, .{ .post = &edit });
+    defer scaled.deinit(gpa);
+    try testing.expectEqualSlices(core.Pixel, plain.pixels, scaled.pixels);
+    var output = try developView(gpa, testing.io, img, small, .{ .output = .{ .amount = 2, .radius = 0.8 } });
+    defer output.deinit(gpa);
+    try testing.expect(roughness(output) > roughness(plain) * 1.02);
+}
+
+test "capture sharpening's auto radius: the settings' when the photo shows no points" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 160, 120);
+    defer img.deinit(gpa);
+    try testing.expectEqual(@as(?f32, null), try captureRadius(gpa, testing.io, img));
+    const auto = [_]Stage{.{ .sharpen = .{ .settings = .{ .radius = 0.9 }, .auto = true } }};
+    const fixed = [_]Stage{.{ .sharpen = .{ .settings = .{ .radius = 0.9 } } }};
+    var a = try develop(gpa, testing.io, img, .{ .stages = &auto });
+    defer a.deinit(gpa);
+    var b = try develop(gpa, testing.io, img, .{ .stages = &fixed });
+    defer b.deinit(gpa);
+    try testing.expectEqualSlices(core.Pixel, b.pixels, a.pixels);
+    try testing.expect((Options{ .stages = &auto }).readsBlur() and !(Options{ .stages = &fixed }).readsBlur());
 }

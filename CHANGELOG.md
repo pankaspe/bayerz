@@ -4,6 +4,41 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.7] - 2026-12-06
+
+Sharpening in three stages: capture sharpening reads its radius from the photo, a new Sharpen
+module gives the bite after AgX, and an export can be sharpened for its final size.
+
+### Added
+- **Capture sharpening: Auto radius** (on by default). The blur of the capture is read from
+  the photo's sharpest points of light on the raw green sites (the median of the sharpest 2 %,
+  0.4-1.0 px; 7 ms for 20 MP). Where the photo has too few such points (fewer than 100), the
+  Radius slider is used. Setting Radius by hand turns Auto off. OM-1 photos in focus read
+  0.64-0.9 px, against the fixed 0.7.
+- Capture sharpening: **Iterations** (advanced, 1-20, 10 as before): more steps give back more
+  of a strong blur, and sharpen noise more.
+- **Sharpen** module (Detail section, off by default, repeatable, masked): an unsharp mask on
+  the formed picture's luminance after AgX, so edges gain no colour fringes. Amount, Radius,
+  Threshold, "Edges only" (spares flat areas such as sky and skin), Light halos and Dark halos
+  (how much of each rim beside an edge is kept; light halos at 50 % by default). Advanced:
+  Fine, Medium and Coarse, the detail at the radius, twice it and four times it. Its masks are
+  read before AgX, like exposure's. CPU and GPU give the same picture.
+- **Output sharpening**: `bayerz render --sharpen-for screen|print[:low|standard|high]`
+  sharpens the result after the resize, at its own size (screen: radius 0.5 px; print: 1 px,
+  stronger). The darkroom's export will offer it later.
+- `bayerz analyze` reports the capture blur radius and the number of points read
+  (`capture_blur` in JSON).
+- "+ Sharpen with a mask" in the sidebar.
+
+### Changed
+- Sidecars are schema 10. In an edit of an older schema, capture sharpening keeps the radius
+  it had (Auto off), and the history still replays to the same edit.
+
+### For the 0.12.0 close
+- Bench `kernel.capture_blur_20mp_mt` and `kernel.unsharp_20mp_mt` (new); the corpus should
+  read every photo's capture blur without a failure; the laptop round may time a render with
+  Sharpen on and `--sharpen-for`.
+
 ## [0.11.6] - 2026-12-06
 
 The sidebar's modules open one at a time, the open one in focus (the author's idea,

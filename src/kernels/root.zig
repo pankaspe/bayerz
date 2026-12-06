@@ -23,6 +23,10 @@ pub const mask = @import("mask.zig");
 pub const demosaic = @import("demosaic.zig");
 /// The capture blur undone: a deconvolution of the luminance.
 pub const sharpen = @import("sharpen.zig");
+/// The capture blur read from the photo, for capture sharpening's radius.
+pub const capture_blur = @import("capture_blur.zig");
+/// The formed picture sharpened: an unsharp mask on its luminance.
+pub const unsharp = @import("unsharp.zig");
 /// The sensor's noise taken out of the mosaic, before the demosaic.
 pub const denoise = @import("denoise.zig");
 pub const hot_pixels = @import("hot_pixels.zig");
