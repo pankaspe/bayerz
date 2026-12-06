@@ -115,8 +115,20 @@ what to do if it shows again.
   of 1064, 810, 360, 157, 135 ms with no slow part logged, and runs of `slow turn: present`
   45-60 ms (some clicks then waited ~50 ms on a buffer). The author: the long ones were heavy
   AgX edits, where they felt a slight lag.
-- **To do**: time AgX edits (`--drag-sweep agx.…`) for what holds the window's turn 1 s; time
-  `present` at 100 % with the mask view (the 50 ms runs). The switch itself: no lag left.
+- **Timed** (2026-12-06, `_3120010.ORF` with denoise on, RX 6650 XT): AgX sliders held
+  (`--drag-sweep agx.contrast/white/saturation`) 10 ms per step, preview and sharp view 7 ms
+  each: not the lag. **AgX's "Auto range" was**: it developed the photo at half size on the
+  CPU, on the window's thread, in `build`: 1.1 s of it the CPU denoise, 134 ms the counting on
+  one core; ~0.3 s with denoise off. The two 1.6 s `slow turn: build` were it.
+- **Fixed**: "Auto range" runs on the developing lane (a job before the views, which then
+  follow the range it sets; "Reading the photo…" under the button meanwhile), its scene made on
+  the GPU (`Pipeline.scene`, ≡ CPU in a test) and counted on every core: 170-190 ms off the
+  window's thread. Same white and black as the CPU on three photos. Found alongside: with the
+  mask view on, it read the picture shown (stopped at the masked instance, the yellow over it);
+  it now reads the whole edit.
+- **Still open**: the clicks of 360-1064 ms with no slow part logged (a click waiting on a
+  develop of the lane? ask which control when it happens); `present` at 100 % with the mask
+  view (the 50 ms runs). The switch itself: no lag left.
 
 ### Uncompressed and packed DNG read 5-10× slower than rawler (seen 0.10.12)
 - **Seen**: 2026-12-04, comparing decoders (`docs/benchmarks.md`, "Decoders compared"):

@@ -545,3 +545,36 @@ test "denoise and hot pixels: the device agrees with the CPU, in views and at ha
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "the scene AgX's auto range reads: the device agrees with the CPU, denoised, with stages, at half size" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 420, 300, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    var prng: std.Random.DefaultPrng = .init(0xA6);
+    for (image.pixels) |*p| {
+        const v: f32 = @floatFromInt(p.*);
+        p.* = @intFromFloat(std.math.clamp(v + @sqrt(v) * 1.5 * prng.random().floatNorm(f32), 0, 4095));
+    }
+    const stages = [_]kernels.develop.Stage{ .{ .sharpen = .{} }, .{ .exposure = .{ .ev = 0.7 } } };
+    const options: kernels.develop.Options = .{ .ev = -0.3, .denoise = .{ .luminance = 0.9 }, .stages = &stages };
+    const view = try kernels.develop.rangeView(image);
+    var want = try kernels.develop.scene(testing.allocator, testing.io, image, view, options);
+    defer want.deinit(testing.allocator);
+    var got = try pipeline.scene(testing.allocator, image, view, options);
+    defer got.deinit(testing.allocator);
+    try testing.expectEqual(image.crop.width / 2, got.width);
+    try testing.expectEqual(want.height, got.height);
+    try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+    // Not yet toned: values beyond 1 stay.
+    var over = false;
+    for (got.pixels) |p| over = over or p[0] > 1 or p[1] > 1 or p[2] > 1;
+    try testing.expect(over);
+    const cpu = try kernels.develop.autoRange(testing.allocator, testing.io, image, options);
+    const gpu = try kernels.agx.autoRange(testing.allocator, testing.io, got, options.look);
+    try testing.expectApproxEqAbs(cpu.white, gpu.white, 0.05);
+    try testing.expectApproxEqAbs(cpu.black, gpu.black, 0.05);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

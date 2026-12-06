@@ -852,7 +852,7 @@ fn autoRange(ui: *Ui, bid: Id, s: *Sidebar, key: Key) Ui.Error!void {
     try ui.leaf(.none, .{ .height = .px(2) });
     if (try w.button(ui, bid, .{ .str = .agx_auto_range }, .{ .width = .fill })) {
         s.auto_range = key;
-        s.range_note = null;
+        s.range_note = .agx_auto_range_reading;
     }
     try w.tooltip(ui, bid, .{ .str = .tip_agx_auto_range });
     if (s.range_note) |n| try ui.textIn(.none, .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });

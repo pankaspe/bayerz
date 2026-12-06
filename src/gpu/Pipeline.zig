@@ -766,6 +766,20 @@ pub fn developView(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: V
     return picture;
 }
 
+/// `view` of the scene: linear Rec.2020 with the exposure and the stages, before AgX (what
+/// `kernels.agx.autoRange` reads), in a new image the caller frees.
+pub fn scene(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, options: Options) Error!core.Image {
+    const b = try p.base(gpa, image, view, options.making());
+    var out = try p.second(gpa, image, b, options, .input_color);
+    defer out.deinit(p.context);
+    p.mark("gpu: input colour and stages");
+    var picture = try core.Image.init(gpa, b.view.width, b.view.height);
+    errdefer picture.deinit(gpa);
+    try p.context.download(out, 0, std.mem.sliceAsBytes(picture.pixels));
+    p.mark("gpu: download");
+    return picture;
+}
+
 /// The size of a `display`ed picture: upright.
 pub const Shown = struct { width: u32, height: u32 };
 

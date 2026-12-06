@@ -285,24 +285,17 @@ const Photo = struct {
         std.log.info("mask picked: {s} L {d:.0}-{d:.0}, chroma {d:.0}-{d:.0}", .{ key.slice(), sample.lightness[0], sample.lightness[1], sample.chroma[0], sample.chroma[1] });
     }
 
-    /// AgX's white and black of the instance whose "Auto range" was pressed, read from the photo
-    /// developed at half size with its edit (on this thread).
-    fn autoRange(photo: *Photo, io: std.Io) !void {
-        const key = photo.sidebar.auto_range orelse return;
-        photo.sidebar.auto_range = null;
-        const decoded = photo.decoded orelse {
-            photo.sidebar.range_note = .agx_auto_range_failed;
-            return;
-        };
-        var plan = try photo.doc.plan();
-        defer plan.deinit();
-        const found = kernels.develop.autoRange(photo.gpa, io, decoded.image, plan.options) catch |err| switch (err) {
+    /// AgX's white and black found for instance `key` (`Kind.range`), into the edit.
+    fn rangeFound(photo: *Photo, key: sidebar_mod.Key, outcome: Developer.Error!kernels.agx.Range) !void {
+        const found = outcome catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
+                std.log.err("auto range: {s}: {t}", .{ key.slice(), err });
                 photo.sidebar.range_note = .agx_auto_range_failed;
                 return;
             },
         };
+        photo.sidebar.range_note = null;
         const r = modules.agx.rangeOf(found);
         var buf: [2][96]u8 = undefined;
         const keys = [2][]const u8{
@@ -319,6 +312,7 @@ const Photo = struct {
             };
         }
         std.log.info("auto range: {s} white {d} EV, black {d} EV", .{ key.slice(), r.white, r.black });
+        if (!photo.sidebar.held) try photo.doc.commit();
     }
 
     /// What "before" is called on the photo: plain for the photo unedited.
@@ -389,8 +383,8 @@ const Opening = struct {
     }
 };
 
-/// Which of the canvas's four views.
-const Kind = enum { preview, sharp, before_preview, before_sharp };
+/// Which of the canvas's four views; or AgX's range read from the photo.
+const Kind = enum { preview, sharp, before_preview, before_sharp, range };
 
 /// One view developed on the developing lane, into a slot nothing on screen reads.
 const Developing = struct {
@@ -409,6 +403,9 @@ const Developing = struct {
     layer: Developer.Error!cv.Layer = error.Canceled,
     /// Of a preview of the edit.
     reading: ?Developer.Reading = null,
+    /// Of a range: the AgX instance whose "Auto range" was pressed, and what was found.
+    instance: sidebar_mod.Key = .{},
+    range: Developer.Error!kernels.agx.Range = error.Canceled,
 
     pub fn run(t: *Developing) void {
         const io = t.io;
@@ -416,6 +413,14 @@ const Developing = struct {
         var phases: core.Phases = .start(io);
         t.developer.phases = if (t.timings) &phases else null;
         defer t.developer.phases = null;
+        if (t.kind == .range) {
+            t.range = t.developer.autoRange(t.photo.decoded.?.image, t.plan.?.options);
+            if (t.timings) {
+                std.log.info("range: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
+                for (phases.list()) |e| std.log.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
+            }
+            return;
+        }
         // The photo stays warm while this runs (`App.service`).
         t.layer = t.developer.develop(t.slot, t.photo.decoded.?.image, t.want, if (t.plan) |p| p.options else .{});
         const layer = t.layer catch return;
@@ -879,7 +884,6 @@ const App = struct {
             p.canvas.picked = null;
             if (p.sidebar.mask_picker != null) try p.pickMask(app.io, pick) else try p.pickWhite(pick);
         }
-        try p.autoRange(app.io);
         // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
         p.sidebar.keys(ui);
         try p.sidebar.apply(&p.doc, &app.clip);
@@ -1080,6 +1084,8 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
         if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .photo = photo, .key = key, .kind = .before_sharp, .want = s };
         if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .key = key, .kind = .before_preview, .want = preview };
     }
+    // "Auto range" first: the views follow the range it sets.
+    if (photo.sidebar.auto_range != null) return .{ .photo = photo, .key = key, .kind = .range, .want = preview };
     if (sharp) |s| if (Need.current(c.after.sharp, s, generation)) return .{ .photo = photo, .key = key, .kind = .sharp, .want = s };
     if (Need.current(c.after.preview, preview, generation)) return .{ .photo = photo, .key = key, .kind = .preview, .want = preview };
     if (before) {
@@ -1104,7 +1110,10 @@ fn task(app: *App, job: Job) !Developing {
     const photo = job.photo;
     const c = &photo.canvas;
     const after = job.kind == .preview or job.kind == .sharp;
-    const plan = if (after) try photo.doc.plan() else try photo.doc.beforePlan();
+    // The range is read from the whole edit, whatever mask is shown.
+    const plan = if (job.kind == .range) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
+    const instance = if (job.kind == .range) photo.sidebar.auto_range.? else sidebar_mod.Key{};
+    if (job.kind == .range) photo.sidebar.auto_range = null;
     return .{
         .developer = app.developer,
         .io = app.io,
@@ -1116,6 +1125,7 @@ fn task(app: *App, job: Job) !Developing {
         .plan = plan,
         .edit = if (after) photo.doc.generation else photo.doc.before_key,
         .timings = app.timings,
+        .instance = instance,
     };
 }
 
@@ -1129,6 +1139,7 @@ fn landed(app: *App, done: Developing) !void {
         p.destroy();
         return;
     };
+    if (t.kind == .range) return t.photo.rangeFound(t.instance, t.range);
     var layer = try t.layer;
     // The photo's thumbnail, from its newest preview, even when another photo is shown now.
     if (t.reading) |*r| if (r.thumb) |th| {
@@ -1158,6 +1169,7 @@ fn landed(app: *App, done: Developing) !void {
             }
         },
         .before_preview => c.before.preview = layer,
+        .range => unreachable,
         .sharp, .before_sharp => {
             const still = if (current) |s| s.eql(t.want) else false;
             if (!still) return;

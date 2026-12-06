@@ -318,7 +318,7 @@ test "auto range finds the picture's white and black" {
     // The ramp's ends land near white and near black, on the default curve and on another.
     const looks = [_]agx.Look{ .{}, .{ .contrast = 1.4, .toe = 1.5, .shoulder = 4, .pivot = 1, .scaling = 0.2 } };
     for (looks) |l| {
-        const r = agx.autoRange(image, l);
+        const r = try agx.autoRange(gpa, testing.io, image, l);
         var fitted = l;
         fitted.white = r.white;
         fitted.black = r.black;
@@ -336,7 +336,7 @@ test "auto range finds the picture's white and black" {
     // Limits: black never above −0.5, white never under 0.5; zero and negatives are dark.
     image.view().fill(.{ 0.18, 0.18, 0.18, 1 });
     image.pixels[0] = .{ -1, 0, std.math.nan(f32), 1 };
-    const flat = agx.autoRange(image, .{});
+    const flat = try agx.autoRange(gpa, testing.io, image, .{});
     try testing.expectEqual(@as(f32, 0.5), flat.white);
     try testing.expectEqual(@as(f32, -0.5), flat.black);
 }

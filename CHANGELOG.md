@@ -4,6 +4,17 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **AgX's "Auto range" froze the window for up to 1.6 s** (with denoise on): it developed the
+  photo on the CPU in the window's own turn. It now runs beside the views, its scene made on
+  the GPU and counted on every core: about 180 ms for 20 MP, the window answering meanwhile,
+  "Reading the photo…" under the button until it lands. The same white and black as before.
+- "Auto range" with the mask view on read the picture shown (up to the masked instance, with
+  the yellow over it); it reads the whole edit.
+- The mask view on capture sharpening striped on the GPU when zoomed out.
+
 ## [0.11.4] - 2026-12-05
 
 Denoise reworked and Hot pixels added, after the author's live test of 0.11.3 (2026-12-05):

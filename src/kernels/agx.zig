@@ -492,34 +492,60 @@ pub const Range = struct { white: f32, black: f32 };
 /// (`auto_dark`), on `l`'s own curve (contrast, pivot, toe, shoulder); the white and black
 /// returned are before `l`'s scaling, within the look's limits (white 0.5 to 20, black −20 to
 /// −0.5).
-pub fn autoRange(image: core.Image, l: Look) Range {
-    const bins = 36 * 32; // 1/32 stop from −24 to +12 stops around grey
-    var bright: [bins]u32 = @splat(0);
-    var dark: [bins]u32 = @splat(0);
-    const base = @log2(0.18) - 24.0;
-    for (image.pixels) |p| {
-        const top = @max(p[0], @max(p[1], p[2]));
-        const bottom = @min(p[0], @min(p[1], p[2]));
-        bright[binOf(top, base, bins)] += 1;
-        dark[binOf(bottom, base, bins)] += 1;
-    }
+pub fn autoRange(gpa: std.mem.Allocator, io: std.Io, image: core.Image, l: Look) (std.mem.Allocator.Error || std.Io.Cancelable)!Range {
+    const workers = std.math.clamp(core.parallel.cpuCount(), 1, image.pixels.len / 4096 + 1);
+    const counts = try gpa.alloc(Counts, workers);
+    defer gpa.free(counts);
+    const job: CountJob = .{ .pixels = image.pixels, .counts = counts };
+    try core.parallel.forWorkers(io, workers, &job, CountJob.run);
+    for (counts[1..]) |c| for (&counts[0].bright, &counts[0].dark, c.bright, c.dark) |*b, *d, cb, cd| {
+        b.* += cb;
+        d.* += cd;
+    };
+    const bright = &counts[0].bright;
+    const dark = &counts[0].dark;
     const n = image.pixels.len;
     const above = n / 2000;
     const below = n / 1000;
     var seen: usize = 0;
-    var hi: usize = bins - 1;
+    var hi: usize = range_bins - 1;
     while (hi > 0) : (hi -= 1) {
         seen += bright[hi];
         if (seen > above) break;
     }
     seen = 0;
     var lo: usize = 0;
-    while (lo < bins - 1) : (lo += 1) {
+    while (lo < range_bins - 1) : (lo += 1) {
         seen += dark[lo];
         if (seen > below) break;
     }
     return fitRange(@as(f64, @floatFromInt(hi + 1)) / 32 - 24, @as(f64, @floatFromInt(lo)) / 32 - 24, l);
 }
+
+/// 1/32 stop from −24 to +12 stops around grey.
+const range_bins = 36 * 32;
+const range_base = @log2(0.18) - 24.0;
+
+const Counts = struct { bright: [range_bins]u32, dark: [range_bins]u32 };
+
+/// Each worker counts its share of the pixels' brightest and darkest channels.
+const CountJob = struct {
+    pixels: []const core.Pixel,
+    counts: []Counts,
+
+    fn run(j: *const CountJob, worker: usize) void {
+        const c = &j.counts[worker];
+        c.* = .{ .bright = @splat(0), .dark = @splat(0) };
+        const share = j.pixels.len / j.counts.len;
+        const end = if (worker + 1 == j.counts.len) j.pixels.len else (worker + 1) * share;
+        for (j.pixels[worker * share .. end]) |p| {
+            const top = @max(p[0], @max(p[1], p[2]));
+            const bottom = @min(p[0], @min(p[1], p[2]));
+            c.bright[binOf(top, range_base, range_bins)] += 1;
+            c.dark[binOf(bottom, range_base, range_bins)] += 1;
+        }
+    }
+};
 
 /// The white and black (before `l`'s scaling) that put the light `top` stops from grey at
 /// `auto_bright` and `bottom` at `auto_dark` on `l`'s curve. The toe depends on the black alone

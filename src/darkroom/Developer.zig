@@ -136,6 +136,18 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
     return .{ .offset = offset, .want = want, .stamp = d.next_stamp };
 }
 
+/// AgX's range for `image` developed with `options` (`kernels.develop.autoRange`), its scene
+/// made on the device when there is one.
+pub fn autoRange(d: *Developer, image: raw.SensorImage, options: kernels.develop.Options) Error!kernels.agx.Range {
+    const v = if (d.device) |*v| v else return kernels.develop.autoRange(d.gpa, d.io, image, options);
+    v.pipeline.phases = d.phases;
+    var scene = try v.pipeline.scene(d.gpa, image, try kernels.develop.rangeView(image), options);
+    defer scene.deinit(d.gpa);
+    const r = try kernels.agx.autoRange(d.gpa, d.io, scene, options.look);
+    if (d.phases) |p| p.mark("cpu: range read");
+    return r;
+}
+
 /// What a preview tells about the picture: its clipped shares and the scopes of what the
 /// screen shows.
 pub const Reading = struct {
