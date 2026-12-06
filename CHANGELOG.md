@@ -4,7 +4,9 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.11.5] - 2026-12-06
+
+Fixes after the author's live use of 0.11.4, and the laptop's round 7.
 
 ### Fixed
 - **AgX's "Auto range" froze the window for up to 1.6 s** (with denoise on): it developed the
@@ -14,6 +16,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - "Auto range" with the mask view on read the picture shown (up to the masked instance, with
   the yellow over it); it reads the whole edit.
 - The mask view on capture sharpening striped on the GPU when zoomed out.
+
+### Measured (laptop round 7, i3-8145U + UHD 620)
+- The window: "tutto fluido, si lavora molto bene"; a very slight delay on "Pick from the
+  photo". Mask view without stripes; GPU ≡ CPU (17 samples off by 1).
+- **Denoise is slow there**: a 20 MP export 20.8 s on the GPU (47.8 s on the CPU), against
+  0.23 s on the RX 6650 XT. Open (buglog): time each pass there, and denoise in the window.
+- `render` 5.1 s on the GPU, 3.3 s on the CPU (both slower than round 6: the hot pixels and
+  capture sharpening now on by default, a `powersave` governor). Open.
+
+### For the 0.12.0 close
+- Bench a denoise case (none yet); the laptop's denoise passes and its full-size second half;
+  the laptop's bench rerun with the `performance` governor.
 
 ## [0.11.4] - 2026-12-05
 

@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.4" src="https://img.shields.io/badge/version-0.11.4-8250df?style=flat-square">
+  <img alt="Current version 0.11.5" src="https://img.shields.io/badge/version-0.11.5-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.11.4`**.
+> macOS and Windows have started. Current version: **`0.11.5`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -132,15 +132,13 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.11.4
+## What's new in 0.11.5
 
-Denoise, reworked after the first test on real photos: the sensor's four pixels of each
-colour square are now cleaned together, as one brightness and three colour differences, so
-edges no longer come out in steps and flat areas no longer look painted. Colour noise is taken
-out fully; a fifth of the brightness noise is left as a fine grey grain (Luminance, Colour,
-Strength, and Detail and Coarse noise for finer control). About 0.24 s on the graphics card
-for a 20-megapixel export, 60 ms for the whole photo on the screen. New: Hot pixels, on by
-default, fixes the sensor's lone red, green or blue dots and leaves stars and glints alone.
+AgX's "Auto range" no longer freezes the window: it used to take up to 1.6 s on the processor
+with denoise on; it now runs beside the screen's views, on the graphics card, in about
+0.18 s for a 20-megapixel photo, with the same white and black as before. With the mask view
+on it reads the whole edit, not the yellow picture. The mask view on capture sharpening no
+longer shows stripes when zoomed out.
 
 ## Install
 
@@ -161,7 +159,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.4 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.5 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

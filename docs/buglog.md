@@ -10,6 +10,21 @@ what to do if it shows again.
 
 ## Open
 
+### Denoise on the laptop's UHD 620: 20.8 s on the GPU, 47.8 s on the CPU (seen 0.11.4)
+- **Seen**: laptop round 7 (`test_gentoo_intel_i3/report-2026-12-06.md`, `render --timings`,
+  `_1090016.ORF` 20 MP, denoise on): GPU 20.8 s, of it **16.6 s in "normalize to demosaic"**
+  (1.9 s without denoise: ~14.7 s is the denoise); CPU 47.8 s. The AMD machine: 234 ms. GPU ≡ CPU
+  (853 of 60 M samples off by 1). No memory trouble (RSS 165 MB).
+- **Expected from the hardware**: the RX 6650 XT has ~27× the compute and ~15× the bandwidth of
+  the UHD 620; 63× slower is about twice worse than that, so even at its best a full-size
+  denoise there would take seconds. Leads: the non-local pilot's register pressure / spilling
+  on Gen9.5 (ANV), work-group size, the half level's passes; time each pass (`--timings`
+  marks per denoise pass) on the laptop.
+- **Not tried in the window there**: a preview develops the half level only, and AgX or
+  exposure edits reuse the kept base, so only switching denoise on and moving its sliders
+  pay it. The next laptop round: switch denoise on in the darkroom, time the preview and a
+  100 % view.
+
 ### Denoise in the darkroom: capture sharpening on top of the grain (0.11.4)
 - **Seen**: 2026-12-05, 0.11.4, by eye on `_C050005_ISO3200.ORF` at 200 %: with denoise
   on, capture sharpening (on by default) sharpens the grain left (Luminance 80 %) a little;
@@ -129,6 +144,11 @@ what to do if it shows again.
 - **Still open**: the clicks of 360-1064 ms with no slow part logged (a click waiting on a
   develop of the lane? ask which control when it happens); `present` at 100 % with the mask
   view (the 50 ms runs). The switch itself: no lag left.
+- **Laptop round 7** (the author on the laptop): "tutto fluido, si lavora molto bene", a very
+  slight delay on "Pick from the photo" (logged picks: click shown in 40 ms, preview 51-68 ms:
+  not what the log times). One click shown after 1.55 s, unknown which (gpu 9.9 ms, the turn
+  itself: it right after a tab shown from warm in 382 ms). `drfit` GPU vs CPU PNG: 14 samples
+  differ by up to 78 (the whole window: likely the split line or a mark; not examined).
 
 ### Uncompressed and packed DNG read 5-10× slower than rawler (seen 0.10.12)
 - **Seen**: 2026-12-04, comparing decoders (`docs/benchmarks.md`, "Decoders compared"):
@@ -243,6 +263,13 @@ what to do if it shows again.
   waits for it (up to ~1 s here, ~20-75 ms on AMD). **Done in 0.10.7**: views develop on a
   thread of their own; a sharp view the view has left is dropped when it arrives. To check on
   the laptop at the 0.11.0 close; still open: the CPU for previews on this iGPU.
+- **Round 7** (0.11.4, 3 runs): GPU 5.1 s (normalize → demosaic 1.9 s, **input colour → AgX
+  2.2 s**, was 0.38 s at round 6), CPU 3.3 s (2.15 s at round 6): both slower, the hot pixels
+  (on by default since 0.11.4) and capture sharpening (on by default since 0.11.1) in now; the
+  laptop's governor is `powersave` (`machine-specs.md`). The darkroom: fitted preview 330-420 ms,
+  100 % view 270-290 ms, "before" 11 ms; tours 640-715 ms a switch from cold. Still open:
+  what in the second half takes 2.2 s at full size (capture sharpening's RL on 20 MP is the
+  first suspect: 37 ms on AMD).
 
 ### GPU demosaic differs from the CPU's at a few dozen values on real photos (seen 2026-11-23, both machines)
 - `zig build gpu-diff` on a 20 MP OM-1 file: normalize and white balance equal; demosaic is the first
@@ -254,6 +281,13 @@ what to do if it shows again.
   (the direction statistic's `>=`, the clamp of the green to its neighbours) that the CPU and the
   device take differently on a near tie. Harmless to the picture; not chased. To chase it: find the
   pixel with `gpu-diff --region`, and compare the planes of the passes.
+
+### `zig build test` printed a "failed command" on the laptop yet passed (seen round 7)
+- The first `zig build test` there printed `failed command: ./.zig-cache/o/…/test
+  --cache-dir=./.zig-cache --seed=0x6e07398f --listen=-` before a summary of all passed; the
+  safe run did not. Exit code not kept. Likely the test runner's process restarted after a
+  crash or a timeout under memory pressure (3.7 GiB, compiling). If it shows again: keep the
+  whole output and the exit code, rerun with that seed.
 
 ### One test run failed once on the laptop (seen 2026-11-23, not reproduced)
 - `zig build test` (debug) there: the 36-test suite (the gpu tests) reported `35 pass, 1 fail`, test
@@ -322,6 +356,10 @@ what to do if it shows again.
   v0.7.3 11.43 ms, benched alongside; 0.7.3 reads five more maker-note tags (camera presets).
 - `zig build bench` runs every case (about 2 minutes): run it in the background, never together
   with another heavy job.
+- The laptop runs the `powersave` governor (round 7, `machine-specs.md`): its bench moves
+  with heat and clocks. Round 7: `kernel.agx_look_20mp` +90 %, `agx_srgb_20mp_mt` +26 %, no
+  AgX kernel changed since round 6 but the auto range's histogram (not in those cases): rerun
+  there with `performance` before believing it.
 
 ### A dma-buf of RADV's device memory cannot be mapped by the CPU (seen 0.8.6)
 

@@ -47,7 +47,9 @@ edit so far, and sets white and black so that its brightest light lands near whi
 darkest near black. It ignores the brightest 0.05 % and the darkest 0.1 % of the pixels, so a
 few specular glints or dead-black pixels do not decide the range. Shadows too deep for the
 curve to lift keep black at −20; a photo whose brightest light is below a mid grey keeps white
-at 0.5 (brighten it with exposure instead).
+at 0.5 (brighten it with exposure instead). It runs on the graphics card beside the photo's views (about 0.2 s
+for 20 megapixels); "Reading the photo…" shows under the button until it is done. With the
+mask view on, it still reads the whole edit, not the yellow picture.
 
 ## Curve
 

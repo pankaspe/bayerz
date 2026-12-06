@@ -875,6 +875,25 @@ The cells' four channels sit side by side in memory and a patch distance is scal
 centre cell's noise: the first version of the cell kernel (channels in planes of their own,
 a scale per tap) took 550 ms.
 
+### Auto range off the window's thread; the laptop's denoise (0.11.5)
+
+AgX's "Auto range", `_3120010.ORF` (20 MP OM-1) with denoise on, ReleaseFast, RX 6650 XT:
+
+| | Before (CPU, in the window's turn) | 0.11.5 (GPU, developing lane) |
+|---|---|---|
+| Develop at half size | 1 112 ms (denoise ~1 s) | 63 ms (normalize to demosaic) |
+| Input colour and stages | 50 ms | 13 ms |
+| Download | — | 63 ms |
+| Counting (histogram) | 134 ms (one core) | 22 ms (every core) |
+| **Total** | **~1.3 s, window frozen** | **170-190 ms, window free** |
+
+Same white and black on three photos. AgX sliders held at 100 %: 10 ms per step (preview and
+sharp view 7 ms each).
+
+Laptop round 7 (i3-8145U, UHD 620, `powersave` governor), `render --timings`, 20 MP: denoise
+on **GPU 20.8 s** (normalize to demosaic 16.6 s) / CPU 47.8 s; plain `render` GPU 5.1 s / CPU
+3.3 s; darkroom fitted preview 330-420 ms, 100 % view 270-290 ms, switch from cold 640-715 ms.
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |
