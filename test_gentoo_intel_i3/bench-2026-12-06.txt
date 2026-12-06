@@ -1,0 +1,59 @@
+case                                   median     baseline    delta
+calibration.copy_64mib              14.063 ms    14.081 ms    -0.1%
+kernel.scale_rgba_f32_20mp          45.215 ms    45.124 ms    +0.2%
+kernel.scale_rgba_f32_20mp_mt       51.631 ms    51.375 ms    +0.5%
+kernel.matrix_log_20mp             579.422 ms   579.235 ms    +0.0%
+kernel.matrix_log_20mp_mt          328.046 ms   300.998 ms    +9.0%  REGRESSION
+kernel.matrix_fastlog_20mp         177.743 ms   177.915 ms    -0.1%
+kernel.matrix_srgb_20mp            342.040 ms   341.683 ms    +0.1%
+kernel.matrix_srgb_20mp_mt         184.846 ms   171.107 ms    +8.0%  REGRESSION
+kernel.prepare_normalize_20mp_mt    15.782 ms    15.709 ms    +0.5%
+kernel.prepare_normalize_20mp       14.313 ms    14.221 ms    +0.6%
+kernel.prepare_normalize_fresh_20mp_mt    23.040 ms    21.310 ms    +8.1%  REGRESSION
+kernel.white_balance_20mp_mt        13.092 ms    13.238 ms    -1.1%
+kernel.highlights_survey_20mp_mt    36.696 ms    36.403 ms    +0.8%
+kernel.highlights_apply_20mp_mt     78.266 ms    78.305 ms    -0.0%
+kernel.white_auto_20mp               5.145 ms     5.167 ms    -0.4%
+kernel.demosaic_rcd_20mp_mt        839.229 ms   857.467 ms    -2.1%
+kernel.demosaic_rcd_20mp          1767.068 ms  1766.281 ms    +0.0%
+kernel.demosaic_bilinear_20mp_mt   488.958 ms   487.100 ms    +0.4%
+kernel.superpixel_20mp_mt           19.357 ms    19.326 ms    +0.2%
+kernel.input_color_20mp_mt          51.941 ms    51.788 ms    +0.3%
+kernel.mask_ranges_20mp_mt        1443.647 ms  1444.268 ms    -0.0%
+kernel.mask_feather12_20mp_mt     4190.747 ms  4374.325 ms    -4.2%
+kernel.mask_blur4_20mp_mt         3812.068 ms  3933.966 ms    -3.1%
+kernel.mask_shapes_20mp_mt         217.750 ms   216.404 ms    +0.6%
+kernel.sharpen_20mp_mt            1207.016 ms  1206.063 ms    +0.1%
+kernel.agx_srgb_20mp              1554.064 ms  1557.715 ms    -0.2%
+kernel.agx_srgb_20mp_mt            772.276 ms   612.974 ms   +26.0%  REGRESSION
+kernel.agx_look_20mp              3791.202 ms  1992.378 ms   +90.3%  REGRESSION
+raw.bits_msb_12bit_20mp             20.046 ms    25.437 ms   -21.2%
+raw.huffman_diff_20mp               91.159 ms    91.749 ms    -0.6%
+raw.tiff_walk_10k                   43.804 ms    43.294 ms    +1.2%
+raw.om1_metadata_10k                14.813 ms    14.073 ms    +5.3%  REGRESSION
+raw.orf_decompress_20mp            225.401 ms   229.873 ms    -1.9%
+raw.dng_ljpeg_24mp                 213.935 ms   211.308 ms    +1.2%
+raw.load_om1_20mp_file             244.146 ms   248.764 ms    -1.9%
+isolate.pool_om1_20mp              245.634 ms   251.985 ms    -2.5%
+codec.deflate_default_16mib        349.058 ms   351.623 ms    -0.7%
+codec.png_rgb16_20mp               372.794 ms   413.483 ms    -9.8%
+codec.png_rgb8_20mp               1126.853 ms  1084.669 ms    +3.9%
+codec.tiff_rgb16_20mp              364.394 ms   399.546 ms    -8.8%
+codec.jpeg_rgb8_20mp               106.304 ms   104.192 ms    +2.0%
+codec.jpeg_rgb8_20mp_1t            144.020 ms   146.010 ms    -1.4%
+gpu.upload_20mp                    189.454 ms   199.691 ms    -5.1%
+gpu.download_20mp                  201.452 ms   199.184 ms    +1.1%
+gpu.exposure_20mp                   49.487 ms    49.348 ms    +0.3%
+kernel.develop_20mp               1654.448 ms  1560.411 ms    +6.0%  REGRESSION
+gpu.render_20mp                    545.492 ms   526.710 ms    +3.6%
+analysis.tones_rgb16_20mp          525.336 ms   527.417 ms    -0.4%
+analysis.compare_rgb16_20mp       3955.240 ms  4200.648 ms    -5.8%
+font.raster_ascii_13px               0.341 ms     0.316 ms    +8.0%  REGRESSION
+font.layout_1k_chars                 0.370 ms     0.367 ms    +0.9%
+render.ui_cpu_1280x800              11.395 ms    11.760 ms    -3.1%
+ui.frame_600_elements                0.460 ms     0.446 ms    +3.1%
+ui.frame_widgets                     0.617 ms     0.593 ms    +4.1%
+ui.frame_shell                       0.070 ms     0.070 ms    -0.4%
+ui.scopes_count_1mp                  5.843 ms            —        —
+
+baseline saved: ./bench/baselines/gentoo.zon
