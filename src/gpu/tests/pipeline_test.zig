@@ -487,6 +487,31 @@ test "capture sharpening: masked and not, the device agrees with the CPU, in vie
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "capture sharpening's mask shown on a view too small to sharpen: the device agrees with the CPU" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const stages = [_]kernels.develop.Stage{.{ .sharpen = .{ .settings = .{ .amount = 1.5, .radius = 0.8 }, .mask = .{ .parts = &.{
+        .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 10, 30, 100, 100 } } } },
+    } } } }};
+    const options: kernels.develop.Options = .{ .stages = &stages, .show_mask = true };
+    var image = try photoSensor(testing.allocator, 203, 101, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    // A whole-size develop first leaves the device memory written, as a zoom out does.
+    var whole = try pipeline.developView(testing.allocator, image, .{}, options);
+    whole.deinit(testing.allocator);
+    const crop = image.crop;
+    const view: Pipeline.View = .{ .width = crop.width / 4, .height = crop.height / 4 };
+    try testing.expect(kernels.sharpen.Push.init(stages[0].sharpen.settings, view.width, view.height, 0.25, 1, 1, true) == null);
+    var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+    defer want.deinit(testing.allocator);
+    var got = try pipeline.developView(testing.allocator, image, view, options);
+    defer got.deinit(testing.allocator);
+    try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 5e-4);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "denoise and hot pixels: the device agrees with the CPU, in views and at half size" {
     var c = try k.openOrSkip();
     defer c.deinit();

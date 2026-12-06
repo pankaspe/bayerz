@@ -634,8 +634,9 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
     for (options.stages) |s| switch (s) {
         .sharpen => |sh| {
-            const push = kernels.sharpen.Push.init(sh.settings, size.width, size.height, place.scale, prescale, sh.opacity, sh.mask != null) orelse continue;
+            // The mask is made even when the sharpening vanishes at this scale: the mask view reads it.
             if (sh.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
+            const push = kernels.sharpen.Push.init(sh.settings, size.width, size.height, place.scale, prescale, sh.opacity, sh.mask != null) orelse continue;
             for (kernels.sharpen.passes()) |mode| {
                 const q = push.with(mode);
                 try rec.dispatch(&p.sharpen, 0, std.mem.asBytes(&q), groups);

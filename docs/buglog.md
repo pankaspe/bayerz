@@ -109,8 +109,14 @@ what to do if it shows again.
   the GPU (≤ 3 ms): the window's own turn. Every later click 4-7 ms (a few 14-28 ms waiting on
   the compositor's frame). Not reproduced here: tabs switched every 400 ms while the 13 RAWs
   are read stay ≤ 34 ms; no part of the turn over 10 ms with no click. Sidecar save 0.2-0.5 ms.
-- **To do**: `--timings` now logs `slow turn: PART N ms` (service, build, present, next job,
-  feed): catch it live and see which part; ask what was clicked at the start.
+- **Retested live** (2026-12-06, the author, `test/` opened, masked photos): "no lag seems
+  to be there". ~130 clicks: most 4-8 ms to the frame handed over, 14-30 ms when waiting on
+  the compositor's frame. Outliers: two `slow turn: build` of 1.6 s (with their clicks), clicks
+  of 1064, 810, 360, 157, 135 ms with no slow part logged, and runs of `slow turn: present`
+  45-60 ms (some clicks then waited ~50 ms on a buffer). The author: the long ones were heavy
+  AgX edits, where they felt a slight lag.
+- **To do**: time AgX edits (`--drag-sweep agx.…`) for what holds the window's turn 1 s; time
+  `present` at 100 % with the mask view (the 50 ms runs). The switch itself: no lag left.
 
 ### Uncompressed and packed DNG read 5-10× slower than rawler (seen 0.10.12)
 - **Seen**: 2026-12-04, comparing decoders (`docs/benchmarks.md`, "Decoders compared"):
@@ -350,6 +356,16 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### The mask view striped when zoomed out, on capture sharpening (0.11.2) → fixed (next patch)
+- **Seen**: 2026-12-06, the author: capture sharpening with a luminance mask, the mask view on,
+  Z from 100 % to the fitted view (24 %): vertical bands, some with a dotted pattern, some with
+  no yellow at all.
+- **Cause**: at that scale the sharpening's radius (0.79 × 0.24) falls under its minimum, so the
+  GPU skipped the stage, and with it the mask; the mask view then read a plane never written
+  (device memory left by the 100 % develop). The CPU always made the mask.
+- **Fix**: the GPU makes the mask before deciding the sharpening vanishes; a GPU ≡ CPU test of
+  the mask view on a view too small to sharpen, after a whole-size develop.
 
 ### Hot pixels survive denoise (0.11.3) → fixed in 0.11.4
 - **Seen**: 2026-12-05, 0.11.3: on `_C050007_ISO12800.ORF` single red, blue or white sites
