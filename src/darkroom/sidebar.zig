@@ -423,28 +423,26 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
         const id_ = @field(modules.Id, M.name);
         if (taskOf(id_)) |task| if (s.task == .active or task == s.task) {
             if (info.masks and info.repeatable) maskable = true;
-            // The unnamed instance while the edit lacks it: running with its defaults when
-            // the module runs without being named (the picture's own first), else off.
-            const absent: modules.Edit.Instance = .{ .name = "", .params = s.defaultsOf(id_, ""), .enabled = info.implied() };
             const active = s.task == .active;
-            var shown = false;
-            if (!active and info.implied() and doc.edit.find(id_, "") == null) {
-                shown = true;
-                after_open = try instance(ui, id, s, c, doc, absent, false, first, after_open, extras);
-                first = false;
-            }
-            for (doc.edit.instances.items) |inst| if (inst.id() == id_) {
-                shown = true;
-                if (!active or differs(inst, s.defaultsOf(id_, inst.name))) {
-                    after_open = try instance(ui, id, s, c, doc, inst, true, first, after_open, extras);
+            // The module's own (unnamed) instance first, above its sub-modules; while the
+            // edit lacks it, with its defaults: running when the module runs without being
+            // named (the picture's own), else off.
+            if (doc.edit.find(id_, "")) |own| {
+                if (!active or differs(own.*, s.defaultsOf(id_, ""))) {
+                    after_open = try instance(ui, id, s, c, doc, own.*, true, first, after_open, extras);
                     first = false;
                     any = true;
                 }
-            };
-            if (!shown and !active) {
+            } else if (!active) {
+                const absent: modules.Edit.Instance = .{ .name = "", .params = s.defaultsOf(id_, ""), .enabled = info.implied() };
                 after_open = try instance(ui, id, s, c, doc, absent, false, first, after_open, extras);
                 first = false;
             }
+            for (doc.edit.instances.items) |inst| if (inst.id() == id_ and inst.name.len != 0) {
+                after_open = try instance(ui, id, s, c, doc, inst, true, first, after_open, extras);
+                first = false;
+                any = true;
+            };
         };
     }
     if (s.task == .active and !any) {
@@ -560,16 +558,17 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     var on = inst.enabled;
     const was = on;
     const defaults = s.defaultsOf(id, inst.name);
-    const masked = exists and inst.mask.len != 0;
+    // Masks live in sub-modules (named instances), never in a module's own.
+    const sub = exists and inst.name.len != 0 and info.masks;
     const fixed = info.fixed(inst.name);
     var removed = false;
     var mask_clicked = false;
     const m = try w.module(ui, mod_id, title, .{
         .remove = if (exists and inst.name.len != 0) &removed else null,
         .remove_tip = .{ .str = .tip_remove_instance },
-        .mask = if (!info.masks or fixed) .none else if (masked) .has else .takes,
+        .mask = sub,
         .mask_clicked = &mask_clicked,
-        .mask_tip = .{ .str = if (masked) .tip_mask_has else .tip_mask_takes },
+        .mask_tip = .{ .str = .tip_mask_has },
         .raw_tip = if (onRaw(id)) .{ .str = .tip_raw } else null,
         .indent = if (inst.name.len != 0) 14 else 0,
         .open = exists,
@@ -627,7 +626,9 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         k = end;
     }
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
-    if (info.masks and !fixed) try maskSection(ui, mod_id, s, c, doc, key, inst);
+    if (sub) {
+        try maskSection(ui, mod_id, s, c, doc, key, inst);
+    } else if (exists and inst.mask.len != 0) try oldMask(ui, mod_id, s, key);
     return true;
 }
 
@@ -734,8 +735,20 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
         s.bring = key;
         s.bring_frames = 3;
     };
-    // Open while it has parts; capture sharpening's is for the few: folded at first.
-    if (!try w.section(ui, sid, .{ .str = .mask }, .{ .open = inst.mask.len != 0 or inst.id() != .capture_sharpening })) return;
+    // The ↺ puts back the start the instance was born with (read from its name).
+    const start = Start.of(inst.name);
+    const now = Parametric.of(inst);
+    var back = false;
+    const open = try w.section(ui, sid, .{ .str = .mask }, .{
+        .reset = if (start != null) &back else null,
+        .can_reset = if (start) |st| (if (now) |n| !std.meta.eql(n, st.mask()) else true) else false,
+        .reset_tip = .{ .str = .tip_mask_reset },
+    });
+    if (back) {
+        s.mask = .{ .key = key, .mask = start.?.mask(), .record = true };
+        ui.requestFrame();
+    }
+    if (!open) return;
     const nest = try w.nested(ui);
     defer nest.end();
     // The mask over the photo, in yellow (M).
@@ -749,7 +762,7 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
         }
         try w.tooltip(ui, tid, .{ .str = .tip_mask_show });
     }
-    var m = Parametric.of(inst) orelse {
+    var m = now orelse {
         try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_elsewhere }, .{ .size = t.small_size, .color = t.text_dim }, .{});
         return;
     };
@@ -801,6 +814,21 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
     if (peek) s.peek_mask = true;
 }
 
+/// A module's own instance with a mask from an older edit: said so, and × takes it off (masks
+/// live in sub-modules now).
+fn oldMask(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key) Ui.Error!void {
+    const t = &ui.theme;
+    const sid = Id.from(mod_id, @src(), 0);
+    var gone = false;
+    const open = try w.section(ui, sid, .{ .str = .mask }, .{ .remove = &gone, .remove_tip = .{ .str = .tip_mask_old_remove } });
+    if (gone) {
+        s.mask = .{ .key = key, .mask = .{}, .record = true };
+        ui.requestFrame();
+    }
+    if (!open) return;
+    try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_old }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = 6, .bottom = 4 });
+}
+
 /// A way to start a masked instance: what it takes, as a mask the panel shows.
 pub const Start = enum {
     shadows,
@@ -824,6 +852,19 @@ pub const Start = enum {
             .empty => {},
         }
         return m;
+    }
+
+    /// The start an instance named `name` was born with: its name, a number after it or not.
+    pub fn of(instance_name: []const u8) ?Start {
+        var base = instance_name;
+        if (std.mem.findScalarLast(u8, base, '-')) |dash| {
+            const n = base[dash + 1 ..];
+            if (n.len != 0 and for (n) |ch| {
+                if (!std.ascii.isDigit(ch)) break false;
+            } else true) base = base[0..dash];
+        }
+        for (std.enums.values(Start)) |st| if (std.mem.eql(u8, st.name(), base)) return st;
+        return null;
     }
 
     /// The new instance's name before a number makes it unique.

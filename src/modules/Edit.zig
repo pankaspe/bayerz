@@ -376,12 +376,12 @@ fn instanceFor(e: *Edit, gpa: Allocator, k: Key, diag: ?*Diagnostic) Error!*Inst
     if (e.instances.items.len == max_instances) return fail(diag, "too many instances", error.TooMany);
     const name = try gpa.dupe(u8, k.instance);
     errdefer gpa.free(name);
-    // After every instance of this module and of those before it: pipeline order, and the
-    // user's order among the instances of one module. The picture's own comes first.
-    const main = k.instance.len == 0 and modules.info(k.module).presence == .main;
+    // After every instance of the modules before it: pipeline order. The module's own
+    // (unnamed) instance first among its own, a named one after them: the user's order.
+    const own = k.instance.len == 0;
     var at: usize = 0;
     for (e.instances.items, 0..) |i, n| {
-        if (@backingInt(i.id()) < @backingInt(k.module) or (!main and i.id() == k.module)) at = n + 1;
+        if (@backingInt(i.id()) < @backingInt(k.module) or (!own and i.id() == k.module)) at = n + 1;
     }
     try e.instances.insert(gpa, at, .{ .name = name, .params = modules.defaults(k.module) });
     return &e.instances.items[at];

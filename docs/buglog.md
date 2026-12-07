@@ -420,6 +420,17 @@ driver allows.
 
 ## Solved
 
+### Sidebar: Sharpen's own row gone once a masked Sharpen is added while it is off (0.11.8) → fixed in 0.11.9
+- **Seen**: 2026-12-06, the author in the darkroom: Sharpen off (never switched on), "+ Add a
+  masked adjustment" → Sharpen: only the sub-module is listed, Sharpen itself disappears.
+  Switched on first, then a sub-module added, then Sharpen off: both stay.
+- **Cause**: `sidebar()` lists the unnamed instance "as absent" only when the edit has no
+  instance of the module at all (`!shown`), so a named one hides it. Also
+  `Edit.instanceFor` puts an unnamed instance of a non-main module after the named ones
+  already there (sub-module listed above its module, and run before it).
+- **Fix**: the unnamed instance always listed first (absent → its defaults); a new unnamed
+  instance goes before the named ones of its module; a test for each.
+
 ### The mask view striped when zoomed out, on capture sharpening (0.11.2) → fixed (next patch)
 - **Seen**: 2026-12-06, the author: capture sharpening with a luminance mask, the mask view on,
   Z from 100 % to the fitted view (24 %): vertical bands, some with a dotted pattern, some with

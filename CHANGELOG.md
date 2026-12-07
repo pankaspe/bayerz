@@ -4,6 +4,32 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.9] - 2026-12-07
+
+Masks only in sub-modules: one rule for every module.
+
+### Changed
+- **A module's own instance never takes a mask**: masks live only in the instances added with
+  "+ Add a masked adjustment", indented under their module. Sharpen's own and Capture
+  sharpening have no Mask part any more; to sharpen part of a photo, leave Sharpen off and add
+  a masked one. An edit made earlier with a mask on one of them keeps working: its Mask part
+  says so, and its × takes the mask off. The engine still reads and replays such masks.
+- **The mask icon** shows only on sub-modules (filled, in the accent); a click opens the Mask
+  part. The outline icon is gone.
+- The raw dots' tooltip says more plainly what working on the raw means.
+
+### Added
+- **↺ in the Mask part's header**: the mask back to the start the instance was born with
+  (Shadows, Mid-tones, Highlights, Sky, Empty, read from its name); faint while it is there.
+
+### Fixed
+- Sharpen's own row vanished when a masked Sharpen was added while Sharpen had never been on;
+  a module's own row is now always listed, above its sub-modules. A module's own instance
+  added after named ones goes before them in the edit (and runs first).
+
+### For the 0.12.0 close
+- Nothing new to bench.
+
 ## [0.11.8] - 2026-12-06
 
 The sidebar by task: the modules in tabs, every header alike.

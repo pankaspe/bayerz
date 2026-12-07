@@ -4,7 +4,7 @@ Takes back the slight softness the lens and the sensor give every photo, without
 without sharpening the noise.
 
 **In the darkroom:** Detail tab · **Key** `capture_sharpening` · runs once · on until you
-switch it off · takes a mask
+switch it off · no mask
 
 ## What it does
 
@@ -35,11 +35,11 @@ you might add for a print.
 | Iterations (`iterations`), advanced | 1 to 20 | 10 | Steps of the deconvolution: more give back more of a strong blur, and sharpen noise more. |
 | Threshold (`threshold`), advanced | 0 to 10 | 1 | Local contrast under which nothing is sharpened, so flat areas such as a sky keep their noise as it is. 0 sharpens everything. |
 
-## With a mask
+## No mask
 
-Capture sharpening takes a mask (under its advanced controls): for example, to keep a
-portrait's skin as it is while the eyes and hair are sharpened.
-See [Masks](../editing/masks.md).
+Capture sharpening takes no mask: it corrects the whole photo, as the lens softened it. To
+sharpen part of a photo, use a masked [Sharpen](sharpen.md). An edit made before 0.11.9 with
+a mask here keeps it; the Mask part says so, and its × takes it off.
 
 ## How it works
 

@@ -134,14 +134,13 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.11.8
+## What's new in 0.11.9
 
-The darkroom's modules are grouped by task in tabs: Base (white balance, exposure, highlights,
-AgX), Detail (hot pixels, denoise, sharpening) and Active, which gathers everything changed.
-Every module's header now looks the same: a switch always there (locked on where a module
-cannot go off), a mask icon that shows whether it takes a mask or has one, and three small
-red, green and blue dots on the modules that work on the raw. One "+ Add a masked adjustment"
-per tab adds a masked instance of any module. Highlights can be switched off.
+One rule for masks: a module's own instance never takes one. Masks live in the adjustments
+added with "+ Add a masked adjustment", indented under their module, and only those show a
+mask icon. To sharpen only part of a photo, leave Sharpen off and add a masked one. A ↺ in a
+mask's header puts back the start it was born with (Shadows, Sky…). Fixed: Sharpen's own row
+no longer vanishes from the sidebar when a masked one is added.
 
 ## Install
 

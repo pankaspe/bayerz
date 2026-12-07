@@ -5,8 +5,8 @@ Make an adjustment act on part of the photo: by brightness, colour or saturation
 > [!NOTE]
 > Ranges by lightness, hue and chroma are set in the darkroom (below); shapes (gradient,
 > ellipse) are made on the command line for now, drawing them on the photo comes later.
-> White balance, exposure, capture sharpening and sharpen take a mask; the photo's own white balance
-> and exposure do not: add another instance.
+> Masks live in the instances you add (white balance, exposure, sharpen): a module's own
+> instance never takes one. To act on part of the photo, add an instance.
 
 A mask says where an instance acts, pixel by pixel, from not at all to fully. You build it from ranges, combine them, and soften the result.
 
@@ -14,7 +14,8 @@ A mask says where an instance acts, pixel by pixel, from not at all to fully. Yo
 
 Under each tab's modules, **+ Add a masked adjustment** adds an instance: choose the module
 (White balance or Exposure in Base, Sharpen in Detail), then a start: **Shadows**, **Mid-tones**, **Highlights**, **Sky** (light blue with some colour,
-not the snow), or **Empty**. Give it its stops and refine the mask in its panel:
+not the snow), or **Empty**. The new instance sits indented under its module. Give it its
+stops and refine the mask in its panel:
 
 - Three bars, **Lightness**, **Hue** and **Chroma**, each painted with what it reads. The mask
   acts where all three agree; what a bar leaves out is veiled. Of its four handles the inner
@@ -31,8 +32,12 @@ not the snow), or **Empty**. Give it its stops and refine the mask in its panel:
 
 The mask shows over the photo in yellow (the rest a dim grey) while a range is dragged, and
 whenever **Show over the photo**, at the top of its Mask part, is on, or **M** for the mask
-last touched. The mask icon in a module's header opens that part. The ×
-in the header takes the instance out. Every change is one step of the history.
+last touched. The mask icon in an added instance's header opens that part; the ↺ in the
+Mask part's header puts back the start it was born with (Shadows, Sky…). The × in the
+instance's header takes it out. Every change is one step of the history.
+
+An edit made before 0.11.9 may have a mask on a module's own capture sharpening or sharpen:
+it keeps working, the Mask part says so, and its × takes the mask off.
 
 ```console
 bayerz edit photo.ORF mask exposure:sky add luminance 60 70 100 100 intersect hue 200 220 270 290 feather 20

@@ -55,6 +55,19 @@ test "set adds instances in pipeline order, the user's order within a module" {
     try e.check(null);
 }
 
+test "a module's own instance goes before its named ones, also when added after them" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "sharpen:face.amount", "30", null);
+    try e.set(gpa, "sharpen:sky.amount", "40", null);
+    try e.set(gpa, "sharpen.amount", "50", null);
+    try testing.expectEqual(3, e.instances.items.len);
+    try testing.expectEqualStrings("", e.instances.items[0].name);
+    try testing.expectEqualStrings("face", e.instances.items[1].name);
+    try testing.expectEqualStrings("sky", e.instances.items[2].name);
+    try e.check(null);
+}
+
 test "a failed set changes nothing" {
     var e: Edit = .{};
     defer e.deinit(gpa);

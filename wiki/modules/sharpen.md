@@ -4,7 +4,7 @@ Adds bite to the formed picture's detail, on its brightness only: no coloured fr
 halos kept under control.
 
 **In the darkroom:** Detail tab · **Key** `sharpen` · repeatable · off until you switch it
-on · takes a mask
+on · masks in added instances
 
 ## What it does
 
@@ -21,8 +21,8 @@ an edge between two colours gets steeper without a coloured rim.
 - **Landscapes and architecture**: a touch of bite on rock, bark, stone.
 - **With "Edges only"** on portraits and skies: the edges sharpen, the skin and the sky stay
   smooth.
-- **With a mask**, to sharpen the subject and leave the background soft. Add the module more
-  than once for different amounts in different places.
+- **With a mask**, to sharpen the subject and leave the background soft: leave Sharpen off and
+  add a masked one. Add more for different amounts in different places.
 - **Not for the export size.** Sharpen's radius is in pixels of the full photo: a picture
   made smaller loses it. Sharpen for the final size at export (see below).
 
@@ -42,8 +42,9 @@ an edge between two colours gets steeper without a coloured rim.
 
 ## With a mask
 
-Sharpen takes a mask: open its **Mask** drawer, or use **+ Sharpen with a mask** under the
-Detail section. The mask is read on the light of the scene, like every other mask, so it does
+Sharpen's own instance takes no mask. **+ Add a masked adjustment** under the Detail tab adds
+a Sharpen with one, indented under Sharpen; for sharpening only part of the photo, leave
+Sharpen itself off. The mask is read on the light of the scene, like every other mask, so it does
 not move when other modules change the picture. See [Masks](../editing/masks.md).
 
 ## How it works

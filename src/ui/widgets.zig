@@ -246,14 +246,6 @@ pub fn paintMask(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     try p.rect(.{ .x = x + 4, .y = y + 2, .w = 6, .h = 6 }, color, 3, 0);
 }
 
-/// A mask it could take: the frame, an empty disc in it.
-pub fn paintMaskOutline(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
-    const x = @round(a.x + (a.w - 14) / 2);
-    const y = @round(a.y + (a.h - 10) / 2);
-    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 10 }, color, 1.5, 1.25);
-    try p.rect(.{ .x = x + 4, .y = y + 2, .w = 6, .h = 6 }, color, 3, 1.25);
-}
-
 /// A pushpin, upright: a cap, a body, a flange and the needle.
 pub fn paintPin(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     const x = @round(a.x + (a.w - 10) / 2);
@@ -1190,9 +1182,8 @@ pub const SectionOptions = struct {
     /// A switch that cannot go off: shown on and dimmed, its tooltip saying why.
     locked: bool = false,
     locked_tip: ?Label = null,
-    /// A mask icon before the ↺: whether it takes a mask and has one; set true in `mask_clicked`
-    /// when clicked.
-    mask: MaskMark = .none,
+    /// A mask icon before the ↺ (an instance with a mask); `mask_clicked` set true when clicked.
+    mask: bool = false,
     mask_clicked: ?*bool = null,
     mask_tip: ?Label = null,
     /// Three small red, green and blue dots after the name (a module working on the raw), with
@@ -1221,10 +1212,6 @@ pub const Fold = enum {
 
 /// A header's place among others where one is in focus.
 pub const Look = enum { plain, focused, quiet };
-
-/// A header's mask icon: none (it takes no mask), an outline (it takes one), filled (it has
-/// one).
-pub const MaskMark = enum { none, takes, has };
 
 /// A header that opens and closes what follows it (the caller writes that only when this
 /// returns true). Click, Enter or Space toggle; Right opens, Left closes.
@@ -1274,10 +1261,9 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
         try tooltip(ui, bid, tip);
         try ui.leaf(.none, .{ .width = .fill });
     } else try ui.textIn(.none, label, style, .{ .width = .fill });
-    if (o.mask != .none) {
+    if (o.mask) {
         const mid = part(id, @src(), 0);
-        const has = o.mask == .has;
-        if (try iconButton(ui, mid, if (has) paintMask else paintMaskOutline, .{ .width = 26, .tip = o.mask_tip, .accent = has })) {
+        if (try iconButton(ui, mid, paintMask, .{ .width = 26, .tip = o.mask_tip, .accent = true })) {
             if (o.mask_clicked) |c| c.* = true;
         }
     } else if (o.reset != null) {
@@ -1451,7 +1437,7 @@ pub const ModuleOptions = struct {
     locked: bool = false,
     locked_tip: ?Label = null,
     /// The header's mask icon (`SectionOptions.mask`).
-    mask: MaskMark = .none,
+    mask: bool = false,
     mask_clicked: ?*bool = null,
     mask_tip: ?Label = null,
     /// `SectionOptions.raw_tip`, `indent`.

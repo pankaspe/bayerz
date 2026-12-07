@@ -105,6 +105,18 @@ const Driver = struct {
         return null;
     }
 
+    /// The middle of the × in the header titled `title` (the `nth` such title).
+    fn crossOf(d: *const Driver, title: []const u8, nth: usize) ?[2]f32 {
+        const t = d.at(title, nth) orelse return null;
+        for (d.ui.packet()) |c| switch (c) {
+            .line => |v| if (v.width == 1.25 and @abs((v.ay + v.by) / 2 - (t[1] - 4)) < 10 and v.ax > t[0]) {
+                return .{ (v.ax + v.bx) / 2, (v.ay + v.by) / 2 };
+            },
+            else => {},
+        };
+        return null;
+    }
+
     fn wheel(d: *Driver, x: f32, y: f32, notches: f32, mods: platform.Modifiers) !void {
         try d.send(&.{.{ .scroll = .{ .pos = .{ .x = x, .y = y }, .delta = .{ .x = 0, .y = notches * 15 }, .steps = .{ .x = 0, .y = notches }, .source = .wheel, .mods = mods } }});
     }
@@ -930,16 +942,114 @@ test "the Active tab says when nothing is changed; a mask asked for by its heade
     try testing.expect(d.showsPart("Nothing changed yet"));
     try testing.expect(!d.shows("Exposure"));
 
-    // Capture sharpening's mask, folded at first, opened by its header's icon with its module.
+    // A module's own instance takes no mask: capture sharpening open, no Mask part.
     try d.click("Detail", 0);
+    d.scene.side.fold(keyOf("capture_sharpening"), .toggle, false);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.shows("Iterations") or d.shows("Auto radius"));
+    try testing.expect(!d.shows("Mask") and !d.shows("Lightness"));
+
+    // A sub-module's: folded, then opened by its header's icon with its module.
+    try d.click("+ Add a masked adjustment", 0);
+    try d.click("Sharpen · Shadows", 0);
+    try d.run();
+    try testing.expect(d.shows("Lightness"));
+    try d.click("Mask", 0);
     try testing.expect(!d.shows("Lightness"));
-    var k: sb.Key = .{};
-    @memcpy(k.buf[0.."capture_sharpening".len], "capture_sharpening");
-    k.len = "capture_sharpening".len;
-    d.scene.side.open_mask = k;
-    d.scene.side.fold(k, .toggle, false);
+    d.scene.side.open_mask = keyOf("sharpen:shadows");
     d.ui.requestFrame();
     try d.run();
     try testing.expect(d.shows("Lightness") and d.shows("Pick from the photo"));
     try testing.expectEqual(null, d.scene.side.open_mask);
+}
+
+fn keyOf(text: []const u8) sb.Key {
+    var k: sb.Key = .{};
+    @memcpy(k.buf[0..text.len], text);
+    k.len = @intCast(text.len);
+    return k;
+}
+
+test "a module's own row stays above its sub-modules, also when a masked one is added while it is off" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .task = .detail } } };
+    defer d.ui.deinit();
+    try d.run();
+    try testing.expectEqual(null, doc.edit.find(.sharpen, ""));
+
+    // Sharpen the only one there: its starts at once.
+    try d.click("+ Add a masked adjustment", 0);
+    try d.click("Sharpen · Shadows", 0);
+    _ = doc.edit.find(.sharpen, "shadows") orelse return error.NotAdded;
+    try testing.expectEqual(null, doc.edit.find(.sharpen, ""));
+    try d.run();
+    const own = d.at("Sharpen", 0) orelse return error.OwnGone;
+    const sub = d.at("Sharpen · shadows", 0) orelse return error.NotShown;
+    try testing.expect(own[1] < sub[1]);
+}
+
+test "a sub-module's mask: the ↺ puts back the start it was born with" {
+    try testing.expectEqual(sb.Start.shadows, sb.Start.of("shadows").?);
+    try testing.expectEqual(sb.Start.sky, sb.Start.of("sky-12").?);
+    try testing.expectEqual(sb.Start.empty, sb.Start.of("mask-2").?);
+    for ([_][]const u8{ "face", "sky-", "sky-2a", "skyline", "" }) |n| try testing.expectEqual(null, sb.Start.of(n));
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .task = .detail } } };
+    defer d.ui.deinit();
+    try d.run();
+    try d.click("+ Add a masked adjustment", 0);
+    try d.click("Sharpen · Shadows", 0);
+    try d.run();
+    // At its start: the ↺ faint.
+    const faint = d.resetOf("Mask") orelse return error.NoReset;
+
+    const label = d.at("Lightness", 0) orelse return error.NoRange;
+    try d.send(&.{ motion(label[0] + 37, label[1]), button(label[0] + 37, label[1], true), motion(label[0] + 77, label[1]), button(label[0] + 77, label[1], false) });
+    d.now += 500 * ms;
+    const start = sb.Start.shadows.mask().points[0];
+    try testing.expect(sb.Parametric.of(doc.edit.find(.sharpen, "shadows").?.*).?.points[0][0] != start[0]);
+    const r = d.resetOf("Mask") orelse return error.NoReset;
+    try testing.expect(r.color != faint.color);
+    const before = try entries(tmp.dir);
+    try d.clickAt(r.x, r.y);
+    try testing.expectEqual(start, sb.Parametric.of(doc.edit.find(.sharpen, "shadows").?.*).?.points[0]);
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+}
+
+test "a module's own instance with a mask from an older edit: said so, × takes it off" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const shadows = sb.Start.shadows.mask();
+    var parts: [sb.Parametric.max_parts]@import("bz_pipe").mask.Component = undefined;
+    try doc.changeMask("capture_sharpening", shadows.components(&parts), .{}, 1);
+    try doc.commit();
+    try testing.expect(doc.edit.find(.capture_sharpening, "").?.mask.len != 0);
+
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .task = .detail } } };
+    defer d.ui.deinit();
+    d.scene.side.fold(keyOf("capture_sharpening"), .toggle, false);
+    try d.run();
+    try testing.expect(d.showsPart("A mask from an older edit"));
+    try testing.expect(!d.shows("Lightness"));
+    const x = d.crossOf("Mask", 0) orelse return error.NoCross;
+    try d.clickAt(x[0], x[1]);
+    try testing.expectEqual(0, doc.edit.find(.capture_sharpening, "").?.mask.len);
+    try d.run();
+    try testing.expect(!d.shows("Mask"));
 }
