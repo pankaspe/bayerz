@@ -3,8 +3,8 @@
 Takes the sensor's noise out of the photo before the demosaic, reading how much noise there
 is from the photo itself.
 
-**In the darkroom:** Detail tab · **Key** `denoise` · runs once · off until you switch it
-on · no mask
+**In the darkroom:** Detail tab · **Key** `denoise` · repeatable (at most 3 with a mask) ·
+off until you switch it on · masks in added instances
 
 ## What it does
 
@@ -34,6 +34,27 @@ fine grey grain.
   photo's fine texture.
 - **Advanced:** raise **Detail** to keep more fine texture in the brightness; lower **Coarse
   noise** only if large, soft areas look too flat.
+
+- **More in one part of the photo**: a smooth sky over a crisp landscape, quieter shadows.
+  Add **Denoise with a mask** (below) instead of raising the whole photo's.
+
+## Denoise with a mask
+
+**+ Add a masked adjustment** (in the Detail or Active tab) offers Denoise: choose a start
+(Sky, Shadows, Mid-tones, Highlights, Empty) and refine its [mask](../editing/masks.md) as
+usual: ranges, picker, the yellow view (**M**), a named mask. The added Denoise has its own
+controls; where its mask is full, its result takes the place of the module's own denoise (or
+of no denoise, when the module's own is off); where the mask fades, the two are mixed.
+
+Its mask is read on a quick half-size picture of the raw **before any denoise**, balanced as
+the photo is, at the camera's exposure: an exposure change does not move it. The two results
+are mixed on the raw, before the demosaic, so the photo never shows the demosaic's mazes of
+the noise left.
+
+Each Denoise with a mask is **one more denoise** when the photo is developed in full: about a
+quarter of a second more on a desktop graphics card, much longer on a laptop's. Hence at most
+three. While you move a range, the yellow view shows the mask over the photo before denoise;
+the denoise runs again once you let go.
 
 ## Controls
 
@@ -83,8 +104,9 @@ for the whole photo shown on the screen.
 ## Where it sits in the pipeline
 
 After the [hot pixels](hot-pixels.md) and the [highlights](highlights.md), before the
-[demosaic](demosaic.md). It is part of the first, kept part of the chain: moving its slider
-develops the photo again from the start. See [The pipeline](../how-it-works/pipeline.md).
+[demosaic](demosaic.md); the denoises with a mask right after the module's own. It is part of
+the first, kept part of the chain: moving its slider, or a denoise's mask, develops the photo
+again from the start. See [The pipeline](../how-it-works/pipeline.md).
 
 ## From the command line
 
@@ -92,4 +114,6 @@ develops the photo again from the start. See [The pipeline](../how-it-works/pipe
 bayerz edit photo.ORF on denoise                      # switch it on
 bayerz edit photo.ORF set denoise.luminance=70        # leave more grain
 bayerz render photo.ORF -o test.jpg --set denoise.strength=130   # try, not saved
+bayerz edit photo.ORF set denoise:sky.strength=150    # a second denoise, named sky
+bayerz edit photo.ORF mask denoise:sky add hue 200 215 265 285   # where it acts
 ```

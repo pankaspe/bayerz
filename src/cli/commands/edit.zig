@@ -246,9 +246,9 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             };
             if (parsed_key.field.len != 0) return ctx.fail(.usage, "edit {t} {f}: key names a parameter, not an instance", .{ action, cli.text(key) });
             if (modules.info(parsed_key.module).fixed(parsed_key.instance)) return ctx.fail(.usage, "edit {t} {f}: always on", .{ action, cli.text(key) });
-            // Only an instance the edit has, so a typo adds none; but a module that runs once
-            // (capture sharpening, on until switched off) is there without the edit having it.
-            const adds = !modules.info(parsed_key.module).repeatable;
+            // Only an instance the edit has, so a typo adds none; but a module's own (unnamed)
+            // instance is there without the edit having it (`on denoise`, `off capture_sharpening`).
+            const adds = !modules.info(parsed_key.module).repeatable or parsed_key.instance.len == 0;
             if (!adds and v.edit.find(parsed_key.module, parsed_key.instance) == null)
                 return ctx.fail(.usage, "edit {t} {f}: the edit has no such instance", .{ action, cli.text(key) });
             const text = try std.fmt.allocPrint(ctx.gpa, "{s}.{s}={s}", .{ key, pipe.enabled_field, if (action == .on) "true" else "false" });
@@ -1020,6 +1020,18 @@ test "edit: capture sharpening is on until switched off, the edit lacking it or 
     var g = try runCli(&.{ "get", f.path, "capture_sharpening.enabled" });
     defer g.deinit();
     try testing.expectEqualStrings("capture_sharpening.enabled = true\n", g.out.written());
+    // A repeatable module's own instance too (off until switched on); a named one must exist.
+    for ([_][]const u8{ "denoise", "sharpen" }) |key| {
+        var r = try runArgs(&f, &.{ "on", key });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+    }
+    var d = try runCli(&.{ "get", f.path, "denoise.enabled" });
+    defer d.deinit();
+    try testing.expectEqualStrings("denoise.enabled = true\n", d.out.written());
+    var typo = try runArgs(&f, &.{ "on", "denoise:sky" });
+    defer typo.deinit();
+    try testing.expect(typo.code != .ok);
 }
 
 test "edit: a change refused after it was read frees what it held" {

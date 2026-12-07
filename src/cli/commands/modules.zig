@@ -173,7 +173,7 @@ test "modules: the list, the schema, and the JSON of it" {
         try testing.expectEqualStrings(
             "hot_pixels          base           once       no masks on, switch   Fixes the sensor's hot pixels, the lone red, green or blue dots of long exposures and high ISO\n" ++
                 "highlights          base           once       no masks on, switch   Gives clipped highlights a likely colour instead of a pink cast\n" ++
-                "denoise             base           once       no masks off, switch  Takes the sensor's noise out before the demosaic, reading how much there is from the photo itself\n" ++
+                "denoise             base           repeatable masks    off, switch  Takes the sensor's noise out before the demosaic, reading how much there is from the photo itself\n" ++
                 "demosaic            base           once       no masks always on    Turns the sensor's colour mosaic into full colour pixels\n" ++
                 "white_balance       base           repeatable masks    first always Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
                 "capture_sharpening  base           once       masks    on, switch   Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++

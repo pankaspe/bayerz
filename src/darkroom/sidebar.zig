@@ -751,6 +751,8 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
     if (!open) return;
     const nest = try w.nested(ui);
     defer nest.end();
+    // Each one more denoise when the photo is developed in full.
+    if (inst.id() == .denoise) try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_denoise_cost }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = 6, .bottom = 4 });
     // The mask over the photo, in yellow (M).
     if (inst.mask.len != 0) {
         const named_here = if (s.mask_key) |k| k.eql(key) else false;
@@ -902,6 +904,17 @@ pub fn newKey(e: *const modules.Edit, id: modules.Id, base: []const u8) Key {
     }
 }
 
+/// The most denoise instances with a mask an edit is given here: each is one more denoise.
+pub const max_denoise_masks = 3;
+
+/// Whether module `id` has as many instances with a name as it may be given.
+pub fn noRoom(e: *const modules.Edit, id: modules.Id) bool {
+    if (id != .denoise) return false;
+    var n: usize = 0;
+    for (e.instances.items) |i| n += @intFromBool(i.id() == id and i.name.len != 0);
+    return n >= max_denoise_masks;
+}
+
 /// "+ Add a masked adjustment": a menu of the tab's modules that take masks and repeat, then
 /// one of starts (straight to it when there is one module); the start chosen adds an instance
 /// of the module with its mask.
@@ -932,7 +945,7 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void 
     if (try w.menu(ui, pick_id, .{ .anchor = .{ .rect = r } })) |menu_| {
         var menu = menu_;
         defer menu.end();
-        for (ids[0..n]) |id| if (try menu.item(.{ .str = words.module(id) }, .{})) {
+        for (ids[0..n]) |id| if (try menu.item(.{ .str = words.module(id) }, .{ .enabled = !noRoom(&doc.edit, id) })) {
             s.adding = id;
             try w.openMenu(ui, start_id);
         };
@@ -942,7 +955,7 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void 
     const id = s.adding orelse return;
     for (std.enums.values(Start)) |st| {
         if (st == .empty) try menu.separator();
-        if (try menu.item(try ui.format(.mask_add_start, &.{ ui.say(words.module(id)), ui.say(st.label()) }), .{})) {
+        if (try menu.item(try ui.format(.mask_add_start, &.{ ui.say(words.module(id)), ui.say(st.label()) }), .{ .enabled = !noRoom(&doc.edit, id) })) {
             const key = newKey(&doc.edit, id, st.name());
             s.mask = .{ .key = key, .mask = st.mask(), .record = true };
             s.mask_key = key;

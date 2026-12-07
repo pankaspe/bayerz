@@ -140,7 +140,7 @@ const Blur = struct {
 const Base = struct {
     image: u64,
     view: kernels.develop.Resolved,
-    made: kernels.develop.Making,
+    made: kernels.develop.Making.Key,
     buffer: Buffer,
 
     fn pixels(b: Base) u32 {
@@ -272,9 +272,9 @@ const Work = struct {
     made: u8 = 0,
     /// The demosaiced (or superpixel) picture, before the part is cut and scaled.
     picture: ?Buffer = null,
-    /// The planes the demosaic's cannot lend: the denoise's half level's, and the hot pixels'
-    /// for superpixels.
-    extra: [8]Buffer = undefined,
+    /// The planes the demosaic's cannot lend: the denoise's half level's, the hot pixels'
+    /// for superpixels, the masked denoising's.
+    extra: [12]Buffer = undefined,
     extra_made: u8 = 0,
 
     fn deinit(w: *Work, c: *Context) void {
@@ -312,14 +312,23 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     work.copy = null;
     work.extra_made = 0;
     errdefer for (work.planes[0..work.made]) |*b| b.deinit(c);
-    const quiet: ?kernels.denoise.Push = if (!reaches(last, .demosaic)) null else if (made.denoise) |settings| blk: {
-        const model = (try p.noiseOf(gpa, image)) orelse break :blk null;
-        break :blk kernels.denoise.Push.init(model, input.multipliers, mosaic_cfa, settings, area.width, area.height, area.x, area.y);
+    const model: ?kernels.denoise.Model = if (reaches(last, .demosaic) and (made.denoise != null or made.masked.len != 0)) try p.noiseOf(gpa, image) else null;
+    const quiet: ?kernels.denoise.Push = if (model) |md| if (made.denoise) |settings| kernels.denoise.Push.init(md, input.multipliers, mosaic_cfa, settings, area.width, area.height, area.x, area.y) else null else null;
+    // Masked denoising: each instance's push (null: nothing to take out, the mosaic as it was).
+    const masked = model != null and made.masked.len != 0;
+    if (made.masked.len > max_masked) return error.TooLarge;
+    var pushes: [max_masked]?kernels.denoise.Push = @splat(null);
+    if (masked) for (made.masked, pushes[0..made.masked.len]) |q, *push| {
+        push.* = kernels.denoise.Push.init(model.?, input.multipliers, mosaic_cfa, q.settings, area.width, area.height, area.x, area.y);
+    };
+    // Every push has the same levels: the planes are sized by any of them.
+    const sizing: ?kernels.denoise.Push = quiet orelse for (pushes) |q| {
+        if (q != null) break q;
     } else null;
-    const depth: ?kernels.denoise.Depth = if (quiet) |q| kernels.denoise.depthOf(q, r.half) else null;
+    const depth: ?kernels.denoise.Depth = if (sizing) |q| kernels.denoise.depthOf(q, r.half) else null;
     // The denoise's full planes are the demosaic's first four (written before the demosaic
     // reads them; the highlights' copy is read before): as large as the denoise needs.
-    const plane_floats: u64 = if (depth != null and depth.? != .preview) @max(n, quiet.?.planeLen()) else n;
+    const plane_floats: u64 = if (depth != null and depth.? != .preview) @max(n, sizing.?.planeLen()) else n;
     if (reaches(last, .demosaic) and !r.half) for (&work.planes) |*b| {
         b.* = try Buffer.init(c, plane_floats * 4, .{ .storage_buffer = true }, .device);
         work.made += 1;
@@ -338,7 +347,7 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     var small: [5]Buffer = undefined;
     if (depth) |dp| {
         for (&full, 0..) |*b, i| b.* = if (dp == .preview) work.mosaic else work.planes[i];
-        const half: u64 = if (quiet.?.half()) |h| h.planeLen() else 1;
+        const half: u64 = if (sizing.?.half()) |h| h.planeLen() else 1;
         for (&small) |*b| b.* = try p.extraBuffer(work, half * 4);
     }
 
@@ -376,24 +385,21 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
         try rec.dispatch(&p.highlights, 0, std.mem.asBytes(&push), groups);
     }
     if (!reaches(last, .demosaic)) return rec.submit();
-    if (depth) |dp| {
-        const q = quiet.?;
-        const d = &p.denoise;
-        const Planes = kernels.denoise.Planes;
-        const m = work.mosaic;
-        try d.bind(c, @backingInt(Planes.pack_full), &.{ m, full[0], full[0], full[0] });
-        try d.bind(c, @backingInt(Planes.full), &.{ full[0], full[1], full[2], full[3] });
-        try d.bind(c, @backingInt(Planes.pack_half), &.{ m, small[0], small[0], small[0] });
-        try d.bind(c, @backingInt(Planes.down), &.{ full[3], small[4], small[4], small[4] });
-        try d.bind(c, @backingInt(Planes.half), &.{ small[0], small[1], small[2], small[3] });
-        try d.bind(c, @backingInt(Planes.up), &.{ full[3], small[3], small[4], small[4] });
-        try d.bind(c, @backingInt(Planes.unpack), &.{ m, full[0], full[3], full[3] });
-        try d.bind(c, @backingInt(Planes.unpack_half), &.{ m, small[0], small[3], small[3] });
-        const half = q.half();
-        for (kernels.denoise.steps(dp)) |st| {
-            const push = (if (st.half) half.? else q).with(st.mode);
-            try rec.dispatch(d, @backingInt(st.planes), std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
-        }
+    // What the masked denoising starts from, before any.
+    const original: ?Buffer = if (masked) try p.extraBuffer(work, n * 4) else null;
+    if (original) |o| rec.copy(work.mosaic, 0, o, 0, n * 4);
+    if (quiet) |q| if (depth) |dp| {
+        try p.bindDenoise(work.mosaic, full, small);
+        try p.recordDenoise(&rec, q, dp);
+    };
+    if (original) |o| {
+        // Its passes bind the denoise and the superpixels to other buffers.
+        try rec.submit();
+        p.mark("gpu: normalize to denoise");
+        const own = try p.extraBuffer(work, n * 4);
+        if (depth) |dp| try p.bindDenoise(own, if (dp == .preview) @splat(own) else full, small);
+        try p.denoiseMasked(gpa, image, r, made, mosaic, o, own, work.mosaic, pushes[0..made.masked.len], depth, work);
+        rec = try c.record();
     }
     if (r.half) {
         try p.superpixel.bind(c, 0, &.{ work.mosaic, work.picture.? });
@@ -409,6 +415,96 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     }
     try rec.submit();
     p.mark("gpu: normalize to demosaic");
+}
+
+/// The most masked denoising one develop runs.
+pub const max_masked = 16;
+
+/// Binds the denoise's sets for mosaic `m`, its full level's planes `full` (the mosaic itself
+/// for a preview) and its half level's `small`.
+fn bindDenoise(p: *Pipeline, m: Buffer, full: [4]Buffer, small: [5]Buffer) Error!void {
+    const c = p.context;
+    const d = &p.denoise;
+    const Planes = kernels.denoise.Planes;
+    try d.bind(c, @backingInt(Planes.pack_full), &.{ m, full[0], full[0], full[0] });
+    try d.bind(c, @backingInt(Planes.full), &.{ full[0], full[1], full[2], full[3] });
+    try d.bind(c, @backingInt(Planes.pack_half), &.{ m, small[0], small[0], small[0] });
+    try d.bind(c, @backingInt(Planes.down), &.{ full[3], small[4], small[4], small[4] });
+    try d.bind(c, @backingInt(Planes.half), &.{ small[0], small[1], small[2], small[3] });
+    try d.bind(c, @backingInt(Planes.up), &.{ full[3], small[3], small[4], small[4] });
+    try d.bind(c, @backingInt(Planes.unpack), &.{ m, full[0], full[3], full[3] });
+    try d.bind(c, @backingInt(Planes.unpack_half), &.{ m, small[0], small[3], small[3] });
+}
+
+/// The passes of one denoise, as `bindDenoise` bound them.
+fn recordDenoise(p: *Pipeline, rec: *Recording, q: kernels.denoise.Push, depth: kernels.denoise.Depth) Error!void {
+    const half = q.half();
+    for (kernels.denoise.steps(depth)) |st| {
+        const push = (if (st.half) half.? else q).with(st.mode);
+        try rec.dispatch(&p.denoise, @backingInt(st.planes), std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
+    }
+}
+
+/// `made.masked` on `mosaic` (the CPU's `develop.denoiseMasked`): each instance denoises
+/// `original` in `own` (the denoise bound to it) as `pushes` say, and the mosaic moves
+/// towards it by its mask, read on `original`'s superpixels. Runs and waits.
+fn denoiseMasked(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develop.Resolved, made: kernels.develop.Making, mosaic: kernels.Mosaic, original: Buffer, own: Buffer, target: Buffer, pushes: []const ?kernels.denoise.Push, depth: ?kernels.denoise.Depth, work: *Work) Error!void {
+    const c = p.context;
+    const w = mosaic.width;
+    const h = mosaic.height;
+    const n: u64 = @as(u64, w) * h;
+    const size: Size = .{ .width = w / 2, .height = h / 2 };
+    const count = size.width * size.height;
+    if (made.named.len > max_named) return error.TooLarge;
+    const place = kernels.develop.rawPlace(image, r.developed);
+    const picture = try p.extraBuffer(work, @as(u64, count) * @sizeOf(core.Pixel));
+    var masks: Masks = .{};
+    defer masks.deinit(c);
+    const plane_bytes = @as(u64, count) * 4;
+    for (made.named) |_| {
+        masks.named[masks.made] = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
+        masks.made += 1;
+    }
+    masks.scratch = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
+    var needs_work = false;
+    for (made.named) |m| needs_work = needs_work or spatial(m.refine, place.scale);
+    for (made.masked) |q| if (q.mask) |m| {
+        needs_work = needs_work or spatial(m.refine, place.scale);
+    };
+    if (needs_work) {
+        var a = try Buffer.init(c, @as(u64, count) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
+        errdefer a.deinit(c);
+        const t = try Buffer.init(c, @as(u64, count) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
+        masks.work = .{ a, t };
+    }
+    try p.bindMasks(&masks, picture);
+    const scratch = masks.scratch.?;
+    try p.superpixel.bind(c, 0, &.{ original, picture });
+    try p.input_color.bind(c, 0, &.{picture});
+    const Planes = kernels.denoise.Planes;
+    try p.denoise.bind(c, @backingInt(Planes.blend), &.{ target, own, scratch, scratch });
+
+    var rec = try c.record();
+    errdefer rec.deinit();
+    const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
+    const spx = kernels.demosaic.SuperpixelPush.init(mosaic);
+    try rec.dispatch(&p.superpixel, 0, std.mem.asBytes(&spx), groups);
+    const colour = kernels.input_color.Push.init(try kernels.develop.rawInput(gpa, image, made), count);
+    try rec.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
+    for (made.named, 0..) |named, k| {
+        try p.recordMask(&rec, masks.named[k], named, size, @intCast(k), Sets.reading, @intCast(k), 1, place);
+    }
+    for (made.masked, pushes) |q, push| {
+        if (q.mask) |mk| {
+            try p.recordMask(&rec, scratch, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+        } else rec.fill(scratch, 0, plane_bytes, @bitCast(@as(f32, 1)));
+        rec.copy(original, 0, own, 0, n * 4);
+        if (push) |qp| try p.recordDenoise(&rec, qp, depth.?);
+        const blend: kernels.denoise.Push = .blending(w, h, q.opacity);
+        try rec.dispatch(&p.denoise, @backingInt(Planes.blend), std.mem.asBytes(&blend), .{ kernels.groupsFor(blend.count), 1, 1 });
+    }
+    try rec.submit();
+    p.mark("gpu: masked denoise");
 }
 
 /// The raw samples of `image` and its levels (`params`) on the device: kept from the last
@@ -483,7 +579,8 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: 
     const r = try view.resolve(image);
     const id = kernels.develop.identity(image);
     const keep = std.math.clamp(p.keep, 1, max_keep);
-    for (&p.bases, 0..) |*kept, i| if (kept.*) |b| if (b.image == id and b.view.eql(r) and b.made.eql(made)) {
+    const key = made.key();
+    for (&p.bases, 0..) |*kept, i| if (kept.*) |b| if (b.image == id and b.view.eql(r) and b.made.eql(key)) {
         // To the front, the others moved back one.
         std.mem.copyBackwards(?Base, p.bases[1 .. i + 1], p.bases[0..i]);
         p.bases[0] = b;
@@ -528,7 +625,7 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: 
         break :blk b;
     };
     std.mem.copyBackwards(?Base, p.bases[1..], p.bases[0 .. max_keep - 1]);
-    p.bases[0] = .{ .image = id, .view = r, .made = made, .buffer = buffer };
+    p.bases[0] = .{ .image = id, .view = r, .made = key, .buffer = buffer };
     return &p.bases[0].?;
 }
 
@@ -678,6 +775,17 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
             try p.unsharp.bind(c, @intCast(k), &.{ picture, u[0], u[1], u[2], u[3], u[4], mask_plane });
         }
     }
+    try p.bindMasks(m, picture);
+    if (m.scratch) |s| try p.exposure_mask.bind(c, 0, &.{ picture, s });
+    try p.exposure.bind(c, 0, &.{picture});
+    // Without a mask the picture stands in for it (not read).
+    try p.matrix_mask.bind(c, 0, &.{ picture, m.scratch orelse picture });
+    if (m.sharpen) |sp| try p.sharpen.bind(c, 0, &.{ picture, sp[0], sp[1], sp[2], sp[3], m.scratch orelse picture });
+}
+
+/// Binds the mask kernels to `picture` and the planes of `m`.
+fn bindMasks(p: *Pipeline, m: *const Masks, picture: Buffer) Error!void {
+    const c = p.context;
     // A binding a pass does not read still needs a buffer: the picture stands in.
     const work = if (m.work) |w| w[0] else picture;
     for (m.named[0..m.made], 0..) |named, n| {
@@ -688,16 +796,11 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     if (m.scratch) |s| {
         try p.mask_part.bind(c, Sets.scratch, &.{ picture, s, s });
         try p.mask_refine.bind(c, Sets.refine_scratch, &.{ picture, s, work });
-        try p.exposure_mask.bind(c, 0, &.{ picture, s });
     }
     if (m.work) |w| {
         try p.box.bind(c, 0, &.{ w[0], w[1] });
         try p.box.bind(c, 1, &.{ w[1], w[0] });
     }
-    try p.exposure.bind(c, 0, &.{picture});
-    // Without a mask the picture stands in for it (not read).
-    try p.matrix_mask.bind(c, 0, &.{ picture, m.scratch orelse picture });
-    if (m.sharpen) |sp| try p.sharpen.bind(c, 0, &.{ picture, sp[0], sp[1], sp[2], sp[3], m.scratch orelse picture });
 }
 
 /// Records the named masks, then each stage, on the picture (after input colour); with `post`,
@@ -742,6 +845,7 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
             const push: kmask.MatrixPush = .init(matrix.kernel(), @splat(0), count, w.opacity, w.mask != null);
             try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&push), groups);
         },
+        .raw => |w| if (w.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place),
     };
     if (post and options.showsPost()) {
         // The last post stage's mask, read like an exposure's.

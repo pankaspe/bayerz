@@ -952,6 +952,7 @@ test "the Active tab says when nothing is changed; a mask asked for by its heade
 
     // A sub-module's: folded, then opened by its header's icon with its module.
     try d.click("+ Add a masked adjustment", 0);
+    try d.clickLast("Sharpen");
     try d.click("Sharpen · Shadows", 0);
     try d.run();
     try testing.expect(d.shows("Lightness"));
@@ -983,8 +984,9 @@ test "a module's own row stays above its sub-modules, also when a masked one is 
     try d.run();
     try testing.expectEqual(null, doc.edit.find(.sharpen, ""));
 
-    // Sharpen the only one there: its starts at once.
+    // Denoise and Sharpen there: the module first, then its starts.
     try d.click("+ Add a masked adjustment", 0);
+    try d.clickLast("Sharpen");
     try d.click("Sharpen · Shadows", 0);
     _ = doc.edit.find(.sharpen, "shadows") orelse return error.NotAdded;
     try testing.expectEqual(null, doc.edit.find(.sharpen, ""));
@@ -1010,6 +1012,7 @@ test "a sub-module's mask: the ↺ puts back the start it was born with" {
     defer d.ui.deinit();
     try d.run();
     try d.click("+ Add a masked adjustment", 0);
+    try d.clickLast("Sharpen");
     try d.click("Sharpen · Shadows", 0);
     try d.run();
     // At its start: the ↺ faint.
@@ -1052,4 +1055,30 @@ test "a module's own instance with a mask from an older edit: said so, × takes 
     try testing.expectEqual(0, doc.edit.find(.capture_sharpening, "").?.mask.len);
     try d.run();
     try testing.expect(!d.shows("Mask"));
+}
+
+test "denoise with a mask: offered in Detail, its Mask part says what it costs, at most three" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .task = .detail } } };
+    defer d.ui.deinit();
+    try d.run();
+    for (0..3) |_| {
+        try d.click("+ Add a masked adjustment", 0);
+        try d.clickLast("Denoise");
+        try d.click("Denoise · Sky (light blue)", 0);
+        try d.run();
+    }
+    try testing.expect(doc.edit.find(.denoise, "sky") != null and doc.edit.find(.denoise, "sky-3") != null);
+    try testing.expect(d.showsPart("one more denoise"));
+    // A fourth is not offered.
+    try d.click("+ Add a masked adjustment", 0);
+    try d.clickLast("Denoise");
+    try d.run();
+    try testing.expectEqual(null, doc.edit.find(.denoise, "sky-4"));
+    try testing.expect(sb.noRoom(&doc.edit, .denoise) and !sb.noRoom(&doc.edit, .sharpen));
 }

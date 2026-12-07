@@ -875,6 +875,18 @@ The cells' four channels sit side by side in memory and a patch distance is scal
 centre cell's noise: the first version of the cell kernel (channels in planes of their own,
 a scale per tap) took 550 ms.
 
+### Denoise with a mask (0.11.10)
+
+`bayerz render _5070034.ORF --timings` (20 MP OM-1, ISO 200, ReleaseFast, RX 6650 XT), main
+denoise on, a masked one (`denoise:sky`, luminance ∩ hue, feather 10, strength 150) on or off,
+two runs alike:
+
+| | Main denoise only | + one masked | Cost |
+|---|---|---|---|
+| Normalize to the denoise's end | 289 ms (with the demosaic) | 245 + 250 ms (masked: superpixels, mask, denoise, blend) | **+250 ms** |
+| Whole render | 820 ms | 1 075 ms | +255 ms |
+| CPU (`--backend cpu`), whole render | | 10.6 s | |
+
 ### Auto range off the window's thread; the laptop's denoise (0.11.5)
 
 AgX's "Auto range", `_3120010.ORF` (20 MP OM-1) with denoise on, ReleaseFast, RX 6650 XT:

@@ -4,6 +4,33 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.10] - 2026-12-07
+
+Denoise with a mask: more denoising where the photo needs it, still on the raw.
+
+### Added
+- **Denoise with a mask**: "+ Add a masked adjustment" offers Denoise (Detail and Active
+  tabs), with the usual starts (Sky, Shadows…), at most three. Each one denoises the raw
+  mosaic as it came from the camera with its own Luminance, Colour, Strength… and takes that
+  result where its mask says, in place of the module's own denoise there (or of none when the
+  module is off): a smooth sky over a crisp landscape, or quiet shadows. Its mask reads a
+  quick half-size picture of the raw before any denoise, balanced as the photo is; the mosaics
+  are mixed before the demosaic, so the result never sees the demosaic's mazes. Its Mask part
+  says that each one is one more denoise when the photo is developed in full. Shown in yellow
+  (M), picked from the photo, saved as a named mask, like every other mask; the raw dots in
+  its header.
+- `bayerz edit FILE mask denoise:NAME ...` and `set denoise:NAME.FIELD`: the same from the
+  command line; `bayerz modules` lists Denoise as repeatable and masked.
+
+### Fixed
+- `bayerz edit FILE on denoise` (and `on sharpen`) refused a module's own instance the edit
+  did not have yet; it switches it on, as the wiki says. A named instance must still exist.
+
+### For the 0.12.0 close
+- Bench a render with one and three masked denoises (GPU and CPU), and on the laptop.
+  Measured here (RX 6650 XT, 20 MP OM-1): +250 ms per masked denoise on the GPU (1.07 s
+  against 0.82 s with the main denoise alone); 10.6 s on the CPU with two.
+
 ## [0.11.9] - 2026-12-07
 
 Masks only in sub-modules: one rule for every module.

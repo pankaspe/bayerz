@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.8" src="https://img.shields.io/badge/version-0.11.8-8250df?style=flat-square">
+  <img alt="Current version 0.11.10" src="https://img.shields.io/badge/version-0.11.10-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.11.8`**.
+> macOS and Windows have started. Current version: **`0.11.10`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -76,9 +76,9 @@ tools you use.
 - Reads OM System OM-1 (ORF) and DNG files.
 - White balance (as shot, auto, the camera's presets, a picker), exposure, hot pixels,
   highlight reconstruction, denoise on the raw (the noise read from the photo itself,
-  luminance and colour apart), capture sharpening (its radius read from the photo), AgX tone
-  mapping with its range (set by hand or read from the photo), curve and look, and a Sharpen
-  module on the luminance with its halos under control.
+  luminance and colour apart, more of it through masks), capture sharpening (its radius read
+  from the photo), AgX tone mapping with its range (set by hand or read from the photo), curve
+  and look, and a Sharpen module on the luminance with its halos under control.
 - Masks by brightness, colour, gradient or ellipse, combined, refined and reusable by name;
   in the darkroom, range bars for lightness, hue and chroma, a picker, and the mask shown
   over the photo.
@@ -134,13 +134,13 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.11.9
+## What's new in 0.11.10
 
-One rule for masks: a module's own instance never takes one. Masks live in the adjustments
-added with "+ Add a masked adjustment", indented under their module, and only those show a
-mask icon. To sharpen only part of a photo, leave Sharpen off and add a masked one. A ↺ in a
-mask's header puts back the start it was born with (Shadows, Sky…). Fixed: Sharpen's own row
-no longer vanishes from the sidebar when a masked one is added.
+Denoise with a mask. "+ Add a masked adjustment" now offers Denoise: a second denoise, with its
+own settings, only where its mask says (a smoother sky over a crisp landscape, quieter
+shadows), at most three. It still works on the raw, before the demosaic: its mask is read on a
+quick half-size picture of the raw before any denoise, and the two results are mixed there.
+Each one is one more denoise when the photo is developed in full.
 
 ## Install
 
@@ -161,7 +161,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.8 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.10 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

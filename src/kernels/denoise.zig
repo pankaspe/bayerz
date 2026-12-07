@@ -91,6 +91,9 @@ pub const Mode = enum(u32) {
     unpack,
     /// the same with b and c at half the size, interpolated
     unpack_half,
+    /// mosaic a moved towards b by c's weight (`width × height`, one per 2 × 2 sites) times
+    /// the opacity, one invocation per site: a denoise through a mask
+    blend,
 };
 
 pub const Push = extern struct {
@@ -132,6 +135,8 @@ pub const Push = extern struct {
     luminance: f32,
     colour: f32,
     coarse: f32,
+    /// `blend`'s opacity.
+    opacity: f32 = 1,
 
     /// The passes for `s` on a `width × height` mosaic with pattern `cfa` (Bayer) whose first
     /// site is (`x`, `y`) of the sensor, balanced by `m`, with noise `model`; null when there is
@@ -202,9 +207,23 @@ pub const Push = extern struct {
         var q = p;
         q.mode = @backingInt(mode);
         q.count = switch (mode) {
-            .unpack, .unpack_half => p.mosaic_width * p.mosaic_height,
+            .unpack, .unpack_half, .blend => p.mosaic_width * p.mosaic_height,
             else => p.width * p.height,
         };
+        return q;
+    }
+
+    /// `blend` of a `mosaic_width × mosaic_height` mosaic by a mask of one weight per 2 × 2
+    /// sites (the mosaic's size halved, rounded down; at least one), at `opacity`.
+    pub fn blending(mosaic_width: u32, mosaic_height: u32, opacity: f32) Push {
+        var q = std.mem.zeroes(Push);
+        q.mode = @backingInt(Mode.blend);
+        q.count = mosaic_width * mosaic_height;
+        q.mosaic_width = mosaic_width;
+        q.mosaic_height = mosaic_height;
+        q.width = mosaic_width / 2;
+        q.height = mosaic_height / 2;
+        q.opacity = opacity;
         return q;
     }
 
@@ -532,6 +551,18 @@ inline fn unpackAt(p: anytype, mosaic: anytype, before: anytype, after: anytype,
     mosaic.v[i] += backward(change, q);
 }
 
+/// Site `i` (`x`, `y`) of `mosaic` moved towards `other`'s by the weight of its 2 × 2 cell in
+/// `weights`, at the push's opacity; sites past the last whole cell take the last one's.
+inline fn blendAt(p: anytype, mosaic: anytype, other: anytype, weights: anytype, x: u32, y: u32, i: u32) void {
+    var mx = x / 2;
+    var my = y / 2;
+    if (mx >= p.width) mx = p.width - 1;
+    if (my >= p.height) my = p.height - 1;
+    const w = weights.v[my * p.width + mx] * p.opacity;
+    const v = mosaic.v[i];
+    mosaic.v[i] = @mulAdd(f32, other.v[i] - v, w, v);
+}
+
 /// `v` clamped to [0, `n`).
 inline fn within(v: i32, n: i32) u32 {
     var c = v;
@@ -563,12 +594,13 @@ pub inline fn site(p: anytype, a: anytype, b: anytype, c: anytype, d: anytype, i
         .up => upAt(p, a, b, c, x, y, i),
         .unpack => unpackAt(p, a, b, c, x, y, i, false),
         .unpack_half => unpackAt(p, a, b, c, x, y, i, true),
+        .blend => blendAt(p, a, b, c, x, y, i),
     }
 }
 
 /// The place invocation `i` of a pass is: its column and row.
 pub inline fn place(p: anytype, i: u32) [2]u32 {
-    const unpacking = p.mode == @backingInt(Mode.unpack) or p.mode == @backingInt(Mode.unpack_half);
+    const unpacking = p.mode == @backingInt(Mode.unpack) or p.mode == @backingInt(Mode.unpack_half) or p.mode == @backingInt(Mode.blend);
     const w = if (unpacking) p.mosaic_width else p.width;
     return .{ i % w, i / w };
 }
@@ -595,6 +627,8 @@ pub const Planes = enum {
     unpack,
     /// M, hX, hE
     unpack_half,
+    /// M, another mosaic, a mask
+    blend,
 };
 
 /// How much of the chain runs.
@@ -682,12 +716,37 @@ pub fn apply(gpa: Allocator, io: std.Io, mosaic: *Mosaic, x: u32, y: u32, model:
             .up => .{ full[3], small[3], small[4], small[4] },
             .unpack => .{ M, full[0], full[3], full[3] },
             .unpack_half => .{ M, small[0], small[3], small[3] },
+            .blend => unreachable, // not a step
         };
         var ctx: Ctx = .{ .push = p, .planes = bound };
         const unpacking = st.mode == .unpack or st.mode == .unpack_half;
         const rows = if (unpacking) p.mosaic_height else p.height;
         try core.parallel.forRange(io, rows, core.parallel.suggestGrain(core.parallel.cpuCount(), rows, 4), &ctx, Ctx.rows);
     }
+}
+
+/// `mosaic` moved towards `other` (as large) by `weights`, one per 2 × 2 sites (the mosaic's
+/// size halved, rounded down), times `opacity`: `blend`, the same as on the device.
+pub fn blend(io: std.Io, mosaic: []f32, other: []const f32, width: u32, height: u32, weights: []const f32, opacity: f32) error{Canceled}!void {
+    std.debug.assert(mosaic.len == other.len and mosaic.len == @as(usize, width) * height);
+    if (width < 2 or height < 2) return;
+    std.debug.assert(weights.len == @as(usize, width / 2) * (height / 2));
+    const Ctx = struct {
+        push: Push,
+        m: Plane,
+        o: struct { v: []const f32 },
+        w: struct { v: []const f32 },
+
+        fn rows(c: *const @This(), begin: usize, end: usize) void {
+            const w = c.push.mosaic_width;
+            for (begin..end) |row| for (0..w) |col| {
+                const i: u32 = @intCast(row * w + col);
+                blendAt(&c.push, c.m, c.o, c.w, @intCast(col), @intCast(row), i);
+            };
+        }
+    };
+    var ctx: Ctx = .{ .push = .blending(width, height, opacity), .m = .{ .v = mosaic }, .o = .{ .v = other }, .w = .{ .v = weights } };
+    try core.parallel.forRange(io, height, core.parallel.suggestGrain(core.parallel.cpuCount(), height, 4), &ctx, Ctx.rows);
 }
 
 // --- The noise read from the photo ----------------------------------------------------------

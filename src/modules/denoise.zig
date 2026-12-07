@@ -7,10 +7,10 @@ const kernels = @import("bz_kernels");
 pub const name = "denoise";
 pub const doc = "Takes the sensor's noise out before the demosaic, reading how much there is from the photo itself";
 pub const section: pipe.Section = .base;
-/// It works on the raw mosaic, before there is a picture to mask.
-pub const masks = false;
+/// Further instances denoise through a mask, read on a quick picture of the mosaic.
+pub const masks = true;
 pub const presence: pipe.Presence = .off;
-pub const repeatable = false;
+pub const repeatable = true;
 
 pub const Params = struct {
     luminance: f32 = 80,

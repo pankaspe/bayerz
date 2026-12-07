@@ -43,9 +43,10 @@ Next to come: colour grading, local contrast and the others. See the
 
 ## Once or repeatable
 
-- **Once**: hot pixels, highlights, denoise, demosaic, capture sharpening and AgX run once per
+- **Once**: hot pixels, highlights, demosaic, capture sharpening and AgX run once per
   photo.
-- **Repeatable**: white balance, exposure and sharpen can be added again. The first of each is
+- **Repeatable**: white balance, exposure, denoise (three more at most) and sharpen can be
+  added again. The first of each is
   the module's own and never takes a mask (white balance's and exposure's are always there,
   with no switch). Each further copy (an **instance**, indented under its module) has its own
   values, its own switch and its own [mask](../editing/masks.md): a second exposure can darken

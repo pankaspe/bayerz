@@ -99,7 +99,7 @@ pub const Session = struct {
     keep: bool = false,
     /// The CPU's last base, kept for the next develop of the same view and highlight method (the
     /// GPU keeps its own).
-    cpu_base: ?struct { view: kernels.develop.Resolved, made: kernels.develop.Making, image: core.Image } = null,
+    cpu_base: ?struct { view: kernels.develop.Resolved, made: kernels.develop.Making.Key, image: core.Image } = null,
 
     pub fn deinit(s: *Session) void {
         if (s.cpu_base) |*b| b.image.deinit(s.ctx.gpa);
@@ -167,13 +167,13 @@ pub const Session = struct {
             return q;
         }
         const r = view.resolve(image) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
-        if (s.cpu_base) |*b| if (!b.view.eql(r) or !b.made.eql(options.making())) {
+        if (s.cpu_base) |*b| if (!b.view.eql(r) or !b.made.eql(options.making().key())) {
             b.image.deinit(ctx.gpa);
             s.cpu_base = null;
         };
         if (s.cpu_base == null) {
             const b = kernels.develop.base(ctx.gpa, ctx.io, image, view, options.making()) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
-            s.cpu_base = .{ .view = r, .made = options.making(), .image = b };
+            s.cpu_base = .{ .view = r, .made = options.making().key(), .image = b };
         }
         var developed = kernels.develop.finish(ctx.gpa, ctx.io, image, s.cpu_base.?.image, r, options) catch |err| return .{ .failed = try failure(ctx, s.file, err) };
         defer developed.deinit(ctx.gpa);

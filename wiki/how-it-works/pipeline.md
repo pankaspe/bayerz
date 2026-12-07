@@ -57,8 +57,8 @@ From here the picture is light, in a wide colour space, with no ceiling. This is
   8-bit colour.
 - **Only what changed runs again.** The first part, up to the demosaic, is kept while you
   edit. Moving a slider redevelops from input colour onwards, which is why it is quick.
-  Only a change of hot pixels, of the highlights' method or of denoise develops the photo
-  again from the start.
+  Only a change of hot pixels, of the highlights' method or of denoise (its masks too)
+  develops the photo again from the start.
 - **When the picture is shown small**, the demosaic is replaced by a quicker way that takes
   each 2 × 2 group of pixels as one. You do not see the difference at that size.
 - **Every module is optional to touch, never to run.** Highlights, demosaic, the first white

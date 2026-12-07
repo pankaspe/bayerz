@@ -14,8 +14,10 @@
 //!
 //! Capture sharpening, on unless switched off, follows the white balance: after the input
 //! colour and after any white balance stage. Denoise, when on, is part of the base (on the
-//! mosaic, before the demosaic). Sharpen instances run on the formed picture, after AgX
-//! (`Options.post`).
+//! mosaic, before the demosaic): the first instance, unmasked at full opacity, denoises the
+//! mosaic; every other one (`Options.denoised`) denoises the mosaic as it was and takes its
+//! part of the result, its mask read with the picture's balance. Sharpen instances run on the
+//! formed picture, after AgX (`Options.post`).
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -76,6 +78,14 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
     errdefer plan.arena.deinit();
     var b: Builder = .{ .arena = plan.arena.allocator(), .edit = e };
     const showing: ?*const Edit.Instance = if (shown) |sh| if (e.find(sh.module, sh.name)) |i| (if (mode == .before or isMasked(i.*)) i else null) else null else null;
+    if (showing) |i| if (i.id() == .denoise) {
+        // Its mask reads the picture before any denoise, with the picture's balance: what
+        // comes after it is left out, but that.
+        if (mainWhite(e)) |p| {
+            b.options.white = whiteOf(p);
+            b.options.adaptation = p.adaptation / 100;
+        }
+    };
     var stopped = false;
     var sharpened = false;
     for (e.instances.items) |*i| {
@@ -91,6 +101,16 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
         if (i.id() == .highlights and !i.enabled) b.options.highlights = null;
         if (showing == i) {
             stopped = true;
+            if (i.id() == .denoise) {
+                b.options.denoise = null;
+                b.denoised.clearRetainingCapacity();
+                b.raw_named.clearRetainingCapacity();
+                b.raw_names.clearRetainingCapacity();
+                if (mode == .before) break;
+                try b.stages.append(b.arena, .{ .raw = .{ .mask = try b.maskOf(i.*) } });
+                b.options.show_mask = true;
+                break;
+            }
             if (mode == .before) break;
             // Shown even while off: its mask is what is looked at.
             b.staged = true;
@@ -105,6 +125,8 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
     b.options.named = b.named.items;
     b.options.stages = b.stages.items;
     b.options.post = b.post.items;
+    b.options.denoised = b.denoised.items;
+    b.options.raw_named = b.raw_named.items;
     plan.options = b.options;
     return plan;
 }
@@ -118,6 +140,10 @@ const Builder = struct {
     post: std.ArrayList(Post) = .empty,
     named: std.ArrayList(kmask.Mask) = .empty,
     names: std.ArrayList([]const u8) = .empty,
+    denoised: std.ArrayList(kernels.develop.MaskedDenoise) = .empty,
+    /// The named masks the masked denoising uses: read on the mosaic, apart.
+    raw_named: std.ArrayList(kmask.Mask) = .empty,
+    raw_names: std.ArrayList([]const u8) = .empty,
     /// The exposures folded so far, beyond the picture's own.
     ev: f64 = 0,
     /// Whether an exposure with a mask came: every exposure from there is a stage.
@@ -161,7 +187,15 @@ const Builder = struct {
             .sharpen => |p| try b.post.append(b.arena, .{ .settings = sharpen.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity }),
             .hot_pixels => |p| b.options.hot_pixels = hot_pixels.settingsOf(p),
             .highlights => |p| b.options.highlights = p.method,
-            .denoise => |p| b.options.denoise = denoise.settingsOf(p),
+            .denoise => |p| {
+                const settings = denoise.settingsOf(p);
+                if (b.options.denoise == null and b.denoised.items.len == 0 and !isMasked(i) and i.opacity == 1) {
+                    b.options.denoise = settings;
+                    return;
+                }
+                const m: ?kmask.Mask = if (isMasked(i)) try kernelMask(b.arena, b.edit, i.mask, i.refine, &b.raw_named, &b.raw_names) else null;
+                try b.denoised.append(b.arena, .{ .settings = settings, .mask = m, .opacity = i.opacity });
+            },
             .agx => |p| b.options.look = agx.lookOf(p),
             .demosaic => {},
         }
@@ -173,6 +207,18 @@ const Builder = struct {
         return try kernelMask(b.arena, b.edit, i.mask, i.refine, &b.named, &b.names);
     }
 };
+
+/// The white balance that sets the picture's: the last one on, unmasked, at full opacity.
+fn mainWhite(e: *const Edit) ?white_balance.Params {
+    var out: ?white_balance.Params = null;
+    for (e.instances.items) |i| switch (i.params) {
+        .white_balance => |p| if (i.enabled and !isMasked(i) and i.opacity == 1) {
+            out = p;
+        },
+        else => {},
+    };
+    return out;
+}
 
 /// Capture sharpening's stage for `p`, everywhere.
 fn capturedAt(p: capture_sharpening.Params) Stage {
@@ -586,4 +632,66 @@ test "capture sharpening: its radius read from the photo until set by hand" {
     defer p.deinit();
     try testing.expect(!p.options.stages[0].sharpen.auto);
     try testing.expectEqual(@as(f32, 0.9), p.options.stages[0].sharpen.settings.radius);
+}
+
+test "denoise: the first instance unmasked denoises the mosaic, the others through their masks" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    const sky: pipe.mask.Component = .{ .op = .add, .source = .{ .named = "sky" } };
+    try e.setMask(gpa, "sky", &.{.{ .op = .add, .source = .{ .range = .{ .channel = .hue, .points = .{ 180, 200, 250, 270 } } } }}, .{}, null);
+    try e.set(gpa, "denoise:sky.luminance", "100", null);
+    try e.setInstanceMask(gpa, "denoise:sky", &.{sky}, .{ .feather = 3 }, 0.7, null);
+    {
+        // No unnamed instance: the masked one alone, the main denoise off.
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        try testing.expectEqual(@as(?kernels.denoise.Settings, null), p.options.denoise);
+        try testing.expectEqual(@as(usize, 1), p.options.denoised.len);
+        try testing.expectEqual(@as(f32, 0.7), p.options.denoised[0].opacity);
+        try testing.expectEqual(@as(f32, 1), p.options.denoised[0].settings.luminance);
+        // Its named mask is read on the mosaic, not with the scene's.
+        try testing.expectEqual(@as(usize, 1), p.options.raw_named.len);
+        try testing.expectEqual(@as(usize, 0), p.options.named.len);
+        try testing.expectEqual(@as(u32, 0), p.options.denoised[0].mask.?.parts[0].source.plane);
+    }
+    try e.set(gpa, "denoise.enabled", "true", null);
+    try e.set(gpa, "white_balance.preset", "shade", null);
+    try e.set(gpa, "exposure:sky.ev", "-1", null);
+    try e.setInstanceMask(gpa, "exposure:sky", &.{sky}, .{}, 1, null);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        try testing.expectEqual(@as(?kernels.denoise.Settings, .{}), p.options.denoise);
+        try testing.expectEqual(@as(usize, 1), p.options.denoised.len);
+        try testing.expectEqual(@as(usize, 1), p.options.named.len);
+        // The masks read the picture's balance.
+        try testing.expectEqual(White{ .preset = .shade }, p.options.making().white);
+    }
+    {
+        // Shown: no denoise at all, its mask a stage read with the picture's balance.
+        var p = try makeShowing(gpa, &e, .{ .module = .denoise, .name = "sky" });
+        defer p.deinit();
+        try testing.expect(p.options.show_mask);
+        try testing.expectEqual(@as(?kernels.denoise.Settings, null), p.options.denoise);
+        try testing.expectEqual(@as(usize, 0), p.options.denoised.len);
+        try testing.expectEqual(White{ .preset = .shade }, p.options.white);
+        try testing.expectEqual(@as(usize, 1), p.options.stages.len);
+        try testing.expectEqual(@as(u32, 0), p.options.stages[0].raw.mask.?.parts[0].source.plane);
+        try testing.expectEqual(@as(usize, 1), p.options.named.len);
+    }
+    {
+        // Its picker reads the picture before any denoise.
+        var p = try makeBefore(gpa, &e, .{ .module = .denoise, .name = "sky" });
+        defer p.deinit();
+        try testing.expect(!p.options.show_mask);
+        try testing.expectEqual(@as(?kernels.denoise.Settings, null), p.options.denoise);
+        try testing.expectEqual(@as(usize, 0), p.options.stages.len);
+        try testing.expectEqual(White{ .preset = .shade }, p.options.white);
+    }
+    try e.set(gpa, "denoise:sky.enabled", "false", null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    try testing.expectEqual(@as(usize, 0), p.options.denoised.len);
+    try testing.expectEqual(@as(usize, 0), p.options.raw_named.len);
 }

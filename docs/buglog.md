@@ -10,6 +10,26 @@ what to do if it shows again.
 
 ## Open
 
+### A denoise's mask moved costs a whole denoise again (0.11.10)
+- **Seen**: 2026-12-07, by design of the first version. Each change of a masked denoise's mask
+  (or of the white balance, which its mask reads) makes the base again: the demosaic and
+  every denoise, ~250 ms each on the RX 6650 XT for 20 MP (half level only in the preview).
+  While a range is held the mask view needs no denoise, so dragging stays quick; the cost
+  comes once at release.
+- **Lead**: keep each instance's denoised mosaic (keyed by its settings and the view) and
+  the original, so a mask change redoes only the blend and the demosaic (80 MB each at
+  20 MP).
+- **To do**: time it on the laptop (UHD 620: a denoise there was 20 s at full size); if the
+  author finds the release lag in the window, do the lead.
+
+### The mask view of a denoise reads the demosaiced view, its effect the half picture (0.11.10)
+- **Seen**: 2026-12-07, by design. A masked denoise's mask is read on a half-size superpixel
+  picture of the raw; shown in yellow, it is read on the view (demosaiced when zoomed in).
+  Ranges on a noisy area can differ a little at single pixels between the two; feathered
+  masks agree.
+- **To do**: if the author sees the yellow and the effect part ways, show the half picture's
+  mask scaled instead.
+
 ### Capture sharpening's auto radius: few points read high, half the photos fall back (0.11.7)
 - **Seen**: 2026-12-06, `bayerz analyze` on the 14 OM-1 photos of `fotografia/test/`: 7 read a
   radius (0.71-1.00 px), 7 have fewer than 100 sharp points and use Radius (0.7). The two

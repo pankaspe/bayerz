@@ -607,6 +607,67 @@ test "denoise and hot pixels: the device agrees with the CPU, in views and at ha
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "masked denoise: the device agrees with the CPU, in views and at half size; the mask moved, the base made again" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 420, 300, "GBRG", .rotate_90_cw);
+    defer image.deinit(testing.allocator);
+    var prng: std.Random.DefaultPrng = .init(0xD2);
+    for (image.pixels) |*p| {
+        const v: f32 = @floatFromInt(p.*);
+        p.* = @intFromFloat(std.math.clamp(v + @sqrt(v) * 1.5 * prng.random().floatNorm(f32), 0, 4095));
+    }
+    const kmask = kernels.mask;
+    const named = [_]kmask.Mask{.{ .parts = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 20, 40, 100, 100 } } } }}, .refine = .{ .feather = 3 } }};
+    // The unmasked one first: a later one everywhere would take the place of the others.
+    const masked = [_]kernels.develop.MaskedDenoise{
+        .{ .settings = .{ .colour = 0.5 }, .opacity = 0.5 },
+        .{ .settings = .{ .luminance = 1, .strength = 1.5 }, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.4, 0.5 }, .radii = .{ 0.3, 0.2 } } } } },
+            .{ .op = .intersect, .source = .{ .plane = 0 } },
+        }, .refine = .{ .blur = 4 } }, .opacity = 0.8 },
+    };
+    const options: kernels.develop.Options = .{ .white = .auto, .denoise = .{ .luminance = 0.5 }, .denoised = &masked, .raw_named = &named };
+    const crop = image.crop;
+    for ([_]Pipeline.View{
+        .{},
+        .{ .area = .{ .x = 37, .y = 41, .width = 200, .height = 150 } },
+        .{ .width = crop.width / 3, .height = crop.height / 3 },
+    }) |view| {
+        var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+        defer want.deinit(testing.allocator);
+        var got = try pipeline.developView(testing.allocator, image, view, options);
+        defer got.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+    }
+    // Only the mask's opacity changed: another base, as the CPU's.
+    var other = masked;
+    other[1].opacity = 0.2;
+    const moved: kernels.develop.Options = .{ .white = .auto, .denoise = .{ .luminance = 0.5 }, .denoised = &other, .raw_named = &named };
+    var want = try kernels.develop.develop(testing.allocator, testing.io, image, moved);
+    defer want.deinit(testing.allocator);
+    var got = try pipeline.develop(testing.allocator, image, moved);
+    defer got.deinit(testing.allocator);
+    try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+    var before = try pipeline.develop(testing.allocator, image, options);
+    defer before.deinit(testing.allocator);
+    var before_cpu = try kernels.develop.develop(testing.allocator, testing.io, image, options);
+    defer before_cpu.deinit(testing.allocator);
+    try testing.expect(k.maxDifference(before_cpu.pixels, want.pixels) > 1e-3);
+    try testing.expect(k.maxDifference(before.pixels, before_cpu.pixels) <= 1e-3);
+    // Shown: the mask over the picture, read like the CPU's.
+    const shown = [_]kernels.develop.Stage{.{ .raw = .{ .mask = masked[1].mask } }};
+    const showing: kernels.develop.Options = .{ .white = .auto, .named = &named, .stages = &shown, .show_mask = true };
+    var cpu = try kernels.develop.develop(testing.allocator, testing.io, image, showing);
+    defer cpu.deinit(testing.allocator);
+    var gpu = try pipeline.develop(testing.allocator, image, showing);
+    defer gpu.deinit(testing.allocator);
+    try testing.expect(k.maxDifference(cpu.pixels, gpu.pixels) <= 1e-3);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "the scene AgX's auto range reads: the device agrees with the CPU, denoised, with stages, at half size" {
     var c = try k.openOrSkip();
     defer c.deinit();

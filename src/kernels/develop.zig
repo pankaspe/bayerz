@@ -22,6 +22,7 @@ const sharpen = @import("sharpen.zig");
 const denoise = @import("denoise.zig");
 const hot_pixels = @import("hot_pixels.zig");
 const unsharp = @import("unsharp.zig");
+const white_balance = @import("white_balance.zig");
 const capture_blur = @import("capture_blur.zig");
 
 pub const Options = struct {
@@ -33,6 +34,10 @@ pub const Options = struct {
     highlights: ?highlights.Method = .reconstruct,
     /// The sensor's noise taken out of the mosaic (in the base too); null: left as it is.
     denoise: ?denoise.Settings = null,
+    /// Then more denoising, each through a mask (in the base too): `Making.masked`.
+    denoised: []const MaskedDenoise = &.{},
+    /// The named masks theirs use (`Making.named`).
+    raw_named: []const mask.Mask = &.{},
     /// The light the picture is balanced for, folded into the input colour matrix.
     white: white_point.White = .as_shot,
     /// How fully its colours are adapted to the working white, 0 to 1.
@@ -94,9 +99,16 @@ pub const Options = struct {
         return false;
     }
 
-    /// What the base is made with.
+    /// What the base is made with. The balance is in only when a mask there reads it.
     pub fn making(o: Options) Making {
-        return .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .denoise = o.denoise };
+        var m: Making = .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .denoise = o.denoise };
+        if (o.denoised.len != 0) {
+            m.masked = o.denoised;
+            m.named = o.raw_named;
+            m.white = o.white;
+            m.adaptation = o.adaptation;
+        }
+        return m;
     }
 
     /// The scene `white` and `adaptation` stand for in `image`.
@@ -124,16 +136,99 @@ pub fn rebalance(gpa: std.mem.Allocator, image: raw.SensorImage, primary: core.M
     return m;
 }
 
-/// What the first half of the chain (the base) is made with: what a cache of bases is keyed by.
+/// What the first half of the chain (the base) is made with.
 pub const Making = struct {
     hot_pixels: ?hot_pixels.Settings = .{},
     highlights: ?highlights.Method = .reconstruct,
     denoise: ?denoise.Settings = null,
+    /// Denoising through masks, in order, after `denoise`: each reads the mosaic as it was
+    /// before any denoise and moves the result towards its own by its mask.
+    masked: []const MaskedDenoise = &.{},
+    /// The named masks their masks use.
+    named: []const mask.Mask = &.{},
+    /// The balance their masks read the picture with (at the camera's exposure).
+    white: white_point.White = .as_shot,
+    adaptation: f32 = 1,
 
-    pub fn eql(a: Making, b: Making) bool {
-        return std.meta.eql(a, b);
+    /// What a cache of bases is keyed by: the same for the same making, holding no pointers.
+    pub const Key = struct {
+        hot_pixels: ?hot_pixels.Settings,
+        highlights: ?highlights.Method,
+        denoise: ?denoise.Settings,
+        /// A hash of the rest (0 without masked denoising).
+        rest: u64,
+
+        pub fn eql(a: Key, b: Key) bool {
+            return std.meta.eql(a, b);
+        }
+    };
+
+    pub fn key(m: Making) Key {
+        var rest: u64 = 0;
+        if (m.masked.len != 0) {
+            var h: std.hash.Wyhash = .init(0);
+            digest(&h, m.masked);
+            digest(&h, m.named);
+            digest(&h, m.white);
+            digest(&h, m.adaptation);
+            rest = h.final();
+        }
+        return .{ .hot_pixels = m.hot_pixels, .highlights = m.highlights, .denoise = m.denoise, .rest = rest };
     }
 };
+
+/// Feeds `v` to `h`, through slices, optionals and unions; floats by their bits.
+fn digest(h: *std.hash.Wyhash, v: anytype) void {
+    const T = @TypeOf(v);
+    switch (@typeInfo(T)) {
+        .float => h.update(std.mem.asBytes(&v)),
+        .int => h.update(std.mem.asBytes(&v)),
+        .void => {},
+        .bool => h.update(&.{@intFromBool(v)}),
+        .@"enum" => digest(h, @backingInt(v)),
+        .optional => if (v) |x| {
+            h.update(&.{1});
+            digest(h, x);
+        } else h.update(&.{0}),
+        .array => for (v) |x| digest(h, x),
+        .pointer => |info| {
+            comptime std.debug.assert(info.size == .slice);
+            digest(h, @as(u64, v.len));
+            for (v) |x| digest(h, x);
+        },
+        .@"struct" => |info| inline for (info.field_names) |name| digest(h, @field(v, name)),
+        .@"union" => switch (v) {
+            inline else => |x, tag| {
+                digest(h, tag);
+                digest(h, x);
+            },
+        },
+        else => @compileError("cannot digest " ++ @typeName(T)),
+    }
+}
+
+/// A denoise through a mask (null: everywhere) at an opacity, on the mosaic.
+pub const MaskedDenoise = struct {
+    settings: denoise.Settings = .{},
+    mask: ?mask.Mask = null,
+    opacity: f32 = 1,
+};
+
+/// The input colour the masks of the masked denoising read the picture with: balanced as
+/// `made` says, at the camera's own exposure (as every mask reads it).
+pub fn rawInput(gpa: std.mem.Allocator, image: raw.SensorImage, made: Making) (input_color.Error || std.mem.Allocator.Error)!core.Mat3.Kernel {
+    const input = try input_color.deriveFor(image.color, .rec2020, .cat16, try sceneOf(gpa, image, made.white, made.adaptation));
+    return input.withExposure(image.color.baseline_exposure).kernel();
+}
+
+/// Where the superpixels of the mosaic of `developed` (the picture's half, rounded down) lie:
+/// what those masks are placed by.
+pub fn rawPlace(image: raw.SensorImage, developed: core.Rect) mask.Place {
+    const w = developed.width / 2;
+    const h = developed.height / 2;
+    const r: Resolved = .{ .area = .{ .x = developed.x, .y = developed.y, .width = 2 * w, .height = 2 * h }, .developed = developed, .width = w, .height = h, .half = true };
+    return r.place(image);
+}
 
 pub const Stage = union(enum) {
     /// The capture blur undone, through a mask (null: everywhere) at an opacity; `auto`: its
@@ -143,6 +238,9 @@ pub const Stage = union(enum) {
     exposure: struct { ev: f32, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// The picture rebalanced for another light, through a mask at an opacity: mixed light.
     white_balance: struct { white: white_point.White, adaptation: f32 = 1, mask: ?mask.Mask = null, opacity: f32 = 1 },
+    /// Nothing done: a masked denoise's mask, to be shown (read without the exposure, like
+    /// named masks).
+    raw: struct { mask: ?mask.Mask = null },
 };
 
 /// A stage on the formed picture: sharpening, through a mask (null: everywhere) at an opacity.
@@ -333,9 +431,14 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
     if (try highlights.survey(gpa, io, image, input.multipliers, made.highlights)) |rec| {
         try highlights.apply(gpa, io, &mosaic, input.multipliers, rec);
     }
-    if (made.denoise) |settings| if (try denoise.readModel(gpa, io, image)) |model| {
-        try denoise.apply(gpa, io, &mosaic, r.developed.x, r.developed.y, model, input.multipliers, settings, r.half);
-    };
+    const model: ?denoise.Model = if (made.denoise != null or made.masked.len != 0) try denoise.readModel(gpa, io, image) else null;
+    if (model) |md| {
+        // What the masked denoising starts from, before any.
+        const original: ?[]f32 = if (made.masked.len != 0) try gpa.dupe(f32, mosaic.samples) else null;
+        defer if (original) |o| gpa.free(o);
+        if (made.denoise) |settings| try denoise.apply(gpa, io, &mosaic, r.developed.x, r.developed.y, md, input.multipliers, settings, r.half);
+        if (original) |o| try denoiseMasked(gpa, io, image, &mosaic, o, r, made, md, input.multipliers);
+    }
     var rgb = if (r.half) blk: {
         var half = try core.Image.init(gpa, mosaic.width / 2, mosaic.height / 2);
         errdefer half.deinit(gpa);
@@ -353,6 +456,40 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
         error.OutOfBounds => unreachable, // `resolve` keeps the part within
         else => |e| return e,
     };
+}
+
+/// `made.masked` on `mosaic` (of `r.developed`), each denoising `original` (the mosaic before
+/// any) and moving the mosaic towards it by its mask, read on `original`'s superpixels.
+fn denoiseMasked(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, mosaic: *prepare.Mosaic, original: []const f32, r: Resolved, made: Making, model: denoise.Model, multipliers: white_balance.Multipliers) Error!void {
+    const w = mosaic.width;
+    const h = mosaic.height;
+    if (w < 2 or h < 2) return;
+    var half = try core.Image.init(gpa, w / 2, h / 2);
+    defer half.deinit(gpa);
+    try demosaic.superpixel(io, .{ .width = w, .height = h, .samples = @constCast(original), .cfa = mosaic.cfa }, half);
+    try input_color.apply(io, half, try rawInput(gpa, image, made));
+    const place = rawPlace(image, r.developed);
+    const n = half.pixels.len;
+    const planes = try gpa.alloc([]f32, made.named.len);
+    defer gpa.free(planes);
+    var done: usize = 0;
+    defer for (planes[0..done]) |pl| gpa.free(pl);
+    for (made.named, planes) |m, *plane| {
+        plane.* = try gpa.alloc(f32, n);
+        done += 1;
+        try mask.evaluate(gpa, io, half, m, &.{}, 1, place, plane.*);
+    }
+    const weights = try gpa.alloc(f32, n);
+    defer gpa.free(weights);
+    const other = try gpa.alloc(f32, original.len);
+    defer gpa.free(other);
+    for (made.masked) |q| {
+        if (q.mask) |m| try mask.evaluate(gpa, io, half, m, planes, 1, place, weights) else @memset(weights, 1);
+        @memcpy(other, original);
+        var own: prepare.Mosaic = .{ .width = w, .height = h, .samples = other, .cfa = mosaic.cfa };
+        try denoise.apply(gpa, io, &own, r.developed.x, r.developed.y, model, multipliers, q.settings, r.half);
+        try denoise.blend(io, mosaic.samples, other, w, h, weights, q.opacity);
+    }
 }
 
 /// The second half of the chain on a copy of `from` (what `base` gave for view `r`; it is left
@@ -471,6 +608,7 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
             if (w.mask) |mk| try mask.evaluate(gpa, io, rgb, mk, planes, undo, place, scratch);
             try mask.applyMatrix(io, rgb, if (w.mask != null) scratch else null, m.kernel(), @splat(0), w.opacity);
         },
+        .raw => |w| if (w.mask) |mk| try mask.evaluate(gpa, io, rgb, mk, planes, undo, place, scratch),
     };
     if (options.showsPost()) {
         // The last post stage's mask, read like an exposure's: the scene as the stages leave it.
@@ -997,4 +1135,96 @@ test "capture sharpening's auto radius: the settings' when the photo shows no po
     defer b.deinit(gpa);
     try testing.expectEqualSlices(core.Pixel, b.pixels, a.pixels);
     try testing.expect((Options{ .stages = &auto }).readsBlur() and !(Options{ .stages = &fixed }).readsBlur());
+}
+
+/// `texture` without its stripes, light from dark on the left to bright on the right, with
+/// noise that grows with the light, as a sensor's does.
+fn noisy(gpa: std.mem.Allocator, w: u32, h: u32) !raw.SensorImage {
+    const img = try texture(gpa, w, h);
+    var prng = std.Random.DefaultPrng.init(0xD1);
+    for (img.pixels, 0..) |*v, i| {
+        const level: f32 = 100 + 2500 * @as(f32, @floatFromInt(i % w)) / @as(f32, @floatFromInt(w));
+        v.* = @intFromFloat(std.math.clamp(level + @sqrt(level) * 2 * prng.random().floatNorm(f32), 0, 4095));
+    }
+    return img;
+}
+
+test "masked denoise: everywhere it is the denoise, through an empty mask nothing, between in part" {
+    const gpa = testing.allocator;
+    var img = try noisy(gpa, 420, 300);
+    defer img.deinit(gpa);
+    try testing.expect(try denoise.readModel(gpa, testing.io, img) != null);
+    const strong: denoise.Settings = .{ .luminance = 1, .strength = 1.5 };
+    var plain = try develop(gpa, testing.io, img, .{});
+    defer plain.deinit(gpa);
+    var main = try develop(gpa, testing.io, img, .{ .denoise = strong });
+    defer main.deinit(gpa);
+    try testing.expect(roughness(main) < roughness(plain) * 0.9);
+    // Everywhere, at full opacity: the denoise itself.
+    var every = try develop(gpa, testing.io, img, .{ .denoised = &.{.{ .settings = strong }} });
+    defer every.deinit(gpa);
+    for (main.pixels, every.pixels) |a, b| try testing.expect(@reduce(.Max, @abs(a - b)) <= 1e-5);
+    // Over the main denoise, it takes the place of it: from the mosaic as it was.
+    var over = try develop(gpa, testing.io, img, .{ .denoise = .{ .luminance = 0.3 }, .denoised = &.{.{ .settings = strong }} });
+    defer over.deinit(gpa);
+    for (main.pixels, over.pixels) |a, b| try testing.expect(@reduce(.Max, @abs(a - b)) <= 1e-5);
+    // Through a mask on no light: nothing.
+    const none: mask.Mask = .{ .parts = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 200, 200, 200, 200 } } } }} };
+    var spared = try develop(gpa, testing.io, img, .{ .denoised = &.{.{ .settings = strong, .mask = none }} });
+    defer spared.deinit(gpa);
+    try testing.expectEqualSlices(core.Pixel, plain.pixels, spared.pixels);
+    // Through the picture's right half (a gradient), with a named mask kept apart.
+    const right: mask.Mask = .{ .parts = &.{.{ .op = .add, .source = .{ .shape = .{ .gradient = .{ .from = .{ 0.45, 0 }, .to = .{ 0.55, 0 } } } } }} };
+    const options: Options = .{ .denoised = &.{.{ .settings = strong, .mask = .{ .parts = &.{.{ .op = .add, .source = .{ .plane = 0 } }} } }}, .raw_named = &.{right} };
+    var half = try develop(gpa, testing.io, img, options);
+    defer half.deinit(gpa);
+    const w = half.width;
+    var left_same: usize = 0;
+    var right_same: usize = 0;
+    for (0..half.height) |y| for (0..w) |x| {
+        const i = y * w + x;
+        const near_main = @reduce(.Max, @abs(half.pixels[i] - main.pixels[i])) <= 1e-5;
+        const near_plain = @reduce(.Max, @abs(half.pixels[i] - plain.pixels[i])) <= 1e-5;
+        if (x < w / 3 and near_plain) left_same += 1;
+        if (x > 2 * w / 3 and near_main) right_same += 1;
+    };
+    // The demosaic reads a few neighbours: all but the edges between.
+    try testing.expect(left_same > (w / 3 - 8) * half.height and right_same > (w / 3 - 8) * half.height);
+    // A part developed alone: the whole's.
+    try testing.expect(margin % 2 == 0);
+    const area: core.Rect = .{ .x = 100, .y = 80, .width = 70, .height = 50 };
+    var part = try developView(gpa, testing.io, img, .{ .area = area }, options);
+    defer part.deinit(gpa);
+    for (0..area.height) |y| {
+        const want = half.row(@intCast(area.y + y))[area.x..][0..area.width];
+        for (want, part.row(@intCast(y))) |a, b| try testing.expect(@reduce(.Max, @abs(a - b)) <= 1e-4);
+    }
+}
+
+test "masked denoise: the cache key tells makings apart, and holds no pointers" {
+    const s: denoise.Settings = .{};
+    const a: Making = .{ .masked = &.{.{ .settings = s }} };
+    const copy = [_]MaskedDenoise{.{ .settings = s }};
+    const b: Making = .{ .masked = &copy };
+    try testing.expect(a.key().eql(b.key()));
+    try testing.expect(!a.key().eql((Making{ .masked = &.{.{ .settings = s, .opacity = 0.5 }} }).key()));
+    try testing.expect(!a.key().eql((Making{ .masked = a.masked, .white = .auto }).key()));
+    try testing.expect(!a.key().eql((Making{}).key()));
+    // Without masked denoising the balance does not matter.
+    try testing.expect((Making{}).key().eql((Making{ .white = .auto }).key()));
+    try testing.expect((Options{ .white = .auto }).making().key().eql((Making{}).key()));
+}
+
+test "masked denoise: failing allocations end cleanly" {
+    const Run = struct {
+        fn run(gpa: std.mem.Allocator, img: raw.SensorImage) !void {
+            const m: mask.Mask = .{ .parts = &.{.{ .op = .add, .source = .{ .plane = 0 } }}, .refine = .{ .feather = 2 } };
+            const named = [_]mask.Mask{.{ .parts = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 10, 20, 100, 100 } } } }} }};
+            var out = try develop(gpa, testing.io, img, .{ .denoise = .{}, .denoised = &.{ .{ .mask = m }, .{ .opacity = 0.5 } }, .raw_named = &named });
+            out.deinit(gpa);
+        }
+    };
+    var img = try noisy(testing.allocator, 110, 100);
+    defer img.deinit(testing.allocator);
+    try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{img});
 }
