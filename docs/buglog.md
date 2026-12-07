@@ -10,6 +10,19 @@ what to do if it shows again.
 
 ## Open
 
+### A masked denoise's mask reads the camera's exposure: "Highlights" selects nothing on a dark shot (0.11.11)
+- **Seen**: 2026-12-07, by the author on `test/_5210094.ORF` (OM-1, 1/6400 s, ISO 200,
+  brightened with the exposure and AgX white 1.73): "Denoise · highlights" (start L 55 75 100
+  100) seemed impossible to switch off. The switch works (history and a UI test agree); on and
+  off give bit-identical pictures (`--png-100` and `render`), and the mask view shows no
+  yellow at all: the mask reads the half picture at the camera's exposure, where nothing
+  reaches 55. The difference in the author's two screenshots is the quick half-size preview
+  against the sharp view, not the denoise.
+- **Fix agreed** (author 2026-12-07, next session, 0.11.12): read the denoise's mask with the
+  main white balance **and the main exposure** (not AgX: its white/black would move the mask);
+  a test on an underexposed, brightened picture; a note in the Mask part when a mask selects
+  nothing in the photo.
+
 ### A sub-module's header can push its switch past the sidebar's edge (0.11.10)
 - **Seen**: 2026-12-07, in darkroom PNGs at the default sidebar width: "Denoise · shadows" in
   the Detail tab (indented 14 px, raw dots, mask icon, ×, ↺, switch) is wider than the panel,
