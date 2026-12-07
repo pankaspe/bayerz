@@ -1022,20 +1022,22 @@ pub const SegmentedOptions = struct {
 
 /// A few choices side by side, all in sight (a dropdown for more): the chosen one raised in a
 /// lighter grey with its words in semibold, so it reads without colour. A press chooses; ← →
-/// move while it has the focus. True when `selected` changed.
+/// move while it has the focus. `selected` past the last: none chosen (until one is). True when
+/// `selected` changed.
 pub fn segmented(ui: *Ui, id: Id, labels: []const Label, selected: *usize, o: SegmentedOptions) Error!bool {
     const t = &ui.theme;
     const before = selected.*;
     if (labels.len == 0) return false;
-    var sel = @min(selected.*, labels.len - 1);
+    const none = selected.* >= labels.len;
+    var sel = if (none) labels.len else selected.*;
     const in = ui.interaction(id);
     if (keyDown(ui, id)) |k| switch (k.key) {
         .left => {
-            sel -|= 1;
+            sel = if (none) labels.len - 1 else sel -| 1;
             ui.consumeKey();
         },
         .right => {
-            sel = @min(sel + 1, labels.len - 1);
+            sel = if (none) 0 else @min(sel + 1, labels.len - 1);
             ui.consumeKey();
         },
         else => {},
@@ -1073,6 +1075,7 @@ pub fn segmented(ui: *Ui, id: Id, labels: []const Label, selected: *usize, o: Se
         });
     }
     ui.close();
+    if (sel == labels.len) return false;
     selected.* = sel;
     return sel != before;
 }

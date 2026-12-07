@@ -40,6 +40,21 @@ an edge between two colours gets steeper without a coloured rim.
 | Medium (`medium`), advanced | 0 to 200 % | 0 % | Detail twice the radius: structure. |
 | Coarse (`coarse`), advanced | 0 to 200 % | 0 % | Detail four times the radius: shapes, a touch of local contrast. |
 
+## Presets
+
+**Low**, **Medium** and **High** sit side by side at the top of the module. Medium is the
+defaults. A click sets every control at once and switches the module on: one entry in the
+history, taken back by one `Ctrl+Z`. Once a slider moves, none of the three is lit.
+
+| Preset | Amount | Radius | Edges only | Other controls |
+| --- | --- | --- | --- | --- |
+| Low | 60 % | 0.8 | 0 % | as the defaults |
+| Medium | 100 % | 1 | 0 % | the defaults |
+| High | 180 % | 1.2 | 20 % | as the defaults |
+
+Picked by eye on 100 % crops of OM System OM-1 photos at ISO 200. A masked Sharpen has the same
+presets and keeps its mask.
+
 ## With a mask
 
 Sharpen's own instance takes no mask. **+ Add a masked adjustment** under the Detail tab adds

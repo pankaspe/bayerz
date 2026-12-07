@@ -1053,6 +1053,33 @@ test "segmented: a press chooses, ← → move while focused, the chosen one in 
     try std.testing.expectEqual(1, d.scene.choice);
 }
 
+test "segmented: none chosen past the last, no word in semibold, until a press or an arrow chooses" {
+    const S = struct {
+        choice: usize = 3,
+        id: Id = .none,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            s.id = ui.id(@src());
+            _ = try w.segmented(ui, s.id, &.{ .{ .data = "One" }, .{ .data = "Two" }, .{ .data = "Three" } }, &s.choice, .{});
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    for (d.ui.packet()) |c| if (c == .text) try std.testing.expect(c.text.weight != .semibold);
+    try std.testing.expectEqual(3, d.scene.choice);
+    d.ui.setFocus(d.scene.id);
+    try d.send(&.{key(.right, .{})});
+    try std.testing.expectEqual(0, d.scene.choice);
+    d.scene.choice = 3;
+    try d.send(&.{key(.left, .{})});
+    try std.testing.expectEqual(2, d.scene.choice);
+    d.scene.choice = 3;
+    try d.click(100, 13);
+    try std.testing.expectEqual(1, d.scene.choice);
+}
+
 test "a splitter over a panel's edge and a scroll's thin thumb take none of the content's width" {
     const S = struct {
         width: f32 = 240,

@@ -39,6 +39,13 @@ pub const Params = struct {
     };
 };
 
+/// Low, medium (the defaults) and high.
+pub const presets = [3]Params{
+    .{ .amount = 60, .radius = 0.8 },
+    .{},
+    .{ .amount = 180, .radius = 1.2, .edges = 20 },
+};
+
 /// The kernels' form of the parameters.
 pub fn settingsOf(p: Params) kernels.unsharp.Settings {
     return .{

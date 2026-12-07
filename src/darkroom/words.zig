@@ -128,3 +128,12 @@ test "every module, parameter and choice has its word" {
     try std.testing.expectEqualStrings("EV", strings.get(.english, unit(.ev).?));
     try std.testing.expectEqual(null, unit(.none));
 }
+
+/// A preset's level, in words.
+pub fn preset(level: modules.Level) Str {
+    return switch (level) {
+        .low => .preset_low,
+        .medium => .preset_medium,
+        .high => .preset_high,
+    };
+}

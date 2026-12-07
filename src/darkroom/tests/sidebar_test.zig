@@ -203,7 +203,7 @@ test "the modules by task, made from their declarations; each change in the side
 
     // The tabs by task, Base first shown: its modules closed (the edit has none), in the order
     // the picture goes through them; tabs without modules are not shown.
-    for ([_][]const u8{ "Modules", "History", "Active", "Base", "Detail", "Highlights", "White balance", "Exposure", "AgX", "+ Add a masked adjustment" }) |s| {
+    for ([_][]const u8{ "Modules", "History", "Masks", "Base", "Detail", "Highlights", "White balance", "Exposure", "AgX", "+ Add a masked adjustment" }) |s| {
         try testing.expect(d.shows(s));
     }
     try testing.expect(!d.shows("Colour") and !d.shows("Effects"));
@@ -260,10 +260,13 @@ test "the modules by task, made from their declarations; each change in the side
     try testing.expectEqualStrings("capture_sharpening.enabled=false", try lastEntry(tmp.dir, &buf));
     try testing.expect(!doc.edit.find(.capture_sharpening, "").?.enabled);
 
-    // Active: what is changed, of every tab, in run order.
-    try d.click("Active", 0);
-    try testing.expect(d.shows("Capture sharpening") and d.shows("Exposure") and !d.shows("Highlights") and !d.shows("AgX"));
-    try testing.expect(d.at("Capture sharpening", 0).?[1] < d.at("Exposure", 0).?[1]);
+    // Masks: only the masked adjustments, none yet; the module's own instances stay in their tabs.
+    try d.click("Masks", 0);
+    try testing.expect(!d.shows("Capture sharpening") and !d.shows("Exposure") and !d.shows("Highlights"));
+    try testing.expect(d.showsPart("No masked adjustments yet"));
+    // Base and Detail hold a change (the exposure, capture sharpening off); Masks none.
+    try testing.expect(sb.changedIn(&d.scene.side, &doc, .base) and sb.changedIn(&d.scene.side, &doc, .detail));
+    try testing.expect(!sb.changedIn(&d.scene.side, &doc, .masks));
     // Alt+2: Base again.
     try d.send(&.{key(.@"2", .{ .alt = true })});
     try testing.expectEqual(sb.Task.base, d.scene.side.task);
@@ -904,8 +907,8 @@ test "the module put in focus is brought to the top of a list that scrolls" {
     try testing.expect(after[1] < d.at("Modules", 0).?[1] + 80);
 }
 
-test "tabs by task: each module in one, the empty ones not shown; raw modules marked; Active lists what differs" {
-    try testing.expectEqualSlices(sb.Task, &.{ .active, .base, .detail }, sb.Task.shown);
+test "tabs by task: each module in one, the empty ones not shown; raw modules marked; what differs" {
+    try testing.expectEqualSlices(sb.Task, &.{ .masks, .base, .detail }, sb.Task.shown);
     for (std.enums.values(modules.Id)) |id| {
         if (id == .demosaic) try testing.expectEqual(null, sb.taskOf(id)) else try testing.expect(sb.taskOf(id) != null);
     }
@@ -929,17 +932,17 @@ test "tabs by task: each module in one, the empty ones not shown; raw modules ma
     try testing.expect(sb.differs(.{ .name = "", .params = ev }, modules.defaults(.exposure)));
 }
 
-test "the Active tab says when nothing is changed; a mask asked for by its header opens with its module" {
+test "the Masks tab says when there is none; a mask asked for by its header opens with its module" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .task = .active } } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .task = .masks } } };
     defer d.ui.deinit();
     try d.run();
-    try testing.expect(d.showsPart("Nothing changed yet"));
+    try testing.expect(d.showsPart("No masked adjustments yet"));
     try testing.expect(!d.shows("Exposure"));
 
     // A module's own instance takes no mask: capture sharpening open, no Mask part.
@@ -1081,4 +1084,88 @@ test "denoise with a mask: offered in Detail, its Mask part says what it costs, 
     try d.run();
     try testing.expectEqual(null, doc.edit.find(.denoise, "sky-4"));
     try testing.expect(sb.noRoom(&doc.edit, .denoise) and !sb.noRoom(&doc.edit, .sharpen));
+}
+
+test "the Masks tab: every sub-module, under its tab's name; a header opened opens its Mask part" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .task = .detail } } };
+    defer d.ui.deinit();
+    try d.run();
+    try d.click("+ Add a masked adjustment", 0);
+    try d.clickLast("Sharpen");
+    try d.click("Sharpen · Shadows", 0);
+    try d.click("Base", 0);
+    try d.click("+ Add a masked adjustment", 0);
+    try d.clickLast("Exposure");
+    try d.click("Exposure · Highlights", 0);
+    try d.click("Masks", 0);
+    try testing.expect(sb.changedIn(&d.scene.side, &doc, .masks));
+    try testing.expect(d.shows("Exposure · highlights") and d.shows("Sharpen · shadows"));
+    try testing.expect(d.shows("BASE") and d.shows("DETAIL") and !d.shows("COLOUR"));
+    try testing.expect(d.at("BASE", 0).?[1] < d.at("Exposure · highlights", 0).?[1]);
+    try testing.expect(d.at("Exposure · highlights", 0).?[1] < d.at("DETAIL", 0).?[1]);
+    try testing.expect(d.at("DETAIL", 0).?[1] < d.at("Sharpen · shadows", 0).?[1]);
+    try testing.expect(!d.shows("White balance") and !d.shows("Hot pixels") and !d.shows("Sharpen"));
+    // Opened from here: its Mask part with it, named for M.
+    d.scene.side.focus = null;
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(!d.shows("Lightness"));
+    try d.click("Sharpen · shadows", 0);
+    try d.run();
+    try testing.expect(d.shows("Lightness"));
+    try testing.expectEqualStrings("sharpen:shadows", d.scene.side.mask_key.?.slice());
+}
+
+test "presets: Low, Medium and High set a module's values as one change, its mask kept; none once a slider moves" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .task = .detail } } };
+    defer d.ui.deinit();
+    try d.run();
+    d.scene.side.fold(keyOf("denoise"), .toggle, false);
+    d.ui.requestFrame();
+    try d.run();
+    // Off and unchanged: Medium, its defaults, chosen.
+    try testing.expectEqual(modules.Level.medium, modules.presetOf(d.scene.side.defaultsOf(.denoise, "")).?);
+    try testing.expect(d.shows("Low") and d.shows("Medium") and d.shows("High"));
+    try d.click("High", 0);
+    const own = doc.edit.find(.denoise, "") orelse return error.NotSet;
+    try testing.expect(own.enabled and std.meta.eql(own.params, modules.presets(.denoise)[2]));
+    {
+        var s = try history(tmp.dir);
+        defer s.deinit(testing.allocator);
+        const h = s.active().history.items;
+        try testing.expectEqual(1, h.len);
+        try testing.expectEqualStrings("high", h[0].op.preset.name);
+    }
+    // A slider moved: none chosen; High again sets it back, one more entry.
+    try doc.change("denoise.luminance", "70");
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqual(null, modules.presetOf(doc.edit.find(.denoise, "").?.params));
+    try d.click("High", 0);
+    try testing.expect(std.meta.eql(doc.edit.find(.denoise, "").?.params, modules.presets(.denoise)[2]));
+
+    // A sub-module's preset keeps its mask, opacity and refinement.
+    try doc.changeMask("sharpen:sky", &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } }}, .{ .feather = 10 }, 0.5);
+    try doc.applyPreset("sharpen:sky", .low);
+    const sky = doc.edit.find(.sharpen, "sky").?;
+    try testing.expect(std.meta.eql(sky.params, modules.presets(.sharpen)[0]));
+    try testing.expectEqual(1, sky.mask.len);
+    try testing.expectEqual(0.5, sky.opacity);
+    try testing.expectEqual(10, sky.refine.feather);
+    // A module without presets is refused; undo takes the preset back whole.
+    try testing.expectError(error.InvalidValue, doc.applyPreset("exposure", .low));
+    try doc.undo();
+    try testing.expectEqual(modules.Level.medium, modules.presetOf(doc.edit.find(.sharpen, "sky").?.params).?);
 }

@@ -10,6 +10,16 @@ what to do if it shows again.
 
 ## Open
 
+### A sub-module's header can push its switch past the sidebar's edge (0.11.10)
+- **Seen**: 2026-12-07, in darkroom PNGs at the default sidebar width: "Denoise · shadows" in
+  the Detail tab (indented 14 px, raw dots, mask icon, ×, ↺, switch) is wider than the panel,
+  the switch cut at the right edge. The title is laid out at its full width (`fit_content`)
+  when the raw dots follow it, so it never shrinks. The Masks tab (no indent) fits.
+- **Lead**: let the title shrink and clip before the dots (a min width), or drop the indent
+  when the header is crowded.
+- **To do**: fix with the next sidebar change; check the longest names (`white_balance:` with
+  a long instance name) at the narrowest sidebar.
+
 ### A denoise's mask moved costs a whole denoise again (0.11.10)
 - **Seen**: 2026-12-07, by design of the first version. Each change of a masked denoise's mask
   (or of the white balance, which its mask reads) makes the base again: the demosaic and

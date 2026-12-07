@@ -38,9 +38,27 @@ fine grey grain.
 - **More in one part of the photo**: a smooth sky over a crisp landscape, quieter shadows.
   Add **Denoise with a mask** (below) instead of raising the whole photo's.
 
+## Presets
+
+**Low**, **Medium** and **High** sit side by side at the top of the module. Medium is the
+defaults. A click sets every control at once and switches the module on: one entry in the
+history, taken back by one `Ctrl+Z`. Then move the sliders to taste: once one moves, none of
+the three is lit.
+
+| Preset | Luminance | Colour | Strength | Detail | Coarse noise |
+| --- | --- | --- | --- | --- | --- |
+| Low | 60 % | 100 % | 75 % | 45 % | 100 % |
+| Medium | 80 % | 100 % | 100 % | 30 % | 100 % |
+| High | 90 % | 100 % | 140 % | 20 % | 100 % |
+
+The noise is read from each photo, so the same preset follows the ISO and the sensor: Medium
+on an ISO 800 photo takes out much less than on one at ISO 12800. The values were picked by
+eye on 100 % crops of OM System OM-1 photos from ISO 800 to 12800. A masked Denoise has the
+same presets and keeps its mask.
+
 ## Denoise with a mask
 
-**+ Add a masked adjustment** (in the Detail or Active tab) offers Denoise: choose a start
+**+ Add a masked adjustment** (in the Detail or Masks tab) offers Denoise: choose a start
 (Sky, Shadows, Mid-tones, Highlights, Empty) and refine its [mask](../editing/masks.md) as
 usual: ranges, picker, the yellow view (**M**), a named mask. The added Denoise has its own
 controls; where its mask is full, its result takes the place of the module's own denoise (or

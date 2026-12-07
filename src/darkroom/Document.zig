@@ -269,6 +269,30 @@ pub fn reset(d: *Document, key: []const u8) Error!void {
     try d.reload();
 }
 
+/// Sets instance `key`'s values to its module's preset `level` and switches it on (its mask
+/// kept; the instance added when the edit lacks it): one entry, recorded at once. A change
+/// pending is recorded first.
+pub fn applyPreset(d: *Document, key: []const u8, level: modules.Level) Error!void {
+    if (d.locked != null) return error.Locked;
+    const k = try Edit.parseKey(key, null);
+    const all = modules.presets(k.module);
+    if (all.len == 0) return error.InvalidValue;
+    try d.commit();
+    var preset: Edit = .{};
+    defer preset.deinit(d.gpa);
+    const was: Edit.Instance = if (d.sidecar.active().edit.find(k.module, k.instance)) |i| i.* else .{ .name = k.instance, .params = all[0] };
+    {
+        const name = try d.gpa.dupe(u8, k.instance);
+        errdefer d.gpa.free(name);
+        const mask = try Edit.dupeComponents(d.gpa, was.mask);
+        errdefer Edit.freeComponents(d.gpa, mask);
+        try preset.instances.append(d.gpa, .{ .name = name, .params = all[@backingInt(level)], .mask = mask, .opacity = was.opacity, .refine = was.refine, .enabled = true });
+    }
+    try d.refresh();
+    if (d.locked == null) try d.record(.{ .preset = .{ .name = @tagName(level), .edit = preset } });
+    try d.reload();
+}
+
 /// Takes instance `key` out of the edit (a named mask, `named-mask:NAME`): one entry, recorded
 /// at once. A change pending is recorded first; the mask shown goes with it.
 pub fn remove(d: *Document, key: []const u8) Error!void {

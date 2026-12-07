@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.10" src="https://img.shields.io/badge/version-0.11.10-8250df?style=flat-square">
+  <img alt="Current version 0.11.11" src="https://img.shields.io/badge/version-0.11.11-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.11.10`**.
+> macOS and Windows have started. Current version: **`0.11.11`**.
 
 Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
 non-destructive: it never touches your original file, and writes your edits in a small
@@ -134,13 +134,13 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.11.10
+## What's new in 0.11.11
 
-Denoise with a mask. "+ Add a masked adjustment" now offers Denoise: a second denoise, with its
-own settings, only where its mask says (a smoother sky over a crisp landscape, quieter
-shadows), at most three. It still works on the raw, before the demosaic: its mask is read on a
-quick half-size picture of the raw before any denoise, and the two results are mixed there.
-Each one is one more denoise when the photo is developed in full.
+A Masks tab and presets. The sidebar's first tab now lists every masked adjustment of the
+photo, grouped by the tab its module belongs to, much like layers; a click opens one at its
+mask. A dot marks the tabs where something changed. Denoise and Sharpen get Low, Medium and
+High presets, picked by eye on OM-1 photos: one click sets every value, one Ctrl+Z takes it
+back, and the sliders stay there for the fine tuning.
 
 ## Install
 
@@ -161,7 +161,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.10 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.11 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

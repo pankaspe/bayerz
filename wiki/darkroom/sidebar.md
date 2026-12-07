@@ -36,12 +36,16 @@ as for `bayerz info` (see [info](../command-line/info.md)).
 
 The modules are grouped by task in tabs under **Modules**:
 
-- **Active**: every module switched on or changed from its defaults, and every instance added
-  with a mask, from all the tabs, in the order the picture goes through them. Empty, it
-  says so.
+- **Masks**: every adjustment added with a mask, from all the tabs, under the name of the tab
+  its module belongs to (BASE, DETAIL…), in the order the picture goes through them, much
+  like a list of layers. A click on one opens it at its **Mask** part, ready for **M**.
+  Empty, it says so.
 - **Base**: Highlights, White balance, Exposure, AgX.
 - **Detail**: Hot pixels, Denoise, Capture sharpening, Sharpen.
 - **Colour** and **Effects** appear once they have modules.
+
+A small dot after a tab's name says something there is changed from the defaults (a module
+set otherwise, switched on or off, a masked adjustment); its tooltip says so too.
 
 The sidebar opens on **Base**. `Alt+1`, `Alt+2`, `Alt+3` choose the tabs in the order shown
 (each tab's tooltip names its key). Within a tab the modules are in the order the picture goes

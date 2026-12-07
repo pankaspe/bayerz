@@ -463,7 +463,14 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
         .remove => |k| return .{ .title = try keyTitle(ui, k), .detail = .{ .str = .change_removed } },
         .mask => |m| return .{ .title = try keyTitle(ui, m.instance), .detail = .{ .str = .change_mask } },
         .named_mask => |m| return .{ .title = try ui.format(.change_named_mask, &.{m.name}) },
-        .preset => |p| return .{ .title = try ui.format(.change_preset, &.{p.name}) },
+        .preset => |p| {
+            // A module's own preset: the instance, and the level.
+            if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0) if (std.meta.stringToEnum(modules.Level, p.name)) |level| {
+                const i = p.edit.instances.items[0];
+                return .{ .title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" }), .detail = try ui.format(.change_preset_level, &.{ui.say(words.preset(level))}) };
+            };
+            return .{ .title = try ui.format(.change_preset, &.{p.name}) };
+        },
         .paste => |p| return .{ .title = try ui.format(.change_pasted, &.{p.from}) },
         .replace => return .{ .title = .{ .str = .history_outside } },
     }

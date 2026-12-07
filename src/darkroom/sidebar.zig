@@ -131,6 +131,8 @@ pub const Sidebar = struct {
     focus_name: bool = false,
     /// A mask to save under a name, then used by its instance (`apply`).
     save_named: ?SaveNamed = null,
+    /// A module's preset chosen this frame (`apply` sets its values, as one change).
+    preset: ?QueuedPreset = null,
     /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
     history: history.State = .{},
@@ -179,6 +181,11 @@ pub const Sidebar = struct {
         key: Key,
         name: Document.Name,
         mask: Parametric,
+    };
+
+    pub const QueuedPreset = struct {
+        key: Key,
+        level: modules.Level,
     };
 
     pub const QueuedMask = struct {
@@ -253,6 +260,13 @@ pub const Sidebar = struct {
                 };
             }
         }
+        if (s.preset) |q| {
+            s.preset = null;
+            doc.applyPreset(q.key.slice(), q.level) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {},
+            };
+        }
         if (s.mask) |q| {
             s.mask = null;
             var parts: [Parametric.max_parts]pipe.mask.Component = undefined;
@@ -303,10 +317,10 @@ pub const Key = struct {
     }
 };
 
-/// The modules' tabs, by task: what is changed, then the photo's base, its detail, its colour,
-/// its effects. A tab no module is in is not shown.
+/// The modules' tabs, by task: the masked adjustments, then the photo's base, its detail, its
+/// colour, its effects. A tab no module is in is not shown.
 pub const Task = enum {
-    active,
+    masks,
     base,
     detail,
     colour,
@@ -314,7 +328,7 @@ pub const Task = enum {
 
     /// The tabs shown, in order (Alt+1 is the first).
     pub const shown: []const Task = blk: {
-        var out: []const Task = &.{.active};
+        var out: []const Task = &.{.masks};
         for (std.enums.values(Task)[1..]) |t| {
             for (std.enums.values(modules.Id)) |id| if (taskOf(id) == t) {
                 out = out ++ .{t};
@@ -326,7 +340,7 @@ pub const Task = enum {
 
     fn label(t: Task) Str {
         return switch (t) {
-            .active => .task_active,
+            .masks => .task_masks,
             .base => .task_base,
             .detail => .task_detail,
             .colour => .task_colour,
@@ -336,7 +350,7 @@ pub const Task = enum {
 
     fn tip(t: Task) Str {
         return switch (t) {
-            .active => .tip_task_active,
+            .masks => .tip_task_masks,
             .base => .tip_task_base,
             .detail => .tip_task_detail,
             .colour => .tip_task_colour,
@@ -360,7 +374,7 @@ pub fn onRaw(id: modules.Id) bool {
 }
 
 /// Instance `inst` of the edit is on where the module is off without it, off where it is on,
-/// masked, named, or set otherwise than its defaults `defaults`: the Active tab lists it.
+/// masked, named, or set otherwise than its defaults `defaults`: its tab carries a dot.
 pub fn differs(inst: modules.Edit.Instance, defaults: modules.Params) bool {
     const info = modules.info(inst.id());
     return inst.name.len != 0 or inst.mask.len != 0 or inst.enabled != info.implied() or !std.meta.eql(inst.params, defaults);
@@ -377,7 +391,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     _ = try bz_ui.scopes.scope(ui, Id.from(id, @src(), 0), scope.kind, scope.data, .{ .height = scope_height });
     const labels = [_]Ui.Label{ .{ .str = .sidebar_modules }, .{ .str = .sidebar_history }, .{ .str = .sidebar_info } };
     _ = try w.segmented(ui, Id.from(id, @src(), 0), &labels, &s.tab, .{});
-    if (s.tab == 0) try taskTabs(ui, Id.from(id, @src(), 0), s);
+    if (s.tab == 0) try taskTabs(ui, Id.from(id, @src(), 0), s, doc);
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
 
@@ -385,9 +399,9 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     if (s.tab == 2) return info_tab.tab(ui, Id.from(id, @src(), 0), file);
     const scroll_id = Id.from(id, @src(), 0);
     if (s.goto) |g| {
-        // Its tab shown, unless the Active one lists it.
+        // Its tab shown.
         const key = Key.of(.{ .name = "", .params = modules.defaults(g), .enabled = true });
-        if (!(s.task == .active and listedActive(s, doc, g))) s.task = taskOf(g) orelse s.task;
+        s.task = taskOf(g) orelse s.task;
         if (s.accordion and !s.opened(key)) s.fold(key, .toggle, false);
         if (try w.scrollTo(ui, scroll_id, moduleId(id, key), 8)) s.goto = null;
     }
@@ -418,50 +432,70 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     var after_open = false;
     var any = false;
     var maskable = false;
-    inline for (modules.list, 0..) |M, mi| {
+    if (s.task == .masks) {
+        // Every sub-module, under the name of its tab, in the order they apply.
+        for (Task.shown[1..]) |group| {
+            var heading = true;
+            inline for (modules.list, 0..) |M, mi| {
+                const info = modules.infos[mi];
+                const id_ = @field(modules.Id, M.name);
+                if (info.masks and info.repeatable) maskable = true;
+                if (taskOf(id_)) |task| if (task == group) {
+                    for (doc.edit.instances.items) |inst| if (inst.id() == id_ and inst.name.len != 0) {
+                        if (heading) {
+                            try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = if (first) 2 else 12, .bottom = 2 } });
+                            try groupCaption(ui, task.label(), true);
+                            ui.close();
+                            heading = false;
+                        }
+                        after_open = try instance(ui, id, s, c, doc, inst, true, first, after_open, extras);
+                        first = false;
+                        any = true;
+                    };
+                };
+            }
+        }
+        if (!any) try w.paragraphAligned(ui, Id.from(id, @src(), 0), .{ .str = .task_masks_empty }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = w.module_pad + 6, .right = w.module_pad + 6, .top = 16, .bottom = 6 }, .center);
+    } else inline for (modules.list, 0..) |M, mi| {
         const info = modules.infos[mi];
         const id_ = @field(modules.Id, M.name);
-        if (taskOf(id_)) |task| if (s.task == .active or task == s.task) {
+        if (taskOf(id_) == s.task) {
             if (info.masks and info.repeatable) maskable = true;
-            const active = s.task == .active;
             // The module's own (unnamed) instance first, above its sub-modules; while the
             // edit lacks it, with its defaults: running when the module runs without being
             // named (the picture's own), else off.
             if (doc.edit.find(id_, "")) |own| {
-                if (!active or differs(own.*, s.defaultsOf(id_, ""))) {
-                    after_open = try instance(ui, id, s, c, doc, own.*, true, first, after_open, extras);
-                    first = false;
-                    any = true;
-                }
-            } else if (!active) {
+                after_open = try instance(ui, id, s, c, doc, own.*, true, first, after_open, extras);
+            } else {
                 const absent: modules.Edit.Instance = .{ .name = "", .params = s.defaultsOf(id_, ""), .enabled = info.implied() };
                 after_open = try instance(ui, id, s, c, doc, absent, false, first, after_open, extras);
-                first = false;
             }
+            first = false;
             for (doc.edit.instances.items) |inst| if (inst.id() == id_ and inst.name.len != 0) {
                 after_open = try instance(ui, id, s, c, doc, inst, true, first, after_open, extras);
-                first = false;
-                any = true;
             };
-        };
-    }
-    if (s.task == .active and !any) {
-        try w.paragraphAligned(ui, Id.from(id, @src(), 0), .{ .str = .task_active_empty }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = w.module_pad + 6, .right = w.module_pad + 6, .top = 16, .bottom = 6 }, .center);
+        }
     }
     if (maskable) try addMasked(ui, Id.from(id, @src(), 0), s, doc);
     try w.paragraphAligned(ui, Id.from(id, @src(), 0), .{ .str = .sidebar_order }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = w.module_pad + 6, .right = w.module_pad + 6, .top = 16, .bottom = 6 }, .center);
     try sc.end();
 }
 
-/// Whether the Active tab lists module `id`'s unnamed instance.
-fn listedActive(s: *const Sidebar, doc: *const Document, id: modules.Id) bool {
-    const inst = doc.edit.find(id, "") orelse return false;
-    return differs(inst.*, s.defaultsOf(id, ""));
+/// Whether tab `task` holds something changed: a module of its own set otherwise than its
+/// defaults, or a sub-module (the Masks tab: any sub-module).
+pub fn changedIn(s: *const Sidebar, doc: *const Document, task: Task) bool {
+    for (doc.edit.instances.items) |inst| {
+        const of = taskOf(inst.id()) orelse continue;
+        if (task == .masks) {
+            if (inst.name.len != 0 and modules.info(inst.id()).masks) return true;
+        } else if (of == task and differs(inst, s.defaultsOf(inst.id(), inst.name))) return true;
+    }
+    return false;
 }
 
-/// The tabs by task, under the panel's own: words, the chosen one underlined in the accent;
-/// Alt+1… choose them.
-fn taskTabs(ui: *Ui, id: Id, s: *Sidebar) Ui.Error!void {
+/// The tabs by task, under the panel's own: words, the chosen one underlined in the accent, a
+/// dot after those holding a change (said in their tooltip too); Alt+1… choose them.
+fn taskTabs(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document) Ui.Error!void {
     const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .height = .px(30), .gap = 2, .align_y = .center });
     for (Task.shown, 0..) |task, i| {
@@ -472,11 +506,15 @@ fn taskTabs(ui: *Ui, id: Id, s: *Sidebar) Ui.Error!void {
             ui.requestFrame();
         }
         const chosen = s.task == task;
+        const changed = changedIn(s, doc, task);
         const color = if (chosen or in.hovered) t.text else t.text_dim;
-        const style: Ui.TextStyle = .{ .size = t.text_size, .weight = if (chosen) .semibold else .regular, .color = color, .alignment = .center };
-        try ui.textIn(tid, .{ .str = task.label() }, style, .{
+        const style: Ui.TextStyle = .{ .size = t.text_size, .weight = if (chosen) .semibold else .regular, .color = color };
+        try ui.open(tid, .{
             .height = .fill,
             .width = .fill,
+            .gap = 4,
+            .align_x = .center,
+            .align_y = .center,
             .hit = true,
             .focusable = true,
             .border = w.ring(in),
@@ -484,9 +522,13 @@ fn taskTabs(ui: *Ui, id: Id, s: *Sidebar) Ui.Error!void {
             .radius = t.radius_sm,
             .paint = if (chosen) try ui.paintWith(u32, t.accent, paintUnderline) else null,
         });
+        try ui.textIn(.none, .{ .str = task.label() }, style, .{ .width = .fit_content, .clip = true });
+        if (changed) try ui.leaf(.none, .{ .width = .px(5), .height = .px(5), .radius = 2.5, .fill = t.accent });
+        ui.close();
         var buf: [8]u8 = undefined;
         const digit = std.fmt.bufPrint(&buf, "Alt+{d}", .{i + 1}) catch unreachable; // a few tabs
-        try w.tooltip(ui, tid, try w.withKey(ui, .{ .str = task.tip() }, .{ .data = try ui.arena().dupe(u8, digit) }));
+        const tip: Ui.Label = if (changed) try ui.format(.tip_task_changed, &.{ui.say(task.tip())}) else .{ .str = task.tip() };
+        try w.tooltip(ui, tid, try w.withKey(ui, tip, .{ .data = try ui.arena().dupe(u8, digit) }));
     }
     ui.close();
 }
@@ -522,6 +564,22 @@ fn note(ui: *Ui, line: Ui.Label, hint: ?Ui.Label) Ui.Error!void {
     try ui.textIn(.none, line, .{ .size = t.small_size, .color = t.text }, .{ .width = .fill, .clip = true });
     if (hint) |h| try ui.textIn(.none, h, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
     ui.close();
+}
+
+/// The module's presets side by side, low, medium and high; none chosen once its values are
+/// another's.
+fn presetRow(ui: *Ui, rid: Id, s: *Sidebar, key: Key, inst: modules.Edit.Instance) Ui.Error!void {
+    const levels = std.enums.values(modules.Level);
+    const now = modules.presetOf(inst.params);
+    var labels: [levels.len]Ui.Label = undefined;
+    for (levels, &labels) |l, *d| d.* = .{ .str = words.preset(l) };
+    // None chosen while the values are another's (Custom).
+    var sel: usize = if (now) |l| @backingInt(l) else levels.len;
+    const did = try w.segmented(ui, rid, &labels, &sel, .{});
+    try w.tooltip(ui, rid, .{ .str = .tip_preset });
+    if (!did or sel >= levels.len) return;
+    s.preset = .{ .key = key, .level = levels[sel] };
+    ui.requestFrame();
 }
 
 /// What a module shows of the rest of the edit.
@@ -562,7 +620,9 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     const sub = exists and inst.name.len != 0 and info.masks;
     const fixed = info.fixed(inst.name);
     var removed = false;
-    var mask_clicked = false;
+    // On the Masks tab, a header opened opens its Mask part too.
+    const was_open = if (s.accordion) held else (try ui.state(bool, mod_id, exists)).*;
+    var mask_clicked = ui.interaction(mod_id).clicks > 0 and s.task == .masks and sub and !was_open;
     const m = try w.module(ui, mod_id, title, .{
         .remove = if (exists and inst.name.len != 0) &removed else null,
         .remove_tip = .{ .str = .tip_remove_instance },
@@ -570,7 +630,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         .mask_clicked = &mask_clicked,
         .mask_tip = .{ .str = .tip_mask_has },
         .raw_tip = if (onRaw(id)) .{ .str = .tip_raw } else null,
-        .indent = if (inst.name.len != 0) 14 else 0,
+        .indent = if (inst.name.len != 0 and s.task != .masks) 14 else 0,
         .open = exists,
         .first = first,
         .after_open = after_open,
@@ -590,6 +650,10 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (removed) s.queueRemove(key.slice());
     if (mask_clicked) {
         s.open_mask = key;
+        if (s.task == .masks) {
+            s.mask_key = key;
+            s.show_mask = false;
+        }
         if (s.accordion) {
             if (!held) s.fold(key, .toggle, false);
         } else (try ui.state(bool, mod_id, exists)).* = true;
@@ -598,6 +662,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     const body = m orelse return false;
     defer body.end();
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = ui.theme.small_size, .color = ui.theme.text_dim }, .{ .bottom = 4 });
+    if (modules.presets(id).len != 0) try presetRow(ui, Id.from(mod_id, @src(), 0), s, key, inst);
     const fields = info.fields;
     var k: usize = 0;
     while (k < fields.len) {
@@ -924,7 +989,7 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void 
     for (std.enums.values(modules.Id)) |id| {
         const info = modules.info(id);
         const task = taskOf(id) orelse continue;
-        if (info.masks and info.repeatable and (s.task == .active or task == s.task)) {
+        if (info.masks and info.repeatable and (s.task == .masks or task == s.task)) {
             ids[n] = id;
             n += 1;
         }

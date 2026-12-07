@@ -51,6 +51,35 @@ pub fn info(id: Id) pipe.Info {
     return infos[@backingInt(id)];
 }
 
+/// The levels of a module's presets: a module may declare `presets: [3]Params`, low, medium and
+/// high, its medium being its defaults.
+pub const Level = enum { low, medium, high };
+
+/// Module `id`'s presets, by `Level`; empty for a module without.
+pub fn presets(id: Id) []const Params {
+    switch (id) {
+        inline else => |tag| {
+            const M = list[@backingInt(tag)];
+            if (!@hasDecl(M, "presets")) return &.{};
+            const out = comptime blk: {
+                if (M.presets.len != std.enums.values(Level).len) @compileError(M.name ++ ": presets low, medium and high");
+                if (!std.meta.eql(M.presets[1], M.Params{})) @compileError(M.name ++ ": the medium preset is the defaults");
+                var ps: [M.presets.len]Params = undefined;
+                for (M.presets, &ps) |p, *d| d.* = @unionInit(Params, M.name, p);
+                const final = ps;
+                break :blk final;
+            };
+            return &out;
+        },
+    }
+}
+
+/// The preset `params` are, if any (else they were set by hand).
+pub fn presetOf(params: Params) ?Level {
+    for (presets(std.meta.activeTag(params)), 0..) |p, i| if (std.meta.eql(p, params)) return @fromBackingInt(@intCast(i));
+    return null;
+}
+
 /// The module called `name`, if any.
 pub fn byName(name: []const u8) ?Id {
     return std.meta.stringToEnum(Id, name);
@@ -95,6 +124,17 @@ test "the registry" {
     try std.testing.expect(info(.capture_sharpening).masks and !info(.capture_sharpening).repeatable and info(.capture_sharpening).presence == .on);
     try std.testing.expectEqual(@as(f32, 100), defaults(.capture_sharpening).capture_sharpening.amount);
     try std.testing.expect(info(.denoise).masks and info(.denoise).repeatable and info(.denoise).presence == .off and !info(.denoise).implied());
+}
+
+test presetOf {
+    try std.testing.expectEqual(Level.medium, presetOf(defaults(.denoise)).?);
+    try std.testing.expectEqual(Level.medium, presetOf(defaults(.sharpen)).?);
+    try std.testing.expectEqual(Level.high, presetOf(presets(.sharpen)[2]).?);
+    var p = defaults(.denoise);
+    p.denoise.luminance = 81;
+    try std.testing.expectEqual(null, presetOf(p));
+    try std.testing.expectEqual(null, presetOf(defaults(.exposure)));
+    try std.testing.expectEqual(0, presets(.agx).len);
 }
 
 /// What a module does after one of its fields is set (a module may declare `afterSet`).

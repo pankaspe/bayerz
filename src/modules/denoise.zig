@@ -28,6 +28,14 @@ pub const Params = struct {
     };
 };
 
+/// Low, medium (the defaults) and high: the noise read from the photo scaled, so each follows
+/// the ISO and the sensor.
+pub const presets = [3]Params{
+    .{ .luminance = 60, .strength = 75, .detail = 45 },
+    .{},
+    .{ .luminance = 90, .strength = 140, .detail = 20 },
+};
+
 /// The kernels' form of the parameters.
 pub fn settingsOf(p: Params) kernels.denoise.Settings {
     return .{ .strength = p.strength / 100, .luminance = p.luminance / 100, .colour = p.colour / 100, .detail = p.detail / 100, .coarse = p.coarse / 100 };

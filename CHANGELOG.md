@@ -4,6 +4,33 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.11] - 2026-12-07
+
+A Masks tab and presets for Denoise and Sharpen.
+
+### Added
+- **Masks tab**, in place of Active: every masked adjustment of the photo in one place, under
+  the name of the tab its module belongs to (BASE, DETAIL…), much like a list of layers. A
+  click on one opens it at its Mask part, ready for M. Empty, it says so; "+ Add a masked
+  adjustment" there offers every module that takes a mask.
+- **A dot on the tabs** holding something changed from the defaults (a module set otherwise,
+  switched on or off, a masked adjustment); the tab's tooltip says so too.
+- **Presets on Denoise and Sharpen**: Low, Medium and High side by side at the top of the
+  module. Medium is the defaults; one click sets every value (and switches the module on),
+  as one entry of the history ("Denoise · Preset: High"), undone by one Ctrl+Z. A masked
+  adjustment keeps its mask. Once a slider moves, none of the three is lit. Denoise's levels
+  scale the noise read from the photo, so they follow the ISO and the sensor. Values picked
+  by eye on 100 % crops of OM-1 files (ISO 800 to 12800 for Denoise): Denoise Low = Luminance
+  60, Strength 75, Detail 45; High = Luminance 90, Strength 140, Detail 20. Sharpen Low =
+  Amount 60, Radius 0.8; High = Amount 180, Radius 1.2, Edges 20.
+
+### Changed
+- The Active tab is gone: a module's own instances live only in their tab (Base, Detail), the
+  dot tells where something changed. `bayerz darkroom --task masks` replaces `--task active`.
+
+### For the 0.12.0 close
+- Nothing new to bench: the presets only set values.
+
 ## [0.11.10] - 2026-12-07
 
 Denoise with a mask: more denoising where the photo needs it, still on the raw.

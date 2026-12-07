@@ -4,7 +4,7 @@ What a module is, the ones Bayerz has today, and how each page about them is lai
 
 A **module** is one step of the [pipeline](../how-it-works/pipeline.md) that you can see and
 set: exposure, white balance, AgX… In the darkroom, each is a panel in the sidebar, in a tab by
-task (Base, Detail; Active gathers what you changed). Each tab lists them in the order the
+task (Base, Detail; Masks gathers every masked adjustment). Each tab lists them in the order the
 photo goes through them, top to bottom.
 
 ## The modules today
