@@ -93,6 +93,8 @@ pub const Sidebar = struct {
     auto_range: ?Key = null,
     /// What the last auto range said, shown under its button.
     range_note: ?Str = null,
+    /// How much of the photo each masked denoise takes (read on the developing lane).
+    shares: Shares = .{},
     /// A module to bring into view: its section and itself opened, the list scrolled to it.
     goto: ?modules.Id = null,
     /// One module open at a time (Settings; the program sets it each frame): opening one
@@ -294,6 +296,34 @@ pub const Sidebar = struct {
 };
 
 /// An instance's key: `module` or `module:name`.
+/// How much of the photo each masked denoise takes, by instance name
+/// (`kernels.develop.maskedShares`): a mask that selects nothing says so in its Mask part.
+pub const Shares = struct {
+    pub const max = 8;
+    /// The edit's generation they were brought up to date for (0: never).
+    generation: u64 = 0,
+    /// The making they were read for; null: none read.
+    key: ?kernels.develop.Making.Key = null,
+    names: [max]Document.Name = undefined,
+    values: [max]f32 = undefined,
+    len: usize = 0,
+
+    /// Below this share, a mask selects nothing (a thousandth of the photo).
+    pub const nothing = 0.001;
+
+    /// The share of instance `name`; null when not read.
+    pub fn of(s: *const Shares, name: []const u8) ?f32 {
+        for (s.names[0..s.len], s.values[0..s.len]) |*n, v| if (std.mem.eql(u8, n.slice(), name)) return v;
+        return null;
+    }
+
+    /// The names of `plan`'s masked denoises, at most `max`, the values left as they are.
+    pub fn rename(s: *Shares, names: []const []const u8) void {
+        s.len = @min(names.len, max);
+        for (names[0..s.len], s.names[0..s.len]) |n, *to| to.* = .of(n);
+    }
+};
+
 pub const Key = struct {
     buf: [max]u8 = undefined,
     len: u8 = 0,
@@ -818,6 +848,10 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
     defer nest.end();
     // Each one more denoise when the photo is developed in full.
     if (inst.id() == .denoise) try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_denoise_cost }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = 6, .bottom = 4 });
+    // A denoise whose mask takes nothing of the photo does nothing: said, not left to guess.
+    if (inst.id() == .denoise and inst.enabled) if (s.shares.of(inst.name)) |share| if (share < Shares.nothing) {
+        try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_selects_nothing }, .{ .size = t.small_size, .color = t.text }, .{ .left = 6, .bottom = 4 });
+    };
     // The mask over the photo, in yellow (M).
     if (inst.mask.len != 0) {
         const named_here = if (s.mask_key) |k| k.eql(key) else false;
@@ -1076,10 +1110,10 @@ pub fn sampleArea(gpa: Allocator, io: std.Io, image: raw.SensorImage, doc: *cons
     defer rgb.deinit(gpa);
     const work = try gpa.alloc(f32, rgb.pixels.len);
     defer gpa.free(work);
-    // An exposure's or a sharpening's mask reads the light with the edit's exposures in; the
-    // others without.
+    // An exposure's or a sharpening's mask reads the light with the edit's exposures in, a
+    // denoise's with the picture's own; the others without.
     const k = try modules.Edit.parseKey(key, null);
-    const prescale: f32 = if (k.module == .exposure or k.module == .sharpen) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
+    const prescale: f32 = if (k.module == .exposure or k.module == .sharpen or k.module == .denoise) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
     return kernels.mask.sampled(rgb.pixels, prescale, work);
 }
 

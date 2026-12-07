@@ -65,7 +65,13 @@ controls; where its mask is full, its result takes the place of the module's own
 of no denoise, when the module's own is off); where the mask fades, the two are mixed.
 
 Its mask is read on a quick half-size picture of the raw **before any denoise**, balanced as
-the photo is, at the camera's exposure: an exposure change does not move it. The two results
+the photo is and at the photo's own exposure (the Exposure module's): an underexposed shot
+brightened there is read brightened, so "Highlights" finds its highlights. Exposures added
+with a mask, and AgX, come later in the chain and do not move it. A named mask used in it is
+read on that same picture.
+
+When the mask takes nothing of the photo, its Mask part says so: that Denoise then changes
+nothing. Widen its ranges, or pick from the photo. The two results
 are mixed on the raw, before the demosaic, so the photo never shows the demosaic's mazes of
 the noise left.
 

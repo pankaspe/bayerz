@@ -4,6 +4,27 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.12] - 2026-12-07
+
+A denoise's mask reads the photo as you brightened it.
+
+### Fixed
+- **A masked Denoise's mask reads the photo with its own exposure** (the Exposure module's,
+  not only the camera's), as well as its white balance: on an underexposed shot brightened
+  with Exposure, the "Highlights" start now finds the highlights. Before, it read the photo at
+  the camera's exposure, found nothing that light, and the denoise did nothing, its switch
+  seemingly broken. The yellow view and "Pick from the photo" read it the same way. Masked
+  exposures and AgX still do not move it: they come later in the chain.
+
+### Added
+- **A note when a mask selects nothing**: a masked Denoise whose mask takes nothing of the
+  photo says so in its Mask part ("This mask selects nothing in the photo, so this denoise
+  changes nothing"). The share is read on a small picture after each change of the edit,
+  away from the window (about 95 ms on a desktop processor).
+
+### For the 0.12.0 close
+- Time the share reading on the laptop.
+
 ## [0.11.11] - 2026-12-07
 
 A Masks tab and presets for Denoise and Sharpen.

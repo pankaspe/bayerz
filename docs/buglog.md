@@ -10,19 +10,6 @@ what to do if it shows again.
 
 ## Open
 
-### A masked denoise's mask reads the camera's exposure: "Highlights" selects nothing on a dark shot (0.11.11)
-- **Seen**: 2026-12-07, by the author on `test/_5210094.ORF` (OM-1, 1/6400 s, ISO 200,
-  brightened with the exposure and AgX white 1.73): "Denoise · highlights" (start L 55 75 100
-  100) seemed impossible to switch off. The switch works (history and a UI test agree); on and
-  off give bit-identical pictures (`--png-100` and `render`), and the mask view shows no
-  yellow at all: the mask reads the half picture at the camera's exposure, where nothing
-  reaches 55. The difference in the author's two screenshots is the quick half-size preview
-  against the sharp view, not the denoise.
-- **Fix agreed** (author 2026-12-07, next session, 0.11.12): read the denoise's mask with the
-  main white balance **and the main exposure** (not AgX: its white/black would move the mask);
-  a test on an underexposed, brightened picture; a note in the Mask part when a mask selects
-  nothing in the photo.
-
 ### A sub-module's header can push its switch past the sidebar's edge (0.11.10)
 - **Seen**: 2026-12-07, in darkroom PNGs at the default sidebar width: "Denoise · shadows" in
   the Detail tab (indented 14 px, raw dots, mask icon, ×, ↺, switch) is wider than the panel,
@@ -462,6 +449,28 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### A masked denoise's mask reads the camera's exposure: "Highlights" selects nothing on a dark shot (0.11.11)
+- **Seen**: 2026-12-07, by the author on `test/_5210094.ORF` (OM-1, 1/6400 s, ISO 200,
+  brightened with the exposure and AgX white 1.73): "Denoise · highlights" (start L 55 75 100
+  100) seemed impossible to switch off. The switch works (history and a UI test agree); on and
+  off give bit-identical pictures (`--png-100` and `render`), and the mask view shows no
+  yellow at all: the mask reads the half picture at the camera's exposure, where nothing
+  reaches 55. The difference in the author's two screenshots is the quick half-size preview
+  against the sharp view, not the denoise.
+- **Fix agreed** (author 2026-12-07, next session, 0.11.12): read the denoise's mask with the
+  main white balance **and the main exposure** (not AgX: its white/black would move the mask);
+  a test on an underexposed, brightened picture; a note in the Mask part when a mask selects
+  nothing in the photo.
+- **Fixed** in 0.11.12: `Making.exposure` (the main exposure) in `rawInput`, in the cache key;
+  the mask view (`raw` stage) and its picker read with it (`Options.prescale` 1); GPU ≡ CPU
+  test with an exposure; `maskedShares` (CPU, 384 px, ~95 ms ReleaseFast on the lane after
+  the views) feeds the "selects nothing" note. Test: `masked denoise: its mask reads the
+  picture's own exposure…`. **On the author's edit itself nothing changes**: there the main
+  exposure is at its default, and the brightening comes from a *masked* exposure
+  ("exposure:highlights" +3.26) and AgX white, which the denoise's mask does not read (agreed:
+  main exposure only); the note now says the mask selects nothing. Brightened with the main
+  exposure (+3) instead, the sky turns yellow and on/off differ (checked with `render`).
 
 ### Sidebar: Sharpen's own row gone once a masked Sharpen is added while it is off (0.11.8) → fixed in 0.11.9
 - **Seen**: 2026-12-06, the author in the darkroom: Sharpen off (never switched on), "+ Add a

@@ -629,7 +629,8 @@ test "masked denoise: the device agrees with the CPU, in views and at half size;
             .{ .op = .intersect, .source = .{ .plane = 0 } },
         }, .refine = .{ .blur = 4 } }, .opacity = 0.8 },
     };
-    const options: kernels.develop.Options = .{ .white = .auto, .denoise = .{ .luminance = 0.5 }, .denoised = &masked, .raw_named = &named };
+    // The picture's own exposure in: what the masks read.
+    const options: kernels.develop.Options = .{ .white = .auto, .exposure = 0.7, .ev = -0.5, .denoise = .{ .luminance = 0.5 }, .denoised = &masked, .raw_named = &named };
     const crop = image.crop;
     for ([_]Pipeline.View{
         .{},
@@ -645,7 +646,7 @@ test "masked denoise: the device agrees with the CPU, in views and at half size;
     // Only the mask's opacity changed: another base, as the CPU's.
     var other = masked;
     other[1].opacity = 0.2;
-    const moved: kernels.develop.Options = .{ .white = .auto, .denoise = .{ .luminance = 0.5 }, .denoised = &other, .raw_named = &named };
+    const moved: kernels.develop.Options = .{ .white = .auto, .exposure = 0.7, .ev = -0.5, .denoise = .{ .luminance = 0.5 }, .denoised = &other, .raw_named = &named };
     var want = try kernels.develop.develop(testing.allocator, testing.io, image, moved);
     defer want.deinit(testing.allocator);
     var got = try pipeline.develop(testing.allocator, image, moved);
@@ -659,7 +660,7 @@ test "masked denoise: the device agrees with the CPU, in views and at half size;
     try testing.expect(k.maxDifference(before.pixels, before_cpu.pixels) <= 1e-3);
     // Shown: the mask over the picture, read like the CPU's.
     const shown = [_]kernels.develop.Stage{.{ .raw = .{ .mask = masked[1].mask } }};
-    const showing: kernels.develop.Options = .{ .white = .auto, .named = &named, .stages = &shown, .show_mask = true };
+    const showing: kernels.develop.Options = .{ .white = .auto, .exposure = 0.7, .named = &named, .stages = &shown, .show_mask = true };
     var cpu = try kernels.develop.develop(testing.allocator, testing.io, image, showing);
     defer cpu.deinit(testing.allocator);
     var gpu = try pipeline.develop(testing.allocator, image, showing);

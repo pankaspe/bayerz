@@ -286,6 +286,25 @@ const Photo = struct {
         std.log.info("mask picked: {s} L {d:.0}-{d:.0}, chroma {d:.0}-{d:.0}", .{ key.slice(), sample.lightness[0], sample.lightness[1], sample.chroma[0], sample.chroma[1] });
     }
 
+    /// The masked denoises' shares read (`Kind.shares`) for the edit's generation `t.edit`.
+    fn sharesRead(photo: *Photo, t: *const Developing) !void {
+        t.shares catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                std.log.err("masked denoise shares: {t}", .{err});
+                // Not asked again for this generation; nothing said.
+                photo.sidebar.shares = .{ .generation = t.edit };
+                return;
+            },
+        };
+        const plan = &t.plan.?;
+        const sh = &photo.sidebar.shares;
+        sh.rename(plan.denoised_names);
+        @memcpy(sh.values[0..sh.len], t.share_values[0..sh.len]);
+        sh.key = plan.options.making().key();
+        sh.generation = t.edit;
+    }
+
     /// AgX's white and black found for instance `key` (`Kind.range`), into the edit.
     fn rangeFound(photo: *Photo, key: sidebar_mod.Key, outcome: Developer.Error!kernels.agx.Range) !void {
         const found = outcome catch |err| switch (err) {
@@ -384,8 +403,9 @@ const Opening = struct {
     }
 };
 
-/// Which of the canvas's four views; or AgX's range read from the photo.
-const Kind = enum { preview, sharp, before_preview, before_sharp, range };
+/// Which of the canvas's four views; or AgX's range read from the photo, or how much of it each
+/// masked denoise takes.
+const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares };
 
 /// One view developed on the developing lane, into a slot nothing on screen reads.
 const Developing = struct {
@@ -407,10 +427,20 @@ const Developing = struct {
     /// Of a range: the AgX instance whose "Auto range" was pressed, and what was found.
     instance: sidebar_mod.Key = .{},
     range: Developer.Error!kernels.agx.Range = error.Canceled,
+    /// Of shares: one per masked denoise of `plan`, at most `Shares.max`.
+    shares: Developer.Error!void = error.Canceled,
+    share_values: [sidebar_mod.Shares.max]f32 = undefined,
 
     pub fn run(t: *Developing) void {
         const io = t.io;
         const start: std.Io.Timestamp = .now(io, .awake);
+        if (t.kind == .shares) {
+            var made = t.plan.?.options.making();
+            made.masked = made.masked[0..@min(made.masked.len, sidebar_mod.Shares.max)];
+            t.shares = kernels.develop.maskedShares(t.developer.gpa, io, t.photo.decoded.?.image, made, shares_side, t.share_values[0..made.masked.len]);
+            if (t.timings) std.log.info("shares: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
+            return;
+        }
         var phases: core.Phases = .start(io);
         t.developer.phases = if (t.timings) &phases else null;
         defer t.developer.phases = null;
@@ -1063,6 +1093,31 @@ const App = struct {
 /// the canvas is fitted.
 const Job = struct { photo: *Photo, key: u64, kind: Kind, want: cv.Want };
 
+/// The longer side of the picture masked denoises' shares are read on.
+const shares_side = 384;
+
+/// Whether `photo`'s masked denoises need their shares read for the edit's `generation`: they
+/// do when what their masks read changed. Brings the shares up to date otherwise.
+fn sharesWanted(photo: *Photo, generation: u64) !bool {
+    const sh = &photo.sidebar.shares;
+    if (sh.generation == generation) return false;
+    // The whole edit, whatever mask is shown.
+    var plan = try modules.plan.make(photo.gpa, &photo.doc.edit);
+    defer plan.deinit();
+    if (plan.options.denoised.len == 0) {
+        sh.* = .{ .generation = generation };
+        return false;
+    }
+    const key = plan.options.making().key();
+    if (sh.key) |k| if (k.eql(key) and sh.len == @min(plan.denoised_names.len, sidebar_mod.Shares.max)) {
+        // The same masks: only the names may have moved.
+        sh.rename(plan.denoised_names);
+        sh.generation = generation;
+        return false;
+    };
+    return true;
+}
+
 fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     const photo = app.active() orelse return null;
     const key = app.shell.tabs.active;
@@ -1110,6 +1165,7 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
         if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .photo = photo, .key = key, .kind = .before_sharp, .want = s };
         if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .key = key, .kind = .before_preview, .want = preview };
     }
+    if (try sharesWanted(photo, generation)) return .{ .photo = photo, .key = key, .kind = .shares, .want = preview };
     return null;
 }
 
@@ -1128,8 +1184,8 @@ fn task(app: *App, job: Job) !Developing {
     const photo = job.photo;
     const c = &photo.canvas;
     const after = job.kind == .preview or job.kind == .sharp;
-    // The range is read from the whole edit, whatever mask is shown.
-    const plan = if (job.kind == .range) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
+    // The range and the shares are read from the whole edit, whatever mask is shown.
+    const plan = if (job.kind == .range or job.kind == .shares) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
     const instance = if (job.kind == .range) photo.sidebar.auto_range.? else sidebar_mod.Key{};
     if (job.kind == .range) photo.sidebar.auto_range = null;
     return .{
@@ -1141,7 +1197,7 @@ fn task(app: *App, job: Job) !Developing {
         .slot = app.developer.spare(&.{ c.after.preview, c.after.sharp, c.before.preview, c.before.sharp }, null),
         .want = job.want,
         .plan = plan,
-        .edit = if (after) photo.doc.generation else photo.doc.before_key,
+        .edit = if (after or job.kind == .shares) photo.doc.generation else photo.doc.before_key,
         .timings = app.timings,
         .instance = instance,
     };
@@ -1158,6 +1214,7 @@ fn landed(app: *App, done: Developing) !void {
         return;
     };
     if (t.kind == .range) return t.photo.rangeFound(t.instance, t.range);
+    if (t.kind == .shares) return t.photo.sharesRead(&t);
     var layer = try t.layer;
     // The photo's thumbnail, from its newest preview, even when another photo is shown now.
     if (t.reading) |*r| if (r.thumb) |th| {
@@ -1187,7 +1244,7 @@ fn landed(app: *App, done: Developing) !void {
             }
         },
         .before_preview => c.before.preview = layer,
-        .range => unreachable,
+        .range, .shares => unreachable,
         .sharp, .before_sharp => {
             const still = if (current) |s| s.eql(t.want) else false;
             if (!still) return;
