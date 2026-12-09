@@ -21,6 +21,5 @@ test "the clone command checks out this version's tag" {
 test "the Zig version named is the one the build accepts" {
     try expectContains("Requires **Zig " ++ options.zig_version ++ "** exactly");
     try expectContains("badge/Zig-" ++ options.zig_version ++ "-");
-    try expectContains("Current version: **`" ++ options.version ++ "`**");
     try expectContains("badge/version-" ++ options.version ++ "-");
 }

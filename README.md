@@ -8,7 +8,7 @@
 
 <p align="center">
   A native, independent RAW editor for Linux. Written from scratch.<br>
-  <b>Fast. Safe. Light.</b>
+  <b>Fast. Safe. Modern.</b>
 </p>
 
 <p align="center">
@@ -25,92 +25,60 @@
 
 > [!NOTE]
 > Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland); ports to
-> macOS and Windows have started. Current version: **`0.11.12`**.
+> macOS and Windows have started.
 
-Bayerz is a free RAW developer, born from a photographer and inspired by darktable. It is
-non-destructive: it never touches your original file, and writes your edits in a small
-sidecar file next to it (`photo.ORF.bz`), so you can undo, try a second version, or start
-over at any time.
+Bayerz is a free, non-destructive RAW developer, born from a photographer and inspired by darktable.
+It writes your edits to a small sidecar file next to the photo (`photo.ORF.bz`), so you can undo,
+try a second version, or start over at any time.
 
-It is independent: it uses no outside library. The RAW decoder, the colour pipeline, the
+It is independent because it uses no outside libraries. The RAW decoder, the colour pipeline, the
 graphics card code, the window and the font renderer are all in this repository, written
 with modern, tested algorithms.
 
-The idea came from wanting a modern, light program in the spirit of darktable, without the
+The idea came from wanting a modern, light program in the spirit of darktable's modules, without the
 complexity of its pipeline, however sound that pipeline is. Think of Bayerz as the set of
 must-have modules you need to take a picture from the camera to a finished image. The name
 comes from the *Bayer filter*, the red, green and blue mosaic over most camera sensors.
 
-## What it is built on
+## Philosophy
 
-**Safety.** A RAW file is untrusted input: anyone can send you one, and decoders written in C
-have a long record of memory bugs that a crafted file can exploit. Bayerz never reads a RAW
-inside the program you use. A separate small program, `bayerz-decode`, opens it, locked down
-by the kernel (seccomp, landlock, resource limits): it can read that one file and hand back
-the pixels, nothing else. A broken or hostile file can at worst crash that helper.
+**Micro Four Thirds first.** Bayerz is shaped around the small sensor. Its files are the ones
+tested first and most, starting with the OM System OM-1, and what matters most for them, noise at
+high ISO and fine detail from small pixels, gets the most care. Other formats are not second
+class. Every camera that works keeps working, and more are added along the way. Micro Four Thirds
+is simply where Bayerz wants to be the best tool there is.
+
+**Safety.** Older decoders written in C have a long record of memory bugs that a crafted file can exploit.
+Bayerz never reads a RAW inside the program you use. A separate small program, `bayerz-decode`,
+opens it, locked down by the kernel (seccomp, landlock, resource limits). It can read that one
+file and hand back the pixels, nothing else. A broken or hostile file can at worst crash that helper.
 
 **An engine of its own.** The decoder was written from scratch rather than borrowed from
-LibRaw, for that safety and for speed: it reads an OM-1 file in 160 ms where LibRaw takes
-417 ms, with every sample identical to LibRaw's on 1 030 real files. Every part that reads
+LibRaw or any other library, for that safety and for speed. Every part that reads
 outside data is fuzzed (fed millions of random and broken inputs to find crashes first).
 
-**Zig.** A young systems language, as fast as C but with bounds checks, no hidden memory
-allocation and no hidden control flow. It makes low-level code that is easier to read and to
-get right, and builds the whole program with nothing but its own compiler.
-
-**The graphics card first.** Developing runs on the GPU through Vulkan; when there is none,
+**GPU by default.** Developing runs on the GPU through Vulkan. When there is none,
 the same steps run on the processor, and the two agree to within one step in 8 bits.
 
-**A scene-referred pipeline.** The picture is worked on in the light the scene had, not in
-the brightness of a screen: exposure and white balance act as they would on the light itself,
+**A scene-referred pipeline.** Exposure and white balance act as they would on the light itself,
 and only at the end does AgX tone mapping fit that light to the display, softly, as film did.
 Clipped highlights are rebuilt before demosaicing. The modules always run in the same order,
-and each does one thing well: the result stays close to traditional photography.
+and each does one thing well. The result stays close to traditional photography.
 
 **Made for agents too.** A full command line, with `--json` on every command, and an MCP
 server (`bayerz mcp`) let AI agents such as Claude or Gemini develop photos with the same
 tools you use.
 
-## What it does today
-
-- Reads OM System OM-1 (ORF) and DNG files.
-- White balance (as shot, auto, the camera's presets, a picker), exposure, hot pixels,
-  highlight reconstruction, denoise on the raw (the noise read from the photo itself,
-  luminance and colour apart, more of it through masks), capture sharpening (its radius read
-  from the photo), AgX tone mapping with its range (set by hand or read from the photo), curve
-  and look, and a Sharpen module on the luminance with its halos under control.
-- Masks by brightness, colour, gradient or ellipse, combined, refined and reusable by name;
-  in the darkroom, range bars for lightness, hue and chroma, a picker, and the mask shown
-  over the photo.
-- Presets that carry part of an edit across a whole shoot; one photo's whole edit copied and
-  pasted on another.
-- Exports JPEG, 8 and 16-bit TIFF, and PNG, sharpened for screen or print at their size if
-  asked.
-- The darkroom window (`bayerz darkroom`): photos in tabs, opened with your desktop's own file
-  dialog or from a folder list; zoom and pan, clipping, before and after, a colour assessment
-  view, a sidebar with a scope (histogram, waveform, RGB parade or vectorscope) and the
-  modules in tabs by task, the history with snapshots and variants, and what the file says about the shot.
-
-Not yet: the photo library with thumbnails, comparing shots side by side, lens correction,
-more cameras.
-
-Releases are built twice to the same bytes and signed. `bayerz update` installs a new version
-only when its signature checks out, and `bayerz update --rollback` goes back.
-
 ## Speed
 
 How long it takes to read a RAW file, against the decoders inside darktable (rawspeed),
-dnglab and RapidRAW (rawler) and many others (LibRaw); Ryzen 7 5700G, same files for every
-decoder. Bayerz is the fastest on the OM-1's ORF; on DNG it is behind rawspeed on all six
-files measured and behind rawler on three. Method and every number:
+dnglab and RapidRAW (rawler) and many other programs (LibRaw), measured on a Ryzen 7 5700G with
+the same files for every decoder. Bayerz is the fastest on the OM-1's ORF. On DNG it is behind
+rawspeed on all six files measured and behind rawler on three. The method and every number are in
 [`docs/benchmarks.md`](docs/benchmarks.md).
 
 <p align="center">
   <img alt="Reading the RAW data: OM-1 ORF, Bayerz 160 ms, rawspeed 220 ms, rawler 283 ms, LibRaw 417 ms; Leica M240 DNG, Bayerz 161 ms, rawspeed 133 ms, rawler 210 ms, LibRaw 506 ms" src="assets/chart-decode.svg" width="100%">
-</p>
-<p align="center">
-  <img alt="A 20 MP RAW developed to a JPEG: Bayerz 0.44 s on the GPU, 0.82 s on the CPU, darktable-cli 3.6 s" src="assets/chart-render.svg" width="49%">
-  <img alt="Writing a 20 MP picture: JPEG 22 ms, TIFF 81 ms, PNG 107 to 176 ms" src="assets/chart-export.svg" width="49%">
 </p>
 
 A shoot of 100 OM-1 files exports in 15 s on the graphics card. On a small laptop (Intel UHD
@@ -134,12 +102,6 @@ $ bayerz preset apply dusk *.ORF
 $ bayerz compare _8310007.ORF -o diff.png        # what the edit changed, and where
 ```
 
-## What's new in 0.11.12
-
-A fix for masked Denoise: its mask now reads the photo with the exposure you gave it, not
-only the camera's, so on an underexposed shot brightened in the darkroom "Highlights" finds
-the highlights. A Denoise whose mask selects nothing in the photo now says so.
-
 ## Install
 
 Linux on x86-64:
@@ -151,7 +113,7 @@ sh install.sh
 ```
 
 It needs `minisign` to check the signature and installs to `~/.local/share/bayerz` and
-`~/.local/bin/bayerz`. How releases are made: [`docs/release.md`](docs/release.md).
+`~/.local/bin/bayerz`. How releases are made is explained in [`docs/release.md`](docs/release.md).
 
 ## Build from source
 
@@ -171,10 +133,3 @@ Keep `bayerz` and `bayerz-decode` side by side. `zig build test` runs the tests.
 
 [AGPL-3.0-or-later](LICENSE). The interface's font, IBM Plex Sans, is under the SIL Open Font
 License 1.1; its text follows the AGPL in the same file.
-
-## Credits
-
-The author is a photographer and a low-level programmer. The co-pilot is
-[Claude](https://www.anthropic.com/claude) (Anthropic's Opus model), which wrote the
-mathematical algorithms and the fuzz testing; the code design was decided and the whole
-project reviewed by a human.
