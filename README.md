@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="The darkroom: dewy grass at dawn split down the middle, before on the left, and on the right the highlights' mask shown in yellow over a grey photo; the sidebar lists three masked exposures (shadows, mid-tones, highlights) and the open one's mask, with its lightness, hue and chroma bars" src="assets/darkroom.jpg" width="100%">
+  <img alt="The darkroom. A mountain stream among snowy rocks, a long exposure, shown before on the left and after on the right. The sidebar's Detail tab is open on Sharpen, with its Low, Medium and High presets and its sliders" src="assets/darkroom.jpg" width="100%">
 </p>
 
 > [!NOTE]
