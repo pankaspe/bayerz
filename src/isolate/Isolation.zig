@@ -221,6 +221,35 @@ pub fn preview(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, r
     return p;
 }
 
+/// A JPEG read at an eighth of its size (`bz_codec.jpeg_small`): RGB, three bytes a pixel.
+pub const Small = struct {
+    width: u32,
+    height: u32,
+    pixels: []const u8,
+    memory: Decoded.Memory,
+
+    pub fn deinit(s: *Small, gpa: Allocator) void {
+        free(gpa, s.memory);
+        s.* = undefined;
+    }
+};
+
+/// `file` read small: the file itself when it is a JPEG, else the largest JPEG embedded in
+/// the RAW. The size is checked against the payload's.
+pub fn small(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, report: ?*Report) Error!Small {
+    const M = protocol.SmallReply;
+    const x = try iso.exchange(M, gpa, io, .{ .id = 0, .kind = .small }, file, report);
+    var memory: ?Decoded.Memory = null;
+    defer closeFd(x);
+    errdefer if (memory) |m| free(gpa, m) else if (x.payload == .heap) x.release(gpa);
+    const r = x.reply;
+    const pixels = @as(u64, r.width) * r.height;
+    if (r.status == .ok and (pixels == 0 or pixels > protocol.max_small_pixels)) return failed(report, "helper picture out of limits");
+    if (r.status != .ok and (r.width != 0 or r.height != 0)) return failed(report, "helper sent a malformed reply");
+    memory = try payloadOf(M, x, @intCast(pixels * 3), report);
+    return .{ .width = r.width, .height = r.height, .pixels = bytesOf(memory.?), .memory = memory.? };
+}
+
 fn closeFd(x: anytype) void {
     if (x.payload == .fd) closeDescriptor(x.payload.fd);
 }

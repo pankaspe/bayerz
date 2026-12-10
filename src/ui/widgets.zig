@@ -90,6 +90,8 @@ pub const ButtonOptions = struct {
     kind: ButtonKind = .normal,
     width: Size = .fit_content,
     enabled: bool = true,
+    /// A chevron after the words: it opens a menu.
+    chevron: bool = false,
 };
 
 /// A button with a label: true when clicked, or Enter/Space while focused.
@@ -103,6 +105,25 @@ pub fn button(ui: *Ui, id: Id, label: Label, o: ButtonOptions) Error!bool {
         .ghost => if (in.held) t.control_press else if (in.hovered) t.control_hover else 0,
     };
     const color = if (!o.enabled) t.text_off else if (o.kind == .primary) t.on_accent else t.text;
+    if (o.chevron) {
+        try ui.open(id, .{
+            .width = o.width,
+            .height = .px(t.control_height),
+            .padding = .{ .left = 10, .right = 6 },
+            .gap = 4,
+            .align_y = .center,
+            .fill = if (o.enabled) fill else t.control,
+            .radius = t.radius,
+            .border = ring(in),
+            .border_color = t.focus,
+            .hit = o.enabled,
+            .focusable = o.enabled,
+        });
+        try ui.text(.none, label, .{ .size = t.text_size, .color = color });
+        try icon(ui, .chevron_down, if (o.enabled) t.text_dim else t.text_off, 14);
+        ui.close();
+        return clicked;
+    }
     try ui.textIn(id, label, .{ .size = t.text_size, .color = color, .alignment = .center, .weight = if (o.kind == .primary) .semibold else .regular }, .{
         .width = o.width,
         .height = .px(t.control_height),
@@ -2194,6 +2215,8 @@ pub const ItemOptions = struct {
     enabled: bool = true,
     /// A check before the words: false leaves its place empty.
     checked: ?bool = null,
+    /// Shown when the pointer rests on it (enabled or not: a disabled row says why).
+    tip: ?Label = null,
 };
 
 /// An open menu: rows written with `item` and `separator`, then `end`.
@@ -2236,6 +2259,7 @@ pub const Menu = struct {
             try ui.text(.none, s, .{ .size = t.small_size, .color = t.text_dim });
         }
         ui.close();
+        if (o.tip) |tip| try tooltip(ui, row, tip);
         return picked;
     }
 

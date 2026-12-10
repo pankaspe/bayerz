@@ -14,7 +14,10 @@ read yet. A file Bayerz cannot read is refused with a message saying why (exit c
 half developed.
 
 Every RAW is read by `bayerz-decode`, a small separate program locked down by the kernel: it
-can read that one file and hand back the pixels, nothing else.
+can read that one file and hand back the pixels, nothing else. So is a camera's own JPEG,
+when a [Colour grading](../modules/colour-grading.md#match) is matched to the camera: the
+helper reads it (or the preview inside the RAW) at an eighth of its size, baseline JPEGs
+only.
 
 ## Write
 

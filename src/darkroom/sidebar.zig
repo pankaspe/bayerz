@@ -177,6 +177,17 @@ pub const Sidebar = struct {
     cg_seen: bool = false,
     cg_peek: ?modules.colour_grading.Zone = null,
     cg_peek_key: ?Key = null,
+    /// Colour grading's Match: whether the camera's JPEG can be had, and the other photos open
+    /// with a picture to measure (the program sets both each frame); a match asked this frame
+    /// (the program measures, and clears it); the grading being measured, and the one the
+    /// last note is about, with what it said.
+    match_camera: bool = false,
+    match_photos: [max_match_photos]MatchPhoto = undefined,
+    match_photos_len: u8 = 0,
+    match: ?MatchAsk = null,
+    match_busy: ?Key = null,
+    match_note: ?Str = null,
+    match_note_key: ?Key = null,
     /// An instance's parameters changed together this frame (a node, a look): `apply` shows
     /// them, and records them unless `record` is false (a drag goes on).
     params: ?QueuedParams = null,
@@ -185,6 +196,12 @@ pub const Sidebar = struct {
     history: history.State = .{},
 
     pub const max_changes = 8;
+    pub const max_match_photos = 12;
+
+    /// Another photo open, to match a grading to: its tab, and its name (the photo's).
+    pub const MatchPhoto = struct { tab: u64, name: []const u8 };
+    pub const MatchFrom = union(enum) { camera, photo: u64 };
+    pub const MatchAsk = struct { key: Key, from: MatchFrom };
 
     /// A module's header asked to open or close (`accordion`); `open` as it was.
     pub fn fold(s: *Sidebar, key: Key, ask: w.Fold, open: bool) void {
@@ -1607,6 +1624,20 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void 
             s.adding = id;
             try w.openMenu(ui, start_id);
         };
+        // A grading matched to the camera's colours at once, on the whole photo.
+        if (groupable(.colour_grading)) {
+            try menu.separator();
+            if (try menu.item(.{ .str = .mask_add_camera }, .{ .enabled = s.match_camera and s.match_busy == null, .tip = .{ .str = if (s.match_camera) .tip_cg_match_camera else .tip_cg_match_no_camera } })) {
+                const key = newKey(&doc.edit, .colour_grading, "camera");
+                s.mask = .{ .key = key, .mask = Start.empty.mask(), .record = true };
+                s.match = .{ .key = key, .from = .camera };
+                s.mask_key = key;
+                s.show_mask = false;
+                s.filter = .all;
+                s.groups_open.insert(.colour_grading);
+                if (s.accordion) s.fold(key, .toggle, false);
+            }
+        }
     }
     var menu = try w.menu(ui, start_id, .{ .anchor = .{ .rect = r } }) orelse return;
     defer menu.end();
@@ -2188,6 +2219,47 @@ fn signedPercent(ui: *Ui, v: f32) Ui.Error![]const u8 {
     return ui.print("{s}{d:.0} %", .{ sign, @abs(v) });
 }
 
+/// "Match ▾": the camera's JPEG first (greyed, saying why, when there is none), then the other
+/// photos open; a choice asks the program to measure.
+fn matchMenu(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key) Ui.Error!void {
+    const bid = Id.from(mod_id, @src(), 0);
+    const menu_id = Id.from(mod_id, @src(), 0);
+    const busy = s.match_busy != null;
+    if (try w.button(ui, bid, .{ .str = .cg_match }, .{ .chevron = true, .enabled = !busy })) try w.openMenu(ui, menu_id);
+    try w.tooltip(ui, bid, .{ .str = .tip_cg_match });
+    const r = ui.interaction(bid).rect orelse return;
+    var menu = try w.menu(ui, menu_id, .{ .anchor = .{ .rect = r }, .at = .{ .end, .end }, .pivot = .{ .end, .start } }) orelse return;
+    defer menu.end();
+    if (try menu.item(.{ .str = .cg_match_camera }, .{ .enabled = s.match_camera, .tip = .{ .str = if (s.match_camera) .tip_cg_match_camera else .tip_cg_match_no_camera } })) {
+        s.match = .{ .key = key, .from = .camera };
+    }
+    try menu.separator();
+    if (s.match_photos_len == 0) _ = try menu.item(.{ .str = .cg_match_no_photo }, .{ .enabled = false });
+    for (s.match_photos[0..s.match_photos_len]) |o| {
+        if (try menu.item(.{ .data = o.name }, .{})) s.match = .{ .key = key, .from = .{ .photo = o.tab } };
+    }
+}
+
+/// Under the look: while a match is measured, or after one failed, a note; after one, where it
+/// was measured from and how much of it applies.
+fn matchLine(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, p: Grading.Params, defaults: modules.Params) Ui.Error!void {
+    const t = &ui.theme;
+    const busy = if (s.match_busy) |b| b.eql(key) else false;
+    const noted = if (s.match_note_key) |b| b.eql(key) else false;
+    if (busy) {
+        try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 6, .padding = .{ .top = 4 } });
+        try w.busy(ui, 12);
+        try ui.textIn(.none, .{ .str = .cg_match_measuring }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+        ui.close();
+    } else if (noted) if (s.match_note) |n| {
+        try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 4 });
+    };
+    if (p.match == .none) return;
+    try ui.textIn(.none, .{ .str = if (p.match == .camera) .cg_measured_camera else .cg_measured_photo }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true, .padding = .{ .top = 6 } });
+    const params: modules.Params = .{ .colour_grading = p };
+    try field(ui, mod_id, s, key, params, defaults, comptime fieldIndex(.colour_grading, "amount"));
+}
+
 /// Colour grading's controls: its look, the three wheels, the chosen zone's sliders, vibrance,
 /// "Grade on the photo", and the zones' ribbon among the advanced ones.
 fn gradingBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst: modules.Edit.Instance, defaults: modules.Params) Ui.Error!void {
@@ -2215,8 +2287,10 @@ fn gradingBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst: 
             ui.requestFrame();
         }
         try w.tooltip(ui, look_id, .{ .str = .tip_ceq_look });
+        try matchMenu(ui, mod_id, s, key);
         ui.close();
     }
+    try matchLine(ui, mod_id, s, key, p, defaults);
     // The wheels, and their zones' names under them (a dot by a changed one).
     var o: bz_ui.wheels.Options = .{ .tints = undefined, .chosen = s.cg_zone };
     for (std.enums.values(Grading.Zone), 0..) |z, k| {

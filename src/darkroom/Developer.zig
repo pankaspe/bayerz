@@ -148,6 +148,18 @@ pub fn autoRange(d: *Developer, image: raw.SensorImage, options: kernels.develop
     return r;
 }
 
+/// A copy of `layer`'s colours, as words `0xRRGGBB` without the clipping marks (owned).
+pub fn colours(d: *Developer, layer: canvas.Layer) Error![]u32 {
+    const n = @as(usize, layer.want.width) * layer.want.height;
+    const out = try d.gpa.alloc(u32, n);
+    errdefer d.gpa.free(out);
+    if (d.device) |*v| {
+        try v.context.download(v.store.?, @as(u64, layer.offset) * 4, std.mem.sliceAsBytes(out));
+    } else @memcpy(out, d.host[layer.offset..][0..n]);
+    for (out) |*w| w.* &= 0xffffff;
+    return out;
+}
+
 /// What a preview tells about the picture: its clipped shares and the scopes of what the
 /// screen shows.
 pub const Reading = struct {

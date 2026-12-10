@@ -831,6 +831,17 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Match (0.11.17)
+
+`bayerz darkroom --timings --match colour_grading:camera --png OUT.png FILE` (ReleaseFast,
+`vincent`, OM-1 20 MP `_A220004`, one grading added and matched), the "match: in" line
+(develop at 400 px without the grading, then three develops with a guess, measuring each):
+**302 / 300 ms** from its 13 MB camera JPEG beside it (read small in the sandboxed helper,
+ReleaseSafe, a helper started), **132 ms** from the 3200 × 2400 preview inside the RAW, **491
+ms** on the CPU (`--cpu`, preview). The small JPEG reader alone (scratch program, ReleaseFast,
+one thread): **156 ms** for the 20 MP JPEG (648 × 486 out), PSNR 45.7 dB against ImageMagick's
+`-filter box -resize 648x486!`. Debug build: 1.6 s.
+
 ### Colour grading (0.11.16)
 
 `bayerz render _C090003.ORF -o OUT.tif --no-sidecar --timings` (ReleaseFast, `vincent`, OM-1

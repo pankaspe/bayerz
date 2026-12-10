@@ -10,6 +10,19 @@ what to do if it shows again.
 
 ## Open
 
+### Match leaves a single colour's hue alone: the camera's sky stays the photo's (0.11.17, by design)
+
+`_A220004` matched to its camera JPEG: the measured distance drops from 0.022 to 0.002 and
+the rocks take the camera's cooler cast, but the camera's purple-blue sky stays the photo's
+teal-blue. A grading has one tint and one gain per zone; moving one hue is the equalizer's.
+If the author wants it: a Match for the colour equalizer (hue / saturation per hue sector).
+
+### The small JPEG reader is single-threaded: 156 ms for a 20 MP camera JPEG (0.11.17)
+
+Most of a match from a JPEG beside the RAW (0.30 s against 0.13 s from the embedded preview).
+Camera JPEGs carry restart intervals: each could be decoded on its own thread. Worth it only if
+matches get frequent (several photos matched at once).
+
 ### Colour grading's zone view reads through the mask's refine (0.11.16, by design for now)
 
 While a ribbon edge is held, the zone is shown as the instance's mask intersected with a

@@ -13,6 +13,7 @@ const Channel = @import("../Channel.zig");
 const SharedMemory = @import("../SharedMemory.zig");
 const Isolation = @import("../Isolation.zig");
 const describe_ = @import("bz_describe");
+const codec = @import("bz_codec");
 const T = raw.Tiff.tag;
 const Reply = protocol.Reply;
 
@@ -226,7 +227,7 @@ const Hostile = struct {
         return h.expectRefusedBy(.decode, reply, fd, reason);
     }
 
-    const Ask = union(enum) { decode, describe: protocol.Describe, preview };
+    const Ask = union(enum) { decode, describe: protocol.Describe, preview, small };
 
     /// `expectRefused`, the request being `ask`.
     fn expectRefusedBy(h: *Hostile, ask: Ask, reply: []const u8, fd: ?linux.fd_t, reason: []const u8) !void {
@@ -241,6 +242,7 @@ const Hostile = struct {
             .decode => try testing.expectError(error.HelperFailed, h.iso.decode(gpa, io, f, &report)),
             .describe => |o| try testing.expectError(error.HelperFailed, h.iso.describe(gpa, io, f, o, &report)),
             .preview => try testing.expectError(error.HelperFailed, h.iso.preview(gpa, io, f, &report)),
+            .small => try testing.expectError(error.HelperFailed, h.iso.small(gpa, io, f, &report)),
         }
         try testing.expectEqualStrings(reason, report.diagnostic.reason);
         // Drain the request it sent, closing the file descriptor that came with it.
@@ -556,4 +558,64 @@ test "in process: a description and a preview are what the code writes and finds
     try testing.expectError(error.Unsupported, iso.describe(gpa, testing.io, other.file, .{}, &report));
     try testing.expect(report.diagnostic.reason.len != 0);
     try testing.expectError(error.Unsupported, iso.preview(gpa, testing.io, other.file, &report));
+}
+
+test "in process: a JPEG read small, from its file or from a RAW" {
+    const gpa = testing.allocator;
+    const w = 50;
+    const h = 36;
+    const px = try gpa.alloc(u8, w * h * 3);
+    defer gpa.free(px);
+    // Flat 8 × 8 tiles: each block's mean is its tile's colour.
+    for (0..h) |y| for (0..w) |x| for (0..3) |c| {
+        px[(y * w + x) * 3 + c] = @intCast(30 + ((y / 8) * 53 + (x / 8) * 29 + c * 71) % 190);
+    };
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try codec.jpeg.encode(gpa, testing.io, &out.writer, .{ .width = w, .height = h, .channels = .rgb, .samples = .{ .@"8" = px } }, .{ .quality = 95, .band_pixels = 1024 });
+    var f: TmpFile = undefined;
+    try f.init(out.written());
+    defer f.deinit();
+    var iso: Isolation = .init(.in_process);
+    var s = try iso.small(gpa, testing.io, f.file, null);
+    defer s.deinit(gpa);
+    try testing.expectEqual(@as(u32, 7), s.width);
+    try testing.expectEqual(@as(u32, 5), s.height);
+    for (0..s.height) |y| for (0..s.width) |x| for (0..3) |c| {
+        const want: i32 = px[(y * 8 * w + x * 8) * 3 + c];
+        try testing.expect(@abs(want - s.pixels[(y * s.width + x) * 3 + c]) <= 4);
+    };
+
+    // A RAW whose preview is a header without a scan; a file that is neither.
+    const orf = try raw.testing.omSystemOrf(gpa);
+    defer gpa.free(orf);
+    var r: TmpFile = undefined;
+    try r.init(orf);
+    defer r.deinit();
+    var report: Isolation.Report = .{};
+    try testing.expectError(error.InvalidData, iso.small(gpa, testing.io, r.file, &report));
+    try testing.expectEqualStrings("damaged JPEG", report.diagnostic.reason);
+    var other: TmpFile = undefined;
+    try other.init("plain text");
+    defer other.deinit();
+    try testing.expectError(error.Unsupported, iso.small(gpa, testing.io, other.file, &report));
+    const bare = try dngFile(gpa);
+    defer gpa.free(bare);
+    var b: TmpFile = undefined;
+    try b.init(bare);
+    defer b.deinit();
+    try testing.expectError(error.Unsupported, iso.small(gpa, testing.io, b.file, &report));
+    try testing.expectEqualStrings("no JPEG embedded in the file", report.diagnostic.reason);
+}
+
+test "a hostile helper: small pictures it makes up are refused" {
+    var h: Hostile = undefined;
+    try h.init();
+    defer h.deinit();
+    const S = protocol.SmallReply;
+    try h.expectRefusedBy(.small, &S.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .width = 0, .height = 4 }), try sealedBytes("x"), "helper picture out of limits");
+    try h.expectRefusedBy(.small, &S.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .width = 1 << 20, .height = 1 << 20 }), try sealedBytes("x"), "helper picture out of limits");
+    try h.expectRefusedBy(.small, &S.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .width = 2, .height = 2 }), try sealedBytes("abcdefghijk"), "helper payload not a sealed region of its size");
+    try h.expectRefusedBy(.small, &S.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .width = 2, .height = 2 }), null, "helper reply and payload do not match");
+    try h.expectRefusedBy(.small, &S.encode(.{ .id = h.id(), .status = .unsupported, .diagnostic = .{}, .width = 2, .height = 2 }), null, "helper sent a malformed reply");
 }

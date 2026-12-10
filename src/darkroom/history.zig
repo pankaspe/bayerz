@@ -490,6 +490,8 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
                 if (std.mem.eql(u8, p.name, sidebar.tint_entry)) return .{ .title = title, .detail = .{ .str = .change_tint } };
                 if (std.mem.eql(u8, p.name, sidebar.grade_entry)) return .{ .title = title, .detail = .{ .str = .change_grade } };
                 if (std.mem.eql(u8, p.name, sidebar.zones_entry)) return .{ .title = title, .detail = .{ .str = .cg_zones } };
+                if (std.mem.eql(u8, p.name, "match_camera")) return .{ .title = title, .detail = .{ .str = .change_match_camera } };
+                if (std.mem.eql(u8, p.name, "match_photo")) return .{ .title = title, .detail = .{ .str = .change_match_photo } };
                 const look: []const u8 = if (modules.colour_grading.lookNamed(p.name) != null) ui.say(sidebar.gradingLookWord(p.name)) else ui.say(.ceq_look_none);
                 return .{ .title = title, .detail = try ui.format(.change_look, &.{look}) };
             }

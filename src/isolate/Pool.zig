@@ -130,6 +130,19 @@ pub fn describe(pool: *Pool, gpa: Allocator, file: std.Io.File, options: Isolati
     return pool.call(Isolation.Document, report, Op{ .gpa = gpa, .file = file, .options = options, .report = report });
 }
 
+/// Reads `file` small through a helper. See `Isolation.small`.
+pub fn small(pool: *Pool, gpa: Allocator, file: std.Io.File, report: ?*Report) Error!Isolation.Small {
+    const Op = struct {
+        gpa: Allocator,
+        file: std.Io.File,
+        report: ?*Report,
+        fn run(o: @This(), iso: *Isolation, io: std.Io) Isolation.Error!Isolation.Small {
+            return iso.small(o.gpa, io, o.file, o.report);
+        }
+    };
+    return pool.call(Isolation.Small, report, Op{ .gpa = gpa, .file = file, .report = report });
+}
+
 /// Finds the largest JPEG embedded in `file` through a helper. See `Isolation.preview`.
 pub fn preview(pool: *Pool, gpa: Allocator, file: std.Io.File, report: ?*Report) Error!?Isolation.Preview {
     const Op = struct {

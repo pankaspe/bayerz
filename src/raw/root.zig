@@ -32,6 +32,8 @@ pub const loadInto = loader.loadInto;
 pub const previews = @import("previews.zig");
 /// Olympus ORF sensor data.
 pub const orf = @import("orf.zig");
+/// Baseline JPEG read at an eighth of its size: each block's mean (a camera's own JPEG).
+pub const jpeg_small = @import("jpeg_small.zig");
 /// Lossless JPEG.
 pub const ljpeg = @import("ljpeg.zig");
 /// DNG sensor data.

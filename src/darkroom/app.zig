@@ -48,6 +48,7 @@ const render = @import("bz_render");
 const isolate = @import("bz_isolate");
 const Facts = @import("bz_describe").Facts;
 const kernels = @import("bz_kernels");
+const raw = @import("bz_raw");
 const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
 const edit = @import("bz_edit");
@@ -69,6 +70,7 @@ const w = bz_ui.widgets;
 const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const Thumbs = sidebar_mod.Thumbs;
+const Grading = modules.colour_grading;
 const dbus = platform.dbus;
 
 pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE]] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
@@ -85,6 +87,23 @@ pub const Env = struct {
 };
 
 /// A photo open in a tab, and what is made of it.
+/// Where a photo's camera colours can be read.
+const Camera = union(enum) {
+    none,
+    /// The camera's JPEG beside the RAW: its path (owned).
+    file: []u8,
+    /// The largest JPEG inside the RAW.
+    embedded,
+
+    /// The smallest embedded JPEG worth measuring: its longer side.
+    const min_side = 1024;
+
+    fn deinit(c: *Camera, gpa: Allocator) void {
+        if (c.* == .file) gpa.free(c.file);
+        c.* = .none;
+    }
+};
+
 const Photo = struct {
     gpa: Allocator,
     /// Absolute.
@@ -114,17 +133,37 @@ const Photo = struct {
     /// When it was last shown, and whether its RAW had to be read again (`--timings`).
     shown_at: ?std.Io.Timestamp = null,
     shown_cold: bool = false,
+    /// Where the camera's own colours can be read, for a grading's Match.
+    camera: Camera = .none,
 
     /// Reads the RAW at `path` (resolved) through the pool, and what the file says about the
     /// shot into `facts` when given. On the opening lane.
-    fn read(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path: []const u8, report: *isolate.Pool.Report, facts: ?*?Facts) !isolate.Isolation.Decoded {
+    fn read(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path: []const u8, report: *isolate.Pool.Report, facts: ?*?Facts, camera: ?*Camera) !isolate.Isolation.Decoded {
         const handle = try std.Io.Dir.cwd().openFile(io, path, .{});
         defer handle.close(io);
         if (facts) |f| f.* = try factsOf(gpa, pool, handle, path);
         errdefer if (facts) |f| if (f.*) |*x| x.deinit();
+        if (camera) |c| c.* = try cameraOf(gpa, io, pool, handle, path);
+        errdefer if (camera) |c| c.deinit(gpa);
         const decoded = try pool.decode(gpa, handle, report);
         _ = pool.stop();
         return decoded;
+    }
+
+    /// Where the camera's own colours can be read: its JPEG beside the RAW (same name), else
+    /// the largest JPEG inside the RAW when it is large enough to measure.
+    fn cameraOf(gpa: Allocator, io: std.Io, pool: *isolate.Pool, handle: std.Io.File, path: []const u8) Allocator.Error!Camera {
+        const stem = path[0 .. path.len - std.fs.path.extension(path).len];
+        for ([_][]const u8{ ".JPG", ".jpg", ".JPEG", ".jpeg" }) |ext| {
+            const candidate = try std.mem.concat(gpa, u8, &.{ stem, ext });
+            if (std.Io.Dir.cwd().access(io, candidate, .{})) |_| return .{ .file = candidate } else |_| gpa.free(candidate);
+        }
+        var report: isolate.Pool.Report = .{};
+        const p = (pool.preview(gpa, handle, &report) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return .none,
+        }) orelse return .none;
+        return if (@max(p.width, p.height) >= Camera.min_side) .embedded else .none;
     }
 
     /// The file's facts through the pool; null, said in the log, when they cannot be had.
@@ -153,9 +192,11 @@ const Photo = struct {
         const path = try std.Io.Dir.cwd().realPathFileAlloc(io, path_in, gpa);
         defer gpa.free(path);
         var facts: ?Facts = null;
-        var decoded = try read(gpa, io, pool, path, report, &facts);
+        var camera: Camera = .none;
+        var decoded = try read(gpa, io, pool, path, report, &facts, &camera);
         errdefer decoded.deinit(gpa);
         errdefer if (facts) |*f| f.deinit();
+        errdefer camera.deinit(gpa);
         const p = try gpa.create(Photo);
         errdefer gpa.destroy(p);
         const owned = try gpa.dupe(u8, path);
@@ -183,6 +224,7 @@ const Photo = struct {
             .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image) },
             .facts = facts,
             .caption = caption,
+            .camera = camera,
         };
         p.canvas.reset(p.width, p.height);
         return p;
@@ -195,6 +237,7 @@ const Photo = struct {
         if (p.thumb) |*t| t.deinit(gpa);
         if (p.scopes) |sc| gpa.destroy(sc);
         if (p.facts) |*f| f.deinit();
+        p.camera.deinit(gpa);
         gpa.free(p.path);
         gpa.destroy(p);
     }
@@ -430,6 +473,31 @@ const Photo = struct {
         if (!photo.sidebar.held) try photo.doc.commit();
     }
 
+    /// A grading matched (`Kind.match`): its parameters into the edit, as one entry.
+    fn matchDone(photo: *Photo, job: *const MatchJob) !void {
+        const s = &photo.sidebar;
+        s.match_busy = null;
+        s.match_note_key = job.key;
+        const p = job.result catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                std.log.err("match: {s}: {t}", .{ job.key.slice(), err });
+                s.match_note = if (err == error.CameraUnreadable) .cg_match_camera_failed else .cg_match_failed;
+                return;
+            },
+        };
+        const name = if (job.from == .camera) "match_camera" else "match_photo";
+        photo.doc.changeParams(job.key.slice(), name, .{ .colour_grading = p }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                s.match_note = .cg_match_failed;
+                return;
+            },
+        };
+        s.match_note = null;
+        std.log.info("match: {s} from {t}: {d:.4} before, {d:.4} after", .{ job.key.slice(), job.from, job.before, job.after });
+    }
+
     /// What "before" is called on the photo: plain for the photo unedited.
     fn beforeLabel(photo: *Photo, ui: *Ui) !?[]const u8 {
         const doc = &photo.doc;
@@ -466,7 +534,7 @@ const Opening = struct {
         const start: std.Io.Timestamp = .now(t.io, .awake);
         var report: isolate.Pool.Report = .{};
         if (t.reread) {
-            t.outcome = .{ .decoded = Photo.read(t.gpa, t.io, t.pool, t.path, &report, null) catch |err| return t.failed(err, &report) };
+            t.outcome = .{ .decoded = Photo.read(t.gpa, t.io, t.pool, t.path, &report, null, null) catch |err| return t.failed(err, &report) };
             if (t.timings) std.log.info("{s}: read again in {d:.0} ms", .{ std.fs.path.basename(t.path), @as(f64, @floatFromInt(start.durationTo(.now(t.io, .awake)).nanoseconds)) / 1e6 });
             return;
         }
@@ -500,7 +568,7 @@ const Opening = struct {
 
 /// Which of the canvas's four views; or AgX's range read from the photo, or how much of it each
 /// masked denoise takes.
-const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs };
+const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs, match };
 
 /// The masks' thumbnails to read: each layer's key, what its mask reads (`thumbSum`) and the
 /// plan showing it; then what was read.
@@ -550,6 +618,130 @@ const ThumbJob = struct {
     }
 };
 
+/// A colour grading matched to another picture's colours (`kernels.colour_match`): the photo
+/// developed small without the grading and measured, a first guess, then a few rounds of
+/// developing with the guess and correcting it by what it gave. On the developing lane.
+const MatchJob = struct {
+    gpa: Allocator,
+    io: std.Io,
+    /// Reads the camera's JPEG (the opening lane has its own pool).
+    pool: *isolate.Pool,
+    key: sidebar_mod.Key,
+    from: Grading.Match,
+    /// What the camera's colours are read from (owned): its JPEG, or the RAW.
+    file: ?[]u8 = null,
+    /// The other photo as shown (owned).
+    words: ?[]u32 = null,
+    /// The edit as shown when asked (owned), changed here to measure.
+    edit: modules.Edit,
+    result: Error!Grading.Params = error.Canceled,
+    /// How far from the reference the photo was, and is once matched (`colour_match.distance`).
+    before: f32 = 0,
+    after: f32 = 0,
+
+    const Error = Developer.Error || modules.plan.Error || error{ CameraUnreadable, NoInstance };
+    /// The longer side the photo is developed at to be measured.
+    const side = 400;
+    /// Developed with a guess and corrected.
+    const rounds = 3;
+
+    fn destroy(job: *MatchJob) void {
+        if (job.file) |f| job.gpa.free(f);
+        if (job.words) |w_| job.gpa.free(w_);
+        job.edit.deinit(job.gpa);
+        job.gpa.destroy(job);
+    }
+
+    fn run(job: *MatchJob, d: *Developer, slot: Developer.Slot, image: raw.SensorImage) void {
+        job.result = job.match(d, slot, image);
+    }
+
+    fn match(job: *MatchJob, d: *Developer, slot: Developer.Slot, image: raw.SensorImage) Error!Grading.Params {
+        const gpa = job.gpa;
+        const M = kernels.colour_match;
+        const k = modules.Edit.parseKey(job.key.slice(), null) catch return error.NoInstance;
+        const inst = job.edit.find(.colour_grading, k.instance) orelse return error.NoInstance;
+        const p0 = switch (inst.params) {
+            .colour_grading => |q| q,
+            else => return error.NoInstance,
+        };
+        // Fitted on the whole photo, whatever its mask: what the grading does where it acts.
+        const mask = inst.mask;
+        const opacity = inst.opacity;
+        defer {
+            inst.mask = mask;
+            inst.opacity = opacity;
+        }
+        inst.mask = &.{};
+        inst.opacity = 1;
+        const fades = Grading.settingsOf(p0).fades();
+        const reference = job.words orelse try job.camera();
+        defer if (job.words == null) gpa.free(reference);
+        inst.enabled = false;
+        const before = try job.develop(d, slot, image);
+        defer gpa.free(before);
+        // The camera's JPEG and the RAW are one scene with other tones: zones by rank.
+        const remap: ?M.Remap = if (job.from == .camera) .of(before, reference) else null;
+        const ref = M.measure(reference, fades, if (remap) |*r| r else null);
+        const start = M.measure(before, fades, null);
+        job.before = M.distance(start, ref);
+        var fit = M.first(start, ref);
+        var best = fit;
+        var best_distance = std.math.inf(f32);
+        inst.enabled = true;
+        for (0..rounds) |_| {
+            inst.params = .{ .colour_grading = Grading.matched(p0, fit, job.from) };
+            const words_ = try job.develop(d, slot, image);
+            defer gpa.free(words_);
+            const got = M.measure(words_, fades, null);
+            const dist = M.distance(got, ref);
+            if (dist < best_distance) {
+                best = fit;
+                best_distance = dist;
+            }
+            fit = M.refine(fit, got, ref);
+        }
+        job.after = best_distance;
+        return Grading.matched(p0, best, job.from);
+    }
+
+    /// The camera's JPEG read small, as words (owned).
+    fn camera(job: *MatchJob) Error![]u32 {
+        const gpa = job.gpa;
+        const handle = std.Io.Dir.cwd().openFile(job.io, job.file.?, .{}) catch return error.CameraUnreadable;
+        defer handle.close(job.io);
+        var report: isolate.Pool.Report = .{};
+        var small = job.pool.small(gpa, handle, &report) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                std.log.err("match: {s}: the camera's JPEG cannot be read ({t}{s}{s})", .{ job.file.?, err, if (report.diagnostic.reason.len > 0) ": " else "", report.diagnostic.reason });
+                return error.CameraUnreadable;
+            },
+        };
+        defer small.deinit(gpa);
+        _ = job.pool.stop();
+        const out = try gpa.alloc(u32, @as(usize, small.width) * small.height);
+        kernels.colour_match.wordsOf(small.pixels, out);
+        return out;
+    }
+
+    /// The photo developed small with `edit`, as shown (owned).
+    fn develop(job: *MatchJob, d: *Developer, slot: Developer.Slot, image: raw.SensorImage) Error![]u32 {
+        const up = image.orientation.size(image.crop.width, image.crop.height);
+        const long = @max(up[0], up[1], 1);
+        const scale = @min(1, @as(f64, side) / @as(f64, @floatFromInt(long)));
+        const want: cv.Want = .{
+            .region = .{ .width = up[0], .height = up[1] },
+            .width = @max(1, @as(u32, @intFromFloat(@round(@as(f64, @floatFromInt(up[0])) * scale)))),
+            .height = @max(1, @as(u32, @intFromFloat(@round(@as(f64, @floatFromInt(up[1])) * scale)))),
+        };
+        var plan = try modules.plan.make(job.gpa, &job.edit);
+        defer plan.deinit();
+        const layer = try d.develop(slot, image, want, plan.options);
+        return d.colours(layer);
+    }
+};
+
 /// One view developed on the developing lane, into a slot nothing on screen reads.
 const Developing = struct {
     developer: *Developer,
@@ -575,6 +767,8 @@ const Developing = struct {
     share_values: [sidebar_mod.Shares.max]f32 = undefined,
     /// Of thumbnails (owned).
     thumbs: ?*ThumbJob = null,
+    /// Of a match (owned).
+    match: ?*MatchJob = null,
 
     pub fn run(t: *Developing) void {
         const io = t.io;
@@ -582,6 +776,11 @@ const Developing = struct {
         if (t.kind == .thumbs) {
             t.thumbs.?.run(t.developer.gpa, io, t.photo);
             if (t.timings) std.log.info("thumbs: {d} read in {d:.1} ms", .{ t.thumbs.?.n, @as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6 });
+            return;
+        }
+        if (t.kind == .match) {
+            t.match.?.run(t.developer, t.slot, t.photo.decoded.?.image);
+            if (t.timings) std.log.info("match: in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
             return;
         }
         if (t.kind == .shares) {
@@ -620,6 +819,7 @@ const Developing = struct {
     fn deinit(t: *Developing) void {
         if (t.plan) |*p| p.deinit();
         if (t.thumbs) |j| j.destroy();
+        if (t.match) |j| j.destroy();
         if (t.reading) |*r| r.deinit(t.developer.gpa);
     }
 };
@@ -654,6 +854,8 @@ const App = struct {
     shell: bz_ui.shell.Shell,
     developer: *Developer,
     pool: *isolate.Pool,
+    /// Reads cameras' JPEGs for the developing lane.
+    camera_pool: *isolate.Pool,
     /// Each photo's tab key → the photo.
     photos: std.AutoArrayHashMapUnmanaged(u64, *Photo) = .empty,
     /// Photos to read, in the order asked (the tab shown goes first), one at a time on
@@ -695,6 +897,9 @@ const App = struct {
     start_tab: usize = 0,
     /// `--mask KEY`: that instance's mask shown over each photo opened.
     start_mask: ?[]const u8 = null,
+    /// `--match KEY`: that colour grading matched to the camera in each photo opened (added
+    /// over the whole photo when the edit has none).
+    start_match: ?[]const u8 = null,
     /// `--open KEY[,KEY]`: that instance in focus in each photo opened, the second beside it.
     start_open: ?[]const u8 = null,
     /// How many photos keep their RAW, and how much they may take.
@@ -828,6 +1033,16 @@ const App = struct {
                     p.sidebar.mask_key = key;
                     p.sidebar.show_mask = true;
                     p.doc.showMask(k) catch {};
+                };
+                if (app.start_match) |k| if (k.len <= sidebar_mod.Key.max) {
+                    var key: sidebar_mod.Key = .{};
+                    @memcpy(key.buf[0..k.len], k);
+                    key.len = @intCast(k.len);
+                    const parsed = modules.Edit.parseKey(k, null) catch null;
+                    if (parsed) |q| if (q.module == .colour_grading) {
+                        if (p.doc.edit.find(q.module, q.instance) == null) p.sidebar.mask = .{ .key = key, .mask = sidebar_mod.Start.empty.mask(), .record = true };
+                        p.sidebar.match = .{ .key = key, .from = .camera };
+                    };
                 };
                 if (app.start_open) |list| {
                     var it = std.mem.splitScalar(u8, list, ',');
@@ -1121,6 +1336,59 @@ const App = struct {
         photo.canvas.after.preview = layer;
     }
 
+    /// What `photo`'s gradings can be matched to: its camera's colours, and the other photos
+    /// open that have been shown (their picture is measured).
+    fn matchSources(app: *App, photo: *Photo) void {
+        const s = &photo.sidebar;
+        s.match_camera = photo.camera != .none;
+        s.match_photos_len = 0;
+        for (app.photos.keys(), app.photos.values()) |k, p| {
+            if (p == photo or p.thumb == null) continue;
+            if (s.match_photos_len == Sidebar.max_match_photos) break;
+            s.match_photos[s.match_photos_len] = .{ .tab = k, .name = p.name };
+            s.match_photos_len += 1;
+        }
+    }
+
+    /// Whether a match asked on `photo` can be measured now; one that cannot is dropped, said.
+    fn matchWanted(app: *App, photo: *Photo) bool {
+        const s = &photo.sidebar;
+        const ask = s.match orelse return false;
+        const ok = switch (ask.from) {
+            .camera => photo.camera != .none,
+            .photo => |tab| if (app.photos.get(tab)) |p| p.thumb != null else false,
+        };
+        if (!ok) {
+            s.match = null;
+            s.match_note_key = ask.key;
+            s.match_note = if (ask.from == .camera) .cg_match_camera_failed else .cg_match_photo_gone;
+        }
+        return ok;
+    }
+
+    /// The match `photo`'s sidebar asked for, taken from it.
+    fn matchJob(app: *App, photo: *Photo) !*MatchJob {
+        const s = &photo.sidebar;
+        const ask = s.match.?;
+        const gpa = photo.gpa;
+        var edit_ = try photo.doc.edit.clone(gpa);
+        errdefer edit_.deinit(gpa);
+        const job = try gpa.create(MatchJob);
+        errdefer gpa.destroy(job);
+        job.* = .{ .gpa = gpa, .io = app.io, .pool = app.camera_pool, .key = ask.key, .from = if (ask.from == .camera) .camera else .photo, .edit = edit_ };
+        switch (ask.from) {
+            .camera => job.file = try gpa.dupe(u8, switch (photo.camera) {
+                .file => |f| f,
+                else => photo.path,
+            }),
+            .photo => |tab| job.words = try gpa.dupe(u32, app.photos.get(tab).?.thumb.?.words),
+        }
+        s.match = null;
+        s.match_busy = ask.key;
+        s.match_note_key = null;
+        return job;
+    }
+
     fn room(app: *App, ui: *Ui, photo: *Photo) !void {
         const t = &ui.theme;
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
@@ -1150,6 +1418,7 @@ const App = struct {
             .over = panel_h,
         });
         photo.sidebar.accordion = app.shell.one_module;
+        app.matchSources(photo);
         try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &app.clip, &photo.canvas, .{ .kind = &app.shell.scope, .data = photo.scopes }, .{
             .facts = if (photo.facts) |*f| f else null,
             .name = photo.name,
@@ -1326,6 +1595,7 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     }
     // "Auto range" first: the views follow the range it sets.
     if (photo.sidebar.auto_range != null) return .{ .photo = photo, .key = key, .kind = .range, .want = preview };
+    if (app.matchWanted(photo)) return .{ .photo = photo, .key = key, .kind = .match, .want = preview };
     if (sharp) |s| if (Need.current(c.after.sharp, s, generation)) return .{ .photo = photo, .key = key, .kind = .sharp, .want = s };
     if (Need.current(c.after.preview, preview, generation)) return .{ .photo = photo, .key = key, .kind = .preview, .want = preview };
     if (before) {
@@ -1361,6 +1631,8 @@ fn task(app: *App, job: Job) !Developing {
     const thumbs = if (job.kind == .thumbs) try ThumbJob.make(photo) else null;
     const instance = if (job.kind == .range) photo.sidebar.auto_range.? else sidebar_mod.Key{};
     if (job.kind == .range) photo.sidebar.auto_range = null;
+    const match = if (job.kind == .match) try app.matchJob(photo) else null;
+    errdefer if (match) |j| j.destroy();
     return .{
         .developer = app.developer,
         .io = app.io,
@@ -1372,6 +1644,7 @@ fn task(app: *App, job: Job) !Developing {
         .plan = plan,
         .edit = if (after or job.kind == .shares or job.kind == .thumbs) photo.doc.generation else photo.doc.before_key,
         .thumbs = thumbs,
+        .match = match,
         .timings = app.timings,
         .instance = instance,
     };
@@ -1390,6 +1663,7 @@ fn landed(app: *App, done: Developing) !void {
     if (t.kind == .range) return t.photo.rangeFound(t.instance, t.range);
     if (t.kind == .shares) return t.photo.sharesRead(&t);
     if (t.kind == .thumbs) return t.photo.thumbsRead(&t);
+    if (t.kind == .match) return t.photo.matchDone(t.match.?);
     var layer = try t.layer;
     // The photo's thumbnail, from its newest preview, even when another photo is shown now.
     if (t.reading) |*r| if (r.thumb) |th| {
@@ -1419,7 +1693,7 @@ fn landed(app: *App, done: Developing) !void {
             }
         },
         .before_preview => c.before.preview = layer,
-        .range, .shares, .thumbs => unreachable,
+        .range, .shares, .thumbs, .match => unreachable,
         .sharp, .before_sharp => {
             const still = if (current) |s| s.eql(t.want) else false;
             if (!still) return;
@@ -1568,6 +1842,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var start_tab: usize = 0;
     var start_mask: ?[]const u8 = null;
     var start_open: ?[]const u8 = null;
+    var start_match: ?[]const u8 = null;
     var compare: ?cv.Compare = null;
     var scope: ?bz_ui.scopes.Kind = null;
     var memory: u64 = (tiers.Limits{}).budget;
@@ -1611,6 +1886,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--mask")) {
             a += 1;
             start_mask = args[a];
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--match")) {
+            a += 1;
+            start_match = args[a];
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--open")) {
             a += 1;
             start_open = args[a];
@@ -1642,6 +1920,8 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
 
     var pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
     defer pool.deinit();
+    var camera_pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
+    defer camera_pool.deinit();
 
     var context: ?gpu.Context = if (cpu) null else try gpu.Context.init(gpa, .{ .validation = false });
     defer if (context) |*ctx| ctx.deinit();
@@ -1655,11 +1935,13 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .shell = .init(gpa),
         .developer = &developer,
         .pool = &pool,
+        .camera_pool = &camera_pool,
         .library = .init(gpa, io),
         .timings = timings,
         .start_tab = start_tab,
         .start_mask = start_mask,
         .start_open = start_open,
+        .start_match = start_match,
         .limits = .{ .budget = memory },
         .opening = .{ .io = io },
         .developing = .{ .io = io },

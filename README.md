@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.16" src="https://img.shields.io/badge/version-0.11.16-8250df?style=flat-square">
+  <img alt="Current version 0.11.17" src="https://img.shields.io/badge/version-0.11.17-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -51,7 +51,8 @@ is simply where Bayerz wants to be the best tool there is.
 **Safety.** Older decoders written in C have a long record of memory bugs that a crafted file can exploit.
 Bayerz never reads a RAW inside the program you use. A separate small program, `bayerz-decode`,
 opens it, locked down by the kernel (seccomp, landlock, resource limits). It can read that one
-file and hand back the pixels, nothing else. A broken or hostile file can at worst crash that helper.
+file and hand back the pixels, nothing else. The camera's own JPEG, read to match its colours,
+goes through it too. A broken or hostile file can at worst crash that helper.
 
 **An engine of its own.** The decoder was written from scratch rather than borrowed from
 LibRaw or any other library, for that safety and for speed. Every part that reads
@@ -121,7 +122,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.16 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.17 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

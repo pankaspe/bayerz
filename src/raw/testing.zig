@@ -742,3 +742,121 @@ pub fn dngFile(gpa: Allocator, values: []const u16, o: DngOptions) (Allocator.Er
     b.setFirstIfd(ifd0);
     return b.finish();
 }
+
+pub const FlatJpegOptions = struct {
+    width: u16,
+    height: u16,
+    /// 1 or 3.
+    components: u8 = 3,
+    /// The first component's sampling factors; the others' are 1 × 1.
+    h: u8 = 1,
+    v: u8 = 1,
+    /// MCUs between restart markers; 0: none.
+    restart: u16 = 0,
+    /// An Adobe marker saying the three components are RGB.
+    rgb: bool = false,
+};
+
+/// A baseline JPEG whose every block is flat, of the mean given in `planes` (one per component,
+/// laid out as `jpeg_small` keeps them: rows of `mcux * h` blocks, `mcuy * v` rows), written
+/// apart from any encoder: quantization 1, a DC table of 4-bit codes, an AC table whose one
+/// code is the end of block. Owned by the caller.
+pub fn flatJpeg(gpa: Allocator, planes: []const []const u8, o: FlatJpegOptions) Allocator.Error![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    const be16 = struct {
+        fn f(list: *std.ArrayList(u8), a: Allocator, v: usize) Allocator.Error!void {
+            try list.appendSlice(a, &.{ @intCast(v >> 8), @truncate(v) });
+        }
+    }.f;
+    try out.appendSlice(gpa, &.{ 0xFF, 0xD8 });
+    if (o.rgb) {
+        try out.appendSlice(gpa, &.{ 0xFF, 0xEE, 0, 14 });
+        try out.appendSlice(gpa, "Adobe");
+        try out.appendSlice(gpa, &.{ 0, 100, 0, 0, 0, 0, 0 });
+    }
+    // Quantization: every entry 1.
+    try out.appendSlice(gpa, &.{ 0xFF, 0xDB, 0, 67, 0 });
+    try out.appendNTimes(gpa, 1, 64);
+    // DC: twelve 4-bit codes, for 0 to 11; AC: one 1-bit code, the end of block.
+    try out.appendSlice(gpa, &.{ 0xFF, 0xC4 });
+    try be16(&out, gpa, 2 + 17 + 12 + 17 + 1);
+    try out.appendSlice(gpa, &.{ 0x00, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    try out.appendSlice(gpa, &.{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 });
+    try out.appendSlice(gpa, &.{ 0x10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00 });
+    if (o.restart != 0) {
+        try out.appendSlice(gpa, &.{ 0xFF, 0xDD, 0, 4 });
+        try be16(&out, gpa, o.restart);
+    }
+    try out.appendSlice(gpa, &.{ 0xFF, 0xC0 });
+    try be16(&out, gpa, 8 + 3 * @as(usize, o.components));
+    try out.append(gpa, 8);
+    try be16(&out, gpa, o.height);
+    try be16(&out, gpa, o.width);
+    try out.append(gpa, o.components);
+    for (0..o.components) |c| try out.appendSlice(gpa, &.{ @intCast(c + 1), if (c == 0) o.h << 4 | o.v else 0x11, 0 });
+    try out.appendSlice(gpa, &.{ 0xFF, 0xDA });
+    try be16(&out, gpa, 6 + 2 * @as(usize, o.components));
+    try out.append(gpa, o.components);
+    for (0..o.components) |c| try out.appendSlice(gpa, &.{ @intCast(c + 1), 0x00 });
+    try out.appendSlice(gpa, &.{ 0, 63, 0 });
+
+    const one = o.components == 1;
+    const h: usize = if (one) 1 else o.h;
+    const v: usize = if (one) 1 else o.v;
+    const mcux = (@as(usize, o.width) + 8 * h - 1) / (8 * h);
+    const mcuy = (@as(usize, o.height) + 8 * v - 1) / (8 * v);
+    var acc: u32 = 0;
+    var nbits: u5 = 0;
+    const Bits = struct {
+        fn put(list: *std.ArrayList(u8), a: Allocator, accp: *u32, n: *u5, value: u32, len: u5) Allocator.Error!void {
+            var i = len;
+            while (i > 0) {
+                i -= 1;
+                accp.* = accp.* << 1 | ((value >> i) & 1);
+                n.* += 1;
+                if (n.* == 8) {
+                    const byte: u8 = @intCast(accp.* & 0xff);
+                    try list.append(a, byte);
+                    if (byte == 0xff) try list.append(a, 0);
+                    accp.* = 0;
+                    n.* = 0;
+                }
+            }
+        }
+    };
+    var pred: [3]i32 = @splat(0);
+    var restart_n: u8 = 0;
+    var mcu: usize = 0;
+    for (0..mcuy) |my| for (0..mcux) |mx| {
+        if (o.restart != 0 and mcu > 0 and mcu % o.restart == 0) {
+            if (nbits > 0) try Bits.put(&out, gpa, &acc, &nbits, 0xff, 8 - nbits);
+            try out.appendSlice(gpa, &.{ 0xFF, 0xD0 + restart_n });
+            restart_n = (restart_n + 1) % 8;
+            pred = @splat(0);
+        }
+        mcu += 1;
+        for (0..o.components) |c| {
+            const ch: usize = if (c == 0) h else 1;
+            const cv: usize = if (c == 0) v else 1;
+            const stride = mcux * ch;
+            for (0..cv) |by| for (0..ch) |bx| {
+                const mean: i32 = planes[c][(my * cv + by) * stride + mx * ch + bx];
+                const coef = (mean - 128) * 8;
+                const diff = coef - pred[c];
+                pred[c] = coef;
+                const mag: u32 = @abs(diff);
+                const size: u5 = if (mag == 0) 0 else @intCast(32 - @clz(mag));
+                try Bits.put(&out, gpa, &acc, &nbits, size, 4);
+                if (size > 0) {
+                    const bits: u32 = if (diff >= 0) @intCast(diff) else @intCast(diff + (@as(i32, 1) << size) - 1);
+                    try Bits.put(&out, gpa, &acc, &nbits, bits, size);
+                }
+                try Bits.put(&out, gpa, &acc, &nbits, 0, 1);
+            };
+        }
+    };
+    if (nbits > 0) try Bits.put(&out, gpa, &acc, &nbits, 0xff, 8 - nbits);
+    try out.appendSlice(gpa, &.{ 0xFF, 0xD9 });
+    return out.toOwnedSlice(gpa);
+}

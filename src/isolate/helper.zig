@@ -75,12 +75,14 @@ pub fn handle(gpa: Allocator, io: std.Io, packet: []const u8, file: ?std.Io.File
             .decode => failAs(Reply, request.id, .bad_request, why),
             .describe => failAs(protocol.DescribeReply, request.id, .bad_request, why),
             .preview => failAs(protocol.PreviewReply, request.id, .bad_request, why),
+            .small => failAs(protocol.SmallReply, request.id, .bad_request, why),
         };
     };
     return switch (request.kind) {
         .decode => decode(gpa, io, request.id, f, memory),
         .describe => describe(gpa, io, request.id, request.describe, f, memory),
         .preview => preview(gpa, io, request.id, f),
+        .small => small(gpa, io, request.id, f, memory),
     };
 }
 
@@ -169,6 +171,49 @@ fn preview(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File) Answer {
     return .of(M, .{ .id = id, .status = .ok, .diagnostic = .{}, .preview = found });
 }
 
+fn small(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File, memory: Memory) Answer {
+    const M = protocol.SmallReply;
+    var paged = switch (openPaged(M, gpa, io, id, file)) {
+        .ok => |p| p,
+        .answer => |a| return a,
+    };
+    defer paged.deinit(gpa);
+    const len = paged.region.len;
+    paged.load(0, @min(len, 2)) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+    var at: usize = 0;
+    var size: usize = len;
+    if (len < 2 or paged.region[0] != 0xff or paged.region[1] != 0xd8) {
+        const m = switch (metadata(M, &paged, id)) {
+            .ok => |v| v,
+            .answer => |a| return a,
+        };
+        const p = (largestPreview(m, &paged) catch return failAs(M, id, .read_failed, .{ .reason = "read error" })) orelse
+            return failAs(M, id, .unsupported, .{ .reason = "no JPEG embedded in the file" });
+        if (p.offset > len or p.length > len - p.offset) return failAs(M, id, .invalid_data, .{ .reason = "embedded JPEG outside the file" });
+        at = @intCast(p.offset);
+        size = @intCast(p.length);
+    }
+    paged.load(at, size) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+    var picture = raw.jpeg_small.decode(gpa, paged.region[at..][0..size]) catch |err| return switch (err) {
+        error.OutOfMemory => failAs(M, id, .out_of_memory, .{ .reason = "out of memory" }),
+        error.InvalidData => failAs(M, id, .invalid_data, .{ .reason = "damaged JPEG" }),
+        error.Unsupported => failAs(M, id, .unsupported, .{ .reason = "JPEG of a kind not read (progressive, 12-bit, too large)" }),
+    };
+    defer picture.deinit(gpa);
+    const payload: Payload = switch (memory) {
+        .shared => .{ .shared = sealedCopy(picture.pixels) catch return failAs(M, id, .out_of_memory, .{ .reason = "shared memory unavailable" }) },
+        .heap => blk: {
+            const bytes = gpa.alignedAlloc(u8, .fromByteUnits(page), picture.pixels.len) catch
+                return failAs(M, id, .out_of_memory, .{ .reason = "out of memory for the payload" });
+            @memcpy(bytes, picture.pixels);
+            break :blk .{ .heap = bytes };
+        },
+    };
+    var a: Answer = .of(M, .{ .id = id, .status = .ok, .diagnostic = .{}, .width = picture.width, .height = picture.height });
+    a.payload = payload;
+    return a;
+}
+
 /// The largest embedded JPEG. A read failure while looking is an error: the candidate it hid
 /// may have been the largest, so a smaller one is never taken for it.
 pub fn largestPreview(m: raw.Metadata, paged: *const raw.PagedFile) error{ReadFailed}!?raw.previews.Preview {
@@ -186,6 +231,10 @@ fn failAs(comptime M: type, id: u32, status: protocol.Status, diag: core.Diagnos
         Reply => fields.image = .{},
         protocol.DescribeReply => fields.len = 0,
         protocol.PreviewReply => fields.preview = null,
+        protocol.SmallReply => {
+            fields.width = 0;
+            fields.height = 0;
+        },
         else => @compileError("not a reply"),
     }
     return .of(M, fields);

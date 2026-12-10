@@ -145,6 +145,8 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = optimize,
         .imports = &.{.{ .name = "bz_core", .module = core }},
     });
+    // The tests write the JPEGs the helper reads small.
+    isolate.addImport("bz_codec", codec);
     // Vulkan: loaded at run time with the system's dlopen, which needs libc.
     const gpu = b.createModule(.{
         .root_source_file = b.path("src/gpu/root.zig"),

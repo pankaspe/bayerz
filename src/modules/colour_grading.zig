@@ -32,6 +32,8 @@ pub const Params = struct {
     shadows_end: f32 = 35,
     highlights_start: f32 = 70,
     softness: f32 = 12,
+    match: Match = .none,
+    amount: f32 = 100,
 
     pub const meta = .{
         .shadows_hue = .{ .min = 0.0, .max = 360.0, .unit = .degrees, .track = .hue, .group = .shadows, .doc = "The shadows' tint: its hue in degrees (25 red, 95 yellow, 145 green, 200 cyan, 260 blue, 330 magenta)" },
@@ -50,8 +52,13 @@ pub const Params = struct {
         .shadows_end = .{ .min = 5.0, .max = 95.0, .advanced = true, .group = .zones, .doc = "Where the shadows give way to the midtones, on the photo's brightness from 0 black to 100 white" },
         .highlights_start = .{ .min = 5.0, .max = 95.0, .advanced = true, .group = .zones, .doc = "Where the midtones give way to the highlights, on the photo's brightness from 0 black to 100 white" },
         .softness = .{ .min = 1.0, .max = 30.0, .advanced = true, .group = .zones, .doc = "How gradually one zone gives way to the next, on the same brightness" },
+        .match = .{ .group = .match, .doc = "What the zones' tints and saturations were measured from: none, the camera's own JPEG, or another photo" },
+        .amount = .{ .min = 0.0, .max = 100.0, .unit = .percent, .group = .match, .doc = "How much of the zones' tints and saturations is applied: 100 all of the match" },
     };
 };
+
+/// What a grading's tints and saturations were measured from.
+pub const Match = enum { none, camera, photo };
 
 /// The zones, as `kernels.colour_grading.Zone` orders them.
 pub const Zone = cg.Zone;
@@ -114,9 +121,28 @@ pub fn settingsOf(p: Params) cg.Settings {
     var s: cg.Settings = .{ .vibrance = p.vibrance / 100, .shadows_end = p.shadows_end, .highlights_start = p.highlights_start, .softness = p.softness };
     for (std.enums.values(Zone)) |z| {
         const v = zone(p, z);
-        s.zones[@backingInt(z)] = .{ .hue = v.hue, .strength = v.strength / 100, .saturation = v.saturation / 100, .stops = v.brilliance / 100 * cg.max_stops };
+        const k = p.amount / 100;
+        s.zones[@backingInt(z)] = .{ .hue = v.hue, .strength = v.strength / 100 * k, .saturation = v.saturation / 100 * k, .stops = v.brilliance / 100 * cg.max_stops };
     }
     return s;
+}
+
+/// `p` with its zones' tints and saturations set to `fit` (a `kernels.colour_match.Fit`),
+/// measured from `from`, the amount back to all of it; brilliance, vibrance and the zone edges
+/// kept. A zone with no tint keeps its hue.
+pub fn matched(p: Params, fit: kernels.colour_match.Fit, from: Match) Params {
+    var out = p;
+    out.match = from;
+    out.amount = 100;
+    for (std.enums.values(Zone), fit) |z, g| {
+        var v = zone(p, z);
+        const c = std.math.hypot(g.tint[0], g.tint[1]);
+        v.strength = std.math.clamp(c / cg.max_tint * 100, 0, 100);
+        if (c > 1e-6) v.hue = @mod(std.math.radiansToDegrees(std.math.atan2(g.tint[1], g.tint[0])), 360);
+        v.saturation = std.math.clamp((g.gain - 1) * 100, -100, 100);
+        out = withZone(out, z, v);
+    }
+    return out;
 }
 
 /// Zone `z` of `p` as a range of a mask's brightness: its four points (0-100, the outer ones
@@ -206,6 +232,30 @@ test settingsOf {
     try std.testing.expectEqual(@as(f32, 40), s.zones[1].hue);
     try std.testing.expectEqual(@as(f32, -0.5), s.zones[2].stops);
     try std.testing.expectEqual(@as(f32, 0.2), s.vibrance);
+}
+
+test matched {
+    const fit: kernels.colour_match.Fit = .{ .{}, .{ .tint = .{ 0, 0.1 }, .gain = 1.3 }, .{ .tint = .{ -0.4, 0 }, .gain = 3 } };
+    const p = matched(.{ .shadows_hue = 10, .midtones_brilliance = 20, .vibrance = 5, .amount = 40 }, fit, .camera);
+    try std.testing.expectEqual(Match.camera, p.match);
+    try std.testing.expectEqual(@as(f32, 100), p.amount);
+    // No tint: the hue stays, no strength.
+    try std.testing.expectEqual(@as(f32, 10), p.shadows_hue);
+    try std.testing.expectEqual(@as(f32, 0), p.shadows_strength);
+    try std.testing.expectApproxEqAbs(@as(f32, 90), p.midtones_hue, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 50), p.midtones_strength, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 30), p.midtones_saturation, 1e-3);
+    try std.testing.expectEqual(@as(f32, 20), p.midtones_brilliance);
+    // Past the grading's reach: cut to it.
+    try std.testing.expectApproxEqAbs(@as(f32, 180), p.highlights_hue, 1e-3);
+    try std.testing.expectEqual(@as(f32, 100), p.highlights_strength);
+    try std.testing.expectEqual(@as(f32, 100), p.highlights_saturation);
+    try pipe.param.check(Params, p);
+    // The amount scales tints and saturations, not brilliance.
+    const half = settingsOf(.{ .midtones_strength = 40, .midtones_saturation = 20, .midtones_brilliance = 50, .amount = 50 });
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2), half.zones[1].strength, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.1), half.zones[1].saturation, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), half.zones[1].stops, 1e-6);
 }
 
 test "zones by name, the opposite, the zone at a brightness" {

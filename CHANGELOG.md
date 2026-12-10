@@ -4,6 +4,63 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.17] - 2026-12-10
+
+Match: a colour grading measured from the camera's JPEG or another photo.
+
+### Added
+- **Match ▾** beside Colour grading's Look menu (placement B + D, agreed with the author):
+  **Like the camera** first (the camera's JPEG of the same name beside the RAW, else the
+  largest JPEG inside the RAW when its longer side is 1024 pixels or more; greyed with a
+  tooltip saying why when there is neither), then the other photos open that have been shown
+  (their picture as edited). For each zone the tint (mean a, b per unit of lightness) and the
+  colourfulness (mean distance from it) are measured in Oklab and filled into the zone's
+  Hue, Strength and Saturation; brilliance, vibrance and the zone edges are kept (colour only,
+  the author's choice). One history entry, "Match: the camera" / "Match: another photo"
+  (`match_camera`, `match_photo`).
+- After a match, "Measured from the camera" (or "from another photo") under the look, and an
+  **Amount** (0-100 %, scales the zones' strengths and saturations together). New parameters
+  `match` (none, camera, photo) and `amount`; older sidecars read as none and 100 %.
+- **+ Add an adjustment mask → Colour grading · Like the camera**: a grading over the whole
+  photo, matched at once.
+- How: on the developing lane, the photo is developed at 400 pixels without the grading
+  (its mask set aside: fitted for where it acts), measured, a first guess made, then developed
+  three times with the guess, measured again and corrected; the closest is kept. Near-black
+  and near-white pixels are left out; for the camera's JPEG (one scene, other tones) the
+  zones are paired by rank. On `_A220004` (OM-1, JPEG beside it) the measured distance goes
+  from 0.022 to 0.002; from its embedded preview 0.021 to 0.003. 0.13 s from the preview and
+  0.30 s from a 13 MB JPEG on the RX 6650 XT, 0.49 s on the CPU (release build).
+- **A baseline JPEG reader at an eighth** (`raw.jpeg_small`): each 8 × 8 block's mean from
+  its DC coefficient, the rest Huffman-decoded only to be skipped; grey, YCbCr or Adobe RGB,
+  sampling factors 1 to 4, restart intervals. A parser of untrusted bytes: it runs in the
+  sandboxed helper (new request `small`, reply `BZRS` with the picture as a sealed payload,
+  checked against its size), with allocation-failure tests, a fuzz target and a test builder
+  of its own (`raw.testing.flatJpeg`); round trip with Bayerz's encoder. Checked against
+  ImageMagick's box resize of a 20 MP OM-1 JPEG: PSNR 45.7 dB, 156 ms.
+- `bayerz darkroom --match KEY` (a testing aid, like `--mask`): that grading matched to the
+  camera in each photo opened, added over the whole photo when missing.
+- A button with a chevron (`ButtonOptions.chevron`) and menu rows with a tooltip
+  (`ItemOptions.tip`).
+
+### Fixed (during the work)
+- The JPEG reader's size check overflowed on a 65535-wide frame (found by its own test).
+
+### Decided alone, to confirm with the author
+- Measured on the whole photo, the grading's mask set aside; the photo developed at 400
+  pixels; three correction rounds.
+- Camera's zones by rank, another photo's by brightness (two scenes: absolute tones mean
+  more).
+- The JPEG beside the RAW first, the embedded preview second; previews under 1024 pixels not
+  offered. Progressive JPEGs are refused (camera JPEGs are baseline).
+- Amount scales strengths and saturations only; Match resets it to 100 %; a look replaces the
+  match (and its line).
+- The other photo's name is not kept in the history (names there are `a-z0-9_-`).
+- What a grading cannot do (turn one blue into another), Match cannot: the sky's hue stays
+  the photo's (the equalizer's job). A Match for the equalizer could follow.
+
+### For the 0.12.0 close
+- Fuzz the JPEG reader (1M) with the others; time a match on the laptop (UHD 620, CPU).
+
 ## [0.11.16] - 2026-12-10
 
 Colour grading: three wheels for shadows, midtones and highlights.

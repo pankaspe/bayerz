@@ -71,6 +71,38 @@ bypass**, **Vivid landscape**, or **None**. A look sets the zones and vibrance (
 edges are kept); any change afterwards makes it Custom. The layer's row names the look, else
 how many zones change.
 
+## Match
+
+**Match ▾**, beside the Look menu, measures the colours of another picture and sets this
+grading to come close to them:
+
+- **Like the camera**: the camera's own JPEG, when one with the same name sits beside the RAW
+  (`P1010001.ORF` and `P1010001.JPG`), else the preview the camera stored inside the RAW. The
+  camera's colours (an Olympus' or OM System's picture modes, for one) as a starting point.
+  Greyed, with a tooltip saying why, when there is neither, or the preview is too small to
+  measure.
+- **Another photo** open in a tab: its colours as you edited them (a photo shows up in the
+  list once it has been shown).
+
+For each zone, the tint and the saturation of the other picture are measured in Oklab and
+filled into the zone's **Hue**, **Strength** and **Saturation**; **brilliance, vibrance and
+the zone edges are kept** (Match is about colour, not light). The photo is measured as it is
+before this grading, with everything else in the edit. The result is approximate and yours
+to change: the sliders hold it like any other values.
+
+After a match, a line under the look says where it came from (**Measured from the camera**,
+or **from another photo**), with an **Amount**: 100 % all of the match, less to take only part
+of it (it scales the zones' strengths and saturations together). One history entry
+("Match: the camera", "Match: another photo"). A look chosen afterwards replaces the match.
+
+**+ Add an adjustment mask → Colour grading · Like the camera** adds a grading over the whole
+photo already matched to the camera, in one step.
+
+What a grading cannot do, Match cannot either: it tints and saturates zones, it does not turn
+one colour into another. When the camera's sky is a different blue, the zones come close on
+average and the sky stays its own; the [Colour equalizer](colour-equalizer.md) moves a single
+colour.
+
 ## Zones
 
 In **Advanced**, the **ribbon** shows the brightness from black to white with two edges:
@@ -93,6 +125,7 @@ will show it. By default shadows end at 35, highlights start at 70, softness 12.
 | Shadows end | 5 to 95 | 35 | Advanced: an edge of the ribbon |
 | Highlights start | 5 to 95 | 70 | Advanced: the other edge |
 | Softness | 1 to 30 | 12 | Advanced: how wide each fade is |
+| Amount | 0 to 100 % | 100 | After a match: how much of it (strengths and saturations) |
 
 Hues are Oklab's: 25 red, 95 yellow, 145 green, 200 cyan, 260 blue, 330 magenta.
 
@@ -115,6 +148,17 @@ result.
 It works on the light of the scene, before AgX, so AgX rolls off whatever it brightened. The
 same pixel code runs on the graphics card and on the processor. For a 20 MP photo it costs
 about 4 ms on the graphics card and about 0.27 s on the processor.
+
+**Match** develops the photo small (400 pixels on the long side) without this grading and
+measures each zone of it and of the other picture: the mean a and b per unit of lightness
+(the tint) and the mean distance from it (how colourful), near-black and near-white pixels
+left out. For the camera's JPEG, which shows the same scene with other tones, the zones are
+paired by rank (its darkest tenth with the photo's darkest tenth, and so on), not by brightness. A first
+guess follows from the two; then the photo is developed three times with the guess, measured
+again and corrected, and the closest is kept. The camera's JPEG is read by the sandboxed
+decoder, at an eighth of its size (each 8 × 8 block's mean, without decoding the rest). About
+0.15 s with the preview inside the RAW and 0.3 s with a 20 MP JPEG beside it (graphics card),
+half a second on the processor.
 
 ## Where it sits in the pipeline
 

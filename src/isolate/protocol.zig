@@ -32,6 +32,9 @@ pub const Kind = enum(u8) {
     describe,
     /// Find the largest embedded JPEG: a `PreviewReply`.
     preview,
+    /// Read a JPEG at an eighth of its size: the file itself when it is one, else the largest
+    /// embedded in the RAW. A `SmallReply`.
+    small,
 };
 
 /// A request from Bayerz to the helper. Comes with the file's descriptor, open for reading.
@@ -71,8 +74,21 @@ pub const PreviewReply = Message("BZRV", struct {
 /// An embedded JPEG: where its bytes are in the file, and its size.
 pub const Preview = raw.previews.Preview;
 
+/// The answer to `small`. With status `ok` it comes with the picture as payload: `width` ×
+/// `height` RGB pixels, three bytes each, row after row (at most `max_small_pixels`).
+pub const SmallReply = Message("BZRS", struct {
+    id: u32,
+    status: Status,
+    diagnostic: WireDiagnostic,
+    width: u32,
+    height: u32,
+});
+
+/// Most pixels of a small picture.
+pub const max_small_pixels = raw.jpeg_small.max_pixels;
+
 /// Bytes of the longest reply of any kind.
-pub const max_reply = @max(Reply.size, DescribeReply.size, PreviewReply.size);
+pub const max_reply = @max(Reply.size, DescribeReply.size, PreviewReply.size, SmallReply.size);
 
 /// How a request ended.
 pub const Status = enum(u8) {

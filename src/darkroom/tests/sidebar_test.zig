@@ -1582,6 +1582,91 @@ test "colour grading: an adjustment; a look; a wheel dragged, mirrored with Shif
     try testing.expectEqual(@as(f32, 0), doc.edit.find(.colour_grading, "layer").?.params.colour_grading.shadows_strength);
 }
 
+test "colour grading: Match from the camera (greyed without one) or another photo; then its source and amount" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    const G = modules.colour_grading;
+    const side = &d.scene.side;
+    try d.run();
+    try d.click("+ Add an adjustment mask", 0);
+    try d.clickLast("Colour grading");
+    try d.click("Colour grading · Whole photo", 0);
+    try d.run();
+    try testing.expect(d.shows("Match") and !d.shows("Measured from the camera"));
+
+    // No camera JPEG: its row is shown, and does nothing.
+    try d.click("Match", 0);
+    try d.run();
+    try testing.expect(d.shows("Like the camera") and d.shows("No other photo open"));
+    try d.clickLast("Like the camera");
+    try d.run();
+    try testing.expectEqual(null, side.match);
+    try d.send(&.{key(.escape, .{})});
+    try d.run();
+
+    // With one, and another photo open.
+    side.match_camera = true;
+    side.match_photos[0] = .{ .tab = 7, .name = "other.orf" };
+    side.match_photos_len = 1;
+    d.ui.requestFrame();
+    try d.run();
+    try d.click("Match", 0);
+    try d.run();
+    try d.clickLast("Like the camera");
+    try d.run();
+    try testing.expectEqualStrings("colour_grading:layer", side.match.?.key.slice());
+    try testing.expect(side.match.?.from == .camera);
+    side.match = null;
+    try d.click("Match", 0);
+    try d.run();
+    try d.clickLast("other.orf");
+    try d.run();
+    try testing.expectEqual(@as(u64, 7), side.match.?.from.photo);
+    side.match = null;
+
+    // While measured: a note, and Match does nothing.
+    side.match_busy = sb.Key.of(doc.edit.find(.colour_grading, "layer").?.*);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.shows("Measuring…"));
+    try d.click("Match", 0);
+    try d.run();
+    try testing.expect(!d.shows("Like the camera"));
+    side.match_busy = null;
+    d.ui.requestFrame();
+    try d.run();
+
+    // Matched: one entry, its source, and the amount under the look.
+    try doc.changeParams("colour_grading:layer", "match_camera", .{ .colour_grading = G.matched(.{}, .{ .{}, .{ .tint = .{ 0.02, 0 }, .gain = 1.2 }, .{} }, .camera) });
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.shows("Measured from the camera") and d.shows("Amount"));
+    {
+        var h = try history(tmp.dir);
+        defer h.deinit(testing.allocator);
+        const items = h.active().history.items;
+        try testing.expectEqualStrings("match_camera", items[items.len - 1].op.preset.name);
+    }
+
+    try d.click("History", 0);
+    try testing.expect(d.shows("Match: the camera"));
+    try d.click("Modules", 0);
+
+    // The add menu's grading matched to the camera at once.
+    try d.click("+ Add an adjustment mask", 0);
+    try d.run();
+    try d.clickLast("Colour grading · Like the camera");
+    try d.run();
+    try testing.expect(doc.edit.find(.colour_grading, "camera") != null);
+    try testing.expectEqualStrings("colour_grading:camera", side.match.?.key.slice());
+}
+
 test "colour grading: a zone shown over the photo, then the mask alone again" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
