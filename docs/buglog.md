@@ -19,6 +19,7 @@ three bands: ΔE2000 mean 0.35, 95th percentile 0.97 (×10 the difference shows 
 along the panels' edges). Invisible by eye at the defaults; if the author sees the zoomed
 view shift while panning, develop the part with a margin of about four coarse-band sizes
 (~256 pixels of the full photo) and crop.
+Author 2026-12-10, at 100 % on their photos: no shift seen while panning.
 
 ### Local contrast on the CPU: +0.8 s at 20 MP (0.11.18)
 
