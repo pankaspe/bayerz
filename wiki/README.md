@@ -50,6 +50,7 @@ never need it to edit your photos.
 - [Raw denoise](modules/denoise.md)
 - [Hot pixels](modules/hot-pixels.md)
 - [Sharpen](modules/sharpen.md)
+- [Colour equalizer](modules/colour-equalizer.md)
 
 ## File formats
 

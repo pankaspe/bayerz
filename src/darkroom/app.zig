@@ -291,6 +291,45 @@ const Photo = struct {
         std.log.info("mask picked: {s} L {d:.0}-{d:.0}, chroma {d:.0}-{d:.0}", .{ key.slice(), sample.lightness[0], sample.lightness[1], sample.chroma[0], sample.chroma[1] });
     }
 
+    /// A press on the photo while an equalizer adjusts on it: the colour under it read as that
+    /// equalizer reads the picture, and the node of its chosen curve at that colour taken (a
+    /// free one placed there) for the drag that follows.
+    fn adjustColour(photo: *Photo, io: std.Io, at: [2]f64) !void {
+        const s = &photo.sidebar;
+        const key = s.ceq_adjuster orelse return;
+        const decoded = photo.decoded orelse return;
+        const wp = kernels.white_point;
+        const area = wp.pointArea(std.math.clamp(at[0], wp.point_size / 2, 1 - wp.point_size / 2), std.math.clamp(at[1], wp.point_size / 2, 1 - wp.point_size / 2));
+        s.ceq_drag = null;
+        const sample = sidebar_mod.sampleArea(photo.gpa, io, decoded.image, &photo.doc, key.slice(), area) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        } orelse {
+            s.ceq_note = .ceq_adjust_failed;
+            return;
+        };
+        const span = sample.hue orelse {
+            s.ceq_note = .ceq_grey;
+            return;
+        };
+        const h = @mod((span[0] + span[1]) / 2, 360);
+        const k = modules.Edit.parseKey(key.slice(), null) catch return;
+        const inst = photo.doc.edit.find(k.module, k.instance) orelse return;
+        const E = modules.colour_equalizer;
+        const p = switch (inst.params) {
+            .colour_equalizer => |q| q,
+            else => return,
+        };
+        const curve: E.Curve = @fromBackingInt(@intCast(@min(s.ceq_curve, 2)));
+        const n = sidebar_mod.ceqNodeFor(p, curve, h) orelse return;
+        const was = E.node(p, curve, n);
+        const used = E.used(p, curve, n);
+        s.ceq_drag = .{ .key = key, .curve = curve, .node = n, .at = if (used) was.at else @round(h), .width = was.width, .start = if (used) was.value else 0 };
+        s.ceq_node = n;
+        s.ceq_marker = h;
+        s.ceq_note = null;
+    }
+
     /// The masked denoises' shares read (`Kind.shares`) for the edit's generation `t.edit`.
     fn sharesRead(photo: *Photo, t: *const Developing) !void {
         t.shares catch |err| switch (err) {
@@ -1009,6 +1048,11 @@ const App = struct {
         if (p.canvas.picked) |pick| {
             p.canvas.picked = null;
             if (p.sidebar.mask_picker != null) try p.pickMask(app.io, pick) else try p.pickWhite(pick);
+        }
+        if (p.canvas.adjust_at) |at| {
+            p.canvas.adjust_at = null;
+            try p.adjustColour(app.io, at);
+            ui.requestFrame();
         }
         // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
         p.sidebar.keys(ui);

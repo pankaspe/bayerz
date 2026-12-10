@@ -28,6 +28,8 @@ pub const canvas = @import("canvas.zig");
 pub const scopes = @import("scopes.zig");
 /// A parametric mask's ranges: a bar with four handles per scale.
 pub const ranges = @import("ranges.zig");
+/// The colour equalizer's graph: three curves over the hues, free nodes.
+pub const equalizer = @import("equalizer.zig");
 /// The Bayerz mark as an outline.
 pub const logo = @import("logo.zig");
 

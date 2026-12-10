@@ -46,6 +46,8 @@ pending: ?Change = null,
 shown_mask: ?Change = null,
 /// The mask being changed: shown, not yet recorded (its components owned).
 pending_mask: ?PendingMask = null,
+/// An instance's parameters being changed together: shown, not yet recorded.
+pending_params: ?PendingParams = null,
 /// What "before" shows.
 compare: Compare = .original,
 /// Changes with what "before" shows: 0 for the photo unedited, else a hash of the edit.
@@ -120,6 +122,14 @@ pub const PendingMask = struct {
     opacity: f32,
 };
 
+pub const PendingParams = struct {
+    /// The instance's key and the entry's name, each in `key` of a change with no value.
+    key: Change,
+    name: Change,
+    /// The instance as it is to be recorded (owned).
+    edit: Edit,
+};
+
 pub const Error = Allocator.Error || Edit.Error || error{ Locked, TooLong };
 
 pub const HistoryError = Allocator.Error || error{ Locked, NothingToUndo, NothingToRedo };
@@ -169,6 +179,7 @@ pub fn open(gpa: Allocator, io: std.Io, dir: std.Io.Dir, photo: []const u8) Allo
 pub fn deinit(d: *Document) void {
     d.gpa.free(d.path);
     if (d.pending_mask) |m| Edit.freeComponents(d.gpa, m.components);
+    if (d.pending_params) |*pp| pp.edit.deinit(d.gpa);
     d.sidecar.deinit(d.gpa);
     d.edit.deinit(d.gpa);
     if (d.known) |k| d.gpa.free(k);
@@ -192,7 +203,7 @@ fn read(d: *const Document) Allocator.Error!Read {
 pub fn set(d: *Document, key: []const u8, value: []const u8) Error!void {
     if (d.locked != null) return error.Locked;
     const made = try Change.init(key, value);
-    if (d.pending_mask != null) try d.commit();
+    if (d.pending_mask != null or d.pending_params != null) try d.commit();
     if (d.pending) |p| if (!std.mem.eql(u8, p.key(), key)) try d.commit();
     var next = try d.sidecar.active().edit.clone(d.gpa);
     errdefer next.deinit(d.gpa);
@@ -214,7 +225,7 @@ pub fn change(d: *Document, key: []const u8, value: []const u8) Error!void {
 pub fn setMask(d: *Document, key: []const u8, components: []const pipe.mask.Component, refine: pipe.mask.Refine, opacity: f32) Error!void {
     if (d.locked != null) return error.Locked;
     const made = try Change.init(key, "");
-    if (d.pending != null) try d.commit();
+    if (d.pending != null or d.pending_params != null) try d.commit();
     if (d.pending_mask) |m| if (!std.mem.eql(u8, m.key.key(), key)) try d.commit();
     var next = try d.sidecar.active().edit.clone(d.gpa);
     errdefer next.deinit(d.gpa);
@@ -236,6 +247,15 @@ pub fn changeMask(d: *Document, key: []const u8, components: []const pipe.mask.C
 /// Records the change pending, if any, in the history of the current variant (on top of what
 /// the sidecar holds now) and saves the sidecar. A failed save is kept in `unsaved`.
 pub fn commit(d: *Document) Allocator.Error!void {
+    if (d.pending_params) |pp| {
+        d.pending_params = null;
+        var edit = pp.edit;
+        defer edit.deinit(d.gpa);
+        try d.refresh();
+        if (d.locked == null) try d.record(.{ .preset = .{ .name = pp.name.key(), .edit = edit } });
+        try d.reload();
+        return;
+    }
     if (d.pending_mask) |m| {
         d.pending_mask = null;
         defer Edit.freeComponents(d.gpa, m.components);
@@ -257,6 +277,46 @@ pub fn commit(d: *Document) Allocator.Error!void {
         }
     }
     try d.reload();
+}
+
+/// Shows instance `key`'s parameters as `params` (its switch, mask, opacity and label kept)
+/// without recording them; `commit` records them as one entry, under `name` (a look's, or a
+/// word for what changed). Something else pending is recorded first.
+pub fn setParams(d: *Document, key: []const u8, name: []const u8, params: modules.Params) Error!void {
+    if (d.locked != null) return error.Locked;
+    const made = try Change.init(key, "");
+    const named = try Change.init(name, "");
+    const k = try Edit.parseKey(key, null);
+    if (std.meta.activeTag(params) != k.module) return error.InvalidValue;
+    switch (params) {
+        inline else => |p| try pipe.param.check(@TypeOf(p), p),
+    }
+    if (d.pending != null or d.pending_mask != null) try d.commit();
+    if (d.pending_params) |pp| if (!std.mem.eql(u8, pp.key.key(), key) or !std.mem.eql(u8, pp.name.key(), name)) try d.commit();
+    const was = d.sidecar.active().edit.find(k.module, k.instance) orelse return error.NoSuchInstance;
+    var one: Edit = .{};
+    errdefer one.deinit(d.gpa);
+    {
+        const inst_name = try d.gpa.dupe(u8, k.instance);
+        errdefer d.gpa.free(inst_name);
+        const mask = try Edit.dupeComponents(d.gpa, was.mask);
+        errdefer Edit.freeComponents(d.gpa, mask);
+        try one.instances.append(d.gpa, .{ .name = inst_name, .params = params, .mask = mask, .opacity = was.opacity, .refine = was.refine, .enabled = was.enabled });
+    }
+    var next = try d.sidecar.active().edit.clone(d.gpa);
+    errdefer next.deinit(d.gpa);
+    try next.merge(d.gpa, &one, null);
+    d.edit.deinit(d.gpa);
+    d.edit = next;
+    if (d.pending_params) |*pp| pp.edit.deinit(d.gpa);
+    d.pending_params = .{ .key = made, .name = named, .edit = one };
+    d.generation += 1;
+}
+
+/// `setParams`, recorded at once.
+pub fn changeParams(d: *Document, key: []const u8, name: []const u8, params: modules.Params) Error!void {
+    try d.setParams(key, name, params);
+    try d.commit();
 }
 
 /// Puts instance `key`'s values back to its module's defaults (its switch and mask kept): one

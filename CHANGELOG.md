@@ -4,6 +4,54 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.15] - 2026-12-10
+
+The colour equalizer: hue, saturation and brightness by colour.
+
+### Added
+- **Colour equalizer**, an adjustment of the Colour category (added with "+ Add an adjustment
+  mask", repeatable, masked, starting from the whole photo). Three curves over the colour
+  wheel in Oklab's LCh: **Hue** turns a colour towards its neighbour (±90°), **Saturation**
+  scales its chroma (−100 to +100 %), **Brightness** scales its light in stops (±2 EV, the
+  colour kept). Each curve is the sum of up to six **free nodes**, each a value at a hue
+  fading out over its own width (a raised cosine, 10-180°). Greys are spared by themselves
+  (the effect fades in between Oklab chroma 0.008 and 0.035). Before AgX, after the
+  exposures; the same table (one entry per degree) and pixel code on the GPU and the CPU
+  (113 of 5.76 million samples differ, by one step).
+- **The graph** (look B, picked by the author from PNGs on 2026-12-07): one box, the three
+  curves overlaid and told apart by their stroke (hue dashed, saturation dotted, brightness
+  solid), the edited one bright; a veil of the hues behind, a hue bar under. A click places a
+  node and drags it; a drag moves a node across (its colour) and up or down (its value),
+  Shift fine; the wheel over a node sets its width (5°, Shift 15°); a double click takes it
+  away. A line under it names the chosen node ("Blue · 250° · width 90°  −0.35 EV"). One
+  history entry per drag or wheel gesture ("Curves").
+- **Adjust on the photo**: a press on a colour of the photo reads it (as the equalizer reads
+  the picture), marks it on the graph and takes the node at that colour (a free one placed
+  there); dragging up or down changes the chosen curve there. Esc or the button stops it;
+  a grey pressed says so.
+- **Looks** in a menu: Deeper sky, Natural foliage, Skin, Autumn, Muted (film), and None. One
+  history entry ("Look: Deeper sky"); the layer's row names the look, else the nodes used.
+- `bayerz edit FILE set colour_equalizer:sky.brightness_5=-0.35` and the like: every node is
+  three keys (`saturation_5`, `saturation_5_at`, `saturation_5_width`); the six nodes of a
+  curve wait at red, yellow, green, cyan, blue and magenta with a value of 0.
+- `Document.setParams`: an instance's parameters changed together, shown while a drag lasts,
+  recorded as one entry.
+
+### Changed
+- `THIRD_PARTY.md` lists Oklab (used by the masks since 0.11.2, now by the equalizer too).
+
+### Decided alone, to confirm with the author
+- Six nodes per curve (fixed slots in the parameters, so sidecars, history, copy/paste and
+  the command line work unchanged; a list type waits for Retouch).
+- Ranges ±90° / ±100 % / ±2 EV; the grey threshold; widths 10-180°, 60° for a new node.
+- Brightness as stops on the light (not on Oklab's L).
+- No bubble over the photo while adjusting on it (the line under the graph says the same);
+  no hover marker before the press; no yellow mask view while a node is held.
+- The looks' values, set by eye on two photos.
+
+### For the 0.12.0 close
+- Bench the equalizer on the laptop (UHD 620), CPU and GPU.
+
 ## [0.11.14] - 2026-12-10
 
 Layers get names, groups, real mask thumbnails, and the wheel on a knob.

@@ -510,7 +510,7 @@ test "the wheel: a gesture begun on the sidebar scrolls it, over a knob too; beg
 }
 
 test "the modules in the order the picture goes through them" {
-    const order = [_]modules.Id{ .hot_pixels, .highlights, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .agx };
+    const order = [_]modules.Id{ .hot_pixels, .highlights, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .colour_equalizer, .agx, .sharpen };
     for (order, 0..) |id, i| try testing.expectEqual(i, @as(usize, @backingInt(id)));
 }
 
@@ -958,7 +958,9 @@ test "the module put in focus is brought to the top of a list that scrolls" {
 }
 
 test "categories: each module in one, the empty ones not offered; DEVELOP and the adjustments; what differs" {
-    try testing.expectEqualSlices(sb.Category, &.{ .raw, .base, .detail }, sb.Category.shown);
+    try testing.expectEqualSlices(sb.Category, &.{ .raw, .base, .detail, .colour }, sb.Category.shown);
+    try testing.expectEqual(sb.Category.colour, sb.categoryOf(.colour_equalizer).?);
+    try testing.expect(!sb.inDevelop(.colour_equalizer));
     for (std.enums.values(modules.Id)) |id| {
         if (id == .demosaic) try testing.expectEqual(null, sb.categoryOf(id)) else try testing.expect(sb.categoryOf(id) != null);
     }
@@ -1345,4 +1347,139 @@ test "a layer's mask thumbnail: the soft disc until read, then the mask itself" 
     d.ui.requestFrame();
     try d.run();
     try testing.expect(!d.drawsImage());
+}
+
+/// The colour equalizer's graph: the box of its veiled hues (an image one row high and over
+/// 100 logical pixels tall).
+fn graphBox(d: *const Driver) ?[4]f32 {
+    for (d.ui.packet()) |c| switch (c) {
+        .image => |im| if (im.height == 1 and im.box.y1 - im.box.y0 > 100) return .{ @floatFromInt(im.box.x0), @floatFromInt(im.box.y0), @floatFromInt(im.box.x1 - im.box.x0), @floatFromInt(im.box.y1 - im.box.y0) },
+        else => {},
+    };
+    return null;
+}
+
+test "colour equalizer: an adjustment; a look from its menu; a node placed, dragged, widened and taken away, one entry each" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    const E = modules.colour_equalizer;
+    try d.run();
+    try d.click("+ Add an adjustment mask", 0);
+    try d.clickLast("Colour equalizer");
+    try d.click("Colour equalizer · Whole photo", 0);
+    try d.run();
+    const inst = doc.edit.find(.colour_equalizer, "layer") orelse return error.NotAdded;
+    try testing.expect(std.meta.eql(inst.params, modules.defaults(.colour_equalizer)));
+    try testing.expect(d.shows("Adjust on the photo") and d.shows("No node chosen"));
+
+    // A look: one entry under its name, named in the layer's row.
+    try d.click("None", 0);
+    try d.clickLast("Deeper sky");
+    try testing.expect(std.meta.eql(doc.edit.find(.colour_equalizer, "layer").?.params.colour_equalizer, E.looks[0].params));
+    {
+        var s = try history(tmp.dir);
+        defer s.deinit(testing.allocator);
+        const h = s.active().history.items;
+        try testing.expectEqualStrings("deeper_sky", h[h.len - 1].op.preset.name);
+    }
+    try testing.expect(d.shows("Deeper sky"));
+    try d.clickLast("Deeper sky");
+    try d.clickLast("None");
+    try testing.expect(std.meta.eql(doc.edit.find(.colour_equalizer, "layer").?.params, modules.defaults(.colour_equalizer)));
+
+    // A press on the graph places a saturation node there; dragged up, one entry when let go.
+    const box = graphBox(&d) orelse return error.NoGraph;
+    const x = box[0] + box[2] * 250 / 360;
+    const y = box[1] + box[3] / 2;
+    var s0 = try history(tmp.dir);
+    const before_drag = s0.active().history.items.len;
+    s0.deinit(testing.allocator);
+    try d.send(&.{ motion(x, y), button(x, y, true), motion(x, y - 12), motion(x, y - 24) });
+    try testing.expect(d.scene.side.held);
+    {
+        const p = doc.edit.find(.colour_equalizer, "layer").?.params.colour_equalizer;
+        const n = E.node(p, .saturation, 0);
+        try testing.expectApproxEqAbs(@as(f32, 250), n.at, 1);
+        try testing.expect(n.value > 30 and n.value < 50);
+    }
+    try d.send(&.{button(x, y - 24, false)});
+    d.now += 500 * ms;
+    try testing.expect(d.showsPart("Blue · 250° · width 60°"));
+    {
+        var s = try history(tmp.dir);
+        defer s.deinit(testing.allocator);
+        const h = s.active().history.items;
+        try testing.expectEqual(before_drag + 1, h.len);
+        try testing.expectEqualStrings(sb.curves_entry, h[h.len - 1].op.preset.name);
+    }
+    // The wheel over it: wider.
+    try d.wheel(x, y - 24, -1, .{});
+    try testing.expectEqual(@as(f32, 65), E.node(doc.edit.find(.colour_equalizer, "layer").?.params.colour_equalizer, .saturation, 0).width);
+    try d.settle();
+    // A double click takes it away.
+    try d.send(&.{ motion(x, y - 24), button(x, y - 24, true), button(x, y - 24, false), button(x, y - 24, true), button(x, y - 24, false) });
+    d.now += 500 * ms;
+    try d.run();
+    try testing.expect(std.meta.eql(doc.edit.find(.colour_equalizer, "layer").?.params, modules.defaults(.colour_equalizer)));
+    try testing.expect(d.shows("No node chosen"));
+    // The history names them.
+    try d.click("History", 0);
+    try testing.expect(d.shows("Look: Deeper sky") and d.shows("Look: None") and d.shows("Curves"));
+}
+
+test "colour equalizer: setParams shows, commit records one entry; refused for another module or a value out of range" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const E = modules.colour_equalizer;
+    try doc.change("colour_equalizer:sky.enabled", "true");
+    var p: E.Params = .{};
+    p = E.withNode(p, .brightness, 0, .{ .at = 250, .value = -0.5, .width = 90 });
+    try doc.setParams("colour_equalizer:sky", sb.curves_entry, .{ .colour_equalizer = p });
+    p = E.withNode(p, .brightness, 0, .{ .at = 255, .value = -0.6, .width = 90 });
+    try doc.setParams("colour_equalizer:sky", sb.curves_entry, .{ .colour_equalizer = p });
+    try testing.expectEqual(@as(f32, -0.6), doc.edit.find(.colour_equalizer, "sky").?.params.colour_equalizer.brightness_1);
+    try doc.commit();
+    {
+        var s = try history(tmp.dir);
+        defer s.deinit(testing.allocator);
+        try testing.expectEqual(2, s.active().history.items.len);
+    }
+    try testing.expectError(error.InvalidValue, doc.setParams("exposure:sky", "x", .{ .colour_equalizer = p }));
+    var bad = p;
+    bad.hue_1 = 500;
+    try testing.expectError(error.OutOfRange, doc.setParams("colour_equalizer:sky", "x", .{ .colour_equalizer = bad }));
+    try testing.expectError(error.NoSuchInstance, doc.setParams("colour_equalizer:none", "x", .{ .colour_equalizer = p }));
+    try doc.undo();
+    try testing.expect(std.meta.eql(doc.edit.find(.colour_equalizer, "sky").?.params, modules.defaults(.colour_equalizer)));
+    // A pending change of another kind is recorded first.
+    try doc.setParams("colour_equalizer:sky", sb.curves_entry, .{ .colour_equalizer = p });
+    try doc.set("colour_equalizer:sky.enabled", "false");
+    try doc.commit();
+    var s = try history(tmp.dir);
+    defer s.deinit(testing.allocator);
+    try testing.expectEqual(3, s.active().history.items.len);
+}
+
+test "colour equalizer: the colour names and the node a press on the photo takes" {
+    try testing.expectEqual(bz_ui.Str.hue_blue, sb.hueName(260));
+    try testing.expectEqual(bz_ui.Str.hue_red, sb.hueName(355));
+    try testing.expectEqual(bz_ui.Str.hue_red, sb.hueName(-5));
+    try testing.expectEqual(bz_ui.Str.hue_green, sb.hueName(145));
+    const E = modules.colour_equalizer;
+    var p: E.Params = .{};
+    // None used: the first free one.
+    try testing.expectEqual(@as(?usize, 0), sb.ceqNodeFor(p, .hue, 100));
+    p = E.withNode(p, .hue, 0, .{ .at = 250, .value = 5, .width = 60 });
+    // Within its half width: it; far: a free one.
+    try testing.expectEqual(@as(?usize, 0), sb.ceqNodeFor(p, .hue, 270));
+    try testing.expectEqual(@as(?usize, 1), sb.ceqNodeFor(p, .hue, 100));
+    try testing.expectEqual(bz_ui.Str.look_skin, sb.lookWord("skin"));
 }

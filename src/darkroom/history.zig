@@ -475,6 +475,14 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
                 const i = p.edit.instances.items[0];
                 return .{ .title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" }), .detail = try ui.format(.change_preset_level, &.{ui.say(words.preset(level))}) };
             };
+            // An equalizer's nodes or look: the instance, and which.
+            if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0 and p.edit.instances.items[0].id() == .colour_equalizer) {
+                const i = p.edit.instances.items[0];
+                const title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" });
+                if (std.mem.eql(u8, p.name, sidebar.curves_entry)) return .{ .title = title, .detail = .{ .str = .change_curves } };
+                const look: []const u8 = if (modules.colour_equalizer.lookNamed(p.name) != null) ui.say(sidebar.lookWord(p.name)) else ui.say(.ceq_look_none);
+                return .{ .title = title, .detail = try ui.format(.change_look, &.{look}) };
+            }
             return .{ .title = try ui.format(.change_preset, &.{p.name}) };
         },
         .paste => |p| return .{ .title = try ui.format(.change_pasted, &.{p.from}) },

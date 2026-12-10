@@ -50,6 +50,18 @@ with where it comes from and under what terms.
   (punchy, golden…). This is the default look only; it is an approximation of the LUT form.
 - **Terms:** AgX is published under the MIT licence; three.js too.
 
+## Oklab — `src/kernels/mask.zig`, `src/kernels/colour_equalizer.zig`, `src/ui/ranges.zig`
+
+- **What:** the two matrices of the Oklab perceptual colour space (linear light to cone
+  responses, `M1`; their cube roots to L, a, b, `M2`), with the cube root between them. The
+  masks read hue and chroma with them, the colour equalizer changes hue, chroma and
+  brightness in their L, chroma, hue form (and goes back through their inverses, worked out
+  by the program), the mask bars draw their hue scale from them.
+- **From:** Björn Ottosson, "A perceptual color space for image processing" (2020),
+  <https://bottosson.github.io/posts/oklab/>. The values were typed from that post; no code
+  was copied. `M1` is applied after Rec.2020 to XYZ (both D65), as the post's XYZ form allows.
+- **Terms:** the post places Oklab and its reference code in the public domain.
+
 ## Colour temperature and standard lights — `src/core/color.zig`
 
 - **What:** the coefficients of Krystek's rational approximation of the black-body locus in

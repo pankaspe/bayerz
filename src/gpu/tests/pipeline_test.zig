@@ -419,6 +419,50 @@ test "white balance: presets, auto and masked instances agree with the CPU, in v
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "colour equalizers: masked and not, two in a row, the device agrees with the CPU, in views, shown" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const eq = kernels.colour_equalizer;
+    var wide: eq.Settings = .{};
+    for (0..eq.nodes) |n| wide.curves[1][n] = .{ .at = @floatFromInt(n * 60), .value = 0.6, .width = 120 };
+    wide.curves[0][0] = .{ .at = 30, .value = 40, .width = 160 };
+    var dark: eq.Settings = .{};
+    dark.curves[2][0] = .{ .at = 250, .value = -1.5, .width = 180 };
+    dark.curves[2][1] = .{ .at = 100, .value = 1, .width = 180 };
+    const stages = [_]kernels.develop.Stage{
+        .{ .colour_equalizer = .{ .settings = wide } },
+        .{ .colour_equalizer = .{ .settings = .{} } },
+        .{ .colour_equalizer = .{ .settings = dark, .opacity = 0.7, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.3, 0.25 }, .feather = 0.6 } } } },
+        } } } },
+    };
+    for ([_]kernels.develop.Options{
+        .{ .stages = &stages },
+        .{ .stages = &stages, .show_mask = true },
+    }) |options| {
+        var image = try photoSensor(testing.allocator, 203, 101, "GBRG", .rotate_90_cw);
+        defer image.deinit(testing.allocator);
+        const crop = image.crop;
+        for ([_]Pipeline.View{
+            .{},
+            .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+            .{ .width = crop.width / 3, .height = crop.height / 3 },
+        }) |view| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, options);
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 5e-4);
+            var plain = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{});
+            defer plain.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, plain.pixels) > 0.02);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "a mask shown over the picture: the device agrees with the CPU, masked or not" {
     var c = try k.openOrSkip();
     defer c.deinit();

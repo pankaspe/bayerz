@@ -155,6 +155,21 @@ pub const Sidebar = struct {
     last_layer: ?Key = null,
     /// The masks' thumbnails, read on the developing lane.
     thumbs: Thumbs = .{},
+    /// The colour equalizer: the curve the graph and the photo change (hue, saturation,
+    /// brightness), and the node chosen on it.
+    ceq_curve: usize = 1,
+    ceq_node: ?usize = null,
+    /// The equalizer whose "Adjust on the photo" is on, and the node a press on the photo took.
+    ceq_adjuster: ?Key = null,
+    ceq_drag: ?CeqDrag = null,
+    /// The hue last pressed on the photo, marked on the graph; what the press said.
+    ceq_marker: ?f32 = null,
+    ceq_note: ?Str = null,
+    /// An equalizer's body was drawn this frame (its adjusting stops when none is).
+    ceq_seen: bool = false,
+    /// An instance's parameters changed together this frame (a node, a look): `apply` shows
+    /// them, and records them unless `record` is false (a drag goes on).
+    params: ?QueuedParams = null,
     /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
     history: history.State = .{},
@@ -208,6 +223,25 @@ pub const Sidebar = struct {
     pub const QueuedPreset = struct {
         key: Key,
         level: modules.Level,
+    };
+
+    pub const QueuedParams = struct {
+        key: Key,
+        /// The history entry's name: a look's, or `curves_entry`.
+        name: []const u8,
+        params: modules.Params,
+        record: bool,
+    };
+
+    /// A node of an equalizer moved by a drag on the photo: its curve, its hue, its width, and
+    /// its value when the press came.
+    pub const CeqDrag = struct {
+        key: Key,
+        curve: modules.colour_equalizer.Curve,
+        node: usize,
+        at: f32,
+        width: f32,
+        start: f32,
     };
 
     pub const QueuedGroup = struct {
@@ -303,6 +337,14 @@ pub const Sidebar = struct {
         if (s.preset) |q| {
             s.preset = null;
             doc.applyPreset(q.key.slice(), q.level) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {},
+            };
+        }
+        if (s.params) |q| {
+            s.params = null;
+            const r = if (q.record) doc.changeParams(q.key.slice(), q.name, q.params) else doc.setParams(q.key.slice(), q.name, q.params);
+            r catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {},
             };
@@ -515,6 +557,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
     return switch (id) {
         .white_balance, .exposure, .agx => .base,
         .capture_sharpening, .sharpen => .detail,
+        .colour_equalizer => .colour,
         .hot_pixels, .highlights, .denoise, .demosaic => unreachable,
     };
 }
@@ -524,7 +567,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
 pub fn inDevelop(id: modules.Id) bool {
     return switch (id) {
         .hot_pixels, .highlights, .denoise, .white_balance, .capture_sharpening, .exposure, .agx => true,
-        .demosaic, .sharpen => false,
+        .demosaic, .sharpen, .colour_equalizer => false,
     };
 }
 
@@ -561,6 +604,13 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
 
+    // Adjusting on the photo lasts while its equalizer is shown.
+    s.ceq_seen = false;
+    defer if (!s.ceq_seen and s.ceq_adjuster != null) {
+        c.adjusting = false;
+        s.ceq_adjuster = null;
+        s.ceq_drag = null;
+    };
     if (s.tab == 1) return history.tab(ui, Id.from(id, @src(), 0), &s.history, &s.action, doc, clip);
     if (s.tab == 2) return info_tab.tab(ui, Id.from(id, @src(), 0), file);
     return stack(ui, Id.from(id, @src(), 0), s, doc, c);
@@ -1013,6 +1063,11 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (id == .denoise and named) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .denoise_masked_old }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = t.small_size, .color = t.text_dim }, .{ .bottom = 4 });
     if (modules.presets(id).len != 0) try presetRow(ui, Id.from(mod_id, @src(), 0), s, key, inst);
+    if (id == .colour_equalizer) {
+        try equalizerBody(ui, mod_id, s, c, key, inst);
+        if (sub) try maskSection(ui, mod_id, s, c, doc, key, inst);
+        return;
+    }
     const fields = info.fields;
     var k: usize = 0;
     while (k < fields.len) {
@@ -1078,6 +1133,17 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
             return .{ .str = .value_custom };
         },
         .hot_pixels => return if (!inst.enabled) .{ .str = .value_off } else null,
+        .colour_equalizer => |p| {
+            if (!inst.enabled or !exists) return .{ .str = .value_off };
+            const E = modules.colour_equalizer;
+            if (E.lookOf(p)) |l| return .{ .str = lookWord(l.name) };
+            var n: usize = 0;
+            for (std.enums.values(E.Curve)) |cv_| for (0..E.nodes) |k| {
+                if (E.node(p, cv_, k).value != 0) n += 1;
+            };
+            if (n == 0) return null;
+            return try ui.format(.value_nodes, &.{try ui.print("{d}", .{n})});
+        },
         .agx, .demosaic => return null,
     }
 }
@@ -1094,6 +1160,7 @@ fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
         .exposure => icon.exposure,
         .agx => icon.agx,
         .sharpen => icon.sharpen,
+        .colour_equalizer => icon.equalizer,
     };
 }
 
@@ -1176,6 +1243,15 @@ const icon = struct {
     }
 
     /// Two sharp peaks.
+    /// Three sliders' knobs at different heights: an equalizer.
+    fn equalizer(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        for ([_][2]f32{ .{ 3, 5 }, .{ 7, 9 }, .{ 11, 4 } }) |b| {
+            try p.rect(.{ .x = o[0] + b[0] - 0.5, .y = o[1] + 1.5, .w = 1, .h = 11 }, color & 0x00ffffff | 0x90000000, 0, 0);
+            try p.rect(.{ .x = o[0] + b[0] - 2, .y = o[1] + b[1] - 1.5, .w = 4, .h = 3 }, color, 1, 0);
+        }
+    }
+
     fn sharpen(p: *P, a: R, color: u32) E!void {
         const o = origin(a);
         try poly(p, o, &.{ .{ 0.5, 12 }, .{ 4, 3 }, .{ 7, 9 }, .{ 10, 2 }, .{ 13.5, 12 } }, 1.4, color);
@@ -1553,7 +1629,7 @@ pub fn sampleArea(gpa: Allocator, io: std.Io, image: raw.SensorImage, doc: *cons
     // An exposure's or a sharpening's mask reads the light with the edit's exposures in, a
     // denoise's with the picture's own; the others without.
     const k = try modules.Edit.parseKey(key, null);
-    const prescale: f32 = if (k.module == .exposure or k.module == .sharpen or k.module == .denoise) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
+    const prescale: f32 = if (k.module == .exposure or k.module == .sharpen or k.module == .denoise or k.module == .colour_equalizer) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
     return kernels.mask.sampled(rgb.pixels, prescale, work);
 }
 
@@ -1825,4 +1901,194 @@ test precisionOf {
     try std.testing.expectEqual(2, precisionOf(-10, 10));
     try std.testing.expectEqual(@as(f32, 0.37), rounded(0.3712, 2));
     try std.testing.expectEqual(@as(u32, 0), @as(u32, @bitCast(rounded(-0.001, 2))));
+}
+
+// --- The colour equalizer ---------------------------------------------------------------------
+
+const Equalizer = modules.colour_equalizer;
+const eq_graph = bz_ui.equalizer;
+
+/// The history entry of a change of an equalizer's nodes (a look's is its name).
+pub const curves_entry = "curves";
+
+/// Each curve's values run from −span to +span (its fields' range).
+const ceq_spans = [3]f32{ 90, 100, 2 };
+
+/// How far a drag on the photo moves a value: the whole span over this many logical pixels.
+const ceq_drag_pixels = 150;
+
+/// A look's word, by its name.
+pub fn lookWord(name: []const u8) Str {
+    inline for (Equalizer.looks) |l| if (std.mem.eql(u8, l.name, name)) return @field(Str, "look_" ++ l.name);
+    return .value_custom;
+}
+
+/// The colour a hue (Oklab's, degrees) is called.
+pub fn hueName(h: f32) Str {
+    const x = @mod(h, 360);
+    if (x < 40 or x >= 345) return .hue_red;
+    if (x < 75) return .hue_orange;
+    if (x < 120) return .hue_yellow;
+    if (x < 170) return .hue_green;
+    if (x < 225) return .hue_cyan;
+    if (x < 285) return .hue_blue;
+    if (x < 315) return .hue_purple;
+    return .hue_magenta;
+}
+
+/// A curve's value as its readout shows it: degrees, percent, stops.
+fn ceqValue(ui: *Ui, c: Equalizer.Curve, v: f32) Ui.Error![]const u8 {
+    const sign: []const u8 = if (v > 0) "+" else if (v < 0) "−" else "";
+    return switch (c) {
+        .hue => ui.print("{s}{d:.0}°", .{ sign, @abs(v) }),
+        .saturation => ui.print("{s}{d:.0} %", .{ sign, @abs(v) }),
+        .brightness => ui.print("{s}{d:.2} EV", .{ sign, @abs(v) }),
+    };
+}
+
+/// The node a press on the photo at hue `h` takes on curve `c` of `p`: a used one within its
+/// half width, the nearest; else a free one; null when every one is used far from it.
+pub fn ceqNodeFor(p: Equalizer.Params, c: Equalizer.Curve, h: f32) ?usize {
+    var best: ?usize = null;
+    var dist: f32 = 360;
+    for (0..Equalizer.nodes) |k| {
+        if (!Equalizer.used(p, c, k)) continue;
+        const n = Equalizer.node(p, c, k);
+        const d = @abs(@mod(h - n.at + 540, 360) - 180);
+        if (d <= @max(n.width / 2, 15) and d < dist) {
+            dist = d;
+            best = k;
+        }
+    }
+    if (best) |b| return b;
+    for (0..Equalizer.nodes) |k| if (!Equalizer.used(p, c, k)) return k;
+    return null;
+}
+
+/// The colour equalizer's controls: its look, the curve edited, the graph, the chosen node's
+/// readout, "Adjust on the photo".
+fn equalizerBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst: modules.Edit.Instance) Ui.Error!void {
+    const t = &ui.theme;
+    const p = inst.params.colour_equalizer;
+    s.ceq_seen = s.ceq_seen or (if (s.ceq_adjuster) |a| a.eql(key) else false);
+    if (s.ceq_curve > 2) s.ceq_curve = 1;
+    const curve: Equalizer.Curve = @fromBackingInt(@intCast(s.ceq_curve));
+    // The look.
+    {
+        const look_id = Id.from(mod_id, @src(), 0);
+        try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 8 });
+        try ui.textIn(.none, .{ .str = .ceq_look }, .{ .size = t.text_size, .color = t.text_dim }, .{});
+        var labels: [Equalizer.looks.len + 2]Ui.Label = undefined;
+        labels[0] = .{ .str = .ceq_look_none };
+        inline for (Equalizer.looks, 1..) |l, k| labels[k] = .{ .str = @field(Str, "look_" ++ l.name) };
+        labels[labels.len - 1] = .{ .str = .value_custom };
+        const neutral = std.meta.eql(p, Equalizer.Params{});
+        var sel: usize = if (neutral) 0 else if (Equalizer.lookOf(p)) |l| 1 + (l - &Equalizer.looks[0]) else labels.len - 1;
+        const before = sel;
+        // Custom is listed only while the values are someone's own.
+        const shown = if (sel == labels.len - 1) labels[0..] else labels[0 .. labels.len - 1];
+        if (try w.dropdown(ui, look_id, shown, &sel, .{}) and sel != before and sel < labels.len - 1) {
+            const params: Equalizer.Params = if (sel == 0) .{} else Equalizer.looks[sel - 1].params;
+            const name = if (sel == 0) "none" else Equalizer.looks[sel - 1].name;
+            s.params = .{ .key = key, .name = name, .params = .{ .colour_equalizer = params }, .record = true };
+            s.ceq_node = null;
+            ui.requestFrame();
+        }
+        try w.tooltip(ui, look_id, .{ .str = .tip_ceq_look });
+        ui.close();
+    }
+    // The curve edited.
+    const curve_id = Id.from(mod_id, @src(), 0);
+    const curve_labels = [_]Ui.Label{ .{ .str = .group_colour_equalizer_hue }, .{ .str = .group_colour_equalizer_saturation }, .{ .str = .group_colour_equalizer_brightness } };
+    if (try w.segmented(ui, curve_id, &curve_labels, &s.ceq_curve, .{})) s.ceq_node = null;
+    try w.tooltip(ui, curve_id, .{ .str = .tip_ceq_curve });
+    // The graph.
+    const settings = Equalizer.settingsOf(p);
+    var o: eq_graph.Options = .{ .nodes = undefined, .shapes = undefined, .spans = ceq_spans, .chosen = s.ceq_curve };
+    for (std.enums.values(Equalizer.Curve), 0..) |cc, ci| {
+        for (0..Equalizer.nodes) |k| {
+            const n = Equalizer.node(p, cc, k);
+            o.nodes[ci][k] = .{ .at = n.at, .value = n.value, .width = n.width, .used = Equalizer.used(p, cc, k) };
+        }
+        for (&o.shapes[ci], 0..) |*v, i| {
+            const h = @as(f32, @floatFromInt(i)) * 360 / (eq_graph.samples - 1);
+            const raw_v = kernels.colour_equalizer.curveAt(settings, cc, h) * (if (cc == .saturation) @as(f32, 100) else 1);
+            v.* = std.math.clamp(raw_v / ceq_spans[ci], -1, 1);
+        }
+    }
+    for (0..Equalizer.nodes) |k| if (!o.nodes[s.ceq_curve][k].used) {
+        o.free = k;
+        break;
+    };
+    if (s.ceq_node) |k| if (k < Equalizer.nodes and o.nodes[s.ceq_curve][k].used) {
+        o.selected = k;
+    };
+    if (c.adjusting and s.ceq_adjuster != null and s.ceq_adjuster.?.eql(key)) o.marker = s.ceq_marker;
+    const graph_id = Id.from(mod_id, @src(), 0);
+    try ui.leaf(.none, .{ .height = .px(2) });
+    const r = try eq_graph.graph(ui, graph_id, o);
+    if (r.selected) |k| s.ceq_node = k;
+    if (r.moved) |m| {
+        const was = Equalizer.node(p, curve, m.node);
+        const width = if (Equalizer.used(p, curve, m.node)) was.width else Equalizer.freeNode(curve, m.node).width;
+        s.params = .{ .key = key, .name = curves_entry, .params = .{ .colour_equalizer = Equalizer.withNode(p, curve, m.node, .{ .at = m.at, .value = m.value, .width = width }) }, .record = false };
+    }
+    if (r.removed) |k| {
+        s.params = .{ .key = key, .name = curves_entry, .params = .{ .colour_equalizer = Equalizer.withNode(p, curve, k, Equalizer.freeNode(curve, k)) }, .record = true };
+        s.ceq_node = null;
+    }
+    if (r.widened) |wd| {
+        const n = Equalizer.node(p, curve, wd.node);
+        s.params = .{ .key = key, .name = curves_entry, .params = .{ .colour_equalizer = Equalizer.withNode(p, curve, wd.node, .{ .at = n.at, .value = n.value, .width = wd.width }) }, .record = false };
+        s.ceq_node = wd.node;
+    }
+    if (eq_graph.held(ui, graph_id) or ui.wheelCaught(graph_id)) s.held = true;
+    if (ui.wheelCaught(graph_id)) ui.wakeAt(ui.gestureEnds());
+    // The chosen node, in words.
+    {
+        try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 8 });
+        const shown_node: ?usize = if (r.moved) |m| m.node else o.selected;
+        if (shown_node) |k| {
+            const n = if (r.moved) |m| Equalizer.Node{ .at = m.at, .value = m.value, .width = o.nodes[s.ceq_curve][k].width } else Equalizer.node(p, curve, k);
+            const line = try ui.format(.ceq_readout, &.{ ui.say(hueName(n.at)), try ui.print("{d:.0}", .{n.at}), try ui.print("{d:.0}", .{n.width}) });
+            try ui.textIn(.none, line, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+            try ui.textIn(.none, .{ .data = try ceqValue(ui, curve, n.value) }, .{ .size = t.small_size, .color = t.text, .weight = .semibold }, .{});
+        } else try ui.textIn(.none, .{ .str = .ceq_no_node }, .{ .size = t.small_size, .color = t.text_off }, .{ .width = .fill, .clip = true });
+        ui.close();
+    }
+    // Adjust on the photo.
+    const adjust_id = Id.from(mod_id, @src(), 0);
+    const mine = if (s.ceq_adjuster) |a| a.eql(key) else false;
+    const active = mine and c.adjusting;
+    if (try w.button(ui, adjust_id, .{ .str = .ceq_adjust }, .{ .kind = if (active) .primary else .normal, .width = .fill })) {
+        if (active) {
+            c.adjusting = false;
+            s.ceq_adjuster = null;
+        } else {
+            c.adjusting = true;
+            c.picking = false;
+            c.pick_from = null;
+            s.ceq_adjuster = key;
+            s.ceq_note = null;
+            s.ceq_seen = true;
+        }
+        s.ceq_drag = null;
+    }
+    try w.tooltip(ui, adjust_id, .{ .str = .tip_ceq_adjust });
+    if (mine) if (s.ceq_note) |n| try ui.textIn(.none, .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+    // A drag on the photo: the node taken follows it.
+    if (s.ceq_drag) |d| if (d.key.eql(key)) {
+        if (c.adjust_rise) |rise| {
+            s.held = true;
+            const span = ceq_spans[@backingInt(d.curve)];
+            const value = std.math.clamp(@round((d.start + rise / ceq_drag_pixels * span) * 100) / 100 + 0.0, -span, span);
+            if (value != Equalizer.node(p, d.curve, d.node).value) {
+                s.params = .{ .key = key, .name = curves_entry, .params = .{ .colour_equalizer = Equalizer.withNode(p, d.curve, d.node, .{ .at = d.at, .value = value, .width = d.width }) }, .record = false };
+            }
+        }
+        if (c.adjust_done) s.ceq_drag = null;
+    };
+    try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .ceq_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
+    // The edit changes once the sidebar is drawn: shown in the next frame.
+    if (s.params != null) ui.requestFrame();
 }

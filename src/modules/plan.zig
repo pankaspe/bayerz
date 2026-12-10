@@ -16,8 +16,9 @@
 //! colour and after any white balance stage. Denoise, when on, is part of the base (on the
 //! mosaic, before the demosaic): the first instance, unmasked at full opacity, denoises the
 //! mosaic; every other one (`Options.denoised`) denoises the mosaic as it was and takes its
-//! part of the result, its mask read with the picture's balance and own exposure. Sharpen instances run on the
-//! formed picture, after AgX (`Options.post`).
+//! part of the result, its mask read with the picture's balance and own exposure. Colour
+//! equalizers follow the exposures, each a stage. Sharpen instances run on the formed picture,
+//! after AgX (`Options.post`).
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -32,6 +33,7 @@ const capture_sharpening = @import("capture_sharpening.zig");
 const denoise = @import("denoise.zig");
 const hot_pixels = @import("hot_pixels.zig");
 const sharpen = @import("sharpen.zig");
+const colour_equalizer = @import("colour_equalizer.zig");
 const Post = kernels.develop.Post;
 const White = kernels.white_point.White;
 
@@ -190,6 +192,7 @@ const Builder = struct {
                 st.sharpen.opacity = i.opacity;
                 try b.stages.append(b.arena, st);
             },
+            .colour_equalizer => |p| try b.stages.append(b.arena, .{ .colour_equalizer = .{ .settings = colour_equalizer.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .sharpen => |p| try b.post.append(b.arena, .{ .settings = sharpen.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity }),
             .hot_pixels => |p| b.options.hot_pixels = hot_pixels.settingsOf(p),
             .highlights => |p| b.options.highlights = p.method,

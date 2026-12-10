@@ -25,6 +25,8 @@ pub const demosaic = @import("demosaic.zig");
 pub const sharpen = @import("sharpen.zig");
 /// The capture blur read from the photo, for capture sharpening's radius.
 pub const capture_blur = @import("capture_blur.zig");
+/// Hue, saturation and brightness by hue, in Oklab.
+pub const colour_equalizer = @import("colour_equalizer.zig");
 /// The formed picture sharpened: an unsharp mask on its luminance.
 pub const unsharp = @import("unsharp.zig");
 /// The sensor's noise taken out of the mosaic, before the demosaic.

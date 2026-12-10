@@ -18,14 +18,15 @@ column.
 | [Exposure](exposure.md) | Raw | Brightens or darkens the light, in stops | 7th |
 | [Highlights](highlights.md) | Raw | Gives clipped highlights a likely colour, not a pink cast | 2nd |
 | [White balance](white-balance.md) | Raw | Makes neutral what was neutral under the light of the scene | 5th |
-| [AgX](agx.md) | Tone | Forms the picture from the light and fits it to the screen | 8th |
+| [AgX](agx.md) | Tone | Forms the picture from the light and fits it to the screen | 9th |
 | [Capture sharpening](capture-sharpening.md) | Raw | Takes back the softness of lens and sensor | 6th |
 | [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels | 4th |
 | [Raw denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 3rd |
 | [Hot pixels](hot-pixels.md) | Raw | Fixes the sensor's hot pixels, lone coloured dots | 1st |
-| [Sharpen](sharpen.md) | Detail | Adds bite to the formed picture's detail, on its brightness only | 9th, last |
+| [Sharpen](sharpen.md) | Detail | Adds bite to the formed picture's detail, on its brightness only | 10th, last |
+| [Colour equalizer](colour-equalizer.md) | Colour | Changes the hue, saturation and brightness of each colour on its own | 8th |
 
-Next to come: colour grading, local contrast and the others. See the
+Next to come: colour balance, local contrast and the others. See the
 [Introduction](../getting-started/introduction.md) for what works today.
 
 ## Every module page has the same parts
@@ -45,7 +46,8 @@ Next to come: colour grading, local contrast and the others. See the
 
 - **Once**: hot pixels, highlights, demosaic, capture sharpening and AgX run once per
   photo.
-- **Repeatable**: white balance, exposure, denoise (three more at most) and sharpen can be
+- **Repeatable**: white balance, exposure, denoise (three more at most), sharpen and the
+  colour equalizer can be
   added again. The first of each is
   the module's own and never takes a mask (white balance's and exposure's are always there,
   with no switch). Each further copy (an **instance**, indented under its module) has its own

@@ -364,6 +364,15 @@ pub const Canvas = struct {
     /// While an area is dragged: where it started and where it is, in fractions.
     pick_from: ?[2]f64 = null,
     pick_to: [2]f64 = .{ 0, 0 },
+    /// Adjusting a colour on the photo (the colour equalizer): a press marks a colour, a drag
+    /// up or down changes it; it lasts until switched off or Esc.
+    adjusting: bool = false,
+    /// Where the last press was, in fractions, for the program to take (it sets it null).
+    adjust_at: ?[2]f64 = null,
+    /// While the press is held: logical pixels risen since it (down is less).
+    adjust_rise: ?f32 = null,
+    /// The press was let go in this frame.
+    adjust_done: bool = false,
 
     /// The picture is `width` × `height` upright: a new photo, fitted.
     pub fn reset(c: *Canvas, width: u32, height: u32) void {
@@ -520,7 +529,21 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         nearLine(c, rect, p)
     else
         false;
-    if (c.picking) {
+    c.adjust_done = false;
+    if (c.adjusting and !c.picking) {
+        cursor = if (in.held) .resize_ns else .crosshair;
+        if (in.pressed and in.button == .left) {
+            c.adjust_at = c.fraction(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
+            c.adjust_rise = 0;
+        }
+        if (in.held and in.button == .left and c.adjust_rise != null) if (ui.pointerPos()) |p| {
+            c.adjust_rise = in.press.y - p.y;
+        };
+        if (in.released and c.adjust_rise != null) {
+            c.adjust_done = true;
+            c.adjust_rise = null;
+        }
+    } else if (c.picking) {
         cursor = .crosshair;
         if (in.pressed and in.button == .left) {
             c.pick_from = c.fraction(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
@@ -540,7 +563,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.splitting = near_split;
         c.dragging = !near_split;
     }
-    if (in.held and in.button == .left and !c.picking) {
+    if (in.held and in.button == .left and !c.picking and !c.adjusting) {
         if (c.splitting) {
             if (ui.pointerPos()) |p| {
                 if (c.compare == .horizontal) {
@@ -555,7 +578,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.dragging = false;
         c.splitting = false;
     }
-    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and c.picked == null) c.toggleZoom(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
+    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and !c.adjusting and c.picked == null) c.toggleZoom(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
     if (in.steps.y != 0) {
         const edit = c.panes(rect)[1];
         const p = ui.pointerPos() orelse Ui.Point{ .x = edit.x + edit.w / 2, .y = edit.y + edit.h / 2 };
@@ -609,10 +632,12 @@ fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
     const m = k.mods;
     const sz = c.size();
     var used = true;
-    if (c.picking and k.key == .escape) {
+    if ((c.picking or c.adjusting) and k.key == .escape) {
         if (k.action == .press) {
             c.picking = false;
             c.pick_from = null;
+            c.adjusting = false;
+            c.adjust_rise = null;
         }
         ui.consumeKey();
         ui.requestFrame();

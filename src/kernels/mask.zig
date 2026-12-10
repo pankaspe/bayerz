@@ -183,20 +183,23 @@ pub inline fn luminance(p: Pixel) f32 {
 }
 
 /// Linear Rec.2020 to Oklab's cone responses (its M1 after Rec.2020 to XYZ: the same white).
-const to_lms: Mat3.Kernel = blk: {
+pub const lms_of_rec2020: Mat3 = blk: {
     const m1: Mat3 = .{ .rows = .{
         .{ 0.8189330101, 0.3618667424, -0.1288597137 },
         .{ 0.0329845436, 0.9293118715, 0.0361456387 },
         .{ 0.0482003018, 0.2643662691, 0.6338517070 },
     } };
-    break :blk m1.mul(core.color.Primaries.rec2020.rgbToXyz() orelse unreachable).kernel();
+    break :blk m1.mul(core.color.Primaries.rec2020.rgbToXyz() orelse unreachable);
 };
+const to_lms: Mat3.Kernel = lms_of_rec2020.kernel();
 
-const to_lab: Mat3.Kernel = (Mat3{ .rows = .{
+/// The cone responses' cube roots to Oklab's L, a, b.
+pub const lab_of_lms: Mat3 = .{ .rows = .{
     .{ 0.2104542553, 0.7936177850, -0.0040720468 },
     .{ 1.9779984951, -2.4285922050, 0.4505937099 },
     .{ 0.0259040371, 0.7827717662, -0.8086757660 },
-} }).kernel();
+} };
+const to_lab: Mat3.Kernel = lab_of_lms.kernel();
 
 /// Oklab of linear Rec.2020 `p`: L, a, b in the first three lanes.
 pub inline fn oklab(p: Pixel) Pixel {

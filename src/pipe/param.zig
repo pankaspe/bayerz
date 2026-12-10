@@ -45,6 +45,7 @@ pub const Error = error{ UnknownParameter, InvalidValue, OutOfRange };
 /// mistake is a compile error.
 pub fn fields(comptime P: type) []const Field {
     comptime {
+        @setEvalBranchQuota(20_000);
         const s = @typeInfo(P).@"struct";
         if (!@hasDecl(P, "meta")) @compileError(@typeName(P) ++ " has no meta");
         const meta_names = @typeInfo(@TypeOf(P.meta)).@"struct".field_names;

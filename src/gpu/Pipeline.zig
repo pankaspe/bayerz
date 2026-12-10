@@ -93,6 +93,8 @@ mask_refine: Kernel,
 box: Kernel,
 exposure_mask: Kernel,
 matrix_mask: Kernel,
+/// `kernels.colour_equalizer`: the picture, the mask, every stage's table.
+colour_equalizer: Kernel,
 sharpen: Kernel,
 /// Sharpening on the formed picture: set `k` for post stage `k`, `max_post` for the output's.
 unsharp: Kernel,
@@ -183,6 +185,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer exposure_mask.deinit(c);
     var matrix_mask = try Kernel.init(c, spirv.matrix_mask, .{ .buffers = 2, .push_bytes = @sizeOf(kmask.MatrixPush) });
     errdefer matrix_mask.deinit(c);
+    var colour_equalizer = try Kernel.init(c, spirv.colour_equalizer, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.colour_equalizer.Push) });
+    errdefer colour_equalizer.deinit(c);
     var sharpen = try Kernel.init(c, spirv.sharpen, .{ .buffers = 6, .push_bytes = @sizeOf(kernels.sharpen.Push) });
     errdefer sharpen.deinit(c);
     var unsharp = try Kernel.init(c, spirv.unsharp, .{ .buffers = 7, .push_bytes = @sizeOf(kernels.unsharp.Push), .sets = max_post + 1 });
@@ -210,6 +214,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .box = box,
         .exposure_mask = exposure_mask,
         .matrix_mask = matrix_mask,
+        .colour_equalizer = colour_equalizer,
         .sharpen = sharpen,
         .unsharp = unsharp,
         .denoise = denoise,
@@ -239,6 +244,7 @@ pub fn deinit(p: *Pipeline) void {
     p.box.deinit(c);
     p.exposure_mask.deinit(c);
     p.matrix_mask.deinit(c);
+    p.colour_equalizer.deinit(c);
     p.sharpen.deinit(c);
     p.unsharp.deinit(c);
     p.denoise.deinit(c);
@@ -693,8 +699,12 @@ const Masks = struct {
     /// The masks of the post stages, kept for after AgX (`post_made` made; a post stage without
     /// a mask has none, and its set reads the picture in its place).
     post: [max_post]?Buffer = @splat(null),
+    /// The colour equalizers' tables, one after another in stage order (host memory: written
+    /// once, read by every pixel).
+    tables: ?Buffer = null,
 
     fn deinit(m: *Masks, c: *Context) void {
+        if (m.tables) |*b| b.deinit(c);
         for (&m.post) |*b| if (b.*) |*x| x.deinit(c);
         if (m.unsharp) |*s| for (s) |*b| b.deinit(c);
         if (m.sharpen) |*s| for (s) |*b| b.deinit(c);
@@ -723,8 +733,10 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     var needs_scratch = false;
     var needs_sharpen = false;
     for (options.named) |n| needs_work = needs_work or spatial(n.refine, scale);
+    var equalizers: usize = 0;
     for (options.stages) |s| {
         if (s == .sharpen) needs_sharpen = true;
+        if (s == .colour_equalizer) equalizers += 1;
     }
     for (options.stages) |s| switch (s) {
         inline else => |e| if (e.mask) |mk| {
@@ -781,6 +793,20 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     // Without a mask the picture stands in for it (not read).
     try p.matrix_mask.bind(c, 0, &.{ picture, m.scratch orelse picture });
     if (m.sharpen) |sp| try p.sharpen.bind(c, 0, &.{ picture, sp[0], sp[1], sp[2], sp[3], m.scratch orelse picture });
+    if (equalizers != 0) {
+        const eq = kernels.colour_equalizer;
+        m.tables = try Buffer.init(c, equalizers * eq.table_size * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .host);
+        const out = m.tables.?.items(core.Pixel);
+        var k: usize = 0;
+        for (options.stages) |s| switch (s) {
+            .colour_equalizer => |q| {
+                out[k * eq.table_size ..][0..eq.table_size].* = eq.table(q.settings);
+                k += 1;
+            },
+            else => {},
+        };
+        try p.colour_equalizer.bind(c, 0, &.{ picture, m.scratch orelse picture, m.tables.? });
+    }
 }
 
 /// Binds the mask kernels to `picture` and the planes of `m`.
@@ -814,6 +840,7 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
         try p.recordMask(rec, m.named[n], named, size, @intCast(n), Sets.reading, @intCast(n), prescale, place);
     }
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
+    var equalized: usize = 0;
     for (options.stages) |s| switch (s) {
         .sharpen => |sh| {
             // The mask is made even when the sharpening vanishes at this scale: the mask view reads it.
@@ -838,6 +865,14 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
                 const push: kernels.exposure.Push = .{ .factor = @mulAdd(f32, factor - 1, e.opacity, 1), .count = count };
                 try rec.dispatch(&p.exposure, 0, std.mem.asBytes(&push), groups);
             }
+        },
+        .colour_equalizer => |q| {
+            if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            const table_at: u32 = @intCast(equalized * kernels.colour_equalizer.table_size);
+            equalized += 1;
+            if (q.settings.neutral()) continue;
+            const push: kernels.colour_equalizer.Push = .{ .count = count, .base = table_at, .opacity = q.opacity, .masked = @intFromBool(q.mask != null) };
+            try rec.dispatch(&p.colour_equalizer, 0, std.mem.asBytes(&push), groups);
         },
         .white_balance => |w| {
             const matrix = try kernels.develop.rebalance(gpa, image, primary, w.white, w.adaptation);

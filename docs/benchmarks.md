@@ -831,6 +831,14 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Colour equalizer (0.11.15)
+
+`bayerz render _C090003.ORF -o OUT.tif --no-sidecar --timings` (ReleaseFast, `vincent`, OM-1
+20 MP full size), with and without one equalizer of 5 nodes (`--set colour_equalizer:sky...`):
+GPU phase "input colour to AgX" **56-60 ms either way** (three runs each: the stage is lost in
+the noise, ~1-2 ms); CPU total **1259 ms against 1138 ms** without (about +120 ms for one
+equalizer). GPU and CPU outputs (1600 px PNG): 113 of 5 760 000 samples differ, by 1.
+
 ### Mask thumbnails (0.11.14)
 
 A layer's mask thumbnail (44 × 30 in the row, read 4× finer and averaged) is read on the

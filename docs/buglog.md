@@ -10,6 +10,25 @@ what to do if it shows again.
 
 ## Open
 
+### Faint dark vertical lines over the darkroom's fitted preview (seen 0.11.15)
+
+2026-12-10, darkroom, `--png-plain` of OM-1 `_C090003` (dim dusk, dark forest) at Fit 17 %:
+thin darker vertical lines every few pixels across the whole photo, most visible in the dark
+sky and forest. Present without any adjustment (a fresh copy, no sidecar), so not the colour
+equalizer's. `render --size 907` of the same file (about the preview's size) shows none. Lead:
+the preview path at a small scale (superpixels, then `scale` and the display kernel to the
+viewport) rather than the develop; compare the preview's developed image with the render at
+the same size, then the display step. Not looked into yet; ask the author whether the window
+shows it too.
+
+### The colour equalizer's nodes are fixed slots (0.11.15, by design)
+
+Six per curve in the parameters (`saturation_1` … `saturation_6`, each with `_at` and
+`_width`), a free one being value 0 at its own colour. A node dragged back to exactly its free
+place with value 0 vanishes from the graph (it is free again). If more nodes are wanted, or the
+author finds the keys clumsy on the command line, a list type in the parameters (wanted for
+Retouch anyway) would replace them; sidecars would need a schema step.
+
 ### A Highlights mask's thumbnail looked black (0.11.14, during the work)
 
 2026-12-10, darkroom. On `_C090003` (dim alpine dusk) a layer masked `luminance 55 75 100 100`
