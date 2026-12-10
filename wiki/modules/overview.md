@@ -3,9 +3,9 @@
 What a module is, the ones Bayerz has today, and how each page about them is laid out.
 
 A **module** is one step of the [pipeline](../how-it-works/pipeline.md) that you can see and
-set: exposure, white balance, AgX… In the darkroom, each is a panel in the sidebar, in a tab by
-task (Base, Detail; Masks gathers every masked adjustment). Each tab lists them in the order the
-photo goes through them, top to bottom.
+set: exposure, white balance, AgX… In the darkroom, each is a row of the sidebar's layer stack:
+the modules every photo needs in DEVELOP, what you add through a mask in ADJUSTMENTS above,
+the last applied on top.
 
 ## The modules today
 
@@ -21,7 +21,7 @@ column.
 | [AgX](agx.md) | Tone | Forms the picture from the light and fits it to the screen | 8th |
 | [Capture sharpening](capture-sharpening.md) | Raw | Takes back the softness of lens and sensor | 6th |
 | [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels | 4th |
-| [Denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 3rd |
+| [Raw denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 3rd |
 | [Hot pixels](hot-pixels.md) | Raw | Fixes the sensor's hot pixels, lone coloured dots | 1st |
 | [Sharpen](sharpen.md) | Detail | Adds bite to the formed picture's detail, on its brightness only | 9th, last |
 
@@ -65,8 +65,8 @@ Open a photo you have never edited, and every module already does its job:
 
 Hot pixels and capture sharpening are the only ones of these with a switch: turn them off to
 compare.
-Denoise and Sharpen are off until you switch them on. **↺** in a
-module's header puts its values back to these defaults.
+Raw denoise is off until you choose a preset; Sharpen is added as an adjustment. **↺** in an
+open module's row puts its values back to these defaults.
 
 ## Every parameter, from the command line
 

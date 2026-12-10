@@ -10,16 +10,6 @@ what to do if it shows again.
 
 ## Open
 
-### A sub-module's header can push its switch past the sidebar's edge (0.11.10)
-- **Seen**: 2026-12-07, in darkroom PNGs at the default sidebar width: "Denoise · shadows" in
-  the Detail tab (indented 14 px, raw dots, mask icon, ×, ↺, switch) is wider than the panel,
-  the switch cut at the right edge. The title is laid out at its full width (`fit_content`)
-  when the raw dots follow it, so it never shrinks. The Masks tab (no indent) fits.
-- **Lead**: let the title shrink and clip before the dots (a min width), or drop the indent
-  when the header is crowded.
-- **To do**: fix with the next sidebar change; check the longest names (`white_balance:` with
-  a long instance name) at the narrowest sidebar.
-
 ### A denoise's mask moved costs a whole denoise again (0.11.10)
 - **Seen**: 2026-12-07, by design of the first version. Each change of a masked denoise's mask
   (or of the white balance, which its mask reads) makes the base again: the demosaic and
@@ -32,6 +22,8 @@ what to do if it shows again.
 - **To do**: time it on the laptop (UHD 620: a denoise there was 20 s at full size); if the
   author finds the release lag in the window, do the lead.
 
+- **0.11.13**: masked denoise is no longer offered in the darkroom (Raw denoise is unmasked,
+  in DEVELOP); this only touches older edits that hold one. Close it if nobody meets it.
 ### The mask view of a denoise reads the demosaiced view, its effect the half picture (0.11.10)
 - **Seen**: 2026-12-07, by design. A masked denoise's mask is read on a half-size superpixel
   picture of the raw; shown in yellow, it is read on the view (demosaiced when zoomed in).
@@ -40,6 +32,8 @@ what to do if it shows again.
 - **To do**: if the author sees the yellow and the effect part ways, show the half picture's
   mask scaled instead.
 
+- **0.11.13**: masked denoise is no longer offered in the darkroom (Raw denoise is unmasked,
+  in DEVELOP); this only touches older edits that hold one. Close it if nobody meets it.
 ### Capture sharpening's auto radius: few points read high, half the photos fall back (0.11.7)
 - **Seen**: 2026-12-06, `bayerz analyze` on the 14 OM-1 photos of `fotografia/test/`: 7 read a
   radius (0.71-1.00 px), 7 have fewer than 100 sharp points and use Radius (0.7). The two
@@ -449,6 +443,19 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### A sub-module's header can push its switch past the sidebar's edge (0.11.10)
+- **Seen**: 2026-12-07, in darkroom PNGs at the default sidebar width: "Denoise · shadows" in
+  the Detail tab (indented 14 px, raw dots, mask icon, ×, ↺, switch) is wider than the panel,
+  the switch cut at the right edge. The title is laid out at its full width (`fit_content`)
+  when the raw dots follow it, so it never shrinks. The Masks tab (no indent) fits.
+- **Lead**: let the title shrink and clip before the dots (a min width), or drop the indent
+  when the header is crowded.
+- **To do**: fix with the next sidebar change; check the longest names (`white_balance:` with
+  a long instance name) at the narrowest sidebar.
+- **Fixed** (0.11.13): the layer rows replace the headers; name, module, tag and value keep
+  their width but give it back, cut short, when the row lacks room (a long name at 320 px
+  checked in a PNG); chevron, icon, thumbnail and eye keep theirs.
 
 ### A masked denoise's mask reads the camera's exposure: "Highlights" selects nothing on a dark shot (0.11.11)
 - **Seen**: 2026-12-07, by the author on `test/_5210094.ORF` (OM-1, 1/6400 s, ISO 200,

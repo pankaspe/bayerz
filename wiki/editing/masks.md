@@ -12,10 +12,12 @@ A mask says where an instance acts, pixel by pixel, from not at all to fully. Yo
 
 ## In the darkroom
 
-Under each tab's modules, **+ Add a masked adjustment** adds an instance: choose the module
-(White balance or Exposure in Base, Sharpen in Detail), then a start: **Shadows**, **Mid-tones**, **Highlights**, **Sky** (light blue with some colour,
-not the snow), or **Empty**. The new instance sits indented under its module. Give it its
-stops and refine the mask in its panel:
+**+ Add an adjustment mask**, at the bottom of the sidebar, adds an adjustment: choose the
+module (Exposure, White balance or Sharpen), then where its mask starts: **Whole photo** (the
+mask white, nothing left out; named "layer"), or **Shadows**, **Mid-tones**, **Highlights**,
+**Sky** (light blue with some colour, not the snow). The new layer sits in ADJUSTMENTS, the
+last applied on top (see [The module sidebar](../darkroom/sidebar.md)). Give it its stops and
+refine the mask in its panel:
 
 - Three bars, **Lightness**, **Hue** and **Chroma**, each painted with what it reads. The mask
   acts where all three agree; what a bar leaves out is veiled. Of its four handles the inner

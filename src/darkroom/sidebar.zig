@@ -74,8 +74,12 @@ pub fn lightsOf(gpa: Allocator, image: raw.SensorImage) Allocator.Error!Lights {
 pub const Sidebar = struct {
     /// 0: the modules; 1: the history; 2: the file's info.
     tab: usize = 0,
-    /// The modules' tab shown.
-    task: Task = .base,
+    /// The categories listed (all, or one).
+    filter: Filter = .all,
+    /// Each layer's category written after its name.
+    tags: bool = false,
+    /// The DEVELOP group unfolded.
+    develop_open: bool = true,
     /// An instance whose mask its header's icon asked for: its Mask part opened and brought into
     /// view.
     open_mask: ?Key = null,
@@ -291,7 +295,6 @@ pub const Sidebar = struct {
     pub fn keys(s: *Sidebar, ui: *Ui) void {
         history.keys(ui, &s.action);
         maskKey(ui, s);
-        taskKey(ui, s);
     }
 };
 
@@ -347,55 +350,81 @@ pub const Key = struct {
     }
 };
 
-/// The modules' tabs, by task: the masked adjustments, then the photo's base, its detail, its
-/// colour, its effects. A tab no module is in is not shown.
-pub const Task = enum {
-    masks,
+/// What a module works on, for its colour in the stack and the "Show" filter.
+pub const Category = enum {
+    raw,
     base,
     detail,
     colour,
-    effects,
 
-    /// The tabs shown, in order (Alt+1 is the first).
-    pub const shown: []const Task = blk: {
-        var out: []const Task = &.{.masks};
-        for (std.enums.values(Task)[1..]) |t| {
-            for (std.enums.values(modules.Id)) |id| if (taskOf(id) == t) {
-                out = out ++ .{t};
+    fn label(c: Category) Str {
+        return switch (c) {
+            .raw => .category_raw,
+            .base => .category_base,
+            .detail => .category_detail,
+            .colour => .category_colour,
+        };
+    }
+
+    fn tip(c: Category) Str {
+        return switch (c) {
+            .raw => .tip_category_raw,
+            .base => .tip_category_base,
+            .detail => .tip_category_detail,
+            .colour => .tip_category_colour,
+        };
+    }
+
+    /// The categories some module is in, in order.
+    pub const shown: []const Category = blk: {
+        var out: []const Category = &.{};
+        for (std.enums.values(Category)) |c| {
+            for (std.enums.values(modules.Id)) |id| if (categoryOf(id) == c) {
+                out = out ++ .{c};
                 break;
             };
         }
         break :blk out;
     };
+};
 
-    fn label(t: Task) Str {
-        return switch (t) {
-            .masks => .task_masks,
-            .base => .task_base,
-            .detail => .task_detail,
-            .colour => .task_colour,
-            .effects => .task_effects,
-        };
-    }
+/// The stack's filter: every category, or one.
+pub const Filter = union(enum) {
+    all,
+    only: Category,
 
-    fn tip(t: Task) Str {
-        return switch (t) {
-            .masks => .tip_task_masks,
-            .base => .tip_task_base,
-            .detail => .tip_task_detail,
-            .colour => .tip_task_colour,
-            .effects => .tip_task_effects,
+    fn takes(f: Filter, c: Category) bool {
+        return switch (f) {
+            .all => true,
+            .only => |o| o == c,
         };
     }
 };
 
-/// The tab module `id` is listed in; null for one with nothing to show (the demosaic).
-pub fn taskOf(id: modules.Id) ?Task {
+/// The category of module `id`; null for one with nothing to show (the demosaic).
+pub fn categoryOf(id: modules.Id) ?Category {
+    if (id == .demosaic) return null;
+    if (onRaw(id)) return .raw;
     return switch (id) {
-        .white_balance, .exposure, .highlights, .agx => .base,
-        .hot_pixels, .denoise, .capture_sharpening, .sharpen => .detail,
-        .demosaic => null,
+        .white_balance, .exposure, .agx => .base,
+        .capture_sharpening, .sharpen => .detail,
+        .hot_pixels, .highlights, .denoise, .demosaic => unreachable,
     };
+}
+
+/// Module `id`'s own instance is in DEVELOP: what every photo needs, on the whole photo, never
+/// masked. Its named instances, and every other module's, are adjustments.
+pub fn inDevelop(id: modules.Id) bool {
+    return switch (id) {
+        .hot_pixels, .highlights, .denoise, .white_balance, .capture_sharpening, .exposure, .agx => true,
+        .demosaic, .sharpen => false,
+    };
+}
+
+/// Instance `inst` is an adjustment of the stack (not DEVELOP's).
+pub fn isAdjustment(inst: modules.Edit.Instance) bool {
+    const id = inst.id();
+    return id != .demosaic and (!inDevelop(id) or inst.name.len != 0);
 }
 
 /// Module `id` works on the raw, before the demosaic.
@@ -404,7 +433,7 @@ pub fn onRaw(id: modules.Id) bool {
 }
 
 /// Instance `inst` of the edit is on where the module is off without it, off where it is on,
-/// masked, named, or set otherwise than its defaults `defaults`: its tab carries a dot.
+/// masked, named, or set otherwise than its defaults `defaults`.
 pub fn differs(inst: modules.Edit.Instance, defaults: modules.Params) bool {
     const info = modules.info(inst.id());
     return inst.name.len != 0 or inst.mask.len != 0 or inst.enabled != info.implied() or !std.meta.eql(inst.params, defaults);
@@ -417,32 +446,44 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     s.peek_mask = false;
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
-    try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 10, .bottom = if (s.tab == 0) 0 else 8 }, .gap = 8 });
+    try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 10, .bottom = 8 }, .gap = 8 });
     _ = try bz_ui.scopes.scope(ui, Id.from(id, @src(), 0), scope.kind, scope.data, .{ .height = scope_height });
     const labels = [_]Ui.Label{ .{ .str = .sidebar_modules }, .{ .str = .sidebar_history }, .{ .str = .sidebar_info } };
     _ = try w.segmented(ui, Id.from(id, @src(), 0), &labels, &s.tab, .{});
-    if (s.tab == 0) try taskTabs(ui, Id.from(id, @src(), 0), s, doc);
+    if (s.tab == 0) try filterRow(ui, Id.from(id, @src(), 0), s);
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
 
     if (s.tab == 1) return history.tab(ui, Id.from(id, @src(), 0), &s.history, &s.action, doc, clip);
     if (s.tab == 2) return info_tab.tab(ui, Id.from(id, @src(), 0), file);
-    const scroll_id = Id.from(id, @src(), 0);
+    return stack(ui, Id.from(id, @src(), 0), s, doc, c);
+}
+
+/// The room the adjustments keep while a DEVELOP module is open: their caption and three rows.
+const adjustments_min = 3 * w.layer_height;
+const caption_height = 26;
+const add_height = 42;
+
+/// The layer stack: the adjustments, last applied on top, scrolling in their own room; DEVELOP
+/// anchored under them; "+ Add an adjustment mask" at the very bottom.
+fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.Error!void {
+    const t = &ui.theme;
+    const adj_id = Id.from(id, @src(), 0);
+    const dev_id = Id.from(id, @src(), 0);
     if (s.goto) |g| {
-        // Its tab shown.
         const key = Key.of(.{ .name = "", .params = modules.defaults(g), .enabled = true });
-        s.task = taskOf(g) orelse s.task;
+        s.filter = .all;
+        if (inDevelop(g)) s.develop_open = true;
         if (s.accordion and !s.opened(key)) s.fold(key, .toggle, false);
-        if (try w.scrollTo(ui, scroll_id, moduleId(id, key), 8)) s.goto = null;
+        if (try w.scrollTo(ui, if (inDevelop(g)) dev_id else adj_id, moduleId(id, key), 0)) s.goto = null;
     }
     if (s.bring) |key| {
-        _ = try w.scrollTo(ui, scroll_id, moduleId(id, key), 8);
+        _ = try w.scrollTo(ui, if (inStackDevelop(key)) dev_id else adj_id, moduleId(id, key), 0);
         s.bring_frames -|= 1;
         if (s.bring_frames == 0) s.bring = null else ui.requestFrame();
     }
     const seen_before = s.focus_seen;
     s.focus_seen = false;
-    const sc = try w.scroll(ui, scroll_id, .{ .padding = .{ .top = 6, .bottom = 12 } });
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), .{ .str = .sidebar_read_only_hint });
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), null);
     var highlights: modules.highlights.Params = .{};
@@ -458,133 +499,169 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
         .highlights = if (highlights_on) words.choices(.highlights, 0)[@backingInt(highlights.method)] else .highlights_off,
         .focus_shown = seen_before,
     };
-    var first = true;
-    var after_open = false;
-    var any = false;
-    var maskable = false;
-    if (s.task == .masks) {
-        // Every sub-module, under the name of its tab, in the order they apply.
-        for (Task.shown[1..]) |group| {
-            var heading = true;
-            inline for (modules.list, 0..) |M, mi| {
-                const info = modules.infos[mi];
-                const id_ = @field(modules.Id, M.name);
-                if (info.masks and info.repeatable) maskable = true;
-                if (taskOf(id_)) |task| if (task == group) {
-                    for (doc.edit.instances.items) |inst| if (inst.id() == id_ and inst.name.len != 0) {
-                        if (heading) {
-                            try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = if (first) 2 else 12, .bottom = 2 } });
-                            try groupCaption(ui, task.label(), true);
-                            ui.close();
-                            heading = false;
-                        }
-                        after_open = try instance(ui, id, s, c, doc, inst, true, first, after_open, extras);
-                        first = false;
-                        any = true;
-                    };
-                };
-            }
+    // The whole stack's height, as laid out last frame: DEVELOP takes what it needs of it,
+    // leaving the adjustments their least.
+    const column_id = Id.from(id, @src(), 0);
+    try ui.open(column_id, .{ .width = .fill, .height = .fill, .direction = .column });
+    defer ui.close();
+    const room = if (ui.interaction(column_id).rect) |r| r.h else 0;
+
+    try caption(ui, Id.from(id, @src(), 0), .{ .str = .stack_adjustments }, .{ .note = .{ .str = .stack_order }, .tip = .{ .str = .tip_stack_adjustments } });
+    {
+        const sc = try w.scroll(ui, adj_id, .{ .height = .{ .grow = .{ .min = adjustments_min } } });
+        var any = false;
+        var i = doc.edit.instances.items.len;
+        while (i > 0) {
+            i -= 1;
+            const inst = doc.edit.instances.items[i];
+            if (!isAdjustment(inst) or !s.filter.takes(categoryOf(inst.id()).?)) continue;
+            try instance(ui, id, s, c, doc, inst, true, extras);
+            any = true;
         }
-        if (!any) try w.paragraphAligned(ui, Id.from(id, @src(), 0), .{ .str = .task_masks_empty }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = w.module_pad + 6, .right = w.module_pad + 6, .top = 16, .bottom = 6 }, .center);
-    } else inline for (modules.list, 0..) |M, mi| {
-        const info = modules.infos[mi];
-        const id_ = @field(modules.Id, M.name);
-        if (taskOf(id_) == s.task) {
-            if (info.masks and info.repeatable) maskable = true;
-            // The module's own (unnamed) instance first, above its sub-modules; while the
-            // edit lacks it, with its defaults: running when the module runs without being
-            // named (the picture's own), else off.
-            if (doc.edit.find(id_, "")) |own| {
-                after_open = try instance(ui, id, s, c, doc, own.*, true, first, after_open, extras);
-            } else {
-                const absent: modules.Edit.Instance = .{ .name = "", .params = s.defaultsOf(id_, ""), .enabled = info.implied() };
-                after_open = try instance(ui, id, s, c, doc, absent, false, first, after_open, extras);
-            }
-            first = false;
-            for (doc.edit.instances.items) |inst| if (inst.id() == id_ and inst.name.len != 0) {
-                after_open = try instance(ui, id, s, c, doc, inst, true, first, after_open, extras);
+        if (!any) try w.paragraphAligned(ui, Id.from(id, @src(), 0), .{ .str = .stack_empty }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = w.module_pad + 6, .right = w.module_pad + 6, .top = 14, .bottom = 10 }, .center);
+        try sc.end();
+    }
+
+    var fold_dev = false;
+    try caption(ui, Id.from(id, @src(), 0), .{ .str = .stack_develop }, .{ .fold = &fold_dev, .open = s.develop_open, .lock = .{ .str = .tip_stack_develop_lock }, .tip = .{ .str = .tip_stack_develop }, .shade = true });
+    if (fold_dev) {
+        s.develop_open = !s.develop_open;
+        ui.requestFrame();
+    }
+    if (s.develop_open) {
+        const most = @max(room - adjustments_min - 2 * caption_height - add_height, w.layer_height);
+        const want_id = Id.from(dev_id, @src(), 0);
+        const want = (try ui.state(f32, want_id, 7 * w.layer_height)).*;
+        const sc = try w.scroll(ui, dev_id, .{ .height = .px(@min(want, most)) });
+        // Top to bottom, the order they apply reversed: AgX, which forms the picture, on top.
+        comptime var k = modules.list.len;
+        inline while (k > 0) {
+            k -= 1;
+            const id_ = @field(modules.Id, modules.list[k].name);
+            if (comptime inDevelop(id_)) if (s.filter.takes(categoryOf(id_).?)) {
+                if (doc.edit.find(id_, "")) |own| {
+                    try instance(ui, id, s, c, doc, own.*, true, extras);
+                } else {
+                    const absent: modules.Edit.Instance = .{ .name = "", .params = s.defaultsOf(id_, ""), .enabled = modules.infos[k].implied() };
+                    try instance(ui, id, s, c, doc, absent, false, extras);
+                }
             };
         }
-    }
-    if (maskable) try addMasked(ui, Id.from(id, @src(), 0), s, doc);
-    try w.paragraphAligned(ui, Id.from(id, @src(), 0), .{ .str = .sidebar_order }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = w.module_pad + 6, .right = w.module_pad + 6, .top = 16, .bottom = 6 }, .center);
-    try sc.end();
-}
-
-/// Whether tab `task` holds something changed: a module of its own set otherwise than its
-/// defaults, or a sub-module (the Masks tab: any sub-module).
-pub fn changedIn(s: *const Sidebar, doc: *const Document, task: Task) bool {
-    for (doc.edit.instances.items) |inst| {
-        const of = taskOf(inst.id()) orelse continue;
-        if (task == .masks) {
-            if (inst.name.len != 0 and modules.info(inst.id()).masks) return true;
-        } else if (of == task and differs(inst, s.defaultsOf(inst.id(), inst.name))) return true;
-    }
-    return false;
-}
-
-/// The tabs by task, under the panel's own: words, the chosen one underlined in the accent, a
-/// dot after those holding a change (said in their tooltip too); Alt+1… choose them.
-fn taskTabs(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document) Ui.Error!void {
-    const t = &ui.theme;
-    try ui.open(.none, .{ .width = .fill, .height = .px(30), .gap = 2, .align_y = .center });
-    for (Task.shown, 0..) |task, i| {
-        const tid = Id.from(id, @src(), i);
-        const in = ui.interaction(tid);
-        if (in.clicks > 0 or w.activates(ui, tid)) {
-            s.task = task;
+        if (sc.content != want) {
+            (try ui.state(f32, want_id, 0)).* = sc.content;
             ui.requestFrame();
         }
-        const chosen = s.task == task;
-        const changed = changedIn(s, doc, task);
-        const color = if (chosen or in.hovered) t.text else t.text_dim;
-        const style: Ui.TextStyle = .{ .size = t.text_size, .weight = if (chosen) .semibold else .regular, .color = color };
-        try ui.open(tid, .{
-            .height = .fill,
-            .width = .fill,
-            .gap = 4,
-            .align_x = .center,
-            .align_y = .center,
-            .hit = true,
-            .focusable = true,
-            .border = w.ring(in),
-            .border_color = t.focus,
-            .radius = t.radius_sm,
-            .paint = if (chosen) try ui.paintWith(u32, t.accent, paintUnderline) else null,
-        });
-        try ui.textIn(.none, .{ .str = task.label() }, style, .{ .width = .fit_content, .clip = true });
-        if (changed) try ui.leaf(.none, .{ .width = .px(5), .height = .px(5), .radius = 2.5, .fill = t.accent });
-        ui.close();
-        var buf: [8]u8 = undefined;
-        const digit = std.fmt.bufPrint(&buf, "Alt+{d}", .{i + 1}) catch unreachable; // a few tabs
-        const tip: Ui.Label = if (changed) try ui.format(.tip_task_changed, &.{ui.say(task.tip())}) else .{ .str = task.tip() };
-        try w.tooltip(ui, tid, try w.withKey(ui, tip, .{ .data = try ui.arena().dupe(u8, digit) }));
+        try sc.end();
     }
+    try addMasked(ui, Id.from(id, @src(), 0), s, doc);
+}
+
+/// Instance `key` is listed in DEVELOP.
+fn inStackDevelop(key: Key) bool {
+    const k = modules.Edit.parseKey(key.slice(), null) catch return false;
+    return k.instance.len == 0 and inDevelop(k.module);
+}
+
+const CaptionOptions = struct {
+    /// Dim at the right.
+    note: ?Ui.Label = null,
+    tip: ?Ui.Label = null,
+    /// A padlock after the name, with this tooltip.
+    lock: ?Ui.Label = null,
+    /// Folds what follows: set true when clicked; `open` as it is.
+    fold: ?*bool = null,
+    open: bool = true,
+    /// A slight shade above it: what scrolls above passes under.
+    shade: bool = false,
+};
+
+/// A group's caption in the stack: its name in small capitals on a band a step darker than the
+/// panel.
+fn caption(ui: *Ui, cid: Id, name: Ui.Label, o: CaptionOptions) Ui.Error!void {
+    const t = &ui.theme;
+    const in = ui.interaction(cid);
+    if (o.fold) |f| if (in.clicks > 0 or w.activates(ui, cid)) {
+        f.* = true;
+    };
+    const text = try ui.resolve(name);
+    const caps = try ui.arena().alloc(u8, text.len);
+    for (text, caps) |ch, *d| d.* = std.ascii.toUpper(ch);
+    try ui.open(cid, .{
+        .width = .fill,
+        .height = .px(caption_height),
+        .padding = .{ .left = w.focus_edge + 4, .right = w.module_pad },
+        .gap = 4,
+        .align_y = .center,
+        .fill = if (o.fold != null and in.hovered) t.control else t.band,
+        .hit = o.fold != null or o.tip != null,
+        .focusable = o.fold != null,
+        .border = w.ring(in),
+        .border_color = t.focus,
+        .paint = try ui.paintWith(CaptionPaint, .{ .divider = t.divider, .shade = o.shade }, paintCaption),
+    });
+    if (o.fold != null) {
+        try w.iconMark(ui, if (o.open) w.paintChevronDown else w.paintChevronRight, t.text_dim, .{ .width = 14, .height = caption_height });
+    } else try ui.leaf(.none, .{ .width = .px(14) });
+    try ui.textIn(.none, .{ .data = caps }, .{ .size = t.small_size - 1, .weight = .semibold, .color = t.text_dim }, .{ .width = .fit_content });
+    if (o.lock) |tip| {
+        const lid = Id.from(cid, @src(), 0);
+        try ui.leaf(lid, .{ .width = .px(16), .height = .px(caption_height), .hit = true, .paint = try ui.paintWith(LockPaint, .{ .color = t.text_off }, paintLockMark) });
+        try w.tooltip(ui, lid, tip);
+    }
+    try ui.leaf(.none, .{ .width = .fill });
+    if (o.note) |n| try ui.textIn(.none, n, .{ .size = t.small_size - 1, .color = t.text_off }, .{ .width = .fit_content, .clip = true });
+    ui.close();
+    if (o.tip) |tip| try w.tooltip(ui, cid, tip);
+}
+
+const LockPaint = struct { color: u32 };
+
+fn paintLockMark(v: *const LockPaint, p: *Ui.Painter, a: Ui.Rect) std.mem.Allocator.Error!void {
+    try w.paintLock(p, a, v.color);
+}
+
+const CaptionPaint = struct { divider: u32, shade: bool };
+
+/// A caption's lines: one under it, one over it; with `shade`, a shadow above fading up.
+fn paintCaption(v: *const CaptionPaint, p: *Ui.Painter, a: Ui.Rect) Allocator.Error!void {
+    if (v.shade) {
+        const parts = [_]u32{ 0x30, 0x1c, 0x0e, 0x06 };
+        for (parts, 0..) |n, i| try p.rect(.{ .x = a.x, .y = a.y - 1 - @as(f32, @floatFromInt(i)), .w = a.w, .h = 1 }, n << 24, 0, 0);
+    }
+    try p.rect(.{ .x = a.x, .y = a.y, .w = a.w, .h = 1 }, v.divider, 0, 0);
+    try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, v.divider, 0, 0);
+}
+
+/// "Show [All ▾]" and the tags' switch: which categories the stack lists, and whether each
+/// layer names its own.
+fn filterRow(ui: *Ui, rid: Id, s: *Sidebar) Ui.Error!void {
+    const t = &ui.theme;
+    var labels: [Category.shown.len + 1]Ui.Label = undefined;
+    labels[0] = .{ .str = .stack_all };
+    for (Category.shown, labels[1..]) |cat, *l| l.* = .{ .str = cat.label() };
+    var sel: usize = switch (s.filter) {
+        .all => 0,
+        .only => |o| 1 + (std.mem.findScalar(Category, Category.shown, o) orelse 0),
+    };
+    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 6 });
+    try ui.textIn(.none, .{ .str = .stack_show }, .{ .size = t.text_size, .color = t.text_dim }, .{ .width = .fit_content });
+    const did = Id.from(rid, @src(), 0);
+    if (try w.dropdown(ui, did, &labels, &sel, .{})) {
+        s.filter = if (sel == 0) .all else .{ .only = Category.shown[sel - 1] };
+        ui.requestFrame();
+    }
+    try w.tooltip(ui, did, .{ .str = .tip_stack_show });
+    _ = try w.iconSwitch(ui, Id.from(rid, @src(), 0), &s.tags, paintTag, .{ .width = 28, .height = t.control_height, .tip = .{ .str = .tip_stack_tags } });
     ui.close();
 }
 
-fn paintUnderline(color: *const u32, p: *Ui.Painter, a: Ui.Rect) Allocator.Error!void {
-    try p.rect(.{ .x = a.x + 6, .y = a.y + a.h - 2, .w = a.w - 12, .h = 2 }, color.*, 0, 0);
-}
-
-/// Alt+1… : the task tabs, in the order shown (the Modules tab with them).
-fn taskKey(ui: *Ui, s: *Sidebar) void {
-    if (ui.typing()) return;
-    const k = ui.peekKey() orelse return;
-    if (k.action != .press or !k.mods.alt or k.mods.ctrl or k.mods.shift) return;
-    const n: usize = switch (k.key) {
-        .@"1" => 0,
-        .@"2" => 1,
-        .@"3" => 2,
-        .@"4" => 3,
-        .@"5" => 4,
-        else => return,
-    };
-    if (n >= Task.shown.len) return;
-    s.task = Task.shown[n];
-    s.tab = 0;
-    ui.consumeKey();
-    ui.requestFrame();
+/// A tag: a label's outline pointing right, with its hole.
+fn paintTag(p: *Ui.Painter, a: Ui.Rect, color: u32) Allocator.Error!void {
+    const x = @round(a.x + (a.w - 14) / 2);
+    const cy = @round(a.y + a.h / 2);
+    const pts = [_]Ui.Point{ .{ .x = x, .y = cy - 5 }, .{ .x = x + 8, .y = cy - 5 }, .{ .x = x + 13, .y = cy }, .{ .x = x + 8, .y = cy + 5 }, .{ .x = x, .y = cy + 5 }, .{ .x = x, .y = cy - 5 } };
+    for (pts[0 .. pts.len - 1], pts[1..]) |q, r| try p.line(q, r, 1.3, color);
+    try p.rect(.{ .x = x + 3, .y = cy - 1.5, .w = 3, .h = 3 }, color, 1.5, 0);
 }
 
 /// A line or two of words on the panel.
@@ -597,18 +674,25 @@ fn note(ui: *Ui, line: Ui.Label, hint: ?Ui.Label) Ui.Error!void {
 }
 
 /// The module's presets side by side, low, medium and high; none chosen once its values are
-/// another's.
+/// another's. A DEVELOP module off until asked for (raw denoise) has Off first: switched off.
 fn presetRow(ui: *Ui, rid: Id, s: *Sidebar, key: Key, inst: modules.Edit.Instance) Ui.Error!void {
     const levels = std.enums.values(modules.Level);
+    const id = inst.id();
+    const off: usize = @intFromBool(inst.name.len == 0 and inDevelop(id) and modules.info(id).presence == .off);
     const now = modules.presetOf(inst.params);
-    var labels: [levels.len]Ui.Label = undefined;
-    for (levels, &labels) |l, *d| d.* = .{ .str = words.preset(l) };
+    var labels: [levels.len + 1]Ui.Label = undefined;
+    if (off == 1) labels[0] = .{ .str = .value_off };
+    for (levels, labels[off..][0..levels.len]) |l, *d| d.* = .{ .str = words.preset(l) };
+    const n = levels.len + off;
     // None chosen while the values are another's (Custom).
-    var sel: usize = if (now) |l| @backingInt(l) else levels.len;
-    const did = try w.segmented(ui, rid, &labels, &sel, .{});
+    var sel: usize = if (off == 1 and !inst.enabled) 0 else if (now) |l| off + @backingInt(l) else n;
+    const before = sel;
+    const did = try w.segmented(ui, rid, labels[0..n], &sel, .{});
     try w.tooltip(ui, rid, .{ .str = .tip_preset });
-    if (!did or sel >= levels.len) return;
-    s.preset = .{ .key = key, .level = levels[sel] };
+    if (!did or sel >= n or sel == before) return;
+    if (off == 1 and sel == 0) {
+        s.queue(key.slice(), pipe.enabled_field, "false", true);
+    } else s.preset = .{ .key = key, .level = levels[sel - off] };
     ui.requestFrame();
 }
 
@@ -625,12 +709,15 @@ fn moduleId(list: Id, key: Key) Id {
     return Id.from(list, @src(), std.hash.Wyhash.hash(0, key.slice()));
 }
 
-/// One instance: the module's header with its switch, and while open its parameters.
-fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, inst: modules.Edit.Instance, exists: bool, first: bool, after_open: bool, extras: Extras) Ui.Error!bool {
+/// One instance: its layer's row, and while open its parameters (and its mask, for an
+/// adjustment).
+fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, inst: modules.Edit.Instance, exists: bool, extras: Extras) Ui.Error!void {
+    const t = &ui.theme;
     const id = inst.id();
     const info = modules.info(id);
     const key = Key.of(inst);
     const mod_id = moduleId(list, key);
+    const cat = categoryOf(id).?;
     // A module asked for opens.
     if (!s.accordion) if (s.goto) |g| if (g == id and inst.name.len == 0) {
         (try ui.state(bool, mod_id, exists)).* = true;
@@ -638,60 +725,57 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     const held = s.accordion and s.opened(key);
     if (held and s.focus.?.eql(key)) s.focus_seen = true;
     var asked: w.Fold = .none;
-    const title: Ui.Label = if (inst.name.len == 0)
-        .{ .str = words.module(id) }
-    else
-        try ui.format(.instance_named, &.{ ui.say(words.module(id)), inst.name });
+    const named = inst.name.len != 0;
+    const title: Ui.Label = if (named) .{ .data = try displayName(ui, inst.name) } else .{ .str = words.module(id) };
     var reset = false;
     var on = inst.enabled;
     const was = on;
     const defaults = s.defaultsOf(id, inst.name);
-    // Masks live in sub-modules (named instances), never in a module's own.
-    const sub = exists and inst.name.len != 0 and info.masks;
+    // Masks live in adjustments (named instances), never in a module's own.
+    const sub = exists and named and info.masks;
     const fixed = info.fixed(inst.name);
     var removed = false;
-    // On the Masks tab, a header opened opens its Mask part too.
     const was_open = if (s.accordion) held else (try ui.state(bool, mod_id, exists)).*;
-    var mask_clicked = ui.interaction(mod_id).clicks > 0 and s.task == .masks and sub and !was_open;
-    const m = try w.module(ui, mod_id, title, .{
-        .remove = if (exists and inst.name.len != 0) &removed else null,
-        .remove_tip = .{ .str = .tip_remove_instance },
-        .mask = sub,
-        .mask_clicked = &mask_clicked,
-        .mask_tip = .{ .str = .tip_mask_has },
-        .raw_tip = if (onRaw(id)) .{ .str = .tip_raw } else null,
-        .indent = if (inst.name.len != 0 and s.task != .masks) 14 else 0,
-        .open = exists,
-        .first = first,
-        .after_open = after_open,
-        .locked = fixed,
-        .locked_tip = .{ .str = .tip_switch_locked },
-        .enabled = if (fixed) null else &on,
+    var thumb_clicked = false;
+    const m = try w.layer(ui, mod_id, title, .{
+        .shown = if (s.accordion) held else null,
+        .asked = if (s.accordion) &asked else null,
+        .tint = t.category[@backingInt(cat)],
+        .strong = t.category_strong[@backingInt(cat)],
+        .icon = moduleIcon(id),
+        .kind = if (named) .{ .str = words.module(id) } else null,
+        .tag = if (s.tags) .{ .str = cat.label() } else null,
+        .value = try summary(ui, inst, exists),
+        .thumb = if (!isAdjustment(inst)) .none else if (inst.mask.len == 0) .whole else .part,
+        .thumb_clicked = if (sub) &thumb_clicked else null,
+        .thumb_tip = if (!sub) null else if (inst.mask.len == 0) .{ .str = .tip_thumb_whole } else .{ .str = .tip_thumb_mask },
+        .visible = if (fixed) null else &on,
+        .eye_tip = .{ .str = .tip_eye },
+        .locked_tip = .{ .str = .tip_eye_locked },
         .reset = &reset,
         .can_reset = exists and !std.meta.eql(inst.params, defaults),
         .reset_tip = .{ .str = .tip_reset_module },
-        .shown = if (s.accordion) held else null,
-        .asked = if (s.accordion) &asked else null,
-        .look = if (!s.accordion or !extras.focus_shown) .plain else if (held) .focused else .quiet,
+        .remove = if (exists and isAdjustment(inst)) &removed else null,
+        .remove_tip = .{ .str = .tip_remove_instance },
+        .dimmed = s.accordion and extras.focus_shown and s.focus != null and !held,
     });
     if (asked != .none) s.fold(key, asked, held);
     if (on != was) s.queue(key.slice(), pipe.enabled_field, if (on) "true" else "false", true);
     if (reset) s.queueReset(key.slice());
     if (removed) s.queueRemove(key.slice());
-    if (mask_clicked) {
+    if (thumb_clicked) {
         s.open_mask = key;
-        if (s.task == .masks) {
-            s.mask_key = key;
-            s.show_mask = false;
-        }
+        s.mask_key = key;
         if (s.accordion) {
-            if (!held) s.fold(key, .toggle, false);
+            if (!was_open) s.fold(key, .toggle, false);
         } else (try ui.state(bool, mod_id, exists)).* = true;
         ui.requestFrame();
     }
-    const body = m orelse return false;
+    const body = m orelse return;
     defer body.end();
-    try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = ui.theme.small_size, .color = ui.theme.text_dim }, .{ .bottom = 4 });
+    // A masked raw denoise from an older edit: still read, no longer offered.
+    if (id == .denoise and named) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .denoise_masked_old }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
+    try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = t.small_size, .color = t.text_dim }, .{ .bottom = 4 });
     if (modules.presets(id).len != 0) try presetRow(ui, Id.from(mod_id, @src(), 0), s, key, inst);
     const fields = info.fields;
     var k: usize = 0;
@@ -721,11 +805,140 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         k = end;
     }
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
-    if (sub) {
+    if (sub and id != .denoise) {
         try maskSection(ui, mod_id, s, c, doc, key, inst);
-    } else if (exists and inst.mask.len != 0) try oldMask(ui, mod_id, s, key);
-    return true;
+    } else if (exists and inst.mask.len != 0 and !named) try oldMask(ui, mod_id, s, key);
 }
+
+/// An instance's name as a layer shows it: its first letter a capital, dashes as spaces.
+fn displayName(ui: *Ui, name: []const u8) Ui.Error![]const u8 {
+    const out = try ui.arena().dupe(u8, name);
+    for (out) |*ch| if (ch.* == '-' or ch.* == '_') {
+        ch.* = ' ';
+    };
+    if (out.len != 0) out[0] = std.ascii.toUpper(out[0]);
+    return out;
+}
+
+/// What a layer's row says it is set to, at its right: a number, a preset, a choice.
+fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Label {
+    switch (inst.params) {
+        .exposure => |p| return .{ .data = try std.fmt.allocPrint(ui.arena(), "{s}{d:.2} EV", .{ if (p.ev > 0) "+" else "", p.ev }) },
+        .white_balance => |p| {
+            if (p.preset == .custom) return .{ .data = try std.fmt.allocPrint(ui.arena(), "{d:.0} K", .{p.temperature}) };
+            return .{ .str = words.choices(.white_balance, 0)[@backingInt(p.preset)] };
+        },
+        .highlights => |p| return if (!inst.enabled) .{ .str = .value_off } else .{ .str = words.choices(.highlights, 0)[@backingInt(p.method)] },
+        .capture_sharpening => |p| return if (!inst.enabled) .{ .str = .value_off } else if (p.auto_radius) .{ .str = .value_auto } else .{ .data = try std.fmt.allocPrint(ui.arena(), "{d:.2} px", .{p.radius}) },
+        .denoise, .sharpen => {
+            if (!inst.enabled or !exists) return .{ .str = .value_off };
+            if (modules.presetOf(inst.params)) |l| return .{ .str = words.preset(l) };
+            return .{ .str = .value_custom };
+        },
+        .hot_pixels => return if (!inst.enabled) .{ .str = .value_off } else null,
+        .agx, .demosaic => return null,
+    }
+}
+
+/// Module `id`'s icon, drawn in its category's colour.
+fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
+    return switch (id) {
+        .hot_pixels => icon.hotPixels,
+        .highlights => icon.highlights,
+        .denoise => icon.denoise,
+        .demosaic => null,
+        .white_balance => icon.whiteBalance,
+        .capture_sharpening => icon.capture,
+        .exposure => icon.exposure,
+        .agx => icon.agx,
+        .sharpen => icon.sharpen,
+    };
+}
+
+/// The modules' icons, 14 px, in lines and boxes.
+const icon = struct {
+    const P = Ui.Painter;
+    const R = Ui.Rect;
+    const E = Allocator.Error;
+
+    fn origin(a: R) [2]f32 {
+        return .{ @round(a.x + (a.w - 14) / 2), @round(a.y + (a.h - 14) / 2) };
+    }
+
+    fn poly(p: *P, o: [2]f32, pts: []const [2]f32, width: f32, color: u32) E!void {
+        for (pts[0 .. pts.len - 1], pts[1..]) |q, r| try p.line(.{ .x = o[0] + q[0], .y = o[1] + q[1] }, .{ .x = o[0] + r[0], .y = o[1] + r[1] }, width, color);
+    }
+
+    /// A frame cut by its diagonal, the lower half filled: light and shade.
+    fn exposure(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.rect(.{ .x = o[0] + 1, .y = o[1] + 1, .w = 12, .h = 12 }, color, 2, 1.3);
+        for (0..6) |i| {
+            const f: f32 = @floatFromInt(i);
+            try p.rect(.{ .x = o[0] + 12 - 2 * f - 1, .y = o[1] + 2 + 2 * f, .w = 2 * f + 1, .h = 2 }, color, 0, 0);
+        }
+    }
+
+    /// A thermometer: a stem and its bulb.
+    fn whiteBalance(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.rect(.{ .x = o[0] + 5, .y = o[1], .w = 4, .h = 10 }, color, 2, 1.2);
+        try p.rect(.{ .x = o[0] + 3.5, .y = o[1] + 7.5, .w = 7, .h = 6.5 }, color, 3.5, 0);
+        try p.line(.{ .x = o[0] + 11, .y = o[1] + 3 }, .{ .x = o[0] + 13, .y = o[1] + 3 }, 1.2, color);
+        try p.line(.{ .x = o[0] + 11, .y = o[1] + 6 }, .{ .x = o[0] + 13, .y = o[1] + 6 }, 1.2, color);
+    }
+
+    /// An S-shaped curve in a frame: the tone curve that forms the picture.
+    fn agx(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.rect(.{ .x = o[0] + 1, .y = o[1] + 1, .w = 12, .h = 12 }, color, 2, 1.2);
+        try poly(p, o, &.{ .{ 2, 12 }, .{ 4.5, 11.5 }, .{ 6, 9.5 }, .{ 8, 4.5 }, .{ 9.5, 2.5 }, .{ 12, 2 } }, 1.4, color);
+    }
+
+    /// A sun on the horizon: rays over a line.
+    fn highlights(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.line(.{ .x = o[0], .y = o[1] + 12 }, .{ .x = o[0] + 14, .y = o[1] + 12 }, 1.3, color);
+        try p.rect(.{ .x = o[0] + 4, .y = o[1] + 6, .w = 6, .h = 6 }, color, 3, 1.3);
+        try poly(p, o, &.{ .{ 7, 1 }, .{ 7, 4 } }, 1.3, color);
+        try poly(p, o, &.{ .{ 1.5, 4.5 }, .{ 3.5, 6.5 } }, 1.3, color);
+        try poly(p, o, &.{ .{ 12.5, 4.5 }, .{ 10.5, 6.5 } }, 1.3, color);
+    }
+
+    /// Scattered grains, settling: three rows of dots, fewer down.
+    fn denoise(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        const dots = [_][2]f32{ .{ 1, 1 }, .{ 6, 1 }, .{ 11, 1 }, .{ 3.5, 6 }, .{ 8.5, 6 }, .{ 1, 11 }, .{ 6, 11 }, .{ 11, 11 } };
+        for (dots) |d| try p.rect(.{ .x = o[0] + d[0], .y = o[1] + d[1], .w = 2.2, .h = 2.2 }, color, 1.1, 0);
+    }
+
+    /// A grid of pixels, one lit.
+    fn hotPixels(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.rect(.{ .x = o[0] + 1, .y = o[1] + 1, .w = 12, .h = 12 }, color, 1, 1.2);
+        try p.line(.{ .x = o[0] + 5, .y = o[1] + 1 }, .{ .x = o[0] + 5, .y = o[1] + 13 }, 1, color);
+        try p.line(.{ .x = o[0] + 9, .y = o[1] + 1 }, .{ .x = o[0] + 9, .y = o[1] + 13 }, 1, color);
+        try p.line(.{ .x = o[0] + 1, .y = o[1] + 5 }, .{ .x = o[0] + 13, .y = o[1] + 5 }, 1, color);
+        try p.line(.{ .x = o[0] + 1, .y = o[1] + 9 }, .{ .x = o[0] + 13, .y = o[1] + 9 }, 1, color);
+        try p.rect(.{ .x = o[0] + 5, .y = o[1] + 5, .w = 4, .h = 4 }, color, 0, 0);
+    }
+
+    /// A focusing ring with its cross: the capture's own sharpness given back.
+    fn capture(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.rect(.{ .x = o[0] + 2, .y = o[1] + 2, .w = 10, .h = 10 }, color, 5, 1.3);
+        try p.line(.{ .x = o[0] + 7, .y = o[1] }, .{ .x = o[0] + 7, .y = o[1] + 4 }, 1.3, color);
+        try p.line(.{ .x = o[0] + 7, .y = o[1] + 10 }, .{ .x = o[0] + 7, .y = o[1] + 14 }, 1.3, color);
+        try p.line(.{ .x = o[0], .y = o[1] + 7 }, .{ .x = o[0] + 4, .y = o[1] + 7 }, 1.3, color);
+        try p.line(.{ .x = o[0] + 10, .y = o[1] + 7 }, .{ .x = o[0] + 14, .y = o[1] + 7 }, 1.3, color);
+    }
+
+    /// Two sharp peaks.
+    fn sharpen(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try poly(p, o, &.{ .{ 0.5, 12 }, .{ 4, 3 }, .{ 7, 9 }, .{ 10, 2 }, .{ 13.5, 12 } }, 1.4, color);
+    }
+};
 
 /// What the panel shows of a mask: a range on each of lightness, hue and chroma (the whole
 /// scale: left out), all three to be met, then refined and mixed by the opacity.
@@ -846,12 +1059,6 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
     if (!open) return;
     const nest = try w.nested(ui);
     defer nest.end();
-    // Each one more denoise when the photo is developed in full.
-    if (inst.id() == .denoise) try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_denoise_cost }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = 6, .bottom = 4 });
-    // A denoise whose mask takes nothing of the photo does nothing: said, not left to guess.
-    if (inst.id() == .denoise and inst.enabled) if (s.shares.of(inst.name)) |share| if (share < Shares.nothing) {
-        try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_selects_nothing }, .{ .size = t.small_size, .color = t.text }, .{ .left = 6, .bottom = 4 });
-    };
     // The mask over the photo, in yellow (M).
     if (inst.mask.len != 0) {
         const named_here = if (s.mask_key) |k| k.eql(key) else false;
@@ -964,6 +1171,8 @@ pub const Start = enum {
                 if (!std.ascii.isDigit(ch)) break false;
             } else true) base = base[0..dash];
         }
+        // Named "mask" before 0.11.13.
+        if (std.mem.eql(u8, base, "mask")) return .empty;
         for (std.enums.values(Start)) |st| if (std.mem.eql(u8, st.name(), base)) return st;
         return null;
     }
@@ -971,7 +1180,7 @@ pub const Start = enum {
     /// The new instance's name before a number makes it unique.
     pub fn name(st: Start) []const u8 {
         return switch (st) {
-            .empty => "mask",
+            .empty => "layer",
             else => @tagName(st),
         };
     }
@@ -1003,27 +1212,17 @@ pub fn newKey(e: *const modules.Edit, id: modules.Id, base: []const u8) Key {
     }
 }
 
-/// The most denoise instances with a mask an edit is given here: each is one more denoise.
-pub const max_denoise_masks = 3;
-
-/// Whether module `id` has as many instances with a name as it may be given.
-pub fn noRoom(e: *const modules.Edit, id: modules.Id) bool {
-    if (id != .denoise) return false;
-    var n: usize = 0;
-    for (e.instances.items) |i| n += @intFromBool(i.id() == id and i.name.len != 0);
-    return n >= max_denoise_masks;
-}
-
-/// "+ Add a masked adjustment": a menu of the tab's modules that take masks and repeat, then
-/// one of starts (straight to it when there is one module); the start chosen adds an instance
-/// of the module with its mask.
+/// "+ Add an adjustment mask", pinned under the stack: a menu of the modules an adjustment can
+/// be, then where its mask starts (the whole photo first); the start chosen adds an instance of
+/// the module with that mask, opened.
 fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void {
+    const t = &ui.theme;
     var ids: [modules.list.len]modules.Id = undefined;
     var n: usize = 0;
     for (std.enums.values(modules.Id)) |id| {
         const info = modules.info(id);
-        const task = taskOf(id) orelse continue;
-        if (info.masks and info.repeatable and (s.task == .masks or task == s.task)) {
+        // Raw denoise stays in DEVELOP, unmasked.
+        if (info.masks and info.repeatable and id != .denoise) {
             ids[n] = id;
             n += 1;
         }
@@ -1031,20 +1230,15 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void 
     if (n == 0) return;
     const pick_id = Id.from(bid, @src(), 0);
     const start_id = Id.from(bid, @src(), 0);
-    try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 14, .bottom = 4 } });
-    if (try w.button(ui, bid, .{ .str = .mask_add }, .{ .width = .fill })) {
-        if (n == 1) {
-            s.adding = ids[0];
-            try w.openMenu(ui, start_id);
-        } else try w.openMenu(ui, pick_id);
-    }
+    try ui.open(.none, .{ .width = .fill, .height = .px(add_height), .align_y = .center, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 6, .bottom = 6 }, .fill = t.band, .paint = try ui.paintWith(u32, t.divider, paintTopLine) });
+    if (try w.button(ui, bid, .{ .str = .mask_add }, .{ .width = .fill })) try w.openMenu(ui, pick_id);
     try w.tooltip(ui, bid, .{ .str = .tip_mask_add });
     ui.close();
     const r = ui.interaction(bid).rect orelse return;
     if (try w.menu(ui, pick_id, .{ .anchor = .{ .rect = r } })) |menu_| {
         var menu = menu_;
         defer menu.end();
-        for (ids[0..n]) |id| if (try menu.item(.{ .str = words.module(id) }, .{ .enabled = !noRoom(&doc.edit, id) })) {
+        for (ids[0..n]) |id| if (try menu.item(.{ .str = words.module(id) }, .{})) {
             s.adding = id;
             try w.openMenu(ui, start_id);
         };
@@ -1052,17 +1246,23 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void 
     var menu = try w.menu(ui, start_id, .{ .anchor = .{ .rect = r } }) orelse return;
     defer menu.end();
     const id = s.adding orelse return;
-    for (std.enums.values(Start)) |st| {
-        if (st == .empty) try menu.separator();
-        if (try menu.item(try ui.format(.mask_add_start, &.{ ui.say(words.module(id)), ui.say(st.label()) }), .{ .enabled = !noRoom(&doc.edit, id) })) {
+    const order = [_]Start{ .empty, .shadows, .midtones, .highlights, .sky };
+    for (order) |st| {
+        if (st == .shadows) try menu.separator();
+        if (try menu.item(try ui.format(.mask_add_start, &.{ ui.say(words.module(id)), ui.say(st.label()) }), .{})) {
             const key = newKey(&doc.edit, id, st.name());
             s.mask = .{ .key = key, .mask = st.mask(), .record = true };
             s.mask_key = key;
             s.show_mask = false;
             s.adding = null;
+            s.filter = .all;
             if (s.accordion) s.fold(key, .toggle, false);
         }
     }
+}
+
+fn paintTopLine(color: *const u32, p: *Ui.Painter, a: Ui.Rect) Allocator.Error!void {
+    try p.rect(.{ .x = a.x, .y = a.y, .w = a.w, .h = 1 }, color.*, 0, 0);
 }
 
 /// The mask's picker: a button that lets the photo be marked; the program reads the mark for

@@ -32,62 +32,51 @@ What the file says about the photo, a row each, in three groups:
 A row the file says nothing about is left out. The file is read by the sandboxed decoder,
 as for `bayerz info` (see [info](../command-line/info.md)).
 
-## The modules
+## The modules: a layer stack
 
-The modules are grouped by task in tabs under **Modules**:
+Under **Modules** the modules are one stack, like layers: **the last applied on top**. The
+order is the pipeline's and never changes.
 
-- **Masks**: every adjustment added with a mask, from all the tabs, under the name of the tab
-  its module belongs to (BASE, DETAIL…), in the order the picture goes through them, much
-  like a list of layers. A click on one opens it at its **Mask** part, ready for **M**.
-  Empty, it says so.
-- **Base**: Highlights, White balance, Exposure, AgX.
-- **Detail**: Hot pixels, Denoise, Capture sharpening, Sharpen.
-- **Colour** and **Effects** appear once they have modules.
+- **DEVELOP**, anchored at the bottom: what every photo needs, on the whole photo and never
+  masked. Top to bottom: AgX (which forms the picture), Exposure, Capture sharpening, White
+  balance, Raw denoise, Highlights, Hot pixels. A click on its caption folds it. A padlock
+  beside the caption says these take no mask.
+- **ADJUSTMENTS**, above it, in their own room that scrolls: what you add to the photo, each
+  through its mask. Empty, it says so.
+- **+ Add an adjustment mask**, pinned at the very bottom: choose the module (Exposure, White
+  balance, Sharpen), then where its mask starts: **Whole photo** first, or Shadows,
+  Mid-tones, Highlights, Sky (see [Masks](../editing/masks.md)). The new layer opens, ready.
 
-A small dot after a tab's name says something there is changed from the defaults (a module
-set otherwise, switched on or off, a masked adjustment); its tooltip says so too.
+Each module is one row:
 
-The sidebar opens on **Base**. `Alt+1`, `Alt+2`, `Alt+3` choose the tabs in the order shown
-(each tab's tooltip names its key). Within a tab the modules are in the order the picture goes
-through them, top to bottom; a note under the list says so: Bayerz works on the light of the
-scene, as the camera took it in, until AgX forms the picture for the screen. An open module
-starts with one short sentence on what it does. Whatever folds shows **[+]** while closed and
-**[−]** while open, in the accent colour.
+- a **stripe** at the left and an **icon** in the colour of its category: Raw (violet), Base
+  (blue), Detail (green);
+- its **name**; an adjustment shows its own name (Sky, Layer…), then its module, dimmer;
+- at the right, **what it is set to**: +0.37 EV, As shot, Auto, Medium, Reconstruct, Off;
+- an adjustment's **mask thumbnail**: white is the whole photo. A click opens the layer at
+  its Mask part, ready for **M**;
+- its **eye**: closed, the module is off, its row dims and its value says Off. Modules that
+  cannot be off (AgX, the photo's own White balance and Exposure) show a faint eye that does
+  nothing; its tooltip says why. Hot pixels, Highlights and Capture sharpening are on until
+  closed; Raw denoise is off until you choose a preset.
 
-Every module's header holds the same things, in the same places:
-
-- **[+]** or **[−]** and its name (a click folds or opens it);
-- three small **red, green and blue dots** after the name of a module that works on the raw,
-  before the demosaic (Hot pixels, Highlights, Denoise; the tooltip says so);
-- the **mask icon**: an outline (a frame with an empty disc) where the module can take a
-  mask, filled in the accent colour where it has one, none where it takes none. A click opens
-  the module at its **Mask** part;
-- an **×** on an instance added with a mask, to take it out;
-- **↺**, which puts its values back to the defaults (faint while they are the defaults
-  already); the exposure's default is the camera's own (+0.37 EV on the OM-1);
-- its **switch**. It is always there: where a module cannot go off (AgX, and the photo's own
-  White balance and Exposure) it is locked on, dimmed, and its tooltip says why. Hot pixels,
-  Highlights and Capture sharpening are on until switched off; Denoise and Sharpen off until
-  switched on.
-
-Instances added with a mask are listed under their module, indented. **+ Add a masked
-adjustment**, under each tab's modules, adds one: choose the module (White balance or
-Exposure in Base; in Detail it goes straight on to Sharpen), then a start (see
-[Masks](../editing/masks.md)).
+**Show**, at the top, lists every category or one alone. The tag button beside it writes each
+module's category after its name.
 
 ### One module at a time
 
-Opening a module closes the one that was open, so the list stays short and the module you
-work on is the one in sight: it is **in focus**, an accent bar down the left of its header and
-drawer, while the other modules' names step back to a quieter grey and regular weight (the
-open one also keeps its **[−]** and its drawer, so the focus is never shown by colour alone).
-Opened, it moves to the top of the list when the list can scroll that far. Its header again,
-or `←` when the header is focused, closes it.
+A click on a row opens it, and closes the one that was open, so the stack stays short and the
+module you work on is the one in sight. The open row is lit, a bar in its **category's
+colour** runs down the row and its controls, and its **↺** (back to the defaults; the
+exposure's default is the camera's own, +0.37 EV on the OM-1) and, for an adjustment, its
+**×** (take it out) appear in the row. Every other row steps back to a dimmer grey, so the
+open one stands out; it also keeps its open chevron and its controls, so the focus is never
+shown by colour alone. While a DEVELOP module is open, DEVELOP takes the room it needs and the
+adjustments keep three rows. An open module starts with one short sentence on what it does.
 
-**Shift+click** a second module's header to open it beside the first, both in focus: to
-compare two masked exposures, say. A plain click on another header goes back to one. In
-Settings, **Modules open: any number** lets each header open and close its own module, as
-before 0.11.6 (see [Settings](settings.md)).
+**Shift+click** a second row to open it beside the first: to compare two exposures, say. A
+plain click on another row goes back to one. In Settings, **Modules open: any number** lets
+each row open and close its own (see [Settings](settings.md)).
 
 Parameters marked advanced are folded under their own **Advanced** header; opened, they sit
 in a drawer a step darker, sunk inside the module. A module whose

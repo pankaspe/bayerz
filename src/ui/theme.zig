@@ -44,6 +44,13 @@ pub const Theme = struct {
     /// A popup's row under the pointer or the keys.
     highlight: u32,
     shadow: u32,
+    /// The categories of a sidebar's modules (raw, base, detail, colour), muted: a row's stripe
+    /// and icon.
+    category: [4]u32,
+    /// The same, stronger: the bar down an open module.
+    category_strong: [4]u32,
+    /// Behind a group's caption in a sidebar: a band a step darker than the panel.
+    band: u32,
     radius: f32 = 4,
     radius_sm: f32 = 3,
     text_size: f32 = 13,
@@ -99,6 +106,9 @@ pub const Theme = struct {
         .popup_border = 0xff464646,
         .highlight = 0xff454545,
         .shadow = 0x30000000,
+        .category = .{ 0xffa594c7, 0xff7ba2cc, 0xff7dac86, 0xffc98c8b },
+        .category_strong = .{ 0xffab8be3, 0xff5aa3ec, 0xff5cb572, 0xffe47b7c },
+        .band = 0xff222222,
     };
 
     pub const medium: Theme = .{
@@ -126,6 +136,9 @@ pub const Theme = struct {
         .popup_border = 0xff6d6d6d,
         .highlight = 0xff6b6b6b,
         .shadow = 0x30000000,
+        .category = .{ 0xffb8a7da, 0xff8db5e0, 0xff8fbf98, 0xffdd9e9d },
+        .category_strong = .{ 0xffbe9df7, 0xff6db6ff, 0xff6fc884, 0xfff98e8f },
+        .band = 0xff474747,
     };
 
     pub const light: Theme = .{
@@ -154,6 +167,9 @@ pub const Theme = struct {
         .popup_border = 0xffc2c2c2,
         .highlight = 0xffdcdcdc,
         .shadow = 0x24000000,
+        .category = .{ 0xff8170a0, 0xff577ea5, 0xff598763, 0xffa26868 },
+        .category_strong = .{ 0xff8766bb, 0xff347ec4, 0xff348f4f, 0xffbb565a },
+        .band = 0xffd6d6d6,
     };
 };
 

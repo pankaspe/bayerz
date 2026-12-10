@@ -3,8 +3,8 @@
 Adds bite to the formed picture's detail, on its brightness only: no coloured fringes, and
 halos kept under control.
 
-**In the darkroom:** Detail tab · **Key** `sharpen` · repeatable · off until you switch it
-on · masks in added instances
+**In the darkroom:** an adjustment (Detail) · **Key** `sharpen` · repeatable · added with
+"+ Add an adjustment mask"
 
 ## What it does
 
@@ -57,9 +57,9 @@ presets and keeps its mask.
 
 ## With a mask
 
-Sharpen's own instance takes no mask. **+ Add a masked adjustment** under the Detail tab adds
-a Sharpen with one, indented under Sharpen; for sharpening only part of the photo, leave
-Sharpen itself off. The mask is read on the light of the scene, like every other mask, so it does
+**+ Add an adjustment mask** adds a Sharpen with its mask: **Whole photo** for all of it, a
+start to refine for a part. An edit from before 0.11.13 may hold Sharpen's own instance, with no
+mask: it is listed among the adjustments and works as before. The mask is read on the light of the scene, like every other mask, so it does
 not move when other modules change the picture. See [Masks](../editing/masks.md).
 
 ## How it works

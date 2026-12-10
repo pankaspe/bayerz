@@ -1237,9 +1237,10 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
         },
         else => {},
     };
+    // What follows grows or shrinks: a list measuring it needs the next frame.
+    if (open.* != was) ui.requestFrame();
     if (o.asked) |a| if (open.* != was) {
         a.* = if (clicked and in.mods.shift) .beside else .toggle;
-        ui.requestFrame();
     };
     try ui.open(id, .{
         .width = .fill,
@@ -1550,6 +1551,252 @@ fn paintDrawer(v: *const DrawerPaint, p: *Painter, a: Rect) Allocator.Error!void
 /// A one-pixel line across the middle of the box, on a whole pixel.
 fn paintMiddleLine(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
     try p.rect(.{ .x = a.x, .y = @floor(a.y + a.h / 2), .w = a.w, .h = 1 }, color.*, 0, 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A layer in a stack.
+
+/// A layer row's height.
+pub const layer_height = 30;
+
+/// What a layer's mask looks like in its row.
+pub const Thumb = enum {
+    /// None shown (a layer that takes no mask).
+    none,
+    /// White: the whole photo.
+    whole,
+    /// Part of the photo.
+    part,
+};
+
+pub const LayerOptions = struct {
+    /// Open the first time it is shown (or as `shown` says).
+    open: bool = false,
+    shown: ?bool = null,
+    asked: ?*Fold = null,
+    /// Its category's colours: the stripe and icon muted, the bar down it open strong.
+    tint: u32,
+    strong: u32,
+    icon: ?IconPaintFn = null,
+    /// Dim after the name: the module of a named layer.
+    kind: ?Label = null,
+    /// Dim after that: its category, when tags are shown.
+    tag: ?Label = null,
+    /// At the right: what it is set to, in a word or a number.
+    value: ?Label = null,
+    thumb: Thumb = .none,
+    thumb_clicked: ?*bool = null,
+    thumb_tip: ?Label = null,
+    /// Its eye: shown or hidden. Null for one always on (a faint eye, `locked_tip`).
+    visible: ?*bool = null,
+    eye_tip: ?Label = null,
+    locked_tip: ?Label = null,
+    /// While open, a ↺ and an × before the value (`SectionOptions`).
+    reset: ?*bool = null,
+    can_reset: bool = true,
+    reset_tip: ?Label = null,
+    remove: ?*bool = null,
+    remove_tip: ?Label = null,
+    /// Another layer is open: this one steps back.
+    dimmed: bool = false,
+};
+
+/// A layer of a stack: one row, its stripe and icon in its category's colour, a name, a value,
+/// a mask's thumbnail and an eye; clicked, it opens its body below, a bar in the category's
+/// colour down both. Null while closed; else the caller writes the body's rows, then `end`.
+pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const open = try ui.state(bool, id, o.open);
+    if (o.shown) |v| open.* = v;
+    const was = open.*;
+    const clicked = in.clicks > 0;
+    if (clicked or activates(ui, id)) open.* = !open.*;
+    if (keyDown(ui, id)) |k| switch (k.key) {
+        .right => {
+            open.* = true;
+            ui.consumeKey();
+        },
+        .left => {
+            open.* = false;
+            ui.consumeKey();
+        },
+        else => {},
+    };
+    // What follows grows or shrinks: a list measuring it needs the next frame.
+    if (open.* != was) ui.requestFrame();
+    if (o.asked) |a| if (open.* != was) {
+        a.* = if (clicked and in.mods.shift) .beside else .toggle;
+    };
+    const hidden = if (o.visible) |v| !v.* else false;
+    const back = o.dimmed or hidden;
+    const fade: u32 = if (back) 0x80000000 else 0xff000000;
+    const tint = (o.tint & 0x00ffffff) | fade;
+    try ui.open(id, .{
+        .width = .fill,
+        .height = .px(layer_height),
+        .padding = .{ .left = focus_edge + 4, .right = 4 },
+        .gap = 4,
+        .align_y = .center,
+        .fill = if (open.*) t.control else if (in.hovered) t.highlight else 0,
+        .border = ring(in),
+        .border_color = t.focus,
+        .hit = true,
+        .focusable = true,
+        .paint = try ui.paintWith(RowPaint, .{ .stripe = if (open.*) o.strong else tint, .divider = t.divider }, paintLayerRow),
+    });
+    try ui.leaf(.none, .{ .width = .px(14), .height = .fill, .paint = try ui.paintWith(SwitchPaint, .{ .paint = if (open.*) paintChevronDown else paintChevronRight, .color = t.text_dim }, paintSwitch) });
+    if (o.icon) |ic| try ui.leaf(.none, .{ .width = .px(20), .height = .fill, .paint = try ui.paintWith(SwitchPaint, .{ .paint = ic, .color = tint }, paintSwitch) });
+    const name_color = if (hidden) t.text_off else if (o.dimmed) t.text_dim else t.text;
+    const dim_color = if (back) t.text_off else t.text_dim;
+    // Words at their width, cut short when the row is crowded (a narrow sidebar, a long name).
+    try shrinking(ui, label, .{ .size = t.text_size, .weight = .semibold, .color = name_color }, 3);
+    if (o.kind) |k| try shrinking(ui, k, .{ .size = t.small_size, .color = dim_color }, 2);
+    if (o.tag) |g| try shrinking(ui, g, .{ .size = t.small_size, .color = (o.tint & 0x00ffffff) | fade }, 1);
+    try ui.leaf(.none, .{ .width = .{ .grow = .{ .weight = 0.001 } } });
+    if (open.*) {
+        if (o.remove) |r| {
+            if (try iconButton(ui, part(id, @src(), 0), paintDelete, .{ .tip = o.remove_tip })) r.* = true;
+        }
+        if (o.reset) |r| {
+            if (try iconButton(ui, part(id, @src(), 0), paintReset, .{ .tip = o.reset_tip, .enabled = o.can_reset })) r.* = true;
+        }
+    } else if (o.value) |v| try shrinking(ui, v, .{ .size = t.small_size, .color = dim_color }, 1);
+    if (o.thumb != .none) {
+        const tid = part(id, @src(), 0);
+        const ti = ui.interaction(tid);
+        if (ti.clicks > 0) if (o.thumb_clicked) |c| {
+            c.* = true;
+        };
+        try ui.leaf(tid, .{ .width = .px(28), .height = .fill, .hit = o.thumb_clicked != null, .paint = try ui.paintWith(ThumbPaint, .{ .kind = o.thumb, .fade = fade, .edge = if (ti.hovered) t.text else t.text_off }, paintThumb) });
+        if (o.thumb_tip) |tip| try tooltip(ui, tid, tip);
+    }
+    if (o.visible) |v| {
+        const eid = part(id, @src(), 0);
+        const ei = ui.interaction(eid);
+        if (ei.clicks > 0 or activates(ui, eid)) v.* = !v.*;
+        try ui.leaf(eid, .{
+            .width = .px(24),
+            .height = .px(24),
+            .hit = true,
+            .focusable = true,
+            .radius = t.radius_sm,
+            .fill = if (ei.held) t.control_press else if (ei.hovered) t.control_hover else 0,
+            .border = ring(ei),
+            .border_color = t.focus,
+            .paint = try ui.paintWith(SwitchPaint, .{ .paint = if (v.*) paintEye else paintEyeOff, .color = if (!v.*) t.text_off else if (ei.hovered or !o.dimmed) t.text else t.text_dim }, paintSwitch),
+        });
+        if (o.eye_tip) |tip| try tooltip(ui, eid, tip);
+    } else {
+        const eid = part(id, @src(), 0);
+        try ui.leaf(eid, .{ .width = .px(24), .height = .px(24), .hit = o.locked_tip != null, .paint = try ui.paintWith(SwitchPaint, .{ .paint = paintEye, .color = t.text_off }, paintSwitch) });
+        if (o.locked_tip) |tip| try tooltip(ui, eid, tip);
+    }
+    ui.close();
+    if (!open.*) return null;
+    try ui.open(.none, .{
+        .width = .fill,
+        .direction = .column,
+        .padding = .{ .left = module_pad + focus_edge, .right = module_pad, .top = 10, .bottom = 12 },
+        .gap = 4,
+        .fill = t.module_body,
+        .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade, .edge = o.strong }, paintDrawer),
+    });
+    return .{ .ui = ui };
+}
+
+/// A text as wide as it is, giving back room by `weight` when its row lacks it (cut short).
+fn shrinking(ui: *Ui, label: Label, style: Ui.TextStyle, weight: f32) Error!void {
+    const words = try ui.resolve(label);
+    const w = @ceil(ui.measure(words, style).x);
+    try ui.textIn(.none, .{ .data = words }, style, .{ .width = .{ .grow = .{ .weight = weight, .max = w } }, .clip = true });
+}
+
+const RowPaint = struct { stripe: u32, divider: u32 };
+
+/// A layer row's stripe at the left (none when clear) and its line at the bottom.
+fn paintLayerRow(v: *const RowPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    if (v.stripe >> 24 != 0) try p.rect(.{ .x = a.x, .y = a.y, .w = focus_edge, .h = a.h }, v.stripe, 0, 0);
+    try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, v.divider, 0, 0);
+}
+
+const ThumbPaint = struct { kind: Thumb, fade: u32, edge: u32 };
+
+/// A mask's thumbnail, 22 × 15: white for the whole photo, else black with a soft white disc.
+fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const x = @round(a.x + (a.w - 22) / 2);
+    const y = @round(a.y + (a.h - 15) / 2);
+    const alpha = v.fade & 0xff000000;
+    switch (v.kind) {
+        .none => return,
+        .whole => try p.rect(.{ .x = x, .y = y, .w = 22, .h = 15 }, 0x00ffffff | alpha, 2, 0),
+        .part => {
+            try p.rect(.{ .x = x, .y = y, .w = 22, .h = 15 }, 0x00101010 | alpha, 2, 0);
+            try p.rect(.{ .x = x + 6, .y = y + 3, .w = 10, .h = 9 }, 0x00909090 | alpha, 4.5, 0);
+            try p.rect(.{ .x = x + 8, .y = y + 5, .w = 6, .h = 5 }, 0x00ffffff | alpha, 2.5, 0);
+        },
+    }
+    try p.rect(.{ .x = x, .y = y, .w = 22, .h = 15 }, (v.edge & 0x00ffffff) | alpha, 2, 1);
+}
+
+/// A chevron pointing right (closed), 8 px.
+pub fn paintChevronRight(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const cx = @round(a.x + a.w / 2);
+    const cy = @round(a.y + a.h / 2);
+    try p.line(.{ .x = cx - 2, .y = cy - 4 }, .{ .x = cx + 2, .y = cy }, 1.4, color);
+    try p.line(.{ .x = cx + 2, .y = cy }, .{ .x = cx - 2, .y = cy + 4 }, 1.4, color);
+}
+
+/// A chevron pointing down (open), 8 px.
+pub fn paintChevronDown(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const cx = @round(a.x + a.w / 2);
+    const cy = @round(a.y + a.h / 2);
+    try p.line(.{ .x = cx - 4, .y = cy - 2 }, .{ .x = cx, .y = cy + 2 }, 1.4, color);
+    try p.line(.{ .x = cx, .y = cy + 2 }, .{ .x = cx + 4, .y = cy - 2 }, 1.4, color);
+}
+
+/// An open eye: shown.
+pub fn paintEye(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    try eyeOutline(p, a, color);
+    const cx = a.x + a.w / 2;
+    const cy = a.y + a.h / 2;
+    try p.rect(.{ .x = cx - 2.5, .y = cy - 2.5, .w = 5, .h = 5 }, color, 2.5, 0);
+}
+
+/// An eye struck through: hidden.
+pub fn paintEyeOff(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    try eyeOutline(p, a, color);
+    const cx = a.x + a.w / 2;
+    const cy = a.y + a.h / 2;
+    try p.line(.{ .x = cx - 6, .y = cy + 5 }, .{ .x = cx + 6, .y = cy - 5 }, 1.4, color);
+}
+
+/// An eye's outline, 14 × 8: two arcs meeting at the corners.
+fn eyeOutline(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const cx = a.x + a.w / 2;
+    const cy = a.y + a.h / 2;
+    const n = 8;
+    var prev_top: Point = .{ .x = cx - 7, .y = cy };
+    var prev_bottom = prev_top;
+    for (1..n + 1) |i| {
+        const f = @as(f32, @floatFromInt(i)) / n;
+        const x = cx - 7 + 14 * f;
+        const h = 4.5 * @sin(std.math.pi * f);
+        const top: Point = .{ .x = x, .y = cy - h };
+        const bottom: Point = .{ .x = x, .y = cy + h };
+        try p.line(prev_top, top, 1.3, color);
+        try p.line(prev_bottom, bottom, 1.3, color);
+        prev_top = top;
+        prev_bottom = bottom;
+    }
+}
+
+/// A padlock, 10 × 11: a shackle over a body.
+pub fn paintLock(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const x = @round(a.x + (a.w - 10) / 2);
+    const y = @round(a.y + (a.h - 11) / 2);
+    try p.rect(.{ .x = x + 2, .y = y, .w = 6, .h = 8 }, color, 3, 1.25);
+    try p.rect(.{ .x = x, .y = y + 5, .w = 10, .h = 6 }, color, 1, 0);
 }
 
 // ---------------------------------------------------------------------------------------------

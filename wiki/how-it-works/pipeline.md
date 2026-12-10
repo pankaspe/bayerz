@@ -26,7 +26,7 @@ The sensor's own numbers, one colour per pixel.
 | Normalise | Takes off the sensor's black level and scales its white level to 1, keeping only the part of the sensor the camera meant as the picture. |
 | [Hot pixels](../modules/hot-pixels.md) | Gives the sensor's hot pixels (lone sites far brighter than all their neighbours) the light around them, before they become coloured dots. |
 | [Highlights](../modules/highlights.md) | Where the sensor was full (clipped), rebuilds a likely colour from the colours that were not, so a bright sky is not pink. |
-| [Denoise](../modules/denoise.md) | When switched on, takes the sensor's noise out, measured on the photo itself, before the demosaic can turn it into coloured mazes. |
+| [Raw denoise](../modules/denoise.md) | When switched on, takes the sensor's noise out, measured on the photo itself, before the demosaic can turn it into coloured mazes. |
 | [Demosaic](../modules/demosaic.md) | Estimates, for every pixel, the two colours its filter did not let through. Now each pixel has red, green and blue. |
 
 ## 2. The light of the scene

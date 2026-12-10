@@ -47,7 +47,7 @@ never need it to edit your photos.
 - [AgX](modules/agx.md)
 - [Capture sharpening](modules/capture-sharpening.md)
 - [Demosaic](modules/demosaic.md)
-- [Denoise](modules/denoise.md)
+- [Raw denoise](modules/denoise.md)
 - [Hot pixels](modules/hot-pixels.md)
 - [Sharpen](modules/sharpen.md)
 

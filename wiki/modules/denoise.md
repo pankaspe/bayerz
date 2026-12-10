@@ -1,10 +1,10 @@
-# Denoise
+# Raw denoise
 
 Takes the sensor's noise out of the photo before the demosaic, reading how much noise there
 is from the photo itself.
 
-**In the darkroom:** Detail tab · **Key** `denoise` · repeatable (at most 3 with a mask) ·
-off until you switch it on · masks in added instances
+**In the darkroom:** DEVELOP (Raw) · **Key** `denoise` · off until you choose a preset · no
+mask
 
 ## What it does
 
@@ -35,13 +35,11 @@ fine grey grain.
 - **Advanced:** raise **Detail** to keep more fine texture in the brightness; lower **Coarse
   noise** only if large, soft areas look too flat.
 
-- **More in one part of the photo**: a smooth sky over a crisp landscape, quieter shadows.
-  Add **Denoise with a mask** (below) instead of raising the whole photo's.
-
 ## Presets
 
-**Low**, **Medium** and **High** sit side by side at the top of the module. Medium is the
-defaults. A click sets every control at once and switches the module on: one entry in the
+**Off**, **Low**, **Medium** and **High** sit side by side at the top of the module. Off is
+the default and costs nothing; Medium is the controls' defaults. A click on Low, Medium or
+High sets every control at once and switches the module on: one entry in the
 history, taken back by one `Ctrl+Z`. Then move the sliders to taste: once one moves, none of
 the three is lit.
 
@@ -53,32 +51,15 @@ the three is lit.
 
 The noise is read from each photo, so the same preset follows the ISO and the sensor: Medium
 on an ISO 800 photo takes out much less than on one at ISO 12800. The values were picked by
-eye on 100 % crops of OM System OM-1 photos from ISO 800 to 12800. A masked Denoise has the
-same presets and keeps its mask.
+eye on 100 % crops of OM System OM-1 photos from ISO 800 to 12800.
 
-## Denoise with a mask
+## Older edits with a masked denoise
 
-**+ Add a masked adjustment** (in the Detail or Masks tab) offers Denoise: choose a start
-(Sky, Shadows, Mid-tones, Highlights, Empty) and refine its [mask](../editing/masks.md) as
-usual: ranges, picker, the yellow view (**M**), a named mask. The added Denoise has its own
-controls; where its mask is full, its result takes the place of the module's own denoise (or
-of no denoise, when the module's own is off); where the mask fades, the two are mixed.
-
-Its mask is read on a quick half-size picture of the raw **before any denoise**, balanced as
-the photo is and at the photo's own exposure (the Exposure module's): an underexposed shot
-brightened there is read brightened, so "Highlights" finds its highlights. Exposures added
-with a mask, and AgX, come later in the chain and do not move it. A named mask used in it is
-read on that same picture.
-
-When the mask takes nothing of the photo, its Mask part says so: that Denoise then changes
-nothing. Widen its ranges, or pick from the photo. The two results
-are mixed on the raw, before the demosaic, so the photo never shows the demosaic's mazes of
-the noise left.
-
-Each Denoise with a mask is **one more denoise** when the photo is developed in full: about a
-quarter of a second more on a desktop graphics card, much longer on a laptop's. Hence at most
-three. While you move a range, the yellow view shows the mask over the photo before denoise;
-the denoise runs again once you let go.
+From 0.11.6 to 0.11.12 a Denoise could be added with a mask. Raw denoise now works on the whole
+photo only, in DEVELOP; an edit that holds a masked one still develops as before (each one
+more denoise, its result taking the place of the main one inside its mask). It is listed among
+the adjustments with a note; **×** in its row takes it out. The command line still sets
+them (`bayerz edit … mask denoise:NAME …`).
 
 ## Controls
 

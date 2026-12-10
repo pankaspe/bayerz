@@ -4,6 +4,46 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.13] - 2026-12-10
+
+The sidebar becomes one layer stack.
+
+### Changed
+- **One layer stack in place of the tabs** (Masks, Base, Detail). **DEVELOP**, anchored at
+  the bottom, holds what every photo needs, on the whole photo and never masked: AgX on top,
+  then Exposure, Capture sharpening, White balance, Raw denoise, Highlights and Hot pixels,
+  the order they apply reversed (the last applied on top). **ADJUSTMENTS** above it scroll in
+  their own room: everything added with **"+ Add an adjustment mask"**, pinned at the very
+  bottom. DEVELOP folds with a click on its caption; while one of its modules is open it takes
+  the room it needs, the adjustments keeping three rows.
+- **Rows of one line**: a stripe and an icon in the colour of the module's category (Raw,
+  Base, Detail), the name (an adjustment's name, then its module, dim), what it is set to at
+  the right (+0.37 EV, As shot, Auto, Medium…), the mask's thumbnail (white: the whole photo)
+  and an **eye** in place of the switch (closed: the row dims, its value says Off). Modules
+  that cannot be switched off show a faint eye.
+- **The open module stands out**: its row lit, a bar in its category's colour down the row and
+  its controls, its ↺ (and × for an adjustment) in the row; every other row steps back. The
+  ADJUSTMENTS and DEVELOP captions sit on a band a step darker than the panel.
+- **"Show"** at the top lists every category or one; a tag button beside it writes each
+  module's category after its name.
+- **Every adjustment has a mask, starting white**: "+ Add an adjustment mask" offers
+  Exposure, White balance and Sharpen, then where its mask starts, **Whole photo** first
+  (named "layer"), then Shadows, Mid-tones, Highlights, Sky. A click on a row's thumbnail
+  opens its Mask part.
+- **Denoise is now Raw denoise**, in DEVELOP: its presets gain **Off** (the default; off
+  costs nothing), and it is no longer offered as a masked adjustment. A masked denoise from an
+  older edit still works: listed among the adjustments with a note, × takes it out.
+- Opening or closing a section asks for the next frame, so a list measuring it follows at once.
+
+### Removed
+- The tabs by task, their dots, Alt+1…5 and the darkroom's `--task`.
+
+### For the 0.12.0 close
+- The stack on the laptop (UHD 620): rows, scrolling, DEVELOP's room while AgX is open.
+- Checked: the denoised mosaic is already kept between edits (the developed base is keyed on
+  hot pixels, highlights and denoise alone when no masked denoise exists): other sliders
+  never pay for it.
+
 ## [0.11.12] - 2026-12-07
 
 A denoise's mask reads the photo as you brightened it.
