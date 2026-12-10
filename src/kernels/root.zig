@@ -27,6 +27,8 @@ pub const sharpen = @import("sharpen.zig");
 pub const capture_blur = @import("capture_blur.zig");
 /// Hue, saturation and brightness by hue, in Oklab.
 pub const colour_equalizer = @import("colour_equalizer.zig");
+/// Shadows, midtones and highlights tinted, saturated, brightened, in Oklab.
+pub const colour_grading = @import("colour_grading.zig");
 /// The formed picture sharpened: an unsharp mask on its luminance.
 pub const unsharp = @import("unsharp.zig");
 /// The sensor's noise taken out of the mosaic, before the demosaic.

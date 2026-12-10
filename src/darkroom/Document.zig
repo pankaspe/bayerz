@@ -44,6 +44,8 @@ unsaved: ?[]const u8 = null,
 pending: ?Change = null,
 /// The instance whose mask is shown over the photo (`showMask`), by key.
 shown_mask: ?Change = null,
+/// With `shown_mask`, a colour grading's zone shown (its part of the mask).
+shown_zone: ?modules.colour_grading.Zone = null,
 /// The mask being changed: shown, not yet recorded (its components owned).
 pending_mask: ?PendingMask = null,
 /// An instance's parameters being changed together: shown, not yet recorded.
@@ -746,7 +748,7 @@ fn write(d: *const Document, bytes: []const u8) !void {
 pub fn plan(d: *const Document) modules.plan.Error!modules.plan.Plan {
     const shown: ?modules.plan.Shown = if (d.shown_mask) |*c| blk: {
         const k = Edit.parseKey(c.key(), null) catch break :blk null;
-        break :blk .{ .module = k.module, .name = k.instance };
+        break :blk .{ .module = k.module, .name = k.instance, .zone = d.shown_zone };
     } else null;
     return modules.plan.makeShowing(d.gpa, &d.edit, shown);
 }
@@ -759,10 +761,17 @@ pub fn planBefore(d: *const Document, key: []const u8) (modules.plan.Error || Ed
 
 /// Shows the mask of instance `key` over the photo (null: none); not part of the edit.
 pub fn showMask(d: *Document, key: ?[]const u8) error{TooLong}!void {
+    return d.showZone(key, null);
+}
+
+/// Shows zone `zone` of colour grading `key` over the photo, within its mask (a null zone:
+/// `showMask`).
+pub fn showZone(d: *Document, key: ?[]const u8, zone: ?modules.colour_grading.Zone) error{TooLong}!void {
     const next: ?Change = if (key) |k| try Change.init(k, "") else null;
     const same = if (next) |n| (if (d.shown_mask) |c| std.mem.eql(u8, c.key(), n.key()) else false) else d.shown_mask == null;
-    if (same) return;
+    if (same and d.shown_zone == zone) return;
     d.shown_mask = next;
+    d.shown_zone = if (next != null) zone else null;
     d.generation += 1;
 }
 

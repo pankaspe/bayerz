@@ -50,7 +50,7 @@ with where it comes from and under what terms.
   (punchy, golden…). This is the default look only; it is an approximation of the LUT form.
 - **Terms:** AgX is published under the MIT licence; three.js too.
 
-## Oklab — `src/kernels/mask.zig`, `src/kernels/colour_equalizer.zig`, `src/ui/ranges.zig`
+## Oklab — `src/kernels/mask.zig`, `src/kernels/colour_equalizer.zig`, `src/kernels/colour_grading.zig`, `src/ui/ranges.zig`
 
 - **What:** the two matrices of the Oklab perceptual colour space (linear light to cone
   responses, `M1`; their cube roots to L, a, b, `M2`), with the cube root between them. The

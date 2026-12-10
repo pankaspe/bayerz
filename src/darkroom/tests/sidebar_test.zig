@@ -207,6 +207,10 @@ fn motion(x: f32, y: f32) platform.event.Kind {
     return .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y } } };
 }
 
+fn shiftMotion(x: f32, y: f32) platform.event.Kind {
+    return .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y }, .mods = .{ .shift = true } } };
+}
+
 fn button(x: f32, y: f32, pressed: bool) platform.event.Kind {
     return .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = pressed } };
 }
@@ -510,7 +514,7 @@ test "the wheel: a gesture begun on the sidebar scrolls it, over a knob too; beg
 }
 
 test "the modules in the order the picture goes through them" {
-    const order = [_]modules.Id{ .hot_pixels, .highlights, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .colour_equalizer, .agx, .sharpen };
+    const order = [_]modules.Id{ .hot_pixels, .highlights, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .colour_equalizer, .colour_grading, .agx, .sharpen };
     for (order, 0..) |id, i| try testing.expectEqual(i, @as(usize, @backingInt(id)));
 }
 
@@ -1482,4 +1486,123 @@ test "colour equalizer: the colour names and the node a press on the photo takes
     try testing.expectEqual(@as(?usize, 0), sb.ceqNodeFor(p, .hue, 270));
     try testing.expectEqual(@as(?usize, 1), sb.ceqNodeFor(p, .hue, 100));
     try testing.expectEqual(bz_ui.Str.look_skin, sb.lookWord("skin"));
+}
+
+/// The boxes of the grading's three wheel discs, left to right.
+fn wheelBoxes(d: *const Driver) ?[3][4]f32 {
+    var out: [3][4]f32 = undefined;
+    var n: usize = 0;
+    for (d.ui.packet()) |c| switch (c) {
+        .image => |im| if (im.width == im.height and im.width > 40 and n < 3) {
+            out[n] = .{ @floatFromInt(im.box.x0), @floatFromInt(im.box.y0), @floatFromInt(im.box.x1 - im.box.x0), @floatFromInt(im.box.y1 - im.box.y0) };
+            n += 1;
+        },
+        else => {},
+    };
+    return if (n == 3) out else null;
+}
+
+test "colour grading: an adjustment; a look; a wheel dragged, mirrored with Shift, cleared; the chosen zone's sliders" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    const G = modules.colour_grading;
+    try d.run();
+    try d.click("+ Add an adjustment mask", 0);
+    try d.clickLast("Colour grading");
+    try d.click("Colour grading · Whole photo", 0);
+    try d.run();
+    _ = doc.edit.find(.colour_grading, "layer") orelse return error.NotAdded;
+    try testing.expect(d.shows("Grade on the photo") and d.shows("Shadows") and d.shows("Midtones") and d.shows("Highlights"));
+    try testing.expect(d.shows("Strength") and d.shows("Brilliance") and d.shows("Vibrance"));
+
+    // A look: one entry under its name.
+    try d.click("None", 0);
+    try d.clickLast("Teal & orange");
+    try testing.expect(std.meta.eql(doc.edit.find(.colour_grading, "layer").?.params.colour_grading, G.looks[0].params));
+    {
+        var s = try history(tmp.dir);
+        defer s.deinit(testing.allocator);
+        const h = s.active().history.items;
+        try testing.expectEqualStrings("teal_orange", h[h.len - 1].op.preset.name);
+    }
+    try d.clickLast("Teal & orange");
+    try d.clickLast("None");
+    try d.run();
+
+    // The shadows' wheel (chosen at first): a press right of its centre, halfway out, a warm
+    // red; dragged, one entry when let go.
+    const boxes = wheelBoxes(&d) orelse return error.NoWheels;
+    const b = boxes[0];
+    const cx = b[0] + b[2] / 2;
+    const cy = b[1] + b[3] / 2;
+    var s0 = try history(tmp.dir);
+    const before = s0.active().history.items.len;
+    s0.deinit(testing.allocator);
+    try d.send(&.{ motion(cx + b[2] / 4, cy), button(cx + b[2] / 4, cy, true), motion(cx, cy - b[2] / 4) });
+    try testing.expect(d.scene.side.held);
+    try d.send(&.{button(cx, cy - b[2] / 4, false)});
+    d.now += 500 * ms;
+    try d.run();
+    {
+        const p = doc.edit.find(.colour_grading, "layer").?.params.colour_grading;
+        try testing.expectApproxEqAbs(@as(f32, 90), p.shadows_hue, 2);
+        try testing.expectApproxEqAbs(@as(f32, 50), p.shadows_strength, 3);
+        try testing.expectEqual(@as(f32, 0), p.highlights_strength);
+        var s = try history(tmp.dir);
+        defer s.deinit(testing.allocator);
+        const h = s.active().history.items;
+        try testing.expectEqual(before + 1, h.len);
+        try testing.expectEqualStrings(sb.tint_entry, h[h.len - 1].op.preset.name);
+    }
+    // Shift: the highlights take the complementary hue at the same strength.
+    try d.send(&.{ motion(cx, cy - b[2] / 4), button(cx, cy - b[2] / 4, true) });
+    try d.send(&.{ shiftMotion(cx - b[2] / 4, cy), shiftMotion(cx - b[2] / 4 - 1, cy) });
+    try d.send(&.{button(cx - b[2] / 4 - 1, cy, false)});
+    try d.run();
+    {
+        const p = doc.edit.find(.colour_grading, "layer").?.params.colour_grading;
+        try testing.expectApproxEqAbs(@as(f32, 180), p.shadows_hue, 2);
+        try testing.expectApproxEqAbs(@as(f32, 0), @mod(p.highlights_hue + 1, 360) - 1, 2);
+        try testing.expectEqual(p.shadows_strength, p.highlights_strength);
+    }
+    // The highlights' wheel chosen: its sliders. A double click on the shadows' clears them.
+    const h = boxes[2];
+    try d.send(&.{ motion(h[0] + h[2] / 2, h[1] + h[3] / 2 + 20), button(h[0] + h[2] / 2, h[1] + h[3] / 2 + 20, true), button(h[0] + h[2] / 2, h[1] + h[3] / 2 + 20, false) });
+    try d.run();
+    try testing.expectEqual(@as(usize, 2), d.scene.side.cg_zone);
+    try d.send(&.{ motion(cx, cy + 20), button(cx, cy + 20, true), button(cx, cy + 20, false), button(cx, cy + 20, true), button(cx, cy + 20, false) });
+    d.now += 500 * ms;
+    try d.run();
+    try testing.expectEqual(@as(f32, 0), doc.edit.find(.colour_grading, "layer").?.params.colour_grading.shadows_strength);
+}
+
+test "colour grading: a zone shown over the photo, then the mask alone again" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    try doc.change("colour_grading:warm.shadows_strength", "30");
+    const g = doc.generation;
+    try doc.showZone("colour_grading:warm", .shadows);
+    try testing.expect(doc.generation != g);
+    {
+        var p = try doc.plan();
+        defer p.deinit();
+        try testing.expect(p.options.show_mask);
+    }
+    const g2 = doc.generation;
+    try doc.showZone("colour_grading:warm", .shadows);
+    try testing.expectEqual(g2, doc.generation);
+    try doc.showMask("colour_grading:warm");
+    try testing.expectEqual(null, doc.shown_zone);
+    var p = try doc.plan();
+    defer p.deinit();
+    // No mask of its own and no zone: nothing shown.
+    try testing.expect(!p.options.show_mask);
 }

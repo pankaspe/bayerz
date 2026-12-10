@@ -12,7 +12,7 @@ The drawing, in words: three rows, followed in order.
 
 1. **Sensor data**: decode, normalise, hot pixels, highlights, denoise, demosaic.
 2. **The light of the scene**: input colour with the white balance, the masks read, further
-   white balances with a mask, capture sharpening, exposure, colour equalizers.
+   white balances with a mask, capture sharpening, exposure, colour equalizers, colour gradings.
 3. **The picture for the display**: AgX forms the picture, then it is encoded for your
    screen or a file.
 
@@ -42,6 +42,7 @@ From here the picture is light, in a wide colour space, with no ceiling. This is
 | [Capture sharpening](../modules/capture-sharpening.md) | Takes back the slight softness that the lens and the sensor give every photo. |
 | [Exposure](../modules/exposure.md), more | Further exposures, each through its mask: darken the sky, lift a face. |
 | [Colour equalizer](../modules/colour-equalizer.md) | When added, changes the hue, saturation and brightness of each colour on its own, through its mask. |
+| [Colour grading](../modules/colour-grading.md) | When added, gives shadows, midtones and highlights their own tint, saturation and brilliance, through its mask. |
 
 ## 3. The picture for the display
 

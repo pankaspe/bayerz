@@ -5,7 +5,7 @@ Make an adjustment act on part of the photo: by brightness, colour or saturation
 > [!NOTE]
 > Ranges by lightness, hue and chroma are set in the darkroom (below); shapes (gradient,
 > ellipse) are made on the command line for now, drawing them on the photo comes later.
-> Masks live in the instances you add (white balance, exposure, colour equalizer, sharpen): a module's own
+> Masks live in the instances you add (white balance, exposure, colour equalizer, colour grading, sharpen): a module's own
 > instance never takes one. To act on part of the photo, add an instance.
 
 A mask says where an instance acts, pixel by pixel, from not at all to fully. You build it from ranges, combine them, and soften the result.
@@ -13,7 +13,7 @@ A mask says where an instance acts, pixel by pixel, from not at all to fully. Yo
 ## In the darkroom
 
 **+ Add an adjustment mask**, at the bottom of the sidebar, adds an adjustment: choose the
-module (Exposure, White balance, Colour equalizer or Sharpen), then where its mask starts: **Whole photo** (the
+module (Exposure, White balance, Colour equalizer, Colour grading or Sharpen), then where its mask starts: **Whole photo** (the
 mask white, nothing left out; named "layer"), or **Shadows**, **Mid-tones**, **Highlights**,
 **Sky** (light blue with some colour, not the snow). The new layer sits in ADJUSTMENTS, the
 last applied on top (see [The module sidebar](../darkroom/sidebar.md)). Give it its stops and

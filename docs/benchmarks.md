@@ -831,6 +831,14 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Colour grading (0.11.16)
+
+`bayerz render _C090003.ORF -o OUT.tif --no-sidecar --timings` (ReleaseFast, `vincent`, OM-1
+20 MP full size), with and without one grading (shadows and highlights tinted, vibrance 15):
+GPU phase "input colour to AgX" **58-60 ms against 55-56 ms** (three runs each: about +4 ms);
+CPU develop **981-1022 ms against 724-740 ms** (about +270 ms: the brightness through AgX's
+curve and Oklab both ways per pixel). GPU and CPU 800 px JPEGs alike by eye.
+
 ### Colour equalizer (0.11.15)
 
 `bayerz render _C090003.ORF -o OUT.tif --no-sidecar --timings` (ReleaseFast, `vincent`, OM-1

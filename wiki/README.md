@@ -51,6 +51,7 @@ never need it to edit your photos.
 - [Hot pixels](modules/hot-pixels.md)
 - [Sharpen](modules/sharpen.md)
 - [Colour equalizer](modules/colour-equalizer.md)
+- [Colour grading](modules/colour-grading.md)
 
 ## File formats
 

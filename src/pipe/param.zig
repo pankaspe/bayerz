@@ -12,8 +12,8 @@ const Diagnostic = core.Diagnostic;
 pub const Unit = enum { none, ev, percent, kelvin, degrees };
 
 /// What a number's slider shows along its track, when it is more than a quantity: cool to warm
-/// light, green to magenta, grey to colour, dark to light (`meta`'s `.track`).
-pub const Track = enum { plain, temperature, tint, saturation, exposure };
+/// light, green to magenta, grey to colour, dark to light, round the hues (`meta`'s `.track`).
+pub const Track = enum { plain, temperature, tint, saturation, exposure, hue };
 
 /// One field as `meta` and its default describe it.
 pub const Field = struct {

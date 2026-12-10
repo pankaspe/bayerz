@@ -483,6 +483,16 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
                 const look: []const u8 = if (modules.colour_equalizer.lookNamed(p.name) != null) ui.say(sidebar.lookWord(p.name)) else ui.say(.ceq_look_none);
                 return .{ .title = title, .detail = try ui.format(.change_look, &.{look}) };
             }
+            // A grading's wheels, zones, photo drag or look.
+            if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0 and p.edit.instances.items[0].id() == .colour_grading) {
+                const i = p.edit.instances.items[0];
+                const title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" });
+                if (std.mem.eql(u8, p.name, sidebar.tint_entry)) return .{ .title = title, .detail = .{ .str = .change_tint } };
+                if (std.mem.eql(u8, p.name, sidebar.grade_entry)) return .{ .title = title, .detail = .{ .str = .change_grade } };
+                if (std.mem.eql(u8, p.name, sidebar.zones_entry)) return .{ .title = title, .detail = .{ .str = .cg_zones } };
+                const look: []const u8 = if (modules.colour_grading.lookNamed(p.name) != null) ui.say(sidebar.gradingLookWord(p.name)) else ui.say(.ceq_look_none);
+                return .{ .title = title, .detail = try ui.format(.change_look, &.{look}) };
+            }
             return .{ .title = try ui.format(.change_preset, &.{p.name}) };
         },
         .paste => |p| return .{ .title = try ui.format(.change_pasted, &.{p.from}) },

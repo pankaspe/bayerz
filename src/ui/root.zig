@@ -30,6 +30,8 @@ pub const scopes = @import("scopes.zig");
 pub const ranges = @import("ranges.zig");
 /// The colour equalizer's graph: three curves over the hues, free nodes.
 pub const equalizer = @import("equalizer.zig");
+/// Colour grading's three wheels and its brightness ribbon.
+pub const wheels = @import("wheels.zig");
 /// The Bayerz mark as an outline.
 pub const logo = @import("logo.zig");
 

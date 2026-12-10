@@ -330,6 +330,36 @@ const Photo = struct {
         s.ceq_note = null;
     }
 
+    /// A press on the photo while a colour grading grades on it: the brightness under it read
+    /// as that grading reads the picture, its zone chosen, the drag that follows set up.
+    fn gradeAt(photo: *Photo, io: std.Io, at: [2]f64) !void {
+        const s = &photo.sidebar;
+        const key = s.cg_grader orelse return;
+        const decoded = photo.decoded orelse return;
+        const wp = kernels.white_point;
+        const area = wp.pointArea(std.math.clamp(at[0], wp.point_size / 2, 1 - wp.point_size / 2), std.math.clamp(at[1], wp.point_size / 2, 1 - wp.point_size / 2));
+        s.cg_drag = null;
+        const sample = sidebar_mod.sampleArea(photo.gpa, io, decoded.image, &photo.doc, key.slice(), area) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        } orelse {
+            s.cg_note = .cg_grade_failed;
+            return;
+        };
+        const k = modules.Edit.parseKey(key.slice(), null) catch return;
+        const inst = photo.doc.edit.find(k.module, k.instance) orelse return;
+        const p = switch (inst.params) {
+            .colour_grading => |q| q,
+            else => return,
+        };
+        const G = modules.colour_grading;
+        const zone = G.zoneAt(p, (sample.lightness[0] + sample.lightness[1]) / 2);
+        const v = G.zone(p, zone);
+        s.cg_zone = @backingInt(zone);
+        s.cg_drag = .{ .key = key, .zone = zone, .saturation = v.saturation, .brilliance = v.brilliance };
+        s.cg_note = null;
+    }
+
     /// The masked denoises' shares read (`Kind.shares`) for the edit's generation `t.edit`.
     fn sharesRead(photo: *Photo, t: *const Developing) !void {
         t.shares catch |err| switch (err) {
@@ -1051,7 +1081,7 @@ const App = struct {
         }
         if (p.canvas.adjust_at) |at| {
             p.canvas.adjust_at = null;
-            try p.adjustColour(app.io, at);
+            if (p.sidebar.cg_grader != null) try p.gradeAt(app.io, at) else try p.adjustColour(app.io, at);
             ui.requestFrame();
         }
         // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.

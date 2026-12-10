@@ -25,6 +25,7 @@ const unsharp = @import("unsharp.zig");
 const white_balance = @import("white_balance.zig");
 const capture_blur = @import("capture_blur.zig");
 const colour_equalizer = @import("colour_equalizer.zig");
+const colour_grading = @import("colour_grading.zig");
 
 pub const Options = struct {
     /// The hot sites of the sensor fixed (in the base: the first half of the chain); null: left
@@ -51,8 +52,8 @@ pub const Options = struct {
     /// the same zone for every stage that uses them (they use no other named mask).
     named: []const mask.Mask = &.{},
     /// What runs after input colour, in order: white balance stages, then capture sharpening,
-    /// then exposures, then colour equalizers (the masks of the first two read the picture
-    /// before `ev`).
+    /// then exposures, then colour equalizers and gradings (the masks of the first two read
+    /// the picture before `ev`).
     stages: []const Stage = &.{},
     /// AgX's look: contrast and saturation on the formed picture.
     look: agx.Look = .{},
@@ -252,6 +253,9 @@ pub const Stage = union(enum) {
     /// Hue, saturation and brightness changed by hue, through a mask (null: everywhere) at an
     /// opacity; its mask reads the picture as the exposures leave it.
     colour_equalizer: struct { settings: colour_equalizer.Settings, mask: ?mask.Mask = null, opacity: f32 = 1 },
+    /// Shadows, midtones and highlights graded, through a mask (null: everywhere) at an
+    /// opacity; its mask reads the picture as the stages before it leave it.
+    colour_grading: struct { settings: colour_grading.Settings, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// The picture rebalanced for another light, through a mask at an opacity: mixed light.
     white_balance: struct { white: white_point.White, adaptation: f32 = 1, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// Nothing done: a masked denoise's mask, to be shown (read with the picture's own
@@ -761,6 +765,10 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
         .colour_equalizer => |q| {
             if (q.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
             try colour_equalizer.apply(io, rgb, if (q.mask != null) scratch else null, q.settings, q.opacity);
+        },
+        .colour_grading => |q| {
+            if (q.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
+            try colour_grading.apply(io, rgb, if (q.mask != null) scratch else null, q.settings, q.opacity);
         },
         .white_balance => |w| {
             const m = try rebalance(gpa, image, primary, w.white, w.adaptation);

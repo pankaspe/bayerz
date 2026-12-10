@@ -4,6 +4,57 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.16] - 2026-12-10
+
+Colour grading: three wheels for shadows, midtones and highlights.
+
+### Added
+- **Colour grading**, an adjustment of the Colour category (added with "+ Add an adjustment
+  mask", repeatable, masked), in place of darktable's colour balance rgb. In Oklab: each zone
+  (shadows, midtones, highlights) has a **tint** (hue + strength, added to a and b in
+  proportion to the lightness, at most a chroma of 0.2 of it), a **saturation** (darktable's
+  chroma and saturation as one, −100 to +100 %) and a **brilliance** (±1 stop on the light);
+  **Vibrance** over the whole photo (more on dull colours, fading out towards a chroma of 0.2,
+  70 % less around skin's hue). Zones read on the masks' brightness scale (0-100), two edges
+  (35, 70) with linear fades of a softness (12): they always sum to one. After the colour
+  equalizers, before AgX; the same pixel code on the GPU and the CPU.
+- **Three wheels** (look C, picked by the author from PNGs on 2026-12-10): the chosen one
+  ringed in the accent, a dot by a changed zone's name; drag the point (angle = hue, distance
+  = strength), a press on the chosen wheel puts it there; **Shift** while dragging gives the
+  opposite zone the complementary hue at the same strength; a double click clears a tint.
+  Under them the chosen zone's Hue, Strength, Saturation, Brilliance, then Vibrance. One
+  history entry per drag ("Tint").
+- **Grade on the photo**: a press chooses the zone of that brightness (read as the grading
+  reads the picture); dragging ↕ sets its saturation, ↔ its brilliance (200 % over 400
+  logical pixels); a line under the button says both. One entry per drag.
+- **The zones' ribbon** (Advanced): black to white with the two edges; while an edge is held
+  its zone shows in yellow over the photo (`Document.showZone`: the instance's mask, or none,
+  intersected with the zone as a brightness range). Softness beside it.
+- **Looks**: Teal & orange, Warm shadows, Cool film, Bleach bypass, Vivid landscape, None (a
+  look keeps the zone edges). The layer's row names the look, else the zones changed.
+- `bayerz edit FILE set colour_grading:look.shadows_hue=215 colour_grading:look.shadows_strength=30`
+  and the like (16 keys).
+- A hue track for sliders (`.track = .hue`).
+
+### Fixed (during the work)
+- The wheels asked for frames forever while Shift was held on a still pointer (found by the
+  sidebar test).
+
+### Decided alone, to confirm with the author
+- The ranges: full tint = chroma 0.2 of the lightness; brilliance ±1 stop; the default edges
+  35 / 70 and softness 12; the default hues 220 / 40 / 60.
+- Tint in proportion to lightness (no tint on pure black); tint added after the saturation
+  (so −100 % plus a tint gives a toned black and white).
+- Saturation and vibrance as one gain on chroma; skin spared at 55° ± 70°.
+- The ribbon and softness under Advanced (as mockup C); the zone shown in yellow only while an
+  edge is held; the zone view's mask goes through the instance's refine.
+- Grade on the photo: no bubble over the photo (the line under the button says it); its
+  speed. A press on another wheel only chooses it unless right on its point.
+- The looks' values, set by eye on one photo.
+
+### For the 0.12.0 close
+- Bench colour grading on the laptop (UHD 620), CPU and GPU.
+
 ## [0.11.15] - 2026-12-10
 
 The colour equalizer: hue, saturation and brightness by colour.

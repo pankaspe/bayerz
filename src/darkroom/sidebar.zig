@@ -167,6 +167,16 @@ pub const Sidebar = struct {
     ceq_note: ?Str = null,
     /// An equalizer's body was drawn this frame (its adjusting stops when none is).
     ceq_seen: bool = false,
+    /// Colour grading: the zone whose wheel is chosen; the grading whose "Grade on the photo"
+    /// is on, the drag a press on the photo began, what the press said; a zone shown while a
+    /// ribbon edge is held (set each frame).
+    cg_zone: usize = 0,
+    cg_grader: ?Key = null,
+    cg_drag: ?CgDrag = null,
+    cg_note: ?Str = null,
+    cg_seen: bool = false,
+    cg_peek: ?modules.colour_grading.Zone = null,
+    cg_peek_key: ?Key = null,
     /// An instance's parameters changed together this frame (a node, a look): `apply` shows
     /// them, and records them unless `record` is false (a drag goes on).
     params: ?QueuedParams = null,
@@ -244,6 +254,14 @@ pub const Sidebar = struct {
         start: f32,
     };
 
+    /// A zone of a grading changed by a drag on the photo: its values when the press came.
+    pub const CgDrag = struct {
+        key: Key,
+        zone: modules.colour_grading.Zone,
+        saturation: f32,
+        brilliance: f32,
+    };
+
     pub const QueuedGroup = struct {
         id: modules.Id,
         on: bool,
@@ -316,7 +334,9 @@ pub const Sidebar = struct {
             };
         }
         const shown: ?[]const u8 = if (s.mask_key) |*k| (if (s.show_mask or s.peek_mask) k.slice() else null) else null;
-        doc.showMask(shown) catch {};
+        if (s.cg_peek_key) |*k| {
+            doc.showZone(k.slice(), s.cg_peek) catch {};
+        } else doc.showMask(shown) catch {};
         if (s.save_named) |q| {
             s.save_named = null;
             var parts: [Parametric.max_parts]pipe.mask.Component = undefined;
@@ -557,7 +577,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
     return switch (id) {
         .white_balance, .exposure, .agx => .base,
         .capture_sharpening, .sharpen => .detail,
-        .colour_equalizer => .colour,
+        .colour_equalizer, .colour_grading => .colour,
         .hot_pixels, .highlights, .denoise, .demosaic => unreachable,
     };
 }
@@ -567,7 +587,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
 pub fn inDevelop(id: modules.Id) bool {
     return switch (id) {
         .hot_pixels, .highlights, .denoise, .white_balance, .capture_sharpening, .exposure, .agx => true,
-        .demosaic, .sharpen, .colour_equalizer => false,
+        .demosaic, .sharpen, .colour_equalizer, .colour_grading => false,
     };
 }
 
@@ -604,6 +624,15 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
 
+    // Grading on the photo lasts while its grading is shown.
+    s.cg_seen = false;
+    s.cg_peek = null;
+    s.cg_peek_key = null;
+    defer if (!s.cg_seen and s.cg_grader != null) {
+        c.adjusting = false;
+        s.cg_grader = null;
+        s.cg_drag = null;
+    };
     // Adjusting on the photo lasts while its equalizer is shown.
     s.ceq_seen = false;
     defer if (!s.ceq_seen and s.ceq_adjuster != null) {
@@ -1063,6 +1092,11 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (id == .denoise and named) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .denoise_masked_old }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = t.small_size, .color = t.text_dim }, .{ .bottom = 4 });
     if (modules.presets(id).len != 0) try presetRow(ui, Id.from(mod_id, @src(), 0), s, key, inst);
+    if (id == .colour_grading) {
+        try gradingBody(ui, mod_id, s, c, key, inst, defaults);
+        if (sub) try maskSection(ui, mod_id, s, c, doc, key, inst);
+        return;
+    }
     if (id == .colour_equalizer) {
         try equalizerBody(ui, mod_id, s, c, key, inst);
         if (sub) try maskSection(ui, mod_id, s, c, doc, key, inst);
@@ -1144,6 +1178,15 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
             if (n == 0) return null;
             return try ui.format(.value_nodes, &.{try ui.print("{d}", .{n})});
         },
+        .colour_grading => |p| {
+            if (!inst.enabled or !exists) return .{ .str = .value_off };
+            const G = modules.colour_grading;
+            if (G.lookOf(p)) |l| return .{ .str = gradingLookWord(l.name) };
+            var n: usize = 0;
+            for (std.enums.values(G.Zone)) |z| n += @intFromBool(G.changed(p, z));
+            if (n == 0) return null;
+            return try ui.format(.value_zones, &.{try ui.print("{d}", .{n})});
+        },
         .agx, .demosaic => return null,
     }
 }
@@ -1161,6 +1204,7 @@ fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
         .agx => icon.agx,
         .sharpen => icon.sharpen,
         .colour_equalizer => icon.equalizer,
+        .colour_grading => icon.grading,
     };
 }
 
@@ -1242,7 +1286,14 @@ const icon = struct {
         try p.line(.{ .x = o[0] + 10, .y = o[1] + 7 }, .{ .x = o[0] + 14, .y = o[1] + 7 }, 1.3, color);
     }
 
-    /// Two sharp peaks.
+    /// Three overlapping rings: a grade of three zones.
+    fn grading(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        for ([_][2]f32{ .{ 7, 4.5 }, .{ 4.5, 9 }, .{ 9.5, 9 } }) |c| {
+            try p.rect(.{ .x = o[0] + c[0] - 4, .y = o[1] + c[1] - 4, .w = 8, .h = 8 }, color, 4, 1.2);
+        }
+    }
+
     /// Three sliders' knobs at different heights: an equalizer.
     fn equalizer(p: *P, a: R, color: u32) E!void {
         const o = origin(a);
@@ -1629,7 +1680,7 @@ pub fn sampleArea(gpa: Allocator, io: std.Io, image: raw.SensorImage, doc: *cons
     // An exposure's or a sharpening's mask reads the light with the edit's exposures in, a
     // denoise's with the picture's own; the others without.
     const k = try modules.Edit.parseKey(key, null);
-    const prescale: f32 = if (k.module == .exposure or k.module == .sharpen or k.module == .denoise or k.module == .colour_equalizer) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
+    const prescale: f32 = if (k.module == .exposure or k.module == .sharpen or k.module == .denoise or k.module == .colour_equalizer or k.module == .colour_grading) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
     return kernels.mask.sampled(rgb.pixels, prescale, work);
 }
 
@@ -1746,10 +1797,15 @@ fn autoRange(ui: *Ui, bid: Id, s: *Sidebar, key: Key) Ui.Error!void {
 
 /// The control of parameter `k` of an instance whose defaults are `defaults`.
 fn field(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, defaults: modules.Params, k: usize) Ui.Error!void {
+    return fieldAs(ui, mod_id, s, key, params, defaults, k, null);
+}
+
+/// `field`, its label `named` when given.
+fn fieldAs(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, params: modules.Params, defaults: modules.Params, k: usize, named: ?Str) Ui.Error!void {
     const id = std.meta.activeTag(params);
     const f = modules.info(id).fields[k];
     const fid = Id.from(mod_id, @src(), k);
-    const label: Ui.Label = .{ .str = words.param(id, k) };
+    const label: Ui.Label = .{ .str = named orelse words.param(id, k) };
     switch (f.kind) {
         .float => |r| {
             // A white balance following a preset shows its light; moving temperature or tint
@@ -1855,8 +1911,17 @@ fn gradient(t: pipe.param.Track) []const u32 {
         .tint => &.{ 0xff3fa850, 0xffb8b8b8, 0xffc44cb4 },
         .saturation => &.{ 0xff8a8a8a, 0xffa87868, 0xffe0442e },
         .exposure => &.{ 0xff0c0c0c, 0xff7a7a7a, 0xfff2f2f2 },
+        .hue => &hue_track,
     };
 }
+
+/// The hues round Oklab's circle, as a hue slider's track shows them.
+const hue_track: [13]u32 = blk: {
+    @setEvalBranchQuota(20_000);
+    var out: [13]u32 = undefined;
+    for (&out, 0..) |*c, k| c.* = bz_ui.ranges.scaleColor(.hue, @as(f32, @floatFromInt(k)) / 12);
+    break :blk out;
+};
 
 const Value = union(enum) { float: f32, boolean: bool, choice: usize };
 
@@ -2068,6 +2133,8 @@ fn equalizerBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst
             c.adjusting = true;
             c.picking = false;
             c.pick_from = null;
+            s.cg_grader = null;
+            s.cg_drag = null;
             s.ceq_adjuster = key;
             s.ceq_note = null;
             s.ceq_seen = true;
@@ -2090,5 +2157,181 @@ fn equalizerBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst
     };
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .ceq_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
     // The edit changes once the sidebar is drawn: shown in the next frame.
+    if (s.params != null) ui.requestFrame();
+}
+
+// --- Colour grading ---------------------------------------------------------------------------
+
+const Grading = modules.colour_grading;
+
+/// A grading look's word, by its name.
+pub fn gradingLookWord(name: []const u8) Str {
+    inline for (Grading.looks) |l| if (std.mem.eql(u8, l.name, name)) return @field(Str, "look_" ++ l.name);
+    return .value_custom;
+}
+
+/// The history entry of a change of a grading's wheels, and of one made on the photo.
+pub const tint_entry = "tint";
+pub const grade_entry = "grade";
+pub const zones_entry = "zones";
+
+/// How far a drag on the photo moves a value: its whole span (−100 to 100) over this many
+/// logical pixels.
+const cg_drag_pixels = 400;
+
+/// The words under each wheel.
+const zone_words = [3]Str{ .group_colour_grading_shadows, .group_colour_grading_midtones, .group_colour_grading_highlights };
+
+/// A percent as a readout shows it, signed.
+fn signedPercent(ui: *Ui, v: f32) Ui.Error![]const u8 {
+    const sign: []const u8 = if (v > 0) "+" else if (v < 0) "−" else "";
+    return ui.print("{s}{d:.0} %", .{ sign, @abs(v) });
+}
+
+/// Colour grading's controls: its look, the three wheels, the chosen zone's sliders, vibrance,
+/// "Grade on the photo", and the zones' ribbon among the advanced ones.
+fn gradingBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst: modules.Edit.Instance, defaults: modules.Params) Ui.Error!void {
+    const t = &ui.theme;
+    const p = inst.params.colour_grading;
+    s.cg_seen = s.cg_seen or (if (s.cg_grader) |a| a.eql(key) else false);
+    if (s.cg_zone > 2) s.cg_zone = 0;
+    // The look.
+    {
+        const look_id = Id.from(mod_id, @src(), 0);
+        try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 8 });
+        try ui.textIn(.none, .{ .str = .ceq_look }, .{ .size = t.text_size, .color = t.text_dim }, .{});
+        var labels: [Grading.looks.len + 2]Ui.Label = undefined;
+        labels[0] = .{ .str = .ceq_look_none };
+        inline for (Grading.looks, 1..) |l, k| labels[k] = .{ .str = @field(Str, "look_" ++ l.name) };
+        labels[labels.len - 1] = .{ .str = .value_custom };
+        const neutral = std.meta.eql(Grading.withEdgesOf(p, .{}), Grading.Params{});
+        var sel: usize = if (neutral) 0 else if (Grading.lookOf(p)) |l| 1 + (l - &Grading.looks[0]) else labels.len - 1;
+        const before = sel;
+        const shown = if (sel == labels.len - 1) labels[0..] else labels[0 .. labels.len - 1];
+        if (try w.dropdown(ui, look_id, shown, &sel, .{}) and sel != before and sel < labels.len - 1) {
+            const params: Grading.Params = Grading.withEdgesOf(if (sel == 0) .{} else Grading.looks[sel - 1].params, p);
+            const name = if (sel == 0) "none" else Grading.looks[sel - 1].name;
+            s.params = .{ .key = key, .name = name, .params = .{ .colour_grading = params }, .record = true };
+            ui.requestFrame();
+        }
+        try w.tooltip(ui, look_id, .{ .str = .tip_ceq_look });
+        ui.close();
+    }
+    // The wheels, and their zones' names under them (a dot by a changed one).
+    var o: bz_ui.wheels.Options = .{ .tints = undefined, .chosen = s.cg_zone };
+    for (std.enums.values(Grading.Zone), 0..) |z, k| {
+        const v = Grading.zone(p, z);
+        o.tints[k] = .{ .hue = v.hue, .strength = v.strength };
+    }
+    const wheels_id = Id.from(mod_id, @src(), 0);
+    try ui.leaf(.none, .{ .height = .px(4) });
+    const r = try bz_ui.wheels.wheels(ui, wheels_id, o);
+    try w.tooltip(ui, wheels_id, .{ .str = .tip_cg_wheel });
+    if (r.chosen) |k| s.cg_zone = k;
+    if (r.moved) |m| {
+        const z: Grading.Zone = @fromBackingInt(@intCast(m.zone));
+        var v = Grading.zone(p, z);
+        v.hue = m.tint.hue;
+        v.strength = m.tint.strength;
+        var next = Grading.withZone(p, z, v);
+        if (m.mirror) if (Grading.opposite(z)) |oz| {
+            var ov = Grading.zone(p, oz);
+            ov.hue = Grading.complementary(m.tint.hue);
+            ov.strength = m.tint.strength;
+            next = Grading.withZone(next, oz, ov);
+        };
+        s.params = .{ .key = key, .name = tint_entry, .params = .{ .colour_grading = next }, .record = false };
+    }
+    if (r.cleared) |k| {
+        const z: Grading.Zone = @fromBackingInt(@intCast(k));
+        var v = Grading.zone(p, z);
+        v.strength = 0;
+        s.params = .{ .key = key, .name = tint_entry, .params = .{ .colour_grading = Grading.withZone(p, z, v) }, .record = true };
+    }
+    if (bz_ui.wheels.held(ui, wheels_id)) s.held = true;
+    {
+        try ui.open(.none, .{ .width = .fill, .gap = 10 });
+        for (zone_words, 0..) |word, k| {
+            const z: Grading.Zone = @fromBackingInt(@intCast(k));
+            try ui.open(.none, .{ .width = .fill, .align_x = .center, .align_y = .center, .gap = 4 });
+            const chosen = k == s.cg_zone;
+            try ui.textIn(.none, .{ .str = word }, .{ .size = t.small_size, .color = if (chosen) t.text else t.text_dim, .weight = if (chosen) .semibold else .regular }, .{});
+            if (Grading.changed(p, z)) try ui.leaf(.none, .{ .width = .px(5), .height = .px(5), .fill = t.accent, .radius = 2.5 });
+            ui.close();
+        }
+        ui.close();
+    }
+    // The chosen zone's sliders.
+    const zone: Grading.Zone = @fromBackingInt(@intCast(s.cg_zone));
+    const params: modules.Params = .{ .colour_grading = p };
+    const names = [_][]const u8{ "_hue", "_strength", "_saturation", "_brilliance" };
+    const labels = [_]Str{ .cg_hue, .cg_strength, .cg_saturation, .cg_brilliance };
+    switch (zone) {
+        inline else => |z| inline for (names, labels) |n, l| {
+            try fieldAs(ui, mod_id, s, key, params, defaults, comptime fieldIndex(.colour_grading, @tagName(z) ++ n), l);
+        },
+    }
+    try field(ui, mod_id, s, key, params, defaults, comptime fieldIndex(.colour_grading, "vibrance"));
+    // Grade on the photo.
+    const grade_id = Id.from(mod_id, @src(), 0);
+    const mine = if (s.cg_grader) |a| a.eql(key) else false;
+    const active = mine and c.adjusting;
+    try ui.leaf(.none, .{ .height = .px(2) });
+    if (try w.button(ui, grade_id, .{ .str = .cg_grade }, .{ .kind = if (active) .primary else .normal, .width = .fill })) {
+        if (active) {
+            c.adjusting = false;
+            s.cg_grader = null;
+        } else {
+            c.adjusting = true;
+            c.picking = false;
+            c.pick_from = null;
+            s.ceq_adjuster = null;
+            s.ceq_drag = null;
+            s.cg_grader = key;
+            s.cg_note = null;
+            s.cg_seen = true;
+        }
+        s.cg_drag = null;
+    }
+    try w.tooltip(ui, grade_id, .{ .str = .tip_cg_grade });
+    if (mine) if (s.cg_note) |n| try ui.textIn(.none, .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+    // A drag on the photo: ↕ the zone's saturation, ↔ its brilliance.
+    if (s.cg_drag) |d| if (d.key.eql(key)) {
+        if (c.adjust_rise) |rise| {
+            s.held = true;
+            var v = Grading.zone(p, d.zone);
+            const sat = std.math.clamp(@round(d.saturation + rise / cg_drag_pixels * 200), -100, 100);
+            const bril = std.math.clamp(@round(d.brilliance + c.adjust_run / cg_drag_pixels * 200), -100, 100);
+            if (sat != v.saturation or bril != v.brilliance) {
+                v.saturation = sat;
+                v.brilliance = bril;
+                s.params = .{ .key = key, .name = grade_entry, .params = .{ .colour_grading = Grading.withZone(p, d.zone, v) }, .record = false };
+            }
+            const line = try ui.format(.cg_grade_readout, &.{ ui.say(zone_words[@backingInt(d.zone)]), try signedPercent(ui, sat), try signedPercent(ui, bril) });
+            try ui.textIn(.none, line, .{ .size = t.small_size, .color = t.text }, .{ .width = .fill, .clip = true });
+        }
+        if (c.adjust_done) s.cg_drag = null;
+    };
+    try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .cg_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
+    // The zones' ribbon and softness, advanced.
+    if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
+        const nest = try w.nested(ui);
+        defer nest.end();
+        try ui.text(.none, .{ .str = .cg_zones }, .{ .size = t.small_size, .color = t.text_dim });
+        const ribbon_id = Id.from(mod_id, @src(), 0);
+        const rr = try bz_ui.wheels.ribbon(ui, ribbon_id, .{ .edges = .{ p.shadows_end, p.highlights_start }, .softness = p.softness });
+        try w.tooltip(ui, ribbon_id, .{ .str = .tip_cg_zones });
+        if (rr.moved) |m| {
+            var next = p;
+            if (m.edge == 0) next.shadows_end = m.value else next.highlights_start = m.value;
+            s.params = .{ .key = key, .name = zones_entry, .params = .{ .colour_grading = next }, .record = false };
+        }
+        if (rr.holding) |e| {
+            s.held = true;
+            s.cg_peek = if (e == 0) .shadows else .highlights;
+            s.cg_peek_key = key;
+        }
+        try field(ui, mod_id, s, key, params, defaults, comptime fieldIndex(.colour_grading, "softness"));
+    }
     if (s.params != null) ui.requestFrame();
 }

@@ -10,6 +10,19 @@ what to do if it shows again.
 
 ## Open
 
+### Colour grading's zone view reads through the mask's refine (0.11.16, by design for now)
+
+While a ribbon edge is held, the zone is shown as the instance's mask intersected with a
+brightness range; a feather or blur on that mask softens the zone's view too, while the grading
+itself weighs zones without it. Small difference on a refined mask; if the author finds the
+view misleading, show the zone through its own stage (a zone plane in the kernel) instead.
+
+### Colour grading on the CPU: +270 ms at 20 MP (0.11.16)
+
+Twice the equalizer's: each pixel goes through AgX's curve (for the zone brightness) and
+Oklab there and back. If the CPU path matters (laptop without Vulkan), a table of the
+brightness by luminance (one entry per 1/64 stop) would take the curve out.
+
 ### Faint dark vertical lines over the darkroom's fitted preview (seen 0.11.15)
 
 2026-12-10, darkroom, `--png-plain` of OM-1 `_C090003` (dim dusk, dark forest) at Fit 17 %:

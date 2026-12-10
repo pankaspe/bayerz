@@ -463,6 +463,53 @@ test "colour equalizers: masked and not, two in a row, the device agrees with th
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "colour gradings: masked and not, after an equalizer, the device agrees with the CPU, in views, shown" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const cg = kernels.colour_grading;
+    var teal: cg.Settings = .{ .vibrance = 0.4 };
+    teal.zones[0] = .{ .hue = 215, .strength = 0.6, .saturation = 0.2 };
+    teal.zones[1] = .{ .hue = 40, .strength = 0.2, .stops = -0.3 };
+    teal.zones[2] = .{ .hue = 60, .strength = 0.5, .saturation = -0.4, .stops = 0.5 };
+    var bleach: cg.Settings = .{ .shadows_end = 20, .highlights_start = 80, .softness = 5 };
+    bleach.zones[1] = .{ .saturation = -0.8 };
+    var eq: kernels.colour_equalizer.Settings = .{};
+    eq.curves[1][0] = .{ .at = 250, .value = 0.5, .width = 120 };
+    const stages = [_]kernels.develop.Stage{
+        .{ .colour_equalizer = .{ .settings = eq } },
+        .{ .colour_grading = .{ .settings = teal } },
+        .{ .colour_grading = .{ .settings = .{} } },
+        .{ .colour_grading = .{ .settings = bleach, .opacity = 0.7, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.3, 0.25 }, .feather = 0.6 } } } },
+        } } } },
+    };
+    for ([_]kernels.develop.Options{
+        .{ .stages = &stages },
+        .{ .stages = &stages, .show_mask = true },
+    }) |options| {
+        var image = try photoSensor(testing.allocator, 203, 101, "GBRG", .rotate_90_cw);
+        defer image.deinit(testing.allocator);
+        const crop = image.crop;
+        for ([_]Pipeline.View{
+            .{},
+            .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+            .{ .width = crop.width / 3, .height = crop.height / 3 },
+        }) |view| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, options);
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 5e-4);
+            var plain = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{});
+            defer plain.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, plain.pixels) > 0.02);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "a mask shown over the picture: the device agrees with the CPU, masked or not" {
     var c = try k.openOrSkip();
     defer c.deinit();

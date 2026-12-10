@@ -217,7 +217,7 @@ fn grey(y: f32) u32 {
 }
 
 /// Oklab's L, chroma and hue (degrees) as sRGB, each channel clipped.
-fn oklch(l: f32, c: f32, h: f32) u32 {
+pub fn oklch(l: f32, c: f32, h: f32) u32 {
     const hr = std.math.degreesToRadians(h);
     const a = c * @cos(hr);
     const b = c * @sin(hr);

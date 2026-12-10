@@ -95,6 +95,8 @@ exposure_mask: Kernel,
 matrix_mask: Kernel,
 /// `kernels.colour_equalizer`: the picture, the mask, every stage's table.
 colour_equalizer: Kernel,
+/// `kernels.colour_grading`: the picture, the mask.
+colour_grading: Kernel,
 sharpen: Kernel,
 /// Sharpening on the formed picture: set `k` for post stage `k`, `max_post` for the output's.
 unsharp: Kernel,
@@ -187,6 +189,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer matrix_mask.deinit(c);
     var colour_equalizer = try Kernel.init(c, spirv.colour_equalizer, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.colour_equalizer.Push) });
     errdefer colour_equalizer.deinit(c);
+    var colour_grading = try Kernel.init(c, spirv.colour_grading, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.colour_grading.Push) });
+    errdefer colour_grading.deinit(c);
     var sharpen = try Kernel.init(c, spirv.sharpen, .{ .buffers = 6, .push_bytes = @sizeOf(kernels.sharpen.Push) });
     errdefer sharpen.deinit(c);
     var unsharp = try Kernel.init(c, spirv.unsharp, .{ .buffers = 7, .push_bytes = @sizeOf(kernels.unsharp.Push), .sets = max_post + 1 });
@@ -215,6 +219,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .exposure_mask = exposure_mask,
         .matrix_mask = matrix_mask,
         .colour_equalizer = colour_equalizer,
+        .colour_grading = colour_grading,
         .sharpen = sharpen,
         .unsharp = unsharp,
         .denoise = denoise,
@@ -245,6 +250,7 @@ pub fn deinit(p: *Pipeline) void {
     p.exposure_mask.deinit(c);
     p.matrix_mask.deinit(c);
     p.colour_equalizer.deinit(c);
+    p.colour_grading.deinit(c);
     p.sharpen.deinit(c);
     p.unsharp.deinit(c);
     p.denoise.deinit(c);
@@ -792,6 +798,7 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     try p.exposure.bind(c, 0, &.{picture});
     // Without a mask the picture stands in for it (not read).
     try p.matrix_mask.bind(c, 0, &.{ picture, m.scratch orelse picture });
+    try p.colour_grading.bind(c, 0, &.{ picture, m.scratch orelse picture });
     if (m.sharpen) |sp| try p.sharpen.bind(c, 0, &.{ picture, sp[0], sp[1], sp[2], sp[3], m.scratch orelse picture });
     if (equalizers != 0) {
         const eq = kernels.colour_equalizer;
@@ -873,6 +880,12 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
             if (q.settings.neutral()) continue;
             const push: kernels.colour_equalizer.Push = .{ .count = count, .base = table_at, .opacity = q.opacity, .masked = @intFromBool(q.mask != null) };
             try rec.dispatch(&p.colour_equalizer, 0, std.mem.asBytes(&push), groups);
+        },
+        .colour_grading => |q| {
+            if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            if (q.settings.neutral()) continue;
+            const push: kernels.colour_grading.Push = .of(q.settings, count, q.opacity, q.mask != null);
+            try rec.dispatch(&p.colour_grading, 0, std.mem.asBytes(&push), groups);
         },
         .white_balance => |w| {
             const matrix = try kernels.develop.rebalance(gpa, image, primary, w.white, w.adaptation);

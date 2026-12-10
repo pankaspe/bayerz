@@ -17,8 +17,8 @@
 //! mosaic, before the demosaic): the first instance, unmasked at full opacity, denoises the
 //! mosaic; every other one (`Options.denoised`) denoises the mosaic as it was and takes its
 //! part of the result, its mask read with the picture's balance and own exposure. Colour
-//! equalizers follow the exposures, each a stage. Sharpen instances run on the formed picture,
-//! after AgX (`Options.post`).
+//! equalizers, then colour gradings, follow the exposures, each a stage. Sharpen instances run
+//! on the formed picture, after AgX (`Options.post`).
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -34,6 +34,7 @@ const denoise = @import("denoise.zig");
 const hot_pixels = @import("hot_pixels.zig");
 const sharpen = @import("sharpen.zig");
 const colour_equalizer = @import("colour_equalizer.zig");
+const colour_grading = @import("colour_grading.zig");
 const Post = kernels.develop.Post;
 const White = kernels.white_point.White;
 
@@ -61,8 +62,9 @@ pub fn make(gpa: std.mem.Allocator, e: *const Edit) Error!Plan {
     return makeShowing(gpa, e, null);
 }
 
-/// An instance whose mask is shown, by module and name.
-pub const Shown = struct { module: modules.Id, name: []const u8 };
+/// An instance whose mask is shown, by module and name; for a colour grading, with `zone`, the
+/// part of its mask in that zone (shown even when it has no mask).
+pub const Shown = struct { module: modules.Id, name: []const u8, zone: ?colour_grading.Zone = null };
 
 /// `make`, with the mask of instance `shown` over the picture as it leaves that instance
 /// (`Options.show_mask`; what comes after it left out). An instance that has no mask, or none
@@ -81,7 +83,8 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
     var plan: Plan = .{ .arena = .init(gpa), .options = .{} };
     errdefer plan.arena.deinit();
     var b: Builder = .{ .arena = plan.arena.allocator(), .edit = e };
-    const showing: ?*const Edit.Instance = if (shown) |sh| if (e.find(sh.module, sh.name)) |i| (if (mode == .before or isMasked(i.*)) i else null) else null else null;
+    const zone: ?colour_grading.Zone = if (shown) |sh| (if (sh.module == .colour_grading) sh.zone else null) else null;
+    const showing: ?*const Edit.Instance = if (shown) |sh| if (e.find(sh.module, sh.name)) |i| (if (mode == .before or isMasked(i.*) or zone != null) i else null) else null else null;
     if (showing) |i| if (i.id() == .denoise) {
         // Its mask reads the picture before any denoise, with the picture's balance and own
         // exposure: what comes after it is left out, but those.
@@ -121,6 +124,7 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
             // Shown even while off: its mask is what is looked at.
             b.staged = true;
             try b.add(i.*);
+            if (zone) |z| try b.zoneShown(i.params.colour_grading, z);
             b.options.show_mask = true;
             break;
         }
@@ -193,6 +197,7 @@ const Builder = struct {
                 try b.stages.append(b.arena, st);
             },
             .colour_equalizer => |p| try b.stages.append(b.arena, .{ .colour_equalizer = .{ .settings = colour_equalizer.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
+            .colour_grading => |p| try b.stages.append(b.arena, .{ .colour_grading = .{ .settings = colour_grading.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .sharpen => |p| try b.post.append(b.arena, .{ .settings = sharpen.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity }),
             .hot_pixels => |p| b.options.hot_pixels = hot_pixels.settingsOf(p),
             .highlights => |p| b.options.highlights = p.method,
@@ -209,6 +214,16 @@ const Builder = struct {
             .agx => |p| b.options.look = agx.lookOf(p),
             .demosaic => {},
         }
+    }
+
+    /// The last stage, a colour grading, masked by its zone `z` as well: what is shown.
+    fn zoneShown(b: *Builder, p: colour_grading.Params, z: colour_grading.Zone) Error!void {
+        const st = &b.stages.items[b.stages.items.len - 1].colour_grading;
+        const own: []const kmask.Part = if (st.mask) |m| m.parts else &.{};
+        const parts = try b.arena.alloc(kmask.Part, own.len + 1);
+        @memcpy(parts[0..own.len], own);
+        parts[own.len] = .{ .op = if (own.len == 0) .add else .intersect, .source = .{ .range = .{ .channel = .luminance, .points = colour_grading.zoneRange(p, z) } } };
+        st.mask = .{ .parts = parts, .refine = if (st.mask) |m| m.refine else .{} };
     }
 
     /// The kernels' form of `i`'s mask; null when it has none.
@@ -391,6 +406,51 @@ test "a mask shown: the plan stops at its instance, even off; one without a mask
         defer q.deinit();
         try testing.expect(!p.options.show_mask);
         try testing.expectEqual(q.options.stages.len, p.options.stages.len);
+    }
+}
+
+test "colour grading: a stage after the equalizers; a zone shown, masked or not" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "colour_grading:a.shadows_strength", "40", null);
+    try e.set(gpa, "colour_equalizer:b.saturation_1", "20", null);
+    try e.set(gpa, "colour_grading:c.vibrance", "30", null);
+    const bright: pipe.mask.Component = .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } };
+    try e.setInstanceMask(gpa, "colour_grading:c", &.{bright}, .{}, 0.5, null);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        const st = p.options.stages;
+        try testing.expectEqual(@as(usize, 4), st.len);
+        try testing.expect(st[1] == .colour_equalizer);
+        try testing.expectEqual(@as(f32, 0.4), st[2].colour_grading.settings.zones[0].strength);
+        try testing.expectEqual(null, st[2].colour_grading.mask);
+        try testing.expectEqual(@as(f32, 0.5), st[3].colour_grading.opacity);
+    }
+    {
+        // No mask of its own: the zone alone.
+        var p = try makeShowing(gpa, &e, .{ .module = .colour_grading, .name = "a", .zone = .highlights });
+        defer p.deinit();
+        try testing.expect(p.options.show_mask);
+        const m = p.options.stages[p.options.stages.len - 1].colour_grading.mask.?;
+        try testing.expectEqual(@as(usize, 1), m.parts.len);
+        try testing.expectEqual(kmask.Op.add, m.parts[0].op);
+        try testing.expectEqual([4]f32{ 58, 82, 101, 101 }, m.parts[0].source.range.points);
+    }
+    {
+        // Its own mask, and the zone within it.
+        var p = try makeShowing(gpa, &e, .{ .module = .colour_grading, .name = "c", .zone = .shadows });
+        defer p.deinit();
+        const m = p.options.stages[p.options.stages.len - 1].colour_grading.mask.?;
+        try testing.expectEqual(@as(usize, 2), m.parts.len);
+        try testing.expectEqual(kmask.Op.intersect, m.parts[1].op);
+    }
+    {
+        // Without a zone, one without a mask shows nothing.
+        var p = try makeShowing(gpa, &e, .{ .module = .colour_grading, .name = "a" });
+        defer p.deinit();
+        try testing.expect(!p.options.show_mask);
     }
 }
 

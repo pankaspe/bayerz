@@ -371,6 +371,8 @@ pub const Canvas = struct {
     adjust_at: ?[2]f64 = null,
     /// While the press is held: logical pixels risen since it (down is less).
     adjust_rise: ?f32 = null,
+    /// While the press is held: logical pixels moved right since it (left is less).
+    adjust_run: f32 = 0,
     /// The press was let go in this frame.
     adjust_done: bool = false,
 
@@ -535,9 +537,11 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         if (in.pressed and in.button == .left) {
             c.adjust_at = c.fraction(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
             c.adjust_rise = 0;
+            c.adjust_run = 0;
         }
         if (in.held and in.button == .left and c.adjust_rise != null) if (ui.pointerPos()) |p| {
             c.adjust_rise = in.press.y - p.y;
+            c.adjust_run = p.x - in.press.x;
         };
         if (in.released and c.adjust_rise != null) {
             c.adjust_done = true;
