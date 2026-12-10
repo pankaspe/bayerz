@@ -2,8 +2,8 @@
 
 Makes neutral what was neutral under the light of the scene.
 
-**In the darkroom:** Base tab · **Key** `white_balance` · the first always there · more can
-be added, each with its own mask (for mixed light)
+**In the darkroom:** DEVELOP (Base) · **Key** `white_balance` · the first always there · more can
+be added as adjustments, each with its own mask (for mixed light)
 
 ## What it does
 
@@ -40,8 +40,8 @@ neutral. `Esc` gives up.
 
 ## With a mask: two lights
 
-Under the white balance, **+ White balance with a mask** adds another white balance that acts
-only where its mask says: for example the shade side of a street, picked by its lightness.
+**+ Add an adjustment mask** → White balance adds another white balance, a layer of
+ADJUSTMENTS, that acts only where its mask says: for example the shade side of a street, picked by its lightness.
 Set its light like the first one's. See [Masks](../editing/masks.md).
 
 ## How it works

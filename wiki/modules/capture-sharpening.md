@@ -3,7 +3,7 @@
 Takes back the slight softness the lens and the sensor give every photo, without halos and
 without sharpening the noise.
 
-**In the darkroom:** Detail tab · **Key** `capture_sharpening` · runs once · on until you
+**In the darkroom:** DEVELOP (Detail) · **Key** `capture_sharpening` · runs once · on until you
 switch it off · no mask
 
 ## What it does

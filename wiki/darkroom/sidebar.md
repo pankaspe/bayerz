@@ -50,7 +50,7 @@ order is the pipeline's and never changes.
 Each module is one row:
 
 - a **stripe** at the left and an **icon** in the colour of its category: Raw (violet), Base
-  (blue), Detail (green);
+  (blue), Detail (green), Colour (rose);
 - its **name**; an adjustment shows its own name (Sky, Layer…), then its module, dimmer;
 - at the right, **what it is set to**: +0.37 EV, As shot, Auto, Medium, Reconstruct, Off;
 - an adjustment's **mask thumbnail**: its real mask, small and upright (white: the whole

@@ -3,7 +3,7 @@
 Forms the picture from the light of the scene and fits it to your screen: the range of light
 it keeps, its curve, and a look on top.
 
-**In the darkroom:** Base tab · **Key** `agx` · runs once · always on · no mask
+**In the darkroom:** DEVELOP (Base) · **Key** `agx` · runs once · always on · no mask
 
 ## What it does
 

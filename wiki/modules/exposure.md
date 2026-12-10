@@ -2,8 +2,8 @@
 
 Brightens or darkens the light, in stops, as the camera's exposure would have.
 
-**In the darkroom:** Base tab · **Key** `exposure` · the first always there · more can be
-added, each with its own mask
+**In the darkroom:** DEVELOP (Base) · **Key** `exposure` · the first always there · more can be
+added as adjustments, each with its own mask
 
 ## What it does
 
@@ -36,9 +36,9 @@ camera.
 
 ## With a mask: local exposure
 
-Under the exposure, **+ Exposure with a mask** adds another exposure that acts only where its
-mask says. Each one adds its stops to the first. Pick a start (Shadows, Mid-tones,
-Highlights, Sky, or Empty), set its stops, and refine the mask. This is how to darken a bright
+**+ Add an adjustment mask** → Exposure adds another exposure, a layer of ADJUSTMENTS, that
+acts only where its mask says. Each one adds its stops to the first. Pick where its mask starts
+(Whole photo, Shadows, Mid-tones, Highlights, Sky), set its stops, and refine the mask. This is how to darken a bright
 sky, lift a face in shade, or burn a corner. See [Masks](../editing/masks.md).
 
 ## How it works

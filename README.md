@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="The darkroom. A mountain stream among snowy rocks, a long exposure, shown before on the left and after on the right. The sidebar's Detail tab is open on Sharpen, with its Low, Medium and High presets and its sliders" src="assets/darkroom.jpg" width="100%">
+  <img alt="The darkroom. A chameleon on a branch, before above and after below: the after is cooler, its blues and oranges deeper. The sidebar is one layer stack: adjustments on top (Sharpen, a Colour equalizer open on its saturation curve, a masked White balance), the modules every photo needs in DEVELOP below" src="assets/darkroom.jpg" width="100%">
 </p>
 
 > [!NOTE]

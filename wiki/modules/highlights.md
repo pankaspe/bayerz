@@ -2,7 +2,7 @@
 
 Gives clipped highlights a likely colour, instead of a pink cast.
 
-**In the darkroom:** Base tab · **Key** `highlights` · runs once · on until you switch it off · no mask
+**In the darkroom:** DEVELOP (Raw) · **Key** `highlights` · runs once · on until you switch it off · no mask
 
 ## What it does
 
