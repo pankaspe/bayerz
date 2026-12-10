@@ -1187,7 +1187,6 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
         .hot_pixels => return if (!inst.enabled) .{ .str = .value_off } else null,
         .local_contrast => |p| {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
-            if (modules.presetOf(inst.params)) |l| return .{ .str = words.preset(l) };
             if (Contrast.lookOf(p)) |l| return .{ .str = contrastLookWord(l.name) };
             return .{ .str = .value_custom };
         },
@@ -2222,18 +2221,18 @@ pub fn contrastLookWord(name: []const u8) Str {
     return .value_custom;
 }
 
-/// Local contrast's looks, under its presets: one of them sets every value, one history entry.
+/// Local contrast's looks: one of them sets every value, one history entry; values moved by
+/// hand read Custom (shown, not offered).
 fn contrastLook(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, p: Contrast.Params) Ui.Error!void {
     const t = &ui.theme;
     const look_id = Id.from(mod_id, @src(), 0);
-    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 8, .padding = .{ .top = 4, .bottom = 8 } });
+    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 8, .padding = .{ .bottom = 8 } });
     try ui.textIn(.none, .{ .str = .ceq_look }, .{ .size = t.text_size, .color = t.text_dim }, .{});
     var labels: [Contrast.looks.len + 1]Ui.Label = undefined;
     inline for (Contrast.looks, 0..) |l, k| labels[k] = .{ .str = @field(Str, "look_" ++ l.name) };
-    labels[labels.len - 1] = .{ .data = "\u{2014}" };
+    labels[labels.len - 1] = .{ .str = .value_custom };
     var sel: usize = if (Contrast.lookOf(p)) |l| l - &Contrast.looks[0] else labels.len - 1;
     const before = sel;
-    // The dash stands for none of them; it is not offered.
     const shown = if (sel == labels.len - 1) labels[0..] else labels[0 .. labels.len - 1];
     if (try w.dropdown(ui, look_id, shown, &sel, .{}) and sel != before and sel < Contrast.looks.len) {
         const look = Contrast.looks[sel];

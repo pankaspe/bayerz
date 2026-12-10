@@ -4,6 +4,18 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.19] - 2026-12-10
+
+Local contrast: one Look menu in place of presets and looks.
+
+### Changed
+- **Local contrast** drops its Low / Medium / High presets (the author: presets and looks
+  side by side were redundant). One **Look** menu holds four strengths, **Subtle**,
+  **Natural** (the defaults, what a new one starts at), **Strong** and the new **Dramatic**
+  (fine 70, medium 90, coarse 75, shadows 90, highlights 50, edge threshold 2 EV: no halo on
+  `bivacco_camposecco`'s roof against the sky), then Texture, Clarity, Landscape, Soft skin,
+  Architecture. Moving a slider shows **Custom** in the menu and in the layer's row.
+
 ## [0.11.18] - 2026-12-10
 
 Local contrast: texture and depth at three sizes, without halos.

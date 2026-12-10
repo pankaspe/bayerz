@@ -35,13 +35,6 @@ pub const Params = struct {
     };
 };
 
-/// Low, medium (the defaults) and high.
-pub const presets = [3]Params{
-    .{ .fine = 10, .medium = 15, .coarse = 10 },
-    .{},
-    .{ .fine = 45, .medium = 60, .coarse = 40, .highlights = 60 },
-};
-
 /// The kernels' form of the parameters.
 pub fn settingsOf(p: Params) lc.Settings {
     return .{
@@ -57,8 +50,13 @@ pub fn settingsOf(p: Params) lc.Settings {
 /// A look: a name and the parameters it sets.
 pub const Look = struct { name: []const u8, params: Params };
 
-/// The looks offered, by name.
+/// The looks offered, by name, in the menu's order: four strengths, then for kinds of photo.
+/// Natural is the defaults.
 pub const looks = [_]Look{
+    .{ .name = "subtle", .params = .{ .fine = 10, .medium = 15, .coarse = 10 } },
+    .{ .name = "natural", .params = .{} },
+    .{ .name = "strong", .params = .{ .fine = 45, .medium = 60, .coarse = 40, .highlights = 60 } },
+    .{ .name = "dramatic", .params = .{ .fine = 70, .medium = 90, .coarse = 75, .shadows = 90, .highlights = 50, .threshold = 2 } },
     .{ .name = "texture", .params = .{ .fine = 50, .medium = 15, .coarse = 0 } },
     .{ .name = "clarity", .params = .{ .fine = 0, .medium = 25, .coarse = 50 } },
     .{ .name = "landscape", .params = .{ .fine = 35, .medium = 40, .coarse = 40, .shadows = 80, .highlights = 60 } },
@@ -86,13 +84,13 @@ test settingsOf {
     try std.testing.expect(settingsOf(.{ .fine = 0, .medium = 0, .coarse = 0 }).neutral());
 }
 
-test "looks and presets are within range and apart" {
-    for (&looks) |*l| {
+test "looks are within range and apart; the defaults are Natural" {
+    for (&looks, 0..) |*l, i| {
         try pipe.param.check(Params, l.params);
         try std.testing.expectEqual(l, lookOf(l.params).?);
-        for (presets) |p| try std.testing.expect(!std.meta.eql(p, l.params));
+        for (looks[0..i]) |o| try std.testing.expect(!std.meta.eql(o.params, l.params));
     }
-    for (presets) |p| try pipe.param.check(Params, p);
-    try std.testing.expectEqual(null, lookOf(.{}));
-    try std.testing.expect(lookNamed("clarity") != null and lookNamed("clear") == null);
+    try std.testing.expectEqualStrings("natural", lookOf(.{}).?.name);
+    try std.testing.expectEqual(null, lookOf(.{ .fine = 26 }));
+    try std.testing.expect(lookNamed("dramatic") != null and lookNamed("drama") == null);
 }

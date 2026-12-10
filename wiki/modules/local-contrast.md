@@ -50,18 +50,19 @@ dark rim.
 The sizes are those of the whole photo: the fitted view shows the same detail, at its own
 size, as the photo at 100 %.
 
-## Presets and looks
+## Looks
 
-**Low**, **Medium** and **High** sit side by side at the top of the module; Medium is the
-defaults. Under them, the **Look** menu sets every value at once for a kind of photo. Either
-is one entry in the history, taken back by one `Ctrl+Z`; once a slider moves, the row says
-**Custom**.
+The **Look** menu at the top of the module sets every value at once: four strengths, from
+Subtle to Dramatic, then looks for kinds of photo. A new Local contrast starts at
+**Natural**. Choosing a look is one entry in the history, taken back by one `Ctrl+Z`; once a
+slider moves, the menu (and the layer's row) says **Custom**.
 
-| | Fine | Medium | Coarse | Shadows | Highlights | Edge threshold |
+| Look | Fine | Medium | Coarse | Shadows | Highlights | Edge threshold |
 | --- | --- | --- | --- | --- | --- | --- |
-| Low | 10 % | 15 % | 10 % | 100 % | 70 % | 1.5 EV |
-| Medium | 25 % | 35 % | 20 % | 100 % | 70 % | 1.5 EV |
-| High | 45 % | 60 % | 40 % | 100 % | 60 % | 1.5 EV |
+| Subtle | 10 % | 15 % | 10 % | 100 % | 70 % | 1.5 EV |
+| Natural (the defaults) | 25 % | 35 % | 20 % | 100 % | 70 % | 1.5 EV |
+| Strong | 45 % | 60 % | 40 % | 100 % | 60 % | 1.5 EV |
+| Dramatic | 70 % | 90 % | 75 % | 90 % | 50 % | 2 EV |
 | Texture | 50 % | 15 % | 0 % | 100 % | 70 % | 1.5 EV |
 | Clarity | 0 % | 25 % | 50 % | 100 % | 70 % | 1.5 EV |
 | Landscape | 35 % | 40 % | 40 % | 80 % | 60 % | 1.5 EV |
