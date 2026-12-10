@@ -41,6 +41,7 @@ From here the picture is light, in a wide colour space, with no ceiling. This is
 | [White balance](../modules/white-balance.md), more | Further white balances, each through its mask: a second light in the same scene. |
 | [Capture sharpening](../modules/capture-sharpening.md) | Takes back the slight softness that the lens and the sensor give every photo. |
 | [Exposure](../modules/exposure.md), more | Further exposures, each through its mask: darken the sky, lift a face. |
+| [Local contrast](../modules/local-contrast.md) | When added, brings out texture and depth at three sizes, edges kept as they are, through its mask. |
 | [Colour equalizer](../modules/colour-equalizer.md) | When added, changes the hue, saturation and brightness of each colour on its own, through its mask. |
 | [Colour grading](../modules/colour-grading.md) | When added, gives shadows, midtones and highlights their own tint, saturation and brilliance, through its mask. |
 

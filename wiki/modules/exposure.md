@@ -52,7 +52,7 @@ which pixels the sky's mask picks, and two masked exposures never disturb each o
 
 ## Where it sits in the pipeline
 
-After [capture sharpening](capture-sharpening.md), just before [AgX](agx.md). The first
+After [capture sharpening](capture-sharpening.md), before [Local contrast](local-contrast.md), the colour modules and [AgX](agx.md). The first
 exposure is applied earlier, together with the input colour. See
 [The pipeline](../how-it-works/pipeline.md).
 

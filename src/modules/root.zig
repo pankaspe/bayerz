@@ -13,6 +13,7 @@ pub const list = .{
     @import("white_balance.zig"),
     @import("capture_sharpening.zig"),
     @import("exposure.zig"),
+    @import("local_contrast.zig"),
     @import("colour_equalizer.zig"),
     @import("colour_grading.zig"),
     @import("agx.zig"),
@@ -100,11 +101,13 @@ pub const highlights = list[1];
 /// The white balance's own: what a picked light becomes.
 pub const white_balance = list[4];
 /// AgX's own: a range read from a picture as its parameters take it.
-pub const agx = list[9];
+pub const agx = list[10];
 /// The colour equalizer's own: its nodes and looks.
-pub const colour_equalizer = list[7];
+pub const colour_equalizer = list[8];
 /// Colour grading's own: its zones and looks.
-pub const colour_grading = list[8];
+pub const colour_grading = list[9];
+/// Local contrast's own: its looks.
+pub const local_contrast = list[7];
 /// What the fixed chain of the kernels needs from an edit.
 pub const plan = @import("plan.zig");
 

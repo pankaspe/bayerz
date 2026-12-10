@@ -128,8 +128,9 @@ millisecond for a 20 MP photo, on the processor about 0.1 s.
 
 ## Where it sits in the pipeline
 
-After the [exposures](exposure.md) (so its mask, and Adjust on the photo, read the photo
-brightened as you brightened it), just before [AgX](agx.md).
+After the [exposures](exposure.md) and [Local contrast](local-contrast.md) (so its mask,
+and Adjust on the photo, read the photo brightened as you brightened it), before
+[Colour grading](colour-grading.md) and [AgX](agx.md).
 
 ## From the command line
 

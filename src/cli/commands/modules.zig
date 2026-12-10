@@ -178,6 +178,7 @@ test "modules: the list, the schema, and the JSON of it" {
                 "white_balance       base           repeatable masks    first always Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
                 "capture_sharpening  base           once       masks    on, switch   Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
                 "exposure            base           repeatable masks    first always Brightens or darkens the light before tone mapping, in stops\n" ++
+                "local_contrast      detail         repeatable masks    off, switch  Brings out texture and depth without changing the photo's overall contrast\n" ++
                 "colour_equalizer    color_grading  repeatable masks    off, switch  Changes the hue, saturation and brightness of each colour on its own\n" ++
                 "colour_grading      color_grading  repeatable masks    off, switch  Gives shadows, midtones and highlights their own colour, saturation and brilliance\n" ++
                 "agx                 tone           once       no masks always on    Forms the picture from the scene's light and fits it to the display: the range of light it takes, its curve, and a look on top\n" ++
@@ -188,7 +189,8 @@ test "modules: the list, the schema, and the JSON of it" {
     {
         var r = try runCli(&.{ "modules", "--schema" });
         defer r.deinit();
-        try cli_testing.expectContains(r.out.written(), "\n    exposure.ev: number -10 to 10 ev, default 0. Exposure in stops: +1 doubles the light. The first exposure starts from the camera's own; another adds to it\ncolour_equalizer ");
+        try cli_testing.expectContains(r.out.written(), "\n    exposure.ev: number -10 to 10 ev, default 0. Exposure in stops: +1 doubles the light. The first exposure starts from the camera's own; another adds to it\nlocal_contrast ");
+        try cli_testing.expectContains(r.out.written(), "\n    local_contrast.threshold: number 0.5 to 4 ev, default 1.5, advanced, group where. Steps of light");
         try cli_testing.expectContains(r.out.written(), "\n    colour_grading.highlights_start: number 5 to 95, default 70, advanced, group zones. Where the midtones");
         try cli_testing.expectContains(r.out.written(), "\n    colour_equalizer.saturation_5_at: number 0 to 360 degrees, default 260, advanced, group saturation. Node 5's colour");
         try cli_testing.expectContains(r.out.written(), "\n    white_balance.adaptation: number 0 to 100 percent, default 100, advanced. How fully");
@@ -213,7 +215,7 @@ test "modules: the list, the schema, and the JSON of it" {
         try testing.expectEqual(-10, ev.get("min").?.integer);
         try testing.expectEqual(0, ev.get("default").?.integer);
         try testing.expectEqual(null, ev.get("group"));
-        const white = list[9].object.get("params").?.array.items[0].object;
+        const white = list[10].object.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("white", white.get("name").?.string);
         try testing.expectEqualStrings("range", white.get("group").?.string);
     }

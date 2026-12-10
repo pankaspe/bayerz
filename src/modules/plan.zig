@@ -35,6 +35,7 @@ const hot_pixels = @import("hot_pixels.zig");
 const sharpen = @import("sharpen.zig");
 const colour_equalizer = @import("colour_equalizer.zig");
 const colour_grading = @import("colour_grading.zig");
+const local_contrast = @import("local_contrast.zig");
 const Post = kernels.develop.Post;
 const White = kernels.white_point.White;
 
@@ -196,6 +197,7 @@ const Builder = struct {
                 st.sharpen.opacity = i.opacity;
                 try b.stages.append(b.arena, st);
             },
+            .local_contrast => |p| try b.stages.append(b.arena, .{ .local_contrast = .{ .settings = local_contrast.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .colour_equalizer => |p| try b.stages.append(b.arena, .{ .colour_equalizer = .{ .settings = colour_equalizer.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .colour_grading => |p| try b.stages.append(b.arena, .{ .colour_grading = .{ .settings = colour_grading.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .sharpen => |p| try b.post.append(b.arena, .{ .settings = sharpen.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity }),
@@ -452,6 +454,29 @@ test "colour grading: a stage after the equalizers; a zone shown, masked or not"
         defer p.deinit();
         try testing.expect(!p.options.show_mask);
     }
+}
+
+test "local contrast: a stage after the exposures, before the equalizers, masked" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "colour_equalizer:b.saturation_1", "20", null);
+    try e.set(gpa, "local_contrast:a.coarse", "50", null);
+    try e.set(gpa, "exposure:sky.ev", "-1", null);
+    const bright: pipe.mask.Component = .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } };
+    try e.setInstanceMask(gpa, "exposure:sky", &.{bright}, .{}, 1, null);
+    try e.setInstanceMask(gpa, "local_contrast:a", &.{bright}, .{}, 0.6, null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    const st = p.options.stages;
+    // Capture sharpening, the masked exposure, local contrast, the equalizer.
+    try testing.expectEqual(@as(usize, 4), st.len);
+    try testing.expect(st[1] == .exposure);
+    try testing.expectEqual(@as(f32, 0.5), st[2].local_contrast.settings.coarse);
+    try testing.expectEqual(@as(f32, 0.25), st[2].local_contrast.settings.fine);
+    try testing.expectEqual(@as(f32, 0.6), st[2].local_contrast.opacity);
+    try testing.expect(st[2].local_contrast.mask != null);
+    try testing.expect(st[3] == .colour_equalizer);
 }
 
 test "what an instance's mask reads: the plan before it" {

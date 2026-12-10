@@ -514,7 +514,7 @@ test "the wheel: a gesture begun on the sidebar scrolls it, over a knob too; beg
 }
 
 test "the modules in the order the picture goes through them" {
-    const order = [_]modules.Id{ .hot_pixels, .highlights, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .colour_equalizer, .colour_grading, .agx, .sharpen };
+    const order = [_]modules.Id{ .hot_pixels, .highlights, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .local_contrast, .colour_equalizer, .colour_grading, .agx, .sharpen };
     for (order, 0..) |id, i| try testing.expectEqual(i, @as(usize, @backingInt(id)));
 }
 

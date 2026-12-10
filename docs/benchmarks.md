@@ -831,6 +831,16 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Local contrast (0.11.18)
+
+`bayerz render bivacco_camposecco.ORF -o OUT.png --no-sidecar --timings` (ReleaseFast,
+`vincent`, OM-1 20 MP full size), with and without one local contrast at its defaults
+(`--set local_contrast:a.enabled=true`): GPU phase "input colour to AgX" **145.7-146.2 ms
+against 55.1-56.8 ms** (two runs each: about +90 ms for 37 brightness rounds of an 8-level
+pyramid); CPU develop **1560 ms against 760 ms** (+0.8 s; it skips the rounds no pixel is
+near). In the darkroom at its fitted size (`--png`, 1280 × 820 window): ~6 ms. GPU and CPU
+results identical within 1 % on every 8-bit sample (`magick compare -fuzz 1%`: 0 differ).
+
 ### Match (0.11.17)
 
 `bayerz darkroom --timings --match colour_grading:camera --png OUT.png FILE` (ReleaseFast,

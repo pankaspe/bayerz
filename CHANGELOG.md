@@ -4,6 +4,49 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.18] - 2026-12-10
+
+Local contrast: texture and depth at three sizes, without halos.
+
+### Added
+- **Local contrast**, a new adjustment (Detail category; "+ Add an adjustment mask → Local
+  contrast"; key `local_contrast`; masked, repeatable). Three sliders by the size of the
+  detail, of the whole photo: **Fine · texture** (a few pixels), **Medium** (tens),
+  **Coarse · clarity** (hundreds), −100 to +100 % (+100 twice the detail, −100 smoothed
+  away); **Shadows** and **Highlights**, how much it acts there; advanced **Edge threshold**
+  (0.5-4 EV, 1.5): steps of light larger than it are edges, kept as they are. Look A of the
+  mockups, picked by the author.
+- **Presets** Low / Medium / High (segmented, as Denoise and Sharpen; Medium the defaults)
+  and a **Look** menu under them: Texture, Clarity, Landscape, Soft skin, Architecture. One
+  history entry each ("Look: Clarity"); the row's value says the preset, the look, or Custom.
+- How: a fast local Laplacian filter (Aubry et al. 2014, after Paris et al. 2011) on the
+  brightness in stops (log2 of the Rec. 2020 luminance against a mid grey), remapped by
+  t·(1 − (t/T)²)² around brightnesses a third of the threshold apart (−12 to +6 stops),
+  taken apart in a binomial pyramid; each level's gain blends the three bands (centred on
+  levels 2, 4 and 6 of the whole photo's pyramid, cos² crossings), shifted by the view's
+  scale, so the fitted view shows the same detail as the zoom; Shadows/Highlights weigh it by
+  the level's local brightness. The light is scaled by the result (at most ±4 stops): the
+  colours stay. In the scene, after the exposures and before the colour equalizer and
+  colour grading (their zones read the light it leaves).
+- GPU kernel `local_contrast` (one pass per pyramid level and brightness round), GPU ≡ CPU
+  (test on the whole, a part, a smaller view, a masked instance). On a 20 MP OM-1 photo
+  (`bivacco_camposecco`, release build): **+90 ms on the RX 6650 XT, +0.8 s on the CPU**
+  (the CPU leaves out the rounds no pixel is near); ~6 ms at the darkroom's fitted size.
+  The grid's step (a third of the threshold) against one of a tenth: ΔE2000 mean 0.10, 95th
+  percentile 0.30, against an effect of 1.10 at +100 on all three.
+
+### Decided alone, to confirm with the author
+- The sliders' labels "Fine · texture", "Medium", "Coarse · clarity" (the mockup's dim
+  sub-labels as one label); sizes centred on detail of ~4, ~16, ~64 pixels of the full photo.
+- ±100 % as the range (+100 doubles the detail at the band's centre; a 48-pixel ripple grows
+  ×1.4 with Medium alone at +100). The values of the presets and looks, chosen on
+  `bivacco_camposecco` at fitted size and 100 %: to tune with the author's photos.
+- The tone weights: shadows below 2-5 stops under the grey, highlights above 0.5-2.5 stops
+  over it, the midtones always 100 %.
+- A zoomed view (a part) is developed alone: at its border the coarse band sees less of the
+  photo, and the pyramid's grid moves with the part (crop against the whole at +100 on all
+  three: ΔE2000 mean 0.35, 95th percentile 0.97). Recorded in the buglog.
+
 ## [0.11.17] - 2026-12-10
 
 Match: a colour grading measured from the camera's JPEG or another photo.

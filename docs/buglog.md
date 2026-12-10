@@ -10,6 +10,23 @@ what to do if it shows again.
 
 ## Open
 
+### Local contrast on a zoomed view: the part is developed alone (0.11.18, by design for now)
+
+A view at 100 % (or any part, `render --region`) develops only that part: at its border the
+coarse band sees less of the photo, and the pyramid's grid moves with the part's origin. On
+`bivacco_camposecco`, a 1100 × 800 part against the same crop of the whole, at +100 on all
+three bands: ΔE2000 mean 0.35, 95th percentile 0.97 (×10 the difference shows faint braids
+along the panels' edges). Invisible by eye at the defaults; if the author sees the zoomed
+view shift while panning, develop the part with a margin of about four coarse-band sizes
+(~256 pixels of the full photo) and crop.
+
+### Local contrast on the CPU: +0.8 s at 20 MP (0.11.18)
+
+The CPU leaves out the brightness rounds no pixel is near, and still pays the whole pyramids
+of each one left: +0.8 s on `bivacco_camposecco`, against +90 ms on the RX
+6650 XT (which runs all 37). If the CPU path matters: a coarser grid on the CPU's preview, or
+each round's pyramid only where its pixels are.
+
 ### Match leaves a single colour's hue alone: the camera's sky stays the photo's (0.11.17, by design)
 
 `_A220004` matched to its camera JPEG: the measured distance drops from 0.022 to 0.002 and

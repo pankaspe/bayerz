@@ -495,6 +495,12 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
                 const look: []const u8 = if (modules.colour_grading.lookNamed(p.name) != null) ui.say(sidebar.gradingLookWord(p.name)) else ui.say(.ceq_look_none);
                 return .{ .title = title, .detail = try ui.format(.change_look, &.{look}) };
             }
+            // A local contrast's look.
+            if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0 and p.edit.instances.items[0].id() == .local_contrast) if (modules.local_contrast.lookNamed(p.name) != null) {
+                const i = p.edit.instances.items[0];
+                const title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" });
+                return .{ .title = title, .detail = try ui.format(.change_look, &.{ui.say(sidebar.contrastLookWord(p.name))}) };
+            };
             return .{ .title = try ui.format(.change_preset, &.{p.name}) };
         },
         .paste => |p| return .{ .title = try ui.format(.change_pasted, &.{p.from}) },

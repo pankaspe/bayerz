@@ -52,6 +52,7 @@ never need it to edit your photos.
 - [Sharpen](modules/sharpen.md)
 - [Colour equalizer](modules/colour-equalizer.md)
 - [Colour grading](modules/colour-grading.md)
+- [Local contrast](modules/local-contrast.md)
 
 ## File formats
 

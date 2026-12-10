@@ -593,7 +593,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
     if (onRaw(id)) return .raw;
     return switch (id) {
         .white_balance, .exposure, .agx => .base,
-        .capture_sharpening, .sharpen => .detail,
+        .capture_sharpening, .sharpen, .local_contrast => .detail,
         .colour_equalizer, .colour_grading => .colour,
         .hot_pixels, .highlights, .denoise, .demosaic => unreachable,
     };
@@ -604,7 +604,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
 pub fn inDevelop(id: modules.Id) bool {
     return switch (id) {
         .hot_pixels, .highlights, .denoise, .white_balance, .capture_sharpening, .exposure, .agx => true,
-        .demosaic, .sharpen, .colour_equalizer, .colour_grading => false,
+        .demosaic, .sharpen, .local_contrast, .colour_equalizer, .colour_grading => false,
     };
 }
 
@@ -1109,6 +1109,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (id == .denoise and named) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .denoise_masked_old }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = t.small_size, .color = t.text_dim }, .{ .bottom = 4 });
     if (modules.presets(id).len != 0) try presetRow(ui, Id.from(mod_id, @src(), 0), s, key, inst);
+    if (id == .local_contrast) try contrastLook(ui, mod_id, s, key, inst.params.local_contrast);
     if (id == .colour_grading) {
         try gradingBody(ui, mod_id, s, c, key, inst, defaults);
         if (sub) try maskSection(ui, mod_id, s, c, doc, key, inst);
@@ -1184,6 +1185,12 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
             return .{ .str = .value_custom };
         },
         .hot_pixels => return if (!inst.enabled) .{ .str = .value_off } else null,
+        .local_contrast => |p| {
+            if (!inst.enabled or !exists) return .{ .str = .value_off };
+            if (modules.presetOf(inst.params)) |l| return .{ .str = words.preset(l) };
+            if (Contrast.lookOf(p)) |l| return .{ .str = contrastLookWord(l.name) };
+            return .{ .str = .value_custom };
+        },
         .colour_equalizer => |p| {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
             const E = modules.colour_equalizer;
@@ -1220,6 +1227,7 @@ fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
         .exposure => icon.exposure,
         .agx => icon.agx,
         .sharpen => icon.sharpen,
+        .local_contrast => icon.localContrast,
         .colour_equalizer => icon.equalizer,
         .colour_grading => icon.grading,
     };
@@ -1318,6 +1326,18 @@ const icon = struct {
             try p.rect(.{ .x = o[0] + b[0] - 0.5, .y = o[1] + 1.5, .w = 1, .h = 11 }, color & 0x00ffffff | 0x90000000, 0, 0);
             try p.rect(.{ .x = o[0] + b[0] - 2, .y = o[1] + b[1] - 1.5, .w = 4, .h = 3 }, color, 1, 0);
         }
+    }
+
+    /// A frame cut by its diagonal, the lower half filled, a small square inside it straddling
+    /// the two: detail against its surroundings.
+    fn localContrast(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.rect(.{ .x = o[0] + 1, .y = o[1] + 1, .w = 12, .h = 12 }, color, 2, 1.2);
+        for (0..6) |i| {
+            const f: f32 = @floatFromInt(i);
+            try p.rect(.{ .x = o[0] + 12 - 2 * f - 1, .y = o[1] + 2 + 2 * f, .w = 2 * f + 1, .h = 2 }, color, 0, 0);
+        }
+        try p.rect(.{ .x = o[0] + 4.5, .y = o[1] + 4.5, .w = 5, .h = 5 }, color, 0.5, 1.2);
     }
 
     fn sharpen(p: *P, a: R, color: u32) E!void {
@@ -2194,6 +2214,35 @@ fn equalizerBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst
 // --- Colour grading ---------------------------------------------------------------------------
 
 const Grading = modules.colour_grading;
+const Contrast = modules.local_contrast;
+
+/// The word of local contrast's look `name`.
+pub fn contrastLookWord(name: []const u8) Str {
+    inline for (Contrast.looks) |l| if (std.mem.eql(u8, l.name, name)) return @field(Str, "look_" ++ l.name);
+    return .value_custom;
+}
+
+/// Local contrast's looks, under its presets: one of them sets every value, one history entry.
+fn contrastLook(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, p: Contrast.Params) Ui.Error!void {
+    const t = &ui.theme;
+    const look_id = Id.from(mod_id, @src(), 0);
+    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 8, .padding = .{ .top = 4, .bottom = 8 } });
+    try ui.textIn(.none, .{ .str = .ceq_look }, .{ .size = t.text_size, .color = t.text_dim }, .{});
+    var labels: [Contrast.looks.len + 1]Ui.Label = undefined;
+    inline for (Contrast.looks, 0..) |l, k| labels[k] = .{ .str = @field(Str, "look_" ++ l.name) };
+    labels[labels.len - 1] = .{ .data = "\u{2014}" };
+    var sel: usize = if (Contrast.lookOf(p)) |l| l - &Contrast.looks[0] else labels.len - 1;
+    const before = sel;
+    // The dash stands for none of them; it is not offered.
+    const shown = if (sel == labels.len - 1) labels[0..] else labels[0 .. labels.len - 1];
+    if (try w.dropdown(ui, look_id, shown, &sel, .{}) and sel != before and sel < Contrast.looks.len) {
+        const look = Contrast.looks[sel];
+        s.params = .{ .key = key, .name = look.name, .params = .{ .local_contrast = look.params }, .record = true };
+        ui.requestFrame();
+    }
+    try w.tooltip(ui, look_id, .{ .str = .tip_lc_look });
+    ui.close();
+}
 
 /// A grading look's word, by its name.
 pub fn gradingLookWord(name: []const u8) Str {

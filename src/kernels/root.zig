@@ -31,6 +31,8 @@ pub const colour_equalizer = @import("colour_equalizer.zig");
 pub const colour_grading = @import("colour_grading.zig");
 /// A photo's zones measured as shown, and the grading that matches another's.
 pub const colour_match = @import("colour_match.zig");
+/// Detail of the light made stronger or softer at three sizes, edges kept.
+pub const local_contrast = @import("local_contrast.zig");
 /// The formed picture sharpened: an unsharp mask on its luminance.
 pub const unsharp = @import("unsharp.zig");
 /// The sensor's noise taken out of the mosaic, before the demosaic.

@@ -97,6 +97,8 @@ matrix_mask: Kernel,
 colour_equalizer: Kernel,
 /// `kernels.colour_grading`: the picture, the mask.
 colour_grading: Kernel,
+/// `kernels.local_contrast`: the picture, its pyramids, the mask.
+local_contrast: Kernel,
 sharpen: Kernel,
 /// Sharpening on the formed picture: set `k` for post stage `k`, `max_post` for the output's.
 unsharp: Kernel,
@@ -191,6 +193,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer colour_equalizer.deinit(c);
     var colour_grading = try Kernel.init(c, spirv.colour_grading, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.colour_grading.Push) });
     errdefer colour_grading.deinit(c);
+    var local_contrast = try Kernel.init(c, spirv.local_contrast, .{ .buffers = 5, .push_bytes = @sizeOf(kernels.local_contrast.Push) });
+    errdefer local_contrast.deinit(c);
     var sharpen = try Kernel.init(c, spirv.sharpen, .{ .buffers = 6, .push_bytes = @sizeOf(kernels.sharpen.Push) });
     errdefer sharpen.deinit(c);
     var unsharp = try Kernel.init(c, spirv.unsharp, .{ .buffers = 7, .push_bytes = @sizeOf(kernels.unsharp.Push), .sets = max_post + 1 });
@@ -220,6 +224,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .matrix_mask = matrix_mask,
         .colour_equalizer = colour_equalizer,
         .colour_grading = colour_grading,
+        .local_contrast = local_contrast,
         .sharpen = sharpen,
         .unsharp = unsharp,
         .denoise = denoise,
@@ -251,6 +256,7 @@ pub fn deinit(p: *Pipeline) void {
     p.matrix_mask.deinit(c);
     p.colour_equalizer.deinit(c);
     p.colour_grading.deinit(c);
+    p.local_contrast.deinit(c);
     p.sharpen.deinit(c);
     p.unsharp.deinit(c);
     p.denoise.deinit(c);
@@ -659,7 +665,7 @@ fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, 
     const size: Size = .{ .width = b.view.width, .height = b.view.height };
     const post = reaches(last, .agx);
     const radius: ?f32 = if (reaches(last, .input_color) and options.readsBlur()) try p.blurOf(gpa, image) else null;
-    if (reaches(last, .input_color)) try p.prepareStages(&masks, out, count, place.scale, options, post);
+    if (reaches(last, .input_color)) try p.prepareStages(&masks, out, size, place.scale, options, post);
     var rec = try c.record();
     errdefer rec.deinit();
     rec.copy(b.buffer, 0, out, 0, bytes);
@@ -702,6 +708,8 @@ const Masks = struct {
     sharpen: ?[4]Buffer = null,
     /// Sharpening's luma, temp and three blur planes.
     unsharp: ?[5]Buffer = null,
+    /// Local contrast's pyramids: the brightness, the remapped detail, the sum.
+    pyramids: ?[3]Buffer = null,
     /// The masks of the post stages, kept for after AgX (`post_made` made; a post stage without
     /// a mask has none, and its set reads the picture in its place).
     post: [max_post]?Buffer = @splat(null),
@@ -713,6 +721,7 @@ const Masks = struct {
         if (m.tables) |*b| b.deinit(c);
         for (&m.post) |*b| if (b.*) |*x| x.deinit(c);
         if (m.unsharp) |*s| for (s) |*b| b.deinit(c);
+        if (m.pyramids) |*s| for (s) |*b| b.deinit(c);
         if (m.sharpen) |*s| for (s) |*b| b.deinit(c);
         if (m.work) |*w| for (w) |*b| b.deinit(c);
         if (m.scratch) |*b| b.deinit(c);
@@ -728,8 +737,9 @@ fn spatial(r: kmask.Refine, scale: f32) bool {
 
 /// Makes the buffers the stages of `options` need (with `post`, those after AgX too) and binds
 /// the mask kernels to them.
-fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f32, options: Options, post: bool) Error!void {
+fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, size: Size, scale: f32, options: Options, post: bool) Error!void {
     const c = p.context;
+    const count = size.width * size.height;
     const posts = post and (options.post.len != 0 or options.output != null);
     if (options.stages.len == 0 and !posts) return;
     if (options.named.len > max_named) return error.TooLarge;
@@ -740,10 +750,15 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     var needs_sharpen = false;
     for (options.named) |n| needs_work = needs_work or spatial(n.refine, scale);
     var equalizers: usize = 0;
-    for (options.stages) |s| {
-        if (s == .sharpen) needs_sharpen = true;
-        if (s == .colour_equalizer) equalizers += 1;
-    }
+    var pyramid: u32 = 0;
+    for (options.stages) |s| switch (s) {
+        .sharpen => needs_sharpen = true,
+        .colour_equalizer => equalizers += 1,
+        .local_contrast => |q| if (kernels.local_contrast.Layout.of(q.settings, size.width, size.height, scale)) |l| {
+            pyramid = @max(pyramid, l.total);
+        },
+        else => {},
+    };
     for (options.stages) |s| switch (s) {
         inline else => |e| if (e.mask) |mk| {
             needs_scratch = true;
@@ -799,6 +814,17 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, count: u32, scale: f3
     // Without a mask the picture stands in for it (not read).
     try p.matrix_mask.bind(c, 0, &.{ picture, m.scratch orelse picture });
     try p.colour_grading.bind(c, 0, &.{ picture, m.scratch orelse picture });
+    if (pyramid != 0) {
+        var planes: [3]Buffer = undefined;
+        var made: usize = 0;
+        errdefer for (planes[0..made]) |*b| b.deinit(c);
+        for (&planes) |*b| {
+            b.* = try Buffer.init(c, @as(u64, pyramid) * 4, .{ .storage_buffer = true }, .device);
+            made += 1;
+        }
+        m.pyramids = planes;
+        try p.local_contrast.bind(c, 0, &.{ picture, planes[0], planes[1], planes[2], m.scratch orelse picture });
+    }
     if (m.sharpen) |sp| try p.sharpen.bind(c, 0, &.{ picture, sp[0], sp[1], sp[2], sp[3], m.scratch orelse picture });
     if (equalizers != 0) {
         const eq = kernels.colour_equalizer;
@@ -881,6 +907,12 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
             const push: kernels.colour_equalizer.Push = .{ .count = count, .base = table_at, .opacity = q.opacity, .masked = @intFromBool(q.mask != null) };
             try rec.dispatch(&p.colour_equalizer, 0, std.mem.asBytes(&push), groups);
         },
+        .local_contrast => |q| {
+            if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            if (!(q.opacity > 0)) continue;
+            const layout = kernels.local_contrast.Layout.of(q.settings, size.width, size.height, place.scale) orelse continue;
+            try p.recordContrast(rec, m.pyramids.?, layout, .init(q.settings, q.opacity, q.mask != null));
+        },
         .colour_grading => |q| {
             if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
             if (q.settings.neutral()) continue;
@@ -912,6 +944,27 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
         };
         try recordOverlay(p, rec, count, shown);
     }
+}
+
+/// The passes of one local contrast, every round of γ (the device does not read the picture's
+/// range first; a round no pixel is near adds nothing).
+fn recordContrast(p: *Pipeline, rec: *Recording, pyramids: [3]Buffer, layout: kernels.local_contrast.Layout, push: kernels.local_contrast.Push) Error!void {
+    const lc = kernels.local_contrast;
+    rec.fill(pyramids[2], 0, @as(u64, layout.total) * 4, 0);
+    const Ctx = struct {
+        p: *Pipeline,
+        rec: *Recording,
+        layout: *const lc.Layout,
+        base: lc.Push,
+
+        fn f(c: *const @This(), step: lc.Step) Error!void {
+            const q = lc.pushOf(c.base, c.layout, step);
+            if (q.count == 0) return;
+            try c.rec.dispatch(&c.p.local_contrast, 0, std.mem.asBytes(&q), .{ kernels.groupsFor(q.count), 1, 1 });
+        }
+    };
+    const ctx: Ctx = .{ .p = p, .rec = rec, .layout = &layout, .base = push };
+    try lc.passes(&layout, 0, lc.samples(push.edge) - 1, &ctx, Ctx.f);
 }
 
 /// The picture a dim grey, the scratch mask (`shown`; else everywhere) yellow over it.

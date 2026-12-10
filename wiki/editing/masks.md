@@ -13,7 +13,7 @@ A mask says where an instance acts, pixel by pixel, from not at all to fully. Yo
 ## In the darkroom
 
 **+ Add an adjustment mask**, at the bottom of the sidebar, adds an adjustment: choose the
-module (Exposure, White balance, Colour equalizer, Colour grading or Sharpen), then where its mask starts: **Whole photo** (the
+module (Exposure, White balance, Local contrast, Colour equalizer, Colour grading or Sharpen), then where its mask starts: **Whole photo** (the
 mask white, nothing left out; named "layer"), or **Shadows**, **Mid-tones**, **Highlights**,
 **Sky** (light blue with some colour, not the snow). The new layer sits in ADJUSTMENTS, the
 last applied on top (see [The module sidebar](../darkroom/sidebar.md)). Give it its stops and
