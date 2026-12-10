@@ -831,6 +831,14 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Mask thumbnails (0.11.14)
+
+A layer's mask thumbnail (44 × 30 in the row, read 4× finer and averaged) is read on the
+developing lane, off the window's thread: `bayerz darkroom FILE --timings --png-plain OUT`
+(ReleaseFast, `vincent`), OM-1 `_C090003` with 3 masked exposures (luminance, luminance ∩ hue):
+**3 thumbnails in 120-145 ms**, the photo made small (no denoise) included; it is kept for the
+next read while the edit before the masks stays, so a moved mask pays only its own read.
+
 ### Darkroom scopes (0.10.17)
 
 The sidebar's scopes are counted on the developing lane from each preview read back:

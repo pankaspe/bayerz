@@ -61,6 +61,21 @@ pub const Info = struct {
 /// No module may have a parameter of that name.
 pub const enabled_field = "enabled";
 
+/// The pseudo-parameter of a named instance that gives it a label of the user's, shown in place
+/// of its name: `exposure:sky.label=Blue sky` (empty: none). Its key keeps the name.
+pub const label_field = "label";
+
+/// The longest label, in bytes.
+pub const max_label = 32;
+
+/// Whether `s` can be a label: 1 to 32 printable ASCII characters but `"` and `\`, not starting
+/// or ending with a space.
+pub fn validLabel(s: []const u8) bool {
+    if (s.len == 0 or s.len > max_label or s[0] == ' ' or s[s.len - 1] == ' ') return false;
+    for (s) |c| if (c < 0x20 or c > 0x7e or c == '"' or c == '\\') return false;
+    return true;
+}
+
 /// The description of module `M`, checked: a mistake in its declarations is a compile error.
 pub fn info(comptime M: type) Info {
     comptime {
@@ -71,6 +86,7 @@ pub fn info(comptime M: type) Info {
         for (M.name) |c| if (!(std.ascii.isLower(c) or c == '_')) @compileError("module name of lowercase letters and _: " ++ M.name);
         if (M.doc.len == 0) @compileError(M.name ++ " has no doc");
         if (@hasField(M.Params, enabled_field)) @compileError(M.name ++ ": `enabled` is every instance's switch, not a parameter");
+        if (@hasField(M.Params, label_field)) @compileError(M.name ++ ": `label` is every named instance's label, not a parameter");
         if (M.presence == .always and M.repeatable) @compileError(M.name ++ ": a module always on runs once");
         if (M.presence == .main and !M.repeatable) @compileError(M.name ++ ": a module with a main instance takes others");
         // A sidecar's reader takes 64 fields per object at most (`zon.max_fields`).

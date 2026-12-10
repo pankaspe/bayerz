@@ -27,6 +27,12 @@ history: std.ArrayList(Entry) = .empty,
 undone: usize = 0,
 /// Points of the edit pinned, oldest first.
 snapshots: std.ArrayList(Snapshot) = .empty,
+/// The modules whose layers the darkroom shows gathered in one group: how the stack is shown,
+/// not part of the edit nor of its history.
+groups: Groups = .empty,
+
+/// A set of modules, each repeatable.
+pub const Groups = std.EnumSet(modules.Id);
 
 /// The most entries kept; older ones are folded into the base.
 pub const max_history = 1000;
@@ -45,15 +51,10 @@ pub const max_time: i64 = 253402300799;
 pub const max_snapshots = 16;
 
 /// The longest name of a snapshot, in bytes.
-pub const max_label = 32;
+pub const max_label = pipe.max_label;
 
-/// Whether `s` can name a snapshot: 1 to 32 printable ASCII characters but `"` and `\`, not
-/// starting or ending with a space.
-pub fn validLabel(s: []const u8) bool {
-    if (s.len == 0 or s.len > max_label or s[0] == ' ' or s[s.len - 1] == ' ') return false;
-    for (s) |c| if (c < 0x20 or c > 0x7e or c == '"' or c == '\\') return false;
-    return true;
-}
+/// Whether `s` can name a snapshot: as a layer's label.
+pub const validLabel = pipe.validLabel;
 
 /// The longest name of the photo an edit was pasted from, in bytes.
 pub const max_from = 64;
@@ -169,6 +170,7 @@ pub fn clone(v: *const Variant, gpa: Allocator) Allocator.Error!Variant {
     var out: Variant = .{};
     errdefer out.deinit(gpa);
     out.undone = v.undone;
+    out.groups = v.groups;
     out.base = try v.base.clone(gpa);
     out.edit = try v.edit.clone(gpa);
     try out.history.ensureTotalCapacity(gpa, v.history.items.len);
@@ -353,7 +355,7 @@ pub fn unpin(v: *Variant, gpa: Allocator, index: usize) void {
 /// is still there (so it can be undone further), else its edit as the base; no snapshots.
 pub fn branch(v: *const Variant, gpa: Allocator, index: usize) Allocator.Error!Variant {
     const sn = v.snapshots.items[index];
-    var out: Variant = .{};
+    var out: Variant = .{ .groups = v.groups };
     errdefer out.deinit(gpa);
     out.edit = try sn.edit.clone(gpa);
     if (sn.step) |st| {
@@ -545,6 +547,17 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
         try indent(w, level);
         try w.print(".undone = {d},\n", .{v.undone});
     }
+    if (v.groups.count() != 0) {
+        try indent(w, level);
+        try w.writeAll(".groups = .{");
+        var it = v.groups.iterator();
+        var first = true;
+        while (it.next()) |id| {
+            try w.print("{s} .{s}", .{ if (first) "" else ",", @tagName(id) });
+            first = false;
+        }
+        try w.writeAll(" },\n");
+    }
     if (v.snapshots.items.len == 0) return;
     try indent(w, level);
     try w.writeAll(".snapshots = .{\n");
@@ -577,6 +590,7 @@ pub fn writeEdit(w: *Writer, e: *const Edit, level: usize) Writer.Error!void {
             try indent(w, level + 2);
             try w.print(".{{ .module = .{s}", .{@tagName(i.id())});
             if (i.name.len != 0) try w.print(", .name = \"{s}\"", .{i.name});
+            if (i.label.len != 0) try w.print(", .label = \"{s}\"", .{i.label});
             try w.writeAll(", .params = ");
             switch (i.params) {
                 inline else => |p| try writeParams(w, p),
@@ -785,6 +799,13 @@ pub fn read(r: *const Reader, o: Reader.Object, at: zon.Node) Error!Variant {
         }
     }
     if (r.version < auto_radius_schema) try legacyBase(&v, gpa);
+    if (o.get("groups")) |g| {
+        for (try r.list(g, modules.list.len, "too many groups")) |item| {
+            const id = modules.byName(try r.literal(item)) orelse return r.fail(item.offset, "unknown module", error.Schema);
+            if (!modules.info(id).repeatable) return r.fail(item.offset, "a group of a module that runs once", error.InvalidEdit);
+            v.groups.insert(id);
+        }
+    }
     if (o.get("undone")) |n| {
         const undone = try r.integer(n);
         if (undone > v.history.items.len) return r.fail(n.offset, "more changes undone than in the history", error.InvalidEdit);
@@ -858,6 +879,9 @@ fn legacyParam(id: modules.Id, name: []const u8, value: []const u8, buf: *[legac
 
 /// The first schema whose capture sharpening may read its radius from the photo.
 pub const auto_radius_schema = 10;
+
+/// The first schema with layers' labels (`.label`) and groups (`.groups`).
+pub const label_schema = 11;
 
 /// For an edit of an older schema (its capture sharpening never read the radius from the
 /// photo), the base gets capture sharpening with `auto_radius` off when the edit or the history
@@ -1049,7 +1073,7 @@ pub const Reader = struct {
     }
 
     pub fn instance(r: *const Reader, node: zon.Node) Error!Edit.Instance {
-        const o = try r.object(node, &.{ "module", "name", "params", "opacity", "refine", "mask", "enabled" });
+        const o = try r.object(node, &.{ "module", "name", "label", "params", "opacity", "refine", "mask", "enabled" });
         const module_node = try r.need(o, node, "module");
         const id = modules.byName(try r.literal(module_node)) orelse return r.fail(module_node.offset, "unknown module", error.Schema);
         var params = modules.defaults(id);
@@ -1062,8 +1086,10 @@ pub const Reader = struct {
         // on, like every edit of a later Bayerz.
         if (name.len == 0 and modules.info(id).presence == .main) enabled = true;
         errdefer r.gpa.free(name);
+        const label = try r.gpa.dupe(u8, if (o.get("label")) |n| try r.string(n) else "");
+        errdefer r.gpa.free(label);
         const mask = if (o.get("mask")) |m| try r.components(m) else &.{};
-        return .{ .name = name, .params = params, .mask = mask, .opacity = opacity, .refine = refine, .enabled = enabled };
+        return .{ .name = name, .params = params, .mask = mask, .opacity = opacity, .refine = refine, .enabled = enabled, .label = label };
     }
 
     /// The `.refine` field of `o`, if any (missing fields: none of that refinement).

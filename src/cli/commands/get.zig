@@ -26,7 +26,7 @@ pub const command: cli.commands.Command = .{
         "read); a repeatable one shows each of its instances. A white balance following a " ++
         "preset shows no temperature and tint (KEY asks for them). KEY narrows it to a parameter (exposure.ev, exposure:sky.ev) or an instance " ++
         "(exposure:sky) or a named mask (named-mask:sky), in the order given. An instance " ++
-        "switched off shows 'INSTANCE.enabled = false' first. Masks are 'mask INSTANCE = ...' and 'named-mask " ++
+        "switched off shows 'INSTANCE.enabled = false' first, one with a label 'INSTANCE.label = ...' before that. Masks are 'mask INSTANCE = ...' and 'named-mask " ++
         "NAME = ...' lines (named masks first), in the words bayerz edit FILE mask and " ++
         "named-mask take. On a terminal the values are aligned. --json gives the instances with " ++
         "their parameters as typed values, and the masks in those words.",
@@ -39,6 +39,8 @@ const Row = struct {
     field: ?usize = null,
     /// Only its switch (`KEY.enabled`).
     switch_only: bool = false,
+    /// Only its label (`KEY.label`).
+    label_only: bool = false,
 };
 
 const max_keys = 256;
@@ -108,6 +110,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         var row: Row = .{ .instance = instance };
         if (std.mem.eql(u8, parsed.field, pipe.enabled_field)) {
             row.switch_only = true;
+        } else if (std.mem.eql(u8, parsed.field, pipe.label_field)) {
+            row.label_only = true;
         } else if (parsed.field.len != 0) {
             const fields = modules.info(parsed.module).fields;
             row.field = for (fields, 0..) |fd, n| {
@@ -134,6 +138,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (ctx.terminal) for (rows.items) |row| {
         const fields = modules.info(row.instance.id()).fields;
         if (showsSwitch(row)) width = @max(width, keyLength(row.instance) + 1 + pipe.enabled_field.len);
+        if (row.label_only or (row.field == null and !row.switch_only and row.instance.label.len != 0)) width = @max(width, keyLength(row.instance) + 1 + pipe.label_field.len);
         if (!row.switch_only) for (fields, 0..) |fd, n| if (row.field == n or (row.field == null and acts(row.instance.params, fd.name))) {
             width = @max(width, keyLength(row.instance) + 1 + fd.name.len);
         };
@@ -144,6 +149,13 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         if (fields.len == 0 and !masked and !showsSwitch(row)) continue;
         if (ctx.terminal and !first) try ctx.out.writeByte('\n');
         first = false;
+        if (row.label_only or (row.field == null and !row.switch_only and row.instance.label.len != 0)) {
+            try Edit.writeKey(row.instance, ctx.out);
+            try ctx.out.print(".{s}", .{pipe.label_field});
+            try ctx.out.splatByteAll(' ', width -| (keyLength(row.instance) + 1 + pipe.label_field.len));
+            try ctx.out.print(" = {s}\n", .{row.instance.label});
+            if (row.label_only) continue;
+        }
         if (showsSwitch(row)) {
             try Edit.writeKey(row.instance, ctx.out);
             try ctx.out.print(".{s}", .{pipe.enabled_field});
@@ -273,6 +285,10 @@ fn json(ctx: *const cli.Context, opened: sidecars.Opened, variant: []const u8, e
         try jw.write(@tagName(i.id()));
         try jw.objectField("instance");
         try jw.write(i.name);
+        if (i.label.len != 0) {
+            try jw.objectField("label");
+            try jw.write(i.label);
+        }
         try jw.objectField("enabled");
         try jw.write(i.enabled);
         try jw.objectField("params");
@@ -533,4 +549,22 @@ test "get: the picture's own exposure is the camera's while the edit lacks it" {
     defer bad.deinit();
     try testing.expectEqual(.failure, bad.code);
     try expectContains(bad.err.written(), "the camera's exposure is read from the picture");
+}
+
+test "get: a layer's label, before its values; asked alone; in the JSON" {
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.orf", "not read");
+    defer f.deinit();
+    var set = try runCli(&.{ "edit", f.path, "set", "exposure:sky.ev=-1", "exposure:sky.label=Blue sky" });
+    defer set.deinit();
+    try testing.expectEqual(.ok, set.code);
+    var one = try runCli(&.{ "get", f.path, "exposure:sky" });
+    defer one.deinit();
+    try testing.expectEqualStrings("exposure:sky.label = Blue sky\nexposure:sky.ev = -1\n", one.out.written());
+    var alone = try runCli(&.{ "get", f.path, "exposure:sky.label" });
+    defer alone.deinit();
+    try testing.expectEqualStrings("exposure:sky.label = Blue sky\n", alone.out.written());
+    var js = try runCli(&.{ "get", "--json", f.path, "exposure:sky" });
+    defer js.deinit();
+    try testing.expect(std.mem.indexOf(u8, js.out.written(), "\"label\":\"Blue sky\"") != null);
 }

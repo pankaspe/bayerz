@@ -58,6 +58,9 @@ pub const Options = struct {
     /// Two presses closer than this in time and space are a double click.
     double_click_ns: u64 = 400 * std.time.ns_per_ms,
     double_click_distance: f32 = 4,
+    /// Scrolling after a pause this long starts a new gesture; until then it goes where the
+    /// gesture began, whatever the pointer passes over.
+    gesture_pause_ns: u64 = 300 * std.time.ns_per_ms,
 };
 
 /// What an element is and does. Sizes and spacing are logical pixels; colours `0xAARRGGBB`.
@@ -89,9 +92,11 @@ pub const Element = struct {
     typing: bool = false,
     /// It takes the wheel and the touchpad's scrolling when the pointer is over it.
     scrollable: bool = false,
-    /// It takes them over a `scrollable` around it, but only while it holds the focus or with
-    /// Ctrl held (a slider: the wheel scrolls the panel unless the slider is meant).
+    /// It takes them over a `scrollable` around it when a gesture begins over its `wheel_zone`,
+    /// or anywhere over it with Ctrl held (a slider: its knob takes the wheel, the rest of it
+    /// lets the panel scroll).
     wheel: bool = false,
+    wheel_zone: ?WheelZone = null,
     /// Pointer motion over it makes frames (a readout that follows the pointer).
     track: bool = false,
     /// Out of its parent's flow, pinned to an anchor, over the rest.
@@ -100,6 +105,19 @@ pub const Element = struct {
     cursor: ?Cursor = null,
     /// Drawing of its own, once its box is known.
     paint: ?Paint = null,
+};
+
+/// The part of a `wheel` element's width that takes the wheel: a band around a point `at` of the
+/// way from `inset` to the width less `inset`, `half` to each side.
+pub const WheelZone = struct {
+    at: f32,
+    inset: f32 = 0,
+    half: f32,
+
+    fn of(z: WheelZone, r: Rect) [2]f32 {
+        const x = r.x + z.inset + z.at * @max(r.w - 2 * z.inset, 0);
+        return .{ x - z.half, x + z.half };
+    }
 };
 
 pub const TextStyle = struct {
@@ -188,6 +206,8 @@ const Hit = struct {
     rect: Rect,
     flags: packed struct { hit: bool, focusable: bool, scrollable: bool, track: bool, wheel: bool },
     cursor: ?Cursor,
+    /// Of a `wheel` element: the part of its width that takes the wheel (none: Ctrl only).
+    zone: ?[2]f32 = null,
 };
 
 const State = struct {
@@ -257,6 +277,11 @@ popups: u32 = 0,
 window_state: platform.WindowState = .{ .activated = true },
 /// This frame's input.
 input: FrameInput = .{},
+/// The scrolling gesture going on: where it began (what takes it), when it last moved, and
+/// whether Ctrl was held (pressed or let go, a new one begins).
+gesture: Id = .none,
+gesture_at: u64 = 0,
+gesture_ctrl: bool = false,
 
 states: std.AutoHashMapUnmanaged(Id, State) = .empty,
 requested: bool = true,
@@ -423,7 +448,11 @@ fn takeEvents(ui: *Ui) void {
                 continue;
             },
             .scroll => |s| {
-                const target = ui.wheelTarget(toPoint(s.pos), s.mods.ctrl);
+                const live = ui.gesture_at != 0 and e.time -| ui.gesture_at <= ui.options.gesture_pause_ns and s.mods.ctrl == ui.gesture_ctrl;
+                const target = if (live) ui.gesture else ui.wheelTarget(toPoint(s.pos), s.mods.ctrl);
+                ui.gesture = target;
+                ui.gesture_at = @max(e.time, 1);
+                ui.gesture_ctrl = s.mods.ctrl;
                 if (ui.input.scroll_target != .none and target != ui.input.scroll_target) break;
                 ui.input.scroll_target = target;
                 ui.input.scroll.x += s.delta.x;
@@ -521,7 +550,7 @@ fn topmost(ui: *const Ui, p: Point, kind: HitKind) Id {
     return .none;
 }
 
-/// What takes scrolling at `p`: the topmost `wheel` element there that holds the focus (any,
+/// What takes scrolling at `p`: the topmost `wheel` element there with `p` in its zone (any,
 /// with `ctrl`), else the topmost `scrollable`.
 fn wheelTarget(ui: *const Ui, p: Point, ctrl: bool) Id {
     var i = ui.hits.items.len;
@@ -529,10 +558,25 @@ fn wheelTarget(ui: *const Ui, p: Point, ctrl: bool) Id {
         i -= 1;
         const h = ui.hits.items[i];
         if (!h.rect.contains(p)) continue;
-        if (h.flags.wheel and (ctrl or h.id == ui.focus)) return h.id;
+        if (h.flags.wheel and (ctrl or inZone(h, p))) return h.id;
         if (h.flags.scrollable) return h.id;
     }
     return .none;
+}
+
+fn inZone(h: Hit, p: Point) bool {
+    const z = h.zone orelse return false;
+    return p.x >= z[0] and p.x <= z[1];
+}
+
+/// `element_id` takes the scrolling gesture going on (begun over it, not paused since).
+pub fn wheelCaught(ui: *const Ui, element_id: Id) bool {
+    return element_id != .none and ui.gesture == element_id and ui.gesture_at != 0 and ui.now -| ui.gesture_at <= ui.options.gesture_pause_ns;
+}
+
+/// When the scrolling gesture going on ends, if nothing scrolls before.
+pub fn gestureEnds(ui: *const Ui) u64 {
+    return ui.gesture_at + ui.options.gesture_pause_ns + 1;
 }
 
 fn flagsOf(ui: *const Ui, which: Id) @FieldType(Hit, "flags") {
@@ -1039,6 +1083,7 @@ fn paintTree(ui: *Ui, root: u32) Error!void {
                 .rect = r.intersect(clip),
                 .flags = .{ .hit = el.hit or el.focusable, .focusable = el.focusable, .scrollable = el.scrollable, .track = el.track, .wheel = el.wheel },
                 .cursor = el.cursor,
+                .zone = if (el.wheel) if (el.wheel_zone) |z| z.of(r) else null else null,
             });
         }
         if (i == 0) continue;

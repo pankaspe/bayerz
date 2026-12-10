@@ -29,7 +29,9 @@ pub const command: cli.commands.Command = .{
         "  set KEY=VALUE...\n" ++
         "      Sets a parameter (KEY = VALUE, three words, as get prints it, works too). KEY is " ++
         "module.field or module:instance.field, the instance added when the edit lacks it " ++
-        "(bayerz modules --schema lists them).\n" ++
+        "(bayerz modules --schema lists them). A named instance takes a label the darkroom " ++
+        "shows in place of its name: module:instance.label=WORDS (1 to 32 printable characters " ++
+        "but quotes and backslashes; empty: none); its key keeps the name.\n" ++
         "  remove INSTANCE...\n" ++
         "      Takes out module:instance, or a module's unnamed one (a module that runs once goes " ++
         "back to its defaults). remove named-mask:NAME takes out a named mask no instance uses.\n" ++
@@ -39,7 +41,8 @@ pub const command: cli.commands.Command = .{
         "camera's (as shot, and the camera's own exposure).\n" ++
         "  off INSTANCE... / on INSTANCE...\n" ++
         "      Switches an instance off: it keeps its values and does nothing until on (the same " ++
-        "as set INSTANCE.enabled=false or true). Always on: the demosaic, AgX, and the " ++
+        "as set INSTANCE.enabled=false or true; set module:*.enabled=false switches every " ++
+        "instance of a module that can be, as one change). Always on: the demosaic, AgX, and the " ++
         "picture's own white balance and exposure (their unnamed instances); hot pixels, the " ++
         "highlights and capture sharpening are on until switched off (the highlights off: " ++
         "clipped light keeps the colour the white balance gives it).\n" ++

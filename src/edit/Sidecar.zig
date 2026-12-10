@@ -33,8 +33,9 @@ pub const Named = struct {
 /// own, in stops (the camera's when missing; an older one's change from the camera's is read
 /// as the whole), it and the unnamed white balance always on, capture sharpening on unless
 /// switched off. 10: capture sharpening's radius read from the photo (`auto_radius`); in an
-/// older edit it keeps the radius it had.
-pub const schema = Variant.auto_radius_schema;
+/// older edit it keeps the radius it had. 11: a named instance's label (`.label`), a variant's
+/// groups of layers (`.groups`).
+pub const schema = Variant.label_schema;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;
@@ -207,7 +208,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Sideca
     if (items.len == 0) return r.fail(root.offset, "no variants", error.Schema);
     try s.variants.ensureTotalCapacity(gpa, items.len);
     for (items) |item| {
-        const o = try r.object(item, &.{ "name", "edit", "base", "history", "undone", "snapshots" });
+        const o = try r.object(item, &.{ "name", "edit", "base", "history", "undone", "snapshots", "groups" });
         const name_node = try r.need(o, item, "name");
         const name_text = try r.string(name_node);
         if (!pipe.validName(name_text)) return r.fail(name_node.offset, "variant name not of 1 to 32 a-z 0-9 _ -, from a letter", error.InvalidEdit);

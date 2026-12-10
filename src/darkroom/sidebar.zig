@@ -139,6 +139,22 @@ pub const Sidebar = struct {
     save_named: ?SaveNamed = null,
     /// A module's preset chosen this frame (`apply` sets its values, as one change).
     preset: ?QueuedPreset = null,
+    /// The layer being renamed, and the name typed.
+    renaming: ?Key = null,
+    label_typed: w.Edit = .{},
+    label_focus: bool = false,
+    /// F2 was pressed: the layer in focus (or last touched) is renamed in the next frame.
+    rename_asked: bool = false,
+    /// The modules whose layers the edit's variant shows gathered (read from it each frame).
+    grouped: Groups = .empty,
+    /// The groups opened, for the session.
+    groups_open: Groups = .empty,
+    /// A module's layers gathered or spread this frame (`apply` keeps it with the variant).
+    group: ?QueuedGroup = null,
+    /// The layer last opened or touched: Ctrl+G and F2 act on it while none is in focus.
+    last_layer: ?Key = null,
+    /// The masks' thumbnails, read on the developing lane.
+    thumbs: Thumbs = .{},
     /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
     history: history.State = .{},
@@ -193,6 +209,24 @@ pub const Sidebar = struct {
         key: Key,
         level: modules.Level,
     };
+
+    pub const QueuedGroup = struct {
+        id: modules.Id,
+        on: bool,
+    };
+
+    /// The layer Ctrl+G and F2 act on: the one in focus, else the one last touched.
+    fn target(s: *const Sidebar) ?Key {
+        return s.focus orelse s.last_layer;
+    }
+
+    /// Instance `key`'s name typed anew, starting from `shown`.
+    fn startRename(s: *Sidebar, key: Key, shown: []const u8) void {
+        s.renaming = key;
+        s.label_typed = .{};
+        s.label_typed.set(shown);
+        s.label_focus = true;
+    }
 
     pub const QueuedMask = struct {
         key: Key,
@@ -273,6 +307,15 @@ pub const Sidebar = struct {
                 else => {},
             };
         }
+        if (s.group) |g| {
+            s.group = null;
+            doc.group(g.id, g.on) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {},
+            };
+            // Gathered: closed, the stack shorter at once.
+            s.groups_open.remove(g.id);
+        }
         if (s.mask) |q| {
             s.mask = null;
             var parts: [Parametric.max_parts]pipe.mask.Component = undefined;
@@ -295,8 +338,72 @@ pub const Sidebar = struct {
     pub fn keys(s: *Sidebar, ui: *Ui) void {
         history.keys(ui, &s.action);
         maskKey(ui, s);
+        layerKeys(ui, s);
     }
 };
+
+/// A set of modules: those whose layers are gathered.
+pub const Groups = @import("bz_edit").Variant.Groups;
+
+/// Module `id`'s layers can be gathered in a group: the modules an adjustment can be.
+pub fn groupable(id: modules.Id) bool {
+    const info = modules.info(id);
+    // Raw denoise stays in DEVELOP, unmasked.
+    return info.masks and info.repeatable and id != .denoise;
+}
+
+/// The masks' thumbnails of the stack's layers, as the developing lane last read them.
+pub const Thumbs = struct {
+    /// The most layers with a thumbnail of their mask.
+    pub const max = 16;
+    /// The box read: twice the one shown, for screens of twice the pixels.
+    pub const box = [2]u32{ 2 * w.thumb_width, 2 * w.thumb_height };
+    pub const area = box[0] * box[1];
+
+    /// The edit's generation they were checked for (0: never).
+    generation: u64 = 0,
+    /// Each thumbnail's size, the photo's shape in `box`.
+    size: [2]u32 = .{ 0, 0 },
+    len: usize = 0,
+    keys: [max]Key = undefined,
+    sums: [max]u64 = undefined,
+    values: [max][area]u8 = undefined,
+
+    /// The thumbnail of instance `key` whose mask reads as `sum` says (`thumbSum`); null when
+    /// not read yet.
+    pub fn of(t: *const Thumbs, key: Key, sum: u64) ?w.MaskThumb {
+        for (t.keys[0..t.len], t.sums[0..t.len], 0..) |k, s, i| if (s == sum and k.eql(key)) {
+            return .{ .width = t.size[0], .height = t.size[1], .values = t.values[i][0 .. t.size[0] * t.size[1]] };
+        };
+        return null;
+    }
+};
+
+/// What the thumbnail of instance `index` of `e` depends on: the instances before it and its
+/// mask (not its values, its switch nor its opacity: the mask is shown alone).
+pub fn thumbSum(e: *const modules.Edit, index: usize) u64 {
+    var h: std.hash.Wyhash = .init(0);
+    for (e.instances.items[0..index]) |i| e.hashInstance(i, &h);
+    var it = e.instances.items[index];
+    it.params = modules.defaults(it.id());
+    it.enabled = true;
+    it.opacity = 1;
+    e.hashInstance(it, &h);
+    return h.final();
+}
+
+/// The layers of `e` whose masks have thumbnails: adjustments with a mask, at most
+/// `Thumbs.max`, by index into its instances.
+pub fn thumbed(e: *const modules.Edit, out: *[Thumbs.max]usize) []const usize {
+    var n: usize = 0;
+    for (e.instances.items, 0..) |inst, i| {
+        if (n == Thumbs.max) break;
+        if (!isAdjustment(inst) or inst.mask.len == 0 or !modules.info(inst.id()).masks) continue;
+        out[n] = i;
+        n += 1;
+    }
+    return out[0..n];
+}
 
 /// An instance's key: `module` or `module:name`.
 /// How much of the photo each masked denoise takes, by instance name
@@ -507,16 +614,27 @@ fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.E
     const room = if (ui.interaction(column_id).rect) |r| r.h else 0;
 
     try caption(ui, Id.from(id, @src(), 0), .{ .str = .stack_adjustments }, .{ .note = .{ .str = .stack_order }, .tip = .{ .str = .tip_stack_adjustments } });
+    s.grouped = doc.groups();
     {
         const sc = try w.scroll(ui, adj_id, .{ .height = .{ .grow = .{ .min = adjustments_min } } });
         var any = false;
-        var i = doc.edit.instances.items.len;
+        const items = doc.edit.instances.items;
+        var i = items.len;
         while (i > 0) {
             i -= 1;
-            const inst = doc.edit.instances.items[i];
+            const inst = items[i];
             if (!isAdjustment(inst) or !s.filter.takes(categoryOf(inst.id()).?)) continue;
-            try instance(ui, id, s, c, doc, inst, true, extras);
             any = true;
+            const kind = inst.id();
+            if (groupable(kind) and s.grouped.contains(kind)) {
+                // The kind's layers, side by side in the edit, under one row.
+                var first = i;
+                while (first > 0 and items[first - 1].id() == kind) first -= 1;
+                try groupRow(ui, id, s, c, doc, kind, items[first .. i + 1], extras);
+                i = first;
+                continue;
+            }
+            try instance(ui, id, s, c, doc, inst, true, extras);
         }
         if (!any) try w.paragraphAligned(ui, Id.from(id, @src(), 0), .{ .str = .stack_empty }, .{ .size = t.small_size, .color = t.text_dim }, .{ .left = w.module_pad + 6, .right = w.module_pad + 6, .top = 14, .bottom = 10 }, .center);
         try sc.end();
@@ -554,6 +672,83 @@ fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.E
         try sc.end();
     }
     try addMasked(ui, Id.from(id, @src(), 0), s, doc);
+}
+
+/// The row of the group of module `kind`'s layers (`members`, in the edit's order; the
+/// module's own DEVELOP instance among them is left out), and while open the layers.
+fn groupRow(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, kind: modules.Id, members: []const modules.Edit.Instance, extras: Extras) Ui.Error!void {
+    const t = &ui.theme;
+    var n: usize = 0;
+    var on = false;
+    var inside = false;
+    var brought = false;
+    for (members) |m| if (isAdjustment(m)) {
+        n += 1;
+        on = on or m.enabled;
+        const mk = Key.of(m);
+        if (s.focus) |f| if (f.eql(mk)) {
+            inside = true;
+        };
+        if (s.bring) |b| if (b.eql(mk)) {
+            brought = true;
+        };
+    };
+    if (n == 0) return;
+    const was_on = on;
+    const gid = Id.from(list, @src(), @backingInt(kind));
+    const cat = categoryOf(kind).?;
+    // One of its layers just put in focus: opened, to show it.
+    if (brought) s.groups_open.insert(kind);
+    const open = s.groups_open.contains(kind);
+    const body = try w.layer(ui, gid, try ui.format(.group_title, &.{ ui.say(words.module(kind)), try ui.print("{d}", .{n}) }), .{
+        .shown = open,
+        .tint = t.category[@backingInt(cat)],
+        .strong = t.category_strong[@backingInt(cat)],
+        .icon = moduleIcon(kind),
+        .tag = if (s.tags) .{ .str = cat.label() } else null,
+        .visible = &on,
+        .eye_tip = .{ .str = .tip_group_eye },
+        .dimmed = s.accordion and extras.focus_shown and s.focus != null and !inside,
+        .group = true,
+    });
+    if ((body != null) != open) s.groups_open.setPresent(kind, body != null);
+    try w.tooltip(ui, gid, .{ .str = .tip_group });
+    if (on != was_on) {
+        var buf: [Key.max]u8 = undefined;
+        const every = std.fmt.bufPrint(&buf, "{s}:{s}", .{ @tagName(kind), modules.Edit.every }) catch unreachable; // a module's name and one more
+        s.queue(every, pipe.enabled_field, if (on) "true" else "false", true);
+    }
+    if (try w.contextMenu(ui, gid)) |menu_| {
+        var menu = menu_;
+        defer menu.end();
+        if (try menu.item(try ui.format(.layer_ungroup, &.{ui.say(words.module(kind))}), .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"G"}) })) s.group = .{ .id = kind, .on = false };
+    }
+    const b = body orelse return;
+    defer b.end();
+    var k = members.len;
+    while (k > 0) {
+        k -= 1;
+        if (isAdjustment(members[k])) try instance(ui, list, s, c, doc, members[k], true, extras);
+    }
+}
+
+/// Ctrl+G: the layers of the kind of the one in focus (or last touched) gathered, or spread;
+/// F2: that layer renamed.
+fn layerKeys(ui: *Ui, s: *Sidebar) void {
+    if (ui.typing()) return;
+    const k = ui.peekKey() orelse return;
+    if (k.action != .press or k.mods.alt or k.mods.shift) return;
+    const key = s.target() orelse return;
+    const parsed = modules.Edit.parseKey(key.slice(), null) catch return;
+    if (k.key == .g and k.mods.ctrl) {
+        if (!groupable(parsed.module)) return;
+        s.group = .{ .id = parsed.module, .on = !s.grouped.contains(parsed.module) };
+    } else if (k.key == .f2 and !k.mods.ctrl) {
+        if (parsed.instance.len == 0) return;
+        s.rename_asked = true;
+    } else return;
+    ui.consumeKey();
+    ui.requestFrame();
 }
 
 /// Instance `key` is listed in DEVELOP.
@@ -726,7 +921,15 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (held and s.focus.?.eql(key)) s.focus_seen = true;
     var asked: w.Fold = .none;
     const named = inst.name.len != 0;
-    const title: Ui.Label = if (named) .{ .data = try displayName(ui, inst.name) } else .{ .str = words.module(id) };
+    const title: Ui.Label = if (inst.label.len != 0) .{ .data = inst.label } else if (named) .{ .data = try displayName(ui, inst.name) } else .{ .str = words.module(id) };
+    // F2 asked for this one.
+    if (s.rename_asked and named and exists) if (s.target()) |tk| if (tk.eql(key)) {
+        s.rename_asked = false;
+        s.startRename(key, try ui.resolve(title));
+    };
+    const renaming = if (s.renaming) |r| r.eql(key) else false;
+    var naming: w.Naming = .{ .edit = &s.label_typed, .focus = renaming and s.label_focus };
+    if (renaming) s.label_focus = false;
     var reset = false;
     var on = inst.enabled;
     const was = on;
@@ -737,6 +940,10 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     var removed = false;
     const was_open = if (s.accordion) held else (try ui.state(bool, mod_id, exists)).*;
     var thumb_clicked = false;
+    const thumb: w.Thumb = if (!isAdjustment(inst)) .none else if (inst.mask.len == 0) .whole else blk: {
+        const at = indexIn(&doc.edit, inst) orelse break :blk .part;
+        break :blk if (s.thumbs.of(key, thumbSum(&doc.edit, at))) |m| .{ .mask = m } else .part;
+    };
     const m = try w.layer(ui, mod_id, title, .{
         .shown = if (s.accordion) held else null,
         .asked = if (s.accordion) &asked else null,
@@ -746,9 +953,9 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         .kind = if (named) .{ .str = words.module(id) } else null,
         .tag = if (s.tags) .{ .str = cat.label() } else null,
         .value = try summary(ui, inst, exists),
-        .thumb = if (!isAdjustment(inst)) .none else if (inst.mask.len == 0) .whole else .part,
+        .thumb = thumb,
         .thumb_clicked = if (sub) &thumb_clicked else null,
-        .thumb_tip = if (!sub) null else if (inst.mask.len == 0) .{ .str = .tip_thumb_whole } else .{ .str = .tip_thumb_mask },
+        .thumb_tip = if (!sub) null else if (inst.mask.len == 0) .{ .str = .tip_thumb_whole } else if (thumb == .part) .{ .str = .tip_thumb_reading } else .{ .str = .tip_thumb_mask },
         .visible = if (fixed) null else &on,
         .eye_tip = .{ .str = .tip_eye },
         .locked_tip = .{ .str = .tip_eye_locked },
@@ -758,12 +965,41 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         .remove = if (exists and isAdjustment(inst)) &removed else null,
         .remove_tip = .{ .str = .tip_remove_instance },
         .dimmed = s.accordion and extras.focus_shown and s.focus != null and !held,
+        .naming = if (renaming) &naming else null,
     });
-    if (asked != .none) s.fold(key, asked, held);
+    if (renaming) if (naming.done) |done| {
+        s.renaming = null;
+        ui.requestFrame();
+        if (done) {
+            const typed = std.mem.trim(u8, s.label_typed.slice(), " ");
+            // Its own name typed back, or nothing: no label.
+            const own = try displayName(ui, inst.name);
+            const value = if (std.mem.eql(u8, typed, own)) "" else typed;
+            if ((value.len == 0 or pipe.validLabel(value)) and !std.mem.eql(u8, value, inst.label)) s.queue(key.slice(), pipe.label_field, value, true);
+        }
+    };
+    if (asked != .none) {
+        s.fold(key, asked, held);
+        s.last_layer = key;
+    }
+    if (exists and isAdjustment(inst)) if (try w.contextMenu(ui, mod_id)) |menu_| {
+        s.last_layer = key;
+        var menu = menu_;
+        defer menu.end();
+        if (named) if (try menu.item(.{ .str = .layer_rename }, .{ .shortcut = .{ .data = "F2" } })) {
+            s.startRename(key, try ui.resolve(title));
+            ui.requestFrame();
+        };
+        if (groupable(id)) {
+            const grouped = s.grouped.contains(id);
+            if (try menu.item(try ui.format(if (grouped) .layer_ungroup else .layer_group, &.{ui.say(words.module(id))}), .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"G"}) })) s.group = .{ .id = id, .on = !grouped };
+        }
+    };
     if (on != was) s.queue(key.slice(), pipe.enabled_field, if (on) "true" else "false", true);
     if (reset) s.queueReset(key.slice());
     if (removed) s.queueRemove(key.slice());
     if (thumb_clicked) {
+        s.last_layer = key;
         s.open_mask = key;
         s.mask_key = key;
         if (s.accordion) {
@@ -808,6 +1044,12 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (sub and id != .denoise) {
         try maskSection(ui, mod_id, s, c, doc, key, inst);
     } else if (exists and inst.mask.len != 0 and !named) try oldMask(ui, mod_id, s, key);
+}
+
+/// Where `inst` (one of `e`'s, by value) is among `e`'s instances.
+fn indexIn(e: *const modules.Edit, inst: modules.Edit.Instance) ?usize {
+    for (e.instances.items, 0..) |i, k| if (i.id() == inst.id() and std.mem.eql(u8, i.name, inst.name)) return k;
+    return null;
 }
 
 /// An instance's name as a layer shows it: its first letter a capital, dashes as spaces.
@@ -1219,14 +1461,10 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void 
     const t = &ui.theme;
     var ids: [modules.list.len]modules.Id = undefined;
     var n: usize = 0;
-    for (std.enums.values(modules.Id)) |id| {
-        const info = modules.info(id);
-        // Raw denoise stays in DEVELOP, unmasked.
-        if (info.masks and info.repeatable and id != .denoise) {
-            ids[n] = id;
-            n += 1;
-        }
-    }
+    for (std.enums.values(modules.Id)) |id| if (groupable(id)) {
+        ids[n] = id;
+        n += 1;
+    };
     if (n == 0) return;
     const pick_id = Id.from(bid, @src(), 0);
     const start_id = Id.from(bid, @src(), 0);
@@ -1256,6 +1494,8 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void 
             s.show_mask = false;
             s.adding = null;
             s.filter = .all;
+            // Into a group: opened, to show it.
+            s.groups_open.insert(id);
             if (s.accordion) s.fold(key, .toggle, false);
         }
     }

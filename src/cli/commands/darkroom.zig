@@ -24,7 +24,7 @@ pub const command: cli.commands.Command = .{
     \\white frame on 18 % grey (--frame its width, 1 to 20 % of the shorter side);
     \\--margin sets the space round the photo (in px); --backdrop the colour
     \\behind it; --history opens the sidebar's History tab, --info its Info tab (the
-    \\camera, the lens, the shot); --task the modules' tab (Base by default);
+    \\camera, the lens, the shot);
     \\--compare shows before and after: split down the
     \\photo (vertical), split across it (horizontal) or as two photos
     \\(side_by_side); --scope picks the scope atop the sidebar; --mask shows an

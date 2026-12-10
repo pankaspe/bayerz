@@ -459,8 +459,16 @@ const SliderState = struct {
 /// long: the moves make one change, as a drag does.
 pub const step_settle_ns = 500 * std.time.ns_per_ms;
 
-/// A touchpad's scrolling: this many logical pixels make one step of the wheel.
+/// A touchpad's scrolling: this many logical pixels make one notch of the wheel.
 pub const pixels_per_step = 15;
+
+/// A notch of the wheel over a knob moves its slider by this much of a step (a hundredth of its
+/// range, or its own step); with Shift, by `wheel_coarse` of one.
+pub const wheel_fine: f32 = 0.5;
+pub const wheel_coarse: f32 = 2.5;
+
+/// How far past the knob's edge the wheel still takes it, logical pixels.
+pub const knob_reach = 6;
 
 /// The slider `id` is being moved: dragged, or stepped by the wheel or the arrows not long
 /// ago (`step_settle_ns`). Its changes are shown; recorded once this turns false.
@@ -472,8 +480,9 @@ pub fn sliderHeld(ui: *Ui, id: Id) Error!bool {
 
 /// A number dragged left and right (Shift: a tenth as fast), back to its default on a double
 /// click, typed after a right click or Enter (Tab goes on typing in the next one), stepped by
-/// ← → and by the wheel while it has the focus or with Ctrl (up or right: more; Shift: a
-/// tenth of a step; a touchpad's moves add up smoothly). True when it changed.
+/// ← → (Shift: a tenth of a step) and by the wheel: a gesture begun over its knob, or anywhere
+/// over it with Ctrl (up or right: more; fine steps, Shift coarse; a touchpad's moves add up
+/// smoothly; its knob lit while it takes them). True when it changed.
 pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
     const t = &ui.theme;
     var lo = @min(o.min, o.max);
@@ -528,11 +537,13 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
             // From the unrounded value the last move left, while the number shown is still it.
             const half_digit = 0.5 / std.math.pow(f32, 10, @floatFromInt(@min(o.precision, 4)));
             const from = if (st.stepped_at != 0 and @abs(st.exact - v) <= half_digit) st.exact else v;
-            v = std.math.clamp(from + notches * (if (in.mods.shift) base / 10 else base), lo, hi);
+            v = std.math.clamp(from + notches * base * (if (in.mods.shift) wheel_coarse else wheel_fine), lo, hi);
             st.exact = v;
             st.stepped_at = @max(ui.now, 1);
             ui.wakeAt(st.stepped_at + step_settle_ns);
         }
+        // Lit while the gesture is its: out once it pauses.
+        if (ui.wheelCaught(id)) ui.wakeAt(ui.gestureEnds());
         if (keyDown(ui, id)) |k| {
             const step = if (k.mods.shift) base / 10 else base;
             switch (k.key) {
@@ -581,6 +592,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
             .focusable = true,
             .editable = true,
             .wheel = true,
+            .wheel_zone = .{ .at = fit.frac(v, lo, hi), .inset = knob_radius, .half = knob_radius + knob_reach },
             .border = ring(in),
             .border_color = t.focus,
             .cursor = if (in.held) .resize_ew else null,
@@ -603,6 +615,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
                 .tick_color = t.text_dim,
                 .knob = t.text,
                 .big = in.hovered or in.held,
+                .caught = if (ui.wheelCaught(id)) t.accent else null,
             }, paintSlider),
         });
         ui.close();
@@ -727,6 +740,7 @@ const SliderPaint = struct {
     tick_color: u32,
     knob: u32,
     big: bool,
+    caught: ?u32 = null,
 };
 
 /// The knob's radius at rest; a pixel more under the pointer.
@@ -759,10 +773,12 @@ fn paintSlider(v: *const SliderPaint, p: *Painter, a: Rect) Allocator.Error!void
         const x = @round(left + w * v.from);
         try p.rect(.{ .x = x, .y = cy - 6, .w = 1, .h = 12 }, v.tick_color, 0, 0);
     }
-    const r: f32 = if (v.big) knob_radius + 1 else knob_radius;
+    const r: f32 = if (v.big or v.caught != null) knob_radius + 1 else knob_radius;
     const kx = left + w * v.to;
     try p.rect(.{ .x = kx - r - 1, .y = cy - r - 1, .w = 2 * r + 2, .h = 2 * r + 2 }, 0x80000000, r + 1, 0);
     try p.rect(.{ .x = kx - r, .y = cy - r, .w = 2 * r, .h = 2 * r }, v.knob, r, 0);
+    // Taking the wheel: a ring of the accent around it.
+    if (v.caught) |c| try p.rect(.{ .x = kx - r - 2, .y = cy - r - 2, .w = 2 * r + 4, .h = 2 * r + 4 }, c, r + 2, 2);
 }
 
 /// `a` towards `b` by `f` (0 to 1), channel by channel, opaque.
@@ -1560,14 +1576,22 @@ fn paintMiddleLine(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void
 pub const layer_height = 30;
 
 /// What a layer's mask looks like in its row.
-pub const Thumb = enum {
+pub const Thumb = union(enum) {
     /// None shown (a layer that takes no mask).
     none,
     /// White: the whole photo.
     whole,
-    /// Part of the photo.
+    /// Part of the photo, not yet read: a soft disc stands for it.
     part,
+    /// The mask read small: 0 to 255 per pixel, row by row.
+    mask: MaskThumb,
 };
+
+pub const MaskThumb = struct { width: u32, height: u32, values: []const u8 };
+
+/// A thumbnail's box, logical pixels.
+pub const thumb_width = 22;
+pub const thumb_height = 15;
 
 pub const LayerOptions = struct {
     /// Open the first time it is shown (or as `shown` says).
@@ -1599,7 +1623,24 @@ pub const LayerOptions = struct {
     remove_tip: ?Label = null,
     /// Another layer is open: this one steps back.
     dimmed: bool = false,
+    /// Its name being typed anew: a field in its place.
+    naming: ?*Naming = null,
+    /// A group of layers: open, the rows below it are its own, set in by `group_indent` with
+    /// its bar down their left.
+    group: bool = false,
 };
+
+/// A layer's name being typed (`LayerOptions.naming`).
+pub const Naming = struct {
+    edit: *Edit,
+    /// Give the field the focus in this frame (once, when it appears).
+    focus: bool = false,
+    /// Set by `layer`: true for Enter, false for Escape or the focus lost; null while typing.
+    done: ?bool = null,
+};
+
+/// How far a group's layers are set in.
+pub const group_indent = 12;
 
 /// A layer of a stack: one row, its stripe and icon in its category's colour, a name, a value,
 /// a mask's thumbnail and an eye; clicked, it opens its body below, a bar in the category's
@@ -1649,11 +1690,20 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
     if (o.icon) |ic| try ui.leaf(.none, .{ .width = .px(20), .height = .fill, .paint = try ui.paintWith(SwitchPaint, .{ .paint = ic, .color = tint }, paintSwitch) });
     const name_color = if (hidden) t.text_off else if (o.dimmed) t.text_dim else t.text;
     const dim_color = if (back) t.text_off else t.text_dim;
-    // Words at their width, cut short when the row is crowded (a narrow sidebar, a long name).
-    try shrinking(ui, label, .{ .size = t.text_size, .weight = .semibold, .color = name_color }, 3);
-    if (o.kind) |k| try shrinking(ui, k, .{ .size = t.small_size, .color = dim_color }, 2);
-    if (o.tag) |g| try shrinking(ui, g, .{ .size = t.small_size, .color = (o.tint & 0x00ffffff) | fade }, 1);
-    try ui.leaf(.none, .{ .width = .{ .grow = .{ .weight = 0.001 } } });
+    if (o.naming) |n| {
+        const fid = part(id, @src(), 0);
+        if (n.focus) {
+            ui.setFocus(fid);
+            n.focus = false;
+        }
+        n.done = try textField(ui, fid, n.edit, .{ .accept = labelChar, .height = 22 });
+    } else {
+        // Words at their width, cut short when the row is crowded (a narrow sidebar, a long name).
+        try shrinking(ui, label, .{ .size = t.text_size, .weight = .semibold, .color = name_color }, 3);
+        if (o.kind) |k| try shrinking(ui, k, .{ .size = t.small_size, .color = dim_color }, 2);
+        if (o.tag) |g| try shrinking(ui, g, .{ .size = t.small_size, .color = (o.tint & 0x00ffffff) | fade }, 1);
+        try ui.leaf(.none, .{ .width = .{ .grow = .{ .weight = 0.001 } } });
+    }
     if (open.*) {
         if (o.remove) |r| {
             if (try iconButton(ui, part(id, @src(), 0), paintDelete, .{ .tip = o.remove_tip })) r.* = true;
@@ -1668,7 +1718,19 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
         if (ti.clicks > 0) if (o.thumb_clicked) |c| {
             c.* = true;
         };
-        try ui.leaf(tid, .{ .width = .px(28), .height = .fill, .hit = o.thumb_clicked != null, .paint = try ui.paintWith(ThumbPaint, .{ .kind = o.thumb, .fade = fade, .edge = if (ti.hovered) t.text else t.text_off }, paintThumb) });
+        // Its pixels as grey, in the frame's memory.
+        const grey: []const u32 = switch (o.thumb) {
+            .mask => |m| blk: {
+                const out = try ui.arena().alloc(u32, m.values.len);
+                for (m.values, out) |v, *d| {
+                    const c: u32 = v;
+                    d.* = (fade & 0xff000000) | c << 16 | c << 8 | c;
+                }
+                break :blk out;
+            },
+            else => &.{},
+        };
+        try ui.leaf(tid, .{ .width = .px(28), .height = .fill, .hit = o.thumb_clicked != null, .paint = try ui.paintWith(ThumbPaint, .{ .kind = o.thumb, .grey = grey, .fade = fade, .edge = if (ti.hovered) t.text else t.text_off }, paintThumb) });
         if (o.thumb_tip) |tip| try tooltip(ui, tid, tip);
     }
     if (o.visible) |v| {
@@ -1694,6 +1756,15 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
     }
     ui.close();
     if (!open.*) return null;
+    if (o.group) {
+        try ui.open(.none, .{
+            .width = .fill,
+            .direction = .column,
+            .padding = .{ .left = group_indent },
+            .paint = try ui.paintWith(DrawerPaint, .{ .divider = 0, .shade = 0, .edge = o.strong }, paintDrawer),
+        });
+        return .{ .ui = ui };
+    }
     try ui.open(.none, .{
         .width = .fill,
         .direction = .column,
@@ -1720,23 +1791,36 @@ fn paintLayerRow(v: *const RowPaint, p: *Painter, a: Rect) Allocator.Error!void 
     try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, v.divider, 0, 0);
 }
 
-const ThumbPaint = struct { kind: Thumb, fade: u32, edge: u32 };
+const ThumbPaint = struct { kind: Thumb, grey: []const u32, fade: u32, edge: u32 };
 
 /// A mask's thumbnail, 22 × 15: white for the whole photo, else black with a soft white disc.
 fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
-    const x = @round(a.x + (a.w - 22) / 2);
-    const y = @round(a.y + (a.h - 15) / 2);
+    var box: Rect = .{ .x = @round(a.x + (a.w - thumb_width) / 2), .y = @round(a.y + (a.h - thumb_height) / 2), .w = thumb_width, .h = thumb_height };
     const alpha = v.fade & 0xff000000;
     switch (v.kind) {
         .none => return,
-        .whole => try p.rect(.{ .x = x, .y = y, .w = 22, .h = 15 }, 0x00ffffff | alpha, 2, 0),
+        .whole => try p.rect(box, 0x00ffffff | alpha, 2, 0),
         .part => {
-            try p.rect(.{ .x = x, .y = y, .w = 22, .h = 15 }, 0x00101010 | alpha, 2, 0);
-            try p.rect(.{ .x = x + 6, .y = y + 3, .w = 10, .h = 9 }, 0x00909090 | alpha, 4.5, 0);
-            try p.rect(.{ .x = x + 8, .y = y + 5, .w = 6, .h = 5 }, 0x00ffffff | alpha, 2.5, 0);
+            try p.rect(box, 0x00101010 | alpha, 2, 0);
+            try p.rect(.{ .x = box.x + 6, .y = box.y + 3, .w = 10, .h = 9 }, 0x00909090 | alpha, 4.5, 0);
+            try p.rect(.{ .x = box.x + 8, .y = box.y + 5, .w = 6, .h = 5 }, 0x00ffffff | alpha, 2.5, 0);
+        },
+        .mask => |m| {
+            // The photo's shape inside the box (an upright one narrower).
+            box = fitted(box, m.width, m.height);
+            try p.image(box, m.width, m.height, v.grey);
         },
     }
-    try p.rect(.{ .x = x, .y = y, .w = 22, .h = 15 }, (v.edge & 0x00ffffff) | alpha, 2, 1);
+    try p.rect(box, (v.edge & 0x00ffffff) | alpha, 2, 1);
+}
+
+/// The largest box of `width` : `height` inside `box`, centred on whole pixels.
+fn fitted(box: Rect, width: u32, height: u32) Rect {
+    if (width == 0 or height == 0) return box;
+    const aspect = @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(height));
+    const w = @round(@min(box.w, box.h * aspect));
+    const h = @round(@min(box.h, box.w / aspect));
+    return .{ .x = @round(box.x + (box.w - w) / 2), .y = @round(box.y + (box.h - h) / 2), .w = w, .h = h };
 }
 
 /// A chevron pointing right (closed), 8 px.

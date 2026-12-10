@@ -53,12 +53,25 @@ Each module is one row:
   (blue), Detail (green);
 - its **name**; an adjustment shows its own name (Sky, Layer…), then its module, dimmer;
 - at the right, **what it is set to**: +0.37 EV, As shot, Auto, Medium, Reconstruct, Off;
-- an adjustment's **mask thumbnail**: white is the whole photo. A click opens the layer at
-  its Mask part, ready for **M**;
+- an adjustment's **mask thumbnail**: its real mask, small and upright (white: the whole
+  photo; a soft disc while it is read, a moment after the mask changes). A click opens the
+  layer at its Mask part, ready for **M**;
 - its **eye**: closed, the module is off, its row dims and its value says Off. Modules that
   cannot be off (AgX, the photo's own White balance and Exposure) show a faint eye that does
   nothing; its tooltip says why. Hot pixels, Highlights and Capture sharpening are on until
   closed; Raw denoise is off until you choose a preset.
+
+### Names and groups
+
+**F2**, or **Rename** in a layer's right-click menu, edits an adjustment's name in place:
+`Enter` keeps it, `Esc` leaves it. Typing its own name back takes the new one away. The name
+is only shown: the history and the command line keep calling the layer by its own
+(`exposure:sky`), and the rename is one change of the history.
+
+**Ctrl+G**, or **Group the Exposure layers** in the menu, gathers every adjustment of that
+module under one row, **Exposure ×3**, closed. A click opens it; its eye hides or shows them
+all, as one change. **Ungroup** in its menu, or Ctrl+G again, lets them go. A group is kept
+with the variant; it opens by itself when one of its layers is put in focus or added.
 
 **Show**, at the top, lists every category or one alone. The tag button beside it writes each
 module's category after its name.
@@ -94,8 +107,11 @@ reconstruction: METHOD →** (or **off**) opens Highlights.
 - **Drag** a slider. The photo follows as you move; the change is saved when you let go.
 - **Double click** a slider to put that value alone back to its default.
 - **Type** a number: press `Enter` on a focused slider, type, `Enter` again.
-- **The wheel**: over a focused slider, or with `Ctrl` held over any slider, it moves the
-  value; `Shift` makes the steps finer. Otherwise the wheel scrolls the sidebar.
+- **The wheel** or the trackpad: begun over a slider's knob (no click needed), it moves the
+  value in fine steps, `Shift` coarse; the knob lights while it holds the wheel, and one
+  gesture is one change. A scroll begun anywhere else scrolls the sidebar, even when a knob
+  passes under the pointer, until it pauses. With `Ctrl` held, the wheel moves any slider
+  under the pointer.
 - **The keyboard**: `↑` `↓` move the focus between controls, `←` `→` change the value,
   `Tab` goes to the next field while typing, `Esc` leaves.
 

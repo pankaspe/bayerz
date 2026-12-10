@@ -68,6 +68,7 @@ const Str = bz_ui.Str;
 const w = bz_ui.widgets;
 const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
+const Thumbs = sidebar_mod.Thumbs;
 const dbus = platform.dbus;
 
 pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE]] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
@@ -101,6 +102,9 @@ const Photo = struct {
     scopes: ?*bz_ui.scopes.Data = null,
     /// The last preview of the edit made small, shown at once when the tab is.
     thumb: ?Developer.Thumb = null,
+    /// What the masks' thumbnails are read on, kept between readings (touched by the
+    /// developing lane only while it reads them; goes with the RAW).
+    thumb_base: ?kernels.develop.ThumbBase = null,
     /// What the file says about the shot; null when it could not be read. Kept while cold.
     facts: ?Facts = null,
     /// `facts`' short line, for the bar under the photo (in `facts`' memory).
@@ -199,6 +203,8 @@ const Photo = struct {
     fn letGo(p: *Photo) void {
         if (p.decoded) |*d| d.deinit(p.gpa);
         p.decoded = null;
+        if (p.thumb_base) |*b| b.deinit(p.gpa);
+        p.thumb_base = null;
     }
 
     /// What its RAW takes in memory.
@@ -304,6 +310,27 @@ const Photo = struct {
         sh.generation = t.edit;
     }
 
+    /// The masks' thumbnails read (`Kind.thumbs`) for the edit's generation `t.edit`.
+    fn thumbsRead(photo: *Photo, t: *const Developing) !void {
+        const job = t.thumbs.?;
+        const th = &photo.sidebar.thumbs;
+        job.result catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                std.log.err("mask thumbnails: {t}", .{err});
+                // Not asked again for this generation; the soft discs stay.
+                th.generation = t.edit;
+                return;
+            },
+        };
+        th.len = job.n;
+        th.size = job.size;
+        @memcpy(th.keys[0..job.n], job.keys[0..job.n]);
+        @memcpy(th.sums[0..job.n], job.sums[0..job.n]);
+        @memcpy(th.values[0..job.n], job.values[0..job.n]);
+        th.generation = t.edit;
+    }
+
     /// AgX's white and black found for instance `key` (`Kind.range`), into the edit.
     fn rangeFound(photo: *Photo, key: sidebar_mod.Key, outcome: Developer.Error!kernels.agx.Range) !void {
         const found = outcome catch |err| switch (err) {
@@ -404,7 +431,55 @@ const Opening = struct {
 
 /// Which of the canvas's four views; or AgX's range read from the photo, or how much of it each
 /// masked denoise takes.
-const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares };
+const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs };
+
+/// The masks' thumbnails to read: each layer's key, what its mask reads (`thumbSum`) and the
+/// plan showing it; then what was read.
+const ThumbJob = struct {
+    /// What it was made with (the photo may be gone when it is freed).
+    gpa: Allocator,
+    n: usize = 0,
+    keys: [Thumbs.max]sidebar_mod.Key = undefined,
+    sums: [Thumbs.max]u64 = undefined,
+    plans: [Thumbs.max]modules.plan.Plan = undefined,
+    size: [2]u32,
+    values: [Thumbs.max][Thumbs.area]u8 = undefined,
+    result: kernels.develop.Error!void = error.Canceled,
+
+    /// The job for `photo`'s edit as it is now (owned: `destroy`).
+    fn make(photo: *Photo) !*ThumbJob {
+        const gpa = photo.gpa;
+        const job = try gpa.create(ThumbJob);
+        job.* = .{ .gpa = gpa, .size = kernels.develop.thumbSize(photo.decoded.?.image, Thumbs.box) };
+        errdefer job.destroy();
+        const e = &photo.doc.edit;
+        var at: [Thumbs.max]usize = undefined;
+        for (sidebar_mod.thumbed(e, &at)) |i| {
+            const inst = e.instances.items[i];
+            job.plans[job.n] = try modules.plan.makeShowing(gpa, e, .{ .module = inst.id(), .name = inst.name });
+            job.keys[job.n] = .of(inst);
+            job.sums[job.n] = sidebar_mod.thumbSum(e, i);
+            job.n += 1;
+        }
+        return job;
+    }
+
+    fn run(job: *ThumbJob, gpa: Allocator, io: std.Io, photo: *Photo) void {
+        var shows: [Thumbs.max]kernels.develop.Options = undefined;
+        var outs: [Thumbs.max][]u8 = undefined;
+        const area = @as(usize, job.size[0]) * job.size[1];
+        for (job.plans[0..job.n], shows[0..job.n], outs[0..job.n], job.values[0..job.n]) |*p, *o, *d, *v| {
+            o.* = p.options;
+            d.* = v[0..area];
+        }
+        job.result = kernels.develop.maskThumbs(gpa, io, photo.decoded.?.image, job.size, shows[0..job.n], outs[0..job.n], &photo.thumb_base);
+    }
+
+    fn destroy(job: *ThumbJob) void {
+        for (job.plans[0..job.n]) |*p| p.deinit();
+        job.gpa.destroy(job);
+    }
+};
 
 /// One view developed on the developing lane, into a slot nothing on screen reads.
 const Developing = struct {
@@ -429,10 +504,17 @@ const Developing = struct {
     /// Of shares: one per masked denoise of `plan`, at most `Shares.max`.
     shares: Developer.Error!void = error.Canceled,
     share_values: [sidebar_mod.Shares.max]f32 = undefined,
+    /// Of thumbnails (owned).
+    thumbs: ?*ThumbJob = null,
 
     pub fn run(t: *Developing) void {
         const io = t.io;
         const start: std.Io.Timestamp = .now(io, .awake);
+        if (t.kind == .thumbs) {
+            t.thumbs.?.run(t.developer.gpa, io, t.photo);
+            if (t.timings) std.log.info("thumbs: {d} read in {d:.1} ms", .{ t.thumbs.?.n, @as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6 });
+            return;
+        }
         if (t.kind == .shares) {
             var made = t.plan.?.options.making();
             made.masked = made.masked[0..@min(made.masked.len, sidebar_mod.Shares.max)];
@@ -468,6 +550,7 @@ const Developing = struct {
 
     fn deinit(t: *Developing) void {
         if (t.plan) |*p| p.deinit();
+        if (t.thumbs) |j| j.destroy();
         if (t.reading) |*r| r.deinit(t.developer.gpa);
     }
 };
@@ -1114,6 +1197,20 @@ fn sharesWanted(photo: *Photo, generation: u64) !bool {
     return true;
 }
 
+/// Whether `photo`'s masked layers need their thumbnails read for the edit's `generation`: one
+/// of them has none for what its mask reads now.
+fn thumbsWanted(photo: *Photo, generation: u64) bool {
+    const th = &photo.sidebar.thumbs;
+    if (th.generation == generation) return false;
+    const e = &photo.doc.edit;
+    var at: [Thumbs.max]usize = undefined;
+    for (sidebar_mod.thumbed(e, &at)) |i| {
+        if (th.of(.of(e.instances.items[i]), sidebar_mod.thumbSum(e, i)) == null) return true;
+    }
+    th.generation = generation;
+    return false;
+}
+
 fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     const photo = app.active() orelse return null;
     const key = app.shell.tabs.active;
@@ -1162,6 +1259,7 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
         if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .key = key, .kind = .before_preview, .want = preview };
     }
     if (try sharesWanted(photo, generation)) return .{ .photo = photo, .key = key, .kind = .shares, .want = preview };
+    if (thumbsWanted(photo, generation)) return .{ .photo = photo, .key = key, .kind = .thumbs, .want = preview };
     return null;
 }
 
@@ -1181,7 +1279,12 @@ fn task(app: *App, job: Job) !Developing {
     const c = &photo.canvas;
     const after = job.kind == .preview or job.kind == .sharp;
     // The range and the shares are read from the whole edit, whatever mask is shown.
-    const plan = if (job.kind == .range or job.kind == .shares) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
+    const plan = if (job.kind == .thumbs) null else if (job.kind == .range or job.kind == .shares) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
+    errdefer if (plan) |p| {
+        var q = p;
+        q.deinit();
+    };
+    const thumbs = if (job.kind == .thumbs) try ThumbJob.make(photo) else null;
     const instance = if (job.kind == .range) photo.sidebar.auto_range.? else sidebar_mod.Key{};
     if (job.kind == .range) photo.sidebar.auto_range = null;
     return .{
@@ -1193,7 +1296,8 @@ fn task(app: *App, job: Job) !Developing {
         .slot = app.developer.spare(&.{ c.after.preview, c.after.sharp, c.before.preview, c.before.sharp }, null),
         .want = job.want,
         .plan = plan,
-        .edit = if (after or job.kind == .shares) photo.doc.generation else photo.doc.before_key,
+        .edit = if (after or job.kind == .shares or job.kind == .thumbs) photo.doc.generation else photo.doc.before_key,
+        .thumbs = thumbs,
         .timings = app.timings,
         .instance = instance,
     };
@@ -1211,6 +1315,7 @@ fn landed(app: *App, done: Developing) !void {
     };
     if (t.kind == .range) return t.photo.rangeFound(t.instance, t.range);
     if (t.kind == .shares) return t.photo.sharesRead(&t);
+    if (t.kind == .thumbs) return t.photo.thumbsRead(&t);
     var layer = try t.layer;
     // The photo's thumbnail, from its newest preview, even when another photo is shown now.
     if (t.reading) |*r| if (r.thumb) |th| {
@@ -1240,7 +1345,7 @@ fn landed(app: *App, done: Developing) !void {
             }
         },
         .before_preview => c.before.preview = layer,
-        .range, .shares => unreachable,
+        .range, .shares, .thumbs => unreachable,
         .sharp, .before_sharp => {
             const still = if (current) |s| s.eql(t.want) else false;
             if (!still) return;

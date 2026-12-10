@@ -4,6 +4,47 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.14] - 2026-12-10
+
+Layers get names, groups, real mask thumbnails, and the wheel on a knob.
+
+### Added
+- **Rename a layer**: F2 or "Rename" in a row's right-click menu edits its name in place
+  (Enter keeps it, Escape leaves it); typing its own name back takes the label away. The label
+  is shown in place of the name; the layer's key, its history and the command line keep the
+  name. One history entry ("Renamed: …"). `edit set module:instance.label=WORDS` (1 to 32
+  printable characters but quotes and backslashes); `get` prints it before the values, `--json`
+  as `"label"`. Sidecar schema 11; older sidecars are read as before.
+- **Groups**: Ctrl+G, or "Group the Exposure layers" in the menu, gathers every adjustment of
+  that kind under one row ("Exposure ×3"), closed; a click opens it, its eye hides or shows
+  them all as one history entry (`module:*.enabled=false` on the command line too); "Ungroup"
+  (or Ctrl+G again) lets them go. A group is kept with the variant, not in the history; it
+  opens by itself when one of its layers is put in focus or added.
+- **Mask thumbnails**: each adjustment's row shows its real mask (44 × 30, upright), read off
+  the window's thread on the photo made small (without denoise) and kept until that mask or
+  what it reads changes; the soft disc stands in while it is read. 3 masks in ~120 ms on the
+  OM-1 (GPU machine, picture made small included; later reads reuse it). Each mask is read four
+  times finer and averaged down, on a square-root scale, so a thin ridge still shows.
+- **The wheel on a knob**: a slider answers the wheel or the trackpad only when the gesture
+  begins over its knob (a little wider than the knob), which lights while it is caught; a
+  scroll begun on the sidebar keeps scrolling the sidebar until it pauses (300 ms), even when
+  a knob passes under the pointer. Fine steps by default, Shift coarse; one gesture is one
+  history entry.
+
+### Changed
+- A focused slider no longer takes the wheel by itself.
+- The shortcuts sheet lists Ctrl+G and F2 in place of the tabs' Alt+1…3 (left from 0.11.13);
+  the darkroom's help no longer names `--task`.
+
+### Decided alone, to confirm with the author
+- Labels ASCII-only, 32 characters, only on named layers; history entries show the key.
+- Groups by module kind only (no free groups), closed when the photo opens.
+- Wheel steps (fine 0.5, coarse 2.5 of a 1 % step), the 300 ms pause, the knob's reach (6 px).
+- Thumbnails without denoise, on a square-root scale.
+
+### For the 0.12.0 close
+- Thumbnails' time on the laptop (UHD 620); the wheel on a real trackpad there.
+
 ## [0.11.13] - 2026-12-10
 
 The sidebar becomes one layer stack.

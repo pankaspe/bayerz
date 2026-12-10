@@ -427,8 +427,14 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
         .set => |text| {
             const eq = std.mem.indexOfScalar(u8, text, '=') orelse return .{ .title = .{ .data = text } };
             const value = text[eq + 1 ..];
+            const on: Str = if (std.mem.eql(u8, value, "true")) .change_on else .change_off;
+            if (modules.Edit.parseEvery(text[0..eq])) |id| return .{ .title = try ui.format(.instance_every, &.{ui.say(words.module(id))}), .detail = .{ .str = on } };
             const key = modules.Edit.parseKey(text[0..eq], null) catch return .{ .title = .{ .data = text } };
             const title = try instanceTitle(ui, key);
+            if (std.mem.eql(u8, key.field, pipe.label_field)) {
+                if (value.len == 0) return .{ .title = title, .detail = .{ .str = .change_label_removed } };
+                return .{ .title = title, .detail = try ui.format(.change_label, &.{value}) };
+            }
             if (std.mem.eql(u8, key.field, pipe.enabled_field)) {
                 return .{ .title = title, .detail = .{ .str = if (std.mem.eql(u8, value, "true")) .change_on else .change_off } };
             }

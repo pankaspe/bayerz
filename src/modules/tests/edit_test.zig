@@ -261,6 +261,7 @@ const corpus = [_][]const u8{
     "exposure.ev=1\nexposure:sky.ev=-0.5\nagx.x=1",
     "exposure:a.ev=1e1\nexposure:b.ev=+0\nmask sky=\nexposure:sky.ev=10.0000001",
     "demosaic.ev=1\nexposure:.ev=1\n=\n\n",
+    "exposure:sky.ev=1\nexposure:sky.label=Blue sky\nexposure:*.enabled=false\nexposure.label=x\nagx:*.enabled=true",
 };
 
 test "allocation failures end cleanly" {
@@ -433,4 +434,76 @@ test "the picture's own exposure and white balance reset to the camera's: out of
     try e.reset(gpa, "exposure:sky", null);
     try testing.expectEqual(@as(f32, 0), e.find(.exposure, "sky").?.params.exposure.ev);
     try testing.expectError(error.NoSuchInstance, e.reset(gpa, "exposure:nope", null));
+}
+
+test "a named instance's label: set, taken away, kept by clone and merge; never the picture's" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "exposure:sky.ev", "-0.5", null);
+    try e.set(gpa, "exposure.ev", "0.2", null);
+    const before = e.hash();
+    try e.set(gpa, "exposure:sky.label", "Blue sky", null);
+    try testing.expectEqualStrings("Blue sky", e.find(.exposure, "sky").?.label);
+    // Words only: the picture is the same.
+    try testing.expectEqual(before, e.hash());
+    try e.check(null);
+    var copy = try e.clone(gpa);
+    defer copy.deinit(gpa);
+    try testing.expectEqualStrings("Blue sky", copy.find(.exposure, "sky").?.label);
+    // A preset without labels keeps the edit's; one with a label gives it.
+    var preset: Edit = .{};
+    defer preset.deinit(gpa);
+    try preset.set(gpa, "exposure:sky.ev", "1", null);
+    try copy.merge(gpa, &preset, null);
+    try testing.expectEqualStrings("Blue sky", copy.find(.exposure, "sky").?.label);
+    try preset.set(gpa, "exposure:sky.label", "Sky", null);
+    try copy.merge(gpa, &preset, null);
+    try testing.expectEqualStrings("Sky", copy.find(.exposure, "sky").?.label);
+    // Empty: none.
+    try e.set(gpa, "exposure:sky.label", "", null);
+    try testing.expectEqualStrings("", e.find(.exposure, "sky").?.label);
+    // Refused: the unnamed instance, an instance the edit lacks, quotes, spaces at an end, too long.
+    var d: core.Diagnostic = undefined;
+    try testing.expectError(error.InvalidKey, e.set(gpa, "exposure.label", "Main", &d));
+    try testing.expectEqualStrings("only a named instance takes a label", d.reason);
+    try testing.expectError(error.NoSuchInstance, e.set(gpa, "exposure:other.label", "x", null));
+    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", "a\"b", null));
+    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", " sky", null));
+    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null));
+    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", "ciel \xc3\xa9", null));
+    const n = try Edit.normalize(gpa, "exposure:sky.label", "Blue sky", null);
+    defer gpa.free(n);
+    try testing.expectEqualStrings("exposure:sky.label=Blue sky", n);
+    try testing.expectError(error.InvalidKey, Edit.normalize(gpa, "exposure.label", "x", null));
+    // `check` refuses a label on an unnamed instance.
+    e.find(.exposure, "").?.label = "Main";
+    defer e.find(.exposure, "").?.label = "";
+    try testing.expectError(error.InvalidEdit, e.check(null));
+}
+
+test "every instance of a module switched at once: those that can be" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    var d: core.Diagnostic = undefined;
+    try testing.expectError(error.NoSuchInstance, e.set(gpa, "sharpen:*.enabled", "false", &d));
+    try e.set(gpa, "exposure.ev", "0.3", null);
+    try e.set(gpa, "exposure:a.ev", "1", null);
+    try e.set(gpa, "exposure:b.ev", "1", null);
+    try e.set(gpa, "white_balance:c.temperature", "4000", null);
+    try e.set(gpa, "exposure:*.enabled", "false", null);
+    // The picture's own exposure is always on; the white balance is another module.
+    try testing.expect(e.find(.exposure, "").?.enabled);
+    try testing.expect(!e.find(.exposure, "a").?.enabled and !e.find(.exposure, "b").?.enabled);
+    try testing.expect(e.find(.white_balance, "c").?.enabled);
+    try e.set(gpa, "exposure:*.enabled", "true", null);
+    try testing.expect(e.find(.exposure, "a").?.enabled and e.find(.exposure, "b").?.enabled);
+    const n = try Edit.normalize(gpa, "exposure:*.enabled", "false", null);
+    defer gpa.free(n);
+    try testing.expectEqualStrings("exposure:*.enabled=false", n);
+    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:*.enabled", "maybe", null));
+    // Only a switch, of a module that has several instances.
+    try testing.expectError(error.InvalidKey, e.set(gpa, "exposure:*.ev", "1", null));
+    try testing.expectError(error.NotRepeatable, e.set(gpa, "agx:*.enabled", "false", null));
+    try testing.expectEqual(@as(?modules.Id, .sharpen), Edit.parseEvery("sharpen:*.enabled"));
+    try testing.expectEqual(@as(?modules.Id, null), Edit.parseEvery("agx:*.enabled"));
 }

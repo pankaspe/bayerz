@@ -578,16 +578,106 @@ pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage,
     if (options.output) |o| try unsharp.apply(gpa, io, rgb, o, null, 1, 1);
 }
 
-/// The post stages' masks, made with the scene and kept for after AgX.
+/// The post stages' masks, made with the scene and kept for after AgX; or, given `shown`, the
+/// mask shown, written there in place of the overlay.
 const Kept = struct {
     planes: [][]f32 = &.{},
     made: usize = 0,
+    shown: ?[]f32 = null,
+
+    /// The mask shown into `shown` (1 everywhere for none): true when it was asked for.
+    fn show(k: *const Kept, plane: ?[]const f32) bool {
+        const out = k.shown orelse return false;
+        if (plane) |p| @memcpy(out, p[0..out.len]) else @memset(out, 1);
+        return true;
+    }
 
     fn deinit(k: *Kept, gpa: std.mem.Allocator) void {
         for (k.planes[0..k.made]) |p| gpa.free(p);
         gpa.free(k.planes);
     }
 };
+
+/// What mask thumbnails are read on: the whole picture made small, kept from one reading to the
+/// next while its making is the same (the caller's to free).
+pub const ThumbBase = struct {
+    key: Making.Key,
+    size: [2]u32,
+    rgb: core.Image,
+
+    pub fn deinit(b: *ThumbBase, gpa: std.mem.Allocator) void {
+        b.rgb.deinit(gpa);
+        b.* = undefined;
+    }
+};
+
+/// The upright size of a thumbnail of `image` fitting `box` (width, height), at least 1 × 1.
+pub fn thumbSize(image: raw.SensorImage, box: [2]u32) [2]u32 {
+    const up = image.orientation.size(image.crop.width, image.crop.height);
+    if (up[0] == 0 or up[1] == 0) return .{ 1, 1 };
+    const fw: f64 = @floatFromInt(box[0]);
+    const fh: f64 = @floatFromInt(box[1]);
+    const aspect = @as(f64, @floatFromInt(up[0])) / @as(f64, @floatFromInt(up[1]));
+    const w: u32 = @intFromFloat(@max(1, @min(@round(@min(fw, fh * aspect)), @as(f64, @floatFromInt(up[0])))));
+    const h: u32 = @intFromFloat(@max(1, @min(@round(@min(fh, fw / aspect)), @as(f64, @floatFromInt(up[1])))));
+    return .{ w, h };
+}
+
+/// Thumbnails of the masks shown by each of `shows` (each with `Options.show_mask`), upright,
+/// `size` (`thumbSize`), 0 to 255 by pixel into `out` (one slice of `size` each; 255 for a
+/// stage without a mask), on a square-root scale so that a faint mask still shows. Each mask is read at `thumb_detail` times the size and averaged down:
+/// a thin bright ridge the mask takes still shows, where a mask read on the averaged picture
+/// would miss it. Read on the whole picture made small without denoising (too fine to matter
+/// there): `cache` keeps that picture for the next call while its making stays.
+pub fn maskThumbs(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, size: [2]u32, shows: []const Options, out: []const []u8, cache: *?ThumbBase) Error!void {
+    std.debug.assert(shows.len == out.len);
+    const o = image.orientation;
+    const up = o.size(image.crop.width, image.crop.height);
+    // Read finer where the picture allows.
+    const k: u32 = if (size[0] * thumb_detail <= up[0] and size[1] * thumb_detail <= up[1]) thumb_detail else 1;
+    const read = [2]u32{ size[0] * k, size[1] * k };
+    const view = try uprightView(image, .sized(up[0], up[1]), read[0], read[1]);
+    const r = try view.resolve(image);
+    const n = @as(usize, view.width) * view.height;
+    const plane = try gpa.alloc(f32, n);
+    defer gpa.free(plane);
+    var rgb = try core.Image.init(gpa, view.width, view.height);
+    defer rgb.deinit(gpa);
+    for (shows, out) |opts, dst| {
+        std.debug.assert(opts.show_mask and dst.len == @as(usize, size[0]) * size[1]);
+        var made = opts.making();
+        made.denoise = null;
+        made.masked = &.{};
+        made.named = &.{};
+        const key = made.key();
+        const fresh = if (cache.*) |*c| c.key.eql(key) and std.mem.eql(u32, &c.size, &read) else false;
+        if (!fresh) {
+            if (cache.*) |*c| c.deinit(gpa);
+            cache.* = null;
+            // Made first: a failure leaves the cache empty.
+            const rgb_base = try base(gpa, io, image, view, made);
+            cache.* = .{ .key = key, .size = read, .rgb = rgb_base };
+        }
+        @memcpy(rgb.pixels, cache.*.?.rgb.pixels);
+        var kept: Kept = .{ .shown = plane };
+        defer kept.deinit(gpa);
+        try sceneKeeping(gpa, io, image, rgb, r.place(image), opts, &kept);
+        // Upright, each pixel the mean of its k × k.
+        const share = 1 / @as(f32, @floatFromInt(k * k));
+        for (0..size[1]) |ty| for (0..size[0]) |tx| {
+            var sum: f32 = 0;
+            for (0..k) |dy| for (0..k) |dx| {
+                const at = o.unmap(@intCast(tx * k + dx), @intCast(ty * k + dy), view.width, view.height);
+                const v = plane[@as(usize, at[1]) * view.width + at[0]];
+                sum += if (v >= 0) @min(v, 1) else 0;
+            };
+            dst[ty * size[0] + tx] = @intFromFloat(@round(@sqrt(sum * share) * 255));
+        };
+    }
+}
+
+/// How much finer than its thumbnail a mask is read.
+pub const thumb_detail = 4;
 
 /// `finishInPlace` but AgX: the scene's light as AgX takes it.
 fn sceneInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options) Error!void {
@@ -675,10 +765,11 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
         // The last post stage's mask, read like an exposure's: the scene as the stages leave it.
         const last = options.post[options.post.len - 1];
         if (last.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
+        if (kept) |k| if (k.show(if (last.mask != null) scratch else null)) return;
         try overlay(io, rgb, if (last.mask != null) scratch else null);
         return;
     }
-    if (kept) |k| {
+    if (kept) |k| if (k.shown == null) {
         k.planes = try gpa.alloc([]f32, options.post.len);
         for (options.post) |p| {
             if (p.mask) |m| {
@@ -691,11 +782,12 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
                 k.made += 1;
             }
         }
-    }
+    };
     if (options.show_mask) {
         const shown = switch (options.stages[options.stages.len - 1]) {
             inline else => |e| e.mask != null,
         };
+        if (kept) |k| if (k.show(if (shown) scratch else null)) return;
         try overlay(io, rgb, if (shown) scratch else null);
     }
 }
@@ -1354,6 +1446,59 @@ test "masked denoise: failing allocations end cleanly" {
         }
     };
     var img = try noisy(testing.allocator, 110, 100);
+    defer img.deinit(testing.allocator);
+    try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{img});
+}
+
+test "mask thumbnails: the mask shown, small and upright; the base kept while its making stays" {
+    const gpa = testing.allocator;
+    var img = try noisy(gpa, 240, 160);
+    defer img.deinit(gpa);
+    const size = thumbSize(img, .{ 44, 30 });
+    try testing.expectEqual([2]u32{ 44, 29 }, size);
+    // The light rises left to right: a mask of the highlights is dark at the left, light at the
+    // right; one without a range is the whole picture.
+    const lights: mask.Mask = .{ .parts = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 40, 60, 100, 100 } } } }} };
+    const shows = [_]Options{
+        .{ .stages = &.{.{ .exposure = .{ .ev = 1, .mask = lights } }}, .show_mask = true },
+        .{ .stages = &.{.{ .exposure = .{ .ev = 1 } }}, .show_mask = true },
+    };
+    var a: [44 * 29]u8 = undefined;
+    var b: [44 * 29]u8 = undefined;
+    var cache: ?ThumbBase = null;
+    defer if (cache) |*c| c.deinit(gpa);
+    try maskThumbs(gpa, testing.io, img, size, &shows, &.{ &a, &b }, &cache);
+    const row = 14 * 44;
+    try testing.expect(a[row + 2] < 64 and a[row + 41] > 192);
+    for (b) |v| try testing.expectEqual(@as(u8, 255), v);
+    // Again: the same base, the same result.
+    const kept = cache.?.rgb.pixels.ptr;
+    var again: [44 * 29]u8 = undefined;
+    try maskThumbs(gpa, testing.io, img, size, shows[0..1], &.{&again}, &cache);
+    try testing.expectEqual(kept, cache.?.rgb.pixels.ptr);
+    try testing.expectEqualSlices(u8, &a, &again);
+    // Upright: turned a quarter, the dark side is at the top.
+    img.orientation = .rotate_90_cw;
+    const turned = thumbSize(img, .{ 44, 30 });
+    try testing.expectEqual(@as(u32, 30), turned[1]);
+    try testing.expect(turned[0] < 22);
+    var t: [22 * 30]u8 = undefined;
+    const tw = turned[0];
+    try maskThumbs(gpa, testing.io, img, turned, shows[0..1], &.{t[0 .. tw * 30]}, &cache);
+    try testing.expect(t[tw / 2] < 64 and t[29 * tw + tw / 2] > 192);
+}
+
+test "mask thumbnails end cleanly when allocations fail" {
+    const Run = struct {
+        fn run(gpa: std.mem.Allocator, img: raw.SensorImage) !void {
+            const shows = [_]Options{.{ .stages = &.{.{ .exposure = .{ .ev = 1, .mask = .{ .parts = &.{} } } }}, .show_mask = true }};
+            var out: [12 * 8]u8 = undefined;
+            var cache: ?ThumbBase = null;
+            defer if (cache) |*c| c.deinit(gpa);
+            try maskThumbs(gpa, testing.io, img, .{ 12, 8 }, &shows, &.{&out}, &cache);
+        }
+    };
+    var img = try noisy(testing.allocator, 96, 64);
     defer img.deinit(testing.allocator);
     try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{img});
 }

@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 10,
+    \\    .schema = 11,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -131,7 +131,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 10,
+        \\    .schema = 11,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -206,7 +206,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 11, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 12, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -949,7 +949,7 @@ test "a paste: the edit becomes the one pasted, one step; written, read back, un
 
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 10,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 11,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".paste = .{ .from = \"_7230017.ORF\", .edit = .{") != null);
     var back = try Sidecar.parse(gpa, bytes, null);
     defer back.deinit(gpa);
@@ -1027,7 +1027,7 @@ test "an AgX of schema 7 reads with the fields it lacks at their defaults, and i
     try testing.expectEqual(@as(f32, 100), p.target_white);
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 10,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 11,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".params = .{ .white = 6.5, .black = -10, .range_scaling = 0, .contrast = 20,") != null);
 }
 
@@ -1123,4 +1123,47 @@ test "an older sidecar's capture sharpening keeps its radius, in the edit and th
     , null);
     defer now.deinit(gpa);
     try testing.expect(now.active().edit.find(.capture_sharpening, "").?.params.capture_sharpening.auto_radius);
+}
+
+test "labels and groups: written, read back; an older sidecar reads without them; what is refused" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    try s.active().apply(gpa, .{ .set = "exposure:sky.ev=-0.5" }, t0, null);
+    try s.active().apply(gpa, .{ .set = "exposure:sky.label=Blue sky" }, t0 + 60, null);
+    try s.active().apply(gpa, .{ .set = "exposure:*.enabled=false" }, t0 + 120, null);
+    s.active().groups.insert(.exposure);
+    const text = try written(gpa, &s);
+    defer gpa.free(text);
+    try testing.expect(std.mem.indexOf(u8, text, ".{ .module = .exposure, .name = \"sky\", .label = \"Blue sky\", .params = .{ .ev = -0.5 }, .enabled = false },") != null);
+    try testing.expect(std.mem.indexOf(u8, text, ".set = \"exposure:*.enabled=false\"") != null);
+    try testing.expect(std.mem.indexOf(u8, text, ".groups = .{ .exposure },") != null);
+    var back = try Sidecar.parse(gpa, text, null);
+    defer back.deinit(gpa);
+    try testing.expectEqualStrings("Blue sky", back.active().edit.find(.exposure, "sky").?.label);
+    try testing.expect(back.active().groups.contains(.exposure));
+    try testing.expect(try back.active().recorded(gpa));
+    const again = try written(gpa, &back);
+    defer gpa.free(again);
+    try testing.expectEqualStrings(text, again);
+    // A variant made from it keeps its groups.
+    var copy = try back.active().clone(gpa);
+    defer copy.deinit(gpa);
+    try testing.expect(copy.groups.contains(.exposure));
+    // Schema 10: none of either.
+    var old = try Sidecar.parse(gpa, ".{ .schema = 10, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"sky\" } } } } } }", null);
+    defer old.deinit(gpa);
+    try testing.expectEqualStrings("", old.active().edit.find(.exposure, "sky").?.label);
+    try testing.expectEqual(@as(usize, 0), old.active().groups.count());
+    const cases = [_]struct { text: []const u8, err: Sidecar.Error, reason: []const u8 }{
+        .{ .text = ".{ .schema = 11, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .groups = .{ .agx } } } }", .err = error.InvalidEdit, .reason = "a group of a module that runs once" },
+        .{ .text = ".{ .schema = 11, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .groups = .{ .vignette } } } }", .err = error.Schema, .reason = "unknown module" },
+        .{ .text = ".{ .schema = 11, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .label = \"x\" } } } } } }", .err = error.InvalidEdit, .reason = "invalid label (a named instance's, 1 to 32 printable characters)" },
+        .{ .text = ".{ .schema = 11, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"b\", .label = \" x\" } } } } } }", .err = error.InvalidEdit, .reason = "invalid label (a named instance's, 1 to 32 printable characters)" },
+    };
+    for (cases) |c| {
+        var d: Diagnostic = undefined;
+        try testing.expectError(c.err, Sidecar.parse(gpa, c.text, &d));
+        try testing.expectEqualStrings(c.reason, d.reason);
+    }
+    try core.testing.expectAllocationFailureSafe(parseAndUse, text);
 }

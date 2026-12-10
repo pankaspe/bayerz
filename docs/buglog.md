@@ -10,6 +10,16 @@ what to do if it shows again.
 
 ## Open
 
+### A Highlights mask's thumbnail looked black (0.11.14, during the work)
+
+2026-12-10, darkroom. On `_C090003` (dim alpine dusk) a layer masked `luminance 55 75 100 100`
+showed a black thumbnail although the mask view lit the sunlit ridges: the mask takes only a
+thin ridge, its mean over each thumbnail pixel stayed under 25 %. Read 4× finer, averaged and
+shown on a square-root scale, the ridge shows. Open: whether the author finds the scale honest
+(a faint mask now looks stronger in the row than in the mask view). If it misleads, try a
+max-of-block instead of the mean.
+
+
 ### A denoise's mask moved costs a whole denoise again (0.11.10)
 - **Seen**: 2026-12-07, by design of the first version. Each change of a masked denoise's mask
   (or of the white balance, which its mask reads) makes the base again: the demosaic and

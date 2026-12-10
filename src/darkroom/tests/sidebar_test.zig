@@ -121,6 +121,38 @@ const Driver = struct {
         try d.send(&.{.{ .scroll = .{ .pos = .{ .x = x, .y = y }, .delta = .{ .x = 0, .y = notches * 15 }, .steps = .{ .x = 0, .y = notches }, .source = .wheel, .mods = mods } }});
     }
 
+    /// The middle of the slider knob drawn just below the baseline `y` of its label.
+    fn knobNear(d: *const Driver, y: f32) ?[2]f32 {
+        for (d.ui.packet()) |c| switch (c) {
+            .rect => |r| {
+                const w = r.area.x1 - r.area.x0;
+                const h = r.area.y1 - r.area.y0;
+                const cy = (r.area.y0 + r.area.y1) / 2;
+                if (r.color == d.ui.theme.text and @abs(w - h) < 0.5 and w >= 12 and w <= 14 and cy > y and cy < y + 30) return .{ (r.area.x0 + r.area.x1) / 2, cy };
+            },
+            else => {},
+        };
+        return null;
+    }
+
+    /// A mask's thumbnail of 40 × 30 is drawn.
+    fn drawsImage(d: *const Driver) bool {
+        for (d.ui.packet()) |c| switch (c) {
+            .image => |im| if (im.width == 40 and im.height == 30) return true,
+            else => {},
+        };
+        return false;
+    }
+
+    /// A knob is drawn lit: taking the wheel.
+    fn lit(d: *const Driver) bool {
+        for (d.ui.packet()) |c| switch (c) {
+            .rect => |r| if (r.color == d.ui.theme.accent and r.border == 2 and r.area.x1 - r.area.x0 >= 16) return true,
+            else => {},
+        };
+        return false;
+    }
+
     /// Past the time a wheel or the arrows hold a slider: its change is recorded.
     fn settle(d: *Driver) !void {
         d.now += bz_ui.widgets.step_settle_ns + 10 * ms;
@@ -245,7 +277,6 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
     const header = d.at("Exposure", 0).?;
     try d.clickAt(eye_x, header[1] - 4);
     try testing.expect(std.mem.startsWith(u8, try lastEntry(tmp.dir, &buf), "exposure.ev="));
-    try testing.expect(doc.edit.find(.exposure, "").?.enabled);
     // The highlights' eye, at the right of its row: open while the edit lacks it, then
     // closed, recorded at once, and its value says Off; and open again.
     const lights = d.at("Highlights", 0).?;
@@ -412,7 +443,7 @@ test "reset: the ↺ puts a module back to its defaults, a double click one slid
     try testing.expectEqual(4, try entries(tmp.dir));
 }
 
-test "the wheel scrolls the sidebar; it moves a slider with the focus or Ctrl, Shift finely, a touchpad smoothly; one entry each turn" {
+test "the wheel: a gesture begun on the sidebar scrolls it, over a knob too; begun over a knob it moves the slider, lit; Ctrl anywhere over it; one entry each turn" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
@@ -424,42 +455,55 @@ test "the wheel scrolls the sidebar; it moves a slider with the focus or Ctrl, S
     defer d.ui.deinit();
     try d.run();
     try d.click("Exposure", 0);
-    var label = d.at("Exposure", 1) orelse return error.NoSlider;
+    const label = d.at("Exposure", 1) orelse return error.NoSlider;
 
-    // Over the slider, without the focus: the list scrolls, nothing changes.
+    // Over the slider's words, away from its knob: the list scrolls, nothing changes.
     try d.wheel(label[0] + 4, label[1] - 4, 1, .{});
     try testing.expectEqual(@as(f32, 0), exposureEv(&doc));
     const scrolled = d.at("Exposure", 1).?;
     try testing.expect(scrolled[1] < label[1]);
-    label = scrolled;
-    const x = label[0] + 4;
-    const y = label[1] - 4;
+    // The same gesture passing over the knob: the list goes on scrolling.
+    const over = d.knobNear(scrolled[1]) orelse return error.NoKnob;
+    try d.wheel(over[0], over[1], 1, .{});
+    try testing.expectEqual(@as(f32, 0), exposureEv(&doc));
+    try testing.expect(d.at("Exposure", 1).?[1] < scrolled[1]);
 
-    // With Ctrl: a step of a hundredth of the range per notch, up is more; shown at once,
-    // recorded once the wheel is still.
-    try d.wheel(x, y, -1, .{ .ctrl = true });
-    try d.wheel(x, y, -1, .{ .ctrl = true });
-    try testing.expectApproxEqAbs(@as(f32, 0.4), exposureEv(&doc), 1e-5);
+    // After a pause, a gesture begun over the knob: half a hundredth of the range a notch, up
+    // is more; the knob lit; shown at once, recorded once the wheel is still.
+    d.now += 400 * ms;
+    try d.run();
+    const at = d.at("Exposure", 1).?;
+    const knob = d.knobNear(at[1]) orelse return error.NoKnob;
+    try d.wheel(knob[0], knob[1], -1, .{});
+    try d.wheel(knob[0], knob[1], -1, .{});
+    try testing.expectApproxEqAbs(@as(f32, 0.2), exposureEv(&doc), 1e-5);
+    try testing.expect(d.lit());
     try testing.expect(d.scene.side.held);
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "shot.orf.bz", .{}));
     try d.settle();
     try testing.expect(!d.scene.side.held);
+    try testing.expect(!d.lit());
     try testing.expectEqual(1, try entries(tmp.dir));
-    try testing.expectEqual(d.at("Exposure", 1).?[1], label[1]);
+    try testing.expectEqual(at[1], d.at("Exposure", 1).?[1]);
 
-    // Focused (a click on it), no Ctrl needed; Shift: a tenth.
-    try d.clickAt(x, y);
-    const before = exposureEv(&doc);
-    try d.wheel(x, y, 1, .{ .shift = true });
-    try testing.expectApproxEqAbs(before - 0.02, exposureEv(&doc), 1e-5);
+    // Shift: coarse, two and a half steps a notch.
+    const moved = d.knobNear(at[1]).?;
+    try d.wheel(moved[0], moved[1], -1, .{ .shift = true });
+    try testing.expectApproxEqAbs(@as(f32, 0.7), exposureEv(&doc), 1e-5);
+    try d.settle();
+
+    // Ctrl: anywhere over the slider.
+    try d.wheel(at[0] + 4, at[1] - 4, 1, .{ .ctrl = true });
+    try testing.expectApproxEqAbs(@as(f32, 0.6), exposureEv(&doc), 1e-5);
     try d.settle();
 
     // A touchpad's small moves add up, though the value is kept to two digits: thirty moves of
-    // a pixel are two steps.
+    // a pixel are two notches.
+    const pad = d.knobNear(at[1]).?;
     const from = exposureEv(&doc);
     var n: usize = 0;
-    while (n < 30) : (n += 1) try d.send(&.{.{ .scroll = .{ .pos = .{ .x = x, .y = y }, .delta = .{ .x = 0, .y = -1 }, .source = .finger } }});
-    try testing.expectApproxEqAbs(from + 0.4, exposureEv(&doc), 1e-4);
+    while (n < 30) : (n += 1) try d.send(&.{.{ .scroll = .{ .pos = .{ .x = pad[0], .y = pad[1] }, .delta = .{ .x = 0, .y = -1 }, .source = .finger } }});
+    try testing.expectApproxEqAbs(from + 0.2, exposureEv(&doc), 1e-4);
     const had = try entries(tmp.dir);
     try d.settle();
     try testing.expectEqual(had + 1, try entries(tmp.dir));
@@ -1169,4 +1213,136 @@ test "presets: Low, Medium and High set a module's values as one change, its mas
     try testing.expectError(error.InvalidValue, doc.applyPreset("exposure", .low));
     try doc.undo();
     try testing.expectEqual(modules.Level.medium, modules.presetOf(doc.edit.find(.sharpen, "sky").?.params).?);
+}
+
+fn rightClick(d: *Driver, x: f32, y: f32) !void {
+    try d.send(&.{ motion(x, y), .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .right, .pressed = true } }, .{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .right, .pressed = false } } });
+    d.now += 500 * ms;
+}
+
+fn lastSet(dir: std.Io.Dir, buf: []u8) ![]const u8 {
+    return lastEntry(dir, buf);
+}
+
+test "layers: renamed with F2 or the menu; gathered with Ctrl+G under one row, one eye for all; ungrouped" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    try d.click("+ Add an adjustment mask", 0);
+    try d.clickLast("Exposure");
+    try d.click("Exposure · Shadows", 0);
+    try d.click("+ Add an adjustment mask", 0);
+    try d.clickLast("Exposure");
+    try d.click("Exposure · Highlights", 0);
+    try d.run();
+    var buf: [128]u8 = undefined;
+
+    // F2: the layer in focus (the one added last) renamed in place; one entry.
+    try testing.expect(d.scene.side.focus.?.eql(keyOf("exposure:highlights")));
+    try d.send(&.{key(.f2, .{})});
+    try testing.expectEqualStrings("Highlights", d.scene.side.label_typed.slice());
+    try d.send(&.{ typed("Bright"), key(.enter, .{}) });
+    try testing.expectEqualStrings("Bright", doc.edit.find(.exposure, "highlights").?.label);
+    try testing.expectEqualStrings("exposure:highlights.label=Bright", try lastSet(tmp.dir, &buf));
+    try testing.expect(d.shows("Bright"));
+    // The menu of a right click: Rename.
+    const shadows = d.at("Shadows", 0) orelse return error.NotShown;
+    try rightClick(&d, shadows[0] + 4, shadows[1] - 4);
+    try d.clickLast("Rename");
+    try d.send(&.{ typed("Deep"), key(.enter, .{}) });
+    try testing.expectEqualStrings("Deep", doc.edit.find(.exposure, "shadows").?.label);
+    // Its own name typed back: no label. Escape: nothing.
+    try rightClick(&d, d.at("Deep", 0).?[0] + 4, d.at("Deep", 0).?[1] - 4);
+    try d.clickLast("Rename");
+    try d.send(&.{ typed("Shadows"), key(.enter, .{}) });
+    try testing.expectEqualStrings("", doc.edit.find(.exposure, "shadows").?.label);
+    try testing.expectEqualStrings("exposure:shadows.label=", try lastSet(tmp.dir, &buf));
+    const had = try entries(tmp.dir);
+    try d.send(&.{key(.f2, .{})});
+    try d.send(&.{ typed("Gone"), key(.escape, .{}) });
+    try testing.expectEqualStrings("Bright", doc.edit.find(.exposure, "highlights").?.label);
+    try testing.expectEqual(had, try entries(tmp.dir));
+
+    // Ctrl+G: the exposures under one row, closed; kept with the variant, no entry.
+    try d.send(&.{key(.g, .{ .ctrl = true })});
+    try testing.expect(doc.groups().contains(.exposure));
+    {
+        var saved = try history(tmp.dir);
+        defer saved.deinit(testing.allocator);
+        try testing.expect(saved.active().groups.contains(.exposure));
+    }
+    try testing.expectEqual(had, try entries(tmp.dir));
+    try testing.expect(d.shows("Exposure ×2") and !d.shows("Bright") and !d.shows("Shadows"));
+    // Its eye hides both, as one entry.
+    const row = d.at("Exposure ×2", 0).?;
+    try d.clickAt(eye_x, row[1] - 4);
+    try testing.expect(!doc.edit.find(.exposure, "highlights").?.enabled and !doc.edit.find(.exposure, "shadows").?.enabled);
+    try testing.expectEqualStrings("exposure:*.enabled=false", try lastSet(tmp.dir, &buf));
+    try testing.expectEqual(had + 1, try entries(tmp.dir));
+    try d.clickAt(eye_x, row[1] - 4);
+    try testing.expect(doc.edit.find(.exposure, "highlights").?.enabled);
+    // A click opens it: its layers under it.
+    try d.click("Exposure ×2", 0);
+    try testing.expect(d.shows("Bright") and d.shows("Shadows"));
+    try testing.expect(d.at("Bright", 0).?[1] < d.at("Shadows", 0).?[1]);
+    // The menu of a right click: ungrouped.
+    try rightClick(&d, row[0] + 4, row[1] - 4);
+    try d.clickLast("Ungroup the Exposure layers");
+    try testing.expect(!doc.groups().contains(.exposure));
+    try testing.expect(!d.shows("Exposure ×2") and d.shows("Bright"));
+    // The DEVELOP modules have no group nor label.
+    d.scene.side.fold(keyOf("exposure"), .toggle, false);
+    try d.send(&.{key(.g, .{ .ctrl = true })});
+    try testing.expect(doc.groups().contains(.exposure));
+    try d.send(&.{key(.g, .{ .ctrl = true })});
+    try testing.expect(!doc.groups().contains(.exposure));
+    try d.send(&.{key(.f2, .{})});
+    try testing.expectEqual(null, d.scene.side.renaming);
+}
+
+test "a layer's mask thumbnail: the soft disc until read, then the mask itself" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    try d.click("+ Add an adjustment mask", 0);
+    try d.clickLast("Exposure");
+    try d.click("Exposure · Shadows", 0);
+    try d.run();
+    var at: [sb.Thumbs.max]usize = undefined;
+    const list = sb.thumbed(&doc.edit, &at);
+    try testing.expectEqual(1, list.len);
+    try testing.expect(!d.drawsImage());
+    // Read (as the developing lane does): drawn, the photo's shape.
+    const th = &d.scene.side.thumbs;
+    th.size = .{ 40, 30 };
+    th.len = 1;
+    th.keys[0] = keyOf("exposure:shadows");
+    th.sums[0] = sb.thumbSum(&doc.edit, list[0]);
+    @memset(&th.values[0], 200);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.drawsImage());
+    // Its values moved: still its mask. Its mask moved: the disc until read again.
+    try doc.change("exposure:shadows.ev", "1");
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.drawsImage());
+    var parts: [sb.Parametric.max_parts]@import("bz_pipe").mask.Component = undefined;
+    const m = sb.Start.highlights.mask();
+    try doc.changeMask("exposure:shadows", m.components(&parts), m.refine, m.opacity);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(!d.drawsImage());
 }

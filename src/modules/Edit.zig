@@ -7,7 +7,9 @@
 //! pseudo-parameter `enabled` (`exposure:sky.enabled=false`): switched off, it keeps its values
 //! and does nothing; a module always on (the demosaic, AgX) cannot be, nor the picture's own
 //! white balance and exposure (their unnamed instances, which take no mask either: they come
-//! first among their module's).
+//! first among their module's). `module:*.enabled` switches every instance of the module that
+//! can be at once. A named instance also has `label` (`exposure:sky.label=Blue sky`): words
+//! of the user's shown in place of its name, which its key keeps.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -36,6 +38,8 @@ pub const Instance = struct {
     refine: Refine = .{},
     /// Off: kept with its values, doing nothing.
     enabled: bool = true,
+    /// Shown in place of its name (`pipe.validLabel`); empty: none. A named instance's only.
+    label: []const u8 = "",
 
     pub fn id(i: Instance) Id {
         return std.meta.activeTag(i.params);
@@ -102,10 +106,7 @@ fn fail(diag: ?*Diagnostic, reason: []const u8, err: Error) Error {
 }
 
 pub fn deinit(e: *Edit, gpa: Allocator) void {
-    for (e.instances.items) |i| {
-        gpa.free(i.name);
-        freeComponents(gpa, i.mask);
-    }
+    for (e.instances.items) |i| freeInstance(gpa, i);
     e.instances.deinit(gpa);
     for (e.masks.items) |m| {
         gpa.free(m.name);
@@ -113,6 +114,12 @@ pub fn deinit(e: *Edit, gpa: Allocator) void {
     }
     e.masks.deinit(gpa);
     e.* = undefined;
+}
+
+fn freeInstance(gpa: Allocator, i: Instance) void {
+    gpa.free(i.name);
+    gpa.free(i.label);
+    freeComponents(gpa, i.mask);
 }
 
 /// A copy of `e` that owns its own memory.
@@ -123,8 +130,10 @@ pub fn clone(e: *const Edit, gpa: Allocator) Allocator.Error!Edit {
     for (e.instances.items) |i| {
         const name = try gpa.dupe(u8, i.name);
         errdefer gpa.free(name);
+        const label = try gpa.dupe(u8, i.label);
+        errdefer gpa.free(label);
         const mask = try dupeComponents(gpa, i.mask);
-        out.instances.appendAssumeCapacity(.{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled });
+        out.instances.appendAssumeCapacity(.{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label });
     }
     try out.masks.ensureTotalCapacity(gpa, e.masks.items.len);
     for (e.masks.items) |m| {
@@ -155,8 +164,26 @@ pub fn findMask(e: *const Edit, name: []const u8) ?*NamedMask {
 /// Sets one parameter: `key` is `module[:instance].field`, `value` its text. The instance is
 /// added (with its defaults) when the edit lacks it. Nothing changes on error.
 pub fn set(e: *Edit, gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Diagnostic) Error!void {
+    if (parseEvery(key)) |id| {
+        const on = try parseSwitch(.{ .module = id, .instance = every, .field = pipe.enabled_field }, value, diag);
+        var any = false;
+        for (e.instances.items) |*i| if (i.id() == id and !modules.info(id).fixed(i.name)) {
+            i.enabled = on;
+            any = true;
+        };
+        if (!any) return fail(diag, "the edit has no instance of that module to switch", error.NoSuchInstance);
+        return;
+    }
     const k = try parseKey(key, diag);
     if (k.field.len == 0) return fail(diag, "key names no parameter", error.InvalidKey);
+    if (std.mem.eql(u8, k.field, pipe.label_field)) {
+        try checkLabel(k, value, diag);
+        const i = e.find(k.module, k.instance) orelse return fail(diag, "the edit has no such instance", error.NoSuchInstance);
+        const owned = try gpa.dupe(u8, value);
+        gpa.free(i.label);
+        i.label = owned;
+        return;
+    }
     if (std.mem.eql(u8, k.field, pipe.enabled_field)) {
         const on = try parseSwitch(k, value, diag);
         // Always on: nothing to change (nor an instance to add, at defaults that may not be
@@ -178,8 +205,16 @@ pub fn set(e: *Edit, gpa: Allocator, key: []const u8, value: []const u8, diag: ?
 /// `key=value` as `set` would store it: the value in its canonical spelling (`+0.50` is `0.5`),
 /// so a history reads the same whoever typed it. Checks both; the caller owns the result.
 pub fn normalize(gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Diagnostic) Error![]u8 {
+    if (parseEvery(key)) |id| {
+        const on = try parseSwitch(.{ .module = id, .instance = every, .field = pipe.enabled_field }, value, diag);
+        return std.fmt.allocPrint(gpa, "{s}={s}", .{ key, if (on) "true" else "false" });
+    }
     const k = try parseKey(key, diag);
     if (k.field.len == 0) return fail(diag, "key names no parameter", error.InvalidKey);
+    if (std.mem.eql(u8, k.field, pipe.label_field)) {
+        try checkLabel(k, value, diag);
+        return std.fmt.allocPrint(gpa, "{s}={s}", .{ key, value });
+    }
     if (std.mem.eql(u8, k.field, pipe.enabled_field)) {
         const on = try parseSwitch(k, value, diag);
         return std.fmt.allocPrint(gpa, "{s}={s}", .{ key, if (on) "true" else "false" });
@@ -199,6 +234,24 @@ pub fn normalize(gpa: Allocator, key: []const u8, value: []const u8, diag: ?*Dia
         },
     }
     return w.toOwnedSlice() catch error.OutOfMemory;
+}
+
+/// The instance part of a key naming every instance of a module: `exposure:*.enabled`.
+pub const every = "*";
+
+/// The module of `key` when it is `module:*.enabled`: every instance of it that can be
+/// switched, at once.
+pub fn parseEvery(key: []const u8) ?Id {
+    const tail = ":" ++ every ++ "." ++ pipe.enabled_field;
+    if (!std.mem.endsWith(u8, key, tail)) return null;
+    const id = modules.byName(key[0 .. key.len - tail.len]) orelse return null;
+    return if (modules.info(id).repeatable) id else null;
+}
+
+/// A label for instance `k`: a named instance's, empty or `pipe.validLabel`.
+fn checkLabel(k: Key, value: []const u8, diag: ?*Diagnostic) Error!void {
+    if (k.instance.len == 0) return fail(diag, "only a named instance takes a label", error.InvalidKey);
+    if (value.len != 0 and !pipe.validLabel(value)) return fail(diag, "label not of 1 to 32 printable characters but \" and \\, no space at either end", error.InvalidValue);
 }
 
 /// The value of an `enabled` key for instance `k`: `true` or `false`; an instance always on
@@ -229,9 +282,7 @@ pub fn remove(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Err
     if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
     for (e.instances.items, 0..) |i, n| {
         if (i.id() == k.module and std.mem.eql(u8, i.name, k.instance)) {
-            const gone = e.instances.orderedRemove(n);
-            gpa.free(gone.name);
-            freeComponents(gpa, gone.mask);
+            freeInstance(gpa, e.instances.orderedRemove(n));
             return;
         }
     }
@@ -328,9 +379,13 @@ pub fn merge(e: *Edit, gpa: Allocator, from: *const Edit, diag: ?*Diagnostic) Er
         if (i.name.len != 0 and !modules.info(k.module).repeatable) return fail(diag, "module has one instance only", error.NotRepeatable);
         const mask = try dupeComponents(gpa, i.mask);
         errdefer freeComponents(gpa, mask);
+        // Its label when it has one, else the one it replaces keeps its own.
+        const label: ?[]const u8 = if (i.label.len != 0) try gpa.dupe(u8, i.label) else null;
+        errdefer if (label) |l| gpa.free(l);
         const to = try next.instanceFor(gpa, k, diag);
         freeComponents(gpa, to.mask);
-        to.* = .{ .name = to.name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled };
+        if (label != null) gpa.free(to.label);
+        to.* = .{ .name = to.name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label orelse to.label };
     }
     try next.check(diag);
     std.mem.swap(Edit, e, &next);
@@ -346,9 +401,11 @@ pub fn extract(e: *const Edit, gpa: Allocator, ids: ?[]const Id) Allocator.Error
         if (ids) |list| if (std.mem.indexOfScalar(Id, list, i.id()) == null) continue;
         const name = try gpa.dupe(u8, i.name);
         errdefer gpa.free(name);
+        const label = try gpa.dupe(u8, i.label);
+        errdefer gpa.free(label);
         const mask = try dupeComponents(gpa, i.mask);
         errdefer freeComponents(gpa, mask);
-        try out.instances.append(gpa, .{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled });
+        try out.instances.append(gpa, .{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label });
     }
     // The named masks used, in the edit's order.
     for (e.masks.items) |m| {
@@ -413,6 +470,7 @@ pub fn check(e: *const Edit, diag: ?*Diagnostic) Error!void {
         const about = modules.info(id);
         if (n > 0 and @backingInt(e.instances.items[n - 1].id()) > @backingInt(id)) return fail(diag, "instances out of pipeline order", error.InvalidEdit);
         if (i.name.len != 0 and (!about.repeatable or !pipe.validName(i.name))) return fail(diag, "invalid instance name", error.InvalidEdit);
+        if (i.label.len != 0 and (i.name.len == 0 or !pipe.validLabel(i.label))) return fail(diag, "invalid label (a named instance's, 1 to 32 printable characters)", error.InvalidEdit);
         for (e.instances.items[0..n]) |o| {
             if (o.id() == id and std.mem.eql(u8, o.name, i.name)) return fail(diag, "two instances of one name", error.InvalidEdit);
         }

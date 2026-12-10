@@ -26,7 +26,8 @@ Every key of the darkroom, as `?` shows them in the window.
 | --- | --- |
 | `Tab` | Hide or show every bar and panel |
 | `Ctrl+B` | Hide or show the sidebar |
-| `Alt+1…3` | The sidebar's tabs: Masks, Base, Detail |
+| `Ctrl+G` | Group the open layer's kind, or ungroup it |
+| `F2` | Rename the layer in focus |
 | `Ctrl+Shift+L` | Next theme: light, medium, dark grey |
 | `↑ ↓` | Move between the controls |
 | `← →` | Change the value |

@@ -388,9 +388,30 @@ test "scrolling goes to the scrollable box under the pointer, one box a frame" {
     try scrollFrames(&ui, &got);
     // The first frame had no boxes yet: its scrolling went nowhere.
     try std.testing.expectEqual([2]f32{ 0, 0 }, got);
-    try ui.feed(&batch);
+    // A second later: new gestures, each where it begins.
+    const s = std.time.ns_per_s;
+    try ui.feed(&.{ scroll(s, 10, 10, 5), scroll(s + 1, 10, 10, 7) });
+    try scrollFrames(&ui, &got);
+    try ui.feed(&.{scroll(3 * s, 150, 10, 3)});
     try scrollFrames(&ui, &got);
     try std.testing.expectEqual([2]f32{ 12, 3 }, got);
+}
+
+test "a scrolling gesture stays where it began until it pauses" {
+    const fx = try Fixture.init();
+    var ui = try fx.ui(std.testing.allocator, 400, 300, 1);
+    defer ui.deinit();
+    var got: [2]f32 = .{ 0, 0 };
+    try scrollFrames(&ui, &got);
+
+    // Begun over the first box, it moves on over the second: still the first's.
+    try ui.feed(&.{ scroll(1000 * ms, 10, 10, 4), scroll(1100 * ms, 150, 10, 4), scroll(1350 * ms, 150, 10, 4) });
+    try scrollFrames(&ui, &got);
+    try std.testing.expectEqual([2]f32{ 12, 0 }, got);
+    // After a pause, over the second: the second's.
+    try ui.feed(&.{scroll(1700 * ms, 150, 10, 2)});
+    try scrollFrames(&ui, &got);
+    try std.testing.expectEqual([2]f32{ 12, 2 }, got);
 }
 
 test "a resize lays the frame out again; a close is told once" {
