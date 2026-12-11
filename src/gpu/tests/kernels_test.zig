@@ -745,6 +745,53 @@ test "hot pixels: the device fixes the same sites as the CPU" {
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "false colours: the device takes out the same dots as the CPU, at the edges too" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const gpa = testing.allocator;
+    const w = 131;
+    const h = 67;
+    const n = w * h;
+    // Colour regions with noise and lone coloured dots, some at the border.
+    var img = try core.Image.init(gpa, w, h);
+    defer img.deinit(gpa);
+    var prng: std.Random.DefaultPrng = .init(0xFC);
+    const rng = prng.random();
+    for (img.pixels, 0..) |*p, i| {
+        const g = 0.2 + 0.001 * @as(f32, @floatFromInt(i % w)) + 0.01 * rng.floatNorm(f32);
+        p.* = if (i % w < 60) .{ 1.5 * g, g, 0.7 * g, 1 } else .{ g + 0.02 * rng.floatNorm(f32), g, g + 0.02 * rng.floatNorm(f32), 1 };
+    }
+    for (0..40) |k| img.pixels[(k * 7919) % n] = .{ 0.9, 0.3, 0.05, 1 };
+    img.pixels[0] = .{ 0.05, 0.3, 0.9, 1 };
+    const original = try gpa.dupe(core.Pixel, img.pixels);
+    defer gpa.free(original);
+    try kernels.false_colour.apply(gpa, testing.io, img, .high);
+    const push = kernels.false_colour.Push.init(.high, w, h).?;
+    var pic = try deviceBuffer(&c, std.mem.sliceAsBytes(original));
+    defer pic.deinit(&c);
+    var a = try emptyBuffer(&c, n * 4);
+    defer a.deinit(&c);
+    var b = try emptyBuffer(&c, n * 4);
+    defer b.deinit(&c);
+    var kernel = try Kernel.init(&c, kernels.spirv.false_colour, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.false_colour.Push) });
+    defer kernel.deinit(&c);
+    try kernel.bind(&c, 0, &.{ pic, a, b });
+    var rec = try c.record();
+    errdefer rec.deinit();
+    for (0..kernels.false_colour.Level.high.passes()) |_| for ([_]kernels.false_colour.Mode{ .differences, .medians }) |mode| {
+        const p = push.with(mode);
+        try rec.dispatch(&kernel, 0, std.mem.asBytes(&p), .{ kernels.groupsFor(push.count), 1, 1 });
+    };
+    try rec.submit();
+    const got = try downloadAs(&c, core.Pixel, pic, n);
+    defer gpa.free(got);
+    for (img.pixels, got) |x, y| inline for (0..4) |ch| try testing.expectApproxEqAbs(x[ch], y[ch], 1e-6);
+    var changed: f32 = 0;
+    for (img.pixels, original) |x, y| changed = @max(changed, @abs(x[0] - y[0]));
+    try testing.expect(changed > 0.1);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "test pattern: the device and the CPU make the same bits, at an offset in long rows" {
     var c = try openOrSkip();
     defer c.deinit();

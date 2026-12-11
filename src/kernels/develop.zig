@@ -27,6 +27,7 @@ const capture_blur = @import("capture_blur.zig");
 const colour_equalizer = @import("colour_equalizer.zig");
 const colour_grading = @import("colour_grading.zig");
 const local_contrast = @import("local_contrast.zig");
+const false_colour = @import("false_colour.zig");
 
 pub const Options = struct {
     /// The hot sites of the sensor fixed (in the base: the first half of the chain); null: left
@@ -37,6 +38,8 @@ pub const Options = struct {
     highlights: ?highlights.Method = .reconstruct,
     /// The sensor's noise taken out of the mosaic (in the base too); null: left as it is.
     denoise: ?denoise.Settings = null,
+    /// The demosaic's false colours taken out (in the base too; superpixels have none).
+    false_colour: false_colour.Level = .low,
     /// Then more denoising, each through a mask (in the base too): `Making.masked`.
     denoised: []const MaskedDenoise = &.{},
     /// The named masks theirs use (`Making.named`).
@@ -113,7 +116,7 @@ pub const Options = struct {
 
     /// What the base is made with. The balance is in only when a mask there reads it.
     pub fn making(o: Options) Making {
-        var m: Making = .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .denoise = o.denoise };
+        var m: Making = .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .denoise = o.denoise, .false_colour = o.false_colour };
         if (o.denoised.len != 0) {
             m.masked = o.denoised;
             m.named = o.raw_named;
@@ -154,6 +157,7 @@ pub const Making = struct {
     hot_pixels: ?hot_pixels.Settings = .{},
     highlights: ?highlights.Method = .reconstruct,
     denoise: ?denoise.Settings = null,
+    false_colour: false_colour.Level = .low,
     /// Denoising through masks, in order, after `denoise`: each reads the mosaic as it was
     /// before any denoise and moves the result towards its own by its mask.
     masked: []const MaskedDenoise = &.{},
@@ -169,6 +173,7 @@ pub const Making = struct {
         hot_pixels: ?hot_pixels.Settings,
         highlights: ?highlights.Method,
         denoise: ?denoise.Settings,
+        false_colour: false_colour.Level,
         /// A hash of the rest (0 without masked denoising).
         rest: u64,
 
@@ -188,7 +193,7 @@ pub const Making = struct {
             digest(&h, m.exposure);
             rest = h.final();
         }
-        return .{ .hot_pixels = m.hot_pixels, .highlights = m.highlights, .denoise = m.denoise, .rest = rest };
+        return .{ .hot_pixels = m.hot_pixels, .highlights = m.highlights, .denoise = m.denoise, .false_colour = m.false_colour, .rest = rest };
     }
 };
 
@@ -435,10 +440,10 @@ pub fn sceneView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, vie
     return rgb;
 }
 
-/// The first half of the chain, which only the hot pixels, the highlight method and the denoise
-/// of an edit change: the view of `image` normalised, balanced, its hot sites fixed, its
-/// highlights rebuilt, denoised,
-/// demosaiced (or made of superpixels) and scaled, in the camera's linear RGB. What a cache
+/// The first half of the chain, which only the hot pixels, the highlight method, the denoise and
+/// the false colours of an edit change: the view of `image` normalised, balanced, its hot sites
+/// fixed, its highlights rebuilt, denoised, demosaiced (or made of superpixels), its false
+/// colours taken out and scaled, in the camera's linear RGB. What a cache
 /// keeps: the second half (`finish`) starts from it.
 pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, made: Making) Error!core.Image {
     const cfa = image.cfa orelse return error.NotMosaic;
@@ -468,7 +473,12 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
         errdefer half.deinit(gpa);
         try demosaic.superpixel(io, mosaic, half);
         break :blk half;
-    } else try demosaic.rcd(gpa, io, mosaic);
+    } else blk: {
+        var full = try demosaic.rcd(gpa, io, mosaic);
+        errdefer full.deinit(gpa);
+        try false_colour.apply(gpa, io, full, made.false_colour);
+        break :blk full;
+    };
     // The demosaiced picture already is the result: the whole crop at its size.
     const src: core.Rect = if (r.half)
         .{ .x = 0, .y = 0, .width = rgb.width, .height = rgb.height }

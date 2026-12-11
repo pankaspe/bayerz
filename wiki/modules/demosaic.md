@@ -1,8 +1,9 @@
 # Demosaic
 
-Turns the sensor's mosaic of single colours into pixels with full colour.
+Turns the sensor's mosaic of single colours into pixels with full colour, and takes out the
+false colours it leaves on very fine detail.
 
-**In the darkroom:** not shown (it has no controls) · **Key** `demosaic` · runs once ·
+**In the darkroom:** DEVELOP, inside **Sensor** (Raw) · **Key** `demosaic` · runs once ·
 always on · no mask
 
 ## What it does
@@ -13,14 +14,26 @@ neighbours. Done naively, edges get jagged and fine detail gets colour fringes; 
 follows the edges in the photo, so detail stays sharp and clean. The drawing on
 [From sensor to picture](../how-it-works/sensor-to-picture.md) shows the mosaic.
 
+Even done well, detail finer than the mosaic can tell apart (distant rocks and snow,
+branches, fabric, fences) leaves a few **false colours**: small red and blue dots that were
+not in the scene. Sensors without a low-pass filter, such as the OM-1's, make more of them.
+**False colours** takes them out.
+
 ## When to use it
 
-There is nothing to set yet: it always runs, with the method below.
+Leave **False colours** on **Low**, the default. Choose **High** if you still see red or blue
+dots at 100 % on a photo full of fine detail; choose **Off** to see what the demosaic alone
+gives, or on a photo where a thin line of real colour (a red thread, a coloured wire one
+pixel wide) should keep all its colour.
 
-> [!NOTE]
-> On very fine, high-contrast detail (distant branches, fabric, fences) a few pixels can show
-> false colour: small coloured speckles. A choice of methods and a false-colour cleanup will
-> come in this module, with its own panel in the darkroom.
+## Controls
+
+In the darkroom these are lines of the **Sensor** row in DEVELOP.
+
+| Control | Key | Range | Default | What it does |
+| --- | --- | --- | --- | --- |
+| False colours | `false_colour` | Off, Low, High | Low | Low takes out the red and blue dots in one pass; High in three, for the stubborn ones; Off leaves the demosaic as it is |
+| Demosaic | — | RCD | RCD | The method, shown only: there is one for now |
 
 ## How it works
 
@@ -31,11 +44,28 @@ which way the edges run. Red and blue then follow as differences from green, fir
 diagonals, then across the green pixels. The weights and the direction test are Bayerz's
 own.
 
+False colours are then taken out in the same light: for every pixel, the colour differences
+red − green and blue − green are replaced by their **median** over the 3 × 3 pixels around it.
+A lone dot of wrong colour is an odd one out among its neighbours and goes; a colour that a
+region shares, or the edge between two colours, is what most neighbours have and stays.
+Green, which holds the detail, is never touched, so the photo is exactly as sharp. Low runs
+this once, High three times. A colour detail one pixel thin is the price: it fades like a
+dot would. On a 20 MP photo it costs about 5 ms (Low) or 16 ms (High) on the graphics card,
+0.1 or 0.25 s without one.
+
 When the photo is shown at half its size or smaller (a whole photo on a normal screen), the
 demosaic is skipped: each 2 × 2 group of sensor pixels, which holds red, two greens and blue,
-simply becomes one pixel. That is much faster and, at that size, looks the same.
+simply becomes one pixel. That is much faster, has no false colours, and at that size looks
+the same. False colours act when you zoom in and when you export.
 
 ## Where it sits in the pipeline
 
-After [highlights](highlights.md), before the input colour and the
-[white balance](white-balance.md). See [The pipeline](../how-it-works/pipeline.md).
+After [raw denoise](denoise.md), before [capture sharpening](capture-sharpening.md) and the
+input colour. See [The pipeline](../how-it-works/pipeline.md).
+
+## From the command line
+
+```sh
+bayerz edit photo.orf set demosaic.false_colour=high
+bayerz render photo.orf -o photo.jpg --set demosaic.false_colour=off
+```

@@ -104,6 +104,7 @@ sharpen: Kernel,
 unsharp: Kernel,
 denoise: Kernel,
 hot_pixels: Kernel,
+false_colour: Kernel,
 /// The last bases made, the newest first, kept for the next develop of the same view of the
 /// same image: `keep` of them (the darkroom keeps its preview and its sharp view).
 bases: [max_keep]?Base = @splat(null),
@@ -203,6 +204,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer denoise.deinit(c);
     var hot_pixels = try Kernel.init(c, spirv.hot_pixels, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.hot_pixels.Push) });
     errdefer hot_pixels.deinit(c);
+    var false_colour = try Kernel.init(c, spirv.false_colour, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.false_colour.Push) });
+    errdefer false_colour.deinit(c);
     return .{
         .context = c,
         .io = io,
@@ -229,6 +232,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .unsharp = unsharp,
         .denoise = denoise,
         .hot_pixels = hot_pixels,
+        .false_colour = false_colour,
     };
 }
 
@@ -261,6 +265,7 @@ pub fn deinit(p: *Pipeline) void {
     p.unsharp.deinit(c);
     p.denoise.deinit(c);
     p.hot_pixels.deinit(c);
+    p.false_colour.deinit(c);
     p.* = undefined;
 }
 
@@ -429,6 +434,14 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
         for (0..kernels.demosaic.Push.passes) |pass| {
             const push = kernels.demosaic.Push.init(mosaic, @intCast(pass));
             try rec.dispatch(&p.demosaic, 0, std.mem.asBytes(&push), groups);
+        }
+        // The false colours out, the demosaic's first two planes free again.
+        if (kernels.false_colour.Push.init(made.false_colour, mosaic.width, mosaic.height)) |fc| {
+            try p.false_colour.bind(c, 0, &.{ work.picture.?, pl[0], pl[1] });
+            for (0..made.false_colour.passes()) |_| for ([_]kernels.false_colour.Mode{ .differences, .medians }) |mode| {
+                const push = fc.with(mode);
+                try rec.dispatch(&p.false_colour, 0, std.mem.asBytes(&push), groups);
+            };
         }
     }
     try rec.submit();

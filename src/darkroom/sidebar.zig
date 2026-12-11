@@ -204,7 +204,8 @@ pub const Sidebar = struct {
     pub const MatchAsk = struct { key: Key, from: MatchFrom };
 
     /// A module's header asked to open or close (`accordion`); `open` as it was.
-    pub fn fold(s: *Sidebar, key: Key, ask: w.Fold, open: bool) void {
+    pub fn fold(s: *Sidebar, asked_key: Key, ask: w.Fold, open: bool) void {
+        const key = shownAs(asked_key);
         if (open) {
             if (s.beside != null and s.beside.?.eql(key)) {
                 s.beside = null;
@@ -225,7 +226,8 @@ pub const Sidebar = struct {
     }
 
     /// `key` is open (`accordion`).
-    pub fn opened(s: *const Sidebar, key: Key) bool {
+    pub fn opened(s: *const Sidebar, asked_key: Key) bool {
+        const key = shownAs(asked_key);
         if (s.focus) |f| if (f.eql(key)) return true;
         if (s.beside) |b| if (b.eql(key)) return true;
         return false;
@@ -608,6 +610,27 @@ pub fn inDevelop(id: modules.Id) bool {
     };
 }
 
+/// Module `id`'s own instance is shown inside the Sensor row: the repairs of what the sensor
+/// recorded, set once and rarely touched.
+pub fn inSensor(id: modules.Id) bool {
+    return switch (id) {
+        .hot_pixels, .highlights, .demosaic => true,
+        else => false,
+    };
+}
+
+/// The Sensor row's key: its first part's.
+pub fn sensorKey() Key {
+    return Key.of(.{ .name = "", .params = modules.defaults(.hot_pixels), .enabled = true });
+}
+
+/// The key of the row instance `key` is shown in: the Sensor row's for one of its parts.
+pub fn shownAs(key: Key) Key {
+    const k = modules.Edit.parseKey(key.slice(), null) catch return key;
+    if (k.instance.len != 0 or !inSensor(k.module)) return key;
+    return sensorKey();
+}
+
 /// Instance `inst` is an adjustment of the stack (not DEVELOP's).
 pub fn isAdjustment(inst: modules.Edit.Instance) bool {
     const id = inst.id();
@@ -674,11 +697,12 @@ fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.E
     const adj_id = Id.from(id, @src(), 0);
     const dev_id = Id.from(id, @src(), 0);
     if (s.goto) |g| {
-        const key = Key.of(.{ .name = "", .params = modules.defaults(g), .enabled = true });
+        const key = shownAs(Key.of(.{ .name = "", .params = modules.defaults(g), .enabled = true }));
+        const develop = inDevelop(g) or inSensor(g);
         s.filter = .all;
-        if (inDevelop(g)) s.develop_open = true;
+        if (develop) s.develop_open = true;
         if (s.accordion and !s.opened(key)) s.fold(key, .toggle, false);
-        if (try w.scrollTo(ui, if (inDevelop(g)) dev_id else adj_id, moduleId(id, key), 0)) s.goto = null;
+        if (try w.scrollTo(ui, if (develop) dev_id else adj_id, moduleId(id, key), 0)) s.goto = null;
     }
     if (s.bring) |key| {
         _ = try w.scrollTo(ui, if (inStackDevelop(key)) dev_id else adj_id, moduleId(id, key), 0);
@@ -752,7 +776,7 @@ fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.E
         inline while (k > 0) {
             k -= 1;
             const id_ = @field(modules.Id, modules.list[k].name);
-            if (comptime inDevelop(id_)) if (s.filter.takes(categoryOf(id_).?)) {
+            if (comptime inDevelop(id_) and !inSensor(id_)) if (s.filter.takes(categoryOf(id_).?)) {
                 if (doc.edit.find(id_, "")) |own| {
                     try instance(ui, id, s, c, doc, own.*, true, extras);
                 } else {
@@ -761,6 +785,8 @@ fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.E
                 }
             };
         }
+        // The sensor's repairs, the first to apply, at the bottom.
+        if (s.filter.takes(.raw)) try sensor(ui, id, s, doc, extras);
         if (sc.content != want) {
             (try ui.state(f32, want_id, 0)).* = sc.content;
             ui.requestFrame();
@@ -1153,6 +1179,136 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     } else if (exists and inst.mask.len != 0 and !named) try oldMask(ui, mod_id, s, key);
 }
 
+/// A module's own instance in the edit, or as it is without one.
+const Own = struct {
+    inst: modules.Edit.Instance,
+    exists: bool,
+
+    fn of(doc: *const Document, s: *const Sidebar, id: modules.Id) Own {
+        if (doc.edit.find(id, "")) |own| return .{ .inst = own.*, .exists = true };
+        return .{ .inst = .{ .name = "", .params = s.defaultsOf(id, ""), .enabled = modules.info(id).implied() }, .exists = false };
+    }
+
+    /// Set otherwise than a photo starts with.
+    fn changed(o: Own) bool {
+        return o.exists and (o.inst.enabled != modules.info(o.inst.id()).implied() or !std.meta.eql(o.inst.params, modules.defaults(o.inst.id())));
+    }
+
+    fn key(o: Own) Key {
+        return Key.of(o.inst);
+    }
+};
+
+/// The Sensor row: the repairs of what the sensor recorded (hot pixels, highlights, the
+/// demosaic's false colours), each part its own module, in one row of compact lines.
+fn sensor(ui: *Ui, list: Id, s: *Sidebar, doc: *const Document, extras: Extras) Ui.Error!void {
+    const t = &ui.theme;
+    const key = sensorKey();
+    const mod_id = moduleId(list, key);
+    const held = s.accordion and s.opened(key);
+    if (held and s.focus.?.eql(key)) s.focus_seen = true;
+    const hot: Own = .of(doc, s, .hot_pixels);
+    const hl: Own = .of(doc, s, .highlights);
+    const dm: Own = .of(doc, s, .demosaic);
+    const method: Str = if (!hl.inst.enabled) .value_off else words.choices(.highlights, 0)[@backingInt(hl.inst.params.highlights.method)];
+    const level = dm.inst.params.demosaic.false_colour;
+    const level_word = words.choices(.demosaic, 0)[@backingInt(level)];
+    var asked: w.Fold = .none;
+    var reset = false;
+    const cat: Category = .raw;
+    const m = try w.layer(ui, mod_id, .{ .str = .sensor }, .{
+        .shown = if (s.accordion) held else null,
+        .asked = if (s.accordion) &asked else null,
+        .tint = t.category[@backingInt(cat)],
+        .strong = t.category_strong[@backingInt(cat)],
+        .icon = icon.sensor,
+        .tag = if (s.tags) .{ .str = cat.label() } else null,
+        .value = try ui.format(.value_sensor, &.{ ui.say(method), ui.say(level_word) }),
+        .eyeless = true,
+        .reset = &reset,
+        .can_reset = hot.changed() or hl.changed() or dm.changed(),
+        .reset_tip = .{ .str = .tip_sensor_reset },
+        .dimmed = s.accordion and extras.focus_shown and s.focus != null and !held,
+    });
+    if (asked != .none) {
+        s.fold(key, asked, held);
+        s.last_layer = key;
+    }
+    if (reset) for ([_]Own{ hot, hl, dm }) |o| if (o.exists) s.queueReset(o.key().slice());
+    const body = m orelse return;
+    defer body.end();
+
+    // Hot pixels: on or off.
+    {
+        const rid = Id.from(mod_id, @src(), 0);
+        try sensorLine(ui, rid, .module_hot_pixels, .sensor_hot_pixels_hint, .about_module_hot_pixels);
+        var on = hot.inst.enabled;
+        if (try w.toggle(ui, Id.from(mod_id, @src(), 0), &on, null)) s.queue(hot.key().slice(), pipe.enabled_field, if (on) "true" else "false", true);
+        ui.close();
+    }
+    // Highlights: a method, or off.
+    {
+        const rid = Id.from(mod_id, @src(), 0);
+        try sensorLine(ui, rid, .module_highlights, .sensor_highlights_hint, .about_module_highlights);
+        const names = words.choices(.highlights, 0);
+        var labels: [3]Ui.Label = undefined;
+        for (names, labels[0..names.len]) |n, *l| l.* = .{ .str = n };
+        labels[names.len] = .{ .str = .value_off };
+        var sel: usize = if (!hl.inst.enabled) names.len else @backingInt(hl.inst.params.highlights.method);
+        if (try w.dropdown(ui, Id.from(mod_id, @src(), 0), labels[0 .. names.len + 1], &sel, .{ .width = .px(sensor_control) })) {
+            const k = hl.key();
+            if (sel == names.len) {
+                s.queue(k.slice(), pipe.enabled_field, "false", true);
+            } else {
+                if (!hl.inst.enabled) s.queue(k.slice(), pipe.enabled_field, "true", true);
+                if (sel != @backingInt(hl.inst.params.highlights.method)) s.queue(k.slice(), "method", @tagName(@as(kernels.highlights.Method, @fromBackingInt(@intCast(sel)))), true);
+            }
+        }
+        ui.close();
+    }
+    // False colours: off, low, high.
+    {
+        const rid = Id.from(mod_id, @src(), 0);
+        try sensorLine(ui, rid, .param_demosaic_false_colour, .sensor_false_colour_hint, .tip_sensor_false_colour);
+        const names = words.choices(.demosaic, 0);
+        var labels: [3]Ui.Label = undefined;
+        for (names, &labels) |n, *l| l.* = .{ .str = n };
+        var sel: usize = @backingInt(level);
+        if (try w.segmented(ui, Id.from(mod_id, @src(), 0), &labels, &sel, .{ .width = .px(sensor_control) })) {
+            s.queue(dm.key().slice(), "false_colour", @tagName(@as(kernels.false_colour.Level, @fromBackingInt(@intCast(sel)))), true);
+        }
+        ui.close();
+    }
+    // The demosaic's method: one for now.
+    {
+        const rid = Id.from(mod_id, @src(), 0);
+        try sensorLine(ui, rid, .module_demosaic, .sensor_demosaic_hint, .tip_sensor_demosaic);
+        try ui.text(.none, .{ .str = .sensor_rcd }, .{ .size = t.small_size, .color = t.text_dim });
+        ui.close();
+    }
+    try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
+    if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
+        const nest = try w.nested(ui);
+        defer nest.end();
+        try fieldAs(ui, mod_id, s, hot.key(), hot.inst.params, modules.defaults(.hot_pixels), 0, .sensor_hot_threshold);
+    }
+}
+
+/// The width of a Sensor line's control.
+const sensor_control = 150;
+
+/// A Sensor line opened: its name over a dim hint at the left (`tip` over both); the caller
+/// adds the control at the right, then closes it.
+fn sensorLine(ui: *Ui, rid: Id, name: Str, hint: Str, tip: Str) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 8, .padding = .{ .top = 3, .bottom = 3 } });
+    try ui.open(rid, .{ .width = .fill, .direction = .column, .gap = 1, .hit = true });
+    try ui.textIn(.none, .{ .str = name }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill, .clip = true });
+    try ui.textIn(.none, .{ .str = hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+    ui.close();
+    try w.tooltip(ui, rid, .{ .str = tip });
+}
+
 /// Where `inst` (one of `e`'s, by value) is among `e`'s instances.
 fn indexIn(e: *const modules.Edit, inst: modules.Edit.Instance) ?usize {
     for (e.instances.items, 0..) |i, k| if (i.id() == inst.id() and std.mem.eql(u8, i.name, inst.name)) return k;
@@ -1254,6 +1410,17 @@ const icon = struct {
             const f: f32 = @floatFromInt(i);
             try p.rect(.{ .x = o[0] + 12 - 2 * f - 1, .y = o[1] + 2 + 2 * f, .w = 2 * f + 1, .h = 2 }, color, 0, 0);
         }
+    }
+
+    /// A chip holding a 2 × 2 colour mosaic: the sensor.
+    fn sensor(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.rect(.{ .x = o[0] + 1, .y = o[1] + 1, .w = 12, .h = 12 }, color, 2, 1.2);
+        const faint = (color & 0x00ffffff) | ((color >> 25) << 24);
+        for (0..2) |r| for (0..2) |c| {
+            const f = if (r == c) color else faint;
+            try p.rect(.{ .x = o[0] + 3.5 + 3.75 * @as(f32, @floatFromInt(c)), .y = o[1] + 3.5 + 3.75 * @as(f32, @floatFromInt(r)), .w = 3.25, .h = 3.25 }, f, 0, 0);
+        };
     }
 
     /// A thermometer: a stem and its bulb.

@@ -730,6 +730,35 @@ test "denoise and hot pixels: the device agrees with the CPU, in views and at ha
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "false colours: the device agrees with the CPU at every level, in views; the kept base follows the level" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 420, 300, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    const crop = image.crop;
+    for ([_]Pipeline.View{
+        .{},
+        .{ .area = .{ .x = 37, .y = 41, .width = 200, .height = 150 } },
+        .{ .width = crop.width * 2 / 3, .height = crop.height * 2 / 3 },
+    }) |view| {
+        for ([_]kernels.false_colour.Level{ .off, .low, .high }) |level| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .false_colour = level });
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, .{ .false_colour = level });
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+        }
+        var off = try pipeline.developView(testing.allocator, image, view, .{ .false_colour = .off });
+        defer off.deinit(testing.allocator);
+        var high = try pipeline.developView(testing.allocator, image, view, .{ .false_colour = .high });
+        defer high.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(off.pixels, high.pixels) > 1e-3);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "masked denoise: the device agrees with the CPU, in views and at half size; the mask moved, the base made again" {
     var c = try k.openOrSkip();
     defer c.deinit();

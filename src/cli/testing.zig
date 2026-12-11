@@ -125,7 +125,7 @@ pub fn developableFile(f: *Fixture) !void {
 }
 
 /// What `get` prints, before the exposures, for what runs without an edit naming it.
-pub const implied_lines = "hot_pixels.threshold = 2\nhighlights.method = reconstruct\nwhite_balance.preset = as_shot\nwhite_balance.adaptation = 100\ncapture_sharpening.amount = 100\ncapture_sharpening.radius = 0.7\ncapture_sharpening.auto_radius = true\ncapture_sharpening.iterations = 10\ncapture_sharpening.threshold = 1\n";
+pub const implied_lines = "hot_pixels.threshold = 2\nhighlights.method = reconstruct\ndemosaic.false_colour = low\nwhite_balance.preset = as_shot\nwhite_balance.adaptation = 100\ncapture_sharpening.amount = 100\ncapture_sharpening.radius = 0.7\ncapture_sharpening.auto_radius = true\ncapture_sharpening.iterations = 10\ncapture_sharpening.threshold = 1\n";
 
 /// What `get` prints for AgX at its defaults.
 pub const agx_lines = "agx.white = 6.5\nagx.black = -10\nagx.range_scaling = 0\nagx.contrast = 0\nagx.pivot = 0\nagx.toe = 2.65\nagx.shoulder = 2.54\nagx.pivot_output = 0\nagx.toe_start = 0\nagx.shoulder_start = 0\nagx.target_black = 0\nagx.target_white = 100\nagx.saturation = 0\nagx.brightness = 0\nagx.preserve_hue = 0\n";

@@ -242,15 +242,15 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
 
     // The adjustments (none yet) above DEVELOP, whose modules are listed closed, the last
     // applied on top; the button under them all.
-    for ([_][]const u8{ "Modules", "History", "Show", "ADJUSTMENTS", "DEVELOP", "AgX", "Exposure", "Capture sharpening", "White balance", "Raw denoise", "Highlights", "Hot pixels", "+ Add an adjustment mask" }) |s| {
+    for ([_][]const u8{ "Modules", "History", "Show", "ADJUSTMENTS", "DEVELOP", "AgX", "Exposure", "Capture sharpening", "White balance", "Raw denoise", "Sensor", "+ Add an adjustment mask" }) |s| {
         try testing.expect(d.shows(s));
     }
-    try testing.expect(!d.shows("Demosaic") and !d.shows("Sharpen") and !d.shows("Masks"));
+    try testing.expect(!d.shows("Highlights") and !d.shows("Hot pixels") and !d.shows("Demosaic") and !d.shows("Sharpen") and !d.shows("Masks"));
     try testing.expect(d.showsPart("Nothing added yet"));
-    const order = [_][]const u8{ "ADJUSTMENTS", "DEVELOP", "AgX", "Exposure", "Capture sharpening", "White balance", "Raw denoise", "Highlights", "Hot pixels", "+ Add an adjustment mask" };
+    const order = [_][]const u8{ "ADJUSTMENTS", "DEVELOP", "AgX", "Exposure", "Capture sharpening", "White balance", "Raw denoise", "Sensor", "+ Add an adjustment mask" };
     for (order[0 .. order.len - 1], order[1..]) |above, below| try testing.expect(d.at(above, 0).?[1] < d.at(below, 0).?[1]);
     // What each is set to, at its right.
-    try testing.expect(d.shows("Auto") and d.shows("As shot") and d.shows("Off") and d.shows("Reconstruct"));
+    try testing.expect(d.shows("Auto") and d.shows("As shot") and d.shows("Off") and d.shows("Reconstruct · Low"));
     try testing.expect(!d.shows("Contrast"));
 
     // Opened, the exposure shows its slider; a drag is shown as it goes and saved when let go.
@@ -281,17 +281,27 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
     const header = d.at("Exposure", 0).?;
     try d.clickAt(eye_x, header[1] - 4);
     try testing.expect(std.mem.startsWith(u8, try lastEntry(tmp.dir, &buf), "exposure.ev="));
-    // The highlights' eye, at the right of its row: open while the edit lacks it, then
-    // closed, recorded at once, and its value says Off; and open again.
-    const lights = d.at("Highlights", 0).?;
-    try d.clickAt(eye_x, lights[1] - 4);
+    // The Sensor row has no eye (each of its parts switches inside): a click there opens it,
+    // and changes nothing. Highlights' Off is a choice of its menu, recorded at once, and the
+    // row's value says so; and on again, the method kept, one entry.
+    const sensor = d.at("Sensor", 0).?;
+    try d.clickAt(eye_x, sensor[1] - 4);
+    try testing.expect(std.mem.startsWith(u8, try lastEntry(tmp.dir, &buf), "exposure.ev="));
+    try testing.expect(d.shows("Hot pixels") and d.shows("Highlights") and d.shows("False colours") and d.shows("RCD"));
+    try d.click("Reconstruct", 0);
+    try d.clickLast("Off");
     try testing.expectEqualStrings("highlights.enabled=false", try lastEntry(tmp.dir, &buf));
     try testing.expect(!doc.edit.find(.highlights, "").?.enabled);
+    const before_on = try entries(tmp.dir);
+    // Raw denoise's value is the first Off, the menu the second.
+    try d.click("Off", 1);
+    try d.clickLast("Reconstruct");
+    try testing.expectEqualStrings("highlights.enabled=true", try lastEntry(tmp.dir, &buf));
+    try testing.expectEqual(before_on + 1, try entries(tmp.dir));
+    try d.click("Sensor", 0);
     d.ui.requestFrame();
     try d.run();
-    try testing.expect(!d.shows("Reconstruct"));
-    try d.clickAt(eye_x, lights[1] - 4);
-    try testing.expectEqualStrings("highlights.enabled=true", try lastEntry(tmp.dir, &buf));
+    try testing.expect(d.shows("Reconstruct · Low"));
     // Capture sharpening's the same, on while the edit lacks it.
     const sharpening = d.at("Capture sharpening", 0).?;
     try d.clickAt(eye_x, sharpening[1] - 4);
@@ -301,21 +311,32 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
     // "Show": one category only; All again.
     try d.click("All", 0);
     try d.clickLast("Detail");
-    try testing.expect(d.shows("Capture sharpening") and !d.shows("AgX") and !d.shows("Hot pixels"));
+    try testing.expect(d.shows("Capture sharpening") and !d.shows("AgX") and !d.shows("Sensor"));
     try d.click("Detail", 0);
     try d.clickLast("All");
-    try testing.expect(d.shows("AgX") and d.shows("Hot pixels"));
+    try testing.expect(d.shows("AgX") and d.shows("Sensor"));
     // DEVELOP folds and unfolds.
     try d.click("DEVELOP", 0);
     try testing.expect(!d.shows("AgX") and d.shows("+ Add an adjustment mask"));
     try d.click("DEVELOP", 0);
     try testing.expect(d.shows("AgX"));
 
-    // An enum of two: side by side.
-    try d.click("Highlights", 0);
-    try testing.expect(d.shows("Reconstruct"));
-    try d.click("Clip", 0);
+    // In Sensor: the highlights' method from its menu, the false colours side by side, the
+    // hot pixels' switch.
+    try d.click("Sensor", 0);
+    try d.click("Reconstruct", 0);
+    try d.clickLast("Clip");
     try testing.expectEqualStrings("highlights.method=clip", try lastEntry(tmp.dir, &buf));
+    try d.click("High", 0);
+    try testing.expectEqualStrings("demosaic.false_colour=high", try lastEntry(tmp.dir, &buf));
+    try testing.expectEqual(.high, doc.edit.find(.demosaic, "").?.params.demosaic.false_colour);
+    const hot = d.at("stuck bright dots", 0).?;
+    try d.clickAt(eye_x - 8, hot[1] - 8);
+    try testing.expectEqualStrings("hot_pixels.enabled=false", try lastEntry(tmp.dir, &buf));
+    try d.click("Sensor", 0);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.shows("Clip · High"));
 
     // Nine presets: a dropdown. The advanced adaptation is folded.
     try d.click("White balance", 0);
@@ -530,8 +551,9 @@ test "a locked edit says so and changes nothing" {
     defer d.ui.deinit();
     try d.run();
     try testing.expect(d.shows("Shown as it is: nothing is changed"));
-    try d.click("Highlights", 0);
-    try d.click("Clip", 0);
+    try d.click("Sensor", 0);
+    try d.click("Reconstruct", 0);
+    try d.clickLast("Clip");
     try testing.expectEqual(null, doc.edit.find(.highlights, ""));
     const kept = try tmp.dir.readFileAlloc(testing.io, "shot.orf.bz", testing.allocator, .unlimited);
     defer testing.allocator.free(kept);
@@ -902,13 +924,13 @@ test "one module open at a time: opening one closes the other, Shift opens a sec
     const t = &d.ui.theme;
     // Nothing open, nothing stepping back.
     try testing.expect(!d.showsPart(exposure) and !d.showsPart(agx));
-    try testing.expectEqual(t.text, d.colorOf("Highlights").?);
+    try testing.expectEqual(t.text, d.colorOf("Sensor").?);
 
     // Opened: in focus, the others quieter.
     try d.click("Exposure", 0);
     try testing.expect(d.showsPart(exposure) and !d.showsPart(agx));
     try testing.expectEqual(t.text, d.colorOf("Exposure").?);
-    try testing.expectEqual(t.text_dim, d.colorOf("Highlights").?);
+    try testing.expectEqual(t.text_dim, d.colorOf("Sensor").?);
     try testing.expectEqual(t.text_dim, d.colorOf("AgX").?);
 
     // Another opened: the first closes.
@@ -931,7 +953,7 @@ test "one module open at a time: opening one closes the other, Shift opens a sec
     // Closed too: nothing open, nothing stepping back.
     try d.click("Exposure", 0);
     try testing.expect(!d.showsPart(exposure) and d.scene.side.focus == null);
-    try testing.expectEqual(t.text, d.colorOf("Highlights").?);
+    try testing.expectEqual(t.text, d.colorOf("Sensor").?);
 
     // Any number open (Settings): each header opens and closes its own.
     d.scene.side.accordion = false;
@@ -940,7 +962,7 @@ test "one module open at a time: opening one closes the other, Shift opens a sec
     try d.click("Exposure", 0);
     try d.click("AgX", 0);
     try testing.expect(d.showsPart(exposure) and d.showsPart(agx));
-    try testing.expectEqual(t.text, d.colorOf("Highlights").?);
+    try testing.expectEqual(t.text, d.colorOf("Sensor").?);
 }
 
 test "the module put in focus is brought to the top of a list that scrolls" {

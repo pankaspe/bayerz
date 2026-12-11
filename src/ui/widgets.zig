@@ -1634,6 +1634,8 @@ pub const LayerOptions = struct {
     thumb_tip: ?Label = null,
     /// Its eye: shown or hidden. Null for one always on (a faint eye, `locked_tip`).
     visible: ?*bool = null,
+    /// No eye at all (its room kept): a row whose parts switch on their own inside.
+    eyeless: bool = false,
     eye_tip: ?Label = null,
     locked_tip: ?Label = null,
     /// While open, a ↺ and an × before the value (`SectionOptions`).
@@ -1770,6 +1772,8 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
             .paint = try ui.paintWith(SwitchPaint, .{ .paint = if (v.*) paintEye else paintEyeOff, .color = if (!v.*) t.text_off else if (ei.hovered or !o.dimmed) t.text else t.text_dim }, paintSwitch),
         });
         if (o.eye_tip) |tip| try tooltip(ui, eid, tip);
+    } else if (o.eyeless) {
+        try ui.leaf(.none, .{ .width = .px(24), .height = .px(24) });
     } else {
         const eid = part(id, @src(), 0);
         try ui.leaf(eid, .{ .width = .px(24), .height = .px(24), .hit = o.locked_tip != null, .paint = try ui.paintWith(SwitchPaint, .{ .paint = paintEye, .color = t.text_off }, paintSwitch) });

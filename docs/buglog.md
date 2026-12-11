@@ -271,25 +271,6 @@ max-of-block instead of the mean.
 - **To do**: time the unpack alone; split rows over `std.Io` threads; a plain copy path for
   16-bit little-endian. Then measure again with the same harnesses.
 
-### Colour speckles on fine detail: demosaic false colour, not lateral CA (seen 0.10.2)
-- **Seen**: 2026-12-03, the author in the darkroom zoomed in on `_6140057.ORF` (Val Tignaga,
-  Monte Rosa; OM-1, 12-100 mm f/4 at 66 mm, f/4, ISO 200): red and blue dots along the edges
-  between snow and rock.
-- **Checked**: 100 % crops of `render --region 3400,1500,700,700`: the dots are there with the
-  default look (`--no-sidecar`), with capture sharpening on and off (sharpening is not the
-  cause), and CPU ≡ GPU (one 8-bit step at most). darktable-cli 5.6 with its defaults (RCD,
-  no CA correction) shows the same dots, a little stronger. Lateral CA measured by aligning
-  the R and B gradients against G (4× upsampled, quarter-pixel steps) in five places: 0 at the
-  centre, right, top right and bottom left, ±0.25 px at the left edge only: too small to make
-  these dots. A 3×3 median on the chroma alone (Lab a/b, done on the 8-bit output) removes
-  most of them without softening detail.
-- **Cause (likely)**: demosaic false colour on detail near the sensor's resolution (the
-  OM-1 has no low-pass filter), as in every RCD/PPG developer; Lightroom hides it with its
-  default colour noise reduction, darktable does not.
-- **To do**: a false-colour suppression (chroma median or a smoothing along edges, in
-  linear light after the demosaic) with the raw CA module (roadmap 0.11.6), measured on this
-  file and the corpus; meanwhile nothing to fix in the demosaic itself.
-
 ### `bayerz-sign` says only `FileNotFound` (seen 0.7.0)
 - **Seen**: 2026-11-27, signing 0.7.0: the key had moved to `~/chiave-bayerz/`, and `sign`
   printed `error: FileNotFound` with no file named; `verify` before signing said the same of
@@ -516,6 +497,29 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Colour speckles on fine detail: demosaic false colour, not lateral CA (seen 0.10.2)
+- **Seen**: 2026-12-03, the author in the darkroom zoomed in on `_6140057.ORF` (Val Tignaga,
+  Monte Rosa; OM-1, 12-100 mm f/4 at 66 mm, f/4, ISO 200): red and blue dots along the edges
+  between snow and rock.
+- **Checked**: 100 % crops of `render --region 3400,1500,700,700`: the dots are there with the
+  default look (`--no-sidecar`), with capture sharpening on and off (sharpening is not the
+  cause), and CPU ≡ GPU (one 8-bit step at most). darktable-cli 5.6 with its defaults (RCD,
+  no CA correction) shows the same dots, a little stronger. Lateral CA measured by aligning
+  the R and B gradients against G (4× upsampled, quarter-pixel steps) in five places: 0 at the
+  centre, right, top right and bottom left, ±0.25 px at the left edge only: too small to make
+  these dots. A 3×3 median on the chroma alone (Lab a/b, done on the 8-bit output) removes
+  most of them without softening detail.
+- **Cause (likely)**: demosaic false colour on detail near the sensor's resolution (the
+  OM-1 has no low-pass filter), as in every RCD/PPG developer; Lightroom hides it with its
+  default colour noise reduction, darktable does not.
+- **To do**: a false-colour suppression (chroma median or a smoothing along edges, in
+  linear light after the demosaic) with the raw CA module (roadmap 0.11.6), measured on this
+  file and the corpus; meanwhile nothing to fix in the demosaic itself.
+- **Fixed** (0.11.20): **False colours** on the demosaic (Low by default): medians of the
+  colour differences over 3 × 3, green kept. On the 700 × 700 crop at 500 %: Off shows the
+  red and orange dots, Low takes out most, High nearly all, the detail unchanged. Raw CA
+  (0.11.8) still to measure on this file.
 
 ### A sub-module's header can push its switch past the sidebar's edge (0.11.10)
 - **Seen**: 2026-12-07, in darkroom PNGs at the default sidebar width: "Denoise · shadows" in

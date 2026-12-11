@@ -831,6 +831,15 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### False colours (0.11.20)
+
+`bayerz render _6140057.ORF -o OUT.png --no-sidecar --set demosaic.false_colour=off|low|high
+--timings` (ReleaseFast, `vincent`, OM-1 20 MP full size), three runs each. GPU phase
+"normalize to demosaic" **53.4-53.5 ms (off), 58.7-58.8 ms (low), 69.8-70.1 ms (high)**;
+CPU total **1154-1171 ms, 1251-1257 ms, 1382-1421 ms** (+90 ms low, +240 ms high). GPU and
+CPU identical within one 8-bit step on the 700 × 700 crop `--region 3400,1500,700,700`
+(`magick compare -fuzz 1%`: 0 differ).
+
 ### Local contrast (0.11.18)
 
 `bayerz render bivacco_camposecco.ORF -o OUT.png --no-sidecar --timings` (ReleaseFast,

@@ -38,6 +38,8 @@ pub const unsharp = @import("unsharp.zig");
 /// The sensor's noise taken out of the mosaic, before the demosaic.
 pub const denoise = @import("denoise.zig");
 pub const hot_pixels = @import("hot_pixels.zig");
+/// The demosaic's false colours taken out: medians of the colour differences.
+pub const false_colour = @import("false_colour.zig");
 /// A part of a picture at a smaller size.
 pub const scale = @import("scale.zig");
 

@@ -4,6 +4,48 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.20] - 2026-12-11
+
+Demosaic: false colours taken out; the sensor's repairs in one Sensor row.
+
+### Added
+- **False colours** on the demosaic (key `demosaic.false_colour`, Off / Low / High, **Low by
+  default**): the red and blue dots the demosaic leaves on detail finer than the colour mosaic
+  (buglog "Colour speckles on fine detail", `_6140057` Val Tignaga: snow against rock). After
+  the RCD, in the camera's linear light, the colour differences red − green and blue − green
+  are replaced by their median over 3 × 3 pixels (Paeth's 19-exchange network); green, which
+  holds the detail, is kept, so sharpness does not change. Low runs one pass, High three. At
+  the picture's edges the edge pixel stands for the missing neighbours. Superpixel previews
+  (half size or less) have none and skip it.
+- GPU kernel `false_colour` (two modes a pass: differences into the demosaic's free planes,
+  then medians back), GPU ≡ CPU (kernel test with dots at the borders; pipeline test at every
+  level, whole, a part, a smaller view; the kept base is keyed by the level). On the 20 MP
+  `_6140057.ORF`, release build: **+5 ms (Low) / +16 ms (High) on the RX 6650 XT, +90 ms /
+  +240 ms on the CPU**. `spirv-val` and the validation layer clean.
+
+### Changed
+- **Sensor**: one row at the bottom of DEVELOP gathers **Hot pixels**, **Highlights** and the
+  demosaic, look B of the mockups (picked by the author). Open, compact lines, each a name
+  over a dim hint with its control at the right: Hot pixels (stuck bright dots, a switch),
+  Highlights (clipped light: Reconstruct / Clip / Off), False colours (dots on fine detail:
+  Off / Low / High), Demosaic (how colour is filled in: RCD, shown only); Advanced holds the
+  hot pixels' threshold; ↺ puts all three back. The row's value reads "Reconstruct · Low".
+  The engine is unchanged: three modules, three keys in the sidecar, the history and the
+  command line. `--open highlights`, `--open hot_pixels`, `--open demosaic` and AgX's
+  "Highlight reconstruction →" open Sensor.
+- The demosaic now has a parameter: `get` lists `demosaic.false_colour = low`, `modules`
+  documents it. The golden renders changed with the new default (with `false_colour=off`
+  they are the bytes of 0.11.19, checked).
+
+### Decided alone, to confirm with the author
+- **Low on by default, for older edits too**: a photo already edited gets the dots taken out
+  at its next develop (no schema change; an edit can set Off).
+- Highlights' Off is a choice of its menu (it was the eye); the Sensor row has no eye (its
+  parts switch inside; the demosaic cannot be off).
+- High as three passes (judged on the `_6140057` crop only, two not tried); the cost of the median: a colour
+  detail one pixel thin (a red thread) fades as a dot would, and by an edge between two
+  colours with a gradient along it the colour may take a neighbour row's, one step a pass.
+
 ## [0.11.19] - 2026-12-10
 
 Local contrast: one Look menu in place of presets and looks.

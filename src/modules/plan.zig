@@ -214,7 +214,7 @@ const Builder = struct {
                 try b.denoised_names.append(b.arena, try b.arena.dupe(u8, i.name));
             },
             .agx => |p| b.options.look = agx.lookOf(p),
-            .demosaic => {},
+            .demosaic => |p| b.options.false_colour = p.false_colour,
         }
     }
 

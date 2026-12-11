@@ -11,7 +11,8 @@ the last applied on top.
 
 These pages come in the order the modules were made, newest last. New modules are added at
 the end as they arrive. The order in which they **run** is the pipeline's, shown in the last
-column; the category is the colour of its row in the sidebar (the demosaic has no row).
+column; the category is the colour of its row in the sidebar. Hot pixels, highlights and the
+demosaic share one row, **Sensor**.
 
 | Module | Category | What it does | Runs |
 | --- | --- | --- | --- |
@@ -20,7 +21,7 @@ column; the category is the colour of its row in the sidebar (the demosaic has n
 | [White balance](white-balance.md) | Base | Makes neutral what was neutral under the light of the scene | 5th |
 | [AgX](agx.md) | Base | Forms the picture from the light and fits it to the screen | 11th |
 | [Capture sharpening](capture-sharpening.md) | Detail | Takes back the softness of lens and sensor | 6th |
-| [Demosaic](demosaic.md) | — | Turns the sensor's mosaic into full colour pixels | 4th |
+| [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels, false colours out | 4th |
 | [Raw denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 3rd |
 | [Hot pixels](hot-pixels.md) | Raw | Fixes the sensor's hot pixels, lone coloured dots | 1st |
 | [Sharpen](sharpen.md) | Detail | Adds bite to the formed picture's detail, on its brightness only | 12th, last |
@@ -28,7 +29,7 @@ column; the category is the colour of its row in the sidebar (the demosaic has n
 | [Colour grading](colour-grading.md) | Colour | Gives shadows, midtones and highlights their own colour and intensity | 10th |
 | [Local contrast](local-contrast.md) | Detail | Brings out texture and depth without changing the overall contrast | 8th |
 
-Next to come: demosaic options, raw chromatic aberration and the others. See the
+Next to come: raw chromatic aberration (in Sensor) and the others. See the
 [Introduction](../getting-started/introduction.md) for what works today.
 
 ## Every module page has the same parts
@@ -64,11 +65,12 @@ Open a photo you have never edited, and every module already does its job:
 - exposure starts from the camera's own exposure (+0.37 EV for the OM-1, read from the file);
 - hot pixels are fixed;
 - highlights are rebuilt;
+- the demosaic's false colours are taken out (Low);
 - capture sharpening gives back the capture's softness;
 - AgX forms the picture.
 
-Hot pixels and capture sharpening are the only ones of these with a switch: turn them off to
-compare.
+Hot pixels, highlights, false colours and capture sharpening can be turned off to compare
+(the first three in **Sensor**).
 Raw denoise is off until you choose a preset; Sharpen is added as an adjustment. **↺** in an
 open module's row puts its values back to these defaults.
 

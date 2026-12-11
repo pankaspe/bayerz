@@ -3,8 +3,8 @@
 Fixes the sensor's hot pixels: the lone red, green or blue dots that long exposures and high
 ISO leave.
 
-**In the darkroom:** DEVELOP (Raw) · **Key** `hot_pixels` · runs once · on until you switch it
-off · no mask
+**In the darkroom:** DEVELOP, inside **Sensor** (Raw) · **Key** `hot_pixels` · runs once · on
+until you switch it off · no mask
 
 ## What it does
 
