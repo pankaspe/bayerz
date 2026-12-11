@@ -224,21 +224,6 @@ max-of-block instead of the mean.
 - **To do**: if the author minds, draw the image at the box's width in physical pixels
   (count columns from the box, or blend neighbouring columns when stretching).
 
-### A held slider feels laggy at times (seen 0.10.14)
-- **Seen**: 2026-12-04, by the author trying 0.10.14 (which slider, zoom, window size and
-  machine not known yet).
-- **Measured** (0.10.15, `darkroom --timings --drag 30`, 100 %, 40 steps, RX 6650 XT, window
-  1280 × 820, 20 MP ORF): each step is shown 2.7 ms after it is made on the GPU (max 5.5),
-  45 ms on the CPU (max 99); 8 ms steps: 3.6 ms GPU, 57 ms CPU. The develop does not explain a
-  lag on this machine. Developing only the preview while held (the planned fix) was slower:
-  5.3 ms GPU, 98 ms CPU, as the preview reads the whole sensor and its histogram is read back,
-  while at 100 % the sharp view is a crop; developing only the view seen (C) was as today.
-- **Tried again**: 2026-12-04, the author with 0.10.15: "very fluid now", perhaps only a
-  feeling before; they recheck at each try and report.
-- **To do**: if it comes back, ask when (slider, fitted or zoomed, maximised, laptop) and
-  time that case with `--drag-sweep`; time a real drag to the frame presented, not only to the
-  develop landed; the laptop.
-
 ### A module's on/off switch flips late after a pause (seen 0.11.2)
 - **Seen**: 2026-12-05, by the author: an exposure instance with a mask, switched on, then off
   after waiting 1-2 s: the switch flips a moment after the click. Clicked again and again
@@ -514,6 +499,25 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### A held slider feels laggy at times (seen 0.10.14)
+- **Seen**: 2026-12-04, by the author trying 0.10.14 (which slider, zoom, window size and
+  machine not known yet).
+- **Measured** (0.10.15, `darkroom --timings --drag 30`, 100 %, 40 steps, RX 6650 XT, window
+  1280 × 820, 20 MP ORF): each step is shown 2.7 ms after it is made on the GPU (max 5.5),
+  45 ms on the CPU (max 99); 8 ms steps: 3.6 ms GPU, 57 ms CPU. The develop does not explain a
+  lag on this machine. Developing only the preview while held (the planned fix) was slower:
+  5.3 ms GPU, 98 ms CPU, as the preview reads the whole sensor and its histogram is read back,
+  while at 100 % the sharp view is a crop; developing only the view seen (C) was as today.
+- **Tried again**: 2026-12-04, the author with 0.10.15: "very fluid now", perhaps only a
+  feeling before; they recheck at each try and report.
+- **To do**: if it comes back, ask when (slider, fitted or zoomed, maximised, laptop) and
+  time that case with `--drag-sweep`; time a real drag to the frame presented, not only to the
+  develop landed; the laptop.
+- **Closed** (2026-12-11, 0.11.21): the author, after many sessions of editing: the lag is
+  gone, "perhaps it was only my perception". Never reproduced by timing (a step of a held
+  slider shown in 3-10 ms on the GPU); the one real stall found, AgX's "Auto range" on the
+  window's thread, was fixed in 0.11.5. Reopen with the case (slider, zoom, machine) if seen.
 
 ### Colour speckles on fine detail: demosaic false colour, not lateral CA (seen 0.10.2)
 - **Seen**: 2026-12-03, the author in the darkroom zoomed in on `_6140057.ORF` (Val Tignaga,
