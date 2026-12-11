@@ -10,15 +10,16 @@ what to do if it shows again.
 
 ## Open
 
-### Lens: the vignetting's radius axis is inferred, not confirmed (0.11.24, ask a flat field)
+### Lens: vignetting ≈ 0.1 EV over-corrected? Shading compensation On (0.11.24)
 
-ORF `ImageProcessing 0x0801` holds 16 gains (8192 = 1); Bayerz reads them at r = i / 15 of the
-crop's half-diagonal, from the centre. The axis is inferred from the curve's r² shape: the
-camera's JPEG does not undo the falloff when Shading Compensation is Off, so it could not be
-matched like the distortion was. On `_C110007` (17 mm f/1.8) the corners are raised 1.85 EV,
-which looks right in the window. To confirm: a flat-field shot (17 mm f/1.8, an even grey wall
-or sky through a diffuser), or a tripod pair f/1.8 / f/8: the corrected f/1.8 should be flat.
-If it is not, try r in half-widths, or the gains at the sensor's full radius.
+The axis (gains at r = i / 15 of the crop's half-diagonal) is **confirmed** on two flat fields
+by the author (17 mm f/1.8, `test/lens-correction/`, 2026-12-11): uncorrected −1.22 EV at
+r 0.95, corrected flat from r 0.3 to the corner, but +0.12-0.15 EV above the centre; a radius
+scale of 0.95 fits best (±0.07 EV). The shots' light is uneven by ≈ 0.2 EV (a slope top right
+to bottom left, a slightly darker centre), so the 0.1 EV is not proven. Also unknown: whether
+Shading Comp. On (`0x050c`) changes the RAW or only the JPEG (the gains are dropped when On).
+Next: a RAW+JPEG with Shading Comp. On, any scene, 17 mm f/1.8: the camera's JPEG then shows
+its own correction to compare radially, and the RAW tells whether it was touched.
 
 ### Lens: masked denoise reads its mask without the lens (0.11.24, minor)
 
