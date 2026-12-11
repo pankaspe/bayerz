@@ -20,7 +20,9 @@ first, then the sharp view of the part you see once you stop moving.
 
 ## The bar under the photo
 
-At its left, the zoom (a click fits or shows 100 %). In the middle, what the photo is: the
+At its left, the zoom (a click fits or shows 100 %), then the tools: today the
+[graduated density](../modules/graduated-density.md) (`G`), which lays its line over the photo
+and a strip of its main controls over the photo's bottom. In the middle, what the photo is: the
 camera, the lens, the focal length, the aperture, the shutter and the ISO, as the file says
 (all of it is in the sidebar's [Info](sidebar.md#info) tab). At its right, the clipping
 shares and the buttons below.

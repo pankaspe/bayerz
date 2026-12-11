@@ -542,6 +542,38 @@ test "local contrast: the device agrees with the CPU, whole, a part, smaller, ma
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "graduated density: the device agrees with the CPU, whole, a part, smaller, masked" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const stages = [_]kernels.develop.Stage{
+        .{ .graduated = .{ .settings = .{ .density = -2.5, .angle = 20, .centre = .{ 0.45, 0.4 }, .band = 0.3 } } },
+        .{ .graduated = .{ .settings = .{ .density = 1.2, .angle = -150, .centre = .{ 0.6, 0.7 }, .band = 0.05 }, .opacity = 0.7, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.3, 0.25 }, .feather = 0.6 } } } },
+        } } } },
+    };
+    var image = try photoSensor(testing.allocator, 203, 101, "GBRG", .rotate_90_cw);
+    defer image.deinit(testing.allocator);
+    const crop = image.crop;
+    for ([_]Pipeline.View{
+        .{},
+        .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+        .{ .width = crop.width / 3, .height = crop.height / 3 },
+    }) |view| {
+        const options: kernels.develop.Options = .{ .stages = &stages };
+        var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+        defer want.deinit(testing.allocator);
+        var got = try pipeline.developView(testing.allocator, image, view, options);
+        defer got.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 5e-4);
+        var plain = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{});
+        defer plain.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(want.pixels, plain.pixels) > 0.01);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "a mask shown over the picture: the device agrees with the CPU, masked or not" {
     var c = try k.openOrSkip();
     defer c.deinit();

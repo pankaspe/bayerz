@@ -97,6 +97,8 @@ matrix_mask: Kernel,
 colour_equalizer: Kernel,
 /// `kernels.colour_grading`: the picture, the mask.
 colour_grading: Kernel,
+/// `kernels.graduated`: the picture, the mask.
+graduated: Kernel,
 /// `kernels.local_contrast`: the picture, its pyramids, the mask.
 local_contrast: Kernel,
 sharpen: Kernel,
@@ -205,6 +207,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer colour_equalizer.deinit(c);
     var colour_grading = try Kernel.init(c, spirv.colour_grading, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.colour_grading.Push) });
     errdefer colour_grading.deinit(c);
+    var graduated = try Kernel.init(c, spirv.graduated, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.graduated.Push) });
+    errdefer graduated.deinit(c);
     var local_contrast = try Kernel.init(c, spirv.local_contrast, .{ .buffers = 5, .push_bytes = @sizeOf(kernels.local_contrast.Push) });
     errdefer local_contrast.deinit(c);
     var sharpen = try Kernel.init(c, spirv.sharpen, .{ .buffers = 6, .push_bytes = @sizeOf(kernels.sharpen.Push) });
@@ -242,6 +246,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .matrix_mask = matrix_mask,
         .colour_equalizer = colour_equalizer,
         .colour_grading = colour_grading,
+        .graduated = graduated,
         .local_contrast = local_contrast,
         .sharpen = sharpen,
         .unsharp = unsharp,
@@ -277,6 +282,7 @@ pub fn deinit(p: *Pipeline) void {
     p.matrix_mask.deinit(c);
     p.colour_equalizer.deinit(c);
     p.colour_grading.deinit(c);
+    p.graduated.deinit(c);
     p.local_contrast.deinit(c);
     p.sharpen.deinit(c);
     p.unsharp.deinit(c);
@@ -883,6 +889,7 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, size: Size, scale: f3
     // Without a mask the picture stands in for it (not read).
     try p.matrix_mask.bind(c, 0, &.{ picture, m.scratch orelse picture });
     try p.colour_grading.bind(c, 0, &.{ picture, m.scratch orelse picture });
+    try p.graduated.bind(c, 0, &.{ picture, m.scratch orelse picture });
     if (pyramid != 0) {
         var planes: [3]Buffer = undefined;
         var made: usize = 0;
@@ -981,6 +988,12 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
             if (!(q.opacity > 0)) continue;
             const layout = kernels.local_contrast.Layout.of(q.settings, size.width, size.height, place.scale) orelse continue;
             try p.recordContrast(rec, m.pyramids.?, layout, .init(q.settings, q.opacity, q.mask != null));
+        },
+        .graduated => |q| {
+            if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            if (q.settings.neutral()) continue;
+            const push: kernels.graduated.Push = .of(q.settings, count, size.width, place, q.opacity, q.mask != null);
+            try rec.dispatch(&p.graduated, 0, std.mem.asBytes(&push), groups);
         },
         .colour_grading => |q| {
             if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);

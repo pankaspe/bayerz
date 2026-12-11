@@ -50,6 +50,8 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Shift+Y` | Before and after, in the other order |
 | `A` | Colour assessment |
 | `M` | The mask last touched, shown over the photo |
+| `G` | Graduated density on the photo (again: put it away) |
+| `Shift+G` | Another graduated density |
 | `Ctrl+Z` | Undo the last change |
 | `Ctrl+Shift+Z` | Redo |
 | `Ctrl+Shift+C` | Copy the photo's edit |

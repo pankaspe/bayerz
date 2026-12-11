@@ -36,6 +36,7 @@ const sharpen = @import("sharpen.zig");
 const colour_equalizer = @import("colour_equalizer.zig");
 const colour_grading = @import("colour_grading.zig");
 const local_contrast = @import("local_contrast.zig");
+const graduated_density = @import("graduated_density.zig");
 const Post = kernels.develop.Post;
 const White = kernels.white_point.White;
 
@@ -202,6 +203,7 @@ const Builder = struct {
                 st.sharpen.opacity = i.opacity;
                 try b.stages.append(b.arena, st);
             },
+            .graduated_density => |p| try b.stages.append(b.arena, .{ .graduated = .{ .settings = graduated_density.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .local_contrast => |p| try b.stages.append(b.arena, .{ .local_contrast = .{ .settings = local_contrast.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .colour_equalizer => |p| try b.stages.append(b.arena, .{ .colour_equalizer = .{ .settings = colour_equalizer.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .colour_grading => |p| try b.stages.append(b.arena, .{ .colour_grading = .{ .settings = colour_grading.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
@@ -486,6 +488,33 @@ test "local contrast: a stage after the exposures, before the equalizers, masked
     try testing.expectEqual(@as(f32, 0.6), st[2].local_contrast.opacity);
     try testing.expect(st[2].local_contrast.mask != null);
     try testing.expect(st[3] == .colour_equalizer);
+}
+
+test "graduated density: a stage after the exposures, before local contrast, masked" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "local_contrast:a.coarse", "50", null);
+    try e.set(gpa, "graduated_density:sky.density", "-2", null);
+    try e.set(gpa, "graduated_density:sky.angle", "10", null);
+    try e.set(gpa, "graduated_density:sky.y", "40", null);
+    try e.set(gpa, "exposure:land.ev", "1", null);
+    const bright: pipe.mask.Component = .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } };
+    try e.setInstanceMask(gpa, "exposure:land", &.{bright}, .{}, 1, null);
+    try e.setInstanceMask(gpa, "graduated_density:sky", &.{bright}, .{}, 0.8, null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    const st = p.options.stages;
+    // Capture sharpening, the masked exposure, the filter, local contrast.
+    try testing.expectEqual(@as(usize, 4), st.len);
+    try testing.expect(st[1] == .exposure);
+    const g = st[2].graduated;
+    try testing.expectEqual(@as(f32, -2), g.settings.density);
+    try testing.expectEqual(@as(f32, 10), g.settings.angle);
+    try testing.expectEqual([2]f32{ 0.5, 0.4 }, g.settings.centre);
+    try testing.expectEqual(@as(f32, 0.8), g.opacity);
+    try testing.expect(g.mask != null);
+    try testing.expect(st[3] == .local_contrast);
 }
 
 test "what an instance's mask reads: the plan before it" {

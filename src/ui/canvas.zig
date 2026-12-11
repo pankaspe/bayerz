@@ -145,6 +145,48 @@ pub const Pick = union(enum) { point: [2]f64, area: [4]f64 };
 /// A drag shorter than this (logical pixels) marks a point.
 pub const pick_reach = 4;
 
+/// A line laid over the photo by a tool (a graduated filter): its centre, its angle, the band
+/// around it, each part draggable.
+pub const Guide = struct {
+    /// Fractions of the upright picture's width and height.
+    centre: [2]f64,
+    /// Degrees clockwise from level.
+    angle: f64,
+    /// The band's whole width, a fraction of the picture's longer side.
+    band: f64,
+
+    /// Along the line, in pixels of the picture (and of the screen: the zoom keeps angles).
+    pub fn dir(g: Guide) [2]f64 {
+        const a = std.math.degreesToRadians(g.angle);
+        return .{ @cos(a), @sin(a) };
+    }
+
+    /// Across the line, towards the side the band reaches fully at its far edge (above, level).
+    pub fn normal(g: Guide) [2]f64 {
+        const a = std.math.degreesToRadians(g.angle);
+        return .{ @sin(a), -@cos(a) };
+    }
+};
+
+/// What a press on a guide took: the whole line (by its centre or the line), the handle that
+/// turns it, or one of the band's edges.
+pub const GuidePart = enum { centre, turn, edge };
+
+/// A guide being dragged: by which part, where the press was (pixels of the picture), and the
+/// guide then.
+pub const GuideDrag = struct {
+    part: GuidePart,
+    from: [2]f64,
+    start: Guide,
+};
+
+/// A guide's parts are caught within this many logical pixels (the handles a little further).
+pub const guide_reach = 6;
+/// The turning handle's distance from the centre, a share of the viewport's shorter side.
+pub const turn_share = 0.3;
+/// With Shift, turning snaps to steps of this many degrees (level among them).
+pub const turn_snap = 15;
+
 /// How the picture sits in a viewport of physical pixels.
 pub const View = struct {
     /// The upright picture's size.
@@ -375,6 +417,12 @@ pub const Canvas = struct {
     adjust_run: f32 = 0,
     /// The press was let go in this frame.
     adjust_done: bool = false,
+    /// A tool's guide over the photo (the program sets it each frame; null: none).
+    guide: ?Guide = null,
+    /// The guide being dragged.
+    guide_drag: ?GuideDrag = null,
+    /// What the drag made of the guide in this frame, for the program to take (it sets it null).
+    guide_moved: ?Guide = null,
 
     /// The picture is `width` × `height` upright: a new photo, fitted.
     pub fn reset(c: *Canvas, width: u32, height: u32) void {
@@ -489,6 +537,90 @@ pub const Canvas = struct {
         return .{ s[0] / 2, s[1] / 2 };
     }
 
+    /// The picture's point (its pixels, not kept within it) under `at` (viewport pixels).
+    pub fn pictureAt(c: *const Canvas, at: [2]f64) [2]f64 {
+        const sz = c.size();
+        const s = c.view.scale(sz[0], sz[1]);
+        const o = c.view.origin(sz[0], sz[1]);
+        return .{ (at[0] - o[0]) / s, (at[1] - o[1]) / s };
+    }
+
+    /// Where the picture's point `px` (its pixels) lies in the viewport (its pixels).
+    pub fn viewportAt(c: *const Canvas, px: [2]f64) [2]f64 {
+        const sz = c.size();
+        const s = c.view.scale(sz[0], sz[1]);
+        const o = c.view.origin(sz[0], sz[1]);
+        return .{ o[0] + px[0] * s, o[1] + px[1] * s };
+    }
+
+    /// `g`'s centre in pixels of the picture.
+    pub fn guideCentre(c: *const Canvas, g: Guide) [2]f64 {
+        return .{ g.centre[0] * @as(f64, @floatFromInt(c.view.width)), g.centre[1] * @as(f64, @floatFromInt(c.view.height)) };
+    }
+
+    /// Half `g`'s band, in pixels of the picture.
+    pub fn guideHalf(c: *const Canvas, g: Guide) f64 {
+        return g.band / 2 * @as(f64, @floatFromInt(@max(c.view.width, c.view.height)));
+    }
+
+    /// The turning handle's distance from the centre, viewport pixels.
+    pub fn turnRadius(c: *const Canvas) f64 {
+        const sz = c.size();
+        return @max(@min(sz[0], sz[1]) * turn_share, 24);
+    }
+
+    /// The part of `g` under `at` (viewport pixels), caught within `reach` of them.
+    pub fn guidePartAt(c: *const Canvas, g: Guide, at: [2]f64, reach: f64) ?GuidePart {
+        const mid = c.viewportAt(c.guideCentre(g));
+        const d = g.dir();
+        const n = g.normal();
+        const dx = at[0] - mid[0];
+        const dy = at[1] - mid[1];
+        if (@sqrt(dx * dx + dy * dy) <= reach * 1.5) return .centre;
+        const r = c.turnRadius();
+        const tx = dx - d[0] * r;
+        const ty = dy - d[1] * r;
+        if (@sqrt(tx * tx + ty * ty) <= reach * 1.5) return .turn;
+        const across = dx * n[0] + dy * n[1];
+        const sz = c.size();
+        const half = c.guideHalf(g) * c.view.scale(sz[0], sz[1]);
+        if (@abs(@abs(across) - half) <= reach and half > reach) return .edge;
+        if (@abs(across) <= reach) return .centre;
+        return null;
+    }
+
+    /// The guide `d` makes with the pointer at `at` (viewport pixels); `snap` turns in steps.
+    pub fn guideDragged(c: *const Canvas, d: GuideDrag, at: [2]f64, snap: bool) Guide {
+        const p = c.pictureAt(at);
+        var g = d.start;
+        const w: f64 = @floatFromInt(@max(c.view.width, 1));
+        const h: f64 = @floatFromInt(@max(c.view.height, 1));
+        switch (d.part) {
+            .centre => {
+                g.centre = .{ d.start.centre[0] + (p[0] - d.from[0]) / w, d.start.centre[1] + (p[1] - d.from[1]) / h };
+            },
+            .turn => {
+                const mid = c.guideCentre(d.start);
+                const dx = p[0] - mid[0];
+                const dy = p[1] - mid[1];
+                if (dx != 0 or dy != 0) {
+                    var a = std.math.radiansToDegrees(std.math.atan2(dy, dx));
+                    if (snap) a = @round(a / turn_snap) * turn_snap;
+                    // −180 and 180 are one angle: the one within range.
+                    if (a <= -180) a += 360;
+                    g.angle = a;
+                }
+            },
+            .edge => {
+                const mid = c.guideCentre(d.start);
+                const n = d.start.normal();
+                const across = @abs((p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1]);
+                g.band = 2 * across / @max(w, h);
+            },
+        }
+        return g;
+    }
+
     /// Fit, or 100 % around `at` (viewport pixels).
     pub fn toggleZoom(c: *Canvas, at: [2]f64) void {
         const s = c.size();
@@ -532,7 +664,30 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     else
         false;
     c.adjust_done = false;
-    if (c.adjusting and !c.picking) {
+    c.guide_moved = null;
+    // The edit's viewport: a guide lies on the edit's photo.
+    const edit_pane = c.panes(rect)[1];
+    const guided = c.guide != null and !c.picking and !c.adjusting and !c.show_before;
+    if (!guided) c.guide_drag = null;
+    const over_guide: ?GuidePart = if (guided and c.guide_drag == null) if (ui.pointerPos()) |p|
+        c.guidePartAt(c.guide.?, local(edit_pane, f, p.x, p.y), guide_reach * f)
+    else
+        null else null;
+    if (guided and in.pressed and in.button == .left) if (c.guidePartAt(c.guide.?, local(edit_pane, f, in.press.x, in.press.y), guide_reach * f)) |gp| {
+        c.guide_drag = .{ .part = gp, .from = c.pictureAt(local(edit_pane, f, in.press.x, in.press.y)), .start = c.guide.? };
+    };
+    if (c.guide_drag) |d| {
+        if (in.held or in.released) if (ui.pointerPos()) |p| {
+            const g = c.guideDragged(d, local(edit_pane, f, p.x, p.y), in.mods.shift);
+            c.guide_moved = g;
+            c.guide = g;
+        };
+        if (!in.held) c.guide_drag = null;
+        cursor = if (d.part == .centre) .grabbing else .crosshair;
+    } else if (over_guide) |gp| cursor = if (gp == .centre) .grab else .crosshair;
+    if (c.guide_drag != null) {
+        // Taken by the guide: neither panned nor zoomed.
+    } else if (c.adjusting and !c.picking) {
         cursor = if (in.held) .resize_ns else .crosshair;
         if (in.pressed and in.button == .left) {
             c.adjust_at = c.fraction(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
@@ -567,7 +722,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.splitting = near_split;
         c.dragging = !near_split;
     }
-    if (in.held and in.button == .left and !c.picking and !c.adjusting) {
+    if (in.held and in.button == .left and !c.picking and !c.adjusting and c.guide_drag == null and c.guide_moved == null) {
         if (c.splitting) {
             if (ui.pointerPos()) |p| {
                 if (c.compare == .horizontal) {
@@ -582,7 +737,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.dragging = false;
         c.splitting = false;
     }
-    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and !c.adjusting and c.picked == null) c.toggleZoom(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
+    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and !c.adjusting and c.picked == null and over_guide == null and c.guide_moved == null) c.toggleZoom(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
     if (in.steps.y != 0) {
         const edit = c.panes(rect)[1];
         const p = ui.pointerPos() orelse Ui.Point{ .x = edit.x + edit.w / 2, .y = edit.y + edit.h / 2 };
@@ -603,7 +758,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         ui.wakeAt(c.quiet_from);
     };
     try keys(ui, c);
-    if (c.dragging and in.held) cursor = if (c.view.zoom != null) .grabbing else null;
+    if (c.dragging and in.held and c.guide_moved == null) cursor = if (c.view.zoom != null) .grabbing else null;
     if (near_split or c.splitting) cursor = if (c.compare == .horizontal) .resize_ns else .resize_ew;
 
     try ui.open(id, .{
@@ -712,6 +867,7 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
             const box = photoBox(c, r, f) orelse r;
             try tag(p, box.x + 10, box.y + 10, if (before) v.before else v.after, label);
             if (v.pick) |pick| try pickBox(p, c, r, pick);
+            if (!before) if (c.guide) |g| try guideLines(p, c, r, g);
         }
         return;
     }
@@ -759,6 +915,61 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
         try pair(p, c, c.after, x0, y0, waiting);
     }
     if (v.pick) |pick| try pickBox(p, c, area, pick);
+    if (!c.show_before) if (c.guide) |g| try guideLines(p, c, area, g);
+}
+
+/// A guide over the viewport `area`: its line, the band's edges dashed, a handle at the centre
+/// (moves it) and one along the line (turns it); white over a dark shadow, seen on any photo.
+fn guideLines(p: *Painter, c: *const Canvas, area: Rect, g: Guide) Allocator.Error!void {
+    const f: f64 = p.ui.geometry.scale.factor();
+    const sz = c.size();
+    const s = c.view.scale(sz[0], sz[1]);
+    const mid_px = c.viewportAt(c.guideCentre(g));
+    const d = g.dir();
+    const n = g.normal();
+    // Far enough each way to cross the whole viewport.
+    const reach = @abs(mid_px[0]) + @abs(mid_px[1]) + sz[0] + sz[1];
+    const half = c.guideHalf(g) * s;
+    const white: u32 = 0xf0ffffff;
+    const shade: u32 = 0x80000000;
+    const at = struct {
+        fn point(a: Rect, scale: f64, q: [2]f64) Ui.Point {
+            return .{ .x = a.x + @as(f32, @floatCast(q[0] / scale)), .y = a.y + @as(f32, @floatCast(q[1] / scale)) };
+        }
+    }.point;
+    const ends = struct {
+        fn both(o: [2]f64, dv: [2]f64, r: f64) [2][2]f64 {
+            return .{ .{ o[0] - dv[0] * r, o[1] - dv[1] * r }, .{ o[0] + dv[0] * r, o[1] + dv[1] * r } };
+        }
+    }.both;
+    try p.pushClip(area);
+    defer p.popClip() catch {};
+    const line = ends(mid_px, d, reach);
+    try p.line(at(area, f, line[0]), at(area, f, line[1]), 3, shade);
+    try p.line(at(area, f, line[0]), at(area, f, line[1]), 1.2, white);
+    // The band's edges, dashed: 8 logical pixels on, 6 off, from the point nearest the mid_px.
+    if (half >= 2) for ([_]f64{ -1, 1 }) |side| {
+        const o: [2]f64 = .{ mid_px[0] + n[0] * half * side, mid_px[1] + n[1] * half * side };
+        const on = 8 * f;
+        const period = 14 * f;
+        // Only the dashes that may fall in the viewport.
+        const span = @sqrt(sz[0] * sz[0] + sz[1] * sz[1]) + @abs(o[0] - sz[0] / 2) + @abs(o[1] - sz[1] / 2);
+        var t = -@ceil(span / period) * period;
+        while (t < span) : (t += period) {
+            const a: [2]f64 = .{ o[0] + d[0] * t, o[1] + d[1] * t };
+            const b: [2]f64 = .{ o[0] + d[0] * (t + on), o[1] + d[1] * (t + on) };
+            if (@max(a[0], b[0]) < 0 or @min(a[0], b[0]) > sz[0] or @max(a[1], b[1]) < 0 or @min(a[1], b[1]) > sz[1]) continue;
+            try p.line(at(area, f, a), at(area, f, b), 2.6, shade);
+            try p.line(at(area, f, a), at(area, f, b), 1, white);
+        }
+    };
+    const mid = at(area, f, mid_px);
+    try p.rect(.{ .x = mid.x - 7, .y = mid.y - 7, .w = 14, .h = 14 }, shade, 7, 0);
+    try p.rect(.{ .x = mid.x - 6, .y = mid.y - 6, .w = 12, .h = 12 }, white, 6, 0);
+    const r = c.turnRadius();
+    const turn = at(area, f, .{ mid_px[0] + d[0] * r, mid_px[1] + d[1] * r });
+    try p.rect(.{ .x = turn.x - 6, .y = turn.y - 6, .w = 12, .h = 12 }, shade, 6, 2.6);
+    try p.rect(.{ .x = turn.x - 5, .y = turn.y - 5, .w = 10, .h = 10 }, white, 5, 1.4);
 }
 
 /// Where the photo's visible part lies in the viewport `area` (logical pixels).
@@ -883,12 +1094,19 @@ fn layer(p: *Painter, c: *const Canvas, l: Layer, x0: i32, y0: i32) Allocator.Er
     });
 }
 
-/// The bar under the photo: the zoom (a click fits or shows 100 %), `caption` in the middle
-/// (what the photo is: camera, lens, exposure), then the clipped shares
+/// A tool of the bar: its icon, what it is (with its key) and whether it is in use.
+pub const Tool = struct {
+    paint: widgets.IconPaintFn,
+    tip: Ui.Label,
+    on: bool,
+};
+
+/// The bar under the photo: the zoom (a click fits or shows 100 %), the `tools`, `caption` in
+/// the middle (what the photo is: camera, lens, exposure), then the clipped shares
 /// when shown, and the switches for the clipped highlights (a sun), the shadows (a moon),
 /// before, before and after (a click shows the next way) and the colour assessment; each says
-/// what it is and its key in a tooltip.
-pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8) Ui.Error!void {
+/// what it is and its key in a tooltip. The tool clicked, if any, by its place in `tools`.
+pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool) Ui.Error!?usize {
     const t = &ui.theme;
     const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
     try ui.open(.none, .{ .width = .fill, .height = .px(bar_height), .fill = t.bar, .align_y = .center, .padding = .xy(6, 0), .gap = 2 });
@@ -908,6 +1126,14 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8) Ui.Error!void {
         .fill = if (zin.held) t.control_press else if (zin.hovered) t.control_hover else 0,
     });
     try widgets.tooltip(ui, zoom_id, try widgets.withKey(ui, .{ .str = .tip_zoom }, .{ .data = "Z" }));
+    var clicked: ?usize = null;
+    if (tools.len > 0) {
+        try ui.leaf(.none, .{ .width = .px(6) });
+        for (tools, 0..) |tool, i| {
+            var on = tool.on;
+            if (try widgets.iconSwitch(ui, part(id, @src(), 16 + i), &on, tool.paint, .{ .tip = tool.tip })) clicked = i;
+        }
+    }
     // The caption in the middle of the room left, clipped when the bar is narrow.
     try ui.leaf(.none, .{ .width = .fill });
     if (caption.len > 0) {
@@ -943,6 +1169,17 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8) Ui.Error!void {
     if (try widgets.iconSwitch(ui, part(id, @src(), 3), &on, icon, .{ .tip = try widgets.withKey(ui, tip, .{ .data = "Y" }) })) c.compare = c.compare.next();
     _ = try widgets.iconSwitch(ui, part(id, @src(), 5), &c.assess, paintAssess, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_assess }, .{ .data = "A" }) });
     ui.close();
+    return clicked;
+}
+
+/// The graduated filter's tool: a frame whose top is filled, fading in lines towards the middle.
+pub fn paintGraduated(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 12) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 12 }, color, 1.5, 1);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 3 }, color, 0, 0);
+    try p.rect(.{ .x = x + 1, .y = y + 4.5, .w = 12, .h = 1.5 }, color, 0, 0);
+    try p.rect(.{ .x = x + 1, .y = y + 7.5, .w = 12, .h = 0.8 }, color, 0, 0);
 }
 
 fn percent(ui: *Ui, v: f64) Allocator.Error![]const u8 {

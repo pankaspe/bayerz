@@ -14,6 +14,7 @@ pub const list = .{
     @import("white_balance.zig"),
     @import("capture_sharpening.zig"),
     @import("exposure.zig"),
+    @import("graduated_density.zig"),
     @import("local_contrast.zig"),
     @import("colour_equalizer.zig"),
     @import("colour_grading.zig"),
@@ -109,6 +110,8 @@ pub const colour_equalizer = @import("colour_equalizer.zig");
 pub const colour_grading = @import("colour_grading.zig");
 /// Local contrast's own: its looks.
 pub const local_contrast = @import("local_contrast.zig");
+/// Graduated density's own: its band.
+pub const graduated_density = @import("graduated_density.zig");
 /// Chromatic aberration's own.
 pub const chromatic_aberration = @import("chromatic_aberration.zig");
 /// What the fixed chain of the kernels needs from an edit.

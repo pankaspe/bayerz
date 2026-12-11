@@ -10,6 +10,14 @@ what to do if it shows again.
 
 ## Open
 
+### Graduated density: a drag away from the guide only pans (0.11.22, by design for now)
+
+With the tool on, a press that is not on the line, its handles or its edges pans (zoomed) or
+does nothing (fitted). Lightroom draws a new gradient with such a drag. If the author misses
+it: a drag on the photo away from the guide, while fitted, places the line where it starts and
+turns it towards where it ends. Also to watch: the strip covers the bottom of the photo when
+the line is placed low (move it, or hide the strip while dragging).
+
 ### Purple fringe leaves the teal rims of the other side of focus (0.11.21, by design for now)
 
 On `_C110011` (M.17 mm at f/2.8, beech branches before snow, centre crop `--region

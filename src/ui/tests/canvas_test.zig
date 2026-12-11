@@ -130,7 +130,7 @@ const Scene = struct {
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         s.id = ui.id(@src());
         try cv.canvas(ui, s.id, &s.c);
-        try cv.bar(ui, ui.id(@src()), &s.c, s.caption);
+        _ = try cv.bar(ui, ui.id(@src()), &s.c, s.caption, &.{});
         ui.close();
     }
 };
@@ -633,4 +633,99 @@ test "two photos: one above the other when landscape, side by side when portrait
     d.ui.requestFrame();
     try d.run();
     try testing.expectEqual([2]u32{ 500, 400 }, c.viewport);
+}
+
+test "a guide: its line or centre moves it, the round handle turns it (Shift in steps), an edge sets the band; elsewhere pans" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    // Fitted at half its size: the picture fills the 500 × 400 canvas from its corner.
+    d.scene.c.reset(1000, 800);
+    const c = &d.scene.c;
+    c.guide = .{ .centre = .{ 0.5, 0.5 }, .angle = 0, .band = 0.25 };
+    try d.run();
+    var lines: u32 = 0;
+    for (d.ui.packet()) |p| lines += @intFromBool(p == .line and p.line.color == 0xf0ffffff);
+    // The line and the dashes of both edges.
+    try testing.expect(lines > 20);
+    // The centre is at (250, 200); the band's edges 62.5 above and below; the handle 120 right.
+    try testing.expectEqual(cv.GuidePart.centre, c.guidePartAt(c.guide.?, .{ 250, 200 }, 6).?);
+    try testing.expectEqual(cv.GuidePart.centre, c.guidePartAt(c.guide.?, .{ 30, 203 }, 6).?);
+    try testing.expectEqual(cv.GuidePart.turn, c.guidePartAt(c.guide.?, .{ 372, 199 }, 6).?);
+    try testing.expectEqual(cv.GuidePart.edge, c.guidePartAt(c.guide.?, .{ 40, 140 }, 6).?);
+    try testing.expectEqual(cv.GuidePart.edge, c.guidePartAt(c.guide.?, .{ 40, 260 }, 6).?);
+    try testing.expectEqual(null, c.guidePartAt(c.guide.?, .{ 40, 100 }, 6));
+
+    // Moved by its line: 50 pixels up is 100 of the picture's 800.
+    try d.send(&.{ motion(100, 201), button(100, 201, true), motion(100, 170), motion(100, 151) });
+    try testing.expect(c.guide_drag != null and c.guide_moved != null);
+    try d.send(&.{button(100, 151, false)});
+    try testing.expectEqual(null, c.guide_drag);
+    try testing.expectApproxEqAbs(@as(f64, 0.375), c.guide.?.centre[1], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.5), c.guide.?.centre[0], 1e-9);
+    try testing.expectEqual(null, c.view.zoom);
+
+    // Turned by its handle, now at (370, 150): to 42.5°, with Shift 45°.
+    d.now += 500 * ms;
+    try d.send(&.{ motion(370, 150), button(370, 150, true), motion(370, 260) });
+    try testing.expectApproxEqAbs(@as(f64, 42.51), c.guide.?.angle, 0.01);
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = 370, .y = 261 }, .mods = .{ .shift = true } } }});
+    try d.send(&.{.{ .pointer_button = .{ .pos = .{ .x = 370, .y = 261 }, .button = .left, .pressed = false, .mods = .{ .shift = true } } }});
+    try testing.expectEqual(@as(f64, 45), c.guide.?.angle);
+
+    // Level again, an edge dragged: 100 viewport pixels from the line is a band of 400 of 1000.
+    c.guide.?.angle = 0;
+    d.now += 500 * ms;
+    try d.send(&.{ motion(60, 88), button(60, 88, true), motion(60, 50) });
+    try d.send(&.{button(60, 50, false)});
+    try testing.expectApproxEqAbs(@as(f64, 0.4), c.guide.?.band, 1e-9);
+
+    // Zoomed, a drag away from it pans and leaves it.
+    c.view.zoomTo(500, 400, 1, .{ 0, 0 });
+    const cy = c.view.cy;
+    const was = c.guide.?;
+    d.now += 500 * ms;
+    try d.send(&.{ motion(250, 390), button(250, 390, true), motion(250, 380), motion(250, 370) });
+    try d.send(&.{button(250, 370, false)});
+    try testing.expect(c.view.cy != cy);
+    try testing.expectEqual(was, c.guide.?);
+}
+
+test "the bar's tools: shown after the zoom, lit when in use, the one clicked returned" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var ui: Ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(600, 30, .one), .{});
+    defer ui.deinit();
+    var c: cv.Canvas = .{};
+    c.reset(100, 100);
+    const tools = [_]cv.Tool{.{ .paint = cv.paintGraduated, .tip = .{ .data = "Graduated" }, .on = true }};
+    var clicked: ?usize = null;
+    var bar_id: Ui.Id = .none;
+    const Frame = struct {
+        fn run(u: *Ui, cc: *cv.Canvas, t: []const cv.Tool, out: *?usize, id: *Ui.Id, now: u64) !void {
+            var n: u32 = 0;
+            while (u.needsFrame(now)) : (n += 1) {
+                if (n > 16) return error.NeverSettles;
+                try u.begin(now);
+                try u.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+                id.* = u.id(@src());
+                if (try cv.bar(u, id.*, cc, "", t)) |i| out.* = i;
+                u.close();
+                _ = try u.end();
+            }
+        }
+    };
+    try Frame.run(&ui, &c, &tools, &clicked, &bar_id, 0);
+    // Lit: the accent behind it.
+    try testing.expect(rects(&ui, ui.theme.accent) >= 1);
+    // The zoom's label takes about 70 pixels; the tool follows it.
+    var at: ?f32 = null;
+    for (ui.packet()) |p| if (p == .rect and p.rect.color == ui.theme.accent) {
+        at = (p.rect.area.x0 + p.rect.area.x1) / 2;
+    };
+    const x = at.?;
+    try ui.feed(&.{ .{ .time = 10 * ms, .kind = motion(x, 15) }, .{ .time = 20 * ms, .kind = button(x, 15, true) } });
+    try Frame.run(&ui, &c, &tools, &clicked, &bar_id, 20 * ms);
+    try ui.feed(&.{.{ .time = 30 * ms, .kind = button(x, 15, false) }});
+    try Frame.run(&ui, &c, &tools, &clicked, &bar_id, 30 * ms);
+    try testing.expectEqual(@as(?usize, 0), clicked);
 }

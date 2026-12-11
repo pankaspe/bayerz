@@ -868,6 +868,8 @@ pub const sheet = [_]SheetGroup{
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "Y" } }, .str = .shortcut_compare_back },
         .{ .key = alone("A"), .str = .shortcut_assess },
         .{ .key = alone("M"), .str = .shortcut_mask },
+        .{ .key = alone("G"), .str = .shortcut_graduated },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "G" } }, .str = .shortcut_graduated_new },
         .{ .key = ctrl("Z"), .str = .shortcut_undo },
         .{ .key = ctrlShift("Z"), .str = .shortcut_redo },
         .{ .key = ctrlShift("C"), .str = .shortcut_copy_edit },

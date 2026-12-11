@@ -4,6 +4,51 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.22] - 2026-12-11
+
+The bar under the photo gets its first tool: graduated density, placed and turned on the photo.
+
+### Added
+- **Graduated density** (module `graduated_density`, a new **Effects** category, teal;
+  repeatable, masked, off until added). One side of a line is darkened (or lightened) by
+  `density` stops (−6 to 6, −1 by default), eased across a band (a smoothstep) whose width is
+  set by `hardness` (0-100 %, 50: the band is (1 − hardness) × 0.6 of the longer side, 30 %).
+  The line: `x`, `y` (its centre, % of the upright photo, −50 to 150) and `angle` (degrees
+  clockwise from level; at 0 the dense side is above), advanced in the sidebar. On the
+  scene's light after the exposures, before local contrast and the colour modules, so AgX
+  lays out the range it opens or closes; colours kept (R, G, B times 2^(density · share)).
+  The band is placed on the whole photo through the masks' place (zoomed views and previews
+  show it at the same spot). GPU kernel `graduated` (one pass, the masks' gradient); GPU ≡
+  CPU (pipeline test whole, a part and a third, masked; `spirv-val` clean, no validation
+  error). On a 20 MP OM-1 photo (ReleaseFast): **+4-5 ms on the RX 6650 XT** ("input colour
+  to AgX" 55.7-56.0 → 59.7-61.6 ms); on the CPU within the run-to-run noise (≈ +30 ms).
+- **Tools in the bar under the photo**: after the zoom, the graduated density button (lit
+  while the tool is on; its tooltip names G). **G** turns the tool on: on the layer last
+  added, or a new one on the whole photo ("Layer", opened in the stack); G again, **Done**,
+  Enter or Esc put it away (the layer stays). **Shift+G** (or Shift and the button) adds
+  another. Opening a graduated density in the stack also shows its guide.
+- **On-photo guide**: the line (solid, a filled handle at its centre), the band's two edges
+  (dashed), a round handle along the line at 30 % of the view's shorter side. Dragging the
+  line or the centre moves it, the round handle turns it (**Shift**: steps of 15°), an edge
+  sets the band (the hardness). Each drag is shown as it goes and recorded once let go as
+  **one history entry** ("Line moved"); elsewhere a drag still pans. The canvas maps photo ↔
+  screen (`pictureAt`, `viewportAt`) and takes the drags (`Guide`, `GuideDrag`) for the
+  tools to come.
+- **Contextual strip**: while the tool is on, a strip floats over the bottom of the photo:
+  the layer's name, Density and Hardness, Done.
+- Shortcuts sheet (`?`) and wiki: G, Shift+G. Wiki page `modules/graduated-density.md`.
+
+### Decided alone, to confirm with the author
+- Density from −6 to +6 EV (positive lightens), −1 by default; hardness 50 % = a band of
+  30 % of the longer side.
+- A new layer from the tool is called "Layer" (like "+ Add"'s Whole photo), starts on the
+  whole photo; its mask narrows it as any layer's.
+- The line's position and angle are advanced sliders in the sidebar (the photo is where
+  they are set).
+- A drag away from the guide pans (zoomed) and does nothing when fitted: no "drag to draw a
+  new line" yet.
+- Effects category in teal; the tool's icon a frame filled at the top.
+
 ## [0.11.21] - 2026-12-11
 
 Chromatic aberration: the lateral one read from the photo and undone on the raw, purple

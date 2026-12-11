@@ -831,6 +831,15 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Graduated density (0.11.22)
+
+`bayerz render _C110003.ORF -o OUT.jpg --no-sidecar [--set graduated_density:sky.density=-1.5]
+--timings` (ReleaseFast, OM-1 20 MP, the quick gates running alongside: not a quiet machine),
+three runs each on the GPU, five alternated on the CPU. GPU phase "input colour to AgX":
+**55.7-56.0 ms without, 59.7-61.6 ms with one graduated density** (+4-5 ms). CPU develop
+1202-1690 ms without, 1232-1526 ms with: within the run-to-run noise (≈ +30 ms by the
+totals of a first, quieter run: 1419-1447 → 1461-1477 ms).
+
 ### Chromatic aberration (0.11.21)
 
 `bayerz render "test/nuovi test/_C110013.ORF" -o OUT.png --no-sidecar --set

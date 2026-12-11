@@ -191,11 +191,20 @@ pub const Sidebar = struct {
     /// An instance's parameters changed together this frame (a node, a look): `apply` shows
     /// them, and records them unless `record` is false (a drag goes on).
     params: ?QueuedParams = null,
+    /// The layer a tool of the bar edits on the photo (a graduated density): its guide is laid
+    /// over the photo, its strip floats over it.
+    tool: ?Key = null,
+    /// What the bar or a key asked of the tool this frame (`apply` does it).
+    tool_ask: ?ToolAsk = null,
     /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
     history: history.State = .{},
 
     pub const max_changes = 8;
+
+    /// The graduated density tool: on (the layer last added, or a new one when none) or off,
+    /// a new layer, put away.
+    pub const ToolAsk = enum { toggle, new, done };
     pub const max_match_photos = 12;
 
     /// Another photo open, to match a grading to: its tab, and its name (the photo's).
@@ -219,6 +228,9 @@ pub const Sidebar = struct {
             s.beside = key;
             return;
         }
+        if (s.tool) |tk| if (!tk.eql(key)) {
+            s.tool = null;
+        };
         s.focus = key;
         s.beside = null;
         s.bring = key;
@@ -345,6 +357,10 @@ pub const Sidebar = struct {
     /// `clip` holds the edit copied, for every photo.
     pub fn apply(s: *Sidebar, doc: *Document, clip: *history.Clipboard) Allocator.Error!void {
         defer s.count = 0;
+        if (s.tool_ask) |ask| {
+            s.tool_ask = null;
+            s.askTool(doc, ask);
+        }
         for (s.changes[0..s.count]) |*q| {
             const r = if (q.remove) doc.remove(q.change.key()) else if (q.reset) doc.reset(q.change.key()) else if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());
             r catch |err| switch (err) {
@@ -420,8 +436,143 @@ pub const Sidebar = struct {
         history.keys(ui, &s.action);
         maskKey(ui, s);
         layerKeys(ui, s);
+        toolKeys(ui, s);
+    }
+
+    /// The layer the tool edits, if it is in the edit: the one it was given, else a graduated
+    /// density open in the stack.
+    pub fn toolKey(s: *const Sidebar, doc: *const Document) ?Key {
+        const key = s.tool orelse (if (s.accordion) s.focus else null) orelse return null;
+        const k = modules.Edit.parseKey(key.slice(), null) catch return null;
+        if (k.module != .graduated_density) return null;
+        _ = doc.edit.find(k.module, k.instance) orelse return null;
+        return key;
+    }
+
+    /// The guide of the layer the tool edits, as the edit holds it.
+    pub fn guideOf(s: *const Sidebar, doc: *const Document) ?cv.Guide {
+        const key = s.toolKey(doc) orelse return null;
+        const k = modules.Edit.parseKey(key.slice(), null) catch return null;
+        const inst = doc.edit.find(k.module, k.instance) orelse return null;
+        const p = inst.params.graduated_density;
+        return .{ .centre = .{ p.x / 100, p.y / 100 }, .angle = p.angle, .band = Graduated.bandOf(p.hardness) };
+    }
+
+    /// The tool's layer given guide `g` (a drag on the photo), recorded once `held` ends.
+    pub fn moveGuide(s: *Sidebar, doc: *const Document, g: cv.Guide, held: bool) void {
+        const key = s.toolKey(doc) orelse return;
+        const k = modules.Edit.parseKey(key.slice(), null) catch return;
+        const inst = doc.edit.find(k.module, k.instance) orelse return;
+        var p = inst.params.graduated_density;
+        const tenth = struct {
+            fn of(v: f64, lo: f32, hi: f32) f32 {
+                return std.math.clamp(@as(f32, @floatCast(@round(v * 10) / 10)), lo, hi);
+            }
+        }.of;
+        p.x = tenth(g.centre[0] * 100, -50, 150);
+        p.y = tenth(g.centre[1] * 100, -50, 150);
+        p.angle = tenth(g.angle, -180, 180);
+        p.hardness = Graduated.hardnessOf(@floatCast(g.band));
+        if (held) s.held = true;
+        if (std.meta.eql(p, inst.params.graduated_density)) return;
+        s.params = .{ .key = key, .name = line_entry, .params = .{ .graduated_density = p }, .record = false };
+    }
+
+    /// What `ask` wants of the tool, on `doc`.
+    fn askTool(s: *Sidebar, doc: *const Document, ask: ToolAsk) void {
+        const on = s.toolKey(doc);
+        switch (ask) {
+            .done => s.putToolAway(on),
+            .toggle => {
+                if (on != null) return s.putToolAway(on);
+                // The last graduated density of the edit, else a new one.
+                var last: ?Key = null;
+                for (doc.edit.instances.items) |inst| if (inst.id() == .graduated_density) {
+                    last = Key.of(inst);
+                };
+                if (last) |key| {
+                    s.tool = key;
+                    s.filter = .all;
+                    s.groups_open.insert(.graduated_density);
+                    if (s.accordion and !s.opened(key)) s.fold(key, .toggle, false);
+                } else s.newTool(doc);
+            },
+            .new => s.newTool(doc),
+        }
+    }
+
+    /// A new graduated density on the whole photo, opened, the tool on it.
+    fn newTool(s: *Sidebar, doc: *const Document) void {
+        const key = newKey(&doc.edit, .graduated_density, Start.empty.name());
+        s.mask = .{ .key = key, .mask = Start.empty.mask(), .record = true };
+        s.filter = .all;
+        s.groups_open.insert(.graduated_density);
+        s.tool = key;
+        if (s.accordion) s.fold(key, .toggle, false);
+    }
+
+    /// The tool put away: its layer closed (the layer stays).
+    fn putToolAway(s: *Sidebar, on: ?Key) void {
+        s.tool = null;
+        const key = on orelse return;
+        if (s.accordion and s.opened(key)) s.fold(key, .toggle, true);
     }
 };
+
+/// The tool's keys, unless something is typed: G the graduated density (on its last layer, or a
+/// new one; again puts it away), Shift+G another; Enter or Esc put it away while it is on.
+fn toolKeys(ui: *Ui, s: *Sidebar) void {
+    if (ui.typing()) return;
+    const k = ui.peekKey() orelse return;
+    if (k.action == .release or k.mods.ctrl or k.mods.alt) return;
+    if (k.key == .g) {
+        if (k.action == .press) s.tool_ask = if (k.mods.shift) .new else .toggle;
+    } else if ((k.key == .escape or k.key == .enter) and s.tool != null and ui.popups == 0 and !k.mods.shift) {
+        if (k.action == .press) s.tool_ask = .done;
+    } else return;
+    ui.consumeKey();
+    ui.requestFrame();
+}
+
+/// The history entry of a graduated density's line moved on the photo.
+pub const line_entry = "line";
+
+const Graduated = modules.graduated_density;
+
+/// The strip floating over the bottom of the photo (`over`, the canvas's rect) while the tool
+/// edits a layer: its name, its density and hardness, Done.
+pub fn toolStrip(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, over: Ui.Rect) Ui.Error!void {
+    const key = s.toolKey(doc) orelse return;
+    const k = modules.Edit.parseKey(key.slice(), null) catch return;
+    const inst = doc.edit.find(k.module, k.instance) orelse return;
+    const t = &ui.theme;
+    const cat = categoryOf(.graduated_density).?;
+    try ui.open(id, .{
+        .direction = .row,
+        .align_y = .center,
+        .gap = 10,
+        .padding = .{ .left = 10, .right = 8, .top = 4, .bottom = 4 },
+        .fill = t.popup,
+        .border = 1,
+        .border_color = t.popup_border,
+        .radius = t.radius,
+        .hit = true,
+        .float = .{ .anchor = .{ .rect = over }, .at = .{ .center, .end }, .pivot = .{ .center, .end }, .offset = .{ .y = -16 } },
+    });
+    try w.iconMark(ui, cv.paintGraduated, t.category_strong[@backingInt(cat)], .{ .width = 16, .height = 24 });
+    const title: Ui.Label = if (inst.label.len != 0) .{ .data = inst.label } else .{ .str = words.module(.graduated_density) };
+    try ui.text(.none, title, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+    const defaults = s.defaultsOf(.graduated_density, inst.name);
+    inline for (.{ "density", "hardness" }) |name| {
+        try ui.open(.none, .{ .width = .px(150), .direction = .column });
+        try field(ui, id, s, key, inst.params, defaults, comptime fieldIndex(.graduated_density, name));
+        ui.close();
+    }
+    const done = Id.from(id, @src(), 0);
+    if (try w.button(ui, done, .{ .str = .tool_done }, .{})) s.tool_ask = .done;
+    try w.tooltip(ui, done, .{ .str = .tip_tool_done });
+    ui.close();
+}
 
 /// A set of modules: those whose layers are gathered.
 pub const Groups = @import("bz_edit").Variant.Groups;
@@ -544,6 +695,7 @@ pub const Category = enum {
     base,
     detail,
     colour,
+    effects,
 
     fn label(c: Category) Str {
         return switch (c) {
@@ -551,6 +703,7 @@ pub const Category = enum {
             .base => .category_base,
             .detail => .category_detail,
             .colour => .category_colour,
+            .effects => .category_effects,
         };
     }
 
@@ -560,6 +713,7 @@ pub const Category = enum {
             .base => .tip_category_base,
             .detail => .tip_category_detail,
             .colour => .tip_category_colour,
+            .effects => .tip_category_effects,
         };
     }
 
@@ -597,6 +751,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
         .white_balance, .exposure, .agx => .base,
         .capture_sharpening, .sharpen, .local_contrast => .detail,
         .colour_equalizer, .colour_grading => .colour,
+        .graduated_density => .effects,
         .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic => unreachable,
     };
 }
@@ -606,7 +761,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
 pub fn inDevelop(id: modules.Id) bool {
     return switch (id) {
         .hot_pixels, .highlights, .chromatic_aberration, .denoise, .white_balance, .capture_sharpening, .exposure, .agx => true,
-        .demosaic, .sharpen, .local_contrast, .colour_equalizer, .colour_grading => false,
+        .demosaic, .sharpen, .graduated_density, .local_contrast, .colour_equalizer, .colour_grading => false,
     };
 }
 
@@ -1174,6 +1329,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         k = end;
     }
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
+    if (id == .graduated_density) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .gd_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
     if (sub and id != .denoise) {
         try maskSection(ui, mod_id, s, c, doc, key, inst);
     } else if (exists and inst.mask.len != 0 and !named) try oldMask(ui, mod_id, s, key);
@@ -1378,6 +1534,10 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
         },
         .hot_pixels => return if (!inst.enabled) .{ .str = .value_off } else null,
         .chromatic_aberration => |p| return if (!inst.enabled or (!p.lateral and p.fringe == .off)) .{ .str = .value_off } else null,
+        .graduated_density => |p| {
+            if (!inst.enabled or !exists) return .{ .str = .value_off };
+            return .{ .data = try std.fmt.allocPrint(ui.arena(), "{s}{d:.1} EV", .{ if (p.density > 0) "+" else "", p.density }) };
+        },
         .local_contrast => |p| {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
             if (Contrast.lookOf(p)) |l| return .{ .str = contrastLookWord(l.name) };
@@ -1421,6 +1581,7 @@ fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
         .agx => icon.agx,
         .sharpen => icon.sharpen,
         .local_contrast => icon.localContrast,
+        .graduated_density => cv.paintGraduated,
         .colour_equalizer => icon.equalizer,
         .colour_grading => icon.grading,
     };
