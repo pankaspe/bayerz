@@ -792,6 +792,107 @@ test "false colours: the device takes out the same dots as the CPU, at the edges
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "chromatic aberration: the device shifts red and blue as the CPU does, at the edges too" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const gpa = testing.allocator;
+    const w = 133;
+    const h = 71;
+    const n = w * h;
+    var prng: std.Random.DefaultPrng = .init(0xCA);
+    const rng = prng.random();
+    const original = try gpa.alloc(f32, n);
+    defer gpa.free(original);
+    for (original, 0..) |*v, i| {
+        const x: f32 = @floatFromInt(i % w);
+        const y: f32 = @floatFromInt(i / w);
+        v.* = 0.4 + 0.2 * @sin(0.3 * x + 0.2 * y) + 0.02 * rng.floatNorm(f32);
+    }
+    var model: kernels.chromatic.Model = .{ .cx = 900, .cy = 600, .inv_norm = 1.0 / 1000.0 };
+    model.red = .{ .tx = 0.3, .a = 2.5, .b = -1 };
+    model.blue = .{ .ty = -0.2, .a = -1.5, .c = 0.8 };
+    const cfa: raw.SensorImage.Cfa = .bayer("GRBG");
+    const samples = try gpa.dupe(f32, original);
+    var want: kernels.Mosaic = .{ .width = w, .height = h, .samples = samples, .cfa = cfa };
+    defer want.deinit(gpa);
+    // At an offset in the sensor, as a view far from the centre is.
+    try kernels.chromatic.apply(gpa, testing.io, &want, model, 1500, 40);
+    const push = kernels.chromatic.Push.init(model, cfa, w, h, 1500, 40).?;
+    var in = try deviceBuffer(&c, std.mem.sliceAsBytes(original));
+    defer in.deinit(&c);
+    var g = try emptyBuffer(&c, n * 4);
+    defer g.deinit(&c);
+    var out = try emptyBuffer(&c, n * 4);
+    defer out.deinit(&c);
+    var kernel = try Kernel.init(&c, kernels.spirv.chromatic, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.chromatic.Push) });
+    defer kernel.deinit(&c);
+    try kernel.bind(&c, 0, &.{ in, g, out });
+    var rec = try c.record();
+    errdefer rec.deinit();
+    for ([_]kernels.chromatic.Mode{ .green, .shift }) |mode| {
+        const p = push.with(mode);
+        try rec.dispatch(&kernel, 0, std.mem.asBytes(&p), .{ kernels.groupsFor(push.count), 1, 1 });
+    }
+    try rec.submit();
+    const got = try downloadAs(&c, f32, out, n);
+    defer gpa.free(got);
+    for (want.samples, got) |x, y| try testing.expectApproxEqAbs(x, y, 1e-5);
+    var changed: f32 = 0;
+    for (want.samples, original) |x, y| changed = @max(changed, @abs(x - y));
+    try testing.expect(changed > 0.05);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "purple fringes: the device greys the same rims as the CPU, at the edges too" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const gpa = testing.allocator;
+    const w = 97;
+    const h = 53;
+    const n = w * h;
+    var img = try core.Image.init(gpa, w, h);
+    defer img.deinit(gpa);
+    var prng: std.Random.DefaultPrng = .init(0xF1);
+    const rng = prng.random();
+    // Bright light crossed by dark branches with purple rims, some at the border.
+    for (img.pixels, 0..) |*p, i| {
+        const x = i % w;
+        const y = i / w;
+        const dark = (x + 2 * y) % 23 < 3 or x == 0;
+        const rim = (x + 2 * y) % 23 == 3 or x == 1;
+        const l = 0.8 + 0.05 * rng.float(f32);
+        p.* = if (dark) .{ 0.02, 0.02, 0.02, 1 } else if (rim) .{ 0.25, 0.08 + 0.05 * rng.float(f32), 0.35, 1 } else .{ l, l, l, 1 };
+    }
+    const original = try gpa.dupe(core.Pixel, img.pixels);
+    defer gpa.free(original);
+    for ([_]bool{ false, true }) |half| {
+        @memcpy(img.pixels, original);
+        try kernels.fringe.apply(gpa, testing.io, img, .high, half);
+        const push = kernels.fringe.Push.init(.high, w, h, half).?;
+        var pic = try deviceBuffer(&c, std.mem.sliceAsBytes(original));
+        defer pic.deinit(&c);
+        var l = try emptyBuffer(&c, n * 4);
+        defer l.deinit(&c);
+        var kernel = try Kernel.init(&c, kernels.spirv.fringe, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.fringe.Push) });
+        defer kernel.deinit(&c);
+        try kernel.bind(&c, 0, &.{ pic, l });
+        var rec = try c.record();
+        errdefer rec.deinit();
+        for ([_]kernels.fringe.Mode{ .luminance, .fix }) |mode| {
+            const p = push.with(mode);
+            try rec.dispatch(&kernel, 0, std.mem.asBytes(&p), .{ kernels.groupsFor(push.count), 1, 1 });
+        }
+        try rec.submit();
+        const got = try downloadAs(&c, core.Pixel, pic, n);
+        defer gpa.free(got);
+        for (img.pixels, got) |x, y| inline for (0..4) |ch| try testing.expectApproxEqAbs(x[ch], y[ch], 1e-4);
+        var changed: f32 = 0;
+        for (img.pixels, original) |x, y| changed = @max(changed, @abs(x[2] - y[2]));
+        try testing.expect(changed > 0.1);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "test pattern: the device and the CPU make the same bits, at an offset in long rows" {
     var c = try openOrSkip();
     defer c.deinit();

@@ -98,6 +98,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         error.OutOfMemory => return error.OutOfMemory,
         error.Canceled => return ctx.fail(.failure, "{f}: canceled", .{cli.text(path)}),
     };
+    const ca = kernels.chromatic.estimate(ctx.gpa, ctx.io, session.decoded.image) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Canceled => return ctx.fail(.failure, "{f}: canceled", .{cli.text(path)}),
+    };
     var picture = switch (try session.develop(options, .@"16")) {
         .picture => |p| p,
         .failed => |code| return code,
@@ -134,6 +138,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         });
         try jw.objectField("capture_blur");
         try jw.write(.{ .points = blur.points, .radius = blur.sigma });
+        try jw.objectField("chromatic_aberration");
+        try jw.write(.{ .tiles = ca.tiles, .kept = ca.kept, .largest = ca.largest, .red = if (ca.model) |m| m.red else null, .blue = if (ca.model) |m| m.blue else null });
         try jw.objectField("picture");
         try jw.write(.{
             .pixels = tones.pixels,
@@ -159,6 +165,9 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (blur.sigma) |sigma| {
         try w.print("capture:    blur radius {d:.2} px, read from {d} points\n", .{ sigma, blur.points });
     } else try w.print("capture:    blur radius not read (only {d} sharp points)\n", .{blur.points});
+    if (ca.model != null) {
+        try w.print("lens:       red and blue shifted by {d:.2} px at most, read from {d} of {d} tiles\n", .{ ca.largest, ca.kept, ca.tiles });
+    } else try w.print("lens:       no colour shift corrected ({d} of {d} tiles agree, {d:.2} px at most)\n", .{ ca.kept, ca.tiles, ca.largest });
     try w.print("highlights: {f} of pixels with a channel near white, {f} all three\n", .{ percent(tones.share(tones.highlights_any)), percent(tones.share(tones.white)) });
     try w.print("shadows:    {f} of pixels with a channel near black, {f} all three\n", .{ percent(tones.share(tones.shadows_any)), percent(tones.share(tones.black)) });
     try w.print("lightness:  L* mean {d:.1}, median {d:.1}; 1 % under {d:.1}, 1 % over {d:.1}\n", .{ tones.mean, tones.median, tones.p1, tones.p99 });

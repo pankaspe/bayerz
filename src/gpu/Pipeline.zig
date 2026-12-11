@@ -105,6 +105,10 @@ unsharp: Kernel,
 denoise: Kernel,
 hot_pixels: Kernel,
 false_colour: Kernel,
+/// `kernels.chromatic`: the mosaic, the green plane, the result.
+chromatic: Kernel,
+/// `kernels.fringe`: the picture, a plane of luminances.
+fringe: Kernel,
 /// The last bases made, the newest first, kept for the next develop of the same view of the
 /// same image: `keep` of them (the darkroom keeps its preview and its sharp view).
 bases: [max_keep]?Base = @splat(null),
@@ -116,6 +120,8 @@ surveyed: ?Surveyed = null,
 noise: ?Noise = null,
 /// The last image's capture blur.
 blur: ?Blur = null,
+/// The last image's lateral chromatic aberration.
+lateral: ?Lateral = null,
 /// When set, each phase of a develop is marked in it.
 phases: ?*core.Phases = null,
 
@@ -141,6 +147,11 @@ const Noise = struct {
 const Blur = struct {
     image: u64,
     radius: ?f32,
+};
+
+const Lateral = struct {
+    image: u64,
+    model: ?kernels.chromatic.Model,
 };
 
 /// A base on the device: linear camera RGB, `width × height` pixels.
@@ -206,6 +217,10 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer hot_pixels.deinit(c);
     var false_colour = try Kernel.init(c, spirv.false_colour, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.false_colour.Push) });
     errdefer false_colour.deinit(c);
+    var chromatic = try Kernel.init(c, spirv.chromatic, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.chromatic.Push) });
+    errdefer chromatic.deinit(c);
+    var fringe = try Kernel.init(c, spirv.fringe, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.fringe.Push) });
+    errdefer fringe.deinit(c);
     return .{
         .context = c,
         .io = io,
@@ -233,6 +248,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .denoise = denoise,
         .hot_pixels = hot_pixels,
         .false_colour = false_colour,
+        .chromatic = chromatic,
+        .fringe = fringe,
     };
 }
 
@@ -266,6 +283,8 @@ pub fn deinit(p: *Pipeline) void {
     p.denoise.deinit(c);
     p.hot_pixels.deinit(c);
     p.false_colour.deinit(c);
+    p.chromatic.deinit(c);
+    p.fringe.deinit(c);
     p.* = undefined;
 }
 
@@ -275,6 +294,7 @@ pub fn forget(p: *Pipeline) void {
     p.surveyed = null;
     p.noise = null;
     p.blur = null;
+    p.lateral = null;
     for (&p.bases) |*kept| {
         if (kept.*) |*b| b.buffer.deinit(p.context);
         kept.* = null;
@@ -297,7 +317,7 @@ const Work = struct {
     picture: ?Buffer = null,
     /// The planes the demosaic's cannot lend: the denoise's half level's, the hot pixels'
     /// for superpixels, the masked denoising's.
-    extra: [12]Buffer = undefined,
+    extra: [14]Buffer = undefined,
     extra_made: u8 = 0,
 
     fn deinit(w: *Work, c: *Context) void {
@@ -378,6 +398,10 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     // copied back: before anything else reads that plane.
     const hot: ?kernels.hot_pixels.Push = if (!reaches(last, .highlights)) null else if (made.hot_pixels) |settings| kernels.hot_pixels.Push.init(settings, area.width, area.height) else null;
     const hot_out: ?Buffer = if (hot == null) null else if (work.made != 0) work.planes[0] else try p.extraBuffer(work, n * 4);
+    // The lateral aberration: the green into the demosaic's first plane, the result into its
+    // second (or planes of their own), copied back.
+    const lateral: ?kernels.chromatic.Push = if (!reaches(last, .demosaic) or !made.lateral_ca) null else if (try p.lateralOf(gpa, image)) |m| kernels.chromatic.Push.init(m, mosaic_cfa, area.width, area.height, area.x, area.y) else null;
+    const lateral_planes: [2]Buffer = if (lateral == null) undefined else if (work.made != 0) .{ work.planes[0], work.planes[1] } else .{ try p.extraBuffer(work, n * 4), try p.extraBuffer(work, n * 4) };
 
     p.mark("gpu: buffers, highlight survey (CPU)");
 
@@ -408,6 +432,14 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
         try rec.dispatch(&p.highlights, 0, std.mem.asBytes(&push), groups);
     }
     if (!reaches(last, .demosaic)) return rec.submit();
+    if (lateral) |push| {
+        try p.chromatic.bind(c, 0, &.{ work.mosaic, lateral_planes[0], lateral_planes[1] });
+        for ([_]kernels.chromatic.Mode{ .green, .shift }) |mode| {
+            const q = push.with(mode);
+            try rec.dispatch(&p.chromatic, 0, std.mem.asBytes(&q), groups);
+        }
+        rec.copy(lateral_planes[1], 0, work.mosaic, 0, n * 4);
+    }
     // What the masked denoising starts from, before any.
     const original: ?Buffer = if (masked) try p.extraBuffer(work, n * 4) else null;
     if (original) |o| rec.copy(work.mosaic, 0, o, 0, n * 4);
@@ -424,6 +456,12 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
         try p.denoiseMasked(gpa, image, r, made, mosaic, o, own, work.mosaic, pushes[0..made.masked.len], depth, work);
         rec = try c.record();
     }
+    // The purple fringes' plane of luminances: the demosaic's first (free again after the
+    // false colours), or the mosaic for superpixels (read no more once they are made).
+    const fringe_push: ?kernels.fringe.Push = if (r.half)
+        kernels.fringe.Push.init(made.fringe, area.width / 2, area.height / 2, true)
+    else
+        kernels.fringe.Push.init(made.fringe, area.width, area.height, false);
     if (r.half) {
         try p.superpixel.bind(c, 0, &.{ work.mosaic, work.picture.? });
         const push = kernels.demosaic.SuperpixelPush.init(mosaic);
@@ -442,6 +480,13 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
                 const push = fc.with(mode);
                 try rec.dispatch(&p.false_colour, 0, std.mem.asBytes(&push), groups);
             };
+        }
+    }
+    if (fringe_push) |fp| {
+        try p.fringe.bind(c, 0, &.{ work.picture.?, if (r.half) work.mosaic else work.planes[0] });
+        for ([_]kernels.fringe.Mode{ .luminance, .fix }) |mode| {
+            const push = fp.with(mode);
+            try rec.dispatch(&p.fringe, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
         }
     }
     try rec.submit();
@@ -595,6 +640,17 @@ fn blurOf(p: *Pipeline, gpa: Allocator, image: raw.SensorImage) Error!?f32 {
     p.blur = .{ .image = id, .radius = radius };
     p.mark("gpu: capture blur (CPU)");
     return radius;
+}
+
+/// The lateral chromatic aberration read from `image` (`kernels.develop.lateralCa`), kept for
+/// the next develop of the same image.
+fn lateralOf(p: *Pipeline, gpa: Allocator, image: raw.SensorImage) Error!?kernels.chromatic.Model {
+    const id = kernels.develop.identity(image);
+    if (p.lateral) |v| if (v.image == id) return v.model;
+    const model = (try kernels.develop.lateralCa(gpa, p.io, image)).model;
+    p.lateral = .{ .image = id, .model = model };
+    p.mark("gpu: chromatic aberration (CPU)");
+    return model;
 }
 
 fn extraBuffer(p: *Pipeline, work: *Work, bytes: u64) Error!Buffer {

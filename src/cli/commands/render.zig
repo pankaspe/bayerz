@@ -843,9 +843,9 @@ test "golden: the render of a fixed DNG is the same bytes in every build" {
     defer f.deinit();
     var buf: [256]u8 = undefined;
     const cases = [_]struct { name: []const u8, crc: u32 }{
-        .{ .name = "g.png", .crc = 0x25489576 },
-        .{ .name = "g.tif", .crc = 0x09427fa4 },
-        .{ .name = "g.jpg", .crc = 0x7d33cb91 },
+        .{ .name = "g.png", .crc = 0x4d5d0dc4 },
+        .{ .name = "g.tif", .crc = 0x4af18f21 },
+        .{ .name = "g.jpg", .crc = 0x6a60a579 },
     };
     for (cases) |c| {
         const out = try sibling(&f, &buf, c.name);
@@ -863,10 +863,10 @@ test "golden: render: the picture comes out upright, whatever way the camera was
     const gpa = testing.allocator;
     // Orientations 5 to 8 swap the sides of the 24 x 16 sensor image; 1 to 4 keep them.
     const cases = [_]struct { tag: u16, width: i64, height: i64, crc: u32 }{
-        .{ .tag = 1, .width = 24, .height = 16, .crc = 0x25489576 },
-        .{ .tag = 3, .width = 24, .height = 16, .crc = 0xafcec696 },
-        .{ .tag = 6, .width = 16, .height = 24, .crc = 0xcec08ad1 },
-        .{ .tag = 8, .width = 16, .height = 24, .crc = 0xad2c9109 },
+        .{ .tag = 1, .width = 24, .height = 16, .crc = 0x4d5d0dc4 },
+        .{ .tag = 3, .width = 24, .height = 16, .crc = 0xd0c42208 },
+        .{ .tag = 6, .width = 16, .height = 24, .crc = 0x9b0f3fba },
+        .{ .tag = 8, .width = 16, .height = 24, .crc = 0x24c81c13 },
     };
     for (cases) |c| {
         const dng = try developableDng(gpa, true, 1, c.tag);

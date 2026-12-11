@@ -8,6 +8,7 @@ const pipe = @import("bz_pipe");
 pub const list = .{
     @import("hot_pixels.zig"),
     @import("highlights.zig"),
+    @import("chromatic_aberration.zig"),
     @import("denoise.zig"),
     @import("demosaic.zig"),
     @import("white_balance.zig"),
@@ -97,17 +98,19 @@ pub fn defaults(id: Id) Params {
 
 pub const Edit = @import("Edit.zig");
 /// The highlights' own: how clipped light is rebuilt.
-pub const highlights = list[1];
+pub const highlights = @import("highlights.zig");
 /// The white balance's own: what a picked light becomes.
-pub const white_balance = list[4];
+pub const white_balance = @import("white_balance.zig");
 /// AgX's own: a range read from a picture as its parameters take it.
-pub const agx = list[10];
+pub const agx = @import("agx.zig");
 /// The colour equalizer's own: its nodes and looks.
-pub const colour_equalizer = list[8];
+pub const colour_equalizer = @import("colour_equalizer.zig");
 /// Colour grading's own: its zones and looks.
-pub const colour_grading = list[9];
+pub const colour_grading = @import("colour_grading.zig");
 /// Local contrast's own: its looks.
-pub const local_contrast = list[7];
+pub const local_contrast = @import("local_contrast.zig");
+/// Chromatic aberration's own.
+pub const chromatic_aberration = @import("chromatic_aberration.zig");
 /// What the fixed chain of the kernels needs from an edit.
 pub const plan = @import("plan.zig");
 

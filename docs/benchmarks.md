@@ -831,6 +831,18 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Chromatic aberration (0.11.21)
+
+`bayerz render "test/nuovi test/_C110013.ORF" -o OUT.png --no-sidecar --set
+chromatic_aberration.… --timings` (ReleaseFast, `vincent`, OM-1 20 MP + M.17 mm f/1.8, a model
+read: 1.9 px at most), three runs each. GPU phase "normalize to demosaic": **60.3-60.6 ms
+(module off), 62.6-63.2 (lateral only), 64.6-65.3 (fringe Low only), 66.9-67.6 (both, the
+default), 70.8-71.3 (lateral + High)**; the estimate on the CPU **21.3-22.7 ms**, once per photo
+(kept by the pipeline). CPU develop **834-846 ms off, 921-942 lateral, 887-920 fringe Low,
+986-1038 both, 1057-1085 lateral + High** (about +170 ms at the defaults, the estimate
+included). GPU and CPU: 0 pixels differ by 1 % on `--region 4050,1250,260,260` and on
+`_C110011` `--region 2300,1700,400,400`.
+
 ### False colours (0.11.20)
 
 `bayerz render _6140057.ORF -o OUT.png --no-sidecar --set demosaic.false_colour=off|low|high

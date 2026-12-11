@@ -25,6 +25,10 @@ pub const demosaic = @import("demosaic.zig");
 pub const sharpen = @import("sharpen.zig");
 /// The capture blur read from the photo, for capture sharpening's radius.
 pub const capture_blur = @import("capture_blur.zig");
+/// Lateral chromatic aberration read from the photo and taken out of the mosaic.
+pub const chromatic = @import("chromatic.zig");
+/// Purple fringes taken out near strong edges.
+pub const fringe = @import("fringe.zig");
 /// Hue, saturation and brightness by hue, in Oklab.
 pub const colour_equalizer = @import("colour_equalizer.zig");
 /// Shadows, midtones and highlights tinted, saturated, brightened, in Oklab.

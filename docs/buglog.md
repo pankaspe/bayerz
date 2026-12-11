@@ -10,6 +10,23 @@ what to do if it shows again.
 
 ## Open
 
+### Purple fringe leaves the teal rims of the other side of focus (0.11.21, by design for now)
+
+On `_C110011` (M.17 mm at f/2.8, beech branches before snow, centre crop `--region
+2300,1700,400,400`) the out-of-focus branches show magenta rims, which Low greys, and teal /
+cyan-green ones, which stay: they lie between the blue sky's hue and foliage's, so the purple
+test cannot take them without those. If the author finds them disturbing on real photos: a
+separate "green fringe" option tested on foliage against sky, or the rim's colour judged
+against both sides of the edge (a fringe has the colour of neither).
+
+### Chromatic aberration: the corners are extrapolated (0.11.21)
+
+The tiles reach r ≈ 0.85 of the half diagonal; the model's r³ and r⁵ terms carry the shift
+to the corners. On the 17 mm series the five fitted terms agree from photo to photo (red a
+1.75-2.1, blue a −1.47 to −1.68), and the largest shift is read at r = 1 (1.9-2.2 px). If a
+photo's correction looks wrong only in its very corners, add corner tiles (smaller, or
+overlapping the crop's edge) or clamp the radial terms beyond the last tile.
+
 ### Local contrast on a zoomed view: the part is developed alone (0.11.18, by design for now)
 
 A view at 100 % (or any part, `render --region`) develops only that part: at its border the

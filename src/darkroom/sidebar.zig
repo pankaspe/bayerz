@@ -597,7 +597,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
         .white_balance, .exposure, .agx => .base,
         .capture_sharpening, .sharpen, .local_contrast => .detail,
         .colour_equalizer, .colour_grading => .colour,
-        .hot_pixels, .highlights, .denoise, .demosaic => unreachable,
+        .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic => unreachable,
     };
 }
 
@@ -605,7 +605,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
 /// masked. Its named instances, and every other module's, are adjustments.
 pub fn inDevelop(id: modules.Id) bool {
     return switch (id) {
-        .hot_pixels, .highlights, .denoise, .white_balance, .capture_sharpening, .exposure, .agx => true,
+        .hot_pixels, .highlights, .chromatic_aberration, .denoise, .white_balance, .capture_sharpening, .exposure, .agx => true,
         .demosaic, .sharpen, .local_contrast, .colour_equalizer, .colour_grading => false,
     };
 }
@@ -614,7 +614,7 @@ pub fn inDevelop(id: modules.Id) bool {
 /// recorded, set once and rarely touched.
 pub fn inSensor(id: modules.Id) bool {
     return switch (id) {
-        .hot_pixels, .highlights, .demosaic => true,
+        .hot_pixels, .highlights, .chromatic_aberration, .demosaic => true,
         else => false,
     };
 }
@@ -1199,8 +1199,9 @@ const Own = struct {
     }
 };
 
-/// The Sensor row: the repairs of what the sensor recorded (hot pixels, highlights, the
-/// demosaic's false colours), each part its own module, in one row of compact lines.
+/// The Sensor row: the repairs of what the sensor and the lens recorded (hot pixels,
+/// highlights, chromatic aberration, the demosaic's false colours), each part its own module,
+/// in one row of compact lines.
 fn sensor(ui: *Ui, list: Id, s: *Sidebar, doc: *const Document, extras: Extras) Ui.Error!void {
     const t = &ui.theme;
     const key = sensorKey();
@@ -1210,6 +1211,7 @@ fn sensor(ui: *Ui, list: Id, s: *Sidebar, doc: *const Document, extras: Extras) 
     const hot: Own = .of(doc, s, .hot_pixels);
     const hl: Own = .of(doc, s, .highlights);
     const dm: Own = .of(doc, s, .demosaic);
+    const ca: Own = .of(doc, s, .chromatic_aberration);
     const method: Str = if (!hl.inst.enabled) .value_off else words.choices(.highlights, 0)[@backingInt(hl.inst.params.highlights.method)];
     const level = dm.inst.params.demosaic.false_colour;
     const level_word = words.choices(.demosaic, 0)[@backingInt(level)];
@@ -1226,7 +1228,7 @@ fn sensor(ui: *Ui, list: Id, s: *Sidebar, doc: *const Document, extras: Extras) 
         .value = try ui.format(.value_sensor, &.{ ui.say(method), ui.say(level_word) }),
         .eyeless = true,
         .reset = &reset,
-        .can_reset = hot.changed() or hl.changed() or dm.changed(),
+        .can_reset = hot.changed() or hl.changed() or dm.changed() or ca.changed(),
         .reset_tip = .{ .str = .tip_sensor_reset },
         .dimmed = s.accordion and extras.focus_shown and s.focus != null and !held,
     });
@@ -1234,7 +1236,7 @@ fn sensor(ui: *Ui, list: Id, s: *Sidebar, doc: *const Document, extras: Extras) 
         s.fold(key, asked, held);
         s.last_layer = key;
     }
-    if (reset) for ([_]Own{ hot, hl, dm }) |o| if (o.exists) s.queueReset(o.key().slice());
+    if (reset) for ([_]Own{ hot, hl, dm, ca }) |o| if (o.exists) s.queueReset(o.key().slice());
     const body = m orelse return;
     defer body.end();
 
@@ -1263,6 +1265,40 @@ fn sensor(ui: *Ui, list: Id, s: *Sidebar, doc: *const Document, extras: Extras) 
                 if (!hl.inst.enabled) s.queue(k.slice(), pipe.enabled_field, "true", true);
                 if (sel != @backingInt(hl.inst.params.highlights.method)) s.queue(k.slice(), "method", @tagName(@as(kernels.highlights.Method, @fromBackingInt(@intCast(sel)))), true);
             }
+        }
+        ui.close();
+    }
+    // Chromatic aberration: the lateral one on or off, then the purple fringe's level. Switched
+    // off as a whole (from the command line), both read off; turning either on again leaves
+    // the other off.
+    {
+        const rid = Id.from(mod_id, @src(), 0);
+        try sensorLine(ui, rid, .param_chromatic_aberration_lateral, .sensor_lateral_hint, .tip_sensor_lateral);
+        var on = ca.inst.enabled and ca.inst.params.chromatic_aberration.lateral;
+        if (try w.toggle(ui, Id.from(mod_id, @src(), 0), &on, null)) {
+            const k = ca.key();
+            if (on and !ca.inst.enabled) {
+                s.queue(k.slice(), pipe.enabled_field, "true", true);
+                s.queue(k.slice(), "fringe", "off", true);
+            }
+            s.queue(k.slice(), "lateral", if (on) "true" else "false", true);
+        }
+        ui.close();
+    }
+    {
+        const rid = Id.from(mod_id, @src(), 0);
+        try sensorLine(ui, rid, .param_chromatic_aberration_fringe, .sensor_fringe_hint, .tip_sensor_fringe);
+        const names = words.choices(.chromatic_aberration, 1);
+        var labels: [3]Ui.Label = undefined;
+        for (names, &labels) |n, *l| l.* = .{ .str = n };
+        var sel: usize = if (ca.inst.enabled) @backingInt(ca.inst.params.chromatic_aberration.fringe) else 0;
+        if (try w.segmented(ui, Id.from(mod_id, @src(), 0), &labels, &sel, .{ .width = .px(sensor_control) })) {
+            const k = ca.key();
+            if (!ca.inst.enabled) {
+                s.queue(k.slice(), pipe.enabled_field, "true", true);
+                s.queue(k.slice(), "lateral", "false", true);
+            }
+            s.queue(k.slice(), "fringe", @tagName(@as(kernels.fringe.Level, @fromBackingInt(@intCast(sel)))), true);
         }
         ui.close();
     }
@@ -1341,6 +1377,7 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
             return .{ .str = .value_custom };
         },
         .hot_pixels => return if (!inst.enabled) .{ .str = .value_off } else null,
+        .chromatic_aberration => |p| return if (!inst.enabled or (!p.lateral and p.fringe == .off)) .{ .str = .value_off } else null,
         .local_contrast => |p| {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
             if (Contrast.lookOf(p)) |l| return .{ .str = contrastLookWord(l.name) };
@@ -1375,6 +1412,7 @@ fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
     return switch (id) {
         .hot_pixels => icon.hotPixels,
         .highlights => icon.highlights,
+        .chromatic_aberration => null,
         .denoise => icon.denoise,
         .demosaic => null,
         .white_balance => icon.whiteBalance,

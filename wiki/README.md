@@ -53,6 +53,7 @@ never need it to edit your photos.
 - [Colour equalizer](modules/colour-equalizer.md)
 - [Colour grading](modules/colour-grading.md)
 - [Local contrast](modules/local-contrast.md)
+- [Chromatic aberration](modules/chromatic-aberration.md)
 
 ## File formats
 

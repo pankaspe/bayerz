@@ -63,7 +63,7 @@ Each module is one row:
 
 ### Sensor
 
-The repairs of what the sensor recorded share one row, **Sensor**, at the bottom of DEVELOP:
+The repairs of what the sensor and the lens recorded share one row, **Sensor**, at the bottom of DEVELOP:
 they come first in the pipeline and are rarely touched. Its value says how highlights and
 false colours are set (Reconstruct · Low). It has no eye: open, each part has its own line,
 its name over a short hint, its control at the right:
@@ -71,13 +71,17 @@ its name over a short hint, its control at the right:
 - **Hot pixels** (stuck bright dots): a switch. See [Hot pixels](../modules/hot-pixels.md).
 - **Highlights** (clipped light): Reconstruct, Clip or Off. See
   [Highlights](../modules/highlights.md).
+- **Chromatic aberration** (colour edges to the corners): a switch. See
+  [Chromatic aberration](../modules/chromatic-aberration.md).
+- **Purple fringe** (purple rims on dark edges): Off, Low or High. See
+  [Chromatic aberration](../modules/chromatic-aberration.md).
 - **False colours** (dots on fine detail): Off, Low or High. See
   [Demosaic](../modules/demosaic.md).
 - **Demosaic** (how colour is filled in): RCD, shown only.
 
 **Advanced** holds the hot pixels' threshold. **↺** puts all of them back to their defaults.
 Each part is still its own module: the history, the sidecar and the command line name them
-`hot_pixels`, `highlights` and `demosaic`.
+`hot_pixels`, `highlights`, `chromatic_aberration` and `demosaic`.
 
 ### Names and groups
 

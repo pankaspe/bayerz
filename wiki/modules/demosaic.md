@@ -60,8 +60,8 @@ the same. False colours act when you zoom in and when you export.
 
 ## Where it sits in the pipeline
 
-After [raw denoise](denoise.md), before [capture sharpening](capture-sharpening.md) and the
-input colour. See [The pipeline](../how-it-works/pipeline.md).
+After [raw denoise](denoise.md), before the [purple fringe](chromatic-aberration.md),
+[capture sharpening](capture-sharpening.md) and the input colour. See [The pipeline](../how-it-works/pipeline.md).
 
 ## From the command line
 

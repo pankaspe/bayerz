@@ -4,6 +4,66 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.21] - 2026-12-11
+
+Chromatic aberration: the lateral one read from the photo and undone on the raw, purple
+fringes greyed; both in the Sensor row.
+
+### Added
+- **Chromatic aberration** (module `chromatic_aberration`, Raw, once, on by default, no
+  mask). Two parts:
+  - **Lateral** (`lateral`, on by default): the lens's red and blue pictures, a little larger
+    or smaller than the green, moved back over it on the raw mosaic, after the highlights and
+    before the denoise and the demosaic. The shift is **read from the photo**: 140 tiles
+    (128 sites, edge to edge) of the raw; in each with detail, red (then blue) is aligned to
+    the green interpolated along edges by least squares on the green's gradient, the tile's
+    colour allowed (red ≈ k · green moved + c, correlation ≥ 0.7, sites near clipping left
+    out); one model of the frame is fitted to every tile's normal equations (translation plus
+    a radial term in r, r³, r⁵ from the picture's centre, a small ridge), six rounds, tiles
+    that disagree weighed down (Cauchy, 0.35 site). Fewer than 10 tiles agreeing, a shift
+    under 0.1 site everywhere or over 6 sites: nothing done. The correction gives each red
+    and blue site the green at the shifted place (bilinear) plus the colour's difference
+    from green there (bilinear between its own sites); green sites are never touched.
+    Measured on the author's new `_C1100*` series (OM-1, M.17 mm f/1.8 and 12-100 mm): the
+    17 mm reads alike on every photo (red ≈ +1.9 a, blue ≈ −1.6 a; up to ~2 px at the
+    edges), the cyan and red fringes of fir branches against the clouds near the right edge
+    go (`_C110013`).
+  - **Purple fringe** (`fringe`, Off / **Low** / High): after the demosaic and its false
+    colours, a pixel is greyed (its luminance kept) by how purple it is (hue between violet
+    and magenta against green, blue at 0°: Low 0-74° ± 18° fade, High −8-88°), how colourful
+    (from 0.05) and the contrast around it (log luminance max − min within 3 pixels; Low from
+    2 to 3.5 stops, High within 4 pixels from 1.2 to 2.5, strength 0.8 / 1). Superpixel
+    previews too (half the radius). On `_C110011` (f/2.8, fir and beech branches before the
+    snow) the magenta branches turn neutral.
+- `bayerz analyze` prints the lens's shift ("lens: red and blue shifted by 1.88 px at most,
+  read from 20 of 20 tiles"; JSON `chromatic_aberration`: tiles, kept, largest, red, blue).
+- GPU kernels `chromatic` (green, then shift; into the demosaic's first two planes, copied
+  back) and `fringe` (luminance into a free plane, then fix in place); the estimate runs on
+  the CPU once per photo (~21 ms on 20 MP) and is kept with the pipeline. On `_C110013`
+  (20 MP, ReleaseFast): **+2.3 ms (lateral), +4.5 ms (fringe Low), +8.5 ms (High) on the RX
+  6650 XT; about +170 ms on the CPU at the defaults**, the estimate included. GPU ≡ CPU (kernel
+  tests at an offset and at the borders, pipeline test of the fringe at every level, whole,
+  a part and half size; on `_C110011`/`_C110013` crops no pixel differs by 1 %).
+
+### Changed
+- **Sensor** gains two lines between Highlights and False colours: **Chromatic aberration**
+  (colour edges to the corners, a switch) and **Purple fringe** (purple rims on dark edges,
+  Off / Low / High). ↺ puts them back too. The engine keeps the module apart
+  (`chromatic_aberration.lateral`, `.fringe`, `.enabled` = both off).
+- `get` lists `chromatic_aberration.lateral = true` and `.fringe = low`; `modules` documents
+  the module. The base's margin grows by 14 sites (the shift's reach and the fringe's), and
+  a kept base is keyed by both settings. Golden renders changed with the new defaults.
+
+### Decided alone, to confirm with the author
+- **Both on by default, for older edits too** (no schema change): a photo already edited is
+  corrected at its next develop.
+- Purple fringe **Low** by default and purple only: the teal / green rims of the other side
+  of focus (seen on `_C110011`'s branches) are left, as greying them would take foliage and
+  sky edges with them (buglog).
+- No manual red / blue sliders, no lens profiles (the ORF's own correction data not read).
+- The lateral part's switch and the fringe's segmented control: turning either on from an
+  edit whose module was switched off as a whole (command line) leaves the other off.
+
 ## [0.11.20] - 2026-12-11
 
 Demosaic: false colours taken out; the sensor's repairs in one Sensor row.

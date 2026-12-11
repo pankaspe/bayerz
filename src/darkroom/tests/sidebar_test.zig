@@ -321,13 +321,20 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
     try d.click("DEVELOP", 0);
     try testing.expect(d.shows("AgX"));
 
-    // In Sensor: the highlights' method from its menu, the false colours side by side, the
-    // hot pixels' switch.
+    // In Sensor: the highlights' method from its menu, the purple fringe and the false colours
+    // side by side, the hot pixels' and the chromatic aberration's switches.
     try d.click("Sensor", 0);
     try d.click("Reconstruct", 0);
     try d.clickLast("Clip");
     try testing.expectEqualStrings("highlights.method=clip", try lastEntry(tmp.dir, &buf));
     try d.click("High", 0);
+    try testing.expectEqualStrings("chromatic_aberration.fringe=high", try lastEntry(tmp.dir, &buf));
+    try testing.expectEqual(.high, doc.edit.find(.chromatic_aberration, "").?.params.chromatic_aberration.fringe);
+    const lateral = d.at("colour edges to the corners", 0).?;
+    try d.clickAt(eye_x - 8, lateral[1] - 8);
+    try testing.expectEqualStrings("chromatic_aberration.lateral=false", try lastEntry(tmp.dir, &buf));
+    try testing.expect(!doc.edit.find(.chromatic_aberration, "").?.params.chromatic_aberration.lateral);
+    try d.click("High", 1);
     try testing.expectEqualStrings("demosaic.false_colour=high", try lastEntry(tmp.dir, &buf));
     try testing.expectEqual(.high, doc.edit.find(.demosaic, "").?.params.demosaic.false_colour);
     const hot = d.at("stuck bright dots", 0).?;
@@ -535,7 +542,7 @@ test "the wheel: a gesture begun on the sidebar scrolls it, over a knob too; beg
 }
 
 test "the modules in the order the picture goes through them" {
-    const order = [_]modules.Id{ .hot_pixels, .highlights, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .local_contrast, .colour_equalizer, .colour_grading, .agx, .sharpen };
+    const order = [_]modules.Id{ .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .local_contrast, .colour_equalizer, .colour_grading, .agx, .sharpen };
     for (order, 0..) |id, i| try testing.expectEqual(i, @as(usize, @backingInt(id)));
 }
 

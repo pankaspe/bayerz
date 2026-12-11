@@ -46,8 +46,8 @@ large area, the result is a smooth, plausible white.
 
 ## Where it sits in the pipeline
 
-First of the modules: after the file is decoded and normalised, before the
-[demosaic](demosaic.md). See [The pipeline](../how-it-works/pipeline.md).
+After the [hot pixels](hot-pixels.md), before the
+[chromatic aberration](chromatic-aberration.md) and the [demosaic](demosaic.md). See [The pipeline](../how-it-works/pipeline.md).
 
 ## From the command line
 

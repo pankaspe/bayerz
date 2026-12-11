@@ -759,6 +759,30 @@ test "false colours: the device agrees with the CPU at every level, in views; th
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "purple fringes: the device agrees with the CPU at every level, in views and at half size" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 420, 300, "BGGR", .normal);
+    defer image.deinit(testing.allocator);
+    const crop = image.crop;
+    for ([_]Pipeline.View{
+        .{},
+        .{ .area = .{ .x = 37, .y = 41, .width = 200, .height = 150 } },
+        .{ .width = crop.width / 2, .height = crop.height / 2 },
+    }) |view| {
+        for ([_]kernels.fringe.Level{ .off, .low, .high }) |level| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .fringe = level });
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, .{ .fringe = level });
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "masked denoise: the device agrees with the CPU, in views and at half size; the mask moved, the base made again" {
     var c = try k.openOrSkip();
     defer c.deinit();

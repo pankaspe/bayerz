@@ -171,18 +171,19 @@ test "modules: the list, the schema, and the JSON of it" {
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         try testing.expectEqualStrings(
-            "hot_pixels          base           once       no masks on, switch   Fixes the sensor's hot pixels, the lone red, green or blue dots of long exposures and high ISO\n" ++
-                "highlights          base           once       no masks on, switch   Gives clipped highlights a likely colour instead of a pink cast\n" ++
-                "denoise             base           repeatable masks    off, switch  Takes the sensor's noise out before the demosaic, reading how much there is from the photo itself\n" ++
-                "demosaic            base           once       no masks always on    Turns the sensor's colour mosaic into full colour pixels\n" ++
-                "white_balance       base           repeatable masks    first always Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
-                "capture_sharpening  base           once       masks    on, switch   Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
-                "exposure            base           repeatable masks    first always Brightens or darkens the light before tone mapping, in stops\n" ++
-                "local_contrast      detail         repeatable masks    off, switch  Brings out texture and depth without changing the photo's overall contrast\n" ++
-                "colour_equalizer    color_grading  repeatable masks    off, switch  Changes the hue, saturation and brightness of each colour on its own\n" ++
-                "colour_grading      color_grading  repeatable masks    off, switch  Gives shadows, midtones and highlights their own colour, saturation and brilliance\n" ++
-                "agx                 tone           once       no masks always on    Forms the picture from the scene's light and fits it to the display: the range of light it takes, its curve, and a look on top\n" ++
-                "sharpen             detail         repeatable masks    off, switch  Sharpens the formed picture's detail, on its luminance only: no colour fringes, halos under control\n",
+            "hot_pixels            base           once       no masks on, switch   Fixes the sensor's hot pixels, the lone red, green or blue dots of long exposures and high ISO\n" ++
+                "highlights            base           once       no masks on, switch   Gives clipped highlights a likely colour instead of a pink cast\n" ++
+                "chromatic_aberration  base           once       no masks on, switch   Takes out the lens's colour fringes: red and blue edges towards the corners, purple rims against bright light\n" ++
+                "denoise               base           repeatable masks    off, switch  Takes the sensor's noise out before the demosaic, reading how much there is from the photo itself\n" ++
+                "demosaic              base           once       no masks always on    Turns the sensor's colour mosaic into full colour pixels\n" ++
+                "white_balance         base           repeatable masks    first always Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
+                "capture_sharpening    base           once       masks    on, switch   Undoes the softness the lens and the sensor give every picture, without halos or sharpened noise\n" ++
+                "exposure              base           repeatable masks    first always Brightens or darkens the light before tone mapping, in stops\n" ++
+                "local_contrast        detail         repeatable masks    off, switch  Brings out texture and depth without changing the photo's overall contrast\n" ++
+                "colour_equalizer      color_grading  repeatable masks    off, switch  Changes the hue, saturation and brightness of each colour on its own\n" ++
+                "colour_grading        color_grading  repeatable masks    off, switch  Gives shadows, midtones and highlights their own colour, saturation and brilliance\n" ++
+                "agx                   tone           once       no masks always on    Forms the picture from the scene's light and fits it to the display: the range of light it takes, its curve, and a look on top\n" ++
+                "sharpen               detail         repeatable masks    off, switch  Sharpens the formed picture's detail, on its luminance only: no colour fringes, halos under control\n",
             r.out.written(),
         );
     }
@@ -205,9 +206,9 @@ test "modules: the list, the schema, and the JSON of it" {
         defer parsed.deinit();
         const list = parsed.value.object.get("modules").?.array.items;
         try testing.expectEqual(modules.infos.len, list.len);
-        const exposure = list[6].object;
+        const exposure = list[7].object;
         try testing.expectEqualStrings("exposure", exposure.get("name").?.string);
-        try testing.expectEqual(6, exposure.get("order").?.integer);
+        try testing.expectEqual(7, exposure.get("order").?.integer);
         try testing.expect(exposure.get("repeatable").?.bool and exposure.get("masks").?.bool);
         const ev = exposure.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("number", ev.get("type").?.string);
@@ -215,7 +216,7 @@ test "modules: the list, the schema, and the JSON of it" {
         try testing.expectEqual(-10, ev.get("min").?.integer);
         try testing.expectEqual(0, ev.get("default").?.integer);
         try testing.expectEqual(null, ev.get("group"));
-        const white = list[10].object.get("params").?.array.items[0].object;
+        const white = list[11].object.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("white", white.get("name").?.string);
         try testing.expectEqualStrings("range", white.get("group").?.string);
     }

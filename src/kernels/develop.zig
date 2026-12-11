@@ -28,6 +28,8 @@ const colour_equalizer = @import("colour_equalizer.zig");
 const colour_grading = @import("colour_grading.zig");
 const local_contrast = @import("local_contrast.zig");
 const false_colour = @import("false_colour.zig");
+const chromatic = @import("chromatic.zig");
+const fringe = @import("fringe.zig");
 
 pub const Options = struct {
     /// The hot sites of the sensor fixed (in the base: the first half of the chain); null: left
@@ -36,10 +38,15 @@ pub const Options = struct {
     /// What becomes of the clipped highlights (in the base too); null: nothing, they keep the
     /// colour the white balance gives them.
     highlights: ?highlights.Method = .reconstruct,
+    /// The lens's lateral chromatic aberration read from the photo and taken out (in the base
+    /// too).
+    lateral_ca: bool = true,
     /// The sensor's noise taken out of the mosaic (in the base too); null: left as it is.
     denoise: ?denoise.Settings = null,
     /// The demosaic's false colours taken out (in the base too; superpixels have none).
     false_colour: false_colour.Level = .low,
+    /// The purple fringes near strong edges taken out (in the base too).
+    fringe: fringe.Level = .low,
     /// Then more denoising, each through a mask (in the base too): `Making.masked`.
     denoised: []const MaskedDenoise = &.{},
     /// The named masks theirs use (`Making.named`).
@@ -116,7 +123,7 @@ pub const Options = struct {
 
     /// What the base is made with. The balance is in only when a mask there reads it.
     pub fn making(o: Options) Making {
-        var m: Making = .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .denoise = o.denoise, .false_colour = o.false_colour };
+        var m: Making = .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .lateral_ca = o.lateral_ca, .denoise = o.denoise, .false_colour = o.false_colour, .fringe = o.fringe };
         if (o.denoised.len != 0) {
             m.masked = o.denoised;
             m.named = o.raw_named;
@@ -156,8 +163,10 @@ pub fn rebalance(gpa: std.mem.Allocator, image: raw.SensorImage, primary: core.M
 pub const Making = struct {
     hot_pixels: ?hot_pixels.Settings = .{},
     highlights: ?highlights.Method = .reconstruct,
+    lateral_ca: bool = true,
     denoise: ?denoise.Settings = null,
     false_colour: false_colour.Level = .low,
+    fringe: fringe.Level = .low,
     /// Denoising through masks, in order, after `denoise`: each reads the mosaic as it was
     /// before any denoise and moves the result towards its own by its mask.
     masked: []const MaskedDenoise = &.{},
@@ -172,8 +181,10 @@ pub const Making = struct {
     pub const Key = struct {
         hot_pixels: ?hot_pixels.Settings,
         highlights: ?highlights.Method,
+        lateral_ca: bool,
         denoise: ?denoise.Settings,
         false_colour: false_colour.Level,
+        fringe: fringe.Level,
         /// A hash of the rest (0 without masked denoising).
         rest: u64,
 
@@ -193,7 +204,7 @@ pub const Making = struct {
             digest(&h, m.exposure);
             rest = h.final();
         }
-        return .{ .hot_pixels = m.hot_pixels, .highlights = m.highlights, .denoise = m.denoise, .false_colour = m.false_colour, .rest = rest };
+        return .{ .hot_pixels = m.hot_pixels, .highlights = m.highlights, .lateral_ca = m.lateral_ca, .denoise = m.denoise, .false_colour = m.false_colour, .fringe = m.fringe, .rest = rest };
     }
 };
 
@@ -285,6 +296,11 @@ pub fn captureRadius(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage)
     return (try capture_blur.estimate(gpa, io, image)).sigma;
 }
 
+/// The lens's lateral chromatic aberration as `image` shows it.
+pub fn lateralCa(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage) (std.mem.Allocator.Error || error{Canceled})!chromatic.Estimate {
+    return chromatic.estimate(gpa, io, image);
+}
+
 /// Which part of the camera's picture is developed, and at what size. In the sensor's own
 /// orientation (the picture is turned upright after).
 pub const View = struct {
@@ -341,7 +357,7 @@ pub fn uprightView(image: raw.SensorImage, region: core.Rect, width: u32, height
 }
 
 /// Neighbours the demosaic and the denoise read on each side, and more.
-pub const margin = 16 + hot_pixels.reach + denoise.reach;
+pub const margin = 16 + fringe.reach + hot_pixels.reach + chromatic.reach + denoise.reach;
 
 /// A view made concrete for one image, in the sensor's coordinates.
 pub const Resolved = struct {
@@ -460,6 +476,9 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
     if (try highlights.survey(gpa, io, image, input.multipliers, made.highlights)) |rec| {
         try highlights.apply(gpa, io, &mosaic, input.multipliers, rec);
     }
+    if (made.lateral_ca) if ((try lateralCa(gpa, io, image)).model) |m| {
+        try chromatic.apply(gpa, io, &mosaic, m, r.developed.x, r.developed.y);
+    };
     const model: ?denoise.Model = if (made.denoise != null or made.masked.len != 0) try denoise.readModel(gpa, io, image) else null;
     if (model) |md| {
         // What the masked denoising starts from, before any.
@@ -479,6 +498,10 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
         try false_colour.apply(gpa, io, full, made.false_colour);
         break :blk full;
     };
+    {
+        errdefer rgb.deinit(gpa);
+        try fringe.apply(gpa, io, rgb, made.fringe, r.half);
+    }
     // The demosaiced picture already is the result: the whole crop at its size.
     const src: core.Rect = if (r.half)
         .{ .x = 0, .y = 0, .width = rgb.width, .height = rgb.height }

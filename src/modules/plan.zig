@@ -108,6 +108,11 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
         if (i.id() == .hot_pixels and !i.enabled) b.options.hot_pixels = null;
         // Highlights switched off: nothing done to them.
         if (i.id() == .highlights and !i.enabled) b.options.highlights = null;
+        // Chromatic aberration switched off: neither part.
+        if (i.id() == .chromatic_aberration and !i.enabled) {
+            b.options.lateral_ca = false;
+            b.options.fringe = .off;
+        }
         if (showing == i) {
             stopped = true;
             if (i.id() == .denoise) {
@@ -203,6 +208,10 @@ const Builder = struct {
             .sharpen => |p| try b.post.append(b.arena, .{ .settings = sharpen.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity }),
             .hot_pixels => |p| b.options.hot_pixels = hot_pixels.settingsOf(p),
             .highlights => |p| b.options.highlights = p.method,
+            .chromatic_aberration => |p| {
+                b.options.lateral_ca = p.lateral;
+                b.options.fringe = p.fringe;
+            },
             .denoise => |p| {
                 const settings = denoise.settingsOf(p);
                 if (b.options.denoise == null and b.denoised.items.len == 0 and !isMasked(i) and i.opacity == 1) {

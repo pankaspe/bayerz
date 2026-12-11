@@ -108,8 +108,8 @@ for the whole photo shown on the screen.
 
 ## Where it sits in the pipeline
 
-After the [hot pixels](hot-pixels.md) and the [highlights](highlights.md), before the
-[demosaic](demosaic.md); the denoises with a mask right after the module's own. It is part of
+After the [hot pixels](hot-pixels.md), the [highlights](highlights.md) and the
+[chromatic aberration](chromatic-aberration.md), before the [demosaic](demosaic.md); the denoises with a mask right after the module's own. It is part of
 the first, kept part of the chain: moving its slider, or a denoise's mask, develops the photo
 again from the start. See [The pipeline](../how-it-works/pipeline.md).
 
