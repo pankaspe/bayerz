@@ -34,6 +34,25 @@ sensor around its area (what the warp reads, kept on whole cells), so its pixels
 the same area in the whole half picture by ≈ 6e-6 at most. Not visible. Also: the developed
 part grows by the lens's reach even with the distortion switched off (a few pixels more work).
 
+### Crop: the darkroom closes when before/after is shown on a cropped photo (0.11.25)
+
+- **Seen**: 2026-12-11, by the author with 0.11.25: a photo cropped, then the eye that shows
+  before and after pressed: the window closes. The terminal shows only the usual "slow turn"
+  and "click" lines, no panic nor error before the prompt (a ReleaseFast build: look for an
+  `unreachable`/bounds case, or a crash in the GPU path). To find out: which eye exactly (the
+  bar's before/after icon, Y, `\`, or the Crop row's eye), reproduce under `-Doptimize=safe`
+  with `--png` and `--compare`, then live. Suspects: the before develop with the shown crop
+  (`Developing.crop`) vs the canvas sized for the after (`Canvas.resize`), split/side-by-side
+  layers of a different size, the before's frame while the crop tool is on (spill).
+
+### Crop: thirds only while dragging; edge cursors only after a click (0.11.25)
+
+- **Seen**: 2026-12-11, by the author: when the crop tool is taken up (button or row) the
+  thirds grid should show at once, not only while a side is dragged; the resize arrows on the
+  sides and corners appear only after a first click, not on hover. Fix: draw the chosen grid
+  whenever the tool is on (stronger while dragging?), and set the hover cursor from
+  `cropPartAt` on pointer motion as the graduated guide does.
+
 ### Crop: no turning by a drag outside the box; each toggle of the tool develops again (0.11.25)
 
 The angle is set by the slider, R or the strip, not by dragging outside the rectangle as in
