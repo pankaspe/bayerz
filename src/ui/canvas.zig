@@ -177,7 +177,7 @@ pub const CropFrame = struct {
     level: bool = false,
     /// The line drawn, fractions, from the press to the pointer: while drawn and as let go.
     line: ?[2][2]f64 = null,
-    /// The grid shows (a side or a corner held).
+    /// The grid shows stronger (a side or a corner held).
     sizing: bool = false,
 };
 
@@ -1052,7 +1052,8 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .hit = true,
         .scrollable = true,
         .clip = true,
-        .track = c.compare.splits(),
+        // The split line, or a guide whose parts set the pointer's shape on hover.
+        .track = c.compare.splits() or c.guide != null,
         .cursor = cursor,
         .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = c.before_label orelse ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
     });
@@ -1224,7 +1225,7 @@ fn guideLines(p: *Painter, c: *const Canvas, area: Rect, guide: Guide) Allocator
 }
 
 /// A crop over the viewport `area`: the rest of the photo dimmed, the kept part's edge and
-/// corners, its grid while a side is dragged; levelling, the line drawn.
+/// corners, its grid (stronger while a side is dragged); levelling, the line drawn.
 fn cropGuide(p: *Painter, c: *const Canvas, area: Rect, k: CropFrame) Allocator.Error!void {
     const f: f64 = p.ui.geometry.scale.factor();
     try p.pushClip(area);
@@ -1241,14 +1242,15 @@ fn cropGuide(p: *Painter, c: *const Canvas, area: Rect, k: CropFrame) Allocator.
     try p.rect(.{ .x = br.x, .y = tl.y, .w = far, .h = br.y - tl.y }, dim, 0, 0);
     const bw = br.x - tl.x;
     const bh = br.y - tl.y;
-    if (k.sizing) {
+    if (!k.level) {
         const cuts: [2]f32 = switch (k.grid) {
             .thirds => .{ 1.0 / 3.0, 2.0 / 3.0 },
             .golden => .{ 0.381966, 0.618034 },
         };
+        const color: u32 = if (k.sizing) grid_held else grid_shown;
         for (cuts) |t| {
-            try p.line(.{ .x = tl.x + bw * t, .y = tl.y }, .{ .x = tl.x + bw * t, .y = br.y }, 1, 0x90ffffff);
-            try p.line(.{ .x = tl.x, .y = tl.y + bh * t }, .{ .x = br.x, .y = tl.y + bh * t }, 1, 0x90ffffff);
+            try p.line(.{ .x = tl.x + bw * t, .y = tl.y }, .{ .x = tl.x + bw * t, .y = br.y }, 1, color);
+            try p.line(.{ .x = tl.x, .y = tl.y + bh * t }, .{ .x = br.x, .y = tl.y + bh * t }, 1, color);
         }
     }
     try p.rect(.{ .x = tl.x - 1, .y = tl.y - 1, .w = bw + 2, .h = bh + 2 }, guide_shade, 0, 1);
@@ -1276,6 +1278,9 @@ fn cropGuide(p: *Painter, c: *const Canvas, area: Rect, k: CropFrame) Allocator.
 }
 
 const guide_white: u32 = 0xf0ffffff;
+/// The crop's grid: faint while the tool is on, stronger while a side or a corner is held.
+const grid_shown: u32 = 0x50ffffff;
+const grid_held: u32 = 0x90ffffff;
 const guide_shade: u32 = 0x80000000;
 
 /// An oval over the viewport `area`: its curve (the size), the ramp's two edges dashed, a

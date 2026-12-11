@@ -21,10 +21,11 @@ Press **C**, or **Crop on the photo** in the row, or the crop icon in the bar un
 The photo is shown whole, turned by the angle, with the kept rectangle upright over it and the
 rest dimmed:
 
-- drag a **side** or a **corner** to cut; with a shape, a corner keeps it;
+- drag a **side** or a **corner** to cut; with a shape, a corner keeps it (the pointer turns
+  into arrows over them);
 - drag **inside** the rectangle to move it;
-- while you drag, a grid of **thirds** (or the **golden** ratio, chosen in the strip) helps
-  place the subject.
+- a grid of **thirds** (or the **golden** ratio, chosen in the strip) helps place the subject:
+  faint while the tool is on, brighter while you drag.
 
 A strip over the photo holds **Shape**, **Flip** (the same shape the other way round),
 **Angle**, the grid, **Whole photo** and **Done**. **Enter** or **Esc** ends too, and the photo

@@ -139,6 +139,10 @@ const Driver = struct {
     ui: Ui,
     scene: Scene = .{},
     now: u64 = 0,
+    /// The pointer's shape the last frame asked for.
+    cursor: platform.Cursor = .default,
+    /// Frames made so far.
+    made: u32 = 0,
 
     fn run(d: *Driver) !void {
         var n: u32 = 0;
@@ -146,7 +150,8 @@ const Driver = struct {
             if (n > 16) return error.NeverSettles;
             try d.ui.begin(d.now);
             try d.scene.build(&d.ui);
-            _ = try d.ui.end();
+            d.cursor = (try d.ui.end()).cursor;
+            d.made += 1;
         }
     }
 
@@ -689,6 +694,54 @@ test "a guide: its line or centre moves it, the round handle turns it (Shift in 
     try d.send(&.{button(250, 370, false)});
     try testing.expect(c.view.cy != cy);
     try testing.expectEqual(was, c.guide.?);
+}
+
+test "a crop: its grid shown as soon as the tool is on, stronger while a side is held; the pointer's shape follows the parts on hover" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    // Fitted at half its size; the kept part from (100, 80) to (400, 320) on the screen.
+    d.scene.c.reset(1000, 800);
+    const c = &d.scene.c;
+    c.guide = .{ .crop = .{ .rect = .{ 0.2, 0.2, 0.8, 0.8 } } };
+    try d.run();
+    const Grid = struct {
+        fn lines(u: *const Ui, color: u32) u32 {
+            var n: u32 = 0;
+            for (u.packet()) |p| n += @intFromBool(p == .line and p.line.color == color);
+            return n;
+        }
+    };
+    // Two cuts each way, faint, before anything is pressed.
+    try testing.expectEqual(@as(u32, 4), Grid.lines(&d.ui, 0x50ffffff));
+    try testing.expectEqual(@as(u32, 0), Grid.lines(&d.ui, 0x90ffffff));
+
+    // Hovering, no button: each motion over another part makes a frame with its shape.
+    const Case = struct { x: f32, y: f32, cursor: platform.Cursor };
+    for ([_]Case{
+        .{ .x = 100, .y = 80, .cursor = .resize_nwse },
+        .{ .x = 400, .y = 80, .cursor = .resize_nesw },
+        .{ .x = 100, .y = 200, .cursor = .resize_ew },
+        .{ .x = 250, .y = 320, .cursor = .resize_ns },
+        .{ .x = 250, .y = 200, .cursor = .grab },
+    }) |k| {
+        const before = d.made;
+        try d.send(&.{motion(k.x, k.y)});
+        try testing.expect(d.made > before);
+        try testing.expectEqual(k.cursor, d.cursor);
+    }
+
+    // A side held: the grid stronger; let go: faint again.
+    try d.send(&.{ motion(400, 200), button(400, 200, true), motion(380, 200) });
+    try testing.expectEqual(@as(u32, 4), Grid.lines(&d.ui, 0x90ffffff));
+    try d.send(&.{button(380, 200, false)});
+    try d.send(&.{motion(250, 200)});
+    try testing.expectEqual(@as(u32, 4), Grid.lines(&d.ui, 0x50ffffff));
+
+    // Levelling: no grid.
+    c.guide.?.crop.level = true;
+    try d.send(&.{motion(260, 200)});
+    try testing.expectEqual(@as(u32, 0), Grid.lines(&d.ui, 0x50ffffff) + Grid.lines(&d.ui, 0x90ffffff));
 }
 
 test "an oval: its centre moves it, its curve sets the size, a dashed edge the feather; elsewhere nothing" {

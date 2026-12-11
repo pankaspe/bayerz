@@ -1691,6 +1691,9 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     c.max_pixels = app.developer.slot_words;
     // A cold photo waits for its RAW.
     if (photo.decoded == null) return null;
+    // The crop may have changed since the canvas was drawn: its views are of what is shown now.
+    const kept = photo.shownSize();
+    c.resize(kept[0], kept[1]);
     const preview = c.previewWant() orelse return null;
     const sharp = c.sharpWant();
     if (sharp == null) {
@@ -1845,6 +1848,12 @@ fn dragStep(app: *App, d: *Drag, now: u64) !bool {
             d.done = true;
             return true;
         };
+        // A crop of another shape shows the photo fitted again: no sharp view to wait for.
+        if (c.sharpWant() == null) {
+            std.log.info("drag: let go → fitted, no sharp view", .{});
+            d.done = true;
+            return true;
+        }
         d.released = .now(app.io, .awake);
         return true;
     }

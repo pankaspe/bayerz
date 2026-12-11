@@ -4,6 +4,34 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.26] - 2026-12-11
+
+Crop fixes, from the author's live test of 0.11.25.
+
+### Fixed
+- The darkroom closed when the Crop row's eye showed a crop again after hiding it ("cannot
+  develop (OutOfBounds)", on stderr only): the developing lane chose its views from the
+  canvas's size before the frame that resizes it, so the whole photo's region was asked of the
+  cropped picture. The canvas now takes the shown size before the views are chosen. Undo/redo
+  or a slider changing the crop's size could do the same. Checked live on the author's edit
+  with `darkroom --drag 100 --drag-sweep crop.width=100..50` (also `50..100`, `crop.x`,
+  `crop.angle`): exit 1 before, clean after; before/after on a cropped photo shown.
+- The crop tool's grid (thirds or golden) shows as soon as the tool is on, faint, brighter
+  while a side or a corner is held.
+- The pointer's shape follows a guide's parts on hover (crop sides/corners/inside, graduated
+  line, vignette oval): the canvas makes frames on pointer motion while a guide is shown.
+- `darkroom --drag` ends when the change leaves the photo fitted (a crop of another shape)
+  instead of waiting for a sharp view.
+
+### Left open
+- Any develop error other than memory still closes the window (`App.service` returns 1)
+  with a log line only: to discuss with the author (drop the view and show a notice?).
+- No App-level test harness (it needs a window): the eye crash is covered by the live sweep
+  above, not by a unit test.
+
+### To cover at the minor's close
+- Nothing new: 0.11.25's list stands.
+
 ## [0.11.25] - 2026-12-11
 
 Crop and straighten: the photo cut to a rectangle and turned level, on the lens's resampling

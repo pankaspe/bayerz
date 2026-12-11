@@ -34,25 +34,6 @@ sensor around its area (what the warp reads, kept on whole cells), so its pixels
 the same area in the whole half picture by ≈ 6e-6 at most. Not visible. Also: the developed
 part grows by the lens's reach even with the distortion switched off (a few pixels more work).
 
-### Crop: the darkroom closes when before/after is shown on a cropped photo (0.11.25)
-
-- **Seen**: 2026-12-11, by the author with 0.11.25: a photo cropped, then the eye that shows
-  before and after pressed: the window closes. The terminal shows only the usual "slow turn"
-  and "click" lines, no panic nor error before the prompt (a ReleaseFast build: look for an
-  `unreachable`/bounds case, or a crash in the GPU path). To find out: which eye exactly (the
-  bar's before/after icon, Y, `\`, or the Crop row's eye), reproduce under `-Doptimize=safe`
-  with `--png` and `--compare`, then live. Suspects: the before develop with the shown crop
-  (`Developing.crop`) vs the canvas sized for the after (`Canvas.resize`), split/side-by-side
-  layers of a different size, the before's frame while the crop tool is on (spill).
-
-### Crop: thirds only while dragging; edge cursors only after a click (0.11.25)
-
-- **Seen**: 2026-12-11, by the author: when the crop tool is taken up (button or row) the
-  thirds grid should show at once, not only while a side is dragged; the resize arrows on the
-  sides and corners appear only after a first click, not on hover. Fix: draw the chosen grid
-  whenever the tool is on (stronger while dragging?), and set the hover cursor from
-  `cropPartAt` on pointer motion as the graduated guide does.
-
 ### Crop: no turning by a drag outside the box; each toggle of the tool develops again (0.11.25)
 
 The angle is set by the slider, R or the strip, not by dragging outside the rectangle as in
@@ -558,6 +539,37 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Crop: thirds only while dragging; edge cursors only after a click (0.11.25, fixed 0.11.26)
+
+- **Seen**: 2026-12-11, by the author: the crop tool's grid showed only while a side was
+  dragged; the resize arrows over the sides and corners came only after a first click.
+- **Cause**: the grid was drawn only with `CropFrame.sizing`; the canvas made no frame on
+  pointer motion unless before/after was split (`track`), so the hover shape computed from
+  `cropPartAt` was never asked for (graduated line and vignette oval alike).
+- **Fixed**: the grid drawn whenever the crop guide is on and not levelling (faint
+  `0x50ffffff`, `0x90ffffff` while held); the canvas tracks motion while a guide is shown.
+  Test in `canvas_test.zig` (fails on 0.11.25 for both).
+
+### Crop: the darkroom closed when the Crop row's eye showed the crop again (0.11.25, fixed)
+
+- **Seen**: 2026-12-11, by the author with 0.11.25 (ReleaseFast, no message): a photo cropped
+  with the tool, Done, the Crop row's eye pressed to hide it (the whole photo back), pressed
+  again to show it: the window closed.
+- **Cause**: the canvas took the size of the picture shown only while the window was drawn
+  (`room`), but the developing lane chose its views (`next`) before that, after the edit had
+  changed: the whole photo's preview region was asked of the smaller cropped picture,
+  `framedView` answered `OutOfBounds` and the darkroom left with "cannot develop
+  (OutOfBounds)" (on stderr only). Any change of the crop's size between two frames could do
+  it: the eye, undo/redo, a slider, a sweep.
+- **Fixed**: `next` resizes the canvas to `Photo.shownSize()` before reading its wants.
+  Reproduced and checked live on the author's `_5070014` edit with
+  `darkroom --drag 100 --drag-sweep crop.width=100..50` (and `50..100`, `crop.x`,
+  `crop.angle`): exit 1 before, clean after. `--drag` now ends when the crop leaves the photo
+  fitted (no sharp view to wait for). No App-level test harness exists (it needs a window).
+- **Left open**: any develop error other than memory still closes the window
+  (`App.service` → `return 1`) with only a log line: to discuss (drop the view and show a
+  notice instead?).
 
 ### Vignette: measured on the whole photo, not on a crop (0.11.23, solved 0.11.25)
 - **Seen**: 0.11.23, by design until crop existed: the oval placed on the whole upright photo.
