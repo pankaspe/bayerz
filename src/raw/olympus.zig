@@ -77,9 +77,23 @@ pub const MakerNote = struct {
             if (left != null and top != null and width != null and height != null) {
                 s.crop = .{ .left = left.?, .top = top.?, .width = width.?, .height = height.? };
             }
+            // The coefficients the camera's own JPEG is made with; newer bodies also record a
+            // second set, read only when the first is missing.
+            for ([_]u16{ T.distortion, T.distortion2 }) |t| if (ip.reals(t, 4)) |v| if (v.len() == 4) {
+                var d: [4]f32 = undefined;
+                for (&d, 0..) |*k, i| k.* = @floatCast(v.get(i));
+                s.distortion = d;
+                break;
+            };
+            if (ip.ints(T.vignetting, SensorImage.Lens.knots)) |v| if (v.len() == SensorImage.Lens.knots) {
+                var g: [SensorImage.Lens.knots]f32 = undefined;
+                for (&g, 0..) |*k, i| k.* = @as(f32, @floatFromInt(v.get(i))) / 8192;
+                s.vignetting = g;
+            };
         }
         if (m.sub(tag.main.camera_settings)) |cs| {
             const T = tag.camera_settings;
+            s.shading_compensated = (cs.int(T.shading_compensation) orelse 0) == 1;
             if (cs.int(T.preview_image_valid) == 1) {
                 const start = cs.int(T.preview_image_start) orelse 0;
                 const length = cs.int(T.preview_image_length) orelse 0;
@@ -111,6 +125,24 @@ pub const Summary = struct {
     crop: ?struct { left: u64, top: u64, width: u64, height: u64 } = null,
     /// The large JPEG preview, offset in the file's container.
     preview: ?struct { offset: u64, length: u64 } = null,
+    /// The lens's radial distortion: k1, k2, k3, scale (`SensorImage.Lens.distortion`).
+    distortion: ?[4]f32 = null,
+    /// The gains that undo the lens's light falloff, centre to corner.
+    vignetting: ?[SensorImage.Lens.knots]f32 = null,
+    /// The camera undid the falloff itself (its "shading compensation").
+    shading_compensated: bool = false,
+
+    /// What `SensorImage.lens` takes: values out of its ranges dropped, and the falloff when
+    /// the camera already undid it.
+    pub fn lens(s: Summary) SensorImage.Lens {
+        var out: SensorImage.Lens = .{ .distortion = s.distortion };
+        if (!out.valid()) out.distortion = null;
+        if (!s.shading_compensated) {
+            const v: SensorImage.Lens = .{ .vignetting = s.vignetting };
+            if (v.valid()) out.vignetting = s.vignetting;
+        }
+        return out;
+    }
 };
 
 /// Opens the maker note `note` of the file container `file`.
@@ -214,6 +246,7 @@ pub const tag = struct {
         pub const sharpness_setting: u16 = 0x0506;
         pub const color_space: u16 = 0x0507;
         pub const noise_reduction: u16 = 0x050A;
+        pub const shading_compensation: u16 = 0x050C;
         pub const picture_mode: u16 = 0x0520;
         pub const drive_mode: u16 = 0x0600;
         pub const image_stabilization: u16 = 0x0604;
@@ -233,6 +266,9 @@ pub const tag = struct {
         pub const black_level2: u16 = 0x0600;
         pub const valid_bits: u16 = 0x0611;
         pub const sensor_calibration: u16 = 0x0805;
+        pub const vignetting: u16 = 0x0801;
+        pub const distortion: u16 = 0x150a;
+        pub const distortion2: u16 = 0x1510;
         pub const crop_left: u16 = 0x0612;
         pub const crop_top: u16 = 0x0613;
         pub const crop_width: u16 = 0x0614;

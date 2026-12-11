@@ -9,6 +9,7 @@ const std = @import("std");
 const core = @import("bz_core");
 const raw = @import("bz_raw");
 const input_color = @import("input_color.zig");
+const lens = @import("lens.zig");
 const color = core.color;
 const SensorImage = raw.SensorImage;
 
@@ -270,11 +271,21 @@ pub const PickError = error{
 };
 
 /// The light under which area `area` of the upright picture (fractions: x, y, width, height)
-/// is neutral, read from the raw samples; a small area still spans a few cells.
-pub fn pickedLight(image: SensorImage, area: [4]f64) PickError!color.TemperatureTint {
+/// is neutral, read from the raw samples; a small area still spans a few cells. With the lens
+/// corrections `use`, the area is of the corrected picture: read where the lens put it.
+pub fn pickedLight(image: SensorImage, area: [4]f64, use: lens.Use) PickError!color.TemperatureTint {
     if (!(area[0] >= 0 and area[1] >= 0 and area[2] > 0 and area[3] > 0 and area[0] + area[2] <= 1 + 1e-9 and area[1] + area[3] <= 1 + 1e-9))
         return error.Outside;
-    const rect = grown(uprightArea(image, area) orelse return error.Outside, image.crop, 4);
+    var at = uprightArea(image, area) orelse return error.Outside;
+    const crop = image.crop;
+    if (lens.Model.init(image.lens, .{ .distortion = use.distortion, .vignetting = false }, crop.width, crop.height)) |m| {
+        const r = m.reach(.{ .x = at.x - crop.x, .y = at.y - crop.y, .width = at.width, .height = at.height });
+        const right = @min(r.right(), crop.width);
+        const bottom = @min(r.bottom(), crop.height);
+        if (r.x >= right or r.y >= bottom) return error.Outside;
+        at = .{ .x = crop.x + r.x, .y = crop.y + r.y, .width = right - r.x, .height = bottom - r.y };
+    }
+    const rect = grown(at, crop, 4);
     const neutral = picked(image, rect) orelse return error.Unreadable;
     const white = input_color.whiteOf(image.color, .{ .neutral = neutral }) catch |err| switch (err) {
         error.NoCalibration => return error.NoCalibration,

@@ -115,6 +115,8 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
             b.options.lateral_ca = false;
             b.options.fringe = .off;
         }
+        // Lens corrections switched off: neither.
+        if (i.id() == .lens and !i.enabled) b.options.lens = .none;
         if (showing == i) {
             stopped = true;
             if (i.id() == .denoise) {
@@ -216,6 +218,7 @@ const Builder = struct {
                 b.options.lateral_ca = p.lateral;
                 b.options.fringe = p.fringe;
             },
+            .lens => |p| b.options.lens = .{ .distortion = p.distortion, .vignetting = p.vignetting },
             .denoise => |p| {
                 const settings = denoise.settingsOf(p);
                 if (b.options.denoise == null and b.denoised.items.len == 0 and !isMasked(i) and i.opacity == 1) {

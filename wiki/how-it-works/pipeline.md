@@ -31,6 +31,7 @@ The sensor's own numbers, one colour per pixel.
 | [Raw denoise](../modules/denoise.md) | When switched on, takes the sensor's noise out, measured on the photo itself, before the demosaic can turn it into coloured mazes. |
 | [Demosaic](../modules/demosaic.md) | Estimates, for every pixel, the two colours its filter did not let through. Now each pixel has red, green and blue. |
 | [Purple fringe](../modules/chromatic-aberration.md) | Greys the purple rims a lens leaves on dark edges against bright light. |
+| [Lens](../modules/lens.md) | Undoes the distortion and the darker corners the camera recorded for its lens, the edges cut as its own JPEG; the photo is resampled to the size on screen in the same step. |
 
 ## 2. The light of the scene
 

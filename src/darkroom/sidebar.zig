@@ -117,6 +117,8 @@ pub const Sidebar = struct {
     lights: Lights = .initFill(null),
     /// The photo's own exposure as its camera gives it (`cameraEv`).
     camera_ev: f32 = 0,
+    /// What the camera recorded of its lens (the Lens row says so).
+    lens: raw.SensorImage.Lens = .{},
     /// The changes made by this frame's controls, for `apply` once the sidebar is drawn: the
     /// document is only read while it is (a change replaces the edit being listed).
     changes: [max_changes]Queued = undefined,
@@ -815,6 +817,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
         .capture_sharpening, .sharpen, .local_contrast => .detail,
         .colour_equalizer, .colour_grading => .colour,
         .graduated_density, .vignette => .effects,
+        .lens => .raw,
         .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic => unreachable,
     };
 }
@@ -823,7 +826,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
 /// masked. Its named instances, and every other module's, are adjustments.
 pub fn inDevelop(id: modules.Id) bool {
     return switch (id) {
-        .hot_pixels, .highlights, .chromatic_aberration, .denoise, .white_balance, .capture_sharpening, .exposure, .agx => true,
+        .hot_pixels, .highlights, .chromatic_aberration, .denoise, .lens, .white_balance, .capture_sharpening, .exposure, .agx => true,
         .demosaic, .sharpen, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading => false,
     };
 }
@@ -1352,6 +1355,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     // A masked raw denoise from an older edit: still read, no longer offered.
     if (id == .denoise and named) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .denoise_masked_old }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = t.small_size, .color = t.text_dim }, .{ .bottom = 4 });
+    if (id == .lens) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = lensRecorded(s.lens) }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     if (modules.presets(id).len != 0) try presetRow(ui, Id.from(mod_id, @src(), 0), s, key, inst);
     if (id == .local_contrast) try contrastLook(ui, mod_id, s, key, inst.params.local_contrast);
     if (id == .colour_grading) {
@@ -1396,6 +1400,14 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (sub and id != .denoise) {
         try maskSection(ui, mod_id, s, c, doc, key, inst);
     } else if (exists and inst.mask.len != 0 and !named) try oldMask(ui, mod_id, s, key);
+}
+
+/// What the file records of its lens, in words.
+fn lensRecorded(l: raw.SensorImage.Lens) Str {
+    if (l.distortion != null and l.vignetting != null) return .lens_recorded_both;
+    if (l.distortion != null) return .lens_recorded_distortion;
+    if (l.vignetting != null) return .lens_recorded_vignetting;
+    return .lens_recorded_none;
 }
 
 /// A module's own instance in the edit, or as it is without one.
@@ -1597,6 +1609,7 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
         },
         .hot_pixels => return if (!inst.enabled) .{ .str = .value_off } else null,
         .chromatic_aberration => |p| return if (!inst.enabled or (!p.lateral and p.fringe == .off)) .{ .str = .value_off } else null,
+        .lens => |p| return if (!inst.enabled or (!p.distortion and !p.vignetting)) .{ .str = .value_off } else null,
         .graduated_density => |p| {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
             return .{ .data = try std.fmt.allocPrint(ui.arena(), "{s}{d:.1} EV", .{ if (p.density > 0) "+" else "", p.density }) };
@@ -1640,6 +1653,7 @@ fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
         .hot_pixels => icon.hotPixels,
         .highlights => icon.highlights,
         .chromatic_aberration => null,
+        .lens => icon.lens,
         .denoise => icon.denoise,
         .demosaic => null,
         .white_balance => icon.whiteBalance,
@@ -1732,6 +1746,13 @@ const icon = struct {
         try p.line(.{ .x = o[0] + 1, .y = o[1] + 5 }, .{ .x = o[0] + 13, .y = o[1] + 5 }, 1, color);
         try p.line(.{ .x = o[0] + 1, .y = o[1] + 9 }, .{ .x = o[0] + 13, .y = o[1] + 9 }, 1, color);
         try p.rect(.{ .x = o[0] + 5, .y = o[1] + 5, .w = 4, .h = 4 }, color, 0, 0);
+    }
+
+    /// A lens seen from the front: its barrel and its glass.
+    fn lens(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.rect(.{ .x = o[0] + 1, .y = o[1] + 1, .w = 12, .h = 12 }, color, 6, 1.2);
+        try p.rect(.{ .x = o[0] + 4, .y = o[1] + 4, .w = 6, .h = 6 }, color, 3, 1.2);
     }
 
     /// A focusing ring with its cross: the capture's own sharpness given back.

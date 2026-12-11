@@ -32,6 +32,7 @@ const vignette = @import("vignette.zig");
 const false_colour = @import("false_colour.zig");
 const chromatic = @import("chromatic.zig");
 const fringe = @import("fringe.zig");
+const lens = @import("lens.zig");
 
 pub const Options = struct {
     /// The hot sites of the sensor fixed (in the base: the first half of the chain); null: left
@@ -49,6 +50,8 @@ pub const Options = struct {
     false_colour: false_colour.Level = .low,
     /// The purple fringes near strong edges taken out (in the base too).
     fringe: fringe.Level = .low,
+    /// The lens's distortion and falloff the camera recorded, undone (in the base too).
+    lens: lens.Use = .{},
     /// Then more denoising, each through a mask (in the base too): `Making.masked`.
     denoised: []const MaskedDenoise = &.{},
     /// The named masks theirs use (`Making.named`).
@@ -125,7 +128,7 @@ pub const Options = struct {
 
     /// What the base is made with. The balance is in only when a mask there reads it.
     pub fn making(o: Options) Making {
-        var m: Making = .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .lateral_ca = o.lateral_ca, .denoise = o.denoise, .false_colour = o.false_colour, .fringe = o.fringe };
+        var m: Making = .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .lateral_ca = o.lateral_ca, .denoise = o.denoise, .false_colour = o.false_colour, .fringe = o.fringe, .lens = o.lens };
         if (o.denoised.len != 0) {
             m.masked = o.denoised;
             m.named = o.raw_named;
@@ -169,6 +172,7 @@ pub const Making = struct {
     denoise: ?denoise.Settings = null,
     false_colour: false_colour.Level = .low,
     fringe: fringe.Level = .low,
+    lens: lens.Use = .{},
     /// Denoising through masks, in order, after `denoise`: each reads the mosaic as it was
     /// before any denoise and moves the result towards its own by its mask.
     masked: []const MaskedDenoise = &.{},
@@ -187,6 +191,7 @@ pub const Making = struct {
         denoise: ?denoise.Settings,
         false_colour: false_colour.Level,
         fringe: fringe.Level,
+        lens: lens.Use,
         /// A hash of the rest (0 without masked denoising).
         rest: u64,
 
@@ -206,7 +211,7 @@ pub const Making = struct {
             digest(&h, m.exposure);
             rest = h.final();
         }
-        return .{ .hot_pixels = m.hot_pixels, .highlights = m.highlights, .lateral_ca = m.lateral_ca, .denoise = m.denoise, .false_colour = m.false_colour, .fringe = m.fringe, .rest = rest };
+        return .{ .hot_pixels = m.hot_pixels, .highlights = m.highlights, .lateral_ca = m.lateral_ca, .denoise = m.denoise, .false_colour = m.false_colour, .fringe = m.fringe, .lens = m.lens, .rest = rest };
     }
 };
 
@@ -331,16 +336,55 @@ pub const View = struct {
         const half = width * 2 <= area.width and height * 2 <= area.height and area.width >= 2 and area.height >= 2;
         // Else the demosaic sees a margin of real neighbours around the area (within the
         // camera's picture), so the part is the same as in the whole picture.
-        const developed: core.Rect = if (half) absolute else blk: {
-            const left = @min(margin, absolute.x - crop.x);
-            const top = @min(margin, absolute.y - crop.y);
-            const right = @min(margin, crop.right() - absolute.right());
-            const bottom = @min(margin, crop.bottom() - absolute.bottom());
-            break :blk .{ .x = absolute.x - left, .y = absolute.y - top, .width = @intCast(absolute.width + left + right), .height = @intCast(absolute.height + top + bottom) };
-        };
+        var developed: core.Rect = if (half) absolute else around(absolute, margin, crop);
+        // With a lens that bends the picture, also what the area is read from.
+        if (distortionOf(image)) |m| {
+            const read = m.reach(area);
+            const at: core.Rect = .{ .x = crop.x + read.x, .y = crop.y + read.y, .width = read.width, .height = read.height };
+            const pad: u32 = if (half) lens_reach * 2 else margin + lens_reach;
+            developed = cover(developed, around(at, pad, crop));
+            // Superpixels stay on the area's own cells.
+            if (half) developed = evenWith(developed, absolute, crop);
+        }
         return .{ .area = absolute, .developed = developed, .width = width, .height = height, .half = half };
     }
 };
+
+/// `r` with `pad` more on each side, within `crop`.
+fn around(r: core.Rect, pad: u32, crop: core.Rect) core.Rect {
+    const left = @min(pad, r.x - crop.x);
+    const top = @min(pad, r.y - crop.y);
+    const right = @min(pad, crop.right() - r.right());
+    const bottom = @min(pad, crop.bottom() - r.bottom());
+    return .{ .x = r.x - left, .y = r.y - top, .width = @intCast(r.width + left + right), .height = @intCast(r.height + top + bottom) };
+}
+
+/// The smallest rectangle holding both.
+fn cover(a: core.Rect, b: core.Rect) core.Rect {
+    const x = @min(a.x, b.x);
+    const y = @min(a.y, b.y);
+    return .{ .x = x, .y = y, .width = @intCast(@max(a.right(), b.right()) - x), .height = @intCast(@max(a.bottom(), b.bottom()) - y) };
+}
+
+/// `r` (holding `inner`) moved out by a site where needed so that it starts an even number of
+/// sites before `inner`, and as long as whole cells allow, within `crop`.
+fn evenWith(r: core.Rect, inner: core.Rect, crop: core.Rect) core.Rect {
+    var x = r.x;
+    var y = r.y;
+    if ((inner.x - x) % 2 != 0) x = if (x > crop.x) x - 1 else x + 1;
+    if ((inner.y - y) % 2 != 0) y = if (y > crop.y) y - 1 else y + 1;
+    const right = @max(r.right(), inner.right());
+    const bottom = @max(r.bottom(), inner.bottom());
+    return .{ .x = x, .y = y, .width = @intCast(right - x), .height = @intCast(bottom - y) };
+}
+
+/// The distortion `image`'s lens recorded, as the developed area is read (null: none).
+fn distortionOf(image: raw.SensorImage) ?lens.Model {
+    return lens.Model.init(image.lens, .{ .vignetting = false }, image.crop.width, image.crop.height);
+}
+
+/// Pixels of the developed picture its resampling reads beyond a point.
+const lens_reach = 4;
 
 /// The view of `region` of `image`'s upright picture at `width` × `height` (upright too; at
 /// most the region's size), in the sensor's orientation; `OutOfBounds` when the region is not
@@ -510,17 +554,39 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
         errdefer rgb.deinit(gpa);
         try fringe.apply(gpa, io, rgb, made.fringe, r.half);
     }
-    // The demosaiced picture already is the result: the whole crop at its size.
+    const optics = lensModel(image, made);
+    // The part asked for, at its size: the demosaiced picture itself when that is all of it.
     const src: core.Rect = if (r.half)
-        .{ .x = 0, .y = 0, .width = rgb.width, .height = rgb.height }
+        .{ .x = (r.area.x - r.developed.x) / 2, .y = (r.area.y - r.developed.y) / 2, .width = r.area.width / 2, .height = r.area.height / 2 }
     else
         .{ .x = r.area.x - r.developed.x, .y = r.area.y - r.developed.y, .width = r.area.width, .height = r.area.height };
-    if (src.x == 0 and src.y == 0 and src.width == rgb.width and src.height == rgb.height and r.width == rgb.width and r.height == rgb.height) return rgb;
+    if (optics == null and src.x == 0 and src.y == 0 and src.width == rgb.width and src.height == rgb.height and r.width == rgb.width and r.height == rgb.height) return rgb;
     defer rgb.deinit(gpa);
+    if (optics != null) {
+        const p = lensPush(optics, r, image, rgb.width, rgb.height);
+        return lens.apply(gpa, io, rgb, p) catch |err| switch (err) {
+            error.OutOfBounds => unreachable, // the push is made for `rgb`
+            else => |e| return e,
+        };
+    }
     return scale.part(gpa, io, rgb, .{ .stride = rgb.width, .x = src.x, .y = src.y, .src_width = src.width, .src_height = src.height, .width = r.width, .height = r.height }) catch |err| switch (err) {
         error.OutOfBounds => unreachable, // `resolve` keeps the part within
         else => |e| return e,
     };
+}
+
+/// The lens correction's push for view `r` of `image`, read from its developed picture
+/// (`width` × `height`: the developed area, or its superpixels).
+pub fn lensPush(model: ?lens.Model, r: Resolved, image: raw.SensorImage, width: u32, height: u32) lens.Push {
+    const c = image.crop;
+    const area: core.Rect = .{ .x = r.area.x - c.x, .y = r.area.y - c.y, .width = r.area.width, .height = r.area.height };
+    const developed: core.Rect = .{ .x = r.developed.x - c.x, .y = r.developed.y - c.y, .width = r.developed.width, .height = r.developed.height };
+    return lens.Push.init(model, area, r.width, r.height, developed, width, height, if (r.half) 0.5 else 1);
+}
+
+/// The lens correction `made` asks for `image` (null: none, or none recorded).
+pub fn lensModel(image: raw.SensorImage, made: Making) ?lens.Model {
+    return lens.Model.init(image.lens, made.lens, image.crop.width, image.crop.height);
 }
 
 /// `made.masked` on `mosaic` (of `r.developed`), each denoising `original` (the mosaic before

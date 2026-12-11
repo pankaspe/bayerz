@@ -39,6 +39,7 @@ pub const colour_match = @import("colour_match.zig");
 pub const graduated = @import("graduated.zig");
 /// The light darkened or lightened towards the edges, eased between two ovals.
 pub const vignette = @import("vignette.zig");
+pub const lens = @import("lens.zig");
 /// Detail of the light made stronger or softer at three sizes, edges kept.
 pub const local_contrast = @import("local_contrast.zig");
 /// The formed picture sharpened: an unsharp mask on its luminance.

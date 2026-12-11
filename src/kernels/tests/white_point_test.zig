@@ -207,3 +207,21 @@ test "auto: failing allocations end cleanly" {
     };
     try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{img});
 }
+
+test "the picker reads the corrected picture where the lens put it" {
+    const gpa = testing.allocator;
+    var img = try scene(gpa, color.illuminant.a);
+    defer img.deinit(gpa);
+    // Over the green patch at the bottom left as recorded; a strong barrel brings that part of
+    // the corrected picture in from the grey patches nearer the centre.
+    const area = [4]f64{ 0.03, 0.84, 0.06, 0.1 };
+    const plain = try wp.pickedLight(img, area, .none);
+    img.lens = .{ .distortion = .{ -0.9, 0, 0, 1 } };
+    const bent = try wp.pickedLight(img, area, .{});
+    const grey = color.temperatureTint(color.illuminant.a);
+    try testing.expectApproxEqAbs(grey.kelvin, bent.kelvin, 60);
+    try testing.expect(@abs(plain.kelvin - grey.kelvin) > 300 or @abs(plain.tint - grey.tint) > 20);
+    // The same with the distortion left alone.
+    const off = try wp.pickedLight(img, area, .{ .distortion = false });
+    try testing.expectEqual(plain, off);
+}

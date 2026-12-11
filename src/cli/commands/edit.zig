@@ -159,12 +159,6 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         },
     }
 
-    var picked: ?Picked = null;
-    if (action == .@"pick-white") picked = switch (try pick(ctx, file, operands)) {
-        .picked => |p| p,
-        .failed => |code| return code,
-    };
-
     var pasted: ?edit.Variant.Op = null;
     defer if (pasted) |p| ctx.gpa.free(p.paste.from);
     var source: ?sidecars.Opened = null;
@@ -193,6 +187,13 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     const name = s.variants.items[index].name;
     const v = &s.variants.items[index].variant;
     const now = std.Io.Clock.real.now(ctx.io).toSeconds();
+
+    // Read where the edit shows the picture: through its lens corrections.
+    var picked: ?Picked = null;
+    if (action == .@"pick-white") picked = switch (try pick(ctx, file, operands, modules.lens.useOf(&v.edit))) {
+        .picked => |p| p,
+        .failed => |code| return code,
+    };
 
     // An instance `mask` added (it did not exist): said, so a typo in its name shows.
     var new_instance: ?[]const u8 = null;
@@ -511,7 +512,7 @@ const Picked = struct {
     clamped: bool,
 };
 
-fn pick(ctx: *const cli.Context, file: []const u8, operands: []const []const u8) cli.Error!union(enum) { picked: Picked, failed: cli.ExitCode } {
+fn pick(ctx: *const cli.Context, file: []const u8, operands: []const []const u8, use: kernels.lens.Use) cli.Error!union(enum) { picked: Picked, failed: cli.ExitCode } {
     var rest = operands;
     var instance: []const u8 = "white_balance";
     if (rest.len != 0 and pipe.param.parseNumber(rest[0]) == null) {
@@ -546,7 +547,7 @@ fn pick(ctx: *const cli.Context, file: []const u8, operands: []const []const u8)
     var why: reading.Report = .{};
     var decoded = reading.decode(ctx, handle, &why) catch |err| return .{ .failed = try reading.fail(ctx, file, err, why.diagnostic) };
     defer decoded.deinit(ctx.gpa);
-    const tt = wp.pickedLight(decoded.image, area) catch |err| return .{ .failed = switch (err) {
+    const tt = wp.pickedLight(decoded.image, area, use) catch |err| return .{ .failed = switch (err) {
         error.Outside => try ctx.fail(.usage, "edit pick-white: the area is not within the picture (0 to 1)", .{}),
         error.Unreadable => try ctx.fail(.failure, "edit pick-white: nothing to read there (clipped, or too dark)", .{}),
         error.NoCalibration => try ctx.fail(.unsupported, "{f}: no colour matrix for this camera", .{cli.text(file)}),

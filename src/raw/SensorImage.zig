@@ -28,6 +28,8 @@ crop: Rect = .{},
 color: Color = .{},
 /// How the camera was held: the turn that makes the picture stand upright.
 orientation: core.Orientation = .normal,
+/// What the camera recorded of its lens's geometry and light falloff.
+lens: Lens = .{},
 
 /// Frees the samples and the black level tables.
 pub fn deinit(s: *SensorImage, gpa: std.mem.Allocator) void {
@@ -105,7 +107,44 @@ pub fn validate(s: SensorImage, diag: ?*Diagnostic) error{InvalidData}!void {
     for (c.white_presets) |maybe| if (maybe) |n| for (n) |v| if (!positive(v)) return invalid(diag, "white preset not positive", null);
     if (c.as_shot_white_xy) |xy| for (xy) |v| if (!(v > 0 and v < 1)) return invalid(diag, "as-shot white out of range", null);
     if (!(@abs(c.baseline_exposure) <= Color.max_baseline_exposure)) return invalid(diag, "baseline exposure out of range", null);
+    if (!s.lens.valid()) return invalid(diag, "lens correction out of range", null);
 }
+
+/// The lens's distortion and light falloff as the camera recorded them, measured from the
+/// crop's centre in half-diagonals of the crop (`r`).
+pub const Lens = struct {
+    /// k1, k2, k3, s: a point of the corrected picture at radius r lies at radius
+    /// s·r·(1 + k1·(s·r)² + k2·(s·r)⁴ + k3·(s·r)⁶) in the recorded one. Null: none recorded.
+    distortion: ?[4]f32 = null,
+    /// The gain that undoes the falloff at radius i / (knots − 1), from the centre (1) out.
+    /// Null: none recorded, or the camera already undid it.
+    vignetting: ?[knots]f32 = null,
+
+    pub const knots = 16;
+    /// Largest distortion coefficient, and the range of the scale.
+    pub const max_coefficient = 1;
+    pub const min_scale = 0.5;
+    pub const max_scale = 2;
+    /// Range of a vignetting gain; steps of 1 / `gain_unit` (whole numbers on the wire).
+    pub const min_gain = 0.25;
+    pub const max_gain: f32 = 65535.0 / @as(f32, gain_unit);
+    pub const gain_unit = 8192;
+
+    /// Whether the values are within the ranges above (finite).
+    pub fn valid(l: Lens) bool {
+        if (l.distortion) |d| {
+            for (d[0..3]) |k| if (!(@abs(k) <= max_coefficient)) return false;
+            if (!(d[3] >= min_scale and d[3] <= max_scale)) return false;
+        }
+        if (l.vignetting) |v| for (v) |g| if (!(g >= min_gain and g <= max_gain)) return false;
+        return true;
+    }
+
+    /// Whether anything was recorded.
+    pub fn any(l: Lens) bool {
+        return l.distortion != null or l.vignetting != null;
+    }
+};
 
 /// Highest sample value, white level and black level.
 pub const max_level: f32 = 65535;

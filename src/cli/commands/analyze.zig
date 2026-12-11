@@ -102,6 +102,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         error.OutOfMemory => return error.OutOfMemory,
         error.Canceled => return ctx.fail(.failure, "{f}: canceled", .{cli.text(path)}),
     };
+    const optics = Optics.of(session.decoded.image);
     var picture = switch (try session.develop(options, .@"16")) {
         .picture => |p| p,
         .failed => |code| return code,
@@ -140,6 +141,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         try jw.write(.{ .points = blur.points, .radius = blur.sigma });
         try jw.objectField("chromatic_aberration");
         try jw.write(.{ .tiles = ca.tiles, .kept = ca.kept, .largest = ca.largest, .red = if (ca.model) |m| m.red else null, .blue = if (ca.model) |m| m.blue else null });
+        try jw.objectField("lens");
+        try jw.write(.{ .distortion = session.decoded.image.lens.distortion, .corner_shift = optics.shift, .vignetting = session.decoded.image.lens.vignetting, .corner_gain = optics.gain });
         try jw.objectField("picture");
         try jw.write(.{
             .pixels = tones.pixels,
@@ -168,6 +171,12 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     if (ca.model != null) {
         try w.print("lens:       red and blue shifted by {d:.2} px at most, read from {d} of {d} tiles\n", .{ ca.largest, ca.kept, ca.tiles });
     } else try w.print("lens:       no colour shift corrected ({d} of {d} tiles agree, {d:.2} px at most)\n", .{ ca.kept, ca.tiles, ca.largest });
+    if (optics.shift) |px| {
+        try w.print("distortion: {s}, corners moved {d:.1} px by the correction\n", .{ if (optics.barrel) "barrel" else "pincushion", px });
+    } else try w.writeAll("distortion: none recorded in the file\n");
+    if (optics.gain) |g| {
+        try w.print("falloff:    corners raised {d:.2} EV by the correction\n", .{std.math.log2(g)});
+    } else try w.writeAll("falloff:    none to undo (not recorded, or undone by the camera)\n");
     try w.print("highlights: {f} of pixels with a channel near white, {f} all three\n", .{ percent(tones.share(tones.highlights_any)), percent(tones.share(tones.white)) });
     try w.print("shadows:    {f} of pixels with a channel near black, {f} all three\n", .{ percent(tones.share(tones.shadows_any)), percent(tones.share(tones.black)) });
     try w.print("lightness:  L* mean {d:.1}, median {d:.1}; 1 % under {d:.1}, 1 % over {d:.1}\n", .{ tones.mean, tones.median, tones.p1, tones.p99 });
@@ -187,6 +196,27 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 }
 
 const edit = @import("bz_edit");
+
+/// What the lens corrections recorded in the file do at the crop's corners.
+const Optics = struct {
+    /// How far a corner of the corrected picture lies from where it was recorded (pixels).
+    shift: ?f64 = null,
+    barrel: bool = false,
+    /// The light's gain at the corners.
+    gain: ?f64 = null,
+
+    fn of(image: @import("bz_raw").SensorImage) Optics {
+        var o: Optics = .{};
+        const crop = image.crop;
+        if (kernels.lens.Model.init(image.lens, .{ .vignetting = false }, crop.width, crop.height)) |m| {
+            const d = m.distortion.?;
+            o.shift = m.unit * @abs(1 - m.ratio(1));
+            o.barrel = m.ratio(1) < d[3];
+        }
+        if (image.lens.vignetting) |v| o.gain = v[v.len - 1];
+        return o;
+    }
+};
 
 fn clipJson(t: Tones, per: [3]u64, any: u64, all: u64) struct { share: f64, any: u64, all: u64, red: u64, green: u64, blue: u64 } {
     return .{ .share = t.share(any), .any = any, .all = all, .red = per[0], .green = per[1], .blue = per[2] };
@@ -223,6 +253,7 @@ test "analyze: the sensor, the picture, and what an edit changes" {
     try testing.expectEqual(.ok, plain.code);
     try expectContains(plain.out.written(), "developed on the CPU\nsensor:     ");
     try expectContains(plain.out.written(), "\ncapture:    blur radius not read (only ");
+    try expectContains(plain.out.written(), "\ndistortion: none recorded in the file\nfalloff:    none to undo");
     try expectContains(plain.out.written(), "\nlightness:  L* mean ");
     try expectContains(plain.out.written(), "  L* 90-100 ");
 
@@ -241,6 +272,7 @@ test "analyze: the sensor, the picture, and what an edit changes" {
     try testing.expectEqual(256, picture.get("histogram").?.object.get("lightness").?.array.items.len);
     try testing.expectEqualStrings("cpu", parsed.value.object.get("backend").?.string);
     try testing.expect(parsed.value.object.get("sidecar").? == .null);
+    try testing.expect(parsed.value.object.get("lens").?.object.get("distortion").? == .null);
 }
 
 test "analyze: what is refused" {

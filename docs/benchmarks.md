@@ -831,6 +831,14 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Lens corrections (0.11.24)
+
+`bayerz render _C110007.ORF -o OUT.tif --no-sidecar --set lens.enabled=true|false --timings`
+(ReleaseFast, OM-1 20 MP, 17 mm f/1.8: distortion and vignetting recorded; not a quiet
+machine, one run each). GPU phase "gpu: lens" **4.4 ms** (it replaces "gpu: scale", the view's
+resampling); totals 803 ms with, 867 ms without (noise). CPU totals 1757 ms with, 1576 ms
+without: ≈ +0.18 s. GPU vs CPU TIFFs: mean absolute error 4e-7, largest 89 / 65535.
+
 ### Vignette (0.11.23)
 
 `bayerz render _C110003.ORF -o OUT.tif --no-sidecar [--set vignette.amount=-1] --timings`

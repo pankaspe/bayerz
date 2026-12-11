@@ -4,6 +4,48 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.24] - 2026-12-11
+
+Lens corrections read from the RAW: the distortion and the darker corners undone as the
+camera's own JPEG undoes them.
+
+### Added
+- **Lens** (module `lens`, Raw, once, no masks, on by default, older edits too): `distortion`
+  and `vignetting` switches. Runs after the demosaic, as the base's last resampling (one
+  resample for the view's size and the warp together): Catmull-Rom kept within its nearest four
+  at full size, a mean of n × n points when smaller. GPU kernel `lens` (one pass); GPU ≡ CPU
+  (pipeline tests whole, a part, half size; off gives the picture as before; `spirv-val` clean,
+  no validation error). On a 20 MP OM-1 photo (ReleaseFast): **4.4 ms on the RX 6650 XT**,
+  ≈ +0.18 s on the CPU; GPU and CPU renders of `_C110007` differ by 4e-7 on average.
+- **Olympus / OM System maker note**: ImageProcessing `0x150a` read as the distortion
+  (k1, k2, k3, scale: a point at radius r of the corrected picture, in half-diagonals of the
+  crop from its centre, lies at s·r·(1 + k1(sr)² + k2(sr)⁴ + k3(sr)⁶) in the recorded one),
+  checked against the camera's JPEGs at 17 mm and 61 mm (residual under 0.5 px); `0x1510` only
+  when `0x150a` is missing. `0x0801`, 16 falloff gains (8192 = 1) at r = i / 15; dropped when
+  CameraSettings `0x050c` (shading compensation) says the camera undid it. Values out of range
+  are dropped. `SensorImage.Lens`, carried by the decoder's protocol (gains as u16).
+- The corrected picture is cut as the camera cuts it: zoomed only as far as needed so no
+  empty edge shows (the camera's own scale usually already does it).
+- Views and parts develop as much more of the sensor as the warp reads (`View.resolve`), so a
+  zoomed part is the same as in the whole picture.
+- **White balance picker** (darkroom and `edit pick-white`): the area is of the corrected
+  picture, read where the lens put it.
+- **Lens** row in DEVELOP (Raw category, its own icon): the two switches and a line saying
+  what the file records (both, one, or nothing: then nothing changes).
+- `analyze`: `distortion:` (barrel or pincushion, how far the corners move) and `falloff:`
+  (how many EV the corners are raised); JSON `lens`.
+- Wiki page `modules/lens.md`.
+
+### Decided alone, to confirm with the author
+- The module is `lens`, in the Raw category, its own row in DEVELOP (not in Sensor).
+- The vignetting's radius axis (half-diagonal of the crop) is inferred from the curve's shape:
+  a flat-field shot is owed to confirm it (buglog).
+- Both corrections on by default for every edit, older ones too.
+
+### To cover at the minor's close
+- Bench the `render` with and without the lens; the laptop round (the lens on the UHD 620).
+- Corpus: every ORF reads its lens or nothing, no error.
+
 ## [0.11.23] - 2026-12-11
 
 The bar's second tool: a vignette, its oval placed and sized on the photo.

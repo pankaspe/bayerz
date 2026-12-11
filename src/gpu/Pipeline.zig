@@ -82,6 +82,7 @@ highlights: Kernel,
 demosaic: Kernel,
 superpixel: Kernel,
 scale: Kernel,
+lens: Kernel,
 input_color: Kernel,
 agx: Kernel,
 quantize: Kernel,
@@ -185,6 +186,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer superpixel.deinit(c);
     var scale = try Kernel.init(c, spirv.scale, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.scale.Push) });
     errdefer scale.deinit(c);
+    var lens = try Kernel.init(c, spirv.lens, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.lens.Push) });
+    errdefer lens.deinit(c);
     var input_color = try Kernel.init(c, spirv.input_color, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.input_color.Push) });
     errdefer input_color.deinit(c);
     var agx = try Kernel.init(c, spirv.agx, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.agx.Push) });
@@ -238,6 +241,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .demosaic = demosaic,
         .superpixel = superpixel,
         .scale = scale,
+        .lens = lens,
         .input_color = input_color,
         .agx = agx,
         .quantize = quantize,
@@ -275,6 +279,7 @@ pub fn deinit(p: *Pipeline) void {
     p.demosaic.deinit(c);
     p.superpixel.deinit(c);
     p.scale.deinit(c);
+    p.lens.deinit(c);
     p.input_color.deinit(c);
     p.agx.deinit(c);
     p.quantize.deinit(c);
@@ -696,20 +701,22 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: 
     try p.first(gpa, image, r, made, .demosaic, &work);
     defer work.deinit(c);
 
-    // The part asked for, at its size; the demosaiced picture itself when that is all of it.
+    // The part asked for, at its size (the lens undone on the way); the demosaiced picture
+    // itself when that is all of it.
     const area = r.developed;
     const src_width = if (r.half) area.width / 2 else area.width;
     const src_height = if (r.half) area.height / 2 else area.height;
     const push: kernels.scale.Push = .{
         .stride = src_width,
-        .x = if (r.half) 0 else r.area.x - area.x,
-        .y = if (r.half) 0 else r.area.y - area.y,
-        .src_width = if (r.half) src_width else r.area.width,
-        .src_height = if (r.half) src_height else r.area.height,
+        .x = if (r.half) (r.area.x - area.x) / 2 else r.area.x - area.x,
+        .y = if (r.half) (r.area.y - area.y) / 2 else r.area.y - area.y,
+        .src_width = if (r.half) r.area.width / 2 else r.area.width,
+        .src_height = if (r.half) r.area.height / 2 else r.area.height,
         .width = r.width,
         .height = r.height,
     };
-    const whole = push.x == 0 and push.y == 0 and push.src_width == src_width and push.src_height == src_height and
+    const optics = kernels.develop.lensModel(image, made);
+    const whole = optics == null and push.x == 0 and push.y == 0 and push.src_width == src_width and push.src_height == src_height and
         push.width == src_width and push.height == src_height;
     const buffer = if (whole) blk: {
         const b = work.picture.?;
@@ -718,9 +725,16 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: 
     } else blk: {
         var b = try Buffer.init(c, @as(u64, push.count()) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
         errdefer b.deinit(c);
-        try p.scale.bind(c, 0, &.{ work.picture.?, b });
-        try p.scale.dispatch(c, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count()), 1, 1 });
-        p.mark("gpu: scale");
+        if (optics != null) {
+            const lp = kernels.develop.lensPush(optics, r, image, src_width, src_height);
+            try p.lens.bind(c, 0, &.{ work.picture.?, b });
+            try p.lens.dispatch(c, std.mem.asBytes(&lp), .{ kernels.groupsFor(lp.count()), 1, 1 });
+            p.mark("gpu: lens");
+        } else {
+            try p.scale.bind(c, 0, &.{ work.picture.?, b });
+            try p.scale.dispatch(c, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count()), 1, 1 });
+            p.mark("gpu: scale");
+        }
         break :blk b;
     };
     std.mem.copyBackwards(?Base, p.bases[1..], p.bases[0 .. max_keep - 1]);

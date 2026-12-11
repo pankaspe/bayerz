@@ -10,6 +10,29 @@ what to do if it shows again.
 
 ## Open
 
+### Lens: the vignetting's radius axis is inferred, not confirmed (0.11.24, ask a flat field)
+
+ORF `ImageProcessing 0x0801` holds 16 gains (8192 = 1); Bayerz reads them at r = i / 15 of the
+crop's half-diagonal, from the centre. The axis is inferred from the curve's r² shape: the
+camera's JPEG does not undo the falloff when Shading Compensation is Off, so it could not be
+matched like the distortion was. On `_C110007` (17 mm f/1.8) the corners are raised 1.85 EV,
+which looks right in the window. To confirm: a flat-field shot (17 mm f/1.8, an even grey wall
+or sky through a diffuser), or a tripod pair f/1.8 / f/8: the corrected f/1.8 should be flat.
+If it is not, try r in half-widths, or the gains at the sensor's full radius.
+
+### Lens: masked denoise reads its mask without the lens (0.11.24, minor)
+
+A masked raw denoise (older edits only: no longer offered) reads its mask on a superpixel
+picture placed by `rawPlace`, which ignores the lens's warp: its mask lies a few pixels off
+the corrected picture near the corners. Masks drawn after the lens are right.
+
+### Lens: half-size previews read a few more neighbours (0.11.24, minor)
+
+With a distortion recorded, a superpixel (half) view develops a slightly larger part of the
+sensor around its area (what the warp reads, kept on whole cells), so its pixels differ from
+the same area in the whole half picture by ≈ 6e-6 at most. Not visible. Also: the developed
+part grows by the lens's reach even with the distortion switched off (a few pixels more work).
+
 ### Vignette: measured on the whole photo, not on a crop (0.11.23, to decide with crop)
 
 The oval (its centre, its axes inscribed in the frame) is placed on the whole upright photo,

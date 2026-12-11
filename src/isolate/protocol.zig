@@ -170,6 +170,33 @@ pub const Header = struct {
     crop: core.Rect = .{},
     color: SensorImage.Color = .{},
     orientation: core.Orientation = .normal,
+    lens: Lens = .{},
+
+    /// `SensorImage.Lens` in fewer bytes: its gains in steps of 1 / `gain_unit`.
+    pub const Lens = struct {
+        distortion: ?[4]f32 = null,
+        vignetting: ?[SensorImage.Lens.knots]u16 = null,
+
+        fn of(l: SensorImage.Lens) Lens {
+            var out: Lens = .{ .distortion = l.distortion };
+            if (l.vignetting) |v| {
+                var g: [SensorImage.Lens.knots]u16 = undefined;
+                for (&g, v) |*o, x| o.* = @intFromFloat(std.math.clamp(@round(x * SensorImage.Lens.gain_unit), 0, 65535));
+                out.vignetting = g;
+            }
+            return out;
+        }
+
+        fn image(l: Lens) SensorImage.Lens {
+            var out: SensorImage.Lens = .{ .distortion = l.distortion };
+            if (l.vignetting) |v| {
+                var g: [SensorImage.Lens.knots]f32 = undefined;
+                for (&g, v) |*o, x| o.* = @as(f32, @floatFromInt(x)) / SensorImage.Lens.gain_unit;
+                out.vignetting = g;
+            }
+            return out;
+        }
+    };
 
     /// `s` without its arrays.
     pub fn of(s: SensorImage) Header {
@@ -188,6 +215,7 @@ pub const Header = struct {
             .crop = s.crop,
             .color = s.color,
             .orientation = s.orientation,
+            .lens = .of(s.lens),
         };
     }
 
@@ -292,6 +320,7 @@ pub fn readImage(gpa: Allocator, h: Header, payload: []align(@alignOf(u16)) u8, 
         .crop = h.crop,
         .color = h.color,
         .orientation = h.orientation,
+        .lens = h.lens.image(),
     };
     errdefer freeTables(gpa, &s);
     s.black.levels = try copyTable(gpa, payload[l.levels..l.delta_h]);

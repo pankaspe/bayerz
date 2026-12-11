@@ -33,6 +33,7 @@ const Sample = struct {
             .active_area = .{ .x = 1, .y = 1, .width = 4, .height = 3 },
             .crop = .{ .x = 1, .y = 1, .width = 3, .height = 2 },
             .orientation = .rotate_270_cw,
+            .lens = .{ .distortion = .{ -0.07, -0.006, 0.005, 1 }, .vignetting = .{ 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.25, 4.5, 4.75 } },
             .color = .{
                 .calibrations = .{
                     .{ .illuminant = .standard_a, .color_matrix = .{ 1, 0.1, 0, 0, 1, 0, 0, 0, 1 }, .forward_matrix = .{ 0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5 } },
@@ -100,6 +101,8 @@ test "an image travels whole: header, payload and back" {
     try testing.expectEqual(s.active_area, back.active_area);
     try testing.expectEqual(s.crop, back.crop);
     try testing.expectEqual(core.Orientation.rotate_270_cw, back.orientation);
+    // The lens data comes back, its gains in steps of 1/8192 (these are whole steps).
+    try testing.expectEqual(s.lens, back.lens);
     try testing.expectEqualDeep(s.color, back.color);
     // The samples are the payload's, not a copy.
     try testing.expectEqual(@intFromPtr(payload.ptr), @intFromPtr(back.pixels.ptr));

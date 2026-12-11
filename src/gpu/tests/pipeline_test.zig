@@ -848,6 +848,68 @@ test "purple fringes: the device agrees with the CPU at every level, in views an
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+/// The 17 mm f/1.8's recorded corrections: barrel distortion and strong falloff.
+const barrel: raw.SensorImage.Lens = .{
+    .distortion = .{ -0.0757730454206467, -0.00604655733332038, 0.00558952707797289, 1 },
+    .vignetting = .{ 1.0004, 1.0071, 1.0372, 1.0773, 1.1272, 1.1927, 1.2654, 1.3523, 1.4618, 1.5909, 1.7538, 1.9552, 2.2107, 2.5386, 2.9547, 3.6359 },
+};
+
+test "lens corrections: the device agrees with the CPU, whole, parts, at half size and smaller, each correction alone" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 420, 300, "GRBG", .rotate_90_cw);
+    defer image.deinit(testing.allocator);
+    image.lens = barrel;
+    const crop = image.crop;
+    for ([_]Pipeline.View{
+        .{},
+        .{ .area = .{ .x = 0, .y = 0, .width = 150, .height = 100 } },
+        .{ .area = .{ .x = 37, .y = 41, .width = 200, .height = 150 } },
+        .{ .width = crop.width / 2, .height = crop.height / 2 },
+        .{ .width = crop.width / 3, .height = crop.height / 3 },
+        .{ .area = .{ .x = 101, .y = 51, .width = 180, .height = 120 }, .width = 60, .height = 40 },
+    }) |view| {
+        for ([_]kernels.lens.Use{ .{}, .none, .{ .vignetting = false }, .{ .distortion = false } }) |use| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .lens = use });
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, .{ .lens = use });
+            defer got.deinit(testing.allocator);
+            try testing.expectEqual(want.width, got.width);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "lens corrections off, or none recorded: the picture as before; on: changed" {
+    var image = try photoSensor(testing.allocator, 300, 220, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    const crop = image.crop;
+    for ([_]kernels.develop.View{
+        .{},
+        .{ .area = .{ .x = 20, .y = 30, .width = 120, .height = 90 } },
+        .{ .width = crop.width / 2, .height = crop.height / 2 },
+        .{ .area = .{ .x = 21, .y = 31, .width = 100, .height = 80 }, .width = 33, .height = 27 },
+    }) |view| {
+        image.lens = .{};
+        var plain = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{});
+        defer plain.deinit(testing.allocator);
+        image.lens = barrel;
+        var off = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .lens = .none });
+        defer off.deinit(testing.allocator);
+        // Superpixels read a few real neighbours more where a lens is recorded (its reach):
+        // the purple fringe's window sees them at the part's edge.
+        if (view.width != 0) {
+            try testing.expect(k.maxDifference(plain.pixels, off.pixels) <= 1e-4);
+        } else try testing.expectEqualSlices(core.Pixel, plain.pixels, off.pixels);
+        var on = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{});
+        defer on.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(plain.pixels, on.pixels) > 0.01);
+    }
+}
+
 test "masked denoise: the device agrees with the CPU, in views and at half size; the mask moved, the base made again" {
     var c = try k.openOrSkip();
     defer c.deinit();

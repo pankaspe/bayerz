@@ -121,6 +121,7 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
         if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
     }
     image.orientation = orientationOf(m.exif);
+    image.lens = s.lens();
     return image;
 }
 

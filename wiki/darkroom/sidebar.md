@@ -39,7 +39,7 @@ order is the pipeline's and never changes.
 
 - **DEVELOP**, anchored at the bottom: what every photo needs, on the whole photo and never
   masked. Top to bottom: AgX (which forms the picture), Exposure, Capture sharpening, White
-  balance, Raw denoise, Sensor. A click on its caption folds it. A padlock
+  balance, Lens, Raw denoise, Sensor. A click on its caption folds it. A padlock
   beside the caption says these take no mask.
 - **ADJUSTMENTS**, above it, in their own room that scrolls: what you add to the photo, each
   through its mask. Empty, it says so.
@@ -82,6 +82,12 @@ its name over a short hint, its control at the right:
 **Advanced** holds the hot pixels' threshold. **↺** puts all of them back to their defaults.
 Each part is still its own module: the history, the sidecar and the command line name them
 `hot_pixels`, `highlights`, `chromatic_aberration` and `demosaic`.
+
+### Lens
+
+The **Lens** row, above Raw denoise, undoes the distortion and the darker corners the camera
+recorded for its lens. Open, it has two switches, **Distortion** and **Vignetting**, and a
+line saying what the file records; its eye turns both off. See [Lens](../modules/lens.md).
 
 ### Names and groups
 

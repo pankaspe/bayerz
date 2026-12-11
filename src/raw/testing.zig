@@ -234,6 +234,9 @@ pub const om1 = struct {
     pub const valid_bits = 12;
     /// Left, top, width, height.
     pub const crop = [4]u32{ 12, 12, 5184, 3888 };
+    /// The 17 mm f/1.8's distortion and falloff (ImageProcessing 0x150a, 0x0801).
+    pub const distortion = [4]f32{ -0.0757730454206467, -0.00604655733332038, 0.00558952707797289, 1 };
+    pub const vignetting = [16]u16{ 8195, 8250, 8497, 8825, 9234, 9771, 10366, 11078, 11975, 13033, 14367, 16017, 18110, 20796, 24205, 29785 };
     /// EXIF CFAPattern, little-endian: 2 × 2, RGGB.
     pub const cfa_pattern = "\x02\x00\x02\x00\x00\x01\x01\x02";
     /// A JPEG's header, 3200 × 2400 baseline (the OM-1's preview size), and its end.
@@ -333,6 +336,7 @@ fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, cr
         .{ .tag = 0x0100, .value = .{ .longs = &.{1} } },
         .{ .tag = 0x0101, .value = .{ .longs = &.{@intCast(preview)} } },
         .{ .tag = 0x0102, .value = .{ .longs = &.{om1.preview.len} } },
+        .{ .tag = 0x050c, .value = .{ .shorts = &.{0} } },
     });
     var matrix: [9]u16 = undefined;
     for (&matrix, om1.color_matrix) |*m, c| m.* = @bitCast(c); // stored as SHORT
@@ -350,6 +354,8 @@ fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, cr
         .{ .tag = 0x0613, .value = .{ .shorts = &.{ @intCast(crop[1]), 0 } } },
         .{ .tag = 0x0614, .value = .{ .longs = &.{crop[2]} } },
         .{ .tag = 0x0615, .value = .{ .longs = &.{crop[3]} } },
+        .{ .tag = 0x0801, .value = .{ .shorts = &om1.vignetting } },
+        .{ .tag = 0x150a, .value = .{ .floats = &om1.distortion } },
     });
     b.setField(main, 1, equipment);
     b.setField(main, 2, settings);

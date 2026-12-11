@@ -221,7 +221,7 @@ const Photo = struct {
             .doc = doc,
             .width = size[0],
             .height = size[1],
-            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image) },
+            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image), .lens = image.lens },
             .facts = facts,
             .caption = caption,
             .camera = camera,
@@ -272,7 +272,7 @@ const Photo = struct {
             std.math.clamp(area[0] + area[2] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
             std.math.clamp(area[1] + area[3] / 2, wp.point_size / 2, 1 - wp.point_size / 2),
         );
-        const tt = wp.pickedLight(decoded.image, area) catch |err| {
+        const tt = wp.pickedLight(decoded.image, area, modules.lens.useOf(&photo.doc.edit)) catch |err| {
             photo.sidebar.note = switch (err) {
                 error.Unreadable, error.Outside => .pick_white_unreadable,
                 error.NoCalibration, error.NoLight => .pick_white_failed,

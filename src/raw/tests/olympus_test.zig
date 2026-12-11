@@ -31,6 +31,10 @@ fn expectOm1(s: olympus.Summary) !void {
     try testing.expectEqual(12, s.crop.?.top);
     try testing.expectEqual(5184, s.crop.?.width);
     try testing.expectEqual(3888, s.crop.?.height);
+    const lens = s.lens();
+    try testing.expectEqual(om1.distortion, lens.distortion.?);
+    try testing.expectApproxEqAbs(@as(f32, 29785.0 / 8192.0), lens.vignetting.?[15], 1e-6);
+    try testing.expectApproxEqAbs(@as(f32, 8195.0 / 8192.0), lens.vignetting.?[0], 1e-6);
 }
 
 test "an OM-1 file: the maker note's values, the preview located in the file" {
@@ -172,4 +176,18 @@ test "fuzz: metadata and maker note" {
     const file = try raw_testing.omSystemOrf(testing.allocator);
     defer testing.allocator.free(file);
     try core.testing.fuzzParser(exercise, &.{file});
+}
+
+test "lens data: out of range dropped, the falloff dropped when the camera undid it" {
+    var s: olympus.Summary = .{ .distortion = om1.distortion, .vignetting = @splat(1.5) };
+    try testing.expect(s.lens().distortion != null and s.lens().vignetting != null);
+    s.shading_compensated = true;
+    try testing.expectEqual(null, s.lens().vignetting);
+    try testing.expect(s.lens().distortion != null);
+    s.distortion.?[3] = 0; // a scale of nothing
+    s.vignetting.?[3] = 100;
+    s.shading_compensated = false;
+    try testing.expectEqual(SensorImage.Lens{}, s.lens());
+    s.distortion = .{ std.math.nan(f32), 0, 0, 1 };
+    try testing.expectEqual(null, s.lens().distortion);
 }
