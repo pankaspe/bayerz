@@ -1399,20 +1399,21 @@ const App = struct {
         photo.canvas.frame = app.shell.frame;
         photo.canvas.before_label = try photo.beforeLabel(ui);
         // The tool's guide as the edit holds it; while dragged, as the drag left it.
-        if (photo.canvas.guide_drag == null) photo.canvas.guide = photo.sidebar.guideOf(&photo.doc);
+        if (photo.canvas.guide_drag == null) photo.canvas.guide = photo.sidebar.guideOf(&photo.doc, .{ photo.canvas.view.width, photo.canvas.view.height });
         const canvas_id = ui.id(@src());
         try cv.canvas(ui, canvas_id, &photo.canvas);
         if (photo.canvas.guide_moved) |g| photo.sidebar.moveGuide(&photo.doc, g, photo.canvas.guide_drag != null);
         if (ui.interaction(canvas_id).rect) |r| try sidebar_mod.toolStrip(ui, ui.id(@src()), &photo.sidebar, &photo.doc, r);
         if (!app.shell.hidden) {
-            const g_on = photo.sidebar.toolKey(&photo.doc) != null;
+            const on = photo.sidebar.toolModule(&photo.doc);
             const tools = [_]cv.Tool{
-                .{ .paint = cv.paintGraduated, .tip = try w.withKey(ui, .{ .str = .tip_tool_graduated }, .{ .data = "G" }), .on = g_on },
+                .{ .paint = cv.paintGraduated, .tip = try w.withKey(ui, .{ .str = .tip_tool_graduated }, .{ .data = "G" }), .on = on == .graduated_density },
+                .{ .paint = cv.paintVignette, .tip = try w.withKey(ui, .{ .str = .tip_tool_vignette }, .{ .data = "V" }), .on = on == .vignette },
             };
-            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, photo.caption, &tools)) |i| switch (i) {
-                0 => photo.sidebar.tool_ask = if (ui.mods.shift) .new else .toggle,
-                else => {},
-            };
+            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, photo.caption, &tools)) |i| {
+                const m: modules.Id = if (i == 0) .graduated_density else .vignette;
+                photo.sidebar.tool_ask = if (ui.mods.shift) .{ .new = m } else .{ .toggle = m };
+            }
         }
         // Assessment is for every photo: switched on one, it stays on the next.
         app.shell.assess = photo.canvas.assess;

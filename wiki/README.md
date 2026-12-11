@@ -54,6 +54,7 @@ never need it to edit your photos.
 - [Colour grading](modules/colour-grading.md)
 - [Local contrast](modules/local-contrast.md)
 - [Graduated density](modules/graduated-density.md)
+- [Vignette](modules/vignette.md)
 - [Chromatic aberration](modules/chromatic-aberration.md)
 
 ## File formats

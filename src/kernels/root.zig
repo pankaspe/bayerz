@@ -37,6 +37,8 @@ pub const colour_grading = @import("colour_grading.zig");
 pub const colour_match = @import("colour_match.zig");
 /// One side of a line darkened or lightened, eased across a band: a graduated ND filter.
 pub const graduated = @import("graduated.zig");
+/// The light darkened or lightened towards the edges, eased between two ovals.
+pub const vignette = @import("vignette.zig");
 /// Detail of the light made stronger or softer at three sizes, edges kept.
 pub const local_contrast = @import("local_contrast.zig");
 /// The formed picture sharpened: an unsharp mask on its luminance.

@@ -503,7 +503,7 @@ test "get: what is refused" {
         .{ .args = &.{"get"}, .code = .usage, .says = "get: missing FILE" },
         .{ .args = &.{ "get", f.path, "exposure:sky" }, .code = .usage, .says = "get exposure:sky: the edit has no such instance" },
         .{ .args = &.{ "get", f.path, "agx.look" }, .code = .usage, .says = "get agx.look: unknown parameter" },
-        .{ .args = &.{ "get", f.path, "vignette" }, .code = .usage, .says = "unknown module" },
+        .{ .args = &.{ "get", f.path, "watermark" }, .code = .usage, .says = "unknown module" },
         .{ .args = &.{ "get", f.path, "--variant", "b" }, .code = .usage, .says = "get: no variant 'b'" },
         .{ .args = &.{ "get", f.path, "-x" }, .code = .usage, .says = "unknown option" },
         .{ .args = &.{ "get", "/nonexistent/x.orf" }, .code = .failure, .says = "no such file" },

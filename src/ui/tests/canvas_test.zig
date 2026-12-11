@@ -642,7 +642,7 @@ test "a guide: its line or centre moves it, the round handle turns it (Shift in 
     // Fitted at half its size: the picture fills the 500 × 400 canvas from its corner.
     d.scene.c.reset(1000, 800);
     const c = &d.scene.c;
-    c.guide = .{ .centre = .{ 0.5, 0.5 }, .angle = 0, .band = 0.25 };
+    c.guide = .{ .line = .{ .centre = .{ 0.5, 0.5 }, .angle = 0, .band = 0.25 } };
     try d.run();
     var lines: u32 = 0;
     for (d.ui.packet()) |p| lines += @intFromBool(p == .line and p.line.color == 0xf0ffffff);
@@ -661,24 +661,24 @@ test "a guide: its line or centre moves it, the round handle turns it (Shift in 
     try testing.expect(c.guide_drag != null and c.guide_moved != null);
     try d.send(&.{button(100, 151, false)});
     try testing.expectEqual(null, c.guide_drag);
-    try testing.expectApproxEqAbs(@as(f64, 0.375), c.guide.?.centre[1], 1e-9);
-    try testing.expectApproxEqAbs(@as(f64, 0.5), c.guide.?.centre[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.375), c.guide.?.line.centre[1], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.5), c.guide.?.line.centre[0], 1e-9);
     try testing.expectEqual(null, c.view.zoom);
 
     // Turned by its handle, now at (370, 150): to 42.5°, with Shift 45°.
     d.now += 500 * ms;
     try d.send(&.{ motion(370, 150), button(370, 150, true), motion(370, 260) });
-    try testing.expectApproxEqAbs(@as(f64, 42.51), c.guide.?.angle, 0.01);
+    try testing.expectApproxEqAbs(@as(f64, 42.51), c.guide.?.line.angle, 0.01);
     try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = 370, .y = 261 }, .mods = .{ .shift = true } } }});
     try d.send(&.{.{ .pointer_button = .{ .pos = .{ .x = 370, .y = 261 }, .button = .left, .pressed = false, .mods = .{ .shift = true } } }});
-    try testing.expectEqual(@as(f64, 45), c.guide.?.angle);
+    try testing.expectEqual(@as(f64, 45), c.guide.?.line.angle);
 
     // Level again, an edge dragged: 100 viewport pixels from the line is a band of 400 of 1000.
-    c.guide.?.angle = 0;
+    c.guide.?.line.angle = 0;
     d.now += 500 * ms;
     try d.send(&.{ motion(60, 88), button(60, 88, true), motion(60, 50) });
     try d.send(&.{button(60, 50, false)});
-    try testing.expectApproxEqAbs(@as(f64, 0.4), c.guide.?.band, 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.4), c.guide.?.line.band, 1e-9);
 
     // Zoomed, a drag away from it pans and leaves it.
     c.view.zoomTo(500, 400, 1, .{ 0, 0 });
@@ -689,6 +689,54 @@ test "a guide: its line or centre moves it, the round handle turns it (Shift in 
     try d.send(&.{button(250, 370, false)});
     try testing.expect(c.view.cy != cy);
     try testing.expectEqual(was, c.guide.?);
+}
+
+test "an oval: its centre moves it, its curve sets the size, a dashed edge the feather; elsewhere nothing" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    // Fitted at half its size: the oval's half axes 250 × 200 on the screen, centred at (250, 200).
+    d.scene.c.reset(1000, 800);
+    const c = &d.scene.c;
+    c.guide = .{ .oval = .{ .centre = .{ 0.5, 0.5 }, .axes = .{ 0.5, 0.5 }, .inner = 0.35, .outer = 1.15 } };
+    try d.run();
+    var lines: u32 = 0;
+    for (d.ui.packet()) |p| lines += @intFromBool(p == .line and p.line.color == 0xf0ffffff);
+    try testing.expect(lines > 48);
+    // The curve at 0.75 (437.5 across), the inner edge at 0.35 (337.5), the outer off the screen.
+    try testing.expectEqual(cv.GuidePart.centre, c.guidePartAt(c.guide.?, .{ 251, 199 }, 6).?);
+    try testing.expectEqual(cv.GuidePart.size, c.guidePartAt(c.guide.?, .{ 436, 200 }, 6).?);
+    try testing.expectEqual(cv.GuidePart.size, c.guidePartAt(c.guide.?, .{ 250, 351 }, 6).?);
+    try testing.expectEqual(cv.GuidePart.edge, c.guidePartAt(c.guide.?, .{ 339, 200 }, 6).?);
+    try testing.expectEqual(null, c.guidePartAt(c.guide.?, .{ 390, 200 }, 6));
+
+    // The size: to 0.6, the ramp as wide.
+    try d.send(&.{ motion(437, 200), button(437, 200, true), motion(420, 200), motion(400, 200) });
+    try d.send(&.{button(400, 200, false)});
+    try testing.expectApproxEqAbs(@as(f64, 0.6), c.guide.?.oval.mid(), 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, 0.8), c.guide.?.oval.outer - c.guide.?.oval.inner, 1e-6);
+    // The inner edge, now at 0.2 (300 across), to 0.1: the ramp from 0.1 to 1.1.
+    d.now += 500 * ms;
+    try d.send(&.{ motion(300, 200), button(300, 200, true), motion(290, 200), motion(275, 200) });
+    try d.send(&.{button(275, 200, false)});
+    try testing.expectApproxEqAbs(@as(f64, 0.1), c.guide.?.oval.inner, 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, 1.1), c.guide.?.oval.outer, 1e-6);
+    // The centre: 50 screen pixels each way are 100 of the picture.
+    d.now += 500 * ms;
+    try d.send(&.{ motion(250, 200), button(250, 200, true), motion(270, 220), motion(300, 250) });
+    try d.send(&.{button(300, 250, false)});
+    try testing.expectApproxEqAbs(@as(f64, 0.6), c.guide.?.oval.centre[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.625), c.guide.?.oval.centre[1], 1e-9);
+    try testing.expectEqual(null, c.view.zoom);
+}
+
+test "an oval's distance: 1 on it, its power squares it" {
+    const o: cv.Oval = .{ .centre = .{ 0.5, 0.5 }, .axes = .{ 0.5, 0.5 }, .inner = 0, .outer = 1 };
+    try testing.expectApproxEqAbs(@as(f64, 1), o.distance(0.6, 0.8), 1e-12);
+    var sq = o;
+    sq.power = 8;
+    try testing.expectApproxEqAbs(@as(f64, 1), sq.distance(0, 1), 1e-12);
+    try testing.expect(sq.distance(0.7, 0.7) < 0.8);
 }
 
 test "the bar's tools: shown after the zoom, lit when in use, the one clicked returned" {

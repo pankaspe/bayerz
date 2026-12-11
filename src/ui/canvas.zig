@@ -145,9 +145,22 @@ pub const Pick = union(enum) { point: [2]f64, area: [4]f64 };
 /// A drag shorter than this (logical pixels) marks a point.
 pub const pick_reach = 4;
 
-/// A line laid over the photo by a tool (a graduated filter): its centre, its angle, the band
-/// around it, each part draggable.
-pub const Guide = struct {
+/// What a tool lays over the photo, each part draggable: a line (a graduated filter) or an
+/// oval (a vignette).
+pub const Guide = union(enum) {
+    line: Line,
+    oval: Oval,
+
+    /// Fractions of the upright picture's width and height.
+    pub fn centre(g: Guide) [2]f64 {
+        return switch (g) {
+            inline else => |v| v.centre,
+        };
+    }
+};
+
+/// A line: its centre, its angle, the band around it.
+pub const Line = struct {
     /// Fractions of the upright picture's width and height.
     centre: [2]f64,
     /// Degrees clockwise from level.
@@ -156,21 +169,48 @@ pub const Guide = struct {
     band: f64,
 
     /// Along the line, in pixels of the picture (and of the screen: the zoom keeps angles).
-    pub fn dir(g: Guide) [2]f64 {
+    pub fn dir(g: Line) [2]f64 {
         const a = std.math.degreesToRadians(g.angle);
         return .{ @cos(a), @sin(a) };
     }
 
     /// Across the line, towards the side the band reaches fully at its far edge (above, level).
-    pub fn normal(g: Guide) [2]f64 {
+    pub fn normal(g: Line) [2]f64 {
         const a = std.math.degreesToRadians(g.angle);
         return .{ @sin(a), -@cos(a) };
     }
 };
 
-/// What a press on a guide took: the whole line (by its centre or the line), the handle that
-/// turns it, or one of the band's edges.
-pub const GuidePart = enum { centre, turn, edge };
+/// An oval and the ramp around it: a superellipse (|u|^p + |v|^p = 1 on the oval), the
+/// distance of a point 1 on it; the effect starts at distance `inner`, is half done at their
+/// middle (the size) and full at `outer`.
+pub const Oval = struct {
+    /// Fractions of the upright picture's width and height.
+    centre: [2]f64,
+    /// The half axes, fractions of the picture's width and of its height.
+    axes: [2]f64,
+    power: f64 = 2,
+    inner: f64,
+    outer: f64,
+
+    pub fn mid(o: Oval) f64 {
+        return (o.inner + o.outer) / 2;
+    }
+
+    /// The distance of (`u`, `v`) (over the half axes) from the centre: 1 on the oval.
+    pub fn distance(o: Oval, u: f64, v: f64) f64 {
+        const au = @abs(u);
+        const av = @abs(v);
+        if (o.power == 2) return @sqrt(au * au + av * av);
+        const m = @max(au, av);
+        if (!(m > 0)) return 0;
+        return m * std.math.pow(f64, std.math.pow(f64, au / m, o.power) + std.math.pow(f64, av / m, o.power), 1 / o.power);
+    }
+};
+
+/// What a press on a guide took: the whole guide (by its centre, or a line by itself), a line's
+/// turning handle, an edge of its band (of an oval's ramp), or an oval's size.
+pub const GuidePart = enum { centre, turn, edge, size };
 
 /// A guide being dragged: by which part, where the press was (pixels of the picture), and the
 /// guide then.
@@ -555,12 +595,36 @@ pub const Canvas = struct {
 
     /// `g`'s centre in pixels of the picture.
     pub fn guideCentre(c: *const Canvas, g: Guide) [2]f64 {
-        return .{ g.centre[0] * @as(f64, @floatFromInt(c.view.width)), g.centre[1] * @as(f64, @floatFromInt(c.view.height)) };
+        const m = g.centre();
+        return .{ m[0] * @as(f64, @floatFromInt(c.view.width)), m[1] * @as(f64, @floatFromInt(c.view.height)) };
     }
 
     /// Half `g`'s band, in pixels of the picture.
-    pub fn guideHalf(c: *const Canvas, g: Guide) f64 {
+    pub fn guideHalf(c: *const Canvas, g: Line) f64 {
         return g.band / 2 * @as(f64, @floatFromInt(@max(c.view.width, c.view.height)));
+    }
+
+    /// `o`'s half axes in pixels of the picture.
+    pub fn ovalAxes(c: *const Canvas, o: Oval) [2]f64 {
+        return .{ @max(o.axes[0] * @as(f64, @floatFromInt(c.view.width)), 1e-6), @max(o.axes[1] * @as(f64, @floatFromInt(c.view.height)), 1e-6) };
+    }
+
+    /// The distance from `o`'s centre of the picture's point `px` (its pixels): 1 on the oval.
+    pub fn ovalDistance(c: *const Canvas, o: Oval, px: [2]f64) f64 {
+        const m = c.guideCentre(.{ .oval = o });
+        const a = c.ovalAxes(o);
+        return o.distance((px[0] - m[0]) / a[0], (px[1] - m[1]) / a[1]);
+    }
+
+    /// The point of `o`'s curve at distance `d` towards angle `t` (radians, around its centre),
+    /// in pixels of the picture.
+    pub fn ovalPoint(c: *const Canvas, o: Oval, d: f64, t: f64) [2]f64 {
+        const m = c.guideCentre(.{ .oval = o });
+        const a = c.ovalAxes(o);
+        const u = @cos(t);
+        const v = @sin(t);
+        const k = d / @max(o.distance(u, v), 1e-9);
+        return .{ m[0] + a[0] * u * k, m[1] + a[1] * v * k };
     }
 
     /// The turning handle's distance from the centre, viewport pixels.
@@ -570,8 +634,12 @@ pub const Canvas = struct {
     }
 
     /// The part of `g` under `at` (viewport pixels), caught within `reach` of them.
-    pub fn guidePartAt(c: *const Canvas, g: Guide, at: [2]f64, reach: f64) ?GuidePart {
-        const mid = c.viewportAt(c.guideCentre(g));
+    pub fn guidePartAt(c: *const Canvas, guide: Guide, at: [2]f64, reach: f64) ?GuidePart {
+        const g = switch (guide) {
+            .line => |l| l,
+            .oval => |o| return c.ovalPartAt(o, at, reach),
+        };
+        const mid = c.viewportAt(c.guideCentre(guide));
         const d = g.dir();
         const n = g.normal();
         const dx = at[0] - mid[0];
@@ -589,16 +657,67 @@ pub const Canvas = struct {
         return null;
     }
 
+    /// The part of oval `o` under `at` (viewport pixels): its centre, its curve (the size) or
+    /// one of the ramp's edges, the nearest within `reach`.
+    fn ovalPartAt(c: *const Canvas, o: Oval, at: [2]f64, reach: f64) ?GuidePart {
+        const mid = c.viewportAt(c.guideCentre(.{ .oval = o }));
+        const dx = at[0] - mid[0];
+        const dy = at[1] - mid[1];
+        const r = @sqrt(dx * dx + dy * dy);
+        if (r <= reach * 1.5) return .centre;
+        const d = c.ovalDistance(o, c.pictureAt(at));
+        if (!(d > 0)) return null;
+        // Along the ray from the centre, the curve at distance k lies at r · k / d.
+        var best: ?GuidePart = null;
+        var near = reach;
+        for ([_]struct { k: f64, part: GuidePart }{
+            .{ .k = o.mid(), .part = .size },
+            .{ .k = o.inner, .part = .edge },
+            .{ .k = o.outer, .part = .edge },
+        }) |e| {
+            if (!(e.k > 0)) continue;
+            const off = @abs(r - r * e.k / d);
+            if (off <= near) {
+                near = off;
+                best = e.part;
+            }
+        }
+        return best;
+    }
+
     /// The guide `d` makes with the pointer at `at` (viewport pixels); `snap` turns in steps.
     pub fn guideDragged(c: *const Canvas, d: GuideDrag, at: [2]f64, snap: bool) Guide {
         const p = c.pictureAt(at);
-        var g = d.start;
         const w: f64 = @floatFromInt(@max(c.view.width, 1));
         const h: f64 = @floatFromInt(@max(c.view.height, 1));
-        switch (d.part) {
-            .centre => {
-                g.centre = .{ d.start.centre[0] + (p[0] - d.from[0]) / w, d.start.centre[1] + (p[1] - d.from[1]) / h };
+        const start = d.start.centre();
+        const moved: [2]f64 = .{ start[0] + (p[0] - d.from[0]) / w, start[1] + (p[1] - d.from[1]) / h };
+        var g = switch (d.start) {
+            .line => |l| l,
+            .oval => |o| {
+                var v = o;
+                switch (d.part) {
+                    .centre => v.centre = moved,
+                    .size => {
+                        // The ramp keeps its width; the oval stays a hair wide at least.
+                        const half = (o.outer - o.inner) / 2;
+                        const m = @max(c.ovalDistance(o, p), 0.01);
+                        v.inner = m - half;
+                        v.outer = m + half;
+                    },
+                    .edge => {
+                        const half = @abs(c.ovalDistance(o, p) - o.mid());
+                        v.inner = o.mid() - half;
+                        v.outer = o.mid() + half;
+                    },
+                    .turn => {},
+                }
+                return .{ .oval = v };
             },
+        };
+        switch (d.part) {
+            .centre => g.centre = moved,
+            .size => {},
             .turn => {
                 const mid = c.guideCentre(d.start);
                 const dx = p[0] - mid[0];
@@ -613,12 +732,12 @@ pub const Canvas = struct {
             },
             .edge => {
                 const mid = c.guideCentre(d.start);
-                const n = d.start.normal();
+                const n = g.normal();
                 const across = @abs((p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1]);
                 g.band = 2 * across / @max(w, h);
             },
         }
-        return g;
+        return .{ .line = g };
     }
 
     /// Fit, or 100 % around `at` (viewport pixels).
@@ -918,13 +1037,68 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
     if (!c.show_before) if (c.guide) |g| try guideLines(p, c, area, g);
 }
 
-/// A guide over the viewport `area`: its line, the band's edges dashed, a handle at the centre
-/// (moves it) and one along the line (turns it); white over a dark shadow, seen on any photo.
-fn guideLines(p: *Painter, c: *const Canvas, area: Rect, g: Guide) Allocator.Error!void {
+/// A guide over the viewport `area`, white over a dark shadow, seen on any photo.
+fn guideLines(p: *Painter, c: *const Canvas, area: Rect, guide: Guide) Allocator.Error!void {
+    switch (guide) {
+        .line => |g| try lineGuide(p, c, area, g),
+        .oval => |o| try ovalGuide(p, c, area, o),
+    }
+}
+
+const guide_white: u32 = 0xf0ffffff;
+const guide_shade: u32 = 0x80000000;
+
+/// An oval over the viewport `area`: its curve (the size), the ramp's two edges dashed, a
+/// handle at the centre (moves it).
+fn ovalGuide(p: *Painter, c: *const Canvas, area: Rect, o: Oval) Allocator.Error!void {
     const f: f64 = p.ui.geometry.scale.factor();
     const sz = c.size();
     const s = c.view.scale(sz[0], sz[1]);
-    const mid_px = c.viewportAt(c.guideCentre(g));
+    try p.pushClip(area);
+    defer p.popClip() catch {};
+    const a = c.ovalAxes(o);
+    for ([_]f64{ o.inner, o.outer, o.mid() }, 0..) |d, which| {
+        if (!(d > 0)) continue;
+        const dashed = which < 2;
+        // Enough segments for the dashes to follow the curve: about 3 logical pixels each.
+        const around = 2 * std.math.pi * @max(a[0], a[1]) * d * s;
+        const n: usize = @intFromFloat(std.math.clamp(around / (3 * f), 48, 2048));
+        const on = 8 * f;
+        const period = 14 * f;
+        var run: f64 = 0;
+        var prev = c.viewportAt(c.ovalPoint(o, d, 0));
+        for (1..n + 1) |i| {
+            const t = 2 * std.math.pi * @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(n));
+            const next = c.viewportAt(c.ovalPoint(o, d, t));
+            const step = @sqrt((next[0] - prev[0]) * (next[0] - prev[0]) + (next[1] - prev[1]) * (next[1] - prev[1]));
+            defer {
+                run += step;
+                prev = next;
+            }
+            if (dashed and @mod(run, period) >= on) continue;
+            // Only the segments that may fall in the viewport.
+            if (@max(prev[0], next[0]) < 0 or @min(prev[0], next[0]) > sz[0] or @max(prev[1], next[1]) < 0 or @min(prev[1], next[1]) > sz[1]) continue;
+            try p.line(viewPoint(area, f, prev), viewPoint(area, f, next), if (dashed) 2.6 else 3, guide_shade);
+            try p.line(viewPoint(area, f, prev), viewPoint(area, f, next), if (dashed) 1 else 1.2, guide_white);
+        }
+    }
+    const mid = viewPoint(area, f, c.viewportAt(c.guideCentre(.{ .oval = o })));
+    try p.rect(.{ .x = mid.x - 7, .y = mid.y - 7, .w = 14, .h = 14 }, guide_shade, 7, 0);
+    try p.rect(.{ .x = mid.x - 6, .y = mid.y - 6, .w = 12, .h = 12 }, guide_white, 6, 0);
+}
+
+/// Viewport pixels `q` as a point of `area` (logical pixels, `scale` physical to each).
+fn viewPoint(area: Rect, scale: f64, q: [2]f64) Ui.Point {
+    return .{ .x = area.x + @as(f32, @floatCast(q[0] / scale)), .y = area.y + @as(f32, @floatCast(q[1] / scale)) };
+}
+
+/// A line over the viewport `area`: the line, the band's edges dashed, a handle at the centre
+/// (moves it) and one along the line (turns it).
+fn lineGuide(p: *Painter, c: *const Canvas, area: Rect, g: Line) Allocator.Error!void {
+    const f: f64 = p.ui.geometry.scale.factor();
+    const sz = c.size();
+    const s = c.view.scale(sz[0], sz[1]);
+    const mid_px = c.viewportAt(c.guideCentre(.{ .line = g }));
     const d = g.dir();
     const n = g.normal();
     // Far enough each way to cross the whole viewport.
@@ -1180,6 +1354,16 @@ pub fn paintGraduated(p: *Painter, area: Rect, color: u32) Allocator.Error!void 
     try p.rect(.{ .x = x, .y = y, .w = 14, .h = 3 }, color, 0, 0);
     try p.rect(.{ .x = x + 1, .y = y + 4.5, .w = 12, .h = 1.5 }, color, 0, 0);
     try p.rect(.{ .x = x + 1, .y = y + 7.5, .w = 12, .h = 0.8 }, color, 0, 0);
+}
+
+/// The vignette's tool: a frame whose corners are filled around an oval.
+pub fn paintVignette(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 12) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 12 }, color, 1.5, 1);
+    // The corners: small filled squares behind an oval drawn in the background.
+    for ([_][2]f32{ .{ 0, 0 }, .{ 10, 0 }, .{ 0, 8 }, .{ 10, 8 } }) |o| try p.rect(.{ .x = x + o[0], .y = y + o[1], .w = 4, .h = 4 }, color, 1.5, 0);
+    try p.rect(.{ .x = x + 2.5, .y = y + 2, .w = 9, .h = 8 }, color, 4.5, 1);
 }
 
 fn percent(ui: *Ui, v: f64) Allocator.Error![]const u8 {

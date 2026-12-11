@@ -4,6 +4,50 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.23] - 2026-12-11
+
+The bar's second tool: a vignette, its oval placed and sized on the photo.
+
+### Added
+- **Vignette** (module `vignette`, Effects, repeatable, masked, off until added). The light
+  outside an oval lowered (or raised) by `amount` stops (−4 to 4, −1 by default), eased (a
+  smoothstep) from an inner oval to an outer one; colours kept (R, G, B times 2^(amount ·
+  share)). On the scene's light after the exposures and graduated densities, before local
+  contrast and the colour modules, so AgX lays out the range it opens or closes. The oval: a
+  superellipse (|u|^p + |v|^p = 1) over half axes that are the frame's (an oval touching its
+  four sides) at `roundness` 0, drawn towards a circle of the same area up to 100, the power
+  going from 2 to 8 (a rounded rectangle) down to −100. `size` (0-100 %, 50) puts the oval
+  where it is half done, from 0.2 to 1.3 of the frame's oval (0.75 at 50); `feather`
+  (0-100 %, 50) the ramp around it, up to 1.6 wide (0.8 at 50). `x`, `y` its centre (% of
+  the upright photo, −50 to 150), advanced. Placed on the whole photo through the masks'
+  place (zoomed views and previews show it at the same spot). GPU kernel `vignette` (one
+  pass); GPU ≡ CPU (pipeline test whole, a part and a third, masked, round and squared;
+  `spirv-val` clean, no validation error). On a 20 MP OM-1 photo (ReleaseFast): **≈ +1-3 ms
+  on the RX 6650 XT**, within the noise on the CPU.
+- **V** in the bar under the photo (after G; its tooltip names V): on the layer last added, or
+  a new one on the whole photo ("Layer"), opened; V again, Done, Enter or Esc put it away;
+  **Shift+V** (or Shift and the button) another. G while the vignette's tool is on switches
+  to the graduated density's, and back.
+- **On-photo oval**: a filled handle at the centre moves it; the oval itself (solid) sets the
+  size, the inner and outer ovals (dashed) the feather; each drag one history entry ("Oval
+  moved"). The canvas's guide is now a line or an oval (`Guide.line`, `Guide.oval`; part
+  `size`). The strip: the layer's name, Amount and Roundness, Done.
+- Shortcuts sheet and wiki: V, Shift+V. Wiki page `modules/vignette.md`.
+
+### Changed
+- Tests that named `vignette` as an unknown module now name `watermark`.
+
+### Decided alone, to confirm with the author
+- Amount from −4 to +4 EV, −1 by default; size 50 % and feather 50 % (half done at 0.75 of the
+  frame's oval, from 0.35 to 1.15): a gentle vignette that reaches the corners fully.
+- Roundness 100 is a circle of the oval's area (it spills over the short sides); −100 a
+  rounded rectangle (power 8).
+- The strip shows Amount and Roundness (size and feather are set on the photo); the oval has
+  no angle.
+- The oval is measured on the whole photo; once crop exists it should follow the cropped frame
+  (buglog).
+- Its icon: a frame with filled corners around an oval.
+
 ## [0.11.22] - 2026-12-11
 
 The bar under the photo gets its first tool: graduated density, placed and turned on the photo.

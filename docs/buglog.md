@@ -10,6 +10,15 @@ what to do if it shows again.
 
 ## Open
 
+### Vignette: measured on the whole photo, not on a crop (0.11.23, to decide with crop)
+
+The oval (its centre, its axes inscribed in the frame) is placed on the whole upright photo,
+like the masks' shapes. Crop (0.11.25) will want a "post-crop" vignette that follows the cropped
+frame, as Lightroom's does: then measure the oval on the crop's rectangle (place the crop's
+rectangle in `Push.of` instead of the whole size) and decide what older edits keep. Also as
+the graduated density: a drag away from the guide pans or does nothing, and the strip may cover
+the oval's bottom on a short window.
+
 ### Graduated density: a drag away from the guide only pans (0.11.22, by design for now)
 
 With the tool on, a press that is not on the line, its handles or its edges pans (zoomed) or

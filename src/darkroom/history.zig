@@ -495,10 +495,16 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
                 const look: []const u8 = if (modules.colour_grading.lookNamed(p.name) != null) ui.say(sidebar.gradingLookWord(p.name)) else ui.say(.ceq_look_none);
                 return .{ .title = title, .detail = try ui.format(.change_look, &.{look}) };
             }
-            // A graduated density's line moved on the photo.
-            if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0 and p.edit.instances.items[0].id() == .graduated_density and std.mem.eql(u8, p.name, sidebar.line_entry)) {
+            // A graduated density's line, a vignette's oval moved on the photo.
+            if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0) {
                 const i = p.edit.instances.items[0];
-                return .{ .title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" }), .detail = .{ .str = .change_line } };
+                const what: ?Str = if (i.id() == .graduated_density and std.mem.eql(u8, p.name, sidebar.line_entry))
+                    .change_line
+                else if (i.id() == .vignette and std.mem.eql(u8, p.name, sidebar.oval_entry))
+                    .change_oval
+                else
+                    null;
+                if (what) |str| return .{ .title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" }), .detail = .{ .str = str } };
             }
             // A local contrast's look.
             if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0 and p.edit.instances.items[0].id() == .local_contrast) if (modules.local_contrast.lookNamed(p.name) != null) {

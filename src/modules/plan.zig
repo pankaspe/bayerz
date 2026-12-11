@@ -37,6 +37,7 @@ const colour_equalizer = @import("colour_equalizer.zig");
 const colour_grading = @import("colour_grading.zig");
 const local_contrast = @import("local_contrast.zig");
 const graduated_density = @import("graduated_density.zig");
+const vignette = @import("vignette.zig");
 const Post = kernels.develop.Post;
 const White = kernels.white_point.White;
 
@@ -204,6 +205,7 @@ const Builder = struct {
                 try b.stages.append(b.arena, st);
             },
             .graduated_density => |p| try b.stages.append(b.arena, .{ .graduated = .{ .settings = graduated_density.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
+            .vignette => |p| try b.stages.append(b.arena, .{ .vignette = .{ .settings = vignette.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .local_contrast => |p| try b.stages.append(b.arena, .{ .local_contrast = .{ .settings = local_contrast.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .colour_equalizer => |p| try b.stages.append(b.arena, .{ .colour_equalizer = .{ .settings = colour_equalizer.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .colour_grading => |p| try b.stages.append(b.arena, .{ .colour_grading = .{ .settings = colour_grading.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
@@ -514,6 +516,32 @@ test "graduated density: a stage after the exposures, before local contrast, mas
     try testing.expectEqual([2]f32{ 0.5, 0.4 }, g.settings.centre);
     try testing.expectEqual(@as(f32, 0.8), g.opacity);
     try testing.expect(g.mask != null);
+    try testing.expect(st[3] == .local_contrast);
+}
+
+test "vignette: a stage after the graduated filters, before local contrast, masked" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "local_contrast:a.coarse", "50", null);
+    try e.set(gpa, "vignette:edges.amount", "-1.5", null);
+    try e.set(gpa, "vignette:edges.roundness", "100", null);
+    try e.set(gpa, "vignette:edges.x", "40", null);
+    try e.set(gpa, "graduated_density:sky.density", "-2", null);
+    const bright: pipe.mask.Component = .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 50, 60, 100, 100 } } } };
+    try e.setInstanceMask(gpa, "vignette:edges", &.{bright}, .{}, 0.6, null);
+    var p = try make(gpa, &e);
+    defer p.deinit();
+    const st = p.options.stages;
+    // Capture sharpening, the filter, the vignette, local contrast.
+    try testing.expectEqual(@as(usize, 4), st.len);
+    try testing.expect(st[1] == .graduated);
+    const v = st[2].vignette;
+    try testing.expectEqual(@as(f32, -1.5), v.settings.amount);
+    try testing.expectEqual(@as(f32, 1), v.settings.round);
+    try testing.expectEqual([2]f32{ 0.4, 0.5 }, v.settings.centre);
+    try testing.expectEqual(@as(f32, 0.6), v.opacity);
+    try testing.expect(v.mask != null);
     try testing.expect(st[3] == .local_contrast);
 }
 

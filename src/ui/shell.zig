@@ -870,6 +870,8 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("M"), .str = .shortcut_mask },
         .{ .key = alone("G"), .str = .shortcut_graduated },
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "G" } }, .str = .shortcut_graduated_new },
+        .{ .key = alone("V"), .str = .shortcut_vignette },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "V" } }, .str = .shortcut_vignette_new },
         .{ .key = ctrl("Z"), .str = .shortcut_undo },
         .{ .key = ctrlShift("Z"), .str = .shortcut_redo },
         .{ .key = ctrlShift("C"), .str = .shortcut_copy_edit },

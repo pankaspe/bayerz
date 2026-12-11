@@ -831,6 +831,15 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Vignette (0.11.23)
+
+`bayerz render _C110003.ORF -o OUT.tif --no-sidecar [--set vignette.amount=-1] --timings`
+(ReleaseFast, OM-1 20 MP, not a quiet machine), three alternated runs each. GPU phase "input
+colour to AgX": **54.7-58.0 ms without, 56.9-59.6 ms with one vignette** (≈ +1-3 ms, within
+the noise). CPU develop 996-1031 ms without, 1008-1056 ms with: within the run-to-run noise.
+The totals differ by ≈ 30 ms on both backends, in "encode and write" (a 92 MB TIFF), the same
+with a graduated density in place of the vignette: not the kernel.
+
 ### Graduated density (0.11.22)
 
 `bayerz render _C110003.ORF -o OUT.jpg --no-sidecar [--set graduated_density:sky.density=-1.5]

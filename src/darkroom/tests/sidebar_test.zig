@@ -542,7 +542,7 @@ test "the wheel: a gesture begun on the sidebar scrolls it, over a knob too; beg
 }
 
 test "the modules in the order the picture goes through them" {
-    const order = [_]modules.Id{ .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .graduated_density, .local_contrast, .colour_equalizer, .colour_grading, .agx, .sharpen };
+    const order = [_]modules.Id{ .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic, .white_balance, .capture_sharpening, .exposure, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading, .agx, .sharpen };
     for (order, 0..) |id, i| try testing.expectEqual(i, @as(usize, @backingInt(id)));
 }
 
@@ -993,6 +993,7 @@ test "the module put in focus is brought to the top of a list that scrolls" {
 test "categories: each module in one, the empty ones not offered; DEVELOP and the adjustments; what differs" {
     try testing.expectEqualSlices(sb.Category, &.{ .raw, .base, .detail, .colour, .effects }, sb.Category.shown);
     try testing.expectEqual(sb.Category.effects, sb.categoryOf(.graduated_density).?);
+    try testing.expectEqual(sb.Category.effects, sb.categoryOf(.vignette).?);
     try testing.expectEqual(sb.Category.colour, sb.categoryOf(.colour_equalizer).?);
     try testing.expect(!sb.inDevelop(.colour_equalizer));
     for (std.enums.values(modules.Id)) |id| {
@@ -1733,7 +1734,7 @@ test "the graduated density tool: G adds a layer on the whole photo with its gui
     defer d.ui.deinit();
     try d.run();
     const s = &d.scene.side;
-    try testing.expectEqual(null, s.guideOf(&doc));
+    try testing.expectEqual(null, s.guideOf(&doc, .{ 400, 300 }));
     try d.send(&.{key(.g, .{})});
     const inst = doc.edit.find(.graduated_density, "layer").?;
     // On the whole photo (a mask that starts white: no parts), the defaults, opened in the stack.
@@ -1743,7 +1744,7 @@ test "the graduated density tool: G adds a layer on the whole photo with its gui
     try testing.expect(s.opened(s.toolKey(&doc).?));
     try testing.expect(d.showsPart("Graduated density") and d.showsPart("Density -1.00 EV Hardness 50 %"));
     try testing.expect(d.showsPart("Drag on the photo"));
-    const g = s.guideOf(&doc).?;
+    const g = s.guideOf(&doc, .{ 400, 300 }).?.line;
     try testing.expectEqual(@as(f64, 0.5), g.centre[1]);
     try testing.expectApproxEqAbs(@as(f64, 0.3), g.band, 1e-6);
     const before = try entries(tmp.dir);
@@ -1751,7 +1752,7 @@ test "the graduated density tool: G adds a layer on the whole photo with its gui
     // A drag on the photo: shown as it goes, one entry once let go.
     var moved = g;
     moved.centre[1] = 0.37;
-    s.moveGuide(&doc, moved, true);
+    s.moveGuide(&doc, .{ .line = moved }, true);
     try d.ui.begin(d.now);
     s.held = true;
     try s.apply(&doc, &d.scene.clip);
@@ -1760,7 +1761,7 @@ test "the graduated density tool: G adds a layer on the whole photo with its gui
     moved.centre[1] = 0.3;
     moved.angle = 12.345;
     moved.band = 0.06;
-    s.moveGuide(&doc, moved, false);
+    s.moveGuide(&doc, .{ .line = moved }, false);
     try s.apply(&doc, &d.scene.clip);
     try doc.commit();
     try testing.expectEqual(before + 1, try entries(tmp.dir));
@@ -1777,4 +1778,66 @@ test "the graduated density tool: G adds a layer on the whole photo with its gui
     try testing.expectEqualStrings("graduated_density:layer", s.toolKey(&doc).?.slice());
     try d.send(&.{key(.g, .{ .shift = true })});
     try testing.expectEqualStrings("graduated_density:layer-2", s.toolKey(&doc).?.slice());
+}
+
+test "the vignette tool: V adds a layer with its oval; a drag is one entry; G switches to the other tool, V again puts it away" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    const s = &d.scene.side;
+    try d.send(&.{key(.v, .{})});
+    const inst = doc.edit.find(.vignette, "layer").?;
+    try testing.expectEqual(@as(usize, 0), inst.mask.len);
+    try testing.expectEqual(@as(f32, -1), inst.params.vignette.amount);
+    try testing.expectEqual(modules.Id.vignette, s.toolModule(&doc).?);
+    try testing.expect(s.opened(s.toolKey(&doc).?));
+    try testing.expect(d.showsPart("Vignette") and d.showsPart("Amount -1.00 EV Size 50 % Feather 50 % Roundness 0 %"));
+    try testing.expect(d.showsPart("the solid oval sets the size"));
+    // A 400 × 300 photo: the oval inscribed in it (half axes 200 and 150: half of each side).
+    const o = s.guideOf(&doc, .{ 400, 300 }).?.oval;
+    try testing.expectEqual([2]f64{ 0.5, 0.5 }, o.axes);
+    try testing.expectApproxEqAbs(@as(f64, 0.75), o.mid(), 1e-6);
+    // Round: a circle of the same area, so wider than tall in fractions of each side.
+    try doc.change("vignette:layer.roundness", "100");
+    const round = s.guideOf(&doc, .{ 400, 300 }).?.oval;
+    try testing.expectApproxEqAbs(@as(f64, @sqrt(200.0 * 150.0) / 400.0), round.axes[0], 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, @sqrt(200.0 * 150.0) / 300.0), round.axes[1], 1e-6);
+    const before = try entries(tmp.dir);
+
+    // Moved and resized on the photo, one entry once let go.
+    var moved = round;
+    moved.centre = .{ 0.4, 0.55 };
+    s.moveGuide(&doc, .{ .oval = moved }, true);
+    try d.ui.begin(d.now);
+    s.held = true;
+    try s.apply(&doc, &d.scene.clip);
+    _ = try d.ui.end();
+    try testing.expectEqual(@as(f32, 40), doc.edit.find(.vignette, "layer").?.params.vignette.x);
+    moved.inner = 0.85;
+    moved.outer = 1.15;
+    s.moveGuide(&doc, .{ .oval = moved }, false);
+    try s.apply(&doc, &d.scene.clip);
+    try doc.commit();
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+    const p = doc.edit.find(.vignette, "layer").?.params.vignette;
+    try testing.expectEqual(@as(f32, 55), p.y);
+    try testing.expectEqual(@as(f32, 73), p.size);
+    try testing.expectEqual(@as(f32, 19), p.feather);
+    try testing.expectEqual(@as(f32, 100), p.roundness);
+
+    // G: the graduated density's tool instead (a new layer); V: back on the vignette; V again: away.
+    try d.send(&.{key(.g, .{})});
+    try testing.expectEqual(modules.Id.graduated_density, s.toolModule(&doc).?);
+    try d.send(&.{key(.v, .{})});
+    try testing.expectEqualStrings("vignette:layer", s.toolKey(&doc).?.slice());
+    try d.send(&.{key(.v, .{})});
+    try testing.expectEqual(null, s.toolKey(&doc));
+    try d.send(&.{key(.v, .{ .shift = true })});
+    try testing.expectEqualStrings("vignette:layer-2", s.toolKey(&doc).?.slice());
 }

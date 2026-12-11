@@ -19,19 +19,20 @@ chromatic aberration and the demosaic share one row, **Sensor**.
 | [Exposure](exposure.md) | Base | Brightens or darkens the light, in stops | 8th |
 | [Highlights](highlights.md) | Raw | Gives clipped highlights a likely colour, not a pink cast | 2nd |
 | [White balance](white-balance.md) | Base | Makes neutral what was neutral under the light of the scene | 6th |
-| [AgX](agx.md) | Base | Forms the picture from the light and fits it to the screen | 13th |
+| [AgX](agx.md) | Base | Forms the picture from the light and fits it to the screen | 14th |
 | [Capture sharpening](capture-sharpening.md) | Detail | Takes back the softness of lens and sensor | 7th |
 | [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels, false colours out | 5th |
 | [Raw denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 4th |
 | [Hot pixels](hot-pixels.md) | Raw | Fixes the sensor's hot pixels, lone coloured dots | 1st |
-| [Sharpen](sharpen.md) | Detail | Adds bite to the formed picture's detail, on its brightness only | 14th, last |
-| [Colour equalizer](colour-equalizer.md) | Colour | Changes the hue, saturation and brightness of each colour on its own | 11th |
-| [Colour grading](colour-grading.md) | Colour | Gives shadows, midtones and highlights their own colour and intensity | 12th |
-| [Local contrast](local-contrast.md) | Detail | Brings out texture and depth without changing the overall contrast | 10th |
+| [Sharpen](sharpen.md) | Detail | Adds bite to the formed picture's detail, on its brightness only | 15th, last |
+| [Colour equalizer](colour-equalizer.md) | Colour | Changes the hue, saturation and brightness of each colour on its own | 12th |
+| [Colour grading](colour-grading.md) | Colour | Gives shadows, midtones and highlights their own colour and intensity | 13th |
+| [Local contrast](local-contrast.md) | Detail | Brings out texture and depth without changing the overall contrast | 11th |
 | [Graduated density](graduated-density.md) | Effects | Darkens one side of the photo, eased across a line, like a graduated ND filter | 9th |
+| [Vignette](vignette.md) | Effects | Darkens or lightens the edges, eased from an oval around the subject | 10th |
 | [Chromatic aberration](chromatic-aberration.md) | Raw | Takes out the lens's colour fringes: lateral, read from the photo, and purple | 3rd |
 
-Next to come: vignetting, lens corrections read from the file, crop, then drawn masks. See the
+Next to come: lens corrections read from the file, crop, then drawn masks. See the
 [Introduction](../getting-started/introduction.md) for what works today.
 
 ## Every module page has the same parts
@@ -52,7 +53,7 @@ Next to come: vignetting, lens corrections read from the file, crop, then drawn 
 - **Once**: hot pixels, highlights, chromatic aberration, demosaic, capture sharpening and AgX run once per
   photo.
 - **Repeatable**: white balance, exposure, denoise (three more at most), sharpen, graduated
-  density, local contrast, the colour equalizer and colour grading can be
+  density, vignette, local contrast, the colour equalizer and colour grading can be
   added again. The first of each is
   the module's own and never takes a mask (white balance's and exposure's are always there,
   with no switch). Each further copy (an **instance**, indented under its module) has its own

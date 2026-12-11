@@ -211,7 +211,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = 1 } }", .err = error.Schema, .reason = "expected a list" },
-        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .vignette } } } }", .err = error.Schema, .reason = "unknown module" },
+        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .watermark } } } }", .err = error.Schema, .reason = "unknown module" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .params = .{} } } } }", .err = error.Schema, .reason = "missing field .module" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .evv = 1 } } } } }", .err = error.Schema, .reason = "unknown parameter" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = true } } } } }", .err = error.Schema, .reason = "expected a number" },
@@ -413,7 +413,7 @@ test "replay walks the history; a failed apply changes nothing" {
     defer gpa.free(before);
     var d: Diagnostic = undefined;
     try testing.expectError(error.OutOfRange, s.active().apply(gpa, .{ .set = "exposure.ev=12" }, t0, &d));
-    try testing.expectError(error.UnknownModule, s.active().apply(gpa, .{ .set = "vignette.amount=1" }, t0, &d));
+    try testing.expectError(error.UnknownModule, s.active().apply(gpa, .{ .set = "watermark.amount=1" }, t0, &d));
     try testing.expectError(error.InvalidMask, s.active().apply(gpa, .{ .mask = .{ .instance = "agx", .components = &.{} } }, t0, &d));
     try testing.expectError(error.InvalidMask, s.active().apply(gpa, .{ .named_mask = .{ .name = "loop", .components = &.{.{ .op = .add, .source = .{ .named = "sky" } }} } }, t0, &d));
     const after = try written(gpa, &s);
@@ -1156,7 +1156,7 @@ test "labels and groups: written, read back; an older sidecar reads without them
     try testing.expectEqual(@as(usize, 0), old.active().groups.count());
     const cases = [_]struct { text: []const u8, err: Sidecar.Error, reason: []const u8 }{
         .{ .text = ".{ .schema = 11, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .groups = .{ .agx } } } }", .err = error.InvalidEdit, .reason = "a group of a module that runs once" },
-        .{ .text = ".{ .schema = 11, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .groups = .{ .vignette } } } }", .err = error.Schema, .reason = "unknown module" },
+        .{ .text = ".{ .schema = 11, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .groups = .{ .watermark } } } }", .err = error.Schema, .reason = "unknown module" },
         .{ .text = ".{ .schema = 11, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .label = \"x\" } } } } } }", .err = error.InvalidEdit, .reason = "invalid label (a named instance's, 1 to 32 printable characters)" },
         .{ .text = ".{ .schema = 11, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"b\", .label = \" x\" } } } } } }", .err = error.InvalidEdit, .reason = "invalid label (a named instance's, 1 to 32 printable characters)" },
     };

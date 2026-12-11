@@ -28,6 +28,7 @@ const colour_equalizer = @import("colour_equalizer.zig");
 const colour_grading = @import("colour_grading.zig");
 const local_contrast = @import("local_contrast.zig");
 const graduated = @import("graduated.zig");
+const vignette = @import("vignette.zig");
 const false_colour = @import("false_colour.zig");
 const chromatic = @import("chromatic.zig");
 const fringe = @import("fringe.zig");
@@ -64,7 +65,7 @@ pub const Options = struct {
     /// the same zone for every stage that uses them (they use no other named mask).
     named: []const mask.Mask = &.{},
     /// What runs after input colour, in order: white balance stages, then capture sharpening,
-    /// then exposures, then graduated filters, local contrast, colour equalizers and gradings
+    /// then exposures, then graduated filters, vignettes, local contrast, colour equalizers and gradings
     /// (the masks of the first two read the picture before `ev`).
     stages: []const Stage = &.{},
     /// AgX's look: contrast and saturation on the formed picture.
@@ -271,6 +272,9 @@ pub const Stage = union(enum) {
     /// One side of a line darkened or lightened (a graduated filter), through a mask (null:
     /// everywhere) at an opacity.
     graduated: struct { settings: graduated.Settings, mask: ?mask.Mask = null, opacity: f32 = 1 },
+    /// The edges darkened or lightened (a vignette), through a mask (null: everywhere) at an
+    /// opacity.
+    vignette: struct { settings: vignette.Settings, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// Detail of the light made stronger or softer, through a mask (null: everywhere) at an
     /// opacity; its mask reads the picture as the stages before it leave it.
     local_contrast: struct { settings: local_contrast.Settings, mask: ?mask.Mask = null, opacity: f32 = 1 },
@@ -806,6 +810,10 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
         .graduated => |q| {
             if (q.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
             try graduated.apply(io, rgb, if (q.mask != null) scratch else null, q.settings, q.opacity, place);
+        },
+        .vignette => |q| {
+            if (q.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
+            try vignette.apply(io, rgb, if (q.mask != null) scratch else null, q.settings, q.opacity, place);
         },
         .local_contrast => |q| {
             if (q.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);

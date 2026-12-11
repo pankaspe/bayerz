@@ -842,7 +842,7 @@ test "edit: what is refused, and nothing is written then" {
         .{ .args = &.{ "edit", f.path, "set", "exposure.ev", "=" }, .code = .usage, .says = "is not KEY=VALUE" },
         .{ .args = &.{ "edit", f.path, "set", "exposure.ev=11" }, .code = .usage, .says = "edit set exposure.ev=11: out of range" },
         .{ .args = &.{ "edit", f.path, "set", "exposure.ev=1", "agx:a.x=1" }, .code = .usage, .says = "module has one instance only" },
-        .{ .args = &.{ "edit", f.path, "set", "vignette.amount=1" }, .code = .usage, .says = "unknown module" },
+        .{ .args = &.{ "edit", f.path, "set", "watermark.amount=1" }, .code = .usage, .says = "unknown module" },
         .{ .args = &.{ "edit", f.path, "remove", "exposure:sky" }, .code = .usage, .says = "edit remove exposure:sky: the edit has no such instance" },
         .{ .args = &.{ "edit", f.path, "remove", "exposure.ev" }, .code = .usage, .says = "names a parameter, not an instance" },
         .{ .args = &.{ "edit", f.path, "undo" }, .code = .failure, .says = "edit undo: nothing to undo in" },
