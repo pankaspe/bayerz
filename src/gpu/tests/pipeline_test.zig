@@ -883,6 +883,44 @@ test "lens corrections: the device agrees with the CPU, whole, parts, at half si
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "crop: the device agrees with the CPU, turned or not, with a lens, in parts, smaller, and the whole turned" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    for ([_]core.Orientation{ .rotate_90_cw, .mirror_horizontal }) |o| {
+        var image = try photoSensor(testing.allocator, 420, 300, "GRBG", o);
+        defer image.deinit(testing.allocator);
+        const up = o.size(image.crop.width, image.crop.height);
+        for ([_]raw.SensorImage.Lens{ .{}, barrel }) |lens| {
+            image.lens = lens;
+            for ([_]kernels.crop.Crop{
+                .{ .x = 0.4, .y = 0.6, .width = 0.5, .height = 0.5 },
+                .{ .angle = 8.5, .width = 0.7, .height = 0.7 },
+                .{ .angle = -30, .x = 0.45, .y = 0.5, .width = 0.4, .height = 0.5 },
+                kernels.crop.Crop.turned(-14, up[0], up[1]),
+            }) |crop| {
+                const kept = kernels.develop.framedSize(image, crop);
+                for ([_]struct { region: core.Rect, w: u32, h: u32 }{
+                    .{ .region = .{}, .w = 0, .h = 0 },
+                    .{ .region = .{ .x = 10, .y = 7, .width = kept[0] / 2, .height = kept[1] / 2 }, .w = 0, .h = 0 },
+                    .{ .region = .{}, .w = kept[0] / 2, .h = kept[1] / 2 },
+                    .{ .region = .{}, .w = kept[0] / 3, .h = kept[1] / 3 },
+                }) |v| {
+                    const view = try kernels.develop.framedView(image, crop, v.region, v.w, v.h);
+                    var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .crop = crop });
+                    defer want.deinit(testing.allocator);
+                    var got = try pipeline.developView(testing.allocator, image, view, .{ .crop = crop });
+                    defer got.deinit(testing.allocator);
+                    try testing.expectEqual(want.width, got.width);
+                    try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+                }
+            }
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "lens corrections off, or none recorded: the picture as before; on: changed" {
     var image = try photoSensor(testing.allocator, 300, 220, "RGGB", .normal);
     defer image.deinit(testing.allocator);
@@ -986,7 +1024,7 @@ test "the scene AgX's auto range reads: the device agrees with the CPU, denoised
     }
     const stages = [_]kernels.develop.Stage{ .{ .sharpen = .{} }, .{ .exposure = .{ .ev = 0.7 } } };
     const options: kernels.develop.Options = .{ .ev = -0.3, .denoise = .{ .luminance = 0.9 }, .stages = &stages };
-    const view = try kernels.develop.rangeView(image);
+    const view = try kernels.develop.rangeView(image, .{});
     var want = try kernels.develop.scene(testing.allocator, testing.io, image, view, options);
     defer want.deinit(testing.allocator);
     var got = try pipeline.scene(testing.allocator, image, view, options);

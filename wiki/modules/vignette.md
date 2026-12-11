@@ -80,8 +80,9 @@ For each pixel the module reads its distance from the centre, measured against t
 superellipse, |u|^p + |v|^p = 1: p = 2 an ellipse, up to 8 towards a rectangle as the roundness
 goes below 0), and eases from 0 at the inner oval to 1 at the outer one (a smoothstep). It
 multiplies red, green and blue alike by 2 to the power of amount × that share: the colour stays
-the same, only the light changes. The oval is placed on the whole photo, so a zoomed view or a
-smaller preview shows it at the same spot. The graphics card and the processor give the same
+the same, only the light changes. The oval is placed on the cropped photo (the whole one without a
+[crop](crop.md)), so it follows the frame you chose, and a zoomed view or a smaller preview
+shows it at the same spot. The graphics card and the processor give the same
 picture; on a 20-megapixel photo it costs a few milliseconds on the graphics card (an RX
 6650 XT), within the run-to-run noise on the processor.
 

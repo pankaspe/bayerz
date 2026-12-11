@@ -33,8 +33,12 @@ const false_colour = @import("false_colour.zig");
 const chromatic = @import("chromatic.zig");
 const fringe = @import("fringe.zig");
 const lens = @import("lens.zig");
+const crop_kernel = @import("crop.zig");
 
 pub const Options = struct {
+    /// The part of the picture kept: what a view of all of it shows (`framedView`), and what a
+    /// vignette's oval and AgX's range are read on. Masks' shapes stay on the whole picture.
+    crop: crop_kernel.Crop = .{},
     /// The hot sites of the sensor fixed (in the base: the first half of the chain); null: left
     /// as they are.
     hot_pixels: ?hot_pixels.Settings = .{},
@@ -317,23 +321,27 @@ pub fn lateralCa(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage) (st
 /// Which part of the camera's picture is developed, and at what size. In the sensor's own
 /// orientation (the picture is turned upright after).
 pub const View = struct {
-    /// Relative to the camera's picture (its `crop`); empty: all of it.
+    /// Relative to the camera's picture (its `crop`); empty: all of it. Ignored with a `frame`.
     area: core.Rect = .{},
-    /// The size of the result, at most the area's; 0: the area's own.
+    /// The size of the result, at most the area's (the frame's); 0: its own.
     width: u32 = 0,
     height: u32 = 0,
+    /// A turned part instead of `area`: a straightened crop.
+    frame: ?Frame = null,
 
     /// The area and size `v` means for `image`, checked.
     pub fn resolve(v: View, image: raw.SensorImage) error{OutOfBounds}!Resolved {
         const crop = image.crop;
-        const area: core.Rect = if (v.area.isEmpty()) .sized(crop.width, crop.height) else v.area;
+        const area: core.Rect = if (v.frame) |f| try f.bounds(crop.width, crop.height) else if (v.area.isEmpty()) .sized(crop.width, crop.height) else v.area;
         if (area.isEmpty() or area.right() > crop.width or area.bottom() > crop.height) return error.OutOfBounds;
-        const width = if (v.width == 0) area.width else v.width;
-        const height = if (v.height == 0) area.height else v.height;
-        if (width > area.width or height > area.height) return error.OutOfBounds;
+        // What the result spans: the frame's sides, or the area's.
+        const spans: [2]u32 = if (v.frame) |f| f.sides() else .{ area.width, area.height };
+        const width = if (v.width == 0) spans[0] else v.width;
+        const height = if (v.height == 0) spans[1] else v.height;
+        if (width > spans[0] or height > spans[1]) return error.OutOfBounds;
         const absolute: core.Rect = .{ .x = crop.x + area.x, .y = crop.y + area.y, .width = area.width, .height = area.height };
         // Half the size or less: a superpixel per 2 × 2 cell, far cheaper than the demosaic.
-        const half = width * 2 <= area.width and height * 2 <= area.height and area.width >= 2 and area.height >= 2;
+        const half = width * 2 <= spans[0] and height * 2 <= spans[1] and area.width >= 2 and area.height >= 2;
         // Else the demosaic sees a margin of real neighbours around the area (within the
         // camera's picture), so the part is the same as in the whole picture.
         var developed: core.Rect = if (half) absolute else around(absolute, margin, crop);
@@ -346,7 +354,55 @@ pub const View = struct {
             // Superpixels stay on the area's own cells.
             if (half) developed = evenWith(developed, absolute, crop);
         }
-        return .{ .area = absolute, .developed = developed, .width = width, .height = height, .half = half };
+        return .{ .area = absolute, .developed = developed, .width = width, .height = height, .half = half, .frame = v.frame };
+    }
+};
+
+/// A turned part of the camera's picture (a straightened crop), in its pixels relative to its
+/// `crop`: a result point `d` from the frame's centre lies at centre + R(turn)·d.
+pub const Frame = struct {
+    centre: [2]f64,
+    /// Its sides, at full size.
+    size: [2]f64,
+    /// Radians, R the usual rotation (clockwise on a picture whose rows go down).
+    turn: f64,
+    /// It reaches beyond the picture (the crop tool's view): what lies outside is dark.
+    spill: bool = false,
+
+    /// Its sides in whole pixels: what a result at full size has.
+    pub fn sides(f: Frame) [2]u32 {
+        return .{ @intFromFloat(@max(1, @round(f.size[0]))), @intFromFloat(@max(1, @round(f.size[1]))) };
+    }
+
+    /// A result of `width` × `height` pixel's centre (index + 0.5) in the camera's picture.
+    pub fn affine(f: Frame, width: u32, height: u32) [6]f64 {
+        const kx = f.size[0] / @as(f64, @floatFromInt(width));
+        const ky = f.size[1] / @as(f64, @floatFromInt(height));
+        const c = @cos(f.turn);
+        const s = @sin(f.turn);
+        const ox = f.centre[0] - (c * f.size[0] - s * f.size[1]) / 2;
+        const oy = f.centre[1] - (s * f.size[0] + c * f.size[1]) / 2;
+        return .{ c * kx, -s * ky, ox, s * kx, c * ky, oy };
+    }
+
+    /// The pixels it covers, rounded out, within a picture of `width` × `height`.
+    fn bounds(f: Frame, width: u32, height: u32) error{OutOfBounds}!core.Rect {
+        const m = f.affine(1, 1);
+        var lo = [2]f64{ std.math.inf(f64), std.math.inf(f64) };
+        var hi = [2]f64{ -std.math.inf(f64), -std.math.inf(f64) };
+        for ([_][2]f64{ .{ 0, 0 }, .{ 1, 0 }, .{ 0, 1 }, .{ 1, 1 } }) |p| {
+            const q = crop_kernel.apply(m, p);
+            lo = .{ @min(lo[0], q[0]), @min(lo[1], q[1]) };
+            hi = .{ @max(hi[0], q[0]), @max(hi[1], q[1]) };
+        }
+        const w: f64 = @floatFromInt(width);
+        const h: f64 = @floatFromInt(height);
+        if (!f.spill and !(lo[0] > -1 and lo[1] > -1 and hi[0] < w + 1 and hi[1] < h + 1)) return error.OutOfBounds;
+        const left = std.math.clamp(@floor(lo[0]), 0, w - 1);
+        const top = std.math.clamp(@floor(lo[1]), 0, h - 1);
+        const right = std.math.clamp(@ceil(hi[0]), left + 1, w);
+        const bottom = std.math.clamp(@ceil(hi[1]), top + 1, h);
+        return .{ .x = @intFromFloat(left), .y = @intFromFloat(top), .width = @intFromFloat(right - left), .height = @intFromFloat(bottom - top) };
     }
 };
 
@@ -386,6 +442,59 @@ fn distortionOf(image: raw.SensorImage) ?lens.Model {
 /// Pixels of the developed picture its resampling reads beyond a point.
 const lens_reach = 4;
 
+/// From a picture of `w` × `h` in the sensor's orientation to the upright one, continuous:
+/// u = o[0]·x + o[1]·y + o[2], v = o[3]·x + o[4]·y + o[5] (the form of `Orientation.map`).
+pub fn uprightAffine(o: core.Orientation, width: u32, height: u32) [6]f64 {
+    const w: f64 = @floatFromInt(width);
+    const h: f64 = @floatFromInt(height);
+    return switch (o) {
+        .normal => .{ 1, 0, 0, 0, 1, 0 },
+        .mirror_horizontal => .{ -1, 0, w, 0, 1, 0 },
+        .rotate_180 => .{ -1, 0, w, 0, -1, h },
+        .mirror_vertical => .{ 1, 0, 0, 0, -1, h },
+        .transpose => .{ 0, 1, 0, 1, 0, 0 },
+        .rotate_90_cw => .{ 0, -1, h, 1, 0, 0 },
+        .transverse => .{ 0, -1, h, -1, 0, w },
+        .rotate_270_cw => .{ 0, 1, 0, -1, 0, w },
+    };
+}
+
+/// The size of `image`'s picture kept by `c` (upright pixels).
+pub fn framedSize(image: raw.SensorImage, c: crop_kernel.Crop) [2]u32 {
+    const up = image.orientation.size(image.crop.width, image.crop.height);
+    return c.fitted(up[0], up[1]).size(up[0], up[1]);
+}
+
+/// The view of `region` of the picture kept by `c` (its upright pixels; empty: all of it) at
+/// `width` × `height` (upright; 0: the region's size), in the sensor's orientation.
+pub fn framedView(image: raw.SensorImage, c: crop_kernel.Crop, region: core.Rect, width: u32, height: u32) error{OutOfBounds}!View {
+    const o = image.orientation;
+    const up = o.size(image.crop.width, image.crop.height);
+    const k = c.fitted(up[0], up[1]);
+    const kept = k.size(up[0], up[1]);
+    const r: core.Rect = if (region.isEmpty()) .sized(kept[0], kept[1]) else region;
+    if (r.isEmpty() or r.right() > kept[0] or r.bottom() > kept[1]) return error.OutOfBounds;
+    const w = if (width == 0) r.width else width;
+    const h = if (height == 0) r.height else height;
+    if (k.angle == 0) {
+        const at = k.rect(up[0], up[1]);
+        return uprightView(image, .{ .x = at[0] + r.x, .y = at[1] + r.y, .width = r.width, .height = r.height }, w, h);
+    }
+    if (w == 0 or h == 0 or w > r.width or h > r.height) return error.OutOfBounds;
+    // The region's centre on the upright picture, then in the sensor's orientation.
+    const mid = k.toPicture(up[0], up[1], .{ @as(f64, @floatFromInt(r.x)) + @as(f64, @floatFromInt(r.width)) / 2, @as(f64, @floatFromInt(r.y)) + @as(f64, @floatFromInt(r.height)) / 2 });
+    const centre = crop_kernel.apply(crop_kernel.invert(uprightAffine(o, image.crop.width, image.crop.height)), mid);
+    const sides = o.size(r.width, r.height);
+    // A mirror turns the other way.
+    const mirrored = switch (o) {
+        .mirror_horizontal, .mirror_vertical, .transpose, .transverse => true,
+        else => false,
+    };
+    const turn = std.math.degreesToRadians(if (mirrored) k.angle else -k.angle);
+    const sensor = o.size(w, h);
+    return .{ .width = sensor[0], .height = sensor[1], .frame = .{ .centre = centre, .size = .{ @floatFromInt(sides[0]), @floatFromInt(sides[1]) }, .turn = turn, .spill = k.spill } };
+}
+
 /// The view of `region` of `image`'s upright picture at `width` × `height` (upright too; at
 /// most the region's size), in the sensor's orientation; `OutOfBounds` when the region is not
 /// within the upright picture.
@@ -421,40 +530,34 @@ pub const Resolved = struct {
     height: u32,
     /// Superpixels instead of the demosaic.
     half: bool,
+    /// The turned part shown, when it is one (`area` then bounds it).
+    frame: ?Frame = null,
 
     /// Pixels of the result per pixel of the camera's picture.
     pub fn scale(r: Resolved) f32 {
-        return @as(f32, @floatFromInt(r.width)) / @as(f32, @floatFromInt(r.area.width));
+        const across: f64 = if (r.frame) |f| f.size[0] else @floatFromInt(r.area.width);
+        return @floatCast(@as(f64, @floatFromInt(r.width)) / across);
+    }
+
+    /// A result pixel's centre (index + 0.5) in the camera's picture (relative to its crop).
+    pub fn source(r: Resolved, image: raw.SensorImage) [6]f64 {
+        if (r.frame) |f| return f.affine(r.width, r.height);
+        const crop = image.crop;
+        const kx = @as(f64, @floatFromInt(r.area.width)) / @as(f64, @floatFromInt(r.width));
+        const ky = @as(f64, @floatFromInt(r.area.height)) / @as(f64, @floatFromInt(r.height));
+        return .{ kx, 0, @floatFromInt(r.area.x - crop.x), 0, ky, @floatFromInt(r.area.y - crop.y) };
     }
 
     /// Where the result's pixels lie in the whole upright picture of `image`: for masks' shapes.
     pub fn place(r: Resolved, image: raw.SensorImage) mask.Place {
         const crop = image.crop;
-        const w: f64 = @floatFromInt(crop.width);
-        const h: f64 = @floatFromInt(crop.height);
-        // A result pixel's centre in the camera's picture, continuous: s = k·index + b.
-        const kx = @as(f64, @floatFromInt(r.area.width)) / @as(f64, @floatFromInt(r.width));
-        const ky = @as(f64, @floatFromInt(r.area.height)) / @as(f64, @floatFromInt(r.height));
-        const bx = @as(f64, @floatFromInt(r.area.x - crop.x)) + 0.5 * kx;
-        const by = @as(f64, @floatFromInt(r.area.y - crop.y)) + 0.5 * ky;
-        // Then turned upright: u = o[0]·sx + o[1]·sy + o[2], v = o[3]·sx + o[4]·sy + o[5] (the
-        // continuous form of `Orientation.map`).
-        const o: [6]f64 = switch (image.orientation) {
-            .normal => .{ 1, 0, 0, 0, 1, 0 },
-            .mirror_horizontal => .{ -1, 0, w, 0, 1, 0 },
-            .rotate_180 => .{ -1, 0, w, 0, -1, h },
-            .mirror_vertical => .{ 1, 0, 0, 0, -1, h },
-            .transpose => .{ 0, 1, 0, 1, 0, 0 },
-            .rotate_90_cw => .{ 0, -1, h, 1, 0, 0 },
-            .transverse => .{ 0, -1, h, -1, 0, w },
-            .rotate_270_cw => .{ 0, 1, 0, -1, 0, w },
-        };
+        // A result pixel's centre in the camera's picture, continuous, as an index's function.
+        const s = r.source(image);
+        const at: [6]f64 = .{ s[0], s[1], s[2] + 0.5 * (s[0] + s[1]), s[3], s[4], s[5] + 0.5 * (s[3] + s[4]) };
+        // Then turned upright.
         const size = image.orientation.size(crop.width, crop.height);
         return .{
-            .m = .{
-                o[0] * kx, o[1] * ky, o[0] * bx + o[1] * by + o[2],
-                o[3] * kx, o[4] * ky, o[3] * bx + o[4] * by + o[5],
-            },
+            .m = crop_kernel.compose(uprightAffine(image.orientation, crop.width, crop.height), at),
             .size = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) },
             .scale = r.scale(),
         };
@@ -486,7 +589,13 @@ pub fn identity(image: raw.SensorImage) u64 {
 /// new image the caller frees. Fails on linear raw and on patterns that are not Bayer
 /// (`NotMosaic`, `NotBayer`), and on a file with no colour matrix (`NoCalibration`).
 pub fn develop(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, options: Options) Error!core.Image {
-    return developView(gpa, io, image, .{}, options);
+    return developView(gpa, io, image, try wholeView(image, options.crop), options);
+}
+
+/// All of the picture `c` keeps, at full size.
+pub fn wholeView(image: raw.SensorImage, c: crop_kernel.Crop) error{OutOfBounds}!View {
+    if (c.isWhole()) return .{};
+    return framedView(image, c, .{}, 0, 0);
 }
 
 /// `develop` of a view: a part of the picture, at a size.
@@ -560,9 +669,9 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
         .{ .x = (r.area.x - r.developed.x) / 2, .y = (r.area.y - r.developed.y) / 2, .width = r.area.width / 2, .height = r.area.height / 2 }
     else
         .{ .x = r.area.x - r.developed.x, .y = r.area.y - r.developed.y, .width = r.area.width, .height = r.area.height };
-    if (optics == null and src.x == 0 and src.y == 0 and src.width == rgb.width and src.height == rgb.height and r.width == rgb.width and r.height == rgb.height) return rgb;
+    if (optics == null and r.frame == null and src.x == 0 and src.y == 0 and src.width == rgb.width and src.height == rgb.height and r.width == rgb.width and r.height == rgb.height) return rgb;
     defer rgb.deinit(gpa);
-    if (optics != null) {
+    if (optics != null or r.frame != null) {
         const p = lensPush(optics, r, image, rgb.width, rgb.height);
         return lens.apply(gpa, io, rgb, p) catch |err| switch (err) {
             error.OutOfBounds => unreachable, // the push is made for `rgb`
@@ -579,9 +688,10 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
 /// (`width` × `height`: the developed area, or its superpixels).
 pub fn lensPush(model: ?lens.Model, r: Resolved, image: raw.SensorImage, width: u32, height: u32) lens.Push {
     const c = image.crop;
-    const area: core.Rect = .{ .x = r.area.x - c.x, .y = r.area.y - c.y, .width = r.area.width, .height = r.area.height };
     const developed: core.Rect = .{ .x = r.developed.x - c.x, .y = r.developed.y - c.y, .width = r.developed.width, .height = r.developed.height };
-    return lens.Push.init(model, area, r.width, r.height, developed, width, height, if (r.half) 0.5 else 1);
+    var p = lens.Push.turned(model, r.source(image), r.width, r.height, developed, width, height, if (r.half) 0.5 else 1);
+    if (r.frame) |f| if (f.spill) p.outside(c.width, c.height);
+    return p;
 }
 
 /// The lens correction `made` asks for `image` (null: none, or none recorded).
@@ -814,7 +924,7 @@ fn sceneKeeping(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb:
 /// AgX's range for `image` developed as `options` say (exposure, white balance and masked
 /// stages in): the scene of `rangeView`, on the CPU, read by `agx.autoRange`.
 pub fn autoRange(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, options: Options) Error!agx.Range {
-    var rgb = try scene(gpa, io, image, try rangeView(image), options);
+    var rgb = try scene(gpa, io, image, try rangeView(image, options.crop), options);
     defer rgb.deinit(gpa);
     return agx.autoRange(gpa, io, rgb, options.look);
 }
@@ -831,11 +941,17 @@ pub fn scene(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: V
 
 /// What AgX's range is read from: the whole picture at half its size (a superpixel per 2 × 2
 /// cell: no mean over an area, which would lift the darkest light).
-pub fn rangeView(image: raw.SensorImage) Error!View {
-    const w = image.crop.width;
-    const h = image.crop.height;
-    if (w < 2 or h < 2) return error.OutOfBounds;
-    return .{ .width = w / 2, .height = h / 2 };
+pub fn rangeView(image: raw.SensorImage, c: crop_kernel.Crop) Error!View {
+    if (c.isWhole()) {
+        const w = image.crop.width;
+        const h = image.crop.height;
+        if (w < 2 or h < 2) return error.OutOfBounds;
+        return .{ .width = w / 2, .height = h / 2 };
+    }
+    // Only what is kept.
+    const kept = framedSize(image, c);
+    if (kept[0] < 2 or kept[1] < 2) return error.OutOfBounds;
+    return framedView(image, c, .{}, kept[0] / 2, kept[1] / 2);
 }
 
 /// The named masks, then each stage, on `rgb` (after input colour); then, into `kept` when
@@ -879,7 +995,7 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
         },
         .vignette => |q| {
             if (q.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
-            try vignette.apply(io, rgb, if (q.mask != null) scratch else null, q.settings, q.opacity, place);
+            try vignette.apply(io, rgb, if (q.mask != null) scratch else null, q.settings, q.opacity, options.crop.framedPlace(place));
         },
         .local_contrast => |q| {
             if (q.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
@@ -1205,6 +1321,66 @@ test "a view's place: each pixel where the upright picture has it, every orienta
         }
         try testing.expectApproxEqAbs(@as(f32, 1.0 / 3.0), s.scale, 0.01);
     }
+}
+
+test "crop: a framed view's pixels lie where the crop puts them, every orientation and angle" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 40, 30);
+    defer img.deinit(gpa);
+    for (std.enums.values(core.Orientation)) |o| {
+        img.orientation = o;
+        const up = o.size(img.crop.width, img.crop.height);
+        for ([_]crop_kernel.Crop{
+            .{ .x = 0.4, .y = 0.55, .width = 0.5, .height = 0.6 },
+            .{ .angle = 7, .x = 0.5, .y = 0.5, .width = 0.6, .height = 0.5 },
+            .{ .angle = -12, .x = 0.45, .y = 0.5, .width = 0.5, .height = 0.5 },
+        }) |c0| {
+            const c = c0.fitted(up[0], up[1]);
+            const kept = framedSize(img, c);
+            const view = try framedView(img, c, .{}, 0, 0);
+            const r = try view.resolve(img);
+            const sensor = o.size(kept[0], kept[1]);
+            try testing.expectEqual(sensor, [2]u32{ r.width, r.height });
+            const pl = r.place(img);
+            for ([_][2]u32{ .{ 0, 0 }, .{ 3, 5 }, .{ sensor[0] - 1, sensor[1] - 1 } }) |at| {
+                const u = o.map(at[0], at[1], sensor[0], sensor[1]);
+                const want = c.toPicture(up[0], up[1], .{ @as(f64, @floatFromInt(u[0])) + 0.5, @as(f64, @floatFromInt(u[1])) + 0.5 });
+                const fx: f64 = @floatFromInt(at[0]);
+                const fy: f64 = @floatFromInt(at[1]);
+                try testing.expectApproxEqAbs(want[0], pl.m[0] * fx + pl.m[1] * fy + pl.m[2], 1e-6);
+                try testing.expectApproxEqAbs(want[1], pl.m[3] * fx + pl.m[4] * fy + pl.m[5], 1e-6);
+            }
+        }
+    }
+}
+
+test "crop: unturned, the kept part is that part of the whole, to the bit; turned, it is read" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 64, 48);
+    defer img.deinit(gpa);
+    var whole = try develop(gpa, testing.io, img, .{});
+    defer whole.deinit(gpa);
+    const c: crop_kernel.Crop = .{ .x = 0.5, .y = 0.5, .width = 0.5, .height = 0.5 };
+    var part = try develop(gpa, testing.io, img, .{ .crop = c });
+    defer part.deinit(gpa);
+    const at = c.rect(img.crop.width, img.crop.height);
+    try testing.expectEqual(at[2], part.width);
+    try testing.expectEqual(at[3], part.height);
+    for (0..part.height) |y| {
+        const want = whole.row(@intCast(at[1] + y))[at[0]..][0..part.width];
+        try testing.expectEqualSlices(core.Pixel, want, part.row(@intCast(y)));
+    }
+    // Turned: within range, and the whole turned shows dark corners.
+    var turned = try develop(gpa, testing.io, img, .{ .crop = .{ .angle = 10, .width = 0.6, .height = 0.6 } });
+    defer turned.deinit(gpa);
+    for (turned.pixels) |px| inline for (0..3) |ch| try testing.expect(px[ch] >= 0 and px[ch] <= 1);
+    var spilled = try develop(gpa, testing.io, img, .{ .crop = crop_kernel.Crop.turned(20, img.crop.width, img.crop.height) });
+    defer spilled.deinit(gpa);
+    try testing.expect(spilled.width > img.crop.width and spilled.height > img.crop.height);
+    const corner = spilled.row(0)[0];
+    try testing.expect(corner[0] < 0.01 and corner[1] < 0.01 and corner[2] < 0.01);
+    const mid = spilled.row(spilled.height / 2)[spilled.width / 2];
+    try testing.expect(mid[1] > 0.05);
 }
 
 test "drawn masks: a part developed alone is that part of the whole" {

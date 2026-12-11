@@ -25,8 +25,9 @@ A change made in one is seen by the other: both read and write the same sidecar.
 - Developing on the graphics card (Vulkan), with the processor as fallback: the two give the
   same picture to within one 8-bit step.
 - Modules: hot pixels, highlight reconstruction, chromatic aberration and purple fringe, raw
-  denoise, lens corrections read from the file (Olympus and OM System), white balance (as
-  shot, auto, the camera's presets, temperature and tint, a picker), capture sharpening,
+  denoise, lens corrections read from the file (Olympus and OM System), crop and straighten,
+  white balance (as shot, auto, the camera's presets, temperature and tint, a picker), capture
+  sharpening,
   exposure, graduated density, vignette, local contrast, colour equalizer, colour grading, AgX
   tone mapping and sharpen.
 - Masks by brightness, colour, gradient or ellipse, combined, refined and reusable by name.
@@ -40,7 +41,7 @@ A change made in one is seen by the other: both read and write the same sidecar.
 
 - Other RAW formats (Canon, Nikon, Sony, Fujifilm, Panasonic…).
 - The photo library with thumbnails, and comparing shots side by side.
-- Crop and straighten, drawn masks (pen, brush), retouching, black and white.
+- Drawn masks (pen, brush), retouching, black and white.
 - Windows and macOS (ports have started).
 
 ## How to read these pages

@@ -179,12 +179,14 @@ pub const Push = extern struct {
     samples: u32,
     /// What is undone: 1 distortion, 2 falloff.
     flags: u32,
-    /// A result pixel's centre in the corrected crop: (ax·x + bx, ay·y + by), x and y the
-    /// pixel's index plus 0.5.
-    ax: f32,
-    bx: f32,
-    ay: f32,
-    by: f32,
+    /// A result pixel's centre in the corrected crop: (m0·x + m1·y + m2, m3·x + m4·y + m5), x
+    /// and y the pixel's index plus 0.5 (a turned crop turns it).
+    m0: f32,
+    m1: f32,
+    m2: f32,
+    m3: f32,
+    m4: f32,
+    m5: f32,
     /// A crop point's position in the developed picture: (x + ox)·f − 0.5.
     ox: f32,
     oy: f32,
@@ -202,9 +204,20 @@ pub const Push = extern struct {
     v3: f32,
     v4: f32,
     v5: f32,
+    /// With `outside_flag`: the corrected picture's size; points beyond it are dark.
+    edge_w: f32 = 0,
+    edge_h: f32 = 0,
 
     pub const distortion_flag = 1;
     pub const vignetting_flag = 2;
+    pub const outside_flag = 4;
+
+    /// Points beyond a corrected picture of `width` × `height` made dark, not its edge drawn out.
+    pub fn outside(p: *Push, width: u32, height: u32) void {
+        p.flags |= outside_flag;
+        p.edge_w = @floatFromInt(width);
+        p.edge_h = @floatFromInt(height);
+    }
 
     pub fn count(p: Push) u32 {
         return p.width * p.height;
@@ -216,6 +229,15 @@ pub const Push = extern struct {
     pub fn init(m: ?Model, area: core.Rect, width: u32, height: u32, developed: core.Rect, src_width: u32, src_height: u32, f: f32) Push {
         const kx = @as(f64, @floatFromInt(area.width)) / @as(f64, @floatFromInt(width));
         const ky = @as(f64, @floatFromInt(area.height)) / @as(f64, @floatFromInt(height));
+        const at = [6]f64{ kx, 0, @floatFromInt(area.x), 0, ky, @floatFromInt(area.y) };
+        return turned(m, at, width, height, developed, src_width, src_height, f);
+    }
+
+    /// `init` for a result whose pixel centres lie at `at` (index + 0.5 ↦ crop pixels of the
+    /// corrected picture, as `m0`…`m5`).
+    pub fn turned(m: ?Model, at: [6]f64, width: u32, height: u32, developed: core.Rect, src_width: u32, src_height: u32, f: f32) Push {
+        const kx = @sqrt(at[0] * at[0] + at[3] * at[3]);
+        const ky = @sqrt(at[1] * at[1] + at[4] * at[4]);
         // Source pixels a result pixel spans, a little more where the lens stretches.
         const span = @max(kx, ky) * f * 1.05;
         var p: Push = .{
@@ -226,10 +248,12 @@ pub const Push = extern struct {
             .src_height = src_height,
             .samples = @intFromFloat(std.math.clamp(@ceil(span - 0.1), 1, max_samples)),
             .flags = 0,
-            .ax = @floatCast(kx),
-            .bx = @floatFromInt(area.x),
-            .ay = @floatCast(ky),
-            .by = @floatFromInt(area.y),
+            .m0 = @floatCast(at[0]),
+            .m1 = @floatCast(at[1]),
+            .m2 = @floatCast(at[2]),
+            .m3 = @floatCast(at[3]),
+            .m4 = @floatCast(at[4]),
+            .m5 = @floatCast(at[5]),
             .ox = -@as(f32, @floatFromInt(developed.x)),
             .oy = -@as(f32, @floatFromInt(developed.y)),
             .f = f,
@@ -278,6 +302,13 @@ pub const max_samples = 8;
 /// push constants whole is refused on the device.
 pub inline fn pixel(src: anytype, p: anytype, x: u32, y: u32) core.Pixel {
     const n = p.samples;
+    if (p.flags & Push.outside_flag != 0) {
+        const cx = @as(f32, @floatFromInt(x)) + 0.5;
+        const cy = @as(f32, @floatFromInt(y)) + 0.5;
+        const sx = p.m0 * cx + p.m1 * cy + p.m2;
+        const sy = p.m3 * cx + p.m4 * cy + p.m5;
+        if (sx < 0 or sy < 0 or sx > p.edge_w or sy > p.edge_h) return .{ 0, 0, 0, 1 };
+    }
     // The light's gain, at the pixel's centre.
     const centre = where(p, @as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5);
     const gain: core.Pixel = .{ centre[2], centre[2], centre[2], 1 };
@@ -298,10 +329,10 @@ pub inline fn pixel(src: anytype, p: anytype, x: u32, y: u32) core.Pixel {
 /// Where result point (`x`, `y`) (pixel units, continuous) is read in the developed picture,
 /// and the light's gain there.
 inline fn where(p: anytype, x: f32, y: f32) [3]f32 {
-    var sx = p.ax * x + p.bx;
-    var sy = p.ay * y + p.by;
+    var sx = p.m0 * x + p.m1 * y + p.m2;
+    var sy = p.m3 * x + p.m4 * y + p.m5;
     var gain: f32 = 1;
-    if (p.flags != 0) {
+    if (p.flags & (Push.distortion_flag | Push.vignetting_flag) != 0) {
         const dx = sx - p.cx;
         const dy = sy - p.cy;
         const r = @sqrt(dx * dx + dy * dy) * p.inv_unit;

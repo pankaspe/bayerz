@@ -4,6 +4,62 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.25] - 2026-12-11
+
+Crop and straighten: the photo cut to a rectangle and turned level, on the lens's resampling
+step.
+
+### Added
+- **Crop** (module `crop`, Base, once, no masks, on): `angle` (−45° to 45°, + turns the
+  picture clockwise), `aspect` (free, original, square, four_five, three_two, four_three,
+  sixteen_nine: the long side over the short, the way round kept from the box) and, advanced,
+  `x`, `y`, `width`, `height` (the kept rectangle's centre and sides in percent of the upright
+  picture; turned, sides along the turned picture). Unturned, a crop develops the same pixels
+  as the whole photo, to the bit. Turned, it is sampled in the same step that undoes the lens
+  and scales to the view (`kernels/crop.zig` geometry; the lens kernel's push now carries a
+  full affine map and an "outside is dark" flag), so the photo is still resampled once; a
+  turned crop is always kept inside the picture with a pixel to spare. GPU ≡ CPU (pipeline
+  test: two orientations, with and without a lens, whole, parts, smaller, the whole turned;
+  `spirv-val` clean, no validation error).
+- Cost: nothing measurable beyond the lens step (4-5 ms GPU on 20 MP); a crop makes less to
+  develop (a 70 % × 70 % crop: 750 → 550 ms for a GPU `render`, ReleaseFast).
+- **Crop row** in DEVELOP (Base, its own icon): the kept size in pixels, Shape menu, Flip,
+  Angle slider, "Crop on the photo" (**C**) and "Straighten" (**R**) buttons, the sides in
+  Advanced. The summary says the shape and the angle.
+- **Crop tool** (bar under the photo, C): the photo shown whole and turned, dark outside it,
+  the kept part as an upright box over it with the rest dimmed: drag a side or a corner (the
+  shape kept unless Free), inside to move it; thirds or golden grid while dragging; a strip
+  with Shape, Flip, Angle, the grid, "Whole photo" and Done (Enter or Esc). Each drag is one
+  history entry, "Crop changed".
+- **Straighten tool** (R): draw a line along the horizon (or an upright edge): let go and the
+  photo turns so it is level (or plumb), the crop as large as its shape allows; then back to
+  the crop tool. History "Straightened".
+- Changing the angle refits the crop inside the turned picture; a crop that was the largest
+  of its shape stays the largest. A new shape keeps the centre and fills what it can.
+- Masks, graduated lines, the vignette's oval and the pickers stay relative to the whole
+  (unturned) photo: cropping never moves them. The vignette is centred on the crop (a
+  post-crop vignette). On the canvas, the guides and the picks are shown where they fall on the
+  cropped photo.
+- AgX's auto range reads only the kept part. Before/after and `compare` show both sides with
+  the current crop. Match measures the whole photo.
+- `render`: `--region` is of the cropped picture; `get`/`edit`/`modules` know `crop.*`.
+- `darkroom --tool crop|straighten` takes up the tool on each photo opened (for PNG checks).
+- `Document.setParams` adds a module's own instance when the edit has none.
+- Wiki page `modules/crop.md`.
+
+### Decided alone, to confirm with the author
+- While the tool is on, the photo is shown whole and turned with the box upright on it
+  (Lightroom's way), not the box turned over an upright photo; no turning by dragging outside
+  the box (the Angle slider and R do it).
+- The angle slider in steps of 0.1° (fine with Shift); R rounds to 0.01°.
+- Shapes offered: Free, Original, 1:1, 4:5, 3:2, 4:3, 16:9, and Flip for the other way round.
+- The vignette follows the crop; masks and graduated lines do not.
+- Before/after uses the current crop for both sides; Match measures the whole photo.
+- The Crop row sits in DEVELOP between White balance and Lens (Base category).
+
+### To cover at the minor's close
+- Bench a turned crop on the CPU and the laptop's GPU; the corpus with a crop set.
+
 ## [0.11.24] - 2026-12-11
 
 Lens corrections read from the RAW: the distortion and the darker corners undone as the

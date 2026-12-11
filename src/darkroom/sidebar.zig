@@ -198,6 +198,13 @@ pub const Sidebar = struct {
     tool: ?Key = null,
     /// What the bar or a key asked of the tool this frame (`apply` does it).
     tool_ask: ?ToolAsk = null,
+    /// The crop tool is on (the photo shown whole and turned, the kept part drawn over it):
+    /// moving the kept part, or drawing a line to level along.
+    cropping: ?CropMode = null,
+    /// The lines over the kept part while a side is dragged.
+    crop_grid: cv.CropGrid = .thirds,
+    /// The photo's upright size, uncropped.
+    photo: [2]u32 = .{ 0, 0 },
     /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
     history: history.State = .{},
@@ -206,7 +213,9 @@ pub const Sidebar = struct {
 
     /// A tool of the bar (by its module): on (the layer of its kind last added, or a new one
     /// when none) or off, a new layer; or the tool put away.
-    pub const ToolAsk = union(enum) { toggle: modules.Id, new: modules.Id, done };
+    pub const ToolAsk = union(enum) { toggle: modules.Id, new: modules.Id, done, level };
+
+    pub const CropMode = enum { frame, level };
     pub const max_match_photos = 12;
 
     /// Another photo open, to match a grading to: its tab, and its name (the photo's).
@@ -460,6 +469,7 @@ pub const Sidebar = struct {
     /// The guide of the layer the tool edits, as the edit holds it, on a photo of `size`
     /// (its upright pixels).
     pub fn guideOf(s: *const Sidebar, doc: *const Document, size: [2]u32) ?cv.Guide {
+        if (s.cropping != null) return .{ .crop = s.cropFrame(doc) };
         const key = s.toolKey(doc) orelse return null;
         const k = modules.Edit.parseKey(key.slice(), null) catch return null;
         const inst = doc.edit.find(k.module, k.instance) orelse return null;
@@ -478,6 +488,7 @@ pub const Sidebar = struct {
 
     /// The tool's layer given guide `g` (a drag on the photo), recorded once `held` ends.
     pub fn moveGuide(s: *Sidebar, doc: *const Document, g: cv.Guide, held: bool) void {
+        if (g == .crop) return; // `moveCrop`
         const key = s.toolKey(doc) orelse return;
         const k = modules.Edit.parseKey(key.slice(), null) catch return;
         const inst = doc.edit.find(k.module, k.instance) orelse return;
@@ -526,8 +537,27 @@ pub const Sidebar = struct {
         const on = s.toolKey(doc);
         const on_module: ?modules.Id = if (on) |key| (modules.Edit.parseKey(key.slice(), null) catch return).module else null;
         switch (ask) {
-            .done => s.putToolAway(on),
+            .done => {
+                s.cropping = null;
+                s.putToolAway(on);
+            },
+            .level => {
+                if (on != null) s.putToolAway(on);
+                if (s.cropping == null) s.cropOn(doc);
+                s.cropping = if (s.cropping == .level) .frame else .level;
+            },
             .toggle => |id| {
+                if (id == .crop) {
+                    if (on != null) s.putToolAway(on);
+                    if (s.cropping != null) {
+                        s.cropping = null;
+                    } else {
+                        s.cropOn(doc);
+                        s.cropping = .frame;
+                    }
+                    return;
+                }
+                s.cropping = null;
                 if (on_module == id) return s.putToolAway(on);
                 // Another tool's layer closed; the last layer of this one's kind, else a new one.
                 if (on != null) s.putToolAway(on);
@@ -542,8 +572,105 @@ pub const Sidebar = struct {
                     if (s.accordion and !s.opened(key)) s.fold(key, .toggle, false);
                 } else s.newTool(doc, id);
             },
-            .new => |id| s.newTool(doc, id),
+            .new => |id| {
+                if (id == .crop) return;
+                s.cropping = null;
+                s.newTool(doc, id);
+            },
         }
+    }
+
+    /// The crop tool taken up: a crop switched off is switched on.
+    fn cropOn(s: *Sidebar, doc: *const Document) void {
+        if (doc.edit.find(.crop, "")) |own| if (!own.enabled) s.queue("crop", pipe.enabled_field, "true", true);
+    }
+
+    /// The crop's parameters as the edit holds them (the defaults without its own).
+    pub fn cropParams(doc: *const Document) modules.crop.Params {
+        const own = doc.edit.find(.crop, "") orelse return .{};
+        return own.params.crop;
+    }
+
+    /// What the photo shows of itself: the edit's crop; with the crop tool on, all of it
+    /// turned by the crop's angle.
+    pub fn shownCrop(s: *const Sidebar, doc: *const Document) kernels.crop.Crop {
+        if (s.cropping != null) return .turned(cropParams(doc).angle, s.photo[0], s.photo[1]);
+        return modules.crop.of(&doc.edit);
+    }
+
+    /// The crop tool's guide: the kept part over the photo shown whole and turned.
+    pub fn cropFrame(s: *const Sidebar, doc: *const Document) cv.CropFrame {
+        const uw = s.photo[0];
+        const uh = s.photo[1];
+        const p = cropParams(doc);
+        const k = modules.crop.cropOf(p).fitted(uw, uh);
+        const t: kernels.crop.Crop = .turned(k.angle, uw, uh);
+        const ts = t.size(uw, uh);
+        var lo = [2]f64{ std.math.inf(f64), std.math.inf(f64) };
+        var hi = [2]f64{ -std.math.inf(f64), -std.math.inf(f64) };
+        for (k.corners(uw, uh)) |q| {
+            const r = t.fromPicture(uw, uh, q);
+            lo = .{ @min(lo[0], r[0]), @min(lo[1], r[1]) };
+            hi = .{ @max(hi[0], r[0]), @max(hi[1], r[1]) };
+        }
+        const tw: f64 = @floatFromInt(ts[0]);
+        const th: f64 = @floatFromInt(ts[1]);
+        return .{
+            .rect = .{ lo[0] / tw, lo[1] / th, hi[0] / tw, hi[1] / th },
+            .ratio = cropRatio(p, k, uw, uh),
+            .grid = s.crop_grid,
+            .level = s.cropping == .level,
+        };
+    }
+
+    /// The crop given the tool's guide `g` (a drag on the photo, from `start`), recorded once
+    /// `held` ends; a line drawn and let go levels the photo along it.
+    pub fn moveCrop(s: *Sidebar, doc: *const Document, g: cv.CropFrame, start: ?cv.CropFrame, held: bool) void {
+        const uw = s.photo[0];
+        const uh = s.photo[1];
+        if (uw == 0 or uh == 0) return;
+        const was = cropParams(doc);
+        const k = modules.crop.cropOf(was).fitted(uw, uh);
+        if (g.line) |l| {
+            if (held) return;
+            const t: kernels.crop.Crop = .turned(k.angle, uw, uh);
+            const ts = t.size(uw, uh);
+            const tw: f64 = @floatFromInt(ts[0]);
+            const th: f64 = @floatFromInt(ts[1]);
+            const a = [2]f64{ l[0][0] * tw, l[0][1] * th };
+            const b = [2]f64{ l[1][0] * tw, l[1][1] * th };
+            // Too short to mean a direction: nothing.
+            if (@abs(b[0] - a[0]) + @abs(b[1] - a[1]) < 8) return;
+            const angle = std.math.clamp(@round((k.angle + kernels.crop.levelling(a, b)) * 100) / 100, -kernels.crop.max_angle, kernels.crop.max_angle);
+            s.params = .{ .key = .fromSlice("crop"), .name = level_entry, .params = .{ .crop = angled(was, angle, uw, uh) }, .record = true };
+            s.cropping = .frame;
+            return;
+        }
+        const from = start orelse g;
+        var crop = cropAt(g.rect, k.angle, uw, uh);
+        if (!crop.fits(uw, uh)) {
+            const begun = cropAt(from.rect, k.angle, uw, uh);
+            if (!begun.fits(uw, uh)) {
+                crop = crop.fitted(uw, uh);
+            } else {
+                // As far towards the pointer as the photo allows.
+                var lo: f64 = 0;
+                var hi: f64 = 1;
+                for (0..24) |_| {
+                    const mid = (lo + hi) / 2;
+                    var r: [4]f64 = undefined;
+                    for (&r, from.rect, g.rect) |*v, a, b| v.* = a + (b - a) * mid;
+                    if (cropAt(r, k.angle, uw, uh).fits(uw, uh)) lo = mid else hi = mid;
+                }
+                var r: [4]f64 = undefined;
+                for (&r, from.rect, g.rect) |*v, a, b| v.* = a + (b - a) * lo;
+                crop = cropAt(r, k.angle, uw, uh);
+            }
+        }
+        if (held) s.held = true;
+        const p = modules.crop.paramsOf(crop, was.aspect);
+        if (std.meta.eql(p, was)) return;
+        s.params = .{ .key = .fromSlice("crop"), .name = crop_entry, .params = .{ .crop = p }, .record = false };
     }
 
     /// A new layer of tool `id` on the whole photo, opened, the tool on it.
@@ -564,6 +691,75 @@ pub const Sidebar = struct {
     }
 };
 
+/// The history entry of a crop drawn on the photo.
+pub const crop_entry = "crop";
+/// The history entry of the photo levelled along a line.
+pub const level_entry = "straighten";
+
+/// The crop whose kept part is `rect` (left, top, right, bottom: fractions of the photo shown
+/// whole and turned by `angle`), on a photo of `uw` × `uh`.
+pub fn cropAt(rect: [4]f64, angle: f64, uw: u32, uh: u32) kernels.crop.Crop {
+    const t: kernels.crop.Crop = .turned(angle, uw, uh);
+    const ts = t.size(uw, uh);
+    const tw: f64 = @floatFromInt(ts[0]);
+    const th: f64 = @floatFromInt(ts[1]);
+    const fw: f64 = @floatFromInt(@max(uw, 1));
+    const fh: f64 = @floatFromInt(@max(uh, 1));
+    const mid = t.toPicture(uw, uh, .{ (rect[0] + rect[2]) / 2 * tw, (rect[1] + rect[3]) / 2 * th });
+    return .{
+        .angle = angle,
+        .x = mid[0] / fw,
+        .y = mid[1] / fh,
+        .width = @max((rect[2] - rect[0]) * tw / fw, kernels.crop.min_side),
+        .height = @max((rect[3] - rect[1]) * th / fh, kernels.crop.min_side),
+    };
+}
+
+/// The shape (width over height, pixels) crop `p` keeps while it is drawn, its kept part `k`
+/// deciding which way round; null: free.
+pub fn cropRatio(p: modules.crop.Params, k: kernels.crop.Crop, uw: u32, uh: u32) ?f64 {
+    const fw: f64 = @floatFromInt(@max(uw, 1));
+    const fh: f64 = @floatFromInt(@max(uh, 1));
+    const r = p.aspect.ratio(fw / fh) orelse return null;
+    return if (k.width * fw >= k.height * fh) r else 1 / r;
+}
+
+/// The width over the height (pixels) of crop `k` on a photo of `uw` × `uh`.
+fn keptRatio(k: kernels.crop.Crop, uw: u32, uh: u32) f64 {
+    return (k.width * @as(f64, @floatFromInt(@max(uw, 1)))) / (k.height * @as(f64, @floatFromInt(@max(uh, 1))));
+}
+
+/// Crop `p` turned to `angle`: as large as its shape allows if it was, else as it was, made
+/// smaller where it would reach out of the photo.
+pub fn angled(p: modules.crop.Params, angle: f64, uw: u32, uh: u32) modules.crop.Params {
+    const k = modules.crop.cropOf(p).fitted(uw, uh);
+    const r = cropRatio(p, k, uw, uh) orelse keptRatio(k, uw, uh);
+    var out = if (k.isLargest(uw, uh)) k.largest(angle, r, uw, uh) else blk: {
+        var turned = k;
+        turned.angle = angle;
+        break :blk turned.fitted(uw, uh);
+    };
+    out.angle = angle;
+    return modules.crop.paramsOf(out, p.aspect);
+}
+
+/// Crop `p` given shape `aspect`: as large as it allows about its centre, the same way round.
+pub fn shaped(p: modules.crop.Params, aspect: modules.crop.Aspect, uw: u32, uh: u32) modules.crop.Params {
+    var q = p;
+    q.aspect = aspect;
+    if (aspect == .free) return q;
+    const k = modules.crop.cropOf(p).fitted(uw, uh);
+    const r = cropRatio(q, k, uw, uh).?;
+    return modules.crop.paramsOf(k.largest(k.angle, r, uw, uh), aspect);
+}
+
+/// Crop `p` the other way round: wide made tall, tall made wide, as large as it allows.
+pub fn flipped(p: modules.crop.Params, uw: u32, uh: u32) modules.crop.Params {
+    const k = modules.crop.cropOf(p).fitted(uw, uh);
+    const r = cropRatio(p, k, uw, uh) orelse keptRatio(k, uw, uh);
+    return modules.crop.paramsOf(k.largest(k.angle, 1 / r, uw, uh), p.aspect);
+}
+
 /// The modules a tool of the bar places on the photo.
 pub fn isTool(id: modules.Id) bool {
     return id == .graduated_density or id == .vignette;
@@ -579,11 +775,14 @@ fn toolKeys(ui: *Ui, s: *Sidebar) void {
     const id: ?modules.Id = switch (k.key) {
         .g => .graduated_density,
         .v => .vignette,
+        .c => .crop,
         else => null,
     };
     if (id) |m| {
         if (k.action == .press) s.tool_ask = if (k.mods.shift) .{ .new = m } else .{ .toggle = m };
-    } else if ((k.key == .escape or k.key == .enter) and s.tool != null and ui.popups == 0 and !k.mods.shift) {
+    } else if (k.key == .r and !k.mods.shift) {
+        if (k.action == .press) s.tool_ask = .level;
+    } else if ((k.key == .escape or k.key == .enter) and (s.tool != null or s.cropping != null) and ui.popups == 0 and !k.mods.shift) {
         if (k.action == .press) s.tool_ask = .done;
     } else return;
     ui.consumeKey();
@@ -601,6 +800,7 @@ const Vignette = modules.vignette;
 /// The strip floating over the bottom of the photo (`over`, the canvas's rect) while a tool
 /// edits a layer: its name, its main sliders, Done.
 pub fn toolStrip(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, over: Ui.Rect) Ui.Error!void {
+    if (s.cropping != null) return cropStrip(ui, id, s, doc, over);
     const key = s.toolKey(doc) orelse return;
     const k = modules.Edit.parseKey(key.slice(), null) catch return;
     const inst = doc.edit.find(k.module, k.instance) orelse return;
@@ -633,6 +833,31 @@ pub fn toolStrip(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, over: Ui.Re
         },
         else => {},
     }
+    const done = Id.from(id, @src(), 0);
+    if (try w.button(ui, done, .{ .str = .tool_done }, .{})) s.tool_ask = .done;
+    try w.tooltip(ui, done, .{ .str = .tip_tool_done });
+    ui.close();
+}
+
+/// The strip over the photo while the crop tool is on: the shape and its flip, the angle, the
+/// grid, the whole photo back, Done.
+fn cropStrip(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, over: Ui.Rect) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.open(id, .{
+        .direction = .row,
+        .align_y = .center,
+        .gap = 10,
+        .padding = .{ .left = 10, .right = 8, .top = 4, .bottom = 4 },
+        .fill = t.popup,
+        .border = 1,
+        .border_color = t.popup_border,
+        .radius = t.radius,
+        .hit = true,
+        .float = .{ .anchor = .{ .rect = over }, .at = .{ .center, .end }, .pivot = .{ .center, .end }, .offset = .{ .y = -16 } },
+    });
+    try w.iconMark(ui, if (s.cropping == .level) cv.paintStraighten else cv.paintCrop, t.category_strong[@backingInt(Category.base)], .{ .width = 16, .height = 24 });
+    try ui.text(.none, .{ .str = if (s.cropping == .level) .crop_straighten else .module_crop }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+    try cropControls(ui, id, s, Sidebar.cropParams(doc), true);
     const done = Id.from(id, @src(), 0);
     if (try w.button(ui, done, .{ .str = .tool_done }, .{})) s.tool_ask = .done;
     try w.tooltip(ui, done, .{ .str = .tip_tool_done });
@@ -749,6 +974,14 @@ pub const Key = struct {
         return k.buf[0..k.len];
     }
 
+    /// The key written `text` (a module's own instance: its name).
+    pub fn fromSlice(comptime text: []const u8) Key {
+        comptime std.debug.assert(text.len <= max);
+        var k: Key = .{ .len = text.len };
+        @memcpy(k.buf[0..text.len], text);
+        return k;
+    }
+
     pub fn eql(a: Key, b: Key) bool {
         return std.mem.eql(u8, a.slice(), b.slice());
     }
@@ -818,6 +1051,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
         .colour_equalizer, .colour_grading => .colour,
         .graduated_density, .vignette => .effects,
         .lens => .raw,
+        .crop => .base,
         .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic => unreachable,
     };
 }
@@ -826,7 +1060,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
 /// masked. Its named instances, and every other module's, are adjustments.
 pub fn inDevelop(id: modules.Id) bool {
     return switch (id) {
-        .hot_pixels, .highlights, .chromatic_aberration, .denoise, .lens, .white_balance, .capture_sharpening, .exposure, .agx => true,
+        .hot_pixels, .highlights, .chromatic_aberration, .denoise, .lens, .crop, .white_balance, .capture_sharpening, .exposure, .agx => true,
         .demosaic, .sharpen, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading => false,
     };
 }
@@ -1363,6 +1597,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         if (sub) try maskSection(ui, mod_id, s, c, doc, key, inst);
         return;
     }
+    if (id == .crop) return cropBody(ui, mod_id, s, key, inst, defaults);
     if (id == .colour_equalizer) {
         try equalizerBody(ui, mod_id, s, c, key, inst);
         if (sub) try maskSection(ui, mod_id, s, c, doc, key, inst);
@@ -1400,6 +1635,91 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (sub and id != .denoise) {
         try maskSection(ui, mod_id, s, c, doc, key, inst);
     } else if (exists and inst.mask.len != 0 and !named) try oldMask(ui, mod_id, s, key);
+}
+
+/// The crop's shape: its place among the fields.
+const aspect_field = fieldIndex(.crop, "aspect");
+
+/// The Crop row's body: the kept size, the shape and its flip, the angle, the tools; its
+/// place and size under Advanced.
+fn cropBody(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, inst: modules.Edit.Instance, defaults: modules.Params) Ui.Error!void {
+    const t = &ui.theme;
+    const p = inst.params.crop;
+    const uw = s.photo[0];
+    const uh = s.photo[1];
+    if (uw != 0 and uh != 0) {
+        const sz = (if (inst.enabled) modules.crop.cropOf(p) else kernels.crop.Crop.whole).fitted(uw, uh).size(uw, uh);
+        try w.paragraph(ui, Id.from(mod_id, @src(), 0), try ui.format(.crop_size, &.{ try ui.print("{d}", .{sz[0]}), try ui.print("{d}", .{sz[1]}) }), .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
+    }
+    try cropControls(ui, mod_id, s, p, false);
+    try ui.open(.none, .{ .width = .fill, .gap = 6, .padding = .{ .top = 4, .bottom = 4 } });
+    const crop_id = Id.from(mod_id, @src(), 0);
+    if (try w.button(ui, crop_id, .{ .str = .crop_on_photo }, .{ .kind = if (s.cropping == .frame) .primary else .normal })) s.tool_ask = .{ .toggle = .crop };
+    try w.tooltip(ui, crop_id, try w.withKey(ui, .{ .str = .tip_tool_crop }, .{ .data = "C" }));
+    const level_id = Id.from(mod_id, @src(), 0);
+    if (try w.button(ui, level_id, .{ .str = .crop_straighten }, .{ .kind = if (s.cropping == .level) .primary else .normal })) s.tool_ask = .level;
+    try w.tooltip(ui, level_id, try w.withKey(ui, .{ .str = .tip_tool_straighten }, .{ .data = "R" }));
+    ui.close();
+    try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = if (s.cropping == .level) .crop_level_hint else .crop_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
+    if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
+        const nest = try w.nested(ui);
+        defer nest.end();
+        for (modules.info(.crop).fields, 0..) |f, j| if (f.advanced) try field(ui, mod_id, s, key, inst.params, defaults, j);
+    }
+}
+
+/// The crop's shape (with its flip), the angle and, on the photo's strip, the grid; `strip`
+/// lays them in a row.
+fn cropControls(ui: *Ui, id: Id, s: *Sidebar, p: modules.crop.Params, strip: bool) Ui.Error!void {
+    const t = &ui.theme;
+    const uw = s.photo[0];
+    const uh = s.photo[1];
+    const names = words.choices(.crop, aspect_field);
+    const labels = try ui.arena().alloc(Ui.Label, names.len);
+    for (names, labels) |n, *l| l.* = .{ .str = n };
+    var sel: usize = @backingInt(p.aspect);
+    try ui.open(.none, .{ .width = if (strip) .fit_content else .fill, .align_y = .center, .gap = 8 });
+    if (!strip) try ui.textIn(.none, .{ .str = words.param(.crop, aspect_field) }, .{ .size = t.text_size, .color = t.text }, .{ .width = .px(96) });
+    if (try w.dropdown(ui, Id.from(id, @src(), 0), labels, &sel, .{})) {
+        s.params = .{ .key = .fromSlice("crop"), .name = crop_entry, .params = .{ .crop = shaped(p, @fromBackingInt(@intCast(sel)), uw, uh) }, .record = true };
+    }
+    const flip_id = Id.from(id, @src(), 0);
+    if (try w.button(ui, flip_id, .{ .str = .crop_flip }, .{})) {
+        s.params = .{ .key = .fromSlice("crop"), .name = crop_entry, .params = .{ .crop = flipped(p, uw, uh) }, .record = true };
+    }
+    try w.tooltip(ui, flip_id, .{ .str = .tip_crop_flip });
+    ui.close();
+    const angle_id = Id.from(id, @src(), 0);
+    if (strip) try ui.open(.none, .{ .width = .px(170), .direction = .column });
+    var v = p.angle;
+    const changed = try w.slider(ui, angle_id, &v, .{
+        .min = -kernels.crop.max_angle,
+        .max = kernels.crop.max_angle,
+        .default = 0,
+        .origin = 0,
+        .from = 0,
+        .precision = 1,
+        .unit = ui.say(.unit_degrees),
+        .label = .{ .str = words.param(.crop, 0) },
+    });
+    if (strip) ui.close();
+    const held = try w.sliderHeld(ui, angle_id);
+    if (held) s.held = true;
+    if (changed) {
+        const angle = std.math.clamp(@round(@as(f64, v) * 10) / 10, -kernels.crop.max_angle, kernels.crop.max_angle);
+        s.params = .{ .key = .fromSlice("crop"), .name = level_entry, .params = .{ .crop = angled(p, angle, uw, uh) }, .record = !held };
+    }
+    if (!strip) return;
+    const grids = [_]Ui.Label{ .{ .str = .crop_grid_thirds }, .{ .str = .crop_grid_golden } };
+    var g: usize = @backingInt(s.crop_grid);
+    const grid_id = Id.from(id, @src(), 0);
+    if (try w.segmented(ui, grid_id, &grids, &g, .{})) s.crop_grid = @fromBackingInt(@intCast(g));
+    try w.tooltip(ui, grid_id, .{ .str = .tip_crop_grid });
+    const whole_id = Id.from(id, @src(), 0);
+    if (try w.button(ui, whole_id, .{ .str = .crop_whole }, .{})) {
+        s.params = .{ .key = .fromSlice("crop"), .name = crop_entry, .params = .{ .crop = .{ .aspect = p.aspect } }, .record = true };
+    }
+    try w.tooltip(ui, whole_id, .{ .str = .tip_crop_whole });
 }
 
 /// What the file records of its lens, in words.
@@ -1610,6 +1930,13 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
         .hot_pixels => return if (!inst.enabled) .{ .str = .value_off } else null,
         .chromatic_aberration => |p| return if (!inst.enabled or (!p.lateral and p.fringe == .off)) .{ .str = .value_off } else null,
         .lens => |p| return if (!inst.enabled or (!p.distortion and !p.vignetting)) .{ .str = .value_off } else null,
+        .crop => |p| {
+            if (!inst.enabled) return .{ .str = .value_off };
+            if (modules.crop.cropOf(p).isWhole()) return null;
+            const shape = ui.say(words.choices(.crop, aspect_field)[@backingInt(p.aspect)]);
+            if (p.angle == 0) return .{ .data = shape };
+            return .{ .data = try ui.print("{s} · {d:.1}°", .{ shape, p.angle }) };
+        },
         .graduated_density => |p| {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
             return .{ .data = try std.fmt.allocPrint(ui.arena(), "{s}{d:.1} EV", .{ if (p.density > 0) "+" else "", p.density }) };
@@ -1654,6 +1981,7 @@ fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
         .highlights => icon.highlights,
         .chromatic_aberration => null,
         .lens => icon.lens,
+        .crop => cv.paintCrop,
         .denoise => icon.denoise,
         .demosaic => null,
         .white_balance => icon.whiteBalance,

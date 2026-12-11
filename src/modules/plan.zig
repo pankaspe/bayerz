@@ -38,6 +38,7 @@ const colour_grading = @import("colour_grading.zig");
 const local_contrast = @import("local_contrast.zig");
 const graduated_density = @import("graduated_density.zig");
 const vignette = @import("vignette.zig");
+const crop = @import("crop.zig");
 const Post = kernels.develop.Post;
 const White = kernels.white_point.White;
 
@@ -86,6 +87,7 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
     var plan: Plan = .{ .arena = .init(gpa), .options = .{} };
     errdefer plan.arena.deinit();
     var b: Builder = .{ .arena = plan.arena.allocator(), .edit = e };
+    b.options.crop = crop.of(e);
     const zone: ?colour_grading.Zone = if (shown) |sh| (if (sh.module == .colour_grading) sh.zone else null) else null;
     const showing: ?*const Edit.Instance = if (shown) |sh| if (e.find(sh.module, sh.name)) |i| (if (mode == .before or isMasked(i.*) or zone != null) i else null) else null else null;
     if (showing) |i| if (i.id() == .denoise) {
@@ -219,6 +221,8 @@ const Builder = struct {
                 b.options.fringe = p.fringe;
             },
             .lens => |p| b.options.lens = .{ .distortion = p.distortion, .vignetting = p.vignetting },
+            // Read before any instance (`build`): the same whatever is shown.
+            .crop => {},
             .denoise => |p| {
                 const settings = denoise.settingsOf(p);
                 if (b.options.denoise == null and b.denoised.items.len == 0 and !isMasked(i) and i.opacity == 1) {

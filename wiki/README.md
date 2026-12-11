@@ -57,6 +57,7 @@ never need it to edit your photos.
 - [Vignette](modules/vignette.md)
 - [Chromatic aberration](modules/chromatic-aberration.md)
 - [Lens](modules/lens.md)
+- [Crop](modules/crop.md)
 
 ## File formats
 

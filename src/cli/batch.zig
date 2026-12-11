@@ -281,7 +281,7 @@ const Batch = struct {
                 session = developing.Session.of(&job.ctx, job.input, item.decoded, s.backend, s.device);
             }
             const x = &session.?;
-            const view = developing.viewOf(x.decoded.image, .{ .long_side = s.long_side }) catch unreachable; // no region
+            const view = developing.viewOf(x.decoded.image, job.plan.?.options.crop, .{ .long_side = s.long_side }) catch unreachable; // no region
             const developed = x.developView(view, job.plan.?.options, s.bits) catch |err| {
                 job.broke(err);
                 b.finished(item.index);

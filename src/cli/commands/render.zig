@@ -29,8 +29,8 @@ pub const command: cli.commands.Command = .{
         "always 8). --quality is JPEG's, 90 by default. The result is marked sRGB where the " ++
         "format has a way to say so (PNG). OUT is replaced only once it is complete; it may not " ++
         "be FILE itself.\n" ++
-        "  --region X,Y,W,H develops only that part of the upright picture (the same pixels as " ++
-        "in the whole one); --size N makes the longest side N pixels (never larger than the " ++
+        "  The edit's crop (module crop) cuts and straightens the picture first. --region " ++
+        "X,Y,W,H develops only that part of it, upright (the same pixels as in the whole one); --size N makes the longest side N pixels (never larger than the " ++
         "picture), the light of each pixel the mean of the area it covers.\n" ++
         "  --sharpen-for screen|print[:low|standard|high] sharpens the result at its final " ++
         "size, after --size: what a picture made smaller needs (sharpening at full size is mostly " ++
@@ -296,9 +296,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     defer session.deinit();
     if (recorder) |r| r.mark("read and decode (helper)");
     session.phases = recorder;
-    const view = developing.viewOf(session.decoded.image, frame) catch {
-        const o = session.decoded.image.orientation;
-        const size = o.size(session.decoded.image.crop.width, session.decoded.image.crop.height);
+    const view = developing.viewOf(session.decoded.image, options.crop, frame) catch {
+        const size = kernels.develop.framedSize(session.decoded.image, options.crop);
         return ctx.fail(.usage, name ++ ": --region {d},{d},{d},{d} is outside the {d} × {d} picture", .{ frame.region.x, frame.region.y, frame.region.width, frame.region.height, size[0], size[1] });
     };
     var picture = switch (try session.developView(view, options, bits)) {

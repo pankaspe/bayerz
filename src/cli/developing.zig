@@ -49,10 +49,10 @@ pub const Frame = struct {
     long_side: u32 = 0,
 };
 
-/// The kernels' view (in the sensor's orientation) of `frame` of `image`; `error.OutOfBounds`
-/// when the region is not within the upright picture.
-pub fn viewOf(image: raw.SensorImage, frame: Frame) error{OutOfBounds}!kernels.develop.View {
-    const upright = image.orientation.size(image.crop.width, image.crop.height);
+/// The kernels' view (in the sensor's orientation) of `frame` of the picture `crop` keeps of
+/// `image`; `error.OutOfBounds` when the region is not within it.
+pub fn viewOf(image: raw.SensorImage, crop: kernels.crop.Crop, frame: Frame) error{OutOfBounds}!kernels.develop.View {
+    const upright = kernels.develop.framedSize(image, crop);
     const r: core.Rect = if (frame.region.isEmpty()) .sized(upright[0], upright[1]) else frame.region;
     if (r.isEmpty() or r.right() > upright[0] or r.bottom() > upright[1]) return error.OutOfBounds;
     var size: [2]u32 = .{ r.width, r.height };
@@ -61,7 +61,7 @@ pub fn viewOf(image: raw.SensorImage, frame: Frame) error{OutOfBounds}!kernels.d
         const f = @as(f64, @floatFromInt(frame.long_side)) / @as(f64, @floatFromInt(long));
         for (&size) |*s| s.* = @max(1, @as(u32, @intFromFloat(@round(@as(f64, @floatFromInt(s.*)) * f))));
     }
-    return kernels.develop.uprightView(image, r, size[0], size[1]);
+    return kernels.develop.framedView(image, crop, r, size[0], size[1]);
 }
 
 /// `X,Y,W,H`, whole numbers, W and H not 0.
@@ -136,7 +136,8 @@ pub const Session = struct {
 
     /// The picture with `options`, upright, RGB of `bits`; or the code of the failure reported.
     pub fn develop(s: *Session, options: kernels.develop.Options, bits: codec.Raster.Depth) cli.Error!Developed {
-        return s.developView(.{}, options, bits);
+        const view = kernels.develop.wholeView(s.decoded.image, options.crop) catch |err| return .{ .failed = try failure(s.ctx, s.file, err) };
+        return s.developView(view, options, bits);
     }
 
     /// `develop` of `view` (in the sensor's orientation: see `viewOf`). The first half of the
@@ -308,7 +309,7 @@ test "a region of the upright picture is that region of the whole, for every ori
         defer whole.deinit(gpa);
         var all = try codec.Raster.quantize(gpa, testing.io, whole, .@"8", .rgb, o);
         defer all.deinit(gpa);
-        const view = try viewOf(image, .{ .region = region });
+        const view = try viewOf(image, .{}, .{ .region = region });
         var developed = try kernels.develop.developView(gpa, testing.io, image, view, .{});
         defer developed.deinit(gpa);
         var part = try codec.Raster.quantize(gpa, testing.io, developed, .@"8", .rgb, o);
@@ -327,11 +328,11 @@ test "viewOf: the size follows the longest side, never enlarges, refuses what is
     const image = try textured(gpa, .rotate_90_cw);
     defer gpa.free(image.pixels);
     // Upright the picture is 52 × 80.
-    const v = try viewOf(image, .{ .long_side = 40 });
+    const v = try viewOf(image, .{}, .{ .long_side = 40 });
     try testing.expectEqual(@as(u32, 40), v.width); // sensor: 80 wide
     try testing.expectEqual(@as(u32, 26), v.height);
-    const same = try viewOf(image, .{ .long_side = 500 });
+    const same = try viewOf(image, .{}, .{ .long_side = 500 });
     try testing.expectEqual(@as(u32, 80), same.width);
-    try testing.expectError(error.OutOfBounds, viewOf(image, .{ .region = .{ .x = 40, .y = 0, .width = 13, .height = 5 } }));
+    try testing.expectError(error.OutOfBounds, viewOf(image, .{}, .{ .region = .{ .x = 40, .y = 0, .width = 13, .height = 5 } }));
     try testing.expectEqual(null, parseRect("1,2,3,0"));
 }

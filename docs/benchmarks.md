@@ -831,6 +831,15 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Crop and straighten (0.11.25)
+
+`bayerz render _C090002.ORF -o OUT.tif --timings` with the sidecar's crop (ReleaseFast, OM-1
+20 MP, lens recorded so "gpu: lens" runs in every case; not a quiet machine, three runs each).
+GPU totals: whole **750 ms**, `crop.width=height=70` **550 ms** (less to develop), `crop.angle=5`
+(largest 3:2 crop of the turned picture) **681 ms**; "gpu: lens" 4.1-5.0 ms with or without the
+turn. CPU (`--backend cpu`): whole 1582 ms, `crop.angle=5` 1470 ms. GPU vs CPU of a turned
+60 % crop at 1200 × 900: RMSE 0.00057.
+
 ### Lens corrections (0.11.24)
 
 `bayerz render _C110007.ORF -o OUT.tif --no-sidecar --set lens.enabled=true|false --timings`

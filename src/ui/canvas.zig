@@ -150,14 +150,39 @@ pub const pick_reach = 4;
 pub const Guide = union(enum) {
     line: Line,
     oval: Oval,
+    crop: CropFrame,
 
     /// Fractions of the upright picture's width and height.
     pub fn centre(g: Guide) [2]f64 {
         return switch (g) {
-            inline else => |v| v.centre,
+            .line => |v| v.centre,
+            .oval => |v| v.centre,
+            .crop => |v| .{ (v.rect[0] + v.rect[2]) / 2, (v.rect[1] + v.rect[3]) / 2 },
         };
     }
 };
+
+/// The lines over a crop's kept part while a side is dragged.
+pub const CropGrid = enum { thirds, golden };
+
+/// A crop's kept part over the picture shown whole (turned): dragged by a corner, a side or
+/// from inside; or, levelling, a line drawn along the horizon.
+pub const CropFrame = struct {
+    /// Left, top, right, bottom, fractions of the picture's width and height.
+    rect: [4]f64,
+    /// Its width over its height (pixels) kept while dragged; null: free.
+    ratio: ?f64 = null,
+    grid: CropGrid = .thirds,
+    /// A press draws a line instead (the straightening tool).
+    level: bool = false,
+    /// The line drawn, fractions, from the press to the pointer: while drawn and as let go.
+    line: ?[2][2]f64 = null,
+    /// The grid shows (a side or a corner held).
+    sizing: bool = false,
+};
+
+/// The smallest side a crop is dragged to, pixels of the picture.
+pub const crop_min = 16;
 
 /// A line: its centre, its angle, the band around it.
 pub const Line = struct {
@@ -210,7 +235,7 @@ pub const Oval = struct {
 
 /// What a press on a guide took: the whole guide (by its centre, or a line by itself), a line's
 /// turning handle, an edge of its band (of an oval's ramp), or an oval's size.
-pub const GuidePart = enum { centre, turn, edge, size };
+pub const GuidePart = enum { centre, turn, edge, size, left, top, right, bottom, top_left, top_right, bottom_right, bottom_left, inside, level };
 
 /// A guide being dragged: by which part, where the press was (pixels of the picture), and the
 /// guide then.
@@ -463,6 +488,23 @@ pub const Canvas = struct {
     guide_drag: ?GuideDrag = null,
     /// What the drag made of the guide in this frame, for the program to take (it sets it null).
     guide_moved: ?Guide = null,
+    /// The guide as the last drag found it.
+    guide_start: ?Guide = null,
+
+    /// The picture shown is now `width` × `height` (cropped, or shown whole to crop): fitted.
+    /// Views of a picture of another shape are let go; one of nearly the same is drawn on it
+    /// until the new one lands.
+    pub fn resize(c: *Canvas, width: u32, height: u32) void {
+        if (c.view.width == width and c.view.height == height) return;
+        const was = @as(f64, @floatFromInt(@max(c.view.width, 1))) / @as(f64, @floatFromInt(@max(c.view.height, 1)));
+        const now = @as(f64, @floatFromInt(@max(width, 1))) / @as(f64, @floatFromInt(@max(height, 1)));
+        if (@abs(now / was - 1) > 0.02) {
+            c.after = .{};
+            c.before = .{};
+        }
+        c.view = .{ .width = width, .height = height };
+        c.guide_drag = null;
+    }
 
     /// The picture is `width` × `height` upright: a new photo, fitted.
     pub fn reset(c: *Canvas, width: u32, height: u32) void {
@@ -638,6 +680,7 @@ pub const Canvas = struct {
         const g = switch (guide) {
             .line => |l| l,
             .oval => |o| return c.ovalPartAt(o, at, reach),
+            .crop => |k| return c.cropPartAt(k, at, reach),
         };
         const mid = c.viewportAt(c.guideCentre(guide));
         const d = g.dir();
@@ -655,6 +698,115 @@ pub const Canvas = struct {
         if (@abs(@abs(across) - half) <= reach and half > reach) return .edge;
         if (@abs(across) <= reach) return .centre;
         return null;
+    }
+
+    /// A crop's rectangle in viewport pixels: left, top, right, bottom.
+    pub fn cropBox(c: *const Canvas, k: CropFrame) [4]f64 {
+        const w: f64 = @floatFromInt(c.view.width);
+        const h: f64 = @floatFromInt(c.view.height);
+        const a = c.viewportAt(.{ k.rect[0] * w, k.rect[1] * h });
+        const b = c.viewportAt(.{ k.rect[2] * w, k.rect[3] * h });
+        return .{ a[0], a[1], b[0], b[1] };
+    }
+
+    /// The part of crop `k` under `at` (viewport pixels): a corner, a side, inside; levelling,
+    /// anywhere on the picture.
+    fn cropPartAt(c: *const Canvas, k: CropFrame, at: [2]f64, reach: f64) ?GuidePart {
+        if (k.level) {
+            const p = c.pictureAt(at);
+            const inside = p[0] >= 0 and p[1] >= 0 and p[0] <= @as(f64, @floatFromInt(c.view.width)) and p[1] <= @as(f64, @floatFromInt(c.view.height));
+            return if (inside) .level else null;
+        }
+        const b = c.cropBox(k);
+        const r = reach * 1.5;
+        const near_l = @abs(at[0] - b[0]) <= r;
+        const near_r = @abs(at[0] - b[2]) <= r;
+        const near_t = @abs(at[1] - b[1]) <= r;
+        const near_b = @abs(at[1] - b[3]) <= r;
+        const within_x = at[0] >= b[0] - r and at[0] <= b[2] + r;
+        const within_y = at[1] >= b[1] - r and at[1] <= b[3] + r;
+        if (near_t and near_l) return .top_left;
+        if (near_t and near_r) return .top_right;
+        if (near_b and near_r) return .bottom_right;
+        if (near_b and near_l) return .bottom_left;
+        if (near_l and within_y) return .left;
+        if (near_r and within_y) return .right;
+        if (near_t and within_x) return .top;
+        if (near_b and within_x) return .bottom;
+        if (at[0] > b[0] and at[0] < b[2] and at[1] > b[1] and at[1] < b[3]) return .inside;
+        return null;
+    }
+
+    /// Crop `k` dragged by `part` from `from` to `p` (pixels of the picture): its shape kept
+    /// when it has one, never smaller than `crop_min`; a line, levelling.
+    pub fn cropDragged(c: *const Canvas, k: CropFrame, part_: GuidePart, from: [2]f64, p: [2]f64) CropFrame {
+        const w: f64 = @floatFromInt(@max(c.view.width, 1));
+        const h: f64 = @floatFromInt(@max(c.view.height, 1));
+        var out = k;
+        if (part_ == .level) {
+            out.line = .{ .{ from[0] / w, from[1] / h }, .{ p[0] / w, p[1] / h } };
+            return out;
+        }
+        // In pixels of the picture.
+        var x0 = k.rect[0] * w;
+        var y0 = k.rect[1] * h;
+        var x1 = k.rect[2] * w;
+        var y1 = k.rect[3] * h;
+        const dx = p[0] - from[0];
+        const dy = p[1] - from[1];
+        const least: f64 = @min(crop_min, w, h);
+        switch (part_) {
+            .inside => {
+                const mx = std.math.clamp(dx, -x0, w - x1);
+                const my = std.math.clamp(dy, -y0, h - y1);
+                x0 += mx;
+                x1 += mx;
+                y0 += my;
+                y1 += my;
+            },
+            .left, .right => {
+                if (part_ == .left) x0 = std.math.clamp(x0 + dx, 0, x1 - least) else x1 = std.math.clamp(x1 + dx, x0 + least, w);
+                if (k.ratio) |r| {
+                    const mid = (y0 + y1) / 2;
+                    const half = (x1 - x0) / r / 2;
+                    y0 = mid - half;
+                    y1 = mid + half;
+                }
+            },
+            .top, .bottom => {
+                if (part_ == .top) y0 = std.math.clamp(y0 + dy, 0, y1 - least) else y1 = std.math.clamp(y1 + dy, y0 + least, h);
+                if (k.ratio) |r| {
+                    const mid = (x0 + x1) / 2;
+                    const half = (y1 - y0) * r / 2;
+                    x0 = mid - half;
+                    x1 = mid + half;
+                }
+            },
+            .top_left, .top_right, .bottom_right, .bottom_left => {
+                // The opposite corner stays.
+                const left = part_ == .top_left or part_ == .bottom_left;
+                const top = part_ == .top_left or part_ == .top_right;
+                const fx = if (left) x1 else x0;
+                const fy = if (top) y1 else y0;
+                var mx = std.math.clamp((if (left) x0 else x1) + dx, 0, w);
+                var my = std.math.clamp((if (top) y0 else y1) + dy, 0, h);
+                var ww = @max(@abs(mx - fx), least);
+                var hh = @max(@abs(my - fy), least);
+                if (k.ratio) |r| {
+                    if (ww / hh > r) hh = ww / r else ww = hh * r;
+                }
+                mx = if (left) fx - ww else fx + ww;
+                my = if (top) fy - hh else fy + hh;
+                x0 = @min(fx, mx);
+                x1 = @max(fx, mx);
+                y0 = @min(fy, my);
+                y1 = @max(fy, my);
+            },
+            else => {},
+        }
+        out.rect = .{ x0 / w, y0 / h, x1 / w, y1 / h };
+        out.sizing = part_ != .inside;
+        return out;
     }
 
     /// The part of oval `o` under `at` (viewport pixels): its centre, its curve (the size) or
@@ -694,6 +846,7 @@ pub const Canvas = struct {
         const moved: [2]f64 = .{ start[0] + (p[0] - d.from[0]) / w, start[1] + (p[1] - d.from[1]) / h };
         var g = switch (d.start) {
             .line => |l| l,
+            .crop => |k| return .{ .crop = c.cropDragged(k, d.part, d.from, p) },
             .oval => |o| {
                 var v = o;
                 switch (d.part) {
@@ -710,7 +863,7 @@ pub const Canvas = struct {
                         v.inner = o.mid() - half;
                         v.outer = o.mid() + half;
                     },
-                    .turn => {},
+                    else => {},
                 }
                 return .{ .oval = v };
             },
@@ -736,6 +889,7 @@ pub const Canvas = struct {
                 const across = @abs((p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1]);
                 g.band = 2 * across / @max(w, h);
             },
+            else => {},
         }
         return .{ .line = g };
     }
@@ -794,6 +948,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         null else null;
     if (guided and in.pressed and in.button == .left) if (c.guidePartAt(c.guide.?, local(edit_pane, f, in.press.x, in.press.y), guide_reach * f)) |gp| {
         c.guide_drag = .{ .part = gp, .from = c.pictureAt(local(edit_pane, f, in.press.x, in.press.y)), .start = c.guide.? };
+        c.guide_start = c.guide.?;
     };
     if (c.guide_drag) |d| {
         if (in.held or in.released) if (ui.pointerPos()) |p| {
@@ -801,9 +956,19 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
             c.guide_moved = g;
             c.guide = g;
         };
-        if (!in.held) c.guide_drag = null;
-        cursor = if (d.part == .centre) .grabbing else .crosshair;
-    } else if (over_guide) |gp| cursor = if (gp == .centre) .grab else .crosshair;
+        if (!in.held) {
+            c.guide_drag = null;
+            // Let go: no grid.
+            if (c.guide_moved) |*g| switch (g.*) {
+                .crop => |*k| {
+                    k.sizing = false;
+                    c.guide = g.*;
+                },
+                else => {},
+            };
+        }
+        cursor = partCursor(d.part, true);
+    } else if (over_guide) |gp| cursor = partCursor(gp, false);
     if (c.guide_drag != null) {
         // Taken by the guide: neither panned nor zoomed.
     } else if (c.adjusting and !c.picking) {
@@ -892,6 +1057,18 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = c.before_label orelse ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
     });
     ui.close();
+}
+
+/// The pointer over (or holding, `held`) part `gp` of a guide.
+fn partCursor(gp: GuidePart, held: bool) platform.Cursor {
+    return switch (gp) {
+        .centre, .inside => if (held) .grabbing else .grab,
+        .left, .right => .resize_ew,
+        .top, .bottom => .resize_ns,
+        .top_left, .bottom_right => .resize_nwse,
+        .top_right, .bottom_left => .resize_nesw,
+        else => .crosshair,
+    };
 }
 
 /// Whether `p` (logical) is on the split line of `area`.
@@ -1042,6 +1219,59 @@ fn guideLines(p: *Painter, c: *const Canvas, area: Rect, guide: Guide) Allocator
     switch (guide) {
         .line => |g| try lineGuide(p, c, area, g),
         .oval => |o| try ovalGuide(p, c, area, o),
+        .crop => |k| try cropGuide(p, c, area, k),
+    }
+}
+
+/// A crop over the viewport `area`: the rest of the photo dimmed, the kept part's edge and
+/// corners, its grid while a side is dragged; levelling, the line drawn.
+fn cropGuide(p: *Painter, c: *const Canvas, area: Rect, k: CropFrame) Allocator.Error!void {
+    const f: f64 = p.ui.geometry.scale.factor();
+    try p.pushClip(area);
+    defer p.popClip() catch {};
+    const b = c.cropBox(k);
+    const tl = viewPoint(area, f, .{ b[0], b[1] });
+    const br = viewPoint(area, f, .{ b[2], b[3] });
+    const dim: u32 = 0xa0000000;
+    // Around the kept part: above, below, left, right.
+    const far: f32 = 1 << 15;
+    try p.rect(.{ .x = area.x - far, .y = area.y - far, .w = 2 * far, .h = tl.y - (area.y - far) }, dim, 0, 0);
+    try p.rect(.{ .x = area.x - far, .y = br.y, .w = 2 * far, .h = far }, dim, 0, 0);
+    try p.rect(.{ .x = area.x - far, .y = tl.y, .w = tl.x - (area.x - far), .h = br.y - tl.y }, dim, 0, 0);
+    try p.rect(.{ .x = br.x, .y = tl.y, .w = far, .h = br.y - tl.y }, dim, 0, 0);
+    const bw = br.x - tl.x;
+    const bh = br.y - tl.y;
+    if (k.sizing) {
+        const cuts: [2]f32 = switch (k.grid) {
+            .thirds => .{ 1.0 / 3.0, 2.0 / 3.0 },
+            .golden => .{ 0.381966, 0.618034 },
+        };
+        for (cuts) |t| {
+            try p.line(.{ .x = tl.x + bw * t, .y = tl.y }, .{ .x = tl.x + bw * t, .y = br.y }, 1, 0x90ffffff);
+            try p.line(.{ .x = tl.x, .y = tl.y + bh * t }, .{ .x = br.x, .y = tl.y + bh * t }, 1, 0x90ffffff);
+        }
+    }
+    try p.rect(.{ .x = tl.x - 1, .y = tl.y - 1, .w = bw + 2, .h = bh + 2 }, guide_shade, 0, 1);
+    try p.rect(.{ .x = tl.x, .y = tl.y, .w = bw, .h = bh }, guide_white, 0, 1);
+    // Corners: L-shaped handles, 16 logical pixels long, 3 wide, inside the edge.
+    const len: f32 = @min(16, @min(bw, bh) / 3);
+    const th: f32 = 3;
+    for ([_][2]f32{ .{ tl.x, tl.y }, .{ br.x, tl.y }, .{ br.x, br.y }, .{ tl.x, br.y } }, 0..) |q, i| {
+        const sx: f32 = if (i == 1 or i == 2) -1 else 1;
+        const sy: f32 = if (i >= 2) -1 else 1;
+        const hx = if (sx > 0) q[0] else q[0] - len;
+        const vy = if (sy > 0) q[1] else q[1] - len;
+        try p.rect(.{ .x = hx, .y = if (sy > 0) q[1] else q[1] - th, .w = len, .h = th }, guide_white, 0, 0);
+        try p.rect(.{ .x = if (sx > 0) q[0] else q[0] - th, .y = vy, .w = th, .h = len }, guide_white, 0, 0);
+    }
+    if (k.line) |l| {
+        const w: f64 = @floatFromInt(c.view.width);
+        const h: f64 = @floatFromInt(c.view.height);
+        const a = viewPoint(area, f, c.viewportAt(.{ l[0][0] * w, l[0][1] * h }));
+        const z = viewPoint(area, f, c.viewportAt(.{ l[1][0] * w, l[1][1] * h }));
+        try p.line(a, z, 3, guide_shade);
+        try p.line(a, z, 1.2, guide_white);
+        for ([_]Ui.Point{ a, z }) |e| try p.rect(.{ .x = e.x - 4, .y = e.y - 4, .w = 8, .h = 8 }, guide_white, 4, 0);
     }
 }
 
@@ -1364,6 +1594,25 @@ pub fn paintVignette(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     // The corners: small filled squares behind an oval drawn in the background.
     for ([_][2]f32{ .{ 0, 0 }, .{ 10, 0 }, .{ 0, 8 }, .{ 10, 8 } }) |o| try p.rect(.{ .x = x + o[0], .y = y + o[1], .w = 4, .h = 4 }, color, 1.5, 0);
     try p.rect(.{ .x = x + 2.5, .y = y + 2, .w = 9, .h = 8 }, color, 4.5, 1);
+}
+
+/// The crop's tool: two corners of a frame, crossing.
+pub fn paintCrop(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.rect(.{ .x = x + 3, .y = y, .w = 1.5, .h = 11 }, color, 0, 0);
+    try p.rect(.{ .x = x + 3, .y = y + 9.5, .w = 11, .h = 1.5 }, color, 0, 0);
+    try p.rect(.{ .x = x, .y = y + 3, .w = 11, .h = 1.5 }, color, 0, 0);
+    try p.rect(.{ .x = x + 9.5, .y = y + 3, .w = 1.5, .h = 11 }, color, 0, 0);
+}
+
+/// The straightening tool: a leaning line over a level one.
+pub fn paintStraighten(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.rect(.{ .x = x, .y = y + 9, .w = 14, .h = 1.2 }, color, 0, 0);
+    try p.line(.{ .x = x + 1, .y = y + 12 }, .{ .x = x + 13, .y = y + 3 }, 1.5, color);
+    try p.rect(.{ .x = x + 5.5, .y = y + 6, .w = 3, .h = 3 }, color, 1.5, 0);
 }
 
 fn percent(ui: *Ui, v: f64) Allocator.Error![]const u8 {

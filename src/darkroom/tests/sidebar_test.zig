@@ -542,7 +542,7 @@ test "the wheel: a gesture begun on the sidebar scrolls it, over a knob too; beg
 }
 
 test "the modules in the order the picture goes through them" {
-    const order = [_]modules.Id{ .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic, .lens, .white_balance, .capture_sharpening, .exposure, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading, .agx, .sharpen };
+    const order = [_]modules.Id{ .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic, .lens, .crop, .white_balance, .capture_sharpening, .exposure, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading, .agx, .sharpen };
     for (order, 0..) |id, i| try testing.expectEqual(i, @as(usize, @backingInt(id)));
 }
 
@@ -1840,4 +1840,108 @@ test "the vignette tool: V adds a layer with its oval; a drag is one entry; G sw
     try testing.expectEqual(null, s.toolKey(&doc));
     try d.send(&.{key(.v, .{ .shift = true })});
     try testing.expectEqualStrings("vignette:layer-2", s.toolKey(&doc).?.slice());
+}
+
+test "the crop tool: C shows the photo whole; a corner dragged is one entry, kept within the photo; R levels along a line; Esc" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    const s = &d.scene.side;
+    s.photo = .{ 600, 400 };
+    try d.run();
+    // Off: the photo as it is, no guide.
+    try testing.expect(s.shownCrop(&doc).isWhole());
+    try testing.expectEqual(null, s.guideOf(&doc, .{ 600, 400 }));
+    try d.send(&.{key(.c, .{})});
+    try testing.expectEqual(sb.Sidebar.CropMode.frame, s.cropping.?);
+    try testing.expect(s.shownCrop(&doc).spill);
+    const g = s.guideOf(&doc, .{ 600, 400 }).?.crop;
+    try testing.expectEqual([4]f64{ 0, 0, 1, 1 }, g.rect);
+    // The photo's own shape kept: 3:2.
+    try testing.expectApproxEqAbs(@as(f64, 1.5), g.ratio.?, 1e-9);
+    // No sidecar yet: nothing recorded.
+    const before: usize = 0;
+
+    // The bottom right corner dragged in: shown as it goes, one entry once let go.
+    var moved = g;
+    moved.rect = .{ 0, 0, 0.5, 0.5 };
+    s.moveCrop(&doc, moved, g, true);
+    try d.ui.begin(d.now);
+    s.held = true;
+    try s.apply(&doc, &d.scene.clip);
+    _ = try d.ui.end();
+    const p = doc.edit.find(.crop, "").?.params.crop;
+    try testing.expectApproxEqAbs(@as(f32, 50), p.width, 1e-3);
+    try testing.expectApproxEqAbs(@as(f32, 25), p.x, 1e-3);
+    s.moveCrop(&doc, moved, g, false);
+    try s.apply(&doc, &d.scene.clip);
+    try doc.commit();
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+    // Out past the photo's edge: as far as it goes.
+    var out = moved;
+    out.rect = .{ 0.6, 0.6, 1.2, 1.2 };
+    s.moveCrop(&doc, out, moved, false);
+    try s.apply(&doc, &d.scene.clip);
+    const q = modules.crop.cropOf(doc.edit.find(.crop, "").?.params.crop);
+    try testing.expect(q.fits(600, 400));
+    try testing.expect(q.x > 0.5);
+
+    // R: a line falling 3° to the right drawn and let go turns the photo back 3°, the kept part
+    // as large as its shape allows; then the frame again.
+    try d.send(&.{key(.r, .{})});
+    try testing.expectEqual(sb.Sidebar.CropMode.level, s.cropping.?);
+    try testing.expect(s.guideOf(&doc, .{ 600, 400 }).?.crop.level);
+    // Whole first, so the levelled crop is the largest.
+    s.params = .{ .key = .fromSlice("crop"), .name = sb.crop_entry, .params = .{ .crop = .{} }, .record = true };
+    try s.apply(&doc, &d.scene.clip);
+    const t = std.math.degreesToRadians(@as(f64, 3));
+    var line = s.guideOf(&doc, .{ 600, 400 }).?.crop;
+    line.line = .{ .{ 0.1, 0.4 }, .{ 0.1 + 0.8 * @cos(t), 0.4 + 0.8 * @sin(t) * 600.0 / 400.0 } };
+    s.moveCrop(&doc, line, null, true);
+    try testing.expectEqual(null, s.params);
+    s.moveCrop(&doc, line, null, false);
+    try s.apply(&doc, &d.scene.clip);
+    const lv = doc.edit.find(.crop, "").?.params.crop;
+    try testing.expectApproxEqAbs(@as(f32, -3), lv.angle, 0.01);
+    const k = modules.crop.cropOf(lv);
+    try testing.expect(k.fits(600, 400) and k.isLargest(600, 400));
+    try testing.expectEqual(sb.Sidebar.CropMode.frame, s.cropping.?);
+    try testing.expect(d.showsPart("Crop"));
+
+    // Esc: the tool away, the crop kept and shown.
+    try d.send(&.{key(.escape, .{})});
+    try testing.expectEqual(null, s.cropping);
+    try testing.expect(!s.shownCrop(&doc).isWhole() and !s.shownCrop(&doc).spill);
+}
+
+test "crop: a shape keeps the centre and fills what it can, the same way round; flip turns it; an angle refits" {
+    const W = 6000;
+    const H = 4000;
+    const p: modules.crop.Params = .{ .x = 40, .y = 50, .width = 50, .height = 100 };
+    const sq = sb.shaped(p, .square, W, H);
+    const k = modules.crop.cropOf(sq);
+    try testing.expectApproxEqAbs(@as(f64, 1), k.width * W / (k.height * H), 1e-3);
+    try testing.expectApproxEqAbs(@as(f32, 40), sq.x, 1e-3);
+    try testing.expect(k.fits(W, H));
+    // 3:2 on a tall kept part: tall.
+    const tall = sb.shaped(p, .three_two, W, H);
+    const kt = modules.crop.cropOf(tall);
+    try testing.expectApproxEqAbs(@as(f64, 2.0 / 3.0), kt.width * W / (kt.height * H), 1e-3);
+    const f = modules.crop.cropOf(sb.flipped(tall, W, H));
+    try testing.expectApproxEqAbs(@as(f64, 1.5), f.width * W / (f.height * H), 1e-3);
+    // From the whole photo, an angle crops in as much as it must.
+    const a = modules.crop.cropOf(sb.angled(.{}, 4, W, H));
+    try testing.expectEqual(@as(f64, 4), a.angle);
+    try testing.expect(a.fits(W, H) and a.isLargest(W, H) and a.width < 1);
+    // Back to level: the whole photo again.
+    const back = modules.crop.cropOf(sb.angled(modules.crop.paramsOf(a, .original), 0, W, H));
+    try testing.expectApproxEqAbs(@as(f64, 1), back.width, 1e-4);
+    // A small crop turned stays its size where it fits.
+    const small = modules.crop.cropOf(sb.angled(.{ .width = 30, .height = 30 }, 10, W, H));
+    try testing.expectApproxEqAbs(@as(f64, 0.3), small.width, 1e-4);
 }

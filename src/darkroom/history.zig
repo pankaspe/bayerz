@@ -495,13 +495,17 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
                 const look: []const u8 = if (modules.colour_grading.lookNamed(p.name) != null) ui.say(sidebar.gradingLookWord(p.name)) else ui.say(.ceq_look_none);
                 return .{ .title = title, .detail = try ui.format(.change_look, &.{look}) };
             }
-            // A graduated density's line, a vignette's oval moved on the photo.
+            // A graduated density's line, a vignette's oval moved on the photo; a crop drawn.
             if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0) {
                 const i = p.edit.instances.items[0];
                 const what: ?Str = if (i.id() == .graduated_density and std.mem.eql(u8, p.name, sidebar.line_entry))
                     .change_line
                 else if (i.id() == .vignette and std.mem.eql(u8, p.name, sidebar.oval_entry))
                     .change_oval
+                else if (i.id() == .crop and std.mem.eql(u8, p.name, sidebar.crop_entry))
+                    .change_crop
+                else if (i.id() == .crop and std.mem.eql(u8, p.name, sidebar.level_entry))
+                    .change_straighten
                 else
                     null;
                 if (what) |str| return .{ .title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" }), .detail = .{ .str = str } };

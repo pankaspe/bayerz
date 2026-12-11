@@ -281,8 +281,8 @@ pub fn commit(d: *Document) Allocator.Error!void {
     try d.reload();
 }
 
-/// Shows instance `key`'s parameters as `params` (its switch, mask, opacity and label kept)
-/// without recording them; `commit` records them as one entry, under `name` (a look's, or a
+/// Shows instance `key`'s parameters as `params` (its switch, mask, opacity and label kept;
+/// a module's own instance added when the edit lacks it) without recording them; `commit` records them as one entry, under `name` (a look's, or a
 /// word for what changed). Something else pending is recorded first.
 pub fn setParams(d: *Document, key: []const u8, name: []const u8, params: modules.Params) Error!void {
     if (d.locked != null) return error.Locked;
@@ -295,7 +295,9 @@ pub fn setParams(d: *Document, key: []const u8, name: []const u8, params: module
     }
     if (d.pending != null or d.pending_mask != null) try d.commit();
     if (d.pending_params) |pp| if (!std.mem.eql(u8, pp.key.key(), key) or !std.mem.eql(u8, pp.name.key(), name)) try d.commit();
-    const was = d.sidecar.active().edit.find(k.module, k.instance) orelse return error.NoSuchInstance;
+    // A module's own instance the edit lacks is added (as the crop drawn on the photo is).
+    const own: Edit.Instance = .{ .name = "", .params = params };
+    const was = d.sidecar.active().edit.find(k.module, k.instance) orelse if (k.instance.len == 0) &own else return error.NoSuchInstance;
     var one: Edit = .{};
     errdefer one.deinit(d.gpa);
     {

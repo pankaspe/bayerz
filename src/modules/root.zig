@@ -12,6 +12,7 @@ pub const list = .{
     @import("denoise.zig"),
     @import("demosaic.zig"),
     @import("lens.zig"),
+    @import("crop.zig"),
     @import("white_balance.zig"),
     @import("capture_sharpening.zig"),
     @import("exposure.zig"),
@@ -120,6 +121,8 @@ pub const vignette = @import("vignette.zig");
 pub const chromatic_aberration = @import("chromatic_aberration.zig");
 /// Lens corrections' own.
 pub const lens = @import("lens.zig");
+/// Crop and straighten's own: its shapes.
+pub const crop = @import("crop.zig");
 /// What the fixed chain of the kernels needs from an edit.
 pub const plan = @import("plan.zig");
 

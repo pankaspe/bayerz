@@ -21,7 +21,8 @@ pub const command: cli.commands.Command = .{
     .description = "Develops FILE twice and compares the two pictures pixel by pixel. With no " ++
         "VARIANT: the original (no edit) against the current variant of FILE.bz; with one: the " ++
         "original against that variant; with two: the first against the second. --set changes " ++
-        "the second for this run only (try a change before making it).\n" ++
+        "the second for this run only (try a change before making it). Both are cropped as " ++
+        "the second is.\n" ++
         "\n" ++
         "Reports:\n" ++
         "  The colour difference (CIE ΔE 2000; about 1 is just noticeable, 2 visible side by " ++
@@ -33,7 +34,7 @@ pub const command: cli.commands.Command = .{
         "  The highlights and shadows of each picture (pixels with a channel over 98 % or under " ++
         "2 % of the scale, as analyze counts them).\n" ++
         "\n" ++
-        "--ignore leaves a rectangle out (in the upright picture's pixels; may repeat). -o " ++
+        "--ignore leaves a rectangle out (in the cropped picture's pixels; may repeat). -o " ++
         "writes a PNG of the difference: the second picture in dim grey where the two agree, " ++
         "yellow to red where they differ.\n" ++
         "\n" ++ developing.description,
@@ -122,8 +123,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     defer before_plan.deinit();
     var after_plan = try modules.plan.make(ctx.gpa, &after);
     defer after_plan.deinit();
-    const before_options = before_plan.options;
+    // Both looks on one picture: the second side's crop.
+    var before_options = before_plan.options;
     const after_options = after_plan.options;
+    before_options.crop = after_options.crop;
 
     var session = switch (try developing.open(ctx, path, backend, device)) {
         .session => |o| o,

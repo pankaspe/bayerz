@@ -50,6 +50,8 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Shift+Y` | Before and after, in the other order |
 | `A` | Colour assessment |
 | `M` | The mask last touched, shown over the photo |
+| `C` | Crop on the photo (again: put it away) |
+| `R` | Straighten: draw a line along the horizon |
 | `G` | Graduated density on the photo (again: put it away) |
 | `Shift+G` | Another graduated density |
 | `V` | Vignette on the photo (again: put it away) |

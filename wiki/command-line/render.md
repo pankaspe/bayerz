@@ -16,7 +16,7 @@ Develops the picture the camera meant (its crop), with the photo’s edit: white
 | `--quality 1-100` | JPEG quality, 90 by default. |
 | `--size N` | The longest side, in pixels (never larger than the picture). Each pixel is the mean of the area it covers. |
 | `--sharpen-for screen\|print[:low\|standard\|high]` | Sharpens the result at its own size, after `--size`: `screen` with a radius of half a pixel, `print` of one pixel and stronger; `standard` unless said. See [Sharpen](../modules/sharpen.md). |
-| `--region X,Y,W,H` | Develops only that part of the upright picture: the same pixels it has in the whole one. |
+| `--region X,Y,W,H` | Develops only that part of the upright picture (of the cropped one, when the edit has a crop): the same pixels it has in the whole one. |
 | `--ev STOPS` | The picture's exposure in stops (-10 to 10; without it, the camera's own: +0.37 on the OM-1), for this run only. The same as `--set exposure.ev=STOPS`. |
 | `--set KEY=VALUE` | Sets a parameter for this run only, over the sidecar’s edit; may repeat. `exposure:sky.ev=-0.5` adds an instance. |
 | `--edit SIDECAR` | Uses another sidecar instead of the one next to the file. |

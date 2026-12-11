@@ -716,7 +716,7 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: 
         .height = r.height,
     };
     const optics = kernels.develop.lensModel(image, made);
-    const whole = optics == null and push.x == 0 and push.y == 0 and push.src_width == src_width and push.src_height == src_height and
+    const whole = optics == null and r.frame == null and push.x == 0 and push.y == 0 and push.src_width == src_width and push.src_height == src_height and
         push.width == src_width and push.height == src_height;
     const buffer = if (whole) blk: {
         const b = work.picture.?;
@@ -725,7 +725,7 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: 
     } else blk: {
         var b = try Buffer.init(c, @as(u64, push.count()) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
         errdefer b.deinit(c);
-        if (optics != null) {
+        if (optics != null or r.frame != null) {
             const lp = kernels.develop.lensPush(optics, r, image, src_width, src_height);
             try p.lens.bind(c, 0, &.{ work.picture.?, b });
             try p.lens.dispatch(c, std.mem.asBytes(&lp), .{ kernels.groupsFor(lp.count()), 1, 1 });
@@ -1019,7 +1019,7 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
         .vignette => |q| {
             if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
             if (q.settings.neutral()) continue;
-            const push: kernels.vignette.Push = .of(q.settings, count, size.width, place, q.opacity, q.mask != null);
+            const push: kernels.vignette.Push = .of(q.settings, count, size.width, options.crop.framedPlace(place), q.opacity, q.mask != null);
             try rec.dispatch(&p.vignette, 0, std.mem.asBytes(&push), groups);
         },
         .colour_grading => |q| {
@@ -1164,7 +1164,7 @@ fn recordBox(p: *Pipeline, rec: *Recording, size: Size, radius: u32) Error!void 
 
 /// The picture developed to sRGB-encoded values in [0, 1], in a new image the caller frees.
 pub fn develop(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, options: Options) Error!core.Image {
-    return p.developView(gpa, image, .{}, options);
+    return p.developView(gpa, image, try kernels.develop.wholeView(image, options.crop), options);
 }
 
 /// `develop` of a view: a part of the picture, at a size.

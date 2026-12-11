@@ -34,14 +34,13 @@ sensor around its area (what the warp reads, kept on whole cells), so its pixels
 the same area in the whole half picture by ≈ 6e-6 at most. Not visible. Also: the developed
 part grows by the lens's reach even with the distortion switched off (a few pixels more work).
 
-### Vignette: measured on the whole photo, not on a crop (0.11.23, to decide with crop)
+### Crop: no turning by a drag outside the box; each toggle of the tool develops again (0.11.25)
 
-The oval (its centre, its axes inscribed in the frame) is placed on the whole upright photo,
-like the masks' shapes. Crop (0.11.25) will want a "post-crop" vignette that follows the cropped
-frame, as Lightroom's does: then measure the oval on the crop's rectangle (place the crop's
-rectangle in `Push.of` instead of the whole size) and decide what older edits keep. Also as
-the graduated density: a drag away from the guide pans or does nothing, and the strip may cover
-the oval's bottom on a short window.
+The angle is set by the slider, R or the strip, not by dragging outside the rectangle as in
+Lightroom (the drag there pans or does nothing). Taking up or putting away the crop tool
+changes what is shown (the whole turned photo vs the crop), so the preview and the sharp view
+are developed again (≈ 0.1 s GPU at 20 MP): a flash of the older view between. Ask the author
+whether either matters.
 
 ### Graduated density: a drag away from the guide only pans (0.11.22, by design for now)
 
@@ -540,6 +539,12 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Vignette: measured on the whole photo, not on a crop (0.11.23, solved 0.11.25)
+- **Seen**: 0.11.23, by design until crop existed: the oval placed on the whole upright photo.
+- **Fixed**: 0.11.25: the oval is measured on the crop's rectangle (`Crop.framedPlace`), a
+  post-crop vignette as Lightroom's; edits without a crop are unchanged. Masks and graduated
+  lines stay on the whole photo.
 
 ### A held slider feels laggy at times (seen 0.10.14)
 - **Seen**: 2026-12-04, by the author trying 0.10.14 (which slider, zoom, window size and

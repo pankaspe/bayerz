@@ -73,7 +73,7 @@ const Thumbs = sidebar_mod.Thumbs;
 const Grading = modules.colour_grading;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE]] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png OUT | --png-plain OUT | --png-100 OUT | --png-library OUT | --png-opening OUT | --png-cold OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE]] [--tool crop|straighten] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -221,7 +221,7 @@ const Photo = struct {
             .doc = doc,
             .width = size[0],
             .height = size[1],
-            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image), .lens = image.lens },
+            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image), .lens = image.lens, .photo = size },
             .facts = facts,
             .caption = caption,
             .camera = camera,
@@ -256,6 +256,78 @@ const Photo = struct {
         return switch (d.memory) {
             inline else => |m| m.len,
         };
+    }
+
+    /// What the photo shows of itself: the edit's crop, fitted; with the crop tool on, all of
+    /// it turned.
+    fn shownCrop(p: *const Photo) kernels.crop.Crop {
+        return p.sidebar.shownCrop(&p.doc).fitted(p.width, p.height);
+    }
+
+    /// The size of the picture shown (upright pixels).
+    fn shownSize(p: *const Photo) [2]u32 {
+        return p.shownCrop().size(p.width, p.height);
+    }
+
+    /// Point `at` of the picture shown (fractions) on the whole upright photo (fractions).
+    fn toPhoto(p: *const Photo, at: [2]f64) [2]f64 {
+        const c = p.shownCrop();
+        if (c.isWhole()) return at;
+        const sz = c.size(p.width, p.height);
+        const q = c.toPicture(p.width, p.height, .{ at[0] * @as(f64, @floatFromInt(sz[0])), at[1] * @as(f64, @floatFromInt(sz[1])) });
+        return .{ q[0] / @as(f64, @floatFromInt(p.width)), q[1] / @as(f64, @floatFromInt(p.height)) };
+    }
+
+    /// Point `at` of the whole upright photo (fractions) on the picture shown (fractions).
+    fn toShown(p: *const Photo, at: [2]f64) [2]f64 {
+        const c = p.shownCrop();
+        if (c.isWhole()) return at;
+        const sz = c.size(p.width, p.height);
+        const q = c.fromPicture(p.width, p.height, .{ at[0] * @as(f64, @floatFromInt(p.width)), at[1] * @as(f64, @floatFromInt(p.height)) });
+        return .{ q[0] / @as(f64, @floatFromInt(sz[0])), q[1] / @as(f64, @floatFromInt(sz[1])) };
+    }
+
+    /// A mark on the picture shown, on the whole photo (an area: the box that holds it, within
+    /// the photo).
+    fn pickOnPhoto(p: *const Photo, pick: cv.Pick) cv.Pick {
+        switch (pick) {
+            .point => |at| return .{ .point = p.toPhoto(at) },
+            .area => |a| {
+                var lo = [2]f64{ 1, 1 };
+                var hi = [2]f64{ 0, 0 };
+                for ([_][2]f64{ .{ a[0], a[1] }, .{ a[0] + a[2], a[1] }, .{ a[0], a[1] + a[3] }, .{ a[0] + a[2], a[1] + a[3] } }) |q| {
+                    const r = p.toPhoto(q);
+                    lo = .{ @min(lo[0], r[0]), @min(lo[1], r[1]) };
+                    hi = .{ @max(hi[0], r[0]), @max(hi[1], r[1]) };
+                }
+                lo = .{ std.math.clamp(lo[0], 0, 1), std.math.clamp(lo[1], 0, 1) };
+                hi = .{ std.math.clamp(hi[0], lo[0], 1), std.math.clamp(hi[1], lo[1], 1) };
+                return .{ .area = .{ lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1] } };
+            },
+        }
+    }
+
+    /// A line guide between the whole photo and the picture shown (`to_shown`, or back):
+    /// its centre moved, turned with the picture, its band of the shown picture's longer side.
+    fn lineBetween(p: *const Photo, l: cv.Line, to_shown: bool) cv.Line {
+        const c = p.shownCrop();
+        if (c.isWhole()) return l;
+        const sz = c.size(p.width, p.height);
+        const whole: f64 = @floatFromInt(@max(p.width, p.height));
+        const shown: f64 = @floatFromInt(@max(sz[0], sz[1]));
+        var out = l;
+        if (to_shown) {
+            out.centre = p.toShown(l.centre);
+            out.angle = l.angle + c.angle;
+            out.band = l.band * whole / shown;
+        } else {
+            out.centre = p.toPhoto(l.centre);
+            out.angle = l.angle - c.angle;
+            if (out.angle > 180) out.angle -= 360;
+            if (out.angle <= -180) out.angle += 360;
+            out.band = l.band * shown / whole;
+        }
+        return out;
     }
 
     /// The white balance of the instance whose picker marked the photo, from the mark.
@@ -737,6 +809,8 @@ const MatchJob = struct {
         };
         var plan = try modules.plan.make(job.gpa, &job.edit);
         defer plan.deinit();
+        // Measured on the whole photo, as the camera's JPEG is.
+        plan.options.crop = .whole;
         const layer = try d.develop(slot, image, want, plan.options);
         return d.colours(layer);
     }
@@ -755,6 +829,8 @@ const Developing = struct {
     plan: ?modules.plan.Plan,
     /// The edit's generation, or the key of what "before" is.
     edit: u64,
+    /// The part of the photo the canvas shows (the plan's own, when there is a plan).
+    crop: kernels.crop.Crop = .{},
     timings: bool = false,
     layer: Developer.Error!cv.Layer = error.Canceled,
     /// Of a preview of the edit.
@@ -802,7 +878,8 @@ const Developing = struct {
             return;
         }
         // The photo stays warm while this runs (`App.service`).
-        t.layer = t.developer.develop(t.slot, t.photo.decoded.?.image, t.want, if (t.plan) |p| p.options else .{});
+        const options: kernels.develop.Options = if (t.plan) |p| p.options else .{ .crop = t.crop };
+        t.layer = t.developer.develop(t.slot, t.photo.decoded.?.image, t.want, options);
         const layer = t.layer catch return;
         if (t.kind == .preview) t.reading = t.developer.read(layer) catch |err| {
             t.layer = err;
@@ -902,6 +979,8 @@ const App = struct {
     start_match: ?[]const u8 = null,
     /// `--open KEY[,KEY]`: that instance in focus in each photo opened, the second beside it.
     start_open: ?[]const u8 = null,
+    /// `--tool crop|straighten`: that tool taken up on each photo opened.
+    start_tool: ?Sidebar.CropMode = null,
     /// How many photos keep their RAW, and how much they may take.
     limits: tiers.Limits = .{},
     /// Counts the photos shown, for which were seen last.
@@ -1044,6 +1123,7 @@ const App = struct {
                         p.sidebar.match = .{ .key = key, .from = .camera };
                     };
                 };
+                if (app.start_tool) |mode| p.sidebar.cropping = mode;
                 if (app.start_open) |list| {
                     var it = std.mem.splitScalar(u8, list, ',');
                     var ask: bz_ui.widgets.Fold = .toggle;
@@ -1290,12 +1370,14 @@ const App = struct {
         try bz_ui.shell.sheets(ui, sh);
         if (ui.takeClose()) app.quit = true;
         const p = app.active() orelse return;
-        if (p.canvas.picked) |pick| {
+        if (p.canvas.picked) |shown| {
             p.canvas.picked = null;
+            const pick = p.pickOnPhoto(shown);
             if (p.sidebar.mask_picker != null) try p.pickMask(app.io, pick) else try p.pickWhite(pick);
         }
-        if (p.canvas.adjust_at) |at| {
+        if (p.canvas.adjust_at) |shown| {
             p.canvas.adjust_at = null;
+            const at = p.toPhoto(shown);
             if (p.sidebar.cg_grader != null) try p.gradeAt(app.io, at) else try p.adjustColour(app.io, at);
             ui.requestFrame();
         }
@@ -1398,22 +1480,39 @@ const App = struct {
         photo.canvas.assess = app.shell.assess;
         photo.canvas.frame = app.shell.frame;
         photo.canvas.before_label = try photo.beforeLabel(ui);
-        // The tool's guide as the edit holds it; while dragged, as the drag left it.
-        if (photo.canvas.guide_drag == null) photo.canvas.guide = photo.sidebar.guideOf(&photo.doc, .{ photo.canvas.view.width, photo.canvas.view.height });
+        // The picture shown: cropped, or whole and turned while the crop tool is on.
+        const shown = photo.shownSize();
+        photo.canvas.resize(shown[0], shown[1]);
+        // The tool's guide as the edit holds it; while dragged, as the drag left it. A line
+        // lies on the whole photo: on the picture shown here.
+        if (photo.canvas.guide_drag == null) photo.canvas.guide = if (photo.sidebar.guideOf(&photo.doc, shown)) |g| switch (g) {
+            .line => |l| .{ .line = photo.lineBetween(l, true) },
+            else => g,
+        } else null;
         const canvas_id = ui.id(@src());
         try cv.canvas(ui, canvas_id, &photo.canvas);
-        if (photo.canvas.guide_moved) |g| photo.sidebar.moveGuide(&photo.doc, g, photo.canvas.guide_drag != null);
+        if (photo.canvas.guide_moved) |g| switch (g) {
+            .crop => |k| photo.sidebar.moveCrop(&photo.doc, k, if (photo.canvas.guide_start) |st| (if (st == .crop) st.crop else null) else null, photo.canvas.guide_drag != null),
+            .line => |l| photo.sidebar.moveGuide(&photo.doc, .{ .line = photo.lineBetween(l, false) }, photo.canvas.guide_drag != null),
+            else => photo.sidebar.moveGuide(&photo.doc, g, photo.canvas.guide_drag != null),
+        };
         if (ui.interaction(canvas_id).rect) |r| try sidebar_mod.toolStrip(ui, ui.id(@src()), &photo.sidebar, &photo.doc, r);
         if (!app.shell.hidden) {
-            const on = photo.sidebar.toolModule(&photo.doc);
+            const on = if (photo.sidebar.cropping != null) null else photo.sidebar.toolModule(&photo.doc);
             const tools = [_]cv.Tool{
+                .{ .paint = cv.paintCrop, .tip = try w.withKey(ui, .{ .str = .tip_tool_crop }, .{ .data = "C" }), .on = photo.sidebar.cropping == .frame },
+                .{ .paint = cv.paintStraighten, .tip = try w.withKey(ui, .{ .str = .tip_tool_straighten }, .{ .data = "R" }), .on = photo.sidebar.cropping == .level },
                 .{ .paint = cv.paintGraduated, .tip = try w.withKey(ui, .{ .str = .tip_tool_graduated }, .{ .data = "G" }), .on = on == .graduated_density },
                 .{ .paint = cv.paintVignette, .tip = try w.withKey(ui, .{ .str = .tip_tool_vignette }, .{ .data = "V" }), .on = on == .vignette },
             };
-            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, photo.caption, &tools)) |i| {
-                const m: modules.Id = if (i == 0) .graduated_density else .vignette;
-                photo.sidebar.tool_ask = if (ui.mods.shift) .{ .new = m } else .{ .toggle = m };
-            }
+            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, photo.caption, &tools)) |i| switch (i) {
+                0 => photo.sidebar.tool_ask = .{ .toggle = .crop },
+                1 => photo.sidebar.tool_ask = .level,
+                else => {
+                    const m: modules.Id = if (i == 2) .graduated_density else .vignette;
+                    photo.sidebar.tool_ask = if (ui.mods.shift) .{ .new = m } else .{ .toggle = m };
+                },
+            };
         }
         // Assessment is for every photo: switched on one, it stays on the next.
         app.shell.assess = photo.canvas.assess;
@@ -1638,10 +1737,15 @@ fn task(app: *App, job: Job) !Developing {
     const c = &photo.canvas;
     const after = job.kind == .preview or job.kind == .sharp;
     // The range and the shares are read from the whole edit, whatever mask is shown.
-    const plan = if (job.kind == .thumbs) null else if (job.kind == .range or job.kind == .shares) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
+    var plan = if (job.kind == .thumbs) null else if (job.kind == .range or job.kind == .shares) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
     errdefer if (plan) |p| {
         var q = p;
         q.deinit();
+    };
+    // Every view of the canvas, "before" too, is of the picture shown; the range is read on
+    // what the edit keeps.
+    if (plan) |*p| if (job.kind != .range and job.kind != .match) {
+        p.options.crop = photo.sidebar.shownCrop(&photo.doc);
     };
     const thumbs = if (job.kind == .thumbs) try ThumbJob.make(photo) else null;
     const instance = if (job.kind == .range) photo.sidebar.auto_range.? else sidebar_mod.Key{};
@@ -1658,6 +1762,7 @@ fn task(app: *App, job: Job) !Developing {
         .want = job.want,
         .plan = plan,
         .edit = if (after or job.kind == .shares or job.kind == .thumbs) photo.doc.generation else photo.doc.before_key,
+        .crop = photo.sidebar.shownCrop(&photo.doc),
         .thumbs = thumbs,
         .match = match,
         .timings = app.timings,
@@ -1857,6 +1962,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var start_tab: usize = 0;
     var start_mask: ?[]const u8 = null;
     var start_open: ?[]const u8 = null;
+    var start_tool: ?Sidebar.CropMode = null;
     var start_match: ?[]const u8 = null;
     var compare: ?cv.Compare = null;
     var scope: ?bz_ui.scopes.Kind = null;
@@ -1907,6 +2013,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--open")) {
             a += 1;
             start_open = args[a];
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tool")) {
+            a += 1;
+            start_tool = if (std.mem.eql(u8, args[a], "crop")) .frame else if (std.mem.eql(u8, args[a], "straighten")) .level else return fail();
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tour")) {
             a += 1;
             tour = @as(u64, std.fmt.parseInt(u32, args[a], 10) catch return fail()) * std.time.ns_per_ms;
@@ -1956,6 +2065,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .start_tab = start_tab,
         .start_mask = start_mask,
         .start_open = start_open,
+        .start_tool = start_tool,
         .start_match = start_match,
         .limits = .{ .budget = memory },
         .opening = .{ .io = io },

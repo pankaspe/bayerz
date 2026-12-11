@@ -114,12 +114,12 @@ pub fn forget(d: *Developer) void {
     if (d.device) |*v| v.pipeline.forget();
 }
 
-/// Develops `want` of `image` with `options` into `slot`.
+/// Develops `want` of the picture `options.crop` keeps of `image` with `options` into `slot`.
 pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.Want, options: kernels.develop.Options) Error!canvas.Layer {
     std.debug.assert(slot < slots);
     if (@as(u64, want.width) * want.height > d.slot_words) return error.OutOfBounds;
     const r = want.region;
-    const view = try kernels.develop.uprightView(image, .{ .x = r.x, .y = r.y, .width = r.width, .height = r.height }, want.width, want.height);
+    const view = try kernels.develop.framedView(image, options.crop, .{ .x = r.x, .y = r.y, .width = r.width, .height = r.height }, want.width, want.height);
     const offset = @as(u32, slot) * d.slot_words;
     if (d.device) |*v| {
         v.pipeline.phases = d.phases;
@@ -141,7 +141,7 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
 pub fn autoRange(d: *Developer, image: raw.SensorImage, options: kernels.develop.Options) Error!kernels.agx.Range {
     const v = if (d.device) |*v| v else return kernels.develop.autoRange(d.gpa, d.io, image, options);
     v.pipeline.phases = d.phases;
-    var scene = try v.pipeline.scene(d.gpa, image, try kernels.develop.rangeView(image), options);
+    var scene = try v.pipeline.scene(d.gpa, image, try kernels.develop.rangeView(image, options.crop), options);
     defer scene.deinit(d.gpa);
     const r = try kernels.agx.autoRange(d.gpa, d.io, scene, options.look);
     if (d.phases) |p| p.mark("cpu: range read");
