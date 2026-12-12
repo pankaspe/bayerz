@@ -25,6 +25,17 @@ what to do if it shows again.
 - **If it shows again**: run under gdb from the start (`gdb --args bayerz darkroom …`,
   attaching later is refused), then `thread apply all bt`; or `sudo gdb -p PID`.
 
+### Guides cut at the canvas margin; nothing beyond the photo reachable (0.11.29)
+
+- **Seen**: 2026-12-12, by the author (screenshots, a path drawn along a branch leaving the
+  photo): above and below a photo that fills the height the path is not drawn ("two grey
+  bands"), while it shows in the side margins; nodes beyond the window cannot be reached.
+- **Cause**: `pathGuide` (and the other guides) clip to `Canvas.inner` (the canvas less its
+  margin and frame); `View.zoomTo` never goes under the fitting scale and `clamp` stops panning
+  at the photo's edges.
+- **Plan** (agreed): next version 0.11.30, guides over the whole canvas, zoom below Fit,
+  panning past the edges.
+
 ### Drawn masks: a path's feather is not drawn on the photo (0.11.29)
 
 - **Seen**: 2026-12-12, building it: the ellipse shows its fade as dashed curves, the path
