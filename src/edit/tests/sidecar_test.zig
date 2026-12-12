@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 12,
+    \\    .schema = 13,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -169,7 +169,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 12,
+        \\    .schema = 13,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -244,7 +244,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 13, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 14, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -271,8 +271,8 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 50, 60, 70 } } } } } } } }", .err = error.Schema, .reason = "wrong count of numbers" },
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .named = \"b\" } } } } } }", .err = error.InvalidEdit, .reason = "a named mask cannot use another" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-02-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }", .err = error.Schema, .reason = "time not YYYY-MM-DDTHH:MM:SSZ from 1970" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset, .paste" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset, .paste" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .rename_mask, .delete_mask, .detach_mask, .remove, .reset, .replace, .preset, .paste" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .rename_mask, .delete_mask, .detach_mask, .remove, .reset, .replace, .preset, .paste" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=99\" } } }", .err = error.InvalidEdit, .reason = "out of range" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev\" } } }", .err = error.InvalidEdit, .reason = "a change that is not KEY=VALUE" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .mask = .{ .instance = \"exposure:a\", .components = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
@@ -720,6 +720,7 @@ test "fuzz sidecars" {
         ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } }, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }",
         ".{ .schema = 6, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\" } }, .snapshots = .{ .{ .at = \"2026-01-30T00:00:00Z\", .step = 0, .edit = .{} }, .{ .at = \"2026-01-30T00:00:00Z\", .edit = .{ .instances = .{ .{ .module = .exposure } } } } } } } }",
         ".{ .schema = 7, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } }, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .paste = .{ .from = \"b.orf\", .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 1 } } } } } } } } } }",
+        mask_ops_text,
     });
 }
 
@@ -987,7 +988,7 @@ test "a paste: the edit becomes the one pasted, one step; written, read back, un
 
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 12,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 13,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".paste = .{ .from = \"_7230017.ORF\", .edit = .{") != null);
     var back = try Sidecar.parse(gpa, bytes, null);
     defer back.deinit(gpa);
@@ -1065,7 +1066,7 @@ test "an AgX of schema 7 reads with the fields it lacks at their defaults, and i
     try testing.expectEqual(@as(f32, 100), p.target_white);
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 12,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 13,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".params = .{ .white = 6.5, .black = -10, .range_scaling = 0, .contrast = 20,") != null);
 }
 
@@ -1223,4 +1224,56 @@ test "a preset entry written without the named mask its layer uses (0.11.30 and 
     };
     defer s.deinit(gpa);
     try testing.expectEqual(0, s.active().history.items[2].op.preset.edit.masks.items.len);
+}
+
+const mask_ops_text = ".{ .schema = 13, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ " ++
+    ".{ .at = \"2026-01-30T00:00:00Z\", .named_mask = .{ .name = \"sky\", .components = .{} } }, " ++
+    ".{ .at = \"2026-01-30T00:00:01Z\", .mask = .{ .instance = \"exposure:a\", .opacity = 1, .components = .{ .{ .op = .add, .named = \"sky\" } } } }, " ++
+    ".{ .at = \"2026-01-30T00:00:02Z\", .rename_mask = .{ .name = \"sky\", .to = \"cielo\" } }, " ++
+    ".{ .at = \"2026-01-30T00:00:03Z\", .detach_mask = .{ .instance = \"exposure:a\", .name = \"cielo\" } }, " ++
+    ".{ .at = \"2026-01-30T00:00:04Z\", .delete_mask = \"cielo_2\" } } } } }";
+
+test "named masks renamed, detached, deleted: written, read back, replayed, undone" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    try sample(gpa, &s);
+    try v.apply(gpa, .{ .mask = .{ .instance = "exposure:b", .components = &.{.{ .op = .add, .source = .{ .named = "sky" } }} } }, t0 + 200, null);
+    try v.apply(gpa, .{ .rename_mask = .{ .name = "sky", .to = "cielo" } }, t0 + 240, null);
+    try v.apply(gpa, .{ .detach_mask = .{ .instance = "exposure:b", .name = "cielo" } }, t0 + 300, null);
+    try v.apply(gpa, .{ .delete_mask = "cielo" }, t0 + 360, null);
+    try testing.expectEqual(null, v.edit.findMask("cielo"));
+    try testing.expectEqualStrings("cielo_2", v.edit.find(.exposure, "b").?.mask[0].source.named);
+    try testing.expectEqualStrings("cielo_3", v.edit.find(.exposure, "sky").?.mask[0].source.named);
+
+    const bytes = try s.serialize(gpa);
+    defer gpa.free(bytes);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".rename_mask = .{ .name = \"sky\", .to = \"cielo\" }") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".detach_mask = .{ .instance = \"exposure:b\", .name = \"cielo\" }") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".delete_mask = \"cielo\"") != null);
+    var back = try Sidecar.parse(gpa, bytes, null);
+    defer back.deinit(gpa);
+    const again = try back.serialize(gpa);
+    defer gpa.free(again);
+    try testing.expectEqualStrings(bytes, again);
+    try testing.expect(try back.active().recorded(gpa));
+    // Undone one by one: the mask comes back, then it is shared again, then its old name.
+    try back.active().undo(gpa, 1, t0 + 400);
+    try testing.expect(back.active().edit.findMask("cielo") != null);
+    try back.active().undo(gpa, 1, t0 + 400);
+    try testing.expectEqualStrings("cielo", back.active().edit.find(.exposure, "b").?.mask[0].source.named);
+    try back.active().undo(gpa, 1, t0 + 400);
+    try testing.expectEqualStrings("sky", back.active().edit.find(.exposure, "b").?.mask[0].source.named);
+
+    // What does not replay is refused.
+    var why: Diagnostic = .{ .reason = "" };
+    var ok = try Sidecar.parse(gpa, mask_ops_text, &why);
+    ok.deinit(gpa);
+    const head = ".{ .schema = 13, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", ";
+    const tail = " } } } } }";
+    inline for (.{ ".delete_mask = \"sky\"", ".rename_mask = .{ .name = \"sky\", .to = \"sea\" }", ".detach_mask = .{ .instance = \"exposure:a\", .name = \"sky\" }" }) |mid| {
+        try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, head ++ mid ++ tail, &why));
+    }
+    try testing.expectError(error.Schema, Sidecar.parse(gpa, head ++ ".rename_mask = .{ .name = \"sky\" }" ++ tail, &why));
+    try testing.expectError(error.Schema, Sidecar.parse(gpa, head ++ ".detach_mask = .{ .instance = \"exposure:a\" }" ++ tail, &why));
 }

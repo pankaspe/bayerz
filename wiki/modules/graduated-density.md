@@ -65,7 +65,7 @@ reaches into it.
 ## With a mask
 
 A graduated density added by the tool or by **+ Add an adjustment mask** starts on the whole
-photo. Its Mask part narrows it like any other layer's: a range on Lightness keeps it off a
+photo. Its mask panel narrows it like any other layer's: a range on Lightness keeps it off a
 mountain that rises above the horizon, so the peak is not darkened with the sky. See
 [Masks](../editing/masks.md).
 

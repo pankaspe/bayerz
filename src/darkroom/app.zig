@@ -80,7 +80,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N]] [--tool crop|straighten] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -720,12 +720,32 @@ const ThumbJob = struct {
         errdefer job.destroy();
         const e = &photo.doc.edit;
         var at: [Thumbs.max]usize = undefined;
-        for (sidebar_mod.thumbed(e, &at)) |i| {
+        const layers = sidebar_mod.thumbed(e, &at);
+        for (layers) |i| {
             const inst = e.instances.items[i];
             job.plans[job.n] = try modules.plan.makeShowing(gpa, e, .{ .module = inst.id(), .name = inst.name });
             job.keys[job.n] = .of(inst);
             job.sums[job.n] = sidebar_mod.thumbSum(e, i);
             job.n += 1;
+        }
+        // The named masks no layer is made of: each shown by an instance made of it alone.
+        var named_at: [Thumbs.max]usize = undefined;
+        const named = sidebar_mod.namedThumbed(e, layers.len, &named_at);
+        if (named.len != 0 and e.find(.exposure, sidebar_mod.thumb_instance) == null) {
+            var with = try e.clone(gpa);
+            defer with.deinit(gpa);
+            const key = "exposure:" ++ sidebar_mod.thumb_instance;
+            for (named) |mi| {
+                const name = e.masks.items[mi].name;
+                with.setInstanceMask(gpa, key, &.{.{ .op = .add, .source = .{ .named = name } }}, .{}, 1, null) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => continue,
+                };
+                job.plans[job.n] = try modules.plan.makeShowing(gpa, &with, .{ .module = .exposure, .name = sidebar_mod.thumb_instance });
+                job.keys[job.n] = sidebar_mod.namedThumbKey(name);
+                job.sums[job.n] = sidebar_mod.namedThumbSum(e, name);
+                job.n += 1;
+            }
         }
         return job;
     }
@@ -1038,6 +1058,8 @@ const App = struct {
     start_open: ?[]const u8 = null,
     /// `--shape N`: shape N of the first instance opened edited on the photo.
     start_shape: ?u8 = null,
+    /// `--panel`: the mask panel opened on the first instance opened.
+    start_panel: bool = false,
     /// `--tool crop|straighten`: that tool taken up on each photo opened.
     start_tool: ?Sidebar.CropMode = null,
     /// How many photos keep their RAW, and how much they may take.
@@ -1194,7 +1216,9 @@ const App = struct {
                             p.sidebar.shape = .{ .key = key, .index = n };
                             p.sidebar.mask_open_next = key;
                             p.sidebar.mask_open = key;
+                            p.sidebar.openPanel(key);
                         };
+                        if (ask == .toggle and app.start_panel) p.sidebar.openPanel(key);
                         p.sidebar.fold(key, ask, false);
                         ask = .beside;
                     };
@@ -1544,6 +1568,10 @@ const App = struct {
         photo.canvas.assess = app.shell.assess;
         photo.canvas.frame = app.shell.frame;
         photo.canvas.before_label = try photo.beforeLabel(ui);
+        photo.sidebar.beginFrame();
+        // The mask panel pushes the photo, unless that leaves it too little room: then it lies
+        // over it.
+        const panel_over = ui.geometry.logical().w - app.shell.sidebar_width - sidebar_mod.panel_width < sidebar_mod.panel_photo_min;
         // The picture shown: cropped, or whole and turned while the crop tool is on.
         const shown = photo.shownSize();
         photo.canvas.resize(shown[0], shown[1]);
@@ -1575,8 +1603,13 @@ const App = struct {
             .path => |pg| photo.sidebar.moveGuide(&photo.doc, .{ .path = photo.pathBetween(pg, false) }, photo.canvas.guide_drag != null),
         };
         if (ui.interaction(canvas_id).rect) |r| try sidebar_mod.toolStrip(ui, ui.id(@src()), &photo.sidebar, &photo.doc, r);
+        const panel_id = ui.id(@src());
+        if (panel_over and app.shell.showsSidebar()) {
+            const room_h = if (ui.interaction(canvas_id).rect) |r| r.h else 0;
+            try sidebar_mod.maskPanel(ui, panel_id, &photo.sidebar, &photo.doc, &photo.canvas, true, room_h);
+        }
         if (!app.shell.hidden) if (photo.sidebar.maskBar()) |mk| {
-            // A Mask part open: the bar draws its shapes.
+            // A mask panel open: the bar draws its shapes.
             const at = photo.sidebar.shapeOn(&photo.doc);
             const kind: ?sidebar_mod.Parametric.Shape.Kind = if (at) |on| on.mask.shapes[on.index].form else null;
             const tools = [_]cv.Tool{
@@ -1621,8 +1654,9 @@ const App = struct {
         // Assessment is for every photo: switched on one, it stays on the next.
         app.shell.assess = photo.canvas.assess;
         ui.close();
+        if (!panel_over and app.shell.showsSidebar()) try sidebar_mod.maskPanel(ui, panel_id, &photo.sidebar, &photo.doc, &photo.canvas, false, 0);
         if (!app.shell.showsSidebar()) {
-            // No Mask part in sight: no shapes on the photo.
+            // No mask panel in sight: no shapes on the photo.
             photo.sidebar.mask_open_next = null;
             photo.sidebar.closeMasks();
             return;
@@ -1650,6 +1684,7 @@ const App = struct {
             .height = photo.height,
         });
         ui.close();
+        photo.sidebar.closeMasks();
     }
 
     /// A tab whose photo is being read: the busy mark, larger, and what is under way.
@@ -1770,9 +1805,15 @@ fn thumbsWanted(photo: *Photo, generation: u64) bool {
     if (th.generation == generation) return false;
     const e = &photo.doc.edit;
     var at: [Thumbs.max]usize = undefined;
-    for (sidebar_mod.thumbed(e, &at)) |i| {
+    const layers = sidebar_mod.thumbed(e, &at);
+    for (layers) |i| {
         if (th.of(.of(e.instances.items[i]), sidebar_mod.thumbSum(e, i)) == null) return true;
     }
+    var named_at: [Thumbs.max]usize = undefined;
+    if (e.find(.exposure, sidebar_mod.thumb_instance) == null) for (sidebar_mod.namedThumbed(e, layers.len, &named_at)) |mi| {
+        const name = e.masks.items[mi].name;
+        if (th.of(sidebar_mod.namedThumbKey(name), sidebar_mod.namedThumbSum(e, name)) == null) return true;
+    };
     th.generation = generation;
     return false;
 }
@@ -2081,6 +2122,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var start_mask: ?[]const u8 = null;
     var start_open: ?[]const u8 = null;
     var start_shape: ?u8 = null;
+    var start_panel = false;
     var start_tool: ?Sidebar.CropMode = null;
     var start_match: ?[]const u8 = null;
     var compare: ?cv.Compare = null;
@@ -2123,6 +2165,10 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             start_tab = 1;
         } else if (std.mem.eql(u8, arg, "--info")) {
             start_tab = 2;
+        } else if (std.mem.eql(u8, arg, "--masks")) {
+            start_tab = 3;
+        } else if (std.mem.eql(u8, arg, "--panel")) {
+            start_panel = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--mask")) {
             a += 1;
             start_mask = args[a];
@@ -2188,6 +2234,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .start_mask = start_mask,
         .start_open = start_open,
         .start_shape = start_shape,
+        .start_panel = start_panel,
         .start_tool = start_tool,
         .start_match = start_match,
         .limits = .{ .budget = memory },

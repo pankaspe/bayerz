@@ -15,11 +15,23 @@ A mask says where an instance acts, pixel by pixel, from not at all to fully. Yo
 module (Exposure, White balance, Local contrast, Colour equalizer, Colour grading or Sharpen), then where its mask starts: **Whole photo** (the
 mask white, nothing left out; named "layer"), or **Shadows**, **Mid-tones**, **Highlights**,
 **Sky** (light blue with some colour, not the snow). The new layer sits in ADJUSTMENTS, the
-last applied on top (see [The module sidebar](../darkroom/sidebar.md)). Give it its stops and
-refine the mask in its panel:
+last applied on top (see [The module sidebar](../darkroom/sidebar.md)), and its **mask
+panel** opens beside the sidebar. Give the layer its stops in the sidebar and shape the mask
+in the panel.
+
+### The mask panel
+
+The panel stands between the photo and the sidebar and pushes the photo aside; on a narrow
+window (when the photo would keep less than 520 px) it lies over the photo's right side
+instead. Its head says whose mask it is ("Mask of Exposure · Sky"), with the ↺ that puts back
+the start the layer was born with and × (or **Esc**) to close it. A layer's body keeps its
+sliders and one line about its mask, **Mask · Sky · 2 layers** (or *this layer's own*, *the
+whole photo*): a click opens the panel on it, again closes it; so does a click on the mask's
+thumbnail in the layer's row. With one module open at a time, the panel follows the layer you
+open (and closes on one without a mask).
 
 - **SHAPES**, where on the photo: **+ Gradient**, **+ Ellipse** and **+ Path** (or **G**,
-  **E** and **P** while the Mask part is open) draw one and lay its guide over the photo. Each shape **adds** to
+  **E** and **P** while the panel is open) draw one and lay its guide over the photo. Each shape **adds** to
   the ones above it or **subtracts** from them (the switch on its row, or on the bar under
   the photo); × or **Delete** takes it out. Without shapes the mask is the whole photo.
 - **RANGE**, which tones: three bars, **Lightness**, **Hue** and **Chroma**, each painted
@@ -33,15 +45,15 @@ refine the mask in its panel:
   chroma set the three ranges, read as this instance reads the photo (after what comes before
   it). Esc gives up.
 - **Opacity** and, under **Refine**, follow edges (`feather`), blur and contrast.
-- **Save as a named mask**: type a name, Enter. Any other instance can then **start from** it
-  (a dropdown at the top of its mask) and narrow it with its own ranges.
+- **Save as a named mask**: type a name, Enter. Any other layer can then **start from** it
+  (the **Start from** dropdown) and narrow it with its own ranges.
 
 The mask is **the shapes, then the tones within them**: a gradient over the sky met with a
 lightness range darkens the bright sky and leaves a mountain rising into it alone.
 
 ### Drawing shapes on the photo
 
-While a Mask part is open the bar under the photo turns into the mask's: its name ("Mask ·
+While the mask panel is open the bar under the photo turns into the mask's: its name ("Mask ·
 sky"), the gradient, the ellipse and the path, and
 **+ Add / − Subtract** for the shape edited and the next ones. A click on a shape's row, or on
 its ring over the photo, edits it; Enter, Esc or **Done** puts it away (it stays in the mask).
@@ -73,13 +85,35 @@ lie on the whole photo: a crop or a turn moves them with it. A mask holds 8 shap
 mask whose shapes come after its ranges (made on the command line) is shown as a note instead.
 
 The mask shows over the photo in yellow (the rest a dim grey) while a range is dragged, and
-whenever **Show over the photo**, at the top of its Mask part, is on, or **M** for the mask
-last touched. The mask icon in an added instance's header opens that part; the ↺ in the
-Mask part's header puts back the start it was born with (Shadows, Sky…). The × in the
-instance's header takes it out. Every change is one step of the history.
+whenever **Show over the photo**, at the top of the panel, is on, or **M** for the mask last
+touched. The × in the layer's header takes the layer out. Every change is one step of the
+history.
 
 An edit made before 0.11.9 may have a mask on a module's own capture sharpening or sharpen:
-it keeps working, the Mask part says so, and its × takes the mask off.
+it keeps working, its Mask part in the module says so, and its × takes the mask off.
+
+### A named mask in the panel
+
+When a layer's mask is a named mask and nothing else (chosen under **Start from**, no ranges
+or refinements of its own), the panel changes **the named mask itself**: its title is the
+mask's name, and a line says how many layers use it ("Used by 2 layers: a change here changes
+them all"). The **Opacity** stays the layer's own. **Detach** gives this layer a copy of its
+own (`sky_2`): the photo stays exactly the same, and from then on changes reach this layer
+only. Choosing *its own ranges* or another mask under **Start from** makes the layer leave
+it.
+
+## The Masks tab
+
+The sidebar's **Masks** tab (Modules · Masks · History · Info) lists the edit's masks:
+
+- **NAMED MASKS**, each with its thumbnail, name and how many layers use it. A click unfolds
+  it: **USED BY** lists its layers (a click goes to one), then **Edit** (the layer opened,
+  its panel beside), **Rename** (the layers follow), **Duplicate** (a copy under the next
+  free name, used by none yet) and × to delete. A mask no layer uses goes at once; one in use
+  asks first, and each of its layers then keeps a copy of its own under a new name, so the
+  photo does not change. Every one of these is one step of the history.
+- **IN ONE LAYER**: the layers whose mask is their own, greyed; a click opens the layer with
+  its panel.
 
 ```console
 bayerz edit photo.ORF mask exposure:sky add luminance 60 70 100 100 intersect hue 200 220 270 290 feather 20
@@ -142,6 +176,15 @@ bayerz edit photo.ORF mask exposure:land subtract mask sky
 ```
 
 `bayerz edit photo.ORF remove named-mask:sky` deletes it, once no instance uses it.
+`delete-mask sky` deletes it even when used, each user first getting a copy of its own
+(`sky_2`, `sky_3`…, the photo unchanged); `rename-mask sky cielo` renames it (its users
+follow); `detach exposure:land sky` gives one instance a copy of its own in place of it.
+
+```console
+bayerz edit photo.ORF rename-mask sky cielo
+bayerz edit photo.ORF detach exposure:land cielo
+bayerz edit photo.ORF delete-mask cielo
+```
 
 ## Seeing what you have
 

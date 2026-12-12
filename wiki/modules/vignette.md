@@ -71,7 +71,7 @@ circle at roundness 100 has the same area as that oval.
 ## With a mask
 
 A vignette added by the tool or by **+ Add an adjustment mask** starts on the whole photo. Its
-Mask part narrows it like any other layer's: a range on Lightness keeps it off the bright sky
+Mask panel narrows it like any other layer's: a range on Lightness keeps it off the bright sky
 in the corners, for instance. See [Masks](../editing/masks.md).
 
 ## How it works

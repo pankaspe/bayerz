@@ -127,6 +127,12 @@ pub const Op = union(enum) {
     mask: struct { instance: []const u8, components: []const Component, refine: Refine = .{}, opacity: f32 = 1 },
     /// `Edit.setMask`.
     named_mask: struct { name: []const u8, components: []const Component, refine: Refine = .{} },
+    /// `Edit.renameMask`.
+    rename_mask: struct { name: []const u8, to: []const u8 },
+    /// `Edit.deleteMask`: the name of a named mask (its users each keep a copy).
+    delete_mask: []const u8,
+    /// `Edit.detachMask`: an instance's key, the named mask it gets a copy of.
+    detach_mask: struct { instance: []const u8, name: []const u8 },
     /// `Edit.remove`: the key of an instance.
     remove: []const u8,
     /// `Edit.reset`: the key of an instance.
@@ -407,6 +413,9 @@ fn applyOp(e: *Edit, gpa: Allocator, op: Op, diag: ?*Diagnostic) Edit.Error!void
         },
         .mask => |m| try e.setInstanceMask(gpa, m.instance, m.components, m.refine, m.opacity, diag),
         .named_mask => |m| try e.setMask(gpa, m.name, m.components, m.refine, diag),
+        .rename_mask => |m| try e.renameMask(gpa, m.name, m.to, diag),
+        .delete_mask => |name| try e.deleteMask(gpa, name, diag),
+        .detach_mask => |m| try e.detachMask(gpa, m.instance, m.name, diag),
         .remove => |key| try e.remove(gpa, key, diag),
         .reset => |key| try e.reset(gpa, key, diag),
         .replace => |r| try become(gpa, e, &r, diag),
@@ -434,6 +443,17 @@ fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
         .set => |t| return .{ .set = try gpa.dupe(u8, t) },
         .remove => |t| return .{ .remove = try gpa.dupe(u8, t) },
         .reset => |t| return .{ .reset = try gpa.dupe(u8, t) },
+        .delete_mask => |t| return .{ .delete_mask = try gpa.dupe(u8, t) },
+        .rename_mask => |m| {
+            const name = try gpa.dupe(u8, m.name);
+            errdefer gpa.free(name);
+            return .{ .rename_mask = .{ .name = name, .to = try gpa.dupe(u8, m.to) } };
+        },
+        .detach_mask => |m| {
+            const instance = try gpa.dupe(u8, m.instance);
+            errdefer gpa.free(instance);
+            return .{ .detach_mask = .{ .instance = instance, .name = try gpa.dupe(u8, m.name) } };
+        },
         .mask => |m| {
             const instance = try gpa.dupe(u8, m.instance);
             errdefer gpa.free(instance);
@@ -460,7 +480,15 @@ fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
 
 fn freeOp(gpa: Allocator, op: *Op) void {
     switch (op.*) {
-        .set, .remove, .reset => |t| gpa.free(t),
+        .set, .remove, .reset, .delete_mask => |t| gpa.free(t),
+        .rename_mask => |m| {
+            gpa.free(m.name);
+            gpa.free(m.to);
+        },
+        .detach_mask => |m| {
+            gpa.free(m.instance);
+            gpa.free(m.name);
+        },
         .mask => |m| {
             gpa.free(m.instance);
             Edit.freeComponents(gpa, m.components);
@@ -507,6 +535,9 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
             .set => |t| try w.print(".set = \"{s}\"", .{t}),
             .remove => |t| try w.print(".remove = \"{s}\"", .{t}),
             .reset => |t| try w.print(".reset = \"{s}\"", .{t}),
+            .delete_mask => |t| try w.print(".delete_mask = \"{s}\"", .{t}),
+            .rename_mask => |m| try w.print(".rename_mask = .{{ .name = \"{s}\", .to = \"{s}\" }}", .{ m.name, m.to }),
+            .detach_mask => |m| try w.print(".detach_mask = .{{ .instance = \"{s}\", .name = \"{s}\" }}", .{ m.instance, m.name }),
             .mask => |m| {
                 try w.print(".mask = .{{ .instance = \"{s}\", .opacity = ", .{m.instance});
                 try writeFloat(w, m.opacity);
@@ -903,6 +934,10 @@ pub const label_schema = 11;
 /// The first schema whose masks may have paths (`.path`).
 pub const path_schema = 12;
 
+/// The first schema with named masks renamed, deleted and detached (`.rename_mask`,
+/// `.delete_mask`, `.detach_mask` entries).
+pub const mask_ops_schema = 13;
+
 /// For an edit of an older schema (its capture sharpening never read the radius from the
 /// photo), the base gets capture sharpening with `auto_radius` off when the edit or the history
 /// has it and the base does not: so the history, replayed, gives the edit as read.
@@ -1214,16 +1249,29 @@ pub const Reader = struct {
     }
 
     pub fn entry(r: *const Reader, node: zon.Node) Error!Entry {
-        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "remove", "reset", "replace", "preset", "paste" });
+        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "rename_mask", "delete_mask", "detach_mask", "remove", "reset", "replace", "preset", "paste" });
         const at_node = try r.need(o, node, "at");
         const at = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
-        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .remove, .reset, .replace, .preset, .paste", error.Schema);
+        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .rename_mask, .delete_mask, .detach_mask, .remove, .reset, .replace, .preset, .paste", error.Schema);
         if (o.get("set")) |n| {
             var buf: [legacy_max + 64]u8 = undefined;
             return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, legacySet(switchedOn(try r.string(n)), &buf)) } };
         }
         if (o.get("remove")) |n| return .{ .at = at, .op = .{ .remove = try r.gpa.dupe(u8, try r.string(n)) } };
         if (o.get("reset")) |n| return .{ .at = at, .op = .{ .reset = try r.gpa.dupe(u8, try r.string(n)) } };
+        if (o.get("delete_mask")) |n| return .{ .at = at, .op = .{ .delete_mask = try r.gpa.dupe(u8, try r.string(n)) } };
+        if (o.get("rename_mask")) |n| {
+            const mo = try r.object(n, &.{ "name", "to" });
+            const name = try r.gpa.dupe(u8, try r.string(try r.need(mo, n, "name")));
+            errdefer r.gpa.free(name);
+            return .{ .at = at, .op = .{ .rename_mask = .{ .name = name, .to = try r.gpa.dupe(u8, try r.string(try r.need(mo, n, "to"))) } } };
+        }
+        if (o.get("detach_mask")) |n| {
+            const mo = try r.object(n, &.{ "instance", "name" });
+            const instance_name = try r.gpa.dupe(u8, try r.string(try r.need(mo, n, "instance")));
+            errdefer r.gpa.free(instance_name);
+            return .{ .at = at, .op = .{ .detach_mask = .{ .instance = instance_name, .name = try r.gpa.dupe(u8, try r.string(try r.need(mo, n, "name"))) } } };
+        }
         if (o.get("mask")) |n| {
             const mo = try r.object(n, &.{ "instance", "opacity", "refine", "components" });
             const opacity = if (mo.get("opacity")) |x| try r.float(x) else 1;

@@ -318,6 +318,105 @@ fn removeMask(e: *Edit, gpa: Allocator, name: []const u8, diag: ?*Diagnostic) Er
     return fail(diag, "the edit has no named mask of that name", error.NoSuchInstance);
 }
 
+/// Renames the named mask `name` to `to`, and every reference to it. Nothing changes on error.
+pub fn renameMask(e: *Edit, gpa: Allocator, name: []const u8, to: []const u8, diag: ?*Diagnostic) Error!void {
+    if (!pipe.validName(to)) return fail(diag, "mask name not of 1 to 32 a-z 0-9 _ -, from a letter", error.InvalidKey);
+    const m = e.findMask(name) orelse return fail(diag, "the edit has no named mask of that name", error.NoSuchInstance);
+    if (std.mem.eql(u8, name, to)) return;
+    if (e.findMask(to) != null) return fail(diag, "a named mask already has that name", error.InvalidEdit);
+    // Every new name first, then nothing can fail.
+    var count: usize = 1;
+    for (e.instances.items) |i| for (i.mask) |c| {
+        if (c.source == .named and std.mem.eql(u8, c.source.named, name)) count += 1;
+    };
+    const names = try gpa.alloc([]u8, count);
+    defer gpa.free(names);
+    var made: usize = 0;
+    errdefer for (names[0..made]) |n| gpa.free(n);
+    while (made < count) : (made += 1) names[made] = try gpa.dupe(u8, to);
+    var k: usize = 1;
+    for (e.instances.items) |i| for (i.mask) |*c| {
+        if (c.source == .named and std.mem.eql(u8, c.source.named, name)) {
+            const was = c.source.named;
+            @constCast(c).source.named = names[k];
+            gpa.free(was);
+            k += 1;
+        }
+    };
+    // `name` may be the mask's own (freed last).
+    const was = m.name;
+    m.name = names[0];
+    gpa.free(was);
+}
+
+/// The first name free among `stem_2`, `stem_3`, …, in `buf`: a copy of named mask `stem` (a
+/// copy's copy counts on from its stem: `sky_2` gives `sky_3`).
+pub fn copyName(e: *const Edit, stem_in: []const u8, buf: *[pipe.max_name]u8) []const u8 {
+    var stem = stem_in;
+    if (std.mem.lastIndexOfScalar(u8, stem, '_')) |u| {
+        const tail = stem[u + 1 ..];
+        if (u > 0 and tail.len > 0 and (std.fmt.parseInt(u32, tail, 10) catch null) != null) stem = stem[0..u];
+    }
+    var n: u32 = 2;
+    while (true) : (n += 1) {
+        var digits: [12]u8 = undefined;
+        const suffix = std.fmt.bufPrint(&digits, "_{d}", .{n}) catch unreachable; // a u32 fits
+        const keep = @min(stem.len, pipe.max_name - suffix.len);
+        @memcpy(buf[0..keep], stem[0..keep]);
+        @memcpy(buf[keep..][0..suffix.len], suffix);
+        const out = buf[0 .. keep + suffix.len];
+        if (e.findMask(out) == null) return out;
+    }
+}
+
+/// Instance `key` gets a named mask of its own, a copy of `name` (`copyName`), in place of
+/// `name`: nothing changes on the picture, and later changes to `name` no longer reach it.
+/// Nothing changes on error.
+pub fn detachMask(e: *Edit, gpa: Allocator, key: []const u8, name: []const u8, diag: ?*Diagnostic) Error!void {
+    const k = try parseKey(key, diag);
+    if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
+    const i = e.find(k.module, k.instance) orelse return fail(diag, "the edit has no such instance", error.NoSuchInstance);
+    if (!usedBy(&.{i.*}, name)) return fail(diag, "the instance does not use that named mask", error.InvalidMask);
+    const m = e.findMask(name).?; // `check` holds
+    if (e.masks.items.len == max_masks) return fail(diag, "too many named masks", error.TooMany);
+    var buf: [pipe.max_name]u8 = undefined;
+    const copy_name = e.copyName(name, &buf);
+    const mask = try dupeComponents(gpa, i.mask);
+    errdefer freeComponents(gpa, mask);
+    for (mask) |*c| if (c.source == .named and std.mem.eql(u8, c.source.named, name)) {
+        const owned = try gpa.dupe(u8, copy_name);
+        gpa.free(c.source.named);
+        @constCast(c).source.named = owned;
+    };
+    const owned_name = try gpa.dupe(u8, copy_name);
+    errdefer gpa.free(owned_name);
+    const components = try dupeComponents(gpa, m.components);
+    errdefer freeComponents(gpa, components);
+    try e.masks.append(gpa, .{ .name = owned_name, .components = components, .refine = m.refine });
+    freeComponents(gpa, i.mask);
+    i.mask = mask;
+}
+
+/// Takes the named mask `name` out of the edit; each instance that uses it gets its own copy
+/// first (`detachMask`, in the edit's order): nothing changes on the picture. Nothing changes
+/// on error.
+pub fn deleteMask(e: *Edit, gpa: Allocator, name: []const u8, diag: ?*Diagnostic) Error!void {
+    if (e.findMask(name) == null) return fail(diag, "the edit has no named mask of that name", error.NoSuchInstance);
+    var next = try e.clone(gpa);
+    errdefer next.deinit(gpa);
+    var key_buf: [2 * pipe.max_name + 1]u8 = undefined;
+    for (0..next.instances.items.len) |n| {
+        const i = next.instances.items[n];
+        if (!usedBy(&.{i}, name)) continue;
+        var wr: std.Io.Writer = .fixed(&key_buf);
+        writeKey(i, &wr) catch unreachable; // a module's name and an instance's
+        try next.detachMask(gpa, key_buf[0..wr.end], name, diag);
+    }
+    try next.removeMask(gpa, name, diag);
+    std.mem.swap(Edit, e, &next);
+    next.deinit(gpa);
+}
+
 /// Writes the key of instance `i`: `module` or `module:name`.
 pub fn writeKey(i: Instance, w: *std.Io.Writer) std.Io.Writer.Error!void {
     try w.writeAll(@tagName(i.id()));

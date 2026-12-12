@@ -34,8 +34,9 @@ pub const Named = struct {
 /// as the whole), it and the unnamed white balance always on, capture sharpening on unless
 /// switched off. 10: capture sharpening's radius read from the photo (`auto_radius`); in an
 /// older edit it keeps the radius it had. 11: a named instance's label (`.label`), a variant's
-/// groups of layers (`.groups`). 12: masks' paths (`.path`).
-pub const schema = Variant.path_schema;
+/// groups of layers (`.groups`). 12: masks' paths (`.path`). 13: named masks renamed, deleted
+/// (each user keeping a copy) and detached (`.rename_mask`, `.delete_mask`, `.detach_mask`).
+pub const schema = Variant.mask_ops_schema;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;

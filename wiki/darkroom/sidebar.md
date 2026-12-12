@@ -16,7 +16,8 @@ colour), and the choice is kept for the next time:
   from the centre the way skin tones lie.
 
 The histogram counts every pixel of the preview; the others one pixel in four, enough for
-their detail. Under the scope, three tabs: **Modules**, **History** (see
+their detail. Under the scope, four tabs: **Modules**, **Masks** (the edit's masks, named
+first: see [Masks](../editing/masks.md#the-masks-tab)), **History** (see
 [History and snapshots](../editing/history.md)) and **Info**.
 
 ## Info
@@ -55,7 +56,7 @@ Each module is one row:
 - at the right, **what it is set to**: +0.37 EV, As shot, Auto, Medium, Reconstruct, Off;
 - an adjustment's **mask thumbnail**: its real mask, small and upright (white: the whole
   photo; a soft disc while it is read, a moment after the mask changes). A click opens the
-  layer at its Mask part, ready for **M**;
+  layer and its **mask panel** beside the sidebar, ready for **M** (again: closes the panel);
 - its **eye**: closed, the module is off, its row dims and its value says Off. Modules that
   cannot be off (AgX, the photo's own White balance and Exposure) show a faint eye that does
   nothing; its tooltip says why. Capture sharpening is on until closed; Raw denoise is off

@@ -10,6 +10,23 @@ what to do if it shows again.
 
 ## Open
 
+### Mask panel: the picker on a named mask reads the layer's stage (0.11.33)
+
+- **Seen**: 2026-12-12, building the panel: a layer made of a named mask alone changes that
+  mask in place, and **Pick from the photo** sets its ranges from the photo as the layer reads
+  it (after the adjustments before it), while a named mask is read on the input picture
+  (before any exposure). The same held already for **Save as a named mask** (ranges picked on
+  the layer, kept as a named mask). Small when no exposure comes before the layer.
+- **If it matters**: sample with the plan that reads named masks (`Making.named`'s picture)
+  when the panel edits a named mask.
+
+### Masks tab: Edit is greyed on a named mask no layer uses (0.11.33, by design for now)
+
+- **Seen**: 2026-12-12: the panel always edits a layer's mask, so a named mask no layer uses
+  cannot be opened in it (its tooltip says to pick it under Start from first).
+- **If the author wants it**: a panel on the named mask alone (its picker reading the input
+  picture), with no layer.
+
 ### The darkroom froze after undoing a straighten (0.11.28, not reproduced)
 
 - **Seen**: 2026-12-12, by the author, ReleaseFast build from `zig-out` with `--timings`, crop
@@ -45,12 +62,6 @@ what to do if it shows again.
   the whole mask while dragging.
 - **To judge with the author**: faint outlines for all shapes, as Lightroom's pins, or rings are
   enough.
-
-### Drawn masks: the Mask part sits low when DEVELOP is open (0.11.27)
-
-- **Seen**: 2026-12-12, screenshots at 1280 × 820: with DEVELOP open the adjustments keep
-  only a few rows, so the SHAPES rows need a scroll to be reached.
-- **To judge with the author**: fold DEVELOP while a Mask part is open, or leave it.
 
 
 ### Lens: vignetting ≈ 0.1 EV over-corrected? Shading compensation On (0.11.24)
@@ -582,6 +593,12 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Drawn masks: the Mask part sat low when DEVELOP was open (0.11.27, solved 0.11.33)
+
+- **Was**: with DEVELOP open the adjustments kept only a few rows, so a Mask part's SHAPES
+  needed a scroll. **Solved** by moving the mask out of the layer into the mask panel beside
+  the sidebar (0.11.33).
 
 ### The darkroom froze while a path's feather was held on its strip (0.11.29, fixed 0.11.32)
 

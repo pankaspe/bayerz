@@ -26,6 +26,7 @@ const Document = @import("Document.zig");
 const words = @import("words.zig");
 const history = @import("history.zig");
 const info_tab = @import("info.zig");
+const masks_tab = @import("masks.zig");
 pub const Info = info_tab.Info;
 const Ui = bz_ui.Ui;
 const Id = bz_ui.Id;
@@ -72,7 +73,7 @@ pub fn lightsOf(gpa: Allocator, image: raw.SensorImage) Allocator.Error!Lights {
 
 /// What the sidebar keeps from frame to frame.
 pub const Sidebar = struct {
-    /// 0: the modules; 1: the history; 2: the file's info.
+    /// 0: the modules; 1: the history; 2: the file's info; 3: the masks (shown second).
     tab: usize = 0,
     /// The categories listed (all, or one).
     filter: Filter = .all,
@@ -80,9 +81,6 @@ pub const Sidebar = struct {
     tags: bool = false,
     /// The DEVELOP group unfolded.
     develop_open: bool = true,
-    /// An instance whose mask its header's icon asked for: its Mask part opened and brought into
-    /// view.
-    open_mask: ?Key = null,
     /// "+ Add a masked adjustment": the module chosen, its starts offered next.
     adding: ?modules.Id = null,
     /// A control of the sidebar is held (a slider dragged): the photo follows it as it moves,
@@ -208,13 +206,13 @@ pub const Sidebar = struct {
     /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
     history: history.State = .{},
-    /// The instance whose Mask part the stack showed open in the last frame: the bar's tools
+    /// The instance whose mask the panel showed in the last frame: the bar's tools
     /// draw its shapes.
     mask_open: ?Key = null,
     mask_open_next: ?Key = null,
     /// The shape edited on the photo: its guide is laid over it.
     shape: ?ShapeAt = null,
-    /// What the bar, a key or the Mask part asked of the shapes this frame (`apply` does it).
+    /// What the bar, a key or the mask panel asked of the shapes this frame (`apply` does it).
     shape_ask: ?ShapeAsk = null,
     /// New shapes take away from the mask instead of adding to it.
     shape_subtract: bool = false,
@@ -228,8 +226,69 @@ pub const Sidebar = struct {
     held_path_feather: bool = false,
     /// The node of the edited path whose handles show.
     path_node: ?u8 = null,
+    /// The layer whose mask the mask panel beside the sidebar shows; null: the panel closed.
+    panel: ?Key = null,
+    /// The Masks tab: the named mask unfolded; one being renamed, and the name typed; one whose
+    /// deletion asks first.
+    masks_open: ?Document.Name = null,
+    mask_renaming: ?Document.Name = null,
+    mask_typed: w.Edit = .{},
+    mask_rename_focus: bool = false,
+    mask_deleting: ?Document.Name = null,
+    /// What the Masks tab or the panel asked of the named masks this frame (`apply` does it).
+    mask_ask: ?MaskAsk = null,
 
     pub const max_changes = 8;
+
+    /// A named mask renamed, copied under the next free name, deleted (each layer using it
+    /// keeps a copy), or copied for one layer only.
+    pub const MaskAsk = union(enum) {
+        rename: struct { name: Document.Name, to: Document.Name },
+        duplicate: Document.Name,
+        delete: Document.Name,
+        detach: struct { key: Key, name: Document.Name },
+    };
+
+    /// Before the frame's panel and sidebar: what they set while drawn starts over.
+    pub fn beginFrame(s: *Sidebar) void {
+        s.peek_mask = false;
+        s.mask_open_next = null;
+    }
+
+    /// The mask panel opened on layer `key` (null: closed).
+    pub fn openPanel(s: *Sidebar, key: ?Key) void {
+        s.panel = key;
+        if (key) |k| s.mask_key = k;
+    }
+
+    /// The layer the mask panel shows, if it still can: a masked adjustment of the edit. With
+    /// one module open at a time it follows the module put in focus (closing on one without a
+    /// mask).
+    pub fn panelLayer(s: *Sidebar, doc: *const Document) ?Key {
+        const key = s.panel orelse return null;
+        if (s.accordion) if (s.focus) |f| if (!f.eql(key)) {
+            s.panel = if (maskable(doc, f)) f else null;
+        };
+        const k = s.panel orelse return null;
+        if (!maskable(doc, k)) {
+            // A layer being added stays asked for.
+            if (s.mask) |q| if (q.key.eql(k)) return null;
+            s.panel = null;
+            return null;
+        }
+        return k;
+    }
+
+    /// Mask `m` of layer `key` queued: into the named mask the layer is made of, when it is
+    /// (`namedOnly`), else the layer's own.
+    pub fn queueMaskFor(s: *Sidebar, doc: *const Document, key: Key, m: Parametric, record: bool) void {
+        s.queueMask(doc, key, m, record);
+    }
+
+    fn queueMask(s: *Sidebar, doc: *const Document, key: Key, m: Parametric, record: bool) void {
+        const into: ?Document.Name = if (layerOf(doc, key)) |inst| (if (namedOnly(inst.*)) |n| Document.Name.of(n) else null) else null;
+        s.mask = .{ .key = key, .mask = m, .record = record, .into = into };
+    }
 
     /// A shape of a mask: the instance, its place among the shapes.
     pub const ShapeAt = struct { key: Key, index: u8 };
@@ -257,12 +316,11 @@ pub const Sidebar = struct {
     /// frame, else the edit's (null when the panel cannot show it).
     fn maskNow(s: *const Sidebar, doc: *const Document, key: Key) ?Parametric {
         if (s.mask) |q| if (q.key.eql(key)) return q.mask;
-        const k = modules.Edit.parseKey(key.slice(), null) catch return null;
-        const inst = doc.edit.find(k.module, k.instance) orelse return null;
-        return Parametric.of(inst.*);
+        const inst = layerOf(doc, key) orelse return null;
+        return editedMask(doc, inst.*);
     }
 
-    /// The mask whose shapes the bar and the keys draw: the Mask part open, unless its layer
+    /// The mask whose shapes the bar and the keys draw: the panel's, unless its layer
     /// has a tool of its own (a graduated density, a vignette) and no shape is edited.
     pub fn maskBar(s: *const Sidebar) ?Key {
         const key = s.mask_open orelse return null;
@@ -271,7 +329,7 @@ pub const Sidebar = struct {
         return if (isTool(k.module)) null else key;
     }
 
-    /// The shape edited on the photo, if its Mask part is open and it is in the mask.
+    /// The shape edited on the photo, if its mask is in the panel and it is in the mask.
     pub fn shapeOn(s: *const Sidebar, doc: *const Document) ?struct { key: Key, index: u8, mask: Parametric } {
         const at = s.shape orelse return null;
         const open = s.mask_open orelse return null;
@@ -377,7 +435,7 @@ pub const Sidebar = struct {
                     else => return,
                 }
                 if (pf.held) s.held = true;
-                s.mask = .{ .key = key, .mask = m, .record = !pf.held };
+                s.queueMask(doc, key, m, !pf.held);
                 s.mask_key = key;
                 s.shape_peek = pf.held;
                 return;
@@ -397,7 +455,7 @@ pub const Sidebar = struct {
             },
             .done, .draw_back, .draw_close, .draw_cancel => unreachable,
         }
-        s.mask = .{ .key = key, .mask = m, .record = true };
+        s.queueMask(doc, key, m, true);
         s.mask_key = key;
     }
 
@@ -413,7 +471,7 @@ pub const Sidebar = struct {
         if (!m.addShape(sh)) return;
         s.shape = .{ .key = d.key, .index = m.shape_len - 1 };
         s.path_node = null;
-        s.mask = .{ .key = d.key, .mask = m, .record = true };
+        s.queueMask(doc, d.key, m, true);
         s.mask_key = d.key;
     }
 
@@ -532,6 +590,9 @@ pub const Sidebar = struct {
         key: Key,
         mask: Parametric,
         record: bool,
+        /// The named mask the layer is made of, changed in its place (its users with it); the
+        /// layer's opacity stays the layer's.
+        into: ?Document.Name = null,
     };
 
     /// The defaults of module `id`'s instance called `name` in this photo: the picture's own
@@ -642,16 +703,66 @@ pub const Sidebar = struct {
         if (s.mask) |q| {
             s.mask = null;
             var parts: [Parametric.max_parts]pipe.mask.Component = undefined;
-            const comps = q.mask.components(&parts);
-            const r = if (q.record) doc.changeMask(q.key.slice(), comps, q.mask.refine, q.mask.opacity) else doc.setMask(q.key.slice(), comps, q.mask.refine, q.mask.opacity);
+            const was: ?f32 = if (layerOf(doc, q.key)) |inst| inst.opacity else null;
+            const r = if (q.into) |*name| blk: {
+                if (was != null and was.? != q.mask.opacity) {
+                    // The layer's opacity, the named mask as it is.
+                    const uses: Parametric = .{ .named = name.*, .opacity = q.mask.opacity };
+                    const comps = uses.components(&parts);
+                    break :blk if (q.record) doc.changeMask(q.key.slice(), comps, .{}, uses.opacity) else doc.setMask(q.key.slice(), comps, .{}, uses.opacity);
+                }
+                var own = q.mask;
+                own.named = null;
+                const comps = own.components(&parts);
+                break :blk if (q.record) doc.changeNamedMask(name.slice(), comps, own.refine) else doc.setNamedMask(name.slice(), comps, own.refine);
+            } else blk: {
+                const comps = q.mask.components(&parts);
+                break :blk if (q.record) doc.changeMask(q.key.slice(), comps, q.mask.refine, q.mask.opacity) else doc.setMask(q.key.slice(), comps, q.mask.refine, q.mask.opacity);
+            };
             r catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {},
             };
         }
+        if (s.mask_ask) |ask| {
+            s.mask_ask = null;
+            try s.askMask(doc, ask);
+            ui.requestFrame();
+        }
         const a = s.action orelse return;
         s.action = null;
         try history.apply(&s.history, doc, clip, a);
+    }
+
+    /// What `ask` wants of the named masks, on `doc`. A change the edit refuses is dropped.
+    fn askMask(s: *Sidebar, doc: *Document, ask: MaskAsk) Allocator.Error!void {
+        const r = switch (ask) {
+            .rename => |rn| blk: {
+                if (s.masks_open) |o| if (std.mem.eql(u8, o.slice(), rn.name.slice())) {
+                    s.masks_open = rn.to;
+                };
+                break :blk doc.renameMask(rn.name.slice(), rn.to.slice());
+            },
+            .duplicate => |name| blk: {
+                const m = doc.edit.findMask(name.slice()) orelse return;
+                var buf: [pipe.max_name]u8 = undefined;
+                const to = doc.edit.copyName(name.slice(), &buf);
+                s.masks_open = .of(to);
+                // The edit is replaced while the copy is made.
+                const comps = try modules.Edit.dupeComponents(doc.gpa, m.components);
+                defer modules.Edit.freeComponents(doc.gpa, comps);
+                break :blk doc.changeNamedMask(to, comps, m.refine);
+            },
+            .delete => |name| blk: {
+                s.mask_deleting = null;
+                break :blk doc.deleteMask(name.slice());
+            },
+            .detach => |d| doc.detachMask(d.key.slice(), d.name.slice()),
+        };
+        r catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {},
+        };
     }
 
     /// The keys of the edit (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+Shift+C, Ctrl+Shift+V) and M (the
@@ -733,7 +844,7 @@ pub const Sidebar = struct {
                 defer s.shape_moved = false;
                 if (!s.shape_moved) return;
             } else if (same) return;
-            s.mask = .{ .key = on.key, .mask = m, .record = !held };
+            s.queueMask(doc, on.key, m, !held);
             return;
         }
         const key = s.toolKey(doc) orelse return;
@@ -932,7 +1043,7 @@ pub const Sidebar = struct {
         if (s.accordion) s.fold(key, .toggle, false);
     }
 
-    /// The Mask part open in this frame becomes the bar's; a shape of a mask no longer open
+    /// The mask the panel showed this frame becomes the bar's; a shape of a mask no longer shown
     /// is put away.
     pub fn closeMasks(s: *Sidebar) void {
         s.mask_open = s.mask_open_next;
@@ -1132,7 +1243,7 @@ fn toolKeys(ui: *Ui, s: *Sidebar) void {
     if (ui.typing()) return;
     const k = ui.peekKey() orelse return;
     if (k.action == .release or k.mods.ctrl or k.mods.alt) return;
-    // A Mask part open: G and E draw a gradient and an ellipse on its mask; Delete takes the
+    // A mask panel open: G and E draw a gradient and an ellipse on its mask; Delete takes the
     // shape edited away, Enter or Esc put it away.
     if (s.maskBar() != null and !k.mods.shift) {
         // A path being drawn: Backspace takes the last node back, Enter closes it, Esc gives up.
@@ -1165,6 +1276,9 @@ fn toolKeys(ui: *Ui, s: *Sidebar) void {
         if (k.action == .press) s.tool_ask = .level;
     } else if ((k.key == .escape or k.key == .enter) and (s.tool != null or s.cropping != null) and ui.popups == 0 and !k.mods.shift) {
         if (k.action == .press) s.tool_ask = .done;
+    } else if (k.key == .escape and s.panel != null and ui.popups == 0 and !k.mods.shift) {
+        // Nothing else to put away: the mask panel closes.
+        if (k.action == .press) s.panel = null;
     } else return;
     ui.consumeKey();
     ui.requestFrame();
@@ -1385,6 +1499,58 @@ pub fn thumbed(e: *const modules.Edit, out: *[Thumbs.max]usize) []const usize {
     return out[0..n];
 }
 
+/// The named masks of `e` the Masks tab shows a thumbnail of their own for (no layer is made
+/// of exactly them), by index into its masks, while `Thumbs` has room after `layers` layers.
+pub fn namedThumbed(e: *const modules.Edit, layers: usize, out: *[Thumbs.max]usize) []const usize {
+    var n: usize = 0;
+    for (e.masks.items, 0..) |m, mi| {
+        if (layers + n == Thumbs.max) break;
+        if (namedMaskLayer(e, m.name) != null) continue;
+        out[n] = mi;
+        n += 1;
+    }
+    return out[0..n];
+}
+
+/// A layer of `e` made of exactly the named mask `name` (its thumbnail is the mask's).
+pub fn namedMaskLayer(e: *const modules.Edit, name: []const u8) ?usize {
+    for (e.instances.items, 0..) |inst, i| {
+        if (!isAdjustment(inst)) continue;
+        if (namedOnly(inst)) |n| if (std.mem.eql(u8, n, name)) return i;
+    }
+    return null;
+}
+
+/// What a named mask's own thumbnail depends on: the instances that make the picture it is
+/// read on (all but the adjustments) and its content.
+pub fn namedThumbSum(e: *const modules.Edit, name: []const u8) u64 {
+    var h: std.hash.Wyhash = .init(1);
+    for (e.instances.items) |i| if (!isAdjustment(i)) e.hashInstance(i, &h);
+    const m = e.findMask(name) orelse return h.final();
+    pipe.mask.hash(m.components, &h);
+    m.refine.hash(&h);
+    return h.final();
+}
+
+/// The key a named mask's own thumbnail is kept under: `named-mask:NAME`.
+pub fn namedThumbKey(name: []const u8) Key {
+    var k: Key = .{};
+    var wr: std.Io.Writer = .fixed(&k.buf);
+    wr.print("{s}{s}", .{ modules.Edit.named_mask_prefix, name }) catch unreachable; // 11 + 32 bytes at most
+    k.len = @intCast(wr.end);
+    return k;
+}
+
+/// The instance an edit gets to show a named mask's thumbnail: its mask that one alone.
+pub const thumb_instance = "thumb-of-mask";
+
+/// The thumbnail of `e`'s named mask `name`: a layer's made of it, else its own; null when not
+/// read yet.
+pub fn namedThumb(t: *const Thumbs, e: *const modules.Edit, name: []const u8) ?w.MaskThumb {
+    if (namedMaskLayer(e, name)) |i| return t.of(.of(e.instances.items[i]), thumbSum(e, i));
+    return t.of(namedThumbKey(name), namedThumbSum(e, name));
+}
+
 /// An instance's key: `module` or `module:name`.
 /// How much of the photo each masked denoise takes, by instance name
 /// (`kernels.develop.maskedShares`): a mask that selects nothing says so in its Mask part.
@@ -1564,17 +1730,20 @@ pub fn differs(inst: modules.Edit.Instance, defaults: modules.Params) bool {
 
 /// The sidebar's content, filling the panel the caller opened (no padding across: modules span
 /// it). The changes its controls make are queued: `Sidebar.apply` makes them once it is drawn.
+/// The sidebar: the scope, the tabs, and the tab chosen. `Sidebar.beginFrame` comes before it
+/// and the mask panel, `Sidebar.closeMasks` after both.
 pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const history.Clipboard, c: *cv.Canvas, scope: Scope, file: Info) Ui.Error!void {
     const t = &ui.theme;
-    s.peek_mask = false;
-    s.mask_open_next = null;
-    defer s.closeMasks();
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
     try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 10, .bottom = 8 }, .gap = 8 });
     _ = try bz_ui.scopes.scope(ui, Id.from(id, @src(), 0), scope.kind, scope.data, .{ .height = scope_height });
-    const labels = [_]Ui.Label{ .{ .str = .sidebar_modules }, .{ .str = .sidebar_history }, .{ .str = .sidebar_info } };
-    _ = try w.segmented(ui, Id.from(id, @src(), 0), &labels, &s.tab, .{});
+    // Shown Modules, Masks, History, Info; kept as 0, 3, 1, 2.
+    const labels = [_]Ui.Label{ .{ .str = .sidebar_modules }, .{ .str = .sidebar_masks }, .{ .str = .sidebar_history }, .{ .str = .sidebar_info } };
+    const to_shown = [_]usize{ 0, 2, 3, 1 };
+    const from_shown = [_]usize{ 0, 3, 1, 2 };
+    var shown = to_shown[@min(s.tab, 3)];
+    if (try w.segmented(ui, Id.from(id, @src(), 0), &labels, &shown, .{})) s.tab = from_shown[shown];
     if (s.tab == 0) try filterRow(ui, Id.from(id, @src(), 0), s);
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
@@ -1597,6 +1766,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     };
     if (s.tab == 1) return history.tab(ui, Id.from(id, @src(), 0), &s.history, &s.action, doc, clip);
     if (s.tab == 2) return info_tab.tab(ui, Id.from(id, @src(), 0), file);
+    if (s.tab == 3) return masks_tab.tab(ui, Id.from(id, @src(), 0), s, doc);
     return stack(ui, Id.from(id, @src(), 0), s, doc, c);
 }
 
@@ -1794,7 +1964,7 @@ fn inStackDevelop(key: Key) bool {
     return k.instance.len == 0 and inDevelop(k.module);
 }
 
-const CaptionOptions = struct {
+pub const CaptionOptions = struct {
     /// Dim at the right.
     note: ?Ui.Label = null,
     tip: ?Ui.Label = null,
@@ -1809,7 +1979,7 @@ const CaptionOptions = struct {
 
 /// A group's caption in the stack: its name in small capitals on a band a step darker than the
 /// panel.
-fn caption(ui: *Ui, cid: Id, name: Ui.Label, o: CaptionOptions) Ui.Error!void {
+pub fn caption(ui: *Ui, cid: Id, name: Ui.Label, o: CaptionOptions) Ui.Error!void {
     const t = &ui.theme;
     const in = ui.interaction(cid);
     if (o.fold) |f| if (in.clicks > 0 or w.activates(ui, cid)) {
@@ -2037,8 +2207,8 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (removed) s.queueRemove(key.slice());
     if (thumb_clicked) {
         s.last_layer = key;
-        s.open_mask = key;
-        s.mask_key = key;
+        // The mask panel shows its mask (again: closes it).
+        s.openPanel(if (s.panel != null and s.panel.?.eql(key)) null else key);
         if (s.accordion) {
             if (!was_open) s.fold(key, .toggle, false);
         } else (try ui.state(bool, mod_id, exists)).* = true;
@@ -2054,13 +2224,13 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (id == .local_contrast) try contrastLook(ui, mod_id, s, key, inst.params.local_contrast);
     if (id == .colour_grading) {
         try gradingBody(ui, mod_id, s, c, key, inst, defaults);
-        if (sub) try maskSection(ui, mod_id, s, c, doc, key, inst);
+        if (sub) try maskRow(ui, mod_id, s, doc, key, inst);
         return;
     }
     if (id == .crop) return cropBody(ui, mod_id, s, key, inst, defaults);
     if (id == .colour_equalizer) {
         try equalizerBody(ui, mod_id, s, c, key, inst);
-        if (sub) try maskSection(ui, mod_id, s, c, doc, key, inst);
+        if (sub) try maskRow(ui, mod_id, s, doc, key, inst);
         return;
     }
     const fields = info.fields;
@@ -2093,7 +2263,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (id == .white_balance) try picker(ui, mod_id, s, c, key);
     if (id == .graduated_density or id == .vignette) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = if (id == .vignette) .vg_hint else .gd_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
     if (sub and id != .denoise) {
-        try maskSection(ui, mod_id, s, c, doc, key, inst);
+        try maskRow(ui, mod_id, s, doc, key, inst);
     } else if (exists and inst.mask.len != 0 and !named) try oldMask(ui, mod_id, s, key);
 }
 
@@ -2357,13 +2527,67 @@ fn sensorLine(ui: *Ui, rid: Id, name: Str, hint: Str, tip: Str) Ui.Error!void {
 }
 
 /// Where `inst` (one of `e`'s, by value) is among `e`'s instances.
+/// Instance `key` of the edit shown.
+pub fn layerOf(doc: *const Document, key: Key) ?*modules.Edit.Instance {
+    const k = modules.Edit.parseKey(key.slice(), null) catch return null;
+    return doc.edit.find(k.module, k.instance);
+}
+
+/// The named mask `inst`'s mask is exactly, nothing of its own beside it (no refinement):
+/// the mask panel changes that named mask in its place.
+pub fn namedOnly(inst: modules.Edit.Instance) ?[]const u8 {
+    if (inst.mask.len != 1 or !inst.refine.isNone()) return null;
+    const c = inst.mask[0];
+    if (c.op != .add or c.source != .named) return null;
+    return c.source.named;
+}
+
+/// The mask the panel changes for `inst`: the named mask it is made of (with its opacity),
+/// else its own; null when the panel cannot show it.
+pub fn editedMask(doc: *const Document, inst: modules.Edit.Instance) ?Parametric {
+    if (namedOnly(inst)) |name| {
+        const m = doc.edit.findMask(name) orelse return null;
+        return Parametric.of(.{ .name = "", .params = inst.params, .mask = m.components, .refine = m.refine, .opacity = inst.opacity });
+    }
+    return Parametric.of(inst);
+}
+
+/// Layer `key` takes a mask the panel shows: an adjustment of a module with masks (a masked
+/// raw denoise is no longer offered).
+pub fn maskable(doc: *const Document, key: Key) bool {
+    const inst = layerOf(doc, key) orelse return false;
+    return inst.name.len != 0 and modules.info(inst.id()).masks and inst.id() != .denoise;
+}
+
+/// The layers of `e` using the named mask `name`, by index.
+pub fn usersOf(e: *const modules.Edit, name: []const u8, out: []usize) []const usize {
+    var n: usize = 0;
+    for (e.instances.items, 0..) |inst, i| for (inst.mask) |c| {
+        if (c.source == .named and std.mem.eql(u8, c.source.named, name)) {
+            if (n < out.len) {
+                out[n] = i;
+                n += 1;
+            }
+            break;
+        }
+    };
+    return out[0..n];
+}
+
+/// "Module · Layer" for instance `inst`.
+pub fn layerName(ui: *Ui, inst: modules.Edit.Instance) Ui.Error![]const u8 {
+    const kind = ui.say(words.module(inst.id()));
+    const title = if (inst.label.len != 0) inst.label else if (inst.name.len != 0) try displayName(ui, inst.name) else return kind;
+    return ui.print("{s} · {s}", .{ kind, title });
+}
+
 fn indexIn(e: *const modules.Edit, inst: modules.Edit.Instance) ?usize {
     for (e.instances.items, 0..) |i, k| if (i.id() == inst.id() and std.mem.eql(u8, i.name, inst.name)) return k;
     return null;
 }
 
 /// An instance's name as a layer shows it: its first letter a capital, dashes as spaces.
-fn displayName(ui: *Ui, name: []const u8) Ui.Error![]const u8 {
+pub fn displayName(ui: *Ui, name: []const u8) Ui.Error![]const u8 {
     const out = try ui.arena().dupe(u8, name);
     for (out) |*ch| if (ch.* == '-' or ch.* == '_') {
         ch.* = ' ';
@@ -2808,33 +3032,127 @@ pub const Parametric = struct {
     }
 };
 
-/// The mask of instance `key`: its ranges, opacity and refinements.
-fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, key: Key, inst: modules.Edit.Instance) Ui.Error!void {
+/// The line of a layer's body about its mask: which (a named mask and how many layers use
+/// it, or its own), and a click opens the mask panel beside the sidebar on it (or closes it).
+fn maskRow(ui: *Ui, mod_id: Id, s: *Sidebar, doc: *const Document, key: Key, inst: modules.Edit.Instance) Ui.Error!void {
     const t = &ui.theme;
-    const sid = Id.from(mod_id, @src(), 0);
-    // Asked for by the header's icon: opened, and its module brought to the top.
-    if (s.open_mask) |k| if (k.eql(key)) {
-        s.open_mask = null;
-        (try ui.state(bool, sid, true)).* = true;
-        s.bring = key;
-        s.bring_frames = 3;
+    const rid = Id.from(mod_id, @src(), 0);
+    const in = ui.interaction(rid);
+    const open = if (s.panel) |k| k.eql(key) else false;
+    var named: ?[]const u8 = null;
+    for (inst.mask) |cm| if (cm.source == .named) {
+        named = cm.source.named;
     };
-    // The ↺ puts back the start the instance was born with (read from its name).
-    const start = Start.of(inst.name);
-    const now = Parametric.of(inst);
-    var back = false;
-    const open = try w.section(ui, sid, .{ .str = .mask }, .{
-        .reset = if (start != null) &back else null,
-        .can_reset = if (start) |st| (if (now) |n| !std.meta.eql(n, st.mask()) else true) else false,
-        .reset_tip = .{ .str = .tip_mask_reset },
+    const what: Ui.Label = if (named) |n| blk: {
+        var buf: [Edit.max_instances]usize = undefined;
+        const users = usersOf(&doc.edit, n, &buf).len;
+        break :blk try ui.format(if (users == 1) .mask_row_named_one else .mask_row_named, &.{ try displayName(ui, n), try ui.print("{d}", .{users}) });
+    } else if (inst.mask.len == 0) .{ .str = .mask_row_whole } else .{ .str = .mask_row_own };
+    try ui.open(rid, .{
+        .width = .fill,
+        .height = .px(30),
+        .gap = 8,
+        .align_y = .center,
+        .padding = .{ .left = 8, .right = 4 },
+        .fill = if (open) t.control_press else if (in.hovered) t.control_hover else t.control,
+        .radius = t.radius_sm,
+        .hit = true,
     });
-    if (back) {
-        s.mask = .{ .key = key, .mask = start.?.mask(), .record = true };
+    try w.iconMark(ui, w.paintMask, if (open) t.accent else t.text_dim, .{ .width = 18, .height = 30 });
+    try ui.textIn(.none, .{ .str = .mask }, .{ .size = t.small_size, .color = t.text_dim }, .{});
+    try ui.textIn(.none, what, .{ .size = t.small_size, .weight = .semibold, .color = t.text }, .{ .width = .fill, .clip = true });
+    try w.iconMark(ui, w.paintChevronRight, if (open) t.accent else t.text_dim, .{ .width = 18, .height = 30 });
+    ui.close();
+    try w.tooltip(ui, rid, .{ .str = if (open) .tip_mask_row_close else .tip_mask_row });
+    if (in.clicks > 0) {
+        s.openPanel(if (open) null else key);
         ui.requestFrame();
     }
-    if (!open) return;
-    const nest = try w.nested(ui);
-    defer nest.end();
+}
+
+const Edit = modules.Edit;
+
+/// The mask panel's width, beside the sidebar.
+pub const panel_width = 300;
+/// The least room the photo keeps beside a panel pushing it: narrower, the panel lies over it.
+pub const panel_photo_min = 520;
+
+/// The mask panel beside the sidebar, on `Sidebar.panel`'s layer: what it is the mask of, and
+/// for a named mask how many layers use it (and Detach), then its shapes, ranges and
+/// refinements. `over`: laid over the photo, `room` high (the photo's room).
+pub fn maskPanel(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas, over: bool, room: f32) Ui.Error!void {
+    const key = s.panelLayer(doc) orelse return;
+    const inst = layerOf(doc, key).?.*;
+    const t = &ui.theme;
+    const fl: ?Ui.Float = if (over) .{ .anchor = .parent, .at = .{ .end, .start }, .pivot = .{ .end, .start }, .offset = .{ .x = -10, .y = 10 } } else null;
+    try ui.open(id, .{
+        .width = .px(panel_width),
+        .height = if (over) .px(@max(room - 20, 120)) else .fill,
+        .direction = .column,
+        .fill = t.module_body,
+        .float = fl,
+        .radius = if (over) 6 else 0,
+        .hit = true,
+        .paint = try ui.paintWith(PanelEdge, .{ .divider = t.divider, .over = over }, paintPanelEdge),
+    });
+    defer ui.close();
+    const named = namedOnly(inst);
+    // The header: what is changed; the start it was born with (↺); ×.
+    try ui.open(.none, .{ .width = .fill, .height = .px(44), .gap = 8, .align_y = .center, .padding = .{ .left = w.module_pad + 2, .right = 6 }, .paint = try ui.paintWith(u32, t.divider, paintBottomLine) });
+    try w.iconMark(ui, w.paintMask, t.accent, .{ .width = 18, .height = 44 });
+    try ui.open(.none, .{ .width = .fill, .direction = .column, .gap = 1 });
+    const title: Ui.Label = if (named) |n| .{ .data = try displayName(ui, n) } else .{ .str = .panel_own };
+    try ui.textIn(.none, title, .{ .size = t.text_size, .weight = .semibold, .color = t.text }, .{ .width = .fill, .clip = true });
+    try ui.textIn(.none, try ui.format(.panel_of, &.{try layerName(ui, inst)}), .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+    ui.close();
+    const start = Start.of(inst.name);
+    if (start) |st| {
+        const now = Parametric.of(inst);
+        const can = if (now) |n| !std.meta.eql(n, st.mask()) else true;
+        const bid = Id.from(id, @src(), 0);
+        if (try w.iconButton(ui, bid, w.paintReset, .{ .tip = .{ .str = .tip_mask_reset }, .enabled = can })) {
+            s.mask = .{ .key = key, .mask = st.mask(), .record = true };
+            ui.requestFrame();
+        }
+    }
+    const xid = Id.from(id, @src(), 0);
+    if (try w.iconButton(ui, xid, w.paintDelete, .{ .tip = try w.withKey(ui, .{ .str = .tip_panel_close }, .{ .data = "Esc" }) })) {
+        s.panel = null;
+        ui.requestFrame();
+    }
+    ui.close();
+    if (named) |n| {
+        var buf: [Edit.max_instances]usize = undefined;
+        const users = usersOf(&doc.edit, n, &buf).len;
+        try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center, .padding = .{ .left = w.module_pad + 2, .right = w.module_pad, .top = 8, .bottom = 8 }, .fill = t.panel, .paint = try ui.paintWith(u32, t.divider, paintBottomLine) });
+        const said: Ui.Label = if (users > 1) try ui.format(.panel_used_by, &.{try ui.print("{d}", .{users})}) else .{ .str = .panel_used_once };
+        try w.paragraph(ui, Id.from(id, @src(), 0), said, .{ .size = t.small_size, .color = t.text_dim }, .{});
+        const did = Id.from(id, @src(), 0);
+        if (try w.button(ui, did, .{ .str = .panel_detach }, .{ .enabled = users > 1 })) s.mask_ask = .{ .detach = .{ .key = key, .name = .of(n) } };
+        try w.tooltip(ui, did, .{ .str = if (users > 1) .tip_panel_detach else .tip_panel_detach_alone });
+        ui.close();
+    }
+    const sc = try w.scroll(ui, Id.from(id, @src(), 0), .{ .height = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 6, .bottom = 12 }, .gap = 6 });
+    try maskBody(ui, Id.from(id, @src(), 0), s, c, doc, key, inst, named);
+    try sc.end();
+}
+
+const PanelEdge = struct { divider: u32, over: bool };
+
+fn paintPanelEdge(v: *const PanelEdge, p: *Ui.Painter, a: Ui.Rect) Allocator.Error!void {
+    if (v.over) return p.rect(a, v.divider, 6, 1);
+    try p.rect(.{ .x = a.x, .y = a.y, .w = 1, .h = a.h }, v.divider, 0, 0);
+}
+
+fn paintBottomLine(color: *const u32, p: *Ui.Painter, a: Ui.Rect) Allocator.Error!void {
+    try p.rect(.{ .x = a.x, .y = a.y + a.h - 1, .w = a.w, .h = 1 }, color.*, 0, 0);
+}
+
+/// The mask panel's body for layer `key`: its shapes, ranges, picker, the named mask it starts
+/// from, opacity and refinements. `named`: the layer is that named mask, changed in its place.
+fn maskBody(ui: *Ui, sid: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, key: Key, inst: modules.Edit.Instance, named: ?[]const u8) Ui.Error!void {
+    const t = &ui.theme;
+    const now = editedMask(doc, inst);
     // The mask over the photo, in yellow (M).
     if (inst.mask.len != 0) {
         const named_here = if (s.mask_key) |k| k.eql(key) else false;
@@ -2868,7 +3186,7 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
         try w.tooltip(ui, bid, .{ .str = .tip_mask_range });
     }
     try maskPicker(ui, Id.from(sid, @src(), 0), s, c, key);
-    if (try namedMasks(ui, Id.from(sid, @src(), 0), s, doc, key, &m)) changed = true;
+    if (try namedMasks(ui, Id.from(sid, @src(), 0), s, doc, key, &m, named)) changed = true;
     const Slider = struct { label: Str, max: f32, min: f32 = 0, precision: u8 };
     const opacity_id = Id.from(sid, @src(), 0);
     var pct = m.opacity * 100;
@@ -2894,7 +3212,7 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
         }
     }
     if (held) s.held = true;
-    if (changed) s.mask = .{ .key = key, .mask = m, .record = !held };
+    if (changed) s.queueMask(doc, key, m, !held);
     if (changed or held) if (s.mask_key == null or !s.mask_key.?.eql(key)) {
         s.mask_key = key;
         s.show_mask = false;
@@ -2902,7 +3220,7 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
     if (peek) s.peek_mask = true;
 }
 
-/// A heading inside the Mask part: its name in small capitals, what it is for on the right.
+/// A heading inside the mask panel: its name in small capitals, what it is for on the right.
 fn partCaption(ui: *Ui, name: Str, what: Str) Ui.Error!void {
     const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .direction = .row, .align_y = .center, .padding = .{ .top = 4, .bottom = 2, .left = 2, .right = 2 } });
@@ -3132,6 +3450,8 @@ fn addMasked(ui: *Ui, bid: Id, s: *Sidebar, doc: *const Document) Ui.Error!void 
             s.mask_key = key;
             s.show_mask = false;
             s.adding = null;
+            // Its mask beside it, to shape.
+            s.openPanel(key);
             s.filter = .all;
             // Into a group: opened, to show it.
             s.groups_open.insert(id);
@@ -3200,8 +3520,9 @@ pub fn sampleArea(gpa: Allocator, io: std.Io, image: raw.SensorImage, doc: *cons
 const max_sample = 96;
 
 /// The edit's named masks: which one the ranges are met with (none, or one of them), and the
-/// mask saved under a name to use in other modules. True when `m` changed.
-fn namedMasks(ui: *Ui, rid: Id, s: *Sidebar, doc: *const Document, key: Key, m: *Parametric) Ui.Error!bool {
+/// mask saved under a name to use in other modules. True when `m` changed. `named`: the layer
+/// is that named mask (`m` is its content): another choice changes the layer, queued here.
+fn namedMasks(ui: *Ui, rid: Id, s: *Sidebar, doc: *const Document, key: Key, m: *Parametric, named: ?[]const u8) Ui.Error!bool {
     const t = &ui.theme;
     var changed = false;
     const masks = doc.edit.masks.items;
@@ -3209,25 +3530,31 @@ fn namedMasks(ui: *Ui, rid: Id, s: *Sidebar, doc: *const Document, key: Key, m: 
         const labels = try ui.arena().alloc(Ui.Label, masks.len + 1);
         labels[0] = .{ .str = .mask_named_none };
         var sel: usize = 0;
+        const current: ?[]const u8 = named orelse if (m.named) |*cur| cur.slice() else null;
         for (masks, labels[1..], 1..) |nm, *l, k| {
-            l.* = .{ .data = nm.name };
-            if (m.named) |*cur| if (std.mem.eql(u8, cur.slice(), nm.name)) {
+            l.* = .{ .data = try displayName(ui, nm.name) };
+            if (current) |cur| if (std.mem.eql(u8, cur, nm.name)) {
                 sel = k;
             };
         }
         try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 8 });
         try ui.textIn(.none, .{ .str = .mask_named }, .{ .size = t.text_size, .color = t.text }, .{ .width = .px(96) });
         if (try w.dropdown(ui, Id.from(rid, @src(), 0), labels, &sel, .{})) {
-            if (sel == 0) m.named = null else {
-                // Starting from a named mask: its own ranges take the whole scales again.
-                m.* = .{ .refine = m.refine, .opacity = m.opacity, .named = .of(masks[sel - 1].name) };
+            // Starting from a named mask: its own ranges take the whole scales again.
+            const next: Parametric = if (sel == 0) .{ .opacity = m.opacity } else .{ .refine = if (named != null) .{} else m.refine, .opacity = m.opacity, .named = .of(masks[sel - 1].name) };
+            if (named != null) {
+                // The layer leaves the named mask it is made of.
+                s.mask = .{ .key = key, .mask = next, .record = true };
+                ui.requestFrame();
+            } else {
+                if (sel == 0) m.named = null else m.* = next;
+                changed = true;
             }
-            changed = true;
         }
         ui.close();
     }
     // Saving needs ranges of its own (a named mask uses no other).
-    if (m.named != null) return changed;
+    if (m.named != null or named != null) return changed;
     const mine = if (s.naming) |k| k.eql(key) else false;
     if (mine) {
         const fid = Id.from(rid, @src(), 0);

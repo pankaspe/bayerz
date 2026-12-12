@@ -507,3 +507,114 @@ test "every instance of a module switched at once: those that can be" {
     try testing.expectEqual(@as(?modules.Id, .sharpen), Edit.parseEvery("sharpen:*.enabled"));
     try testing.expectEqual(@as(?modules.Id, null), Edit.parseEvery("agx:*.enabled"));
 }
+
+fn usesOf(e: *const Edit, key: []const u8) []const u8 {
+    const k = Edit.parseKey(key, null) catch unreachable;
+    for (e.find(k.module, k.instance).?.mask) |c| if (c.source == .named) return c.source.named;
+    return "";
+}
+
+fn twoUsers(e: *Edit) !void {
+    const sky: []const Component = &.{
+        .{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0.5, 0.6 }, .to = .{ 0.5, 0.2 } } } },
+        .{ .op = .intersect, .source = .{ .range = .{ .channel = .luminance, .points = .{ 40, 55, 100, 100 } } } },
+    };
+    try e.setMask(gpa, "sky", sky, .{ .feather = 12 }, null);
+    try e.setInstanceMask(gpa, "exposure:a", &.{.{ .op = .add, .source = .{ .named = "sky" } }}, .{}, 1, null);
+    try e.setInstanceMask(gpa, "exposure:b", &.{
+        .{ .op = .add, .source = .{ .named = "sky" } },
+        .{ .op = .intersect, .source = .{ .range = .{ .channel = .hue, .points = .{ 180, 200, 240, 260 } } } },
+    }, .{}, 0.5, null);
+    try e.setInstanceMask(gpa, "exposure:c", &.{}, .{}, 1, null);
+}
+
+test "a named mask renamed: its users follow" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try twoUsers(&e);
+    try e.renameMask(gpa, "sky", "cielo", null);
+    try testing.expectEqualStrings("cielo", e.masks.items[0].name);
+    try testing.expectEqualStrings("cielo", usesOf(&e, "exposure:a"));
+    try testing.expectEqualStrings("cielo", usesOf(&e, "exposure:b"));
+    try e.check(null);
+    // The same name: nothing; a taken one, a wrong one, a missing mask: refused.
+    try e.renameMask(gpa, "cielo", "cielo", null);
+    try e.setMask(gpa, "sea", &.{}, .{}, null);
+    try testing.expectError(error.InvalidEdit, e.renameMask(gpa, "cielo", "sea", null));
+    try testing.expectError(error.InvalidKey, e.renameMask(gpa, "cielo", "Sea", null));
+    try testing.expectError(error.NoSuchInstance, e.renameMask(gpa, "sky", "land", null));
+    try testing.expectEqualStrings("cielo", usesOf(&e, "exposure:a"));
+}
+
+test "copy names: the first free after the stem" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    var buf: [pipe.max_name]u8 = undefined;
+    try testing.expectEqualStrings("sky_2", e.copyName("sky", &buf));
+    try e.setMask(gpa, "sky_2", &.{}, .{}, null);
+    try testing.expectEqualStrings("sky_3", e.copyName("sky", &buf));
+    try testing.expectEqualStrings("sky_3", e.copyName("sky_2", &buf));
+    try testing.expectEqualStrings("a_b_2", e.copyName("a_b", &buf));
+    const long = "abcdefghijklmnopqrstuvwxyzabcdef"; // 32
+    const copy = e.copyName(long, &buf);
+    try testing.expectEqual(pipe.max_name, copy.len);
+    try testing.expect(pipe.validName(copy));
+    try testing.expect(std.mem.endsWith(u8, copy, "_2"));
+}
+
+test "a named mask detached: the layer gets its own copy, the picture the same" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try twoUsers(&e);
+    var plan_before = try modules.plan.make(gpa, &e);
+    defer plan_before.deinit();
+    try e.detachMask(gpa, "exposure:b", "sky", null);
+    try testing.expectEqualStrings("sky", usesOf(&e, "exposure:a"));
+    try testing.expectEqualStrings("sky_2", usesOf(&e, "exposure:b"));
+    const copy = e.findMask("sky_2").?;
+    const sky = e.findMask("sky").?;
+    try testing.expectEqual(sky.components.len, copy.components.len);
+    try testing.expectEqual(sky.refine, copy.refine);
+    // Its own range stays, after the copy.
+    try testing.expectEqual(@as(usize, 2), e.find(.exposure, "b").?.mask.len);
+    try e.check(null);
+    var after = try modules.plan.make(gpa, &e);
+    defer after.deinit();
+    try testing.expectEqual(plan_before.options.named.len + 1, after.options.named.len);
+    // A layer that does not use it, a missing layer: refused, nothing changed.
+    try testing.expectError(error.InvalidMask, e.detachMask(gpa, "exposure:c", "sky", null));
+    try testing.expectError(error.NoSuchInstance, e.detachMask(gpa, "exposure:z", "sky", null));
+    try testing.expectEqual(@as(usize, 2), e.masks.items.len);
+}
+
+test "a used named mask deleted: each user keeps a copy" {
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try twoUsers(&e);
+    try e.deleteMask(gpa, "sky", null);
+    try testing.expectEqual(null, e.findMask("sky"));
+    try testing.expectEqualStrings("sky_2", usesOf(&e, "exposure:a"));
+    try testing.expectEqualStrings("sky_3", usesOf(&e, "exposure:b"));
+    try testing.expectEqual(@as(f32, 12), e.findMask("sky_3").?.refine.feather);
+    try e.check(null);
+    // Unused: just gone.
+    try e.setMask(gpa, "sea", &.{}, .{}, null);
+    try e.deleteMask(gpa, "sea", null);
+    try testing.expectEqual(@as(usize, 2), e.masks.items.len);
+    try testing.expectError(error.NoSuchInstance, e.deleteMask(gpa, "sea", null));
+}
+
+fn maskOps(a: std.mem.Allocator) !void {
+    var e: Edit = .{};
+    defer e.deinit(a);
+    try e.setMask(a, "sky", &.{.{ .op = .add, .source = .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.2, 0.2 } } } }}, .{}, null);
+    try e.setInstanceMask(a, "exposure:a", &.{.{ .op = .add, .source = .{ .named = "sky" } }}, .{}, 1, null);
+    try e.setInstanceMask(a, "exposure:b", &.{.{ .op = .add, .source = .{ .named = "sky" } }}, .{}, 1, null);
+    try e.renameMask(a, "sky", "cielo", null);
+    try e.detachMask(a, "exposure:a", "cielo", null);
+    try e.deleteMask(a, "cielo", null);
+}
+
+test "mask operations end cleanly when memory runs out" {
+    try testing.checkAllAllocationFailures(gpa, maskOps, .{});
+}

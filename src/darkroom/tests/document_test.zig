@@ -503,3 +503,44 @@ test "a look or a preset on a layer masked by a named mask: the sidecar reads ba
     try d.redo();
     try testing.expectEqual(1, d.edit.find(.exposure, "a").?.params.exposure.ev);
 }
+
+fn maskOps(gpa: std.mem.Allocator, dir: std.Io.Dir) !void {
+    var d = try Document.open(gpa, testing.io, dir, "shot.orf");
+    defer d.deinit();
+    const range: []const @import("bz_pipe").mask.Component = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 40, 55, 100, 100 } } } }};
+    const uses: []const @import("bz_pipe").mask.Component = &.{.{ .op = .add, .source = .{ .named = "sky" } }};
+    try d.changeNamedMask("sky", range, .{});
+    try d.changeMask("exposure:a", uses, .{}, 1);
+    try d.changeMask("exposure:b", uses, .{}, 1);
+    // Held, then let go: one entry.
+    try d.setNamedMask("sky", range[0..1], .{ .feather = 4 });
+    try d.setNamedMask("sky", range[0..1], .{ .feather = 8 });
+    try d.commit();
+    try d.renameMask("sky", "cielo");
+    try d.detachMask("exposure:a", "cielo");
+    try d.deleteMask("cielo");
+}
+
+test "named masks: held then let go is one entry; renamed, detached, deleted each one; out of memory leaks nothing" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try maskOps(testing.allocator, tmp.dir);
+    var s = try readSidecar(tmp.dir);
+    defer s.deinit(testing.allocator);
+    const h = s.active().history.items;
+    try testing.expectEqual(@as(usize, 7), h.len);
+    try testing.expectEqual(@as(f32, 8), h[3].op.named_mask.refine.feather);
+    try testing.expect(h[4].op == .rename_mask and h[5].op == .detach_mask and h[6].op == .delete_mask);
+    const e = &s.active().edit;
+    try testing.expectEqual(null, e.findMask("cielo"));
+    try testing.expect(e.findMask("cielo_2") != null and e.findMask("cielo_3") != null);
+    // Refused: nothing recorded.
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    try testing.expectError(error.NoSuchInstance, d.deleteMask("sky"));
+    try testing.expectError(error.InvalidEdit, d.renameMask("cielo_2", "cielo_3"));
+
+    var fresh = testing.tmpDir(.{});
+    defer fresh.cleanup();
+    try testing.checkAllAllocationFailures(testing.allocator, maskOps, .{fresh.dir});
+}

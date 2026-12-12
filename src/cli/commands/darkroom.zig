@@ -7,7 +7,7 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "darkroom",
     .summary = "open photos in the darkroom, a window to develop them by eye",
-    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N]] [--tool crop|straighten] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]",
+    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]",
     .description =
     \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos);
     \\the photos are read one after another while the window answers. Ctrl+O shows
@@ -24,14 +24,14 @@ pub const command: cli.commands.Command = .{
     \\white frame on 18 % grey (--frame its width, 1 to 20 % of the shorter side);
     \\--margin sets the space round the photo (in px); --backdrop the colour
     \\behind it; --history opens the sidebar's History tab, --info its Info tab (the
-    \\camera, the lens, the shot);
+    \\camera, the lens, the shot), --masks its Masks tab;
     \\--compare shows before and after: split down the
     \\photo (vertical), split across it (horizontal) or as two photos
     \\(side_by_side); --scope picks the scope atop the sidebar; --mask shows an
     \\instance's mask over the photo (as M does); --open opens an instance in the
     \\sidebar, in focus, and a second one beside it (--shape N: shape N of the
-    \\first one's mask edited on the photo); --tool takes up the crop
-    \\or straightening tool on each photo opened. --tour shows each
+    \\first one's mask edited on the photo; --panel: its mask panel open); --tool
+    \\takes up the crop or straightening tool on each photo opened. --tour shows each
     \\tab in turn, twice, MS apart, then ends; --drag zooms the first photo to 100 %
     \\and moves its exposure (or --drag-sweep's KEY) as a slider held, a step every
     \\MS, then lets go and ends, saying how soon each step was shown (with

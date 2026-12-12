@@ -29,7 +29,7 @@ first, then the sharp view of the part you see once you stop moving.
 At its left, the zoom (a click fits or shows 100 %), then the tools: today the
 [graduated density](../modules/graduated-density.md) (`G`), which lays its line over the photo,
 and the [vignette](../modules/vignette.md) (`V`), which lays its oval; each shows a strip of its
-main controls over the photo's bottom. While an adjustment's Mask part is open, the bar
+main controls over the photo's bottom. While an adjustment's mask panel is open, the bar
 draws that mask's shapes instead: its name, the gradient (`G`), the ellipse (`E`), the path (`P`), and the
 choice to add or subtract (see [Masks](../editing/masks.md#drawing-shapes-on-the-photo)). In the middle, what the photo is: the
 camera, the lens, the focal length, the aperture, the shutter and the ISO, as the file says

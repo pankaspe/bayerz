@@ -877,6 +877,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("E"), .str = .shortcut_shape_ellipse },
         .{ .key = alone("P"), .str = .shortcut_shape_path },
         .{ .key = alone("Delete"), .str = .shortcut_shape_remove },
+        .{ .key = alone("Esc"), .str = .shortcut_panel_close },
         .{ .key = ctrl("Z"), .str = .shortcut_undo },
         .{ .key = ctrlShift("Z"), .str = .shortcut_redo },
         .{ .key = ctrlShift("C"), .str = .shortcut_copy_edit },

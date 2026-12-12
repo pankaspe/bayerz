@@ -115,10 +115,13 @@ pub const Change = struct {
     }
 };
 
-/// An instance's mask as `Edit.setInstanceMask` takes it.
+/// An instance's mask as `Edit.setInstanceMask` takes it, or a named mask as `Edit.setMask`
+/// does.
 pub const PendingMask = struct {
-    /// The instance's key, in `key` of a change with no value.
+    /// The instance's key (the named mask's name), in `key` of a change with no value.
     key: Change,
+    /// A named mask's (no opacity).
+    named: bool = false,
     components: []const pipe.mask.Component,
     refine: pipe.mask.Refine,
     opacity: f32,
@@ -228,7 +231,7 @@ pub fn setMask(d: *Document, key: []const u8, components: []const pipe.mask.Comp
     if (d.locked != null) return error.Locked;
     const made = try Change.init(key, "");
     if (d.pending != null or d.pending_params != null) try d.commit();
-    if (d.pending_mask) |m| if (!std.mem.eql(u8, m.key.key(), key)) try d.commit();
+    if (d.pending_mask) |m| if (m.named or !std.mem.eql(u8, m.key.key(), key)) try d.commit();
     var next = try d.sidecar.active().edit.clone(d.gpa);
     errdefer next.deinit(d.gpa);
     try next.setInstanceMask(d.gpa, key, components, refine, opacity, null);
@@ -237,6 +240,25 @@ pub fn setMask(d: *Document, key: []const u8, components: []const pipe.mask.Comp
     d.edit = next;
     if (d.pending_mask) |m| Edit.freeComponents(d.gpa, m.components);
     d.pending_mask = .{ .key = made, .components = owned, .refine = refine, .opacity = opacity };
+    d.generation += 1;
+}
+
+/// Shows the named mask `name` as `components` and `refine` (added when the edit lacks it)
+/// without recording it; `commit` records it. A change of something else pending is recorded
+/// first.
+pub fn setNamedMask(d: *Document, name: []const u8, components: []const pipe.mask.Component, refine: pipe.mask.Refine) Error!void {
+    if (d.locked != null) return error.Locked;
+    const made = try Change.init(name, "");
+    if (d.pending != null or d.pending_params != null) try d.commit();
+    if (d.pending_mask) |m| if (!m.named or !std.mem.eql(u8, m.key.key(), name)) try d.commit();
+    var next = try d.sidecar.active().edit.clone(d.gpa);
+    errdefer next.deinit(d.gpa);
+    try next.setMask(d.gpa, name, components, refine, null);
+    const owned = try Edit.dupeComponents(d.gpa, components);
+    d.edit.deinit(d.gpa);
+    d.edit = next;
+    if (d.pending_mask) |m| Edit.freeComponents(d.gpa, m.components);
+    d.pending_mask = .{ .key = made, .named = true, .components = owned, .refine = refine, .opacity = 1 };
     d.generation += 1;
 }
 
@@ -263,7 +285,10 @@ pub fn commit(d: *Document) Allocator.Error!void {
         d.pending_mask = null;
         defer Edit.freeComponents(d.gpa, m.components);
         try d.refresh();
-        if (d.locked == null) try d.record(.{ .mask = .{ .instance = m.key.key(), .components = m.components, .refine = m.refine, .opacity = m.opacity } });
+        if (d.locked == null) try d.record(if (m.named)
+            .{ .named_mask = .{ .name = m.key.key(), .components = m.components, .refine = m.refine } }
+        else
+            .{ .mask = .{ .instance = m.key.key(), .components = m.components, .refine = m.refine, .opacity = m.opacity } });
         try d.reload();
         return;
     }
@@ -378,13 +403,45 @@ pub fn remove(d: *Document, key: []const u8) Error!void {
 /// Adds or replaces the named mask `name` (a mask any instance can use): one entry, recorded at
 /// once, after a change pending.
 pub fn changeNamedMask(d: *Document, name: []const u8, components: []const pipe.mask.Component, refine: pipe.mask.Refine) Error!void {
+    try d.setNamedMask(name, components, refine);
+    try d.commit();
+}
+
+/// Renames the named mask `name` to `to` (its users follow): one entry, recorded at once.
+pub fn renameMask(d: *Document, name: []const u8, to: []const u8) Error!void {
     if (d.locked != null) return error.Locked;
     try d.commit();
     var next = try d.sidecar.active().edit.clone(d.gpa);
     defer next.deinit(d.gpa);
-    try next.setMask(d.gpa, name, components, refine, null);
+    try next.renameMask(d.gpa, name, to, null);
     try d.refresh();
-    if (d.locked == null) try d.record(.{ .named_mask = .{ .name = name, .components = components, .refine = refine } });
+    if (d.locked == null) try d.record(.{ .rename_mask = .{ .name = name, .to = to } });
+    try d.reload();
+}
+
+/// Takes the named mask `name` out, each layer using it keeping a copy (`Edit.deleteMask`):
+/// one entry, recorded at once.
+pub fn deleteMask(d: *Document, name: []const u8) Error!void {
+    if (d.locked != null) return error.Locked;
+    try d.commit();
+    var next = try d.sidecar.active().edit.clone(d.gpa);
+    defer next.deinit(d.gpa);
+    try next.deleteMask(d.gpa, name, null);
+    try d.refresh();
+    if (d.locked == null) try d.record(.{ .delete_mask = name });
+    try d.reload();
+}
+
+/// Gives instance `key` a copy of the named mask `name` of its own (`Edit.detachMask`): one
+/// entry, recorded at once.
+pub fn detachMask(d: *Document, key: []const u8, name: []const u8) Error!void {
+    if (d.locked != null) return error.Locked;
+    try d.commit();
+    var next = try d.sidecar.active().edit.clone(d.gpa);
+    defer next.deinit(d.gpa);
+    try next.detachMask(d.gpa, key, name, null);
+    try d.refresh();
+    if (d.locked == null) try d.record(.{ .detach_mask = .{ .instance = key, .name = name } });
     try d.reload();
 }
 

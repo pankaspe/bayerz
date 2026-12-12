@@ -469,6 +469,9 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
         .remove => |k| return .{ .title = try keyTitle(ui, k), .detail = .{ .str = .change_removed } },
         .mask => |m| return .{ .title = try keyTitle(ui, m.instance), .detail = .{ .str = .change_mask } },
         .named_mask => |m| return .{ .title = try ui.format(.change_named_mask, &.{m.name}) },
+        .rename_mask => |m| return .{ .title = try ui.format(.change_mask_renamed, &.{ m.name, m.to }) },
+        .delete_mask => |name| return .{ .title = try ui.format(.change_mask_deleted, &.{name}) },
+        .detach_mask => |m| return .{ .title = try keyTitle(ui, m.instance), .detail = try ui.format(.change_mask_detached, &.{m.name}) },
         .preset => |p| {
             // A module's own preset: the instance, and the level.
             if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0) if (std.meta.stringToEnum(modules.Level, p.name)) |level| {

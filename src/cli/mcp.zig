@@ -111,6 +111,23 @@ pub const tools = [_]Tool{
         .{ .name = "mask", .kind = .string, .doc = "Its parts and refinements in words, as for edit_mask (no opacity, no other named mask).", .to = .positional },
         variant_param,
     } },
+    .{ .name = "edit_rename_mask", .title = "Rename a named mask of a picture's edit", .command = "edit", .words = &.{"rename-mask"}, .read_only = false, .note = "The instances using it follow.", .params = &.{
+        file_param,
+        .{ .name = "name", .kind = .string, .doc = "The named mask.", .to = .positional, .required = true },
+        .{ .name = "to", .kind = .string, .doc = "Its new name (a-z 0-9 _ -, from a letter).", .to = .positional, .required = true },
+        variant_param,
+    } },
+    .{ .name = "edit_delete_mask", .title = "Delete a named mask of a picture's edit", .command = "edit", .words = &.{"delete-mask"}, .read_only = false, .note = "Each instance using it first gets a copy of its own (NAME_2, …): the picture does not change.", .params = &.{
+        file_param,
+        .{ .name = "name", .kind = .string, .doc = "The named mask.", .to = .positional, .required = true },
+        variant_param,
+    } },
+    .{ .name = "edit_detach_mask", .title = "Give an instance its own copy of a named mask", .command = "edit", .words = &.{"detach"}, .read_only = false, .note = "The copy (NAME_2, …) takes the named mask's place in that instance only: the picture does not change, later changes to the named mask no longer reach it.", .params = &.{
+        file_param,
+        .{ .name = "instance", .kind = .string, .doc = "The instance: module:name.", .to = .positional, .required = true },
+        .{ .name = "name", .kind = .string, .doc = "The named mask it uses.", .to = .positional, .required = true },
+        variant_param,
+    } },
     .{ .name = "edit_pick_white", .title = "Balance a picture for the light of something neutral in it", .command = "edit", .words = &.{"pick-white"}, .read_only = false, .note = "This tool is its pick-white action only: the area is read from the RAW file and taken as grey; it sets white_balance.temperature and .tint (the preset becomes custom).", .params = &.{
         file_param,
         .{ .name = "instance", .kind = .string, .doc = "A white_balance instance (white_balance:name); the unnamed one by default.", .to = .positional },

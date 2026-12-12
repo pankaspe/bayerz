@@ -25,12 +25,20 @@ const Scene = struct {
 
     fn build(s: *Scene, ui: *Ui) !void {
         s.side.held = false;
+        s.side.beginFrame();
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .row });
         try ui.open(.none, .{ .width = .px(320), .height = .fill, .direction = .column });
         try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.clip, &s.canvas, .{ .kind = &s.scope, .data = null }, s.info);
         if (s.strip) try sb.toolStrip(ui, ui.id(@src()), &s.side, s.doc, .{ .x = 320, .w = 680, .h = 1400 });
+        ui.close();
+        // The mask panel right of the sidebar here (left of it in the window), x 320 to 620.
+        try ui.open(.none, .{ .width = .px(sb.panel_width), .height = .fill, .direction = .column });
+        try sb.maskPanel(ui, ui.id(@src()), &s.side, s.doc, &s.canvas, false, 0);
+        ui.close();
+        ui.close();
+        s.side.closeMasks();
         s.side.keys(ui);
         try s.side.apply(ui, s.doc, &s.clip);
-        ui.close();
         if (!s.side.held) try s.doc.commit();
     }
 };
@@ -238,17 +246,17 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     var buf: [128]u8 = undefined;
 
     // The adjustments (none yet) above DEVELOP, whose modules are listed closed, the last
     // applied on top; the button under them all.
-    for ([_][]const u8{ "Modules", "History", "Show", "ADJUSTMENTS", "DEVELOP", "AgX", "Exposure", "Capture sharpening", "White balance", "Raw denoise", "Sensor", "+ Add an adjustment mask" }) |s| {
+    for ([_][]const u8{ "Modules", "Masks", "History", "Show", "ADJUSTMENTS", "DEVELOP", "AgX", "Exposure", "Capture sharpening", "White balance", "Raw denoise", "Sensor", "+ Add an adjustment mask" }) |s| {
         try testing.expect(d.shows(s));
     }
-    try testing.expect(!d.shows("Highlights") and !d.shows("Hot pixels") and !d.shows("Demosaic") and !d.shows("Sharpen") and !d.shows("Masks"));
+    try testing.expect(!d.shows("Highlights") and !d.shows("Hot pixels") and !d.shows("Demosaic") and !d.shows("Sharpen"));
     try testing.expect(d.showsPart("Nothing added yet"));
     const order = [_][]const u8{ "ADJUSTMENTS", "DEVELOP", "AgX", "Exposure", "Capture sharpening", "White balance", "Raw denoise", "Sensor", "+ Add an adjustment mask" };
     for (order[0 .. order.len - 1], order[1..]) |above, below| try testing.expect(d.at(above, 0).?[1] < d.at(below, 0).?[1]);
@@ -380,7 +388,7 @@ test "white balance: a preset's temperature and tint shown, and a slider moved s
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     d.scene.side.lights.set(.as_shot, .{ .temperature = 4800, .tint = -3, .clamped = false });
     d.scene.side.lights.set(.daylight, .{ .temperature = 5200, .tint = 2.5, .clamped = false });
@@ -433,7 +441,7 @@ test "reset: the ↺ puts a module back to its defaults, a double click one slid
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
     // A camera that brightens its pictures by 0.37 stops: where the exposure starts.
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .camera_ev = 0.37 } } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .camera_ev = 0.37 } } };
     defer d.ui.deinit();
     try d.run();
 
@@ -486,7 +494,7 @@ test "the wheel: a gesture begun on the sidebar scrolls it, over a knob too; beg
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
     // Short: the list scrolls. Modules open freely: one in focus would be brought to the top.
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 600, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .accordion = false } } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 600, .one), .{}), .scene = .{ .doc = &doc, .side = .{ .accordion = false } } };
     defer d.ui.deinit();
     try d.run();
     try d.click("Exposure", 0);
@@ -557,7 +565,7 @@ test "a locked edit says so and changes nothing" {
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     try testing.expect(d.shows("Shown as it is: nothing is changed"));
@@ -585,7 +593,7 @@ test "history: the changes listed, a click goes back, Ctrl+Z and Ctrl+Y; a pin, 
     try doc.change("exposure.ev", "1");
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1000, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1000, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     try d.click("History", 0);
@@ -688,7 +696,7 @@ test "history: a long one writes only the rows in view, and scrolls to the start
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 600, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 600, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     try d.click("History", 0);
@@ -716,7 +724,7 @@ test "copy and paste: the tab's buttons and Ctrl+Shift+C, Ctrl+Shift+V; one entr
     try doc.change("exposure.ev", "0.5");
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1000, .one), .{}), .scene = .{ .doc = &first } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1000, .one), .{}), .scene = .{ .doc = &first } };
     defer d.ui.deinit();
     defer if (d.scene.clip) |*c| c.deinit(testing.allocator);
     try d.run();
@@ -773,7 +781,7 @@ test "info: the camera, the shot and the file in rows; a group the file says not
     defer facts.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 900, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 900, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     d.scene.info.facts = &facts;
     try d.run();
@@ -955,7 +963,7 @@ test "drawn shapes: G and E draw on the open mask; a drag is one entry; subtract
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     const s = &d.scene.side;
     s.photo = .{ 600, 400 };
@@ -966,6 +974,7 @@ test "drawn shapes: G and E draw on the open mask; a drag is one entry; subtract
     const k = sb.newKey(&doc.edit, .exposure, "sky");
     s.mask = .{ .key = k, .mask = sb.Start.sky.mask(), .record = true };
     s.fold(k, .toggle, false);
+    s.openPanel(k);
     d.ui.requestFrame();
     try d.run();
     try testing.expectEqualStrings("exposure:sky", s.maskBar().?.slice());
@@ -1045,13 +1054,14 @@ test "a path on the mask: P draws it, Backspace takes a point back, Esc gives up
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     const s = &d.scene.side;
     s.photo = .{ 600, 400 };
     const k = sb.newKey(&doc.edit, .exposure, "sky");
     s.mask = .{ .key = k, .mask = sb.Start.sky.mask(), .record = true };
     s.fold(k, .toggle, false);
+    s.openPanel(k);
     d.ui.requestFrame();
     try d.run();
     try testing.expect(d.showsPart("+ Path"));
@@ -1166,7 +1176,7 @@ test "masks: an exposure added with a start, a range dragged as one entry shown 
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
 
@@ -1219,8 +1229,10 @@ test "masks: an exposure added with a start, a range dragged as one entry shown 
     try testing.expectEqual(4, try entries(tmp.dir));
     try d.run();
     try testing.expect(d.shows("Start from"));
-    try testing.expect(d.shows("dark"));
+    try testing.expect(d.shows("Dark"));
     try testing.expect(!d.shows("Save as a named mask"));
+    // The layer is that named mask alone: the panel changes the mask itself, for all its users.
+    try testing.expect(d.showsPart("Used by this layer only."));
 }
 
 test "one module open at a time: opening one closes the other, Shift opens a second beside it, the rest step back" {
@@ -1230,7 +1242,7 @@ test "one module open at a time: opening one closes the other, Shift opens a sec
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     const exposure = "Brightens or darkens the light, in stops.";
@@ -1286,7 +1298,7 @@ test "the module put in focus is brought to the top of a list that scrolls" {
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 600, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 600, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     const before = d.at("White balance", 0).?;
@@ -1343,7 +1355,7 @@ test "an adjustment's mask: none in DEVELOP; its thumbnail opens it with its lay
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
 
@@ -1362,15 +1374,17 @@ test "an adjustment's mask: none in DEVELOP; its thumbnail opens it with its lay
     const layer = doc.edit.find(.sharpen, "layer") orelse return error.NotAdded;
     try testing.expectEqual(0, layer.mask.len);
     try testing.expect(d.shows("Layer") and d.shows("Lightness"));
-    // Its Mask part folded, the layer closed; then its thumbnail opens both, named for M.
+    // Its mask panel open beside it; its Mask line closes it, the layer closed; then its
+    // thumbnail opens both, named for M.
+    try testing.expectEqualStrings("sharpen:layer", d.scene.side.panel.?.slice());
     try d.click("Mask", 0);
-    try testing.expect(!d.shows("Lightness"));
+    try testing.expect(!d.shows("Lightness") and d.scene.side.panel == null);
     try d.click("Layer", 0);
     try testing.expect(!d.shows("Lightness") and d.scene.side.focus == null);
     try d.clickAt(thumb_x, d.at("Layer", 0).?[1] - 4);
     try d.run();
     try testing.expect(d.shows("Lightness") and d.shows("Pick from the photo"));
-    try testing.expectEqual(null, d.scene.side.open_mask);
+    try testing.expectEqualStrings("sharpen:layer", d.scene.side.panel.?.slice());
     try testing.expectEqualStrings("sharpen:layer", d.scene.side.mask_key.?.slice());
 }
 
@@ -1388,7 +1402,7 @@ test "adjustments: the last applied on top, in their own room above DEVELOP; × 
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     // Raw denoise is not offered: it stays in DEVELOP.
@@ -1435,22 +1449,22 @@ test "a sub-module's mask: the ↺ puts back the start it was born with" {
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     try d.click("+ Add an adjustment mask", 0);
     try d.clickLast("Sharpen");
     try d.click("Sharpen · Shadows", 0);
     try d.run();
-    // At its start: the ↺ faint.
-    const faint = d.resetOf("Mask") orelse return error.NoReset;
+    // At its start: the ↺ faint, in the head of its mask panel.
+    const faint = d.resetOf("Mask of Sharpen · Shadows") orelse return error.NoReset;
 
     const label = d.at("Lightness", 0) orelse return error.NoRange;
     try d.send(&.{ motion(label[0] + 37, label[1]), button(label[0] + 37, label[1], true), motion(label[0] + 77, label[1]), button(label[0] + 77, label[1], false) });
     d.now += 500 * ms;
     const start = sb.Start.shadows.mask().points[0];
     try testing.expect(sb.Parametric.of(doc.edit.find(.sharpen, "shadows").?.*).?.points[0][0] != start[0]);
-    const r = d.resetOf("Mask") orelse return error.NoReset;
+    const r = d.resetOf("Mask of Sharpen · Shadows") orelse return error.NoReset;
     try testing.expect(r.color != faint.color);
     const before = try entries(tmp.dir);
     try d.clickAt(r.x, r.y);
@@ -1471,7 +1485,7 @@ test "a module's own instance with a mask from an older edit: said so, × takes 
 
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     d.scene.side.fold(keyOf("capture_sharpening"), .toggle, false);
     try d.run();
@@ -1495,7 +1509,7 @@ test "a masked raw denoise from an older edit: an adjustment, said so, × takes 
     try doc.commit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     const row = d.at("Sky", 0) orelse return error.NotShown;
@@ -1514,7 +1528,7 @@ test "presets: Low, Medium and High set a module's values as one change, its mas
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     d.scene.side.fold(keyOf("denoise"), .toggle, false);
@@ -1575,7 +1589,7 @@ test "layers: renamed with F2 or the menu; gathered with Ctrl+G under one row, o
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     try d.click("+ Add an adjustment mask", 0);
@@ -1657,7 +1671,7 @@ test "a layer's mask thumbnail: the soft disc until read, then the mask itself" 
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     try d.click("+ Add an adjustment mask", 0);
@@ -1708,7 +1722,7 @@ test "colour equalizer: an adjustment; a look from its menu; a node placed, drag
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     const E = modules.colour_equalizer;
     try d.run();
@@ -1847,7 +1861,7 @@ test "colour grading: an adjustment; a look; a wheel dragged, mirrored with Shif
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     const G = modules.colour_grading;
     try d.run();
@@ -1927,7 +1941,7 @@ test "colour grading: Match from the camera (greyed without one) or another phot
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     const G = modules.colour_grading;
     const side = &d.scene.side;
@@ -2037,7 +2051,7 @@ test "the graduated density tool: G adds a layer on the whole photo with its gui
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     const s = &d.scene.side;
@@ -2118,6 +2132,7 @@ test "a strip's Done: one click, and the next frame shows the tool put away, no 
     const k = sb.newKey(&doc.edit, .exposure, "sky");
     s.mask = .{ .key = k, .mask = sb.Start.sky.mask(), .record = true };
     s.fold(k, .toggle, false);
+    s.openPanel(k);
     d.ui.requestFrame();
     try d.run();
     try d.send(&.{key(.g, .{})});
@@ -2154,6 +2169,7 @@ test "a path's feather held on its strip, the pointer still between values: fram
     _ = m.addShape(sh);
     s.mask = .{ .key = k, .mask = m, .record = true };
     s.fold(k, .toggle, false);
+    s.openPanel(k);
     d.ui.requestFrame();
     try d.run();
     s.shape_ask = .{ .select = 0 };
@@ -2187,7 +2203,7 @@ test "the vignette tool: V adds a layer with its oval; a drag is one entry; G sw
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
     const s = &d.scene.side;
@@ -2249,7 +2265,7 @@ test "the crop tool: C shows the photo whole; a corner dragged is one entry, kep
     defer doc.deinit();
     const regular: font.Font = try .init(font.plex.regular);
     const semibold: font.Font = try .init(font.plex.semibold);
-    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     const s = &d.scene.side;
     s.photo = .{ 600, 400 };
@@ -2344,4 +2360,158 @@ test "crop: a shape keeps the centre and fills what it can, the same way round; 
     // A small crop turned stays its size where it fits.
     const small = modules.crop.cropOf(sb.angled(.{ .width = 30, .height = 30 }, 10, W, H));
     try testing.expectApproxEqAbs(@as(f64, 0.3), small.width, 1e-4);
+}
+
+/// A document whose exposures `a` and `b` are both made of the named mask `sky` alone, `c` has
+/// a mask of its own.
+fn twoUsers(doc: *Document) !void {
+    const sky: []const @import("bz_pipe").mask.Component = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 40, 55, 100, 100 } } } }};
+    try doc.changeNamedMask("sky", sky, .{});
+    const uses: []const @import("bz_pipe").mask.Component = &.{.{ .op = .add, .source = .{ .named = "sky" } }};
+    try doc.changeMask("exposure:a", uses, .{}, 1);
+    try doc.changeMask("exposure:b", uses, .{}, 1);
+    try doc.changeMask("exposure:c", sky, .{}, 1);
+    try doc.commit();
+}
+
+test "the mask panel on a named mask: a range moved changes it for every layer, one entry; the opacity the layer's; Detach; Esc" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    try twoUsers(&doc);
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    const s = &d.scene.side;
+    const k = keyOf("exposure:a");
+    s.fold(k, .toggle, false);
+    try d.run();
+    // The module says which mask, and how many layers use it; its line opens the panel.
+    try testing.expect(d.showsPart("Sky · 2 layers"));
+    try testing.expectEqual(null, s.panel);
+    try d.click("Sky · 2 layers", 0);
+    try testing.expectEqualStrings("exposure:a", s.panel.?.slice());
+    try testing.expect(d.showsPart("Used by 2 layers") and d.shows("Detach") and d.shows("Mask of Exposure · A"));
+    try testing.expect(d.showsPart("55 – 100"));
+
+    // A range moved: the named mask changes, both layers with it, one entry.
+    const before = try entries(tmp.dir);
+    // Its full part (55 to 100) dragged left.
+    const label = d.at("Lightness", 0) orelse return error.NoRange;
+    try d.send(&.{ motion(label[0] + 200, label[1]), button(label[0] + 200, label[1], true), motion(label[0] + 180, label[1]), motion(label[0] + 160, label[1]), button(label[0] + 160, label[1], false) });
+    d.now += 500 * ms;
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+    const moved = doc.edit.findMask("sky").?.components[0].source.range.points;
+    try testing.expect(moved[0] != 40);
+    try testing.expectEqualStrings("sky", sb.namedOnly(doc.edit.find(.exposure, "a").?.*).?);
+    try testing.expectEqualStrings("sky", sb.namedOnly(doc.edit.find(.exposure, "b").?.*).?);
+
+    // The opacity is the layer's: the other keeps its own, the mask stays shared.
+    var m = sb.editedMask(&doc, doc.edit.find(.exposure, "a").?.*).?;
+    m.opacity = 0.5;
+    s.queueMaskFor(&doc, k, m, true);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqual(@as(f32, 0.5), doc.edit.find(.exposure, "a").?.opacity);
+    try testing.expectEqual(@as(f32, 1), doc.edit.find(.exposure, "b").?.opacity);
+    try testing.expectEqual(moved, doc.edit.findMask("sky").?.components[0].source.range.points);
+    try testing.expectEqual(before + 2, try entries(tmp.dir));
+
+    // Detach: a copy for this layer, the other keeps the mask; nothing more to detach after.
+    try d.click("Detach", 0);
+    try testing.expectEqualStrings("sky_2", sb.namedOnly(doc.edit.find(.exposure, "a").?.*).?);
+    try testing.expectEqualStrings("sky", sb.namedOnly(doc.edit.find(.exposure, "b").?.*).?);
+    try testing.expectEqual(moved, doc.edit.findMask("sky_2").?.components[0].source.range.points);
+    try testing.expectEqual(before + 3, try entries(tmp.dir));
+    try d.run();
+    try testing.expect(d.showsPart("Used by this layer only.") and d.shows("Sky 2"));
+
+    // Esc closes the panel; another layer in focus takes it, one without a mask closes it.
+    try d.send(&.{key(.escape, .{})});
+    try testing.expectEqual(null, s.panel);
+    s.openPanel(k);
+    s.fold(keyOf("exposure:c"), .toggle, false);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqualStrings("exposure:c", s.panel.?.slice());
+    try testing.expect(d.shows("Own mask"));
+    s.fold(keyOf("exposure"), .toggle, false);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqual(null, s.panel);
+}
+
+test "the Masks tab: named masks with their users, renamed, duplicated, deleted with a copy left each; own masks; Edit opens the panel" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    try twoUsers(&doc);
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1800, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    const s = &d.scene.side;
+    try d.run();
+    try d.click("Masks", 0);
+    try testing.expectEqual(@as(usize, 3), s.tab);
+    try testing.expect(d.shows("NAMED MASKS") and d.shows("Sky") and d.shows("2 layers"));
+    try testing.expect(d.shows("IN ONE LAYER") and d.shows("Exposure · C"));
+    try testing.expect(!d.shows("Exposure · A"));
+
+    // Unfolded: its users, and what can be done.
+    try d.click("Sky", 0);
+    try testing.expect(d.shows("USED BY") and d.shows("Exposure · A") and d.shows("Exposure · B"));
+    try testing.expect(d.shows("Edit") and d.shows("Rename") and d.shows("Duplicate"));
+
+    // Renamed: the layers follow, one entry.
+    var before = try entries(tmp.dir);
+    try d.click("Rename", 0);
+    for (0..3) |_| try d.send(&.{key(.backspace, .{})});
+    try d.send(&.{ typed("c"), typed("i"), typed("e"), typed("l"), typed("o"), key(.enter, .{}) });
+    try testing.expect(doc.edit.findMask("cielo") != null and doc.edit.findMask("sky") == null);
+    try testing.expectEqualStrings("cielo", sb.namedOnly(doc.edit.find(.exposure, "b").?.*).?);
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+    try testing.expect(d.shows("Cielo") and d.shows("USED BY"));
+
+    // Duplicated: a copy used by no layer, unfolded.
+    try d.click("Duplicate", 0);
+    try testing.expect(doc.edit.findMask("cielo_2") != null);
+    try testing.expect(d.shows("Cielo 2") and d.shows("not used"));
+    try testing.expectEqualStrings("cielo_2", s.masks_open.?.slice());
+    // Not used: Edit greyed; deleted at once.
+    before = try entries(tmp.dir);
+    const x = d.crossOf("Duplicate", 0) orelse return error.NoCross;
+    try d.clickAt(x[0], x[1]);
+    try testing.expectEqual(null, doc.edit.findMask("cielo_2"));
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+
+    // Used: asks first, Cancel keeps it; Delete leaves each layer a copy.
+    try d.click("Cielo", 0);
+    const x2 = d.crossOf("Duplicate", 0) orelse return error.NoCross;
+    try d.clickAt(x2[0], x2[1]);
+    try testing.expect(d.showsPart("Each of its 2 layers keeps a copy"));
+    try d.click("Cancel", 0);
+    try testing.expect(doc.edit.findMask("cielo") != null);
+    try d.clickAt(x2[0], x2[1]);
+    before = try entries(tmp.dir);
+    try d.clickLast("Delete");
+    try testing.expectEqual(null, doc.edit.findMask("cielo"));
+    try testing.expectEqualStrings("cielo_2", sb.namedOnly(doc.edit.find(.exposure, "a").?.*).?);
+    try testing.expectEqualStrings("cielo_3", sb.namedOnly(doc.edit.find(.exposure, "b").?.*).?);
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+
+    // Edit: back to the modules, the layer open, its panel beside.
+    try d.click("Cielo 3", 0);
+    try d.click("Edit", 0);
+    try testing.expectEqual(@as(usize, 0), s.tab);
+    try testing.expectEqualStrings("exposure:b", s.panel.?.slice());
+    try testing.expect(s.opened(keyOf("exposure:b")));
+    // A layer's own mask: a click goes to it, its panel open.
+    try d.click("Masks", 0);
+    try d.click("Exposure · C", 0);
+    try testing.expectEqual(@as(usize, 0), s.tab);
+    try testing.expectEqualStrings("exposure:c", s.panel.?.slice());
 }

@@ -4,6 +4,55 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.33] - 2026-12-12
+
+The Masks tab and the mask panel beside the sidebar.
+
+### Added
+- **Mask panel**: a layer's mask (shapes, ranges, picker, Start from, opacity, refinements)
+  leaves the layer's body for a panel between the photo and the sidebar, in the shade of an
+  open module's body (look picked by the author from PNGs). It pushes the photo aside; when
+  that would leave the photo under 520 px (a narrow window) it lies over the photo's right
+  side instead. Its head: whose mask it is ("Mask of Exposure · Sky"), the ↺ back to the
+  start the layer was born with, × or **Esc** (once no shape or tool is being edited) to close
+  it. The layer's body keeps its sliders and one line, **Mask · Sky · 2 layers** (*this
+  layer's own*, *the whole photo*), which opens or closes the panel; the mask thumbnail in
+  the layer's row does the same. A layer added with "+ Add an adjustment mask" opens with its
+  panel. With one module open at a time the panel follows the layer opened, and closes on
+  one without a mask.
+- **Named masks changed in place**: when a layer's mask is a named mask alone (no ranges or
+  refinements of its own), the panel changes the named mask itself: title its name, a line
+  "Used by N layers: a change here changes them all", the opacity still the layer's; a drag
+  is one history entry (`named_mask`). **Detach** gives the layer a copy of its own under the
+  next free name (`sky_2`): the photo does not change (named masks are read on the input
+  picture, a layer's own at its stage, so an inline copy would differ when ranges or feather
+  are set: the author chose the named copy).
+- **Masks tab** (Modules · Masks · History · Info; look B "accordion", picked by the author
+  from PNGs): NAMED MASKS, each with its thumbnail (its own, read on the lane, when no layer
+  is made of it alone), name and "N layers" / "not used"; unfolded: USED BY (a click goes to
+  the layer), **Edit** (the layer opened with its panel; greyed for a mask no layer uses),
+  **Rename** (typed in place; users follow), **Duplicate** (`NAME_2`, used by none), × delete
+  (unused: at once; used: asks, then each layer keeps a copy of its own, the photo unchanged).
+  IN ONE LAYER: the layers' own masks, greyed, a click opens the layer and its panel.
+- Edits: `Edit.renameMask`, `Edit.detachMask`, `Edit.deleteMask`, `Edit.copyName`; history
+  entries `.rename_mask`, `.delete_mask`, `.detach_mask` (sidecar **schema 13**).
+- CLI: `bayerz edit FILE rename-mask NAME TO | delete-mask NAME | detach INSTANCE NAME` (and
+  MCP tools `edit_rename_mask`, `edit_delete_mask`, `edit_detach_mask`); `bayerz darkroom
+  --masks` (the Masks tab) and `--panel` (the first `--open` layer's panel open; `--shape`
+  opens it too). `Esc` in the shortcut sheet.
+
+### Changed
+- The Start from dropdown shows mask names as words ("Iguana ok").
+- The stack no longer holds a Mask part: the bug log's "Mask part sits low when DEVELOP is
+  open" is gone with it.
+
+### Decided alone, to confirm live with the author
+- 520 px as the least room the photo keeps before the panel lies over it.
+- The panel follows the layer put in focus; a click on the thumbnail or the Mask line toggles.
+- Detach greyed while only one layer uses the mask; Edit greyed on an unused named mask
+  (bug log); the picker on a named mask reads the layer's stage (bug log).
+- Words: "Mask · Sky · 2 layers", "Own mask", "Used by this layer only."
+
 ## [0.11.32] - 2026-12-12
 
 Fix: the darkroom froze while a path's feather was dragged on its strip.
