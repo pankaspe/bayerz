@@ -368,7 +368,7 @@ pub const Sidebar = struct {
                 const on = s.shapeOn(doc) orelse return;
                 switch (m.shapes[on.index].form) {
                     .path => |*pa| {
-                        const v = std.math.clamp(@round(pf.value * 1e4) / 1e4, 0, pipe.mask.Path.max_feather);
+                        const v = pathFeather(pf.value);
                         if (pa.feather == v and !pf.held) {
                             // Let go where it was: recorded as it is.
                         } else if (pa.feather == v) return;
@@ -583,7 +583,8 @@ pub const Sidebar = struct {
         if (s.shape_ask) |ask| {
             s.shape_ask = null;
             s.askShape(doc, ask);
-            ui.requestFrame();
+            // A feather held changes the mask (developed, then shown): no frame of its own.
+            if (ask != .path_feather) ui.requestFrame();
         }
         for (s.changes[0..s.count]) |*q| {
             const r = if (q.remove) doc.remove(q.change.key()) else if (q.reset) doc.reset(q.change.key()) else if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());
@@ -951,6 +952,11 @@ pub const Sidebar = struct {
     }
 };
 
+/// A path's feather as the edit keeps it: a fraction of the longer side, to 1e-4.
+pub fn pathFeather(v: f32) f32 {
+    return std.math.clamp(@round(v * 1e4) / 1e4, 0, pipe.mask.Path.max_feather);
+}
+
 /// The history entry of a crop drawn on the photo.
 pub const crop_entry = "crop";
 /// The history entry of the photo levelled along a line.
@@ -1245,8 +1251,10 @@ fn shapeStrip(ui: *Ui, id: Id, s: *Sidebar, sh: Parametric.Shape, over: Ui.Rect)
         const fid = Id.from(id, @src(), 0);
         var v: f32 = sh.form.path.feather * 100;
         try ui.open(.none, .{ .width = .px(150), .direction = .column });
+        // Held, the slider gives the pointer's value each frame: asked only when the edit's
+        // rounded value would change (asking each frame would ask for frames for ever).
         if (try w.slider(ui, fid, &v, .{ .min = 0, .max = 20, .default = Parametric.PathShape.default_feather * 100, .precision = 1, .unit = "%", .label = .{ .str = .param_path_feather } })) {
-            s.shape_ask = .{ .path_feather = .{ .value = v / 100, .held = try w.sliderHeld(ui, fid) } };
+            if (pathFeather(v / 100) != sh.form.path.feather) s.shape_ask = .{ .path_feather = .{ .value = v / 100, .held = try w.sliderHeld(ui, fid) } };
         } else if (s.held_path_feather and !(try w.sliderHeld(ui, fid))) {
             // Let go: the last value recorded once.
             s.shape_ask = .{ .path_feather = .{ .value = v / 100, .held = false } };

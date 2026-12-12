@@ -583,6 +583,22 @@ driver allows.
 
 ## Solved
 
+### The darkroom froze while a path's feather was held on its strip (0.11.29, fixed 0.11.32)
+
+- **Seen**: 2026-12-12, by the author (stylus, a path in subtract mode, the strip's Feather
+  dragged): everything stuck. Under gdb the window's thread ran at 100 % in `Ui.end`
+  (`draw.hash`), called from the frame loop in `app.main`: not a deadlock, frames for ever.
+- **Cause**: held, `w.slider` recomputes its value from the pointer each frame (2.3456 %);
+  the edit keeps `pathFeather` rounded to 1e-4 (2.35 %): `toolStrip` queued a
+  `.path_feather` ask each frame, `askShape` found nothing to change, but `apply` asked a
+  frame for every shape ask (since 0.11.28). The inner `while (ui.needsFrame())` in
+  `app.main` never returned to `p.wait`, so the release never came. Subtract mode was not
+  needed.
+- **Fixed**: the strip asks only when the rounded value differs; `.path_feather` asks no
+  frame; the inner loop builds `max_frames_per_turn` = 16 frames at most before reading
+  events. Test in `sidebar_test.zig` (`NeverSettles` on 0.11.31). The straighten-undo freeze
+  (open, above) may have been a loop of the same kind: the cap now keeps it from freezing.
+
 ### An edit with a named mask and a look or preset could not be read again (0.11.11, fixed 0.11.31)
 
 - **Seen**: 2026-12-12, by the author, opening `test/iguana_fedez.ORF`: "its edit file cannot

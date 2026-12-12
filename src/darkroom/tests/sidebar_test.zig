@@ -2135,6 +2135,51 @@ test "a strip's Done: one click, and the next frame shows the tool put away, no 
     try testing.expectEqual(without + 1, doneShown(&d));
 }
 
+test "a path's feather held on its strip, the pointer still between values: frames settle, one entry once let go" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(1000, 1400, .one), .{}), .scene = .{ .doc = &doc, .strip = true } };
+    defer d.ui.deinit();
+    const s = &d.scene.side;
+    s.photo = .{ 600, 400 };
+    // A layer whose mask takes a path away, the path edited on the photo.
+    const k = sb.newKey(&doc.edit, .exposure, "sky");
+    var m: sb.Parametric = .{};
+    var sh = sb.Parametric.Shape.start(.path, true);
+    sh.form.path.feather = 0.02;
+    _ = m.addShape(sh);
+    s.mask = .{ .key = k, .mask = m, .record = true };
+    s.fold(k, .toggle, false);
+    d.ui.requestFrame();
+    try d.run();
+    s.shape_ask = .{ .select = 0 };
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(s.shapeOn(&doc) != null);
+    const before = try entries(tmp.dir);
+
+    // Pressed, moved a few pixels (to a value between the edit's), then held still: each
+    // event settles (it used to ask for frames for ever, the window frozen).
+    const p = d.at("Feather", 0) orelse return error.NotShown;
+    const x = p[0] + 4;
+    const y = p[1] - 4;
+    try d.send(&.{ motion(x, y), button(x, y, true) });
+    for (0..5) |i| try d.send(&.{motion(x + 3 + 7 * @as(f32, @floatFromInt(i)), y)});
+    d.now += 100 * ms;
+    try d.run();
+    const held = doc.edit.find(.exposure, "sky").?.mask[0].source.path.feather;
+    try testing.expect(held > 0.02);
+    try d.send(&.{button(x + 31, y, false)});
+    try doc.commit();
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+    try testing.expectEqual(held, doc.edit.find(.exposure, "sky").?.mask[0].source.path.feather);
+    try testing.expectEqual(@round(held * 1e4) / 1e4, held);
+}
+
 test "the vignette tool: V adds a layer with its oval; a drag is one entry; G switches to the other tool, V again puts it away" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

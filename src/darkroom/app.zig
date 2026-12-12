@@ -2307,7 +2307,10 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         };
         lap(app.timings, p, &turn, "service");
         if (served) ui.requestFrame();
-        while (ui.needsFrame(p.now())) {
+        // A few frames per turn at most: something asking for frames for ever still lets the
+        // window read its events and show what it drew.
+        var frames: usize = 0;
+        while (frames < max_frames_per_turn and ui.needsFrame(p.now())) : (frames += 1) {
             try ui.begin(p.now());
             if (app.active()) |ph| ph.sidebar.held = if (app.drag) |d| d.at != null and d.released == null and !d.done else false;
             try app.build(&ui);
@@ -2390,6 +2393,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     if (keeper) |*k| k.keep(io, &app.shell);
     return 0;
 }
+
+/// The most frames built in one turn of the window before its events are read again.
+const max_frames_per_turn = 16;
 
 /// `--timings`: a part of the window's turn over 10 ms, logged (it delays what is shown).
 fn lap(on: bool, p: platform.Platform, t: *u64, what: []const u8) void {

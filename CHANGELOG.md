@@ -4,6 +4,25 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.32] - 2026-12-12
+
+Fix: the darkroom froze while a path's feather was dragged on its strip.
+
+### Fixed
+- Holding the **Feather** slider on a path's strip over the photo froze the window (found by
+  the author with a stylus, under gdb: the window's thread busy at 100 %). Held, the slider
+  gives the pointer's own value at each frame, while the edit keeps the feather rounded: the
+  two never met, so a change was asked at each frame, and each asked for one more frame; the
+  window built frames one after the other without reading the mouse again, so the button let
+  go never arrived. The strip now asks only when the rounded value changes, and a feather
+  change asks for no frame of its own (the mask redrawn shows it). Test in
+  `sidebar_test.zig` (fails on 0.11.31).
+
+### Changed
+- The window builds at most 16 frames before it reads its events again and shows what it
+  drew: anything that asks for frames for ever leaves the window slow, not frozen.
+- Roadmap: the Masks tab and the mask panel become 0.11.33, the rest moves by one.
+
 ## [0.11.31] - 2026-12-12
 
 Fix: an edit could not be read again after a look or a preset on a layer with a named mask.
