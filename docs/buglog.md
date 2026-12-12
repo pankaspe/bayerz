@@ -10,6 +10,29 @@ what to do if it shows again.
 
 ## Open
 
+### The darkroom froze after undoing a straighten (0.11.28, not reproduced)
+
+- **Seen**: 2026-12-12, by the author, ReleaseFast build from `zig-out` with `--timings`, crop
+  tool on `test/selezionate/_6140049.ORF`: a level line drawn by mistake (34.66°), then (the
+  sidecar says) undone at 09:16:51; the window kept showing 34.7° and answered nothing. Last
+  log line `slow turn: present 56.2 ms`, then nothing (not even the click lines, logged only
+  when a frame is shown). Ctrl+C did not end it (see the next entry), Ctrl+Z stopped it.
+- **Read from `/proc`** (ptrace refused, `ptrace_scope` 1): 18 threads, main thread 0.33 s of
+  CPU in 4 min: a wait, not a spin. Leads: the loop waiting for `frame_ready` with no timeout
+  (`unshown and !ready`) when no frame callback comes; the lane; GPU context.
+- **Tried**: `--drag-sweep crop.angle=34.66..0` on a copy: fine. ReleaseSafe build under gdb,
+  the author undoing several times: fine. Reinstalled 0.11.28 ReleaseFast for more use.
+- **If it shows again**: run under gdb from the start (`gdb --args bayerz darkroom …`,
+  attaching later is refused), then `thread apply all bt`; or `sudo gdb -p PID`.
+
+### Ctrl+C in the darkroom may not end it (0.11.28)
+
+- **Seen**: 2026-12-12, with the frozen window above: two Ctrl+C, still alive.
+- **Cause (from the code)**: `onInterrupt` in `src/main.zig` calls `std.process.exit`, which
+  with libc is `exit()`: atexit handlers (Mesa's queues join their threads, stdio locks) run
+  inside a signal handler and can deadlock. To fix: `std.os.linux.exit_group` (or `_exit`)
+  there.
+
 ### Drawn masks: only the edited shape shows its outline (0.11.27)
 
 - **Seen**: 2026-12-12, building it: the other shapes of the open mask are rings at their
