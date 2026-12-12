@@ -4,6 +4,26 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.30] - 2026-12-12
+
+Room around the photo: shapes drawn and reached past its edges.
+
+### Changed
+- Guides (path, gradient, ellipse, graduated density, vignette, crop) and the other shapes'
+  rings are drawn over the whole canvas, its margin included: a path leaving a photo that
+  fills the height no longer stops at two grey bands. Side by side, they stay in the edit's
+  half.
+- **Zoom below Fit**: the wheel, a pinch or Ctrl+− go on past Fit down to a quarter of the
+  fitting scale, the backdrop around the photo (developed at the size it takes, so it stays
+  sharp). Coming from either side, the zoom stops on Fit once; Fit (Z, Ctrl+0, the bar's
+  zoom) brings it back. Shrunk, the photo stays centred (no hand: nothing to pan).
+- **Panning past the edges**: zoomed in, a drag moves the photo on until its edge reaches the
+  viewport's centre, so a node beyond the edge can be brought to the middle. Along an axis
+  the photo does not fill, it stays centred as before.
+
+### Fixed
+- Nodes and handles beyond the photo could not be seen or reached (author's test of 0.11.29).
+
 ## [0.11.29] - 2026-12-12
 
 Drawn masks: the path, drawn freehand like a lasso or point by point like a pen.

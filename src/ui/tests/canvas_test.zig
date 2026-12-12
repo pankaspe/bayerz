@@ -41,16 +41,31 @@ test "zoom keeps the point under the pointer, stays over the picture, fits at or
     const o = v.origin(1000, 800);
     try testing.expectApproxEqAbs(@as(f64, 1500), 250 - o[0], 1e-9);
     try testing.expectApproxEqAbs(@as(f64, 1998), 400 - o[1], 1e-9);
-    // Near a corner: held so the picture covers the viewport.
+    // Panned past a corner: held when the picture's edge reaches the viewport's centre.
     v.zoomTo(1000, 800, 1, .{ 0, 0 });
     v.pan(1000, 800, 1e6, 1e6);
-    try testing.expectEqual([2]f64{ 0, 0 }, v.origin(1000, 800));
+    try testing.expectEqual([2]f64{ 500, 400 }, v.origin(1000, 800));
     v.pan(1000, 800, -1e6, -1e6);
-    try testing.expectEqual([2]f64{ -5000, -3200 }, v.origin(1000, 800));
-    // At most `max_zoom`; at or under the fitting scale, fitted.
+    try testing.expectEqual([2]f64{ -5500, -3600 }, v.origin(1000, 800));
+    try testing.expect(v.pannable(1000, 800));
+    // At most `max_zoom`; crossing the fitting scale, fitted.
     v.zoomTo(1000, 800, 1000, .{ 500, 400 });
     try testing.expectEqual(@as(?f64, cv.max_zoom), v.zoom);
     v.zoomTo(1000, 800, 0.1, .{ 500, 400 });
+    try testing.expectEqual(null, v.zoom);
+    // From Fit on down to a quarter of the fitting scale (1/6 here), centred, not panned.
+    v.zoomTo(1000, 800, 0.1, .{ 100, 100 });
+    try testing.expectEqual(@as(?f64, 0.1), v.zoom);
+    try testing.expectEqual([2]f64{ 200, 200 }, v.origin(1000, 800));
+    try testing.expect(!v.pannable(1000, 800));
+    v.pan(1000, 800, 300, 300);
+    try testing.expectEqual([2]f64{ 200, 200 }, v.origin(1000, 800));
+    v.zoomTo(1000, 800, 0.001, .{ 500, 400 });
+    try testing.expectApproxEqAbs(@as(f64, 1.0 / 24.0), v.zoom.?, 1e-12);
+    // Developed whole at the size it takes.
+    try testing.expectEqual(@as(u32, 250), v.wanted(1000, 800).?.width);
+    // Back up across the fitting scale: fitted.
+    v.zoomTo(1000, 800, 1, .{ 500, 400 });
     try testing.expectEqual(null, v.zoom);
     // Not finite: nothing changes.
     v.zoomTo(1000, 800, std.math.nan(f64), .{ 500, 400 });
@@ -474,6 +489,56 @@ test "the margin: the photo fitted inside it, zoomed still within it; the pointe
     c.picking = true;
     try d.send(&.{ motion(250, 200), button(250, 200, true), button(250, 200, false) });
     try testing.expectEqual(cv.Pick{ .point = .{ 0.5, 0.5 } }, c.picked.?);
+}
+
+test "room around the photo: a path drawn and seen in the margin; Ctrl+- past Fit down to a quarter of it, Ctrl+0 back" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    // A 500 × 400 canvas, margin 24: a 452 × 352 viewport from (24, 24), the photo at 50 %.
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(904, 704);
+    d.scene.c.margin = 24;
+    const c = &d.scene.c;
+    c.guide = .{ .path = .{ .drawing = true } };
+    try d.run();
+    // A click in the margin, off the photo: a node outside the picture.
+    try d.send(&.{ motion(10, 10), button(10, 10, true), button(10, 10, false) });
+    const g = c.guide.?.path;
+    try testing.expectEqual(@as(u8, 1), g.len);
+    try testing.expectApproxEqAbs(@as(f64, -28.0 / 904.0), g.nodes[0].at[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, -28.0 / 704.0), g.nodes[0].at[1], 1e-9);
+    // Its square drawn there, within every clip around it (not cut at the viewport).
+    var clips: [16]@import("../draw.zig").Box = undefined;
+    var depth: usize = 0;
+    var seen = false;
+    for (d.ui.packet()) |q| switch (q) {
+        .push_clip => |bx| {
+            clips[depth] = bx;
+            depth += 1;
+        },
+        .pop_clip => depth -= 1,
+        .rect => |r| if (r.color == 0xf0ffffff and r.area.x0 == 6 and r.area.y0 == 6) {
+            for (clips[0..depth]) |bx| try testing.expect(bx.x0 <= 6 and bx.y0 <= 6);
+            seen = true;
+        },
+        else => {},
+    };
+    try testing.expect(seen);
+
+    // Ctrl+- from Fit: the steps under it, then held at a quarter of the fitting scale.
+    c.guide = null;
+    d.ui.requestFrame();
+    try d.run();
+    try d.send(&.{key(.minus, .press, .{ .ctrl = true })});
+    try testing.expectEqual(@as(?f64, 1.0 / 3.0), c.view.zoom);
+    try d.send(&.{ key(.minus, .press, .{ .ctrl = true }), key(.minus, .press, .{ .ctrl = true }), key(.minus, .press, .{ .ctrl = true }) });
+    try testing.expectEqual(@as(?f64, 0.125), c.view.zoom);
+    try testing.expectApproxEqAbs(@as(f64, 12.5), c.zoomPercent(), 1e-9);
+    // Not pannable: no hand over it.
+    try d.send(&.{motion(250, 200)});
+    try testing.expectEqual(platform.Cursor.default, d.cursor);
+    try d.send(&.{key(.@"0", .press, .{ .ctrl = true })});
+    try testing.expectEqual(null, c.view.zoom);
 }
 
 test "colour assessment: A or the button, 18 % grey behind a white frame round the photo, the frame a share of the shorter side" {

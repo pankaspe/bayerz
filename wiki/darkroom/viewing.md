@@ -15,6 +15,12 @@ read as they are. Both can be changed in [Settings](settings.md).
 | The wheel, or a pinch | Zoom round the pointer |
 | A drag | Pan |
 
+Zooming out goes on past Fit, down to a quarter of it, with the grey all round: room to see
+and reach a shape that runs off the photo. Whichever way you come, the zoom stops on Fit once
+on the way. Zoomed in, a drag pans until the photo's edge reaches the middle of the view, so a
+point beyond the edge can be brought to the centre. Shapes and their guides are drawn over
+the whole canvas, the grey margin included.
+
 The photo is developed at the size it takes on screen: a quick preview of the whole picture
 first, then the sharp view of the part you see once you stop moving.
 

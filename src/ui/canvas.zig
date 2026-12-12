@@ -22,6 +22,8 @@ const platform = @import("bz_platform");
 
 /// The most a picture is enlarged.
 pub const max_zoom = 16;
+/// Zoomed out past Fit, the picture shrinks to this share of the fitting scale at the least.
+pub const min_fit_share = 0.25;
 /// The zoom steps of the keys.
 pub const steps = [_]f64{ 1.0 / 16.0, 1.0 / 8.0, 1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1, 2, 3, 4, 8, 16 };
 /// A wheel notch zooms by this much.
@@ -349,8 +351,8 @@ pub const View = struct {
         return .{ vw / 2 - v.cx * s, vh / 2 - v.cy * s };
     }
 
-    /// Keeps the picture over the viewport: centred along an axis it does not fill, else no
-    /// further than its edges.
+    /// Keeps the picture over the viewport: centred along an axis it does not fill, else
+    /// panned at most until its edge reaches the viewport's centre.
     pub fn clamp(v: *View, vw: f64, vh: f64) void {
         const s = v.zoom orelse return;
         const w: f64 = @floatFromInt(v.width);
@@ -361,26 +363,36 @@ pub const View = struct {
 
     fn axis(c: f64, size: f64, seen: f64) f64 {
         if (size <= seen or !std.math.isFinite(c)) return size / 2;
-        return std.math.clamp(c, seen / 2, size - seen / 2);
+        return std.math.clamp(c, 0, size);
     }
 
-    /// Zooms to `s` keeping the picture's point under `at` (viewport pixels) where it is; at
-    /// or under the fitting scale, fits.
+    /// Zooms to `s` keeping the picture's point under `at` (viewport pixels) where it is,
+    /// from a `min_fit_share` of the fitting scale up; crossing the fitting scale (or
+    /// reaching it), fits.
     pub fn zoomTo(v: *View, vw: f64, vh: f64, s: f64, at: [2]f64) void {
         if (v.empty(vw, vh) or !std.math.isFinite(s)) return;
         const old = v.scale(vw, vh);
         const o = v.origin(vw, vh);
         const px = (at[0] - o[0]) / old;
         const py = (at[1] - o[1]) / old;
-        if (s <= v.fitScale(vw, vh) * 1.0001) {
+        const fit = v.fitScale(vw, vh);
+        const near = @abs(s / fit - 1) <= 1e-4;
+        const crosses = (old > fit * 1.0001 and s < fit) or (old < fit / 1.0001 and s > fit);
+        if (near or crosses) {
             v.zoom = null;
             return;
         }
-        const new = @min(s, max_zoom);
+        const new = std.math.clamp(s, fit * min_fit_share, max_zoom);
         v.zoom = new;
         v.cx = px - (at[0] - vw / 2) / new;
         v.cy = py - (at[1] - vh / 2) / new;
         v.clamp(vw, vh);
+    }
+
+    /// Whether a drag moves the picture: zoomed, and larger than the viewport along an axis.
+    pub fn pannable(v: View, vw: f64, vh: f64) bool {
+        const s = v.zoom orelse return false;
+        return @as(f64, @floatFromInt(v.width)) * s > vw or @as(f64, @floatFromInt(v.height)) * s > vh;
     }
 
     /// Moves the picture by (`dx`, `dy`) viewport pixels, when zoomed.
@@ -1239,7 +1251,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         }
     }.at;
     const now = ui.now;
-    var cursor: ?platform.Cursor = if (c.view.zoom != null) .grab else null;
+    var cursor: ?platform.Cursor = if (c.view.pannable(sz[0], sz[1])) .grab else null;
     // Viewport pixels of a point in logical window coordinates.
     const local = struct {
         fn at(r: Rect, scale: f64, x: f32, y: f32) [2]f64 {
@@ -1419,7 +1431,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         ui.wakeAt(c.quiet_from);
     };
     try keys(ui, c);
-    if (c.dragging and in.held and c.guide_moved == null) cursor = if (c.view.zoom != null) .grabbing else null;
+    if (c.dragging and in.held and c.guide_moved == null) cursor = if (c.view.pannable(sz[0], sz[1])) .grabbing else null;
     if (near_split or c.splitting) cursor = if (c.compare == .horizontal) .resize_ns else .resize_ew;
 
     try ui.open(id, .{
@@ -1543,8 +1555,8 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
             try tag(p, box.x + 10, box.y + 10, if (before) v.before else v.after, label);
             if (v.pick) |pick| try pickBox(p, c, r, pick);
             if (!before) {
-                try pinMarks(p, c, r);
-                if (c.guide) |g| try guideLines(p, c, r, g);
+                try pinMarks(p, c, r, r);
+                if (c.guide) |g| try guideLines(p, c, r, r, g);
             }
         }
         return;
@@ -1553,7 +1565,6 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
     const y0 = first[1];
     if (c.assess) try assessFrame(p, c, x0, y0, c.insets(whole).frame);
     try p.pushClip(area);
-    defer p.popClip() catch {};
     if (c.show_before) {
         try pair(p, c, c.before, x0, y0, waiting);
         try tag(p, area.x + 10, area.y + 10, v.before, label);
@@ -1593,17 +1604,25 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
         try pair(p, c, c.after, x0, y0, waiting);
     }
     if (v.pick) |pick| try pickBox(p, c, area, pick);
+    try p.popClip();
+    // Guides and pins over the whole canvas, its margin included: a shape may reach past the
+    // photo.
     if (!c.show_before) {
-        try pinMarks(p, c, area);
-        if (c.guide) |g| try guideLines(p, c, area, g);
+        try pinMarks(p, c, area, whole);
+        if (c.guide) |g| try guideLines(p, c, area, whole, g);
     }
 }
 
-/// The pins over the viewport `area`: hollow rings, white over a dark shadow.
-fn pinMarks(p: *Painter, c: *const Canvas, area: Rect) Allocator.Error!void {
+/// `room` (logical pixels) in pixels of the viewport `area`: left, top, right, bottom.
+fn roomBounds(area: Rect, room: Rect, f: f64) [4]f64 {
+    return .{ (room.x - area.x) * f, (room.y - area.y) * f, (room.x + room.w - area.x) * f, (room.y + room.h - area.y) * f };
+}
+
+/// The pins over the viewport `area`, within `room`: hollow rings, white over a dark shadow.
+fn pinMarks(p: *Painter, c: *const Canvas, area: Rect, room: Rect) Allocator.Error!void {
     if (c.pin_count == 0) return;
     const f: f64 = p.ui.geometry.scale.factor();
-    try p.pushClip(area);
+    try p.pushClip(room);
     defer p.popClip() catch {};
     for (c.pins[0..c.pin_count]) |q| {
         const v = viewPoint(area, f, c.viewportAt(.{ q[0] * @as(f64, @floatFromInt(c.view.width)), q[1] * @as(f64, @floatFromInt(c.view.height)) }));
@@ -1612,11 +1631,14 @@ fn pinMarks(p: *Painter, c: *const Canvas, area: Rect) Allocator.Error!void {
     }
 }
 
-/// A guide over the viewport `area`, white over a dark shadow, seen on any photo.
-fn guideLines(p: *Painter, c: *const Canvas, area: Rect, guide: Guide) Allocator.Error!void {
+/// A guide over the viewport `area`, drawn within `room`, white over a dark shadow, seen on
+/// any photo.
+fn guideLines(p: *Painter, c: *const Canvas, area: Rect, room: Rect, guide: Guide) Allocator.Error!void {
+    try p.pushClip(room);
+    defer p.popClip() catch {};
     switch (guide) {
-        .line => |g| try lineGuide(p, c, area, g),
-        .oval => |o| try ovalGuide(p, c, area, o),
+        .line => |g| try lineGuide(p, c, area, room, g),
+        .oval => |o| try ovalGuide(p, c, area, room, o),
         .crop => |k| try cropGuide(p, c, area, k),
         .path => |g| try pathGuide(p, c, area, g),
     }
@@ -1626,8 +1648,6 @@ fn guideLines(p: *Painter, c: *const Canvas, area: Rect, guide: Guide) Allocator
 /// corners, its grid (stronger while a side is dragged); levelling, the line drawn.
 fn cropGuide(p: *Painter, c: *const Canvas, area: Rect, k: CropFrame) Allocator.Error!void {
     const f: f64 = p.ui.geometry.scale.factor();
-    try p.pushClip(area);
-    defer p.popClip() catch {};
     const b = c.cropBox(k);
     const tl = viewPoint(area, f, .{ b[0], b[1] });
     const br = viewPoint(area, f, .{ b[2], b[3] });
@@ -1683,12 +1703,11 @@ const guide_shade: u32 = 0x80000000;
 
 /// An oval over the viewport `area`: its curve (the size), the ramp's two edges dashed, a
 /// handle at the centre (moves it).
-fn ovalGuide(p: *Painter, c: *const Canvas, area: Rect, o: Oval) Allocator.Error!void {
+fn ovalGuide(p: *Painter, c: *const Canvas, area: Rect, room: Rect, o: Oval) Allocator.Error!void {
     const f: f64 = p.ui.geometry.scale.factor();
     const sz = c.size();
     const s = c.view.scale(sz[0], sz[1]);
-    try p.pushClip(area);
-    defer p.popClip() catch {};
+    const rb = roomBounds(area, room, f);
     const a = c.ovalAxes(o);
     for ([_]f64{ o.inner, o.outer, o.mid() }, 0..) |d, which| {
         if (!(d > 0)) continue;
@@ -1709,8 +1728,8 @@ fn ovalGuide(p: *Painter, c: *const Canvas, area: Rect, o: Oval) Allocator.Error
                 prev = next;
             }
             if (dashed and @mod(run, period) >= on) continue;
-            // Only the segments that may fall in the viewport.
-            if (@max(prev[0], next[0]) < 0 or @min(prev[0], next[0]) > sz[0] or @max(prev[1], next[1]) < 0 or @min(prev[1], next[1]) > sz[1]) continue;
+            // Only the segments that may fall in the room.
+            if (@max(prev[0], next[0]) < rb[0] or @min(prev[0], next[0]) > rb[2] or @max(prev[1], next[1]) < rb[1] or @min(prev[1], next[1]) > rb[3]) continue;
             try p.line(viewPoint(area, f, prev), viewPoint(area, f, next), if (dashed) 2.6 else 3, guide_shade);
             try p.line(viewPoint(area, f, prev), viewPoint(area, f, next), if (dashed) 1 else 1.2, guide_white);
         }
@@ -1734,8 +1753,6 @@ fn ovalGuide(p: *Painter, c: *const Canvas, area: Rect, o: Oval) Allocator.Error
 /// pointer), its nodes as squares, the chosen node's handles; a freehand line as drawn.
 fn pathGuide(p: *Painter, c: *const Canvas, area: Rect, g: PathGuide) Allocator.Error!void {
     const f: f64 = p.ui.geometry.scale.factor();
-    try p.pushClip(area);
-    defer p.popClip() catch {};
     const seg = struct {
         fn draw(pp: *Painter, a: Rect, scale: f64, from: [2]f64, to: [2]f64, thin: bool) Allocator.Error!void {
             try pp.line(viewPoint(a, scale, from), viewPoint(a, scale, to), if (thin) 2.4 else 3, guide_shade);
@@ -1802,15 +1819,18 @@ fn viewPoint(area: Rect, scale: f64, q: [2]f64) Ui.Point {
 
 /// A line over the viewport `area`: the line, the band's edges dashed, a handle at the centre
 /// (moves it) and one along the line (turns it).
-fn lineGuide(p: *Painter, c: *const Canvas, area: Rect, g: Line) Allocator.Error!void {
+fn lineGuide(p: *Painter, c: *const Canvas, area: Rect, room: Rect, g: Line) Allocator.Error!void {
     const f: f64 = p.ui.geometry.scale.factor();
     const sz = c.size();
     const s = c.view.scale(sz[0], sz[1]);
     const mid_px = c.viewportAt(c.guideCentre(.{ .line = g }));
     const d = g.dir();
     const n = g.normal();
-    // Far enough each way to cross the whole viewport.
-    const reach = @abs(mid_px[0]) + @abs(mid_px[1]) + sz[0] + sz[1];
+    const rb = roomBounds(area, room, f);
+    const rw = rb[2] - rb[0];
+    const rh = rb[3] - rb[1];
+    // Far enough each way to cross the whole room.
+    const reach = @abs(mid_px[0] - rb[0]) + @abs(mid_px[1] - rb[1]) + rw + rh;
     const half = c.guideHalf(g) * s;
     const white: u32 = 0xf0ffffff;
     const shade: u32 = 0x80000000;
@@ -1824,8 +1844,6 @@ fn lineGuide(p: *Painter, c: *const Canvas, area: Rect, g: Line) Allocator.Error
             return .{ .{ o[0] - dv[0] * r, o[1] - dv[1] * r }, .{ o[0] + dv[0] * r, o[1] + dv[1] * r } };
         }
     }.both;
-    try p.pushClip(area);
-    defer p.popClip() catch {};
     const line = ends(mid_px, d, reach);
     try p.line(at(area, f, line[0]), at(area, f, line[1]), 3, shade);
     try p.line(at(area, f, line[0]), at(area, f, line[1]), 1.2, white);
@@ -1834,13 +1852,13 @@ fn lineGuide(p: *Painter, c: *const Canvas, area: Rect, g: Line) Allocator.Error
         const o: [2]f64 = .{ mid_px[0] + n[0] * half * side, mid_px[1] + n[1] * half * side };
         const on = 8 * f;
         const period = 14 * f;
-        // Only the dashes that may fall in the viewport.
-        const span = @sqrt(sz[0] * sz[0] + sz[1] * sz[1]) + @abs(o[0] - sz[0] / 2) + @abs(o[1] - sz[1] / 2);
+        // Only the dashes that may fall in the room.
+        const span = @sqrt(rw * rw + rh * rh) + @abs(o[0] - (rb[0] + rb[2]) / 2) + @abs(o[1] - (rb[1] + rb[3]) / 2);
         var t = -@ceil(span / period) * period;
         while (t < span) : (t += period) {
             const a: [2]f64 = .{ o[0] + d[0] * t, o[1] + d[1] * t };
             const b: [2]f64 = .{ o[0] + d[0] * (t + on), o[1] + d[1] * (t + on) };
-            if (@max(a[0], b[0]) < 0 or @min(a[0], b[0]) > sz[0] or @max(a[1], b[1]) < 0 or @min(a[1], b[1]) > sz[1]) continue;
+            if (@max(a[0], b[0]) < rb[0] or @min(a[0], b[0]) > rb[2] or @max(a[1], b[1]) < rb[1] or @min(a[1], b[1]) > rb[3]) continue;
             try p.line(at(area, f, a), at(area, f, b), 2.6, shade);
             try p.line(at(area, f, a), at(area, f, b), 1, white);
         }

@@ -25,17 +25,6 @@ what to do if it shows again.
 - **If it shows again**: run under gdb from the start (`gdb --args bayerz darkroom …`,
   attaching later is refused), then `thread apply all bt`; or `sudo gdb -p PID`.
 
-### Guides cut at the canvas margin; nothing beyond the photo reachable (0.11.29)
-
-- **Seen**: 2026-12-12, by the author (screenshots, a path drawn along a branch leaving the
-  photo): above and below a photo that fills the height the path is not drawn ("two grey
-  bands"), while it shows in the side margins; nodes beyond the window cannot be reached.
-- **Cause**: `pathGuide` (and the other guides) clip to `Canvas.inner` (the canvas less its
-  margin and frame); `View.zoomTo` never goes under the fitting scale and `clamp` stops panning
-  at the photo's edges.
-- **Plan** (agreed): next version 0.11.30, guides over the whole canvas, zoom below Fit,
-  panning past the edges.
-
 ### Drawn masks: a path's feather is not drawn on the photo (0.11.29)
 
 - **Seen**: 2026-12-12, building it: the ellipse shows its fade as dashed curves, the path
@@ -593,6 +582,19 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Guides cut at the canvas margin; nothing beyond the photo reachable (0.11.29, fixed 0.11.30)
+
+- **Seen**: 2026-12-12, by the author (screenshots, a path drawn along a branch leaving the
+  photo): above and below a photo that fills the height the path is not drawn ("two grey
+  bands"), while it shows in the side margins; nodes beyond the window cannot be reached.
+- **Cause**: `pathGuide` (and the other guides) clip to `Canvas.inner` (the canvas less its
+  margin and frame); `View.zoomTo` never goes under the fitting scale and `clamp` stops panning
+  at the photo's edges.
+- **Fixed**: guides and pins clip to the whole canvas (margin included; side by side, the
+  edit's half); zoom goes on past Fit down to a quarter of the fitting scale (wheel, pinch,
+  Ctrl+−; crossing Fit stops on it); zoomed in, panning goes on until the photo's edge reaches
+  the viewport's centre. Test in `canvas_test.zig` (fails on 0.11.29).
 
 ### Ctrl+C in the darkroom may not end it (0.11.28, fixed 0.11.29)
 
