@@ -477,16 +477,19 @@ pub const Sidebar = struct {
     /// Makes the queued changes to `doc`, in order: shown, and recorded unless a control is
     /// still held. A change the edit refuses (locked, a value out of range) is dropped and the
     /// control goes back to the edit's value.
-    /// `clip` holds the edit copied, for every photo.
-    pub fn apply(s: *Sidebar, doc: *Document, clip: *history.Clipboard) Allocator.Error!void {
+    /// `clip` holds the edit copied, for every photo. A tool or shape asked for (a key, a
+    /// button anywhere) changes what this frame drew: `ui` is asked for the next.
+    pub fn apply(s: *Sidebar, ui: *Ui, doc: *Document, clip: *history.Clipboard) Allocator.Error!void {
         defer s.count = 0;
         if (s.tool_ask) |ask| {
             s.tool_ask = null;
             s.askTool(doc, ask);
+            ui.requestFrame();
         }
         if (s.shape_ask) |ask| {
             s.shape_ask = null;
             s.askShape(doc, ask);
+            ui.requestFrame();
         }
         for (s.changes[0..s.count]) |*q| {
             const r = if (q.remove) doc.remove(q.change.key()) else if (q.reset) doc.reset(q.change.key()) else if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());

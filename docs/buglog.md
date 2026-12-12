@@ -555,6 +555,18 @@ driver allows.
 
 ## Solved
 
+### Done on a strip needed two clicks; a layer from the bar came late (0.11.27, fixed 0.11.28)
+
+- **Seen**: 2026-12-12, by the author: Done on the graduated/vignette/shape strip had to be
+  clicked twice; the bar's buttons took a while to show their layer; the crop looked fine.
+- **Cause**: a frame draws the photo, the bar and the strip, then the sidebar, and only at its
+  end `Sidebar.apply` takes `tool_ask`/`shape_ask`. Keys and sidebar widgets asked for the
+  next frame; the bar's buttons and the strips' Done did not, so the change waited for the next
+  event (a second click, pointer motion, a develop ending). The crop hid it: its new view's
+  develop drew a frame.
+- **Fixed**: `apply` asks the `Ui` for a frame whenever it takes an ask. Test in
+  `sidebar_test.zig` (strip drawn beside the sidebar), fails on 0.11.27.
+
 ### Crop: thirds only while dragging; edge cursors only after a click (0.11.25, fixed 0.11.26)
 
 - **Seen**: 2026-12-11, by the author: the crop tool's grid showed only while a side was

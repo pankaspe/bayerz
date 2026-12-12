@@ -4,6 +4,25 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.28] - 2026-12-12
+
+Fix from the author's test of 0.11.27: clicks on the tool strips and the bar shown at once.
+
+### Fixed
+- **Done** on a strip over the photo (graduated density, vignette, a mask's shape, crop)
+  seemed to need two clicks, and a layer or shape asked from the bar under the photo showed
+  late. The first click had worked: the frame was drawn before the sidebar took the ask, and
+  no next frame was asked for, so the window waited for another event (a click, the mouse
+  moved, a develop finished). Keys asked for one, which is why G, V, E and Esc were at once.
+  `Sidebar.apply` now asks for the next frame whenever it takes a tool or shape ask, so every
+  button that asks one (strips, bar, sidebar) is covered. The crop's Done, which looked right
+  only because the new view's develop drew a frame, now shows at once too. Test in
+  `sidebar_test.zig` (Done on a tool's and a shape's strip, a bar ask in one frame; fails on
+  0.11.27).
+
+### Changed
+- `Sidebar.apply` takes the `Ui`.
+
 ## [0.11.27] - 2026-12-12
 
 Drawn masks: gradients and ellipses drawn on the photo, in the Mask part and on the bar.

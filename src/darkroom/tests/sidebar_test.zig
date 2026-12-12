@@ -20,13 +20,16 @@ const Scene = struct {
     canvas: bz_ui.canvas.Canvas = .{},
     scope: bz_ui.scopes.Kind = .histogram,
     info: sb.Info = .{ .facts = null, .name = "shot.orf", .folder = "/photos/2026", .width = 5184, .height = 3888 },
+    /// The tool's strip drawn right of the sidebar, as the window draws it over the photo.
+    strip: bool = false,
 
     fn build(s: *Scene, ui: *Ui) !void {
         s.side.held = false;
         try ui.open(.none, .{ .width = .px(320), .height = .fill, .direction = .column });
         try sb.sidebar(ui, ui.id(@src()), &s.side, s.doc, &s.clip, &s.canvas, .{ .kind = &s.scope, .data = null }, s.info);
+        if (s.strip) try sb.toolStrip(ui, ui.id(@src()), &s.side, s.doc, .{ .x = 320, .w = 680, .h = 1400 });
         s.side.keys(ui);
-        try s.side.apply(s.doc, &s.clip);
+        try s.side.apply(ui, s.doc, &s.clip);
         ui.close();
         if (!s.side.held) try s.doc.commit();
     }
@@ -988,18 +991,18 @@ test "drawn shapes: G and E draw on the open mask; a drag is one entry; subtract
     s.moveGuide(&doc, .{ .line = moved }, true);
     try d.ui.begin(d.now);
     s.held = true;
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     _ = try d.ui.end();
     moved.centre = .{ 0.5, 0.7 };
     s.moveGuide(&doc, .{ .line = moved }, false);
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     try doc.commit();
     try testing.expectEqual(before + 1, try entries(tmp.dir));
     const g = doc.edit.find(.exposure, "sky").?.mask[0].source.gradient;
     try testing.expectApproxEqAbs(@as(f32, 0.7), (g.from[1] + g.to[1]) / 2, 1e-3);
     // A press let go without moving makes no entry.
     s.moveGuide(&doc, .{ .line = moved }, false);
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     try doc.commit();
     try testing.expectEqual(before + 1, try entries(tmp.dir));
 
@@ -1961,14 +1964,14 @@ test "the graduated density tool: G adds a layer on the whole photo with its gui
     s.moveGuide(&doc, .{ .line = moved }, true);
     try d.ui.begin(d.now);
     s.held = true;
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     _ = try d.ui.end();
     try testing.expectEqual(@as(f32, 37), doc.edit.find(.graduated_density, "layer").?.params.graduated_density.y);
     moved.centre[1] = 0.3;
     moved.angle = 12.345;
     moved.band = 0.06;
     s.moveGuide(&doc, .{ .line = moved }, false);
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     try doc.commit();
     try testing.expectEqual(before + 1, try entries(tmp.dir));
     const p = doc.edit.find(.graduated_density, "layer").?.params.graduated_density;
@@ -1984,6 +1987,54 @@ test "the graduated density tool: G adds a layer on the whole photo with its gui
     try testing.expectEqualStrings("graduated_density:layer", s.toolKey(&doc).?.slice());
     try d.send(&.{key(.g, .{ .shift = true })});
     try testing.expectEqualStrings("graduated_density:layer-2", s.toolKey(&doc).?.slice());
+}
+
+fn doneShown(d: *const Driver) usize {
+    var n: usize = 0;
+    while (d.at("Done", n) != null) n += 1;
+    return n;
+}
+
+test "a strip's Done: one click, and the next frame shows the tool put away, no other event" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(1000, 1400, .one), .{}), .scene = .{ .doc = &doc, .strip = true } };
+    defer d.ui.deinit();
+    const s = &d.scene.side;
+    s.photo = .{ 600, 400 };
+    try d.run();
+    const without = doneShown(&d);
+
+    // A tool's strip.
+    try d.send(&.{key(.g, .{})});
+    try testing.expectEqual(without + 1, doneShown(&d));
+    try d.clickLast("Done");
+    try testing.expectEqual(null, s.toolKey(&doc));
+    try testing.expectEqual(without, doneShown(&d));
+
+    // A shape's strip.
+    const k = sb.newKey(&doc.edit, .exposure, "sky");
+    s.mask = .{ .key = k, .mask = sb.Start.sky.mask(), .record = true };
+    s.fold(k, .toggle, false);
+    d.ui.requestFrame();
+    try d.run();
+    try d.send(&.{key(.g, .{})});
+    try testing.expect(s.shapeOn(&doc) != null);
+    try testing.expectEqual(without + 1, doneShown(&d));
+    try d.clickLast("Done");
+    try testing.expectEqual(null, s.shapeOn(&doc));
+    try testing.expectEqual(without, doneShown(&d));
+
+    // Asked by the bar under the photo during one frame, nothing after: shown all the same.
+    s.shape_ask = .{ .add = .ellipse };
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(s.shapeOn(&doc) != null);
+    try testing.expectEqual(without + 1, doneShown(&d));
 }
 
 test "the vignette tool: V adds a layer with its oval; a drag is one entry; G switches to the other tool, V again puts it away" {
@@ -2022,13 +2073,13 @@ test "the vignette tool: V adds a layer with its oval; a drag is one entry; G sw
     s.moveGuide(&doc, .{ .oval = moved }, true);
     try d.ui.begin(d.now);
     s.held = true;
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     _ = try d.ui.end();
     try testing.expectEqual(@as(f32, 40), doc.edit.find(.vignette, "layer").?.params.vignette.x);
     moved.inner = 0.85;
     moved.outer = 1.15;
     s.moveGuide(&doc, .{ .oval = moved }, false);
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     try doc.commit();
     try testing.expectEqual(before + 1, try entries(tmp.dir));
     const p = doc.edit.find(.vignette, "layer").?.params.vignette;
@@ -2079,20 +2130,20 @@ test "the crop tool: C shows the photo whole; a corner dragged is one entry, kep
     s.moveCrop(&doc, moved, g, true);
     try d.ui.begin(d.now);
     s.held = true;
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     _ = try d.ui.end();
     const p = doc.edit.find(.crop, "").?.params.crop;
     try testing.expectApproxEqAbs(@as(f32, 50), p.width, 1e-3);
     try testing.expectApproxEqAbs(@as(f32, 25), p.x, 1e-3);
     s.moveCrop(&doc, moved, g, false);
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     try doc.commit();
     try testing.expectEqual(before + 1, try entries(tmp.dir));
     // Out past the photo's edge: as far as it goes.
     var out = moved;
     out.rect = .{ 0.6, 0.6, 1.2, 1.2 };
     s.moveCrop(&doc, out, moved, false);
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     const q = modules.crop.cropOf(doc.edit.find(.crop, "").?.params.crop);
     try testing.expect(q.fits(600, 400));
     try testing.expect(q.x > 0.5);
@@ -2104,14 +2155,14 @@ test "the crop tool: C shows the photo whole; a corner dragged is one entry, kep
     try testing.expect(s.guideOf(&doc, .{ 600, 400 }).?.crop.level);
     // Whole first, so the levelled crop is the largest.
     s.params = .{ .key = .fromSlice("crop"), .name = sb.crop_entry, .params = .{ .crop = .{} }, .record = true };
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     const t = std.math.degreesToRadians(@as(f64, 3));
     var line = s.guideOf(&doc, .{ 600, 400 }).?.crop;
     line.line = .{ .{ 0.1, 0.4 }, .{ 0.1 + 0.8 * @cos(t), 0.4 + 0.8 * @sin(t) * 600.0 / 400.0 } };
     s.moveCrop(&doc, line, null, true);
     try testing.expectEqual(null, s.params);
     s.moveCrop(&doc, line, null, false);
-    try s.apply(&doc, &d.scene.clip);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
     const lv = doc.edit.find(.crop, "").?.params.crop;
     try testing.expectApproxEqAbs(@as(f32, -3), lv.angle, 0.01);
     const k = modules.crop.cropOf(lv);

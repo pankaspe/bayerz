@@ -1423,7 +1423,7 @@ const App = struct {
         }
         // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
         p.sidebar.keys(ui);
-        try p.sidebar.apply(&p.doc, &app.clip);
+        try p.sidebar.apply(ui, &p.doc, &app.clip);
         p.canvas.masking = p.doc.maskShown() != null;
         // A change made by a control let go goes to the history and the sidecar.
         if (!p.sidebar.held) try p.doc.commit();
