@@ -41,7 +41,7 @@ A change made in one is seen by the other: both read and write the same sidecar.
 
 - Other RAW formats (Canon, Nikon, Sony, Fujifilm, Panasonic…).
 - The photo library with thumbnails, and comparing shots side by side.
-- Drawn masks (pen, brush), retouching, black and white.
+- A Masks tab, subject and sky selection, retouching, black and white.
 - Windows and macOS (ports have started).
 
 ## How to read these pages

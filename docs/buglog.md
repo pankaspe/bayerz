@@ -583,6 +583,18 @@ driver allows.
 
 ## Solved
 
+### An edit with a named mask and a look or preset could not be read again (0.11.11, fixed 0.11.31)
+
+- **Seen**: 2026-12-12, by the author, opening `test/iguana_fedez.ORF`: "its edit file cannot
+  be read (no named mask of that name)"; the two named masks made the day before not shown.
+- **Cause**: `Document.applyPreset` and `setParams` (looks, Low/Medium/High) record a
+  `.preset` entry with the touched instance only and `.masks = .{}`; the instance's mask
+  named `iguana_ok`; the reader checked that partial edit alone (`Reader.edit` → `Edit.check`)
+  and refused the whole sidecar. The edit itself was intact.
+- **Fixed**: both record `carryMasks` (the named masks the entry's instances use); the reader
+  checks preset entries as parts (`Edit.Scope.part`), the named masks checked at replay by
+  `merge`. Tests in `document_test.zig` and `sidecar_test.zig` (fail on 0.11.30).
+
 ### Guides cut at the canvas margin; nothing beyond the photo reachable (0.11.29, fixed 0.11.30)
 
 - **Seen**: 2026-12-12, by the author (screenshots, a path drawn along a branch leaving the

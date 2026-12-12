@@ -254,6 +254,7 @@ pub fn commit(d: *Document) Allocator.Error!void {
         var edit = pp.edit;
         defer edit.deinit(d.gpa);
         try d.refresh();
+        try edit.carryMasks(d.gpa, &d.sidecar.active().edit);
         if (d.locked == null) try d.record(.{ .preset = .{ .name = pp.name.key(), .edit = edit } });
         try d.reload();
         return;
@@ -353,6 +354,7 @@ pub fn applyPreset(d: *Document, key: []const u8, level: modules.Level) Error!vo
         try preset.instances.append(d.gpa, .{ .name = name, .params = all[@backingInt(level)], .mask = mask, .opacity = was.opacity, .refine = was.refine, .enabled = true });
     }
     try d.refresh();
+    try preset.carryMasks(d.gpa, &d.sidecar.active().edit);
     if (d.locked == null) try d.record(.{ .preset = .{ .name = @tagName(level), .edit = preset } });
     try d.reload();
 }

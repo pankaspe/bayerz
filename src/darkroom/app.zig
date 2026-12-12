@@ -1582,7 +1582,6 @@ const App = struct {
             const tools = [_]cv.Tool{
                 .{ .paint = cv.paintGradientShape, .tip = try w.withKey(ui, .{ .str = .tip_tool_shape_gradient }, .{ .data = "G" }), .on = kind == .gradient },
                 .{ .paint = cv.paintEllipseShape, .tip = try w.withKey(ui, .{ .str = .tip_tool_shape_ellipse }, .{ .data = "E" }), .on = kind == .ellipse },
-                .{ .paint = cv.paintBrushShape, .tip = .{ .str = .tip_tool_brush_soon }, .on = false, .enabled = false },
                 .{ .paint = cv.paintPathShape, .tip = try w.withKey(ui, .{ .str = .tip_tool_shape_path }, .{ .data = "P" }), .on = kind == .path or photo.sidebar.drawing != null },
             };
             // The shape edited says whether it adds; else the next one drawn.

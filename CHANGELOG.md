@@ -4,6 +4,24 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.31] - 2026-12-12
+
+Fix: an edit could not be read again after a look or a preset on a layer with a named mask.
+
+### Fixed
+- A look or a Low/Medium/High preset applied to a layer whose mask uses a **named mask**
+  saved a history entry holding the layer without that mask; on opening again the whole
+  edit was refused ("its edit file cannot be read (no named mask of that name)") and the
+  photo showed none of its work. Found by the author on `iguana_fedez.ORF`. The entry now
+  carries the named masks its layers use, and entries already written are read against the
+  edit they apply to: files saved by 0.11.30 and before open again as they were (nothing in
+  them was lost, the darkroom never writes over a sidecar it cannot read).
+
+### Changed
+- The brush for drawn masks moves after 1.0 (author's choice: the path, lasso and pen,
+  covers it): its greyed button leaves the mask's bar. Next: a Masks tab and the mask panel
+  beside the sidebar.
+
 ## [0.11.30] - 2026-12-12
 
 Room around the photo: shapes drawn and reached past its edges.

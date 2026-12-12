@@ -1043,6 +1043,11 @@ pub const Reader = struct {
     }
 
     pub fn edit(r: *const Reader, node: zon.Node) Error!Edit {
+        return r.editIn(node, .whole);
+    }
+
+    /// An edit, or (`.part`) a part of one whose masks may name the edit's named masks.
+    pub fn editIn(r: *const Reader, node: zon.Node, scope: Edit.Scope) Error!Edit {
         const o = try r.object(node, &.{ "instances", "masks" });
         var e: Edit = .{};
         errdefer e.deinit(r.gpa);
@@ -1058,7 +1063,7 @@ pub const Reader = struct {
                     const comps = try r.components(try r.need(mo, item, "components"));
                     e.masks.appendAssumeCapacity(.{ .name = name, .components = comps, .refine = refine });
                 }
-                try r.check(&e, item); // `e` owns the mask from here
+                try r.check(&e, item, scope); // `e` owns the mask from here
             }
         }
         if (o.get("instances")) |list_node| {
@@ -1076,7 +1081,7 @@ pub const Reader = struct {
                     if (@backingInt(before) < @backingInt(i.id()) or (before == i.id() and !main)) break;
                 }
                 e.instances.insertAssumeCapacity(at, i);
-                try r.check(&e, item);
+                try r.check(&e, item, scope);
             }
         }
         return e;
@@ -1084,9 +1089,9 @@ pub const Reader = struct {
 
     /// Checks `e` after `item` was added to it (masks come first, then the instances in
     /// order), so a mistake is reported where it is.
-    pub fn check(r: *const Reader, e: *const Edit, item: zon.Node) Error!void {
+    pub fn check(r: *const Reader, e: *const Edit, item: zon.Node, scope: Edit.Scope) Error!void {
         var why: Diagnostic = .{ .reason = "invalid edit" };
-        e.check(&why) catch |err| switch (err) {
+        e.checkIn(scope, &why) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return r.fail(item.offset, why.reason, error.InvalidEdit),
         };
@@ -1239,7 +1244,8 @@ pub const Reader = struct {
             const name_node = try r.need(po, n, "name");
             const name = try r.string(name_node);
             if (!pipe.validName(name)) return r.fail(name_node.offset, "preset name not of 1 to 32 a-z 0-9 _ -, from a letter", error.InvalidEdit);
-            var preset_edit = try r.edit(try r.need(po, n, "edit"));
+            // Written by 0.11.30 and before without the named masks it uses.
+            var preset_edit = try r.editIn(try r.need(po, n, "edit"), .part);
             errdefer preset_edit.deinit(r.gpa);
             return .{ .at = at, .op = .{ .preset = .{ .name = try r.gpa.dupe(u8, name), .edit = preset_edit } } };
         }

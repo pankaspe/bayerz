@@ -1205,3 +1205,22 @@ test "labels and groups: written, read back; an older sidecar reads without them
     }
     try core.testing.expectAllocationFailureSafe(parseAndUse, text);
 }
+
+test "a preset entry written without the named mask its layer uses (0.11.30 and before) reads" {
+    const text =
+        \\.{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .name = "a", .mask = .{ .{ .op = .add, .named = "sky" } } } },
+        \\  .masks = .{ .{ .name = "sky", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 0, 10, 20, 30 } } } } } } },
+        \\  .history = .{
+        \\  .{ .at = "2026-01-30T00:00:00Z", .named_mask = .{ .name = "sky", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 0, 10, 20, 30 } } } } } },
+        \\  .{ .at = "2026-01-30T00:00:00Z", .mask = .{ .instance = "exposure:a", .components = .{ .{ .op = .add, .named = "sky" } } } },
+        \\  .{ .at = "2026-01-30T00:00:00Z", .preset = .{ .name = "low", .edit = .{
+        \\    .instances = .{ .{ .module = .exposure, .name = "a", .mask = .{ .{ .op = .add, .named = "sky" } } } }, .masks = .{} } } } } }
+    ;
+    var d: Diagnostic = .{ .reason = "none" };
+    var s = Sidecar.parse(gpa, text, &d) catch |err| {
+        std.log.err("{s}", .{d.reason});
+        return err;
+    };
+    defer s.deinit(gpa);
+    try testing.expectEqual(0, s.active().history.items[2].op.preset.edit.masks.items.len);
+}

@@ -2136,14 +2136,6 @@ pub fn paintEllipseShape(p: *Painter, area: Rect, color: u32) Allocator.Error!vo
     try p.rect(.{ .x = x + 4, .y = y + 3, .w = 8, .h = 6 }, color, 3, 1.2);
 }
 
-/// A brush: a round tip on a slanted handle.
-pub fn paintBrushShape(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
-    const x = @round(area.x + (area.w - 14) / 2);
-    const y = @round(area.y + (area.h - 14) / 2);
-    try p.line(.{ .x = x + 13, .y = y + 1 }, .{ .x = x + 6, .y = y + 8 }, 1.6, color);
-    try p.rect(.{ .x = x + 1, .y = y + 7.5, .w = 6, .h = 6 }, color, 3, 0);
-}
-
 /// A pen's path: a curve between two nodes, a handle off one.
 pub fn paintPathShape(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     const x = @round(area.x + (area.w - 14) / 2);

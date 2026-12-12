@@ -472,3 +472,34 @@ test "an instance taken out and a named mask saved: one entry each" {
     try testing.expectError(error.InvalidKey, d.changeNamedMask("Bad Name", &dark, .{}));
     try testing.expectError(error.NoSuchInstance, d.remove("exposure:none"));
 }
+
+test "a look or a preset on a layer masked by a named mask: the sidecar reads back, the entry carries the mask" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    const Component = @import("bz_pipe").mask.Component;
+    const dark = [_]Component{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 0, 0, 20, 40 } } } }};
+    const by_name = [_]Component{.{ .op = .add, .source = .{ .named = "dark" } }};
+    try d.changeNamedMask("dark", &dark, .{});
+    try d.changeMask("exposure:a", &by_name, .{}, 1);
+    try d.changeMask("sharpen:b", &by_name, .{}, 1);
+    // A look (values set as one entry) and a preset.
+    try d.changeParams("exposure:a", "brighter", .{ .exposure = .{ .ev = 1 } });
+    try d.applyPreset("sharpen:b", .low);
+    var s = try readSidecar(tmp.dir);
+    defer s.deinit(testing.allocator);
+    const h = s.active().history.items;
+    try testing.expectEqual(5, h.len);
+    for (h[3..5]) |entry| {
+        try testing.expectEqual(1, entry.op.preset.edit.masks.items.len);
+        try testing.expectEqualStrings("dark", entry.op.preset.edit.masks.items[0].name);
+    }
+    try testing.expectEqual(1, s.active().edit.masks.items.len);
+    // Undone and redone through those entries.
+    try d.undo();
+    try d.undo();
+    try d.redo();
+    try d.redo();
+    try testing.expectEqual(1, d.edit.find(.exposure, "a").?.params.exposure.ev);
+}

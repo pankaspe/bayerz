@@ -407,16 +407,21 @@ pub fn extract(e: *const Edit, gpa: Allocator, ids: ?[]const Id) Allocator.Error
         errdefer freeComponents(gpa, mask);
         try out.instances.append(gpa, .{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label });
     }
-    // The named masks used, in the edit's order.
-    for (e.masks.items) |m| {
-        if (!usedBy(out.instances.items, m.name)) continue;
+    try out.carryMasks(gpa, e);
+    return out;
+}
+
+/// Adds to `part` the named masks of `from` its instances use and it lacks, in `from`'s
+/// order: a part of an edit (a preset, a history entry) that reads on its own.
+pub fn carryMasks(part: *Edit, gpa: Allocator, from: *const Edit) Allocator.Error!void {
+    for (from.masks.items) |m| {
+        if (!usedBy(part.instances.items, m.name) or part.findMask(m.name) != null) continue;
         const name = try gpa.dupe(u8, m.name);
         errdefer gpa.free(name);
         const components = try dupeComponents(gpa, m.components);
         errdefer freeComponents(gpa, components);
-        try out.masks.append(gpa, .{ .name = name, .components = components, .refine = m.refine });
+        try part.masks.append(gpa, .{ .name = name, .components = components, .refine = m.refine });
     }
-    return out;
 }
 
 /// Whether one of `instances` uses the named mask `name`.
@@ -445,24 +450,38 @@ fn instanceFor(e: *Edit, gpa: Allocator, k: Key, diag: ?*Diagnostic) Error!*Inst
 }
 
 fn checkComponents(e: *const Edit, components: []const Component, allow_named: bool, diag: ?*Diagnostic) Error!void {
+    return e.componentsWithin(components, allow_named, .whole, diag);
+}
+
+fn componentsWithin(e: *const Edit, components: []const Component, allow_named: bool, scope: Scope, diag: ?*Diagnostic) Error!void {
     if (pipe.mask.problem(components, allow_named)) |why| return fail(diag, why, error.InvalidMask);
+    if (scope == .part) return;
     for (components) |c| switch (c.source) {
         .named => |n| if (e.findMask(n) == null) return fail(diag, "no named mask of that name", error.InvalidMask),
         else => {},
     };
 }
 
+/// What `checkIn` holds an edit to: a whole edit, or a part of one (a history entry's) whose
+/// named masks may live in the edit it is applied to.
+pub const Scope = enum { whole, part };
+
 /// Whether the edit is well formed as a whole: instances in pipeline order, names valid and
 /// distinct, one instance at most (unnamed) of a module that is not repeatable, values in range,
 /// masks only where a module takes them and naming masks that exist. What every way of
 /// changing an edit keeps true; for edits read from elsewhere.
 pub fn check(e: *const Edit, diag: ?*Diagnostic) Error!void {
+    return e.checkIn(.whole, diag);
+}
+
+/// `check`; for a `.part`, a mask may name a named mask the part lacks.
+pub fn checkIn(e: *const Edit, scope: Scope, diag: ?*Diagnostic) Error!void {
     if (e.instances.items.len > max_instances or e.masks.items.len > max_masks)
         return fail(diag, "too many instances or masks", error.TooMany);
     for (e.masks.items, 0..) |m, n| {
         if (!pipe.validName(m.name)) return fail(diag, "invalid mask name", error.InvalidEdit);
         for (e.masks.items[0..n]) |o| if (std.mem.eql(u8, o.name, m.name)) return fail(diag, "two masks of one name", error.InvalidEdit);
-        try e.checkComponents(m.components, false, diag);
+        try e.componentsWithin(m.components, false, scope, diag);
         m.refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
     }
     for (e.instances.items, 0..) |i, n| {
@@ -483,7 +502,7 @@ pub fn check(e: *const Edit, diag: ?*Diagnostic) Error!void {
         if (isMain(i) and (i.mask.len != 0 or i.opacity != 1 or !i.refine.isNone())) return fail(diag, own_unmasked, error.InvalidMask);
         if (!about.masks and (i.mask.len != 0 or i.opacity != 1 or !i.refine.isNone())) return fail(diag, "module takes no mask", error.InvalidMask);
         i.refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
-        try e.checkComponents(i.mask, true, diag);
+        try e.componentsWithin(i.mask, true, scope, diag);
     }
 }
 

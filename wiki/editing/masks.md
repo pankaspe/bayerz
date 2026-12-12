@@ -4,7 +4,7 @@ Make an adjustment act on part of the photo: by brightness, colour or saturation
 
 > [!NOTE]
 > Ranges by lightness, hue and chroma and shapes (gradient, ellipse, path) are all set in
-> the darkroom (below); a brush comes later. Masks live in the instances you add (white balance, exposure, colour equalizer, colour grading, sharpen): a module's own
+> the darkroom (below). Masks live in the instances you add (white balance, exposure, colour equalizer, colour grading, sharpen): a module's own
 > instance never takes one. To act on part of the photo, add an instance.
 
 A mask says where an instance acts, pixel by pixel, from not at all to fully. You build it from ranges, combine them, and soften the result.
@@ -42,7 +42,7 @@ lightness range darkens the bright sky and leaves a mountain rising into it alon
 ### Drawing shapes on the photo
 
 While a Mask part is open the bar under the photo turns into the mask's: its name ("Mask ·
-sky"), the gradient, the ellipse, the brush (still to come, greyed) and the path, and
+sky"), the gradient, the ellipse and the path, and
 **+ Add / − Subtract** for the shape edited and the next ones. A click on a shape's row, or on
 its ring over the photo, edits it; Enter, Esc or **Done** puts it away (it stays in the mask).
 

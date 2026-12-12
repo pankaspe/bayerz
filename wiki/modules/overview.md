@@ -34,7 +34,7 @@ chromatic aberration and the demosaic share one row, **Sensor**.
 | [Lens](lens.md) | Raw | Undoes the lens's distortion and darker corners, as the camera recorded them | 6th |
 | [Crop](crop.md) | Base | Straightens the photo and cuts it to a rectangle | 7th |
 
-Next to come: drawn masks (pen, brush), then retouching. See the
+Next to come: a Masks tab, subject and sky selection, then retouching. See the
 [Introduction](../getting-started/introduction.md) for what works today.
 
 ## Every module page has the same parts
