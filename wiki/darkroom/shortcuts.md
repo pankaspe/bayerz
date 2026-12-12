@@ -57,7 +57,8 @@ Every key of the darkroom, as `?` shows them in the window.
 | `V` | Vignette on the photo (again: put it away) |
 | `Shift+V` | Another vignette |
 | `E` | With a Mask part open: an ellipse on its mask |
-| `Delete` | The mask's shape edited on the photo, taken out |
+| `P` | With a Mask part open: a path on its mask (Enter closes it, Backspace takes a point back, Esc gives up) |
+| `Delete` | The mask's shape edited on the photo, taken out (a path's point picked: that point) |
 | `Ctrl+Z` | Undo the last change |
 | `Ctrl+Shift+Z` | Redo |
 | `Ctrl+Shift+C` | Copy the photo's edit |

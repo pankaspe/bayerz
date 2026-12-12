@@ -40,10 +40,37 @@ pub const Ellipse = struct {
     feather: f32 = 0.5,
 };
 
+/// A point of a path and its two handles, as offsets from it (fractions of the picture's width
+/// and height, like positions): the curve leaves along `out` and arrives along `in`. Both 0: a
+/// corner.
+pub const Node = struct {
+    at: [2]f32,
+    in: [2]f32 = .{ 0, 0 },
+    out: [2]f32 = .{ 0, 0 },
+
+    pub fn isCorner(n: Node) bool {
+        return n.in[0] == 0 and n.in[1] == 0 and n.out[0] == 0 and n.out[1] == 0;
+    }
+};
+
+/// A closed path of cubic curves through its nodes (the last back to the first): full effect
+/// inside, fading to none over `feather` (a fraction of the picture's longer side) outside.
+/// Where it crosses itself, any loop is inside.
+pub const Path = struct {
+    nodes: []const Node,
+    feather: f32 = 0.02,
+
+    pub const min_nodes = 3;
+    pub const max_nodes = 256;
+    /// The widest feather: the whole picture.
+    pub const max_feather = 1;
+};
+
 pub const Source = union(enum) {
     range: Range,
     gradient: Gradient,
     ellipse: Ellipse,
+    path: Path,
     /// A named mask of the edit, by name.
     named: []const u8,
 };
@@ -115,8 +142,27 @@ pub fn problem(components: []const Component, allow_named: bool) ?[]const u8 {
             if (!(@abs(e.angle) <= 360)) return "ellipse angle of -360 to 360 degrees";
             if (!(e.feather >= 0 and e.feather <= max_position)) return "ellipse feather of 0 to 4";
         },
+        .path => |pa| if (pathProblem(pa)) |why| return why,
         .named => if (!allow_named) return "a named mask cannot use another",
     };
+    return null;
+}
+
+fn pathProblem(pa: Path) ?[]const u8 {
+    if (pa.nodes.len < Path.min_nodes) return "a path needs three points at least";
+    if (pa.nodes.len > Path.max_nodes) return "a path has 256 points at most";
+    if (!(pa.feather >= 0 and pa.feather <= Path.max_feather)) return "a path's feather is 0 to 1";
+    var lo: [2]f32 = .{ std.math.inf(f32), std.math.inf(f32) };
+    var hi: [2]f32 = .{ -std.math.inf(f32), -std.math.inf(f32) };
+    for (pa.nodes) |n| {
+        for (n.at) |v| if (!(@abs(v) <= max_position)) return "path points are fractions of the picture, -4 to 4";
+        for (n.in ++ n.out) |v| if (!(@abs(v) <= max_position)) return "path handles are fractions of the picture, -4 to 4";
+        for (0..2) |j| {
+            lo[j] = @min(lo[j], n.at[j]);
+            hi[j] = @max(hi[j], n.at[j]);
+        }
+    }
+    if (!(hi[0] - lo[0] >= min_size and hi[1] - lo[1] >= min_size)) return "a path's points must not all lie on a line (0.0001 apart at least)";
     return null;
 }
 
@@ -144,6 +190,11 @@ pub fn hash(components: []const Component, h: *std.hash.Wyhash) void {
             },
             .gradient => |g| floats(h, &(g.from ++ g.to)),
             .ellipse => |e| floats(h, &(e.centre ++ e.radii ++ [2]f32{ e.angle, e.feather })),
+            .path => |pa| {
+                floats(h, &.{pa.feather});
+                for (pa.nodes) |n| floats(h, &(n.at ++ n.in ++ n.out));
+                h.update(std.mem.asBytes(&@as(u32, @intCast(pa.nodes.len))));
+            },
             .named => |n| {
                 h.update(n);
                 h.update(&.{0});
@@ -187,6 +238,23 @@ test "well formed masks pass, the rest is refused" {
         .{ .op = .add, .source = .{ .named = "sky" } },
     };
     for (bad) |c| try testing.expectError(error.InvalidMask, check(&.{c}, false));
+
+    const tri = [_]Node{ .{ .at = .{ 0.2, 0.2 } }, .{ .at = .{ 0.8, 0.3 }, .in = .{ 0.05, -0.1 }, .out = .{ -0.05, 0.1 } }, .{ .at = .{ 0.4, 0.9 } } };
+    try check(&.{.{ .op = .add, .source = .{ .path = .{ .nodes = &tri } } }}, false);
+    const flat = [_]Node{ .{ .at = .{ 0.2, 0.5 } }, .{ .at = .{ 0.5, 0.5 } }, .{ .at = .{ 0.8, 0.5 } } };
+    const far = [_]Node{ .{ .at = .{ 0.2, 0.2 } }, .{ .at = .{ 0.8, 0.3 } }, .{ .at = .{ 0.4, 5 } } };
+    const wild = [_]Node{ .{ .at = .{ 0.2, 0.2 } }, .{ .at = .{ 0.8, 0.3 }, .out = .{ std.math.nan(f32), 0 } }, .{ .at = .{ 0.4, 0.9 } } };
+    const bad_paths = [_]Path{
+        .{ .nodes = tri[0..2] },
+        .{ .nodes = &flat },
+        .{ .nodes = &far },
+        .{ .nodes = &wild },
+        .{ .nodes = &tri, .feather = -0.1 },
+        .{ .nodes = &tri, .feather = 1.5 },
+    };
+    for (bad_paths) |pa| try testing.expectError(error.InvalidMask, check(&.{.{ .op = .add, .source = .{ .path = pa } }}, false));
+    const many: [Path.max_nodes + 1]Node = @splat(.{ .at = .{ 0.5, 0.5 } });
+    try testing.expectError(error.InvalidMask, check(&.{.{ .op = .add, .source = .{ .path = .{ .nodes = &many } } }}, false));
     const too_many: [max_components + 1]Component = @splat(.{ .op = .add, .source = .{ .named = "a" } });
     try testing.expectError(error.InvalidMask, check(&too_many, true));
 }
@@ -214,6 +282,11 @@ test "the hash sees every part, and the order" {
     var c = b;
     c.source.range.invert = true;
     try testing.expect(hashOf(&.{ a, b }) != hashOf(&.{ a, c }));
+    const tri = [_]Node{ .{ .at = .{ 0.2, 0.2 } }, .{ .at = .{ 0.8, 0.3 } }, .{ .at = .{ 0.4, 0.9 } } };
+    var moved = tri;
+    moved[1].out = .{ 0.01, 0 };
+    try testing.expect(hashOf(&.{.{ .op = .add, .source = .{ .path = .{ .nodes = &tri } } }}) != hashOf(&.{.{ .op = .add, .source = .{ .path = .{ .nodes = &moved } } }}));
+    try testing.expect(hashOf(&.{.{ .op = .add, .source = .{ .path = .{ .nodes = &tri } } }}) != hashOf(&.{.{ .op = .add, .source = .{ .path = .{ .nodes = &tri, .feather = 0.1 } } }}));
     try testing.expect(hashOf(&.{.{ .op = .add, .source = .{ .named = "ab" } }}) !=
         hashOf(&.{ .{ .op = .add, .source = .{ .named = "a" } }, .{ .op = .add, .source = .{ .named = "b" } } }));
 }

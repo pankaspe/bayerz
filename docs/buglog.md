@@ -16,7 +16,7 @@ what to do if it shows again.
   tool on `test/selezionate/_6140049.ORF`: a level line drawn by mistake (34.66°), then (the
   sidecar says) undone at 09:16:51; the window kept showing 34.7° and answered nothing. Last
   log line `slow turn: present 56.2 ms`, then nothing (not even the click lines, logged only
-  when a frame is shown). Ctrl+C did not end it (see the next entry), Ctrl+Z stopped it.
+  when a frame is shown). Ctrl+C did not end it (fixed in 0.11.29, see Solved), Ctrl+Z stopped it.
 - **Read from `/proc`** (ptrace refused, `ptrace_scope` 1): 18 threads, main thread 0.33 s of
   CPU in 4 min: a wait, not a spin. Leads: the loop waiting for `frame_ready` with no timeout
   (`unshown and !ready`) when no frame callback comes; the lane; GPU context.
@@ -25,13 +25,18 @@ what to do if it shows again.
 - **If it shows again**: run under gdb from the start (`gdb --args bayerz darkroom …`,
   attaching later is refused), then `thread apply all bt`; or `sudo gdb -p PID`.
 
-### Ctrl+C in the darkroom may not end it (0.11.28)
+### Drawn masks: a path's feather is not drawn on the photo (0.11.29)
 
-- **Seen**: 2026-12-12, with the frozen window above: two Ctrl+C, still alive.
-- **Cause (from the code)**: `onInterrupt` in `src/main.zig` calls `std.process.exit`, which
-  with libc is `exit()`: atexit handlers (Mesa's queues join their threads, stdio locks) run
-  inside a signal handler and can deadlock. To fix: `std.os.linux.exit_group` (or `_exit`)
-  there.
+- **Seen**: 2026-12-12, building it: the ellipse shows its fade as dashed curves, the path
+  only its line; its Feather is a slider on the strip (the yellow view shows it while dragged).
+- **To decide** with the author: a dashed outline at the feather's distance (an offset of the
+  curves, dragged to set it), or the slider is enough.
+
+### Drawn masks: Alt to break a path's handle may be the desktop's (0.11.29)
+
+- **Seen**: 2026-12-12, by design (as Illustrator); some desktops move windows on Alt+drag
+  (KDE uses Meta by default, GNOME Super; older or tuned setups Alt).
+- **If it is taken**: another modifier (Ctrl) or a double click on the handle.
 
 ### Drawn masks: only the edited shape shows its outline (0.11.27)
 
@@ -577,6 +582,15 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Ctrl+C in the darkroom may not end it (0.11.28, fixed 0.11.29)
+
+- **Seen**: 2026-12-12, with the frozen window (Open, above): two Ctrl+C, still alive.
+- **Cause**: `onInterrupt` in `src/main.zig` called `std.process.exit`, which with libc is
+  `exit()`: atexit handlers (Mesa's queues join their threads, stdio locks) ran inside a
+  signal handler and could deadlock.
+- **Fixed**: `std.c._exit(130)` there (no handlers run). Not reproduced on purpose: the freeze
+  that showed it was never seen again.
 
 ### Done on a strip needed two clicks; a layer from the bar came late (0.11.27, fixed 0.11.28)
 

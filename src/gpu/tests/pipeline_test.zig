@@ -380,6 +380,61 @@ test "drawn masks: gradients and ellipses agree with the CPU, in every view and 
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "drawn masks: paths agree with the CPU, in a named mask and stages, every view and orientation" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const m = kernels.mask;
+    const kk: f32 = 0.5523 * 0.25;
+    const round = [_]m.PathNode{
+        .{ .at = .{ 0.75, 0.5 }, .in = .{ 0, -kk }, .out = .{ 0, kk } },
+        .{ .at = .{ 0.5, 0.75 }, .in = .{ kk, 0 }, .out = .{ -kk, 0 } },
+        .{ .at = .{ 0.25, 0.5 } },
+        .{ .at = .{ 0.5, 0.25 }, .in = .{ -kk, 0 }, .out = .{ kk, 0 } },
+    };
+    var round_segs: [256]core.Pixel = undefined;
+    const rs = round_segs[0..m.flatLen(&round)];
+    m.flatten(&round, rs);
+    const eight = [_]m.PathNode{ .{ .at = .{ 0.1, 0.1 } }, .{ .at = .{ 0.9, 0.9 } }, .{ .at = .{ 0.9, 0.1 } }, .{ .at = .{ 0.1, 0.9 } } };
+    var eight_segs: [4]core.Pixel = undefined;
+    m.flatten(&eight, &eight_segs);
+    const named = [_]m.Mask{
+        .{ .parts = &.{.{ .op = .add, .source = .{ .shape = .{ .path = .{ .segments = rs, .feather = 0.05 } } } }} },
+    };
+    const stages = [_]kernels.develop.Stage{
+        .{ .exposure = .{ .ev = -1.2, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .plane = 0 } },
+            .{ .op = .subtract, .source = .{ .shape = .{ .path = .{ .segments = &eight_segs, .feather = 0 } } } },
+        } } } },
+        .{ .exposure = .{ .ev = 1.3, .opacity = 0.7, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .shape = .{ .path = .{ .segments = &eight_segs, .feather = 0.1 } } } },
+            .{ .op = .intersect, .source = .{ .shape = .{ .path = .{ .segments = rs, .feather = 0.02 } } } },
+        }, .refine = .{ .blur = 1.5 } } } },
+    };
+    const options: kernels.develop.Options = .{ .named = &named, .stages = &stages };
+    for ([_]core.Orientation{ .normal, .rotate_90_cw, .transverse }) |o| {
+        var image = try photoSensor(testing.allocator, 203, 101, "RGGB", o);
+        defer image.deinit(testing.allocator);
+        const crop = image.crop;
+        for ([_]Pipeline.View{
+            .{},
+            .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+            .{ .width = crop.width / 3, .height = crop.height / 3 },
+        }) |view| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, options);
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 5e-4);
+            var plain = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{});
+            defer plain.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, plain.pixels) > 0.05);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "white balance: presets, auto and masked instances agree with the CPU, in views" {
     var c = try k.openOrSkip();
     defer c.deinit();

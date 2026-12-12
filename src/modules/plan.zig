@@ -22,6 +22,7 @@
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
+const core = @import("bz_core");
 const pipe = @import("bz_pipe");
 const Edit = @import("Edit.zig");
 const modules = @import("root.zig");
@@ -321,10 +322,20 @@ fn kernelMask(arena: std.mem.Allocator, e: *const Edit, components: []const pipe
                 },
                 .gradient => |g| .{ .shape = .{ .gradient = .{ .from = g.from, .to = g.to } } },
                 .ellipse => |el| .{ .shape = .{ .ellipse = .{ .centre = el.centre, .radii = el.radii, .angle = el.angle, .feather = el.feather } } },
+                .path => |pa| .{ .shape = .{ .path = .{ .segments = try flatPath(arena, pa.nodes), .feather = pa.feather } } },
             },
         };
     }
     return .{ .parts = parts, .refine = refineOf(refine) };
+}
+
+/// A path's curves as the kernels' straight segments.
+fn flatPath(arena: std.mem.Allocator, nodes: []const pipe.mask.Node) Error![]const core.Pixel {
+    const own = try arena.alloc(kmask.PathNode, nodes.len);
+    for (nodes, own) |n, *o| o.* = .{ .at = n.at, .in = n.in, .out = n.out };
+    const segments = try arena.alloc(core.Pixel, kmask.flatLen(own));
+    kmask.flatten(own, segments);
+    return segments;
 }
 
 fn rangeOf(r: pipe.mask.Range) kmask.Range {

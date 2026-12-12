@@ -835,6 +835,155 @@ test "a shaped oval (a mask's ellipse): turned, a handle per half axis and one t
     try testing.expectEqual(null, c.view.zoom);
 }
 
+fn alted(kind: platform.event.Kind) platform.event.Kind {
+    var k = kind;
+    switch (k) {
+        .pointer_motion => |*m| m.mods = .{ .alt = true },
+        .pointer_button => |*b| b.mods = .{ .alt = true },
+        else => {},
+    }
+    return k;
+}
+
+test "a path drawn: a click a corner, a drag a curve, a press on the first point closes it; then its parts edited" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    // Fitted at half its size: a viewport pixel is two of the picture's.
+    d.scene.c.reset(1000, 800);
+    const c = &d.scene.c;
+    c.guide = .{ .path = .{ .drawing = true } };
+    try d.run();
+    try d.send(&.{motion(100, 100)});
+    try testing.expectEqual(platform.Cursor.crosshair, d.cursor);
+    // A click: the first corner, at (200, 200) of the picture.
+    try d.send(&.{ button(100, 100, true), button(100, 100, false) });
+    var g = c.guide.?.path;
+    try testing.expectEqual(@as(u8, 1), g.len);
+    try testing.expect(g.drawing);
+    try testing.expectApproxEqAbs(@as(f64, 0.2), g.nodes[0].at[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.25), g.nodes[0].at[1], 1e-9);
+    // Another; the line to the pointer drawn meanwhile.
+    d.now += 500 * ms;
+    try d.send(&.{ motion(300, 100), button(300, 100, true), button(300, 100, false), motion(320, 200) });
+    try testing.expectEqual(@as(u8, 2), c.guide.?.path.len);
+    try testing.expect(c.guide_moved == null or c.guide_moved.? == .path);
+    // A drag: a smooth node, its handles pulled opposite each other.
+    d.now += 500 * ms;
+    try d.send(&.{ motion(300, 300), button(300, 300, true), motion(330, 300), motion(350, 300), button(350, 300, false) });
+    g = c.guide.?.path;
+    try testing.expectEqual(@as(u8, 3), g.len);
+    try testing.expectApproxEqAbs(@as(f64, 0.1), g.nodes[2].out[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, -0.1), g.nodes[2].in[0], 1e-9);
+    try testing.expectEqual(@as(f64, 0), g.nodes[2].out[1]);
+    // The first point closes it.
+    d.now += 500 * ms;
+    try d.send(&.{ motion(101, 101), button(101, 101, true), button(101, 101, false) });
+    g = c.guide.?.path;
+    try testing.expect(!g.drawing);
+    try testing.expectEqual(@as(u8, 3), g.len);
+    try testing.expect(c.guide_moved.?.path.len == 3);
+
+    // A node dragged: moved, chosen (its handles shown).
+    d.now += 500 * ms;
+    try d.send(&.{ motion(300, 100), button(300, 100, true), motion(305, 105), motion(310, 110), button(310, 110, false) });
+    g = c.guide.?.path;
+    try testing.expectApproxEqAbs(@as(f64, 0.62), g.nodes[1].at[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.275), g.nodes[1].at[1], 1e-9);
+    try testing.expectEqual(@as(?u8, 1), g.chosen);
+    try testing.expectEqual(platform.Cursor.pointer, d.cursor);
+    // The smooth node chosen, its handle pulled: the other turns with it, as long as it was.
+    d.now += 500 * ms;
+    try d.send(&.{ motion(300, 300), button(300, 300, true), button(300, 300, false) });
+    try testing.expectEqual(@as(?u8, 2), c.guide.?.path.chosen);
+    d.now += 500 * ms;
+    try d.send(&.{ motion(350, 300), button(350, 300, true), motion(350, 310), motion(350, 340), button(350, 340, false) });
+    g = c.guide.?.path;
+    try testing.expectApproxEqAbs(@as(f64, 0.1), g.nodes[2].out[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.1), g.nodes[2].out[1], 1e-9);
+    const len_in = @sqrt(g.nodes[2].in[0] * 1000 * g.nodes[2].in[0] * 1000 + g.nodes[2].in[1] * 800 * g.nodes[2].in[1] * 800);
+    try testing.expectApproxEqAbs(@as(f64, 100), len_in, 1e-6);
+    try testing.expect(g.nodes[2].in[0] < 0 and g.nodes[2].in[1] < 0);
+    // With Alt, that handle alone.
+    const in_was = g.nodes[2].in;
+    d.now += 500 * ms;
+    try d.send(&.{ motion(350, 340), alted(button(350, 340, true)), alted(motion(360, 340)), alted(motion(370, 340)), alted(button(370, 340, false)) });
+    g = c.guide.?.path;
+    try testing.expectApproxEqAbs(@as(f64, 0.14), g.nodes[2].out[0], 1e-9);
+    try testing.expectEqual(in_was, g.nodes[2].in);
+
+    // Dragged from inside: all of it moves.
+    const was = c.guide.?.path;
+    d.now += 500 * ms;
+    try d.send(&.{ motion(240, 170), button(240, 170, true), motion(245, 170), motion(250, 170), button(250, 170, false) });
+    g = c.guide.?.path;
+    for (was.nodes[0..3], g.nodes[0..3]) |a, b| {
+        try testing.expectApproxEqAbs(a.at[0] + 0.02, b.at[0], 1e-9);
+        try testing.expectApproxEqAbs(a.at[1], b.at[1], 1e-9);
+        try testing.expectEqual(a.out, b.out);
+    }
+    try testing.expectEqual(null, c.view.zoom);
+    // Outside it: not taken (a press there pans a zoomed photo).
+    try testing.expectEqual(null, c.guidePartAt(c.guide.?, .{ 450, 50 }, 6));
+
+    // A double click on a corner: smooth; again: a corner.
+    d.now += 500 * ms;
+    try d.send(&.{ motion(110, 100), button(110, 100, true), button(110, 100, false), button(110, 100, true), button(110, 100, false) });
+    try testing.expect(!c.guide.?.path.nodes[0].isCorner());
+    d.now += 500 * ms;
+    try d.send(&.{ button(110, 100, true), button(110, 100, false), button(110, 100, true), button(110, 100, false) });
+    try testing.expect(c.guide.?.path.nodes[0].isCorner());
+    // On the line between the first two points: a point put there.
+    g = c.guide.?.path;
+    const mid: [2]f64 = .{ (g.nodes[0].at[0] + g.nodes[1].at[0]) / 2 * 500, (g.nodes[0].at[1] + g.nodes[1].at[1]) / 2 * 400 };
+    const mx: f32 = @floatCast(mid[0]);
+    const my: f32 = @floatCast(mid[1]);
+    d.now += 500 * ms;
+    try d.send(&.{ motion(mx, my), button(mx, my, true), button(mx, my, false), button(mx, my, true), button(mx, my, false) });
+    g = c.guide.?.path;
+    try testing.expectEqual(@as(u8, 4), g.len);
+    try testing.expectEqual(@as(?u8, 1), g.chosen);
+    try testing.expect(g.nodes[1].isCorner());
+}
+
+test "a path drawn freehand: the line followed while held, then a few smooth nodes, closed" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(1000, 800);
+    const c = &d.scene.c;
+    c.guide = .{ .path = .{ .drawing = true } };
+    try d.run();
+    var events: [80]platform.event.Kind = undefined;
+    events[0] = motion(350, 200);
+    events[1] = button(350, 200, true);
+    for (events[2..79], 0..) |*e, i| {
+        const t = 2 * std.math.pi * @as(f64, @floatFromInt(i + 1)) / 77;
+        e.* = motion(@floatCast(250 + 100 * @cos(t)), @floatCast(200 + 100 * @sin(t)));
+    }
+    events[79] = button(350, 200, false);
+    try d.send(events[0..60]);
+    // While held: the line drawn as it goes, no node yet.
+    try testing.expect(c.trail_len > 40);
+    try testing.expectEqual(@as(u8, 0), c.guide.?.path.len);
+    var lines: u32 = 0;
+    for (d.ui.packet()) |p| lines += @intFromBool(p == .line);
+    try testing.expect(lines > 40);
+    try d.send(events[60..]);
+    const g = c.guide.?.path;
+    try testing.expect(!g.drawing);
+    try testing.expect(g.len >= 5 and g.len <= cv.max_path_nodes);
+    for (g.slice()) |n| try testing.expect(!n.isCorner());
+    // About the circle drawn: centre (500, 400) of the picture, radius 200.
+    for (g.slice()) |n| {
+        const dx = n.at[0] * 1000 - 500;
+        const dy = n.at[1] * 800 - 400;
+        try testing.expectApproxEqAbs(@as(f64, 200), @sqrt(dx * dx + dy * dy), 6);
+    }
+    try testing.expectEqual(@as(u16, 0), c.trail_len);
+    try testing.expectEqual(cv.GuidePart.inside, c.guidePartAt(c.guide.?, .{ 250, 200 }, 6).?);
+}
+
 test "an oval's distance: 1 on it, its power squares it" {
     const o: cv.Oval = .{ .centre = .{ 0.5, 0.5 }, .axes = .{ 0.5, 0.5 }, .inner = 0, .outer = 1 };
     try testing.expectApproxEqAbs(@as(f64, 1), o.distance(0.6, 0.8), 1e-12);

@@ -14,6 +14,7 @@ const Ui = @import("Ui.zig");
 const draw = @import("draw.zig");
 const icons = @import("icons.zig");
 const widgets = @import("widgets.zig");
+const path = @import("path.zig");
 const Id = Ui.Id;
 const Rect = Ui.Rect;
 const Painter = Ui.Painter;
@@ -151,6 +152,7 @@ pub const Guide = union(enum) {
     line: Line,
     oval: Oval,
     crop: CropFrame,
+    path: PathGuide,
 
     /// Fractions of the upright picture's width and height.
     pub fn centre(g: Guide) [2]f64 {
@@ -158,9 +160,59 @@ pub const Guide = union(enum) {
             .line => |v| v.centre,
             .oval => |v| v.centre,
             .crop => |v| .{ (v.rect[0] + v.rect[2]) / 2, (v.rect[1] + v.rect[3]) / 2 },
+            .path => |v| v.centre(),
         };
     }
 };
+
+/// The most nodes a path guide has.
+pub const max_path_nodes = 64;
+
+/// A closed path of curves (a drawn mask's): its nodes in fractions of the picture's width and
+/// height (handles too, as offsets). While drawn it is open: a click adds a corner, a drag
+/// from the last node pulls its handles, a press on the first closes it; a first drag from
+/// nothing draws it freehand.
+pub const PathGuide = struct {
+    nodes: [max_path_nodes]path.Node = undefined,
+    len: u8 = 0,
+    drawing: bool = false,
+    /// The node whose handles show.
+    chosen: ?u8 = null,
+
+    pub fn slice(g: *const PathGuide) []const path.Node {
+        return g.nodes[0..g.len];
+    }
+
+    pub fn centre(g: PathGuide) [2]f64 {
+        if (g.len == 0) return .{ 0.5, 0.5 };
+        var lo: [2]f64 = g.nodes[0].at;
+        var hi: [2]f64 = lo;
+        for (g.nodes[0..g.len]) |n| for (0..2) |j| {
+            lo[j] = @min(lo[j], n.at[j]);
+            hi[j] = @max(hi[j], n.at[j]);
+        };
+        return .{ (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2 };
+    }
+
+    /// Appends `n` when there is room.
+    pub fn push(g: *PathGuide, n: path.Node) bool {
+        if (g.len == max_path_nodes) return false;
+        g.nodes[g.len] = n;
+        g.len += 1;
+        return true;
+    }
+
+    pub fn eql(a: PathGuide, b: PathGuide) bool {
+        if (a.len != b.len or a.drawing != b.drawing or a.chosen != b.chosen) return false;
+        for (a.nodes[0..a.len], b.nodes[0..b.len]) |x, y| if (!std.meta.eql(x, y)) return false;
+        return true;
+    }
+};
+
+/// A drag shorter than this (logical pixels, along the line) is a click when drawing a path.
+pub const lasso_least = 12;
+/// A freehand line becomes nodes within this many logical pixels of it.
+pub const lasso_tolerance = 2.5;
 
 /// The lines over a crop's kept part while a side is dragged.
 pub const CropGrid = enum { thirds, golden };
@@ -239,14 +291,15 @@ pub const Oval = struct {
 
 /// What a press on a guide took: the whole guide (by its centre, or a line by itself), a line's
 /// turning handle, an edge of its band (of an oval's ramp), or an oval's size.
-pub const GuidePart = enum { centre, turn, edge, size, stretch_u, stretch_v, left, top, right, bottom, top_left, top_right, bottom_right, bottom_left, inside, level };
+pub const GuidePart = enum { centre, turn, edge, size, stretch_u, stretch_v, left, top, right, bottom, top_left, top_right, bottom_right, bottom_left, inside, level, node, handle_in, handle_out, draw };
 
-/// A guide being dragged: by which part, where the press was (pixels of the picture), and the
-/// guide then.
+/// A guide being dragged: by which part (a path's node: which), where the press was (pixels
+/// of the picture), and the guide then.
 pub const GuideDrag = struct {
     part: GuidePart,
     from: [2]f64,
     start: Guide,
+    index: u8 = 0,
 };
 
 /// A guide's parts are caught within this many logical pixels (the handles a little further).
@@ -503,6 +556,11 @@ pub const Canvas = struct {
     pin_count: u8 = 0,
     /// The pin pressed in this frame, for the program to take (it sets it null).
     pin_pressed: ?usize = null,
+    /// A path drawn freehand: the line so far, pixels of the picture.
+    trail: [path.max_fit][2]f64 = undefined,
+    trail_len: u16 = 0,
+    /// Where the pointer is over the viewport (its pixels) while a path is drawn.
+    pointer: ?[2]f64 = null,
 
     /// The picture shown is now `width` × `height` (cropped, or shown whole to crop): fitted.
     /// Views of a picture of another shape are let go; one of nearly the same is drawn on it
@@ -723,12 +781,189 @@ pub const Canvas = struct {
         return best;
     }
 
+    /// The picture's size, pixels (at least 1 each way).
+    fn pictureSize(c: *const Canvas) [2]f64 {
+        return .{ @floatFromInt(@max(c.view.width, 1)), @floatFromInt(@max(c.view.height, 1)) };
+    }
+
+    /// `g`'s nodes in pixels of the picture, into `out`.
+    pub fn pathPixels(c: *const Canvas, g: PathGuide, out: *[max_path_nodes]path.Node) []path.Node {
+        const s = c.pictureSize();
+        for (g.nodes[0..g.len], out[0..g.len]) |n, *o| o.* = .{
+            .at = .{ n.at[0] * s[0], n.at[1] * s[1] },
+            .in = .{ n.in[0] * s[0], n.in[1] * s[1] },
+            .out = .{ n.out[0] * s[0], n.out[1] * s[1] },
+        };
+        return out[0..g.len];
+    }
+
+    /// Pixel nodes `nodes` back into `g`'s fractions.
+    pub fn pathFromPixels(c: *const Canvas, g: *PathGuide, nodes: []const path.Node) void {
+        const s = c.pictureSize();
+        g.len = @intCast(nodes.len);
+        for (nodes, g.nodes[0..nodes.len]) |n, *o| o.* = .{
+            .at = .{ n.at[0] / s[0], n.at[1] / s[1] },
+            .in = .{ n.in[0] / s[0], n.in[1] / s[1] },
+            .out = .{ n.out[0] / s[0], n.out[1] / s[1] },
+        };
+    }
+
+    /// The part of path `g` under `at` (viewport pixels) and the node it belongs to. Drawn:
+    /// the first node (closes it) or anywhere (draws). Else the chosen node's handles, a node,
+    /// the line or inside (moves it all).
+    pub fn pathPartAt(c: *const Canvas, g: PathGuide, at: [2]f64, reach: f64) ?struct { part: GuidePart, index: u8 } {
+        var buf: [max_path_nodes]path.Node = undefined;
+        const nodes = c.pathPixels(g, &buf);
+        const sz = c.size();
+        const s = c.view.scale(sz[0], sz[1]);
+        const close = struct {
+            fn by(a: [2]f64, b: [2]f64, r: f64) bool {
+                return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) <= r * r;
+            }
+        }.by;
+        if (g.drawing) {
+            if (nodes.len >= 3 and close(at, c.viewportAt(nodes[0].at), reach * 1.5)) return .{ .part = .node, .index = 0 };
+            return .{ .part = .draw, .index = 0 };
+        }
+        if (g.chosen) |i| if (i < nodes.len) {
+            const n = nodes[i];
+            if (!(n.out[0] == 0 and n.out[1] == 0) and close(at, c.viewportAt(.{ n.at[0] + n.out[0], n.at[1] + n.out[1] }), reach * 1.5)) return .{ .part = .handle_out, .index = i };
+            if (!(n.in[0] == 0 and n.in[1] == 0) and close(at, c.viewportAt(.{ n.at[0] + n.in[0], n.at[1] + n.in[1] }), reach * 1.5)) return .{ .part = .handle_in, .index = i };
+        };
+        for (nodes, 0..) |n, i| if (close(at, c.viewportAt(n.at), reach * 1.5)) return .{ .part = .node, .index = @intCast(i) };
+        const p = c.pictureAt(at);
+        if (path.nearest(nodes, p)) |near| if (near.distance * s <= reach) return .{ .part = .inside, .index = 0 };
+        if (path.contains(nodes, p)) return .{ .part = .inside, .index = 0 };
+        return null;
+    }
+
+    /// Path `d.start` dragged by `d.part` with the pointer at `at` (viewport pixels): moved
+    /// whole, a node moved, a handle pulled (the other turns with it unless `alone`), or the
+    /// node just drawn given handles.
+    pub fn pathDragged(c: *const Canvas, d: GuideDrag, at: [2]f64, alone: bool) PathGuide {
+        var g = d.start.path;
+        var buf: [max_path_nodes]path.Node = undefined;
+        const nodes = c.pathPixels(g, &buf);
+        const p = c.pictureAt(at);
+        const dx = p[0] - d.from[0];
+        const dy = p[1] - d.from[1];
+        switch (d.part) {
+            .inside => for (nodes) |*n| {
+                n.at = .{ n.at[0] + dx, n.at[1] + dy };
+            },
+            .node => if (!g.drawing and d.index < nodes.len) {
+                nodes[d.index].at = .{ nodes[d.index].at[0] + dx, nodes[d.index].at[1] + dy };
+            },
+            .handle_in, .handle_out, .draw => if (nodes.len != 0) {
+                const i = if (d.part == .draw) nodes.len - 1 else d.index;
+                if (i >= nodes.len) return g;
+                const n = &nodes[i];
+                const h: [2]f64 = .{ p[0] - n.at[0], p[1] - n.at[1] };
+                const pulled_out = d.part != .handle_in;
+                const other = if (pulled_out) n.in else n.out;
+                const keep = @sqrt(other[0] * other[0] + other[1] * other[1]);
+                const len = @sqrt(h[0] * h[0] + h[1] * h[1]);
+                // Opposite the one pulled, as long as it was (a new node's: as long).
+                const back_len = if (d.part == .draw or keep == 0) len else keep;
+                const back: [2]f64 = if (len > 0) .{ -h[0] / len * back_len, -h[1] / len * back_len } else .{ 0, 0 };
+                if (pulled_out) {
+                    n.out = h;
+                    if (!alone) n.in = back;
+                } else {
+                    n.in = h;
+                    if (!alone) n.out = back;
+                }
+            },
+            else => {},
+        }
+        c.pathFromPixels(&g, nodes);
+        return g;
+    }
+
+    /// Path drag `d` let go (`f` physical pixels per logical): a freehand line made nodes (or,
+    /// too short, a corner where it began), the drawn path closed on its first node.
+    pub fn pathLetGo(c: *Canvas, d: GuideDrag, f: f64) PathGuide {
+        var g = switch (c.guide orelse d.start) {
+            .path => |pg| pg,
+            else => d.start.path,
+        };
+        if (!g.drawing) return g;
+        if (d.part == .node and d.index == 0 and g.len >= 3) {
+            g.drawing = false;
+            g.chosen = null;
+            return g;
+        }
+        if (d.part != .draw or d.start.path.len != 0 or c.trail_len == 0) return g;
+        const sz = c.size();
+        const s = c.view.scale(sz[0], sz[1]);
+        var run: f64 = 0;
+        const trail = c.trail[0..c.trail_len];
+        for (trail[1..], trail[0 .. trail.len - 1]) |b, a| run += @sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])) * s;
+        if (run >= lasso_least * f) {
+            var nodes: [max_path_nodes]path.Node = undefined;
+            const n = path.fit(trail, lasso_tolerance * f / s, &nodes);
+            if (n >= 3) {
+                c.pathFromPixels(&g, nodes[0..n]);
+                g.drawing = false;
+                g.chosen = null;
+                return g;
+            }
+        }
+        // A click: the first corner.
+        const ps = c.pictureSize();
+        _ = g.push(.{ .at = .{ trail[0][0] / ps[0], trail[0][1] / ps[1] } });
+        return g;
+    }
+
+    /// Path `g` double clicked at `at` (viewport pixels).
+    pub fn pathDoubleClicked(c: *const Canvas, g0: PathGuide, at: [2]f64, reach: f64) PathGuide {
+        var g = g0;
+        var buf: [max_path_nodes]path.Node = undefined;
+        const nodes = c.pathPixels(g, &buf);
+        const sz = c.size();
+        const s = c.view.scale(sz[0], sz[1]);
+        if (g.drawing) {
+            // The second click placed a node where the first did: one is enough.
+            if (nodes.len >= 2) {
+                const a = nodes[nodes.len - 1].at;
+                const b = nodes[nodes.len - 2].at;
+                if (@abs(a[0] - b[0]) * s <= reach and @abs(a[1] - b[1]) * s <= reach) g.len -= 1;
+            }
+            if (g.len >= 3) {
+                g.drawing = false;
+                g.chosen = null;
+            }
+            return g;
+        }
+        const pp = c.pathPartAt(g, at, reach) orelse return g;
+        switch (pp.part) {
+            .node => {
+                path.setSmooth(nodes, pp.index, nodes[pp.index].isCorner());
+                g.chosen = pp.index;
+            },
+            .inside => {
+                const near = path.nearest(nodes, c.pictureAt(at)) orelse return g;
+                if (near.distance * s > reach or g.len == max_path_nodes) return g;
+                var more: [max_path_nodes]path.Node = undefined;
+                @memcpy(more[0..nodes.len], nodes);
+                path.split(&more, nodes.len, near.curve, near.t);
+                c.pathFromPixels(&g, more[0 .. nodes.len + 1]);
+                g.chosen = @intCast(near.curve + 1);
+                return g;
+            },
+            else => return g,
+        }
+        c.pathFromPixels(&g, nodes);
+        return g;
+    }
+
     /// The part of `g` under `at` (viewport pixels), caught within `reach` of them.
     pub fn guidePartAt(c: *const Canvas, guide: Guide, at: [2]f64, reach: f64) ?GuidePart {
         const g = switch (guide) {
             .line => |l| l,
             .oval => |o| return c.ovalPartAt(o, at, reach),
             .crop => |k| return c.cropPartAt(k, at, reach),
+            .path => |pg| return if (c.pathPartAt(pg, at, reach)) |pp| pp.part else null,
         };
         const mid = c.viewportAt(c.guideCentre(guide));
         const d = g.dir();
@@ -907,6 +1142,7 @@ pub const Canvas = struct {
         var g = switch (d.start) {
             .line => |l| l,
             .crop => |k| return .{ .crop = c.cropDragged(k, d.part, d.from, p) },
+            .path => return .{ .path = c.pathDragged(d, at, false) },
             .oval => |o| {
                 var v = o;
                 switch (d.part) {
@@ -1025,18 +1261,63 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.guidePartAt(c.guide.?, local(edit_pane, f, p.x, p.y), guide_reach * f)
     else
         null else null;
+    c.pointer = null;
+    if (guided and c.guide.? == .path and c.guide.?.path.drawing) if (ui.pointerPos()) |p| {
+        c.pointer = local(edit_pane, f, p.x, p.y);
+    };
     if (guided and in.pressed and in.button == .left) if (c.guidePartAt(c.guide.?, local(edit_pane, f, in.press.x, in.press.y), guide_reach * f)) |gp| {
-        c.guide_drag = .{ .part = gp, .from = c.pictureAt(local(edit_pane, f, in.press.x, in.press.y)), .start = c.guide.? };
-        c.guide_start = c.guide.?;
+        const at = local(edit_pane, f, in.press.x, in.press.y);
+        var start = c.guide.?;
+        var index: u8 = 0;
+        if (start == .path) {
+            const pg = &start.path;
+            index = (c.pathPartAt(pg.*, at, guide_reach * f) orelse unreachable).index;
+            switch (gp) {
+                .node, .handle_in, .handle_out => if (!pg.drawing) {
+                    pg.chosen = index;
+                },
+                .inside => pg.chosen = null,
+                .draw => {
+                    // A first press may draw freehand; later ones place a node.
+                    const q = c.pictureAt(at);
+                    c.trail_len = 0;
+                    if (pg.len == 0) {
+                        c.trail[0] = q;
+                        c.trail_len = 1;
+                    } else {
+                        const sz2 = c.pictureSize();
+                        _ = pg.push(.{ .at = .{ q[0] / sz2[0], q[1] / sz2[1] } });
+                    }
+                },
+                else => {},
+            }
+            c.guide = start;
+        }
+        c.guide_drag = .{ .part = gp, .from = c.pictureAt(at), .start = start, .index = index };
+        c.guide_start = start;
     };
     const pinned = c.pin_count > 0 and !c.picking and !c.adjusting and !c.show_before;
     const over_pin: ?usize = if (pinned and c.guide_drag == null) if (ui.pointerPos()) |p| c.pinAt(local(edit_pane, f, p.x, p.y), guide_reach * f) else null else null;
     if (pinned and c.guide_drag == null and in.pressed and in.button == .left) c.pin_pressed = c.pinAt(local(edit_pane, f, in.press.x, in.press.y), guide_reach * f);
     if (c.guide_drag) |d| {
+        const freehand = d.start == .path and d.part == .draw and d.start.path.len == 0;
         if (in.held or in.released) if (ui.pointerPos()) |p| {
-            const g = c.guideDragged(d, local(edit_pane, f, p.x, p.y), in.mods.shift);
-            c.guide_moved = g;
-            c.guide = g;
+            const at = local(edit_pane, f, p.x, p.y);
+            if (freehand) {
+                const q = c.pictureAt(at);
+                const last = c.trail[c.trail_len - 1];
+                const sz2 = c.size();
+                const s = c.view.scale(sz2[0], sz2[1]);
+                // A point every viewport pixel or so.
+                if (c.trail_len < c.trail.len and @abs(q[0] - last[0]) * s + @abs(q[1] - last[1]) * s >= f) {
+                    c.trail[c.trail_len] = q;
+                    c.trail_len += 1;
+                }
+            } else {
+                const g: Guide = if (d.start == .path) .{ .path = c.pathDragged(d, at, in.mods.alt) } else c.guideDragged(d, at, in.mods.shift);
+                c.guide_moved = g;
+                c.guide = g;
+            }
         };
         if (!in.held) {
             c.guide_drag = null;
@@ -1048,8 +1329,20 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
                 },
                 else => {},
             };
+            if (d.start == .path) {
+                const g: PathGuide = c.pathLetGo(d, f);
+                c.guide = .{ .path = g };
+                c.guide_moved = c.guide;
+                c.trail_len = 0;
+            }
         }
         cursor = partCursor(d.part, true);
+    }
+    // A double click on a path: a node made smooth or a corner, a node put on the line; while
+    // drawing, the path closed.
+    if (guided and c.guide.? == .path and in.released and in.clicks == 2 and in.button == .left) {
+        c.guide = .{ .path = c.pathDoubleClicked(c.guide.?.path, local(edit_pane, f, in.press.x, in.press.y), guide_reach * f) };
+        c.guide_moved = c.guide;
     } else if (over_guide) |gp| cursor = partCursor(gp, false) else if (over_pin != null) {
         cursor = .pointer;
     }
@@ -1152,6 +1445,7 @@ fn partCursor(gp: GuidePart, held: bool) platform.Cursor {
         .top, .bottom => .resize_ns,
         .top_left, .bottom_right => .resize_nwse,
         .top_right, .bottom_left => .resize_nesw,
+        .node, .handle_in, .handle_out => .pointer,
         else => .crosshair,
     };
 }
@@ -1324,6 +1618,7 @@ fn guideLines(p: *Painter, c: *const Canvas, area: Rect, guide: Guide) Allocator
         .line => |g| try lineGuide(p, c, area, g),
         .oval => |o| try ovalGuide(p, c, area, o),
         .crop => |k| try cropGuide(p, c, area, k),
+        .path => |g| try pathGuide(p, c, area, g),
     }
 }
 
@@ -1433,6 +1728,71 @@ fn ovalGuide(p: *Painter, c: *const Canvas, area: Rect, o: Oval) Allocator.Error
     const turn = viewPoint(area, f, c.ovalTurnAt(o, oval_turn_gap * f));
     try p.rect(.{ .x = turn.x - 6, .y = turn.y - 6, .w = 12, .h = 12 }, guide_shade, 6, 2.6);
     try p.rect(.{ .x = turn.x - 5, .y = turn.y - 5, .w = 10, .h = 10 }, guide_white, 5, 1.2);
+}
+
+/// A path over the viewport `area`: its curves (open while drawn, with a line on to the
+/// pointer), its nodes as squares, the chosen node's handles; a freehand line as drawn.
+fn pathGuide(p: *Painter, c: *const Canvas, area: Rect, g: PathGuide) Allocator.Error!void {
+    const f: f64 = p.ui.geometry.scale.factor();
+    try p.pushClip(area);
+    defer p.popClip() catch {};
+    const seg = struct {
+        fn draw(pp: *Painter, a: Rect, scale: f64, from: [2]f64, to: [2]f64, thin: bool) Allocator.Error!void {
+            try pp.line(viewPoint(a, scale, from), viewPoint(a, scale, to), if (thin) 2.4 else 3, guide_shade);
+            try pp.line(viewPoint(a, scale, from), viewPoint(a, scale, to), if (thin) 1 else 1.2, guide_white);
+        }
+    }.draw;
+    if (c.guide_drag) |d| if (d.part == .draw and d.start == .path and d.start.path.len == 0 and c.trail_len > 1) {
+        const trail = c.trail[0..c.trail_len];
+        for (trail[1..], trail[0 .. trail.len - 1]) |b, a| try seg(p, area, f, c.viewportAt(a), c.viewportAt(b), false);
+        return;
+    };
+    var buf: [max_path_nodes]path.Node = undefined;
+    const nodes = c.pathPixels(g, &buf);
+    if (nodes.len == 0) return;
+    const curves = if (g.drawing) nodes.len - 1 else nodes.len;
+    for (0..curves) |k| {
+        var prev = c.viewportAt(nodes[k].at);
+        const straight = nodes[k].out[0] == 0 and nodes[k].out[1] == 0 and nodes[(k + 1) % nodes.len].in[0] == 0 and nodes[(k + 1) % nodes.len].in[1] == 0;
+        const n: usize = if (straight) 1 else path.samples;
+        for (1..n + 1) |j| {
+            const next = c.viewportAt(path.point(nodes, k, @as(f64, @floatFromInt(j)) / @as(f64, @floatFromInt(n))));
+            try seg(p, area, f, prev, next, false);
+            prev = next;
+        }
+    }
+    if (g.drawing) if (c.pointer) |at| {
+        if (c.guide_drag == null) try seg(p, area, f, c.viewportAt(nodes[nodes.len - 1].at), at, true);
+    };
+    // The chosen node's handles (a drawn node's while its handles are pulled).
+    const shown_handles: ?usize = if (g.chosen) |i| @as(usize, i) else if (g.drawing and c.guide_drag != null) nodes.len - 1 else null;
+    if (shown_handles) |i| if (i < nodes.len) {
+        const n = nodes[i];
+        const mid = c.viewportAt(n.at);
+        for ([_][2]f64{ n.in, n.out }) |h| {
+            if (h[0] == 0 and h[1] == 0) continue;
+            const tip = c.viewportAt(.{ n.at[0] + h[0], n.at[1] + h[1] });
+            try seg(p, area, f, mid, tip, true);
+            const q = viewPoint(area, f, tip);
+            try p.rect(.{ .x = q.x - 4.5, .y = q.y - 4.5, .w = 9, .h = 9 }, guide_shade, 4.5, 0);
+            try p.rect(.{ .x = q.x - 3.5, .y = q.y - 3.5, .w = 7, .h = 7 }, guide_white, 3.5, 0);
+        }
+    };
+    for (nodes, 0..) |n, i| {
+        const q = viewPoint(area, f, c.viewportAt(n.at));
+        const chosen = if (g.chosen) |ch| ch == i else false;
+        if (g.drawing and i == 0 and nodes.len >= 3) {
+            // Where a press closes the path: a ring around the first node.
+            try p.rect(.{ .x = q.x - 8, .y = q.y - 8, .w = 16, .h = 16 }, guide_shade, 8, 3);
+            try p.rect(.{ .x = q.x - 7, .y = q.y - 7, .w = 14, .h = 14 }, guide_white, 7, 1.5);
+        }
+        try p.rect(.{ .x = q.x - 5, .y = q.y - 5, .w = 10, .h = 10 }, guide_shade, 1, 0);
+        if (chosen) {
+            try p.rect(.{ .x = q.x - 4, .y = q.y - 4, .w = 8, .h = 8 }, guide_white, 1, 0);
+        } else {
+            try p.rect(.{ .x = q.x - 4, .y = q.y - 4, .w = 8, .h = 8 }, guide_white, 1, 1.5);
+        }
+    }
 }
 
 /// Viewport pixels `q` as a point of `area` (logical pixels, `scale` physical to each).

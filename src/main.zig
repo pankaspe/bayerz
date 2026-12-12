@@ -27,7 +27,9 @@ var interrupt: cli.Interrupt = .{};
 fn onInterrupt(_: std.posix.SIG) callconv(.c) void {
     // A command that can stop cleanly is told; a second Ctrl-C, or any other command, ends now.
     if (interrupt.armed.load(.acquire) and !interrupt.requested.swap(true, .acq_rel)) return;
-    std.process.exit(130);
+    // Not `exit`: its handlers (the GPU driver's threads joined, stdio's locks) may wait on
+    // what this signal interrupted.
+    std.c._exit(130);
 }
 
 pub fn main(init: std.process.Init) !u8 {

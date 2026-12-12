@@ -11,7 +11,9 @@
 //! corner, 1 1 the bottom right), sizes in fractions of its longer side:
 //! `gradient X1 Y1 X2 Y2` (no effect at the first point, full at the second and beyond) and
 //! `ellipse X Y RX RY [angle DEGREES] [soft S]` (full inside, fading out over S times the radii,
-//! 0.5 by default). The refinements and the opacity may come anywhere after the parts' words,
+//! 0.5 by default) and `path X Y [in DX DY] [out DX DY] X Y ... [soft S]` (a closed path through
+//! three points or more, each with its handles as offsets from it, none for a corner; full
+//! inside, fading out over S of the longer side, 0.02 by default). The refinements and the opacity may come anywhere after the parts' words,
 //! once each. No parts: the whole picture.
 
 const std = @import("std");
@@ -25,11 +27,21 @@ const Writer = std.Io.Writer;
 pub const Error = error{ OutOfMemory, InvalidMask };
 
 pub const Parsed = struct {
-    /// Owned by the caller (free the slice only: names point into the words).
+    /// Owned by the caller (`deinit`; names point into the words).
     components: []Component,
     refine: Refine = .{},
     opacity: f32 = 1,
+
+    pub fn deinit(p: Parsed, gpa: std.mem.Allocator) void {
+        freeParts(gpa, p.components);
+        gpa.free(p.components);
+    }
 };
+
+/// Frees the paths' nodes of `parts` (names are the words').
+fn freeParts(gpa: std.mem.Allocator, parts: []const Component) void {
+    for (parts) |c| if (c.source == .path) gpa.free(c.source.path.nodes);
+}
 
 /// What a mask may say: an instance's has an opacity and may use named masks; a named mask
 /// has neither.
@@ -39,7 +51,10 @@ pub const Kind = enum { instance, named };
 /// refinements in range: the edit checks those when it is applied).
 pub fn parse(gpa: std.mem.Allocator, words: []const []const u8, kind: Kind, diag: ?*Diagnostic) Error!Parsed {
     var list: std.ArrayList(Component) = .empty;
-    errdefer list.deinit(gpa);
+    errdefer {
+        freeParts(gpa, list.items);
+        list.deinit(gpa);
+    }
     var out: Parsed = .{ .components = &.{} };
     var seen: [4]bool = @splat(false);
     var k: usize = 0;
@@ -81,9 +96,12 @@ pub fn parse(gpa: std.mem.Allocator, words: []const []const u8, kind: Kind, diag
                     }
                 }
                 break :blk .{ .ellipse = e };
-            } else return fail(diag, "a part reads luminance, red, green, blue, hue, chroma, gradient, ellipse or mask NAME");
+            } else if (std.mem.eql(u8, what, "path")) blk: {
+                break :blk .{ .path = try path(gpa, words, &k, diag) };
+            } else return fail(diag, "a part reads luminance, red, green, blue, hue, chroma, gradient, ellipse, path or mask NAME");
+            errdefer if (source == .path) gpa.free(source.path.nodes);
             switch (source) {
-                .gradient, .ellipse => if (pipe.mask.problem(&.{.{ .op = op, .source = source }}, false)) |why| return fail(diag, why),
+                .gradient, .ellipse, .path => if (pipe.mask.problem(&.{.{ .op = op, .source = source }}, false)) |why| return fail(diag, why),
                 else => {},
             }
             if (list.items.len == pipe.mask.max_components) return fail(diag, "32 parts at most");
@@ -106,6 +124,45 @@ pub fn parse(gpa: std.mem.Allocator, words: []const []const u8, kind: Kind, diag
     out.refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1");
     if (!(out.opacity >= 0 and out.opacity <= 1)) return fail(diag, "opacity of 0 to 1");
     out.components = try list.toOwnedSlice(gpa);
+    return out;
+}
+
+/// A path's words after `path`: its points, each X Y then `in DX DY` and `out DX DY` if it has
+/// handles, then `soft S`. Its nodes are owned by the caller.
+fn path(gpa: std.mem.Allocator, words: []const []const u8, k: *usize, diag: ?*Diagnostic) Error!pipe.mask.Path {
+    var nodes: std.ArrayList(pipe.mask.Node) = .empty;
+    errdefer nodes.deinit(gpa);
+    var out: pipe.mask.Path = .{ .nodes = &.{} };
+    var soft = false;
+    while (k.* < words.len) {
+        const word = words[k.*];
+        if (pipe.param.parseNumber(word) != null) {
+            if (soft) return fail(diag, "a path's soft comes after its points");
+            if (nodes.items.len == pipe.mask.Path.max_nodes) return fail(diag, "a path has 256 points at most");
+            const v = try numbers(2, words, k, diag, "a path's point needs two numbers: X Y");
+            var n: pipe.mask.Node = .{ .at = v };
+            var given: [2]bool = .{ false, false };
+            while (k.* < words.len) {
+                const which = std.meta.stringToEnum(enum { in, out }, words[k.*]) orelse break;
+                if (given[@backingInt(which)]) return fail(diag, "a point's in or out given twice");
+                given[@backingInt(which)] = true;
+                k.* += 1;
+                const h = try numbers(2, words, k, diag, "in and out need two numbers: DX DY");
+                switch (which) {
+                    .in => n.in = h,
+                    .out => n.out = h,
+                }
+            }
+            try nodes.append(gpa, n);
+        } else if (std.mem.eql(u8, word, "soft")) {
+            if (soft) return fail(diag, "a path's soft given twice");
+            soft = true;
+            k.* += 1;
+            out.feather = (try numbers(1, words, k, diag, "soft needs a number"))[0];
+        } else break;
+    }
+    if (nodes.items.len < pipe.mask.Path.min_nodes) return fail(diag, "a path needs three points at least: X Y X Y X Y");
+    out.nodes = try nodes.toOwnedSlice(gpa);
     return out;
 }
 
@@ -155,6 +212,24 @@ pub fn write(w: *Writer, components: []const Component, refine: Refine, opacity:
                     try floats(w, &.{e.feather});
                 }
             },
+            .path => |pa| {
+                try w.writeAll("path");
+                for (pa.nodes) |n| {
+                    try floats(w, &n.at);
+                    if (n.in[0] != 0 or n.in[1] != 0) {
+                        try w.writeAll(" in");
+                        try floats(w, &n.in);
+                    }
+                    if (n.out[0] != 0 or n.out[1] != 0) {
+                        try w.writeAll(" out");
+                        try floats(w, &n.out);
+                    }
+                }
+                if (pa.feather != (pipe.mask.Path{ .nodes = &.{} }).feather) {
+                    try w.writeAll(" soft");
+                    try floats(w, &.{pa.feather});
+                }
+            },
         }
     }
     const settings = [_]struct { []const u8, f32, f32 }{
@@ -193,7 +268,7 @@ fn roundTrip(text: []const u8, kind: Kind) !void {
     const words = try split(gpa, text);
     defer gpa.free(words);
     const p = try parse(gpa, words, kind, null);
-    defer gpa.free(p.components);
+    defer p.deinit(gpa);
     var w: Writer.Allocating = .init(gpa);
     defer w.deinit();
     try write(&w.writer, p.components, p.refine, if (kind == .instance) p.opacity else null);
@@ -207,13 +282,14 @@ test "masks in words, and back" {
     try roundTrip("add gradient 0.5 0 0.5 0.6 subtract ellipse 0.3 0.4 0.1 0.05 angle 30 soft 0.2 feather 8", .instance);
     try roundTrip("add ellipse 0.5 0.5 0.2 0.2", .named);
     try roundTrip("intersect ellipse 0.5 0.5 0.2 0.1 soft 0", .named);
+    try roundTrip("add path 0.2 0.2 0.8 0.3 in 0.05 -0.1 out -0.05 0.1 0.4 0.9 subtract path 0.1 0.1 0.2 0.1 out 0 0.01 0.2 0.2 soft 0 feather 4", .instance);
     try roundTrip("", .instance);
     // Settings anywhere after the parts' words.
     const gpa = testing.allocator;
     const words = try split(gpa, "blur 2 add red 0 10 20 30 feather 1");
     defer gpa.free(words);
     const p = try parse(gpa, words, .named, null);
-    defer gpa.free(p.components);
+    defer p.deinit(gpa);
     try testing.expectEqual(@as(f32, 2), p.refine.blur);
     try testing.expectEqual(@as(f32, 1), p.refine.feather);
     try testing.expectEqual(@as(usize, 1), p.components.len);
@@ -236,6 +312,13 @@ test "what is not a mask says why" {
         .{ "add ellipse 0.5 0.5 0.1 0.1 soft", .instance, "need a number" },
         .{ "add ellipse 0.5 0.5 0.1 0.1 soft -1", .instance, "feather of 0 to 4" },
         .{ "add sky", .instance, "a part reads" },
+        .{ "add path 0.1 0.1 0.5 0.1", .instance, "three points" },
+        .{ "add path 0.1 0.1 0.5 0.1 0.3", .instance, "two numbers: X Y" },
+        .{ "add path 0.1 0.1 in 0 0 in 1 1 0.5 0.1 0.3 0.5", .instance, "given twice" },
+        .{ "add path 0.1 0.1 out 0.1 x 0.5 0.1 0.3 0.5", .instance, "plain decimals" },
+        .{ "add path 0.1 0.1 0.5 0.1 0.3 0.5 soft 2", .instance, "feather is 0 to 1" },
+        .{ "add path 0.1 0.1 0.5 0.1 0.3 0.5 soft 0.1 0.2 0.2", .instance, "soft comes after" },
+        .{ "add path 0.1 0.5 0.5 0.5 0.9 0.5", .instance, "on a line" },
         .{ "add mask", .instance, "name of a named mask" },
         .{ "add mask sky", .named, "cannot use another" },
         .{ "opacity 0.5", .named, "no opacity" },
@@ -260,8 +343,8 @@ test "what is not a mask says why" {
 test "out of memory while parsing" {
     const Run = struct {
         fn run(gpa: std.mem.Allocator) !void {
-            const p = try parse(gpa, &.{ "add", "red", "0", "1", "2", "3", "intersect", "mask", "a" }, .instance, null);
-            gpa.free(p.components);
+            const p = try parse(gpa, &.{ "add", "red", "0", "1", "2", "3", "intersect", "mask", "a", "add", "path", "0.1", "0.1", "0.5", "0.1", "out", "0", "0.1", "0.3", "0.5", "subtract", "path", "0.2", "0.2", "0.3", "0.2", "0.3", "0.3" }, .instance, null);
+            p.deinit(gpa);
         }
     };
     try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{});
@@ -271,7 +354,7 @@ fn parseText(gpa: std.mem.Allocator, text: []const u8) anyerror!void {
     const words = try split(gpa, text);
     defer gpa.free(words);
     const p = try parse(gpa, words, .instance, null);
-    defer gpa.free(p.components);
+    defer p.deinit(gpa);
     // What parses, writes, and reads back the same.
     var w: Writer.Allocating = .init(gpa);
     defer w.deinit();
@@ -279,7 +362,7 @@ fn parseText(gpa: std.mem.Allocator, text: []const u8) anyerror!void {
     const again = try split(gpa, w.written());
     defer gpa.free(again);
     const q = parse(gpa, again, .instance, null) catch @panic("a mask written does not read back");
-    defer gpa.free(q.components);
+    defer q.deinit(gpa);
     if (q.components.len != p.components.len) @panic("a mask read back has other parts");
 }
 
@@ -289,5 +372,6 @@ test "fuzz mask words" {
         "subtract mask sky opacity 0.5 contrast -0.2",
         "add chroma 10 20 100 100 blur 2",
         "add gradient 0 0.2 0 0.8 intersect ellipse 0.5 0.5 0.3 0.2 angle -15 soft 0.4",
+        "add path 0.2 0.2 0.8 0.3 in 0.05 -0.1 out -0.05 0.1 0.4 0.9 soft 0.05",
     });
 }

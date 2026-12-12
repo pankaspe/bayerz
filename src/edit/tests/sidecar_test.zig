@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 11,
+    \\    .schema = 12,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -107,6 +107,44 @@ fn written(a: std.mem.Allocator, s: *const Sidecar) ![]u8 {
     return s.serialize(a);
 }
 
+test "a path in a mask: written, read back the same, its nodes owned" {
+    const nodes = [_]pipe.mask.Node{
+        .{ .at = .{ 0.2, 0.2 } },
+        .{ .at = .{ 0.8, 0.3 }, .in = .{ 0.05, -0.1 }, .out = .{ -0.05, 0.1 } },
+        .{ .at = .{ 0.4, 0.9 } },
+    };
+    const parts: []const Component = &.{.{ .op = .add, .source = .{ .path = .{ .nodes = &nodes, .feather = 0.05 } } }};
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    try s.active().apply(gpa, .{ .set = "exposure:sub.ev=1" }, t0, null);
+    try s.active().apply(gpa, .{ .mask = .{ .instance = "exposure:sub", .components = parts } }, t0 + 60, null);
+    const text = try written(gpa, &s);
+    defer gpa.free(text);
+    try testing.expect(std.mem.indexOf(u8, text, ".path = .{ .feather = 0.05, .nodes = .{ .{ .at = .{ 0.2, 0.2 } }, .{ .at = .{ 0.8, 0.3 }, .in = .{ 0.05, -0.1 }, .out = .{ -0.05, 0.1 } }, .{ .at = .{ 0.4, 0.9 } } } }") != null);
+    var back = try Sidecar.parse(gpa, text, null);
+    defer back.deinit(gpa);
+    const again = try written(gpa, &back);
+    defer gpa.free(again);
+    try testing.expectEqualStrings(text, again);
+    try testing.expectEqual(s.active().edit.hash(), back.active().edit.hash());
+    const got = back.active().edit.find(.exposure, "sub").?.mask[0].source.path;
+    try testing.expectEqual(@as(usize, 3), got.nodes.len);
+    try testing.expectEqual(nodes[1], got.nodes[1]);
+    // Out of memory anywhere while reading it: nothing leaks.
+    const Read = struct {
+        fn run(a: std.mem.Allocator, bytes: []const u8) !void {
+            var r = try Sidecar.parse(a, bytes, null);
+            r.deinit(a);
+        }
+    };
+    try testing.checkAllAllocationFailures(gpa, Read.run, .{text});
+    // A path the edit refuses: two points.
+    const bad = ".{ .schema = 12, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"b\", .mask = .{ .{ .op = .add, .path = .{ .nodes = .{ .{ .at = .{ 0, 0 } }, .{ .at = .{ 1, 1 } } } } } } } } } } } }";
+    var why: Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, bad, &why));
+    try testing.expectEqualStrings("a path needs three points at least", why.reason);
+}
+
 test "canonical form, and it reads back to the same bytes" {
     var s = try Sidecar.init(gpa);
     defer s.deinit(gpa);
@@ -131,7 +169,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 11,
+        \\    .schema = 12,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -206,7 +244,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 12, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 13, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -226,8 +264,8 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"a\", .mask = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .opacity = 0.5 } } } }", .err = error.InvalidEdit, .reason = "the picture's own white balance or exposure takes no mask: give another instance one" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .agx, .enabled = false } } } }", .err = error.InvalidEdit, .reason = "always on: it cannot be switched off" },
-        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add } } } } } }", .err = error.Schema, .reason = "a component needs one of .range, .gradient, .ellipse, .named" },
-        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .named = \"a\", .gradient = .{} } } } } } }", .err = error.Schema, .reason = "a component needs one of .range, .gradient, .ellipse, .named" },
+        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add } } } } } }", .err = error.Schema, .reason = "a component needs one of .range, .gradient, .ellipse, .path, .named" },
+        .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .add, .named = \"a\", .gradient = .{} } } } } } }", .err = error.Schema, .reason = "a component needs one of .range, .gradient, .ellipse, .path, .named" },
         .{ .text = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .mask = .{ .{ .op = .xor, .named = \"a\" } } } } } }", .err = error.Schema, .reason = "op is .add, .intersect or .subtract" },
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 50, 40, 60, 70 } } } } } } } }", .err = error.InvalidEdit, .reason = "the four points of a range must not go down: P0 ≤ P1 ≤ P2 ≤ P3" },
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 50, 60, 70 } } } } } } } }", .err = error.Schema, .reason = "wrong count of numbers" },
@@ -949,7 +987,7 @@ test "a paste: the edit becomes the one pasted, one step; written, read back, un
 
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 11,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 12,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".paste = .{ .from = \"_7230017.ORF\", .edit = .{") != null);
     var back = try Sidecar.parse(gpa, bytes, null);
     defer back.deinit(gpa);
@@ -1027,7 +1065,7 @@ test "an AgX of schema 7 reads with the fields it lacks at their defaults, and i
     try testing.expectEqual(@as(f32, 100), p.target_white);
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 11,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 12,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".params = .{ .white = 6.5, .black = -10, .range_scaling = 0, .contrast = 20,") != null);
 }
 

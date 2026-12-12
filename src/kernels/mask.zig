@@ -1,7 +1,7 @@
 //! Masks on pixels: where a module acts, as a weight in [0, 1] per pixel.
 //!
 //! A mask is parts combined in order, each a range on one channel of a picture (a trapezoid on
-//! luminance, R, G, B, hue or chroma), a shape drawn on it (a gradient, an ellipse) or a plane
+//! luminance, R, G, B, hue or chroma), a shape drawn on it (a gradient, an ellipse, a path) or a plane
 //! made before (a named mask). The weight starts
 //! at 0 when the first part adds and at 1 when it intersects or subtracts; each part's own
 //! weight `w` then combines into it: add `m + w − m·w`, intersect `m·w`, subtract `m·(1 − w)`.
@@ -46,7 +46,70 @@ pub const Shape = union(enum) {
     /// Full inside, fading to none over `feather` (a fraction of the radii) outside; `angle` in
     /// degrees, clockwise.
     ellipse: struct { centre: [2]f32, radii: [2]f32, angle: f32 = 0, feather: f32 = 0.5 },
+    /// Full inside the closed line through `segments` (as `flatten` makes them: x0, y0, x1, y1
+    /// in fractions of the width and height), fading to none over `feather` (a fraction of the
+    /// longer side) outside. Any loop is inside.
+    path: struct { segments: []const Pixel, feather: f32 },
 };
+
+/// A point of a path and its handles, offsets from it (fractions of the width and height).
+pub const PathNode = struct { at: [2]f32, in: [2]f32 = .{ 0, 0 }, out: [2]f32 = .{ 0, 0 } };
+
+/// The most straight pieces one curve of a path becomes.
+pub const max_pieces = 32;
+/// A curve becomes a piece per this length of its handles' polygon (a fraction of the picture).
+const piece_length = 0.008;
+
+/// The pieces the curve from `a` to `b` becomes: one when straight.
+fn pieces(a: PathNode, b: PathNode) u32 {
+    if (a.out[0] == 0 and a.out[1] == 0 and b.in[0] == 0 and b.in[1] == 0) return 1;
+    const p1: [2]f32 = .{ a.at[0] + a.out[0], a.at[1] + a.out[1] };
+    const p2: [2]f32 = .{ b.at[0] + b.in[0], b.at[1] + b.in[1] };
+    const len = dist(a.at, p1) + dist(p1, p2) + dist(p2, b.at);
+    return @intFromFloat(std.math.clamp(@ceil(len / piece_length), 4, max_pieces));
+}
+
+fn dist(a: [2]f32, b: [2]f32) f32 {
+    return @sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
+}
+
+/// How many segments `flatten` makes of the closed path through `nodes`.
+pub fn flatLen(nodes: []const PathNode) usize {
+    var n: usize = 0;
+    for (nodes, 0..) |a, k| n += pieces(a, nodes[(k + 1) % nodes.len]);
+    return n;
+}
+
+/// The closed path through `nodes` as straight segments into `out` (`flatLen` of them).
+pub fn flatten(nodes: []const PathNode, out: []Pixel) void {
+    std.debug.assert(out.len == flatLen(nodes));
+    var at: usize = 0;
+    for (nodes, 0..) |a, k| {
+        const b = nodes[(k + 1) % nodes.len];
+        const n = pieces(a, b);
+        const p0 = a.at;
+        const p1: [2]f32 = .{ a.at[0] + a.out[0], a.at[1] + a.out[1] };
+        const p2: [2]f32 = .{ b.at[0] + b.in[0], b.at[1] + b.in[1] };
+        const p3 = b.at;
+        var prev = p0;
+        for (1..n + 1) |j| {
+            const t: f32 = @as(f32, @floatFromInt(j)) / @as(f32, @floatFromInt(n));
+            const q = if (j == n) p3 else cubic(p0, p1, p2, p3, t);
+            out[at] = .{ prev[0], prev[1], q[0], q[1] };
+            at += 1;
+            prev = q;
+        }
+    }
+}
+
+fn cubic(p0: [2]f32, p1: [2]f32, p2: [2]f32, p3: [2]f32, t: f32) [2]f32 {
+    const u = 1 - t;
+    const b0 = u * u * u;
+    const b1 = 3 * u * u * t;
+    const b2 = 3 * u * t * t;
+    const b3 = t * t * t;
+    return .{ b0 * p0[0] + b1 * p1[0] + b2 * p2[0] + b3 * p3[0], b0 * p0[1] + b1 * p1[1] + b2 * p2[1] + b3 * p3[1] };
+}
 
 pub const Part = struct {
     op: Op,
@@ -82,9 +145,16 @@ pub const Place = struct {
 /// A gradient reads `t` = the first (0 at `from`, 1 at `to`); an ellipse the distance of
 /// (first, second) from 0, 1 on its edge.
 pub const Drawn = struct {
-    ellipse: bool,
+    kind: Kind,
     a: [6]f32,
     feather: f32,
+    /// A path's: its segments, the scales from fractions of the width and height to fractions
+    /// of the longer side, the box (in those) beyond which no pixel is reached.
+    segments: []const Pixel = &.{},
+    scale: [2]f32 = .{ 1, 1 },
+    box: [4]f32 = .{ 0, 0, 0, 0 },
+
+    pub const Kind = enum(u32) { gradient, ellipse, path };
 };
 
 /// `shape` for pixels placed by `place`.
@@ -103,7 +173,7 @@ pub fn drawn(shape: Shape, place: Place) Drawn {
             const gx = dx / len2;
             const gy = dy / len2;
             const a: [3]f64 = .{ gx * m[0] + gy * m[3], gx * m[1] + gy * m[4], gx * (m[2] - fx) + gy * (m[5] - fy) };
-            return .{ .ellipse = false, .a = .{ @floatCast(a[0]), @floatCast(a[1]), @floatCast(a[2]), 0, 0, 0 }, .feather = 0 };
+            return .{ .kind = .gradient, .a = .{ @floatCast(a[0]), @floatCast(a[1]), @floatCast(a[2]), 0, 0, 0 }, .feather = 0 };
         },
         .ellipse => |e| {
             const long = @max(w, h);
@@ -122,7 +192,24 @@ pub fn drawn(shape: Shape, place: Place) Drawn {
                 a[row * 3 + 1] = @floatCast(r[row][0] * m[1] + r[row][1] * m[4]);
                 a[row * 3 + 2] = @floatCast(r[row][0] * (m[2] - cx) + r[row][1] * (m[5] - cy));
             }
-            return .{ .ellipse = true, .a = a, .feather = e.feather };
+            return .{ .kind = .ellipse, .a = a, .feather = e.feather };
+        },
+        .path => |pa| {
+            // A pixel's place in fractions of the longer side, where the segments are scaled to.
+            const long = @max(w, h);
+            var a: [6]f32 = undefined;
+            for (0..6) |k| a[k] = @floatCast(m[k] / long);
+            const sx: f32 = @floatCast(w / long);
+            const sy: f32 = @floatCast(h / long);
+            var bounds: [4]f32 = .{ std.math.inf(f32), std.math.inf(f32), -std.math.inf(f32), -std.math.inf(f32) };
+            for (pa.segments) |sg| {
+                bounds[0] = @min(bounds[0], @min(sg[0], sg[2]) * sx);
+                bounds[1] = @min(bounds[1], @min(sg[1], sg[3]) * sy);
+                bounds[2] = @max(bounds[2], @max(sg[0], sg[2]) * sx);
+                bounds[3] = @max(bounds[3], @max(sg[1], sg[3]) * sy);
+            }
+            const f = pa.feather;
+            return .{ .kind = .path, .a = a, .feather = f, .segments = pa.segments, .scale = .{ sx, sy }, .box = .{ bounds[0] - f, bounds[1] - f, bounds[2] + f, bounds[3] + f } };
         },
     }
 }
@@ -143,6 +230,44 @@ pub inline fn shapeWeight(ellipse: bool, a0: f32, a1: f32, a2: f32, a3: f32, a4:
     const r = @sqrt(u * u + v * v);
     if (feather > 0) return 1 - smooth((r - 1) / feather);
     return if (r <= 1) 1 else 0;
+}
+
+/// The weight of a path (as `drawn` makes it: `a` to fractions of the longer side, segments
+/// `segments.v[first..][0..count]` scaled by `sx`, `sy`, box `b*`) at pixel (`x`, `y`): 1 inside
+/// (a winding number not 0), fading over `feather` outside.
+pub inline fn pathWeight(segments: anytype, first: u32, count: u32, a0: f32, a1: f32, a2: f32, a3: f32, a4: f32, a5: f32, sx: f32, sy: f32, bx0: f32, by0: f32, bx1: f32, by1: f32, feather: f32, x: u32, y: u32) f32 {
+    const fx: f32 = @floatFromInt(x);
+    const fy: f32 = @floatFromInt(y);
+    const u = @mulAdd(f32, a0, fx, @mulAdd(f32, a1, fy, a2));
+    const v = @mulAdd(f32, a3, fx, @mulAdd(f32, a4, fy, a5));
+    if (u < bx0 or u > bx1 or v < by0 or v > by1) return 0;
+    var winding: i32 = 0;
+    var near: f32 = std.math.inf(f32);
+    var k: u32 = 0;
+    while (k < count) : (k += 1) {
+        const sg = segments.v[first + k];
+        const x0 = sg[0] * sx;
+        const y0 = sg[1] * sy;
+        const x1 = sg[2] * sx;
+        const y1 = sg[3] * sy;
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const ux = u - x0;
+        const vy = v - y0;
+        // Which side of the segment the pixel is: > 0 on its left.
+        const side = dx * vy - dy * ux;
+        if (y0 <= v) {
+            if (y1 > v and side > 0) winding += 1;
+        } else if (y1 <= v and side < 0) winding -= 1;
+        const len2 = dx * dx + dy * dy;
+        const t = if (len2 > 0) std.math.clamp((ux * dx + vy * dy) / len2, 0, 1) else 0;
+        const ex = ux - t * dx;
+        const ey = vy - t * dy;
+        near = @min(near, ex * ex + ey * ey);
+    }
+    if (winding != 0) return 1;
+    if (!(feather > 0)) return 0;
+    return 1 - smooth(@sqrt(near) / feather);
 }
 
 /// What is done to a combined mask, in this order. Radii are in pixels of the picture at its
@@ -470,18 +595,29 @@ pub const PartPush = extern struct {
     a4: f32 = 0,
     a5: f32 = 0,
     feather: f32 = 0,
+    /// A path's segments in the segments buffer, its scales and its box (`Drawn`).
+    seg_first: u32 = 0,
+    seg_count: u32 = 0,
+    sx: f32 = 1,
+    sy: f32 = 1,
+    bx0: f32 = 0,
+    by0: f32 = 0,
+    bx1: f32 = 0,
+    by1: f32 = 0,
 
-    pub const Source = enum(u32) { range, plane, gradient, ellipse };
+    pub const Source = enum(u32) { range, plane, gradient, ellipse, path };
 };
 
 /// The weight of part `p` (a pointer to a `PartPush`: on the device the push constants, read
-/// field by field) at pixel `i`; `picture` and `plane` are indexable through `v`.
-pub inline fn partWeight(p: anytype, picture: anytype, plane: anytype, i: u32) f32 {
+/// field by field) at pixel `i`; `picture`, `plane` and `segments` are indexable through `v`.
+pub inline fn partWeight(p: anytype, picture: anytype, plane: anytype, segments: anytype, i: u32) f32 {
     const source = p.source;
     if (source == @backingInt(PartPush.Source.plane)) return plane.v[i];
     if (source == @backingInt(PartPush.Source.range))
         return rangeWeight(picture.v[i], p.prescale, @fromBackingInt(@intCast(p.channel)), p.p0, p.p1, p.p2, p.p3, p.invert != 0);
     const width = p.width;
+    if (source == @backingInt(PartPush.Source.path))
+        return pathWeight(segments, p.seg_first, p.seg_count, p.a0, p.a1, p.a2, p.a3, p.a4, p.a5, p.sx, p.sy, p.bx0, p.by0, p.bx1, p.by1, p.feather, i % width, i / width);
     return shapeWeight(source == @backingInt(PartPush.Source.ellipse), p.a0, p.a1, p.a2, p.a3, p.a4, p.a5, p.feather, i % width, i / width);
 }
 
@@ -576,6 +712,7 @@ pub const MatrixPush = extern struct {
 // --- The CPU driver -------------------------------------------------------------------------
 
 const Pixels = struct { v: []Pixel };
+const ConstPixels = struct { v: []const Pixel };
 const Floats = struct { v: []f32 };
 
 /// Writes `mask` evaluated on `picture` (scaled by `prescale` when read, placed in the whole
@@ -593,6 +730,9 @@ pub fn evaluate(gpa: Allocator, io: std.Io, picture: core.Image, mask: Mask, pla
     try refine(gpa, io, picture, mask.refine, prescale, place.scale, out);
 }
 
+/// The most segments of the paths near one row a CPU band keeps aside.
+const row_segments = 1024;
+
 const EvalContext = struct {
     picture: core.Image,
     parts: []const Part,
@@ -603,21 +743,59 @@ const EvalContext = struct {
 
     fn band(c: *const EvalContext, begin: usize, end: usize) void {
         const w = c.picture.width;
-        for (begin * w..end * w) |i| {
-            const p = c.picture.pixels[i];
-            var m: f32 = if (c.parts.len == 0) 1 else start(c.parts[0].op);
+        // A path whose rows lie along the photo's (no quarter turn) reads, row by row, only the
+        // segments near that row: the same weights (a segment farther than the feather is never
+        // the nearest that counts, nor crosses the row), far fewer to read.
+        var near: [row_segments]Pixel = undefined;
+        var from: [max_parts]usize = @splat(0);
+        var count: [max_parts]usize = @splat(0);
+        var culled: [max_parts]bool = @splat(false);
+        for (begin..end) |y| {
+            var used: usize = 0;
             for (c.parts, 0..) |part, n| {
-                const weight = switch (part.source) {
-                    .range => |r| rangeWeight(p, c.prescale, r.channel, r.points[0], r.points[1], r.points[2], r.points[3], r.invert),
-                    .shape => blk: {
-                        const d = c.shapes[n];
-                        break :blk shapeWeight(d.ellipse, d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.feather, @intCast(i % w), @intCast(i / w));
-                    },
-                    .plane => |k| c.planes[k][i],
-                };
-                m = combine(m, weight, part.op);
+                culled[n] = false;
+                if (part.source != .shape) continue;
+                const d = &c.shapes[n];
+                if (d.kind != .path or d.a[3] != 0) continue;
+                const v = @mulAdd(f32, d.a[4], @floatFromInt(y), d.a[5]);
+                from[n] = used;
+                for (d.segments) |sg| {
+                    const lo = @min(sg[1], sg[3]) * d.scale[1] - d.feather;
+                    const hi = @max(sg[1], sg[3]) * d.scale[1] + d.feather;
+                    if (v < lo or v > hi) continue;
+                    if (used == near.len) break;
+                    near[used] = sg;
+                    used += 1;
+                } else {
+                    count[n] = used - from[n];
+                    culled[n] = true;
+                    continue;
+                }
+                // Too many near this row: all of them, as the device reads them.
+                used = from[n];
             }
-            c.out[i] = m;
+            for (y * w..(y + 1) * w) |i| {
+                const p = c.picture.pixels[i];
+                var m: f32 = if (c.parts.len == 0) 1 else start(c.parts[0].op);
+                for (c.parts, 0..) |part, n| {
+                    const weight = switch (part.source) {
+                        .range => |r| rangeWeight(p, c.prescale, r.channel, r.points[0], r.points[1], r.points[2], r.points[3], r.invert),
+                        .shape => blk: {
+                            const d = &c.shapes[n];
+                            const x: u32 = @intCast(i % w);
+                            const yy: u32 = @intCast(y);
+                            if (d.kind == .path) {
+                                const segs: ConstPixels = .{ .v = if (culled[n]) near[from[n]..][0..count[n]] else d.segments };
+                                break :blk pathWeight(segs, 0, @intCast(segs.v.len), d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.scale[0], d.scale[1], d.box[0], d.box[1], d.box[2], d.box[3], d.feather, x, yy);
+                            }
+                            break :blk shapeWeight(d.kind == .ellipse, d.a[0], d.a[1], d.a[2], d.a[3], d.a[4], d.a[5], d.feather, x, yy);
+                        },
+                        .plane => |k| c.planes[k][i],
+                    };
+                    m = combine(m, weight, part.op);
+                }
+                c.out[i] = m;
+            }
         }
     }
 };

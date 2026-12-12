@@ -233,6 +233,7 @@ fn digest(h: *std.hash.Wyhash, v: anytype) void {
             digest(h, x);
         } else h.update(&.{0}),
         .array => for (v) |x| digest(h, x),
+        .vector => |info| inline for (0..info.len) |k| digest(h, v[k]),
         .pointer => |info| {
             comptime std.debug.assert(info.size == .slice);
             digest(h, @as(u64, v.len));

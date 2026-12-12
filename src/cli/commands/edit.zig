@@ -295,7 +295,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.InvalidMask => return ctx.fail(.usage, "edit {t} {f}: {s}", .{ action, cli.text(target), why.reason }),
             };
-            defer ctx.gpa.free(parsed.components);
+            defer parsed.deinit(ctx.gpa);
             var added = false;
             if (action == .mask) {
                 const parsed_key = modules.Edit.parseKey(target, null) catch null;

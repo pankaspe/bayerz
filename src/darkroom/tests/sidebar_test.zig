@@ -1038,6 +1038,104 @@ test "drawn shapes: G and E draw on the open mask; a drag is one entry; subtract
     try testing.expect(doc.edit.find(.exposure, "sky").?.mask[0].source == .gradient);
 }
 
+test "a path on the mask: P draws it, Backspace takes a point back, Esc gives up; closed it is one entry; its points and feather edited" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    const s = &d.scene.side;
+    s.photo = .{ 600, 400 };
+    const k = sb.newKey(&doc.edit, .exposure, "sky");
+    s.mask = .{ .key = k, .mask = sb.Start.sky.mask(), .record = true };
+    s.fold(k, .toggle, false);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.showsPart("+ Path"));
+    const before = try entries(tmp.dir);
+
+    // P: a path begun, nothing in the mask yet; the photo's guide is it, being drawn.
+    try d.send(&.{key(.p, .{})});
+    try testing.expect(s.drawing != null);
+    try testing.expectEqual(null, s.shapeOn(&doc));
+    var g = s.guideOf(&doc, .{ 600, 400 }).?.path;
+    try testing.expect(g.drawing and g.len == 0);
+    try testing.expectEqualStrings("exposure:sky", s.maskBar().?.slice());
+    // Two points drawn (the canvas says so): kept, still drawing; Enter cannot close two.
+    _ = g.push(.{ .at = .{ 0.2, 0.2 } });
+    _ = g.push(.{ .at = .{ 0.8, 0.2 } });
+    s.moveGuide(&doc, .{ .path = g }, false);
+    try testing.expectEqual(@as(u8, 2), s.guideOf(&doc, .{ 600, 400 }).?.path.len);
+    try d.send(&.{key(.enter, .{})});
+    try testing.expect(s.drawing != null);
+    // Backspace takes the last back; Esc gives the path up; the mask as it was.
+    try d.send(&.{key(.backspace, .{})});
+    try testing.expectEqual(@as(u8, 1), s.drawing.?.guide.len);
+    try d.send(&.{key(.escape, .{})});
+    try testing.expectEqual(null, s.drawing);
+    try testing.expectEqual(@as(usize, 3), doc.edit.find(.exposure, "sky").?.mask.len);
+
+    // Again, four points, closed: in the mask first, one entry, edited on the photo.
+    try d.send(&.{key(.p, .{})});
+    g = .{};
+    for ([_][2]f64{ .{ 0.2, 0.2 }, .{ 0.8, 0.2 }, .{ 0.8, 0.8 }, .{ 0.2, 0.8 } }) |at| _ = g.push(.{ .at = at });
+    g.nodes[1].out = .{ 0.05, 0.0 };
+    g.nodes[1].in = .{ -0.05, 0.0 };
+    s.moveGuide(&doc, .{ .path = g }, false);
+    d.ui.requestFrame();
+    try d.run();
+    try doc.commit();
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+    try testing.expectEqual(null, s.drawing);
+    var inst = doc.edit.find(.exposure, "sky").?;
+    try testing.expectEqual(@as(usize, 4), inst.mask.len);
+    const pa = inst.mask[0].source.path;
+    try testing.expectEqual(@as(usize, 4), pa.nodes.len);
+    try testing.expectApproxEqAbs(@as(f32, 0.05), pa.nodes[1].out[0], 1e-6);
+    try testing.expectEqual(@as(f32, 0.02), pa.feather);
+    try testing.expectEqual(@as(u8, 0), s.shapeOn(&doc).?.index);
+    try testing.expect(d.showsPart("Path"));
+
+    // A point dragged and chosen: one entry once let go; Delete takes that point out.
+    var moved = s.guideOf(&doc, .{ 600, 400 }).?.path;
+    try testing.expect(!moved.drawing);
+    moved.nodes[2].at = .{ 0.7, 0.9 };
+    moved.chosen = 2;
+    s.moveGuide(&doc, .{ .path = moved }, true);
+    try d.ui.begin(d.now);
+    s.held = true;
+    try s.apply(&d.ui, &doc, &d.scene.clip);
+    _ = try d.ui.end();
+    s.moveGuide(&doc, .{ .path = moved }, false);
+    try s.apply(&d.ui, &doc, &d.scene.clip);
+    try doc.commit();
+    try testing.expectEqual(before + 2, try entries(tmp.dir));
+    try testing.expectEqual(@as(?u8, 2), s.path_node);
+    try testing.expectEqual(@as(?u8, 2), s.guideOf(&doc, .{ 600, 400 }).?.path.chosen);
+    try testing.expectApproxEqAbs(@as(f32, 0.9), doc.edit.find(.exposure, "sky").?.mask[0].source.path.nodes[2].at[1], 1e-6);
+    try d.send(&.{key(.delete, .{})});
+    inst = doc.edit.find(.exposure, "sky").?;
+    try testing.expectEqual(@as(usize, 3), inst.mask[0].source.path.nodes.len);
+    try testing.expect(s.shapeOn(&doc) != null);
+    // Three points left: Delete takes no more of them (the path stays, the node unchosen).
+    s.path_node = 0;
+    try d.send(&.{key(.delete, .{})});
+    try testing.expectEqual(@as(usize, 3), doc.edit.find(.exposure, "sky").?.mask[0].source.path.nodes.len);
+
+    // The feather from the strip: recorded.
+    s.shape_ask = .{ .path_feather = .{ .value = 0.05, .held = false } };
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectApproxEqAbs(@as(f32, 0.05), doc.edit.find(.exposure, "sky").?.mask[0].source.path.feather, 1e-6);
+    // Done: put away, in the mask still.
+    try d.send(&.{key(.escape, .{})});
+    try testing.expectEqual(null, s.shapeOn(&doc));
+    try testing.expect(doc.edit.find(.exposure, "sky").?.mask[0].source == .path);
+}
+
 test "ranges from a sample: full over its span, feathered beyond, kept within the scales" {
     const P = sb.Parametric;
     const before: P = .{ .opacity = 0.6, .refine = .{ .blur = 2 }, .invert = .{ true, false, false } };

@@ -4,6 +4,72 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.29] - 2026-12-12
+
+Drawn masks: the path, drawn freehand like a lasso or point by point like a pen.
+
+### Added
+- **+ Path** in a Mask part's SHAPES (or **P** while it is open, or the path on the bar
+  under the photo) draws a closed path on the mask: full effect inside, fading out over its
+  **Feather** (a slider on the strip over the photo, in percent of the photo's longer side;
+  2 % to start). One tool, two ways (agreed with the author, who draws with a stylus):
+  - **freehand**: the first press dragged draws a line (shown as it goes); let go, it becomes
+    smooth nodes within 2.5 screen pixels of it (Ramer-Douglas-Peucker, closed; tolerance
+    raised until it fits in 64 nodes), corners kept where it turns by more than 75°;
+  - **pen**: a click places a corner, a press dragged places a smooth node and pulls its
+    handles (opposite and as long; Alt: the one pulled alone); a press on the first node, a
+    double click, **Close** or Enter closes it (three nodes at least); Backspace takes the
+    last node back, Esc or **Cancel** gives it up. A line runs from the last node to the
+    pointer meanwhile. Nothing enters the mask (nor the history) until it is closed.
+- Once closed: drag inside it or on its line to move it all, a node to move it, the picked
+  node's handles to shape its curves (the other turns with it, as long as it was; Alt: alone).
+  A double click on a node makes it smooth or a corner; on the line, puts a node there with
+  the curve unchanged (de Casteljau). Delete takes the picked node out (three stay), else the
+  shape. Each drag, double click or feather change is one history entry; the mask shows in
+  yellow while dragged. Paths follow a crop or a turn (each node and handle mapped).
+- Engine: a mask part `path` (`pipe.mask.Path`: up to 256 nodes, each a point and its two
+  handles as offsets; feather 0-1 of the longer side). Flattened into straight segments in the
+  plan (4-32 per curve, by its handles' length; 1 when straight); a pixel is inside when the
+  winding number is not 0 (any loop of a lasso that crosses itself is inside), else it fades
+  by its distance to the line over the feather. One function for the CPU and the GPU
+  (`kernels.mask.pathWeight`); the GPU reads every path's segments from one host buffer bound
+  to `mask_part` (a fourth buffer); a box around the path skips the rest of the photo.
+  GPU ≡ CPU (5e-4, three orientations, whole/part/smaller views, a named mask and stages).
+  Cost at 20 MP (one masked exposure, 64-node lasso against an ellipse): +11 ms GPU, +140 ms
+  CPU (the CPU reads per row only the segments that row's feather reaches; 1.1 s before).
+- Sidecars: `.path = .{ .feather = F, .nodes = .{ .{ .at = .{ X, Y }, .in = ..., .out = ... }, ... } }`
+  (a corner writes only `.at`); **schema 12** (0.11.28 says "written by a newer Bayerz").
+- Command line: `add path X Y [in DX DY] [out DX DY] X Y ... [soft S]` in `edit … mask` and
+  `get`; refused with a reason: fewer than three points, points on one line, a handle or a
+  point beyond ±4, soft outside 0-1.
+
+### Fixed
+- **Ctrl+C** in the darkroom could leave it running (seen with the frozen window of 0.11.28):
+  the signal handler called `exit()`, whose handlers (the GPU driver's threads joined, stdio's
+  locks) may wait on what the signal interrupted. It now calls `_exit(130)`.
+
+### Changed
+- `mask_words.Parsed.deinit` (a path's nodes are owned); `Edit.freeOwned`; `kernels.mask.Drawn`
+  has a `kind` (gradient, ellipse, path) instead of `ellipse: bool`; the canvas guide has a
+  `.path` (`cv.PathGuide`, 64 nodes), parts `node`, `handle_in`, `handle_out`, `draw`; new
+  `ui/path.zig` (fit, split, smooth/corner, nearest, inside).
+
+### Decided alone (to confirm live with the author)
+- The first press dragged is freehand; a pen path therefore starts with a click (its first
+  node a corner: a double click on it makes it smooth). Fit tolerance 2.5 screen pixels,
+  corners past 75°, 64 nodes in the panel (256 from the command line: such a path shows the
+  "mask made elsewhere" note).
+- Alt breaks a handle (as Illustrator). Some desktops take Alt+drag to move windows: to check
+  on the author's.
+- Feather on the strip (0-20 %, the engine takes up to 100 %), no dashed feather outline on the
+  photo (buglog); nodes as small squares, the picked one filled, its handles as dots.
+- While drawing, a press anywhere places a node: the photo cannot be panned by dragging
+  meanwhile (the wheel still zooms).
+
+### To cover at the minor's close
+- Bench: a masked exposure with a path (GPU and CPU, 20 MP); fuzz: `mask words` (a path seed
+  added) and the sidecar reader; corpus unchanged.
+
 ## [0.11.28] - 2026-12-12
 
 Fix from the author's test of 0.11.27: clicks on the tool strips and the bar shown at once.

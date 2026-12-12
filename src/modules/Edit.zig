@@ -528,19 +528,32 @@ pub fn dupeComponents(gpa: Allocator, components: []const Component) Allocator.E
     const out = try gpa.dupe(Component, components);
     var done: usize = 0;
     errdefer {
-        for (out[0..done]) |c| if (c.source == .named) gpa.free(c.source.named);
+        freeOwned(gpa, out[0..done]);
         gpa.free(out);
     }
     for (out) |*c| {
-        if (c.source == .named) c.source.named = try gpa.dupe(u8, c.source.named);
+        switch (c.source) {
+            .named => |n| c.source.named = try gpa.dupe(u8, n),
+            .path => |pa| c.source.path.nodes = try gpa.dupe(pipe.mask.Node, pa.nodes),
+            else => {},
+        }
         done += 1;
     }
     return out;
 }
 
+/// Frees what the components own (a named mask's name, a path's nodes), not the slice.
+pub fn freeOwned(gpa: Allocator, components: []const Component) void {
+    for (components) |c| switch (c.source) {
+        .named => |n| gpa.free(n),
+        .path => |pa| gpa.free(pa.nodes),
+        else => {},
+    };
+}
+
 /// Frees what `dupeComponents` returned.
 pub fn freeComponents(gpa: Allocator, components: []const Component) void {
     if (components.len == 0) return;
-    for (components) |c| if (c.source == .named) gpa.free(c.source.named);
+    freeOwned(gpa, components);
     gpa.free(components);
 }

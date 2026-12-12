@@ -198,7 +198,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer quantize.deinit(c);
     var exposure = try Kernel.init(c, spirv.exposure, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.exposure.Push) });
     errdefer exposure.deinit(c);
-    var mask_part = try Kernel.init(c, spirv.mask_part, .{ .buffers = 3, .push_bytes = @sizeOf(kmask.PartPush), .sets = Sets.parts });
+    var mask_part = try Kernel.init(c, spirv.mask_part, .{ .buffers = 4, .push_bytes = @sizeOf(kmask.PartPush), .sets = Sets.parts });
     errdefer mask_part.deinit(c);
     var mask_refine = try Kernel.init(c, spirv.mask_refine, .{ .buffers = 3, .push_bytes = @sizeOf(kmask.RefinePush), .sets = Sets.refines });
     errdefer mask_refine.deinit(c);
@@ -570,6 +570,9 @@ fn denoiseMasked(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernel
         const t = try Buffer.init(c, @as(u64, count) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
         masks.work = .{ a, t };
     }
+    for (made.named) |mk| try masks.notePaths(mk);
+    for (made.masked) |q| if (q.mask) |mk| try masks.notePaths(mk);
+    try masks.uploadPaths(c);
     try p.bindMasks(&masks, picture);
     const scratch = masks.scratch.?;
     try p.superpixel.bind(c, 0, &.{ original, picture });
@@ -585,11 +588,11 @@ fn denoiseMasked(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernel
     const colour = kernels.input_color.Push.init(try kernels.develop.rawInput(gpa, image, made), count);
     try rec.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
     for (made.named, 0..) |named, k| {
-        try p.recordMask(&rec, masks.named[k], named, size, @intCast(k), Sets.reading, @intCast(k), 1, place);
+        try p.recordMask(&rec, &masks, masks.named[k], named, size, @intCast(k), Sets.reading, @intCast(k), 1, place);
     }
     for (made.masked, pushes) |q, push| {
         if (q.mask) |mk| {
-            try p.recordMask(&rec, scratch, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            try p.recordMask(&rec, &masks, scratch, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
         } else rec.fill(scratch, 0, plane_bytes, @bitCast(@as(f32, 1)));
         rec.copy(original, 0, own, 0, n * 4);
         if (push) |qp| try p.recordDenoise(&rec, qp, depth.?);
@@ -811,8 +814,46 @@ const Masks = struct {
     /// The colour equalizers' tables, one after another in stage order (host memory: written
     /// once, read by every pixel).
     tables: ?Buffer = null,
+    /// Every path's segments, one after another (host memory), and where each path's begin.
+    paths: ?Buffer = null,
+    path_segments: [max_paths][]const core.Pixel = undefined,
+    path_first: [max_paths]u32 = undefined,
+    path_len: usize = 0,
+
+    const max_paths = 64;
+
+    /// The paths of `mk` noted for `uploadPaths` (each once).
+    fn notePaths(m: *Masks, mk: kmask.Mask) Error!void {
+        for (mk.parts) |part| if (part.source == .shape and part.source.shape == .path) {
+            const segs = part.source.shape.path.segments;
+            if (m.pathFirst(segs) != null) continue;
+            if (m.path_len == max_paths) return error.TooLarge;
+            const end = if (m.path_len == 0) 0 else m.path_first[m.path_len - 1] + @as(u32, @intCast(m.path_segments[m.path_len - 1].len));
+            m.path_segments[m.path_len] = segs;
+            m.path_first[m.path_len] = end;
+            m.path_len += 1;
+        };
+    }
+
+    /// Where `segs` begin in the paths' buffer.
+    fn pathFirst(m: *const Masks, segs: []const core.Pixel) ?u32 {
+        for (m.path_segments[0..m.path_len], m.path_first[0..m.path_len]) |have, at| {
+            if (have.ptr == segs.ptr and have.len == segs.len) return at;
+        }
+        return null;
+    }
+
+    /// The noted paths into one buffer (none: no buffer).
+    fn uploadPaths(m: *Masks, c: *Context) Error!void {
+        if (m.path_len == 0) return;
+        const total = m.path_first[m.path_len - 1] + m.path_segments[m.path_len - 1].len;
+        m.paths = try Buffer.init(c, @max(total, 1) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .host);
+        const out = m.paths.?.items(core.Pixel);
+        for (m.path_segments[0..m.path_len], m.path_first[0..m.path_len]) |segs, at| @memcpy(out[at..][0..segs.len], segs);
+    }
 
     fn deinit(m: *Masks, c: *Context) void {
+        if (m.paths) |*b| b.deinit(c);
         if (m.tables) |*b| b.deinit(c);
         for (&m.post) |*b| if (b.*) |*x| x.deinit(c);
         if (m.unsharp) |*s| for (s) |*b| b.deinit(c);
@@ -903,6 +944,12 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, size: Size, scale: f3
             try p.unsharp.bind(c, @intCast(k), &.{ picture, u[0], u[1], u[2], u[3], u[4], mask_plane });
         }
     }
+    for (options.named) |mk| try m.notePaths(mk);
+    for (options.stages) |st| switch (st) {
+        inline else => |e| if (e.mask) |mk| try m.notePaths(mk),
+    };
+    for (options.post) |ps| if (ps.mask) |mk| try m.notePaths(mk);
+    try m.uploadPaths(c);
     try p.bindMasks(m, picture);
     if (m.scratch) |s| try p.exposure_mask.bind(c, 0, &.{ picture, s });
     try p.exposure.bind(c, 0, &.{picture});
@@ -944,13 +991,14 @@ fn bindMasks(p: *Pipeline, m: *const Masks, picture: Buffer) Error!void {
     const c = p.context;
     // A binding a pass does not read still needs a buffer: the picture stands in.
     const work = if (m.work) |w| w[0] else picture;
+    const paths = m.paths orelse picture;
     for (m.named[0..m.made], 0..) |named, n| {
-        try p.mask_part.bind(c, @intCast(n), &.{ picture, named, named });
+        try p.mask_part.bind(c, @intCast(n), &.{ picture, named, named, paths });
         try p.mask_refine.bind(c, @intCast(n), &.{ picture, named, work });
-        if (m.scratch) |s| try p.mask_part.bind(c, @intCast(Sets.reading + n), &.{ picture, s, named });
+        if (m.scratch) |s| try p.mask_part.bind(c, @intCast(Sets.reading + n), &.{ picture, s, named, paths });
     }
     if (m.scratch) |s| {
-        try p.mask_part.bind(c, Sets.scratch, &.{ picture, s, s });
+        try p.mask_part.bind(c, Sets.scratch, &.{ picture, s, s, paths });
         try p.mask_refine.bind(c, Sets.refine_scratch, &.{ picture, s, work });
     }
     if (m.work) |w| {
@@ -967,14 +1015,14 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
     const count = size.width * size.height;
     const prescale = options.prescale(image);
     for (options.named, 0..) |named, n| {
-        try p.recordMask(rec, m.named[n], named, size, @intCast(n), Sets.reading, @intCast(n), prescale, place);
+        try p.recordMask(rec, m, m.named[n], named, size, @intCast(n), Sets.reading, @intCast(n), prescale, place);
     }
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
     var equalized: usize = 0;
     for (options.stages) |s| switch (s) {
         .sharpen => |sh| {
             // The mask is made even when the sharpening vanishes at this scale: the mask view reads it.
-            if (sh.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
+            if (sh.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
             var settings = sh.settings;
             if (sh.auto) if (radius) |r| {
                 settings.radius = r;
@@ -988,7 +1036,7 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
         .exposure => |e| {
             const factor = kernels.exposure.gain(e.ev);
             if (e.mask) |mk| {
-                try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+                try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
                 const push: kmask.ExposurePush = .{ .count = count, .factor = factor, .opacity = e.opacity };
                 try rec.dispatch(&p.exposure_mask, 0, std.mem.asBytes(&push), groups);
             } else {
@@ -997,7 +1045,7 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
             }
         },
         .colour_equalizer => |q| {
-            if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            if (q.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
             const table_at: u32 = @intCast(equalized * kernels.colour_equalizer.table_size);
             equalized += 1;
             if (q.settings.neutral()) continue;
@@ -1005,46 +1053,46 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
             try rec.dispatch(&p.colour_equalizer, 0, std.mem.asBytes(&push), groups);
         },
         .local_contrast => |q| {
-            if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            if (q.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
             if (!(q.opacity > 0)) continue;
             const layout = kernels.local_contrast.Layout.of(q.settings, size.width, size.height, place.scale) orelse continue;
             try p.recordContrast(rec, m.pyramids.?, layout, .init(q.settings, q.opacity, q.mask != null));
         },
         .graduated => |q| {
-            if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            if (q.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
             if (q.settings.neutral()) continue;
             const push: kernels.graduated.Push = .of(q.settings, count, size.width, place, q.opacity, q.mask != null);
             try rec.dispatch(&p.graduated, 0, std.mem.asBytes(&push), groups);
         },
         .vignette => |q| {
-            if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            if (q.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
             if (q.settings.neutral()) continue;
             const push: kernels.vignette.Push = .of(q.settings, count, size.width, options.crop.framedPlace(place), q.opacity, q.mask != null);
             try rec.dispatch(&p.vignette, 0, std.mem.asBytes(&push), groups);
         },
         .colour_grading => |q| {
-            if (q.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+            if (q.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
             if (q.settings.neutral()) continue;
             const push: kernels.colour_grading.Push = .of(q.settings, count, q.opacity, q.mask != null);
             try rec.dispatch(&p.colour_grading, 0, std.mem.asBytes(&push), groups);
         },
         .white_balance => |w| {
             const matrix = try kernels.develop.rebalance(gpa, image, primary, w.white, w.adaptation);
-            if (w.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
+            if (w.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
             const push: kmask.MatrixPush = .init(matrix.kernel(), @splat(0), count, w.opacity, w.mask != null);
             try rec.dispatch(&p.matrix_mask, 0, std.mem.asBytes(&push), groups);
         },
-        .raw => |w| if (w.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place),
+        .raw => |w| if (w.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place),
     };
     if (post and options.showsPost()) {
         // The last post stage's mask, read like an exposure's.
         const last = options.post[options.post.len - 1];
-        if (last.mask) |mk| try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+        if (last.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
         try recordOverlay(p, rec, count, last.mask != null);
         return;
     }
     if (post) for (options.post, 0..) |ps, k| if (ps.mask) |mk| {
-        try p.recordMask(rec, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+        try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
         rec.copy(m.scratch.?, 0, m.post[k].?, 0, @as(u64, count) * 4);
     };
     if (options.show_mask and options.post.len == 0) {
@@ -1087,7 +1135,7 @@ fn recordOverlay(p: *Pipeline, rec: *Recording, count: u32, shown: bool) Error!v
 
 /// Records mask `mk` into `target`: its parts with set `own` (ranges) or `reading + n` (named mask
 /// `n`), then its refinement with set `refine_set`.
-fn recordMask(p: *Pipeline, rec: *Recording, target: Buffer, mk: kmask.Mask, size: Size, own: u32, reading: u32, refine_set: u32, prescale: f32, place: kmask.Place) Error!void {
+fn recordMask(p: *Pipeline, rec: *Recording, m: *const Masks, target: Buffer, mk: kmask.Mask, size: Size, own: u32, reading: u32, refine_set: u32, prescale: f32, place: kmask.Place) Error!void {
     const scale = place.scale;
     const count = size.width * size.height;
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
@@ -1106,7 +1154,21 @@ fn recordMask(p: *Pipeline, rec: *Recording, target: Buffer, mk: kmask.Mask, siz
             },
             .shape => |shape| {
                 const d = kmask.drawn(shape, place);
-                push.source = @backingInt(if (d.ellipse) kmask.PartPush.Source.ellipse else kmask.PartPush.Source.gradient);
+                push.source = @backingInt(switch (d.kind) {
+                    .gradient => kmask.PartPush.Source.gradient,
+                    .ellipse => kmask.PartPush.Source.ellipse,
+                    .path => kmask.PartPush.Source.path,
+                });
+                if (d.kind == .path) {
+                    push.seg_first = m.pathFirst(d.segments) orelse return error.TooLarge;
+                    push.seg_count = @intCast(d.segments.len);
+                    push.sx = d.scale[0];
+                    push.sy = d.scale[1];
+                    push.bx0 = d.box[0];
+                    push.by0 = d.box[1];
+                    push.bx1 = d.box[2];
+                    push.by1 = d.box[3];
+                }
                 push.a0 = d.a[0];
                 push.a1 = d.a[1];
                 push.a2 = d.a[2];

@@ -831,6 +831,18 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Drawn masks: path (0.11.29)
+
+`bayerz render _C090002.ORF -o OUT.tif --backend gpu|cpu --timings` (ReleaseFast, OM-1 20 MP,
+16-bit TIFF, a copy's sidecar), three runs each, one masked exposure (+1.5 EV) whose mask is an
+ellipse, a small 4-node path (feather 3 %), or a 64-node smooth lasso (≈ 2 000 segments,
+feather 3 %, ~40 % of the photo). GPU phase "input colour to AgX": **ellipse 60-64 ms, small
+path 62-64 ms, lasso 73-75 ms** (+11 ms). CPU develop: ellipse 1193-1234 ms, small path
+1218-1254 ms, lasso 1360-1370 ms (+140 ms) after each band row keeps only the segments that
+row's feather reaches (2 291-2 553 ms before: every pixel read every segment). The GPU reads
+all of a path's segments per pixel in its box; a row cull there too if lassos of 64 nodes show
+in the darkroom. GPU against CPU on the exported TIFF: MAE 1.4e-6, PAE 0.011, the ellipse's own.
+
 ### Crop and straighten (0.11.25)
 
 `bayerz render _C090002.ORF -o OUT.tif --timings` with the sidecar's crop (ReleaseFast, OM-1

@@ -3,8 +3,8 @@
 Make an adjustment act on part of the photo: by brightness, colour or saturation, or by a shape.
 
 > [!NOTE]
-> Ranges by lightness, hue and chroma and shapes (gradient, ellipse) are all set in the
-> darkroom (below); a brush and a path come later. Masks live in the instances you add (white balance, exposure, colour equalizer, colour grading, sharpen): a module's own
+> Ranges by lightness, hue and chroma and shapes (gradient, ellipse, path) are all set in
+> the darkroom (below); a brush comes later. Masks live in the instances you add (white balance, exposure, colour equalizer, colour grading, sharpen): a module's own
 > instance never takes one. To act on part of the photo, add an instance.
 
 A mask says where an instance acts, pixel by pixel, from not at all to fully. You build it from ranges, combine them, and soften the result.
@@ -18,8 +18,8 @@ mask white, nothing left out; named "layer"), or **Shadows**, **Mid-tones**, **H
 last applied on top (see [The module sidebar](../darkroom/sidebar.md)). Give it its stops and
 refine the mask in its panel:
 
-- **SHAPES**, where on the photo: **+ Gradient** and **+ Ellipse** (or **G** and **E** while
-  the Mask part is open) draw one and lay its guide over the photo. Each shape **adds** to
+- **SHAPES**, where on the photo: **+ Gradient**, **+ Ellipse** and **+ Path** (or **G**,
+  **E** and **P** while the Mask part is open) draw one and lay its guide over the photo. Each shape **adds** to
   the ones above it or **subtracts** from them (the switch on its row, or on the bar under
   the photo); × or **Delete** takes it out. Without shapes the mask is the whole photo.
 - **RANGE**, which tones: three bars, **Lightness**, **Hue** and **Chroma**, each painted
@@ -42,7 +42,7 @@ lightness range darkens the bright sky and leaves a mountain rising into it alon
 ### Drawing shapes on the photo
 
 While a Mask part is open the bar under the photo turns into the mask's: its name ("Mask ·
-sky"), the gradient and the ellipse, the brush and the path (still to come, greyed), and
+sky"), the gradient, the ellipse, the brush (still to come, greyed) and the path, and
 **+ Add / − Subtract** for the shape edited and the next ones. A click on a shape's row, or on
 its ring over the photo, edits it; Enter, Esc or **Done** puts it away (it stays in the mask).
 
@@ -53,6 +53,20 @@ its ring over the photo, edits it; Enter, Esc or **Done** puts it away (it stays
   half done, the inner dashed one where it is full, the outer where it ends. Drag the centre to
   move it, a square handle to stretch one side alone, the ring beyond it to turn it, the solid
   curve to resize it, a dashed curve to change the fade.
+- **Path**: full effect inside a closed line you draw, fading out around it over its
+  **Feather** (on the strip, in percent of the photo's longer side; 2 % to start). Draw it
+  either way, as suits the hand:
+  - **freehand** (a lasso, natural with a pen): press and draw round what you want, let go;
+    the line becomes a few smooth points that follow it (sharp turns stay corners);
+  - **point by point** (a pen): click for a corner, press and drag for a smooth point whose
+    handles you pull (Alt: only the handle you pull, for a sharp change of direction); click
+    the first point, double click, **Close** or Enter to close it. Backspace takes the last
+    point back, Esc or **Cancel** gives it up.
+
+  Once closed: drag inside it (or its line) to move it all, a point to move it, the handles of
+  the point picked to shape its curves (Alt: one alone). A double click on a point makes it
+  smooth or a corner; on the line, puts a new point there. Delete takes the point picked out
+  (three stay at least), else the shape. A path holds 64 points.
 
 The mask shows in yellow while a shape is dragged. Each drag is one step of the history. Shapes
 lie on the whole photo: a crop or a turn moves them with it. A mask holds 8 shapes at most. A
@@ -90,12 +104,14 @@ A part can also be a shape drawn on the photo. Positions are fractions of the up
 | --- | --- |
 | `gradient X1 Y1 X2 Y2` | No effect at the first point, full at the second and beyond, easing in between: a graduated filter. `gradient 0.5 0.6 0.5 0.2` covers the top of the photo, fading out towards its middle. |
 | `ellipse X Y RX RY` | Full inside, fading out around it. `angle A` turns it clockwise by A degrees; `soft S` sets how far it fades, S times its radii (0.5 by default, 0 for a hard edge). |
+| `path X Y X Y X Y ...` | Full inside the closed line through three points or more (back from the last to the first), fading out around it. After a point, `in DX DY` and `out DX DY` give its handles as offsets from it, so the line arrives and leaves curved (none: a corner). `soft S` after the points sets how far it fades, S of the longer side (0.02 by default, 0 for a hard edge). Where the line crosses itself, every loop is inside. 256 points at most. |
 
 ```console
 bayerz edit photo.ORF mask exposure:sky add gradient 0.5 0.6 0.5 0.2
 bayerz edit photo.ORF set exposure:sky.ev=-1
 bayerz edit photo.ORF mask exposure:face add ellipse 0.45 0.35 0.08 0.11 angle -10 soft 0.8
 bayerz edit photo.ORF set exposure:face.ev=0.5
+bayerz edit photo.ORF mask exposure:rock add path 0.2 0.6 0.45 0.4 out 0.1 0 0.8 0.65 0.5 0.9 soft 0.03
 ```
 
 Shapes combine with ranges like any other part: `add gradient 0.5 0.6 0.5 0.2 intersect luminance 50 60 100 100` darkens only the bright sky, leaving a mountain that rises into it alone.

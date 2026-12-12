@@ -25,6 +25,8 @@ pub const tabs = @import("tabs.zig");
 pub const icons = @import("icons.zig");
 /// The photo in the darkroom: fit, zoom, pan, clipping, before and after.
 pub const canvas = @import("canvas.zig");
+/// Closed paths of curves as the canvas edits them.
+pub const path = @import("path.zig");
 pub const scopes = @import("scopes.zig");
 /// A parametric mask's ranges: a bar with four handles per scale.
 pub const ranges = @import("ranges.zig");
@@ -44,6 +46,7 @@ test {
     _ = @import("tests/shell_test.zig");
     _ = @import("tests/tabs_test.zig");
     _ = @import("tests/canvas_test.zig");
+    _ = @import("tests/path_test.zig");
     _ = @import("tests/icons_test.zig");
     _ = @import("tests/scopes_test.zig");
     _ = @import("tests/ranges_test.zig");

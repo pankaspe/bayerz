@@ -363,6 +363,30 @@ const Photo = struct {
         return out;
     }
 
+    /// A path guide (a mask's) between the whole photo and the picture shown (`to_shown`, or
+    /// back): each node and handle's tip moved, so it turns with the picture.
+    fn pathBetween(p: *const Photo, g: cv.PathGuide, to_shown: bool) cv.PathGuide {
+        if (p.shownCrop().isWhole()) return g;
+        var out = g;
+        const map = struct {
+            fn at(ph: *const Photo, q: [2]f64, shown: bool) [2]f64 {
+                return if (shown) ph.toShown(q) else ph.toPhoto(q);
+            }
+        }.at;
+        for (g.nodes[0..g.len], out.nodes[0..g.len]) |n, *o| {
+            const a = map(p, n.at, to_shown);
+            const i = map(p, .{ n.at[0] + n.in[0], n.at[1] + n.in[1] }, to_shown);
+            const u = map(p, .{ n.at[0] + n.out[0], n.at[1] + n.out[1] }, to_shown);
+            o.* = .{ .at = a, .in = .{ i[0] - a[0], i[1] - a[1] }, .out = .{ u[0] - a[0], u[1] - a[1] } };
+            // A corner stays one.
+            if (n.isCorner()) {
+                o.in = .{ 0, 0 };
+                o.out = .{ 0, 0 };
+            }
+        }
+        return out;
+    }
+
     /// The white balance of the instance whose picker marked the photo, from the mark.
     fn pickWhite(photo: *Photo, pick: cv.Pick) !void {
         const key = photo.sidebar.picker orelse return;
@@ -1530,6 +1554,7 @@ const App = struct {
         if (photo.canvas.guide_drag == null) photo.canvas.guide = if (photo.sidebar.guideOf(&photo.doc, shown)) |g| switch (g) {
             .line => |l| .{ .line = photo.lineBetween(l, true) },
             .oval => |o| if (shaping) .{ .oval = photo.ovalBetween(o, true) } else g,
+            .path => |pg| .{ .path = photo.pathBetween(pg, true) },
             else => g,
         } else null;
         // The open mask's other shapes, as pins a press picks.
@@ -1547,6 +1572,7 @@ const App = struct {
             .crop => |k| photo.sidebar.moveCrop(&photo.doc, k, if (photo.canvas.guide_start) |st| (if (st == .crop) st.crop else null) else null, photo.canvas.guide_drag != null),
             .line => |l| photo.sidebar.moveGuide(&photo.doc, .{ .line = photo.lineBetween(l, false) }, photo.canvas.guide_drag != null),
             .oval => |o| photo.sidebar.moveGuide(&photo.doc, .{ .oval = if (shaping) photo.ovalBetween(o, false) else o }, photo.canvas.guide_drag != null),
+            .path => |pg| photo.sidebar.moveGuide(&photo.doc, .{ .path = photo.pathBetween(pg, false) }, photo.canvas.guide_drag != null),
         };
         if (ui.interaction(canvas_id).rect) |r| try sidebar_mod.toolStrip(ui, ui.id(@src()), &photo.sidebar, &photo.doc, r);
         if (!app.shell.hidden) if (photo.sidebar.maskBar()) |mk| {
@@ -1557,7 +1583,7 @@ const App = struct {
                 .{ .paint = cv.paintGradientShape, .tip = try w.withKey(ui, .{ .str = .tip_tool_shape_gradient }, .{ .data = "G" }), .on = kind == .gradient },
                 .{ .paint = cv.paintEllipseShape, .tip = try w.withKey(ui, .{ .str = .tip_tool_shape_ellipse }, .{ .data = "E" }), .on = kind == .ellipse },
                 .{ .paint = cv.paintBrushShape, .tip = .{ .str = .tip_tool_brush_soon }, .on = false, .enabled = false },
-                .{ .paint = cv.paintPathShape, .tip = .{ .str = .tip_tool_path_soon }, .on = false, .enabled = false },
+                .{ .paint = cv.paintPathShape, .tip = try w.withKey(ui, .{ .str = .tip_tool_shape_path }, .{ .data = "P" }), .on = kind == .path or photo.sidebar.drawing != null },
             };
             // The shape edited says whether it adds; else the next one drawn.
             const subtracting = if (at) |on| on.mask.shapes[on.index].subtract else photo.sidebar.shape_subtract;
@@ -1567,8 +1593,13 @@ const App = struct {
             const mode: cv.BarMode = .{ .label = try ui.format(.canvas_mask_mode, &.{name}), .choices = &choices, .selected = &sub, .choices_tip = .{ .str = .tip_shape_op_bar } };
             // The room the shapes' controls need: no caption.
             if (try cv.bar(ui, ui.id(@src()), &photo.canvas, "", &tools, mode)) |i| {
-                const k: sidebar_mod.Parametric.Shape.Kind = if (i == 0) .gradient else .ellipse;
-                photo.sidebar.shape_ask = if (kind == k) .done else .{ .add = k };
+                const k: sidebar_mod.Parametric.Shape.Kind = switch (i) {
+                    0 => .gradient,
+                    1 => .ellipse,
+                    else => .path,
+                };
+                const on = kind == k or (k == .path and photo.sidebar.drawing != null);
+                photo.sidebar.shape_ask = if (on) .done else .{ .add = k };
             }
             if (sub != @intFromBool(subtracting)) photo.sidebar.shape_ask = .{ .subtract = sub == 1 };
         } else {

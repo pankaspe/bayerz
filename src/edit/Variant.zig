@@ -691,6 +691,23 @@ fn writeComponents(w: *Writer, components: []const Component, level: usize) Writ
                 try writeFloat(w, e.feather);
                 try w.writeAll(" }");
             },
+            .path => |pa| {
+                try w.writeAll(".path = .{ .feather = ");
+                try writeFloat(w, pa.feather);
+                try w.writeAll(", .nodes = .{");
+                for (pa.nodes, 0..) |n, k| {
+                    try w.writeAll(if (k == 0) " .{ .at = " else ", .{ .at = ");
+                    try writeFloats(w, &n.at);
+                    if (!n.isCorner()) {
+                        try w.writeAll(", .in = ");
+                        try writeFloats(w, &n.in);
+                        try w.writeAll(", .out = ");
+                        try writeFloats(w, &n.out);
+                    }
+                    try w.writeAll(" }");
+                }
+                try w.writeAll(" } }");
+            },
             .named => |n| try w.print(".named = \"{s}\"", .{n}),
         }
         try w.writeAll(" },\n");
@@ -882,6 +899,9 @@ pub const auto_radius_schema = 10;
 
 /// The first schema with layers' labels (`.label`) and groups (`.groups`).
 pub const label_schema = 11;
+
+/// The first schema whose masks may have paths (`.path`).
+pub const path_schema = 12;
 
 /// For an edit of an older schema (its capture sharpening never read the radius from the
 /// photo), the base gets capture sharpening with `auto_radius` off when the edit or the history
@@ -1138,7 +1158,7 @@ pub const Reader = struct {
         const out = try r.gpa.alloc(Component, items.len);
         var done: usize = 0;
         errdefer {
-            for (out[0..done]) |c| if (c.source == .named) r.gpa.free(c.source.named);
+            Edit.freeOwned(r.gpa, out[0..done]);
             r.gpa.free(out);
         }
         for (items) |item| {
@@ -1149,11 +1169,11 @@ pub const Reader = struct {
     }
 
     pub fn component(r: *const Reader, node: zon.Node) Error!Component {
-        const o = try r.object(node, &.{ "op", "range", "gradient", "ellipse", "named" });
+        const o = try r.object(node, &.{ "op", "range", "gradient", "ellipse", "path", "named" });
         const op = try r.enumeration(pipe.mask.Op, try r.need(o, node, "op"), "op is .add, .intersect or .subtract");
         var count: usize = 0;
-        for ([_][]const u8{ "range", "gradient", "ellipse", "named" }) |k| count += @intFromBool(o.get(k) != null);
-        if (count != 1) return r.fail(node.offset, "a component needs one of .range, .gradient, .ellipse, .named", error.Schema);
+        for ([_][]const u8{ "range", "gradient", "ellipse", "path", "named" }) |k| count += @intFromBool(o.get(k) != null);
+        if (count != 1) return r.fail(node.offset, "a component needs one of .range, .gradient, .ellipse, .path, .named", error.Schema);
         const source: pipe.mask.Source = if (o.get("range")) |n| blk: {
             const ro = try r.object(n, &.{ "channel", "points", "invert" });
             break :blk .{ .range = .{
@@ -1170,6 +1190,20 @@ pub const Reader = struct {
             if (eo.get("angle")) |a| e.angle = try r.float(a);
             if (eo.get("feather")) |f| e.feather = try r.float(f);
             break :blk .{ .ellipse = e };
+        } else if (o.get("path")) |n| blk: {
+            const po = try r.object(n, &.{ "feather", "nodes" });
+            const items = try r.list(try r.need(po, n, "nodes"), pipe.mask.Path.max_nodes, "a path has 256 points at most");
+            const nodes = try r.gpa.alloc(pipe.mask.Node, items.len);
+            errdefer r.gpa.free(nodes);
+            for (items, nodes) |item, *out| {
+                const no = try r.object(item, &.{ "at", "in", "out" });
+                out.* = .{ .at = try r.floats(2, try r.need(no, item, "at")) };
+                if (no.get("in")) |v| out.in = try r.floats(2, v);
+                if (no.get("out")) |v| out.out = try r.floats(2, v);
+            }
+            var pa: pipe.mask.Path = .{ .nodes = nodes };
+            if (po.get("feather")) |f| pa.feather = try r.float(f);
+            break :blk .{ .path = pa };
         } else .{ .named = try r.gpa.dupe(u8, try r.string(o.get("named").?)) };
         return .{ .op = op, .source = source };
     }

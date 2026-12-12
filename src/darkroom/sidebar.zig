@@ -222,19 +222,36 @@ pub const Sidebar = struct {
     shape_peek: bool = false,
     /// The shape dragged now has moved since the press.
     shape_moved: bool = false,
+    /// A path being drawn on the open mask (not in it until closed).
+    drawing: ?Drawing = null,
+    /// The path's feather slider on the strip was held in the last frame.
+    held_path_feather: bool = false,
+    /// The node of the edited path whose handles show.
+    path_node: ?u8 = null,
 
     pub const max_changes = 8;
 
     /// A shape of a mask: the instance, its place among the shapes.
     pub const ShapeAt = struct { key: Key, index: u8 };
     pub const ShapeAsk = union(enum) {
+        /// A gradient or an ellipse added; a path begun (drawn on the photo first).
         add: Parametric.Shape.Kind,
         select: u8,
         remove: u8,
         /// Taking away (or adding): the shape edited and the next ones.
         subtract: bool,
         done,
+        /// The path drawn: its last node taken back, closed (three nodes or more), given up.
+        draw_back,
+        draw_close,
+        draw_cancel,
+        /// The edited path's chosen node taken out.
+        remove_node,
+        /// The edited path's feather (a fraction of the longer side), recorded unless held.
+        path_feather: struct { value: f32, held: bool },
     };
+    /// A path being drawn: on which mask, as far as it goes.
+    pub const Drawing = struct { key: Key, guide: cv.PathGuide };
 
     /// The mask of instance `key` as the next develop will have it: the change queued this
     /// frame, else the edit's (null when the panel cannot show it).
@@ -249,7 +266,7 @@ pub const Sidebar = struct {
     /// has a tool of its own (a graduated density, a vignette) and no shape is edited.
     pub fn maskBar(s: *const Sidebar) ?Key {
         const key = s.mask_open orelse return null;
-        if (s.shape != null) return key;
+        if (s.shape != null or s.drawing != null) return key;
         const k = modules.Edit.parseKey(key.slice(), null) catch return null;
         return if (isTool(k.module)) null else key;
     }
@@ -282,20 +299,51 @@ pub const Sidebar = struct {
 
     /// What `ask` wants of the open mask's shapes, on `doc`.
     fn askShape(s: *Sidebar, doc: *const Document, ask: ShapeAsk) void {
-        if (ask == .done) {
-            s.shape = null;
-            return;
+        switch (ask) {
+            .done => {
+                s.shape = null;
+                s.drawing = null;
+                s.path_node = null;
+                return;
+            },
+            .draw_cancel => {
+                s.drawing = null;
+                return;
+            },
+            .draw_back => {
+                if (s.drawing) |*d| {
+                    if (d.guide.len > 0) d.guide.len -= 1;
+                }
+                return;
+            },
+            .draw_close => {
+                const d = s.drawing orelse return;
+                if (d.guide.len < pipe.mask.Path.min_nodes) return;
+                var g = d.guide;
+                g.drawing = false;
+                s.finishPath(doc, g);
+                return;
+            },
+            else => {},
         }
         if (ask == .subtract) s.shape_subtract = ask.subtract;
         const key = s.mask_open orelse return;
         var m = s.maskNow(doc, key) orelse return;
         switch (ask) {
             .add => |kind| {
-                if (!m.addShape(.start(kind, s.shape_subtract))) return;
-                s.shape = .{ .key = key, .index = m.shape_len - 1 };
+                if (m.shape_len == Parametric.max_shapes) return;
                 // One thing on the photo at a time.
                 s.tool = null;
                 s.cropping = null;
+                s.path_node = null;
+                if (kind == .path) {
+                    s.shape = null;
+                    s.drawing = .{ .key = key, .guide = .{ .drawing = true } };
+                    return;
+                }
+                s.drawing = null;
+                if (!m.addShape(.start(kind, s.shape_subtract))) return;
+                s.shape = .{ .key = key, .index = m.shape_len - 1 };
             },
             .select => |i| {
                 if (i >= m.shape_len) return;
@@ -303,6 +351,35 @@ pub const Sidebar = struct {
                 s.shape_subtract = m.shapes[i].subtract;
                 s.tool = null;
                 s.cropping = null;
+                s.drawing = null;
+                s.path_node = null;
+                return;
+            },
+            .remove_node => {
+                const on = s.shapeOn(doc) orelse return;
+                const i = s.path_node orelse return;
+                switch (m.shapes[on.index].form) {
+                    .path => |*pa| if (!pa.removeNode(i)) return,
+                    else => return,
+                }
+                s.path_node = null;
+            },
+            .path_feather => |pf| {
+                const on = s.shapeOn(doc) orelse return;
+                switch (m.shapes[on.index].form) {
+                    .path => |*pa| {
+                        const v = std.math.clamp(@round(pf.value * 1e4) / 1e4, 0, pipe.mask.Path.max_feather);
+                        if (pa.feather == v and !pf.held) {
+                            // Let go where it was: recorded as it is.
+                        } else if (pa.feather == v) return;
+                        pa.feather = v;
+                    },
+                    else => return,
+                }
+                if (pf.held) s.held = true;
+                s.mask = .{ .key = key, .mask = m, .record = !pf.held };
+                s.mask_key = key;
+                s.shape_peek = pf.held;
                 return;
             },
             .remove => |i| {
@@ -311,16 +388,33 @@ pub const Sidebar = struct {
                 if (s.shape) |*at| if (at.key.eql(key)) {
                     if (at.index == i) s.shape = null else if (at.index > i) at.index -= 1;
                 };
+                s.path_node = null;
             },
             .subtract => |sub| {
                 const on = s.shapeOn(doc) orelse return;
                 if (m.shapes[on.index].subtract == sub) return;
                 m.shapes[on.index].subtract = sub;
             },
-            .done => unreachable,
+            .done, .draw_back, .draw_close, .draw_cancel => unreachable,
         }
         s.mask = .{ .key = key, .mask = m, .record = true };
         s.mask_key = key;
+    }
+
+    /// The path drawn, closed as `g`, added to its mask and edited.
+    fn finishPath(s: *Sidebar, doc: *const Document, g: cv.PathGuide) void {
+        const d = s.drawing orelse return;
+        s.drawing = null;
+        var m = s.maskNow(doc, d.key) orelse return;
+        const sh = shapeFromGuide(.{ .path = g }, .{ .subtract = s.shape_subtract, .form = .{ .path = .{} } }, s.photo);
+        if (sh.form.path.len < pipe.mask.Path.min_nodes) return;
+        // A path the mask refuses (its points on one line) is let go.
+        if (pipe.mask.problem(&.{.{ .op = .add, .source = sh.source() }}, false) != null) return;
+        if (!m.addShape(sh)) return;
+        s.shape = .{ .key = d.key, .index = m.shape_len - 1 };
+        s.path_node = null;
+        s.mask = .{ .key = d.key, .mask = m, .record = true };
+        s.mask_key = d.key;
     }
 
     /// A tool of the bar (by its module): on (the layer of its kind last added, or a new one
@@ -590,7 +684,12 @@ pub const Sidebar = struct {
     /// (its upright pixels).
     pub fn guideOf(s: *const Sidebar, doc: *const Document, size: [2]u32) ?cv.Guide {
         if (s.cropping != null) return .{ .crop = s.cropFrame(doc) };
-        if (s.shapeOn(doc)) |on| return shapeGuide(on.mask.shapes[on.index], s.photo);
+        if (s.drawing) |d| if (s.mask_open) |open| if (open.eql(d.key)) return .{ .path = d.guide };
+        if (s.shapeOn(doc)) |on| {
+            var g = shapeGuide(on.mask.shapes[on.index], s.photo);
+            if (g == .path) g.path.chosen = if (s.path_node) |i| (if (i < g.path.len) i else null) else null;
+            return g;
+        }
         const key = s.toolKey(doc) orelse return null;
         const k = modules.Edit.parseKey(key.slice(), null) catch return null;
         const inst = doc.edit.find(k.module, k.instance) orelse return null;
@@ -610,7 +709,14 @@ pub const Sidebar = struct {
     /// The tool's layer given guide `g` (a drag on the photo), recorded once `held` ends.
     pub fn moveGuide(s: *Sidebar, doc: *const Document, g: cv.Guide, held: bool) void {
         if (g == .crop) return; // `moveCrop`
+        if (g == .path) if (s.drawing) |*d| {
+            if (g.path.drawing) {
+                d.guide = g.path;
+            } else s.finishPath(doc, g.path);
+            return;
+        };
         if (s.shapeOn(doc)) |on| {
+            if (g == .path) s.path_node = g.path.chosen;
             var m = on.mask;
             const was = m.shapes[on.index];
             m.shapes[on.index] = shapeFromGuide(g, was, s.photo);
@@ -675,6 +781,7 @@ pub const Sidebar = struct {
     /// What `ask` wants of the tools, on `doc`.
     fn askTool(s: *Sidebar, doc: *const Document, ask: ToolAsk) void {
         s.shape = null;
+        s.drawing = null;
         const on = s.toolKey(doc);
         const on_module: ?modules.Id = if (on) |key| (modules.Edit.parseKey(key.slice(), null) catch return).module else null;
         switch (ask) {
@@ -831,6 +938,9 @@ pub const Sidebar = struct {
         if (s.shape) |at| if (s.mask_open == null or !s.mask_open.?.eql(at.key)) {
             s.shape = null;
         };
+        if (s.drawing) |d| if (s.mask_open == null or !s.mask_open.?.eql(d.key)) {
+            s.drawing = null;
+        };
     }
 
     /// The tool put away: its layer closed (the layer stays).
@@ -935,6 +1045,15 @@ pub fn shapeGuide(sh: Parametric.Shape, size: [2]u32) cv.Guide {
             .angle = e.angle,
             .shaped = true,
         } },
+        .path => |pa| {
+            var g: cv.PathGuide = .{ .len = pa.len };
+            for (pa.nodes[0..pa.len], g.nodes[0..pa.len]) |n, *o| o.* = .{
+                .at = .{ n.at[0], n.at[1] },
+                .in = .{ n.in[0], n.in[1] },
+                .out = .{ n.out[0], n.out[1] },
+            };
+            return .{ .path = g };
+        },
     }
 }
 
@@ -980,6 +1099,16 @@ pub fn shapeFromGuide(g: cv.Guide, was: Parametric.Shape, size: [2]u32) Parametr
                 .feather = fine((o.outer - inner) / inner, min_shape_feather, 4),
             } };
         },
+        .path => |pg| {
+            if (was.form != .path) return was;
+            var pa: Parametric.PathShape = .{ .feather = was.form.path.feather, .len = @min(pg.len, Parametric.PathShape.max_nodes) };
+            for (pg.nodes[0..pa.len], pa.nodes[0..pa.len]) |n, *o| o.* = .{
+                .at = .{ fine(n.at[0], -4, 4), fine(n.at[1], -4, 4) },
+                .in = .{ fine(n.in[0], -4, 4), fine(n.in[1], -4, 4) },
+                .out = .{ fine(n.out[0], -4, 4), fine(n.out[1], -4, 4) },
+            };
+            out.form = .{ .path = pa };
+        },
         .crop => return was,
     }
     return out;
@@ -1000,11 +1129,15 @@ fn toolKeys(ui: *Ui, s: *Sidebar) void {
     // A Mask part open: G and E draw a gradient and an ellipse on its mask; Delete takes the
     // shape edited away, Enter or Esc put it away.
     if (s.maskBar() != null and !k.mods.shift) {
+        // A path being drawn: Backspace takes the last node back, Enter closes it, Esc gives up.
+        const drawing = s.drawing != null and ui.popups == 0;
         const ask: ?Sidebar.ShapeAsk = switch (k.key) {
             .g => .{ .add = .gradient },
             .e => .{ .add = .ellipse },
-            .delete, .backspace => if (s.shape) |at| .{ .remove = at.index } else null,
-            .escape, .enter => if (s.shape != null and ui.popups == 0) .done else null,
+            .p => .{ .add = .path },
+            .delete, .backspace => if (drawing) .draw_back else if (s.path_node != null and s.shape != null) .remove_node else if (s.shape) |at| .{ .remove = at.index } else null,
+            .escape => if (drawing) .draw_cancel else if (s.shape != null and ui.popups == 0) .done else null,
+            .enter => if (drawing) .draw_close else if (s.shape != null and ui.popups == 0) .done else null,
             else => null,
         };
         if (ask) |a| {
@@ -1043,6 +1176,7 @@ const Vignette = modules.vignette;
 /// edits a layer: its name, its main sliders, Done.
 pub fn toolStrip(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, over: Ui.Rect) Ui.Error!void {
     if (s.cropping != null) return cropStrip(ui, id, s, doc, over);
+    if (s.drawing != null and s.maskBar() != null) return drawStrip(ui, id, s, over);
     if (s.shapeOn(doc)) |on| return shapeStrip(ui, id, s, on.mask.shapes[on.index], over);
     const key = s.toolKey(doc) orelse return;
     const k = modules.Edit.parseKey(key.slice(), null) catch return;
@@ -1101,10 +1235,57 @@ fn shapeStrip(ui: *Ui, id: Id, s: *Sidebar, sh: Parametric.Shape, over: Ui.Rect)
     const kind: Parametric.Shape.Kind = sh.form;
     try w.iconMark(ui, shapeIcon(kind), t.text, .{ .width = 16, .height = 24 });
     try ui.text(.none, .{ .str = shapeWord(kind) }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
-    try ui.text(.none, .{ .str = if (kind == .gradient) .hint_shape_gradient else .hint_shape_ellipse }, .{ .size = t.small_size, .color = t.text_dim });
+    try ui.text(.none, .{ .str = switch (kind) {
+        .gradient => .hint_shape_gradient,
+        .ellipse => .hint_shape_ellipse,
+        .path => .hint_shape_path,
+    } }, .{ .size = t.small_size, .color = t.text_dim });
+    if (sh.form == .path) {
+        // The feather in percent of the photo's longer side.
+        const fid = Id.from(id, @src(), 0);
+        var v: f32 = sh.form.path.feather * 100;
+        try ui.open(.none, .{ .width = .px(150), .direction = .column });
+        if (try w.slider(ui, fid, &v, .{ .min = 0, .max = 20, .default = Parametric.PathShape.default_feather * 100, .precision = 1, .unit = "%", .label = .{ .str = .param_path_feather } })) {
+            s.shape_ask = .{ .path_feather = .{ .value = v / 100, .held = try w.sliderHeld(ui, fid) } };
+        } else if (s.held_path_feather and !(try w.sliderHeld(ui, fid))) {
+            // Let go: the last value recorded once.
+            s.shape_ask = .{ .path_feather = .{ .value = v / 100, .held = false } };
+        }
+        s.held_path_feather = try w.sliderHeld(ui, fid);
+        ui.close();
+        try w.tooltip(ui, fid, .{ .str = .tip_path_feather });
+    }
     const done = Id.from(id, @src(), 0);
     if (try w.button(ui, done, .{ .str = .tool_done }, .{})) s.shape_ask = .done;
     try w.tooltip(ui, done, .{ .str = .tip_shape_done });
+    ui.close();
+}
+
+/// The strip over the photo while a path is drawn: how, Close (three nodes or more), Cancel.
+fn drawStrip(ui: *Ui, id: Id, s: *Sidebar, over: Ui.Rect) Ui.Error!void {
+    const t = &ui.theme;
+    const d = s.drawing.?;
+    try ui.open(id, .{
+        .direction = .row,
+        .align_y = .center,
+        .gap = 10,
+        .padding = .{ .left = 10, .right = 8, .top = 4, .bottom = 4 },
+        .fill = t.popup,
+        .border = 1,
+        .border_color = t.popup_border,
+        .radius = t.radius,
+        .hit = true,
+        .float = .{ .anchor = .{ .rect = over }, .at = .{ .center, .end }, .pivot = .{ .center, .end }, .offset = .{ .y = -16 } },
+    });
+    try w.iconMark(ui, shapeIcon(.path), t.text, .{ .width = 16, .height = 24 });
+    try ui.text(.none, .{ .str = .shape_path }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+    try ui.text(.none, .{ .str = if (d.guide.len == 0) .hint_path_start else .hint_path_more }, .{ .size = t.small_size, .color = t.text_dim });
+    const close = Id.from(id, @src(), 0);
+    if (try w.button(ui, close, .{ .str = .path_close }, .{ .enabled = d.guide.len >= pipe.mask.Path.min_nodes })) s.shape_ask = .draw_close;
+    try w.tooltip(ui, close, .{ .str = .tip_path_close });
+    const cancel = Id.from(id, @src(), 0);
+    if (try w.button(ui, cancel, .{ .str = .path_cancel }, .{ .kind = .ghost })) s.shape_ask = .draw_cancel;
+    try w.tooltip(ui, cancel, .{ .str = .tip_path_cancel });
     ui.close();
 }
 
@@ -2426,24 +2607,80 @@ pub const Parametric = struct {
         subtract: bool = false,
         form: Form = .{ .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 0 } } },
 
-        pub const Form = union(enum) { gradient: pipe.mask.Gradient, ellipse: pipe.mask.Ellipse };
+        pub const Form = union(enum) { gradient: pipe.mask.Gradient, ellipse: pipe.mask.Ellipse, path: PathShape };
         pub const Kind = std.meta.Tag(Form);
 
         /// A new shape of `kind`: a gradient from the top down to the middle, an ellipse in
-        /// the middle.
+        /// the middle (a path is drawn first: a triangle in the middle stands for one).
         pub fn start(kind: Kind, subtract: bool) Shape {
             return .{ .subtract = subtract, .form = switch (kind) {
                 .gradient => .{ .gradient = .{ .from = .{ 0.5, 0.5 }, .to = .{ 0.5, 0.15 } } },
                 .ellipse => .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.3, 0.2 }, .feather = 0.5 } },
+                .path => .{ .path = PathShape.of(.{ .nodes = &.{ .{ .at = .{ 0.5, 0.3 } }, .{ .at = .{ 0.7, 0.7 } }, .{ .at = .{ 0.3, 0.7 } } } }).? },
             } };
         }
 
-        /// Where its pin lies: a gradient's middle, an ellipse's centre (fractions).
+        /// Where its pin lies: a gradient's middle, an ellipse's centre, the middle of a
+        /// path's points (fractions).
         pub fn centre(sh: Shape) [2]f64 {
             return switch (sh.form) {
                 .gradient => |g| .{ (g.from[0] + g.to[0]) / 2, (g.from[1] + g.to[1]) / 2 },
                 .ellipse => |e| .{ e.centre[0], e.centre[1] },
+                .path => |*pa| pa.centre(),
             };
+        }
+
+        /// As a part of a mask (a path's nodes stay `sh`'s).
+        pub fn source(sh: *const Shape) pipe.mask.Source {
+            return switch (sh.form) {
+                .gradient => |g| .{ .gradient = g },
+                .ellipse => |e| .{ .ellipse = e },
+                .path => |*pa| .{ .path = pa.path() },
+            };
+        }
+    };
+
+    /// A closed path of a mask, its nodes held in place (unused ones left zero).
+    pub const PathShape = struct {
+        nodes: [max_nodes]pipe.mask.Node = @splat(.{ .at = .{ 0, 0 } }),
+        len: u8 = 0,
+        feather: f32 = default_feather,
+
+        /// The most nodes the panel's path has.
+        pub const max_nodes = cv.max_path_nodes;
+        pub const default_feather = (pipe.mask.Path{ .nodes = &.{} }).feather;
+
+        /// `pa` held here; null when it has more nodes than the panel's paths.
+        pub fn of(pa: pipe.mask.Path) ?PathShape {
+            if (pa.nodes.len > max_nodes) return null;
+            var out: PathShape = .{ .feather = pa.feather, .len = @intCast(pa.nodes.len) };
+            @memcpy(out.nodes[0..pa.nodes.len], pa.nodes);
+            return out;
+        }
+
+        pub fn path(ps: *const PathShape) pipe.mask.Path {
+            return .{ .nodes = ps.nodes[0..ps.len], .feather = ps.feather };
+        }
+
+        pub fn centre(ps: *const PathShape) [2]f64 {
+            if (ps.len == 0) return .{ 0.5, 0.5 };
+            var lo: [2]f32 = ps.nodes[0].at;
+            var hi = lo;
+            for (ps.nodes[0..ps.len]) |node| for (0..2) |j| {
+                lo[j] = @min(lo[j], node.at[j]);
+                hi[j] = @max(hi[j], node.at[j]);
+            };
+            return .{ (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2 };
+        }
+
+        /// Node `i` taken out (three stay at least).
+        pub fn removeNode(ps: *PathShape, i: usize) bool {
+            if (ps.len <= pipe.mask.Path.min_nodes or i >= ps.len) return false;
+            var k = i;
+            while (k + 1 < ps.len) : (k += 1) ps.nodes[k] = ps.nodes[k + 1];
+            ps.len -= 1;
+            ps.nodes[ps.len] = .{ .at = .{ 0, 0 } };
+            return true;
         }
     };
 
@@ -2482,6 +2719,7 @@ pub const Parametric = struct {
             const form: Shape.Form = switch (c.source) {
                 .gradient => |g| .{ .gradient = g },
                 .ellipse => |e| .{ .ellipse = e },
+                .path => |pa| .{ .path = PathShape.of(pa) orelse return null },
                 else => break,
             };
             if (c.op == .intersect or !out.addShape(.{ .subtract = c.op == .subtract, .form = form })) return null;
@@ -2545,11 +2783,8 @@ pub const Parametric = struct {
     /// The mask's parts, in `buf`: a range that takes the whole scale is left out.
     pub fn components(m: *const Parametric, buf: *[max_parts]pipe.mask.Component) []const pipe.mask.Component {
         var len: usize = 0;
-        for (m.shapeSlice()) |sh| {
-            buf[len] = .{ .op = if (sh.subtract) .subtract else .add, .source = switch (sh.form) {
-                .gradient => |g| .{ .gradient = g },
-                .ellipse => |e| .{ .ellipse = e },
-            } };
+        for (m.shapes[0..m.shape_len]) |*sh| {
+            buf[len] = .{ .op = if (sh.subtract) .subtract else .add, .source = sh.source() };
             len += 1;
         }
         if (m.named) |*name| {
@@ -2710,14 +2945,19 @@ fn shapeRows(ui: *Ui, bid: Id, s: *Sidebar, key: Key, m: *Parametric) Ui.Error!b
     }
     try ui.open(.none, .{ .width = .fill, .direction = .row, .gap = 6 });
     const room = m.shape_len < Parametric.max_shapes;
-    for ([_]Parametric.Shape.Kind{ .gradient, .ellipse }, 0..) |kind, j| {
+    for ([_]Parametric.Shape.Kind{ .gradient, .ellipse, .path }, 0..) |kind, j| {
         const aid = Id.from(bid, @src(), j);
-        if (try w.button(ui, aid, .{ .str = if (kind == .gradient) .mask_add_gradient else .mask_add_ellipse }, .{ .kind = .ghost, .enabled = room })) {
+        const label: Str, const tip: Str, const key_name: []const u8 = switch (kind) {
+            .gradient => .{ .mask_add_gradient, .tip_mask_add_gradient, "G" },
+            .ellipse => .{ .mask_add_ellipse, .tip_mask_add_ellipse, "E" },
+            .path => .{ .mask_add_path, .tip_mask_add_path, "P" },
+        };
+        if (try w.button(ui, aid, .{ .str = label }, .{ .kind = .ghost, .enabled = room })) {
             s.mask_open_next = key;
             s.mask_open = key;
             s.shape_ask = .{ .add = kind };
         }
-        try w.tooltip(ui, aid, if (!room) .{ .str = .tip_shapes_full } else try w.withKey(ui, .{ .str = if (kind == .gradient) .tip_mask_add_gradient else .tip_mask_add_ellipse }, .{ .data = if (kind == .gradient) "G" else "E" }));
+        try w.tooltip(ui, aid, if (!room) .{ .str = .tip_shapes_full } else try w.withKey(ui, .{ .str = tip }, .{ .data = key_name }));
     }
     ui.close();
     return changed;
@@ -2728,6 +2968,7 @@ pub fn shapeIcon(kind: Parametric.Shape.Kind) w.IconPaintFn {
     return switch (kind) {
         .gradient => cv.paintGradientShape,
         .ellipse => cv.paintEllipseShape,
+        .path => cv.paintPathShape,
     };
 }
 
@@ -2736,6 +2977,7 @@ pub fn shapeWord(kind: Parametric.Shape.Kind) Str {
     return switch (kind) {
         .gradient => .shape_gradient,
         .ellipse => .shape_ellipse,
+        .path => .shape_path,
     };
 }
 
