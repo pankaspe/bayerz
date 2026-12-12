@@ -10,6 +10,21 @@ what to do if it shows again.
 
 ## Open
 
+### Drawn masks: only the edited shape shows its outline (0.11.27)
+
+- **Seen**: 2026-12-12, building it: the other shapes of the open mask are rings at their
+  centres; their outlines show only once picked (a press on the ring). The yellow view shows
+  the whole mask while dragging.
+- **To judge with the author**: faint outlines for all shapes, as Lightroom's pins, or rings are
+  enough.
+
+### Drawn masks: the Mask part sits low when DEVELOP is open (0.11.27)
+
+- **Seen**: 2026-12-12, screenshots at 1280 × 820: with DEVELOP open the adjustments keep
+  only a few rows, so the SHAPES rows need a scroll to be reached.
+- **To judge with the author**: fold DEVELOP while a Mask part is open, or leave it.
+
+
 ### Lens: vignetting ≈ 0.1 EV over-corrected? Shading compensation On (0.11.24)
 
 The axis (gains at r = i / 15 of the crop's half-diagonal) is **confirmed** on two flat fields

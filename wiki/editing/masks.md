@@ -3,9 +3,8 @@
 Make an adjustment act on part of the photo: by brightness, colour or saturation, or by a shape.
 
 > [!NOTE]
-> Ranges by lightness, hue and chroma are set in the darkroom (below); shapes (gradient,
-> ellipse) are made on the command line for now, drawing them on the photo comes later.
-> Masks live in the instances you add (white balance, exposure, colour equalizer, colour grading, sharpen): a module's own
+> Ranges by lightness, hue and chroma and shapes (gradient, ellipse) are all set in the
+> darkroom (below); a brush and a path come later. Masks live in the instances you add (white balance, exposure, colour equalizer, colour grading, sharpen): a module's own
 > instance never takes one. To act on part of the photo, add an instance.
 
 A mask says where an instance acts, pixel by pixel, from not at all to fully. You build it from ranges, combine them, and soften the result.
@@ -19,7 +18,12 @@ mask white, nothing left out; named "layer"), or **Shadows**, **Mid-tones**, **H
 last applied on top (see [The module sidebar](../darkroom/sidebar.md)). Give it its stops and
 refine the mask in its panel:
 
-- Three bars, **Lightness**, **Hue** and **Chroma**, each painted with what it reads. The mask
+- **SHAPES**, where on the photo: **+ Gradient** and **+ Ellipse** (or **G** and **E** while
+  the Mask part is open) draw one and lay its guide over the photo. Each shape **adds** to
+  the ones above it or **subtracts** from them (the switch on its row, or on the bar under
+  the photo); × or **Delete** takes it out. Without shapes the mask is the whole photo.
+- **RANGE**, which tones: three bars, **Lightness**, **Hue** and **Chroma**, each painted
+  with what it reads. The mask
   acts where all three agree; what a bar leaves out is veiled. Of its four handles the inner
   two (filled) mark where the effect is full, the outer two (hollow) where it has faded out.
   Drag a handle, or the middle to move the range; Shift drags finely; a double click takes
@@ -31,6 +35,28 @@ refine the mask in its panel:
 - **Opacity** and, under **Refine**, follow edges (`feather`), blur and contrast.
 - **Save as a named mask**: type a name, Enter. Any other instance can then **start from** it
   (a dropdown at the top of its mask) and narrow it with its own ranges.
+
+The mask is **the shapes, then the tones within them**: a gradient over the sky met with a
+lightness range darkens the bright sky and leaves a mountain rising into it alone.
+
+### Drawing shapes on the photo
+
+While a Mask part is open the bar under the photo turns into the mask's: its name ("Mask ·
+sky"), the gradient and the ellipse, the brush and the path (still to come, greyed), and
+**+ Add / − Subtract** for the shape edited and the next ones. A click on a shape's row, or on
+its ring over the photo, edits it; Enter, Esc or **Done** puts it away (it stays in the mask).
+
+- **Gradient**: full effect on one side of its line, none on the other, fading across the band
+  between the dashed lines. Drag the line or its centre to move it, the round handle to turn it
+  (Shift: in steps of 15°), a dashed line to widen or narrow the fade.
+- **Ellipse**: full effect inside, fading out around it. The solid curve is where the effect is
+  half done, the inner dashed one where it is full, the outer where it ends. Drag the centre to
+  move it, a square handle to stretch one side alone, the ring beyond it to turn it, the solid
+  curve to resize it, a dashed curve to change the fade.
+
+The mask shows in yellow while a shape is dragged. Each drag is one step of the history. Shapes
+lie on the whole photo: a crop or a turn moves them with it. A mask holds 8 shapes at most. A
+mask whose shapes come after its ranges (made on the command line) is shown as a note instead.
 
 The mask shows over the photo in yellow (the rest a dim grey) while a range is dragged, and
 whenever **Show over the photo**, at the top of its Mask part, is on, or **M** for the mask

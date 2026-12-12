@@ -820,13 +820,219 @@ test "the panel's mask: three ranges met together, a whole scale left out" {
     const first = [_]pipe.mask.Component{.{ .op = .intersect, .source = c[1].source }};
     try testing.expectEqual(m.points[1], P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &first }).?.points[1]);
 
-    // What the panel cannot show: a shape, a second range on one scale, a subtraction.
-    const shape = [_]pipe.mask.Component{.{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 1 } } } }};
+    // What the panel cannot show: a shape after the tones, a second range on one scale, a
+    // subtraction.
+    const shape = [_]pipe.mask.Component{ c[0], .{ .op = .add, .source = .{ .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 1 } } } } };
     try testing.expectEqual(null, P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &shape }));
     const twice = [_]pipe.mask.Component{ c[0], .{ .op = .intersect, .source = c[0].source } };
     try testing.expectEqual(null, P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &twice }));
     const sub = [_]pipe.mask.Component{ c[0], .{ .op = .subtract, .source = c[1].source } };
     try testing.expectEqual(null, P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &sub }));
+}
+
+test "the panel's mask with shapes: the shapes first, added or taken away, then the tones met with them" {
+    const pipe = @import("bz_pipe");
+    const P = sb.Parametric;
+    var m: P = .{};
+    try testing.expect(m.addShape(.start(.gradient, false)));
+    try testing.expect(m.addShape(.start(.ellipse, true)));
+    m.points[0] = .{ 20, 30, 100, 100 };
+    m.named = .of("sky");
+    var buf: [P.max_parts]pipe.mask.Component = undefined;
+    const c = m.components(&buf);
+    try testing.expectEqual(4, c.len);
+    try testing.expectEqual(pipe.mask.Op.add, c[0].op);
+    try testing.expect(c[0].source == .gradient);
+    try testing.expectEqual(pipe.mask.Op.subtract, c[1].op);
+    try testing.expect(c[1].source == .ellipse);
+    try testing.expectEqual(pipe.mask.Op.intersect, c[2].op);
+    try testing.expectEqualStrings("sky", c[2].source.named);
+    try testing.expectEqual(pipe.mask.Op.intersect, c[3].op);
+    try testing.expectEqual(pipe.mask.Channel.luminance, c[3].source.range.channel);
+    try testing.expectEqual(null, pipe.mask.problem(c, true));
+
+    // Read back as written: the same shapes, named mask and ranges.
+    const back = P.of(.{ .name = "sky", .params = modules.defaults(.exposure), .mask = c }).?;
+    try testing.expectEqual(@as(u8, 2), back.shape_len);
+    try testing.expect(std.meta.eql(m.shapes, back.shapes));
+    try testing.expectEqualStrings("sky", back.named.?.slice());
+    try testing.expectEqual(m.points, back.points);
+
+    // Shapes alone: no tones (a whole scale is left out).
+    var only: P = .{};
+    _ = only.addShape(.start(.ellipse, false));
+    try testing.expectEqual(1, only.components(&buf).len);
+    // A first shape that takes away: everything but it, read back so.
+    only.shapes[0].subtract = true;
+    const away = only.components(&buf);
+    try testing.expectEqual(pipe.mask.Op.subtract, away[0].op);
+    try testing.expect(P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = away }).?.shapes[0].subtract);
+
+    // A shape met by intersecting is not one the panel draws.
+    const met = [_]pipe.mask.Component{.{ .op = .intersect, .source = c[1].source }};
+    try testing.expectEqual(null, P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &met }));
+
+    // 8 at most; one taken out moves the others up and leaves the tail blank, so equal masks
+    // compare equal.
+    var full: P = .{};
+    for (0..P.max_shapes) |_| try testing.expect(full.addShape(.start(.gradient, false)));
+    try testing.expect(!full.addShape(.start(.ellipse, false)));
+    var nine: [P.max_shapes + 1]pipe.mask.Component = undefined;
+    for (&nine) |*part| part.* = .{ .op = .add, .source = c[0].source };
+    try testing.expectEqual(null, P.of(.{ .name = "a", .params = modules.defaults(.exposure), .mask = &nine }));
+    var two: P = .{};
+    _ = two.addShape(.start(.gradient, false));
+    _ = two.addShape(.start(.ellipse, false));
+    _ = two.addShape(.start(.gradient, true));
+    two.removeShape(1);
+    var expected: P = .{};
+    _ = expected.addShape(.start(.gradient, false));
+    _ = expected.addShape(.start(.gradient, true));
+    try testing.expect(std.meta.eql(expected, two));
+}
+
+test "a shape as a guide and back: a gradient as a line, an ellipse as a turned oval, on a wide photo" {
+    const P = sb.Parametric;
+    const size: [2]u32 = .{ 600, 400 };
+    // Full at the top, none at the middle: a level line whose band reaches up.
+    const g: P.Shape = .{ .form = .{ .gradient = .{ .from = .{ 0.5, 0.5 }, .to = .{ 0.5, 0.15 } } } };
+    const line = sb.shapeGuide(g, size).line;
+    try testing.expectApproxEqAbs(@as(f64, 0.325), line.centre[1], 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, 0), line.angle, 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0.35 * 400.0 / 600.0), line.band, 1e-6);
+    const same = sb.shapeFromGuide(.{ .line = line }, g, size).form.gradient;
+    for (0..2) |i| {
+        try testing.expectApproxEqAbs(g.form.gradient.from[i], same.from[i], 1e-4);
+        try testing.expectApproxEqAbs(g.form.gradient.to[i], same.to[i], 1e-4);
+    }
+    // Turned a quarter clockwise: full to the right.
+    var turned = line;
+    turned.angle = 90;
+    const right = sb.shapeFromGuide(.{ .line = turned }, g, size).form.gradient;
+    try testing.expect(right.to[0] > right.from[0]);
+    try testing.expectApproxEqAbs(right.from[1], right.to[1], 1e-4);
+    // A band dragged to nothing keeps a hair of width (a gradient needs two points).
+    var hard = line;
+    hard.band = 0;
+    try testing.expectEqual(null, @import("bz_pipe").mask.problem(&.{.{ .op = .add, .source = .{ .gradient = sb.shapeFromGuide(.{ .line = hard }, g, size).form.gradient } }}, false));
+
+    // Radii are of the longer side: in fractions of each side the oval is taller.
+    const e: P.Shape = .{ .subtract = true, .form = .{ .ellipse = .{ .centre = .{ 0.4, 0.6 }, .radii = .{ 0.3, 0.1 }, .angle = 30, .feather = 0.5 } } };
+    const o = sb.shapeGuide(e, size).oval;
+    try testing.expectApproxEqAbs(@as(f64, 0.3), o.axes[0], 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, 0.15), o.axes[1], 1e-6);
+    try testing.expectEqual(@as(f64, 1), o.inner);
+    try testing.expectApproxEqAbs(@as(f64, 1.5), o.outer, 1e-6);
+    try testing.expect(o.shaped);
+    try testing.expectApproxEqAbs(@as(f64, 30), o.angle, 1e-6);
+    const back = sb.shapeFromGuide(.{ .oval = o }, e, size);
+    try testing.expect(back.subtract);
+    try testing.expectApproxEqAbs(@as(f32, 0.3), back.form.ellipse.radii[0], 1e-4);
+    try testing.expectApproxEqAbs(@as(f32, 0.1), back.form.ellipse.radii[1], 1e-4);
+    try testing.expectApproxEqAbs(@as(f32, 0.5), back.form.ellipse.feather, 1e-4);
+    // Its size dragged out (the curves farther): larger radii, the same fade.
+    var grown = o;
+    grown.inner = 1.2;
+    grown.outer = 1.8;
+    const big = sb.shapeFromGuide(.{ .oval = grown }, e, size).form.ellipse;
+    try testing.expectApproxEqAbs(@as(f32, 0.36), big.radii[0], 1e-4);
+    try testing.expectApproxEqAbs(@as(f32, 0.5), big.feather, 1e-4);
+    // Its fade dragged to nothing keeps a little, so the edge stays apart from the curve.
+    var edge = o;
+    edge.outer = edge.inner;
+    try testing.expectApproxEqAbs(@as(f32, 0.02), sb.shapeFromGuide(.{ .oval = edge }, e, size).form.ellipse.feather, 1e-6);
+    // A line cannot move an ellipse (nor an oval a gradient).
+    try testing.expect(std.meta.eql(e, sb.shapeFromGuide(.{ .line = line }, e, size)));
+}
+
+test "drawn shapes: G and E draw on the open mask; a drag is one entry; subtract; Delete; Esc" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(320, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    const s = &d.scene.side;
+    s.photo = .{ 600, 400 };
+    try d.run();
+    // No Mask part open: G is the graduated density's tool.
+    try testing.expectEqual(null, s.maskBar());
+    // A masked exposure (the sky start), opened with its Mask part.
+    const k = sb.newKey(&doc.edit, .exposure, "sky");
+    s.mask = .{ .key = k, .mask = sb.Start.sky.mask(), .record = true };
+    s.fold(k, .toggle, false);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqualStrings("exposure:sky", s.maskBar().?.slice());
+    try testing.expect(d.showsPart("Shapes where on the photo") and d.showsPart("Range which tones"));
+    try testing.expect(d.showsPart("+ Gradient") and d.showsPart("+ Ellipse"));
+
+    // G: a gradient on the mask, first, the tones met with it; edited on the photo.
+    try d.send(&.{key(.g, .{})});
+    var inst = doc.edit.find(.exposure, "sky").?;
+    try testing.expectEqual(@as(usize, 4), inst.mask.len);
+    try testing.expect(inst.mask[0].source == .gradient);
+    try testing.expectEqual(@import("bz_pipe").mask.Op.add, inst.mask[0].op);
+    for (inst.mask[1..]) |part| try testing.expectEqual(@import("bz_pipe").mask.Op.intersect, part.op);
+    try testing.expectEqual(@as(u8, 0), s.shapeOn(&doc).?.index);
+    try testing.expectEqual(null, doc.edit.find(.graduated_density, "layer"));
+    const line = s.guideOf(&doc, .{ 600, 400 }).?.line;
+    try testing.expect(d.showsPart("Gradient"));
+    const before = try entries(tmp.dir);
+
+    // Dragged on the photo: shown while held, one entry once let go.
+    var moved = line;
+    moved.centre = .{ 0.5, 0.6 };
+    s.moveGuide(&doc, .{ .line = moved }, true);
+    try d.ui.begin(d.now);
+    s.held = true;
+    try s.apply(&doc, &d.scene.clip);
+    _ = try d.ui.end();
+    moved.centre = .{ 0.5, 0.7 };
+    s.moveGuide(&doc, .{ .line = moved }, false);
+    try s.apply(&doc, &d.scene.clip);
+    try doc.commit();
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+    const g = doc.edit.find(.exposure, "sky").?.mask[0].source.gradient;
+    try testing.expectApproxEqAbs(@as(f32, 0.7), (g.from[1] + g.to[1]) / 2, 1e-3);
+    // A press let go without moving makes no entry.
+    s.moveGuide(&doc, .{ .line = moved }, false);
+    try s.apply(&doc, &d.scene.clip);
+    try doc.commit();
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+
+    // E: an ellipse after it; taking away, and the next shape takes away too.
+    try d.send(&.{key(.e, .{})});
+    try testing.expectEqual(@as(u8, 1), s.shapeOn(&doc).?.index);
+    try testing.expect(s.guideOf(&doc, .{ 600, 400 }).? == .oval);
+    s.shape_ask = .{ .subtract = true };
+    d.ui.requestFrame();
+    try d.run();
+    inst = doc.edit.find(.exposure, "sky").?;
+    try testing.expect(inst.mask[1].source == .ellipse);
+    try testing.expectEqual(@import("bz_pipe").mask.Op.subtract, inst.mask[1].op);
+    try testing.expect(s.shape_subtract);
+    // The other shape is a pin on the photo.
+    var pins: [bz_ui.canvas.max_pins][2]f64 = undefined;
+    var which: [bz_ui.canvas.max_pins]u8 = undefined;
+    try testing.expectEqual(@as(usize, 1), s.shapePins(&doc, &pins, &which));
+    try testing.expectEqual(@as(u8, 0), which[0]);
+
+    // Delete: the ellipse taken out, nothing edited.
+    try d.send(&.{key(.delete, .{})});
+    inst = doc.edit.find(.exposure, "sky").?;
+    try testing.expectEqual(@as(usize, 4), inst.mask.len);
+    try testing.expectEqual(null, s.shapeOn(&doc));
+    // The gradient picked again (its pin), then Esc: put away, still in the mask.
+    s.shape_ask = .{ .select = 0 };
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqual(@as(u8, 0), s.shapeOn(&doc).?.index);
+    try d.send(&.{key(.escape, .{})});
+    try testing.expectEqual(null, s.shapeOn(&doc));
+    try testing.expect(doc.edit.find(.exposure, "sky").?.mask[0].source == .gradient);
 }
 
 test "ranges from a sample: full over its span, feathered beyond, kept within the scales" {

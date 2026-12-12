@@ -208,8 +208,120 @@ pub const Sidebar = struct {
     /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
     history: history.State = .{},
+    /// The instance whose Mask part the stack showed open in the last frame: the bar's tools
+    /// draw its shapes.
+    mask_open: ?Key = null,
+    mask_open_next: ?Key = null,
+    /// The shape edited on the photo: its guide is laid over it.
+    shape: ?ShapeAt = null,
+    /// What the bar, a key or the Mask part asked of the shapes this frame (`apply` does it).
+    shape_ask: ?ShapeAsk = null,
+    /// New shapes take away from the mask instead of adding to it.
+    shape_subtract: bool = false,
+    /// A shape is being dragged on the photo: its mask shown in yellow meanwhile.
+    shape_peek: bool = false,
+    /// The shape dragged now has moved since the press.
+    shape_moved: bool = false,
 
     pub const max_changes = 8;
+
+    /// A shape of a mask: the instance, its place among the shapes.
+    pub const ShapeAt = struct { key: Key, index: u8 };
+    pub const ShapeAsk = union(enum) {
+        add: Parametric.Shape.Kind,
+        select: u8,
+        remove: u8,
+        /// Taking away (or adding): the shape edited and the next ones.
+        subtract: bool,
+        done,
+    };
+
+    /// The mask of instance `key` as the next develop will have it: the change queued this
+    /// frame, else the edit's (null when the panel cannot show it).
+    fn maskNow(s: *const Sidebar, doc: *const Document, key: Key) ?Parametric {
+        if (s.mask) |q| if (q.key.eql(key)) return q.mask;
+        const k = modules.Edit.parseKey(key.slice(), null) catch return null;
+        const inst = doc.edit.find(k.module, k.instance) orelse return null;
+        return Parametric.of(inst.*);
+    }
+
+    /// The mask whose shapes the bar and the keys draw: the Mask part open, unless its layer
+    /// has a tool of its own (a graduated density, a vignette) and no shape is edited.
+    pub fn maskBar(s: *const Sidebar) ?Key {
+        const key = s.mask_open orelse return null;
+        if (s.shape != null) return key;
+        const k = modules.Edit.parseKey(key.slice(), null) catch return null;
+        return if (isTool(k.module)) null else key;
+    }
+
+    /// The shape edited on the photo, if its Mask part is open and it is in the mask.
+    pub fn shapeOn(s: *const Sidebar, doc: *const Document) ?struct { key: Key, index: u8, mask: Parametric } {
+        const at = s.shape orelse return null;
+        const open = s.mask_open orelse return null;
+        if (!open.eql(at.key)) return null;
+        const m = s.maskNow(doc, at.key) orelse return null;
+        if (at.index >= m.shape_len) return null;
+        return .{ .key = at.key, .index = at.index, .mask = m };
+    }
+
+    /// The pins of the open mask's other shapes (fractions of the whole photo), and the shape
+    /// each stands for.
+    pub fn shapePins(s: *const Sidebar, doc: *const Document, at: *[cv.max_pins][2]f64, index: *[cv.max_pins]u8) usize {
+        const key = s.mask_open orelse return 0;
+        const m = s.maskNow(doc, key) orelse return 0;
+        const chosen: ?u8 = if (s.shapeOn(doc)) |on| on.index else null;
+        var len: usize = 0;
+        for (m.shapeSlice(), 0..) |sh, i| {
+            if (chosen == @as(u8, @intCast(i)) or len == cv.max_pins) continue;
+            at[len] = sh.centre();
+            index[len] = @intCast(i);
+            len += 1;
+        }
+        return len;
+    }
+
+    /// What `ask` wants of the open mask's shapes, on `doc`.
+    fn askShape(s: *Sidebar, doc: *const Document, ask: ShapeAsk) void {
+        if (ask == .done) {
+            s.shape = null;
+            return;
+        }
+        if (ask == .subtract) s.shape_subtract = ask.subtract;
+        const key = s.mask_open orelse return;
+        var m = s.maskNow(doc, key) orelse return;
+        switch (ask) {
+            .add => |kind| {
+                if (!m.addShape(.start(kind, s.shape_subtract))) return;
+                s.shape = .{ .key = key, .index = m.shape_len - 1 };
+                // One thing on the photo at a time.
+                s.tool = null;
+                s.cropping = null;
+            },
+            .select => |i| {
+                if (i >= m.shape_len) return;
+                s.shape = .{ .key = key, .index = i };
+                s.shape_subtract = m.shapes[i].subtract;
+                s.tool = null;
+                s.cropping = null;
+                return;
+            },
+            .remove => |i| {
+                if (i >= m.shape_len) return;
+                m.removeShape(i);
+                if (s.shape) |*at| if (at.key.eql(key)) {
+                    if (at.index == i) s.shape = null else if (at.index > i) at.index -= 1;
+                };
+            },
+            .subtract => |sub| {
+                const on = s.shapeOn(doc) orelse return;
+                if (m.shapes[on.index].subtract == sub) return;
+                m.shapes[on.index].subtract = sub;
+            },
+            .done => unreachable,
+        }
+        s.mask = .{ .key = key, .mask = m, .record = true };
+        s.mask_key = key;
+    }
 
     /// A tool of the bar (by its module): on (the layer of its kind last added, or a new one
     /// when none) or off, a new layer; or the tool put away.
@@ -372,6 +484,10 @@ pub const Sidebar = struct {
             s.tool_ask = null;
             s.askTool(doc, ask);
         }
+        if (s.shape_ask) |ask| {
+            s.shape_ask = null;
+            s.askShape(doc, ask);
+        }
         for (s.changes[0..s.count]) |*q| {
             const r = if (q.remove) doc.remove(q.change.key()) else if (q.reset) doc.reset(q.change.key()) else if (q.record) doc.change(q.change.key(), q.change.value()) else doc.set(q.change.key(), q.change.value());
             r catch |err| switch (err) {
@@ -379,7 +495,8 @@ pub const Sidebar = struct {
                 else => {},
             };
         }
-        const shown: ?[]const u8 = if (s.mask_key) |*k| (if (s.show_mask or s.peek_mask) k.slice() else null) else null;
+        const shown: ?[]const u8 = if (s.mask_key) |*k| (if (s.show_mask or s.peek_mask or s.shape_peek) k.slice() else null) else null;
+        s.shape_peek = false;
         if (s.cg_peek_key) |*k| {
             doc.showZone(k.slice(), s.cg_peek) catch {};
         } else doc.showMask(shown) catch {};
@@ -470,6 +587,7 @@ pub const Sidebar = struct {
     /// (its upright pixels).
     pub fn guideOf(s: *const Sidebar, doc: *const Document, size: [2]u32) ?cv.Guide {
         if (s.cropping != null) return .{ .crop = s.cropFrame(doc) };
+        if (s.shapeOn(doc)) |on| return shapeGuide(on.mask.shapes[on.index], s.photo);
         const key = s.toolKey(doc) orelse return null;
         const k = modules.Edit.parseKey(key.slice(), null) catch return null;
         const inst = doc.edit.find(k.module, k.instance) orelse return null;
@@ -489,6 +607,25 @@ pub const Sidebar = struct {
     /// The tool's layer given guide `g` (a drag on the photo), recorded once `held` ends.
     pub fn moveGuide(s: *Sidebar, doc: *const Document, g: cv.Guide, held: bool) void {
         if (g == .crop) return; // `moveCrop`
+        if (s.shapeOn(doc)) |on| {
+            var m = on.mask;
+            const was = m.shapes[on.index];
+            m.shapes[on.index] = shapeFromGuide(g, was, s.photo);
+            if (held) {
+                s.held = true;
+                s.shape_peek = true;
+            }
+            s.mask_key = on.key;
+            const same = std.meta.eql(m.shapes[on.index], was);
+            if (!same) s.shape_moved = true;
+            // Let go: one history entry, unless nothing moved.
+            if (!held) {
+                defer s.shape_moved = false;
+                if (!s.shape_moved) return;
+            } else if (same) return;
+            s.mask = .{ .key = on.key, .mask = m, .record = !held };
+            return;
+        }
         const key = s.toolKey(doc) orelse return;
         const k = modules.Edit.parseKey(key.slice(), null) catch return;
         const inst = doc.edit.find(k.module, k.instance) orelse return;
@@ -534,6 +671,7 @@ pub const Sidebar = struct {
 
     /// What `ask` wants of the tools, on `doc`.
     fn askTool(s: *Sidebar, doc: *const Document, ask: ToolAsk) void {
+        s.shape = null;
         const on = s.toolKey(doc);
         const on_module: ?modules.Id = if (on) |key| (modules.Edit.parseKey(key.slice(), null) catch return).module else null;
         switch (ask) {
@@ -683,6 +821,15 @@ pub const Sidebar = struct {
         if (s.accordion) s.fold(key, .toggle, false);
     }
 
+    /// The Mask part open in this frame becomes the bar's; a shape of a mask no longer open
+    /// is put away.
+    pub fn closeMasks(s: *Sidebar) void {
+        s.mask_open = s.mask_open_next;
+        if (s.shape) |at| if (s.mask_open == null or !s.mask_open.?.eql(at.key)) {
+            s.shape = null;
+        };
+    }
+
     /// The tool put away: its layer closed (the layer stays).
     fn putToolAway(s: *Sidebar, on: ?Key) void {
         s.tool = null;
@@ -760,6 +907,81 @@ pub fn flipped(p: modules.crop.Params, uw: u32, uh: u32) modules.crop.Params {
     return modules.crop.paramsOf(k.largest(k.angle, 1 / r, uw, uh), p.aspect);
 }
 
+/// Shape `sh` of a mask as a guide over a photo of `size` (its upright pixels, uncropped): a
+/// gradient as a line whose band runs from no effect to full, an ellipse as an oval whose
+/// dashed curves are where it is full and where it ends.
+pub fn shapeGuide(sh: Parametric.Shape, size: [2]u32) cv.Guide {
+    const wd: f64 = @floatFromInt(@max(size[0], 1));
+    const ht: f64 = @floatFromInt(@max(size[1], 1));
+    const long = @max(wd, ht);
+    switch (sh.form) {
+        .gradient => |g| {
+            const dx = (g.to[0] - g.from[0]) * wd;
+            const dy = (g.to[1] - g.from[1]) * ht;
+            const len = @sqrt(dx * dx + dy * dy);
+            // The line's normal (sin a, −cos a) points towards full.
+            const a = if (len > 0) std.math.radiansToDegrees(std.math.atan2(dx, -dy)) else 0;
+            const c = sh.centre();
+            return .{ .line = .{ .centre = c, .angle = if (a <= -180) a + 360 else a, .band = len / long } };
+        },
+        .ellipse => |e| return .{ .oval = .{
+            .centre = .{ e.centre[0], e.centre[1] },
+            .axes = .{ e.radii[0] * long / wd, e.radii[1] * long / ht },
+            .inner = 1,
+            .outer = 1 + e.feather,
+            .angle = e.angle,
+            .shaped = true,
+        } },
+    }
+}
+
+/// The thinnest gradient band and the least feather a drag leaves a shape (a hard edge could
+/// no longer be told from its line).
+const min_shape_band = 0.002;
+const min_shape_feather = 0.02;
+
+/// Shape `was` given guide `g` (a drag on the photo, on a photo of `size`): its geometry
+/// taken from the guide, whether it adds or takes away kept.
+pub fn shapeFromGuide(g: cv.Guide, was: Parametric.Shape, size: [2]u32) Parametric.Shape {
+    const wd: f64 = @floatFromInt(@max(size[0], 1));
+    const ht: f64 = @floatFromInt(@max(size[1], 1));
+    const long = @max(wd, ht);
+    const fine = struct {
+        fn of(v: f64, lo: f64, hi: f64) f32 {
+            return @floatCast(std.math.clamp(@round(v * 1e4) / 1e4, lo, hi));
+        }
+    }.of;
+    var out = was;
+    switch (g) {
+        .line => |l| {
+            if (was.form != .gradient) return was;
+            const half = @max(l.band, min_shape_band) / 2 * long;
+            const n = l.normal();
+            const cx = l.centre[0] * wd;
+            const cy = l.centre[1] * ht;
+            out.form = .{ .gradient = .{
+                .from = .{ fine((cx - n[0] * half) / wd, -4, 4), fine((cy - n[1] * half) / ht, -4, 4) },
+                .to = .{ fine((cx + n[0] * half) / wd, -4, 4), fine((cy + n[1] * half) / ht, -4, 4) },
+            } };
+        },
+        .oval => |o| {
+            if (was.form != .ellipse) return was;
+            const inner = @max(o.inner, 0.01);
+            var a = o.angle;
+            while (a > 180) a -= 360;
+            while (a <= -180) a += 360;
+            out.form = .{ .ellipse = .{
+                .centre = .{ fine(o.centre[0], -4, 4), fine(o.centre[1], -4, 4) },
+                .radii = .{ fine(o.axes[0] * wd * inner / long, 0.001, 4), fine(o.axes[1] * ht * inner / long, 0.001, 4) },
+                .angle = @floatCast(@round(a * 10) / 10),
+                .feather = fine((o.outer - inner) / inner, min_shape_feather, 4),
+            } };
+        },
+        .crop => return was,
+    }
+    return out;
+}
+
 /// The modules a tool of the bar places on the photo.
 pub fn isTool(id: modules.Id) bool {
     return id == .graduated_density or id == .vignette;
@@ -772,6 +994,23 @@ fn toolKeys(ui: *Ui, s: *Sidebar) void {
     if (ui.typing()) return;
     const k = ui.peekKey() orelse return;
     if (k.action == .release or k.mods.ctrl or k.mods.alt) return;
+    // A Mask part open: G and E draw a gradient and an ellipse on its mask; Delete takes the
+    // shape edited away, Enter or Esc put it away.
+    if (s.maskBar() != null and !k.mods.shift) {
+        const ask: ?Sidebar.ShapeAsk = switch (k.key) {
+            .g => .{ .add = .gradient },
+            .e => .{ .add = .ellipse },
+            .delete, .backspace => if (s.shape) |at| .{ .remove = at.index } else null,
+            .escape, .enter => if (s.shape != null and ui.popups == 0) .done else null,
+            else => null,
+        };
+        if (ask) |a| {
+            if (k.action == .press) s.shape_ask = a;
+            ui.consumeKey();
+            ui.requestFrame();
+            return;
+        }
+    }
     const id: ?modules.Id = switch (k.key) {
         .g => .graduated_density,
         .v => .vignette,
@@ -801,6 +1040,7 @@ const Vignette = modules.vignette;
 /// edits a layer: its name, its main sliders, Done.
 pub fn toolStrip(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, over: Ui.Rect) Ui.Error!void {
     if (s.cropping != null) return cropStrip(ui, id, s, doc, over);
+    if (s.shapeOn(doc)) |on| return shapeStrip(ui, id, s, on.mask.shapes[on.index], over);
     const key = s.toolKey(doc) orelse return;
     const k = modules.Edit.parseKey(key.slice(), null) catch return;
     const inst = doc.edit.find(k.module, k.instance) orelse return;
@@ -836,6 +1076,32 @@ pub fn toolStrip(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, over: Ui.Re
     const done = Id.from(id, @src(), 0);
     if (try w.button(ui, done, .{ .str = .tool_done }, .{})) s.tool_ask = .done;
     try w.tooltip(ui, done, .{ .str = .tip_tool_done });
+    ui.close();
+}
+
+/// The strip over the photo while a shape of a mask is edited: what it is, how to drag it,
+/// Done.
+fn shapeStrip(ui: *Ui, id: Id, s: *Sidebar, sh: Parametric.Shape, over: Ui.Rect) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.open(id, .{
+        .direction = .row,
+        .align_y = .center,
+        .gap = 10,
+        .padding = .{ .left = 10, .right = 8, .top = 4, .bottom = 4 },
+        .fill = t.popup,
+        .border = 1,
+        .border_color = t.popup_border,
+        .radius = t.radius,
+        .hit = true,
+        .float = .{ .anchor = .{ .rect = over }, .at = .{ .center, .end }, .pivot = .{ .center, .end }, .offset = .{ .y = -16 } },
+    });
+    const kind: Parametric.Shape.Kind = sh.form;
+    try w.iconMark(ui, shapeIcon(kind), t.text, .{ .width = 16, .height = 24 });
+    try ui.text(.none, .{ .str = shapeWord(kind) }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+    try ui.text(.none, .{ .str = if (kind == .gradient) .hint_shape_gradient else .hint_shape_ellipse }, .{ .size = t.small_size, .color = t.text_dim });
+    const done = Id.from(id, @src(), 0);
+    if (try w.button(ui, done, .{ .str = .tool_done }, .{})) s.shape_ask = .done;
+    try w.tooltip(ui, done, .{ .str = .tip_shape_done });
     ui.close();
 }
 
@@ -1109,6 +1375,8 @@ pub fn differs(inst: modules.Edit.Instance, defaults: modules.Params) bool {
 pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const history.Clipboard, c: *cv.Canvas, scope: Scope, file: Info) Ui.Error!void {
     const t = &ui.theme;
     s.peek_mask = false;
+    s.mask_open_next = null;
+    defer s.closeMasks();
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
     defer ui.close();
     try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 10, .bottom = 8 }, .gap = 8 });
@@ -2137,35 +2405,102 @@ pub const Parametric = struct {
     opacity: f32 = 1,
     /// A named mask of the edit the ranges are met with.
     named: ?Document.Name = null,
+    /// Where on the photo: the shapes, each added or taken away in turn; the tones (the named
+    /// mask and the ranges) are then met with what they make.
+    shapes: [max_shapes]Shape = @splat(.{}),
+    shape_len: u8 = 0,
 
     pub const n = 3;
-    /// The most parts the panel's mask has: a named mask and the three ranges.
-    pub const max_parts = n + 1;
+    /// The most shapes the panel's mask has.
+    pub const max_shapes = 8;
+    /// The most parts the panel's mask has: the shapes, a named mask and the three ranges.
+    pub const max_parts = max_shapes + n + 1;
     pub const scales = [n]ranges.Scale{ .lightness, .hue, .chroma };
     const channels = [n]pipe.mask.Channel{ .luminance, .hue, .chroma };
 
+    /// A shape of the mask: drawn on the whole upright photo, added or taken away.
+    pub const Shape = struct {
+        subtract: bool = false,
+        form: Form = .{ .gradient = .{ .from = .{ 0, 0 }, .to = .{ 0, 0 } } },
+
+        pub const Form = union(enum) { gradient: pipe.mask.Gradient, ellipse: pipe.mask.Ellipse };
+        pub const Kind = std.meta.Tag(Form);
+
+        /// A new shape of `kind`: a gradient from the top down to the middle, an ellipse in
+        /// the middle.
+        pub fn start(kind: Kind, subtract: bool) Shape {
+            return .{ .subtract = subtract, .form = switch (kind) {
+                .gradient => .{ .gradient = .{ .from = .{ 0.5, 0.5 }, .to = .{ 0.5, 0.15 } } },
+                .ellipse => .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.3, 0.2 }, .feather = 0.5 } },
+            } };
+        }
+
+        /// Where its pin lies: a gradient's middle, an ellipse's centre (fractions).
+        pub fn centre(sh: Shape) [2]f64 {
+            return switch (sh.form) {
+                .gradient => |g| .{ (g.from[0] + g.to[0]) / 2, (g.from[1] + g.to[1]) / 2 },
+                .ellipse => |e| .{ e.centre[0], e.centre[1] },
+            };
+        }
+    };
+
+    /// The shapes in use.
+    pub fn shapeSlice(m: *const Parametric) []const Shape {
+        return m.shapes[0..m.shape_len];
+    }
+
+    /// `sh` added after the others (when there is room).
+    pub fn addShape(m: *Parametric, sh: Shape) bool {
+        if (m.shape_len == max_shapes) return false;
+        m.shapes[m.shape_len] = sh;
+        m.shape_len += 1;
+        return true;
+    }
+
+    /// Shape `i` taken out, those after it moved up.
+    pub fn removeShape(m: *Parametric, i: usize) void {
+        if (i >= m.shape_len) return;
+        var k = i;
+        while (k + 1 < m.shape_len) : (k += 1) m.shapes[k] = m.shapes[k + 1];
+        m.shape_len -= 1;
+        m.shapes[m.shape_len] = .{};
+    }
+
     /// `inst`'s mask as the panel shows it; null when it has parts the panel cannot show
-    /// (shapes, named masks, other channels, two ranges on one, another way of combining).
+    /// (shapes after the tones, a shape met by intersecting, other channels, two ranges on
+    /// one, another way of combining).
     pub fn of(inst: modules.Edit.Instance) ?Parametric {
         var out: Parametric = .{ .refine = inst.refine, .opacity = inst.opacity };
         var seen: [n]bool = @splat(false);
-        for (inst.mask, 0..) |c, k| {
+        var k: usize = 0;
+        // The shapes first, each added or taken away.
+        while (k < inst.mask.len) : (k += 1) {
+            const c = inst.mask[k];
+            const form: Shape.Form = switch (c.source) {
+                .gradient => |g| .{ .gradient = g },
+                .ellipse => |e| .{ .ellipse = e },
+                else => break,
+            };
+            if (c.op == .intersect or !out.addShape(.{ .subtract = c.op == .subtract, .form = form })) return null;
+        }
+        const first = k;
+        for (inst.mask[first..], first..) |c, j| {
             // The first part met with the whole picture is the part itself.
-            if (c.op != .intersect and !(k == 0 and c.op == .add)) return null;
+            if (c.op != .intersect and !(j == 0 and c.op == .add)) return null;
             const r = switch (c.source) {
                 .range => |r| r,
                 .named => |name| {
-                    if (k != 0 or name.len > pipe.max_name) return null;
+                    if (j != first or name.len > pipe.max_name) return null;
                     out.named = .of(name);
                     continue;
                 },
                 else => return null,
             };
-            const j = std.mem.findScalar(pipe.mask.Channel, &channels, r.channel) orelse return null;
-            if (seen[j]) return null;
-            seen[j] = true;
-            out.points[j] = r.points;
-            out.invert[j] = r.invert;
+            const ch = std.mem.findScalar(pipe.mask.Channel, &channels, r.channel) orelse return null;
+            if (seen[ch]) return null;
+            seen[ch] = true;
+            out.points[ch] = r.points;
+            out.invert[ch] = r.invert;
         }
         return out;
     }
@@ -2207,9 +2542,16 @@ pub const Parametric = struct {
     /// The mask's parts, in `buf`: a range that takes the whole scale is left out.
     pub fn components(m: *const Parametric, buf: *[max_parts]pipe.mask.Component) []const pipe.mask.Component {
         var len: usize = 0;
+        for (m.shapeSlice()) |sh| {
+            buf[len] = .{ .op = if (sh.subtract) .subtract else .add, .source = switch (sh.form) {
+                .gradient => |g| .{ .gradient = g },
+                .ellipse => |e| .{ .ellipse = e },
+            } };
+            len += 1;
+        }
         if (m.named) |*name| {
-            buf[0] = .{ .op = .add, .source = .{ .named = name.slice() } };
-            len = 1;
+            buf[len] = .{ .op = if (len == 0) .add else .intersect, .source = .{ .named = name.slice() } };
+            len += 1;
         }
         for (0..n) |j| {
             if (!m.invert[j] and std.meta.eql(m.points[j], scales[j].whole())) continue;
@@ -2262,9 +2604,13 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
         try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_elsewhere }, .{ .size = t.small_size, .color = t.text_dim }, .{});
         return;
     };
+    s.mask_open_next = key;
     var changed = false;
     var held = false;
     var peek = false;
+    try partCaption(ui, .mask_shapes, .mask_shapes_where);
+    if (try shapeRows(ui, Id.from(sid, @src(), 0), s, key, &m)) changed = true;
+    try partCaption(ui, .mask_range, .mask_range_which);
     const labels = [Parametric.n]Str{ .mask_lightness, .mask_hue, .mask_chroma };
     for (0..Parametric.n) |j| {
         const bid = Id.from(sid, @src(), j);
@@ -2308,6 +2654,86 @@ fn maskSection(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Docu
         s.show_mask = false;
     };
     if (peek) s.peek_mask = true;
+}
+
+/// A heading inside the Mask part: its name in small capitals, what it is for on the right.
+fn partCaption(ui: *Ui, name: Str, what: Str) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .direction = .row, .align_y = .center, .padding = .{ .top = 4, .bottom = 2, .left = 2, .right = 2 } });
+    try ui.text(.none, .{ .str = name }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim });
+    try ui.leaf(.none, .{ .width = .fill });
+    try ui.text(.none, .{ .str = what }, .{ .size = t.small_size, .color = t.text_dim });
+    ui.close();
+}
+
+/// The mask's shapes, one row each (a click edits it on the photo: its guide laid over it),
+/// whether it adds or takes away, × takes it out; then a button per kind of shape. True when
+/// `m` changed here.
+fn shapeRows(ui: *Ui, bid: Id, s: *Sidebar, key: Key, m: *Parametric) Ui.Error!bool {
+    const t = &ui.theme;
+    var changed = false;
+    const chosen: ?u8 = if (s.shape) |at| (if (at.key.eql(key)) at.index else null) else null;
+    for (m.shapeSlice(), 0..) |sh, i| {
+        const rid = Id.from(bid, @src(), i);
+        const in = ui.interaction(rid);
+        const here = chosen == @as(u8, @intCast(i));
+        try ui.open(rid, .{
+            .width = .fill,
+            .direction = .row,
+            .align_y = .center,
+            .gap = 6,
+            .padding = .{ .left = 4, .right = 2, .top = 2, .bottom = 2 },
+            .hit = true,
+            .radius = t.radius_sm,
+            .fill = if (here) t.control_press else if (in.hovered) t.control_hover else 0,
+        });
+        const kind: Parametric.Shape.Kind = sh.form;
+        try w.iconMark(ui, shapeIcon(kind), if (here) t.text else t.text_dim, .{ .width = 18, .height = 24 });
+        try ui.textIn(.none, .{ .str = shapeWord(kind) }, .{ .size = t.small_size, .color = t.text, .weight = if (here) .semibold else .regular }, .{ .width = .fill, .clip = true });
+        var op: usize = @intFromBool(sh.subtract);
+        const oid = Id.from(rid, @src(), 0);
+        const ops = [_]Ui.Label{ .{ .str = .shape_add }, .{ .str = .shape_subtract } };
+        if (try w.segmented(ui, oid, &ops, &op, .{ .width = .px(132) })) {
+            m.shapes[i].subtract = op == 1;
+            if (here) s.shape_subtract = op == 1;
+            changed = true;
+        }
+        try w.tooltip(ui, oid, .{ .str = .tip_shape_op });
+        const xid = Id.from(rid, @src(), 0);
+        if (try w.iconButton(ui, xid, w.paintDelete, .{ .tip = .{ .str = .tip_shape_remove } })) s.shape_ask = .{ .remove = @intCast(i) };
+        ui.close();
+        if (in.clicks > 0) s.shape_ask = if (here) .done else .{ .select = @intCast(i) };
+        try w.tooltip(ui, rid, .{ .str = .tip_shape_row });
+    }
+    try ui.open(.none, .{ .width = .fill, .direction = .row, .gap = 6 });
+    const room = m.shape_len < Parametric.max_shapes;
+    for ([_]Parametric.Shape.Kind{ .gradient, .ellipse }, 0..) |kind, j| {
+        const aid = Id.from(bid, @src(), j);
+        if (try w.button(ui, aid, .{ .str = if (kind == .gradient) .mask_add_gradient else .mask_add_ellipse }, .{ .kind = .ghost, .enabled = room })) {
+            s.mask_open_next = key;
+            s.mask_open = key;
+            s.shape_ask = .{ .add = kind };
+        }
+        try w.tooltip(ui, aid, if (!room) .{ .str = .tip_shapes_full } else try w.withKey(ui, .{ .str = if (kind == .gradient) .tip_mask_add_gradient else .tip_mask_add_ellipse }, .{ .data = if (kind == .gradient) "G" else "E" }));
+    }
+    ui.close();
+    return changed;
+}
+
+/// A kind of shape's icon.
+pub fn shapeIcon(kind: Parametric.Shape.Kind) w.IconPaintFn {
+    return switch (kind) {
+        .gradient => cv.paintGradientShape,
+        .ellipse => cv.paintEllipseShape,
+    };
+}
+
+/// A kind of shape's name.
+pub fn shapeWord(kind: Parametric.Shape.Kind) Str {
+    return switch (kind) {
+        .gradient => .shape_gradient,
+        .ellipse => .shape_ellipse,
+    };
 }
 
 /// A module's own instance with a mask from an older edit: said so, and × takes it off (masks

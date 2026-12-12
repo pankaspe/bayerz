@@ -52,10 +52,12 @@ Every key of the darkroom, as `?` shows them in the window.
 | `M` | The mask last touched, shown over the photo |
 | `C` | Crop on the photo (again: put it away) |
 | `R` | Straighten: draw a line along the horizon |
-| `G` | Graduated density on the photo (again: put it away) |
+| `G` | Graduated density on the photo (again: put it away); with a Mask part open, a gradient on its mask |
 | `Shift+G` | Another graduated density |
 | `V` | Vignette on the photo (again: put it away) |
 | `Shift+V` | Another vignette |
+| `E` | With a Mask part open: an ellipse on its mask |
+| `Delete` | The mask's shape edited on the photo, taken out |
 | `Ctrl+Z` | Undo the last change |
 | `Ctrl+Shift+Z` | Redo |
 | `Ctrl+Shift+C` | Copy the photo's edit |

@@ -217,6 +217,10 @@ pub const Oval = struct {
     power: f64 = 2,
     inner: f64,
     outer: f64,
+    /// Degrees clockwise: the first half axis points this way.
+    angle: f64 = 0,
+    /// Each half axis and the angle have their own handles (a drawn mask's ellipse).
+    shaped: bool = false,
 
     pub fn mid(o: Oval) f64 {
         return (o.inner + o.outer) / 2;
@@ -235,7 +239,7 @@ pub const Oval = struct {
 
 /// What a press on a guide took: the whole guide (by its centre, or a line by itself), a line's
 /// turning handle, an edge of its band (of an oval's ramp), or an oval's size.
-pub const GuidePart = enum { centre, turn, edge, size, left, top, right, bottom, top_left, top_right, bottom_right, bottom_left, inside, level };
+pub const GuidePart = enum { centre, turn, edge, size, stretch_u, stretch_v, left, top, right, bottom, top_left, top_right, bottom_right, bottom_left, inside, level };
 
 /// A guide being dragged: by which part, where the press was (pixels of the picture), and the
 /// guide then.
@@ -251,6 +255,10 @@ pub const guide_reach = 6;
 pub const turn_share = 0.3;
 /// With Shift, turning snaps to steps of this many degrees (level among them).
 pub const turn_snap = 15;
+/// A shaped oval's turning handle lies this many logical pixels beyond its outer curve.
+pub const oval_turn_gap = 24;
+/// The most pins (other shapes, a press selects one) laid over the photo.
+pub const max_pins = 16;
 
 /// How the picture sits in a viewport of physical pixels.
 pub const View = struct {
@@ -490,6 +498,11 @@ pub const Canvas = struct {
     guide_moved: ?Guide = null,
     /// The guide as the last drag found it.
     guide_start: ?Guide = null,
+    /// Marks of other shapes (fractions of the picture shown), a press on one selects it.
+    pins: [max_pins][2]f64 = undefined,
+    pin_count: u8 = 0,
+    /// The pin pressed in this frame, for the program to take (it sets it null).
+    pin_pressed: ?usize = null,
 
     /// The picture shown is now `width` × `height` (cropped, or shown whole to crop): fitted.
     /// Views of a picture of another shape are let go; one of nearly the same is drawn on it
@@ -653,9 +666,18 @@ pub const Canvas = struct {
 
     /// The distance from `o`'s centre of the picture's point `px` (its pixels): 1 on the oval.
     pub fn ovalDistance(c: *const Canvas, o: Oval, px: [2]f64) f64 {
+        const q = c.ovalLocal(o, px);
+        return o.distance(q[0], q[1]);
+    }
+
+    /// The picture's point `px` (its pixels) in `o`'s own frame: along its axes, over them.
+    pub fn ovalLocal(c: *const Canvas, o: Oval, px: [2]f64) [2]f64 {
         const m = c.guideCentre(.{ .oval = o });
         const a = c.ovalAxes(o);
-        return o.distance((px[0] - m[0]) / a[0], (px[1] - m[1]) / a[1]);
+        const t = std.math.degreesToRadians(o.angle);
+        const dx = px[0] - m[0];
+        const dy = px[1] - m[1];
+        return .{ (@cos(t) * dx + @sin(t) * dy) / a[0], (-@sin(t) * dx + @cos(t) * dy) / a[1] };
     }
 
     /// The point of `o`'s curve at distance `d` towards angle `t` (radians, around its centre),
@@ -666,13 +688,39 @@ pub const Canvas = struct {
         const u = @cos(t);
         const v = @sin(t);
         const k = d / @max(o.distance(u, v), 1e-9);
-        return .{ m[0] + a[0] * u * k, m[1] + a[1] * v * k };
+        const lu = a[0] * u * k;
+        const lv = a[1] * v * k;
+        const r = std.math.degreesToRadians(o.angle);
+        return .{ m[0] + @cos(r) * lu - @sin(r) * lv, m[1] + @sin(r) * lu + @cos(r) * lv };
+    }
+
+    /// A shaped oval's turning handle, viewport pixels, `gap` (viewport pixels) beyond its
+    /// outer curve along its first axis.
+    pub fn ovalTurnAt(c: *const Canvas, o: Oval, gap: f64) [2]f64 {
+        const e = c.viewportAt(c.ovalPoint(o, @max(o.outer, o.mid()), 0));
+        const r = std.math.degreesToRadians(o.angle);
+        return .{ e[0] + @cos(r) * gap, e[1] + @sin(r) * gap };
     }
 
     /// The turning handle's distance from the centre, viewport pixels.
     pub fn turnRadius(c: *const Canvas) f64 {
         const sz = c.size();
         return @max(@min(sz[0], sz[1]) * turn_share, 24);
+    }
+
+    /// The pin under `at` (viewport pixels), caught within `reach` of it.
+    pub fn pinAt(c: *const Canvas, at: [2]f64, reach: f64) ?usize {
+        var best: ?usize = null;
+        var near = reach * 1.5;
+        for (c.pins[0..c.pin_count], 0..) |q, i| {
+            const v = c.viewportAt(.{ q[0] * @as(f64, @floatFromInt(c.view.width)), q[1] * @as(f64, @floatFromInt(c.view.height)) });
+            const d = @sqrt((at[0] - v[0]) * (at[0] - v[0]) + (at[1] - v[1]) * (at[1] - v[1]));
+            if (d <= near) {
+                near = d;
+                best = i;
+            }
+        }
+        return best;
     }
 
     /// The part of `g` under `at` (viewport pixels), caught within `reach` of them.
@@ -817,6 +865,18 @@ pub const Canvas = struct {
         const dy = at[1] - mid[1];
         const r = @sqrt(dx * dx + dy * dy);
         if (r <= reach * 1.5) return .centre;
+        if (o.shaped) {
+            const handles = [_]struct { at: [2]f64, part: GuidePart }{
+                .{ .at = c.ovalTurnAt(o, reach / guide_reach * oval_turn_gap), .part = .turn },
+                .{ .at = c.viewportAt(c.ovalPoint(o, o.mid(), 0)), .part = .stretch_u },
+                .{ .at = c.viewportAt(c.ovalPoint(o, o.mid(), std.math.pi / 2.0)), .part = .stretch_v },
+            };
+            for (handles) |h| {
+                const hx = at[0] - h.at[0];
+                const hy = at[1] - h.at[1];
+                if (@sqrt(hx * hx + hy * hy) <= reach * 1.5) return h.part;
+            }
+        }
         const d = c.ovalDistance(o, c.pictureAt(at));
         if (!(d > 0)) return null;
         // Along the ray from the centre, the curve at distance k lies at r · k / d.
@@ -862,6 +922,24 @@ pub const Canvas = struct {
                         const half = @abs(c.ovalDistance(o, p) - o.mid());
                         v.inner = o.mid() - half;
                         v.outer = o.mid() + half;
+                    },
+                    .stretch_u, .stretch_v => {
+                        // That half axis alone, so its handle stays under the pointer.
+                        const q = c.ovalLocal(o, p);
+                        const j: usize = if (d.part == .stretch_u) 0 else 1;
+                        const side = if (j == 0) w else h;
+                        v.axes[j] = @max(o.axes[j] * @abs(q[j]) / @max(o.mid(), 1e-6), 1.0 / side);
+                    },
+                    .turn => {
+                        const mid = c.guideCentre(d.start);
+                        const dx = p[0] - mid[0];
+                        const dy = p[1] - mid[1];
+                        if (dx != 0 or dy != 0) {
+                            var a = std.math.radiansToDegrees(std.math.atan2(dy, dx));
+                            if (snap) a = @round(a / turn_snap) * turn_snap;
+                            if (a <= -180) a += 360;
+                            v.angle = a;
+                        }
                     },
                     else => {},
                 }
@@ -938,6 +1016,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         false;
     c.adjust_done = false;
     c.guide_moved = null;
+    c.pin_pressed = null;
     // The edit's viewport: a guide lies on the edit's photo.
     const edit_pane = c.panes(rect)[1];
     const guided = c.guide != null and !c.picking and !c.adjusting and !c.show_before;
@@ -950,6 +1029,9 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.guide_drag = .{ .part = gp, .from = c.pictureAt(local(edit_pane, f, in.press.x, in.press.y)), .start = c.guide.? };
         c.guide_start = c.guide.?;
     };
+    const pinned = c.pin_count > 0 and !c.picking and !c.adjusting and !c.show_before;
+    const over_pin: ?usize = if (pinned and c.guide_drag == null) if (ui.pointerPos()) |p| c.pinAt(local(edit_pane, f, p.x, p.y), guide_reach * f) else null else null;
+    if (pinned and c.guide_drag == null and in.pressed and in.button == .left) c.pin_pressed = c.pinAt(local(edit_pane, f, in.press.x, in.press.y), guide_reach * f);
     if (c.guide_drag) |d| {
         if (in.held or in.released) if (ui.pointerPos()) |p| {
             const g = c.guideDragged(d, local(edit_pane, f, p.x, p.y), in.mods.shift);
@@ -968,9 +1050,11 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
             };
         }
         cursor = partCursor(d.part, true);
-    } else if (over_guide) |gp| cursor = partCursor(gp, false);
-    if (c.guide_drag != null) {
-        // Taken by the guide: neither panned nor zoomed.
+    } else if (over_guide) |gp| cursor = partCursor(gp, false) else if (over_pin != null) {
+        cursor = .pointer;
+    }
+    if (c.guide_drag != null or c.pin_pressed != null) {
+        // Taken by the guide (or a pin): neither panned nor zoomed.
     } else if (c.adjusting and !c.picking) {
         cursor = if (in.held) .resize_ns else .crosshair;
         if (in.pressed and in.button == .left) {
@@ -1021,7 +1105,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.dragging = false;
         c.splitting = false;
     }
-    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and !c.adjusting and c.picked == null and over_guide == null and c.guide_moved == null) c.toggleZoom(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
+    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and !c.adjusting and c.picked == null and over_guide == null and over_pin == null and c.guide_moved == null) c.toggleZoom(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
     if (in.steps.y != 0) {
         const edit = c.panes(rect)[1];
         const p = ui.pointerPos() orelse Ui.Point{ .x = edit.x + edit.w / 2, .y = edit.y + edit.h / 2 };
@@ -1053,7 +1137,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .scrollable = true,
         .clip = true,
         // The split line, or a guide whose parts set the pointer's shape on hover.
-        .track = c.compare.splits() or c.guide != null,
+        .track = c.compare.splits() or c.guide != null or c.pin_count > 0,
         .cursor = cursor,
         .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = c.before_label orelse ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
     });
@@ -1164,7 +1248,10 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
             const box = photoBox(c, r, f) orelse r;
             try tag(p, box.x + 10, box.y + 10, if (before) v.before else v.after, label);
             if (v.pick) |pick| try pickBox(p, c, r, pick);
-            if (!before) if (c.guide) |g| try guideLines(p, c, r, g);
+            if (!before) {
+                try pinMarks(p, c, r);
+                if (c.guide) |g| try guideLines(p, c, r, g);
+            }
         }
         return;
     }
@@ -1212,7 +1299,23 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
         try pair(p, c, c.after, x0, y0, waiting);
     }
     if (v.pick) |pick| try pickBox(p, c, area, pick);
-    if (!c.show_before) if (c.guide) |g| try guideLines(p, c, area, g);
+    if (!c.show_before) {
+        try pinMarks(p, c, area);
+        if (c.guide) |g| try guideLines(p, c, area, g);
+    }
+}
+
+/// The pins over the viewport `area`: hollow rings, white over a dark shadow.
+fn pinMarks(p: *Painter, c: *const Canvas, area: Rect) Allocator.Error!void {
+    if (c.pin_count == 0) return;
+    const f: f64 = p.ui.geometry.scale.factor();
+    try p.pushClip(area);
+    defer p.popClip() catch {};
+    for (c.pins[0..c.pin_count]) |q| {
+        const v = viewPoint(area, f, c.viewportAt(.{ q[0] * @as(f64, @floatFromInt(c.view.width)), q[1] * @as(f64, @floatFromInt(c.view.height)) }));
+        try p.rect(.{ .x = v.x - 6, .y = v.y - 6, .w = 12, .h = 12 }, guide_shade, 6, 3);
+        try p.rect(.{ .x = v.x - 5, .y = v.y - 5, .w = 10, .h = 10 }, guide_white, 5, 1.5);
+    }
 }
 
 /// A guide over the viewport `area`, white over a dark shadow, seen on any photo.
@@ -1320,6 +1423,16 @@ fn ovalGuide(p: *Painter, c: *const Canvas, area: Rect, o: Oval) Allocator.Error
     const mid = viewPoint(area, f, c.viewportAt(c.guideCentre(.{ .oval = o })));
     try p.rect(.{ .x = mid.x - 7, .y = mid.y - 7, .w = 14, .h = 14 }, guide_shade, 7, 0);
     try p.rect(.{ .x = mid.x - 6, .y = mid.y - 6, .w = 12, .h = 12 }, guide_white, 6, 0);
+    if (!o.shaped) return;
+    // Each half axis's handle on the curve (square), the turning one beyond (a ring).
+    for ([_]f64{ 0, std.math.pi / 2.0 }) |t| {
+        const q = viewPoint(area, f, c.viewportAt(c.ovalPoint(o, o.mid(), t)));
+        try p.rect(.{ .x = q.x - 5, .y = q.y - 5, .w = 10, .h = 10 }, guide_shade, 1, 0);
+        try p.rect(.{ .x = q.x - 4, .y = q.y - 4, .w = 8, .h = 8 }, guide_white, 1, 0);
+    }
+    const turn = viewPoint(area, f, c.ovalTurnAt(o, oval_turn_gap * f));
+    try p.rect(.{ .x = turn.x - 6, .y = turn.y - 6, .w = 12, .h = 12 }, guide_shade, 6, 2.6);
+    try p.rect(.{ .x = turn.x - 5, .y = turn.y - 5, .w = 10, .h = 10 }, guide_white, 5, 1.2);
 }
 
 /// Viewport pixels `q` as a point of `area` (logical pixels, `scale` physical to each).
@@ -1508,6 +1621,17 @@ pub const Tool = struct {
     paint: widgets.IconPaintFn,
     tip: Ui.Label,
     on: bool,
+    /// False: drawn faint, nothing happens (a tool still to come).
+    enabled: bool = true,
+};
+
+/// What the bar shows of a mode the tools are in (a mask's shapes): its name before them, and
+/// a choice after them (`selected` changes when another is pressed).
+pub const BarMode = struct {
+    label: Ui.Label,
+    choices: []const Ui.Label = &.{},
+    selected: ?*usize = null,
+    choices_tip: ?Ui.Label = null,
 };
 
 /// The bar under the photo: the zoom (a click fits or shows 100 %), the `tools`, `caption` in
@@ -1515,7 +1639,7 @@ pub const Tool = struct {
 /// when shown, and the switches for the clipped highlights (a sun), the shadows (a moon),
 /// before, before and after (a click shows the next way) and the colour assessment; each says
 /// what it is and its key in a tooltip. The tool clicked, if any, by its place in `tools`.
-pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool) Ui.Error!?usize {
+pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool, mode: ?BarMode) Ui.Error!?usize {
     const t = &ui.theme;
     const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
     try ui.open(.none, .{ .width = .fill, .height = .px(bar_height), .fill = t.bar, .align_y = .center, .padding = .xy(6, 0), .gap = 2 });
@@ -1536,13 +1660,26 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool
     });
     try widgets.tooltip(ui, zoom_id, try widgets.withKey(ui, .{ .str = .tip_zoom }, .{ .data = "Z" }));
     var clicked: ?usize = null;
+    if (mode) |md| {
+        try ui.leaf(.none, .{ .width = .px(6) });
+        try ui.textIn(.none, md.label, .{ .size = t.small_size, .weight = .semibold, .color = t.accent }, .{ .padding = .xy(4, 0) });
+    }
     if (tools.len > 0) {
         try ui.leaf(.none, .{ .width = .px(6) });
         for (tools, 0..) |tool, i| {
             var on = tool.on;
-            if (try widgets.iconSwitch(ui, part(id, @src(), 16 + i), &on, tool.paint, .{ .tip = tool.tip })) clicked = i;
+            const tid = part(id, @src(), 16 + i);
+            if (!tool.enabled) {
+                _ = try widgets.iconButton(ui, tid, tool.paint, .{ .width = 30, .tip = tool.tip, .enabled = false });
+            } else if (try widgets.iconSwitch(ui, tid, &on, tool.paint, .{ .tip = tool.tip })) clicked = i;
         }
     }
+    if (mode) |md| if (md.selected) |sel| if (md.choices.len > 0) {
+        try ui.leaf(.none, .{ .width = .px(8) });
+        const sid = part(id, @src(), 0);
+        _ = try widgets.segmented(ui, sid, md.choices, sel, .{ .width = .px(150) });
+        if (md.choices_tip) |tip| try widgets.tooltip(ui, sid, tip);
+    };
     // The caption in the middle of the room left, clipped when the bar is narrow.
     try ui.leaf(.none, .{ .width = .fill });
     if (caption.len > 0) {
@@ -1599,6 +1736,44 @@ pub fn paintVignette(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     // The corners: small filled squares behind an oval drawn in the background.
     for ([_][2]f32{ .{ 0, 0 }, .{ 10, 0 }, .{ 0, 8 }, .{ 10, 8 } }) |o| try p.rect(.{ .x = x + o[0], .y = y + o[1], .w = 4, .h = 4 }, color, 1.5, 0);
     try p.rect(.{ .x = x + 2.5, .y = y + 2, .w = 9, .h = 8 }, color, 4.5, 1);
+}
+
+/// A mask's gradient: a line with the fade's edges dashed on both sides.
+pub fn paintGradientShape(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 12) / 2);
+    try p.rect(.{ .x = x, .y = y + 5.4, .w = 14, .h = 1.4 }, color, 0, 0);
+    for ([_]f32{ 1, 10 }) |dy| {
+        var dx: f32 = 0;
+        while (dx < 14) : (dx += 4) try p.rect(.{ .x = x + dx, .y = y + dy, .w = 2.2, .h = 1 }, color, 0, 0);
+    }
+    try p.rect(.{ .x = x + 5, .y = y + 4, .w = 4, .h = 4 }, color, 2, 0);
+}
+
+/// A mask's ellipse: an oval inside a wider one.
+pub fn paintEllipseShape(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 16) / 2);
+    const y = @round(area.y + (area.h - 12) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 16, .h = 12 }, color, 6, 1);
+    try p.rect(.{ .x = x + 4, .y = y + 3, .w = 8, .h = 6 }, color, 3, 1.2);
+}
+
+/// A brush: a round tip on a slanted handle.
+pub fn paintBrushShape(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.line(.{ .x = x + 13, .y = y + 1 }, .{ .x = x + 6, .y = y + 8 }, 1.6, color);
+    try p.rect(.{ .x = x + 1, .y = y + 7.5, .w = 6, .h = 6 }, color, 3, 0);
+}
+
+/// A pen's path: a curve between two nodes, a handle off one.
+pub fn paintPathShape(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.line(.{ .x = x + 2, .y = y + 12 }, .{ .x = x + 6, .y = y + 4 }, 1.3, color);
+    try p.line(.{ .x = x + 6, .y = y + 4 }, .{ .x = x + 12, .y = y + 2 }, 1.3, color);
+    try p.rect(.{ .x = x, .y = y + 10, .w = 4, .h = 4 }, color, 0, 0);
+    try p.rect(.{ .x = x + 10.5, .y = y + 0.5, .w = 3, .h = 3 }, color, 0, 1);
 }
 
 /// The crop's tool: two corners of a frame, crossing.

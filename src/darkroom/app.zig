@@ -73,7 +73,14 @@ const Thumbs = sidebar_mod.Thumbs;
 const Grading = modules.colour_grading;
 const dbus = platform.dbus;
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE]] [--tool crop|straighten] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
+/// What the bar calls the mask of instance `key`: its label, else its name.
+fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
+    const k = modules.Edit.parseKey(key.slice(), null) catch return key.slice();
+    const inst = doc.edit.find(k.module, k.instance) orelse return key.slice();
+    return if (inst.label.len != 0) inst.label else inst.name;
+}
+
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N]] [--tool crop|straighten] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -327,6 +334,32 @@ const Photo = struct {
             if (out.angle <= -180) out.angle += 360;
             out.band = l.band * shown / whole;
         }
+        return out;
+    }
+
+    /// An oval guide (a mask's ellipse) between the whole photo and the picture shown
+    /// (`to_shown`, or back): its centre moved, turned with the picture, its axes over the
+    /// other picture's sides.
+    fn ovalBetween(p: *const Photo, o: cv.Oval, to_shown: bool) cv.Oval {
+        const c = p.shownCrop();
+        if (c.isWhole()) return o;
+        const sz = c.size(p.width, p.height);
+        const wd: f64 = @floatFromInt(@max(p.width, 1));
+        const ht: f64 = @floatFromInt(@max(p.height, 1));
+        const sw: f64 = @floatFromInt(@max(sz[0], 1));
+        const sh: f64 = @floatFromInt(@max(sz[1], 1));
+        var out = o;
+        if (to_shown) {
+            out.centre = p.toShown(o.centre);
+            out.angle = o.angle + c.angle;
+            out.axes = .{ o.axes[0] * wd / sw, o.axes[1] * ht / sh };
+        } else {
+            out.centre = p.toPhoto(o.centre);
+            out.angle = o.angle - c.angle;
+            out.axes = .{ o.axes[0] * sw / wd, o.axes[1] * sh / ht };
+        }
+        if (out.angle > 180) out.angle -= 360;
+        if (out.angle <= -180) out.angle += 360;
         return out;
     }
 
@@ -979,6 +1012,8 @@ const App = struct {
     start_match: ?[]const u8 = null,
     /// `--open KEY[,KEY]`: that instance in focus in each photo opened, the second beside it.
     start_open: ?[]const u8 = null,
+    /// `--shape N`: shape N of the first instance opened edited on the photo.
+    start_shape: ?u8 = null,
     /// `--tool crop|straighten`: that tool taken up on each photo opened.
     start_tool: ?Sidebar.CropMode = null,
     /// How many photos keep their RAW, and how much they may take.
@@ -1131,6 +1166,11 @@ const App = struct {
                         var key: sidebar_mod.Key = .{};
                         @memcpy(key.buf[0..k.len], k);
                         key.len = @intCast(k.len);
+                        if (ask == .toggle) if (app.start_shape) |n| {
+                            p.sidebar.shape = .{ .key = key, .index = n };
+                            p.sidebar.mask_open_next = key;
+                            p.sidebar.mask_open = key;
+                        };
                         p.sidebar.fold(key, ask, false);
                         ask = .beside;
                     };
@@ -1485,19 +1525,53 @@ const App = struct {
         photo.canvas.resize(shown[0], shown[1]);
         // The tool's guide as the edit holds it; while dragged, as the drag left it. A line
         // lies on the whole photo: on the picture shown here.
+        // A mask's shape lies on the whole photo too (a vignette's oval on the picture shown).
+        const shaping = photo.sidebar.shapeOn(&photo.doc) != null;
         if (photo.canvas.guide_drag == null) photo.canvas.guide = if (photo.sidebar.guideOf(&photo.doc, shown)) |g| switch (g) {
             .line => |l| .{ .line = photo.lineBetween(l, true) },
+            .oval => |o| if (shaping) .{ .oval = photo.ovalBetween(o, true) } else g,
             else => g,
         } else null;
+        // The open mask's other shapes, as pins a press picks.
+        var pin_shape: [cv.max_pins]u8 = undefined;
+        var pins: [cv.max_pins][2]f64 = undefined;
+        const pin_count = if (photo.sidebar.cropping == null) photo.sidebar.shapePins(&photo.doc, &pins, &pin_shape) else 0;
+        for (pins[0..pin_count], 0..) |q, i| photo.canvas.pins[i] = photo.toShown(q);
+        photo.canvas.pin_count = @intCast(pin_count);
         const canvas_id = ui.id(@src());
         try cv.canvas(ui, canvas_id, &photo.canvas);
+        if (photo.canvas.pin_pressed) |i| if (i < pin_count) {
+            photo.sidebar.shape_ask = .{ .select = pin_shape[i] };
+        };
         if (photo.canvas.guide_moved) |g| switch (g) {
             .crop => |k| photo.sidebar.moveCrop(&photo.doc, k, if (photo.canvas.guide_start) |st| (if (st == .crop) st.crop else null) else null, photo.canvas.guide_drag != null),
             .line => |l| photo.sidebar.moveGuide(&photo.doc, .{ .line = photo.lineBetween(l, false) }, photo.canvas.guide_drag != null),
-            else => photo.sidebar.moveGuide(&photo.doc, g, photo.canvas.guide_drag != null),
+            .oval => |o| photo.sidebar.moveGuide(&photo.doc, .{ .oval = if (shaping) photo.ovalBetween(o, false) else o }, photo.canvas.guide_drag != null),
         };
         if (ui.interaction(canvas_id).rect) |r| try sidebar_mod.toolStrip(ui, ui.id(@src()), &photo.sidebar, &photo.doc, r);
-        if (!app.shell.hidden) {
+        if (!app.shell.hidden) if (photo.sidebar.maskBar()) |mk| {
+            // A Mask part open: the bar draws its shapes.
+            const at = photo.sidebar.shapeOn(&photo.doc);
+            const kind: ?sidebar_mod.Parametric.Shape.Kind = if (at) |on| on.mask.shapes[on.index].form else null;
+            const tools = [_]cv.Tool{
+                .{ .paint = cv.paintGradientShape, .tip = try w.withKey(ui, .{ .str = .tip_tool_shape_gradient }, .{ .data = "G" }), .on = kind == .gradient },
+                .{ .paint = cv.paintEllipseShape, .tip = try w.withKey(ui, .{ .str = .tip_tool_shape_ellipse }, .{ .data = "E" }), .on = kind == .ellipse },
+                .{ .paint = cv.paintBrushShape, .tip = .{ .str = .tip_tool_brush_soon }, .on = false, .enabled = false },
+                .{ .paint = cv.paintPathShape, .tip = .{ .str = .tip_tool_path_soon }, .on = false, .enabled = false },
+            };
+            // The shape edited says whether it adds; else the next one drawn.
+            const subtracting = if (at) |on| on.mask.shapes[on.index].subtract else photo.sidebar.shape_subtract;
+            var sub: usize = @intFromBool(subtracting);
+            const choices = [_]Ui.Label{ .{ .str = .shape_add }, .{ .str = .shape_subtract } };
+            const name = maskName(&photo.doc, mk);
+            const mode: cv.BarMode = .{ .label = try ui.format(.canvas_mask_mode, &.{name}), .choices = &choices, .selected = &sub, .choices_tip = .{ .str = .tip_shape_op_bar } };
+            // The room the shapes' controls need: no caption.
+            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, "", &tools, mode)) |i| {
+                const k: sidebar_mod.Parametric.Shape.Kind = if (i == 0) .gradient else .ellipse;
+                photo.sidebar.shape_ask = if (kind == k) .done else .{ .add = k };
+            }
+            if (sub != @intFromBool(subtracting)) photo.sidebar.shape_ask = .{ .subtract = sub == 1 };
+        } else {
             const on = if (photo.sidebar.cropping != null) null else photo.sidebar.toolModule(&photo.doc);
             const tools = [_]cv.Tool{
                 .{ .paint = cv.paintCrop, .tip = try w.withKey(ui, .{ .str = .tip_tool_crop }, .{ .data = "C" }), .on = photo.sidebar.cropping == .frame },
@@ -1505,7 +1579,7 @@ const App = struct {
                 .{ .paint = cv.paintGraduated, .tip = try w.withKey(ui, .{ .str = .tip_tool_graduated }, .{ .data = "G" }), .on = on == .graduated_density },
                 .{ .paint = cv.paintVignette, .tip = try w.withKey(ui, .{ .str = .tip_tool_vignette }, .{ .data = "V" }), .on = on == .vignette },
             };
-            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, photo.caption, &tools)) |i| switch (i) {
+            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, photo.caption, &tools, null)) |i| switch (i) {
                 0 => photo.sidebar.tool_ask = .{ .toggle = .crop },
                 1 => photo.sidebar.tool_ask = .level,
                 else => {
@@ -1513,11 +1587,16 @@ const App = struct {
                     photo.sidebar.tool_ask = if (ui.mods.shift) .{ .new = m } else .{ .toggle = m };
                 },
             };
-        }
+        };
         // Assessment is for every photo: switched on one, it stays on the next.
         app.shell.assess = photo.canvas.assess;
         ui.close();
-        if (!app.shell.showsSidebar()) return;
+        if (!app.shell.showsSidebar()) {
+            // No Mask part in sight: no shapes on the photo.
+            photo.sidebar.mask_open_next = null;
+            photo.sidebar.closeMasks();
+            return;
+        }
         // The handle lies over the panel's edge: the panel's content starts at its line.
         const panel = ui.id(@src());
         const panel_h = if (ui.interaction(panel).rect) |r| r.h else blk: {
@@ -1971,6 +2050,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var start_tab: usize = 0;
     var start_mask: ?[]const u8 = null;
     var start_open: ?[]const u8 = null;
+    var start_shape: ?u8 = null;
     var start_tool: ?Sidebar.CropMode = null;
     var start_match: ?[]const u8 = null;
     var compare: ?cv.Compare = null;
@@ -2022,6 +2102,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--open")) {
             a += 1;
             start_open = args[a];
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--shape")) {
+            a += 1;
+            start_shape = std.fmt.parseInt(u8, args[a], 10) catch return fail();
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tool")) {
             a += 1;
             start_tool = if (std.mem.eql(u8, args[a], "crop")) .frame else if (std.mem.eql(u8, args[a], "straighten")) .level else return fail();
@@ -2074,6 +2157,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .start_tab = start_tab,
         .start_mask = start_mask,
         .start_open = start_open,
+        .start_shape = start_shape,
         .start_tool = start_tool,
         .start_match = start_match,
         .limits = .{ .budget = memory },

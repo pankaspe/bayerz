@@ -125,12 +125,15 @@ const Scene = struct {
     c: cv.Canvas = .{},
     id: Ui.Id = .none,
     caption: []const u8 = "",
+    /// The last pin pressed.
+    pinned: ?usize = null,
 
     fn build(s: *Scene, ui: *Ui) !void {
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         s.id = ui.id(@src());
         try cv.canvas(ui, s.id, &s.c);
-        _ = try cv.bar(ui, ui.id(@src()), &s.c, s.caption, &.{});
+        if (s.c.pin_pressed) |i| s.pinned = i;
+        _ = try cv.bar(ui, ui.id(@src()), &s.c, s.caption, &.{}, null);
         ui.close();
     }
 };
@@ -783,6 +786,55 @@ test "an oval: its centre moves it, its curve sets the size, a dashed edge the f
     try testing.expectEqual(null, c.view.zoom);
 }
 
+test "a shaped oval (a mask's ellipse): turned, a handle per half axis and one that turns it; pins pressed" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    // Fitted at half its size, centred at (250, 200); half axes 200 × 200 of the picture (100 on
+    // the screen), the first pointing down.
+    d.scene.c.reset(1000, 800);
+    const c = &d.scene.c;
+    c.guide = .{ .oval = .{ .centre = .{ 0.5, 0.5 }, .axes = .{ 0.2, 0.25 }, .inner = 1, .outer = 1.2, .angle = 90, .shaped = true } };
+    try d.run();
+    // Turned: a point 200 below the centre is on it, one 200 to the right is too (a circle).
+    try testing.expectApproxEqAbs(@as(f64, 1), c.ovalDistance(c.guide.?.oval, .{ 500, 600 }), 1e-9);
+    // The handles: the first axis's at the middle curve below (110 on the screen), the second's
+    // to the left, the turning one 24 beyond the outer curve below.
+    try testing.expectEqual(cv.GuidePart.stretch_u, c.guidePartAt(c.guide.?, .{ 250, 310 }, 6).?);
+    try testing.expectEqual(cv.GuidePart.stretch_v, c.guidePartAt(c.guide.?, .{ 140, 200 }, 6).?);
+    try testing.expectEqual(cv.GuidePart.turn, c.guidePartAt(c.guide.?, .{ 250, 344 }, 6).?);
+    // An oval of a vignette has none of them: the curve there is its size.
+    var plain = c.guide.?.oval;
+    plain.shaped = false;
+    try testing.expectEqual(cv.GuidePart.size, c.guidePartAt(.{ .oval = plain }, .{ 250, 310 }, 6).?);
+
+    // The first axis stretched alone: its handle stays under the pointer.
+    try d.send(&.{ motion(250, 310), button(250, 310, true), motion(250, 320), motion(250, 330) });
+    try d.send(&.{button(250, 330, false)});
+    try testing.expectApproxEqAbs(@as(f64, 0.2 * 1.3 / 1.1), c.guide.?.oval.axes[0], 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, 0.25), c.guide.?.oval.axes[1], 1e-12);
+    // Turned towards the right: level.
+    d.now += 500 * ms;
+    const turn = c.ovalTurnAt(c.guide.?.oval, 24);
+    const tx: f32 = @floatCast(turn[0]);
+    const ty: f32 = @floatCast(turn[1]);
+    try d.send(&.{ motion(tx, ty), button(tx, ty, true), motion(300, 260), motion(400, 200) });
+    try d.send(&.{button(400, 200, false)});
+    try testing.expectApproxEqAbs(@as(f64, 0), c.guide.?.oval.angle, 1e-9);
+
+    // Pins: a press on one is taken, the photo not panned.
+    c.guide = null;
+    c.pins[0] = .{ 0.2, 0.2 };
+    c.pins[1] = .{ 0.8, 0.8 };
+    c.pin_count = 2;
+    d.now += 500 * ms;
+    try d.send(&.{ motion(400, 320), button(400, 320, true) });
+    try testing.expectEqual(@as(?usize, 1), d.scene.pinned);
+    try testing.expectEqual(platform.Cursor.pointer, d.cursor);
+    try d.send(&.{button(400, 320, false)});
+    try testing.expectEqual(null, c.view.zoom);
+}
+
 test "an oval's distance: 1 on it, its power squares it" {
     const o: cv.Oval = .{ .centre = .{ 0.5, 0.5 }, .axes = .{ 0.5, 0.5 }, .inner = 0, .outer = 1 };
     try testing.expectApproxEqAbs(@as(f64, 1), o.distance(0.6, 0.8), 1e-12);
@@ -809,7 +861,7 @@ test "the bar's tools: shown after the zoom, lit when in use, the one clicked re
                 try u.begin(now);
                 try u.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
                 id.* = u.id(@src());
-                if (try cv.bar(u, id.*, cc, "", t)) |i| out.* = i;
+                if (try cv.bar(u, id.*, cc, "", t, null)) |i| out.* = i;
                 u.close();
                 _ = try u.end();
             }

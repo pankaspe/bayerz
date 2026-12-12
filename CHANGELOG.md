@@ -4,6 +4,54 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.27] - 2026-12-12
+
+Drawn masks: gradients and ellipses drawn on the photo, in the Mask part and on the bar.
+
+### Added
+- The Mask part of an adjustment has **SHAPES** (where on the photo) above **RANGE** (which
+  tones): **+ Gradient** / **+ Ellipse** (or G / E while the Mask part is open) draw one, each
+  row says whether it adds to the shapes above it or subtracts from them, × or Delete takes it
+  out. The mask is the shapes, then the tones met with them (a gradient ∩ a lightness range:
+  the bright sky darkened, the mountain left alone). 8 shapes at most per mask.
+- While a Mask part is open the bar under the photo is the mask's: "Mask · NAME", the gradient
+  and the ellipse, the brush and the path greyed (coming), + Add / − Subtract for the shape
+  edited and the next ones drawn (the camera caption leaves room for them).
+- On the photo: a gradient is a line (centre/line moves, round handle turns, Shift 15°, dashed
+  edges set the fade); an ellipse is an oval (centre moves, a square handle per half axis
+  stretches it, the ring beyond the outer curve turns it, the solid curve resizes, dashed
+  curves set the fade). The other shapes of the mask show as rings: a press on one edits it.
+  The mask shows in yellow while a shape is dragged; each drag is one history entry (a press
+  without a move makes none). A strip over the photo names the shape, says how to drag it,
+  and Done (or Enter/Esc) puts it away.
+- Shapes lie on the whole photo: on a cropped or turned photo their guides are mapped through
+  the crop (`ovalBetween`, as lines were), checked live on a 10° crop.
+- `darkroom --open INSTANCE --shape N` opens shape N of that instance's mask on the photo.
+- Canvas: ovals take an angle and `shaped` handles (`stretch_u/v`, `turn`), pins (`pins`,
+  `pin_pressed`); `cv.Tool.enabled`, `cv.BarMode` (a label and a choice on the bar).
+
+### Changed
+- The panel now reads masks whose shapes come first (any order of add/subtract) followed by
+  the named mask and the ranges; the engine was already able (0.5.10), nothing in the
+  pipeline changed. Older masks read as before (bit-identical components); a mask with shapes
+  after the tones (CLI-made) shows the note, reworded.
+- G with a Mask part open (not on a graduated density or vignette layer, which keep their
+  tool) draws a gradient on the mask instead of taking up the graduated density.
+
+### Decided alone (to confirm live with the author)
+- Keys G / E / Delete in mask mode; new shapes already placed (gradient from the middle up to
+  15 % from the top, ellipse centred, radii 0.3 × 0.2 of the longer side, fade 0.5).
+- The ellipse's solid curve is where the effect is half done (as the vignette's), dashed
+  curves full / none; the fade never drops under 0.02 by a drag (else the edge could not be
+  told from the curve), a gradient's band never under 0.002.
+- Brush and path tools shown greyed with a "coming" tooltip rather than hidden.
+- Graduated density and vignette layers keep G/V and their bar; their masks still take shapes
+  from the Mask part's buttons.
+- No feather slider for the ellipse in the strip (the dashed curves do it).
+
+### To cover at the minor's close
+- Nothing new for bench/corpus/fuzz (no kernel or parser changed).
+
 ## [0.11.26] - 2026-12-11
 
 Crop fixes, from the author's live test of 0.11.25.
