@@ -407,18 +407,20 @@ pub const slider_height = 38;
 
 /// A line being typed: a number in place of a slider, a name.
 pub const Edit = struct {
-    buf: [32]u8 = undefined,
+    buf: [160]u8 = undefined,
     len: u8 = 0,
     caret: u8 = 0,
     /// Everything selected: typing replaces it.
     all: bool = true,
+    /// The longest line taken (a name; a folder takes more).
+    limit: u8 = 32,
 
     pub fn slice(e: *const Edit) []const u8 {
         return e.buf[0..e.len];
     }
 
     pub fn set(e: *Edit, s: []const u8) void {
-        const n: u8 = @intCast(@min(s.len, e.buf.len));
+        const n: u8 = @intCast(@min(s.len, e.limit, e.buf.len));
         @memcpy(e.buf[0..n], s[0..n]);
         e.len = n;
         e.caret = n;
@@ -427,7 +429,7 @@ pub const Edit = struct {
 
     fn insert(e: *Edit, c: u8) void {
         if (e.all) e.clear();
-        if (e.len == e.buf.len) return;
+        if (e.len >= @min(e.limit, e.buf.len)) return;
         std.mem.copyBackwards(u8, e.buf[e.caret + 1 .. e.len + 1], e.buf[e.caret..e.len]);
         e.buf[e.caret] = c;
         e.len += 1;
@@ -452,7 +454,7 @@ pub const Edit = struct {
 
     /// A number typed: a comma for the point too.
     fn number(e: *const Edit) ?f32 {
-        var tmp: [32]u8 = undefined;
+        var tmp: [160]u8 = undefined;
         const s = tmp[0..e.len];
         for (s, e.slice()) |*d, c| d.* = if (c == ',') '.' else c;
         const trimmed = std.mem.trim(u8, s, " ");
@@ -715,6 +717,9 @@ pub const FieldOptions = struct {
     /// What each typed character becomes; null leaves it out.
     accept: *const fn (u8) ?u8 = nameChar,
     height: f32 = 26,
+    width: Size = .fill,
+    /// Always in sight (a form's field): ringed in the focus colour only while it has the focus.
+    quiet: bool = false,
 };
 
 /// A line typed in `e` (keep it from frame to frame; `Edit.set` gives what it starts with,
@@ -727,8 +732,15 @@ pub fn textField(ui: *Ui, id: Id, e: *Edit, o: FieldOptions) Error!?bool {
     if (!in.focused) {
         done = false;
     } else if (try typeInto(ui, id, e, o.accept)) |d| done = d;
-    try ui.open(id, .{ .width = .fill, .height = .px(o.height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = t.focus, .hit = true, .focusable = true, .editable = true, .typing = true, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
-        .edit = e.*,
+    const caret = !o.quiet or in.focused;
+    var shown = e.*;
+    // Unfocused in a form: the words as they are, nothing selected, no caret.
+    if (!caret) {
+        shown.all = false;
+        shown.caret = std.math.maxInt(u8);
+    }
+    try ui.open(id, .{ .width = o.width, .height = .px(o.height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = if (caret) t.focus else t.popup_border, .hit = true, .focusable = true, .editable = true, .typing = in.focused or !o.quiet, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
+        .edit = shown,
         .style = .{ .size = t.text_size, .color = t.text },
         .select = t.control_press,
         .caret = t.text,
@@ -828,7 +840,7 @@ fn paintEdit(v: *const EditPaint, p: *Painter, a: Rect) Allocator.Error!void {
     const top = a.y + (a.h - size.y) / 2;
     if (v.edit.all and s.len > 0) try p.rect(.{ .x = x - 2, .y = top - 1, .w = size.x + 4, .h = size.y + 2 }, v.select, 2, 0);
     try p.text(x, p.baseline(top, v.style), s, v.style);
-    if (!v.edit.all) {
+    if (!v.edit.all and v.edit.caret <= s.len) {
         const cx = x + p.measure(s[0..v.edit.caret], v.style).x;
         try p.line(.{ .x = cx, .y = top }, .{ .x = cx, .y = top + size.y }, 1, v.caret);
     }
@@ -2333,6 +2345,8 @@ pub const SheetOptions = struct {
     width: f32 = 520,
     /// What the sheet covers and darkens (the workspace); null: the window.
     area: ?Rect = null,
+    /// Dim words at the right of the title (what the sheet is about).
+    note: ?Label = null,
 };
 
 /// An open sheet: its rows written by the caller, then `end`.
@@ -2400,6 +2414,7 @@ pub fn sheet(ui: *Ui, id: Id, open: *bool, title: Label, o: SheetOptions) Error!
     });
     try ui.open(.none, .{ .width = .fill, .align_y = .center });
     try ui.textIn(.none, title, .{ .size = 15, .weight = .semibold, .color = t.text }, .{ .width = .fill });
+    if (o.note) |n| try ui.textIn(.none, n, .{ .size = t.small_size, .color = t.text_dim }, .{ .padding = .{ .right = 8 }, .clip = true });
     const ci = ui.interaction(close_id);
     try ui.leaf(close_id, .{
         .width = .px(t.control_height),

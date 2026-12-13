@@ -62,6 +62,8 @@ const Library = @import("Library.zig");
 const Lane = @import("Lane.zig").Lane;
 const tiers = @import("tiers.zig");
 const settings = @import("settings.zig");
+const exporting_ui = @import("exporting.zig");
+const bz_export = @import("bz_export");
 const Allocator = std.mem.Allocator;
 const Renderer = render.Renderer;
 const Ui = bz_ui.Ui;
@@ -82,7 +84,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -960,7 +962,7 @@ const Opening = struct {
 
 /// Which of the canvas's four views; or AgX's range read from the photo, or how much of it each
 /// masked denoise takes.
-const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs, looks, match, source };
+const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs, looks, match, source, exported };
 
 /// A black and white layer's looks as small pictures of the photo: the edit with the layer set
 /// to each look in turn; then what was read.
@@ -1233,6 +1235,8 @@ const MatchJob = struct {
     }
 };
 
+const ExportJob = exporting_ui.Job;
+
 /// One view developed on the developing lane, into a slot nothing on screen reads.
 const Developing = struct {
     developer: *Developer,
@@ -1264,6 +1268,8 @@ const Developing = struct {
     looks: ?*LookJob = null,
     /// Of a match (owned).
     match: ?*MatchJob = null,
+    /// Of an export (owned).
+    exported: ?*ExportJob = null,
     /// Of a source: the spot it is looked for, and what was found (null: nothing).
     pending: retouch_ui.Pending = .{},
     found: ?[2]f64 = null,
@@ -1279,6 +1285,17 @@ const Developing = struct {
         if (t.kind == .looks) {
             t.looks.?.run(t.developer, t.slot, t.photo.decoded.?.image);
             if (t.timings) std.log.info("looks: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
+            return;
+        }
+        if (t.kind == .exported) {
+            var phases: core.Phases = .start(io);
+            t.developer.phases = if (t.timings) &phases else null;
+            defer t.developer.phases = null;
+            t.exported.?.run(t.developer, t.photo.decoded.?.image);
+            if (t.timings) {
+                std.log.info("export: {s} in {d:.1} ms", .{ t.exported.?.name, @as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6 });
+                for (phases.list()) |e| std.log.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
+            }
             return;
         }
         if (t.kind == .match) {
@@ -1338,6 +1355,7 @@ const Developing = struct {
         if (t.thumbs) |j| j.destroy();
         if (t.looks) |j| j.destroy();
         if (t.match) |j| j.destroy();
+        if (t.exported) |j| j.destroy();
         if (t.reading) |*r| r.deinit(t.developer.gpa);
     }
 };
@@ -1439,6 +1457,15 @@ const App = struct {
     clip: sidebar_mod.Clipboard = null,
     /// `--drag MS`: a slider held, timed.
     drag: ?Drag = null,
+    /// The export window (Ctrl+E), its recipe and the presets saved.
+    export_window: exporting_ui.Window = .{},
+    /// Exports asked, waiting for the developing lane (owned), first asked first.
+    exports: std.ArrayList(*ExportJob) = .empty,
+    /// What the bar under the photo says of the exports: the one running, or the last done
+    /// until `until` (0: while running). Owned.
+    export_line: ?struct { text: []u8, until: u64 } = null,
+    /// `--export`: the window opened on the first photo.
+    start_export: bool = false,
 
     fn deinit(app: *App) void {
         app.stopThreads();
@@ -1456,7 +1483,157 @@ const App = struct {
         app.library.deinit();
         if (app.notice) |n| app.gpa.free(n);
         if (app.clip) |*c| c.deinit(app.gpa);
+        for (app.exports.items) |j| j.destroy();
+        app.exports.deinit(app.gpa);
+        if (app.export_line) |l| app.gpa.free(l.text);
+        app.export_window.deinit(app.gpa);
         app.shell.deinit();
+    }
+
+    /// The export window opened on the photo shown.
+    fn openExport(app: *App) void {
+        if (app.active() == null) return;
+        app.export_window.open = true;
+    }
+
+    /// What the export window needs to know of `p`.
+    fn exportPhoto(app: *const App, p: *const Photo) exporting_ui.Photo {
+        const ext = std.fs.path.extension(p.name);
+        const sc = &p.doc.sidecar;
+        const crop = modules.crop.of(&p.doc.edit).fitted(p.width, p.height);
+        return .{
+            .file = p.name,
+            .fields = .{
+                .name = p.name[0 .. p.name.len - ext.len],
+                .variant = if (sc.current < sc.variants.items.len) sc.variants.items[sc.current].name else "",
+                .taken = if (p.facts) |*f| f.taken_exif else "",
+            },
+            .folder = std.fs.path.dirname(p.path) orelse "/",
+            .home = if (app.env.home) |h| (if (h.len > 0 and h[0] == '/') h else null) else null,
+            .size = crop.size(p.width, p.height),
+            .settings_space = std.meta.stringToEnum(bz_export.Space, @tagName(app.shell.export_profile)).?,
+        };
+    }
+
+    /// An export of `photo` with the window's recipe, queued for the developing lane.
+    fn queueExport(app: *App, photo: *Photo, facts: exporting_ui.Photo, now: u64) !void {
+        const gpa = app.gpa;
+        const r = app.export_window.recipe;
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const where = switch (try exporting_ui.target(arena.allocator(), &r, facts, facts.settings_space)) {
+            .path => |x| x,
+            else => return,
+        };
+        const job = try gpa.create(ExportJob);
+        errdefer gpa.destroy(job);
+        var e = try photo.doc.edit.clone(gpa);
+        errdefer e.deinit(gpa);
+        const folder = try gpa.dupe(u8, where.folder);
+        errdefer gpa.free(folder);
+        const name = try gpa.dupe(u8, where.name);
+        errdefer gpa.free(name);
+        const summary: ?[]u8 = if (photo.facts) |*f| (if (f.summary.len > 0) try gpa.dupe(u8, f.summary) else null) else null;
+        errdefer if (summary) |m| gpa.free(m);
+        job.* = .{
+            .gpa = gpa,
+            .io = app.io,
+            .key = app.shell.tabs.active,
+            .recipe = r,
+            .space = r.space orelse facts.settings_space,
+            .edit = e,
+            .folder = folder,
+            .name = name,
+            .summary = summary,
+        };
+        try app.exports.append(gpa, job);
+        try app.exportLine(.export_running, &.{name}, 0, now);
+        // The recipe is kept for the next run.
+        app.savePresets();
+    }
+
+    /// The presets saved and the recipe last used, written to Bayerz's folder.
+    fn savePresets(app: *App) void {
+        const dir = app.env.config_dir orelse return;
+        if (dir.len == 0 or dir[0] != '/') return;
+        const path = std.fs.path.join(app.gpa, &.{ dir, bz_export.presets.file_name }) catch return;
+        defer app.gpa.free(path);
+        bz_export.presets.save(app.gpa, app.io, std.Io.Dir.cwd(), path, app.export_window.saved.items, app.export_window.recipe) catch |err|
+            std.log.warn("{s}: the export presets cannot be saved ({t})", .{ path, err });
+    }
+
+    /// The presets saved and the recipe last used, read from Bayerz's folder.
+    fn loadPresets(app: *App) !void {
+        const dir = app.env.config_dir orelse return;
+        if (dir.len == 0 or dir[0] != '/') return;
+        const path = try std.fs.path.join(app.gpa, &.{ dir, bz_export.presets.file_name });
+        defer app.gpa.free(path);
+        switch (try bz_export.presets.load(app.gpa, app.io, std.Io.Dir.cwd(), path)) {
+            .none => {},
+            .failed => |f| std.log.warn("{s}: {s} ({t}); the export presets start afresh", .{ path, f.why.reason, f.err }),
+            .read => |read| {
+                var r = read;
+                defer r.deinit(app.gpa);
+                if (r.refused) |why| std.log.warn("{s}: a preset left out ({s})", .{ path, why.reason });
+                const win = &app.export_window;
+                try win.saved.appendSlice(app.gpa, r.presets);
+                if (r.last) |l| win.recipe = l;
+                win.chosen = null;
+                win.match();
+            },
+        }
+    }
+
+    /// The line the bar shows of the exports, `s` filled with `args`, until `until` (0: until
+    /// the next).
+    fn exportLine(app: *App, s: Str, args: []const []const u8, until: u64, now: u64) !void {
+        _ = now;
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const text = bz_ui.strings.format(arena.allocator(), .english, s, args) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadTemplate => unreachable,
+        };
+        const owned = try app.gpa.dupe(u8, text);
+        if (app.export_line) |l| app.gpa.free(l.text);
+        app.export_line = .{ .text = owned, .until = until };
+    }
+
+    /// An export done: said in the bar for a while.
+    fn exportDone(app: *App, job: *const ExportJob) !void {
+        const now = if (app.window) |p| p.now() else 0;
+        var buf: [3][32]u8 = undefined;
+        if (job.result) |_| {
+            const mb = @as(f64, @floatFromInt(job.bytes)) / 1e6;
+            const size = if (mb >= 1) std.fmt.bufPrint(&buf[2], "{d:.1} MB", .{mb}) catch "" else std.fmt.bufPrint(&buf[2], "{d} KB", .{(job.bytes + 999) / 1000}) catch "";
+            try app.exportLine(.export_done, &.{
+                job.name,
+                std.fmt.bufPrint(&buf[0], "{d}", .{job.size[0]}) catch "",
+                std.fmt.bufPrint(&buf[1], "{d}", .{job.size[1]}) catch "",
+                size,
+            }, now + export_shown_ns, now);
+            std.log.info("exported {s}/{s} ({d} × {d}, {d} bytes)", .{ job.folder, job.name, job.size[0], job.size[1], job.bytes });
+        } else |err| {
+            var why_buf: [160]u8 = undefined;
+            const why = if (err == error.Failed)
+                std.fmt.bufPrint(&why_buf, "cannot {s} {s} ({s})", .{ @tagName(job.why.step), job.folder, plainWhy(@errorName(job.why.err)) }) catch "cannot write"
+            else
+                plainWhy(@errorName(err));
+            try app.exportLine(.export_failed, &.{ job.name, why }, now + 3 * export_shown_ns, now);
+            std.log.err("export of {s}/{s} failed: {s}", .{ job.folder, job.name, why });
+        }
+    }
+
+    /// What the bar under the photo says of the exports now, if anything.
+    fn exportCaption(app: *App, ui: *Ui) ?[]const u8 {
+        const l = app.export_line orelse return null;
+        if (l.until != 0 and ui.now >= l.until) {
+            app.gpa.free(l.text);
+            app.export_line = null;
+            return null;
+        }
+        if (l.until != 0) ui.wakeAt(l.until);
+        return l.text;
     }
 
     fn active(app: *const App) ?*Photo {
@@ -1806,6 +1983,7 @@ const App = struct {
             .open => app.wants_dialog = true,
             .new_tab => _ = try sh.tabs.add(null),
             .closed => |key| try app.closed.append(app.gpa, key),
+            .export_photo => app.openExport(),
             else => app.command = c,
         };
         try ui.open(.none, .{ .width = .fill, .height = .fill });
@@ -1822,6 +2000,16 @@ const App = struct {
         } else try app.emptyTab(ui);
         ui.close();
         try bz_ui.shell.sheets(ui, sh);
+        if (sh.sheet == null) if (app.active()) |photo| {
+            const l = ui.geometry.logical();
+            const area: bz_ui.Ui.Rect = .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) };
+            const facts = app.exportPhoto(photo);
+            switch (try exporting_ui.window(ui, ui.id(@src()), &app.export_window, facts, area)) {
+                .none => {},
+                .run => try app.queueExport(photo, facts, ui.now),
+                .save_presets => app.savePresets(),
+            }
+        };
         if (ui.takeClose()) app.quit = true;
         const p = app.active() orelse return;
         if (p.canvas.picked) |shown| {
@@ -1835,8 +2023,9 @@ const App = struct {
             if (p.sidebar.cg_grader != null) try p.gradeAt(app.io, at) else if (p.sidebar.bw_adjuster != null) try p.bwAt(app.io, at) else try p.adjustColour(app.io, at);
             ui.requestFrame();
         }
-        // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
-        p.sidebar.keys(ui);
+        // The edit's keys, the sidebar shown or not, unless a sheet is over it; then what the
+        // sidebar and they asked.
+        if (sh.sheet == null and !app.export_window.open) p.sidebar.keys(ui);
         try p.sidebar.apply(ui, &p.doc, &app.clip);
         p.canvas.masking = p.doc.maskShown() != null;
         // A change made by a control let go goes to the history and the sidecar.
@@ -2021,7 +2210,7 @@ const App = struct {
                 .{ .paint = cv.paintVignette, .tip = try w.withKey(ui, .{ .str = .tip_tool_vignette }, .{ .data = "V" }), .on = on == .vignette },
                 .{ .paint = cv.paintRetouch, .tip = try w.withKey(ui, .{ .str = .tip_tool_retouch }, .{ .data = "Q" }), .on = photo.sidebar.retouching },
             };
-            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, photo.caption, &tools, null)) |i| switch (i) {
+            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, app.exportCaption(ui) orelse photo.caption, &tools, null)) |i| switch (i) {
                 0 => photo.sidebar.tool_ask = .{ .toggle = .crop },
                 1 => photo.sidebar.tool_ask = .level,
                 4 => photo.sidebar.tool_ask = .retouch,
@@ -2273,7 +2462,7 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
 
 /// `next`, the GPU's copies of another photo let go first (only the photo shown is kept there).
 fn nextJob(app: *App, ui: *const Ui, now: u64) !?Job {
-    const job = try next(app, ui, now) orelse return null;
+    const job = try nextExport(app) orelse try next(app, ui, now) orelse return null;
     if (app.gpu_holds != job.key) {
         if (app.gpu_holds != null) app.developer.forget();
         app.gpu_holds = job.key;
@@ -2281,10 +2470,38 @@ fn nextJob(app: *App, ui: *const Ui, now: u64) !?Job {
     return job;
 }
 
+/// The export asked first, once its photo has its RAW; one whose tab closed is dropped.
+fn nextExport(app: *App) !?Job {
+    while (app.exports.items.len > 0) {
+        const e = app.exports.items[0];
+        const photo = app.photos.get(e.key) orelse {
+            _ = app.exports.orderedRemove(0);
+            e.destroy();
+            continue;
+        };
+        if (photo.decoded == null) return null;
+        return .{ .photo = photo, .key = e.key, .kind = .exported, .want = .{ .region = .{}, .width = 0, .height = 0 } };
+    }
+    return null;
+}
+
 /// The task that develops `job`, into a slot none of the canvas's views lies in.
 fn task(app: *App, job: Job) !Developing {
     const photo = job.photo;
     const c = &photo.canvas;
+    if (job.kind == .exported) return .{
+        .developer = app.developer,
+        .io = app.io,
+        .photo = photo,
+        .key = job.key,
+        .kind = .exported,
+        .slot = app.developer.spare(&.{ c.after.preview, c.after.sharp, c.before.preview, c.before.sharp }, null),
+        .want = job.want,
+        .plan = null,
+        .edit = 0,
+        .timings = app.timings,
+        .exported = app.exports.orderedRemove(0),
+    };
     const after = job.kind == .preview or job.kind == .sharp;
     // The range and the shares are read from the whole edit, whatever mask is shown.
     var plan = if (job.kind == .thumbs or job.kind == .looks) null else if (job.kind == .range or job.kind == .shares or job.kind == .source) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
@@ -2336,11 +2553,13 @@ fn task(app: *App, job: Job) !Developing {
 fn landed(app: *App, done: Developing) !void {
     var t = done;
     defer t.deinit();
+    if (t.kind == .exported) try app.exportDone(t.exported.?);
     for (app.retired.items, 0..) |p, i| if (p == t.photo) {
         _ = app.retired.swapRemove(i);
         p.destroy();
         return;
     };
+    if (t.kind == .exported) return;
     if (t.kind == .range) return t.photo.rangeFound(t.instance, t.range);
     if (t.kind == .shares) return t.photo.sharesRead(&t);
     if (t.kind == .thumbs) return t.photo.thumbsRead(&t);
@@ -2376,7 +2595,7 @@ fn landed(app: *App, done: Developing) !void {
             }
         },
         .before_preview => c.before.preview = layer,
-        .range, .shares, .thumbs, .looks, .match, .source => unreachable,
+        .range, .shares, .thumbs, .looks, .match, .source, .exported => unreachable,
         .sharp, .before_sharp => {
             const still = if (current) |s| s.eql(t.want) else false;
             if (!still) return;
@@ -2533,6 +2752,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var start_open: ?[]const u8 = null;
     var start_shape: ?u8 = null;
     var start_panel = false;
+    var start_export = false;
     var start_tool: ?Sidebar.CropMode = null;
     var start_retouch = false;
     var start_match: ?[]const u8 = null;
@@ -2580,6 +2800,8 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             start_tab = 3;
         } else if (std.mem.eql(u8, arg, "--panel")) {
             start_panel = true;
+        } else if (std.mem.eql(u8, arg, "--export")) {
+            start_export = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--mask")) {
             a += 1;
             start_mask = args[a];
@@ -2689,6 +2911,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     if (compare) |m| app.png_compare = m;
     if (scope) |k| app.shell.scope = k;
     if (keeper) |*k| k.keeper.start = .of(&app.shell);
+    // The export presets too (not for a PNG).
+    if (png == null) try app.loadPresets();
+    app.export_window.open = start_export and files.items.len > 0;
     // Each file has its tab at once; the photos are read after, one at a time.
     for (files.items) |f| try app.open(f);
     // The first photo's tab shown, else the Library.
@@ -2854,6 +3079,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     if (keeper) |*k| k.keep(io, &app.shell);
     return 0;
 }
+
+/// How long the bar says an export is done.
+const export_shown_ns = 8 * std.time.ns_per_s;
 
 /// The most frames built in one turn of the window before its events are read again.
 const max_frames_per_turn = 16;

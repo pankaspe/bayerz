@@ -29,7 +29,7 @@ test "wrap breaks between words, keeps line breaks and indents" {
 test "every command's help fits the width, and its usage the buffer" {
     var buf: [16384]u8 = undefined;
     for (commands.list) |c| {
-        try testing.expect(c.usage.len + c.name.len + 16 <= 512);
+        try testing.expect(c.usage.len + c.name.len + 16 <= 1024);
         const out = try wrapped(&buf, c.description, 0);
         var lines = std.mem.splitScalar(u8, out, '\n');
         while (lines.next()) |line| {

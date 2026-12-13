@@ -12,9 +12,18 @@ const exif = codec.exif;
 pub const Choice = struct {
     /// Nothing at all when false, not even Bayerz's name.
     write: bool = true,
+    /// The camera, the lens, the owner, the date and the exposure.
+    shooting: bool = true,
     /// Where the photo was taken: left out unless asked (a photo shared tells where its
     /// author was).
     gps: bool = false,
+    /// Bayerz named as the software.
+    software: bool = true,
+
+    /// Nothing of the RAW's, nor Bayerz's name: no metadata at all.
+    pub fn none(c: Choice) bool {
+        return !c.write or (!c.shooting and !c.gps and !c.software);
+    }
 };
 
 /// The software every written picture names.
@@ -23,8 +32,8 @@ pub const software = "Bayerz " ++ core.version;
 /// The fields of a picture from `summary` (null when the file's could not be read: then only
 /// Bayerz's own), in `a`; null when `choice` writes nothing. `srgb`: the picture's space.
 pub fn fields(a: Allocator, summary: ?[]const u8, choice: Choice, srgb: bool) Allocator.Error!?exif.Fields {
-    if (!choice.write) return null;
-    var f: exif.Fields = .{ .software = software, .color_space = if (srgb) 1 else 0xFFFF };
+    if (choice.none()) return null;
+    var f: exif.Fields = .{ .software = if (choice.software) software else null, .color_space = if (srgb) 1 else 0xFFFF };
     const json = summary orelse return f;
     const doc = std.json.parseFromSliceLeaky(std.json.Value, a, json, .{ .duplicate_field_behavior = .use_last }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -34,6 +43,8 @@ pub fn fields(a: Allocator, summary: ?[]const u8, choice: Choice, srgb: bool) Al
         .object => |o| o,
         else => return f,
     };
+    if (choice.gps) f.gps = gps(object(root, "location"));
+    if (!choice.shooting) return f;
     const camera = object(root, "camera");
     const lens = object(root, "lens");
     const capture = object(root, "capture");
@@ -61,7 +72,6 @@ pub fn fields(a: Allocator, summary: ?[]const u8, choice: Choice, srgb: bool) Al
     f.metering_mode = int(u16, object(capture, "metering_mode"), "code");
     f.flash = int(u16, object(capture, "flash"), "code");
     f.white_balance = int(u16, object(capture, "white_balance"), "code");
-    if (choice.gps) f.gps = gps(object(root, "location"));
     return f;
 }
 

@@ -10,6 +10,31 @@ what to do if it shows again.
 
 ## Open
 
+### Export window: what was decided alone (0.11.40, to confirm)
+
+- **Decided**: a sheet over the darkroom like Settings (Ctrl+E, gear menu "Export…"), laid out
+  as `tb_export_dark.png`; built-in presets Web 2048 (JPEG 90, long edge 2048, screen),
+  Instagram 4:5 (fit **within** 1080 × 1350, no crop: a landscape stays 1080 × 810), Full size
+  (JPEG 95, Settings' profile, no sharpening), Print TIFF (16-bit, Settings' profile, print);
+  saved presets in `export-presets.zon` beside `settings.zon`, with the recipe last exported
+  with (`.last`), so the window opens as left; **an export never writes over a file** (`_2`,
+  `_3` added) and the folder is made when missing; folder field: empty = beside the RAW,
+  relative = under the RAW's folder, absolute or `~/`; name fields `{name}` `{variant}`
+  `{date}` (an unknown field is refused, not written as is); names and folders ASCII only
+  (the text field types ASCII); the export runs on the developing lane (previews wait for it,
+  ≈ 0.1-0.5 s), with the edit as it was when Export was pressed; done or failed said in the
+  bar under the photo for 8 s (failed 24 s), not a toast; no estimated file size (only what
+  was written, measured); no ICC file in the profile menu (built-ins and CMYK); "Signed" is
+  the Software tag only (no Artist field of our own yet); `render --export-preset` reads the
+  same presets but uses **sRGB where the window uses Settings' profile** (render never reads
+  `settings.zon`); `-o`'s extension wins over the preset's format.
+- **Not checked live**: the window on the author's screen (one look at PNGs only), typing in
+  the number fields (live, the linked side follows at once), the folder menu, a cold photo
+  (its RAW let go) waits to be shown again before its export runs, an export whose tab is
+  closed before it runs is dropped silently.
+- **Fixed on the way**: the sidebar's keys (C, G, V…) no longer act behind an open sheet
+  (Settings, shortcuts, the export window).
+
 ### Colour profiles: what was decided alone (0.11.39, to confirm)
 
 - **Decided**: EXIF ColorSpace 0xFFFF (uncalibrated) is taken as Adobe RGB, anything else as

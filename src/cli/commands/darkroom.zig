@@ -7,7 +7,7 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "darkroom",
     .summary = "open photos in the darkroom, a window to develop them by eye",
-    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]",
+    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]",
     .description =
     \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos);
     \\the photos are read one after another while the window answers. Ctrl+O shows
@@ -16,7 +16,8 @@ pub const command: cli.commands.Command = .{
     \\Only the photo shown and the last three seen keep their RAW in memory; another
     \\shows its last preview at once while it is read again. Ctrl+Shift+C copies a
     \\photo's edit, Ctrl+Shift+V pastes it on the photo shown (one change, undone by
-    \\Ctrl+Z). Press ? in the window for every key.
+    \\Ctrl+Z). Ctrl+E exports the photo shown: a preset, its size, file, colour
+    \\profile, sharpening, metadata, name and folder. Press ? for every key.
     \\
     \\--cpu develops and draws on the CPU; --timings logs each develop's phases;
     \\--memory caps the RAWs kept in memory (MiB, 1024 by default); --theme picks the
@@ -30,7 +31,8 @@ pub const command: cli.commands.Command = .{
     \\instance's mask over the photo (as M does); --open opens an instance in the
     \\sidebar, in focus, and a second one beside it (--shape N: shape N of the first
     \\one's mask edited on the photo; --panel: its mask panel open); --tool takes up
-    \\the crop, straightening or retouching tool on each photo opened. --tour shows
+    \\the crop, straightening or retouching tool on each photo opened; --export opens
+    \\the export window (Ctrl+E) on the first photo. --tour shows
     \\each tab in turn, twice, MS apart, then ends; --drag zooms the first photo to
     \\100 % and moves its exposure (or --drag-sweep's KEY) as a slider held, a step
     \\every MS, then lets go and ends, saying how soon each step was shown (with

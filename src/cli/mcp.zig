@@ -220,6 +220,7 @@ pub const tools = [_]Tool{
     .{ .name = "render", .title = "Develop RAW files to PNG, TIFF or JPEG", .command = "render", .read_only = false, .params = &.{
         .{ .name = "files", .kind = .strings, .doc = "The RAW files; several (or an output directory) make a batch.", .to = .first, .required = true },
         .{ .name = "output", .kind = .string, .doc = "The picture to write, or a directory for a batch.", .to = .{ .flag = "-o" }, .required = true },
+        .{ .name = "export_preset", .kind = .string, .doc = "An export preset giving size, format, quality, colour space, sharpening and metadata: web, instagram, full, print, or the title of one saved in the darkroom. Other arguments given win.", .to = .{ .flag = "--export-preset" } },
         .{ .name = "format", .kind = .{ .choice = &.{ "png", "tiff", "jpeg" } }, .doc = "The format, when the output's extension does not say.", .to = .{ .flag = "--format" } },
         .{ .name = "size", .kind = .integer, .doc = "The longest side in pixels (never enlarged).", .to = .{ .flag = "--size" } },
         .{ .name = "region", .kind = .string, .doc = "\"X,Y,W,H\": only that part of the upright picture.", .to = .{ .flag = "--region" } },
@@ -831,6 +832,7 @@ test "arguments become the command line, checked against the tool" {
         .{ .tool = "render", .json = "{\"files\":[\"a.orf\"],\"output\":\"a.png\",\"no_sidecar\":false}", .want = "--json render a.orf -o a.png" },
         .{ .tool = "render", .json = "{\"files\":[\"a.orf\"],\"output\":\"a.tif\",\"profile\":\"prophoto\"}", .want = "--json render a.orf -o a.tif --profile prophoto" },
         .{ .tool = "render", .json = "{\"files\":[\"a.orf\"],\"output\":\"a.jpg\",\"gps\":true}", .want = "--json render a.orf -o a.jpg --gps" },
+        .{ .tool = "render", .json = "{\"files\":[\"a.orf\"],\"output\":\"a.jpg\",\"export_preset\":\"web\"}", .want = "--json render a.orf -o a.jpg --export-preset web" },
         .{ .tool = "compare", .json = "{\"file\":\"a.orf\",\"variants\":[\"x\",\"y\"],\"ignore\":[\"0,0,1,1\",\"2,2,3,3\"],\"threshold\":1.5}", .want = "--json compare a.orf x y --threshold 1.5 --ignore 0,0,1,1 --ignore 2,2,3,3" },
         .{ .tool = "variants", .json = "{\"file\":\"a.orf\",\"action\":\"create\",\"name\":\"punchy\",\"from\":\"default\"}", .want = "--json variant a.orf create punchy --from default" },
         .{ .tool = "edit_undo", .json = "{\"file\":\"a.orf\",\"steps\":2}", .want = "--json edit a.orf undo 2" },

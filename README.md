@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.39" src="https://img.shields.io/badge/version-0.11.39-8250df?style=flat-square">
+  <img alt="Current version 0.11.40" src="https://img.shields.io/badge/version-0.11.40-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -42,7 +42,8 @@ comes from the *Bayer filter*, the red, green and blue mosaic over most camera s
 
 Every adjustment can be limited to part of the photo with a mask: shapes drawn on it (paths,
 gradients, ellipses) and ranges of light and colour read from it, kept under a name and shared
-by several layers.
+by several layers. When a photo is ready, the export window writes it for the web, Instagram,
+full size or print, or with presets of your own, and the command line uses the same presets.
 
 <p align="center">
   <img alt="A mask being edited: a lizard on a branch, the parts the mask selects shown in yellow over a darkened photo. Beside the sidebar the mask's panel lists three drawn paths and the lightness, hue and chroma ranges; the mask, named Iguana ok, is used by two layers" src="assets/masks.jpg" width="100%">
@@ -133,7 +134,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.39 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.40 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

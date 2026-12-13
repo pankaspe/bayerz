@@ -26,6 +26,7 @@ never need it to edit your photos.
 - [Opening photos](darkroom/opening-photos.md)
 - [Looking at the photo](darkroom/viewing.md)
 - [The module sidebar](darkroom/sidebar.md)
+- [Exporting a photo](darkroom/export.md)
 - [Settings](darkroom/settings.md)
 - [Keyboard shortcuts](darkroom/shortcuts.md)
 

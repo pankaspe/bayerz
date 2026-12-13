@@ -4,6 +4,42 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.40] - 2026-12-13
+
+The export window: a photo written for the web, Instagram, full size or print, or with presets
+of your own, from the darkroom; the command line reads the same presets.
+
+### Added
+- **Export window** (Ctrl+E, or "Export…" in the gear menu), a sheet over the darkroom:
+  presets (Web 2048, Instagram 4:5, Full size, Print TIFF, **+ Save** your own, Delete);
+  size as long edge, **width × height linked by a chain** (type one side, the other follows
+  the photo; unlinked, the photo fits within both), full size or percent, never enlarged;
+  JPEG with its quality, TIFF or PNG with 8 or 16 bits; the colour profile (first the one
+  Settings names, then sRGB, Display P3, Adobe RGB, ProPhoto, Rec. 2020, CMYK); sharpening for
+  off, screen or print; three metadata switches (shooting data, location off by default,
+  Bayerz as the software); the file's name from `{name}`, `{variant}` and `{date}`, and its
+  folder (beside the RAW, a folder under it, or any path); a line saying the size, format,
+  profile and file name. Export runs on the developing lane with the edit as it was; the bar
+  under the photo says "Exporting…", then what was written (size, weight) or why not. An
+  export never writes over a file (`_2`, `_3` added).
+- **`export-presets.zon`** in Bayerz's folder: the presets saved and the recipe last used,
+  read as untrusted bytes (a preset refused is left out, the rest read; fuzzed, allocation
+  failures checked).
+- **`render --export-preset NAME`** (and `preview`, batches, the MCP `render` tool's
+  `export_preset`): size, format, quality, bits, profile, sharpening and metadata from a
+  built-in preset (`web`, `instagram`, `full`, `print`) or a saved one; options beside it win.
+- **`darkroom --export`** opens the window on the first photo (also for `--png`).
+- **`bz_export`**, a module shared by `render` and the darkroom: the recipe, the presets, the
+  spaces and their profiles, the RAW's metadata as EXIF, the file written whole (moved out of
+  the command line).
+
+### Changed
+- Metadata choices split: shooting data, location and software each on or off (`render`
+  keeps `--no-metadata` for none and `--gps`).
+- The sidebar's single keys (C, G, V, Q, M…) no longer act behind an open sheet.
+- Text fields take longer lines where asked (a folder: 160 characters) and can sit quiet in a
+  form, ringed only while typed in.
+
 ## [0.11.39] - 2026-12-13
 
 Colour profiles: the camera's Adobe RGB read right by Match, a default export profile, and the

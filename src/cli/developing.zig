@@ -47,6 +47,8 @@ pub const Frame = struct {
     /// The longest side of the result; 0, or more than the region's: the region's own size
     /// (never enlarged).
     long_side: u32 = 0,
+    /// The size an export recipe gives the whole picture, in place of `long_side`.
+    sized: ?@import("bz_export").Recipe = null,
 };
 
 /// The kernels' view (in the sensor's orientation) of `frame` of the picture `crop` keeps of
@@ -57,6 +59,10 @@ pub fn viewOf(image: raw.SensorImage, crop: kernels.crop.Crop, frame: Frame) err
     if (r.isEmpty() or r.right() > upright[0] or r.bottom() > upright[1]) return error.OutOfBounds;
     var size: [2]u32 = .{ r.width, r.height };
     const long = @max(r.width, r.height);
+    if (frame.sized) |*recipe| if (frame.region.isEmpty()) {
+        size = recipe.pixels(size);
+        return kernels.develop.framedView(image, crop, r, size[0], size[1]);
+    };
     if (frame.long_side != 0 and frame.long_side < long) {
         const f = @as(f64, @floatFromInt(frame.long_side)) / @as(f64, @floatFromInt(long));
         for (&size) |*s| s.* = @max(1, @as(u32, @intFromFloat(@round(@as(f64, @floatFromInt(s.*)) * f))));

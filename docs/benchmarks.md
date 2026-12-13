@@ -1071,6 +1071,22 @@ colour to AgX", which now includes the Sharpen stages):
 of the difference is noise between runs). CPU and GPU give the same picture (RMSE 1.6e-5 on
 an 8-bit crop).
 
+### Export presets (0.11.40)
+
+`_C110003.ORF` (20 MP OM-1, no edit), ReleaseFast, RX 6650 XT, `render --export-preset NAME
+--timings`, two runs each (they agreed within 25 ms). "Window" is what the darkroom's export
+adds once the photo is open: the run less reading and decoding (≈ 226 ms) and setting up the
+GPU (≈ 27 ms), both done already there.
+
+| Preset | Written | Total | Develop on the GPU (input colour to AgX) | Encode and write | Window (estimate) |
+|---|---|---|---|---|---|
+| web | JPEG 2048 × 1536, 454 KB | 351-377 ms | 8 ms | 11 ms | ≈ 100 ms |
+| full | JPEG 95 5184 × 3888, 4.9 MB | 538-549 ms | 57-59 ms | 38 ms | ≈ 290 ms |
+| print | TIFF 16-bit 5184 × 3888, 97 MB | 745-761 ms | 63-65 ms | 177-195 ms | ≈ 490 ms |
+
+Not timed in the window itself yet (no scripted click): the export runs on the developing
+lane, so the previews wait for it.
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

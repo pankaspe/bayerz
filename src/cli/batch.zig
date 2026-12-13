@@ -21,7 +21,7 @@ const cli = @import("root.zig");
 const reading = @import("reading.zig");
 const sidecars = @import("sidecar.zig");
 const profiles = @import("profiles.zig");
-const metadata = @import("metadata.zig");
+const metadata = @import("bz_export").metadata;
 const developing = @import("developing.zig");
 const render = @import("commands/render.zig");
 const Allocator = std.mem.Allocator;
@@ -41,6 +41,8 @@ pub const Settings = struct {
     bits: codec.Raster.Depth,
     quality: u8,
     long_side: u32,
+    /// The size an export recipe gives each picture, in place of `long_side`.
+    sized: ?@import("bz_export").Recipe = null,
     /// Sharpening at the final size (`--sharpen-for`).
     output: ?kernels.unsharp.Settings = null,
     /// `--profile`: the space every picture is written in.
@@ -271,7 +273,7 @@ const Batch = struct {
             job.failed(try reading.fail(ctx, job.input, err, why.diagnostic));
             return null;
         };
-        if (s.metadata.write) job.summary = reading.summaryWith(ctx, b.helpers, handle) catch |err| {
+        if (!s.metadata.none()) job.summary = reading.summaryWith(ctx, b.helpers, handle) catch |err| {
             var d = decoded;
             d.deinit(ctx.gpa);
             return err;
@@ -298,7 +300,7 @@ const Batch = struct {
             }
             const x = &session.?;
             x.channels = s.profile.channels;
-            const view = developing.viewOf(x.decoded.image, job.plan.?.options.crop, .{ .long_side = s.long_side }) catch unreachable; // no region
+            const view = developing.viewOf(x.decoded.image, job.plan.?.options.crop, .{ .long_side = s.long_side, .sized = s.sized }) catch unreachable; // no region
             const developed = x.developView(view, job.plan.?.options, s.bits) catch |err| {
                 job.broke(err);
                 b.finished(item.index);

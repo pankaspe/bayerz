@@ -15,6 +15,7 @@ Develops the picture the camera meant (its crop), with the photo’s edit: white
 | `--depth 8\|16` | Bits per channel: 16 by default for TIFF, and for PNG in `prophoto` or `rec2020`; 8 otherwise. JPEG is always 8 (in those wide spaces a note says it may band). |
 | `--quality 1-100` | JPEG quality, 90 by default. |
 | `--profile NAME\|FILE` | The colour space written, sRGB by default: `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)), `prophoto` (ROMM RGB) or `rec2020`, each with Bayerz’s own profile embedded; `cmyk` (a generic coated press, TIFF or JPEG); or an ICC profile file, embedded as it is: an RGB space made of a matrix and curves (most display and working-space profiles), or an RGB or CMYK profile made of lookup tables (a print shop’s). See [Output colour spaces](#output-colour-spaces). |
+| `--export-preset NAME` | Size, format, quality, bits, colour space, sharpening and metadata from an export preset, as the darkroom’s [export window](../darkroom/export.md) has them: `web`, `instagram`, `full`, `print`, or one saved in the window (by its name). An option given beside it wins, and `-o`’s extension wins over the preset’s format. Where the window would use Settings’ colour profile, sRGB is used unless `--profile` says otherwise. |
 | `--gps` | Keeps where the photo was taken (its GPS position), left out by default. See [Metadata](#metadata). |
 | `--no-metadata` | Writes none of the RAW's metadata, not even Bayerz's name. |
 | `--size N` | The longest side, in pixels (never larger than the picture). Each pixel is the mean of the area it covers. |
@@ -37,6 +38,7 @@ bayerz render photo.ORF -o photo.jpg
 bayerz render photo.ORF -o photo.tif --depth 16
 bayerz render photo.ORF -o small.jpg --size 2000 --quality 85
 bayerz render photo.ORF -o web.jpg --size 2000 --sharpen-for screen
+bayerz render photo.ORF -o insta.jpg --export-preset instagram
 bayerz render photo.ORF -o detail.png --region 1000,1500,800,600
 bayerz render photo.ORF -o bright.jpg --ev 1 --no-sidecar
 bayerz render photo.ORF -o print.tif --profile adobe-rgb

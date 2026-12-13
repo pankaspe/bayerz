@@ -12,7 +12,8 @@ const sidecars = @import("../sidecar.zig");
 const developing = @import("../developing.zig");
 const batch = @import("../batch.zig");
 const profiles = @import("../profiles.zig");
-const metadata = @import("../metadata.zig");
+const exporting = @import("bz_export");
+const metadata = exporting.metadata;
 const cli = @import("../root.zig");
 
 /// The `render` command.
@@ -48,6 +49,13 @@ pub const command: cli.commands.Command = .{
         "lost in the resize). For a screen the finest detail; for print (about 300 pixels per " ++
         "inch) a wider radius and more of it; standard unless said. Luminance only, light halos " ++
         "kept in check.\n" ++
+        "  --export-preset NAME takes size, format, quality, bits, colour space, sharpening and " ++
+        "metadata from an export preset, as the darkroom's export window has them: web (2048 " ++
+        "pixels, JPEG), instagram (within 1080 × 1350), full (JPEG 95), print (TIFF 16-bit, " ++
+        "sharpened for print), or one saved in the window (by its title, from " ++
+        "export-presets.zon in Bayerz's folder). An option given beside it wins; -o's extension " ++
+        "wins over the preset's format. Where the window would use Settings' colour profile, " ++
+        "sRGB is used unless --profile.\n" ++
         "  What the RAW says about itself goes along: camera, lens, owner, date and shooting " ++
         "data (EXIF; PNG's eXIf chunk), with \"" ++ metadata.software ++ "\" as the software and " ++
         "the orientation upright. Where the photo was taken (GPS) is left out unless --gps; " ++
@@ -82,22 +90,9 @@ pub const command: cli.commands.Command = .{
 };
 
 /// The options of `render` and `preview`.
-pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--profile NAME|FILE] [--size N] [--sharpen-for screen|print[:low|standard|high]] [--no-metadata | --gps] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
+pub const usage = "FILE... -o OUT [--export-preset NAME] [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--profile NAME|FILE] [--size N] [--sharpen-for screen|print[:low|standard|high]] [--no-metadata | --gps] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
 
-pub const Format = enum {
-    png,
-    tiff,
-    jpeg,
-
-    /// The extension a batch gives its files.
-    pub fn extension(f: Format) []const u8 {
-        return switch (f) {
-            .png => ".png",
-            .tiff => ".tif",
-            .jpeg => ".jpg",
-        };
-    }
-};
+pub const Format = exporting.Format;
 
 const Backend = developing.Backend;
 
@@ -138,11 +133,7 @@ fn noteBanding(ctx: *const cli.Context, bits: codec.Raster.Depth, space: *const 
 }
 
 fn formatOfExtension(path: []const u8) ?Format {
-    const ext = std.fs.path.extension(path);
-    inline for (.{ .{ ".png", Format.png }, .{ ".tif", Format.tiff }, .{ ".tiff", Format.tiff }, .{ ".jpg", Format.jpeg }, .{ ".jpeg", Format.jpeg } }) |e| {
-        if (std.ascii.eqlIgnoreCase(ext, e[0])) return e[1];
-    }
-    return null;
+    return Format.ofExtension(path);
 }
 
 fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
@@ -180,6 +171,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var sharpen_for: ?kernels.unsharp.Settings = null;
     var profile_arg: ?[]const u8 = null;
     var meta: metadata.Choice = .{};
+    var preset_name: ?[]const u8 = null;
+    var given: struct { quality: bool = false, sharpen: bool = false, metadata: bool = false } = .{};
     var k: usize = 0;
     while (k < ctx.args.len) : (k += 1) {
         const arg = ctx.args[k];
@@ -188,7 +181,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             std.mem.eql(u8, arg, "--backend") or std.mem.eql(u8, arg, "--device") or std.mem.eql(u8, arg, "--edit") or
             std.mem.eql(u8, arg, "--variant") or std.mem.eql(u8, arg, "--region") or std.mem.eql(u8, arg, "--size") or
             std.mem.eql(u8, arg, "--jobs") or std.mem.eql(u8, arg, "--memory-limit") or std.mem.eql(u8, arg, "--sharpen-for") or
-            std.mem.eql(u8, arg, "--profile"))
+            std.mem.eql(u8, arg, "--profile") or std.mem.eql(u8, arg, "--export-preset"))
         {
             k += 1;
             if (k == ctx.args.len) return ctx.fail(.usage, name ++ ": {s} needs a value", .{arg});
@@ -203,6 +196,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             } else if (std.mem.eql(u8, arg, "--quality")) {
                 quality = std.fmt.parseInt(u8, value, 10) catch 0;
                 if (quality < 1 or quality > 100) return ctx.fail(.usage, name ++ ": --quality is 1 to 100, not '{s}'", .{value});
+                given.quality = true;
             } else if (std.mem.eql(u8, arg, "--backend")) {
                 backend = std.meta.stringToEnum(Backend, value) orelse
                     return ctx.fail(.usage, name ++ ": --backend is auto, gpu or cpu, not '{s}'", .{value});
@@ -225,9 +219,12 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
                     return ctx.fail(.usage, name ++ ": --region is X,Y,W,H in pixels, not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--profile")) {
                 profile_arg = value;
+            } else if (std.mem.eql(u8, arg, "--export-preset")) {
+                preset_name = value;
             } else if (std.mem.eql(u8, arg, "--sharpen-for")) {
                 sharpen_for = parseSharpenFor(value) orelse
                     return ctx.fail(.usage, name ++ ": --sharpen-for is screen or print, then :low, :standard or :high, not '{f}'", .{cli.text(value)});
+                given.sharpen = true;
             } else if (std.mem.eql(u8, arg, "--size")) {
                 frame.long_side = std.fmt.parseInt(u32, value, 10) catch 0;
                 if (frame.long_side == 0 or frame.long_side > core.limits.max_dimension)
@@ -247,8 +244,10 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             timings = true;
         } else if (std.mem.eql(u8, arg, "--no-metadata")) {
             meta.write = false;
+            given.metadata = true;
         } else if (std.mem.eql(u8, arg, "--gps")) {
             meta.gps = true;
+            given.metadata = true;
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
             return ctx.fail(.usage, name ++ ": unknown option '{s}'", .{arg});
         } else try files.append(ctx.gpa, arg);
@@ -258,6 +257,20 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     if (no_sidecar and sidecar_path != null) return ctx.fail(.usage, name ++ ": --edit and --no-sidecar together", .{});
     if (no_sidecar and variant != null) return ctx.fail(.usage, name ++ ": --variant and --no-sidecar together", .{});
     if (!meta.write and meta.gps) return ctx.fail(.usage, name ++ ": --gps and --no-metadata together", .{});
+    if (preset_name) |pn| {
+        if (!frame.region.isEmpty()) return ctx.fail(.usage, name ++ ": --export-preset and --region together", .{});
+        const recipe = (try findPreset(ctx, pn)) orelse
+            return ctx.fail(.usage, name ++ ": no export preset '{f}' (web, instagram, full, print, or one saved in the darkroom)", .{cli.text(pn)});
+        if (frame.long_side == 0) frame.sized = recipe;
+        if (format == null and (files.items.len > 1 or Format.ofExtension(out_path orelse "") == null)) format = recipe.format;
+        if (!given.quality) quality = recipe.quality;
+        if (depth == null) depth = recipe.depth;
+        if (profile_arg == null) if (recipe.space) |sp| {
+            profile_arg = sp.word();
+        };
+        if (!given.sharpen) sharpen_for = recipe.sharpening();
+        if (!given.metadata) meta = recipe.metadataChoice();
+    }
     var space = if (profile_arg) |a| switch (try profiles.load(ctx, name, a)) {
         .output => |o| o,
         .failed => |code| return code,
@@ -280,6 +293,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             .bits = depth orelse defaultBits(batch_format, &space),
             .quality = quality,
             .long_side = frame.long_side,
+            .sized = frame.sized,
             .output = sharpen_for,
             .profile = &space,
             .metadata = meta,
@@ -344,7 +358,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     if (recorder) |r| r.mark("edit (sidecar, plan)");
 
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, name ++ ": OUT is FILE itself", .{});
-    var session = switch (try developing.openWith(ctx, file, backend, device, .{ .summary = meta.write })) {
+    var session = switch (try developing.openWith(ctx, file, backend, device, .{ .summary = !meta.none() })) {
         .session => |opened| opened,
         .failed => |code| return code,
     };
@@ -404,6 +418,23 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     return .ok;
 }
 
+/// The export preset titled `title`: built in, or saved in Bayerz's folder.
+fn findPreset(ctx: *const cli.Context, title: []const u8) cli.Error!?exporting.Recipe {
+    var saved: []exporting.Recipe.Preset = &.{};
+    defer ctx.gpa.free(saved);
+    if (ctx.config_dir) |dir| {
+        const path = try std.fs.path.join(ctx.gpa, &.{ dir, exporting.presets.file_name });
+        defer ctx.gpa.free(path);
+        switch (try exporting.presets.load(ctx.gpa, ctx.io, std.Io.Dir.cwd(), path)) {
+            .none => {},
+            .read => |r| saved = r.presets,
+            .failed => |f| try ctx.err.print("bayerz: warning: {f}: {s} ({t}); only the built-in export presets\n", .{ cli.text(path), f.why.reason, f.err }),
+        }
+    }
+    const p = exporting.Recipe.find(saved, title) orelse return null;
+    return p.recipe;
+}
+
 /// `--set` and `--ev` over `edit`; the code of a usage failure reported, or null.
 pub fn applyChanges(ctx: *const cli.Context, comptime name: []const u8, edit: *modules.Edit, changes: []const Change) cli.Error!?cli.ExitCode {
     for (changes) |c| {
@@ -427,25 +458,11 @@ pub const Writing = union(enum) {
 /// Encodes `raster` as `fmt` into `out`, replaced only once complete: its size, or the code of
 /// the failure reported.
 pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raster: codec.Raster, quality: u8, color: codec.Color, meta: ?*const codec.exif.Fields) cli.Error!Writing {
-    var atomic = std.Io.Dir.cwd().createFileAtomic(ctx.io, out, .{ .replace = true }) catch |err|
-        return .{ .failed = try ctx.fail(.failure, "{f}: cannot create ({t})", .{ cli.text(out), err }) };
-    defer atomic.deinit(ctx.io);
-    var buf: [64 * 1024]u8 = undefined;
-    var fw = atomic.file.writer(ctx.io, &buf);
-    const w = &fw.interface;
-    const encoded = switch (fmt) {
-        .png => codec.png.encode(ctx.gpa, ctx.io, w, raster, .{ .color = color, .metadata = meta }),
-        .tiff => codec.tiff.encode(ctx.gpa, ctx.io, w, raster, .{ .color = color, .metadata = meta }),
-        .jpeg => codec.jpeg.encode(ctx.gpa, ctx.io, w, raster, .{ .quality = quality, .color = color, .metadata = meta }),
-    };
-    encoded catch |err| switch (err) {
+    var why: exporting.write.Failure = .{};
+    const size = exporting.write.file(ctx.gpa, ctx.io, std.Io.Dir.cwd(), out, raster, .{ .format = fmt, .quality = quality, .color = color, .metadata = meta }, &why) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.WriteFailed => return .{ .failed = try ctx.fail(.failure, "{f}: cannot write ({t})", .{ cli.text(out), fw.err orelse error.WriteFailed }) },
-        else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot encode ({t})", .{ cli.text(out), err }) },
+        error.Failed => return .{ .failed = try ctx.fail(.failure, "{f}: cannot {s} ({t})", .{ cli.text(out), @tagName(why.step), why.err }) },
     };
-    w.flush() catch return .{ .failed = try ctx.fail(.failure, "{f}: cannot write ({t})", .{ cli.text(out), fw.err orelse error.WriteFailed }) };
-    const size = fw.pos;
-    atomic.replace(ctx.io) catch |err| return .{ .failed = try ctx.fail(.failure, "{f}: cannot replace ({t})", .{ cli.text(out), err }) };
     return .{ .bytes = size };
 }
 
@@ -493,6 +510,7 @@ const testing = std.testing;
 const raw = @import("bz_raw");
 const cli_testing = @import("../testing.zig");
 const runCli = cli_testing.runCli;
+const runWith = cli_testing.runWith;
 const Fixture = cli_testing.Fixture;
 const expectContains = cli_testing.expectContains;
 const T = raw.Tiff.tag;
@@ -1284,4 +1302,40 @@ test "render: the backend is chosen, said, and falls back" {
         try testing.expectEqual(.unsupported, r.code);
         try expectContains(r.err.written(), "no colour matrix");
     }
+}
+
+test "render: --export-preset, built in or saved; options beside it win" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    var conf_buf: [256]u8 = undefined;
+    const conf = try sibling(&f, &conf_buf, "conf");
+    const exporting_ = @import("bz_export");
+    const saved = [_]exporting_.Recipe.Preset{.{ .title = .of("Tiny"), .recipe = .{ .size = .box, .width = 12, .height = 100, .linked = true, .typed = .width, .format = .png, .space = .display_p3 } }};
+    try exporting_.presets.save(gpa, testing.io, std.Io.Dir.cwd(), try std.fmt.bufPrint(&buf, "{s}/{s}", .{ conf, exporting_.presets.file_name }), &saved, null);
+
+    // Print: TIFF, 16 bits, the whole picture; an OUT without a known extension.
+    const out = try sibling(&f, &buf, "a.out");
+    var r = try runWith(.{ .decoder = .in_process, .config_dir = conf }, &.{ "render", f.path, "-o", out, "--export-preset", "print" });
+    defer r.deinit();
+    try testing.expectEqual(.ok, r.code);
+    try expectContains(r.out.written(), ": tiff, 24 × 16, 16-bit, srgb, ");
+    // A saved one: width 12 linked, so 12 × 8; PNG in Display P3; -o's extension wins.
+    const out2 = try sibling(&f, &buf, "b.jpg");
+    var s = try runWith(.{ .decoder = .in_process, .config_dir = conf }, &.{ "render", f.path, "-o", out2, "--export-preset", "tiny" });
+    defer s.deinit();
+    try testing.expectEqual(.ok, s.code);
+    try expectContains(s.out.written(), ": jpeg, 12 × 8, 8-bit, display-p3, ");
+    // --size beside it wins over its box.
+    var t = try runWith(.{ .decoder = .in_process, .config_dir = conf }, &.{ "render", f.path, "-o", out2, "--export-preset", "Tiny", "--size", "6" });
+    defer t.deinit();
+    try expectContains(t.out.written(), ": jpeg, 6 × 4, ");
+    var u = try runWith(.{ .decoder = .in_process, .config_dir = conf }, &.{ "render", f.path, "-o", out2, "--export-preset", "nope" });
+    defer u.deinit();
+    try testing.expectEqual(.usage, u.code);
+    try expectContains(u.err.written(), "no export preset 'nope'");
 }

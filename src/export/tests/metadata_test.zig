@@ -45,6 +45,24 @@ test "the summary's facts, Bayerz as the software, the place only when asked" {
     try testing.expectEqual(null, p.time);
 }
 
+test "each part chosen alone" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const place = (try metadata.fields(a, summary, .{ .shooting = false, .gps = true, .software = false }, true)).?;
+    try testing.expectEqual(null, place.model);
+    try testing.expectEqual(null, place.software);
+    try testing.expectEqual('N', place.gps.?.latitude_ref);
+    try testing.expectEqual(1, place.color_space.?);
+    const signed = (try metadata.fields(a, summary, .{ .shooting = false }, true)).?;
+    try testing.expectEqual(null, signed.iso);
+    try testing.expectEqualStrings(metadata.software, signed.software.?);
+    const shot = (try metadata.fields(a, summary, .{ .software = false }, true)).?;
+    try testing.expectEqual(800, shot.iso.?);
+    try testing.expectEqual(null, shot.software);
+    try testing.expectEqual(null, try metadata.fields(a, summary, .{ .shooting = false, .software = false }, true));
+}
+
 test "no summary, a broken one, or none wanted" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();

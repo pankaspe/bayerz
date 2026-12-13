@@ -12,6 +12,7 @@ const raw = @import("bz_raw");
 const kernels = @import("bz_kernels");
 const gpu = @import("bz_gpu");
 const render = @import("bz_render");
+const codec = @import("bz_codec");
 const canvas = @import("bz_ui").canvas;
 const scopes = @import("bz_ui").scopes;
 
@@ -134,6 +135,28 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
     }
     defer d.next_stamp += 1;
     return .{ .offset = offset, .want = want, .stamp = d.next_stamp };
+}
+
+/// `view` of `image` developed with `options` and brought back upright, `channels` of `bits`:
+/// a picture to write. On the device when there is one and it can hold it, else on the CPU.
+pub fn renderPicture(d: *Developer, image: raw.SensorImage, view: kernels.develop.View, options: kernels.develop.Options, bits: codec.Raster.Depth, channels: codec.Raster.Channels) (Error || error{InvalidImage})!codec.Raster.Owned {
+    if (d.device) |*v| {
+        v.pipeline.phases = d.phases;
+        if (v.pipeline.renderView(d.gpa, image, view, options, bits, channels)) |picture| {
+            return picture;
+        } else |err| switch (err) {
+            // Larger than the device takes at once: the CPU develops it.
+            error.TooLarge => {},
+            else => |e| return e,
+        }
+    }
+    var developed = try kernels.develop.developView(d.gpa, d.io, image, view, options);
+    defer developed.deinit(d.gpa);
+    if (d.phases) |p| p.mark("cpu: develop");
+    return codec.Raster.quantize(d.gpa, d.io, developed, bits, channels, image.orientation) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.InvalidImage,
+    };
 }
 
 /// AgX's range for `image` developed with `options` (`kernels.develop.autoRange`), its scene

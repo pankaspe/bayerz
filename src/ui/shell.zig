@@ -63,6 +63,8 @@ pub const Command = union(enum) {
     new_tab,
     /// This tab was closed (already gone from `tabs`): its photo can go.
     closed: u64,
+    /// Ctrl+E or the gear menu: the program opens the export window for the photo shown.
+    export_photo,
 };
 
 pub const SheetKind = enum { settings, shortcuts, about, licences };
@@ -376,6 +378,7 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
         var m = opened;
         defer m.end();
         if (try m.item(.{ .str = .menu_open }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"O"}) })) command = .open;
+        if (try m.item(.{ .str = .menu_export }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = s.tabs.active != library and s.context != null })) command = .export_photo;
         try m.separator();
         if (try m.item(.{ .str = .menu_settings }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{","}) })) s.sheet = .settings;
         if (try m.item(.{ .str = .menu_shortcuts }, .{ .shortcut = .{ .str = .key_question } })) s.sheet = .shortcuts;
@@ -570,7 +573,7 @@ fn fade(ui: *Ui, side: Ui.Align) Error!void {
 }
 
 /// The shell's keys, when no one took the key or the text and nothing is being typed: Ctrl+Q,
-/// Ctrl+O, Ctrl+, and `?`; Ctrl+T, Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9
+/// Ctrl+O, Ctrl+E, Ctrl+, and `?`; Ctrl+T, Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9
 /// the last), Alt+← and Alt+→ through the tabs seen; Ctrl+B the sidebar, Ctrl+Shift+L the
 /// theme.
 fn keys(ui: *Ui, s: *Shell) Error!?Command {
@@ -583,6 +586,7 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
         if (m.ctrl and !m.alt) switch (k.key) {
             .q => command = .quit,
             .o => command = .open,
+            .e => command = .export_photo,
             .comma => s.sheet = .settings,
             .t => command = .new_tab,
             .w => {
@@ -917,6 +921,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = ctrlShift("Z"), .str = .shortcut_redo },
         .{ .key = ctrlShift("C"), .str = .shortcut_copy_edit },
         .{ .key = ctrlShift("V"), .str = .shortcut_paste_edit },
+        .{ .key = ctrl("E"), .str = .shortcut_export },
     } },
 };
 

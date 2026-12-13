@@ -23,6 +23,7 @@ described in [The darkroom](../darkroom/window.md).
 | `--open INSTANCE[,INSTANCE]` | Opens a module in the sidebar, in focus (`exposure`, `exposure:sky`), and a second one beside it. |
 | `--shape N` | With `--open`: shape N (from 0) of the first instance's mask, edited on the photo. |
 | `--tool crop\|straighten` | Takes up the crop or straightening tool on each photo opened. |
+| `--export` | Opens the [export window](../darkroom/export.md) on the first photo. |
 | `--memory MIB` | The most memory the RAWs kept open may take together (1024 by default). |
 | `--timings` | Logs each develop and its phases. |
 

@@ -54,7 +54,7 @@ fn overview(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     }
 
     try w.print("bayerz {s}: RAW photo developer\n\nUsage: bayerz [OPTIONS] COMMAND [ARGS]\n\nCommands:\n", .{core.version});
-    var buf: [512]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     for (commands.list) |c| try wrap(w, std.fmt.bufPrint(&buf, "  {s:<10} {s}", .{ c.name, c.summary }) catch unreachable, 11);
     try w.writeAll("\nOptions:\n");
     inline for (cli.global_options) |o| try wrap(w, std.fmt.bufPrint(&buf, "  {s:<16} {s}", .{ comptime o.display(), o.help }) catch unreachable, 17);
@@ -72,7 +72,7 @@ fn one(ctx: *const cli.Context, c: commands.Command) cli.Error!cli.ExitCode {
         try w.writeByte('\n');
         return .ok;
     }
-    var buf: [512]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     const usage = std.fmt.bufPrint(&buf, "Usage: bayerz {s}{s}{s}", .{ c.name, if (c.usage.len > 0) " " else "", c.usage }) catch unreachable;
     try wrap(w, usage, 4);
     try w.writeByte('\n');

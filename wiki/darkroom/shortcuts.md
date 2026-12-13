@@ -65,5 +65,6 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Ctrl+Shift+Z` | Redo |
 | `Ctrl+Shift+C` | Copy the photo's edit |
 | `Ctrl+Shift+V` | Paste the edit copied |
+| `Ctrl+E` | Export the photo |
 
 `Ctrl+Y` redoes too. Keys wait while you are typing a number.

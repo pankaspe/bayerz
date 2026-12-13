@@ -38,6 +38,10 @@ texts: std.EnumArray(Field, ?[]const u8) = .initFill(null),
 model: ?[]const u8 = null,
 /// EXIF's ColorSpace code: 1 sRGB, 0xFFFF Adobe RGB.
 color_space: ?u16 = null,
+/// The summary itself (in the arena), for what an exported picture says about itself.
+summary: []const u8 = "",
+/// When the photo was taken as EXIF writes it ("YYYY:MM:DD HH:MM:SS"); empty when not known.
+taken_exif: []const u8 = "",
 
 pub const Error = Allocator.Error || error{InvalidDocument};
 
@@ -56,6 +60,7 @@ pub fn read(gpa: Allocator, json: []const u8) Error!Facts {
     var f: Facts = .{ .arena = .init(gpa) };
     errdefer f.deinit();
     const a = f.arena.allocator();
+    f.summary = try a.dupe(u8, json);
     const camera = object(root, "camera");
     const lens = object(root, "lens");
     const capture = object(root, "capture");
@@ -74,6 +79,7 @@ pub fn read(gpa: Allocator, json: []const u8) Error!Facts {
     f.texts.set(.lens, try clean(a, string(lens, "model")));
     f.texts.set(.lens_serial, try clean(a, string(lens, "serial_number")));
     if (string(capture, "date_time_original")) |t| {
+        f.taken_exif = try clean(a, t) orelse "";
         const offset = string(capture, "offset_time_original");
         f.texts.set(.taken, try print(a, "{f}{s}{f}", .{
             Date{ .t = cut(t) }, if (offset != null) " " else "", describe.text(cut(offset orelse "")),
