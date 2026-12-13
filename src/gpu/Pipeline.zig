@@ -84,7 +84,11 @@ superpixel: Kernel,
 scale: Kernel,
 lens: Kernel,
 input_color: Kernel,
+/// `kernels.agx`: the picture, the output space's table (`output_table`).
 agx: Kernel,
+/// The table of the output space the last develop was encoded for (host memory; read only
+/// when a develop names one).
+output_table: Buffer,
 quantize: Kernel,
 /// `kernels.display`.
 screen: Kernel,
@@ -196,8 +200,10 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer lens.deinit(c);
     var input_color = try Kernel.init(c, spirv.input_color, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.input_color.Push) });
     errdefer input_color.deinit(c);
-    var agx = try Kernel.init(c, spirv.agx, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.agx.Push) });
+    var agx = try Kernel.init(c, spirv.agx, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.agx.Push) });
     errdefer agx.deinit(c);
+    var output_table = try Buffer.init(c, @sizeOf(kernels.output.Table), .{ .storage_buffer = true }, .host);
+    errdefer output_table.deinit(c);
     var screen = try Kernel.init(c, spirv.display, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.display.Push) });
     errdefer screen.deinit(c);
     var quantize = try Kernel.init(c, spirv.quantize, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.quantize.Push) });
@@ -256,6 +262,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .lens = lens,
         .input_color = input_color,
         .agx = agx,
+        .output_table = output_table,
         .quantize = quantize,
         .screen = screen,
         .exposure = exposure,
@@ -297,6 +304,7 @@ pub fn deinit(p: *Pipeline) void {
     p.lens.deinit(c);
     p.input_color.deinit(c);
     p.agx.deinit(c);
+    p.output_table.deinit(c);
     p.quantize.deinit(c);
     p.screen.deinit(c);
     p.exposure.deinit(c);
@@ -817,7 +825,7 @@ fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, 
     var out = try Buffer.init(c, bytes, .{ .storage_buffer = true }, .device);
     errdefer out.deinit(c);
     try p.input_color.bind(c, 0, &.{out});
-    try p.agx.bind(c, 0, &.{out});
+    try p.agx.bind(c, 0, &.{ out, p.output_table });
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
     var masks: Masks = .{};
     defer masks.deinit(c);
@@ -835,7 +843,11 @@ fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, 
         try p.recordStages(&rec, &masks, gpa, image, input.matrix, size, place, options, radius, post);
     }
     if (post) {
-        const tone: kernels.agx.Push = .init(count, options.look);
+        var tone: kernels.agx.Push = .init(count, options.look);
+        if (options.target) |t| {
+            @memcpy(p.output_table.items(core.Pixel)[0..t.len], t);
+            tone.space = 1;
+        }
         try rec.dispatch(&p.agx, 0, std.mem.asBytes(&tone), groups);
         if (!options.showsPost()) {
             for (options.post, 0..) |ps, k| {

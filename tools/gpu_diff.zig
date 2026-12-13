@@ -217,7 +217,7 @@ fn diff(gpa: std.mem.Allocator, io: std.Io, out: *Writer, image: raw.SensorImage
     try kernels.input_color.apply(io, rgb, input.withExposure(args.ev).kernel());
     try stage(gpa, out, &pipeline, image, opts, .input_color, "input colour", rgb, &previous_pixels, args.worst, &first_bad);
     // AgX
-    try kernels.agx.apply(io, rgb);
+    try kernels.agx.apply(io, rgb, .{}, null);
     var gpu_agx = try pipeline.develop(gpa, image, opts);
     defer gpu_agx.deinit(gpa);
     {

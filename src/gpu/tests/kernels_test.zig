@@ -75,12 +75,56 @@ fn runInPlace(c: *Context, spirv: []align(4) const u8, push: anytype, pixels: []
     return out;
 }
 
+/// AgX on the device with an output space's table at binding 1 (sRGB's table unused).
+fn runAgx(c: *Context, push: kernels.agx.Push, pixels: []const core.Pixel, table: ?*const kernels.output.Table) ![]core.Pixel {
+    const bytes = std.mem.sliceAsBytes(pixels);
+    var buffer = try Buffer.init(c, bytes.len, .{ .storage_buffer = true }, .device);
+    defer buffer.deinit(c);
+    try c.upload(buffer, 0, bytes);
+    var t = try Buffer.init(c, @sizeOf(kernels.output.Table), .{ .storage_buffer = true }, .host);
+    defer t.deinit(c);
+    if (table) |given| @memcpy(t.items(core.Pixel)[0..given.len], given);
+    var kernel = try Kernel.init(c, kernels.spirv.agx, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.agx.Push) });
+    defer kernel.deinit(c);
+    try kernel.bind(c, 0, &.{ buffer, t });
+    try kernel.dispatch(c, std.mem.asBytes(&push), .{ @intCast((pixels.len + 63) / 64), 1, 1 });
+    const out = try testing.allocator.alloc(core.Pixel, pixels.len);
+    errdefer testing.allocator.free(out);
+    try c.download(buffer, 0, std.mem.sliceAsBytes(out));
+    return out;
+}
+
+test "AgX into each output space: the device and the CPU agree" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const input = try testPixels(testing.allocator, 20000);
+    defer testing.allocator.free(input);
+    const table = try testing.allocator.create(kernels.output.Table);
+    defer testing.allocator.destroy(table);
+    const look: kernels.agx.Look = .{ .contrast = 1.3, .saturation = 1.2 };
+    for ([_]core.profile.Builtin{ .display_p3, .prophoto, .rec2020 }) |b| {
+        try kernels.output.build(b.rgb(), table);
+        for ([_]kernels.agx.Look{ .{}, look }) |l| {
+            var push: kernels.agx.Push = .init(@intCast(input.len), l);
+            push.space = 1;
+            const got = try runAgx(&c, push, input, table);
+            defer testing.allocator.free(got);
+            var image = try core.Image.init(testing.allocator, @intCast(input.len), 1);
+            defer image.deinit(testing.allocator);
+            @memcpy(image.pixels, input);
+            try kernels.agx.apply(testing.io, image, l, table);
+            try testing.expect(maxDifference(got, image.pixels) <= 2 * kernels.agx.max_look_error);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "AgX: the device and the CPU agree" {
     var c = try openOrSkip();
     defer c.deinit();
     const input = try testPixels(testing.allocator, 20000);
     defer testing.allocator.free(input);
-    const got = try runInPlace(&c, kernels.spirv.agx, kernels.agx.Push{ .count = @intCast(input.len) }, input);
+    const got = try runAgx(&c, kernels.agx.Push{ .count = @intCast(input.len) }, input, null);
     defer testing.allocator.free(got);
     const want = try testing.allocator.dupe(core.Pixel, input);
     defer testing.allocator.free(want);
@@ -105,7 +149,7 @@ fn agxLook(c: *Context, look: kernels.agx.Look) !void {
     const input = try testPixels(testing.allocator, 20000);
     defer testing.allocator.free(input);
     const push: kernels.agx.Push = .init(@intCast(input.len), look);
-    const got = try runInPlace(c, kernels.spirv.agx, push, input);
+    const got = try runAgx(c, push, input, null);
     defer testing.allocator.free(got);
     const want = try testing.allocator.dupe(core.Pixel, input);
     defer testing.allocator.free(want);

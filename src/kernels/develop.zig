@@ -13,6 +13,7 @@ const prepare = @import("prepare.zig");
 const demosaic = @import("demosaic.zig");
 const input_color = @import("input_color.zig");
 const agx = @import("agx.zig");
+const output_space = @import("output.zig");
 const scale = @import("scale.zig");
 const exposure = @import("exposure.zig");
 const mask = @import("mask.zig");
@@ -81,6 +82,8 @@ pub const Options = struct {
     stages: []const Stage = &.{},
     /// AgX's look: contrast and saturation on the formed picture.
     look: agx.Look = .{},
+    /// The output space the formed picture is encoded for (`output.build`); null: sRGB.
+    target: ?*const output_space.Table = null,
     /// What runs on the formed picture, after AgX, in order: sharpening. Their masks read the
     /// scene as the stages leave it.
     post: []const Post = &.{},
@@ -951,7 +954,7 @@ pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage,
     var kept: Kept = .{};
     defer kept.deinit(gpa);
     try sceneKeeping(gpa, io, image, rgb, place, options, &kept);
-    try agx.apply(io, rgb, options.look);
+    try agx.apply(io, rgb, options.look, options.target);
     if (options.showsPost()) return;
     for (options.post, 0..) |p, k| {
         const plane = if (p.mask != null) kept.planes[k] else null;

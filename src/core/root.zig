@@ -29,6 +29,8 @@ pub const quantize = @import("quantize.zig");
 pub const transfer = @import("transfer.zig");
 /// Colour science: primaries, adaptation (CAT16), Lab, ΔE 2000.
 pub const color = @import("color.zig");
+/// RGB output spaces as matrix/TRC profiles hold them, and the built-in ones.
+pub const profile = @import("profile.zig");
 /// Data parallelism on `std.Io`.
 pub const parallel = @import("parallel.zig");
 

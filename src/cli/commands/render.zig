@@ -11,6 +11,7 @@ const modules = @import("bz_modules");
 const sidecars = @import("../sidecar.zig");
 const developing = @import("../developing.zig");
 const batch = @import("../batch.zig");
+const profiles = @import("../profiles.zig");
 const cli = @import("../root.zig");
 
 /// The `render` command.
@@ -26,9 +27,14 @@ pub const command: cli.commands.Command = .{
         "Output:\n" ++
         "  The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless --format " ++
         "says otherwise. --depth is 8 or 16 bits (16 by default for TIFF, else 8; JPEG is " ++
-        "always 8). --quality is JPEG's, 90 by default. The result is marked sRGB where the " ++
-        "format has a way to say so (PNG). OUT is replaced only once it is complete; it may not " ++
-        "be FILE itself.\n" ++
+        "always 8). --quality is JPEG's, 90 by default. OUT is replaced only once it is complete; " ++
+        "it may not be FILE itself.\n" ++
+        "  --profile is the colour space the picture is written in, sRGB by default: srgb, " ++
+        "display-p3, adobe-rgb (compatible with Adobe RGB (1998)), prophoto (ROMM RGB) or rec2020, " ++
+        "each with Bayerz's own ICC profile embedded (PNG marks sRGB with its own chunk instead); " ++
+        "or an ICC profile file of an RGB space made of a matrix and curves (most display and " ++
+        "working-space profiles), embedded as it is. The tone mapping ends in that space: colours " ++
+        "it cannot hold are clipped. Profiles made of lookup tables and CMYK are not supported yet.\n" ++
         "  The edit's crop (module crop) cuts and straightens the picture first. --region " ++
         "X,Y,W,H develops only that part of it, upright (the same pixels as in the whole one); --size N makes the longest side N pixels (never larger than the " ++
         "picture), the light of each pixel the mean of the area it covers.\n" ++
@@ -67,7 +73,7 @@ pub const command: cli.commands.Command = .{
 };
 
 /// The options of `render` and `preview`.
-pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--size N] [--sharpen-for screen|print[:low|standard|high]] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
+pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--profile NAME|FILE] [--size N] [--sharpen-for screen|print[:low|standard|high]] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
 
 pub const Format = enum {
     png,
@@ -147,6 +153,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var device: ?usize = null;
     var timings = false;
     var sharpen_for: ?kernels.unsharp.Settings = null;
+    var profile_arg: ?[]const u8 = null;
     var k: usize = 0;
     while (k < ctx.args.len) : (k += 1) {
         const arg = ctx.args[k];
@@ -154,7 +161,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             std.mem.eql(u8, arg, "--quality") or std.mem.eql(u8, arg, "--ev") or std.mem.eql(u8, arg, "--set") or
             std.mem.eql(u8, arg, "--backend") or std.mem.eql(u8, arg, "--device") or std.mem.eql(u8, arg, "--edit") or
             std.mem.eql(u8, arg, "--variant") or std.mem.eql(u8, arg, "--region") or std.mem.eql(u8, arg, "--size") or
-            std.mem.eql(u8, arg, "--jobs") or std.mem.eql(u8, arg, "--memory-limit") or std.mem.eql(u8, arg, "--sharpen-for"))
+            std.mem.eql(u8, arg, "--jobs") or std.mem.eql(u8, arg, "--memory-limit") or std.mem.eql(u8, arg, "--sharpen-for") or
+            std.mem.eql(u8, arg, "--profile"))
         {
             k += 1;
             if (k == ctx.args.len) return ctx.fail(.usage, name ++ ": {s} needs a value", .{arg});
@@ -189,6 +197,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             } else if (std.mem.eql(u8, arg, "--region")) {
                 frame.region = developing.parseRect(value) orelse
                     return ctx.fail(.usage, name ++ ": --region is X,Y,W,H in pixels, not '{f}'", .{cli.text(value)});
+            } else if (std.mem.eql(u8, arg, "--profile")) {
+                profile_arg = value;
             } else if (std.mem.eql(u8, arg, "--sharpen-for")) {
                 sharpen_for = parseSharpenFor(value) orelse
                     return ctx.fail(.usage, name ++ ": --sharpen-for is screen or print, then :low, :standard or :high, not '{f}'", .{cli.text(value)});
@@ -217,6 +227,11 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     const out = out_path orelse return ctx.fail(.usage, name ++ ": missing -o OUT", .{});
     if (no_sidecar and sidecar_path != null) return ctx.fail(.usage, name ++ ": --edit and --no-sidecar together", .{});
     if (no_sidecar and variant != null) return ctx.fail(.usage, name ++ ": --variant and --no-sidecar together", .{});
+    var space = if (profile_arg) |a| switch (try profiles.load(ctx, name, a)) {
+        .output => |o| o,
+        .failed => |code| return code,
+    } else try profiles.Output.srgb(ctx.gpa);
+    defer space.deinit(ctx.gpa);
 
     // Many files, or a directory to write into: a batch.
     if (files.items.len > 1 or std.mem.endsWith(u8, out, "/") or isDirectory(ctx, out)) {
@@ -232,6 +247,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             .quality = quality,
             .long_side = frame.long_side,
             .output = sharpen_for,
+            .profile = &space,
             .changes = sets.items,
             .sidecar = if (no_sidecar) .none else if (sidecar_path) |p| .{ .path = p } else .own,
             .variant = variant,
@@ -286,6 +302,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     defer plan.deinit();
     var options = plan.options;
     options.output = sharpen_for;
+    options.target = space.table;
     if (recorder) |r| r.mark("edit (sidecar, plan)");
 
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, name ++ ": OUT is FILE itself", .{});
@@ -310,7 +327,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     const fallback = session.fallback;
 
     const raster = picture.raster();
-    const size = switch (try writePicture(ctx, out, fmt, raster, quality)) {
+    const size = switch (try writePicture(ctx, out, fmt, raster, quality, space.color(fmt == .png))) {
         .bytes => |n| n,
         .failed => |code| return code,
     };
@@ -324,6 +341,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             .width = raster.width,
             .height = raster.height,
             .bits = @backingInt(bits),
+            .profile = cli.text(space.name()),
             .bytes = size,
             .backend = @tagName(used),
             .device = if (used == .gpu) cli.text(session.deviceName()) else null,
@@ -333,7 +351,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         } }, .{}, ctx.out);
         try ctx.out.writeByte('\n');
     } else {
-        try ctx.out.print("{f}: {s}, {d} × {d}, {d}-bit, {d} bytes ({s}", .{ cli.text(out), format_name, raster.width, raster.height, @backingInt(bits), size, @tagName(used) });
+        try ctx.out.print("{f}: {s}, {d} × {d}, {d}-bit, {f}, {d} bytes ({s}", .{ cli.text(out), format_name, raster.width, raster.height, @backingInt(bits), cli.text(space.name()), size, @tagName(used) });
         if (used == .gpu) try ctx.out.print(": {f}", .{cli.text(session.deviceName())});
         try ctx.out.writeByte(')');
         if (used_sidecar) |u| try ctx.out.print(", edit from {f} ({s})", .{ cli.text(u), used_variant });
@@ -364,7 +382,7 @@ pub const Writing = union(enum) {
 
 /// Encodes `raster` as `fmt` into `out`, replaced only once complete: its size, or the code of
 /// the failure reported.
-pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raster: codec.Raster, quality: u8) cli.Error!Writing {
+pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raster: codec.Raster, quality: u8, color: codec.Color) cli.Error!Writing {
     var atomic = std.Io.Dir.cwd().createFileAtomic(ctx.io, out, .{ .replace = true }) catch |err|
         return .{ .failed = try ctx.fail(.failure, "{f}: cannot create ({t})", .{ cli.text(out), err }) };
     defer atomic.deinit(ctx.io);
@@ -372,9 +390,9 @@ pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raste
     var fw = atomic.file.writer(ctx.io, &buf);
     const w = &fw.interface;
     const encoded = switch (fmt) {
-        .png => codec.png.encode(ctx.gpa, ctx.io, w, raster, .{ .color = .srgb }),
-        .tiff => codec.tiff.encode(ctx.gpa, ctx.io, w, raster, .{}),
-        .jpeg => codec.jpeg.encode(ctx.gpa, ctx.io, w, raster, .{ .quality = quality }),
+        .png => codec.png.encode(ctx.gpa, ctx.io, w, raster, .{ .color = color }),
+        .tiff => codec.tiff.encode(ctx.gpa, ctx.io, w, raster, .{ .color = color }),
+        .jpeg => codec.jpeg.encode(ctx.gpa, ctx.io, w, raster, .{ .quality = quality, .color = color }),
     };
     encoded catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -615,6 +633,80 @@ test "render: --sharpen-for sharpens the result at its size; a wrong value is re
     try expectContains(bad.err.written(), "--sharpen-for is screen or print");
 }
 
+test "render: --profile writes the space, its profile embedded; files read, bad ones refused" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+
+    const p3 = try codec.icc.write(gpa, .ofBuiltin(.display_p3));
+    defer gpa.free(p3);
+    const srgb = try codec.icc.write(gpa, .ofBuiltin(.srgb));
+    defer gpa.free(srgb);
+    // TIFF and JPEG carry the profile itself, PNG it too under its name.
+    for ([_][]const u8{ "p.tif", "p.jpg", "p.png" }) |name| {
+        const out = try sibling(&f, &buf, name);
+        var r = try runCli(&.{ "render", f.path, "-o", out, "--backend", "cpu", "--profile", "display-p3" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        try expectContains(r.out.written(), "-bit, display-p3, ");
+        const bytes = try f.tmp.dir.readFileAlloc(testing.io, name, gpa, .unlimited);
+        defer gpa.free(bytes);
+        if (std.mem.endsWith(u8, name, ".png")) {
+            try expectContains(bytes, "iCCPBayerz Display P3\x00");
+        } else try expectContains(bytes, p3);
+    }
+    // sRGB by default: its profile in a TIFF, PNG's own chunk (and no profile) in a PNG.
+    const tif = try sibling(&f, &buf, "d.tif");
+    var d = try runCli(&.{ "render", f.path, "-o", tif, "--backend", "cpu" });
+    defer d.deinit();
+    try testing.expectEqual(.ok, d.code);
+    const dt = try f.tmp.dir.readFileAlloc(testing.io, "d.tif", gpa, .unlimited);
+    defer gpa.free(dt);
+    try expectContains(dt, srgb);
+    const png = try sibling(&f, &buf, "d.png");
+    var dp = try runCli(&.{ "render", f.path, "-o", png, "--backend", "cpu", "--json" });
+    defer dp.deinit();
+    try expectContains(dp.out.written(), "\"profile\":\"srgb\"");
+    const pb = try f.tmp.dir.readFileAlloc(testing.io, "d.png", gpa, .unlimited);
+    defer gpa.free(pb);
+    try expectContains(pb, "sRGB");
+    try testing.expect(std.mem.indexOf(u8, pb, "iCCP") == null);
+
+    // A profile file: written in its space, embedded as it is; the same as the built-in one.
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "p3.icc", .data = p3 });
+    const icc_path = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}/p3.icc", .{&f.tmp.sub_path});
+    defer gpa.free(icc_path);
+    const a = try sibling(&f, &buf, "a.tif");
+    var built = try runCli(&.{ "render", f.path, "-o", a, "--backend", "cpu", "--profile", "display-p3" });
+    defer built.deinit();
+    const ab = try f.tmp.dir.readFileAlloc(testing.io, "a.tif", gpa, .unlimited);
+    defer gpa.free(ab);
+    const b = try sibling(&f, &buf, "b.tif");
+    var file = try runCli(&.{ "render", f.path, "-o", b, "--backend", "cpu", "--profile", icc_path });
+    defer file.deinit();
+    try testing.expectEqual(.ok, file.code);
+    try expectContains(file.out.written(), "-bit, Bayerz Display P3, ");
+    const bb = try f.tmp.dir.readFileAlloc(testing.io, "b.tif", gpa, .unlimited);
+    defer gpa.free(bb);
+    try testing.expectEqualSlices(u8, ab, bb);
+
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "bad.icc", .data = "not a profile at all " ++ "not a profile at all " ++ "not a profile at all " ++ "not a profile at all " ++ "not a profile at all " ++ "not a profile at all " ++ "not a profile at all " });
+    const bad_path = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}/bad.icc", .{&f.tmp.sub_path});
+    defer gpa.free(bad_path);
+    var bad = try runCli(&.{ "render", f.path, "-o", b, "--profile", bad_path });
+    defer bad.deinit();
+    try testing.expectEqual(.failure, bad.code);
+    try expectContains(bad.err.written(), "not an ICC profile Bayerz can read");
+    var unknown = try runCli(&.{ "render", f.path, "-o", b, "--profile", "cmyk" });
+    defer unknown.deinit();
+    try testing.expectEqual(.usage, unknown.code);
+    try expectContains(unknown.err.written(), "--profile is srgb, display-p3, adobe-rgb, prophoto, rec2020 or an ICC file, not 'cmyk'");
+}
+
 test "render: an edit made with edit renders as --set does, and undone as none" {
     const gpa = testing.allocator;
     const dng = try developableDng(gpa, true, 1, null);
@@ -843,8 +935,8 @@ test "golden: the render of a fixed DNG is the same bytes in every build" {
     var buf: [256]u8 = undefined;
     const cases = [_]struct { name: []const u8, crc: u32 }{
         .{ .name = "g.png", .crc = 0x4d5d0dc4 },
-        .{ .name = "g.tif", .crc = 0x4af18f21 },
-        .{ .name = "g.jpg", .crc = 0x6a60a579 },
+        .{ .name = "g.tif", .crc = 0x36ad361e },
+        .{ .name = "g.jpg", .crc = 0xd83e4aff },
     };
     for (cases) |c| {
         const out = try sibling(&f, &buf, c.name);

@@ -23,11 +23,11 @@ only.
 
 | Format | Depth | Notes |
 | --- | --- | --- |
-| JPEG | 8 bit | `--quality 1-100` (90 by default) |
-| TIFF | 8 or 16 bit | `--depth 16` for more room to edit elsewhere |
-| PNG | 8 or 16 bit | Marked sRGB |
+| JPEG | 8 bit | `--quality 1-100` (90 by default); ICC profile embedded |
+| TIFF | 8 or 16 bit | `--depth 16` for more room to edit elsewhere; ICC profile embedded |
+| PNG | 8 or 16 bit | Marked sRGB, or the ICC profile of another space |
 
-Pictures are in sRGB. `render` picks the format from the file’s extension, or `--format`.
+Pictures are in sRGB unless `render --profile` names another space (Display P3, Adobe RGB, ProPhoto, Rec. 2020, or an ICC profile file: see [render](../command-line/render.md#output-colour-spaces)). `render` picks the format from the file’s extension, or `--format`.
 A picture is written whole or not at all: an interrupted export never leaves half a file.
 
 ## Bayerz’s own files

@@ -20,6 +20,7 @@ const isolate = @import("bz_isolate");
 const cli = @import("root.zig");
 const reading = @import("reading.zig");
 const sidecars = @import("sidecar.zig");
+const profiles = @import("profiles.zig");
 const developing = @import("developing.zig");
 const render = @import("commands/render.zig");
 const Allocator = std.mem.Allocator;
@@ -41,6 +42,8 @@ pub const Settings = struct {
     long_side: u32,
     /// Sharpening at the final size (`--sharpen-for`).
     output: ?kernels.unsharp.Settings = null,
+    /// `--profile`: the space every picture is written in.
+    profile: *const profiles.Output,
     changes: []const render.Change,
     sidecar: Sidecar,
     variant: ?[]const u8,
@@ -247,6 +250,7 @@ const Batch = struct {
         }
         job.plan = try modules.plan.make(ctx.gpa, &e);
         job.plan.?.options.output = s.output;
+        job.plan.?.options.target = s.profile.table;
 
         const handle = std.Io.Dir.cwd().openFile(ctx.io, job.input, .{}) catch |err| {
             job.failed(switch (err) {
@@ -314,7 +318,7 @@ const Batch = struct {
             defer picture.deinit(b.ctx.gpa);
             const job = &b.jobs[item.index];
             const raster = picture.raster();
-            const written = render.writePicture(&job.ctx, job.output, s.format, raster, s.quality) catch |err| {
+            const written = render.writePicture(&job.ctx, job.output, s.format, raster, s.quality, s.profile.color(s.format == .png)) catch |err| {
                 job.broke(err);
                 b.finished(item.index);
                 continue;
@@ -600,7 +604,9 @@ test parseMemAvailable {
 }
 
 test "the plan follows the backend, the cores and the memory" {
-    const base: Settings = .{ .files = &.{}, .out_dir = "", .format = .jpeg, .bits = .@"8", .quality = 90, .long_side = 0, .changes = &.{}, .sidecar = .own, .variant = null, .backend = .auto, .device = null, .jobs = null, .memory_limit = null };
+    var srgb = try profiles.Output.srgb(testing.allocator);
+    defer srgb.deinit(testing.allocator);
+    const base: Settings = .{ .files = &.{}, .out_dir = "", .format = .jpeg, .bits = .@"8", .quality = 90, .long_side = 0, .profile = &srgb, .changes = &.{}, .sidecar = .own, .variant = null, .backend = .auto, .device = null, .jobs = null, .memory_limit = null };
     const gpu = Plan.make(16, 32 << 30, base);
     try testing.expectEqual(4, gpu.decoders);
     try testing.expectEqual(8, gpu.waiting);

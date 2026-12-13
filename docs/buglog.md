@@ -10,6 +10,29 @@ what to do if it shows again.
 
 ## Open
 
+### Output profiles: the darkroom always shows sRGB (0.11.36, by design for now)
+
+- **Seen**: `render --profile display-p3` (or wider) keeps colours sRGB clips, but the
+  darkroom draws the photo in sRGB, so those colours are never seen while editing, and a
+  wide-gamut screen shows the sRGB picture.
+- **Next**: with the export window (0.11.39), a soft-proof / display-profile choice: the
+  screen's profile from the compositor (Wayland colour management) or a file in Settings.
+
+### Output profiles: 8-bit wide spaces are allowed without a word (0.11.36, to confirm)
+
+- **Seen**: `--profile prophoto` or `rec2020` with an 8-bit JPEG/PNG is written as asked;
+  smooth skies may band (each 8-bit step spans more colour). Lightroom allows it too.
+- **To ask the author**: a note on the result line, or 16 bits by default for those spaces.
+
+### Output profiles: table curves encoded within 6e-5 (0.11.36, by nature)
+
+- **Seen**: a profile file whose curves are tables (most measured display profiles) is
+  encoded within 6e-5 of the exact inverse (four 16-bit steps), parametric curves within
+  3e-6: the 4096 samples over √light miss the kinks between the table's own points. Below
+  2^-12 of white a table's 16-bit stairs dominate (the exact inverse jumps).
+- **If it matters**: more samples (8192 doubles the 65 KB table) or sampling at the table's
+  own points.
+
 ### Black and white: no "+ Save" for a look of one's own (0.11.35)
 
 - **Seen**: the agreed grid ends with "+ Save" (a look of one's own); 0.11.35 shows "+" with

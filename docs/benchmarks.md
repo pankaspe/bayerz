@@ -831,6 +831,14 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Output colour profiles (0.11.36)
+
+`bayerz render bivacco_camposecco.ORF -o OUT.jpg --no-sidecar --profile P` (ReleaseFast, OM-1
+20 MP, GPU, whole process, three runs each): **srgb 571-574 ms, prophoto 602-607 ms, a P3
+profile file 603-606 ms**: ≈ +33 ms once per run, the table of 4096 inverse samples (bisection
+on each channel's curve); the GPU phase "input colour to AgX" is unchanged (57.5-58.0 ms, the
+table read in place of sRGB's curve). GPU and CPU agree within 2 steps at 16 bits.
+
 ### Black and white (0.11.35)
 
 `bayerz render bivacco_camposecco.ORF -o OUT.tif --timings` (ReleaseFast, OM-1 20 MP, a copy's

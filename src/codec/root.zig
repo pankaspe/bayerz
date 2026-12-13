@@ -14,6 +14,8 @@ pub const deflate = @import("deflate.zig");
 pub const Raster = @import("Raster.zig");
 /// How a written picture names its colours.
 pub const Color = @import("color.zig").Color;
+/// ICC profiles: Bayerz's own written, matrix/TRC files read.
+pub const icc = @import("icc.zig");
 /// PNG writer.
 pub const png = @import("png.zig");
 /// Baseline JPEG writer.

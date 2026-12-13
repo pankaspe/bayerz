@@ -27,6 +27,7 @@ const Mat3 = core.Mat3;
 const Pixel = core.Pixel;
 const simd = core.simd;
 const fastmath = core.fastmath;
+const output = @import("output.zig");
 
 /// The exposure range, in stops of linear light: 10 below an 18 % grey and 6.5 above it.
 pub const min_ev: f64 = -12.47393;
@@ -328,6 +329,8 @@ pub const Push = extern struct {
     saturation: f32 = 1,
     power: f32 = 1,
     hue: f32 = 0,
+    /// 0: sRGB; 1: the output space in the table (`output.encode`) its kernel is given.
+    space: u32 = 0,
 
     pub fn init(count: u32, l: Look) Push {
         const d = l.derive();
@@ -444,21 +447,50 @@ pub inline fn look(formed: Pixel, inner: Pixel, k: anytype) Pixel {
     return simd.withAlpha(out, formed[3]);
 }
 
-/// `toSrgb` with look `k` (a pointer to a `Push`).
-pub inline fn toSrgbWith(p: Pixel, k: anytype) Pixel {
+/// The picture as formed with look `k` (a pointer to a `Push`): `formImage` when it has none.
+pub inline fn formWith(p: Pixel, k: anytype) Pixel {
     const inner = inset_kernel.apply(p);
     var formed = if (k.shaped != 0) shapedCurve(inner, k) else curve(inner);
     if (k.look != 0) formed = look(formed, inner, k);
-    return display(outset_kernel.apply(simd.withAlpha(formed, p[3])));
+    return outset_kernel.apply(simd.withAlpha(formed, p[3]));
 }
 
-/// `toSrgb` (with look `l`) on every pixel of `image`, in place.
-pub fn apply(io: std.Io, image: core.Image, l: Look) error{Canceled}!void {
+/// `toSrgb` with look `k` (a pointer to a `Push`).
+pub inline fn toSrgbWith(p: Pixel, k: anytype) Pixel {
+    return display(formWith(p, k));
+}
+
+/// The formed picture encoded for the output space in table `t.v` (`output.encode`): alpha
+/// is kept.
+pub inline fn displayTo(p: Pixel, t: anytype) Pixel {
+    const linear = fastmath.pow(simd.clamp(p, 0, 1), simd.splat(display_gamma));
+    return output.encode(simd.withAlpha(linear, p[3]), t);
+}
+
+/// `toSrgb` (with look `l`) on every pixel of `image`, in place; encoded for the space of
+/// `target` instead of sRGB when given.
+pub fn apply(io: std.Io, image: core.Image, l: Look, target: ?*const output.Table) error{Canceled}!void {
     const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), image.height, 16);
+    if (target) |t| {
+        const job: Targeted = .{ .image = image, .push = .init(0, l), .table = .{ .v = t } };
+        return core.parallel.forRange(io, image.height, grain, &job, Targeted.band);
+    }
     if (l.isNeutral()) return core.parallel.forRange(io, image.height, grain, &image, band);
     const job: Shaped = .{ .image = image, .push = .init(0, l) };
     try core.parallel.forRange(io, image.height, grain, &job, Shaped.band);
 }
+
+const Targeted = struct {
+    image: core.Image,
+    push: Push,
+    table: struct { v: []const Pixel },
+
+    fn band(j: *const Targeted, begin: usize, end: usize) void {
+        for (begin..end) |y| {
+            for (j.image.row(@intCast(y))) |*p| p.* = displayTo(formWith(p.*, &j.push), j.table);
+        }
+    }
+};
 
 fn band(image: *const core.Image, begin: usize, end: usize) void {
     for (begin..end) |y| {

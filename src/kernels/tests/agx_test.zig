@@ -98,7 +98,7 @@ test "alpha is kept, on a pixel and on an image" {
     var image = try core.Image.init(gpa, 61, 45);
     defer image.deinit(gpa);
     image.view().fill(.{ 0.18, 0.18, 0.18, 0.25 });
-    try agx.apply(testing.io, image, .{});
+    try agx.apply(testing.io, image, .{}, null);
     const px: [4]f32 = image.row(44)[60];
     try testing.expectEqual(@as(f32, 0.25), px[3]);
     const want = sdr(.{ 0.18, 0.18, 0.18 });
@@ -281,13 +281,13 @@ test "the neutral look is AgX's own, bit for bit; a look on an image is the pixe
     for (image.pixels) |*p| p.* = .{ r.float(f32) * 2, r.float(f32), r.float(f32) * 0.5, 0.5 };
     const copy = try gpa.dupe(core.Pixel, image.pixels);
     defer gpa.free(copy);
-    try agx.apply(testing.io, image, .{});
+    try agx.apply(testing.io, image, .{}, null);
     for (image.pixels, copy) |got, in| try testing.expectEqual(agx.toSrgb(in), got);
     try testing.expect((agx.Look{}).isNeutral());
     const l: agx.Look = .{ .contrast = 1.4, .saturation = 0.6, .pivot = -0.5, .hue = 0.3 };
     const k: agx.Push = .init(0, l);
     @memcpy(image.pixels, copy);
-    try agx.apply(testing.io, image, l);
+    try agx.apply(testing.io, image, l, null);
     for (image.pixels, copy) |got, in| try testing.expectEqual(agx.toSrgbWith(in, &k), got);
 }
 

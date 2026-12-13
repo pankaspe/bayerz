@@ -4,6 +4,42 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.36] - 2026-12-13
+
+Output colour profiles: pictures written in the space chosen, with their profile.
+
+### Added
+- **`render --profile NAME|FILE`** (and `preview`, batches, the MCP `render` tool): the
+  colour space the picture is written in, sRGB by default. Built in: `srgb`, `display-p3`,
+  `adobe-rgb` (Adobe RGB (1998) compatible), `prophoto` (ROMM RGB), `rec2020`, from their
+  public specifications. AgX's output transform ends in the chosen space (the formed picture's
+  light through the space's matrix from Rec. 2020, clipped to it, then its curve), on the GPU
+  and the CPU alike (GPU ≡ CPU within 2 steps at 16 bits; no measurable cost).
+- **Bayerz's own ICC profiles** (`codec.icc.write`): ICC v4.4 display profiles, colorants
+  adapted to D50 with Bradford (`chad` recorded), parametric curves, MD5 profile ID, fixed
+  date (the same space gives the same bytes), "No copyright, use freely (CC0 1.0)". The
+  colorants and curves pictures are encoded with are the profile's own rounded numbers.
+  Checked with exiftool and ImageMagick (lcms): each space's TIFF converted back to sRGB
+  matches the sRGB render to RMSE ≈ 1.2e-5.
+- **A profile file read** (`codec.icc.read`, untrusted bytes: fuzzed, allocation-failure
+  tests): RGB matrix/TRC profiles of version 2 or 4 (display, output or colour-space class),
+  curves as tables, gammas or parametric (types 0-4); embedded as given, its description made
+  a plain PNG-safe name. Refused with the reason: CMYK and grey, LUT-only RGB (or Lab PCS),
+  input/abstract/link profiles.
+- `core.profile` (spaces as colorants + curves, the built-in ones), `kernels.output` (the
+  encoding as a table of 4096 samples over √light plus the matrix, read by AgX at binding 1 on
+  the GPU; error 3e-6 for parametric curves, 6e-5 for table curves above 2⁻¹² of white).
+
+### Changed
+- TIFF and JPEG renders now embed the sRGB profile (≈ 556 bytes; pixels unchanged); PNG keeps
+  its sRGB chunk. Golden CRCs of TIFF and JPEG updated. The result line and `--json` name the
+  profile (`profile`).
+
+### Not done (moved)
+- Metadata in exports (EXIF, Software, GPS droppable) and the sidecar's writer version are now
+  0.11.37; CMYK (a generic coated-paper profile) and LUT profiles 0.11.38; the export window
+  0.11.39.
+
 ## [0.11.35] - 2026-12-13
 
 Black and white: the photo's colours deciding its greys, finished as a print.
