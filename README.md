@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="The darkroom. A chameleon on a branch, before above and after below: the after is cooler, its blues and oranges deeper. The sidebar is one layer stack: adjustments on top (Sharpen, a Colour equalizer open on its saturation curve, a masked White balance), the modules every photo needs in DEVELOP below" src="assets/darkroom.jpg" width="100%">
+  <img alt="The darkroom, before and after side by side: an alpine meadow of cotton grass under snowy peaks, the after with a deeper blue sky and darker slopes. The sidebar is one layer stack: adjustments on top (a masked colour grading for the sky, a colour equalizer, local contrast in the shadows, a vignette, a graduated density at the top, a masked exposure), the modules every photo needs in DEVELOP below" src="assets/darkroom.jpg" width="100%">
 </p>
 
 > [!NOTE]
@@ -39,6 +39,14 @@ The idea came from wanting a modern, light program in the spirit of darktable's 
 complexity of its pipeline, however sound that pipeline is. Think of Bayerz as the set of
 must-have modules you need to take a picture from the camera to a finished image. The name
 comes from the *Bayer filter*, the red, green and blue mosaic over most camera sensors.
+
+Every adjustment can be limited to part of the photo with a mask: shapes drawn on it (paths,
+gradients, ellipses) and ranges of light and colour read from it, kept under a name and shared
+by several layers.
+
+<p align="center">
+  <img alt="A mask being edited: a lizard on a branch, the parts the mask selects shown in yellow over a darkened photo. Beside the sidebar the mask's panel lists three drawn paths and the lightness, hue and chroma ranges; the mask, named Iguana ok, is used by two layers" src="assets/masks.jpg" width="100%">
+</p>
 
 ## Philosophy
 
