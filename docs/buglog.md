@@ -10,6 +10,18 @@ what to do if it shows again.
 
 ## Open
 
+### Metadata in exports: what was decided alone (0.11.37, to confirm)
+
+- **Decided**: metadata on by default for `render`/`preview`/batches, GPS off by default on
+  the command line too (`--gps` to keep it; the roadmap only said "off in the export
+  window"); `--no-metadata` drops Bayerz's name as well; no ModifyDate/DateTime written (the
+  file would change with every run); serial numbers (body, lens) kept; Artist/Copyright copied
+  from the camera, no field of one's own yet ("signature" in the export window).
+- **Not done**: the darkroom's info panel does not show the position (only `info` does); no
+  XMP (title, keywords, rating): none is read yet; maker notes are not copied.
+- **exiftool -validate** on our TIFF says "Invalid value for IFD0 tag 0x0103 Compression"
+  (8, Adobe Deflate): pre-existing, every reader we tried opens it; JPEG and PNG validate OK.
+
 ### Output profiles: the darkroom always shows sRGB (0.11.36, by design for now)
 
 - **Seen**: `render --profile display-p3` (or wider) keeps colours sRGB clips, but the

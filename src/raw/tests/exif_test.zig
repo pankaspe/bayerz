@@ -139,3 +139,47 @@ test "an OM-1 file's CFA pattern" {
     const m = try Metadata.read(.init(file), null);
     try testing.expectEqualSlices(u8, &.{ 0, 1, 1, 2 }, m.exif.cfa_pattern.?.colors[0..4]);
 }
+
+test "GPS: position, altitude, time; broken coordinates drop the whole" {
+    const gpa = testing.allocator;
+    const cases = [_]struct { lat: Builder.Value, lat_ref: []const u8, has: bool }{
+        .{ .lat = .{ .rationals = &.{ .{ 41, 1 }, .{ 11, 1 }, .{ 2262, 100 } } }, .lat_ref = "N\x00", .has = true },
+        .{ .lat = .{ .rationals = &.{ .{ 41, 1 }, .{ 11, 0 }, .{ 2262, 100 } } }, .lat_ref = "N\x00", .has = false },
+        .{ .lat = .{ .rationals = &.{ .{ 41, 1 }, .{ 11, 1 } } }, .lat_ref = "N\x00", .has = false },
+        .{ .lat = .{ .rationals = &.{ .{ 41, 1 }, .{ 11, 1 }, .{ 2262, 100 } } }, .lat_ref = "X\x00", .has = false },
+    };
+    for (cases) |c| {
+        var b: Builder = try .init(gpa, .big, false);
+        defer b.deinit();
+        const gps = try b.ifd(&.{
+            .{ .tag = Exif.gps_tag.version_id, .value = .{ .bytes = &.{ 2, 3, 0, 0 } } },
+            .{ .tag = Exif.gps_tag.latitude_ref, .value = .{ .ascii = c.lat_ref } },
+            .{ .tag = Exif.gps_tag.latitude, .value = c.lat },
+            .{ .tag = Exif.gps_tag.longitude_ref, .value = .{ .ascii = "w\x00" } },
+            .{ .tag = Exif.gps_tag.longitude, .value = .{ .rationals = &.{ .{ 2, 1 }, .{ 30, 1 }, .{ 0, 1 } } } },
+            .{ .tag = Exif.gps_tag.altitude_ref, .value = .{ .bytes = &.{1} } },
+            .{ .tag = Exif.gps_tag.altitude, .value = .{ .rationals = &.{.{ 125, 10 }} } },
+            .{ .tag = Exif.gps_tag.time_stamp, .value = .{ .rationals = &.{ .{ 9, 1 }, .{ 5, 1 }, .{ 30, 1 } } } },
+            .{ .tag = Exif.gps_tag.date_stamp, .value = .{ .ascii = "2024:06:01\x00" } },
+        });
+        const at = try b.ifd(&.{.{ .tag = Tiff.tag.gps_ifd, .value = .{ .longs = &.{@intCast(gps)} } }});
+        b.setFirstIfd(at);
+        const file = try b.finish();
+        defer gpa.free(file);
+        const t = try Tiff.open(.init(file), .{}, null);
+        const e = Exif.read(t, try t.ifd(at, null));
+        if (!c.has) {
+            try testing.expectEqual(null, e.gps);
+            continue;
+        }
+        const g = e.gps.?;
+        try testing.expectEqual('N', g.latitude_ref);
+        try testing.expectEqual('W', g.longitude_ref);
+        try testing.expectApproxEqAbs(41.18962, Exif.Gps.degrees(g.latitude, g.latitude_ref), 1e-5);
+        try testing.expectEqual(-2.5, Exif.Gps.degrees(g.longitude, g.longitude_ref));
+        try testing.expectEqual(Tiff.Fraction{ .numerator = 125, .denominator = 10 }, g.altitude.?);
+        try testing.expect(g.below_sea_level);
+        try testing.expectEqual(30, g.time.?[2].numerator);
+        try testing.expectEqualStrings("2024:06:01", g.date.?);
+    }
+}

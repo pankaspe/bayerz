@@ -12,6 +12,7 @@ const sidecars = @import("../sidecar.zig");
 const developing = @import("../developing.zig");
 const batch = @import("../batch.zig");
 const profiles = @import("../profiles.zig");
+const metadata = @import("../metadata.zig");
 const cli = @import("../root.zig");
 
 /// The `render` command.
@@ -43,6 +44,10 @@ pub const command: cli.commands.Command = .{
         "lost in the resize). For a screen the finest detail; for print (about 300 pixels per " ++
         "inch) a wider radius and more of it; standard unless said. Luminance only, light halos " ++
         "kept in check.\n" ++
+        "  What the RAW says about itself goes along: camera, lens, owner, date and shooting " ++
+        "data (EXIF; PNG's eXIf chunk), with \"" ++ metadata.software ++ "\" as the software and " ++
+        "the orientation upright. Where the photo was taken (GPS) is left out unless --gps; " ++
+        "--no-metadata writes none of it.\n" ++
         "\n" ++
         "Edit:\n" ++
         "  The edit kept next to FILE (FILE.bz, its sidecar) is used when there is one; --edit " ++
@@ -73,7 +78,7 @@ pub const command: cli.commands.Command = .{
 };
 
 /// The options of `render` and `preview`.
-pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--profile NAME|FILE] [--size N] [--sharpen-for screen|print[:low|standard|high]] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
+pub const usage = "FILE... -o OUT [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--profile NAME|FILE] [--size N] [--sharpen-for screen|print[:low|standard|high]] [--no-metadata | --gps] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
 
 pub const Format = enum {
     png,
@@ -154,6 +159,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var timings = false;
     var sharpen_for: ?kernels.unsharp.Settings = null;
     var profile_arg: ?[]const u8 = null;
+    var meta: metadata.Choice = .{};
     var k: usize = 0;
     while (k < ctx.args.len) : (k += 1) {
         const arg = ctx.args[k];
@@ -219,6 +225,10 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             no_sidecar = true;
         } else if (std.mem.eql(u8, arg, "--timings")) {
             timings = true;
+        } else if (std.mem.eql(u8, arg, "--no-metadata")) {
+            meta.write = false;
+        } else if (std.mem.eql(u8, arg, "--gps")) {
+            meta.gps = true;
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
             return ctx.fail(.usage, name ++ ": unknown option '{s}'", .{arg});
         } else try files.append(ctx.gpa, arg);
@@ -227,6 +237,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     const out = out_path orelse return ctx.fail(.usage, name ++ ": missing -o OUT", .{});
     if (no_sidecar and sidecar_path != null) return ctx.fail(.usage, name ++ ": --edit and --no-sidecar together", .{});
     if (no_sidecar and variant != null) return ctx.fail(.usage, name ++ ": --variant and --no-sidecar together", .{});
+    if (!meta.write and meta.gps) return ctx.fail(.usage, name ++ ": --gps and --no-metadata together", .{});
     var space = if (profile_arg) |a| switch (try profiles.load(ctx, name, a)) {
         .output => |o| o,
         .failed => |code| return code,
@@ -248,6 +259,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             .long_side = frame.long_side,
             .output = sharpen_for,
             .profile = &space,
+            .metadata = meta,
             .changes = sets.items,
             .sidecar = if (no_sidecar) .none else if (sidecar_path) |p| .{ .path = p } else .own,
             .variant = variant,
@@ -306,7 +318,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     if (recorder) |r| r.mark("edit (sidecar, plan)");
 
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, name ++ ": OUT is FILE itself", .{});
-    var session = switch (try developing.open(ctx, file, backend, device)) {
+    var session = switch (try developing.openWith(ctx, file, backend, device, .{ .summary = meta.write })) {
         .session => |opened| opened,
         .failed => |code| return code,
     };
@@ -327,7 +339,10 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     const fallback = session.fallback;
 
     const raster = picture.raster();
-    const size = switch (try writePicture(ctx, out, fmt, raster, quality, space.color(fmt == .png))) {
+    var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer arena.deinit();
+    const fields = try metadata.fields(arena.allocator(), session.summary, meta, space.builtin == .srgb);
+    const size = switch (try writePicture(ctx, out, fmt, raster, quality, space.color(fmt == .png), if (fields) |*f| f else null)) {
         .bytes => |n| n,
         .failed => |code| return code,
     };
@@ -342,6 +357,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             .height = raster.height,
             .bits = @backingInt(bits),
             .profile = cli.text(space.name()),
+            .metadata = fields != null,
+            .location = fields != null and fields.?.gps != null,
             .bytes = size,
             .backend = @tagName(used),
             .device = if (used == .gpu) cli.text(session.deviceName()) else null,
@@ -382,7 +399,7 @@ pub const Writing = union(enum) {
 
 /// Encodes `raster` as `fmt` into `out`, replaced only once complete: its size, or the code of
 /// the failure reported.
-pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raster: codec.Raster, quality: u8, color: codec.Color) cli.Error!Writing {
+pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raster: codec.Raster, quality: u8, color: codec.Color, meta: ?*const codec.exif.Fields) cli.Error!Writing {
     var atomic = std.Io.Dir.cwd().createFileAtomic(ctx.io, out, .{ .replace = true }) catch |err|
         return .{ .failed = try ctx.fail(.failure, "{f}: cannot create ({t})", .{ cli.text(out), err }) };
     defer atomic.deinit(ctx.io);
@@ -390,9 +407,9 @@ pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raste
     var fw = atomic.file.writer(ctx.io, &buf);
     const w = &fw.interface;
     const encoded = switch (fmt) {
-        .png => codec.png.encode(ctx.gpa, ctx.io, w, raster, .{ .color = color }),
-        .tiff => codec.tiff.encode(ctx.gpa, ctx.io, w, raster, .{ .color = color }),
-        .jpeg => codec.jpeg.encode(ctx.gpa, ctx.io, w, raster, .{ .quality = quality, .color = color }),
+        .png => codec.png.encode(ctx.gpa, ctx.io, w, raster, .{ .color = color, .metadata = meta }),
+        .tiff => codec.tiff.encode(ctx.gpa, ctx.io, w, raster, .{ .color = color, .metadata = meta }),
+        .jpeg => codec.jpeg.encode(ctx.gpa, ctx.io, w, raster, .{ .quality = quality, .color = color, .metadata = meta }),
     };
     encoded catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -904,7 +921,7 @@ test "render: sidecars that cannot be used" {
     const cases = [_]struct { sidecar: []const u8, args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .sidecar = ".{\n    .schema = 1,\n    .edit = .{ .colour = 1 },\n}", .args = &.{}, .code = .invalid_input, .says = "shot.dng.bz:3:16: unknown field" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .params = .{ .ev = 20 } } } } }", .args = &.{}, .code = .invalid_input, .says = ":1:87: out of range" },
-        .{ .sidecar = ".{ .schema = 15, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 15; this one reads up to " ++ std.fmt.comptimePrint("{d}", .{@import("bz_edit").Sidecar.schema}) ++ ")" },
+        .{ .sidecar = ".{ .schema = 16, .edit = .{} }", .args = &.{}, .code = .unsupported, .says = "written by a newer Bayerz (format 16; this one reads up to " ++ std.fmt.comptimePrint("{d}", .{@import("bz_edit").Sidecar.schema}) ++ ")" },
         .{ .sidecar = ".{ .schema = 1, .edit = .{ .instances = .{ .{ .module = .exposure, .name = \"a\", .mask = .{ .{ .op = .add, .gradient = .{ .from = .{ 0, 1 }, .to = .{ 0, 1 } } } } } } } }", .args = &.{}, .code = .invalid_input, .says = "a gradient needs two different points" },
         .{ .sidecar = "", .args = &.{ "--edit", missing }, .code = .failure, .says = "none.bz: no such file" },
         .{ .sidecar = "", .args = &.{ "--edit", missing, "--no-sidecar" }, .code = .usage, .says = "--edit and --no-sidecar together" },
@@ -935,18 +952,119 @@ test "golden: the render of a fixed DNG is the same bytes in every build" {
     var buf: [256]u8 = undefined;
     const cases = [_]struct { name: []const u8, crc: u32 }{
         .{ .name = "g.png", .crc = 0x4d5d0dc4 },
-        .{ .name = "g.tif", .crc = 0x36ad361e },
+        .{ .name = "g.tif", .crc = 0x4fb59119 },
         .{ .name = "g.jpg", .crc = 0xd83e4aff },
     };
     for (cases) |c| {
         const out = try sibling(&f, &buf, c.name);
-        var r = try runCli(&.{ "render", f.path, "-o", out, "--ev", "0.5", "--backend", "cpu" });
+        var r = try runCli(&.{ "render", f.path, "-o", out, "--ev", "0.5", "--backend", "cpu", "--no-metadata" });
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         const bytes = try f.tmp.dir.readFileAlloc(testing.io, c.name, gpa, .unlimited);
         defer gpa.free(bytes);
         try testing.expectEqual(c.crc, std.hash.Crc32.hash(bytes));
     }
+}
+
+/// The EXIF stream of a file `render` wrote: JPEG's APP1, PNG's eXIf, a TIFF itself; null
+/// when it has none.
+fn exifOf(bytes: []const u8) ?[]const u8 {
+    if (std.mem.startsWith(u8, bytes, "II*\x00")) return bytes;
+    if (std.mem.startsWith(u8, bytes, "\xff\xd8")) {
+        var at: usize = 2;
+        while (at + 4 <= bytes.len and bytes[at] == 0xff and bytes[at + 1] != 0xdb) {
+            const len = std.mem.readInt(u16, bytes[at + 2 ..][0..2], .big);
+            if (bytes[at + 1] == 0xe1 and std.mem.startsWith(u8, bytes[at + 4 ..], "Exif\x00\x00")) return bytes[at + 10 .. at + 2 + len];
+            at += 2 + len;
+        }
+        return null;
+    }
+    var at: usize = 8; // PNG
+    while (at + 8 <= bytes.len) {
+        const len = std.mem.readInt(u32, bytes[at..][0..4], .big);
+        if (std.mem.eql(u8, bytes[at + 4 ..][0..4], "eXIf")) return bytes[at + 8 ..][0..len];
+        at += 12 + len;
+    }
+    return null;
+}
+
+test "render: the RAW's metadata goes along, upright, the place only with --gps" {
+    const gpa = testing.allocator;
+    const dng = try cli_testing.describedDng(gpa);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    for ([_][]const u8{ "m.jpg", "m.png", "m.tif" }) |name| for ([_]bool{ false, true }) |gps| {
+        const out = try sibling(&f, &buf, name);
+        var r = try runCli(if (gps) &.{ "render", f.path, "-o", out, "--gps" } else &.{ "render", f.path, "-o", out });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const bytes = try f.tmp.dir.readFileAlloc(testing.io, name, gpa, .unlimited);
+        defer gpa.free(bytes);
+        const m = try raw.Metadata.read(.init(exifOf(bytes).?), null);
+        const e = m.exif;
+        try testing.expectEqualStrings("Bayerz", e.make.?);
+        try testing.expectEqualStrings("OM-1", e.model.?);
+        try testing.expectEqualStrings("Bayerz " ++ core.version, e.software.?);
+        try testing.expectEqualStrings("(c) Ada", e.copyright.?);
+        try testing.expectEqual(1, e.orientation.?); // written upright: the camera's 6 is done
+        try testing.expectEqualStrings("2024:06:01 09:05:30", e.date_time_original.?);
+        try testing.expectEqual(raw.Tiff.Fraction{ .numerator = 1, .denominator = 250 }, e.exposure_time.?);
+        try testing.expectEqual(raw.Tiff.Fraction{ .numerator = -1, .denominator = 3 }, e.exposure_bias.?);
+        try testing.expectEqual(800, e.iso.?);
+        try testing.expectEqualStrings("M.25mm F1.8", e.lens_model.?);
+        const x = e.exif_ifd.?;
+        if (std.mem.endsWith(u8, name, ".tif")) {
+            try testing.expectEqual(null, x.int(raw.Exif.tag.pixel_x_dimension)); // TIFF's own tags say it
+        } else {
+            try testing.expectEqual(16, x.int(raw.Exif.tag.pixel_x_dimension).?); // turned: 16 × 24
+            try testing.expectEqual(24, x.int(raw.Exif.tag.pixel_y_dimension).?);
+        }
+        try testing.expectEqual(1, x.int(raw.Exif.tag.color_space).?);
+        if (gps) {
+            const g = e.gps.?;
+            try testing.expectApproxEqAbs(41.18962, raw.Exif.Gps.degrees(g.latitude, g.latitude_ref), 1e-5);
+        } else try testing.expectEqual(null, e.gps);
+    };
+
+    // None of it: the golden files are these.
+    for ([_][]const u8{ "n.jpg", "n.png" }) |name| {
+        const out = try sibling(&f, &buf, name);
+        var r = try runCli(&.{ "render", f.path, "-o", out, "--no-metadata" });
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const bytes = try f.tmp.dir.readFileAlloc(testing.io, name, gpa, .unlimited);
+        defer gpa.free(bytes);
+        try testing.expectEqual(null, exifOf(bytes));
+    }
+    const out = try sibling(&f, &buf, "n.tif");
+    var r = try runCli(&.{ "render", f.path, "-o", out, "--no-metadata", "--gps" });
+    defer r.deinit();
+    try testing.expectEqual(.usage, r.code);
+    try expectContains(r.err.written(), "--gps and --no-metadata together");
+}
+
+test "render: a batch writes each file's metadata, in a wide space uncalibrated" {
+    const gpa = testing.allocator;
+    const dng = try cli_testing.describedDng(gpa);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    const dir = try sibling(&f, &buf, "out/");
+    try f.tmp.dir.createDirPath(testing.io, "out");
+    var r = try runCli(&.{ "render", f.path, "-o", dir, "--profile", "adobe-rgb", "--gps" });
+    defer r.deinit();
+    try testing.expectEqual(.ok, r.code);
+    const bytes = try f.tmp.dir.readFileAlloc(testing.io, "out/shot.jpg", gpa, .unlimited);
+    defer gpa.free(bytes);
+    const m = try raw.Metadata.read(.init(exifOf(bytes).?), null);
+    try testing.expectEqualStrings("Ada", m.exif.artist.?);
+    try testing.expect(m.exif.gps != null);
+    try testing.expectEqual(0xFFFF, m.exif.exif_ifd.?.int(raw.Exif.tag.color_space).?);
 }
 
 // Also golden: the CRC of each is the file of that orientation, and the first is the unturned render above.
@@ -967,7 +1085,7 @@ test "golden: render: the picture comes out upright, whatever way the camera was
         defer f.deinit();
         var buf: [256]u8 = undefined;
         const out = try sibling(&f, &buf, "o.png");
-        var r = try runCli(&.{ "--json", "render", f.path, "-o", out, "--ev", "0.5", "--backend", "cpu" });
+        var r = try runCli(&.{ "--json", "render", f.path, "-o", out, "--ev", "0.5", "--backend", "cpu", "--no-metadata" });
         defer r.deinit();
         try testing.expectEqual(.ok, r.code);
         const parsed = try std.json.parseFromSlice(std.json.Value, gpa, r.out.written(), .{});

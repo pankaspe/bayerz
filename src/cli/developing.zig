@@ -93,6 +93,8 @@ pub const Session = struct {
     device_len: usize = 0,
     /// Why the GPU was given up for the CPU, when it was.
     fallback: ?[]const u8 = null,
+    /// What the file says about itself, as JSON, when asked at `open` and read.
+    summary: ?[]u8 = null,
     /// When set, the phases of each develop are marked in it.
     phases: ?*core.Phases = null,
     /// Keep the CPU's base for a next develop: for commands that develop more than once.
@@ -109,6 +111,7 @@ pub const Session = struct {
             s.ctx.gpa.destroy(g);
         }
         s.decoded.deinit(s.ctx.gpa);
+        if (s.summary) |m| s.ctx.gpa.free(m);
         s.* = undefined;
     }
 
@@ -224,16 +227,29 @@ pub const Opening = union(enum) {
     failed: cli.ExitCode,
 };
 
+/// What `open` reads besides the picture.
+pub const Also = struct {
+    /// What the file says about itself (`Session.summary`).
+    summary: bool = false,
+};
+
 /// Opens and decodes `file`.
 pub fn open(ctx: *const cli.Context, file: []const u8, backend: Backend, device: ?usize) cli.Error!Opening {
+    return openWith(ctx, file, backend, device, .{});
+}
+
+/// Opens and decodes `file`, and reads what `also` says.
+pub fn openWith(ctx: *const cli.Context, file: []const u8, backend: Backend, device: ?usize, also: Also) cli.Error!Opening {
     const handle = std.Io.Dir.cwd().openFile(ctx.io, file, .{}) catch |err| switch (err) {
         error.FileNotFound => return .{ .failed = try ctx.fail(.failure, "{f}: no such file", .{cli.text(file)}) },
         else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot open ({t})", .{ cli.text(file), err }) },
     };
     defer handle.close(ctx.io);
     var why: reading.Report = .{};
-    const decoded = reading.decode(ctx, handle, &why) catch |err| return .{ .failed = try reading.fail(ctx, file, err, why.diagnostic) };
-    return .{ .session = .{ .ctx = ctx, .file = file, .decoded = decoded, .backend = backend, .device = device } };
+    var summary: ?[]u8 = null;
+    const decoded = (if (also.summary) reading.decodeDescribed(ctx, handle, &why, &summary) else reading.decode(ctx, handle, &why)) catch |err|
+        return .{ .failed = try reading.fail(ctx, file, err, why.diagnostic) };
+    return .{ .session = .{ .ctx = ctx, .file = file, .decoded = decoded, .backend = backend, .device = device, .summary = summary } };
 }
 
 /// Whether `err` says the picture cannot be developed (the same on any backend), not that the

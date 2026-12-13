@@ -13,6 +13,7 @@ const deflate = @import("deflate.zig");
 const Raster = @import("Raster.zig");
 const color_mod = @import("color.zig");
 const Color = color_mod.Color;
+const exif = @import("exif.zig");
 
 pub const Compression = enum { none, deflate };
 
@@ -23,11 +24,14 @@ pub const Options = struct {
     /// The ICC profile is embedded when `.icc`; `.srgb` and `.untagged` write nothing (TIFF
     /// has no short form: readers assume sRGB).
     color: Color = .untagged,
+    /// Written in the directory (camera, owner) and in EXIF and GPS directories it points to;
+    /// the picture's size set from the raster.
+    metadata: ?*const exif.Fields = null,
     /// Threads to use; null for one per CPU.
     threads: ?usize = null,
 };
 
-pub const Error = Raster.Error || Color.Error || error{TooLarge} || Allocator.Error || Writer.Error || Io.Cancelable;
+pub const Error = Raster.Error || Color.Error || exif.Error || error{TooLarge} || Allocator.Error || Writer.Error || Io.Cancelable;
 
 /// Bytes of samples in a strip, about. Fixed, so the file is the same on every machine.
 const strip_target = 256 << 10;
@@ -104,10 +108,20 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     var pos: u64 = 8;
     const bits_offset = pos;
     if (spp > 1) pos += 2 * spp;
-    const resolution_offset = pos; // 72 / 1, shared by both directions
-    pos += 8;
+    const resolution_offset = pos; // 72 / 1, for each direction
+    pos += 16;
     const icc_offset = pos;
     pos += even(icc.len);
+    var meta: ?exif.Block = null;
+    defer if (meta) |*m| m.deinit(gpa);
+    if (options.metadata) |m| {
+        var own = m.*;
+        own.width = null; // TIFF says it in its own tags
+        own.height = null;
+        own.jpeg = false;
+        meta = try exif.block(gpa, &own, std.math.cast(u32, pos) orelse return error.TooLarge);
+        pos += meta.?.bytes.len;
+    }
     for (job.out) |*s| {
         s.offset = pos;
         s.size = if (compressed) s.len else s.rows * row_bytes;
@@ -116,7 +130,8 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     const table_offset = pos; // strip offsets, then strip byte counts
     if (strips > 1) pos += 8 * strips;
     const ifd_offset = pos;
-    const entry_count: u16 = 13 + @as(u16, @intFromBool(compressed)) + @as(u16, @intFromBool(icc.len != 0));
+    const meta_entries: []const exif.Entry = if (meta) |*m| m.entries() else &.{};
+    const entry_count: u16 = 13 + @as(u16, @intFromBool(compressed)) + @as(u16, @intFromBool(icc.len != 0)) + @as(u16, @intCast(meta_entries.len));
     pos += 2 + 12 * @as(u64, entry_count) + 4;
     if (pos > std.math.maxInt(u32)) return error.TooLarge;
 
@@ -129,10 +144,13 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
         for (0..spp) |k| std.mem.writeInt(u16, bits[k * 2 ..][0..2], @backingInt(raster.depth()), .little);
         try w.writeAll(bits[0 .. 2 * spp]);
     }
-    try writeInt(w, u32, 72);
-    try writeInt(w, u32, 1);
+    for (0..2) |_| {
+        try writeInt(w, u32, 72);
+        try writeInt(w, u32, 1);
+    }
     try w.writeAll(icc);
     try padTo(w, icc.len);
+    if (meta) |m| try w.writeAll(m.bytes);
     for (job.out, 0..) |*s, i| {
         if (compressed) {
             try w.writeAll(s.buf[0..s.len]);
@@ -146,23 +164,43 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
         for (job.out) |s| try writeInt(w, u32, @intCast(s.size));
     }
 
-    // The directory.
+    // The directory, sorted by tag.
+    var entries: [16 + exif.ifd0_max]exif.Entry = undefined;
+    var n: usize = 0;
+    const add = struct {
+        fn f(list: []exif.Entry, at: *usize, t: u16, kind: u16, count: u32, value: u32) void {
+            list[at.*] = .{ .tag = t, .type = kind, .count = count, .value = undefined };
+            std.mem.writeInt(u32, &list[at.*].value, value, .little);
+            at.* += 1;
+        }
+    }.f;
+    add(&entries, &n, tag.width, type_long, 1, raster.width);
+    add(&entries, &n, tag.height, type_long, 1, raster.height);
+    add(&entries, &n, tag.bits_per_sample, type_short, @intCast(spp), if (spp > 1) @intCast(bits_offset) else @backingInt(raster.depth()));
+    add(&entries, &n, tag.compression, type_short, 1, if (compressed) 8 else 1);
+    add(&entries, &n, tag.photometric, type_short, 1, if (raster.channels == .rgb) 2 else 1);
+    add(&entries, &n, tag.strip_offsets, type_long, @intCast(strips), if (strips > 1) @intCast(table_offset) else @intCast(job.out[0].offset));
+    add(&entries, &n, tag.samples_per_pixel, type_short, 1, @intCast(spp));
+    add(&entries, &n, tag.rows_per_strip, type_long, 1, @intCast(strip_rows));
+    add(&entries, &n, tag.strip_byte_counts, type_long, @intCast(strips), if (strips > 1) @intCast(table_offset + 4 * strips) else @intCast(job.out[0].size));
+    add(&entries, &n, tag.x_resolution, type_rational, 1, @intCast(resolution_offset));
+    add(&entries, &n, tag.y_resolution, type_rational, 1, @intCast(resolution_offset + 8));
+    add(&entries, &n, tag.planar_configuration, type_short, 1, 1);
+    add(&entries, &n, tag.resolution_unit, type_short, 1, 2); // inches
+    if (compressed) add(&entries, &n, tag.predictor, type_short, 1, 2);
+    if (icc.len != 0) add(&entries, &n, tag.icc_profile, type_undefined, @intCast(icc.len), @intCast(icc_offset));
+    for (meta_entries) |e| {
+        entries[n] = e;
+        n += 1;
+    }
+    std.debug.assert(n == entry_count);
+    std.mem.sort(exif.Entry, entries[0..n], {}, struct {
+        fn lt(_: void, a: exif.Entry, b: exif.Entry) bool {
+            return a.tag < b.tag;
+        }
+    }.lt);
     try writeInt(w, u16, entry_count);
-    try entry(w, tag.width, type_long, 1, raster.width);
-    try entry(w, tag.height, type_long, 1, raster.height);
-    try entry(w, tag.bits_per_sample, type_short, @intCast(spp), if (spp > 1) @intCast(bits_offset) else @backingInt(raster.depth()));
-    try entry(w, tag.compression, type_short, 1, if (compressed) 8 else 1);
-    try entry(w, tag.photometric, type_short, 1, if (raster.channels == .rgb) 2 else 1);
-    try entry(w, tag.strip_offsets, type_long, @intCast(strips), if (strips > 1) @intCast(table_offset) else @intCast(job.out[0].offset));
-    try entry(w, tag.samples_per_pixel, type_short, 1, @intCast(spp));
-    try entry(w, tag.rows_per_strip, type_long, 1, @intCast(strip_rows));
-    try entry(w, tag.strip_byte_counts, type_long, @intCast(strips), if (strips > 1) @intCast(table_offset + 4 * strips) else @intCast(job.out[0].size));
-    try entry(w, tag.x_resolution, type_rational, 1, @intCast(resolution_offset));
-    try entry(w, tag.y_resolution, type_rational, 1, @intCast(resolution_offset));
-    try entry(w, tag.planar_configuration, type_short, 1, 1);
-    try entry(w, tag.resolution_unit, type_short, 1, 2); // inches
-    if (compressed) try entry(w, tag.predictor, type_short, 1, 2);
-    if (icc.len != 0) try entry(w, tag.icc_profile, type_undefined, @intCast(icc.len), @intCast(icc_offset));
+    for (entries[0..n]) |e| try exif.writeEntry(w, e);
     try writeInt(w, u32, 0); // no next directory
 }
 
@@ -181,13 +219,6 @@ fn writeInt(w: *Writer, comptime T: type, v: T) Writer.Error!void {
 }
 
 /// One directory entry; `value` is the value itself when it fits in 4 bytes, else the offset.
-fn entry(w: *Writer, id: u16, kind: u16, count: u32, value: u32) Writer.Error!void {
-    try writeInt(w, u16, id);
-    try writeInt(w, u16, kind);
-    try writeInt(w, u32, count);
-    try writeInt(w, u32, value);
-}
-
 /// `rows` rows from `first`, as the file has them (little-endian samples).
 fn writeRawStrip(w: *Writer, raster: Raster, first: usize, rows: usize) Writer.Error!void {
     const n = raster.rowSamples();

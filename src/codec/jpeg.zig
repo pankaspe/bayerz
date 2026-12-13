@@ -18,6 +18,7 @@ const dct = @import("jpeg_dct.zig");
 const tables = @import("jpeg_tables.zig");
 const Raster = @import("Raster.zig");
 const Color = @import("color.zig").Color;
+const exif = @import("exif.zig");
 
 pub const Subsampling = enum {
     /// Every pixel has its own colour.
@@ -36,6 +37,8 @@ pub const Options = struct {
     /// An ICC profile is embedded when `.icc`; nothing is written for `.srgb` and `.untagged`
     /// (JPEG readers assume sRGB).
     color: Color = .untagged,
+    /// Written in an APP1 segment, the picture's size set from the raster.
+    metadata: ?*const exif.Fields = null,
     /// Pixels in a band, about: how the image is cut for the threads, and where restart markers
     /// fall, so it is part of what decides the bytes of the file.
     band_pixels: u32 = 128 << 10,
@@ -44,7 +47,7 @@ pub const Options = struct {
     threads: ?usize = null,
 };
 
-pub const Error = Raster.Error || Color.Error || error{InvalidQuality} || Allocator.Error || Writer.Error || Io.Cancelable;
+pub const Error = Raster.Error || Color.Error || exif.Error || error{InvalidQuality} || Allocator.Error || Writer.Error || Io.Cancelable;
 
 const V = dct.V;
 const Block = dct.Block;
@@ -523,6 +526,8 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
         else => {},
     }
     if (options.quality < 1 or options.quality > 100) return error.InvalidQuality;
+    const metadata = try exif.forRaster(gpa, options.metadata, raster, true);
+    defer if (metadata) |m| gpa.free(m);
     const g = Geometry.init(raster, options.subsampling, @max(options.band_pixels, 1));
 
     // Quantization tables, in zigzag order for the file and as vectors for the transform.
@@ -581,6 +586,12 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     // Headers.
     try w.writeAll(&.{ 0xff, 0xd8 });
     try w.writeAll(&.{ 0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 });
+    if (metadata) |m| {
+        try w.writeAll(&.{ 0xff, 0xe1 });
+        try writeInt(w, u16, @intCast(2 + 6 + m.len));
+        try w.writeAll("Exif\x00\x00");
+        try w.writeAll(m);
+    }
     switch (options.color) {
         .icc => |icc| try writeIcc(w, icc.data),
         else => {},

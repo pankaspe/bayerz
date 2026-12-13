@@ -30,7 +30,9 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 14,
+    \\    .schema = 15,
+    \\
+++ "    .written_by = \"" ++ Sidecar.writer ++ "\",\n" ++
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -169,7 +171,9 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 14,
+        \\    .schema = 15,
+        \\
+    ++ "    .written_by = \"" ++ Sidecar.writer ++ "\",\n" ++
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -244,7 +248,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 15, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 16, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -988,7 +992,7 @@ test "a paste: the edit becomes the one pasted, one step; written, read back, un
 
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 14,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 15,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".paste = .{ .from = \"_7230017.ORF\", .edit = .{") != null);
     var back = try Sidecar.parse(gpa, bytes, null);
     defer back.deinit(gpa);
@@ -1066,7 +1070,7 @@ test "an AgX of schema 7 reads with the fields it lacks at their defaults, and i
     try testing.expectEqual(@as(f32, 100), p.target_white);
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 14,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 15,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".params = .{ .white = 6.5, .black = -10, .range_scaling = 0, .contrast = 20,") != null);
 }
 
@@ -1329,4 +1333,21 @@ test "retouching's spots: added, moved, taken away; written, read back, undone" 
     try testing.expectError(error.Schema, Sidecar.parse(gpa, head ++ "retouch, .spots = .{ .{ .source = .{ 0.1, 0 } } } }" ++ tail, &why));
     try testing.expectError(error.Schema, Sidecar.parse(gpa, head ++ "retouch, .spots = .{ .{ .circle = .{ .centre = .{ 0.5, 0.5 }, .radius = 0.01 }, .path = .{}, .source = .{ 0.1, 0 } } } }" ++ tail, &why));
     try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, head ++ "retouch, .spots = .{ .{ .circle = .{ .centre = .{ 0.5, 0.5 }, .radius = 0.01 }, .source = .{ 3, 0 } } } }" ++ tail, &why));
+}
+
+test "the Bayerz that wrote it: read from schema 15, refused before it, checked" {
+    const body = ".current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{} } } }";
+    var s = try Sidecar.parse(gpa, ".{ .schema = 15, .written_by = \"Bayerz 9.9.9\", " ++ body, null);
+    defer s.deinit(gpa);
+    try testing.expectEqualStrings("Bayerz 9.9.9", s.written_by.?);
+    var old = try Sidecar.parse(gpa, ".{ .schema = 14, " ++ body, null);
+    defer old.deinit(gpa);
+    try testing.expectEqual(null, old.written_by);
+    const bad = [_]struct { text: []const u8, err: anyerror }{
+        .{ .text = ".{ .schema = 14, .written_by = \"Bayerz 0.11.36\", " ++ body, .err = error.Schema },
+        .{ .text = ".{ .schema = 15, .written_by = \"\", " ++ body, .err = error.InvalidEdit },
+        .{ .text = ".{ .schema = 15, .written_by = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", " ++ body, .err = error.InvalidEdit },
+        .{ .text = ".{ .schema = 15, .written_by = 3, " ++ body, .err = error.Schema },
+    };
+    for (bad) |b| try testing.expectError(b.err, Sidecar.parse(gpa, b.text, null));
 }

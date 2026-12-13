@@ -4,6 +4,46 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.37] - 2026-12-13
+
+Metadata in exports: a written picture says what took it, as the RAW did.
+
+### Added
+- **The RAW's metadata in every render** (`render`, `preview`, batches, the MCP tools): make,
+  model, body serial, owner (Artist, Copyright), lens (make, model, serial), date taken and its
+  offset, exposure time, aperture, ISO, exposure bias, focal length (and 35 mm), program,
+  metering, flash, white balance; **Software "Bayerz X.Y.Z"**, **Orientation 1** (the picture
+  is written upright), ColorSpace sRGB or uncalibrated (other spaces), the picture's size.
+  JPEG in an APP1 segment, PNG in an `eXIf` chunk, TIFF in its own directory with EXIF and GPS
+  directories it points to. `codec.exif` writes them (little-endian, sorted, even offsets;
+  texts at most 255 bytes, no NUL). Checked with `exiftool -validate`: JPEG and PNG "OK"
+  (ComponentsConfiguration, YCbCrPositioning and FlashpixVersion written for that), TIFF
+  only its old "Compression 8" note.
+- **GPS left out unless `--gps`** (privacy: a shared photo tells where its author was);
+  `--no-metadata` writes none of it, not even Bayerz's name. `--json` says `metadata` and
+  `location`. MCP `render` takes `gps` and `no_metadata`.
+- **GPS read from the RAW** (`raw.Exif.gps`: latitude/longitude as stored, altitude above or
+  below sea level, UTC time and date; coordinates with a zero denominator or a wrong reference
+  drop the whole) and shown by `info` ("Location 41.18962° N, 73.90039° W, 120.1 m") and its
+  JSON (`location`); `info` also shows Artist and Copyright. `info --structure` names the GPS
+  IFD's tags.
+- The summary the helper writes is read for `render` by the same helper that decodes the
+  file (`reading.decodeDescribed`; a batch asks its pool): ≈ +1 ms. A summary that cannot be
+  read leaves only Bayerz's own fields. Reading it (`cli/metadata.zig`) is fuzzed and
+  allocation-failure tested.
+- **The sidecar names the Bayerz that wrote it** (`.written_by = "Bayerz 0.11.37"`, schema
+  15; read as `Sidecar.written_by`, at most 64 characters). Older Bayerz refuse a schema 15
+  file as "written by a newer Bayerz".
+
+### Changed
+- TIFF: X and Y resolution are two values instead of one shared (exiftool flagged the
+  overlap); golden TIFF CRC updated. Golden renders are taken with `--no-metadata`, so a new
+  version number does not change them.
+
+### For the 0.12.0 close
+- Fuzz 1M of the new targets (`metadata` summary reader, the GPS part of `raw.Exif` through
+  the existing metadata targets).
+
 ## [0.11.36] - 2026-12-13
 
 Output colour profiles: pictures written in the space chosen, with their profile.

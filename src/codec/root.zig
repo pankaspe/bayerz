@@ -16,6 +16,8 @@ pub const Raster = @import("Raster.zig");
 pub const Color = @import("color.zig").Color;
 /// ICC profiles: Bayerz's own written, matrix/TRC files read.
 pub const icc = @import("icc.zig");
+/// EXIF: camera, lens, shooting data and place, for the encoders.
+pub const exif = @import("exif.zig");
 /// PNG writer.
 pub const png = @import("png.zig");
 /// Baseline JPEG writer.

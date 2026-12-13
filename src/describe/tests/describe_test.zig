@@ -124,3 +124,51 @@ test "a text's own U+FFFD is written once, as any other character" {
     try w.print("{f}", .{describe.text("a\u{FFFD}b\x1b\xffc")});
     try testing.expectEqualStrings("a\u{FFFD}b\u{FFFD}\u{FFFD}c", w.buffered());
 }
+
+/// A TIFF with an owner and a GPS position: what `info` and the exports carry.
+pub fn locatedFile(gpa: std.mem.Allocator) ![]u8 {
+    const B = raw.testing.TiffBuilder;
+    const G = raw.Exif.gps_tag;
+    var b: B = try .init(gpa, .little, false);
+    defer b.deinit();
+    const gps = try b.ifd(&.{
+        .{ .tag = G.latitude_ref, .value = .{ .ascii = "N\x00" } },
+        .{ .tag = G.latitude, .value = .{ .rationals = &.{ .{ 41, 1 }, .{ 11, 1 }, .{ 2262, 100 } } } },
+        .{ .tag = G.longitude_ref, .value = .{ .ascii = "E\x00" } },
+        .{ .tag = G.longitude, .value = .{ .rationals = &.{ .{ 2, 1 }, .{ 30, 1 }, .{ 0, 1 } } } },
+        .{ .tag = G.altitude_ref, .value = .{ .bytes = &.{0} } },
+        .{ .tag = G.altitude, .value = .{ .rationals = &.{.{ 1205, 10 }} } },
+        .{ .tag = G.time_stamp, .value = .{ .rationals = &.{ .{ 9, 1 }, .{ 5, 1 }, .{ 30, 1 } } } },
+        .{ .tag = G.date_stamp, .value = .{ .ascii = "2024:06:01\x00" } },
+    });
+    const at = try b.ifd(&.{
+        .{ .tag = raw.Tiff.tag.make, .value = .{ .ascii = "Maker\x00" } },
+        .{ .tag = raw.Tiff.tag.artist, .value = .{ .ascii = "Ada\x00" } },
+        .{ .tag = raw.Tiff.tag.copyright, .value = .{ .ascii = "(c) Ada\x00" } },
+        .{ .tag = raw.Tiff.tag.gps_ifd, .value = .{ .longs = &.{@intCast(gps)} } },
+    });
+    b.setFirstIfd(at);
+    return b.finish();
+}
+
+test "summary: owner and location, as text and JSON" {
+    const gpa = testing.allocator;
+    const file = try locatedFile(gpa);
+    defer gpa.free(file);
+    const txt = try written(gpa, .{}, file);
+    defer gpa.free(txt);
+    try testing.expect(std.mem.indexOf(u8, txt, "Artist         Ada\n") != null);
+    try testing.expect(std.mem.indexOf(u8, txt, "Copyright      (c) Ada\n") != null);
+    try testing.expect(std.mem.indexOf(u8, txt, "Location       41.18962° N, 2.50000° E, 120.5 m\n") != null);
+    const doc = try written(gpa, .{ .json = true }, file);
+    defer gpa.free(doc);
+    try describe.check(gpa, doc, true);
+    const parsed = try std.json.parseFromSlice(std.json.Value, gpa, doc, .{});
+    defer parsed.deinit();
+    try testing.expectEqualStrings("(c) Ada", parsed.value.object.get("camera").?.object.get("copyright").?.string);
+    const loc = parsed.value.object.get("location").?.object;
+    try testing.expectEqualStrings("N", loc.get("latitude_ref").?.string);
+    try testing.expectEqual(2262, loc.get("latitude_dms").?.array.items[2].object.get("numerator").?.integer);
+    try testing.expectEqual(false, loc.get("below_sea_level").?.bool);
+    try testing.expectEqualStrings("2024:06:01", loc.get("date_utc").?.string);
+}

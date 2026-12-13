@@ -90,6 +90,45 @@ pub fn developableDng(gpa: std.mem.Allocator, with_color: bool, samples: u8, ori
     });
 }
 
+/// `developableDng` (with colour, one sample) that says who made it, with what, and where.
+pub fn describedDng(gpa: std.mem.Allocator) ![]u8 {
+    const v = try gpa.alloc(u16, @as(usize, 24) * 16);
+    defer gpa.free(v);
+    for (v, 0..) |*x, k| x.* = @intCast(300 + (k * 37) % 2500);
+    const G = raw.Exif.gps_tag;
+    const X = raw.Exif.tag;
+    return raw.testing.dngFile(gpa, v, .{
+        .width = 24,
+        .height = 16,
+        .bits = 12,
+        .ifd0_extra = &.{
+            .{ .tag = T.color_matrix1, .value = .{ .srationals = &cm_d65 } },
+            .{ .tag = T.calibration_illuminant1, .value = .{ .shorts = &.{21} } },
+            .{ .tag = T.as_shot_neutral, .value = .{ .rationals = &.{ .{ 5, 10 }, .{ 1, 1 }, .{ 7, 10 } } } },
+            .{ .tag = T.model, .value = .{ .ascii = "OM-1\x00" } },
+            .{ .tag = T.orientation, .value = .{ .shorts = &.{6} } },
+            .{ .tag = T.artist, .value = .{ .ascii = "Ada\x00" } },
+            .{ .tag = T.copyright, .value = .{ .ascii = "(c) Ada\x00" } },
+        },
+        .extra = &.{.{ .tag = T.white_level, .value = .{ .shorts = &.{4095} } }},
+        .exif = &.{
+            .{ .tag = X.exposure_time, .value = .{ .rationals = &.{.{ 1, 250 }} } },
+            .{ .tag = X.f_number, .value = .{ .rationals = &.{.{ 28, 10 }} } },
+            .{ .tag = X.iso, .value = .{ .shorts = &.{800} } },
+            .{ .tag = X.date_time_original, .value = .{ .ascii = "2024:06:01 09:05:30\x00" } },
+            .{ .tag = X.exposure_bias, .value = .{ .srationals = &.{.{ -1, 3 }} } },
+            .{ .tag = X.focal_length, .value = .{ .rationals = &.{.{ 25, 1 }} } },
+            .{ .tag = X.lens_model, .value = .{ .ascii = "M.25mm F1.8\x00" } },
+        },
+        .gps = &.{
+            .{ .tag = G.latitude_ref, .value = .{ .ascii = "N\x00" } },
+            .{ .tag = G.latitude, .value = .{ .rationals = &.{ .{ 41, 1 }, .{ 11, 1 }, .{ 2262, 100 } } } },
+            .{ .tag = G.longitude_ref, .value = .{ .ascii = "E\x00" } },
+            .{ .tag = G.longitude, .value = .{ .rationals = &.{ .{ 2, 1 }, .{ 30, 1 }, .{ 0, 1 } } } },
+        },
+    });
+}
+
 /// `developableDng` (with colour, one sample) whose camera brightens its pictures by
 /// `stops[0] / stops[1]` (the DNG's BaselineExposure).
 pub fn brightenedDng(gpa: std.mem.Allocator, stops: [2]i32) ![]u8 {

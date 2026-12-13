@@ -502,4 +502,5 @@ test {
     testing.refAllDecls(@This());
     _ = @import("mask_words.zig");
     _ = @import("retouch_words.zig");
+    _ = @import("metadata.zig");
 }

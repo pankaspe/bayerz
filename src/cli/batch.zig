@@ -21,6 +21,7 @@ const cli = @import("root.zig");
 const reading = @import("reading.zig");
 const sidecars = @import("sidecar.zig");
 const profiles = @import("profiles.zig");
+const metadata = @import("metadata.zig");
 const developing = @import("developing.zig");
 const render = @import("commands/render.zig");
 const Allocator = std.mem.Allocator;
@@ -44,6 +45,8 @@ pub const Settings = struct {
     output: ?kernels.unsharp.Settings = null,
     /// `--profile`: the space every picture is written in.
     profile: *const profiles.Output,
+    /// `--no-metadata`, `--gps`.
+    metadata: metadata.Choice = .{},
     changes: []const render.Change,
     sidecar: Sidecar,
     variant: ?[]const u8,
@@ -102,6 +105,8 @@ const Job = struct {
     code: cli.ExitCode = .ok,
     /// What the edit runs; freed once developed (or by the batch at its end).
     plan: ?modules.plan.Plan = null,
+    /// What the file says about itself, as JSON (`metadata`); freed by the batch at its end.
+    summary: ?[]u8 = null,
     width: u32 = 0,
     height: u32 = 0,
     bytes: u64 = 0,
@@ -261,10 +266,16 @@ const Batch = struct {
         };
         defer handle.close(ctx.io);
         var why: reading.Report = .{};
-        return reading.decodeWith(ctx, b.helpers, handle, &why) catch |err| {
+        const decoded = reading.decodeWith(ctx, b.helpers, handle, &why) catch |err| {
             job.failed(try reading.fail(ctx, job.input, err, why.diagnostic));
             return null;
         };
+        if (s.metadata.write) job.summary = reading.summaryWith(ctx, b.helpers, handle) catch |err| {
+            var d = decoded;
+            d.deinit(ctx.gpa);
+            return err;
+        };
+        return decoded;
     }
 
     fn developer(b: *Batch) void {
@@ -318,7 +329,14 @@ const Batch = struct {
             defer picture.deinit(b.ctx.gpa);
             const job = &b.jobs[item.index];
             const raster = picture.raster();
-            const written = render.writePicture(&job.ctx, job.output, s.format, raster, s.quality, s.profile.color(s.format == .png)) catch |err| {
+            var arena: std.heap.ArenaAllocator = .init(b.ctx.gpa);
+            defer arena.deinit();
+            const meta = metadata.fields(arena.allocator(), job.summary, s.metadata, s.profile.builtin == .srgb) catch |err| {
+                job.broke(err);
+                b.finished(item.index);
+                continue;
+            };
+            const written = render.writePicture(&job.ctx, job.output, s.format, raster, s.quality, s.profile.color(s.format == .png), if (meta) |*m| m else null) catch |err| {
                 job.broke(err);
                 b.finished(item.index);
                 continue;
@@ -379,7 +397,10 @@ pub fn run(ctx: *const cli.Context, s: Settings) cli.Error!cli.ExitCode {
     const plan = Plan.make(core.parallel.cpuCount(), memAvailable(io), s);
     const jobs = try gpa.alloc(Job, s.files.len);
     defer gpa.free(jobs);
-    defer for (jobs) |*j| if (j.plan) |*p| p.deinit();
+    defer for (jobs) |*j| {
+        if (j.plan) |*p| p.deinit();
+        if (j.summary) |m| gpa.free(m);
+    };
     for (jobs, s.files, outputs) |*j, f, o| j.init(ctx, f, o);
     const waiting = try gpa.alloc(Decoded, plan.waiting);
     defer gpa.free(waiting);

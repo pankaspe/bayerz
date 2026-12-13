@@ -166,6 +166,8 @@ pub fn summaryText(w: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) Wr
         try w.writeByte('\n');
     }
     if (e.software) |v| try row(w, "Software", "{f}", .{text(v)});
+    if (e.artist) |v| try row(w, "Artist", "{f}", .{text(v)});
+    if (e.copyright) |v| try row(w, "Copyright", "{f}", .{text(v)});
     if (s.lens_model orelse e.lens_model) |v| {
         try w.print("{s:<15}{f}", .{ "Lens", text(v) });
         if (s.lens_serial_number orelse e.lens_serial_number) |sn| try w.print(", serial {f}", .{text(sn)});
@@ -210,6 +212,13 @@ pub fn summaryText(w: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) Wr
         try w.writeByte('\n');
     }
     if (e.orientation) |v| try row(w, "Orientation", "{s}", .{label(&orientations, v) orelse "unknown"});
+    if (e.gps) |g| {
+        const lat = raw.Exif.Gps.degrees(g.latitude, g.latitude_ref);
+        const lon = raw.Exif.Gps.degrees(g.longitude, g.longitude_ref);
+        try w.print("{s:<15}{d:.5}° {c}, {d:.5}° {c}", .{ "Location", @abs(lat), g.latitude_ref, @abs(lon), g.longitude_ref });
+        if (g.altitude) |a| try w.print(", {d:.1} m{s}", .{ a.value(), if (g.below_sea_level) " below sea level" else "" });
+        try w.writeByte('\n');
+    }
     if (s.black_levels) |b| try row(w, "Black levels", "{d} {d} {d} {d}", .{ b[0], b[1], b[2], b[3] });
     if (s.crop) |c| try row(w, "Image area", "{d} × {d} at ({d}, {d})", .{ c.width, c.height, c.left, c.top });
     if (s.color_matrix) |c| try row(w, "Colour matrix", "{d} {d} {d} / {d} {d} {d} / {d} {d} {d} (÷256)", .{ c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8] });
@@ -294,6 +303,8 @@ pub fn summaryJson(out: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) 
     try optText(&j, "model", e.model);
     try optText(&j, "serial_number", s.serial_number orelse e.body_serial_number);
     try optText(&j, "software", e.software);
+    try optText(&j, "artist", e.artist);
+    try optText(&j, "copyright", e.copyright);
     try j.endObject();
 
     try j.objectField("lens");
@@ -322,6 +333,24 @@ pub fn summaryJson(out: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) 
     if (e.white_balance) |v| try coded(&j, "white_balance", v, label(&white_balances, v));
     if (e.orientation) |v| try coded(&j, "orientation", v, label(&orientations, v));
     try j.endObject();
+
+    if (e.gps) |g| {
+        try j.objectField("location");
+        try j.beginObject();
+        try field(&j, "latitude", raw.Exif.Gps.degrees(g.latitude, g.latitude_ref));
+        try field(&j, "longitude", raw.Exif.Gps.degrees(g.longitude, g.longitude_ref));
+        try field(&j, "latitude_ref", &[1]u8{g.latitude_ref});
+        try fractions(&j, "latitude_dms", g.latitude);
+        try field(&j, "longitude_ref", &[1]u8{g.longitude_ref});
+        try fractions(&j, "longitude_dms", g.longitude);
+        if (g.altitude) |a| {
+            try fractionField(&j, "altitude_m", a);
+            try field(&j, "below_sea_level", g.below_sea_level);
+        }
+        if (g.time) |t| try fractions(&j, "time_utc", t);
+        try optText(&j, "date_utc", g.date);
+        try j.endObject();
+    }
 
     if (m.olympus_note) |note| {
         try j.objectField("olympus");
@@ -364,6 +393,13 @@ fn fractionField(j: *std.json.Stringify, name: []const u8, f: Fraction) Writer.E
     try j.write(.{ .value = f.value(), .numerator = f.numerator, .denominator = f.denominator });
 }
 
+fn fractions(j: *std.json.Stringify, name: []const u8, fs: [3]Fraction) Writer.Error!void {
+    try j.objectField(name);
+    try j.beginArray();
+    for (fs) |f| try j.write(.{ .value = f.value(), .numerator = f.numerator, .denominator = f.denominator });
+    try j.endArray();
+}
+
 fn coded(j: *std.json.Stringify, name: []const u8, code: u16, n: ?[]const u8) Writer.Error!void {
     try j.objectField(name);
     try j.beginObject();
@@ -398,6 +434,7 @@ fn mainNames(via: u16) Names {
     return switch (via) {
         0, Tiff.tag.sub_ifds => namesOf(Tiff.tag),
         Tiff.tag.exif_ifd => exifNames,
+        Tiff.tag.gps_ifd => namesOf(raw.Exif.gps_tag),
         else => noNames,
     };
 }

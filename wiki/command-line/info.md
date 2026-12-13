@@ -6,7 +6,7 @@ Show what a RAW file says about itself.
 bayerz info FILE [--structure]
 ```
 
-Camera, lens, exposure, white balance as shot and the maker note’s values.
+Camera, owner (artist, copyright), lens, exposure, white balance as shot, where the photo was taken (when the camera recorded it) and the maker note’s values.
 
 ```console
 Camera         OM Digital Solutions OM-1
@@ -17,6 +17,8 @@ Orientation    rotated 270° CW
 Image area     5184 × 3888 at (12, 12)
 Previews       JPEG 3200 × 2400, 1025512 bytes at 0xcc00
 ```
+
+A photo with a position adds a line such as `Location       41.18962° N, 73.90039° W, 120.1 m`; with `--json` it is the `location` object (decimal degrees, and the degrees, minutes and seconds as stored).
 
 | Option | What it does |
 | --- | --- |

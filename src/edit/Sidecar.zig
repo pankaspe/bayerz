@@ -18,6 +18,9 @@ pub const Variant = @import("Variant.zig");
 variants: std.ArrayList(Named) = .empty,
 /// Index of the current variant in `variants`.
 current: usize = 0,
+/// The Bayerz that last wrote it, as read ("Bayerz 0.11.37"); null before schema 15. Writing
+/// always names this one.
+written_by: ?[]u8 = null,
 
 pub const Named = struct {
     name: []const u8,
@@ -36,7 +39,12 @@ pub const Named = struct {
 /// older edit it keeps the radius it had. 11: a named instance's label (`.label`), a variant's
 /// groups of layers (`.groups`). 12: masks' paths (`.path`). 13: named masks renamed, deleted
 /// (each user keeping a copy) and detached (`.rename_mask`, `.delete_mask`, `.detach_mask`).
-pub const schema = Variant.spots_schema;
+/// 14: retouching's spots. 15: the Bayerz that wrote it (`.written_by`).
+pub const schema = Variant.written_by_schema;
+/// What `.written_by` says of this build.
+pub const writer = "Bayerz " ++ core.version;
+/// Longest `.written_by` read.
+pub const max_written_by = 64;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;
@@ -73,6 +81,7 @@ pub fn deinit(s: *Sidecar, gpa: Allocator) void {
         n.variant.deinit(gpa);
     }
     s.variants.deinit(gpa);
+    if (s.written_by) |w| gpa.free(w);
     s.* = undefined;
 }
 
@@ -164,7 +173,7 @@ pub fn delete(s: *Sidecar, gpa: Allocator, name: []const u8) ChangeError!void {
 
 /// Writes the sidecar in its canonical form: the same sidecar always gives the same bytes.
 pub fn write(s: *const Sidecar, w: *Writer) Writer.Error!void {
-    try w.print(".{{\n    .schema = {d},\n    .current = \"{s}\",\n    .variants = .{{\n", .{ schema, s.currentName() });
+    try w.print(".{{\n    .schema = {d},\n    .written_by = \"{s}\",\n    .current = \"{s}\",\n    .variants = .{{\n", .{ schema, writer, s.currentName() });
     for (s.variants.items) |n| {
         try w.print("        .{{\n            .name = \"{s}\",\n", .{n.name});
         try n.variant.writeFields(w, 3);
@@ -204,7 +213,16 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Sideca
         return s;
     }
 
-    const top = try r.object(root, &.{ "schema", "current", "variants" });
+    const top = if (version >= Variant.written_by_schema)
+        try r.object(root, &.{ "schema", "written_by", "current", "variants" })
+    else
+        try r.object(root, &.{ "schema", "current", "variants" });
+    if (top.get("written_by")) |node| {
+        const by = try r.string(node);
+        // Plain ASCII, as every sidecar string.
+        if (by.len == 0 or by.len > max_written_by) return r.fail(node.offset, "written_by not of 1 to 64 characters", error.InvalidEdit);
+        s.written_by = try gpa.dupe(u8, by);
+    }
     const items = try r.list(try r.need(top, root, "variants"), max_variants, "too many variants");
     if (items.len == 0) return r.fail(root.offset, "no variants", error.Schema);
     try s.variants.ensureTotalCapacity(gpa, items.len);

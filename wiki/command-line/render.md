@@ -15,6 +15,8 @@ Develops the picture the camera meant (its crop), with the photo’s edit: white
 | `--depth 8\|16` | Bits per channel: 16 by default for TIFF, 8 otherwise. JPEG is always 8. |
 | `--quality 1-100` | JPEG quality, 90 by default. |
 | `--profile NAME\|FILE` | The colour space written, sRGB by default: `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)), `prophoto` (ROMM RGB) or `rec2020`, each with Bayerz’s own profile embedded; or an ICC profile file of an RGB space made of a matrix and curves (most display and working-space profiles), embedded as it is. See [Output colour spaces](#output-colour-spaces). |
+| `--gps` | Keeps where the photo was taken (its GPS position), left out by default. See [Metadata](#metadata). |
+| `--no-metadata` | Writes none of the RAW's metadata, not even Bayerz's name. |
 | `--size N` | The longest side, in pixels (never larger than the picture). Each pixel is the mean of the area it covers. |
 | `--sharpen-for screen\|print[:low\|standard\|high]` | Sharpens the result at its own size, after `--size`: `screen` with a radius of half a pixel, `print` of one pixel and stronger; `standard` unless said. See [Sharpen](../modules/sharpen.md). |
 | `--region X,Y,W,H` | Develops only that part of the upright picture (of the cropped one, when the edit has a crop): the same pixels it has in the whole one. |
@@ -55,6 +57,18 @@ The tone mapping ends in the space chosen: its colours are encoded straight into
 | `rec2020` | ITU-R BT.2020 | BT.2020 |
 
 The built-in profiles are Bayerz’s own (ICC version 4, free to use). A profile file must describe an RGB space with three primaries and a curve per channel (version 2 or 4); profiles made of lookup tables, and CMYK, are not read yet and are refused with the reason.
+
+## Metadata
+
+What the RAW says about itself goes into the picture written: camera, serial number, owner (artist and copyright, when the camera has them), lens, date taken, exposure time, aperture, ISO, exposure bias, focal length, program, metering, flash and white balance. The software is written as `Bayerz` and its version, the orientation as upright (the picture is already turned), and the colour space as sRGB or, for any other profile, uncalibrated (the embedded profile says the rest). JPEG carries it in an EXIF segment, PNG in an `eXIf` chunk, TIFF in its own tags.
+
+Where the photo was taken is left out unless `--gps` is given: a photo shared with its position tells where you were. `--no-metadata` writes nothing of this at all.
+
+```console
+bayerz render photo.ORF -o photo.jpg                # camera, lens, date, exposure; no position
+bayerz render photo.ORF -o map.jpg --gps            # the position too
+bayerz render photo.ORF -o bare.png --no-metadata   # nothing
+```
 
 ## Many files at once
 

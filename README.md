@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.36" src="https://img.shields.io/badge/version-0.11.36-8250df?style=flat-square">
+  <img alt="Current version 0.11.37" src="https://img.shields.io/badge/version-0.11.37-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -106,6 +106,7 @@ $ bayerz render _8310007.ORF -o photo.jpg
 photo.jpg: jpeg, 5184 × 3888, 8-bit, srgb, 1797505 bytes (gpu: AMD Radeon RX 6650 XT (RADV NAVI23))
 $ bayerz render *.ORF -o jpeg/                   # a whole shoot
 $ bayerz render _8310007.ORF -o print.tif --profile adobe-rgb   # or display-p3, prophoto, an .icc
+$ bayerz render _8310007.ORF -o map.jpg --gps    # camera, lens, date go along; the place only if asked
 $ bayerz edit _8310007.ORF set exposure.ev=0.7   # saved in _8310007.ORF.bz
 $ bayerz edit _8310007.ORF set white_balance.preset=cloudy
 $ bayerz preset apply dusk *.ORF
@@ -131,7 +132,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.36 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.37 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

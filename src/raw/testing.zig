@@ -630,6 +630,9 @@ pub const DngOptions = struct {
     extra: []const TiffBuilder.Field = &.{},
     /// More fields for IFD0 (colour, camera model...).
     ifd0_extra: []const TiffBuilder.Field = &.{},
+    /// An EXIF and a GPS IFD with these fields, when given.
+    exif: []const TiffBuilder.Field = &.{},
+    gps: []const TiffBuilder.Field = &.{},
 };
 
 /// A DNG: IFD0 a 16×16 RGB thumbnail with DNGVersion, its SubIFD the raw image holding
@@ -744,6 +747,16 @@ pub fn dngFile(gpa: Allocator, values: []const u16, o: DngOptions) (Allocator.Er
         .{ .tag = 50706, .value = .{ .bytes = &.{ 1, 4, 0, 0 } } },
     });
     try fields.appendSlice(gpa, o.ifd0_extra);
+    var exif_at: [1]u32 = undefined;
+    var gps_at: [1]u32 = undefined;
+    if (o.exif.len != 0) {
+        exif_at[0] = @intCast(try b.ifd(o.exif));
+        try fields.append(gpa, .{ .tag = 34665, .value = .{ .longs = &exif_at } });
+    }
+    if (o.gps.len != 0) {
+        gps_at[0] = @intCast(try b.ifd(o.gps));
+        try fields.append(gpa, .{ .tag = 34853, .value = .{ .longs = &gps_at } });
+    }
     const ifd0 = try b.ifd(fields.items);
     b.setFirstIfd(ifd0);
     return b.finish();

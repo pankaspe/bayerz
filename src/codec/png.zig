@@ -14,6 +14,7 @@ const filter = @import("png_filter.zig");
 const Raster = @import("Raster.zig");
 const color_mod = @import("color.zig");
 const Color = color_mod.Color;
+const exif = @import("exif.zig");
 
 pub const Filter = enum {
     /// Each row gets the filter that scores best.
@@ -29,11 +30,13 @@ pub const Options = struct {
     level: deflate.Level = .default,
     filter: Filter = .adaptive,
     color: Color = .untagged,
+    /// Written in an eXIf chunk, the picture's size set from the raster.
+    metadata: ?*const exif.Fields = null,
     /// Threads to use; null for one per CPU.
     threads: ?usize = null,
 };
 
-pub const Error = Raster.Error || Color.Error || Allocator.Error || Writer.Error || Io.Cancelable;
+pub const Error = Raster.Error || Color.Error || exif.Error || Allocator.Error || Writer.Error || Io.Cancelable;
 
 const signature = "\x89PNG\r\n\x1a\n";
 
@@ -45,6 +48,8 @@ const band_target = 1 << 20;
 pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Options) Error!void {
     try raster.validate();
     try options.color.validate();
+    const metadata = try exif.forRaster(gpa, options.metadata, raster, false);
+    defer if (metadata) |m| gpa.free(m);
     const height: usize = raster.height;
     const row_bytes = raster.rowBytes();
     const stride = row_bytes + 1;
@@ -109,6 +114,7 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     ihdr[12] = 0; // not interlaced
     try writeChunk(w, "IHDR", &ihdr);
     try writeColorChunks(gpa, w, options.color);
+    if (metadata) |m| try writeChunk(w, "eXIf", m);
     for (job.bands) |*b| {
         std.mem.writeInt(u32, b.buf[0..4], @intCast(b.len), .big);
         b.buf[4..8].* = "IDAT".*;

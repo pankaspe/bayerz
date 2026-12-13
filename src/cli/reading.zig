@@ -29,6 +29,42 @@ pub fn decode(ctx: *const cli.Context, file: std.Io.File, report: *Report) Error
     };
 }
 
+/// The sensor data of `file` and, in `summary`, what it says about itself as JSON (owned by
+/// the caller; null when it could not be read: the picture does not need it), both by one
+/// helper.
+pub fn decodeDescribed(ctx: *const cli.Context, file: std.Io.File, report: *Report, summary: *?[]u8) Error!Decoded {
+    switch (ctx.decoder) {
+        .in_process => {
+            var decoded = try decodeWith(ctx, null, file, report);
+            errdefer decoded.deinit(ctx.gpa);
+            summary.* = try summaryWith(ctx, null, file);
+            return decoded;
+        },
+        .helper => |path| {
+            var pool = try startPool(ctx, path);
+            defer finish(ctx, &pool);
+            var decoded = try pool.decode(ctx.gpa, file, report);
+            errdefer decoded.deinit(ctx.gpa);
+            summary.* = try summaryWith(ctx, &pool, file);
+            return decoded;
+        },
+    }
+}
+
+/// What `file` says about itself as JSON, read by a helper of `helpers` (or in this process
+/// without one), owned by the caller; null when it cannot be read.
+pub fn summaryWith(ctx: *const cli.Context, helpers: ?*isolate.Pool, file: std.Io.File) error{OutOfMemory}!?[]u8 {
+    var doc = (if (helpers) |p| p.describe(ctx.gpa, file, .{ .json = true }, null) else blk: {
+        var iso: isolate.Isolation = .init(.in_process);
+        break :blk iso.describe(ctx.gpa, ctx.io, file, .{ .json = true }, null);
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return null,
+    };
+    defer doc.deinit(ctx.gpa);
+    return try ctx.gpa.dupe(u8, doc.bytes);
+}
+
 /// The sensor data of `file`, read by a helper of `pool` (shared by the files of a batch) or,
 /// without one, in this process (tests).
 pub fn decodeWith(ctx: *const cli.Context, helpers: ?*isolate.Pool, file: std.Io.File, report: *Report) Error!Decoded {

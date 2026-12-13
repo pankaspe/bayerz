@@ -1006,6 +1006,9 @@ pub const mask_ops_schema = 13;
 /// The first schema with retouching's spots (`.spots`, `.spot`).
 pub const spots_schema = 14;
 
+/// The first schema that names the Bayerz that wrote it (`.written_by`).
+pub const written_by_schema = 15;
+
 /// For an edit of an older schema (its capture sharpening never read the radius from the
 /// photo), the base gets capture sharpening with `auto_radius` off when the edit or the history
 /// has it and the base does not: so the history, replayed, gives the edit as read.

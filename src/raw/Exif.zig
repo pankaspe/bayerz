@@ -46,6 +46,32 @@ cfa_pattern: ?Cfa = null,
 exif_ifd: ?Tiff.Ifd = null,
 /// The maker note, when the EXIF IFD has one whose bytes are in the file.
 maker_note: ?MakerNote = null,
+/// Where the photo was taken, when the file says (both coordinates readable).
+gps: ?Gps = null,
+
+/// The GPS IFD's position and time, as stored.
+pub const Gps = struct {
+    /// Degrees, minutes, seconds; every denominator non-zero.
+    latitude: [3]Fraction,
+    /// 'N' or 'S'.
+    latitude_ref: u8,
+    longitude: [3]Fraction,
+    /// 'E' or 'W'.
+    longitude_ref: u8,
+    /// Metres, above sea level unless `below_sea_level`.
+    altitude: ?Fraction = null,
+    below_sea_level: bool = false,
+    /// UTC hours, minutes, seconds.
+    time: ?[3]Fraction = null,
+    /// UTC, "YYYY:MM:DD".
+    date: ?[]const u8 = null,
+
+    /// Decimal degrees, south and west negative.
+    pub fn degrees(dms: [3]Fraction, ref: u8) f64 {
+        const v = dms[0].value() + dms[1].value() / 60 + dms[2].value() / 3600;
+        return if (ref == 'S' or ref == 'W') -v else v;
+    }
+};
 
 /// Where a maker note is.
 pub const MakerNote = struct {
@@ -67,6 +93,9 @@ pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
         .copyright = ifd0.text(T.copyright, max_text),
         .orientation = int(u16, ifd0, T.orientation),
     };
+    if (ifd0.int(T.gps_ifd)) |g| if (t.ifd(g, null)) |gi| {
+        e.gps = readGps(t, gi);
+    } else |_| {};
     const at = ifd0.int(T.exif_ifd) orelse return e;
     const x = t.ifd(at, null) catch return e;
     e.exif_ifd = x;
@@ -115,6 +144,47 @@ pub fn parseCfa(b: []const u8, endian: std.builtin.Endian) ?Cfa {
         return c;
     }
     return null;
+}
+
+fn readGps(t: Tiff, g: Tiff.Ifd) ?Gps {
+    const lat_ref = letter(g, gps_tag.latitude_ref, "NS") orelse return null;
+    const lon_ref = letter(g, gps_tag.longitude_ref, "EW") orelse return null;
+    var p: Gps = .{
+        .latitude = rationals3(t, g, gps_tag.latitude) orelse return null,
+        .latitude_ref = lat_ref,
+        .longitude = rationals3(t, g, gps_tag.longitude) orelse return null,
+        .longitude_ref = lon_ref,
+        .time = rationals3(t, g, gps_tag.time_stamp),
+        .date = g.text(gps_tag.date_stamp, max_text),
+    };
+    if (g.find(gps_tag.altitude)) |a| if (a.type == .rational and a.count == 1) if (g.fraction(gps_tag.altitude)) |v| if (v.denominator != 0) {
+        p.altitude = v;
+        p.below_sea_level = (g.int(gps_tag.altitude_ref) orelse 0) == 1;
+    };
+    return p;
+}
+
+/// A one-letter reference, one of `letters`.
+fn letter(g: Tiff.Ifd, t: u16, comptime letters: *const [2]u8) ?u8 {
+    const s = g.text(t, 2) orelse return null;
+    if (s.len != 1) return null;
+    const c = std.ascii.toUpper(s[0]);
+    return if (c == letters[0] or c == letters[1]) c else null;
+}
+
+/// Three RATIONALs, none over 0.
+fn rationals3(t: Tiff, g: Tiff.Ifd, at: u16) ?[3]Fraction {
+    const e = g.find(at) orelse return null;
+    if (e.type != .rational or e.count != 3) return null;
+    const d = g.data(e, 24) orelse return null;
+    var out: [3]Fraction = undefined;
+    for (&out, 0..) |*f, k| {
+        const n = std.mem.readInt(u32, d[k * 8 ..][0..4], t.endian);
+        const den = std.mem.readInt(u32, d[k * 8 + 4 ..][0..4], t.endian);
+        if (den == 0) return null;
+        f.* = .{ .numerator = n, .denominator = den };
+    }
+    return out;
 }
 
 fn int(comptime T: type, ifd: Tiff.Ifd, t: u16) ?T {
@@ -172,8 +242,22 @@ pub const tag = struct {
     pub const lens_serial_number: u16 = 0xA435;
 };
 
+/// Tag numbers of the GPS IFD.
+pub const gps_tag = struct {
+    pub const version_id: u16 = 0x0000;
+    pub const latitude_ref: u16 = 0x0001;
+    pub const latitude: u16 = 0x0002;
+    pub const longitude_ref: u16 = 0x0003;
+    pub const longitude: u16 = 0x0004;
+    pub const altitude_ref: u16 = 0x0005;
+    pub const altitude: u16 = 0x0006;
+    pub const time_stamp: u16 = 0x0007;
+    pub const date_stamp: u16 = 0x001D;
+};
+
 comptime {
     Tiff.expectUniqueTags(tag);
+    Tiff.expectUniqueTags(gps_tag);
 }
 
 test {
