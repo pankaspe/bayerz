@@ -17,8 +17,9 @@
 //! mosaic, before the demosaic): the first instance, unmasked at full opacity, denoises the
 //! mosaic; every other one (`Options.denoised`) denoises the mosaic as it was and takes its
 //! part of the result, its mask read with the picture's balance and own exposure. Colour
-//! equalizers, then colour gradings, follow the exposures, each a stage. Sharpen instances run
-//! on the formed picture, after AgX (`Options.post`).
+//! equalizers, black and whites' mixes, then colour gradings, follow the exposures, each a
+//! stage. Sharpen instances and black and whites' finishes run on the formed picture, after AgX
+//! (`Options.post`).
 
 const std = @import("std");
 const kernels = @import("bz_kernels");
@@ -36,6 +37,7 @@ const hot_pixels = @import("hot_pixels.zig");
 const sharpen = @import("sharpen.zig");
 const colour_equalizer = @import("colour_equalizer.zig");
 const colour_grading = @import("colour_grading.zig");
+const black_white = @import("black_white.zig");
 const local_contrast = @import("local_contrast.zig");
 const graduated_density = @import("graduated_density.zig");
 const vignette = @import("vignette.zig");
@@ -134,9 +136,13 @@ fn build(gpa: std.mem.Allocator, e: *const Edit, shown: ?Shown, mode: enum { sho
                 break;
             }
             if (mode == .before) break;
-            // Shown even while off: its mask is what is looked at.
+            // Shown even while off: its mask is what is looked at. Nothing after AgX runs
+            // under a mask shown: the post stages before it are left out, and a black and
+            // white's finish (its mask is its mix's, shown as a stage's).
             b.staged = true;
+            b.post.clearRetainingCapacity();
             try b.add(i.*);
+            if (i.id() == .black_white) b.post.clearRetainingCapacity();
             if (zone) |z| try b.zoneShown(i.params.colour_grading, z);
             b.options.show_mask = true;
             break;
@@ -214,6 +220,13 @@ const Builder = struct {
             .local_contrast => |p| try b.stages.append(b.arena, .{ .local_contrast = .{ .settings = local_contrast.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .colour_equalizer => |p| try b.stages.append(b.arena, .{ .colour_equalizer = .{ .settings = colour_equalizer.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
             .colour_grading => |p| try b.stages.append(b.arena, .{ .colour_grading = .{ .settings = colour_grading.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity } }),
+            .black_white => |p| {
+                const m = try b.maskOf(i);
+                try b.stages.append(b.arena, .{ .black_white = .{ .mix = black_white.mixOf(p), .mask = m, .opacity = i.opacity } });
+                // The finish after AgX, through the mask the mix read; none when it does nothing.
+                const f = black_white.finishOf(p);
+                if (!f.neutral()) try b.post.append(b.arena, .{ .finish = f, .mask = m, .opacity = i.opacity, .stage = b.stages.items.len - 1 });
+            },
             .sharpen => |p| try b.post.append(b.arena, .{ .settings = sharpen.settingsOf(p), .mask = try b.maskOf(i), .opacity = i.opacity }),
             .hot_pixels => |p| b.options.hot_pixels = hot_pixels.settingsOf(p),
             .highlights => |p| b.options.highlights = p.method,
@@ -795,6 +808,40 @@ test "hot pixels are fixed unless switched off; denoise only when on, as its par
     try testing.expectEqual(@as(?kernels.hot_pixels.Settings, null), p.options.making().hot_pixels);
 }
 
+test "black and white: its mix a stage, its finish after AgX through the same mask; shown, its mix's mask" {
+    const gpa = testing.allocator;
+    var e: Edit = .{};
+    defer e.deinit(gpa);
+    try e.set(gpa, "black_white:a.filter", "red", null);
+    try e.set(gpa, "black_white:b.blue", "-1", null);
+    try e.set(gpa, "black_white:b.grain", "30", null);
+    try e.set(gpa, "sharpen:s.amount", "200", null);
+    try e.setInstanceMask(gpa, "black_white:b", &.{.{ .op = .add, .source = .{ .range = .{ .channel = .hue, .points = .{ 180, 200, 240, 260 } } } }}, .{}, 0.7, null);
+    {
+        var p = try make(gpa, &e);
+        defer p.deinit();
+        const st = p.options.stages;
+        // Capture sharpening, then the two mixes.
+        try testing.expectEqual(@as(usize, 3), st.len);
+        try testing.expectEqual(kernels.black_white.filter_weights[@backingInt(kernels.black_white.Filter.red)], st[1].black_white.mix.weights);
+        try testing.expectEqual(@as(f32, -1), st[2].black_white.mix.colours[@backingInt(kernels.black_white.Colour.blue)]);
+        // A's finish does nothing: none. B's reads B's mask, then the sharpening.
+        const post = p.options.post;
+        try testing.expectEqual(@as(usize, 2), post.len);
+        try testing.expectEqual(@as(f32, 0.3), post[0].finish.?.grain);
+        try testing.expectEqual(@as(?usize, 2), post[0].stage);
+        try testing.expectEqual(@as(f32, 0.7), post[0].opacity);
+        try testing.expect(post[0].mask != null);
+        try testing.expectEqual(null, post[1].finish);
+    }
+    {
+        var p = try makeShowing(gpa, &e, .{ .module = .black_white, .name = "b" });
+        defer p.deinit();
+        try testing.expect(p.options.show_mask and !p.options.showsPost());
+        try testing.expect(p.options.stages[p.options.stages.len - 1].black_white.mask != null);
+    }
+}
+
 test "sharpen: after AgX, each instance in order with its mask; shown, it stops there" {
     const gpa = testing.allocator;
     var e: Edit = .{};
@@ -820,7 +867,9 @@ test "sharpen: after AgX, each instance in order with its mask; shown, it stops 
         var p = try makeShowing(gpa, &e, .{ .module = .sharpen, .name = "sky" });
         defer p.deinit();
         try testing.expect(p.options.show_mask and p.options.showsPost());
-        try testing.expectEqual(@as(usize, 2), p.options.post.len);
+        // Nothing after AgX runs under a mask shown: the one shown alone.
+        try testing.expectEqual(@as(usize, 1), p.options.post.len);
+        try testing.expectEqual(@as(f32, 2), p.options.post[0].settings.radius);
     }
     try e.set(gpa, "sharpen.enabled", "false", null);
     var p = try make(gpa, &e);

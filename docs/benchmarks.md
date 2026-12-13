@@ -831,6 +831,15 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Black and white (0.11.35)
+
+`bayerz render bivacco_camposecco.ORF -o OUT.tif --timings` (ReleaseFast, OM-1 20 MP, a copy's
+sidecar with one black and white: red filter, blue −0.5 EV, contrast 40, grain 30; three runs
+each): GPU phase "input colour to AgX" **63.2-64.2 ms with it, 57.9-59.0 ms without** (≈ +5 ms
+for the mix, its mask and the finish with grain). The seven look thumbnails (150 × 128,
+developed by the GPU in the darkroom's spare slot): **22.7 ms** together. CPU not timed apart;
+CPU and GPU agree within 2e-3 (tests, grain included).
+
 ### Retouch (0.11.34)
 
 `bayerz render aereo.ORF -o OUT.tif --backend gpu --timings` (ReleaseFast, OM-1 20 MP, three

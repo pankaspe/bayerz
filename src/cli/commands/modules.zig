@@ -186,6 +186,7 @@ test "modules: the list, the schema, and the JSON of it" {
                 "vignette              effects        repeatable masks    off, switch  Darkens or lightens the edges of the photo, eased from an oval around the subject\n" ++
                 "local_contrast        detail         repeatable masks    off, switch  Brings out texture and depth without changing the photo's overall contrast\n" ++
                 "colour_equalizer      color_grading  repeatable masks    off, switch  Changes the hue, saturation and brightness of each colour on its own\n" ++
+                "black_white           color_grading  repeatable masks    off, switch  Makes the photo black and white, its colours deciding each part's light, finished with contrast, fade, toning and grain\n" ++
                 "colour_grading        color_grading  repeatable masks    off, switch  Gives shadows, midtones and highlights their own colour, saturation and brilliance\n" ++
                 "agx                   tone           once       no masks always on    Forms the picture from the scene's light and fits it to the display: the range of light it takes, its curve, and a look on top\n" ++
                 "sharpen               detail         repeatable masks    off, switch  Sharpens the formed picture's detail, on its luminance only: no colour fringes, halos under control\n",
@@ -223,7 +224,7 @@ test "modules: the list, the schema, and the JSON of it" {
         try testing.expectEqual(-10, ev.get("min").?.integer);
         try testing.expectEqual(0, ev.get("default").?.integer);
         try testing.expectEqual(null, ev.get("group"));
-        const white = list[16].object.get("params").?.array.items[0].object;
+        const white = list[17].object.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("white", white.get("name").?.string);
         try testing.expectEqualStrings("range", white.get("group").?.string);
     }

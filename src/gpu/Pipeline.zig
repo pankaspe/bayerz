@@ -98,6 +98,10 @@ matrix_mask: Kernel,
 colour_equalizer: Kernel,
 /// `kernels.colour_grading`: the picture, the mask.
 colour_grading: Kernel,
+/// `kernels.black_white`'s mix: the picture, the mask.
+bw_mix: Kernel,
+/// Its finish on the formed picture: the picture, the mask; set `k` for post stage `k`.
+bw_finish: Kernel,
 /// `kernels.graduated`: the picture, the mask.
 graduated: Kernel,
 /// `kernels.vignette`: the picture, the mask.
@@ -214,6 +218,10 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer colour_equalizer.deinit(c);
     var colour_grading = try Kernel.init(c, spirv.colour_grading, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.colour_grading.Push) });
     errdefer colour_grading.deinit(c);
+    var bw_mix = try Kernel.init(c, spirv.bw_mix, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.black_white.MixPush) });
+    errdefer bw_mix.deinit(c);
+    var bw_finish = try Kernel.init(c, spirv.bw_finish, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.black_white.FinishPush), .sets = max_post });
+    errdefer bw_finish.deinit(c);
     var graduated = try Kernel.init(c, spirv.graduated, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.graduated.Push) });
     errdefer graduated.deinit(c);
     var vignette = try Kernel.init(c, spirv.vignette, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.vignette.Push) });
@@ -258,6 +266,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .matrix_mask = matrix_mask,
         .colour_equalizer = colour_equalizer,
         .colour_grading = colour_grading,
+        .bw_mix = bw_mix,
+        .bw_finish = bw_finish,
         .graduated = graduated,
         .vignette = vignette,
         .local_contrast = local_contrast,
@@ -297,6 +307,8 @@ pub fn deinit(p: *Pipeline) void {
     p.matrix_mask.deinit(c);
     p.colour_equalizer.deinit(c);
     p.colour_grading.deinit(c);
+    p.bw_mix.deinit(c);
+    p.bw_finish.deinit(c);
     p.graduated.deinit(c);
     p.vignette.deinit(c);
     p.local_contrast.deinit(c);
@@ -827,7 +839,11 @@ fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, 
         try rec.dispatch(&p.agx, 0, std.mem.asBytes(&tone), groups);
         if (!options.showsPost()) {
             for (options.post, 0..) |ps, k| {
-                if (kernels.unsharp.Push.init(ps.settings, size.width, size.height, place.scale, ps.opacity, ps.mask != null)) |push| try recordUnsharp(p, &rec, push, @intCast(k), groups);
+                if (ps.finish) |f| {
+                    if (f.neutral()) continue;
+                    const push: kernels.black_white.FinishPush = .of(f, count, size.width, place.m, place.scale, ps.opacity, ps.mask != null);
+                    try rec.dispatch(&p.bw_finish, @intCast(k), std.mem.asBytes(&push), groups);
+                } else if (kernels.unsharp.Push.init(ps.settings, size.width, size.height, place.scale, ps.opacity, ps.mask != null)) |push| try recordUnsharp(p, &rec, push, @intCast(k), groups);
             }
             if (options.output) |o| if (kernels.unsharp.Push.init(o, size.width, size.height, 1, 1, false)) |push| try recordUnsharp(p, &rec, push, max_post, groups);
         }
@@ -977,22 +993,29 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, size: Size, scale: f3
         m.sharpen = planes;
     }
     if (posts and !options.showsPost()) {
-        var planes: [5]Buffer = undefined;
-        var made: usize = 0;
-        errdefer for (planes[0..made]) |*b| b.deinit(c);
-        for (&planes) |*b| {
-            b.* = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
-            made += 1;
-        }
-        m.unsharp = planes;
         for (options.post, 0..) |ps, k| if (ps.mask != null) {
             m.post[k] = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
         };
-        const u = m.unsharp.?;
-        for (0..max_post + 1) |k| {
-            const mask_plane = if (k < max_post) m.post[k] orelse picture else picture;
-            try p.unsharp.bind(c, @intCast(k), &.{ picture, u[0], u[1], u[2], u[3], u[4], mask_plane });
+        var sharpens = options.output != null;
+        for (options.post) |ps| sharpens = sharpens or ps.finish == null;
+        if (sharpens) {
+            var planes: [5]Buffer = undefined;
+            var made: usize = 0;
+            errdefer for (planes[0..made]) |*b| b.deinit(c);
+            for (&planes) |*b| {
+                b.* = try Buffer.init(c, plane_bytes, .{ .storage_buffer = true }, .device);
+                made += 1;
+            }
+            m.unsharp = planes;
+            const u = m.unsharp.?;
+            for (0..max_post + 1) |k| {
+                const mask_plane = if (k < max_post) m.post[k] orelse picture else picture;
+                try p.unsharp.bind(c, @intCast(k), &.{ picture, u[0], u[1], u[2], u[3], u[4], mask_plane });
+            }
         }
+        for (options.post, 0..) |ps, k| if (ps.finish != null) {
+            try p.bw_finish.bind(c, @intCast(k), &.{ picture, m.post[k] orelse picture });
+        };
     }
     for (options.named) |mk| try m.notePaths(mk);
     for (options.stages) |st| switch (st) {
@@ -1006,6 +1029,7 @@ fn prepareStages(p: *Pipeline, m: *Masks, picture: Buffer, size: Size, scale: f3
     // Without a mask the picture stands in for it (not read).
     try p.matrix_mask.bind(c, 0, &.{ picture, m.scratch orelse picture });
     try p.colour_grading.bind(c, 0, &.{ picture, m.scratch orelse picture });
+    try p.bw_mix.bind(c, 0, &.{ picture, m.scratch orelse picture });
     try p.graduated.bind(c, 0, &.{ picture, m.scratch orelse picture });
     try p.vignette.bind(c, 0, &.{ picture, m.scratch orelse picture });
     if (pyramid != 0) {
@@ -1069,7 +1093,8 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
     }
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
     var equalized: usize = 0;
-    for (options.stages) |s| switch (s) {
+    const keeps = post and !options.showsPost();
+    for (options.stages, 0..) |s, at| switch (s) {
         .sharpen => |sh| {
             // The mask is made even when the sharpening vanishes at this scale: the mask view reads it.
             if (sh.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
@@ -1126,6 +1151,17 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
             const push: kernels.colour_grading.Push = .of(q.settings, count, q.opacity, q.mask != null);
             try rec.dispatch(&p.colour_grading, 0, std.mem.asBytes(&push), groups);
         },
+        .black_white => |q| {
+            if (q.mask) |mk| {
+                try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
+                // The finish that goes with it keeps the same mask.
+                if (keeps) for (options.post, 0..) |ps, k| if (ps.stage == at and ps.mask != null) {
+                    rec.copy(m.scratch.?, 0, m.post[k].?, 0, @as(u64, count) * 4);
+                };
+            }
+            const push: kernels.black_white.MixPush = .of(q.mix, count, q.opacity, q.mask != null);
+            try rec.dispatch(&p.bw_mix, 0, std.mem.asBytes(&push), groups);
+        },
         .white_balance => |w| {
             const matrix = try kernels.develop.rebalance(gpa, image, primary, w.white, w.adaptation);
             if (w.mask) |mk| try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, prescale, place);
@@ -1141,7 +1177,7 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
         try recordOverlay(p, rec, count, last.mask != null);
         return;
     }
-    if (post) for (options.post, 0..) |ps, k| if (ps.mask) |mk| {
+    if (post) for (options.post, 0..) |ps, k| if (ps.mask) |mk| if (ps.stage == null) {
         try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
         rec.copy(m.scratch.?, 0, m.post[k].?, 0, @as(u64, count) * 4);
     };

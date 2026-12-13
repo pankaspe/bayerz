@@ -34,6 +34,8 @@ pub const ranges = @import("ranges.zig");
 pub const equalizer = @import("equalizer.zig");
 /// Colour grading's three wheels and its brightness ribbon.
 pub const wheels = @import("wheels.zig");
+/// Black and white's looks, filters and colours.
+pub const bw = @import("bw.zig");
 /// The Bayerz mark as an outline.
 pub const logo = @import("logo.zig");
 

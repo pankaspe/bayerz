@@ -35,6 +35,10 @@ pub const colour_equalizer = @import("colour_equalizer.zig");
 pub const colour_grading = @import("colour_grading.zig");
 /// A photo's zones measured as shown, and the grading that matches another's.
 pub const colour_match = @import("colour_match.zig");
+/// Black and white: a grey mixed from the colours, then contrast, fade, toning and grain.
+pub const black_white = @import("black_white.zig");
+/// Film grain fixed to the photo.
+pub const grain = @import("grain.zig");
 /// One side of a line darkened or lightened, eased across a band: a graduated ND filter.
 pub const graduated = @import("graduated.zig");
 /// The light darkened or lightened towards the edges, eased between two ovals.

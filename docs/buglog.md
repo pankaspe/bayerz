@@ -10,6 +10,21 @@ what to do if it shows again.
 
 ## Open
 
+### Black and white: no "+ Save" for a look of one's own (0.11.35)
+
+- **Seen**: the agreed grid ends with "+ Save" (a look of one's own); 0.11.35 shows "+" with
+  nothing changed and "Custom" once something moves, and saves nothing.
+- **Next**: with module presets of one's own (one store for every module's looks), then the
+  tile saves the layer's values under a name and shows it in the grid.
+
+### Black and white: grain faint at Fit (0.11.35, by nature)
+
+- **Seen**: the grain is fixed to the photo's pixels and its size is in full-size pixels, so a
+  fitted view (13 % on a 20 MP photo) averages it out; it shows at 100 %. The look thumbnails
+  show none.
+- **If the author wants it**: a preview that keeps some grain at small scales (as Lightroom
+  does) would no longer match the export; ask first.
+
 ### Retouch: no panning by drag while the tool is on (0.11.34, by design for now)
 
 - **Seen**: 2026-12-12: with **Q** on, a drag on the photo draws around something (a lasso),

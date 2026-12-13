@@ -4,6 +4,52 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.35] - 2026-12-13
+
+Black and white: the photo's colours deciding its greys, finished as a print.
+
+### Added
+- **Black and white** module (`black_white`, Colour adjustment; masked, repeatable, off until
+  added). One layer in two places: the **mix** turns the colours into grey on the scene's
+  light, after the colour equalizers and before the colour gradings and AgX (a grading after
+  it can tone the grey); the **finish** (contrast, fade, toning, grain) works on the formed
+  picture after AgX, before sharpen, through the mask the mix read (a range on hue read after
+  the mix would find only grey). GPU ≡ CPU (two kernels, `bw_mix` and `bw_finish`); ≈ +5 ms on
+  the GPU at 20 MP.
+- The mix: a **filter** (None = Rec. 2020 brightness, Yellow, Orange, Red, Green, Blue: R/G/B
+  weights scaled to sum to one, so greys stay put), the **eight colours** (red, orange,
+  yellow, green, aqua, blue, purple, magenta; ±2 EV each, read in Oklab, two neighbours
+  blended by a raised cosine, greys spared below chroma 0.01, full from 0.09) and an advanced
+  R/G/B **mix** on top of the filter.
+- The finish: **Contrast** (±, an S-curve about the middle), **Fade** (blacks lifted, up to
+  0.2), **Toning** (sepia, warm, selenium, cool; shadow and light tints, strength) and
+  **Grain** (two octaves of value noise fixed to the photo's pixels, strongest in the
+  midtones, size 0.5-4 px). The grain is its own kernel file (`kernels/grain.zig`), ready for a
+  colour grain effect later.
+- Darkroom (look **C** with filter row **F2**, picked by the author from PNGs): **Look** grid
+  of this photo in each look (Classic, Dramatic, Soft matte, Vintage, Noir, High key,
+  Infrared), developed small on the GPU by the developing lane (≈ 23 ms for the seven) and
+  again when the rest of the edit changes; the last tile **Custom** once something moves.
+  **Filter** row of flat squares in the app's hues (OkLCh 0.74/0.13, as the mask hue bar),
+  name under each, ring on the chosen. Contrast, Fade, Grain. **Adjust on the photo**: press
+  a colour, drag ↕: the two nearest of the eight colours move (a stop per 100 px, by how near
+  each lies), one history entry per drag. **Advanced**: the eight colours as a strip of bars
+  (drag, Shift fine, double click clears), toning, grain size, mix. History: "Look: Noir",
+  "Colours", "Adjust on the photo".
+- Mask parts of layers after an enabled black and white say that a colour range there finds
+  no colour.
+- Engine: `develop.Post.finish` and `Post.stage` (a post-AgX step that takes the mask a stage
+  read); the shown mask of a black and white is its mix's.
+
+### Not done
+- **+ Save** (a look of one's own in the grid): the tile shows "+" with nothing changed and
+  "Custom" after; saving one waits for module presets of one's own.
+
+### To confirm live with the author
+- The looks' values (guesses, to tune on their photos), the filter weights, the toning tints,
+  the colours' chroma ramp, the grain's strength and size (weak at Fit by nature: it averages
+  out below a screen pixel), the look grid's size, the note in later layers' Mask parts.
+
 ## [0.11.34] - 2026-12-12
 
 Retouch: dust, a twig, a trail in the sky covered with the picture from nearby.

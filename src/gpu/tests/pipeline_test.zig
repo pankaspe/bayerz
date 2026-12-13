@@ -565,6 +565,55 @@ test "colour gradings: masked and not, after an equalizer, the device agrees wit
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "black and white: mixes and finishes, masked, grain, after a grading; the device agrees with the CPU, in views, shown" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const bw = kernels.black_white;
+    var mix: bw.Mix = .{ .weights = bw.filter_weights[@backingInt(bw.Filter.red)] };
+    mix.colours[@backingInt(bw.Colour.blue)] = -1.2;
+    mix.colours[@backingInt(bw.Colour.green)] = 0.8;
+    const colourful: kernels.mask.Mask = .{ .parts = &.{
+        .{ .op = .add, .source = .{ .range = .{ .channel = .chroma, .points = .{ 2, 6, 101, 101 } } } },
+    } };
+    var cg: kernels.colour_grading.Settings = .{};
+    cg.zones[0] = .{ .hue = 50, .strength = 0.4 };
+    const stages = [_]kernels.develop.Stage{
+        .{ .black_white = .{ .mix = mix } },
+        .{ .black_white = .{ .mix = .{}, .mask = colourful, .opacity = 0.8 } },
+        .{ .colour_grading = .{ .settings = cg } },
+    };
+    const post = [_]kernels.develop.Post{
+        .{ .finish = .{ .contrast = 0.5, .fade = 0.3, .grain = 0.6, .grain_size = 1.3, .toning = .sepia, .toning_strength = 0.8 } },
+        .{ .finish = .{ .contrast = -0.4, .grain = 1 }, .mask = colourful, .opacity = 0.8, .stage = 1 },
+        .{ .settings = .{ .amount = 1, .radius = 0.8 } },
+    };
+    for ([_]kernels.develop.Options{
+        .{ .stages = &stages, .post = &post },
+        .{ .stages = stages[0..2], .show_mask = true },
+    }) |options| {
+        var image = try photoSensor(testing.allocator, 203, 101, "GBRG", .rotate_90_cw);
+        defer image.deinit(testing.allocator);
+        const crop = image.crop;
+        for ([_]Pipeline.View{
+            .{},
+            .{ .area = .{ .x = 40, .y = 20, .width = 60, .height = 33 } },
+            .{ .width = crop.width / 3, .height = crop.height / 3 },
+        }) |view| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, options);
+            defer got.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 2e-3);
+            var plain = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{});
+            defer plain.deinit(testing.allocator);
+            try testing.expect(k.maxDifference(want.pixels, plain.pixels) > 0.02);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "local contrast: the device agrees with the CPU, whole, a part, smaller, masked" {
     var c = try k.openOrSkip();
     defer c.deinit();

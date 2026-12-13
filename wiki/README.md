@@ -59,6 +59,7 @@ never need it to edit your photos.
 - [Retouch](modules/retouch.md)
 - [Lens](modules/lens.md)
 - [Crop](modules/crop.md)
+- [Black and white](modules/black-white.md)
 
 ## File formats
 

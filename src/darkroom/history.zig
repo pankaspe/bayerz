@@ -499,6 +499,14 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
                 const look: []const u8 = if (modules.colour_grading.lookNamed(p.name) != null) ui.say(sidebar.gradingLookWord(p.name)) else ui.say(.ceq_look_none);
                 return .{ .title = title, .detail = try ui.format(.change_look, &.{look}) };
             }
+            // A black and white's colours or look.
+            if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0 and p.edit.instances.items[0].id() == .black_white) {
+                const i = p.edit.instances.items[0];
+                const title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" });
+                if (std.mem.eql(u8, p.name, sidebar.bw_colours_entry)) return .{ .title = title, .detail = .{ .str = .change_bw_colours } };
+                if (std.mem.eql(u8, p.name, sidebar.bw_adjust_entry)) return .{ .title = title, .detail = .{ .str = .change_bw_adjust } };
+                if (modules.black_white.lookNamed(p.name) != null) return .{ .title = title, .detail = try ui.format(.change_look, &.{ui.say(sidebar.bwLookWord(p.name))}) };
+            }
             // A graduated density's line, a vignette's oval moved on the photo; a crop drawn.
             if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0) {
                 const i = p.edit.instances.items[0];

@@ -71,6 +71,7 @@ const w = bz_ui.widgets;
 const cv = bz_ui.canvas;
 const Sidebar = sidebar_mod.Sidebar;
 const Thumbs = sidebar_mod.Thumbs;
+const LookThumbs = sidebar_mod.LookThumbs;
 const Grading = modules.colour_grading;
 const dbus = platform.dbus;
 
@@ -245,6 +246,7 @@ const Photo = struct {
         const gpa = p.gpa;
         p.doc.deinit();
         p.letGo();
+        p.sidebar.looks.deinit(gpa);
         if (p.thumb) |*t| t.deinit(gpa);
         if (p.scopes) |sc| gpa.destroy(sc);
         if (p.facts) |*f| f.deinit();
@@ -771,6 +773,68 @@ const Photo = struct {
         th.generation = t.edit;
     }
 
+    /// A black and white's looks read (`Kind.looks`): kept for its layer, or, failed, not asked
+    /// again for this edit.
+    fn looksRead(photo: *Photo, t: *const Developing) !void {
+        const lt = &photo.sidebar.looks;
+        lt.deinit(photo.gpa);
+        lt.key = .{};
+        // A job that found no layer: nothing more to read until the edit changes.
+        const job = t.looks orelse return;
+        lt.key = job.key;
+        lt.sum = job.sum;
+        job.result catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                std.log.err("black and white looks: {t}", .{err});
+                return;
+            },
+        };
+        lt.size = job.size;
+        lt.pixels = job.pixels;
+        job.pixels = &.{};
+    }
+
+    /// A press on the photo while a black and white adjusts on it: the colour under it read as
+    /// that layer reads the picture, the two colours nearest its hue taken for the drag.
+    fn bwAt(photo: *Photo, io: std.Io, at: [2]f64) !void {
+        const s = &photo.sidebar;
+        const key = s.bw_adjuster orelse return;
+        const decoded = photo.decoded orelse return;
+        const wp = kernels.white_point;
+        const area = wp.pointArea(std.math.clamp(at[0], wp.point_size / 2, 1 - wp.point_size / 2), std.math.clamp(at[1], wp.point_size / 2, 1 - wp.point_size / 2));
+        s.bw_drag = null;
+        const sample = sidebar_mod.sampleArea(photo.gpa, io, decoded.image, &photo.doc, key.slice(), area) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        } orelse {
+            s.bw_note = .bw_adjust_failed;
+            return;
+        };
+        const span = sample.hue orelse {
+            s.bw_note = .bw_grey;
+            return;
+        };
+        const h = @mod((span[0] + span[1]) / 2, 360);
+        const k = modules.Edit.parseKey(key.slice(), null) catch return;
+        const inst = photo.doc.edit.find(k.module, k.instance) orelse return;
+        const p = switch (inst.params) {
+            .black_white => |q| q,
+            else => return,
+        };
+        const B = modules.black_white;
+        const near = B.nearest(h);
+        const top = @max(near[0].share, near[1].share);
+        s.bw_drag = .{
+            .key = key,
+            .colours = .{ near[0].colour, near[1].colour },
+            .weights = .{ near[0].share / top, near[1].share / top },
+            .start = .{ B.colour(p, near[0].colour), B.colour(p, near[1].colour) },
+        };
+        s.bw_colour = @backingInt(if (near[0].share >= near[1].share) near[0].colour else near[1].colour);
+        s.bw_note = null;
+    }
+
     /// AgX's white and black found for instance `key` (`Kind.range`), into the edit.
     fn rangeFound(photo: *Photo, key: sidebar_mod.Key, outcome: Developer.Error!kernels.agx.Range) !void {
         const found = outcome catch |err| switch (err) {
@@ -896,7 +960,81 @@ const Opening = struct {
 
 /// Which of the canvas's four views; or AgX's range read from the photo, or how much of it each
 /// masked denoise takes.
-const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs, match, source };
+const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs, looks, match, source };
+
+/// A black and white layer's looks as small pictures of the photo: the edit with the layer set
+/// to each look in turn; then what was read.
+const LookJob = struct {
+    gpa: Allocator,
+    key: sidebar_mod.Key,
+    sum: u64,
+    size: [2]u32,
+    /// The edit the plans were made from (their masks point into it).
+    edit: modules.Edit,
+    plans: [LookThumbs.count]modules.plan.Plan = undefined,
+    made: usize = 0,
+    /// `count` pictures of `size` (owned until taken).
+    pixels: []u32 = &.{},
+    result: Developer.Error!void = error.Canceled,
+
+    /// The job for layer `key` of `photo`'s edit as it is now (owned: `destroy`); null when the
+    /// edit has no such layer.
+    fn make(photo: *Photo, key: sidebar_mod.Key) !?*LookJob {
+        const gpa = photo.gpa;
+        const e = &photo.doc.edit;
+        const k = modules.Edit.parseKey(key.slice(), null) catch return null;
+        const inst = e.find(k.module, k.instance) orelse return null;
+        if (inst.id() != .black_white) return null;
+        const at = for (e.instances.items, 0..) |*i, n| {
+            if (i == inst) break n;
+        } else return null;
+        var copy = try e.clone(gpa);
+        errdefer copy.deinit(gpa);
+        const job = try gpa.create(LookJob);
+        job.* = .{ .gpa = gpa, .key = key, .sum = sidebar_mod.lookSum(e, at), .size = kernels.develop.coverSize(photo.decoded.?.image, LookThumbs.box), .edit = copy };
+        errdefer {
+            for (job.plans[0..job.made]) |*q| q.deinit();
+            gpa.free(job.pixels);
+            gpa.destroy(job);
+        }
+        const area = @as(usize, job.size[0]) * job.size[1];
+        job.pixels = try gpa.alloc(u32, LookThumbs.count * area);
+        const mine = job.edit.find(k.module, k.instance).?;
+        for (modules.black_white.looks) |l| {
+            mine.params = .{ .black_white = l.params };
+            mine.enabled = true;
+            job.plans[job.made] = try modules.plan.make(gpa, &job.edit);
+            job.made += 1;
+        }
+        return job;
+    }
+
+    /// Each look developed small into the spare slot (one base for all) and read back.
+    fn run(job: *LookJob, d: *Developer, slot: Developer.Slot, image: raw.SensorImage) void {
+        job.result = job.read(d, slot, image);
+    }
+
+    fn read(job: *LookJob, d: *Developer, slot: Developer.Slot, image: raw.SensorImage) Developer.Error!void {
+        const up = image.orientation.size(image.crop.width, image.crop.height);
+        const want: cv.Want = .{ .region = .{ .width = up[0], .height = up[1] }, .width = job.size[0], .height = job.size[1] };
+        const area = @as(usize, job.size[0]) * job.size[1];
+        for (job.plans[0..job.made], 0..) |*p, k| {
+            // The whole photo, as the look would make it.
+            p.options.crop = .whole;
+            const layer = try d.develop(slot, image, want, p.options);
+            const words_ = try d.colours(layer);
+            defer job.gpa.free(words_);
+            for (job.pixels[k * area ..][0..area], words_) |*o, wd| o.* = wd | 0xff000000;
+        }
+    }
+
+    fn destroy(job: *LookJob) void {
+        for (job.plans[0..job.made]) |*p| p.deinit();
+        job.gpa.free(job.pixels);
+        job.edit.deinit(job.gpa);
+        job.gpa.destroy(job);
+    }
+};
 
 /// The masks' thumbnails to read: each layer's key, what its mask reads (`thumbSum`) and the
 /// plan showing it; then what was read.
@@ -1119,6 +1257,8 @@ const Developing = struct {
     share_values: [sidebar_mod.Shares.max]f32 = undefined,
     /// Of thumbnails (owned).
     thumbs: ?*ThumbJob = null,
+    /// Of a black and white's looks (owned).
+    looks: ?*LookJob = null,
     /// Of a match (owned).
     match: ?*MatchJob = null,
     /// Of a source: the spot it is looked for, and what was found (null: nothing).
@@ -1131,6 +1271,11 @@ const Developing = struct {
         if (t.kind == .thumbs) {
             t.thumbs.?.run(t.developer.gpa, io, t.photo);
             if (t.timings) std.log.info("thumbs: {d} read in {d:.1} ms", .{ t.thumbs.?.n, @as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6 });
+            return;
+        }
+        if (t.kind == .looks) {
+            t.looks.?.run(t.developer, t.slot, t.photo.decoded.?.image);
+            if (t.timings) std.log.info("looks: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
             return;
         }
         if (t.kind == .match) {
@@ -1188,6 +1333,7 @@ const Developing = struct {
     fn deinit(t: *Developing) void {
         if (t.plan) |*p| p.deinit();
         if (t.thumbs) |j| j.destroy();
+        if (t.looks) |j| j.destroy();
         if (t.match) |j| j.destroy();
         if (t.reading) |*r| r.deinit(t.developer.gpa);
     }
@@ -1683,7 +1829,7 @@ const App = struct {
         if (p.canvas.adjust_at) |shown| {
             p.canvas.adjust_at = null;
             const at = p.toPhoto(shown);
-            if (p.sidebar.cg_grader != null) try p.gradeAt(app.io, at) else try p.adjustColour(app.io, at);
+            if (p.sidebar.cg_grader != null) try p.gradeAt(app.io, at) else if (p.sidebar.bw_adjuster != null) try p.bwAt(app.io, at) else try p.adjustColour(app.io, at);
             ui.requestFrame();
         }
         // The edit's keys, the sidebar shown or not; then what the sidebar and they asked.
@@ -2025,6 +2171,19 @@ fn sharesWanted(photo: *Photo, generation: u64) !bool {
     return true;
 }
 
+/// Whether the black and white layer shown open needs its looks read for the edit as it is.
+fn looksWanted(photo: *Photo) bool {
+    const s = &photo.sidebar;
+    const key = s.bw_wanted orelse return false;
+    const e = &photo.doc.edit;
+    const k = modules.Edit.parseKey(key.slice(), null) catch return false;
+    const inst = e.find(k.module, k.instance) orelse return false;
+    for (e.instances.items, 0..) |*i, n| if (i == inst) {
+        return !(s.looks.key.eql(key) and s.looks.sum == sidebar_mod.lookSum(e, n));
+    };
+    return false;
+}
+
 /// Whether `photo`'s masked layers need their thumbnails read for the edit's `generation`: one
 /// of them has none for what its mask reads now.
 fn thumbsWanted(photo: *Photo, generation: u64) bool {
@@ -2100,6 +2259,7 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     }
     if (try sharesWanted(photo, generation)) return .{ .photo = photo, .key = key, .kind = .shares, .want = preview };
     if (thumbsWanted(photo, generation)) return .{ .photo = photo, .key = key, .kind = .thumbs, .want = preview };
+    if (looksWanted(photo)) return .{ .photo = photo, .key = key, .kind = .looks, .want = preview };
     return null;
 }
 
@@ -2119,7 +2279,7 @@ fn task(app: *App, job: Job) !Developing {
     const c = &photo.canvas;
     const after = job.kind == .preview or job.kind == .sharp;
     // The range and the shares are read from the whole edit, whatever mask is shown.
-    var plan = if (job.kind == .thumbs) null else if (job.kind == .range or job.kind == .shares or job.kind == .source) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
+    var plan = if (job.kind == .thumbs or job.kind == .looks) null else if (job.kind == .range or job.kind == .shares or job.kind == .source) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
     errdefer if (plan) |p| {
         var q = p;
         q.deinit();
@@ -2130,6 +2290,9 @@ fn task(app: *App, job: Job) !Developing {
         p.options.crop = photo.sidebar.shownCrop(&photo.doc);
     };
     const thumbs = if (job.kind == .thumbs) try ThumbJob.make(photo) else null;
+    errdefer if (thumbs) |j| j.destroy();
+    const looks = if (job.kind == .looks) try LookJob.make(photo, photo.sidebar.bw_wanted.?) else null;
+    errdefer if (looks) |j| j.destroy();
     const instance = if (job.kind == .range) photo.sidebar.auto_range.? else sidebar_mod.Key{};
     if (job.kind == .range) photo.sidebar.auto_range = null;
     const match = if (job.kind == .match) try app.matchJob(photo) else null;
@@ -2152,6 +2315,7 @@ fn task(app: *App, job: Job) !Developing {
         .edit = if (after or job.kind == .shares or job.kind == .thumbs) photo.doc.generation else photo.doc.before_key,
         .crop = photo.sidebar.shownCrop(&photo.doc),
         .thumbs = thumbs,
+        .looks = looks,
         .match = match,
         .timings = app.timings,
         .instance = instance,
@@ -2172,6 +2336,7 @@ fn landed(app: *App, done: Developing) !void {
     if (t.kind == .range) return t.photo.rangeFound(t.instance, t.range);
     if (t.kind == .shares) return t.photo.sharesRead(&t);
     if (t.kind == .thumbs) return t.photo.thumbsRead(&t);
+    if (t.kind == .looks) return t.photo.looksRead(&t);
     if (t.kind == .match) return t.photo.matchDone(t.match.?);
     if (t.kind == .source) return t.photo.sourceFound(&t);
     var layer = try t.layer;
@@ -2203,7 +2368,7 @@ fn landed(app: *App, done: Developing) !void {
             }
         },
         .before_preview => c.before.preview = layer,
-        .range, .shares, .thumbs, .match, .source => unreachable,
+        .range, .shares, .thumbs, .looks, .match, .source => unreachable,
         .sharp, .before_sharp => {
             const still = if (current) |s| s.eql(t.want) else false;
             if (!still) return;

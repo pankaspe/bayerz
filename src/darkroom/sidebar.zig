@@ -178,6 +178,17 @@ pub const Sidebar = struct {
     cg_seen: bool = false,
     cg_peek: ?modules.colour_grading.Zone = null,
     cg_peek_key: ?Key = null,
+    /// Black and white: the layer whose "Adjust on the photo" is on, the drag a press on the
+    /// photo began, what the press said, whether its body was drawn this frame; the colour
+    /// chosen on the strip; the layer whose looks are wanted (set each frame its body is drawn)
+    /// and the looks' pictures, read on the developing lane.
+    bw_adjuster: ?Key = null,
+    bw_drag: ?BwDrag = null,
+    bw_note: ?Str = null,
+    bw_seen: bool = false,
+    bw_colour: ?usize = null,
+    bw_wanted: ?Key = null,
+    looks: LookThumbs = .{},
     /// Colour grading's Match: whether the camera's JPEG can be had, and the other photos open
     /// with a picture to measure (the program sets both each frame); a match asked this frame
     /// (the program measures, and clears it); the grading being measured, and the one the
@@ -583,6 +594,15 @@ pub const Sidebar = struct {
         zone: modules.colour_grading.Zone,
         saturation: f32,
         brilliance: f32,
+    };
+
+    /// Two colours of a black and white moved by a drag on the photo: each moves by its share
+    /// of the hue pressed (the nearer one fully), from its value when the press came.
+    pub const BwDrag = struct {
+        key: Key,
+        colours: [2]modules.black_white.Colour,
+        weights: [2]f32,
+        start: [2]f32,
     };
 
     pub const QueuedGroup = struct {
@@ -1521,6 +1541,49 @@ pub const Thumbs = struct {
     }
 };
 
+/// A black and white layer's looks as small pictures of the photo, read on the developing lane
+/// for the edit around it as it is (its own values aside).
+pub const LookThumbs = struct {
+    pub const count = modules.black_white.looks.len;
+    /// What the pictures cover: twice a tile, for screens of twice the pixels.
+    pub const box = [2]u32{ 150, 128 };
+
+    /// The layer and what they were read for (`lookSum`); `size` 0: none.
+    key: Key = .{},
+    sum: u64 = 0,
+    size: [2]u32 = .{ 0, 0 },
+    /// `count` pictures of `size`, one after another (the photo's allocator's).
+    pixels: []u32 = &.{},
+
+    /// Look `k`'s picture for layer `key` read as `sum`, if read.
+    pub fn of(t: *const LookThumbs, key: Key, sum: u64, k: usize) ?bz_ui.bw.Picture {
+        if (t.size[0] == 0 or t.sum != sum or !t.key.eql(key)) return null;
+        const area = @as(usize, t.size[0]) * t.size[1];
+        if (t.pixels.len < (k + 1) * area) return null;
+        return .{ .width = t.size[0], .height = t.size[1], .pixels = t.pixels[k * area ..][0..area] };
+    }
+
+    pub fn deinit(t: *LookThumbs, gpa: Allocator) void {
+        gpa.free(t.pixels);
+        t.* = .{};
+    }
+};
+
+/// What the looks' pictures of instance `index` of `e` depend on: every instance but its own
+/// values.
+pub fn lookSum(e: *const modules.Edit, index: usize) u64 {
+    var h: std.hash.Wyhash = .init(1);
+    for (e.instances.items, 0..) |i, k| {
+        var it = i;
+        if (k == index) {
+            it.params = modules.defaults(it.id());
+            it.enabled = true;
+        }
+        e.hashInstance(it, &h);
+    }
+    return h.final();
+}
+
 /// What the thumbnail of instance `index` of `e` depends on: the instances before it and its
 /// mask (not its values, its switch nor its opacity: the mask is shown alone).
 pub fn thumbSum(e: *const modules.Edit, index: usize) u64 {
@@ -1720,7 +1783,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
     return switch (id) {
         .white_balance, .exposure, .agx => .base,
         .capture_sharpening, .sharpen, .local_contrast => .detail,
-        .colour_equalizer, .colour_grading => .colour,
+        .colour_equalizer, .colour_grading, .black_white => .colour,
         .graduated_density, .vignette => .effects,
         .lens, .retouch => .raw,
         .crop => .base,
@@ -1733,7 +1796,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
 pub fn inDevelop(id: modules.Id) bool {
     return switch (id) {
         .hot_pixels, .highlights, .chromatic_aberration, .denoise, .retouch, .lens, .crop, .white_balance, .capture_sharpening, .exposure, .agx => true,
-        .demosaic, .sharpen, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading => false,
+        .demosaic, .sharpen, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading, .black_white => false,
     };
 }
 
@@ -1804,6 +1867,15 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
         c.adjusting = false;
         s.cg_grader = null;
         s.cg_drag = null;
+    };
+    // Adjusting a black and white on the photo lasts while it is shown; its looks are read while
+    // it is.
+    s.bw_seen = false;
+    s.bw_wanted = null;
+    defer if (!s.bw_seen and s.bw_adjuster != null) {
+        c.adjusting = false;
+        s.bw_adjuster = null;
+        s.bw_drag = null;
     };
     // Adjusting on the photo lasts while its equalizer is shown.
     s.ceq_seen = false;
@@ -2277,6 +2349,11 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     }
     if (id == .crop) return cropBody(ui, mod_id, s, key, inst, defaults);
     if (id == .retouch) return retouch_ui.body(ui, mod_id, s, doc);
+    if (id == .black_white) {
+        try bwBody(ui, mod_id, s, c, doc, key, inst, defaults);
+        if (sub) try maskRow(ui, mod_id, s, doc, key, inst);
+        return;
+    }
     if (id == .colour_equalizer) {
         try equalizerBody(ui, mod_id, s, c, key, inst);
         if (sub) try maskRow(ui, mod_id, s, doc, key, inst);
@@ -2703,6 +2780,11 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
             if (n == 0) return null;
             return try ui.format(.value_zones, &.{try ui.print("{d}", .{n})});
         },
+        .black_white => |p| {
+            if (!inst.enabled or !exists) return .{ .str = .value_off };
+            if (Bw.lookOf(p)) |l| return .{ .str = bwLookWord(l.name) };
+            return .{ .str = .value_custom };
+        },
         .retouch => {
             // No spots: nothing to say; spots switched off: Off.
             if (!exists or inst.spots.len == 0) return null;
@@ -2735,6 +2817,7 @@ fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
         .vignette => cv.paintVignette,
         .colour_equalizer => icon.equalizer,
         .colour_grading => icon.grading,
+        .black_white => icon.blackWhite,
     };
 }
 
@@ -2839,6 +2922,18 @@ const icon = struct {
         const o = origin(a);
         for ([_][2]f32{ .{ 7, 4.5 }, .{ 4.5, 9 }, .{ 9.5, 9 } }) |c| {
             try p.rect(.{ .x = o[0] + c[0] - 4, .y = o[1] + c[1] - 4, .w = 8, .h = 8 }, color, 4, 1.2);
+        }
+    }
+
+    /// A circle, its left half filled: black and white.
+    fn blackWhite(p: *P, a: R, color: u32) E!void {
+        const o = origin(a);
+        try p.rect(.{ .x = o[0] + 1.5, .y = o[1] + 1.5, .w = 11, .h = 11 }, color, 5.5, 1.2);
+        for (0..9) |i| {
+            const y = @as(f32, @floatFromInt(i)) + 2.5;
+            const dy = y + 0.5 - 7;
+            const half = @sqrt(@max(0, 5.5 * 5.5 - dy * dy));
+            try p.rect(.{ .x = o[0] + 7 - half, .y = o[1] + y, .w = half, .h = 1 }, color, 0, 0);
         }
     }
 
@@ -3232,6 +3327,7 @@ fn maskBody(ui: *Ui, sid: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, 
     try partCaption(ui, .mask_shapes, .mask_shapes_where);
     if (try shapeRows(ui, Id.from(sid, @src(), 0), s, key, &m)) changed = true;
     try partCaption(ui, .mask_range, .mask_range_which);
+    if (afterBlackWhite(doc, inst)) try w.paragraph(ui, Id.from(sid, @src(), 0), .{ .str = .mask_after_bw }, .{ .size = t.small_size, .color = t.text_dim }, .{});
     const labels = [Parametric.n]Str{ .mask_lightness, .mask_hue, .mask_chroma };
     for (0..Parametric.n) |j| {
         const bid = Id.from(sid, @src(), j);
@@ -3275,6 +3371,22 @@ fn maskBody(ui: *Ui, sid: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, 
         s.show_mask = false;
     };
     if (peek) s.peek_mask = true;
+}
+
+/// Whether a black and white that is on turns the photo grey before `inst` reads its mask (its
+/// finish reads its mix's mask: not after it).
+fn afterBlackWhite(doc: *const Document, inst: modules.Edit.Instance) bool {
+    const at = @backingInt(inst.id());
+    const bw_at = @backingInt(modules.Id.black_white);
+    if (at < bw_at) return false;
+    for (doc.edit.instances.items) |o| {
+        if (o.id() != .black_white or !o.enabled) continue;
+        if (at > bw_at) return true;
+        // Of black and whites, those earlier in the edit.
+        if (std.mem.eql(u8, o.name, inst.name)) return false;
+        return true;
+    }
+    return false;
 }
 
 /// A heading inside the mask panel: its name in small capitals, what it is for on the right.
@@ -3569,7 +3681,7 @@ pub fn sampleArea(gpa: Allocator, io: std.Io, image: raw.SensorImage, doc: *cons
     // An exposure's or a sharpening's mask reads the light with the edit's exposures in, a
     // denoise's with the picture's own; the others without.
     const k = try modules.Edit.parseKey(key, null);
-    const prescale: f32 = if (k.module == .exposure or k.module == .sharpen or k.module == .denoise or k.module == .colour_equalizer or k.module == .colour_grading) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
+    const prescale: f32 = if (k.module == .exposure or k.module == .sharpen or k.module == .denoise or k.module == .colour_equalizer or k.module == .colour_grading or k.module == .black_white) 1 else 1 / kernels.exposure.gain(plan.options.change(image));
     return kernels.mask.sampled(rgb.pixels, prescale, work);
 }
 
@@ -4034,6 +4146,8 @@ fn equalizerBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst
             s.ceq_adjuster = key;
             s.ceq_note = null;
             s.ceq_seen = true;
+            s.bw_adjuster = null;
+            s.bw_drag = null;
         }
         s.ceq_drag = null;
     }
@@ -4258,6 +4372,8 @@ fn gradingBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst: 
             s.cg_grader = key;
             s.cg_note = null;
             s.cg_seen = true;
+            s.bw_adjuster = null;
+            s.bw_drag = null;
         }
         s.cg_drag = null;
     }
@@ -4302,4 +4418,156 @@ fn gradingBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst: 
         try field(ui, mod_id, s, key, params, defaults, comptime fieldIndex(.colour_grading, "softness"));
     }
     if (s.params != null) ui.requestFrame();
+}
+
+// --- Black and white --------------------------------------------------------------------------
+
+const Bw = modules.black_white;
+
+/// A black and white look's word, by its name.
+pub fn bwLookWord(name: []const u8) Str {
+    inline for (Bw.looks) |l| if (std.mem.eql(u8, l.name, name)) return @field(Str, "look_" ++ l.name);
+    return .value_custom;
+}
+
+/// The history entries of a black and white's colours moved on the strip or on the photo.
+pub const bw_colours_entry = "colours";
+pub const bw_adjust_entry = "adjust";
+
+/// How far a drag on the photo moves a colour: a stop over this many logical pixels.
+const bw_drag_pixels = 100;
+
+/// Each filter's hue on the swatches (none: no hue).
+const filter_hues = [_]?f32{ null, 95, 60, 25, 145, 260 };
+
+/// Stops as a readout shows them, signed.
+fn signedStops(ui: *Ui, v: f32) Ui.Error![]const u8 {
+    return ui.print("{s}{d:.2} EV", .{ if (v > 0) "+" else if (v < 0) "−" else "", @abs(v) });
+}
+
+fn bwBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, key: Key, inst: modules.Edit.Instance, defaults: modules.Params) Ui.Error!void {
+    const t = &ui.theme;
+    const p = inst.params.black_white;
+    const params: modules.Params = .{ .black_white = p };
+    s.bw_seen = s.bw_seen or (if (s.bw_adjuster) |a| a.eql(key) else false);
+    s.bw_wanted = key;
+    // The looks, on this photo.
+    {
+        try ui.open(.none, .{ .width = .fill, .align_y = .center, .padding = .{ .top = 2 } });
+        try ui.textIn(.none, .{ .str = .bw_look }, .{ .size = t.small_size, .color = t.text_dim, .weight = .semibold }, .{ .width = .fill });
+        try ui.textIn(.none, .{ .str = .bw_looks_note }, .{ .size = t.small_size, .color = t.text_dim }, .{});
+        ui.close();
+        const sum = if (indexIn(&doc.edit, inst)) |at| lookSum(&doc.edit, at) else 0;
+        var tiles: [Bw.looks.len + 1]bz_ui.bw.Tile = undefined;
+        inline for (Bw.looks, 0..) |l, k| {
+            const word: Str = @field(Str, "look_" ++ l.name);
+            tiles[k] = .{
+                .picture = s.looks.of(key, sum, k) orelse .{},
+                .name = .{ .str = word },
+                .tip = try ui.format(.tip_bw_look, &.{ui.say(word)}),
+            };
+        }
+        const look = Bw.lookOf(p);
+        const custom = look == null and !std.meta.eql(p, Bw.Params{});
+        tiles[Bw.looks.len] = .{ .name = .{ .str = .value_custom }, .tip = .{ .str = .tip_bw_custom }, .plus = !custom };
+        const chosen: ?usize = if (look) |l| l - &Bw.looks[0] else if (custom) Bw.looks.len else null;
+        if (try bz_ui.bw.looks(ui, Id.from(mod_id, @src(), 0), &tiles, chosen)) |k| if (k < Bw.looks.len and chosen != k) {
+            s.params = .{ .key = key, .name = Bw.looks[k].name, .params = .{ .black_white = Bw.looks[k].params }, .record = true };
+        };
+    }
+    // The filter.
+    {
+        try ui.textIn(.none, .{ .str = .bw_filter }, .{ .size = t.small_size, .color = t.text_dim, .weight = .semibold }, .{ .width = .fill, .padding = .{ .top = 6 } });
+        const filter_field = comptime fieldIndex(.black_white, "filter");
+        const names = words.choices(.black_white, filter_field);
+        var sw: [filter_hues.len]bz_ui.bw.Swatch = undefined;
+        for (&sw, filter_hues, names) |*o, h, n| o.* = .{
+            .hue = h,
+            .name = .{ .str = n },
+            .tip = if (h == null) .{ .str = .tip_bw_filter_none } else try ui.format(.tip_bw_filter, &.{ui.say(n)}),
+        };
+        if (try bz_ui.bw.filters(ui, Id.from(mod_id, @src(), 0), &sw, @backingInt(p.filter))) |k| if (k != @backingInt(p.filter)) {
+            s.queue(key.slice(), "filter", @tagName(@as(Bw.Filter, @fromBackingInt(@intCast(k)))), true);
+        };
+    }
+    try ui.leaf(.none, .{ .height = .px(4) });
+    inline for (.{ "contrast", "fade", "grain" }) |n| try field(ui, mod_id, s, key, params, defaults, comptime fieldIndex(.black_white, n));
+    // Adjust on the photo.
+    const adjust_id = Id.from(mod_id, @src(), 0);
+    const mine = if (s.bw_adjuster) |a| a.eql(key) else false;
+    const active = mine and c.adjusting;
+    try ui.leaf(.none, .{ .height = .px(2) });
+    if (try w.button(ui, adjust_id, .{ .str = .bw_adjust }, .{ .kind = if (active) .primary else .normal, .width = .fill })) {
+        if (active) {
+            c.adjusting = false;
+            s.bw_adjuster = null;
+        } else {
+            c.adjusting = true;
+            c.picking = false;
+            c.pick_from = null;
+            s.ceq_adjuster = null;
+            s.ceq_drag = null;
+            s.cg_grader = null;
+            s.cg_drag = null;
+            s.bw_adjuster = key;
+            s.bw_note = null;
+            s.bw_seen = true;
+        }
+        s.bw_drag = null;
+    }
+    try w.tooltip(ui, adjust_id, .{ .str = .tip_bw_adjust });
+    if (mine) if (s.bw_note) |n| try ui.textIn(.none, .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+    // A drag on the photo: the two colours nearest the one pressed follow it.
+    if (s.bw_drag) |d| if (d.key.eql(key)) {
+        if (c.adjust_rise) |rise| {
+            s.held = true;
+            var next = p;
+            var vals: [2]f32 = undefined;
+            for (d.colours, d.weights, d.start, &vals) |col, wt, start, *v| {
+                v.* = std.math.clamp(@round((start + rise / bw_drag_pixels * wt) * 100) / 100 + 0.0, -kernels.black_white.max_stops, kernels.black_white.max_stops);
+                next = Bw.withColour(next, col, v.*);
+            }
+            if (!std.meta.eql(next, p)) s.params = .{ .key = key, .name = bw_adjust_entry, .params = .{ .black_white = next }, .record = false };
+            const line = try ui.format(.bw_adjust_readout, &.{
+                ui.say(words.param(.black_white, colourField(d.colours[0]))), try signedStops(ui, vals[0]),
+                ui.say(words.param(.black_white, colourField(d.colours[1]))), try signedStops(ui, vals[1]),
+            });
+            try ui.textIn(.none, line, .{ .size = t.small_size, .color = t.text }, .{ .width = .fill, .clip = true });
+            s.bw_colour = @backingInt(d.colours[0]);
+        }
+        if (c.adjust_done) s.bw_drag = null;
+    };
+    try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .bw_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
+    // The eight colours, the toning, the grain's size and the channels, advanced.
+    if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
+        const nest = try w.nested(ui);
+        defer nest.end();
+        try ui.text(.none, .{ .str = .bw_colours }, .{ .size = t.small_size, .color = t.text_dim });
+        var values: [8]f32 = undefined;
+        for (std.enums.values(Bw.Colour), &values) |col, *v| v.* = Bw.colour(p, col);
+        const strip_id = Id.from(mod_id, @src(), 0);
+        const r = try bz_ui.bw.strip(ui, strip_id, .{ .values = &values, .hues = &kernels.black_white.hues, .span = kernels.black_white.max_stops, .chosen = s.bw_colour });
+        try w.tooltip(ui, strip_id, .{ .str = .tip_bw_colours });
+        if (r.pressed) |k| s.bw_colour = k;
+        if (r.moved) |m| s.params = .{ .key = key, .name = bw_colours_entry, .params = .{ .black_white = Bw.withColour(p, @fromBackingInt(@intCast(m.index)), m.value) }, .record = false };
+        if (r.released) s.params = .{ .key = key, .name = bw_colours_entry, .params = .{ .black_white = p }, .record = true };
+        if (r.cleared) |k| s.params = .{ .key = key, .name = bw_colours_entry, .params = .{ .black_white = Bw.withColour(p, @fromBackingInt(@intCast(k)), 0) }, .record = true };
+        if (bz_ui.bw.held(ui, strip_id)) s.held = true;
+        if (s.bw_colour) |k| if (k < 8) {
+            const col: Bw.Colour = @fromBackingInt(@intCast(k));
+            try ui.open(.none, .{ .width = .fill, .gap = 8 });
+            try ui.textIn(.none, .{ .str = words.param(.black_white, colourField(col)) }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill });
+            try ui.textIn(.none, .{ .data = try signedStops(ui, Bw.colour(p, col)) }, .{ .size = t.small_size, .color = t.text, .weight = .semibold }, .{});
+            ui.close();
+        };
+        inline for (.{ "toning", "toning_strength", "grain_size", "mix_red", "mix_green", "mix_blue" }) |n| try field(ui, mod_id, s, key, params, defaults, comptime fieldIndex(.black_white, n));
+    }
+    if (s.params != null) ui.requestFrame();
+}
+
+/// Colour `col`'s field.
+fn colourField(col: Bw.Colour) usize {
+    return switch (col) {
+        inline else => |tag| comptime fieldIndex(.black_white, @tagName(tag)),
+    };
 }

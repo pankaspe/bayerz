@@ -21,6 +21,7 @@ pub const list = .{
     @import("vignette.zig"),
     @import("local_contrast.zig"),
     @import("colour_equalizer.zig"),
+    @import("black_white.zig"),
     @import("colour_grading.zig"),
     @import("agx.zig"),
     @import("sharpen.zig"),
@@ -110,6 +111,8 @@ pub const white_balance = @import("white_balance.zig");
 pub const agx = @import("agx.zig");
 /// The colour equalizer's own: its nodes and looks.
 pub const colour_equalizer = @import("colour_equalizer.zig");
+/// Black and white's own: its colours and looks.
+pub const black_white = @import("black_white.zig");
 /// Colour grading's own: its zones and looks.
 pub const colour_grading = @import("colour_grading.zig");
 /// Local contrast's own: its looks.

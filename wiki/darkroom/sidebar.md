@@ -45,7 +45,7 @@ order is the pipeline's and never changes.
 - **ADJUSTMENTS**, above it, in their own room that scrolls: what you add to the photo, each
   through its mask. Empty, it says so.
 - **+ Add an adjustment mask**, pinned at the very bottom: choose the module (Exposure, White
-  balance, Graduated density, Vignette, Local contrast, Colour equalizer, Colour grading, Sharpen), then where its mask starts: **Whole photo** first, or Shadows,
+  balance, Graduated density, Vignette, Local contrast, Colour equalizer, Black and white, Colour grading, Sharpen), then where its mask starts: **Whole photo** first, or Shadows,
   Mid-tones, Highlights, Sky (see [Masks](../editing/masks.md)). The new layer opens, ready.
 
 Each module is one row:

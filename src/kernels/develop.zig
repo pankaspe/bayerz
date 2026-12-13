@@ -26,6 +26,7 @@ const white_balance = @import("white_balance.zig");
 const capture_blur = @import("capture_blur.zig");
 const colour_equalizer = @import("colour_equalizer.zig");
 const colour_grading = @import("colour_grading.zig");
+const black_white = @import("black_white.zig");
 const local_contrast = @import("local_contrast.zig");
 const graduated = @import("graduated.zig");
 const vignette = @import("vignette.zig");
@@ -304,6 +305,9 @@ pub const Stage = union(enum) {
     /// Shadows, midtones and highlights graded, through a mask (null: everywhere) at an
     /// opacity; its mask reads the picture as the stages before it leave it.
     colour_grading: struct { settings: colour_grading.Settings, mask: ?mask.Mask = null, opacity: f32 = 1 },
+    /// The picture made grey from its colours (black and white's mix), through a mask (null:
+    /// everywhere) at an opacity; a post stage may finish it with the same mask (`Post.stage`).
+    black_white: struct { mix: black_white.Mix, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// The picture rebalanced for another light, through a mask at an opacity: mixed light.
     white_balance: struct { white: white_point.White, adaptation: f32 = 1, mask: ?mask.Mask = null, opacity: f32 = 1 },
     /// Nothing done: a masked denoise's mask, to be shown (read with the picture's own
@@ -311,11 +315,17 @@ pub const Stage = union(enum) {
     raw: struct { mask: ?mask.Mask = null },
 };
 
-/// A stage on the formed picture: sharpening, through a mask (null: everywhere) at an opacity.
+/// A stage on the formed picture: sharpening, or black and white's finish, through a mask
+/// (null: everywhere) at an opacity.
 pub const Post = struct {
     settings: unsharp.Settings = .{},
+    /// Set: black and white's finish instead of sharpening.
+    finish: ?black_white.Finish = null,
     mask: ?mask.Mask = null,
     opacity: f32 = 1,
+    /// Set (with a mask): the mask is the one stage `stage` read, before it ran, rather than
+    /// one read on the scene as the stages leave it.
+    stage: ?usize = null,
 };
 
 /// The capture blur of `image` as capture sharpening's radius takes it; null when the photo
@@ -944,7 +954,10 @@ pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage,
     try agx.apply(io, rgb, options.look);
     if (options.showsPost()) return;
     for (options.post, 0..) |p, k| {
-        try unsharp.apply(gpa, io, rgb, p.settings, if (p.mask != null) kept.planes[k] else null, p.opacity, place.scale);
+        const plane = if (p.mask != null) kept.planes[k] else null;
+        if (p.finish) |f| {
+            try black_white.finish(io, rgb, plane, f, p.opacity, place);
+        } else try unsharp.apply(gpa, io, rgb, p.settings, plane, p.opacity, place.scale);
     }
     if (options.output) |o| try unsharp.apply(gpa, io, rgb, o, null, 1, 1);
 }
@@ -1050,6 +1063,17 @@ pub fn maskThumbs(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, si
 /// How much finer than its thumbnail a mask is read.
 pub const thumb_detail = 4;
 
+/// The upright size of a picture of `image` covering `box` (width, height): the smallest at
+/// the photo's shape with neither side short of the box's, within the photo's own.
+pub fn coverSize(image: raw.SensorImage, box: [2]u32) [2]u32 {
+    const up = image.orientation.size(image.crop.width, image.crop.height);
+    if (up[0] == 0 or up[1] == 0) return .{ 1, 1 };
+    const fw: f64 = @floatFromInt(up[0]);
+    const fh: f64 = @floatFromInt(up[1]);
+    const k = @min(1, @max(@as(f64, @floatFromInt(box[0])) / fw, @as(f64, @floatFromInt(box[1])) / fh));
+    return .{ @intFromFloat(@max(1, @round(fw * k))), @intFromFloat(@max(1, @round(fh * k))) };
+}
+
 /// `finishInPlace` but AgX: the scene's light as AgX takes it.
 fn sceneInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, rgb: core.Image, place: mask.Place, options: Options) Error!void {
     return sceneKeeping(gpa, io, image, rgb, place, options, null);
@@ -1116,7 +1140,16 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
     defer gpa.free(scratch);
     var radius: ?f32 = null;
     if (options.readsBlur()) radius = try captureRadius(gpa, io, image);
-    for (options.stages) |s| switch (s) {
+    // The post stages' planes, made first: some take the mask a stage reads.
+    const keeping: ?*Kept = if (kept) |k| (if (k.shown == null and !options.showsPost()) k else null) else null;
+    if (keeping) |k| {
+        k.planes = try gpa.alloc([]f32, options.post.len);
+        for (options.post) |p| {
+            k.planes[k.made] = if (p.mask != null) try gpa.alloc(f32, n) else &.{};
+            k.made += 1;
+        }
+    }
+    for (options.stages, 0..) |s, at| switch (s) {
         .sharpen => |sh| {
             // It comes before exposure: its mask and its threshold read the picture without it.
             if (sh.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, undo, place, scratch);
@@ -1150,6 +1183,13 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
             if (q.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
             try colour_grading.apply(io, rgb, if (q.mask != null) scratch else null, q.settings, q.opacity);
         },
+        .black_white => |q| {
+            if (q.mask) |m| try mask.evaluate(gpa, io, rgb, m, planes, 1, place, scratch);
+            if (keeping) |k| if (q.mask != null) for (options.post, k.planes) |p, plane| {
+                if (p.stage == at and p.mask != null) @memcpy(plane, scratch);
+            };
+            try black_white.mix(io, rgb, if (q.mask != null) scratch else null, q.mix, q.opacity);
+        },
         .white_balance => |w| {
             const m = try rebalance(gpa, image, primary, w.white, w.adaptation);
             // White balance comes before exposure: its mask reads the picture without it.
@@ -1166,19 +1206,8 @@ fn stages(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, primary: c
         try overlay(io, rgb, if (last.mask != null) scratch else null);
         return;
     }
-    if (kept) |k| if (k.shown == null) {
-        k.planes = try gpa.alloc([]f32, options.post.len);
-        for (options.post) |p| {
-            if (p.mask) |m| {
-                const plane = try gpa.alloc(f32, n);
-                k.planes[k.made] = plane;
-                k.made += 1;
-                try mask.evaluate(gpa, io, rgb, m, planes, 1, place, plane);
-            } else {
-                k.planes[k.made] = &.{};
-                k.made += 1;
-            }
-        }
+    if (keeping) |k| for (options.post, k.planes) |p, plane| {
+        if (p.mask) |m| if (p.stage == null) try mask.evaluate(gpa, io, rgb, m, planes, 1, place, plane);
     };
     if (options.show_mask) {
         const shown = switch (options.stages[options.stages.len - 1]) {
@@ -1671,6 +1700,49 @@ test "white balance through a mask: only its part changes, and a part developed 
     defer part.deinit(gpa);
     for (0..area.height) |y| {
         const want = whole.row(@intCast(area.y + y))[area.x..][0..area.width];
+        for (want, part.row(@intCast(y))) |a, b| try testing.expect(@reduce(.Max, @abs(a - b)) <= 1e-5);
+    }
+}
+
+test "black and white: grey from the mix; the finish through the mask the mix read, not one read after it" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 96, 80);
+    defer img.deinit(gpa);
+    const colourful: mask.Mask = .{ .parts = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .chroma, .points = .{ 1, 3, 101, 101 } } } }} };
+    const mix = [_]Stage{.{ .black_white = .{ .mix = .{}, .mask = colourful } }};
+    var grey = try develop(gpa, testing.io, img, .{ .stages = &mix });
+    defer grey.deinit(gpa);
+    var plain = try develop(gpa, testing.io, img, .{});
+    defer plain.deinit(gpa);
+    // The mask takes most pixels: those turn grey.
+    var greyed: usize = 0;
+    for (grey.pixels, plain.pixels) |a, b| {
+        if (@abs(a[0] - a[1]) < 1e-3 and @abs(a[1] - a[2]) < 1e-3 and @reduce(.Max, @abs(a - b)) > 1e-3) greyed += 1;
+    }
+    try testing.expect(greyed > grey.pixels.len / 2);
+    const fade: black_white.Finish = .{ .fade = 1 };
+    const linked = [_]Post{.{ .finish = fade, .mask = colourful, .stage = 0 }};
+    const after = [_]Post{.{ .finish = fade, .mask = colourful }};
+    var finished = try develop(gpa, testing.io, img, .{ .stages = &mix, .post = &linked });
+    defer finished.deinit(gpa);
+    var unmatched = try develop(gpa, testing.io, img, .{ .stages = &mix, .post = &after });
+    defer unmatched.deinit(gpa);
+    // Through the mix's own mask, the blacks are lifted where it greyed the picture; read after
+    // the mix, the colour range finds little colour left: little is lifted.
+    var lifted: usize = 0;
+    var missed: usize = 0;
+    for (finished.pixels, unmatched.pixels, grey.pixels) |a, u, g| {
+        if (a[1] > g[1] + 0.01) lifted += 1;
+        if (u[1] > g[1] + 0.01) missed += 1;
+    }
+    try testing.expect(lifted > grey.pixels.len / 2);
+    try testing.expect(missed * 4 < lifted);
+    // A part developed alone agrees with the whole.
+    const area: core.Rect = .{ .x = 20, .y = 14, .width = 40, .height = 30 };
+    var part = try developView(gpa, testing.io, img, .{ .area = area }, .{ .stages = &mix, .post = &linked });
+    defer part.deinit(gpa);
+    for (0..area.height) |y| {
+        const want = finished.row(@intCast(area.y + y))[area.x..][0..area.width];
         for (want, part.row(@intCast(y))) |a, b| try testing.expect(@reduce(.Max, @abs(a - b)) <= 1e-5);
     }
 }
