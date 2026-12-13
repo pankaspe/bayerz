@@ -1,5 +1,5 @@
-//! A finished picture ready to be written: 8 or 16 bits per sample, one (grey) or three (RGB)
-//! channels, rows packed one after the other. Every encoder takes this and writes every
+//! A finished picture ready to be written: 8 or 16 bits per sample, one (grey), three (RGB)
+//! or four (CMYK, 0 no ink) channels, rows packed one after the other. Every encoder takes this and writes every
 //! combination. Samples are display-referred (encoded) values: 0 is black, the maximum white.
 //! 16-bit samples are native-endian `u16`.
 
@@ -11,6 +11,8 @@ const Raster = @This();
 pub const Channels = enum(u8) {
     grey = 1,
     rgb = 3,
+    /// Cyan, magenta, yellow, black: what PNG cannot hold.
+    cmyk = 4,
 
     pub fn count(c: Channels) usize {
         return @backingInt(c);
@@ -93,7 +95,7 @@ pub const QuantizeError = error{ InvalidRaster, OutOfMemory, Canceled };
 /// of the given depth, turned by `orientation` so the result stands upright (its size is the
 /// image's, swapped for a quarter turn). Values outside [0, 1] and NaN are clamped (NaN becomes
 /// 0). For `.grey` the channels are weighed with Rec. 709 luma (on the encoded values). The
-/// alpha lane is ignored. Free with `Owned.deinit`.
+/// last lane is ignored, except by `.cmyk` (it holds black). Free with `Owned.deinit`.
 pub fn quantize(gpa: Allocator, io: std.Io, image: core.Image, bits: Depth, channels: Channels, orientation: core.Orientation) QuantizeError!Owned {
     const n_channels = channels.count();
     const size = orientation.size(image.width, image.height);
@@ -114,7 +116,9 @@ pub fn quantize(gpa: Allocator, io: std.Io, image: core.Image, bits: Depth, chan
             const T = @typeInfo(@TypeOf(dst)).pointer.child;
             const full: f32 = if (tag == .@"8") 255 else 65535;
             const v = core.quantize.scaled(p, full);
-            if (c.channels == 3) {
+            if (c.channels == 4) {
+                inline for (0..4) |k| dst[at * 4 + k] = @intFromFloat(v[k]);
+            } else if (c.channels == 3) {
                 dst[at * 3 + 0] = @intFromFloat(v[0]);
                 dst[at * 3 + 1] = @intFromFloat(v[1]);
                 dst[at * 3 + 2] = @intFromFloat(v[2]);

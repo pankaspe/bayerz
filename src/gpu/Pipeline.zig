@@ -89,6 +89,10 @@ agx: Kernel,
 /// The table of the output space the last develop was encoded for (host memory; read only
 /// when a develop names one).
 output_table: Buffer,
+/// `kernels.cube`: the picture, the device's cube (`cube_table`, host memory, filled when a
+/// develop names one).
+cube: Kernel,
+cube_table: Buffer,
 quantize: Kernel,
 /// `kernels.display`.
 screen: Kernel,
@@ -204,6 +208,10 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer agx.deinit(c);
     var output_table = try Buffer.init(c, @sizeOf(kernels.output.Table), .{ .storage_buffer = true }, .host);
     errdefer output_table.deinit(c);
+    var cube = try Kernel.init(c, spirv.cube, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.cube.Push) });
+    errdefer cube.deinit(c);
+    var cube_table = try Buffer.init(c, @sizeOf(kernels.cube.Table), .{ .storage_buffer = true }, .host);
+    errdefer cube_table.deinit(c);
     var screen = try Kernel.init(c, spirv.display, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.display.Push) });
     errdefer screen.deinit(c);
     var quantize = try Kernel.init(c, spirv.quantize, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.quantize.Push) });
@@ -263,6 +271,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .input_color = input_color,
         .agx = agx,
         .output_table = output_table,
+        .cube = cube,
+        .cube_table = cube_table,
         .quantize = quantize,
         .screen = screen,
         .exposure = exposure,
@@ -305,6 +315,8 @@ pub fn deinit(p: *Pipeline) void {
     p.input_color.deinit(c);
     p.agx.deinit(c);
     p.output_table.deinit(c);
+    p.cube.deinit(c);
+    p.cube_table.deinit(c);
     p.quantize.deinit(c);
     p.screen.deinit(c);
     p.exposure.deinit(c);
@@ -826,6 +838,7 @@ fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, 
     errdefer out.deinit(c);
     try p.input_color.bind(c, 0, &.{out});
     try p.agx.bind(c, 0, &.{ out, p.output_table });
+    try p.cube.bind(c, 0, &.{ out, p.cube_table });
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
     var masks: Masks = .{};
     defer masks.deinit(c);
@@ -858,6 +871,11 @@ fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, 
                 } else if (kernels.unsharp.Push.init(ps.settings, size.width, size.height, place.scale, ps.opacity, ps.mask != null)) |push| try recordUnsharp(p, &rec, push, @intCast(k), groups);
             }
             if (options.output) |o| if (kernels.unsharp.Push.init(o, size.width, size.height, 1, 1, false)) |push| try recordUnsharp(p, &rec, push, max_post, groups);
+            if (options.device) |d| {
+                @memcpy(p.cube_table.items(core.Pixel)[0..d.len], d);
+                const push: kernels.cube.Push = .{ .count = count };
+                try rec.dispatch(&p.cube, 0, std.mem.asBytes(&push), groups);
+            }
         }
     }
     try rec.submit();

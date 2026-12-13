@@ -831,6 +831,15 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### CMYK output (0.11.38)
+
+`bayerz render bivacco_camposecco.ORF -o OUT.jpg --no-sidecar --profile P` (ReleaseFast, OM-1
+20 MP, GPU, whole process, hyperfine 3 runs): **srgb 570 ± 2 ms, cmyk 777 ± 2 ms**: ≈ +140 ms
+once per run to make the press's profile (the separation solved at 33³ + 17³ + 11⁴ points
+and the gamut table, on every CPU: user time +1.4 s) and read it back into the 33³ cube, the
+rest the JPEG's fourth full-size component and the 513 KB profile. On the GPU the cube adds
+≈ 2 ms to "input colour to AgX" (59.4 ms). GPU ≡ CPU (16-bit TIFF RMSE 2.6e-6).
+
 ### Output colour profiles (0.11.36)
 
 `bayerz render bivacco_camposecco.ORF -o OUT.jpg --no-sidecar --profile P` (ReleaseFast, OM-1

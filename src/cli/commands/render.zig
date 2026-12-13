@@ -33,9 +33,13 @@ pub const command: cli.commands.Command = .{
         "  --profile is the colour space the picture is written in, sRGB by default: srgb, " ++
         "display-p3, adobe-rgb (compatible with Adobe RGB (1998)), prophoto (ROMM RGB) or rec2020, " ++
         "each with Bayerz's own ICC profile embedded (PNG marks sRGB with its own chunk instead); " ++
-        "or an ICC profile file of an RGB space made of a matrix and curves (most display and " ++
-        "working-space profiles), embedded as it is. The tone mapping ends in that space: colours " ++
-        "it cannot hold are clipped. Profiles made of lookup tables and CMYK are not supported yet.\n" ++
+        "or cmyk, a generic coated offset press (Bayerz's own model and profile: 300 % ink at most, " ++
+        "grey replaced by black as a medium GCR does; TIFF and JPEG only); " ++
+        "or an ICC profile file, embedded as it is: an RGB space made of a matrix and curves (most " ++
+        "display and working-space profiles), or an RGB or CMYK one made of lookup tables (a print " ++
+        "shop's profile, say). In a space of matrix and curves the tone mapping ends there and " ++
+        "colours it cannot hold are clipped; one of tables gets the picture through its perceptual " ++
+        "table, with black point compensation (the picture's black on the darkest it prints).\n" ++
         "  The edit's crop (module crop) cuts and straightens the picture first. --region " ++
         "X,Y,W,H develops only that part of it, upright (the same pixels as in the whole one); --size N makes the longest side N pixels (never larger than the " ++
         "picture), the light of each pixel the mean of the area it covers.\n" ++
@@ -243,12 +247,14 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         .failed => |code| return code,
     } else try profiles.Output.srgb(ctx.gpa);
     defer space.deinit(ctx.gpa);
+    const png_cmyk = "PNG holds no CMYK: write TIFF or JPEG";
 
     // Many files, or a directory to write into: a batch.
     if (files.items.len > 1 or std.mem.endsWith(u8, out, "/") or isDirectory(ctx, out)) {
         if (!frame.region.isEmpty()) return ctx.fail(.usage, name ++ ": --region is for one file", .{});
         if (timings) return ctx.fail(.usage, name ++ ": --timings is for one file", .{});
         const batch_format = format orelse .jpeg;
+        if (batch_format == .png and space.channels == .cmyk) return ctx.fail(.usage, name ++ ": " ++ png_cmyk, .{});
         if (batch_format == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
         return batch.run(ctx, .{
             .files = files.items,
@@ -274,6 +280,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     const fmt = format orelse formatOfExtension(out) orelse
         return ctx.fail(.usage, name ++ ": cannot tell the format from '{f}': name it with --format", .{cli.text(out)});
     if (fmt == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
+    if (fmt == .png and space.channels == .cmyk) return ctx.fail(.usage, name ++ ": " ++ png_cmyk, .{});
     const bits: codec.Raster.Depth = depth orelse if (fmt == .tiff) .@"16" else .@"8";
     var phases: core.Phases = .start(ctx.io);
     const recorder: ?*core.Phases = if (timings) &phases else null;
@@ -315,6 +322,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var options = plan.options;
     options.output = sharpen_for;
     options.target = space.table;
+    options.device = space.cube;
     if (recorder) |r| r.mark("edit (sidecar, plan)");
 
     if (try sameFile(ctx, file, out)) return ctx.fail(.usage, name ++ ": OUT is FILE itself", .{});
@@ -325,6 +333,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     defer session.deinit();
     if (recorder) |r| r.mark("read and decode (helper)");
     session.phases = recorder;
+    session.channels = space.channels;
     const view = developing.viewOf(session.decoded.image, options.crop, frame) catch {
         const size = kernels.develop.framedSize(session.decoded.image, options.crop);
         return ctx.fail(.usage, name ++ ": --region {d},{d},{d},{d} is outside the {d} × {d} picture", .{ frame.region.x, frame.region.y, frame.region.width, frame.region.height, size[0], size[1] });
@@ -718,10 +727,60 @@ test "render: --profile writes the space, its profile embedded; files read, bad 
     defer bad.deinit();
     try testing.expectEqual(.failure, bad.code);
     try expectContains(bad.err.written(), "not an ICC profile Bayerz can read");
-    var unknown = try runCli(&.{ "render", f.path, "-o", b, "--profile", "cmyk" });
+    var unknown = try runCli(&.{ "render", f.path, "-o", b, "--profile", "cmy" });
     defer unknown.deinit();
     try testing.expectEqual(.usage, unknown.code);
-    try expectContains(unknown.err.written(), "--profile is srgb, display-p3, adobe-rgb, prophoto, rec2020 or an ICC file, not 'cmyk'");
+    try expectContains(unknown.err.written(), "--profile is srgb, display-p3, adobe-rgb, prophoto, rec2020, cmyk or an ICC file, not 'cmy'");
+}
+
+test "render: --profile cmyk writes CMYK TIFF and JPEG with the press's profile; PNG refused; its file reads the same" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+
+    const tif = try sibling(&f, &buf, "c.tif");
+    var t = try runCli(&.{ "render", f.path, "-o", tif, "--backend", "cpu", "--profile", "cmyk", "--depth", "8" });
+    defer t.deinit();
+    try testing.expectEqual(.ok, t.code);
+    try expectContains(t.out.written(), "8-bit, cmyk, ");
+    const tb = try f.tmp.dir.readFileAlloc(testing.io, "c.tif", gpa, .unlimited);
+    defer gpa.free(tb);
+    // The profile inside: a CMYK printer profile, its name.
+    const at = (std.mem.indexOf(u8, tb, "acsp") orelse return error.NoProfile) - 36;
+    const icc = tb[at..][0..std.mem.readInt(u32, tb[at..][0..4], .big)];
+    try testing.expectEqualStrings("prtrCMYKLab ", icc[12..24]);
+
+    const jpg = try sibling(&f, &buf, "c.jpg");
+    var j = try runCli(&.{ "render", f.path, "-o", jpg, "--backend", "cpu", "--profile", "cmyk", "--json" });
+    defer j.deinit();
+    try testing.expectEqual(.ok, j.code);
+    try expectContains(j.out.written(), "\"profile\":\"cmyk\"");
+    const jb = try f.tmp.dir.readFileAlloc(testing.io, "c.jpg", gpa, .unlimited);
+    defer gpa.free(jb);
+    try expectContains(jb, "Adobe");
+
+    const png = try sibling(&f, &buf, "c.png");
+    var p = try runCli(&.{ "render", f.path, "-o", png, "--profile", "cmyk" });
+    defer p.deinit();
+    try testing.expectEqual(.usage, p.code);
+    try expectContains(p.err.written(), "PNG holds no CMYK");
+
+    // The same profile as a file: the same picture, named by its description.
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "press.icc", .data = icc });
+    const icc_path = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}/press.icc", .{&f.tmp.sub_path});
+    defer gpa.free(icc_path);
+    const other = try sibling(&f, &buf, "d.tif");
+    var d = try runCli(&.{ "render", f.path, "-o", other, "--backend", "cpu", "--profile", icc_path, "--depth", "8" });
+    defer d.deinit();
+    try testing.expectEqual(.ok, d.code);
+    try expectContains(d.out.written(), "8-bit, Bayerz Generic Coated (CMYK), ");
+    const db = try f.tmp.dir.readFileAlloc(testing.io, "d.tif", gpa, .unlimited);
+    defer gpa.free(db);
+    try testing.expectEqualSlices(u8, tb, db);
 }
 
 test "render: an edit made with edit renders as --set does, and undone as none" {

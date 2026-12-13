@@ -1,4 +1,4 @@
-//! TIFF writer: grey or RGB, 8 or 16 bits, little-endian, one directory, chunky samples in
+//! TIFF writer: grey, RGB or CMYK (separated, ink set CMYK), 8 or 16 bits, little-endian, one directory, chunky samples in
 //! strips. Strips are stored raw or as independent zlib streams (compression 8, "Deflate", with
 //! the horizontal predictor), compressed in parallel: the file does not depend on the number
 //! of threads.
@@ -51,6 +51,7 @@ const tag = struct {
     const planar_configuration = 284;
     const resolution_unit = 296;
     const predictor = 317;
+    const ink_set = 332;
     const icc_profile = 34675;
 };
 const type_short = 3;
@@ -131,7 +132,8 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     if (strips > 1) pos += 8 * strips;
     const ifd_offset = pos;
     const meta_entries: []const exif.Entry = if (meta) |*m| m.entries() else &.{};
-    const entry_count: u16 = 13 + @as(u16, @intFromBool(compressed)) + @as(u16, @intFromBool(icc.len != 0)) + @as(u16, @intCast(meta_entries.len));
+    const cmyk = raster.channels == .cmyk;
+    const entry_count: u16 = 13 + @as(u16, @intFromBool(compressed)) + @as(u16, @intFromBool(cmyk)) + @as(u16, @intFromBool(icc.len != 0)) + @as(u16, @intCast(meta_entries.len));
     pos += 2 + 12 * @as(u64, entry_count) + 4;
     if (pos > std.math.maxInt(u32)) return error.TooLarge;
 
@@ -140,7 +142,7 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     std.mem.writeInt(u32, header[4..8], @intCast(ifd_offset), .little);
     try w.writeAll(&header);
     if (spp > 1) {
-        var bits: [6]u8 = undefined;
+        var bits: [8]u8 = undefined;
         for (0..spp) |k| std.mem.writeInt(u16, bits[k * 2 ..][0..2], @backingInt(raster.depth()), .little);
         try w.writeAll(bits[0 .. 2 * spp]);
     }
@@ -178,7 +180,7 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     add(&entries, &n, tag.height, type_long, 1, raster.height);
     add(&entries, &n, tag.bits_per_sample, type_short, @intCast(spp), if (spp > 1) @intCast(bits_offset) else @backingInt(raster.depth()));
     add(&entries, &n, tag.compression, type_short, 1, if (compressed) 8 else 1);
-    add(&entries, &n, tag.photometric, type_short, 1, if (raster.channels == .rgb) 2 else 1);
+    add(&entries, &n, tag.photometric, type_short, 1, photometric(raster.channels));
     add(&entries, &n, tag.strip_offsets, type_long, @intCast(strips), if (strips > 1) @intCast(table_offset) else @intCast(job.out[0].offset));
     add(&entries, &n, tag.samples_per_pixel, type_short, 1, @intCast(spp));
     add(&entries, &n, tag.rows_per_strip, type_long, 1, @intCast(strip_rows));
@@ -188,6 +190,7 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     add(&entries, &n, tag.planar_configuration, type_short, 1, 1);
     add(&entries, &n, tag.resolution_unit, type_short, 1, 2); // inches
     if (compressed) add(&entries, &n, tag.predictor, type_short, 1, 2);
+    if (cmyk) add(&entries, &n, tag.ink_set, type_short, 1, 1);
     if (icc.len != 0) add(&entries, &n, tag.icc_profile, type_undefined, @intCast(icc.len), @intCast(icc_offset));
     for (meta_entries) |e| {
         entries[n] = e;
@@ -202,6 +205,15 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     try writeInt(w, u16, entry_count);
     for (entries[0..n]) |e| try exif.writeEntry(w, e);
     try writeInt(w, u32, 0); // no next directory
+}
+
+/// Grey (black is 0), RGB, or separated.
+fn photometric(c: Raster.Channels) u32 {
+    return switch (c) {
+        .grey => 1,
+        .rgb => 2,
+        .cmyk => 5,
+    };
 }
 
 fn even(n: usize) usize {
@@ -392,6 +404,7 @@ fn decode(gpa: Allocator, file: []const u8) !Decoded {
             tag.planar_configuration => try testing.expectEqual(@as(u32, 1), first),
             tag.predictor => d.predictor = @intCast(first),
             tag.icc_profile => d.icc_len = n,
+            tag.ink_set => try testing.expectEqual(@as(u32, 1), first),
             else => return error.UnexpectedTag,
         }
     }
@@ -447,7 +460,7 @@ fn expectTiff(file: []const u8, raster: Raster, compression: Compression) !void 
     try testing.expectEqual(raster.height, d.height);
     try testing.expectEqual(@as(u16, @backingInt(raster.depth())), d.bits);
     try testing.expectEqual(@as(u16, @intCast(raster.channels.count())), d.spp);
-    try testing.expectEqual(@as(u16, if (raster.channels == .rgb) 2 else 1), d.photometric);
+    try testing.expectEqual(@as(u16, @intCast(photometric(raster.channels))), d.photometric);
     try testing.expectEqual(@as(u16, if (compression == .deflate) 8 else 1), d.compression);
     switch (raster.samples) {
         .@"8" => |s| try testing.expectEqualSlices(u8, s, d.pixels),
@@ -484,7 +497,7 @@ fn testPicture(gpa: Allocator, width: u32, height: u32, channels: Raster.Channel
 
 test "every format and compression reads back exactly" {
     const gpa = testing.allocator;
-    for ([_]Raster.Channels{ .grey, .rgb }) |channels| {
+    for ([_]Raster.Channels{ .grey, .rgb, .cmyk }) |channels| {
         for ([_]Raster.Depth{ .@"8", .@"16" }) |bits| {
             // Tall enough for several strips, narrow enough to be fast.
             var pic = try testPicture(gpa, 83, 1300, channels, bits, 6);
@@ -565,7 +578,11 @@ fn fuzzOne(gpa: Allocator, bytes: []const u8) anyerror!void {
     if (bytes.len < 5) return;
     const width: u32 = 1 + bytes[0] % 40;
     const height: u32 = 1 + bytes[1] % 40;
-    const channels: Raster.Channels = if (bytes[2] & 1 == 0) .grey else .rgb;
+    const channels: Raster.Channels = switch (bytes[2] % 3) {
+        0 => .grey,
+        1 => .rgb,
+        else => .cmyk,
+    };
     const bits: Raster.Depth = if (bytes[2] & 2 == 0) .@"8" else .@"16";
     var pic = try testPicture(gpa, width, height, channels, bits, std.mem.readInt(u32, bytes[0..4], .little));
     defer pic.deinit(gpa);

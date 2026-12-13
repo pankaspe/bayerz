@@ -225,7 +225,7 @@ pub const tools = [_]Tool{
         .{ .name = "region", .kind = .string, .doc = "\"X,Y,W,H\": only that part of the upright picture.", .to = .{ .flag = "--region" } },
         .{ .name = "quality", .kind = .integer, .doc = "JPEG quality, 1 to 100.", .to = .{ .flag = "--quality" } },
         .{ .name = "depth", .kind = .{ .choice = &.{ "8", "16" } }, .doc = "Bits per sample.", .to = .{ .flag = "--depth" } },
-        .{ .name = "profile", .kind = .string, .doc = "The colour space written: srgb (the default), display-p3, adobe-rgb, prophoto, rec2020, or the path of an RGB matrix/TRC ICC profile.", .to = .{ .flag = "--profile" } },
+        .{ .name = "profile", .kind = .string, .doc = "The colour space written: srgb (the default), display-p3, adobe-rgb, prophoto, rec2020, cmyk (a generic coated press; TIFF or JPEG), or the path of an ICC profile (RGB of matrix and curves, or RGB or CMYK of lookup tables).", .to = .{ .flag = "--profile" } },
         .{ .name = "gps", .kind = .boolean, .doc = "Keep where the photo was taken (left out by default).", .to = .{ .flag = "--gps" } },
         .{ .name = "no_metadata", .kind = .boolean, .doc = "Write none of the RAW's metadata (camera, lens, date, shooting data).", .to = .{ .flag = "--no-metadata" } },
         variant_param,

@@ -256,6 +256,7 @@ const Batch = struct {
         job.plan = try modules.plan.make(ctx.gpa, &e);
         job.plan.?.options.output = s.output;
         job.plan.?.options.target = s.profile.table;
+        job.plan.?.options.device = s.profile.cube;
 
         const handle = std.Io.Dir.cwd().openFile(ctx.io, job.input, .{}) catch |err| {
             job.failed(switch (err) {
@@ -296,6 +297,7 @@ const Batch = struct {
                 session = developing.Session.of(&job.ctx, job.input, item.decoded, s.backend, s.device);
             }
             const x = &session.?;
+            x.channels = s.profile.channels;
             const view = developing.viewOf(x.decoded.image, job.plan.?.options.crop, .{ .long_side = s.long_side }) catch unreachable; // no region
             const developed = x.developView(view, job.plan.?.options, s.bits) catch |err| {
                 job.broke(err);

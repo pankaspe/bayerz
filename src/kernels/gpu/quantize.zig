@@ -18,6 +18,14 @@ inline fn sample(s: u32, orientation: core.Orientation, width: u32, height: u32,
     const channel = s % channels;
     const at = orientation.unmap(pixel % out_width, pixel / out_width, width, height);
     const v = core.quantize.scaled(image.v[at[1] * width + at[0]], full);
+    if (channels == 4) {
+        return switch (channel) {
+            0 => @intFromFloat(v[0]),
+            1 => @intFromFloat(v[1]),
+            2 => @intFromFloat(v[2]),
+            else => @intFromFloat(v[3]),
+        };
+    }
     if (channels == 3) {
         return switch (channel) {
             0 => @intFromFloat(v[0]),

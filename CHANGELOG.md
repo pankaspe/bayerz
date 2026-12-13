@@ -4,6 +4,54 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.38] - 2026-12-13
+
+CMYK and profiles made of lookup tables: a picture for the print shop, in its own profile.
+
+### Added
+- **`render --profile cmyk`** (and `preview`, batches, the MCP `render` tool): CMYK TIFF (8 or
+  16 bits, separated, ink set CMYK) and CMYK JPEG (Adobe's form: APP14 marker, transform 0,
+  inverted samples, four components on luma's tables) for a **generic coated offset press**,
+  Bayerz's own model (`core.press`): paper, solids and overprints at the aims ISO 12647-2 gives
+  for coated paper (rounded public figures), dot gain 14 % (C, M, Y) and 17 % (K) at mid tone,
+  Demichel's mix of the 16 overprints, black over a colour as reflectances multiplied above a
+  surface floor. Its separation is solved by least squares (projected Levenberg-Marquardt):
+  medium GCR (no black in light tones, more as a colour darkens, less as it grows colourful),
+  **300 % total ink**; colours beyond it pressed toward its edge with hue and lightness kept.
+  PNG refuses CMYK ("PNG holds no CMYK: write TIFF or JPEG").
+- **Its profile, written by Bayerz** (`codec.icc.writePrinter`, "Bayerz Generic Coated
+  (CMYK)"): ICC v4.4 output profile, Lab connection, lut16 tables A2B0/A2B1 (11⁴), B2A0 (33³),
+  B2A1 (17³), A2B2/B2A2 shared with the perceptual ones, gamut tag, the paper as media white,
+  MD5 ID, CC0; the perceptual tables on ICC v4's reference black. Made at each run (≈ 0.14 s,
+  ReleaseFast) and then read back as any file is: the picture is what the profile says.
+  ≈ 513 KB embedded in each file.
+- **Profiles made of lookup tables read** (`codec.icc.readDevice`, untrusted bytes: fuzzed,
+  allocation-failure tests): RGB or CMYK output profiles with lut8 (`mft1`), lut16 (`mft2`),
+  lutAtoB (`mAB `) and lutBtoA (`mBA `) tables, XYZ or Lab connection (v2 legacy and v4
+  encodings), curves as tables or parametric, matrices with offsets; B2A0 (else B2A1) and the
+  way back of the same intent. A print shop's profile is used as `--profile FILE.icc` and
+  embedded as it is. `core.lut` evaluates them (multilinear grids up to 4 inputs).
+- **The device cube** (`kernels.cube`): the picture, formed by AgX in Rec. 2020 and sharpened,
+  goes last through a 33³ cube built from the profile's perceptual table with **black point
+  compensation** (the picture's black on v4's reference black, or on the darkest a v2 profile
+  prints read back through it); trilinear, CPU and GPU (`gpu/cube`, GPU ≡ CPU ≤ 1e-5, ≈ 2.6e-6
+  RMSE on a real render). RGB profiles of tables go the same way.
+- Checked against lcms (ImageMagick): our profile reads in ImageMagick and exiftool (CMYK,
+  output class, v4.4, perceptual); a Rec. 2020 render converted by lcms to CMYK with our
+  profile and ours agree once printed (both back to sRGB: RMSE 0.04 % on a mountain hut,
+  0.23 % on a dark sunset); their ink splits differ by 0.7-3 % RMSE (two interpolations,
+  trilinear here, tetrahedral there). Copies of our profile rewritten by lcms as v2 (lut16)
+  and v4 (lutAtoB/BtoA) read: the v2 one gives our picture to 2e-5, the v4 one what lcms itself
+  makes of it.
+
+### Changed
+- `codec.Raster` has a `.cmyk` channel layout (the quantizers, CPU and GPU, take four lanes).
+- `render` help, the MCP `profile` doc and the wiki name `cmyk` and the files of tables.
+
+### For the 0.12.0 close
+- Fuzz 1M the new target (`readDevice`); bench a CMYK render; the laptop round with
+  `--profile cmyk` (the cube on the UHD 620).
+
 ## [0.11.37] - 2026-12-13
 
 Metadata in exports: a written picture says what took it, as the RAW did.

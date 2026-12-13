@@ -57,7 +57,7 @@ const Block = dct.Block;
 const Geometry = struct {
     width: usize,
     height: usize,
-    /// 1 (grey) or 3.
+    /// 1 (grey), 3 (YCbCr) or 4 (CMYK, Adobe's inverted form).
     components: usize,
     /// Samples of luma per sample of chroma, in each direction: 1 or 2.
     sub: usize,
@@ -97,7 +97,11 @@ const Geometry = struct {
 
     /// Blocks in an MCU.
     fn blocksPerMcu(g: Geometry) usize {
-        return if (g.components == 1) 1 else g.sub * g.sub + 2;
+        return switch (g.components) {
+            1 => 1,
+            4 => 4,
+            else => g.sub * g.sub + 2,
+        };
     }
 };
 
@@ -295,8 +299,8 @@ const Pass = enum { count, write };
 
 /// What a worker keeps between bands.
 const Worker = struct {
-    /// The band's planes in `f32`, centred on zero: luma, and the two chroma.
-    planes: [3][]f32,
+    /// The band's planes in `f32`, centred on zero: luma, and the two chroma (or the four inks).
+    planes: [4][]f32,
     /// Two rows of full-size chroma, to halve (4:2:0).
     chroma_rows: [2][2][]f32,
     /// Where the band's bits go before they are copied to their exact size.
@@ -305,16 +309,15 @@ const Worker = struct {
 
     fn init(gpa: Allocator, g: Geometry) Allocator.Error!Worker {
         var w: Worker = .{
-            .planes = .{ &.{}, &.{}, &.{} },
+            .planes = .{ &.{}, &.{}, &.{}, &.{} },
             .chroma_rows = .{ .{ &.{}, &.{} }, .{ &.{}, &.{} } },
             .out = &.{},
         };
         errdefer w.deinit(gpa);
         w.planes[0] = try gpa.alloc(f32, g.band_mcu_rows * g.mcu * g.luma_w);
-        if (g.components == 3) {
+        if (g.components > 1) {
             const size = g.band_mcu_rows * 8 * g.chroma_w;
-            w.planes[1] = try gpa.alloc(f32, size);
-            w.planes[2] = try gpa.alloc(f32, size);
+            for (w.planes[1..g.components]) |*p| p.* = try gpa.alloc(f32, size);
         }
         if (g.sub == 2) {
             for (&w.chroma_rows) |*pair| {
@@ -372,6 +375,17 @@ fn convertRow(comptime T: type, src: []const T, width: usize, padded: usize, y: 
         y[x0..][0..8].* = splat(0.299) * r + splat(0.587) * g + splat(0.114) * b - splat(128);
         cb[x0..][0..8].* = splat(-0.168736) * r + splat(-0.331264) * g + splat(0.5) * b;
         cr[x0..][0..8].* = splat(0.5) * r + splat(-0.418688) * g + splat(-0.081312) * b;
+    }
+}
+
+/// One row of CMYK as four planes, inverted as Adobe writes them (255 is no ink).
+fn convertCmykRow(comptime T: type, src: []const T, width: usize, padded: usize, planes: [4][]f32) void {
+    for (0..padded) |x| {
+        const at = @min(x, width - 1) * 4;
+        inline for (0..4) |c| {
+            const v: f32 = @floatFromInt(src[at + c]);
+            planes[c][x] = 127 - (if (T == u16) v / 257 else v);
+        }
     }
 }
 
@@ -443,7 +457,7 @@ const Job = struct {
         const mcu_rows = @min(g.band_mcu_rows, g.mcus_y - first_mcu_row);
         job.planes(T, wk, first_mcu_row * g.mcu, mcu_rows * g.mcu, src);
 
-        var preds: [3]i32 = @splat(0);
+        var preds: [4]i32 = @splat(0);
         var bits: BitSink = .{ .out = wk.out, .dc = &job.dc, .ac = &job.ac };
         const sink = if (pass == .write) &bits else &wk.histogram;
         const luma_w = g.luma_w;
@@ -463,6 +477,12 @@ const Job = struct {
                     for (1..3) |c| {
                         const blk = blockAt(wk.planes[c], chroma_w, mx * 8, my * 8, &job.quant[1]);
                         codeBlock(sink, 1, &blk, &preds[c]);
+                    }
+                } else if (g.components == 4) {
+                    // Inks are not colour differences: luma's tables for all four.
+                    for (1..4) |c| {
+                        const blk = blockAt(wk.planes[c], chroma_w, mx * 8, my * 8, &job.quant[0]);
+                        codeBlock(sink, 0, &blk, &preds[c]);
                     }
                 }
             }
@@ -486,6 +506,10 @@ const Job = struct {
             const luma = wk.planes[0][yy * g.luma_w ..][0..g.luma_w];
             if (g.components == 1) {
                 convertGreyRow(T, row, g.width, g.luma_w, luma);
+            } else if (g.components == 4) {
+                var p: [4][]f32 = undefined;
+                for (&p, wk.planes) |*o, plane| o.* = plane[yy * g.luma_w ..][0..g.luma_w];
+                convertCmykRow(T, row, g.width, g.luma_w, p);
             } else if (g.sub == 1) {
                 const cb = wk.planes[1][yy * g.chroma_w ..][0..g.luma_w];
                 const cr = wk.planes[2][yy * g.chroma_w ..][0..g.luma_w];
@@ -585,7 +609,10 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
 
     // Headers.
     try w.writeAll(&.{ 0xff, 0xd8 });
-    try w.writeAll(&.{ 0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 });
+    if (g.components == 4) {
+        // Adobe's marker: version 100, no flags, transform 0 (the samples are CMYK as they are).
+        try w.writeAll(&.{ 0xff, 0xee, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 0 });
+    } else try w.writeAll(&.{ 0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 });
     if (metadata) |m| {
         try w.writeAll(&.{ 0xff, 0xe1 });
         try writeInt(w, u16, @intCast(2 + 6 + m.len));
@@ -608,6 +635,8 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     try w.writeByte(@intCast(g.components));
     if (g.components == 1) {
         try w.writeAll(&.{ 1, 0x11, 0 });
+    } else if (g.components == 4) {
+        try w.writeAll(&.{ 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 4, 0x11, 0 });
     } else {
         try w.writeAll(&.{ 1, @as(u8, @intCast(g.sub)) << 4 | @as(u8, @intCast(g.sub)), 0, 2, 0x11, 1, 3, 0x11, 1 });
     }
@@ -625,6 +654,8 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     try w.writeByte(@intCast(g.components));
     if (g.components == 1) {
         try w.writeAll(&.{ 1, 0x00 });
+    } else if (g.components == 4) {
+        try w.writeAll(&.{ 1, 0x00, 2, 0x00, 3, 0x00, 4, 0x00 });
     } else {
         try w.writeAll(&.{ 1, 0x00, 2, 0x11, 3, 0x11 });
     }
@@ -692,8 +723,10 @@ const Decoded = struct {
     width: usize,
     height: usize,
     channels: usize,
-    /// 8-bit samples, rows packed, RGB or grey.
+    /// 8-bit samples, rows packed, RGB, grey or CMYK (0 no ink).
     pixels: []u8,
+    /// Adobe's marker seen, with transform 0.
+    adobe: bool = false,
     restart_interval: usize,
     markers_seen: usize,
     sampling: u8,
@@ -791,8 +824,8 @@ fn decode(gpa: Allocator, file: []const u8) !Decoded {
     var quant: [4][64]u8 = undefined;
     var dc: [4]HuffDecoder = undefined;
     var ac: [4]HuffDecoder = undefined;
-    var comp_quant: [3]u8 = undefined;
-    var comp_table: [3]u8 = undefined;
+    var comp_quant: [4]u8 = undefined;
+    var comp_table: [4]u8 = undefined;
     var pos: usize = 2;
     var scan_start: usize = 0;
     while (pos < file.len) {
@@ -802,6 +835,11 @@ fn decode(gpa: Allocator, file: []const u8) !Decoded {
         const seg = file[pos + 4 ..][0 .. len - 2];
         switch (marker) {
             0xe0 => {},
+            0xee => {
+                try testing.expectEqualSlices(u8, "Adobe", seg[0..5]);
+                try testing.expectEqual(@as(u8, 0), seg[11]);
+                d.adobe = true;
+            },
             0xe2 => d.icc_len += seg.len - 14,
             0xdb => {
                 var i: usize = 0;
@@ -853,14 +891,16 @@ fn decode(gpa: Allocator, file: []const u8) !Decoded {
     const luma_w = mcus_x * mcu;
     const luma_h = mcus_y * mcu;
     const chroma_w = mcus_x * 8;
-    const planes = try gpa.alloc(f32, luma_w * luma_h + 2 * chroma_w * mcus_y * 8);
+    const chroma_size = chroma_w * mcus_y * 8;
+    const planes = try gpa.alloc(f32, luma_w * luma_h + 3 * chroma_size);
     defer gpa.free(planes);
     const luma = planes[0 .. luma_w * luma_h];
-    const cb = planes[luma.len..][0 .. chroma_w * mcus_y * 8];
-    const cr = planes[luma.len + cb.len ..];
+    const cb = planes[luma.len..][0..chroma_size];
+    const cr = planes[luma.len + chroma_size ..][0..chroma_size];
+    const ink = planes[luma.len + 2 * chroma_size ..][0..chroma_size];
 
     var r: BitReader = .{ .data = file[0 .. file.len - 2], .pos = scan_start };
-    var preds: [3]i32 = @splat(0);
+    var preds: [4]i32 = @splat(0);
     var mcus_done: usize = 0;
     var restart_count: usize = 0;
     for (0..mcus_y) |my| {
@@ -905,7 +945,7 @@ fn decode(gpa: Allocator, file: []const u8) !Decoded {
                     const plane, const stride, const bx, const by = if (c == 0)
                         .{ luma, luma_w, mx * mcu + (b % hs) * 8, my * mcu + (b / hs) * 8 }
                     else
-                        .{ if (c == 1) cb else cr, chroma_w, mx * 8, my * 8 };
+                        .{ if (c == 1) cb else if (c == 2) cr else ink, chroma_w, mx * 8, my * 8 };
                     for (0..8) |y| {
                         for (0..8) |x| {
                             var sum: f32 = 0;
@@ -916,7 +956,7 @@ fn decode(gpa: Allocator, file: []const u8) !Decoded {
                                     sum += cu * cv * coef[v * 8 + u] * cos_table[x][u] * cos_table[y][v];
                                 }
                             }
-                            plane[(by + y) * stride + bx + x] = sum / 4 + (if (c == 0) @as(f32, 128) else 0);
+                            plane[(by + y) * stride + bx + x] = sum / 4 + (if (c == 0 or d.channels == 4) @as(f32, 128) else 0);
                         }
                     }
                 }
@@ -933,6 +973,10 @@ fn decode(gpa: Allocator, file: []const u8) !Decoded {
             const yy = luma[y * luma_w + x];
             if (d.channels == 1) {
                 out[y * d.width + x] = clamp8(yy);
+            } else if (d.channels == 4) {
+                const at = y * chroma_w + x;
+                const px = out[(y * d.width + x) * 4 ..][0..4];
+                for (px, [4]f32{ yy, cb[at], cr[at], ink[at] }) |*o, v| o.* = 255 - clamp8(v);
             } else {
                 const u = cb[(y / hs) * chroma_w + x / hs];
                 const v = cr[(y / hs) * chroma_w + x / hs];
@@ -1002,7 +1046,7 @@ fn encodeToBytes(gpa: Allocator, raster: Raster, options: Options) ![]u8 {
 
 test "every format reads back close to the original" {
     const gpa = testing.allocator;
-    for ([_]Raster.Channels{ .grey, .rgb }) |channels| {
+    for ([_]Raster.Channels{ .grey, .rgb, .cmyk }) |channels| {
         for ([_]Raster.Depth{ .@"8", .@"16" }) |bits| {
             for ([_]Subsampling{ .@"4:4:4", .@"4:2:0" }) |sub| {
                 // Not a multiple of the MCU either way, and tall enough for several bands.
@@ -1016,6 +1060,7 @@ test "every format reads back close to the original" {
                     try testing.expectEqual(@as(usize, 77), d.width);
                     try testing.expectEqual(@as(usize, 1000), d.height);
                     try testing.expectEqual(channels.count(), d.channels);
+                    try testing.expectEqual(channels == .cmyk, d.adobe);
                     try testing.expect(d.restart_interval != 0);
                     try testing.expect(d.markers_seen != 0);
                     const quality = psnr(pic.raster(), d.pixels);
@@ -1218,7 +1263,11 @@ fn fuzzRaster(gpa: Allocator, bytes: []const u8) !?Raster.Owned {
     if (bytes.len < 5) return null;
     const width: u32 = 1 + bytes[0] % 40;
     const height: u32 = 1 + bytes[1] % 40;
-    const channels: Raster.Channels = if (bytes[2] & 1 == 0) .grey else .rgb;
+    const channels: Raster.Channels = switch (bytes[2] % 3) {
+        0 => .grey,
+        1 => .rgb,
+        else => .cmyk,
+    };
     const bits: Raster.Depth = if (bytes[2] & 2 == 0) .@"8" else .@"16";
     const n = @as(usize, width) * height * channels.count();
     const rest = bytes[4..];

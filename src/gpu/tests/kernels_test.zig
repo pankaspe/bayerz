@@ -994,3 +994,42 @@ test "window corners: the device and the CPU make the same bits, at an offset in
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "the device cube: the device and the CPU agree" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    // A CMYK device of a 3-point grid whose inks bend with the colour.
+    var data: [27 * 4]f32 = undefined;
+    for (&data, 0..) |*v, i| v.* = @as(f32, @floatFromInt((i * 37 + i / 4 * 11) % 23)) / 22;
+    const stages = [_]core.lut.Stage{.{ .clut = .{ .inputs = 3, .outputs = 4, .grid = .{ 3, 3, 3, 0 }, .data = &data } }};
+    const device: core.lut.Output = .{ .channels = 4, .to_device = .{ .inputs = 3, .outputs = 4, .stages = &stages }, .to_pcs = .lab, .perceptual_v4 = true };
+    const table = try testing.allocator.create(kernels.cube.Table);
+    defer testing.allocator.destroy(table);
+    try kernels.cube.build(testing.io, &device, table);
+    const input = try testPixels(testing.allocator, 20000);
+    defer testing.allocator.free(input);
+    for (input) |*p| p.* = core.simd.clamp(p.*, 0, 1.2);
+
+    const bytes = std.mem.sliceAsBytes(input);
+    var buffer = try Buffer.init(&c, bytes.len, .{ .storage_buffer = true }, .device);
+    defer buffer.deinit(&c);
+    try c.upload(buffer, 0, bytes);
+    var t = try Buffer.init(&c, @sizeOf(kernels.cube.Table), .{ .storage_buffer = true }, .host);
+    defer t.deinit(&c);
+    @memcpy(t.items(core.Pixel)[0..table.len], table);
+    var kernel = try Kernel.init(&c, kernels.spirv.cube, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.cube.Push) });
+    defer kernel.deinit(&c);
+    try kernel.bind(&c, 0, &.{ buffer, t });
+    const push: kernels.cube.Push = .{ .count = @intCast(input.len) };
+    try kernel.dispatch(&c, std.mem.asBytes(&push), .{ @intCast((input.len + 63) / 64), 1, 1 });
+    const got = try testing.allocator.alloc(core.Pixel, input.len);
+    defer testing.allocator.free(got);
+    try c.download(buffer, 0, std.mem.sliceAsBytes(got));
+
+    var image = try core.Image.init(testing.allocator, @intCast(input.len), 1);
+    defer image.deinit(testing.allocator);
+    @memcpy(image.pixels, input);
+    try kernels.cube.applyImage(testing.io, image, table);
+    try testing.expect(maxDifference(got, image.pixels) <= 1e-5);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

@@ -17,6 +17,8 @@ pub const white_point = @import("white_point.zig");
 pub const agx = @import("agx.zig");
 /// The encoding for an output space other than sRGB, as a table AgX reads.
 pub const output = @import("output.zig");
+/// Rec. 2020 encoded values to a device of lookup tables (CMYK, or RGB) through a cube.
+pub const cube = @import("cube.zig");
 /// Linear light times 2^EV.
 pub const exposure = @import("exposure.zig");
 /// Where a module acts: masks evaluated, refined, applied.

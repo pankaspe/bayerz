@@ -36,7 +36,10 @@ pub const Options = struct {
     threads: ?usize = null,
 };
 
-pub const Error = Raster.Error || Color.Error || exif.Error || Allocator.Error || Writer.Error || Io.Cancelable;
+pub const Error = Raster.Error || Color.Error || exif.Error || Allocator.Error || Writer.Error || Io.Cancelable || error{
+    /// PNG holds grey and RGB only.
+    CmykUnsupported,
+};
 
 const signature = "\x89PNG\r\n\x1a\n";
 
@@ -47,6 +50,7 @@ const band_target = 1 << 20;
 
 pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Options) Error!void {
     try raster.validate();
+    if (raster.channels == .cmyk) return error.CmykUnsupported;
     try options.color.validate();
     const metadata = try exif.forRaster(gpa, options.metadata, raster, false);
     defer if (metadata) |m| gpa.free(m);

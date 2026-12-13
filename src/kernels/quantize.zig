@@ -13,7 +13,7 @@ pub const Push = extern struct {
     orientation: u32,
     /// 8 or 16.
     bits: u32,
-    /// 1 (luma) or 3.
+    /// 1 (luma), 3 or 4 (CMYK: the last lane is black).
     channels: u32,
     /// Samples of the output: width × height × channels.
     samples: u32,

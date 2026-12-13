@@ -58,7 +58,7 @@ From here the picture is light, in a wide colour space, with no ceiling. This is
 | --- | --- |
 | [AgX](../modules/agx.md) | Forms the picture: chooses which light becomes white and which black, rolls the highlights and shadows softly in between, and gives the look (contrast, saturation). |
 | [Sharpen](../modules/sharpen.md) | When switched on, adds bite to the picture's detail, on its brightness only, through its mask if it has one. |
-| Output | Turns the picture into sRGB, the colour space of screens and of the web (or, for a file, the space `render --profile` names: Display P3, Adobe RGB, ProPhoto, Rec. 2020 or an ICC profile), and writes it: to your screen in the darkroom, or to a JPEG, PNG or TIFF file. The picture is also turned upright here, as the camera was held. An export made smaller can be sharpened here for its size (`render --sharpen-for`). |
+| Output | Turns the picture into sRGB, the colour space of screens and of the web (or, for a file, the space `render --profile` names: Display P3, Adobe RGB, ProPhoto, Rec. 2020, CMYK for print or an ICC profile), and writes it: to your screen in the darkroom, or to a JPEG, PNG or TIFF file. The picture is also turned upright here, as the camera was held. An export made smaller can be sharpened here for its size (`render --sharpen-for`). |
 
 ## Things worth knowing
 

@@ -14,7 +14,7 @@ Develops the picture the camera meant (its crop), with the photo’s edit: white
 | `--format png\|tiff\|jpeg` | The format, when the extension should not decide it. |
 | `--depth 8\|16` | Bits per channel: 16 by default for TIFF, 8 otherwise. JPEG is always 8. |
 | `--quality 1-100` | JPEG quality, 90 by default. |
-| `--profile NAME\|FILE` | The colour space written, sRGB by default: `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)), `prophoto` (ROMM RGB) or `rec2020`, each with Bayerz’s own profile embedded; or an ICC profile file of an RGB space made of a matrix and curves (most display and working-space profiles), embedded as it is. See [Output colour spaces](#output-colour-spaces). |
+| `--profile NAME\|FILE` | The colour space written, sRGB by default: `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)), `prophoto` (ROMM RGB) or `rec2020`, each with Bayerz’s own profile embedded; `cmyk` (a generic coated press, TIFF or JPEG); or an ICC profile file, embedded as it is: an RGB space made of a matrix and curves (most display and working-space profiles), or an RGB or CMYK profile made of lookup tables (a print shop’s). See [Output colour spaces](#output-colour-spaces). |
 | `--gps` | Keeps where the photo was taken (its GPS position), left out by default. See [Metadata](#metadata). |
 | `--no-metadata` | Writes none of the RAW's metadata, not even Bayerz's name. |
 | `--size N` | The longest side, in pixels (never larger than the picture). Each pixel is the mean of the area it covers. |
@@ -42,6 +42,8 @@ bayerz render photo.ORF -o bright.jpg --ev 1 --no-sidecar
 bayerz render photo.ORF -o print.tif --profile adobe-rgb
 bayerz render photo.ORF -o archive.tif --profile prophoto --depth 16
 bayerz render photo.ORF -o screen.jpg --profile ~/my-display.icc
+bayerz render photo.ORF -o press.tif --profile cmyk --depth 8
+bayerz render photo.ORF -o press.tif --profile ~/PrintShop_Coated.icc
 ```
 
 ## Output colour spaces
@@ -56,7 +58,18 @@ The tone mapping ends in the space chosen: its colours are encoded straight into
 | `prophoto` | ProPhoto RGB (ROMM) | power 1.8, straight near black |
 | `rec2020` | ITU-R BT.2020 | BT.2020 |
 
-The built-in profiles are Bayerz’s own (ICC version 4, free to use). A profile file must describe an RGB space with three primaries and a curve per channel (version 2 or 4); profiles made of lookup tables, and CMYK, are not read yet and are refused with the reason.
+The built-in profiles are Bayerz’s own (ICC version 4, free to use). A profile file may describe an RGB space with three primaries and a curve per channel (version 2 or 4), or be made of lookup tables (lut8, lut16, lutAtoB/BtoA), RGB or CMYK; grey, multi-ink, input and link profiles are refused with the reason.
+
+### CMYK for print
+
+`--profile cmyk` writes CMYK for a generic coated offset press: Bayerz’s own model, its paper and inks at the aims of ISO 12647-2 for coated paper, at most 300 % of ink, grey replaced by black as a medium GCR does. It is a sensible default when a print shop asks for “CMYK” without a profile; when it gives you its own profile, use that file instead (`--profile shop.icc`): the picture then goes through that profile. Either way:
+
+- only TIFF (8 or 16 bits) and JPEG hold CMYK; PNG is refused;
+- the picture goes through the profile’s **perceptual** table with **black point compensation**: the photo’s deepest black lands on the darkest the press prints, and colours the press cannot print are moved toward the nearest it can, keeping their hue;
+- the profile is embedded (about 0.5 MB for Bayerz’s own), so the print shop and other programs read the file right;
+- the darkroom still shows sRGB: what the print will look like (paper white, lighter blacks) is not previewed yet.
+
+Bayerz’s generic profile is not FOGRA39 and does not claim to match it; it is free to use (CC0).
 
 ## Metadata
 

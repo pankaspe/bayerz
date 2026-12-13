@@ -1177,3 +1177,38 @@ test "the scene AgX's auto range reads: the device agrees with the CPU, denoised
     try testing.expectApproxEqAbs(cpu.black, gpu.black, 0.05);
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "a CMYK device after the output sharpening: the device agrees with the CPU, to samples too" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var data: [27 * 4]f32 = undefined;
+    for (&data, 0..) |*v, i| v.* = @as(f32, @floatFromInt((i * 37 + i / 4 * 11) % 23)) / 22;
+    const stages = [_]core.lut.Stage{.{ .clut = .{ .inputs = 3, .outputs = 4, .grid = .{ 3, 3, 3, 0 }, .data = &data } }};
+    const device: core.lut.Output = .{ .channels = 4, .to_device = .{ .inputs = 3, .outputs = 4, .stages = &stages }, .to_pcs = .lab_legacy };
+    const cube = try testing.allocator.create(kernels.cube.Table);
+    defer testing.allocator.destroy(cube);
+    try kernels.cube.build(testing.io, &device, cube);
+    const target = try testing.allocator.create(kernels.output.Table);
+    defer testing.allocator.destroy(target);
+    try kernels.output.build(core.profile.Builtin.rec2020.rgb(), target);
+    const options: kernels.develop.Options = .{ .ev = 0.3, .target = target, .device = cube, .output = .{ .amount = 1, .radius = 0.7 } };
+    var image = try photoSensor(testing.allocator, 131, 77, "RGGB", .rotate_90_cw);
+    defer image.deinit(testing.allocator);
+    var want = try kernels.develop.develop(testing.allocator, testing.io, image, options);
+    defer want.deinit(testing.allocator);
+    var got = try pipeline.develop(testing.allocator, image, options);
+    defer got.deinit(testing.allocator);
+    try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+    // Without the device: another picture.
+    var rgb = try kernels.develop.develop(testing.allocator, testing.io, image, .{ .ev = 0.3, .target = target, .output = options.output });
+    defer rgb.deinit(testing.allocator);
+    try testing.expect(k.maxDifference(want.pixels, rgb.pixels) > 0.05);
+    var samples = try codec.Raster.quantize(testing.allocator, testing.io, want, .@"16", .cmyk, image.orientation);
+    defer samples.deinit(testing.allocator);
+    var rendered = try pipeline.render(testing.allocator, image, options, .@"16", .cmyk);
+    defer rendered.deinit(testing.allocator);
+    for (samples.samples.@"16", rendered.samples.@"16") |a, b| try testing.expect(@abs(@as(i32, a) - b) <= 80);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

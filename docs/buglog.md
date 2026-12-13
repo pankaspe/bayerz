@@ -10,6 +10,24 @@ what to do if it shows again.
 
 ## Open
 
+### CMYK: what was decided alone (0.11.38, to confirm)
+
+- **Decided**: the word is `cmyk` (one generic press, "Bayerz Generic Coated (CMYK)"), not
+  named after FOGRA39 since no FOGRA data was used (aims of ISO 12647-2 typed in, model ours);
+  300 % total ink (FOGRA39 profiles allow 330 %: safer for unknown presses); medium GCR;
+  perceptual intent with black point compensation, no choice of intent; the profile made at
+  each run (≈ 0.14 s) rather than shipped as a file; 16-bit TIFF by default as for RGB (print
+  shops often ask 8: `--depth 8`); ≈ 513 KB of profile in every CMYK file.
+- **Not done**: a soft proof in the darkroom (paper white, black lifted, out-of-gamut marks);
+  colorimetric/saturation intents; an ink limit or GCR of one's own; a profile's own
+  `clrt`/`targ`; DeviceN/multi-ink, grey output; PNG cannot hold CMYK (refused).
+- **Compared with lcms** (ImageMagick `-profile`): the same colour once printed (RMSE 0.04 %
+  and 0.23 % back to sRGB) but ink splits 0.7-3 % RMSE apart, most in dark greys where black
+  takes over (trilinear cube here, tetrahedral there; two interpolations each). If a print
+  shop reports a K plate unlike Photoshop's, look here first; a tetrahedral cube is the lead.
+- **exiftool -validate** on a CMYK TIFF adds "Invalid value for PhotometricInterpretation"
+  (5, separated, an extension to baseline TIFF): libtiff, ImageMagick read it.
+
 ### Metadata in exports: what was decided alone (0.11.37, to confirm)
 
 - **Decided**: metadata on by default for `render`/`preview`/batches, GPS off by default on

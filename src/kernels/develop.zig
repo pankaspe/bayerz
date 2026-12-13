@@ -14,6 +14,7 @@ const demosaic = @import("demosaic.zig");
 const input_color = @import("input_color.zig");
 const agx = @import("agx.zig");
 const output_space = @import("output.zig");
+const cube = @import("cube.zig");
 const scale = @import("scale.zig");
 const exposure = @import("exposure.zig");
 const mask = @import("mask.zig");
@@ -90,6 +91,9 @@ pub const Options = struct {
     /// Sharpening for the output, last, in the result's own pixels (not scaled with the view):
     /// for a picture made smaller, sharpening at its final size.
     output: ?unsharp.Settings = null,
+    /// A device of lookup tables (CMYK, or RGB) the picture is turned into at the very end,
+    /// from `target` (then Rec. 2020's table): `cube.build`.
+    device: ?*const cube.Table = null,
     /// The last stage's mask shown over the picture (the last post stage's when there are
     /// any, which then do not run): the picture a dim grey, the mask yellow over it
     /// (`mask.overlay`).
@@ -963,6 +967,7 @@ pub fn finishInPlace(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage,
         } else try unsharp.apply(gpa, io, rgb, p.settings, plane, p.opacity, place.scale);
     }
     if (options.output) |o| try unsharp.apply(gpa, io, rgb, o, null, 1, 1);
+    if (options.device) |d| try cube.applyImage(io, rgb, d);
 }
 
 /// The post stages' masks, made with the scene and kept for after AgX; or, given `shown`, the

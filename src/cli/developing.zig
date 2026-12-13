@@ -97,6 +97,8 @@ pub const Session = struct {
     summary: ?[]u8 = null,
     /// When set, the phases of each develop are marked in it.
     phases: ?*core.Phases = null,
+    /// The samples a picture is made of: RGB, or CMYK when the options name a CMYK device.
+    channels: codec.Raster.Channels = .rgb,
     /// Keep the CPU's base for a next develop: for commands that develop more than once.
     keep: bool = false,
     /// The CPU's last base, kept for the next develop of the same view and highlight method (the
@@ -137,7 +139,7 @@ pub const Session = struct {
         return s.device_name[0..s.device_len];
     }
 
-    /// The picture with `options`, upright, RGB of `bits`; or the code of the failure reported.
+    /// The picture with `options`, upright, `channels` of `bits`; or the code of the failure reported.
     pub fn develop(s: *Session, options: kernels.develop.Options, bits: codec.Raster.Depth) cli.Error!Developed {
         const view = kernels.develop.wholeView(s.decoded.image, options.crop) catch |err| return .{ .failed = try failure(s.ctx, s.file, err) };
         return s.developView(view, options, bits);
@@ -190,7 +192,7 @@ pub const Session = struct {
 
     fn quantized(s: *Session, developed: core.Image, bits: codec.Raster.Depth) cli.Error!Developed {
         const ctx = s.ctx;
-        const p = codec.Raster.quantize(ctx.gpa, ctx.io, developed, bits, .rgb, s.decoded.image.orientation) catch |err| switch (err) {
+        const p = codec.Raster.quantize(ctx.gpa, ctx.io, developed, bits, s.channels, s.decoded.image.orientation) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot develop ({t})", .{ cli.text(s.file), err }) },
         };
@@ -213,7 +215,7 @@ pub const Session = struct {
             break :blk g;
         };
         g.pipeline.phases = s.phases;
-        return g.pipeline.renderView(s.ctx.gpa, s.decoded.image, view, options, bits, .rgb);
+        return g.pipeline.renderView(s.ctx.gpa, s.decoded.image, view, options, bits, s.channels);
     }
 };
 

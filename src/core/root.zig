@@ -31,6 +31,10 @@ pub const transfer = @import("transfer.zig");
 pub const color = @import("color.zig");
 /// RGB output spaces as matrix/TRC profiles hold them, and the built-in ones.
 pub const profile = @import("profile.zig");
+/// Colour transforms made of lookup tables, as ICC profiles of that kind hold them.
+pub const lut = @import("lut.zig");
+/// A generic coated offset press: its colours, its separation, its profile's grids.
+pub const press = @import("press.zig");
 /// Data parallelism on `std.Io`.
 pub const parallel = @import("parallel.zig");
 

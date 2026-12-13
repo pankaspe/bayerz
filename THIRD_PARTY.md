@@ -62,6 +62,21 @@ with where it comes from and under what terms.
   was copied. `M1` is applied after Rec.2020 to XYZ (both D65), as the post's XYZ form allows.
 - **Terms:** the post places Oklab and its reference code in the public domain.
 
+## Coated offset aims — `src/core/press.zig`
+
+- **What:** nine CIELAB colours (D50, 2°) of the generic press Bayerz models for `--profile
+  cmyk`: the paper (95, 0, −2), the solids cyan (55, −37, −50), magenta (48, 74, −3), yellow
+  (89, −5, 93), black (16, 0, 0), the overprints red (47, 68, 48), green (50, −65, 27), blue
+  (24, 22, −46), and a three-colour black (23, 0, 0); a mid-tone dot gain of 14 % for C, M, Y
+  and 17 % for K.
+- **From:** the aims ISO 12647-2 states for coated paper (white backing), as rounded figures
+  widely published in printing guides; the dot gains are typical of coated offset. These are
+  measurements of a printing condition (facts), typed in. No characterization data set
+  (FOGRA, IDEAlliance) and no ICC profile of anyone was used or copied: the model between
+  these points, the separation and the profile are Bayerz's own. The profile is not FOGRA39 and
+  does not claim to match it.
+- **Terms:** facts are not subject to copyright; the profile Bayerz writes is CC0.
+
 ## Colour temperature and standard lights — `src/core/color.zig`
 
 - **What:** the coefficients of Krystek's rational approximation of the black-body locus in
