@@ -4,6 +4,51 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.34] - 2026-12-12
+
+Retouch: dust, a twig, a trail in the sky covered with the picture from nearby.
+
+### Added
+- **Retouch** module (`retouch`, Raw, DEVELOP row under Lens; off until a spot is added).
+  Each spot is a **circle** or a closed **lasso** and a **source**, the same shape elsewhere.
+  **Heal** (default) takes the source's texture and gives it the light and colour around the
+  spot: the difference in stops on a ring just outside it is spread inside as a membrane
+  (mean-value coordinates, each pixel on its own), so no edge shows and the grain is the
+  source's. **Clone** copies the source as it is. Feather and opacity per spot. Spots run after
+  the demosaic (and the purple-fringe pass), before the lens is corrected; positions are
+  fractions of the camera's picture in the sensor's orientation, so dust lies at the same place
+  on every photo of a shoot. GPU ≡ CPU (three dispatches per spot; ≈ +1 ms for three spots at
+  20 MP); a part of the photo developed alone reads its spots' sources beyond it.
+- **Source found automatically**: places around the spot (24 directions, 5 distances) scored
+  by how well their own ring matches the spot's, the neighbourhood developed (at half size past
+  1600 px), on the developing lane in the darkroom ("Finding a patch…"); none found: beside it,
+  and the row says to drag it.
+- Darkroom: **Q** (or the bar's retouch icon, or **Retouch on the photo** in the row): a click
+  places a circle, a drag draws around something longer, a spot or its dashed source is
+  dragged to move it, the wheel over a spot sizes it (the next circle takes that size),
+  **Delete** takes the chosen one away, **Enter**/**Esc**/Done end. Every spot drawn with a
+  solid outline, its source dashed and a line between them; the chosen one bolder. The row
+  lists the spots (**Spot 1 · Circle · Heal**, a click chooses, × takes away) with the chosen
+  one's Heal/Clone, Feather and Opacity; the strip over the photo holds the same. The look is
+  the most legible of three drawn as PNGs (the author's ask: "the most accessible"): A's
+  outlines with C's list. Each spot added, moved or changed is one history entry ("Spot 3").
+- Edits: `Edit.Instance.spots`, `Edit.setSpot`/`setSpots`; history entry `.spot`; sidecar
+  **schema 14**.
+- CLI: `bayerz edit FILE retouch add SPOT | retouch remove N` (SPOT in words: `circle X Y R` or
+  `path X Y [in DX DY] [out DX DY] …`, then `from DX DY`, `soft S`, `heal|clone`,
+  `opacity O`; without `from` the source is found), `get` lists `retouch spot N = …` (and
+  `"spots"` in JSON); MCP tools `edit_retouch_add`, `edit_retouch_remove`; `bayerz darkroom
+  --tool retouch`.
+
+### Not done
+- The "Show dust" view (a high-pass view that makes specks stand out): left for a later patch
+  rather than shown doing nothing.
+
+### To confirm live with the author
+- The whole flow on their dusty skies; no panning by drag while the tool is on; the effect
+  shown once a drag ends; the default circle size (1 % of the longer side); the feather
+  default (0.2 %); the fallback source when none is found.
+
 ## [0.11.33] - 2026-12-12
 
 The Masks tab and the mask panel beside the sidebar.

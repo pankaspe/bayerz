@@ -40,7 +40,7 @@ order is the pipeline's and never changes.
 
 - **DEVELOP**, anchored at the bottom: what every photo needs, on the whole photo and never
   masked. Top to bottom: AgX (which forms the picture), Exposure, Capture sharpening, White
-  balance, Crop, Lens, Raw denoise, Sensor. A click on its caption folds it. A padlock
+  balance, Crop, Lens, Retouch, Raw denoise, Sensor. A click on its caption folds it. A padlock
   beside the caption says these take no mask.
 - **ADJUSTMENTS**, above it, in their own room that scrolls: what you add to the photo, each
   through its mask. Empty, it says so.
@@ -89,6 +89,14 @@ Each part is still its own module: the history, the sidecar and the command line
 The **Lens** row, above Raw denoise, undoes the distortion and the darker corners the camera
 recorded for its lens. Open, it has two switches, **Distortion** and **Vignetting**, and a
 line saying what the file records; its eye turns both off. See [Lens](../modules/lens.md).
+
+### Retouch
+
+The **Retouch** row, under Lens, covers small things (sensor dust, a twig, a trail in the sky)
+with the picture from nearby. Open, it has **Retouch on the photo** (or **Q**), how it works,
+and the spots one row each (**Spot 1 · Circle · Heal**, a click choosing it, its × taking it
+away), with the chosen spot's fill, feather and opacity. Its value says how many spots there
+are; its eye shows the photo without them. See [Retouch](../modules/retouch.md).
 
 ### Crop
 

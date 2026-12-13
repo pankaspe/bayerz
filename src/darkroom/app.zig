@@ -56,6 +56,7 @@ const bz_ui = @import("bz_ui");
 const Developer = @import("Developer.zig");
 const Document = @import("Document.zig");
 const sidebar_mod = @import("sidebar.zig");
+const retouch_ui = @import("retouch.zig");
 const history = @import("history.zig");
 const Library = @import("Library.zig");
 const Lane = @import("Lane.zig").Lane;
@@ -80,7 +81,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -142,6 +143,8 @@ const Photo = struct {
     shown_cold: bool = false,
     /// Where the camera's own colours can be read, for a grading's Match.
     camera: Camera = .none,
+    /// The camera's picture as spots are placed on it (kept while cold).
+    sensor_shape: kernels.develop.Placing.Shape = .{},
 
     /// Reads the RAW at `path` (resolved) through the pool, and what the file says about the
     /// shot into `facts` when given. On the opening lane.
@@ -232,6 +235,7 @@ const Photo = struct {
             .facts = facts,
             .caption = caption,
             .camera = camera,
+            .sensor_shape = .of(image),
         };
         p.canvas.reset(p.width, p.height);
         return p;
@@ -263,6 +267,201 @@ const Photo = struct {
         return switch (d.memory) {
             inline else => |m| m.len,
         };
+    }
+
+    fn placing(p: *const Photo) kernels.develop.Placing {
+        return .from(p.sensor_shape, modules.lens.useOf(&p.doc.edit));
+    }
+
+    /// Point `at` of the camera's picture on the picture shown (fractions).
+    fn sensorToShown(p: *const Photo, pl: kernels.develop.Placing, at: [2]f64) [2]f64 {
+        return p.toShown(pl.upright(at));
+    }
+
+    /// Point `at` of the picture shown on the camera's picture (fractions).
+    fn shownToSensor(p: *const Photo, pl: kernels.develop.Placing, at: [2]f64) [2]f64 {
+        return pl.sensor(p.toPhoto(at));
+    }
+
+    /// The camera's picture, pixels.
+    fn sensorSize(p: *const Photo) [2]f64 {
+        return .{ @floatFromInt(@max(p.sensor_shape.width, 1)), @floatFromInt(@max(p.sensor_shape.height, 1)) };
+    }
+
+    /// Spot `sp`'s outline on the camera's picture (fractions), in `arena`.
+    fn spotOutline(p: *const Photo, arena: Allocator, sp: pipe.retouch.Spot) ![][2]f64 {
+        switch (sp.shape) {
+            .circle => |c| {
+                const size = p.sensorSize();
+                const long = @max(size[0], size[1]);
+                const out = try arena.alloc([2]f64, 48);
+                for (out, 0..) |*q, k| {
+                    const a = 2 * std.math.pi * @as(f64, @floatFromInt(k)) / 48.0;
+                    q.* = .{ c.centre[0] + c.radius * long / size[0] * @cos(a), c.centre[1] + c.radius * long / size[1] * @sin(a) };
+                }
+                return out;
+            },
+            .path => {
+                const ks = try modules.plan.kernelSpots(arena, &.{sp});
+                const segs = ks[0].shape.path;
+                // At most 256 points: enough to see its shape.
+                const stride = @max(1, segs.len / 256);
+                const out = try arena.alloc([2]f64, (segs.len + stride - 1) / stride);
+                for (out, 0..) |*q, k| q.* = .{ segs[k * stride][0], segs[k * stride][1] };
+                return out;
+            },
+        }
+    }
+
+    /// The spot's middle on the camera's picture: a disc's centre, a path's nodes' average.
+    fn spotMiddle(sp: pipe.retouch.Spot) [2]f64 {
+        switch (sp.shape) {
+            .circle => |c| return .{ c.centre[0], c.centre[1] },
+            .path => |nodes| {
+                var sum: [2]f64 = .{ 0, 0 };
+                for (nodes) |n| sum = .{ sum[0] + n.at[0], sum[1] + n.at[1] };
+                const n: f64 = @floatFromInt(@max(nodes.len, 1));
+                return .{ sum[0] / n, sum[1] / n };
+            },
+        }
+    }
+
+    /// Retouching's spots as marks over the picture shown, in `arena`.
+    fn spotMarks(p: *const Photo, arena: Allocator) ![]cv.SpotMark {
+        const spots = retouch_ui.spotsOf(&p.doc);
+        const pl = p.placing();
+        const out = try arena.alloc(cv.SpotMark, spots.len);
+        for (spots, out, 0..) |sp, *m, i| {
+            const pts = try p.spotOutline(arena, sp);
+            const shown = try arena.alloc([2]f64, pts.len);
+            const source = try arena.alloc([2]f64, pts.len);
+            for (pts, shown, source) |q, *a, *b| {
+                a.* = p.sensorToShown(pl, q);
+                b.* = p.sensorToShown(pl, .{ q[0] + sp.source[0], q[1] + sp.source[1] });
+            }
+            m.* = .{ .outline = shown, .source = source, .chosen = p.sidebar.spot == i };
+        }
+        return out;
+    }
+
+    /// What a press, a drag or the wheel on the photo did to the spots (`f`: physical pixels
+    /// per logical one).
+    fn spotEvent(p: *Photo, arena: Allocator, ev: cv.SpotEvent, f: f64) !void {
+        const s = &p.sidebar;
+        const spots = retouch_ui.spotsOf(&p.doc);
+        const pl = p.placing();
+        const round = struct {
+            fn of(v: f64) f32 {
+                return @floatCast(@round(v * 1e6) / 1e6);
+            }
+        }.of;
+        switch (ev) {
+            .pick => |i| {
+                s.spot = i;
+                if (i < spots.len) if (spots[i].shape == .circle) {
+                    s.spot_radius = spots[i].shape.circle.radius;
+                };
+            },
+            .moved => |m| {
+                if (m.index >= spots.len) return;
+                var sp = spots[m.index];
+                const mid = spotMiddle(sp);
+                const from = if (m.part == .spot) mid else .{ mid[0] + sp.source[0], mid[1] + sp.source[1] };
+                const at = p.sensorToShown(pl, from);
+                const to = p.shownToSensor(pl, .{ at[0] + m.by[0], at[1] + m.by[1] });
+                const d = [2]f64{ to[0] - from[0], to[1] - from[1] };
+                if (m.part == .spot) {
+                    switch (sp.shape) {
+                        .circle => |*c| c.centre = .{ round(std.math.clamp(c.centre[0] + d[0], 0, 1)), round(std.math.clamp(c.centre[1] + d[1], 0, 1)) },
+                        .path => |nodes| {
+                            const moved = try arena.dupe(pipe.mask.Node, nodes);
+                            for (moved) |*n| n.at = .{ round(std.math.clamp(n.at[0] + d[0], 0, 1)), round(std.math.clamp(n.at[1] + d[1], 0, 1)) };
+                            sp.shape = .{ .path = moved };
+                        },
+                    }
+                    // The source stays where it was on the photo.
+                    sp.source = .{ round(std.math.clamp(sp.source[0] - d[0], -1, 1)), round(std.math.clamp(sp.source[1] - d[1], -1, 1)) };
+                } else sp.source = .{ round(std.math.clamp(sp.source[0] + d[0], -1, 1)), round(std.math.clamp(sp.source[1] + d[1], -1, 1)) };
+                s.spot = m.index;
+                try p.setSpot(m.index, sp);
+            },
+            .resize => |r| {
+                if (r.index >= spots.len) return;
+                var sp = spots[r.index];
+                const k: f64 = std.math.pow(f64, 1.15, r.steps);
+                switch (sp.shape) {
+                    .circle => |*c| {
+                        c.radius = round(std.math.clamp(c.radius * k, 0.0005, pipe.retouch.max_radius));
+                        s.spot_radius = c.radius;
+                    },
+                    .path => |nodes| {
+                        const mid = spotMiddle(sp);
+                        const scaled = try arena.dupe(pipe.mask.Node, nodes);
+                        for (scaled) |*n| n.* = .{
+                            .at = .{ round(std.math.clamp(mid[0] + (n.at[0] - mid[0]) * k, 0, 1)), round(std.math.clamp(mid[1] + (n.at[1] - mid[1]) * k, 0, 1)) },
+                            .in = .{ round(n.in[0] * k), round(n.in[1] * k) },
+                            .out = .{ round(n.out[0] * k), round(n.out[1] * k) },
+                        };
+                        sp.shape = .{ .path = scaled };
+                    },
+                }
+                s.spot = r.index;
+                try p.setSpot(r.index, sp);
+            },
+            .place => |at| {
+                if (s.spot_busy or s.spot_pending != null) return;
+                const c = p.shownToSensor(pl, at);
+                s.spot_pending = .{ .circle = .{ .centre = .{ round(std.math.clamp(c[0], 0, 1)), round(std.math.clamp(c[1], 0, 1)) }, .radius = s.spot_radius }, .mode = s.spot_mode };
+            },
+            .drawn => {
+                defer p.canvas.trail_len = 0;
+                if (s.spot_busy or s.spot_pending != null) return;
+                var buf: [cv.max_path_nodes]bz_ui.path.Node = undefined;
+                const nodes = p.canvas.drawnNodes(f, &buf);
+                if (nodes.len < 3) return;
+                var pending: retouch_ui.Pending = .{ .mode = s.spot_mode, .len = @intCast(nodes.len) };
+                for (nodes, pending.nodes[0..nodes.len]) |n, *o| {
+                    const a = p.shownToSensor(pl, n.at);
+                    const i = p.shownToSensor(pl, .{ n.at[0] + n.in[0], n.at[1] + n.in[1] });
+                    const u = p.shownToSensor(pl, .{ n.at[0] + n.out[0], n.at[1] + n.out[1] });
+                    const at: [2]f32 = .{ round(std.math.clamp(a[0], 0, 1)), round(std.math.clamp(a[1], 0, 1)) };
+                    o.* = .{ .at = at, .in = .{ round(i[0] - a[0]), round(i[1] - a[1]) }, .out = .{ round(u[0] - a[0]), round(u[1] - a[1]) } };
+                    // A corner stays one.
+                    if (n.isCorner()) {
+                        o.in = .{ 0, 0 };
+                        o.out = .{ 0, 0 };
+                    }
+                }
+                s.spot_pending = pending;
+            },
+        }
+    }
+
+    /// Spot `index` becomes `sp` (one entry); an edit that cannot change is left as it is.
+    fn setSpot(p: *Photo, index: usize, sp: pipe.retouch.Spot) !void {
+        p.doc.setSpot(index, sp) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {},
+        };
+    }
+
+    /// The source found for the spot waiting (or one beside it): the spot added, chosen.
+    fn sourceFound(p: *Photo, t: *const Developing) !void {
+        const s = &p.sidebar;
+        s.spot_busy = false;
+        const found = t.found;
+        s.spot_note = if (found == null) .retouch_no_source else null;
+        const src = if (found) |q| [2]f32{ @floatCast(@round(q[0] * 1e6) / 1e6), @floatCast(@round(q[1] * 1e6) / 1e6) } else t.pending.fallback(p.sensorSize());
+        const n = retouch_ui.spotsOf(&p.doc).len;
+        if (n >= pipe.retouch.max_spots) {
+            s.spot_note = .retouch_too_many;
+            return;
+        }
+        p.doc.setSpot(n, t.pending.spot(src)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return,
+        };
+        s.spot = n;
     }
 
     /// What the photo shows of itself: the edit's crop, fitted; with the crop tool on, all of
@@ -697,7 +896,7 @@ const Opening = struct {
 
 /// Which of the canvas's four views; or AgX's range read from the photo, or how much of it each
 /// masked denoise takes.
-const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs, match };
+const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs, match, source };
 
 /// The masks' thumbnails to read: each layer's key, what its mask reads (`thumbSum`) and the
 /// plan showing it; then what was read.
@@ -922,6 +1121,9 @@ const Developing = struct {
     thumbs: ?*ThumbJob = null,
     /// Of a match (owned).
     match: ?*MatchJob = null,
+    /// Of a source: the spot it is looked for, and what was found (null: nothing).
+    pending: retouch_ui.Pending = .{},
+    found: ?[2]f64 = null,
 
     pub fn run(t: *Developing) void {
         const io = t.io;
@@ -934,6 +1136,19 @@ const Developing = struct {
         if (t.kind == .match) {
             t.match.?.run(t.developer, t.slot, t.photo.decoded.?.image);
             if (t.timings) std.log.info("match: in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
+            return;
+        }
+        if (t.kind == .source) {
+            var arena: std.heap.ArenaAllocator = .init(t.developer.gpa);
+            defer arena.deinit();
+            const spot = t.pending.spot(.{ 0, 0 });
+            const ks = modules.plan.kernelSpots(arena.allocator(), &.{spot}) catch return;
+            const found = kernels.develop.findSource(t.developer.gpa, io, t.photo.decoded.?.image, t.plan.?.options.making(), ks[0]) catch |err| blk: {
+                std.log.warn("retouch: no source read ({t})", .{err});
+                break :blk null;
+            };
+            if (found) |q| t.found = .{ q[0], q[1] };
+            if (t.timings) std.log.info("source: found in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
             return;
         }
         if (t.kind == .shares) {
@@ -1060,8 +1275,9 @@ const App = struct {
     start_shape: ?u8 = null,
     /// `--panel`: the mask panel opened on the first instance opened.
     start_panel: bool = false,
-    /// `--tool crop|straighten`: that tool taken up on each photo opened.
+    /// `--tool crop|straighten|retouch`: that tool taken up on each photo opened.
     start_tool: ?Sidebar.CropMode = null,
+    start_retouch: bool = false,
     /// How many photos keep their RAW, and how much they may take.
     limits: tiers.Limits = .{},
     /// Counts the photos shown, for which were seen last.
@@ -1205,6 +1421,7 @@ const App = struct {
                     };
                 };
                 if (app.start_tool) |mode| p.sidebar.cropping = mode;
+                if (app.start_retouch) p.sidebar.retouching = true;
                 if (app.start_open) |list| {
                     var it = std.mem.splitScalar(u8, list, ',');
                     var ask: bz_ui.widgets.Fold = .toggle;
@@ -1591,8 +1808,16 @@ const App = struct {
         const pin_count = if (photo.sidebar.cropping == null) photo.sidebar.shapePins(&photo.doc, &pins, &pin_shape) else 0;
         for (pins[0..pin_count], 0..) |q, i| photo.canvas.pins[i] = photo.toShown(q);
         photo.canvas.pin_count = @intCast(pin_count);
+        // Retouching: the spots over the photo.
+        photo.canvas.retouching = photo.sidebar.retouching and photo.sidebar.cropping == null and photo.sidebar.maskBar() == null;
+        photo.canvas.spots = if (photo.canvas.retouching) try photo.spotMarks(ui.arena()) else &.{};
         const canvas_id = ui.id(@src());
         try cv.canvas(ui, canvas_id, &photo.canvas);
+        if (photo.canvas.spot_event) |ev| {
+            photo.canvas.spot_event = null;
+            try photo.spotEvent(ui.arena(), ev, ui.geometry.scale.factor());
+            ui.requestFrame();
+        }
         if (photo.canvas.pin_pressed) |i| if (i < pin_count) {
             photo.sidebar.shape_ask = .{ .select = pin_shape[i] };
         };
@@ -1641,10 +1866,12 @@ const App = struct {
                 .{ .paint = cv.paintStraighten, .tip = try w.withKey(ui, .{ .str = .tip_tool_straighten }, .{ .data = "R" }), .on = photo.sidebar.cropping == .level },
                 .{ .paint = cv.paintGraduated, .tip = try w.withKey(ui, .{ .str = .tip_tool_graduated }, .{ .data = "G" }), .on = on == .graduated_density },
                 .{ .paint = cv.paintVignette, .tip = try w.withKey(ui, .{ .str = .tip_tool_vignette }, .{ .data = "V" }), .on = on == .vignette },
+                .{ .paint = cv.paintRetouch, .tip = try w.withKey(ui, .{ .str = .tip_tool_retouch }, .{ .data = "Q" }), .on = photo.sidebar.retouching },
             };
             if (try cv.bar(ui, ui.id(@src()), &photo.canvas, photo.caption, &tools, null)) |i| switch (i) {
                 0 => photo.sidebar.tool_ask = .{ .toggle = .crop },
                 1 => photo.sidebar.tool_ask = .level,
+                4 => photo.sidebar.tool_ask = .retouch,
                 else => {
                     const m: modules.Id = if (i == 2) .graduated_density else .vignette;
                     photo.sidebar.tool_ask = if (ui.mods.shift) .{ .new = m } else .{ .toggle = m };
@@ -1862,6 +2089,8 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
     }
     // "Auto range" first: the views follow the range it sets.
     if (photo.sidebar.auto_range != null) return .{ .photo = photo, .key = key, .kind = .range, .want = preview };
+    // A spot placed: its source found before the views follow.
+    if (photo.sidebar.spot_pending != null and !photo.sidebar.spot_busy) return .{ .photo = photo, .key = key, .kind = .source, .want = preview };
     if (app.matchWanted(photo)) return .{ .photo = photo, .key = key, .kind = .match, .want = preview };
     if (sharp) |s| if (Need.current(c.after.sharp, s, generation)) return .{ .photo = photo, .key = key, .kind = .sharp, .want = s };
     if (Need.current(c.after.preview, preview, generation)) return .{ .photo = photo, .key = key, .kind = .preview, .want = preview };
@@ -1890,7 +2119,7 @@ fn task(app: *App, job: Job) !Developing {
     const c = &photo.canvas;
     const after = job.kind == .preview or job.kind == .sharp;
     // The range and the shares are read from the whole edit, whatever mask is shown.
-    var plan = if (job.kind == .thumbs) null else if (job.kind == .range or job.kind == .shares) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
+    var plan = if (job.kind == .thumbs) null else if (job.kind == .range or job.kind == .shares or job.kind == .source) try modules.plan.make(photo.gpa, &photo.doc.edit) else if (after) try photo.doc.plan() else try photo.doc.beforePlan();
     errdefer if (plan) |p| {
         var q = p;
         q.deinit();
@@ -1905,6 +2134,12 @@ fn task(app: *App, job: Job) !Developing {
     if (job.kind == .range) photo.sidebar.auto_range = null;
     const match = if (job.kind == .match) try app.matchJob(photo) else null;
     errdefer if (match) |j| j.destroy();
+    var pending: retouch_ui.Pending = .{};
+    if (job.kind == .source) {
+        pending = photo.sidebar.spot_pending.?;
+        photo.sidebar.spot_pending = null;
+        photo.sidebar.spot_busy = true;
+    }
     return .{
         .developer = app.developer,
         .io = app.io,
@@ -1920,6 +2155,7 @@ fn task(app: *App, job: Job) !Developing {
         .match = match,
         .timings = app.timings,
         .instance = instance,
+        .pending = pending,
     };
 }
 
@@ -1937,6 +2173,7 @@ fn landed(app: *App, done: Developing) !void {
     if (t.kind == .shares) return t.photo.sharesRead(&t);
     if (t.kind == .thumbs) return t.photo.thumbsRead(&t);
     if (t.kind == .match) return t.photo.matchDone(t.match.?);
+    if (t.kind == .source) return t.photo.sourceFound(&t);
     var layer = try t.layer;
     // The photo's thumbnail, from its newest preview, even when another photo is shown now.
     if (t.reading) |*r| if (r.thumb) |th| {
@@ -1966,7 +2203,7 @@ fn landed(app: *App, done: Developing) !void {
             }
         },
         .before_preview => c.before.preview = layer,
-        .range, .shares, .thumbs, .match => unreachable,
+        .range, .shares, .thumbs, .match, .source => unreachable,
         .sharp, .before_sharp => {
             const still = if (current) |s| s.eql(t.want) else false;
             if (!still) return;
@@ -2124,6 +2361,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     var start_shape: ?u8 = null;
     var start_panel = false;
     var start_tool: ?Sidebar.CropMode = null;
+    var start_retouch = false;
     var start_match: ?[]const u8 = null;
     var compare: ?cv.Compare = null;
     var scope: ?bz_ui.scopes.Kind = null;
@@ -2183,7 +2421,9 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             start_shape = std.fmt.parseInt(u8, args[a], 10) catch return fail();
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tool")) {
             a += 1;
-            start_tool = if (std.mem.eql(u8, args[a], "crop")) .frame else if (std.mem.eql(u8, args[a], "straighten")) .level else return fail();
+            if (std.mem.eql(u8, args[a], "retouch")) {
+                start_retouch = true;
+            } else start_tool = if (std.mem.eql(u8, args[a], "crop")) .frame else if (std.mem.eql(u8, args[a], "straighten")) .level else return fail();
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--tour")) {
             a += 1;
             tour = @as(u64, std.fmt.parseInt(u32, args[a], 10) catch return fail()) * std.time.ns_per_ms;
@@ -2236,6 +2476,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         .start_shape = start_shape,
         .start_panel = start_panel,
         .start_tool = start_tool,
+        .start_retouch = start_retouch,
         .start_match = start_match,
         .limits = .{ .budget = memory },
         .opening = .{ .io = io },

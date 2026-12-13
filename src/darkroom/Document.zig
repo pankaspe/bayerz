@@ -445,6 +445,19 @@ pub fn detachMask(d: *Document, key: []const u8, name: []const u8) Error!void {
     try d.reload();
 }
 
+/// Adds, replaces or takes away one of retouching's spots (`Edit.setSpot`): one entry,
+/// recorded at once.
+pub fn setSpot(d: *Document, index: usize, spot: ?pipe.retouch.Spot) Error!void {
+    if (d.locked != null) return error.Locked;
+    try d.commit();
+    var next = try d.sidecar.active().edit.clone(d.gpa);
+    defer next.deinit(d.gpa);
+    try next.setSpot(d.gpa, index, spot, null);
+    try d.refresh();
+    if (d.locked == null) try d.record(.{ .spot = .{ .index = @intCast(index), .spot = spot } });
+    try d.reload();
+}
+
 /// Shows the layers of module `id` gathered in one group (`on`) or each on its own: kept with
 /// the variant, not a change of the edit (no entry). A change pending is recorded first.
 pub fn group(d: *Document, id: modules.Id, on: bool) (Allocator.Error || error{ Locked, NotRepeatable })!void {

@@ -36,7 +36,7 @@ pub const Named = struct {
 /// older edit it keeps the radius it had. 11: a named instance's label (`.label`), a variant's
 /// groups of layers (`.groups`). 12: masks' paths (`.path`). 13: named masks renamed, deleted
 /// (each user keeping a copy) and detached (`.rename_mask`, `.delete_mask`, `.detach_mask`).
-pub const schema = Variant.mask_ops_schema;
+pub const schema = Variant.spots_schema;
 /// The largest sidecar read or written.
 pub const max_bytes = 16 << 20;
 pub const max_variants = 32;

@@ -874,6 +874,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "G" } }, .str = .shortcut_graduated_new },
         .{ .key = alone("V"), .str = .shortcut_vignette },
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "V" } }, .str = .shortcut_vignette_new },
+        .{ .key = alone("Q"), .str = .shortcut_retouch },
         .{ .key = alone("E"), .str = .shortcut_shape_ellipse },
         .{ .key = alone("P"), .str = .shortcut_shape_path },
         .{ .key = alone("Delete"), .str = .shortcut_shape_remove },

@@ -128,6 +128,16 @@ pub const tools = [_]Tool{
         .{ .name = "name", .kind = .string, .doc = "The named mask it uses.", .to = .positional, .required = true },
         variant_param,
     } },
+    .{ .name = "edit_retouch_add", .title = "Cover something small in a picture with the picture from nearby", .command = "edit", .words = &.{ "retouch", "add" }, .read_only = false, .note = "Positions are fractions of the camera's picture as the sensor records it: before the picture is turned upright, its lens corrected or cropped (bayerz info prints the orientation). Without from, the source is found nearby. Each spot is one step of the history.", .params = &.{
+        file_param,
+        .{ .name = "spot", .kind = .string, .doc = "The spot in words, as bayerz get prints it: \"circle 0.31 0.42 0.01\", \"path 0.6 0.2 0.7 0.25 0.65 0.4 soft 0.003\", then optionally \"from DX DY\" (the source's offset), \"heal\" or \"clone\", \"opacity 0.8\".", .to = .positional, .required = true },
+        variant_param,
+    } },
+    .{ .name = "edit_retouch_remove", .title = "Take a retouching spot of a picture away", .command = "edit", .words = &.{ "retouch", "remove" }, .read_only = false, .params = &.{
+        file_param,
+        .{ .name = "spot", .kind = .number, .doc = "The spot's number, from 1, as bayerz get lists them.", .to = .positional, .required = true },
+        variant_param,
+    } },
     .{ .name = "edit_pick_white", .title = "Balance a picture for the light of something neutral in it", .command = "edit", .words = &.{"pick-white"}, .read_only = false, .note = "This tool is its pick-white action only: the area is read from the RAW file and taken as grey; it sets white_balance.temperature and .tint (the preset becomes custom).", .params = &.{
         file_param,
         .{ .name = "instance", .kind = .string, .doc = "A white_balance instance (white_balance:name); the unnamed one by default.", .to = .positional },

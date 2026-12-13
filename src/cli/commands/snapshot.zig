@@ -183,6 +183,7 @@ fn describe(out: *std.Io.Writer, op: Variant.Op) std.Io.Writer.Error!void {
         .rename_mask => |m| try out.print(", after renaming mask {f} to {f}", .{ cli.text(m.name), cli.text(m.to) }),
         .delete_mask => |t| try out.print(", after deleting mask {f}", .{cli.text(t)}),
         .detach_mask => |m| try out.print(", after detaching mask {f} from {f}", .{ cli.text(m.name), cli.text(m.instance) }),
+        .spot => |m| try out.print(", after {s} spot {d}", .{ if (m.spot == null) "removing" else "setting", m.index + 1 }),
         .preset => |p| try out.print(", after preset {f}", .{cli.text(p.name)}),
         .replace => try out.writeAll(", after a change made outside Bayerz"),
         .paste => |p| try out.print(", after pasting the edit of {f}", .{cli.text(p.from)}),

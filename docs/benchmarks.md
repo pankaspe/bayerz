@@ -831,6 +831,15 @@ landed in the renderer's buffer. Two runs each, the same within 0.3 ms (GPU), 2 
 whole picture, GPU 1.2 ms of kernels + ~2.5 ms reading it back (histogram, thumbnail); CPU
 60 ms (the whole sensor). The sharp view at 100 %: GPU 1.5 ms, CPU 31 ms.
 
+### Retouch (0.11.34)
+
+`bayerz render aereo.ORF -o OUT.tif --backend gpu --timings` (ReleaseFast, OM-1 20 MP, three
+runs each): GPU phase "normalize to demosaic" **65.9-66.5 ms without spots, 67.2 ms with three**
+(two circles and a lasso around a vapour trail: ≈ +1 ms). `bayerz edit FILE retouch add circle …`
+with the source looked for: 1.9 s in all, of which ≈ 1.6 s is reading the RAW (the search
+itself ≈ 0.3 s on the CPU: the neighbourhood developed, at half size past 1600 px). CPU develop
+not timed apart (within its run-to-run noise). CPU and GPU agree within 1e-3 (tests).
+
 ### Drawn masks: path (0.11.29)
 
 `bayerz render _C090002.ORF -o OUT.tif --backend gpu|cpu --timings` (ReleaseFast, OM-1 20 MP,

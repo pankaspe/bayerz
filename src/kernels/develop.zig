@@ -34,6 +34,7 @@ const chromatic = @import("chromatic.zig");
 const fringe = @import("fringe.zig");
 const lens = @import("lens.zig");
 const crop_kernel = @import("crop.zig");
+const retouch = @import("retouch.zig");
 
 pub const Options = struct {
     /// The part of the picture kept: what a view of all of it shows (`framedView`), and what a
@@ -56,6 +57,8 @@ pub const Options = struct {
     fringe: fringe.Level = .low,
     /// The lens's distortion and falloff the camera recorded, undone (in the base too).
     lens: lens.Use = .{},
+    /// Spots covered, in order, before the lens is corrected (in the base too).
+    retouch: []const retouch.Spot = &.{},
     /// Then more denoising, each through a mask (in the base too): `Making.masked`.
     denoised: []const MaskedDenoise = &.{},
     /// The named masks theirs use (`Making.named`).
@@ -132,7 +135,7 @@ pub const Options = struct {
 
     /// What the base is made with. The balance is in only when a mask there reads it.
     pub fn making(o: Options) Making {
-        var m: Making = .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .lateral_ca = o.lateral_ca, .denoise = o.denoise, .false_colour = o.false_colour, .fringe = o.fringe, .lens = o.lens };
+        var m: Making = .{ .hot_pixels = o.hot_pixels, .highlights = o.highlights, .lateral_ca = o.lateral_ca, .denoise = o.denoise, .false_colour = o.false_colour, .fringe = o.fringe, .lens = o.lens, .retouch = o.retouch };
         if (o.denoised.len != 0) {
             m.masked = o.denoised;
             m.named = o.raw_named;
@@ -177,6 +180,8 @@ pub const Making = struct {
     false_colour: false_colour.Level = .low,
     fringe: fringe.Level = .low,
     lens: lens.Use = .{},
+    /// Spots covered, in order, after the demosaic and before the lens.
+    retouch: []const retouch.Spot = &.{},
     /// Denoising through masks, in order, after `denoise`: each reads the mosaic as it was
     /// before any denoise and moves the result towards its own by its mask.
     masked: []const MaskedDenoise = &.{},
@@ -196,7 +201,7 @@ pub const Making = struct {
         false_colour: false_colour.Level,
         fringe: fringe.Level,
         lens: lens.Use,
-        /// A hash of the rest (0 without masked denoising).
+        /// A hash of the rest (0 without masked denoising and spots).
         rest: u64,
 
         pub fn eql(a: Key, b: Key) bool {
@@ -213,6 +218,11 @@ pub const Making = struct {
             digest(&h, m.white);
             digest(&h, m.adaptation);
             digest(&h, m.exposure);
+            rest = h.final();
+        }
+        if (m.retouch.len != 0) {
+            var h: std.hash.Wyhash = .init(rest);
+            digest(&h, m.retouch);
             rest = h.final();
         }
         return .{ .hot_pixels = m.hot_pixels, .highlights = m.highlights, .lateral_ca = m.lateral_ca, .denoise = m.denoise, .false_colour = m.false_colour, .fringe = m.fringe, .lens = m.lens, .rest = rest };
@@ -332,6 +342,11 @@ pub const View = struct {
 
     /// The area and size `v` means for `image`, checked.
     pub fn resolve(v: View, image: raw.SensorImage) error{OutOfBounds}!Resolved {
+        return v.resolveWith(image, &.{});
+    }
+
+    /// `resolve`, the developed area grown by what `spots` touching it read.
+    pub fn resolveWith(v: View, image: raw.SensorImage, spots: []const retouch.Spot) error{OutOfBounds}!Resolved {
         const crop = image.crop;
         const area: core.Rect = if (v.frame) |f| try f.bounds(crop.width, crop.height) else if (v.area.isEmpty()) .sized(crop.width, crop.height) else v.area;
         if (area.isEmpty() or area.right() > crop.width or area.bottom() > crop.height) return error.OutOfBounds;
@@ -353,6 +368,13 @@ pub const View = struct {
             const pad: u32 = if (half) lens_reach * 2 else margin + lens_reach;
             developed = cover(developed, around(at, pad, crop));
             // Superpixels stay on the area's own cells.
+            if (half) developed = evenWith(developed, absolute, crop);
+        }
+        const size: [2]f32 = .{ @floatFromInt(crop.width), @floatFromInt(crop.height) };
+        const inside: core.Rect = .{ .x = developed.x - crop.x, .y = developed.y - crop.y, .width = developed.width, .height = developed.height };
+        if (retouch.reach(spots, size, inside)) |read| {
+            const at: core.Rect = .{ .x = crop.x + read.x, .y = crop.y + read.y, .width = read.width, .height = read.height };
+            developed = cover(developed, if (half) at else around(at, margin, crop));
             if (half) developed = evenWith(developed, absolute, crop);
         }
         return .{ .area = absolute, .developed = developed, .width = width, .height = height, .half = half, .frame = v.frame };
@@ -624,12 +646,51 @@ pub fn sceneView(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, vie
 /// colours taken out and scaled, in the camera's linear RGB. What a cache
 /// keeps: the second half (`finish`) starts from it.
 pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: View, made: Making) Error!core.Image {
+    const r = try view.resolveWith(image, made.retouch);
+    var rgb = try demosaiced(gpa, io, image, r, made);
+    const optics = lensModel(image, made);
+    // The part asked for, at its size: the demosaiced picture itself when that is all of it.
+    const src: core.Rect = if (r.half)
+        .{ .x = (r.area.x - r.developed.x) / 2, .y = (r.area.y - r.developed.y) / 2, .width = r.area.width / 2, .height = r.area.height / 2 }
+    else
+        .{ .x = r.area.x - r.developed.x, .y = r.area.y - r.developed.y, .width = r.area.width, .height = r.area.height };
+    if (optics == null and r.frame == null and src.x == 0 and src.y == 0 and src.width == rgb.width and src.height == rgb.height and r.width == rgb.width and r.height == rgb.height) return rgb;
+    defer rgb.deinit(gpa);
+    if (optics != null or r.frame != null) {
+        const p = lensPush(optics, r, image, rgb.width, rgb.height);
+        return lens.apply(gpa, io, rgb, p) catch |err| switch (err) {
+            error.OutOfBounds => unreachable, // the push is made for `rgb`
+            else => |e| return e,
+        };
+    }
+    return scale.part(gpa, io, rgb, .{ .stride = rgb.width, .x = src.x, .y = src.y, .src_width = src.width, .src_height = src.height, .width = r.width, .height = r.height }) catch |err| switch (err) {
+        error.OutOfBounds => unreachable, // `resolve` keeps the part within
+        else => |e| return e,
+    };
+}
+
+/// Where `spot` best takes its picture from (`retouch.findSource`), read on the picture as
+/// `made` leaves it before the lens, its spots covered: the offset in fractions of the camera's
+/// picture, null when no place nearby fits.
+pub fn findSource(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, made: Making, spot: retouch.Spot) Error!?[2]f32 {
+    const c = image.crop;
+    const area = retouch.searchArea(spot, .{ @floatFromInt(c.width), @floatFromInt(c.height) }) orelse return null;
+    // A large neighbourhood is read at half its size: superpixels, quick.
+    const view: View = if (@max(area.width, area.height) > 1600) .{ .area = area, .width = area.width / 2, .height = area.height / 2 } else .{ .area = area };
+    const r = try view.resolveWith(image, made.retouch);
+    var rgb = try demosaiced(gpa, io, image, r, made);
+    defer rgb.deinit(gpa);
+    return retouch.findSource(gpa, rgb, retouchFrame(image, r), spot);
+}
+
+/// The developed area of `r`, demosaiced (or its superpixels), its spots covered: the base
+/// before the lens's resample.
+fn demosaiced(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, r: Resolved, made: Making) Error!core.Image {
     const cfa = image.cfa orelse return error.NotMosaic;
     if (!cfa.isBayer()) return error.NotBayer;
     // The colour first: it is cheap, and a file that cannot be developed says so before the
     // heavy stages run.
     const input = try input_color.derive(image.color, .rec2020, .cat16);
-    const r = try view.resolve(image);
 
     var mosaic = try prepare.normalize(gpa, io, image, r.developed);
     defer mosaic.deinit(gpa);
@@ -663,27 +724,106 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
     {
         errdefer rgb.deinit(gpa);
         try fringe.apply(gpa, io, rgb, made.fringe, r.half);
+        try retouch.apply(gpa, io, rgb, made.retouch, retouchFrame(image, r));
     }
-    const optics = lensModel(image, made);
-    // The part asked for, at its size: the demosaiced picture itself when that is all of it.
-    const src: core.Rect = if (r.half)
-        .{ .x = (r.area.x - r.developed.x) / 2, .y = (r.area.y - r.developed.y) / 2, .width = r.area.width / 2, .height = r.area.height / 2 }
-    else
-        .{ .x = r.area.x - r.developed.x, .y = r.area.y - r.developed.y, .width = r.area.width, .height = r.area.height };
-    if (optics == null and r.frame == null and src.x == 0 and src.y == 0 and src.width == rgb.width and src.height == rgb.height and r.width == rgb.width and r.height == rgb.height) return rgb;
-    defer rgb.deinit(gpa);
-    if (optics != null or r.frame != null) {
-        const p = lensPush(optics, r, image, rgb.width, rgb.height);
-        return lens.apply(gpa, io, rgb, p) catch |err| switch (err) {
-            error.OutOfBounds => unreachable, // the push is made for `rgb`
-            else => |e| return e,
-        };
-    }
-    return scale.part(gpa, io, rgb, .{ .stride = rgb.width, .x = src.x, .y = src.y, .src_width = src.width, .src_height = src.height, .width = r.width, .height = r.height }) catch |err| switch (err) {
-        error.OutOfBounds => unreachable, // `resolve` keeps the part within
-        else => |e| return e,
+    return rgb;
+}
+
+/// Where the demosaiced picture of view `r` of `image` lies on the camera's picture.
+pub fn retouchFrame(image: raw.SensorImage, r: Resolved) retouch.Frame {
+    const c = image.crop;
+    return .{
+        .origin = .{ @floatFromInt(r.developed.x - c.x), @floatFromInt(r.developed.y - c.y) },
+        .step = if (r.half) 2 else 1,
+        .size = .{ @floatFromInt(c.width), @floatFromInt(c.height) },
     };
 }
+
+/// Between the camera's picture (fractions in the sensor's orientation: where spots lie) and
+/// the picture developed whole (fractions of the upright picture, its lens corrected, uncut).
+pub const Placing = struct {
+    orientation: core.Orientation,
+    /// The camera's picture, pixels in the sensor's orientation.
+    size: [2]f64,
+    model: ?lens.Model,
+
+    pub fn of(image: raw.SensorImage, use: lens.Use) Placing {
+        return .from(.{ .orientation = image.orientation, .width = image.crop.width, .height = image.crop.height, .lens = image.lens }, use);
+    }
+
+    /// What placing needs of a picture: kept by the window while its RAW is let go.
+    pub const Shape = struct {
+        orientation: core.Orientation = .normal,
+        width: u32 = 0,
+        height: u32 = 0,
+        lens: raw.SensorImage.Lens = .{},
+
+        pub fn of(image: raw.SensorImage) Shape {
+            return .{ .orientation = image.orientation, .width = image.crop.width, .height = image.crop.height, .lens = image.lens };
+        }
+    };
+
+    pub fn from(sh: Shape, use: lens.Use) Placing {
+        return .{
+            .orientation = sh.orientation,
+            .size = .{ @floatFromInt(@max(sh.width, 1)), @floatFromInt(@max(sh.height, 1)) },
+            .model = lens.Model.init(sh.lens, .{ .distortion = use.distortion, .vignetting = false }, sh.width, sh.height),
+        };
+    }
+
+    /// The upright picture's size, pixels.
+    pub fn uprightSize(p: Placing) [2]f64 {
+        return if (p.orientation.swapsAxes()) .{ p.size[1], p.size[0] } else p.size;
+    }
+
+    /// Where point `at` of the camera's picture shows on the developed one.
+    pub fn upright(p: Placing, at: [2]f64) [2]f64 {
+        var q = [2]f64{ at[0] * p.size[0], at[1] * p.size[1] };
+        if (p.model) |m| if (m.distortion != null) {
+            // The correction undone: the point whose source is `q`, found by turns.
+            const r = q;
+            for (0..24) |_| {
+                const s = m.source(q[0], q[1]);
+                q = .{ q[0] + (r[0] - s[0]), q[1] + (r[1] - s[1]) };
+            }
+        };
+        const w = p.size[0];
+        const h = p.size[1];
+        const u: [2]f64 = switch (p.orientation) {
+            .normal => q,
+            .mirror_horizontal => .{ w - q[0], q[1] },
+            .rotate_180 => .{ w - q[0], h - q[1] },
+            .mirror_vertical => .{ q[0], h - q[1] },
+            .transpose => .{ q[1], q[0] },
+            .rotate_90_cw => .{ h - q[1], q[0] },
+            .transverse => .{ h - q[1], w - q[0] },
+            .rotate_270_cw => .{ q[1], w - q[0] },
+        };
+        const up = p.uprightSize();
+        return .{ u[0] / up[0], u[1] / up[1] };
+    }
+
+    /// Where point `at` of the developed picture lies on the camera's.
+    pub fn sensor(p: Placing, at: [2]f64) [2]f64 {
+        const up = p.uprightSize();
+        const x = at[0] * up[0];
+        const y = at[1] * up[1];
+        const w = p.size[0];
+        const h = p.size[1];
+        var q: [2]f64 = switch (p.orientation) {
+            .normal => .{ x, y },
+            .mirror_horizontal => .{ w - x, y },
+            .rotate_180 => .{ w - x, h - y },
+            .mirror_vertical => .{ x, h - y },
+            .transpose => .{ y, x },
+            .rotate_90_cw => .{ y, h - x },
+            .transverse => .{ w - y, h - x },
+            .rotate_270_cw => .{ w - y, x },
+        };
+        if (p.model) |m| q = m.source(q[0], q[1]);
+        return .{ q[0] / w, q[1] / h };
+    }
+};
 
 /// The lens correction's push for view `r` of `image`, read from its developed picture
 /// (`width` × `height`: the developed area, or its superpixels).
@@ -1207,6 +1347,39 @@ test "a part developed alone is that part of the whole, to the bit" {
         for (0..area.height) |y| {
             const want = whole.row(@intCast(area.y + y))[area.x..][0..area.width];
             try testing.expectEqualSlices(core.Pixel, want, part.row(@intCast(y)));
+        }
+    }
+}
+
+test "retouching: a part developed alone is that part of the whole, its spots' sources read beyond it" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 120, 96);
+    defer img.deinit(gpa);
+    const segs = [_]core.Pixel{ .{ 0.6, 0.2, 0.75, 0.25 }, .{ 0.75, 0.25, 0.7, 0.45 }, .{ 0.7, 0.45, 0.6, 0.2 } };
+    const spots = [_]retouch.Spot{
+        .{ .shape = .{ .circle = .{ .centre = .{ 0.3, 0.4 }, .radius = 0.05 } }, .source = .{ 0.25, 0.1 }, .feather = 0.02 },
+        .{ .shape = .{ .circle = .{ .centre = .{ 0.2, 0.7 }, .radius = 0.04 } }, .source = .{ -0.15, 0 }, .feather = 0, .mode = .clone },
+        .{ .shape = .{ .path = &segs }, .source = .{ -0.2, 0.3 }, .feather = 0.01 },
+    };
+    const options: Options = .{ .retouch = &spots };
+    var whole = try develop(gpa, testing.io, img, options);
+    defer whole.deinit(gpa);
+    var plain = try develop(gpa, testing.io, img, .{});
+    defer plain.deinit(gpa);
+    try testing.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(whole.pixels), std.mem.sliceAsBytes(plain.pixels)));
+    for ([_]core.Rect{
+        .{ .x = 25, .y = 25, .width = 20, .height = 16 },
+        .{ .x = 0, .y = 50, .width = 30, .height = 30 },
+        .{ .x = 60, .y = 10, .width = 30, .height = 30 },
+    }) |area| {
+        var part = try developView(gpa, testing.io, img, .{ .area = area }, options);
+        defer part.deinit(gpa);
+        for (0..area.height) |y| {
+            const want = whole.row(@intCast(area.y + y))[area.x..][0..area.width];
+            for (want, part.row(@intCast(y))) |a, b| {
+                const d: [4]f32 = @abs(a - b);
+                try testing.expect(@max(d[0], d[1], d[2]) <= 1e-5);
+            }
         }
     }
 }
@@ -1818,4 +1991,28 @@ test "mask thumbnails end cleanly when allocations fail" {
     var img = try noisy(testing.allocator, 96, 64);
     defer img.deinit(testing.allocator);
     try testing.checkAllAllocationFailures(testing.allocator, Run.run, .{img});
+}
+
+test "spots' placing: a point to the developed picture and back, every orientation, the lens's distortion undone" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 120, 96);
+    defer img.deinit(gpa);
+    img.lens.distortion = .{ -0.05, 0.02, 0, 1 };
+    for (std.enums.values(core.Orientation)) |o| {
+        img.orientation = o;
+        for ([_]lens.Use{ .{}, .none }) |use| {
+            const p: Placing = .of(img, use);
+            for ([_][2]f64{ .{ 0.5, 0.5 }, .{ 0.1, 0.2 }, .{ 0.9, 0.75 }, .{ 0.3, 0.95 } }) |at| {
+                const back = p.sensor(p.upright(at));
+                try testing.expectApproxEqAbs(at[0], back[0], 1e-6);
+                try testing.expectApproxEqAbs(at[1], back[1], 1e-6);
+            }
+        }
+    }
+    // Turned upright: the sensor's left edge is the upright top (a quarter clockwise).
+    img.orientation = .rotate_90_cw;
+    const p: Placing = .of(img, .none);
+    const u = p.upright(.{ 0, 0.25 });
+    try testing.expectApproxEqAbs(@as(f64, 0.75), u[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 0), u[1], 1e-9);
 }

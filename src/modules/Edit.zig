@@ -19,6 +19,7 @@ const Allocator = std.mem.Allocator;
 const Diagnostic = core.Diagnostic;
 const Component = pipe.mask.Component;
 const Refine = pipe.mask.Refine;
+const Spot = pipe.retouch.Spot;
 const Id = modules.Id;
 const Params = modules.Params;
 const Edit = @This();
@@ -40,6 +41,8 @@ pub const Instance = struct {
     enabled: bool = true,
     /// Shown in place of its name (`pipe.validLabel`); empty: none. A named instance's only.
     label: []const u8 = "",
+    /// Retouching's spots, in order (`setSpots`); empty for every other module.
+    spots: []const Spot = &.{},
 
     pub fn id(i: Instance) Id {
         return std.meta.activeTag(i.params);
@@ -120,6 +123,7 @@ fn freeInstance(gpa: Allocator, i: Instance) void {
     gpa.free(i.name);
     gpa.free(i.label);
     freeComponents(gpa, i.mask);
+    pipe.retouch.free(gpa, i.spots);
 }
 
 /// A copy of `e` that owns its own memory.
@@ -133,7 +137,9 @@ pub fn clone(e: *const Edit, gpa: Allocator) Allocator.Error!Edit {
         const label = try gpa.dupe(u8, i.label);
         errdefer gpa.free(label);
         const mask = try dupeComponents(gpa, i.mask);
-        out.instances.appendAssumeCapacity(.{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label });
+        errdefer freeComponents(gpa, mask);
+        const spots = try pipe.retouch.dupe(gpa, i.spots);
+        out.instances.appendAssumeCapacity(.{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label, .spots = spots });
     }
     try out.masks.ensureTotalCapacity(gpa, e.masks.items.len);
     for (e.masks.items) |m| {
@@ -291,8 +297,8 @@ pub fn remove(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Err
 
 /// Puts instance `key`'s parameters back to its module's defaults; its switch, its mask and
 /// its place stay. The picture's own white balance and exposure go back to the camera's (the
-/// instance leaves the edit: the camera's exposure is the picture's, not a value). Nothing
-/// changes on error.
+/// instance leaves the edit: the camera's exposure is the picture's, not a value). Retouching's
+/// spots go. Nothing changes on error.
 pub fn reset(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Error!void {
     const k = try parseKey(key, diag);
     if (k.field.len != 0) return fail(diag, "key names a parameter, not an instance", error.InvalidKey);
@@ -302,6 +308,8 @@ pub fn reset(e: *Edit, gpa: Allocator, key: []const u8, diag: ?*Diagnostic) Erro
     }
     const i = e.find(k.module, k.instance) orelse return fail(diag, "the edit has no such instance", error.NoSuchInstance);
     i.params = modules.defaults(k.module);
+    pipe.retouch.free(gpa, i.spots);
+    i.spots = &.{};
 }
 
 fn removeMask(e: *Edit, gpa: Allocator, name: []const u8, diag: ?*Diagnostic) Error!void {
@@ -442,6 +450,50 @@ pub fn setInstanceMask(e: *Edit, gpa: Allocator, key: []const u8, components: []
     i.refine = canonical(refine);
 }
 
+/// Gives retouching the spots `spots` (in order), adding its instance when the edit lacks it.
+/// Nothing changes on error.
+pub fn setSpots(e: *Edit, gpa: Allocator, spots: []const Spot, diag: ?*Diagnostic) Error!void {
+    if (pipe.retouch.problem(spots)) |why| return fail(diag, why, error.OutOfRange);
+    const copy = try canonicalSpots(gpa, spots);
+    errdefer pipe.retouch.free(gpa, copy);
+    const i = try e.instanceFor(gpa, .{ .module = .retouch, .instance = "", .field = "" }, diag);
+    pipe.retouch.free(gpa, i.spots);
+    i.spots = copy;
+}
+
+/// Adds, replaces or removes one of retouching's spots: `spot` at `index` (the count of spots:
+/// added last), or the spot at `index` taken away when `spot` is null. Adds retouching's
+/// instance when the edit lacks it. Nothing changes on error.
+pub fn setSpot(e: *Edit, gpa: Allocator, index: usize, spot: ?Spot, diag: ?*Diagnostic) Error!void {
+    const now: []const Spot = if (e.find(.retouch, "")) |i| i.spots else &.{};
+    if (spot == null and index >= now.len) return fail(diag, "no spot of that number", error.NoSuchInstance);
+    if (spot != null and index > now.len) return fail(diag, "a spot is added after the last one", error.NoSuchInstance);
+    var next: std.ArrayList(Spot) = .empty;
+    defer next.deinit(gpa);
+    try next.appendSlice(gpa, now);
+    if (spot) |s| {
+        if (index == now.len) try next.append(gpa, s) else next.items[index] = s;
+    } else _ = next.orderedRemove(index);
+    return e.setSpots(gpa, next.items, diag);
+}
+
+/// A copy of `spots` with no negative zeros, so equal spots are written alike.
+fn canonicalSpots(gpa: Allocator, spots: []const Spot) Allocator.Error![]const Spot {
+    const out = try pipe.retouch.dupe(gpa, spots);
+    for (@constCast(out)) |*s| {
+        s.source = .{ s.source[0] + 0.0, s.source[1] + 0.0 };
+        s.feather += 0.0;
+        s.opacity += 0.0;
+        switch (s.shape) {
+            .circle => |*c| c.* = .{ .centre = .{ c.centre[0] + 0.0, c.centre[1] + 0.0 }, .radius = c.radius + 0.0 },
+            .path => |nodes| for (@constCast(nodes)) |*n| {
+                n.* = .{ .at = .{ n.at[0] + 0.0, n.at[1] + 0.0 }, .in = .{ n.in[0] + 0.0, n.in[1] + 0.0 }, .out = .{ n.out[0] + 0.0, n.out[1] + 0.0 } };
+            },
+        }
+    }
+    return out;
+}
+
 /// `r` with no negative zeros, so equal refinements are written alike.
 fn canonical(r: Refine) Refine {
     return .{ .feather = r.feather + 0.0, .blur = r.blur + 0.0, .contrast = r.contrast + 0.0 };
@@ -481,10 +533,13 @@ pub fn merge(e: *Edit, gpa: Allocator, from: *const Edit, diag: ?*Diagnostic) Er
         // Its label when it has one, else the one it replaces keeps its own.
         const label: ?[]const u8 = if (i.label.len != 0) try gpa.dupe(u8, i.label) else null;
         errdefer if (label) |l| gpa.free(l);
+        const spots = try pipe.retouch.dupe(gpa, i.spots);
+        errdefer pipe.retouch.free(gpa, spots);
         const to = try next.instanceFor(gpa, k, diag);
         freeComponents(gpa, to.mask);
+        pipe.retouch.free(gpa, to.spots);
         if (label != null) gpa.free(to.label);
-        to.* = .{ .name = to.name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label orelse to.label };
+        to.* = .{ .name = to.name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label orelse to.label, .spots = spots };
     }
     try next.check(diag);
     std.mem.swap(Edit, e, &next);
@@ -504,7 +559,9 @@ pub fn extract(e: *const Edit, gpa: Allocator, ids: ?[]const Id) Allocator.Error
         errdefer gpa.free(label);
         const mask = try dupeComponents(gpa, i.mask);
         errdefer freeComponents(gpa, mask);
-        try out.instances.append(gpa, .{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label });
+        const spots = try pipe.retouch.dupe(gpa, i.spots);
+        errdefer pipe.retouch.free(gpa, spots);
+        try out.instances.append(gpa, .{ .name = name, .params = i.params, .mask = mask, .opacity = i.opacity, .refine = i.refine, .enabled = i.enabled, .label = label, .spots = spots });
     }
     try out.carryMasks(gpa, e);
     return out;
@@ -602,6 +659,8 @@ pub fn checkIn(e: *const Edit, scope: Scope, diag: ?*Diagnostic) Error!void {
         if (!about.masks and (i.mask.len != 0 or i.opacity != 1 or !i.refine.isNone())) return fail(diag, "module takes no mask", error.InvalidMask);
         i.refine.check() catch return fail(diag, "feather and blur of 0 to 500, contrast of -1 to 1", error.InvalidMask);
         try e.componentsWithin(i.mask, true, scope, diag);
+        if (i.spots.len != 0 and id != .retouch) return fail(diag, "only retouching has spots", error.InvalidEdit);
+        if (pipe.retouch.problem(i.spots)) |why| return fail(diag, why, error.OutOfRange);
     }
 }
 
@@ -627,6 +686,7 @@ pub fn hashInstance(e: *const Edit, i: Instance, h: *std.hash.Wyhash) void {
     }
     h.update(std.mem.asBytes(&@as(u32, @bitCast(i.opacity + 0.0))));
     i.refine.hash(h);
+    pipe.retouch.hash(i.spots, h);
     for (i.mask) |c| {
         pipe.mask.hash(&.{c}, h);
         if (c.source == .named) {

@@ -18,6 +18,8 @@ const std = @import("std");
 pub const param = @import("param.zig");
 /// Masks as data.
 pub const mask = @import("mask.zig");
+/// Retouching spots as data.
+pub const retouch = @import("retouch.zig");
 
 /// Where a module is listed (the GUI's sidebar, `bayerz modules`, the MCP server).
 pub const Section = enum { base, tone, color_grading, detail, retouch, geometry, effects };

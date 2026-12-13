@@ -39,6 +39,8 @@ pub const colour_match = @import("colour_match.zig");
 pub const graduated = @import("graduated.zig");
 /// The light darkened or lightened towards the edges, eased between two ovals.
 pub const vignette = @import("vignette.zig");
+/// Spots covered with the picture from nearby: heal and clone.
+pub const retouch = @import("retouch.zig");
 /// The lens's distortion and falloff undone, and the picture cut and turned on the way.
 pub const lens = @import("lens.zig");
 /// The part of the picture kept: a rectangle that may be turned.

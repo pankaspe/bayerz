@@ -19,6 +19,7 @@ Changes the edit kept in the photo’s sidecar, `FILE.bz` (created when needed),
 | `rename-mask NAME TO` | Renames a named mask; the instances using it follow. |
 | `delete-mask NAME` | Takes out a named mask; each instance using it first gets a copy of its own (`NAME_2`, `NAME_3`…), so the picture does not change. |
 | `detach INSTANCE NAME` | Gives an instance a copy of named mask NAME of its own (`NAME_2`…) in place of NAME: the picture does not change, and later changes to NAME no longer reach it. |
+| `retouch add SPOT` / `retouch remove N` | Covers something small (sensor dust, a twig, a trail in the sky) with the picture from nearby, or takes spot N (from 1, as `get` lists them) away. SPOT is a shape then its settings: `circle X Y R`, or `path X Y [in DX DY] [out DX DY] X Y ...` (a closed path through three points or more); then `from DX DY` (where its picture comes from; left out, the best place nearby is read from the RAW file), `soft S` (how far it fades out, 0.002 of the longer side by default), `heal` (the default) or `clone`, `opacity O`. Positions are fractions of the picture as the sensor records it, before it is turned upright, its lens corrected and cropped (`bayerz info` prints the orientation): dust lies at the same place on every photo of a shoot. See [Retouch](../modules/retouch.md). |
 | `pick-white [INSTANCE] X Y [W H]` | Balances the picture for the light of something that should be neutral: the area of the upright picture at X Y, W wide and H high (fractions; a point by default), read from the RAW file and taken as grey. Sets the temperature and tint of INSTANCE (`white_balance` by default), which makes it custom. |
 | `auto-range` | Sets AgX’s white and black to hold the picture’s light: developed at half size with its edit so far and read, its brightest light (but for a few highlights) lands near white and its darkest (but for a few shadows) near black. With `--json`, the range found. |
 | `paste OTHER` | The edit becomes the one of picture OTHER (its current variant; unedited when it has no sidecar), all of it, as one change: the darkroom’s `Ctrl+Shift+C` and `Ctrl+Shift+V`. |
@@ -33,6 +34,8 @@ bayerz edit photo.ORF undo 2
 bayerz edit photo.ORF remove exposure:shadows
 bayerz edit photo.ORF reset white_balance
 bayerz edit photo.ORF paste other.ORF
+bayerz edit photo.ORF retouch add circle 0.42 0.31 0.004
+bayerz edit photo.ORF retouch remove 1
 ```
 
 Each change is one entry of the history. All the changes of one run are saved together, or not at all.

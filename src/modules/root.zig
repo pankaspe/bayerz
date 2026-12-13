@@ -11,6 +11,7 @@ pub const list = .{
     @import("chromatic_aberration.zig"),
     @import("denoise.zig"),
     @import("demosaic.zig"),
+    @import("retouch.zig"),
     @import("lens.zig"),
     @import("crop.zig"),
     @import("white_balance.zig"),
@@ -119,6 +120,8 @@ pub const graduated_density = @import("graduated_density.zig");
 pub const vignette = @import("vignette.zig");
 /// Chromatic aberration's own.
 pub const chromatic_aberration = @import("chromatic_aberration.zig");
+/// Retouching's own.
+pub const retouch = @import("retouch.zig");
 /// Lens corrections' own.
 pub const lens = @import("lens.zig");
 /// Crop and straighten's own: its shapes.

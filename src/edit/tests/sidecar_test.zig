@@ -30,7 +30,7 @@ fn sample(a: std.mem.Allocator, s: *Sidecar) !void {
 
 const sample_text =
     \\.{
-    \\    .schema = 13,
+    \\    .schema = 14,
     \\    .current = "default",
     \\    .variants = .{
     \\        .{
@@ -169,7 +169,7 @@ test "canonical form, and it reads back to the same bytes" {
     defer gpa.free(e);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 13,
+        \\    .schema = 14,
         \\    .current = "default",
         \\    .variants = .{
         \\        .{
@@ -244,7 +244,7 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1 }", .err = error.Schema, .reason = "missing field .edit" },
         .{ .text = ".{ .schema = 0, .edit = .{} }", .err = error.Schema, .reason = "schema version 0" },
         .{ .text = ".{ .schema = 1.5, .edit = .{} }", .err = error.Schema, .reason = "expected a whole number" },
-        .{ .text = ".{ .schema = 14, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
+        .{ .text = ".{ .schema = 15, .variants = .{} }", .err = error.NewerSchema, .reason = "written by a newer Bayerz" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .colour = 1 }", .err = error.Schema, .reason = "unknown field" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .edit = .{} }", .err = error.Schema, .reason = "field given twice" },
         .{ .text = ".{ .schema = 1, .edit = .{ 1 } }", .err = error.Schema, .reason = "expected .{ .field = value, ... }" },
@@ -271,8 +271,8 @@ test "what is refused, and why" {
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .range = .{ .channel = .red, .points = .{ 50, 60, 70 } } } } } } } }", .err = error.Schema, .reason = "wrong count of numbers" },
         .{ .text = ".{ .schema = 1, .edit = .{ .masks = .{ .{ .name = \"a\", .components = .{ .{ .op = .add, .named = \"b\" } } } } } }", .err = error.InvalidEdit, .reason = "a named mask cannot use another" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-02-30T00:00:00Z\", .set = \"exposure.ev=1\" } } }", .err = error.Schema, .reason = "time not YYYY-MM-DDTHH:MM:SSZ from 1970" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .rename_mask, .delete_mask, .detach_mask, .remove, .reset, .replace, .preset, .paste" },
-        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .rename_mask, .delete_mask, .detach_mask, .remove, .reset, .replace, .preset, .paste" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\" } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .rename_mask, .delete_mask, .detach_mask, .spot, .remove, .reset, .replace, .preset, .paste" },
+        .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=1\", .replace = .{} } } }", .err = error.Schema, .reason = "an entry needs .at and one of .set, .mask, .named_mask, .rename_mask, .delete_mask, .detach_mask, .spot, .remove, .reset, .replace, .preset, .paste" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev=99\" } } }", .err = error.InvalidEdit, .reason = "out of range" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .set = \"exposure.ev\" } } }", .err = error.InvalidEdit, .reason = "a change that is not KEY=VALUE" },
         .{ .text = ".{ .schema = 1, .edit = .{}, .history = .{ .{ .at = \"2026-01-30T00:00:00Z\", .mask = .{ .instance = \"exposure:a\", .components = .{ .{ .op = .add, .named = \"sky\" } } } } } }", .err = error.InvalidEdit, .reason = "no named mask of that name" },
@@ -988,7 +988,7 @@ test "a paste: the edit becomes the one pasted, one step; written, read back, un
 
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 13,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 14,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".paste = .{ .from = \"_7230017.ORF\", .edit = .{") != null);
     var back = try Sidecar.parse(gpa, bytes, null);
     defer back.deinit(gpa);
@@ -1066,7 +1066,7 @@ test "an AgX of schema 7 reads with the fields it lacks at their defaults, and i
     try testing.expectEqual(@as(f32, 100), p.target_white);
     const bytes = try s.serialize(gpa);
     defer gpa.free(bytes);
-    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 13,") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".schema = 14,") != null);
     try testing.expect(std.mem.indexOf(u8, bytes, ".params = .{ .white = 6.5, .black = -10, .range_scaling = 0, .contrast = 20,") != null);
 }
 
@@ -1276,4 +1276,57 @@ test "named masks renamed, detached, deleted: written, read back, replayed, undo
     }
     try testing.expectError(error.Schema, Sidecar.parse(gpa, head ++ ".rename_mask = .{ .name = \"sky\" }" ++ tail, &why));
     try testing.expectError(error.Schema, Sidecar.parse(gpa, head ++ ".detach_mask = .{ .instance = \"exposure:a\" }" ++ tail, &why));
+}
+
+test "retouching's spots: added, moved, taken away; written, read back, undone" {
+    var s = try Sidecar.init(gpa);
+    defer s.deinit(gpa);
+    const v = s.active();
+    const dust: pipe.retouch.Spot = .{ .shape = .{ .circle = .{ .centre = .{ 0.25, 0.5 }, .radius = 0.004 } }, .source = .{ 0.01, -0.005 } };
+    const trail_nodes = [_]pipe.mask.Node{ .{ .at = .{ 0.5, 0.1 } }, .{ .at = .{ 0.55, 0.1 }, .in = .{ -0.01, 0 }, .out = .{ 0.01, 0 } }, .{ .at = .{ 0.6, 0.4 } } };
+    const trail: pipe.retouch.Spot = .{ .shape = .{ .path = &trail_nodes }, .source = .{ -0.05, 0 }, .mode = .clone, .opacity = 0.8, .feather = 0.003 };
+    try v.apply(gpa, .{ .spot = .{ .index = 0, .spot = dust } }, t0, null);
+    try v.apply(gpa, .{ .spot = .{ .index = 1, .spot = trail } }, t0 + 1, null);
+    var moved = dust;
+    moved.source = .{ -0.02, 0 };
+    try v.apply(gpa, .{ .spot = .{ .index = 0, .spot = moved } }, t0 + 2, null);
+    try testing.expectEqual(2, v.edit.find(.retouch, "").?.spots.len);
+    try testing.expectEqual(@as(f32, -0.02), v.edit.find(.retouch, "").?.spots[0].source[0]);
+    // Past the end, or taking away one that is not there: refused, nothing changes.
+    try testing.expectError(error.NoSuchInstance, v.apply(gpa, .{ .spot = .{ .index = 3, .spot = dust } }, t0 + 3, null));
+    try testing.expectError(error.NoSuchInstance, v.apply(gpa, .{ .spot = .{ .index = 2, .spot = null } }, t0 + 3, null));
+    var bad = dust;
+    bad.shape.circle.radius = 0.5;
+    try testing.expectError(error.OutOfRange, v.apply(gpa, .{ .spot = .{ .index = 2, .spot = bad } }, t0 + 3, null));
+    try v.apply(gpa, .{ .spot = .{ .index = 0, .spot = null } }, t0 + 4, null);
+    try testing.expectEqual(pipe.retouch.Mode.clone, v.edit.find(.retouch, "").?.spots[0].mode);
+
+    const bytes = try s.serialize(gpa);
+    defer gpa.free(bytes);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".spot = .{ .index = 0 }") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, ".spots = .{") != null);
+    var back = try Sidecar.parse(gpa, bytes, null);
+    defer back.deinit(gpa);
+    const again = try back.serialize(gpa);
+    defer gpa.free(again);
+    try testing.expectEqualStrings(bytes, again);
+    try testing.expect(try back.active().recorded(gpa));
+    try testing.expect(pipe.retouch.eql(v.edit.find(.retouch, "").?.spots, back.active().edit.find(.retouch, "").?.spots));
+    try back.active().undo(gpa, 1, t0 + 10);
+    try testing.expectEqual(2, back.active().edit.find(.retouch, "").?.spots.len);
+    // Reset: the spots go.
+    try back.active().apply(gpa, .{ .reset = "retouch" }, t0 + 11, null);
+    try testing.expectEqual(0, back.active().edit.find(.retouch, "").?.spots.len);
+
+    // Spots only on retouching; a spot of a shape it lacks, or of two, is refused.
+    var why: Diagnostic = .{ .reason = "" };
+    const head = ".{ .schema = 14, .current = \"a\", .variants = .{ .{ .name = \"a\", .edit = .{ .instances = .{ .{ .module = .";
+    const tail = " } } } } }";
+    const circle = ".{ .circle = .{ .centre = .{ 0.5, 0.5 }, .radius = 0.01 }, .source = .{ 0.1, 0 } }";
+    var fine = try Sidecar.parse(gpa, head ++ "retouch, .spots = .{ " ++ circle ++ " } }" ++ tail, &why);
+    fine.deinit(gpa);
+    try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, head ++ "exposure, .spots = .{ " ++ circle ++ " } }" ++ tail, &why));
+    try testing.expectError(error.Schema, Sidecar.parse(gpa, head ++ "retouch, .spots = .{ .{ .source = .{ 0.1, 0 } } } }" ++ tail, &why));
+    try testing.expectError(error.Schema, Sidecar.parse(gpa, head ++ "retouch, .spots = .{ .{ .circle = .{ .centre = .{ 0.5, 0.5 }, .radius = 0.01 }, .path = .{}, .source = .{ 0.1, 0 } } } }" ++ tail, &why));
+    try testing.expectError(error.InvalidEdit, Sidecar.parse(gpa, head ++ "retouch, .spots = .{ .{ .circle = .{ .centre = .{ 0.5, 0.5 }, .radius = 0.01 }, .source = .{ 3, 0 } } } }" ++ tail, &why));
 }

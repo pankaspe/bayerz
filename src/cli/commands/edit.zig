@@ -10,6 +10,7 @@ const modules = @import("bz_modules");
 const cli = @import("../root.zig");
 const sidecars = @import("../sidecar.zig");
 const mask_words = @import("../mask_words.zig");
+const retouch_words = @import("../retouch_words.zig");
 const reading = @import("../reading.zig");
 const developing = @import("../developing.zig");
 const kernels = @import("bz_kernels");
@@ -20,7 +21,7 @@ pub const command: cli.commands.Command = .{
     .name = "edit",
     .summary = "change a picture's edit: set parameters, masks, remove or reset instances, paste another's, undo, redo",
     .usage = "FILE [--variant NAME] (set KEY=VALUE... | remove INSTANCE... | reset INSTANCE... | off INSTANCE... | on INSTANCE... | mask INSTANCE [PART...] [SETTING...] | " ++
-        "named-mask NAME [PART...] [SETTING...] | rename-mask NAME TO | delete-mask NAME | detach INSTANCE NAME | pick-white [INSTANCE] X Y [W H] | auto-range | paste OTHER | " ++
+        "named-mask NAME [PART...] [SETTING...] | rename-mask NAME TO | delete-mask NAME | detach INSTANCE NAME | retouch add SPOT | retouch remove N | pick-white [INSTANCE] X Y [W H] | auto-range | paste OTHER | " ++
         "undo [N] | redo [N])",
     .description = "Changes the edit kept in the picture's sidecar, FILE.bz (created when needed), " ++
         "in its current variant or --variant NAME. Each change is one entry of the history; all " ++
@@ -61,6 +62,17 @@ pub const command: cli.commands.Command = .{
         "  detach INSTANCE NAME\n" ++
         "      Gives an instance a copy of named mask NAME of its own (NAME_2, …) in place of NAME: " ++
         "the picture does not change, and later changes to NAME no longer reach it.\n" ++
+        "  retouch add SPOT / retouch remove N\n" ++
+        "      Covers something small (sensor dust, a twig, a trail in the sky) with the picture " ++
+        "from nearby, or takes spot N (from 1, as get lists them) away. SPOT is a shape then its " ++
+        "settings: circle X Y R, or path X Y [in DX DY] [out DX DY] X Y ... (a closed path " ++
+        "through three points or more); then from DX DY (where its picture comes from: left out, " ++
+        "the best place nearby is read from the RAW file), soft S (how far it fades out, 0.002 " ++
+        "of the longer side by default), heal (the default: the source's texture, the light and " ++
+        "colour around the spot) or clone (the source as it is), opacity O. Positions are " ++
+        "fractions of the picture as the sensor recorded it, before it is turned upright and the " ++
+        "lens corrected (bayerz info prints the orientation): dust lies at the same place on every " ++
+        "photo of a shoot, so spots pasted to another photo land on it.\n" ++
         "  pick-white [INSTANCE] X Y [W H]\n" ++
         "      Balances the picture for the light of something that should be neutral: the area " ++
         "of the upright picture at X Y, W wide and H high (fractions, as for shapes; a point by " ++
@@ -120,7 +132,7 @@ pub const command: cli.commands.Command = .{
     .run = run,
 };
 
-const Action = enum { set, remove, reset, off, on, mask, @"named-mask", @"rename-mask", @"delete-mask", detach, @"pick-white", @"auto-range", paste, undo, redo };
+const Action = enum { set, remove, reset, off, on, mask, @"named-mask", @"rename-mask", @"delete-mask", detach, retouch, @"pick-white", @"auto-range", paste, undo, redo };
 
 /// Most operands of one run.
 const max_operands = 256;
@@ -145,10 +157,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         }
     }
     if (count == 0) return ctx.fail(.usage, "edit: missing FILE", .{});
-    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, reset, off, on, mask, named-mask, rename-mask, delete-mask, detach, pick-white, auto-range, paste, undo or redo", .{});
+    if (count == 1) return ctx.fail(.usage, "edit: missing set, remove, reset, off, on, mask, named-mask, rename-mask, delete-mask, detach, retouch, pick-white, auto-range, paste, undo or redo", .{});
     const file = positional[0];
     const action = std.meta.stringToEnum(Action, positional[1]) orelse
-        return ctx.fail(.usage, "edit: '{f}' is not set, remove, reset, off, on, mask, named-mask, rename-mask, delete-mask, detach, pick-white, auto-range, paste, undo or redo", .{cli.text(positional[1])});
+        return ctx.fail(.usage, "edit: '{f}' is not set, remove, reset, off, on, mask, named-mask, rename-mask, delete-mask, detach, retouch, pick-white, auto-range, paste, undo or redo", .{cli.text(positional[1])});
     const operands = positional[2..count];
 
     var steps: usize = 1;
@@ -160,6 +172,10 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         .@"rename-mask" => if (operands.len != 2) return ctx.fail(.usage, "edit rename-mask: NAME and TO", .{}),
         .@"delete-mask" => if (operands.len != 1) return ctx.fail(.usage, "edit delete-mask: one NAME", .{}),
         .detach => if (operands.len != 2) return ctx.fail(.usage, "edit detach: INSTANCE and NAME", .{}),
+        .retouch => {
+            const ok = operands.len >= 2 and (std.mem.eql(u8, operands[0], "add") or (std.mem.eql(u8, operands[0], "remove") and operands.len == 2));
+            if (!ok) return ctx.fail(.usage, "edit retouch: add SPOT, or remove N", .{});
+        },
         .@"pick-white" => {},
         .@"auto-range" => if (operands.len != 0) return ctx.fail(.usage, "edit auto-range: takes nothing more", .{}),
         .paste => if (operands.len != 1) return ctx.fail(.usage, "edit paste: one picture to take the edit of", .{}),
@@ -378,6 +394,52 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
                 try done.append(ctx.gpa, text);
             }
         },
+        .retouch => {
+            var why: core.Diagnostic = .{ .reason = "invalid" };
+            const count_now: usize = if (v.edit.find(.retouch, "")) |i| i.spots.len else 0;
+            if (std.mem.eql(u8, operands[0], "remove")) {
+                const n = std.fmt.parseInt(u16, operands[1], 10) catch 0;
+                if (n == 0 or n > count_now) return ctx.fail(.usage, "edit retouch remove: '{f}' is not a spot of the edit (it has {d})", .{ cli.text(operands[1]), count_now });
+                v.apply(ctx.gpa, .{ .spot = .{ .index = n - 1, .spot = null } }, now, &why) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return ctx.fail(.usage, "edit retouch remove: {s}", .{why.reason}),
+                };
+                const text = try std.fmt.allocPrint(ctx.gpa, "removed spot {d}", .{n});
+                errdefer ctx.gpa.free(text);
+                try done.append(ctx.gpa, text);
+            } else {
+                // A spot quoted as one argument reads like its words given one by one.
+                var words: std.ArrayList([]const u8) = .empty;
+                defer words.deinit(ctx.gpa);
+                for (operands[1..]) |arg| {
+                    var it = std.mem.tokenizeAny(u8, arg, " \t\n");
+                    while (it.next()) |word| try words.append(ctx.gpa, word);
+                }
+                var parsed = retouch_words.parse(ctx.gpa, words.items, &why) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.InvalidSpot => return ctx.fail(.usage, "edit retouch add: {s}", .{why.reason}),
+                };
+                defer parsed.deinit(ctx.gpa);
+                if (!parsed.from) {
+                    parsed.spot.source = switch (try findSource(ctx, file, &v.edit, parsed.spot)) {
+                        .source => |d| d,
+                        .failed => |code| return code,
+                    };
+                }
+                v.apply(ctx.gpa, .{ .spot = .{ .index = @intCast(count_now), .spot = parsed.spot } }, now, &why) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return ctx.fail(.usage, "edit retouch add: {s}", .{why.reason}),
+                };
+                var w: std.Io.Writer.Allocating = .init(ctx.gpa);
+                defer w.deinit();
+                w.writer.print("retouch spot {d} = ", .{count_now + 1}) catch return error.OutOfMemory;
+                retouch_words.write(&w.writer, parsed.spot) catch return error.OutOfMemory;
+                if (!parsed.from) w.writer.writeAll(" (source found)") catch return error.OutOfMemory;
+                const text = w.toOwnedSlice() catch return error.OutOfMemory;
+                errdefer ctx.gpa.free(text);
+                try done.append(ctx.gpa, text);
+            }
+        },
         .@"pick-white" => {
             const p = picked.?;
             var buf: [2][96]u8 = undefined;
@@ -501,7 +563,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             try jw.endObject();
         }
         switch (action) {
-            .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"rename-mask", .@"delete-mask", .detach, .@"pick-white", .@"auto-range", .paste => {
+            .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"rename-mask", .@"delete-mask", .detach, .retouch, .@"pick-white", .@"auto-range", .paste => {
                 try jw.objectField("changes");
                 try jw.beginArray();
                 for (done.items) |d| try jw.write(cli.text(d));
@@ -544,14 +606,14 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             const own = if (modules.Edit.parseKey(d, null)) |key| key.instance.len == 0 and modules.info(key.module).presence == .main else |_| false;
             try ctx.out.print("reset {f} to {s}\n", .{ cli.text(d), if (own) "the camera's" else "its defaults" });
         },
-        .mask, .@"named-mask", .@"rename-mask", .@"delete-mask", .detach, .paste => try ctx.out.print("{f}\n", .{cli.text(d)}),
+        .mask, .@"named-mask", .@"rename-mask", .@"delete-mask", .detach, .retouch, .paste => try ctx.out.print("{f}\n", .{cli.text(d)}),
         .undo, .redo => unreachable,
     };
     if (new_instance) |n| try ctx.out.print("{f} is a new instance: its values are the defaults\n", .{cli.text(n)});
     if (already) try ctx.out.print("the edit of {f} already\n", .{cli.text(operands[0])});
     try ctx.out.print("{f} ({s}): ", .{ cli.text(opened.path), name });
     switch (action) {
-        .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"rename-mask", .@"delete-mask", .detach, .@"pick-white", .@"auto-range" => try ctx.out.writeAll("saved"),
+        .set, .remove, .reset, .off, .on, .mask, .@"named-mask", .@"rename-mask", .@"delete-mask", .detach, .retouch, .@"pick-white", .@"auto-range" => try ctx.out.writeAll("saved"),
         .paste => try ctx.out.writeAll(if (already) "nothing changed" else "saved"),
         .undo => try ctx.out.print("undid {d} change{s}", .{ steps, plural(steps) }),
         .redo => try ctx.out.print("redid {d} change{s}", .{ steps, plural(steps) }),
@@ -644,6 +706,31 @@ fn autoRange(ctx: *const cli.Context, file: []const u8, e: *const modules.Edit) 
     };
     const p = modules.agx.rangeOf(r);
     return .{ .range = .{ .white = p.white, .black = p.black } };
+}
+
+/// Where `spot` best takes its picture from, read from `file` developed by edit `e` up to its
+/// retouching (the spots it has covered).
+fn findSource(ctx: *const cli.Context, file: []const u8, e: *const modules.Edit, spot: pipe.retouch.Spot) cli.Error!union(enum) { source: [2]f32, failed: cli.ExitCode } {
+    const handle = std.Io.Dir.cwd().openFile(ctx.io, file, .{}) catch |err| switch (err) {
+        error.FileNotFound => return .{ .failed = try ctx.fail(.failure, "{f}: no such file", .{cli.text(file)}) },
+        else => return .{ .failed = try ctx.fail(.failure, "{f}: cannot open ({t})", .{ cli.text(file), err }) },
+    };
+    defer handle.close(ctx.io);
+    var why: reading.Report = .{};
+    var decoded = reading.decode(ctx, handle, &why) catch |err| return .{ .failed = try reading.fail(ctx, file, err, why.diagnostic) };
+    defer decoded.deinit(ctx.gpa);
+    var plan = try modules.plan.make(ctx.gpa, e);
+    defer plan.deinit();
+    var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer arena.deinit();
+    const ks = try modules.plan.kernelSpots(arena.allocator(), &.{spot});
+    const found = kernels.develop.findSource(ctx.gpa, ctx.io, decoded.image, plan.options.making(), ks[0]) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .{ .failed = try developing.failure(ctx, file, err) },
+    };
+    const d = found orelse return .{ .failed = try ctx.fail(.failure, "edit retouch add: no place nearby to take its picture from: give from DX DY", .{}) };
+    // Rounded as the sidecar keeps it.
+    return .{ .source = .{ @round(d[0] * 1e6) / 1e6, @round(d[1] * 1e6) / 1e6 } };
 }
 
 fn nothing(ctx: *const cli.Context, action: Action, path: []const u8, name: []const u8, can: usize) cli.Error!cli.ExitCode {
@@ -894,8 +981,8 @@ test "edit: what is refused, and nothing is written then" {
     const missing = try std.fmt.bufPrint(&buf, "{s}x", .{f.path});
     const cases = [_]struct { args: []const []const u8, code: cli.ExitCode, says: []const u8 }{
         .{ .args = &.{"edit"}, .code = .usage, .says = "edit: missing FILE" },
-        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, reset, off, on, mask, named-mask, rename-mask, delete-mask, detach, pick-white, auto-range, paste, undo or redo" },
-        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, reset, off, on, mask, named-mask, rename-mask, delete-mask, detach, pick-white, auto-range, paste, undo or redo" },
+        .{ .args = &.{ "edit", f.path }, .code = .usage, .says = "missing set, remove, reset, off, on, mask, named-mask, rename-mask, delete-mask, detach, retouch, pick-white, auto-range, paste, undo or redo" },
+        .{ .args = &.{ "edit", f.path, "put", "a=1" }, .code = .usage, .says = "is not set, remove, reset, off, on, mask, named-mask, rename-mask, delete-mask, detach, retouch, pick-white, auto-range, paste, undo or redo" },
         .{ .args = &.{ "edit", f.path, "mask" }, .code = .usage, .says = "edit mask: missing INSTANCE" },
         .{ .args = &.{ "edit", f.path, "named-mask" }, .code = .usage, .says = "edit named-mask: missing NAME" },
         .{ .args = &.{ "edit", f.path, "mask", "exposure:a", "add", "luminance", "1" }, .code = .usage, .says = "edit mask exposure:a: a range needs four numbers" },

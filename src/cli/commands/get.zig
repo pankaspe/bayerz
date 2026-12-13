@@ -8,6 +8,7 @@ const modules = @import("bz_modules");
 const cli = @import("../root.zig");
 const sidecars = @import("../sidecar.zig");
 const mask_words = @import("../mask_words.zig");
+const retouch_words = @import("../retouch_words.zig");
 const reading = @import("../reading.zig");
 const Edit = modules.Edit;
 const Writer = std.Io.Writer;
@@ -146,7 +147,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     for (rows.items) |row| {
         const fields = modules.info(row.instance.id()).fields;
         const masked = isMasked(row.instance);
-        if (fields.len == 0 and !masked and !showsSwitch(row)) continue;
+        if (fields.len == 0 and !masked and !showsSwitch(row) and row.instance.spots.len == 0) continue;
         if (ctx.terminal and !first) try ctx.out.writeByte('\n');
         first = false;
         if (row.label_only or (row.field == null and !row.switch_only and row.instance.label.len != 0)) {
@@ -170,6 +171,11 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
             try mask_words.write(ctx.out, row.instance.mask, row.instance.refine, row.instance.opacity);
             try ctx.out.writeByte('\n');
         }
+        if (row.field == null) for (row.instance.spots, 1..) |sp, n| {
+            try ctx.out.print("retouch spot {d} = ", .{n});
+            try retouch_words.write(ctx.out, sp);
+            try ctx.out.writeByte('\n');
+        };
         for (fields, 0..) |fd, n| if (row.field == n or (row.field == null and acts(row.instance.params, fd.name))) {
             try Edit.writeKey(row.instance, ctx.out);
             try ctx.out.print(".{s}", .{fd.name});
@@ -316,6 +322,18 @@ fn json(ctx: *const cli.Context, opened: sidecars.Opened, variant: []const u8, e
             try jw.write(i.mask.len);
             try jw.objectField("mask");
             try writeWords(&jw, i.mask, i.refine, i.opacity);
+        }
+        if (i.id() == .retouch) {
+            try jw.objectField("spots");
+            try jw.beginArray();
+            for (i.spots) |sp| {
+                try jw.beginWriteRaw();
+                try jw.writer.writeByte('"');
+                try retouch_words.write(jw.writer, sp);
+                try jw.writer.writeByte('"');
+                jw.endWriteRaw();
+            }
+            try jw.endArray();
         }
         try jw.endObject();
     }

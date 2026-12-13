@@ -553,7 +553,7 @@ test "the wheel: a gesture begun on the sidebar scrolls it, over a knob too; beg
 }
 
 test "the modules in the order the picture goes through them" {
-    const order = [_]modules.Id{ .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic, .lens, .crop, .white_balance, .capture_sharpening, .exposure, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading, .agx, .sharpen };
+    const order = [_]modules.Id{ .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic, .retouch, .lens, .crop, .white_balance, .capture_sharpening, .exposure, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading, .agx, .sharpen };
     for (order, 0..) |id, i| try testing.expectEqual(i, @as(usize, @backingInt(id)));
 }
 
@@ -2514,4 +2514,54 @@ test "the Masks tab: named masks with their users, renamed, duplicated, deleted 
     try d.click("Exposure · C", 0);
     try testing.expectEqual(@as(usize, 0), s.tab);
     try testing.expectEqualStrings("exposure:c", s.panel.?.slice());
+}
+
+test "retouching: Q takes the tool up with its row open; the spots listed, one chosen from the list, its fill changed, taken away by its ×; one entry each" {
+    const pipe = @import("bz_pipe");
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(1000, 1400, .one), .{}), .scene = .{ .doc = &doc, .strip = true } };
+    defer d.ui.deinit();
+    const nodes = [_]pipe.mask.Node{ .{ .at = .{ 0.6, 0.2 } }, .{ .at = .{ 0.7, 0.25 } }, .{ .at = .{ 0.65, 0.4 } } };
+    try doc.setSpot(0, .{ .shape = .{ .circle = .{ .centre = .{ 0.3, 0.4 }, .radius = 0.01 } }, .source = .{ 0.05, 0 } });
+    try doc.setSpot(1, .{ .shape = .{ .path = &nodes }, .source = .{ -0.1, 0 }, .mode = .clone });
+    try d.run();
+    const s = &d.scene.side;
+    try testing.expect(!s.retouching);
+    try d.send(&.{key(.q, .{})});
+    try testing.expect(s.retouching);
+    try testing.expect(s.opened(sb.Key.fromSlice("retouch")));
+    try testing.expect(d.shows("Spot 1 · Circle · Heal") and d.shows("Spot 2 · Lasso · Clone"));
+    // The strip over the photo: no spot chosen, the next one's fill.
+    try testing.expect(d.shows("Click a spot, or drag around one"));
+    const before = try entries(tmp.dir);
+
+    // Chosen from the list: its controls, in the row and on the strip.
+    try d.click("Spot 2 · Lasso · Clone", 0);
+    try testing.expectEqual(@as(?usize, 1), s.spot);
+    try testing.expect(d.shows("Spot 2"));
+    try testing.expect(d.showsPart("Feather") and d.showsPart("Opacity"));
+    // Its fill: Heal, one entry.
+    try d.click("Heal", 0);
+    try testing.expectEqual(pipe.retouch.Mode.heal, doc.edit.find(.retouch, "").?.spots[1].mode);
+    try testing.expectEqual(before + 1, try entries(tmp.dir));
+
+    // Delete takes the chosen one away; the first is left, none chosen.
+    try d.send(&.{key(.delete, .{})});
+    try testing.expectEqual(@as(usize, 1), doc.edit.find(.retouch, "").?.spots.len);
+    try testing.expectEqual(null, s.spot);
+    try testing.expectEqual(before + 2, try entries(tmp.dir));
+    try testing.expect(!d.shows("Spot 2 · Lasso · Heal"));
+
+    // Esc puts the tool away, Q again takes it up; the bar's Done too.
+    try d.send(&.{key(.escape, .{})});
+    try testing.expect(!s.retouching);
+    try d.send(&.{key(.q, .{})});
+    try testing.expect(s.retouching);
+    try d.click("Done", 0);
+    try testing.expect(!s.retouching);
 }

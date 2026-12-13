@@ -176,6 +176,7 @@ test "modules: the list, the schema, and the JSON of it" {
                 "chromatic_aberration  base           once       no masks on, switch   Takes out the lens's colour fringes: red and blue edges towards the corners, purple rims against bright light\n" ++
                 "denoise               base           repeatable masks    off, switch  Takes the sensor's noise out before the demosaic, reading how much there is from the photo itself\n" ++
                 "demosaic              base           once       no masks always on    Turns the sensor's colour mosaic into full colour pixels\n" ++
+                "retouch               retouch        once       no masks off, switch  Covers small things (dust, a twig, a trail in the sky) with the picture from nearby\n" ++
                 "lens                  base           once       no masks on, switch   Undoes the lens's distortion and its darker corners, as the camera recorded them in the file\n" ++
                 "crop                  base           once       no masks on, switch   Straightens the photo and cuts it to a rectangle, freely or at a fixed shape\n" ++
                 "white_balance         base           repeatable masks    first always Makes neutral what was neutral under the light of the scene: presets, temperature and tint, auto\n" ++
@@ -212,9 +213,9 @@ test "modules: the list, the schema, and the JSON of it" {
         defer parsed.deinit();
         const list = parsed.value.object.get("modules").?.array.items;
         try testing.expectEqual(modules.infos.len, list.len);
-        const exposure = list[9].object;
+        const exposure = list[10].object;
         try testing.expectEqualStrings("exposure", exposure.get("name").?.string);
-        try testing.expectEqual(9, exposure.get("order").?.integer);
+        try testing.expectEqual(10, exposure.get("order").?.integer);
         try testing.expect(exposure.get("repeatable").?.bool and exposure.get("masks").?.bool);
         const ev = exposure.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("number", ev.get("type").?.string);
@@ -222,7 +223,7 @@ test "modules: the list, the schema, and the JSON of it" {
         try testing.expectEqual(-10, ev.get("min").?.integer);
         try testing.expectEqual(0, ev.get("default").?.integer);
         try testing.expectEqual(null, ev.get("group"));
-        const white = list[15].object.get("params").?.array.items[0].object;
+        const white = list[16].object.get("params").?.array.items[0].object;
         try testing.expectEqualStrings("white", white.get("name").?.string);
         try testing.expectEqualStrings("range", white.get("group").?.string);
     }

@@ -56,6 +56,7 @@ never need it to edit your photos.
 - [Graduated density](modules/graduated-density.md)
 - [Vignette](modules/vignette.md)
 - [Chromatic aberration](modules/chromatic-aberration.md)
+- [Retouch](modules/retouch.md)
 - [Lens](modules/lens.md)
 - [Crop](modules/crop.md)
 

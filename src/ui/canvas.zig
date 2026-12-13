@@ -304,6 +304,41 @@ pub const GuideDrag = struct {
     index: u8 = 0,
 };
 
+/// A retouching spot laid over the photo: its outline and its source's, closed lines in
+/// fractions of the picture shown.
+pub const SpotMark = struct {
+    outline: []const [2]f64,
+    source: []const [2]f64,
+    chosen: bool = false,
+};
+
+pub const SpotPart = enum { spot, source };
+
+/// A spot (or its source) dragged, or a new one being made (`index` null): where the press was
+/// and where the pointer is, pixels of the picture.
+pub const SpotDrag = struct {
+    index: ?usize,
+    part: SpotPart = .spot,
+    from: [2]f64,
+    to: [2]f64,
+    /// Gone farther than a click's reach since the press.
+    far: bool = false,
+};
+
+/// What a press, a drag or the wheel did to the spots, for the program to take.
+pub const SpotEvent = union(enum) {
+    /// A spot pressed: chosen.
+    pick: usize,
+    /// A spot or its source let go elsewhere: moved by fractions of the picture.
+    moved: struct { index: usize, part: SpotPart, by: [2]f64 },
+    /// A click on nothing: a disc there (fractions).
+    place: [2]f64,
+    /// A line drawn around something: in `trail` (pixels of the picture).
+    drawn,
+    /// The wheel over a spot: grown (up) or shrunk.
+    resize: struct { index: usize, steps: f32 },
+};
+
 /// A guide's parts are caught within this many logical pixels (the handles a little further).
 pub const guide_reach = 6;
 /// The turning handle's distance from the centre, a share of the viewport's shorter side.
@@ -573,6 +608,15 @@ pub const Canvas = struct {
     trail_len: u16 = 0,
     /// Where the pointer is over the viewport (its pixels) while a path is drawn.
     pointer: ?[2]f64 = null,
+    /// Retouching: the spots laid over the photo (the program sets them each frame, kept by
+    /// the frame's arena). A press on one or its source picks it, a drag moves it; a click
+    /// elsewhere places a disc, a drag draws a line around something; the wheel over a spot
+    /// sizes it.
+    retouching: bool = false,
+    spots: []const SpotMark = &.{},
+    spot_drag: ?SpotDrag = null,
+    /// What happened in this frame, for the program to take (it sets it null).
+    spot_event: ?SpotEvent = null,
 
     /// The picture shown is now `width` × `height` (cropped, or shown whole to crop): fitted.
     /// Views of a picture of another shape are let go; one of nearly the same is drawn on it
@@ -793,6 +837,52 @@ pub const Canvas = struct {
         return best;
     }
 
+    /// Point `q` of the picture shown (fractions) in viewport pixels.
+    pub fn viewportOf(c: *const Canvas, q: [2]f64) [2]f64 {
+        const sz = c.pictureSize();
+        return c.viewportAt(.{ q[0] * sz[0], q[1] * sz[1] });
+    }
+
+    /// The spot (or its source) under `at` (viewport pixels): inside its outline or within
+    /// `reach` of it; the chosen spot first, then the last laid.
+    pub fn spotAt(c: *const Canvas, at: [2]f64, reach: f64) ?struct { index: usize, part: SpotPart } {
+        var order: [2]bool = .{ true, false };
+        for (&order) |chosen_pass| {
+            var i = c.spots.len;
+            while (i > 0) {
+                i -= 1;
+                const m = c.spots[i];
+                if (m.chosen != chosen_pass) continue;
+                if (c.nearOutline(m.outline, at, reach)) return .{ .index = i, .part = .spot };
+                if (c.nearOutline(m.source, at, reach)) return .{ .index = i, .part = .source };
+            }
+        }
+        return null;
+    }
+
+    /// Whether `at` (viewport pixels) is inside the closed line `pts` (fractions) or within
+    /// `reach` of it.
+    fn nearOutline(c: *const Canvas, pts: []const [2]f64, at: [2]f64, reach: f64) bool {
+        if (pts.len < 2) return false;
+        var inside = false;
+        var prev = c.viewportOf(pts[pts.len - 1]);
+        for (pts) |q| {
+            const v = c.viewportOf(q);
+            defer prev = v;
+            if ((v[1] > at[1]) != (prev[1] > at[1])) {
+                const x = v[0] + (at[1] - v[1]) * (prev[0] - v[0]) / (prev[1] - v[1]);
+                if (at[0] < x) inside = !inside;
+            }
+            const d = [2]f64{ prev[0] - v[0], prev[1] - v[1] };
+            const len2 = d[0] * d[0] + d[1] * d[1];
+            const t = if (len2 > 0) std.math.clamp(((at[0] - v[0]) * d[0] + (at[1] - v[1]) * d[1]) / len2, 0, 1) else 0;
+            const ex = v[0] + t * d[0] - at[0];
+            const ey = v[1] + t * d[1] - at[1];
+            if (ex * ex + ey * ey <= reach * reach) return true;
+        }
+        return inside;
+    }
+
     /// The picture's size, pixels (at least 1 each way).
     fn pictureSize(c: *const Canvas) [2]f64 {
         return .{ @floatFromInt(@max(c.view.width, 1)), @floatFromInt(@max(c.view.height, 1)) };
@@ -925,6 +1015,24 @@ pub const Canvas = struct {
         const ps = c.pictureSize();
         _ = g.push(.{ .at = .{ trail[0][0] / ps[0], trail[0][1] / ps[1] } });
         return g;
+    }
+
+    /// The line drawn around something while retouching, as curves in fractions of the
+    /// picture (handles as offsets), into `out`; none when it is too short (`f`: physical
+    /// pixels per logical one).
+    pub fn drawnNodes(c: *const Canvas, f: f64, out: *[max_path_nodes]path.Node) []path.Node {
+        if (c.trail_len < 3) return out[0..0];
+        const sz = c.size();
+        const s = c.view.scale(sz[0], sz[1]);
+        const n = path.fit(c.trail[0..c.trail_len], lasso_tolerance * f / s, out);
+        if (n < 3) return out[0..0];
+        const ps = c.pictureSize();
+        for (out[0..n]) |*nd| nd.* = .{
+            .at = .{ nd.at[0] / ps[0], nd.at[1] / ps[1] },
+            .in = .{ nd.in[0] / ps[0], nd.in[1] / ps[1] },
+            .out = .{ nd.out[0] / ps[0], nd.out[1] / ps[1] },
+        };
+        return out[0..n];
     }
 
     /// Path `g` double clicked at `at` (viewport pixels).
@@ -1311,6 +1419,57 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     const pinned = c.pin_count > 0 and !c.picking and !c.adjusting and !c.show_before;
     const over_pin: ?usize = if (pinned and c.guide_drag == null) if (ui.pointerPos()) |p| c.pinAt(local(edit_pane, f, p.x, p.y), guide_reach * f) else null else null;
     if (pinned and c.guide_drag == null and in.pressed and in.button == .left) c.pin_pressed = c.pinAt(local(edit_pane, f, in.press.x, in.press.y), guide_reach * f);
+    // Retouching: spots picked and moved, placed with a click, drawn around with a drag.
+    c.spot_event = null;
+    const retouch_on = c.retouching and c.guide == null and !c.picking and !c.adjusting and !c.show_before;
+    if (!retouch_on) c.spot_drag = null;
+    var over_spot = false;
+    if (retouch_on) {
+        const s = c.view.scale(sz[0], sz[1]);
+        if (c.spot_drag == null) if (ui.pointerPos()) |p| {
+            over_spot = c.spotAt(local(edit_pane, f, p.x, p.y), guide_reach * f) != null;
+        };
+        if (in.pressed and in.button == .left) {
+            const at = local(edit_pane, f, in.press.x, in.press.y);
+            const q = c.pictureAt(at);
+            if (c.spotAt(at, guide_reach * f)) |hit| {
+                c.spot_drag = .{ .index = hit.index, .part = hit.part, .from = q, .to = q };
+                c.spot_event = .{ .pick = hit.index };
+            } else {
+                c.spot_drag = .{ .index = null, .from = q, .to = q };
+                c.trail[0] = q;
+                c.trail_len = 1;
+            }
+        }
+        if (c.spot_drag) |*d| {
+            if (in.held or in.released) if (ui.pointerPos()) |p| {
+                const q = c.pictureAt(local(edit_pane, f, p.x, p.y));
+                d.to = q;
+                if ((@abs(q[0] - d.from[0]) + @abs(q[1] - d.from[1])) * s >= pick_reach * f) d.far = true;
+                if (d.index == null and c.trail_len > 0) {
+                    const last = c.trail[c.trail_len - 1];
+                    // A point every viewport pixel or so.
+                    if (c.trail_len < c.trail.len and (@abs(q[0] - last[0]) + @abs(q[1] - last[1])) * s >= f) {
+                        c.trail[c.trail_len] = q;
+                        c.trail_len += 1;
+                    }
+                }
+            };
+            if (!in.held) {
+                const ps = c.pictureSize();
+                if (d.index) |i| {
+                    if (d.far) c.spot_event = .{ .moved = .{ .index = i, .part = d.part, .by = .{ (d.to[0] - d.from[0]) / ps[0], (d.to[1] - d.from[1]) / ps[1] } } };
+                } else if (!d.far) {
+                    c.spot_event = .{ .place = .{ d.from[0] / ps[0], d.from[1] / ps[1] } };
+                    c.trail_len = 0;
+                } else if (c.trail_len >= 3) {
+                    c.spot_event = .drawn;
+                } else c.trail_len = 0;
+                c.spot_drag = null;
+            }
+        }
+        cursor = if (c.spot_drag) |d| (if (d.index != null) .grabbing else .crosshair) else if (over_spot) .grab else .crosshair;
+    }
     if (c.guide_drag) |d| {
         const freehand = d.start == .path and d.part == .draw and d.start.path.len == 0;
         if (in.held or in.released) if (ui.pointerPos()) |p| {
@@ -1358,8 +1517,8 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
     } else if (over_guide) |gp| cursor = partCursor(gp, false) else if (over_pin != null) {
         cursor = .pointer;
     }
-    if (c.guide_drag != null or c.pin_pressed != null) {
-        // Taken by the guide (or a pin): neither panned nor zoomed.
+    if (c.guide_drag != null or c.pin_pressed != null or retouch_on) {
+        // Taken by the guide (or a pin, or the spots): not panned.
     } else if (c.adjusting and !c.picking) {
         cursor = if (in.held) .resize_ns else .crosshair;
         if (in.pressed and in.button == .left) {
@@ -1395,7 +1554,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.splitting = near_split;
         c.dragging = !near_split;
     }
-    if (in.held and in.button == .left and !c.picking and !c.adjusting and c.guide_drag == null and c.guide_moved == null) {
+    if (in.held and in.button == .left and !c.picking and !c.adjusting and !retouch_on and c.guide_drag == null and c.guide_moved == null) {
         if (c.splitting) {
             if (ui.pointerPos()) |p| {
                 if (c.compare == .horizontal) {
@@ -1410,8 +1569,11 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.dragging = false;
         c.splitting = false;
     }
-    if (in.clicks == 2 and in.button == .left and !c.splitting and !c.picking and !c.adjusting and c.picked == null and over_guide == null and over_pin == null and c.guide_moved == null) c.toggleZoom(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
-    if (in.steps.y != 0) {
+    if (in.clicks == 2 and in.button == .left and !retouch_on and !c.splitting and !c.picking and !c.adjusting and c.picked == null and over_guide == null and over_pin == null and c.guide_moved == null) c.toggleZoom(local(pane(c, rect, in.press), f, in.press.x, in.press.y));
+    const sized: ?usize = if (retouch_on and in.steps.y != 0) if (ui.pointerPos()) |p| if (c.spotAt(local(edit_pane, f, p.x, p.y), guide_reach * f)) |hit| hit.index else null else null else null;
+    if (sized) |i| {
+        c.spot_event = .{ .resize = .{ .index = i, .steps = in.steps.y } };
+    } else if (in.steps.y != 0) {
         const edit = c.panes(rect)[1];
         const p = ui.pointerPos() orelse Ui.Point{ .x = edit.x + edit.w / 2, .y = edit.y + edit.h / 2 };
         const s = c.view.scale(sz[0], sz[1]) * std.math.pow(f64, wheel_factor, -in.steps.y);
@@ -1442,7 +1604,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         .scrollable = true,
         .clip = true,
         // The split line, or a guide whose parts set the pointer's shape on hover.
-        .track = c.compare.splits() or c.guide != null or c.pin_count > 0,
+        .track = c.compare.splits() or c.guide != null or c.pin_count > 0 or c.retouching,
         .cursor = cursor,
         .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = c.before_label orelse ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
     });
@@ -1556,6 +1718,7 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
             if (v.pick) |pick| try pickBox(p, c, r, pick);
             if (!before) {
                 try pinMarks(p, c, r, r);
+                try spotMarks(p, c, r, r);
                 if (c.guide) |g| try guideLines(p, c, r, r, g);
             }
         }
@@ -1609,6 +1772,7 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
     // photo.
     if (!c.show_before) {
         try pinMarks(p, c, area, whole);
+        try spotMarks(p, c, area, whole);
         if (c.guide) |g| try guideLines(p, c, area, whole, g);
     }
 }
@@ -1629,6 +1793,65 @@ fn pinMarks(p: *Painter, c: *const Canvas, area: Rect, room: Rect) Allocator.Err
         try p.rect(.{ .x = v.x - 6, .y = v.y - 6, .w = 12, .h = 12 }, guide_shade, 6, 3);
         try p.rect(.{ .x = v.x - 5, .y = v.y - 5, .w = 10, .h = 10 }, guide_white, 5, 1.5);
     }
+}
+
+/// Retouching's spots over the viewport `area`, within `room`: each outline solid, its source
+/// dashed, a line between their middles; the chosen one bolder; one being dragged where the
+/// pointer takes it; a line being drawn as it goes.
+fn spotMarks(p: *Painter, c: *const Canvas, area: Rect, room: Rect) Allocator.Error!void {
+    if (!c.retouching) return;
+    const f: f64 = p.ui.geometry.scale.factor();
+    try p.pushClip(room);
+    defer p.popClip() catch {};
+    const seg = struct {
+        fn draw(pp: *Painter, a: Rect, scale: f64, from: [2]f64, to: [2]f64, bold: bool) Allocator.Error!void {
+            try pp.line(viewPoint(a, scale, from), viewPoint(a, scale, to), if (bold) 3.4 else 2.6, guide_shade);
+            try pp.line(viewPoint(a, scale, from), viewPoint(a, scale, to), if (bold) 1.8 else 1.1, guide_white);
+        }
+    }.draw;
+    const ps = c.pictureSize();
+    for (c.spots, 0..) |m, i| {
+        // Dragged: moved by the drag so far (fractions).
+        var by_spot: [2]f64 = .{ 0, 0 };
+        var by_source: [2]f64 = .{ 0, 0 };
+        if (c.spot_drag) |d| if (d.index == i) {
+            const by = [2]f64{ (d.to[0] - d.from[0]) / ps[0], (d.to[1] - d.from[1]) / ps[1] };
+            if (d.part == .spot) by_spot = by else by_source = by;
+        };
+        const mids = [2][2]f64{ middle(m.outline, by_spot), middle(m.source, by_source) };
+        for ([_][]const [2]f64{ m.outline, m.source }, [_][2]f64{ by_spot, by_source }, 0..) |pts, by, which| {
+            if (pts.len < 2) continue;
+            const dashed = which == 1;
+            const on = 6 * f;
+            const period = 10 * f;
+            var run: f64 = 0;
+            var prev = c.viewportOf(.{ pts[pts.len - 1][0] + by[0], pts[pts.len - 1][1] + by[1] });
+            for (pts) |q| {
+                const next = c.viewportOf(.{ q[0] + by[0], q[1] + by[1] });
+                const step = @sqrt((next[0] - prev[0]) * (next[0] - prev[0]) + (next[1] - prev[1]) * (next[1] - prev[1]));
+                defer {
+                    run += step;
+                    prev = next;
+                }
+                if (dashed and @mod(run, period) >= on) continue;
+                try seg(p, area, f, prev, next, m.chosen and !dashed);
+            }
+        }
+        try seg(p, area, f, c.viewportOf(mids[0]), c.viewportOf(mids[1]), false);
+    }
+    if (c.spot_drag) |d| if (d.index == null and c.trail_len > 1) {
+        const trail = c.trail[0..c.trail_len];
+        for (trail[1..], trail[0 .. trail.len - 1]) |b, a| try seg(p, area, f, c.viewportAt(a), c.viewportAt(b), false);
+    };
+}
+
+/// The middle of the closed line `pts` moved by `by` (the average of its points).
+fn middle(pts: []const [2]f64, by: [2]f64) [2]f64 {
+    if (pts.len == 0) return by;
+    var sum: [2]f64 = .{ 0, 0 };
+    for (pts) |q| sum = .{ sum[0] + q[0], sum[1] + q[1] };
+    const n: f64 = @floatFromInt(pts.len);
+    return .{ sum[0] / n + by[0], sum[1] / n + by[1] };
 }
 
 /// A guide over the viewport `area`, drawn within `room`, white over a dark shadow, seen on
@@ -2114,6 +2337,18 @@ pub fn paintVignette(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     // The corners: small filled squares behind an oval drawn in the background.
     for ([_][2]f32{ .{ 0, 0 }, .{ 10, 0 }, .{ 0, 8 }, .{ 10, 8 } }) |o| try p.rect(.{ .x = x + o[0], .y = y + o[1], .w = 4, .h = 4 }, color, 1.5, 0);
     try p.rect(.{ .x = x + 2.5, .y = y + 2, .w = 9, .h = 8 }, color, 4.5, 1);
+}
+
+/// Retouching: a spot (a ring), its source (a dotted ring) and the line between them.
+pub fn paintRetouch(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 16) / 2);
+    const y = @round(area.y + (area.h - 16) / 2);
+    try p.rect(.{ .x = x + 1, .y = y + 8, .w = 7, .h = 7 }, color, 3.5, 1.2);
+    for (0..6) |k| {
+        const t = @as(f32, @floatFromInt(k)) * std.math.pi / 3.0;
+        try p.rect(.{ .x = x + 11.5 + 3.5 * @cos(t) - 0.8, .y = y + 4.5 + 3.5 * @sin(t) - 0.8, .w = 1.6, .h = 1.6 }, color, 0.8, 0);
+    }
+    try p.line(.{ .x = x + 7, .y = y + 9 }, .{ .x = x + 9, .y = y + 7 }, 1.2, color);
 }
 
 /// A mask's gradient: a line with the fade's edges dashed on both sides.

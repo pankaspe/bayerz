@@ -114,6 +114,8 @@ false_colour: Kernel,
 chromatic: Kernel,
 /// `kernels.fringe`: the picture, a plane of luminances.
 fringe: Kernel,
+/// `kernels.retouch`: the picture, a spot's box, the rings and segments, the rings' differences.
+retouch: Kernel,
 /// The last bases made, the newest first, kept for the next develop of the same view of the
 /// same image: `keep` of them (the darkroom keeps its preview and its sharp view).
 bases: [max_keep]?Base = @splat(null),
@@ -232,6 +234,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer chromatic.deinit(c);
     var fringe = try Kernel.init(c, spirv.fringe, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.fringe.Push) });
     errdefer fringe.deinit(c);
+    var retouch = try Kernel.init(c, spirv.retouch, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.retouch.Push) });
+    errdefer retouch.deinit(c);
     return .{
         .context = c,
         .io = io,
@@ -264,6 +268,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .false_colour = false_colour,
         .chromatic = chromatic,
         .fringe = fringe,
+        .retouch = retouch,
     };
 }
 
@@ -302,6 +307,7 @@ pub fn deinit(p: *Pipeline) void {
     p.false_colour.deinit(c);
     p.chromatic.deinit(c);
     p.fringe.deinit(c);
+    p.retouch.deinit(c);
     p.* = undefined;
 }
 
@@ -506,9 +512,53 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
             try rec.dispatch(&p.fringe, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
         }
     }
+    // The spots, in order: what each needs kept until the recording ran.
+    var spots: ?Spots = null;
+    defer if (spots) |*sp| sp.deinit(c, gpa);
+    if (reaches(last, .demosaic) and made.retouch.len != 0) {
+        const pw: u32 = if (r.half) area.width / 2 else area.width;
+        const ph: u32 = if (r.half) area.height / 2 else area.height;
+        spots = try Spots.init(c, gpa, made.retouch, kernels.develop.retouchFrame(image, r), pw, ph);
+        const sp = &spots.?;
+        if (sp.layout.pushes.len != 0) {
+            try p.retouch.bind(c, 0, &.{ work.picture.?, sp.scratch, sp.geometry, sp.diffs });
+            for (sp.layout.pushes) |q| for ([_]kernels.retouch.Pass{ .differences, .fill, .copy }) |pass| {
+                const push = q.with(pass);
+                if (push.count == 0) continue;
+                try rec.dispatch(&p.retouch, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
+            };
+        }
+    }
     try rec.submit();
     p.mark("gpu: normalize to demosaic");
 }
+
+/// Retouching's spots on the device: their passes, the buffers they read and write.
+const Spots = struct {
+    layout: kernels.retouch.Layout,
+    geometry: Buffer,
+    diffs: Buffer,
+    scratch: Buffer,
+
+    fn init(c: *Context, gpa: Allocator, spots: []const kernels.retouch.Spot, frame: kernels.retouch.Frame, width: u32, height: u32) Error!Spots {
+        var l = try kernels.retouch.layout(gpa, spots, frame, width, height);
+        errdefer l.deinit(gpa);
+        var geometry = try Buffer.init(c, @max(l.geometry.len, 1) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .host);
+        errdefer geometry.deinit(c);
+        @memcpy(geometry.items(core.Pixel)[0..l.geometry.len], l.geometry);
+        var diffs = try Buffer.init(c, @max(l.rings, 1) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
+        errdefer diffs.deinit(c);
+        const scratch = try Buffer.init(c, @as(u64, @max(l.scratch, 1)) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
+        return .{ .layout = l, .geometry = geometry, .diffs = diffs, .scratch = scratch };
+    }
+
+    fn deinit(s: *Spots, c: *Context, gpa: Allocator) void {
+        s.scratch.deinit(c);
+        s.diffs.deinit(c);
+        s.geometry.deinit(c);
+        s.layout.deinit(gpa);
+    }
+};
 
 /// The most masked denoising one develop runs.
 pub const max_masked = 16;
@@ -683,7 +733,7 @@ fn extraBuffer(p: *Pipeline, work: *Work, bytes: u64) Error!Buffer {
 /// The base of `view` of `image`: a kept one when it is that (now the newest), else made (and
 /// kept; the oldest beyond `keep` freed).
 fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: kernels.develop.Making) Error!*const Base {
-    const r = try view.resolve(image);
+    const r = try view.resolveWith(image, made.retouch);
     const id = kernels.develop.identity(image);
     const keep = std.math.clamp(p.keep, 1, max_keep);
     const key = made.key();

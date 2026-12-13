@@ -142,12 +142,26 @@ const Scene = struct {
     caption: []const u8 = "",
     /// The last pin pressed.
     pinned: ?usize = null,
+    /// What the spots' presses, drags and wheel did, in turn; a line drawn's nodes.
+    spot_events: [8]cv.SpotEvent = undefined,
+    spot_count: usize = 0,
+    drawn: [cv.max_path_nodes]@import("../path.zig").Node = undefined,
+    drawn_len: usize = 0,
 
     fn build(s: *Scene, ui: *Ui) !void {
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         s.id = ui.id(@src());
         try cv.canvas(ui, s.id, &s.c);
         if (s.c.pin_pressed) |i| s.pinned = i;
+        if (s.c.spot_event) |e| {
+            if (s.spot_count < s.spot_events.len) s.spot_events[s.spot_count] = e;
+            s.spot_count += 1;
+            if (e == .drawn) {
+                s.drawn_len = s.c.drawnNodes(ui.geometry.scale.factor(), &s.drawn).len;
+                s.c.trail_len = 0;
+            }
+            s.c.spot_event = null;
+        }
         _ = try cv.bar(ui, ui.id(@src()), &s.c, s.caption, &.{}, null);
         ui.close();
     }
@@ -1095,4 +1109,68 @@ test "the bar's tools: shown after the zoom, lit when in use, the one clicked re
     try ui.feed(&.{.{ .time = 30 * ms, .kind = button(x, 15, false) }});
     try Frame.run(&ui, &c, &tools, &clicked, &bar_id, 30 * ms);
     try testing.expectEqual(@as(?usize, 0), clicked);
+}
+
+test "retouching: a click places a disc, a drag draws around something; a spot or its source is picked and moved, the wheel sizes it" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(1000, 800);
+    const c = &d.scene.c;
+    c.retouching = true;
+    // One spot: a square about the middle, its source a fifth of the width to the right.
+    const outline = [_][2]f64{ .{ 0.45, 0.45 }, .{ 0.55, 0.45 }, .{ 0.55, 0.55 }, .{ 0.45, 0.55 } };
+    const source = [_][2]f64{ .{ 0.65, 0.45 }, .{ 0.75, 0.45 }, .{ 0.75, 0.55 }, .{ 0.65, 0.55 } };
+    const marks = [_]cv.SpotMark{.{ .outline = &outline, .source = &source }};
+    c.spots = &marks;
+    try d.run();
+    const view = c.view;
+    // A click on nothing: a disc there, nothing panned.
+    try d.send(&.{ motion(100, 100), button(100, 100, true), button(100, 100, false) });
+    try testing.expectEqual(@as(usize, 1), d.scene.spot_count);
+    const placed = d.scene.spot_events[0].place;
+    try testing.expectApproxEqAbs(@as(f64, 0.2), placed[0], 0.01);
+    try testing.expectApproxEqAbs(@as(f64, 0.25), placed[1], 0.01);
+    try testing.expectEqual(view, c.view);
+    // A drag around something: a closed line of a few nodes.
+    var events: [80]platform.event.Kind = undefined;
+    events[0] = motion(150, 300);
+    events[1] = button(150, 300, true);
+    for (events[2..79], 0..) |*e, i| {
+        const t = 2 * std.math.pi * @as(f64, @floatFromInt(i + 1)) / 77;
+        e.* = motion(@floatCast(100 + 50 * @cos(t)), @floatCast(300 + 50 * @sin(t)));
+    }
+    events[79] = button(150, 300, false);
+    try d.send(&events);
+    try testing.expectEqual(@as(usize, 2), d.scene.spot_count);
+    try testing.expect(d.scene.spot_events[1] == .drawn);
+    try testing.expect(d.scene.drawn_len >= 3);
+    for (d.scene.drawn[0..d.scene.drawn_len]) |n| {
+        const dx = n.at[0] - 0.2;
+        const dy = (n.at[1] - 0.75) * 0.8;
+        try testing.expectApproxEqAbs(@as(f64, 0.1), @sqrt(dx * dx + dy * dy), 0.01);
+    }
+    try testing.expectEqual(view, c.view);
+    // The spot pressed: picked; dragged and let go: moved by the drag.
+    try d.send(&.{ motion(250, 200), button(250, 200, true), motion(260, 200), motion(275, 205), button(275, 205, false) });
+    try testing.expectEqual(@as(usize, 0), d.scene.spot_events[2].pick);
+    const moved = d.scene.spot_events[3].moved;
+    try testing.expectEqual(cv.SpotPart.spot, moved.part);
+    try testing.expectApproxEqAbs(@as(f64, 0.05), moved.by[0], 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, 10.0 / 800.0), moved.by[1], 1e-6);
+    // Its source: the same, for the source.
+    try d.send(&.{ motion(350, 200), button(350, 200, true), motion(340, 200), motion(330, 200), button(330, 200, false) });
+    try testing.expectEqual(cv.SpotPart.source, d.scene.spot_events[5].moved.part);
+    try testing.expectApproxEqAbs(@as(f64, -0.04), d.scene.spot_events[5].moved.by[0], 1e-6);
+    // The wheel over the spot sizes it; elsewhere it zooms.
+    try d.send(&.{ motion(250, 200), .{ .scroll = .{ .pos = .{ .x = 250, .y = 200 }, .delta = .{ .x = 0, .y = -15 }, .steps = .{ .x = 0, .y = -1 }, .source = .wheel } } });
+    try testing.expectEqual(@as(f32, -1), d.scene.spot_events[6].resize.steps);
+    try testing.expectEqual(view, c.view);
+    try d.send(&.{ motion(60, 60), .{ .scroll = .{ .pos = .{ .x = 60, .y = 60 }, .delta = .{ .x = 0, .y = -15 }, .steps = .{ .x = 0, .y = -1 }, .source = .wheel } } });
+    try testing.expectEqual(@as(usize, 7), d.scene.spot_count);
+    try testing.expect(!std.meta.eql(view, c.view));
+    // Drawn: each outline and the line between them.
+    var lines: u32 = 0;
+    for (d.ui.packet()) |p| lines += @intFromBool(p == .line);
+    try testing.expect(lines >= 2 * (4 + 1));
 }

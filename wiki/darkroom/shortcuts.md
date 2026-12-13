@@ -56,6 +56,7 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Shift+G` | Another graduated density |
 | `V` | Vignette on the photo (again: put it away) |
 | `Shift+V` | Another vignette |
+| `Q` | Retouch on the photo (again: put it away); Delete takes the chosen spot away |
 | `E` | With the mask panel open: an ellipse on its mask |
 | `P` | With the mask panel open: a path on its mask (Enter closes it, Backspace takes a point back, Esc gives up) |
 | `Delete` | The mask's shape edited on the photo, taken out (a path's point picked: that point) |

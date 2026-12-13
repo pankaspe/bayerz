@@ -903,6 +903,37 @@ test "purple fringes: the device agrees with the CPU at every level, in views an
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "retouching: the device agrees with the CPU, heal and clone, whole, parts and at half size" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 420, 300, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    const crop = image.crop;
+    const segs = [_]core.Pixel{ .{ 0.6, 0.2, 0.75, 0.25 }, .{ 0.75, 0.25, 0.7, 0.45 }, .{ 0.7, 0.45, 0.6, 0.2 } };
+    const spots = [_]kernels.retouch.Spot{
+        .{ .shape = .{ .circle = .{ .centre = .{ 0.3, 0.4 }, .radius = 0.05 } }, .source = .{ 0.2, 0.1 }, .feather = 0.02 },
+        .{ .shape = .{ .circle = .{ .centre = .{ 0.2, 0.7 }, .radius = 0.04 } }, .source = .{ -0.15, 0 }, .feather = 0, .mode = .clone, .opacity = 0.7 },
+        .{ .shape = .{ .path = &segs }, .source = .{ -0.2, 0.3 }, .feather = 0.01 },
+    };
+    for ([_]Pipeline.View{
+        .{},
+        .{ .area = .{ .x = 80, .y = 90, .width = 60, .height = 50 } },
+        .{ .width = crop.width / 2, .height = crop.height / 2 },
+    }) |view| {
+        var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .retouch = &spots });
+        defer want.deinit(testing.allocator);
+        var got = try pipeline.developView(testing.allocator, image, view, .{ .retouch = &spots });
+        defer got.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+        var plain = try pipeline.developView(testing.allocator, image, view, .{});
+        defer plain.deinit(testing.allocator);
+        try testing.expect(k.maxDifference(plain.pixels, got.pixels) > 1e-3);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 /// The 17 mm f/1.8's recorded corrections: barrel distortion and strong falloff.
 const barrel: raw.SensorImage.Lens = .{
     .distortion = .{ -0.0757730454206467, -0.00604655733332038, 0.00558952707797289, 1 },

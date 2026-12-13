@@ -10,6 +10,27 @@ what to do if it shows again.
 
 ## Open
 
+### Retouch: no panning by drag while the tool is on (0.11.34, by design for now)
+
+- **Seen**: 2026-12-12: with **Q** on, a drag on the photo draws around something (a lasso),
+  so it no longer pans. Zooming with the wheel at the pointer still moves around; the wheel
+  over a spot sizes the spot instead.
+- **If the author wants it**: Space held to pan (as in other editors), or the middle button.
+
+### Retouch: a spot's effect shows only once let go (0.11.34)
+
+- **Seen**: 2026-12-12: dragging a spot or its source moves the outlines at once, but the
+  photo is developed again only when the drag ends (one history entry). A held Feather or
+  Opacity slider likewise.
+- **If it feels slow**: show the moved spot as a pending change while held (as masks do).
+
+### Retouch: "Show dust" not built yet (0.11.34)
+
+- **Seen**: the agreed look has a "Show dust" switch (a high-pass view that makes specks stand
+  out); it was left out of 0.11.34 rather than shown doing nothing.
+- **Next**: a view of the develop (strong high-pass on luminance), GPU ≡ CPU, its switch in
+  the strip and the row.
+
 ### Mask panel: the picker on a named mask reads the layer's stage (0.11.33)
 
 - **Seen**: 2026-12-12, building the panel: a layer made of a named mask alone changes that

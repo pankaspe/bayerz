@@ -27,6 +27,7 @@ const words = @import("words.zig");
 const history = @import("history.zig");
 const info_tab = @import("info.zig");
 const masks_tab = @import("masks.zig");
+const retouch_ui = @import("retouch.zig");
 pub const Info = info_tab.Info;
 const Ui = bz_ui.Ui;
 const Id = bz_ui.Id;
@@ -196,6 +197,22 @@ pub const Sidebar = struct {
     tool: ?Key = null,
     /// What the bar or a key asked of the tool this frame (`apply` does it).
     tool_ask: ?ToolAsk = null,
+    /// Retouching on the photo (Q): spots placed, picked and moved there.
+    retouching: bool = false,
+    /// The spot chosen, by its place among retouching's spots.
+    spot: ?usize = null,
+    /// How the next spot fills, and a disc's radius (a fraction of the longer side).
+    spot_mode: pipe.retouch.Mode = .heal,
+    spot_radius: f32 = 0.01,
+    /// What a spot's controls asked this frame (`apply` does it).
+    spot_ask: ?retouch_ui.Ask = null,
+    /// A spot's slider held: its value.
+    spot_hold: ?retouch_ui.Hold = null,
+    /// A new spot to find a source for (taken by the developing lane), then one being found.
+    spot_pending: ?retouch_ui.Pending = null,
+    spot_busy: bool = false,
+    /// Why the last spot was not added.
+    spot_note: ?Str = null,
     /// The crop tool is on (the photo shown whole and turned, the kept part drawn over it):
     /// moving the kept part, or drawing a line to level along.
     cropping: ?CropMode = null,
@@ -477,7 +494,7 @@ pub const Sidebar = struct {
 
     /// A tool of the bar (by its module): on (the layer of its kind last added, or a new one
     /// when none) or off, a new layer; or the tool put away.
-    pub const ToolAsk = union(enum) { toggle: modules.Id, new: modules.Id, done, level };
+    pub const ToolAsk = union(enum) { toggle: modules.Id, new: modules.Id, done, level, retouch };
 
     pub const CropMode = enum { frame, level };
     pub const max_match_photos = 12;
@@ -639,6 +656,11 @@ pub const Sidebar = struct {
         if (s.tool_ask) |ask| {
             s.tool_ask = null;
             s.askTool(doc, ask);
+            ui.requestFrame();
+        }
+        if (s.spot_ask) |ask| {
+            s.spot_ask = null;
+            try retouch_ui.apply(s, doc, ask);
             ui.requestFrame();
         }
         if (s.shape_ask) |ask| {
@@ -896,10 +918,20 @@ pub const Sidebar = struct {
         s.drawing = null;
         const on = s.toolKey(doc);
         const on_module: ?modules.Id = if (on) |key| (modules.Edit.parseKey(key.slice(), null) catch return).module else null;
+        const was_retouching = s.retouching;
+        s.retouching = false;
         switch (ask) {
             .done => {
                 s.cropping = null;
                 s.putToolAway(on);
+            },
+            .retouch => {
+                s.cropping = null;
+                if (on != null) s.putToolAway(on);
+                s.retouching = !was_retouching;
+                // Its row open beside the photo.
+                const key = Key.fromSlice("retouch");
+                if (s.retouching and s.accordion and !s.opened(key)) s.fold(key, .toggle, false);
             },
             .level => {
                 if (on != null) s.putToolAway(on);
@@ -1264,6 +1296,21 @@ fn toolKeys(ui: *Ui, s: *Sidebar) void {
             return;
         }
     }
+    if (s.retouching and !k.mods.shift and ui.popups == 0) {
+        // Retouching: Delete takes the chosen spot away.
+        if ((k.key == .delete or k.key == .backspace) and s.spot != null) {
+            if (k.action == .press) s.spot_ask = .{ .remove = s.spot.? };
+            ui.consumeKey();
+            ui.requestFrame();
+            return;
+        }
+    }
+    if (k.key == .q and !k.mods.shift) {
+        if (k.action == .press) s.tool_ask = .retouch;
+        ui.consumeKey();
+        ui.requestFrame();
+        return;
+    }
     const id: ?modules.Id = switch (k.key) {
         .g => .graduated_density,
         .v => .vignette,
@@ -1274,7 +1321,7 @@ fn toolKeys(ui: *Ui, s: *Sidebar) void {
         if (k.action == .press) s.tool_ask = if (k.mods.shift) .{ .new = m } else .{ .toggle = m };
     } else if (k.key == .r and !k.mods.shift) {
         if (k.action == .press) s.tool_ask = .level;
-    } else if ((k.key == .escape or k.key == .enter) and (s.tool != null or s.cropping != null) and ui.popups == 0 and !k.mods.shift) {
+    } else if ((k.key == .escape or k.key == .enter) and (s.tool != null or s.cropping != null or s.retouching) and ui.popups == 0 and !k.mods.shift) {
         if (k.action == .press) s.tool_ask = .done;
     } else if (k.key == .escape and s.panel != null and ui.popups == 0 and !k.mods.shift) {
         // Nothing else to put away: the mask panel closes.
@@ -1298,6 +1345,7 @@ pub fn toolStrip(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, over: Ui.Re
     if (s.cropping != null) return cropStrip(ui, id, s, doc, over);
     if (s.drawing != null and s.maskBar() != null) return drawStrip(ui, id, s, over);
     if (s.shapeOn(doc)) |on| return shapeStrip(ui, id, s, on.mask.shapes[on.index], over);
+    if (s.retouching) return retouch_ui.strip(ui, id, s, doc, over);
     const key = s.toolKey(doc) orelse return;
     const k = modules.Edit.parseKey(key.slice(), null) catch return;
     const inst = doc.edit.find(k.module, k.instance) orelse return;
@@ -1674,7 +1722,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
         .capture_sharpening, .sharpen, .local_contrast => .detail,
         .colour_equalizer, .colour_grading => .colour,
         .graduated_density, .vignette => .effects,
-        .lens => .raw,
+        .lens, .retouch => .raw,
         .crop => .base,
         .hot_pixels, .highlights, .chromatic_aberration, .denoise, .demosaic => unreachable,
     };
@@ -1684,7 +1732,7 @@ pub fn categoryOf(id: modules.Id) ?Category {
 /// masked. Its named instances, and every other module's, are adjustments.
 pub fn inDevelop(id: modules.Id) bool {
     return switch (id) {
-        .hot_pixels, .highlights, .chromatic_aberration, .denoise, .lens, .crop, .white_balance, .capture_sharpening, .exposure, .agx => true,
+        .hot_pixels, .highlights, .chromatic_aberration, .denoise, .retouch, .lens, .crop, .white_balance, .capture_sharpening, .exposure, .agx => true,
         .demosaic, .sharpen, .graduated_density, .vignette, .local_contrast, .colour_equalizer, .colour_grading => false,
     };
 }
@@ -1725,7 +1773,7 @@ pub fn onRaw(id: modules.Id) bool {
 /// masked, named, or set otherwise than its defaults `defaults`.
 pub fn differs(inst: modules.Edit.Instance, defaults: modules.Params) bool {
     const info = modules.info(inst.id());
-    return inst.name.len != 0 or inst.mask.len != 0 or inst.enabled != info.implied() or !std.meta.eql(inst.params, defaults);
+    return inst.name.len != 0 or inst.mask.len != 0 or inst.spots.len != 0 or inst.enabled != info.implied() or !std.meta.eql(inst.params, defaults);
 }
 
 /// The sidebar's content, filling the panel the caller opened (no padding across: modules span
@@ -2228,6 +2276,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         return;
     }
     if (id == .crop) return cropBody(ui, mod_id, s, key, inst, defaults);
+    if (id == .retouch) return retouch_ui.body(ui, mod_id, s, doc);
     if (id == .colour_equalizer) {
         try equalizerBody(ui, mod_id, s, c, key, inst);
         if (sub) try maskRow(ui, mod_id, s, doc, key, inst);
@@ -2654,6 +2703,13 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
             if (n == 0) return null;
             return try ui.format(.value_zones, &.{try ui.print("{d}", .{n})});
         },
+        .retouch => {
+            // No spots: nothing to say; spots switched off: Off.
+            if (!exists or inst.spots.len == 0) return null;
+            if (!inst.enabled) return .{ .str = .value_off };
+            if (inst.spots.len == 1) return .{ .str = .value_one_spot };
+            return try ui.format(.value_spots, &.{try ui.print("{d}", .{inst.spots.len})});
+        },
         .agx, .demosaic => return null,
     }
 }
@@ -2665,6 +2721,7 @@ fn moduleIcon(id: modules.Id) ?w.IconPaintFn {
         .highlights => icon.highlights,
         .chromatic_aberration => null,
         .lens => icon.lens,
+        .retouch => cv.paintRetouch,
         .crop => cv.paintCrop,
         .denoise => icon.denoise,
         .demosaic => null,

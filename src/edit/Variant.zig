@@ -16,6 +16,7 @@ const Diagnostic = core.Diagnostic;
 const Edit = modules.Edit;
 const Component = pipe.mask.Component;
 const Refine = pipe.mask.Refine;
+const Spot = pipe.retouch.Spot;
 const Variant = @This();
 
 /// What the history starts from: empty unless old entries were folded into it.
@@ -133,6 +134,9 @@ pub const Op = union(enum) {
     delete_mask: []const u8,
     /// `Edit.detachMask`: an instance's key, the named mask it gets a copy of.
     detach_mask: struct { instance: []const u8, name: []const u8 },
+    /// `Edit.setSpot`: a retouching spot added (at the count of spots), replaced, or taken
+    /// away (null).
+    spot: struct { index: u32, spot: ?Spot },
     /// `Edit.remove`: the key of an instance.
     remove: []const u8,
     /// `Edit.reset`: the key of an instance.
@@ -416,6 +420,7 @@ fn applyOp(e: *Edit, gpa: Allocator, op: Op, diag: ?*Diagnostic) Edit.Error!void
         .rename_mask => |m| try e.renameMask(gpa, m.name, m.to, diag),
         .delete_mask => |name| try e.deleteMask(gpa, name, diag),
         .detach_mask => |m| try e.detachMask(gpa, m.instance, m.name, diag),
+        .spot => |m| try e.setSpot(gpa, m.index, m.spot, diag),
         .remove => |key| try e.remove(gpa, key, diag),
         .reset => |key| try e.reset(gpa, key, diag),
         .replace => |r| try become(gpa, e, &r, diag),
@@ -454,6 +459,7 @@ fn dupeOp(gpa: Allocator, op: Op) Allocator.Error!Op {
             errdefer gpa.free(instance);
             return .{ .detach_mask = .{ .instance = instance, .name = try gpa.dupe(u8, m.name) } };
         },
+        .spot => |m| return .{ .spot = .{ .index = m.index, .spot = if (m.spot) |sp| try dupeSpot(gpa, sp) else null } },
         .mask => |m| {
             const instance = try gpa.dupe(u8, m.instance);
             errdefer gpa.free(instance);
@@ -497,6 +503,7 @@ fn freeOp(gpa: Allocator, op: *Op) void {
             gpa.free(m.name);
             Edit.freeComponents(gpa, m.components);
         },
+        .spot => |m| if (m.spot) |sp| freeSpot(gpa, sp),
         .replace => |*r| r.deinit(gpa),
         .preset => |*p| {
             gpa.free(p.name);
@@ -507,6 +514,16 @@ fn freeOp(gpa: Allocator, op: *Op) void {
             p.edit.deinit(gpa);
         },
     }
+}
+
+fn dupeSpot(gpa: Allocator, s: Spot) Allocator.Error!Spot {
+    var out = s;
+    if (s.shape == .path) out.shape.path = try gpa.dupe(pipe.mask.Node, s.shape.path);
+    return out;
+}
+
+fn freeSpot(gpa: Allocator, s: Spot) void {
+    if (s.shape == .path) gpa.free(s.shape.path);
 }
 
 // --- Writing --------------------------------------------------------------------------------
@@ -538,6 +555,14 @@ pub fn writeFields(v: *const Variant, w: *Writer, level: usize) Writer.Error!voi
             .delete_mask => |t| try w.print(".delete_mask = \"{s}\"", .{t}),
             .rename_mask => |m| try w.print(".rename_mask = .{{ .name = \"{s}\", .to = \"{s}\" }}", .{ m.name, m.to }),
             .detach_mask => |m| try w.print(".detach_mask = .{{ .instance = \"{s}\", .name = \"{s}\" }}", .{ m.instance, m.name }),
+            .spot => |m| {
+                try w.print(".spot = .{{ .index = {d}", .{m.index});
+                if (m.spot) |sp| {
+                    try w.writeAll(", .spot = ");
+                    try writeSpot(w, sp);
+                }
+                try w.writeAll(" }");
+            },
             .mask => |m| {
                 try w.print(".mask = .{{ .instance = \"{s}\", .opacity = ", .{m.instance});
                 try writeFloat(w, m.opacity);
@@ -636,6 +661,16 @@ pub fn writeEdit(w: *Writer, e: *const Edit, level: usize) Writer.Error!void {
                 try w.writeAll(", .mask = ");
                 try writeComponents(w, i.mask, level + 2);
             }
+            if (i.spots.len != 0) {
+                try w.writeAll(", .spots = .{\n");
+                for (i.spots) |sp| {
+                    try indent(w, level + 3);
+                    try writeSpot(w, sp);
+                    try w.writeAll(",\n");
+                }
+                try indent(w, level + 2);
+                try w.writeByte('}');
+            }
             try w.writeAll(" },\n");
         }
         try indent(w, level + 1);
@@ -726,17 +761,7 @@ fn writeComponents(w: *Writer, components: []const Component, level: usize) Writ
                 try w.writeAll(".path = .{ .feather = ");
                 try writeFloat(w, pa.feather);
                 try w.writeAll(", .nodes = .{");
-                for (pa.nodes, 0..) |n, k| {
-                    try w.writeAll(if (k == 0) " .{ .at = " else ", .{ .at = ");
-                    try writeFloats(w, &n.at);
-                    if (!n.isCorner()) {
-                        try w.writeAll(", .in = ");
-                        try writeFloats(w, &n.in);
-                        try w.writeAll(", .out = ");
-                        try writeFloats(w, &n.out);
-                    }
-                    try w.writeAll(" }");
-                }
+                try writeNodes(w, pa.nodes);
                 try w.writeAll(" } }");
             },
             .named => |n| try w.print(".named = \"{s}\"", .{n}),
@@ -745,6 +770,46 @@ fn writeComponents(w: *Writer, components: []const Component, level: usize) Writ
     }
     try indent(w, level);
     try w.writeByte('}');
+}
+
+/// A retouching spot, every field written.
+fn writeSpot(w: *Writer, s: Spot) Writer.Error!void {
+    switch (s.shape) {
+        .circle => |c| {
+            try w.writeAll(".{ .circle = .{ .centre = ");
+            try writeFloats(w, &c.centre);
+            try w.writeAll(", .radius = ");
+            try writeFloat(w, c.radius);
+            try w.writeAll(" }");
+        },
+        .path => |nodes| {
+            try w.writeAll(".{ .path = .{");
+            try writeNodes(w, nodes);
+            try w.writeAll(" }");
+        },
+    }
+    try w.writeAll(", .source = ");
+    try writeFloats(w, &s.source);
+    try w.writeAll(", .feather = ");
+    try writeFloat(w, s.feather);
+    try w.print(", .mode = .{s}, .opacity = ", .{@tagName(s.mode)});
+    try writeFloat(w, s.opacity);
+    try w.writeAll(" }");
+}
+
+/// A path's nodes, ` .{ .at = ... }, ...` (handles only off corners).
+fn writeNodes(w: *Writer, nodes: []const pipe.mask.Node) Writer.Error!void {
+    for (nodes, 0..) |n, k| {
+        try w.writeAll(if (k == 0) " .{ .at = " else ", .{ .at = ");
+        try writeFloats(w, &n.at);
+        if (!n.isCorner()) {
+            try w.writeAll(", .in = ");
+            try writeFloats(w, &n.in);
+            try w.writeAll(", .out = ");
+            try writeFloats(w, &n.out);
+        }
+        try w.writeAll(" }");
+    }
 }
 
 fn writeFloats(w: *Writer, vs: []const f32) Writer.Error!void {
@@ -937,6 +1002,9 @@ pub const path_schema = 12;
 /// The first schema with named masks renamed, deleted and detached (`.rename_mask`,
 /// `.delete_mask`, `.detach_mask` entries).
 pub const mask_ops_schema = 13;
+
+/// The first schema with retouching's spots (`.spots`, `.spot`).
+pub const spots_schema = 14;
 
 /// For an edit of an older schema (its capture sharpening never read the radius from the
 /// photo), the base gets capture sharpening with `auto_radius` off when the edit or the history
@@ -1133,7 +1201,7 @@ pub const Reader = struct {
     }
 
     pub fn instance(r: *const Reader, node: zon.Node) Error!Edit.Instance {
-        const o = try r.object(node, &.{ "module", "name", "label", "params", "opacity", "refine", "mask", "enabled" });
+        const o = try r.object(node, &.{ "module", "name", "label", "params", "opacity", "refine", "mask", "enabled", "spots" });
         const module_node = try r.need(o, node, "module");
         const id = modules.byName(try r.literal(module_node)) orelse return r.fail(module_node.offset, "unknown module", error.Schema);
         var params = modules.defaults(id);
@@ -1149,7 +1217,9 @@ pub const Reader = struct {
         const label = try r.gpa.dupe(u8, if (o.get("label")) |n| try r.string(n) else "");
         errdefer r.gpa.free(label);
         const mask = if (o.get("mask")) |m| try r.components(m) else &.{};
-        return .{ .name = name, .params = params, .mask = mask, .opacity = opacity, .refine = refine, .enabled = enabled, .label = label };
+        errdefer Edit.freeComponents(r.gpa, mask);
+        const spot_list = if (o.get("spots")) |sp| try r.spots(sp) else &.{};
+        return .{ .name = name, .params = params, .mask = mask, .opacity = opacity, .refine = refine, .enabled = enabled, .label = label, .spots = spot_list };
     }
 
     /// The `.refine` field of `o`, if any (missing fields: none of that refinement).
@@ -1208,6 +1278,53 @@ pub const Reader = struct {
         return out;
     }
 
+    /// A list of retouching spots, owned by the caller (`pipe.retouch.free`).
+    pub fn spots(r: *const Reader, node: zon.Node) Error![]const Spot {
+        const items = try r.list(node, pipe.retouch.max_spots, "256 spots at most");
+        if (items.len == 0) return &.{};
+        const out = try r.gpa.alloc(Spot, items.len);
+        var done: usize = 0;
+        errdefer {
+            for (out[0..done]) |sp| freeSpot(r.gpa, sp);
+            r.gpa.free(out);
+        }
+        for (items) |item| {
+            out[done] = try r.spot(item);
+            done += 1;
+        }
+        return out;
+    }
+
+    pub fn spot(r: *const Reader, node: zon.Node) Error!Spot {
+        const o = try r.object(node, &.{ "circle", "path", "source", "feather", "mode", "opacity" });
+        if ((o.get("circle") == null) == (o.get("path") == null)) return r.fail(node.offset, "a spot needs one of .circle, .path", error.Schema);
+        var out: Spot = .{ .shape = undefined, .source = try r.floats(2, try r.need(o, node, "source")) };
+        if (o.get("feather")) |n| out.feather = try r.float(n);
+        if (o.get("mode")) |n| out.mode = try r.enumeration(pipe.retouch.Mode, n, "mode is .heal or .clone");
+        if (o.get("opacity")) |n| out.opacity = try r.float(n);
+        if (o.get("circle")) |n| {
+            const co = try r.object(n, &.{ "centre", "radius" });
+            out.shape = .{ .circle = .{ .centre = try r.floats(2, try r.need(co, n, "centre")), .radius = try r.float(try r.need(co, n, "radius")) } };
+        } else {
+            out.shape = .{ .path = try r.nodes(o.get("path").?) };
+        }
+        return out;
+    }
+
+    /// A path's nodes, owned by the caller.
+    pub fn nodes(r: *const Reader, node: zon.Node) Error![]const pipe.mask.Node {
+        const items = try r.list(node, pipe.mask.Path.max_nodes, "a path has 256 points at most");
+        const out = try r.gpa.alloc(pipe.mask.Node, items.len);
+        errdefer r.gpa.free(out);
+        for (items, out) |item, *o| {
+            const no = try r.object(item, &.{ "at", "in", "out" });
+            o.* = .{ .at = try r.floats(2, try r.need(no, item, "at")) };
+            if (no.get("in")) |v| o.in = try r.floats(2, v);
+            if (no.get("out")) |v| o.out = try r.floats(2, v);
+        }
+        return out;
+    }
+
     pub fn component(r: *const Reader, node: zon.Node) Error!Component {
         const o = try r.object(node, &.{ "op", "range", "gradient", "ellipse", "path", "named" });
         const op = try r.enumeration(pipe.mask.Op, try r.need(o, node, "op"), "op is .add, .intersect or .subtract");
@@ -1232,16 +1349,9 @@ pub const Reader = struct {
             break :blk .{ .ellipse = e };
         } else if (o.get("path")) |n| blk: {
             const po = try r.object(n, &.{ "feather", "nodes" });
-            const items = try r.list(try r.need(po, n, "nodes"), pipe.mask.Path.max_nodes, "a path has 256 points at most");
-            const nodes = try r.gpa.alloc(pipe.mask.Node, items.len);
-            errdefer r.gpa.free(nodes);
-            for (items, nodes) |item, *out| {
-                const no = try r.object(item, &.{ "at", "in", "out" });
-                out.* = .{ .at = try r.floats(2, try r.need(no, item, "at")) };
-                if (no.get("in")) |v| out.in = try r.floats(2, v);
-                if (no.get("out")) |v| out.out = try r.floats(2, v);
-            }
-            var pa: pipe.mask.Path = .{ .nodes = nodes };
+            const path_nodes = try r.nodes(try r.need(po, n, "nodes"));
+            errdefer r.gpa.free(path_nodes);
+            var pa: pipe.mask.Path = .{ .nodes = path_nodes };
             if (po.get("feather")) |f| pa.feather = try r.float(f);
             break :blk .{ .path = pa };
         } else .{ .named = try r.gpa.dupe(u8, try r.string(o.get("named").?)) };
@@ -1249,10 +1359,10 @@ pub const Reader = struct {
     }
 
     pub fn entry(r: *const Reader, node: zon.Node) Error!Entry {
-        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "rename_mask", "delete_mask", "detach_mask", "remove", "reset", "replace", "preset", "paste" });
+        const o = try r.object(node, &.{ "at", "set", "mask", "named_mask", "rename_mask", "delete_mask", "detach_mask", "spot", "remove", "reset", "replace", "preset", "paste" });
         const at_node = try r.need(o, node, "at");
         const at = parseTime(try r.string(at_node)) orelse return r.fail(at_node.offset, "time not YYYY-MM-DDTHH:MM:SSZ from 1970", error.Schema);
-        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .rename_mask, .delete_mask, .detach_mask, .remove, .reset, .replace, .preset, .paste", error.Schema);
+        if (o.fields.len != 2) return r.fail(node.offset, "an entry needs .at and one of .set, .mask, .named_mask, .rename_mask, .delete_mask, .detach_mask, .spot, .remove, .reset, .replace, .preset, .paste", error.Schema);
         if (o.get("set")) |n| {
             var buf: [legacy_max + 64]u8 = undefined;
             return .{ .at = at, .op = .{ .set = try r.gpa.dupe(u8, legacySet(switchedOn(try r.string(n)), &buf)) } };
@@ -1265,6 +1375,11 @@ pub const Reader = struct {
             const name = try r.gpa.dupe(u8, try r.string(try r.need(mo, n, "name")));
             errdefer r.gpa.free(name);
             return .{ .at = at, .op = .{ .rename_mask = .{ .name = name, .to = try r.gpa.dupe(u8, try r.string(try r.need(mo, n, "to"))) } } };
+        }
+        if (o.get("spot")) |n| {
+            const so = try r.object(n, &.{ "index", "spot" });
+            const index = try r.integer(try r.need(so, n, "index"));
+            return .{ .at = at, .op = .{ .spot = .{ .index = index, .spot = if (so.get("spot")) |sp| try r.spot(sp) else null } } };
         }
         if (o.get("detach_mask")) |n| {
             const mo = try r.object(n, &.{ "instance", "name" });

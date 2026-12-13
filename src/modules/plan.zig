@@ -222,6 +222,7 @@ const Builder = struct {
                 b.options.fringe = p.fringe;
             },
             .lens => |p| b.options.lens = .{ .distortion = p.distortion, .vignetting = p.vignetting },
+            .retouch => b.options.retouch = try spotsOf(b.arena, i.spots),
             // Read before any instance (`build`): the same whatever is shown.
             .crop => {},
             .denoise => |p| {
@@ -327,6 +328,29 @@ fn kernelMask(arena: std.mem.Allocator, e: *const Edit, components: []const pipe
         };
     }
     return .{ .parts = parts, .refine = refineOf(refine) };
+}
+
+/// Retouching's spots as the kernels take them: paths as straight segments.
+pub fn kernelSpots(arena: std.mem.Allocator, spots: []const pipe.retouch.Spot) Error![]const kernels.retouch.Spot {
+    return spotsOf(arena, spots);
+}
+
+fn spotsOf(arena: std.mem.Allocator, spots: []const pipe.retouch.Spot) Error![]const kernels.retouch.Spot {
+    const out = try arena.alloc(kernels.retouch.Spot, spots.len);
+    for (spots, out) |s, *o| o.* = .{
+        .shape = switch (s.shape) {
+            .circle => |c| .{ .circle = .{ .centre = c.centre, .radius = c.radius } },
+            .path => |nodes| .{ .path = try flatPath(arena, nodes) },
+        },
+        .source = s.source,
+        .feather = s.feather,
+        .mode = switch (s.mode) {
+            .heal => .heal,
+            .clone => .clone,
+        },
+        .opacity = s.opacity,
+    };
+    return out;
 }
 
 /// A path's curves as the kernels' straight segments.
