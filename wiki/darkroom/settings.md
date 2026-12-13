@@ -12,6 +12,7 @@ What the Settings sheet changes, and where it is kept.
 | Space around the photo | 12, 24 (the default) or 40 pixels |
 | Assessment frame | The white frame's width: 3, 6 or 10 % (the default) of the shorter side |
 | Modules open | One at a time (the default: the open module in focus, see [the sidebar](sidebar.md#one-module-at-a-time)) or any number |
+| Export colour profile | sRGB (the default), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 or CMYK (coated press): what photos are written in unless an export says otherwise. The darkroom always shows sRGB. `bayerz render` follows `--profile` only |
 
 These settings, the sidebar's width and the scope atop it are kept for the next time, in `settings.zon` in
 Bayerz's folder: `$XDG_CONFIG_HOME/bayerz`, or `~/.config/bayerz`. See

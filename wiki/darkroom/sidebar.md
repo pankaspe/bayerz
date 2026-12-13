@@ -22,12 +22,15 @@ first: see [Masks](../editing/masks.md#the-masks-tab)), **History** (see
 
 ## Info
 
-What the file says about the photo, a row each, in three groups:
+What the file says about the photo, a row each, in four groups:
 
 - **Camera**: the camera, its serial number, the lens, its serial number, the firmware.
 - **Shot**: when it was taken (with the time zone the camera was set to), shutter, aperture,
   ISO, exposure compensation, focal length (and its 35 mm equivalent when the file gives
   it), program, metering, flash and white balance.
+- **Colour**: the space the camera makes its JPEG in (sRGB or Adobe RGB, as set in the
+  camera; the RAW itself has none), the working space (linear Rec. 2020, wider than Adobe
+  RGB), the screen's (sRGB) and the export profile (Settings).
 - **File**: its name, its folder and the photo's size in pixels.
 
 A row the file says nothing about is left out. The file is read by the sandboxed decoder,

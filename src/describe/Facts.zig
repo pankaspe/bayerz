@@ -27,6 +27,8 @@ pub const Field = enum {
     metering,
     flash,
     white_balance,
+    /// The space the camera makes its JPEG in.
+    color_space,
     software,
 };
 
@@ -34,6 +36,8 @@ arena: std.heap.ArenaAllocator,
 texts: std.EnumArray(Field, ?[]const u8) = .initFill(null),
 /// The camera's model alone, for `line`.
 model: ?[]const u8 = null,
+/// EXIF's ColorSpace code: 1 sRGB, 0xFFFF Adobe RGB.
+color_space: ?u16 = null,
 
 pub const Error = Allocator.Error || error{InvalidDocument};
 
@@ -90,6 +94,11 @@ pub fn read(gpa: Allocator, json: []const u8) Error!Facts {
     f.texts.set(.metering, try clean(a, string(object(capture, "metering_mode"), "name")));
     f.texts.set(.flash, try clean(a, string(object(capture, "flash"), "name")));
     f.texts.set(.white_balance, try clean(a, string(object(capture, "white_balance"), "name")));
+    const space = object(capture, "color_space");
+    f.texts.set(.color_space, try clean(a, string(space, "name")));
+    if (integer(space, "code")) |v| if (v >= 0 and v <= std.math.maxInt(u16)) {
+        f.color_space = @intCast(v);
+    };
     return f;
 }
 

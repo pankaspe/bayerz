@@ -44,7 +44,7 @@ test "a grey picture has no tint and no colour" {
         const v: u32 = @intCast(30 + i % 200);
         w.* = v << 16 | v << 8 | v;
     }
-    const s = m.measure(&px, fades, null);
+    const s = m.measure(&px, .srgb, fades, null);
     var total: f32 = 0;
     for (s) |z| {
         try testing.expectApproxEqAbs(@as(f32, 0), z.cast[0], 1e-3);
@@ -62,8 +62,8 @@ test "the grade between two pictures is found" {
     // Midtones: lightness 0.6 is about L* 55.
     picture(&photo, 0.6, .{ 0.01, 0 }, 1);
     picture(&ref, 0.6, .{ -0.02, 0.03 }, 1.4);
-    const sp = m.measure(&photo, fades, null);
-    const sr = m.measure(&ref, fades, null);
+    const sp = m.measure(&photo, .srgb, fades, null);
+    const sr = m.measure(&ref, .srgb, fades, null);
     try testing.expect(sp[1].share > 0.8 and sp[0].share < m.min_share);
     try testing.expectApproxEqAbs(@as(f32, 0.01), sp[1].cast[0], 2e-3);
     const fit = m.first(sp, sr);
@@ -108,16 +108,16 @@ test "a remap puts the reference's tones on the photo's by rank" {
         const u: u32 = @min(v + 30, 255);
         r.* = u << 16 | u << 8 | u;
     }
-    const same = m.Remap.of(&photo, &photo);
+    const same = m.Remap.of(&photo, &photo, .srgb);
     try testing.expectApproxEqAbs(@as(f32, 50), same.at(50), 1);
-    const r = m.Remap.of(&photo, &ref);
+    const r = m.Remap.of(&photo, &ref, .srgb);
     // The reference is lighter: its levels map onto darker ones of the photo.
     try testing.expect(r.at(60) < 55);
     for (1..101) |i| try testing.expect(r.table[i] >= r.table[i - 1]);
     // A picture measured through the remap of a lighter copy finds its zones where the
     // photo has them.
-    const direct = m.measure(&photo, fades, null);
-    const through = m.measure(&ref, fades, &r);
+    const direct = m.measure(&photo, .srgb, fades, null);
+    const through = m.measure(&ref, .srgb, fades, &r);
     for (direct, through) |a, b| try testing.expectApproxEqAbs(a.share, b.share, 0.06);
 }
 
@@ -125,4 +125,47 @@ test "words of RGB bytes" {
     var out: [2]u32 = undefined;
     m.wordsOf(&.{ 1, 2, 3, 0xff, 0x80, 0 }, &out);
     try testing.expectEqualSlices(u32, &.{ 0x010203, 0xff8000 }, &out);
+}
+
+/// Linear Rec.2020 to linear Adobe RGB.
+const adobe_of_rec2020: core.Mat3.Kernel = blk: {
+    const to = core.color.Primaries.rec2020.rgbToXyz() orelse unreachable;
+    const from = (core.color.Primaries.adobe_rgb.rgbToXyz() orelse unreachable).inverse() orelse unreachable;
+    break :blk from.mul(to).kernel();
+};
+
+/// `word`, encoded in Adobe RGB.
+fn adobeWord(l: f32, a: f32, b: f32) u32 {
+    const p: [4]f32 = adobe_of_rec2020.apply(ceq.fromOklab(.{ l, a, b, 0 }));
+    var w: u32 = 0;
+    for (p[0..3]) |x| {
+        const e = std.math.pow(f32, std.math.clamp(x, 0, 1), 256.0 / 563.0);
+        w = w << 8 | @as(u32, @intFromFloat(@round(e * 255)));
+    }
+    return w;
+}
+
+test "an Adobe RGB picture read as Adobe RGB measures as its sRGB twin; read as sRGB, duller" {
+    var srgb: [2000]u32 = undefined;
+    var adobe: [2000]u32 = undefined;
+    for (&srgb, &adobe, 0..) |*s, *a, i| {
+        const t: f32 = @floatFromInt(i);
+        const h = t * 2.399;
+        const c: f32 = 0.05 + 0.03 * @sin(t * 0.7);
+        const l: f32 = 0.35 + 0.4 * @abs(@sin(t * 0.31));
+        s.* = word(l, c * @cos(h), c * @sin(h));
+        a.* = adobeWord(l, c * @cos(h), c * @sin(h));
+    }
+    const want = m.measure(&srgb, .srgb, fades, null);
+    const right = m.measure(&adobe, .adobe_rgb, fades, null);
+    const wrong = m.measure(&adobe, .srgb, fades, null);
+    for (want, right, wrong) |w, r, x| {
+        if (w.share < m.min_share) continue;
+        try testing.expectApproxEqAbs(w.colour, r.colour, 0.01);
+        try testing.expectApproxEqAbs(w.share, r.share, 0.02);
+        try testing.expect(x.colour < 0.85 * w.colour);
+    }
+    try testing.expectEqual(m.Space.adobe_rgb, m.Space.ofExif(0xFFFF));
+    try testing.expectEqual(m.Space.srgb, m.Space.ofExif(1));
+    try testing.expectEqual(m.Space.srgb, m.Space.ofExif(null));
 }

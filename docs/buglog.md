@@ -10,6 +10,18 @@ what to do if it shows again.
 
 ## Open
 
+### Colour profiles: what was decided alone (0.11.39, to confirm)
+
+- **Decided**: EXIF ColorSpace 0xFFFF (uncalibrated) is taken as Adobe RGB, anything else as
+  sRGB (cameras offer no other; the InteropIndex R03 and Olympus' own 0x0507 not read); the
+  JPEG beside the RAW is assumed made with the RAW's setting (its own EXIF not read); `render`
+  does **not** follow Settings → Export colour profile (scripts give the same files on every
+  machine; the export window will); the setting offers built-ins only (no `.icc` file yet);
+  the Info tab's Colour group always shows Working/Screen/Export, the camera row only when the
+  file says; PNG 16-bit by default only for prophoto/rec2020 (Display P3 and Adobe RGB stay 8);
+  the banding note on stderr, not in `--json`.
+- **Not checked**: Match's result on the author's Adobe RGB photos by eye (unit test only).
+
 ### CMYK: what was decided alone (0.11.38, to confirm)
 
 - **Decided**: the word is `cmyk` (one generic press, "Bayerz Generic Coated (CMYK)"), not
@@ -45,14 +57,9 @@ what to do if it shows again.
 - **Seen**: `render --profile display-p3` (or wider) keeps colours sRGB clips, but the
   darkroom draws the photo in sRGB, so those colours are never seen while editing, and a
   wide-gamut screen shows the sRGB picture.
-- **Next**: with the export window (0.11.39), a soft-proof / display-profile choice: the
-  screen's profile from the compositor (Wayland colour management) or a file in Settings.
-
-### Output profiles: 8-bit wide spaces are allowed without a word (0.11.36, to confirm)
-
-- **Seen**: `--profile prophoto` or `rec2020` with an 8-bit JPEG/PNG is written as asked;
-  smooth skies may band (each 8-bit step spans more colour). Lightroom allows it too.
-- **To ask the author**: a note on the result line, or 16 bits by default for those spaces.
+- **Next**: the author's screen (Asus PA278QV) is sRGB-gamut (EDID), so sRGB is right there;
+  0.11.39 shows the spaces in the Info tab. A screen profile and soft proof wait for a
+  wide-gamut screen (compositor colour management or a file in Settings).
 
 ### Output profiles: table curves encoded within 6e-5 (0.11.36, by nature)
 
@@ -682,6 +689,21 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Match "Like the camera" read an Adobe RGB camera JPEG as sRGB (0.11.17, solved 0.11.39)
+
+- **Was**: the author shoots in Adobe RGB (`test/nuovi test/jpg in camera/_C1100*.JPG`:
+  ColorSpace Uncalibrated, InteropIndex R03, no ICC; the ORF's preview has no tag at all);
+  `kernels/colour_match.zig` decoded every reference as sRGB: duller reference, Match
+  under-saturating.
+- **Fix**: `raw.Exif.color_space`, carried by the summary JSON to `Facts.color_space`;
+  `colour_match.Space` (sRGB / Adobe RGB 563/256 + primaries), the MatchJob's reference read
+  in the RAW's space. Test: one picture encoded both ways measures alike.
+
+### 8-bit wide spaces allowed without a word (0.11.36, solved 0.11.39)
+
+- PNG in prophoto/rec2020 now 16-bit unless `--depth 8`; an 8-bit file in those spaces gets a
+  note on stderr.
 
 ### Drawn masks: the Mask part sat low when DEVELOP was open (0.11.27, solved 0.11.33)
 

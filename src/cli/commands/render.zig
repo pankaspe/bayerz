@@ -27,8 +27,8 @@ pub const command: cli.commands.Command = .{
         "\n" ++
         "Output:\n" ++
         "  The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless --format " ++
-        "says otherwise. --depth is 8 or 16 bits (16 by default for TIFF, else 8; JPEG is " ++
-        "always 8). --quality is JPEG's, 90 by default. OUT is replaced only once it is complete; " ++
+        "says otherwise. --depth is 8 or 16 bits (16 by default for TIFF, and for PNG in prophoto or rec2020; " ++
+        "else 8; JPEG is always 8: in those wide spaces a note says it may band). --quality is JPEG's, 90 by default. OUT is replaced only once it is complete; " ++
         "it may not be FILE itself.\n" ++
         "  --profile is the colour space the picture is written in, sRGB by default: srgb, " ++
         "display-p3, adobe-rgb (compatible with Adobe RGB (1998)), prophoto (ROMM RGB) or rec2020, " ++
@@ -119,6 +119,22 @@ test parseSharpenFor {
     try std.testing.expectEqual(null, parseSharpenFor("screen:max"));
     try std.testing.expectEqual(null, parseSharpenFor("screen:"));
     try std.testing.expectEqual(null, parseSharpenFor(""));
+}
+
+/// The bits `format` is written with when none are asked: 16 for TIFF, and for PNG in a wide
+/// space (ProPhoto, Rec. 2020); else 8 (JPEG has no other).
+fn defaultBits(format: Format, space: *const profiles.Output) codec.Raster.Depth {
+    return switch (format) {
+        .tiff => .@"16",
+        .png => if (space.wide()) .@"16" else .@"8",
+        .jpeg => .@"8",
+    };
+}
+
+/// Says that 8 bits in a wide space may band, and how to keep more.
+fn noteBanding(ctx: *const cli.Context, bits: codec.Raster.Depth, space: *const profiles.Output) std.Io.Writer.Error!void {
+    if (bits != .@"8" or !space.wide()) return;
+    try ctx.err.print("bayerz: note: 8 bits in {s} may band smooth gradients (skies); PNG or TIFF at 16 bits keep them smooth\n", .{space.name()});
 }
 
 fn formatOfExtension(path: []const u8) ?Format {
@@ -256,11 +272,12 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         const batch_format = format orelse .jpeg;
         if (batch_format == .png and space.channels == .cmyk) return ctx.fail(.usage, name ++ ": " ++ png_cmyk, .{});
         if (batch_format == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
+        try noteBanding(ctx, depth orelse defaultBits(batch_format, &space), &space);
         return batch.run(ctx, .{
             .files = files.items,
             .out_dir = std.mem.trimEnd(u8, out, "/"),
             .format = batch_format,
-            .bits = depth orelse if (batch_format == .tiff) .@"16" else .@"8",
+            .bits = depth orelse defaultBits(batch_format, &space),
             .quality = quality,
             .long_side = frame.long_side,
             .output = sharpen_for,
@@ -281,7 +298,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         return ctx.fail(.usage, name ++ ": cannot tell the format from '{f}': name it with --format", .{cli.text(out)});
     if (fmt == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
     if (fmt == .png and space.channels == .cmyk) return ctx.fail(.usage, name ++ ": " ++ png_cmyk, .{});
-    const bits: codec.Raster.Depth = depth orelse if (fmt == .tiff) .@"16" else .@"8";
+    const bits: codec.Raster.Depth = depth orelse defaultBits(fmt, &space);
+    try noteBanding(ctx, bits, &space);
     var phases: core.Phases = .start(ctx.io);
     const recorder: ?*core.Phases = if (timings) &phases else null;
     // Printed last, after everything below is freed.
@@ -731,6 +749,33 @@ test "render: --profile writes the space, its profile embedded; files read, bad 
     defer unknown.deinit();
     try testing.expectEqual(.usage, unknown.code);
     try expectContains(unknown.err.written(), "--profile is srgb, display-p3, adobe-rgb, prophoto, rec2020, cmyk or an ICC file, not 'cmy'");
+}
+
+test "render: PNG in a wide space is 16-bit unless asked; 8 bits there get a note" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    const png = try sibling(&f, &buf, "w.png");
+    var a = try runCli(&.{ "render", f.path, "-o", png, "--backend", "cpu", "--profile", "prophoto" });
+    defer a.deinit();
+    try testing.expectEqual(.ok, a.code);
+    try expectContains(a.out.written(), "16-bit, prophoto, ");
+    try testing.expect(std.mem.indexOf(u8, a.err.written(), "may band") == null);
+    var b = try runCli(&.{ "render", f.path, "-o", png, "--backend", "cpu", "--profile", "adobe-rgb" });
+    defer b.deinit();
+    try expectContains(b.out.written(), "8-bit, adobe-rgb, ");
+    try testing.expect(std.mem.indexOf(u8, b.err.written(), "may band") == null);
+    var buf2: [256]u8 = undefined;
+    const jpg = try sibling(&f, &buf2, "w.jpg");
+    var c = try runCli(&.{ "render", f.path, "-o", jpg, "--backend", "cpu", "--profile", "rec2020" });
+    defer c.deinit();
+    try testing.expectEqual(.ok, c.code);
+    try expectContains(c.out.written(), "8-bit, rec2020, ");
+    try expectContains(c.err.written(), "note: 8 bits in rec2020 may band");
 }
 
 test "render: --profile cmyk writes CMYK TIFF and JPEG with the press's profile; PNG refused; its file reads the same" {

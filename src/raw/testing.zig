@@ -268,6 +268,7 @@ fn orfFile(gpa: Allocator, stream: ?[]const u8, width: u32, height: u32, crop: [
         .{ .tag = 0x9209, .value = .{ .shorts = &.{16} } },
         .{ .tag = 0x920A, .value = .{ .rationals = &.{.{ 250, 10 }} } },
         .{ .tag = 0x927C, .value = .{ .undef = note } },
+        .{ .tag = 0xA001, .value = .{ .shorts = &.{0xFFFF} } },
         .{ .tag = 0xA302, .value = .{ .undef = om1.cfa_pattern } },
         .{ .tag = 0xA403, .value = .{ .shorts = &.{1} } },
         .{ .tag = 0xA434, .value = .{ .ascii = om1.lens_model ++ "\x00" } },

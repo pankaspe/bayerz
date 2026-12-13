@@ -69,6 +69,28 @@ pub const SheetKind = enum { settings, shortcuts, about, licences };
 
 pub const Backend = enum { gpu, cpu };
 
+/// The colour spaces a photo may be written in by default (Settings): `render --profile`'s
+/// built-in words.
+pub const ExportProfile = enum {
+    srgb,
+    display_p3,
+    adobe_rgb,
+    prophoto,
+    rec2020,
+    cmyk,
+
+    pub fn name(p: ExportProfile) Str {
+        return switch (p) {
+            .srgb => .profile_srgb,
+            .display_p3 => .profile_display_p3,
+            .adobe_rgb => .profile_adobe_rgb,
+            .prophoto => .profile_prophoto,
+            .rec2020 => .profile_rec2020,
+            .cmyk => .profile_cmyk,
+        };
+    }
+};
+
 /// The spaces round the photo Settings offers, logical pixels.
 pub const margins = [_]f32{ 12, 24, 40 };
 /// The assessment frame's widths Settings offers.
@@ -106,6 +128,8 @@ pub const Shell = struct {
     frame: f32 = frames[2],
     /// The scope atop the darkroom's sidebar.
     scope: scopes.Kind = .histogram,
+    /// The space photos are written in unless an export says otherwise (Settings).
+    export_profile: ExportProfile = .srgb,
 
     pub fn init(gpa: Allocator) Shell {
         return .{ .tabs = .init(gpa) };
@@ -751,6 +775,12 @@ fn settings(ui: *Ui, s: *Shell) Error!void {
     const openings = [_]Label{ .{ .str = .modules_one }, .{ .str = .modules_many } };
     if (try settingRow(ui, modulesId(s), .settings_modules, &openings, &opening)) s.one_module = opening == 0;
     try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_modules_hint }, dim, .{});
+    try ui.leaf(.none, .{ .height = .px(8) });
+    var profile: usize = @backingInt(s.export_profile);
+    var profile_names: [std.enums.values(ExportProfile).len]Label = undefined;
+    for (std.enums.values(ExportProfile), &profile_names) |p, *n| n.* = .{ .str = p.name() };
+    if (try settingRow(ui, profileId(s), .settings_export_profile, &profile_names, &profile)) s.export_profile = @fromBackingInt(@intCast(profile));
+    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_export_profile_hint }, dim, .{});
     try ui.leaf(.none, .{ .height = .px(4) });
     try ui.text(.none, .{ .str = .settings_kept }, dim);
 }
@@ -773,6 +803,10 @@ fn nearest(values: []const f32, v: f32) usize {
         best = i;
     };
     return best;
+}
+
+fn profileId(s: *const Shell) Id {
+    return part(s, @src(), 0);
 }
 
 fn backdropId(s: *const Shell) Id {

@@ -129,6 +129,8 @@ const metering_modes = [_]Label{
     .{ .code = 6, .name = "partial" },                 .{ .code = 255, .name = "other" },
 };
 const white_balances = [_]Label{ .{ .code = 0, .name = "auto" }, .{ .code = 1, .name = "manual" } };
+/// Uncalibrated is how cameras mark Adobe RGB (the only other space they offer).
+const color_spaces = [_]Label{ .{ .code = 1, .name = "sRGB" }, .{ .code = 0xFFFF, .name = "Adobe RGB" } };
 const orientations = [_]Label{
     .{ .code = 1, .name = "normal" },
     .{ .code = 2, .name = "mirrored horizontally" },
@@ -211,6 +213,7 @@ pub fn summaryText(w: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) Wr
         });
         try w.writeByte('\n');
     }
+    if (e.color_space) |v| try row(w, "Colour space", "{s} (the camera's JPEG)", .{label(&color_spaces, v) orelse "unknown"});
     if (e.orientation) |v| try row(w, "Orientation", "{s}", .{label(&orientations, v) orelse "unknown"});
     if (e.gps) |g| {
         const lat = raw.Exif.Gps.degrees(g.latitude, g.latitude_ref);
@@ -331,6 +334,7 @@ pub fn summaryJson(out: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) 
         try j.write(.{ .code = v, .fired = v & 1 != 0, .name = flashName(v) });
     }
     if (e.white_balance) |v| try coded(&j, "white_balance", v, label(&white_balances, v));
+    if (e.color_space) |v| try coded(&j, "color_space", v, label(&color_spaces, v));
     if (e.orientation) |v| try coded(&j, "orientation", v, label(&orientations, v));
     try j.endObject();
 

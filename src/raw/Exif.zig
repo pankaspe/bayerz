@@ -36,6 +36,9 @@ exposure_program: ?u16 = null,
 metering_mode: ?u16 = null,
 flash: ?u16 = null,
 white_balance: ?u16 = null,
+/// 1 sRGB, 0xFFFF uncalibrated (cameras: Adobe RGB). What the camera's JPEG is made in; the
+/// raw data has no colour space.
+color_space: ?u16 = null,
 body_serial_number: ?[]const u8 = null,
 lens_make: ?[]const u8 = null,
 lens_model: ?[]const u8 = null,
@@ -111,6 +114,7 @@ pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
     e.metering_mode = int(u16, x, tag.metering_mode);
     e.flash = int(u16, x, tag.flash);
     e.white_balance = int(u16, x, tag.white_balance);
+    e.color_space = int(u16, x, tag.color_space);
     e.body_serial_number = x.text(tag.body_serial_number, max_text);
     e.lens_make = x.text(tag.lens_make, max_text);
     e.lens_model = x.text(tag.lens_model, max_text);

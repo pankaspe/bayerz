@@ -1118,6 +1118,8 @@ const MatchJob = struct {
     file: ?[]u8 = null,
     /// The other photo as shown (owned).
     words: ?[]u32 = null,
+    /// The space the camera's pictures are in (the other photo's is sRGB, as shown).
+    space: kernels.colour_match.Space = .srgb,
     /// The edit as shown when asked (owned), changed here to measure.
     edit: modules.Edit,
     result: Error!Grading.Params = error.Canceled,
@@ -1167,9 +1169,10 @@ const MatchJob = struct {
         const before = try job.develop(d, slot, image);
         defer gpa.free(before);
         // The camera's JPEG and the RAW are one scene with other tones: zones by rank.
-        const remap: ?M.Remap = if (job.from == .camera) .of(before, reference) else null;
-        const ref = M.measure(reference, fades, if (remap) |*r| r else null);
-        const start = M.measure(before, fades, null);
+        const space: M.Space = if (job.words == null) job.space else .srgb;
+        const remap: ?M.Remap = if (job.from == .camera) .of(before, reference, space) else null;
+        const ref = M.measure(reference, space, fades, if (remap) |*r| r else null);
+        const start = M.measure(before, .srgb, fades, null);
         job.before = M.distance(start, ref);
         var fit = M.first(start, ref);
         var best = fit;
@@ -1179,7 +1182,7 @@ const MatchJob = struct {
             inst.params = .{ .colour_grading = Grading.matched(p0, fit, job.from) };
             const words_ = try job.develop(d, slot, image);
             defer gpa.free(words_);
-            const got = M.measure(words_, fades, null);
+            const got = M.measure(words_, .srgb, fades, null);
             const dist = M.distance(got, ref);
             if (dist < best_distance) {
                 best = fit;
@@ -1910,10 +1913,14 @@ const App = struct {
         errdefer gpa.destroy(job);
         job.* = .{ .gpa = gpa, .io = app.io, .pool = app.camera_pool, .key = ask.key, .from = if (ask.from == .camera) .camera else .photo, .edit = edit_ };
         switch (ask.from) {
-            .camera => job.file = try gpa.dupe(u8, switch (photo.camera) {
-                .file => |f| f,
-                else => photo.path,
-            }),
+            .camera => {
+                job.file = try gpa.dupe(u8, switch (photo.camera) {
+                    .file => |f| f,
+                    else => photo.path,
+                });
+                // The JPEG beside the RAW was made with the same setting as its preview.
+                job.space = .ofExif(if (photo.facts) |*f| f.color_space else null);
+            },
             .photo => |tab| job.words = try gpa.dupe(u32, app.photos.get(tab).?.thumb.?.words),
         }
         s.match = null;
@@ -2055,6 +2062,7 @@ const App = struct {
             .folder = std.fs.path.dirname(photo.path) orelse "",
             .width = photo.width,
             .height = photo.height,
+            .export_profile = app.shell.export_profile.name(),
         });
         ui.close();
         photo.sidebar.closeMasks();

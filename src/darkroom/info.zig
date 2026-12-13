@@ -19,6 +19,8 @@ pub const Info = struct {
     /// The photo upright, in pixels.
     width: u32,
     height: u32,
+    /// The space photos are written in (Settings).
+    export_profile: Str = .profile_srgb,
 };
 
 /// Width of a row's name.
@@ -59,8 +61,14 @@ pub fn tab(ui: *Ui, id: Id, info: Info) Ui.Error!void {
                 for (group[1]) |r| if (f.get(r[0])) |v| try row(ui, Id.from(id, @src(), @backingInt(r[0])), r[1], .{ .data = v });
             }
         }
-        if (!any) try note(ui, .{ .str = .info_nothing }, t.text_dim);
-    } else try note(ui, .{ .str = .info_unread }, t.text_dim);
+        if (!any) try note(ui, Id.from(id, @src(), 0), .{ .str = .info_nothing }, t.text_dim);
+    } else try note(ui, Id.from(id, @src(), 0), .{ .str = .info_unread }, t.text_dim);
+    try heading(ui, .info_section_colour);
+    if (info.facts) |f| if (f.get(.color_space)) |v| try row(ui, Id.from(id, @src(), 0), .info_camera_space, .{ .data = v });
+    try row(ui, Id.from(id, @src(), 0), .info_working, .{ .str = .info_working_value });
+    try row(ui, Id.from(id, @src(), 0), .info_screen, .{ .str = .profile_srgb });
+    try row(ui, Id.from(id, @src(), 0), .info_export, .{ .str = info.export_profile });
+    try note(ui, Id.from(id, @src(), 0), .{ .str = .info_colour_note }, t.text_dim);
     try heading(ui, .info_section_file);
     try row(ui, Id.from(id, @src(), 0), .info_name, .{ .data = info.name });
     try rowIn(ui, Id.from(id, @src(), 0), .info_folder, .{ .data = info.folder }, true);
@@ -98,8 +106,8 @@ fn rowIn(ui: *Ui, id: Id, name: Str, value: Ui.Label, path: bool) Ui.Error!void 
     ui.close();
 }
 
-fn note(ui: *Ui, line: Ui.Label, color: u32) Ui.Error!void {
+fn note(ui: *Ui, id: Id, line: Ui.Label, color: u32) Ui.Error!void {
     try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 12 } });
-    try w.paragraph(ui, Id.from(.none, @src(), 0), line, .{ .size = ui.theme.small_size, .color = color }, .{});
+    try w.paragraph(ui, id, line, .{ .size = ui.theme.small_size, .color = color }, .{});
     ui.close();
 }

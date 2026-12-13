@@ -4,6 +4,34 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.39] - 2026-12-13
+
+Colour profiles: the camera's Adobe RGB read right by Match, a default export profile, and the
+darkroom saying which spaces are at work. The darkroom keeps one screen mode, sRGB: the
+author's monitor (Asus ProArt PA278QV) is an sRGB-gamut panel by its EDID, so a screen
+switcher waits for a wide-gamut screen.
+
+### Fixed
+- **Match "Like the camera" read an Adobe RGB camera JPEG as sRGB.** A camera set to Adobe
+  RGB marks its JPEG uncalibrated (EXIF ColorSpace 0xFFFF, InteropIndex R03) and its embedded
+  preview carries no tag at all; Match decoded both with sRGB's curve and primaries, so the
+  reference read duller than it was and Match under-saturated. The camera's space is now read
+  from the RAW's EXIF (the JPEG beside it is made with the same setting) and the reference
+  decoded with it (Adobe RGB: power 563/256, its primaries; `colour_match.Space`). A test
+  measures one picture encoded both ways: alike when read right, ≥ 15 % duller when not.
+
+### Added
+- **The camera's colour space** read (`raw.Exif.color_space`), shown by `info` ("Colour space
+  Adobe RGB (the camera's JPEG)"), in its JSON (`capture.color_space`) and by the darkroom.
+- **Info tab, Colour**: the camera's JPEG space, Working (linear Rec. 2020), Screen (sRGB),
+  Export (Settings), and a line saying the RAW itself has none.
+- **Settings → Export colour profile**: sRGB (default), Display P3, Adobe RGB (1998),
+  ProPhoto RGB, Rec. 2020 or CMYK; kept in `settings.zon` (**schema 4**, `.export_profile`).
+  The export window (next) starts from it; `bayerz render` keeps sRGB unless `--profile` says
+  otherwise, so scripts give the same files on every machine.
+- **`render`: PNG in ProPhoto or Rec. 2020 is 16-bit unless `--depth` says otherwise**, and an
+  8-bit file in those spaces (JPEG, or asked) gets a note: it may band smooth gradients.
+
 ## [0.11.38] - 2026-12-13
 
 CMYK and profiles made of lookup tables: a picture for the print shop, in its own profile.

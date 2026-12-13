@@ -101,6 +101,12 @@ pub const Output = struct {
         return .{ .icc = .{ .data = o.icc, .description = o.description } };
     }
 
+    /// So wide that 8 bits may band smooth skies: ProPhoto and Rec. 2020.
+    pub fn wide(o: Output) bool {
+        const b = o.builtin orelse return false;
+        return b == .prophoto or b == .rec2020;
+    }
+
     /// The name printed: the built-in word, or the profile's description.
     pub fn name(o: Output) []const u8 {
         if (o.press) return press_word;

@@ -31,6 +31,7 @@ test "an OM-1 file: camera, shooting data, maker note" {
     try testing.expectEqual(3, e.metering_mode.?);
     try testing.expectEqual(16, e.flash.?);
     try testing.expectEqual(1, e.white_balance.?);
+    try testing.expectEqual(0xFFFF, e.color_space.?);
     try testing.expectEqualStrings(om1.lens_model, e.lens_model.?);
     try testing.expectEqual(null, e.artist);
     try testing.expectEqual(null, e.focal_length_35mm);

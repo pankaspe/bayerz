@@ -80,7 +80,8 @@ grading to come close to them:
   (`P1010001.ORF` and `P1010001.JPG`), else the preview the camera stored inside the RAW. The
   camera's colours (an Olympus' or OM System's picture modes, for one) as a starting point.
   Greyed, with a tooltip saying why, when there is neither, or the preview is too small to
-  measure.
+  measure. A camera set to Adobe RGB makes its JPEG and preview in Adobe RGB: Match reads the
+  setting from the RAW and measures them in that space.
 - **Another photo** open in a tab: its colours as you edited them (a photo shows up in the
   list once it has been shown).
 

@@ -1,5 +1,5 @@
 //! Match: how tinted and how colourful a photo's shadows, midtones and highlights look,
-//! measured on a picture as shown (8-bit sRGB words) in Oklab, and the colour grading that
+//! measured on a picture as shown (8-bit words, sRGB or Adobe RGB) in Oklab, and the colour grading that
 //! brings one photo's close to another's (`first`, then `refine` on what it gave).
 //!
 //! A zone's tint is its mean a, b per unit of lightness (the grading adds a tint so: a grey
@@ -25,6 +25,19 @@ pub const Zone = struct {
 
 /// The three zones, as `colour_grading.Zone` orders them.
 pub const Stats = [3]Zone;
+
+/// The space a picture's words are in: the photo as shown is sRGB; a camera's JPEG is what
+/// the camera was set to.
+pub const Space = enum {
+    srgb,
+    adobe_rgb,
+
+    /// The space EXIF's ColorSpace code names: 0xFFFF (uncalibrated) is how cameras mark
+    /// Adobe RGB; anything else is taken as sRGB.
+    pub fn ofExif(code: ?u16) Space {
+        return if (code == 0xFFFF) .adobe_rgb else .srgb;
+    }
+};
 
 /// What the grading does to a zone, in its kernel's terms: a, b added per unit of lightness,
 /// chroma multiplied by `gain`.
@@ -55,10 +68,10 @@ pub const Remap = struct {
         return r.table[i] + (r.table[i + 1] - r.table[i]) * t;
     }
 
-    /// The remap from `reference`'s brightness to `photo`'s.
-    pub fn of(photo: []const u32, reference: []const u32) Remap {
-        const p = Histogram.of(photo);
-        const q = Histogram.of(reference);
+    /// The remap from `reference`'s brightness (in `space`) to `photo`'s (sRGB).
+    pub fn of(photo: []const u32, reference: []const u32, space: Space) Remap {
+        const p = Histogram.of(photo, .srgb);
+        const q = Histogram.of(reference, space);
         var r: Remap = undefined;
         for (&r.table, 0..) |*o, i| o.* = p.quantile(q.rank(@floatFromInt(i)));
         return r;
@@ -71,10 +84,10 @@ const Histogram = struct {
     counts: [bins]u32 = @splat(0),
     total: u64 = 0,
 
-    fn of(words: []const u32) Histogram {
+    fn of(words: []const u32, space: Space) Histogram {
         var h: Histogram = .{};
         for (words) |w| {
-            const v = brightness(srgbLinear(w));
+            const v = brightness(linear(w, space));
             h.counts[@min(@as(usize, @intFromFloat(v * 10)), bins - 1)] += 1;
             h.total += 1;
         }
@@ -107,28 +120,32 @@ const Histogram = struct {
     }
 };
 
-/// 8-bit sRGB decoded to linear light.
-const decoded: [256]f32 = blk: {
-    @setEvalBranchQuota(20_000);
-    var t: [256]f32 = undefined;
-    for (&t, 0..) |*o, i| {
+/// 8-bit values decoded to linear light: sRGB's curve, Adobe RGB's power of 563/256.
+const decoded: std.EnumArray(Space, [256]f32) = blk: {
+    @setEvalBranchQuota(40_000);
+    var t: std.EnumArray(Space, [256]f32) = undefined;
+    for (0..256) |i| {
         const v = @as(f64, @floatFromInt(i)) / 255;
-        o.* = @floatCast(if (v <= 0.04045) v / 12.92 else std.math.pow(f64, (v + 0.055) / 1.055, 2.4));
+        t.getPtr(.srgb)[i] = @floatCast(if (v <= 0.04045) v / 12.92 else std.math.pow(f64, (v + 0.055) / 1.055, 2.4));
+        t.getPtr(.adobe_rgb)[i] = @floatCast(std.math.pow(f64, v, 563.0 / 256.0));
     }
     break :blk t;
 };
 
-/// Linear sRGB to linear Rec.2020.
-const rec2020_of_srgb: core.Mat3.Kernel = blk: {
-    const to = core.color.Primaries.srgb.rgbToXyz() orelse unreachable;
+/// Linear light of each space to linear Rec.2020 (all D65).
+const to_rec2020: std.EnumArray(Space, core.Mat3.Kernel) = blk: {
     const from = (core.color.Primaries.rec2020.rgbToXyz() orelse unreachable).inverse() orelse unreachable;
-    break :blk from.mul(to).kernel();
+    var t: std.EnumArray(Space, core.Mat3.Kernel) = undefined;
+    t.set(.srgb, from.mul(core.color.Primaries.srgb.rgbToXyz() orelse unreachable).kernel());
+    t.set(.adobe_rgb, from.mul(core.color.Primaries.adobe_rgb.rgbToXyz() orelse unreachable).kernel());
+    break :blk t;
 };
 
-/// A word's colour (`0x..RRGGBB`), linear Rec.2020.
-fn srgbLinear(w: u32) Pixel {
-    const p: Pixel = .{ decoded[(w >> 16) & 0xff], decoded[(w >> 8) & 0xff], decoded[w & 0xff], 0 };
-    return rec2020_of_srgb.apply(p);
+/// A word's colour (`0x..RRGGBB`) in `space`, linear Rec.2020.
+fn linear(w: u32, space: Space) Pixel {
+    const d = decoded.getPtrConst(space);
+    const p: Pixel = .{ d[(w >> 16) & 0xff], d[(w >> 8) & 0xff], d[w & 0xff], 0 };
+    return to_rec2020.getPtrConst(space).apply(p);
 }
 
 /// CIE L* of linear light `p`'s luminance, as shown.
@@ -137,15 +154,16 @@ fn brightness(p: Pixel) f32 {
     return if (y > 216.0 / 24389.0) 116 * std.math.cbrt(y) - 16 else y * (24389.0 / 27.0);
 }
 
-/// The zones of `words` measured, split by the fades `f` (`colour_grading.Settings.fades`),
-/// the reference's brightness put on the photo's scale by `remap` when given.
-pub fn measure(words: []const u32, f: [4]f32, remap: ?*const Remap) Stats {
+/// The zones of `words` (in `space`) measured, split by the fades `f`
+/// (`colour_grading.Settings.fades`), the reference's brightness put on the photo's scale by
+/// `remap` when given.
+pub fn measure(words: []const u32, space: Space, f: [4]f32, remap: ?*const Remap) Stats {
     var weight: [3]f64 = @splat(0);
     var light: [3]f64 = @splat(0);
     var sum_a: [3]f64 = @splat(0);
     var sum_b: [3]f64 = @splat(0);
     for (words) |w| {
-        const p = srgbLinear(w);
+        const p = linear(w, space);
         const z = weights(p, f, remap) orelse continue;
         const lab = mask.oklab(p);
         for (0..3) |k| {
@@ -161,7 +179,7 @@ pub fn measure(words: []const u32, f: [4]f32, remap: ?*const Remap) Stats {
     };
     var spread: [3]f64 = @splat(0);
     for (words) |w| {
-        const p = srgbLinear(w);
+        const p = linear(w, space);
         const z = weights(p, f, remap) orelse continue;
         const lab = mask.oklab(p);
         for (0..3) |k| {
