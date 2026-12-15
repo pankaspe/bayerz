@@ -209,22 +209,23 @@ fn diff(gpa: std.mem.Allocator, io: std.Io, out: *Writer, image: raw.SensorImage
         if (c.max_abs > 0 and first_bad == null) first_bad = .white_balance;
         try worstOfMosaic(out, c, mosaic, w);
     }
-    // demosaic
-    var rgb = try kernels.demosaic.rcd(gpa, io, mosaic);
+    // The rest on the CPU as the engine makes it (hot pixels, highlights, CA, false colours,
+    // fringe, lens: whatever the default making holds), not rebuilt here stage by stage.
+    var based = try kernels.develop.base(gpa, io, image, .{}, opts.making());
+    defer based.deinit(gpa);
+    try stage(gpa, out, &pipeline, image, opts, .demosaic, "base", based, &previous_pixels, args.worst, &first_bad);
+    var scene = try kernels.develop.scene(gpa, io, image, .{}, opts);
+    defer scene.deinit(gpa);
+    try stage(gpa, out, &pipeline, image, opts, .input_color, "scene", scene, &previous_pixels, args.worst, &first_bad);
+    var rgb = try kernels.develop.develop(gpa, io, image, opts);
     defer rgb.deinit(gpa);
-    try stage(gpa, out, &pipeline, image, opts, .demosaic, "demosaic", rgb, &previous_pixels, args.worst, &first_bad);
-    // input colour
-    try kernels.input_color.apply(io, rgb, input.withExposure(args.ev).kernel());
-    try stage(gpa, out, &pipeline, image, opts, .input_color, "input colour", rgb, &previous_pixels, args.worst, &first_bad);
-    // AgX
-    try kernels.agx.apply(io, rgb, .{}, null);
     var gpu_agx = try pipeline.develop(gpa, image, opts);
     defer gpu_agx.deinit(gpa);
     {
         const c = compare(floats(rgb), floats(gpu_agx), args.worst);
-        try report(out, "agx", c);
+        try report(out, "picture", c);
         if (c.max_abs > 0 and first_bad == null) first_bad = .agx;
-        try worstOfPicture(out, c, w, previous_pixels, rgb, gpu_agx);
+        try worstOfPicture(out, c, rgb.width, previous_pixels, rgb, gpu_agx);
     }
     try out.writeAll("\n");
     if (first_bad) |s| {

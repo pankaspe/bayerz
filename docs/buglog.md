@@ -10,6 +10,23 @@ what to do if it shows again.
 
 ## Open
 
+### Frames wait ~1 s for a buffer on an integrated GPU (2026-12-15, 0.11.41, present)
+- **Seen**: laptop round 2 (UHD 620, COSMIC): tab switches slow every few times, pan lags;
+  `click: frame handed over` with `buffer 1000.4`/`1000.7`/`1001.1` ms and `gpu` 1-1.8 s.
+- **Lead**: `awaitReaders` (dma-buf fence poll) times out at exactly 1 s: the compositor's
+  read of our last buffer likely queues behind our develop batches on the one GPU.
+- **Next**: 0.11.42: lower the develop queue's priority and/or yield between batches while a
+  frame waits; measure on the laptop (round 3).
+
+### Mask view with no reading yet: blank histogram, no shares (2026-12-15, 0.11.41)
+- **Seen**: laptop round 2 and on AMD, headless `darkroom --mask … --png`: the scopes box is
+  empty. 0.11.41 skips reading mask develops and keeps the last reading, but a view that
+  starts in the mask has none. Next: read one plain preview when there is no reading.
+
+### Export folder default `~/Pictures`, not the XDG one (2026-12-15, 0.11.41)
+- **Seen**: Fedora in Italian: the folder is `~/Immagini`; the author typed it by hand.
+  Next: `XDG_PICTURES_DIR` from `~/.config/user-dirs.dirs`, `~/Pictures` as fallback.
+
 ### Laptop round 1 (Fedora COSMIC, 0.11.40): what stays open
 
 - **After a lost device, `free` takes 1.6-3.5 s** (the UHD 620, i915): the clean-up of a
