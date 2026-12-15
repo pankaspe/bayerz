@@ -1,0 +1,533 @@
+info: slow turn: present 59.5 ms
+info: slow turn: present 38.9 ms
+info: slow turn: present 20.7 ms
+info: slow turn: present 10.5 ms
+info: slow turn: present 62.6 ms
+info:   gpu: chromatic aberration (CPU)            158.0 ms
+info: slow turn: present 20.6 ms
+info: slow turn: present 13.7 ms
+info: slow turn: present 49.5 ms
+info: slow turn: next job 30.7 ms
+info: slow turn: present 1642.7 ms
+info: slow turn: present 1448.8 ms
+info: click: frame handed over in 77.0 ms (waited for the compositor's frame 6.7, buffer 30.8, gpu 37.7, commit 0.0)
+info: slow turn: present 70.3 ms
+info: click: shown by the compositor 78.6 ms after the click (1.6 after handed over)
+info: slow turn: present 62.8 ms
+info: slow turn: present 69.7 ms
+info: slow turn: present 222.7 ms
+info: slow turn: present 24.5 ms
+info: slow turn: present 28.9 ms
+info: click: frame handed over in 33.4 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 31.2, commit 0.0)
+info: slow turn: present 32.9 ms
+info: click: shown by the compositor 44.9 ms after the click (11.6 after handed over)
+info: slow turn: present 28.8 ms
+info: slow turn: present 29.0 ms
+info: slow turn: present 28.9 ms
+info: slow turn: present 29.1 ms
+info: slow turn: present 29.1 ms
+info: slow turn: present 25.5 ms
+info: slow turn: present 37.5 ms
+info: slow turn: present 35.7 ms
+info: slow turn: present 32.8 ms
+info: slow turn: present 34.1 ms
+info: slow turn: present 31.6 ms
+info: slow turn: present 22.9 ms
+info: slow turn: present 146.3 ms
+info: slow turn: present 50.7 ms
+info: slow turn: present 658.6 ms
+info: click: frame handed over in 110.0 ms (waited for the compositor's frame 4.5, buffer 44.0, gpu 59.6, commit 0.0)
+info: slow turn: present 105.5 ms
+info: click: shown by the compositor 122.6 ms after the click (12.6 after handed over)
+info: slow turn: present 2010.6 ms
+info: slow turn: present 61.6 ms
+info: slow turn: present 349.5 ms
+info: slow turn: present 23.9 ms
+info: slow turn: present 32.3 ms
+info: slow turn: present 35.4 ms
+info: slow turn: present 33.7 ms
+info: slow turn: present 23.6 ms
+info: slow turn: present 34.0 ms
+info: slow turn: present 33.7 ms
+info: slow turn: present 34.3 ms
+info: slow turn: present 34.0 ms
+info: slow turn: present 34.0 ms
+info: slow turn: present 33.9 ms
+info: slow turn: present 34.0 ms
+info: slow turn: present 34.2 ms
+info: slow turn: present 33.8 ms
+info: slow turn: present 34.6 ms
+info: slow turn: present 26.5 ms
+info: click: frame handed over in 3767.1 ms (waited for the compositor's frame 0.0, buffer 1001.1, gpu 1681.8, commit 0.0)
+info: slow turn: present 2684.9 ms
+info: click: frame handed over in 998.3 ms (waited for the compositor's frame 5.6, buffer 500.8, gpu 490.1, commit 0.0)
+info: slow turn: present 992.7 ms
+info: click: shown by the compositor 1004.6 ms after the click (6.3 after handed over)
+info: slow turn: present 52.2 ms
+info: slow turn: present 668.2 ms
+info: click: frame handed over in 4772.1 ms (waited for the compositor's frame 0.0, buffer 1001.1, gpu 1490.0, commit 0.0)
+info: slow turn: present 2492.8 ms
+info: click: frame handed over in 830.4 ms (waited for the compositor's frame 6.9, buffer 408.9, gpu 412.7, commit 0.0)
+info: slow turn: present 823.5 ms
+info: click: shown by the compositor 839.2 ms after the click (8.8 after handed over)
+info: slow turn: present 41.1 ms
+info: slow turn: present 293.9 ms
+info: slow turn: present 32.2 ms
+info: slow turn: present 33.8 ms
+info: slow turn: present 31.5 ms
+info: slow turn: present 23.8 ms
+info: slow turn: present 34.6 ms
+info: slow turn: present 23.1 ms
+info: slow turn: present 23.3 ms
+info: click: frame handed over in 26.0 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 21.4, commit 0.0)
+info: slow turn: present 23.3 ms
+info: click: shown by the compositor 37.1 ms after the click (11.1 after handed over)
+info: slow turn: present 23.5 ms
+info: slow turn: present 23.6 ms
+info: slow turn: present 34.8 ms
+info: slow turn: present 27.9 ms
+info: slow turn: present 26.8 ms
+info: click: frame handed over in 30.5 ms (waited for the compositor's frame 0.0, buffer 0.1, gpu 21.5, commit 0.0)
+info: slow turn: present 24.9 ms
+info: click: shown by the compositor 33.5 ms after the click (2.9 after handed over)
+info: slow turn: present 24.4 ms
+info: slow turn: present 30.9 ms
+info: slow turn: present 35.2 ms
+info: slow turn: present 30.7 ms
+info: slow turn: present 1713.7 ms
+info: click: frame handed over in 59.8 ms (waited for the compositor's frame 2.3, buffer 20.3, gpu 35.1, commit 0.0)
+info: slow turn: present 57.5 ms
+info: click: shown by the compositor 66.3 ms after the click (6.6 after handed over)
+info: slow turn: present 23.5 ms
+info: click: frame handed over in 192.6 ms (waited for the compositor's frame 0.0, buffer 68.0, gpu 121.6, commit 0.0)
+info: slow turn: present 191.7 ms
+info: click: shown by the compositor 194.5 ms after the click (1.9 after handed over)
+info: slow turn: present 23.5 ms
+info: slow turn: present 23.7 ms
+info: slow turn: present 27.9 ms
+info: slow turn: present 35.2 ms
+info: slow turn: present 35.2 ms
+info: slow turn: present 34.8 ms
+info: slow turn: present 24.8 ms
+info: slow turn: present 34.7 ms
+info: slow turn: present 24.0 ms
+info: slow turn: present 23.9 ms
+info: slow turn: present 24.0 ms
+info: click: frame handed over in 31.6 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 29.0, commit 0.0)
+info: slow turn: present 30.6 ms
+info: click: shown by the compositor 67.0 ms after the click (35.4 after handed over)
+info: slow turn: present 23.5 ms
+info: click: frame handed over in 25.0 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 22.3, commit 0.0)
+info: slow turn: present 24.0 ms
+info: click: shown by the compositor 40.7 ms after the click (15.7 after handed over)
+info: slow turn: present 23.3 ms
+info: slow turn: present 39.3 ms
+info: slow turn: present 32.2 ms
+info: slow turn: present 36.7 ms
+info: slow turn: present 34.5 ms
+info: slow turn: present 35.1 ms
+info: slow turn: present 24.5 ms
+info: slow turn: present 24.4 ms
+info: slow turn: present 24.0 ms
+info: slow turn: present 31.3 ms
+info: slow turn: present 31.1 ms
+info: slow turn: present 30.9 ms
+info: slow turn: present 107.8 ms
+info: slow turn: present 24.5 ms
+info: slow turn: present 64.2 ms
+info: slow turn: present 65.8 ms
+info: slow turn: present 75.3 ms
+info: slow turn: present 67.4 ms
+info: slow turn: present 65.5 ms
+info: slow turn: present 74.5 ms
+info: slow turn: present 65.8 ms
+info: slow turn: present 65.1 ms
+info: slow turn: present 85.3 ms
+info: slow turn: present 76.2 ms
+info: slow turn: present 75.0 ms
+info: slow turn: present 74.3 ms
+info: slow turn: present 64.9 ms
+info: slow turn: present 66.4 ms
+info: slow turn: present 65.9 ms
+info: slow turn: present 75.1 ms
+info: slow turn: present 75.5 ms
+info: slow turn: present 68.7 ms
+info: slow turn: present 75.6 ms
+info: slow turn: present 65.8 ms
+info: slow turn: present 75.8 ms
+info: slow turn: present 65.4 ms
+info: slow turn: present 65.1 ms
+info: slow turn: present 65.2 ms
+info: slow turn: present 75.8 ms
+info: slow turn: present 66.1 ms
+info: slow turn: present 75.1 ms
+info: slow turn: present 65.2 ms
+info: click: frame handed over in 1886.6 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 73.6, commit 0.0)
+info: slow turn: present 79.7 ms
+info: click: shown by the compositor 1895.2 ms after the click (8.6 after handed over)
+info: slow turn: present 76.6 ms
+info: slow turn: present 65.9 ms
+info: slow turn: present 67.4 ms
+info: slow turn: present 71.9 ms
+info: slow turn: present 75.3 ms
+info: slow turn: present 67.6 ms
+info: slow turn: present 67.1 ms
+info: slow turn: present 64.2 ms
+info: click: frame handed over in 1316.8 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 62.8, commit 0.0)
+info: slow turn: present 66.0 ms
+info: click: shown by the compositor 1330.5 ms after the click (13.7 after handed over)
+info: slow turn: present 63.1 ms
+info: slow turn: present 72.0 ms
+info: slow turn: present 64.5 ms
+info: slow turn: present 63.2 ms
+info: slow turn: present 64.0 ms
+info: slow turn: present 63.3 ms
+info: slow turn: present 62.5 ms
+info: slow turn: present 66.7 ms
+info: slow turn: present 63.9 ms
+info: slow turn: present 63.2 ms
+info: slow turn: present 62.7 ms
+info: slow turn: present 63.1 ms
+info: slow turn: present 70.4 ms
+info: slow turn: present 66.0 ms
+info: slow turn: present 75.1 ms
+info: slow turn: present 68.3 ms
+info: click: frame handed over in 34.5 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 29.4, commit 0.0)
+info: slow turn: present 31.2 ms
+info: click: shown by the compositor 131.0 ms after the click (96.5 after handed over)
+info: slow turn: present 63.9 ms
+info: slow turn: present 63.8 ms
+info: slow turn: present 65.7 ms
+info: slow turn: present 69.5 ms
+info: slow turn: present 64.1 ms
+info: click: frame handed over in 76.0 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 69.4, commit 0.0)
+info: slow turn: present 73.0 ms
+info: click: shown by the compositor 81.6 ms after the click (5.6 after handed over)
+info: slow turn: present 67.6 ms
+info: click: frame handed over in 68.9 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 61.2, commit 0.0)
+info: slow turn: present 64.6 ms
+info: click: shown by the compositor 81.8 ms after the click (12.8 after handed over)
+info: slow turn: present 72.0 ms
+info: slow turn: present 64.2 ms
+info: click: frame handed over in 75.3 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 69.0, commit 0.0)
+info: slow turn: present 72.4 ms
+info: click: shown by the compositor 79.1 ms after the click (3.7 after handed over)
+info: slow turn: present 68.4 ms
+info: slow turn: present 68.2 ms
+info: slow turn: present 67.3 ms
+info: click: frame handed over in 69.3 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 61.2, commit 0.0)
+info: slow turn: present 64.8 ms
+info: click: shown by the compositor 71.7 ms after the click (2.3 after handed over)
+info: slow turn: present 69.0 ms
+info: slow turn: present 65.5 ms
+info: slow turn: present 75.3 ms
+info: slow turn: present 65.5 ms
+info: slow turn: present 64.4 ms
+info: click: frame handed over in 75.9 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 69.3, commit 0.0)
+info: slow turn: present 72.8 ms
+info: click: shown by the compositor 83.5 ms after the click (7.6 after handed over)
+info: slow turn: present 64.9 ms
+info: click: frame handed over in 391.9 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 62.5, commit 0.0)
+info: slow turn: present 66.7 ms
+info: click: shown by the compositor 398.1 ms after the click (6.1 after handed over)
+info: slow turn: present 75.1 ms
+info: slow turn: present 75.3 ms
+info: slow turn: present 76.0 ms
+info: slow turn: present 75.3 ms
+info: slow turn: present 65.1 ms
+info: click: frame handed over in 27.3 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 22.2, commit 0.0)
+info: slow turn: present 23.9 ms
+info: click: shown by the compositor 77.7 ms after the click (50.3 after handed over)
+info: slow turn: present 32.3 ms
+info: slow turn: present 26.2 ms
+info: slow turn: present 26.4 ms
+info: slow turn: present 31.7 ms
+info: slow turn: present 36.9 ms
+info: slow turn: present 26.1 ms
+info: slow turn: present 25.6 ms
+info: click: frame handed over in 33.7 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 29.3, commit 0.0)
+info: slow turn: present 31.0 ms
+info: click: shown by the compositor 50.8 ms after the click (17.1 after handed over)
+info: slow turn: present 31.7 ms
+info: slow turn: present 40.6 ms
+info: slow turn: present 70.1 ms
+info: slow turn: present 65.8 ms
+info: slow turn: present 65.3 ms
+info: slow turn: present 64.6 ms
+info: slow turn: present 67.6 ms
+info: click: frame handed over in 1041.3 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 59.9, commit 0.0)
+info: slow turn: present 63.2 ms
+info: click: shown by the compositor 1044.6 ms after the click (3.3 after handed over)
+info: slow turn: present 63.4 ms
+info: slow turn: present 63.7 ms
+info: slow turn: present 63.4 ms
+info: slow turn: present 70.7 ms
+info: slow turn: present 64.4 ms
+info: slow turn: present 64.5 ms
+info: slow turn: present 64.9 ms
+info: slow turn: present 65.2 ms
+info: slow turn: present 63.4 ms
+info: slow turn: present 63.0 ms
+info: slow turn: present 66.9 ms
+info: slow turn: present 63.2 ms
+info: slow turn: present 63.1 ms
+info: slow turn: present 63.1 ms
+info: slow turn: present 63.4 ms
+info: slow turn: present 74.3 ms
+info: slow turn: present 66.1 ms
+info: slow turn: present 63.8 ms
+info: click: frame handed over in 30.5 ms (waited for the compositor's frame 0.0, buffer 0.1, gpu 21.7, commit 0.0)
+info: slow turn: present 24.8 ms
+info: click: shown by the compositor 94.7 ms after the click (64.3 after handed over)
+info: slow turn: present 321.6 ms
+info: slow turn: present 33.8 ms
+info: slow turn: present 32.0 ms
+info: slow turn: present 24.5 ms
+info: slow turn: present 34.0 ms
+info: slow turn: present 31.8 ms
+info: slow turn: present 31.5 ms
+info: slow turn: present 28.4 ms
+info: slow turn: present 36.0 ms
+info: slow turn: present 32.1 ms
+info: slow turn: present 33.6 ms
+info: slow turn: present 38.7 ms
+info: slow turn: present 34.4 ms
+info: slow turn: present 29.2 ms
+info: slow turn: present 35.1 ms
+info: slow turn: present 21.1 ms
+info: slow turn: present 25.0 ms
+info:   gpu: chromatic aberration (CPU)            131.8 ms
+info: click: frame handed over in 875.6 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 21.3, commit 0.0)
+info: slow turn: present 23.0 ms
+info: click: shown by the compositor 886.8 ms after the click (11.2 after handed over)
+info: slow turn: present 23.1 ms
+info: slow turn: present 34.0 ms
+info: slow turn: present 23.0 ms
+info: slow turn: present 24.8 ms
+info: slow turn: present 26.1 ms
+info: click: frame handed over in 1823.2 ms (waited for the compositor's frame 0.0, buffer 55.5, gpu 1046.6, commit 0.0)
+info: slow turn: present 1104.2 ms
+info: slow turn: build 1579.7 ms
+info: click: frame handed over in 52.1 ms (waited for the compositor's frame 0.0, buffer 15.5, gpu 33.7, commit 0.0)
+info: slow turn: present 51.0 ms
+info: click: shown by the compositor 55.3 ms after the click (3.2 after handed over)
+info: slow turn: present 231.3 ms
+info:   gpu: chromatic aberration (CPU)            121.6 ms
+info: slow turn: present 24.7 ms
+info: slow turn: present 26.5 ms
+info: click: frame handed over in 612.4 ms (waited for the compositor's frame 0.0, buffer 101.4, gpu 113.3, commit 0.0)
+info: slow turn: present 218.1 ms
+info: click: shown by the compositor 613.8 ms after the click (1.5 after handed over)
+info: slow turn: present 164.7 ms
+info: slow turn: present 23.8 ms
+info: slow turn: present 29.8 ms
+info: slow turn: present 25.9 ms
+info: click: frame handed over in 609.8 ms (waited for the compositor's frame 0.0, buffer 163.4, gpu 34.5, commit 0.0)
+info: slow turn: present 200.7 ms
+info: click: shown by the compositor 640.1 ms after the click (30.3 after handed over)
+info:   gpu: chromatic aberration (CPU)            114.5 ms
+info: slow turn: present 22.4 ms
+info: slow turn: present 25.1 ms
+info: slow turn: present 26.4 ms
+info: click: frame handed over in 403.0 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 159.4, commit 0.0)
+info: slow turn: present 162.3 ms
+info: click: shown by the compositor 416.1 ms after the click (13.1 after handed over)
+info: slow turn: present 307.4 ms
+info: slow turn: build 560.5 ms
+info: click: frame handed over in 2068.6 ms (waited for the compositor's frame 0.0, buffer 1000.4, gpu 1066.1, commit 0.0)
+info: slow turn: present 2068.2 ms
+info: click: frame handed over in 677.8 ms (waited for the compositor's frame 0.0, buffer 122.6, gpu 99.6, commit 0.0)
+info: slow turn: present 225.3 ms
+info: click: shown by the compositor 692.1 ms after the click (14.2 after handed over)
+info: slow turn: present 218.4 ms
+info: slow turn: build 93.0 ms
+info: slow turn: present 116.1 ms
+info:   gpu: chromatic aberration (CPU)            132.4 ms
+info: click: frame handed over in 52.7 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 22.1, commit 0.0)
+info: slow turn: present 23.9 ms
+info: click: shown by the compositor 55.0 ms after the click (2.3 after handed over)
+info: slow turn: present 24.1 ms
+info: slow turn: present 23.6 ms
+info: slow turn: present 25.8 ms
+info: click: frame handed over in 611.5 ms (waited for the compositor's frame 0.0, buffer 160.9, gpu 144.7, commit 0.1)
+info: slow turn: present 308.5 ms
+info: click: shown by the compositor 615.4 ms after the click (3.9 after handed over)
+info:   gpu: chromatic aberration (CPU)            139.7 ms
+info: slow turn: present 22.1 ms
+info: slow turn: present 24.9 ms
+info: slow turn: present 26.3 ms
+info: click: frame handed over in 654.9 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 203.8, commit 0.0)
+info: slow turn: present 285.4 ms
+info: click: shown by the compositor 662.1 ms after the click (7.2 after handed over)
+info: slow turn: build 1638.6 ms
+info: slow turn: present 821.4 ms
+info: click: frame handed over in 63.5 ms (waited for the compositor's frame 6.1, buffer 22.8, gpu 32.8, commit 0.0)
+info: slow turn: present 57.4 ms
+info: click: shown by the compositor 68.9 ms after the click (5.4 after handed over)
+info: slow turn: present 189.8 ms
+info:   gpu: chromatic aberration (CPU)            119.1 ms
+info: slow turn: present 26.7 ms
+info: slow turn: present 22.9 ms
+info: slow turn: build 161.8 ms
+info: slow turn: present 166.7 ms
+info: click: frame handed over in 41.3 ms (waited for the compositor's frame 10.7, buffer 0.1, gpu 22.2, commit 0.2)
+info: slow turn: present 30.9 ms
+info: click: shown by the compositor 51.3 ms after the click (10.0 after handed over)
+info:   gpu: chromatic aberration (CPU)            120.1 ms
+info: slow turn: present 2118.9 ms
+info: click: frame handed over in 59.1 ms (waited for the compositor's frame 5.6, buffer 17.4, gpu 34.3, commit 0.0)
+info: slow turn: present 53.5 ms
+info: click: shown by the compositor 69.5 ms after the click (10.4 after handed over)
+info:   gpu: chromatic aberration (CPU)            119.7 ms
+info: slow turn: present 22.8 ms
+info: slow turn: present 62.7 ms
+info: slow turn: present 65.2 ms
+info: slow turn: present 75.2 ms
+info: slow turn: present 74.1 ms
+info: slow turn: present 74.0 ms
+info: slow turn: present 74.3 ms
+info: slow turn: present 65.7 ms
+info: click: frame handed over in 25.8 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 21.6, commit 0.0)
+info: slow turn: present 23.3 ms
+info: click: shown by the compositor 127.3 ms after the click (101.5 after handed over)
+info: slow turn: present 532.0 ms
+info: slow turn: present 355.4 ms
+info: slow turn: present 43.3 ms
+info: slow turn: present 27.0 ms
+info: slow turn: present 22.9 ms
+info: slow turn: present 39.9 ms
+info: slow turn: present 36.4 ms
+info: slow turn: present 25.6 ms
+info: slow turn: present 23.7 ms
+info: slow turn: present 30.2 ms
+info: slow turn: present 24.0 ms
+info: slow turn: present 34.2 ms
+info: slow turn: present 31.1 ms
+info: slow turn: present 24.1 ms
+info: click: frame handed over in 30.5 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 28.4, commit 0.0)
+info: slow turn: present 30.0 ms
+info: click: shown by the compositor 46.2 ms after the click (15.6 after handed over)
+info: slow turn: present 27.3 ms
+info: slow turn: present 26.6 ms
+info: slow turn: present 27.0 ms
+info: slow turn: present 27.0 ms
+info: slow turn: present 23.7 ms
+info: slow turn: present 23.4 ms
+info: slow turn: present 30.2 ms
+info: slow turn: present 34.7 ms
+info: slow turn: present 23.4 ms
+info: slow turn: present 25.9 ms
+info: click: frame handed over in 595.7 ms (waited for the compositor's frame 0.0, buffer 212.8, gpu 67.0, commit 0.1)
+info: slow turn: present 288.7 ms
+info: click: shown by the compositor 603.0 ms after the click (7.3 after handed over)
+info: slow turn: build 56.5 ms
+info:   gpu: chromatic aberration (CPU)            117.0 ms
+info: slow turn: present 32.1 ms
+info: slow turn: present 26.9 ms
+info: click: frame handed over in 417.4 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 147.1, commit 0.0)
+info: slow turn: present 149.8 ms
+info: click: shown by the compositor 418.9 ms after the click (1.4 after handed over)
+info: slow turn: build 86.1 ms
+info: slow turn: present 2355.2 ms
+info: click: frame handed over in 348.3 ms (waited for the compositor's frame 284.0, buffer 28.7, gpu 33.8, commit 0.0)
+info: slow turn: present 64.3 ms
+info: click: shown by the compositor 349.6 ms after the click (1.3 after handed over)
+info: slow turn: present 44.2 ms
+info: slow turn: present 50.2 ms
+info: slow turn: present 195.0 ms
+info: slow turn: build 75.9 ms
+info: slow turn: present 90.5 ms
+info:   gpu: chromatic aberration (CPU)            121.1 ms
+info: slow turn: present 34.2 ms
+info: click: frame handed over in 45.8 ms (waited for the compositor's frame 19.0, buffer 0.0, gpu 22.3, commit 0.0)
+info: slow turn: present 26.8 ms
+info: click: shown by the compositor 48.5 ms after the click (2.7 after handed over)
+info: slow turn: present 23.4 ms
+info: slow turn: present 35.6 ms
+info: slow turn: present 35.3 ms
+info: slow turn: present 22.7 ms
+info: slow turn: present 26.5 ms
+info: click: frame handed over in 341.3 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 161.2, commit 0.1)
+info: slow turn: present 163.6 ms
+info: click: shown by the compositor 355.9 ms after the click (14.6 after handed over)
+info: slow turn: build 132.9 ms
+info: slow turn: present 39.9 ms
+info: click: frame handed over in 37.4 ms (waited for the compositor's frame 9.5, buffer 0.0, gpu 21.5, commit 0.1)
+info: slow turn: present 28.2 ms
+info: click: shown by the compositor 51.1 ms after the click (13.7 after handed over)
+info: slow turn: present 117.4 ms
+info:   gpu: chromatic aberration (CPU)            137.0 ms
+info: slow turn: present 34.7 ms
+info: slow turn: build 74.3 ms
+info: slow turn: present 62.8 ms
+info: slow turn: present 311.3 ms
+info: click: frame handed over in 2383.3 ms (waited for the compositor's frame 9.6, buffer 551.2, gpu 1820.7, commit 0.0)
+info: slow turn: present 2373.7 ms
+info: slow turn: build 303.5 ms
+info: click: frame handed over in 355.2 ms (waited for the compositor's frame 304.7, buffer 13.8, gpu 34.3, commit 0.0)
+info: slow turn: present 50.1 ms
+info: click: shown by the compositor 358.1 ms after the click (2.9 after handed over)
+info:   gpu: chromatic aberration (CPU)            121.3 ms
+info: slow turn: present 23.3 ms
+info: slow turn: present 32.9 ms
+info: slow turn: present 36.2 ms
+info: slow turn: present 37.1 ms
+info: slow turn: present 34.5 ms
+info: slow turn: present 23.0 ms
+info: slow turn: present 278.2 ms
+info: slow turn: present 318.1 ms
+info: slow turn: present 22.6 ms
+info: click: frame handed over in 24.1 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 21.1, commit 0.0)
+info: slow turn: present 22.9 ms
+info: click: shown by the compositor 27.9 ms after the click (3.7 after handed over)
+info: slow turn: present 23.2 ms
+info: slow turn: present 23.3 ms
+info: slow turn: present 33.5 ms
+info: slow turn: present 33.9 ms
+info: slow turn: present 33.7 ms
+info: slow turn: present 34.3 ms
+info: slow turn: present 34.3 ms
+info: slow turn: present 34.0 ms
+info: slow turn: present 34.6 ms
+info: slow turn: present 34.3 ms
+info: slow turn: present 34.1 ms
+info: slow turn: present 26.6 ms
+info: click: frame handed over in 3772.7 ms (waited for the compositor's frame 0.0, buffer 1000.7, gpu 1469.0, commit 0.0)
+info: slow turn: present 2471.7 ms
+info: click: shown by the compositor 3774.8 ms after the click (2.2 after handed over)
+info: slow turn: present 981.8 ms
+info: slow turn: present 43.1 ms
+info: click: frame handed over in 266.5 ms (waited for the compositor's frame 0.0, buffer 129.7, gpu 131.0, commit 0.0)
+info: slow turn: present 263.5 ms
+info: click: shown by the compositor 294.3 ms after the click (27.8 after handed over)
+info: slow turn: present 23.7 ms
+info: slow turn: present 23.4 ms
+info: slow turn: present 23.2 ms
+info: click: frame handed over in 1545.7 ms (waited for the compositor's frame 0.0, buffer 44.2, gpu 25.0, commit 0.0)
+info: slow turn: present 80.9 ms
+info: click: shown by the compositor 1556.9 ms after the click (11.2 after handed over)
+info: slow turn: present 149.0 ms
+info: slow turn: present 254.1 ms
+info: slow turn: present 1377.0 ms
+info: click: frame handed over in 1316.6 ms (waited for the compositor's frame 2.4, buffer 1001.1, gpu 311.2, commit 0.0)
+info: slow turn: present 1314.2 ms
+info: click: shown by the compositor 1319.0 ms after the click (2.4 after handed over)
+info: slow turn: present 24.0 ms
+info: click: frame handed over in 32.9 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 28.2, commit 0.0)
+info: slow turn: present 30.2 ms
+info: click: shown by the compositor 44.7 ms after the click (11.7 after handed over)
+info: click: frame handed over in 24.2 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 21.2, commit 0.0)
+info: slow turn: present 22.9 ms
+info: click: shown by the compositor 30.5 ms after the click (6.4 after handed over)
+info: slow turn: present 23.1 ms
+info: slow turn: present 23.3 ms
+info: slow turn: present 23.3 ms
+info: slow turn: present 34.1 ms
+info: slow turn: present 23.1 ms
+info: slow turn: present 28.6 ms
+info: slow turn: present 23.3 ms
+info: slow turn: present 24.7 ms
+info: slow turn: present 23.8 ms
+info: slow turn: present 23.2 ms
+info: click: frame handed over in 23.8 ms (waited for the compositor's frame 0.0, buffer 0.0, gpu 21.5, commit 0.0)
+closed 2026-12-15 20:56:48
