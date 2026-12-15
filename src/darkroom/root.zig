@@ -34,4 +34,5 @@ test {
     _ = @import("tests/tiers_test.zig");
     _ = @import("tests/settings_test.zig");
     _ = @import("tests/exporting_test.zig");
+    _ = @import("tests/app_test.zig");
 }

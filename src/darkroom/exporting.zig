@@ -494,7 +494,7 @@ fn text(ui: *Ui, id: Id, e: *w.Edit, value: *Recipe.Text) Ui.Error!void {
     }
 }
 
-fn digit(c: u8) ?u8 {
+fn digit(c: u21) ?u21 {
     return if (c >= '0' and c <= '9') c else null;
 }
 

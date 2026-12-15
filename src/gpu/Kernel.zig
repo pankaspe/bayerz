@@ -18,6 +18,9 @@ pub const Description = struct {
     /// Descriptor sets: one per distinct group of buffers the kernel will be run with in the
     /// same recording (a kernel run twice on different buffers needs two).
     sets: u32 = 1,
+    /// The worst time one workgroup takes on the reference device (a Radeon RX 6650 XT), in
+    /// nanoseconds, rounded up: how a recording splits the work into batches.
+    group_ns: u32 = 2,
 };
 
 module: vk.ShaderModule,
@@ -68,6 +71,8 @@ pub fn init(c: *const Context, spirv: []align(4) const u8, description: Descript
     errdefer cmd.destroyPipelineLayout(dev, layout, null);
 
     const create: vk.ComputePipelineCreateInfo = .{
+        // Dispatches may start past workgroup 0 (`Recording.dispatch` splits big ones).
+        .flags = .{ .dispatch_base = true },
         .stage = .{ .stage = .{ .compute = true }, .module = module, .p_name = "main" },
         .layout = layout,
     };

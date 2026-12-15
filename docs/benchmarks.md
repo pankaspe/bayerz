@@ -1087,6 +1087,24 @@ GPU (≈ 27 ms), both done already there.
 Not timed in the window itself yet (no scripted click): the export runs on the developing
 lane, so the previews wait for it.
 
+### Work sent in batches (0.11.41)
+
+`_C090002.ORF` (20 MP OM-1), ReleaseFast, RX 6650 XT (a discrete card: batches of ≈ 8 ms of
+its work), `render --backend gpu --timings`, five runs each alternated with v0.11.40 built from
+a worktree. "Stage" is the line `gpu: normalize to demosaic`. The pictures are the same bytes
+(16-bit PNG, `magick compare -metric AE` 0).
+
+| Edit | v0.11.40 stage | 0.11.41 stage | v0.11.40 total | 0.11.41 total |
+|---|---|---|---|---|
+| none | 64.1-65.9 ms (one batch) | 65.7-66.3 ms | 559-567 ms | 559-579 ms |
+| every module (denoise, local contrast, grading, sharpen, vignette, crop, masked exposure, retouch) | 299.8-302.5 ms | 302.7-307.0 ms | 921-956 ms | 942-960 ms |
+
+The same at 1 ms batches (what an integrated GPU gets): stage 66.7-68.2 ms and 318-325 ms,
+total +1 % and +3 %. Measured kernel cost per workgroup on this card (worst of the runs):
+denoise 117 ns, demosaic 7.2, input colour 2.2, every other ≤ 1.4; each dispatch ≈ 25 µs more
+(local contrast's 610 small ones: ≈ 16 ms). The develop that hung the laptop's UHD 620 sent
+6 ms (plain) to 30 ms (denoised) of this card's work in one submission, about 0.5 to 3 s there.
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

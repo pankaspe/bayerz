@@ -14,6 +14,18 @@ developed. If it says `cpu` and you have a graphics card:
 
 The processor gives the same picture, only slower.
 
+## The darkroom says “The GPU stopped”
+
+The graphics card’s driver reset the card while Bayerz was using it (a driver may do so when
+one piece of work runs too long, or when the card itself fails). Everything Bayerz had on the
+card is gone, so the darkroom opens the same photos again on the processor, with your edits:
+they are saved as you make them. It stays on the processor until you start Bayerz again.
+
+Bayerz sends a develop to the card in small pieces so that a slow integrated graphics card is
+never kept busy long enough for its driver to give up. If it happens anyway, please report it
+with the line `journalctl -k | grep -i hang` prints, the name of your graphics card and its driver
+(`vulkaninfo --summary`).
+
 ## “not supported yet” (exit code 4)
 
 The file is valid but Bayerz does not read it yet: another camera brand, a linear DNG, a

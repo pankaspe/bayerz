@@ -144,9 +144,9 @@ test "fill and copy between device buffers" {
     var b = try Buffer.init(&c, 4096, .{ .storage_buffer = true }, .device);
     defer b.deinit(&c);
     var r = try c.record();
-    r.fill(a, 0, 4096, 0xDEADBEEF);
-    r.fill(b, 0, 4096, 0);
-    r.copy(a, 1024, b, 8, 100);
+    try r.fill(a, 0, 4096, 0xDEADBEEF);
+    try r.fill(b, 0, 4096, 0);
+    try r.copy(a, 1024, b, 8, 100);
     try r.submit();
     var out: [4096]u8 = undefined;
     try c.download(b, 0, &out);

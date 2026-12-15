@@ -962,7 +962,7 @@ const Opening = struct {
 
 /// Which of the canvas's four views; or AgX's range read from the photo, or how much of it each
 /// masked denoise takes.
-const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs, looks, match, source, exported };
+pub const Kind = enum { preview, sharp, before_preview, before_sharp, range, shares, thumbs, looks, match, source, exported };
 
 /// A black and white layer's looks as small pictures of the photo: the edit with the layer set
 /// to each look in turn; then what was read.
@@ -1338,7 +1338,7 @@ const Developing = struct {
         const options: kernels.develop.Options = if (t.plan) |p| p.options else .{ .crop = t.crop };
         t.layer = t.developer.develop(t.slot, t.photo.decoded.?.image, t.want, options);
         const layer = t.layer catch return;
-        if (t.kind == .preview) t.reading = t.developer.read(layer) catch |err| {
+        if (readsPicture(t.kind, options)) t.reading = t.developer.read(layer) catch |err| {
             t.layer = err;
             return;
         };
@@ -2550,6 +2550,13 @@ fn task(app: *App, job: Job) !Developing {
 
 /// A develop done: its view onto the canvas, unless the canvas moved on. A preview always
 /// lands (a newer edit's comes next); a sharp view the view has left is dropped.
+/// Whether a develop of `kind` is read for the scopes, the shares near white and black and the
+/// tab's thumbnail: a preview, unless a mask is shown over it (what is shown then is not the
+/// picture; the last reading stays).
+pub fn readsPicture(kind: Kind, options: kernels.develop.Options) bool {
+    return kind == .preview and !options.show_mask;
+}
+
 fn landed(app: *App, done: Developing) !void {
     var t = done;
     defer t.deinit();
@@ -2736,11 +2743,39 @@ const Drag = struct {
 /// Runs the darkroom with `args` (after the command's name); `decoder` is `bayerz-decode`.
 /// Returns the exit code: 2 for arguments not understood.
 pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []const []const u8) !u8 {
+    const Run = struct {
+        gpa: Allocator,
+        io: std.Io,
+        env: Env,
+        decoder: []const u8,
+        args: []const []const u8,
+        fn go(r: @This(), cpu: bool) !u8 {
+            return session(r.gpa, r.io, r.env, r.decoder, r.args, cpu);
+        }
+    };
+    return fallBack(Run{ .gpa = gpa, .io = io, .env = env, .decoder = decoder, .args = args }, Run.go);
+}
+
+/// `run(ctx, false)`, and when the device was lost (a driver's watchdog, a crash: everything
+/// made on it gone) `run(ctx, true)`: the edits are on disk, the same photos again on the CPU.
+pub fn fallBack(ctx: anytype, comptime run: anytype) @typeInfo(@TypeOf(run)).@"fn".return_type.? {
+    return run(ctx, false) catch |err| switch (err) {
+        // Said in the window's bar (`gpu_lost`) and on the terminal.
+        error.DeviceLost => {
+            if (!@import("builtin").is_test) std.log.warn("the GPU stopped (DeviceLost); developing on the CPU", .{});
+            return run(ctx, true);
+        },
+        else => err,
+    };
+}
+
+/// The darkroom with `args`; on the CPU when `fell_back` (after the GPU was lost), saying so.
+fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []const []const u8, fell_back: bool) !u8 {
     var files: std.ArrayList([]const u8) = .empty;
     defer files.deinit(gpa);
     var png: ?[]const u8 = null;
     var png_kind: Png = .fitted;
-    var cpu = false;
+    var cpu = fell_back;
     var timings = false;
     var stripes = false;
     var margin: ?f32 = null;
@@ -2914,6 +2949,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     // The export presets too (not for a PNG).
     if (png == null) try app.loadPresets();
     app.export_window.open = start_export and files.items.len > 0;
+    if (fell_back) app.say_notice(.gpu_lost);
     // Each file has its tab at once; the photos are read after, one at a time.
     for (files.items) |f| try app.open(f);
     // The first photo's tab shown, else the Library.
@@ -2985,7 +3021,7 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         }
         var turn = p.now();
         const served = app.service() catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory, error.DeviceLost => return err,
             else => {
                 std.log.err("cannot develop ({t})", .{err});
                 return 1;

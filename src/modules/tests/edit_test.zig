@@ -470,7 +470,15 @@ test "a named instance's label: set, taken away, kept by clone and merge; never 
     try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", "a\"b", null));
     try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", " sky", null));
     try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null));
-    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", "ciel \xc3\xa9", null));
+    // Any script, by characters: 32 accented letters are taken, 33 are not; an override that
+    // reorders what is shown, or bytes that are not UTF-8, are refused.
+    try e.set(gpa, "exposure:sky.label", "Ciel é", null);
+    try testing.expectEqualStrings("Ciel é", e.find(.exposure, "sky").?.label);
+    try e.set(gpa, "exposure:sky.label", "èèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèè", null);
+    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", "èèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèè", null));
+    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", "sky\u{202e}", null));
+    try testing.expectError(error.InvalidValue, e.set(gpa, "exposure:sky.label", "ciel \xc3", null));
+    try e.set(gpa, "exposure:sky.label", "Blue sky", null);
     const n = try Edit.normalize(gpa, "exposure:sky.label", "Blue sky", null);
     defer gpa.free(n);
     try testing.expectEqualStrings("exposure:sky.label=Blue sky", n);

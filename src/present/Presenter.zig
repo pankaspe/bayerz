@@ -201,7 +201,7 @@ fn dmabufTarget(p: *Presenter) Error!?Target {
         // Before the content: the whole surface, the content's place too.
         var r = try p.context.record();
         errdefer r.deinit();
-        r.copy(p.decor.?, 0, s.memory.view(), 0, p.decor.?.size);
+        try r.copy(p.decor.?, 0, s.memory.view(), 0, p.decor.?.size);
         try r.submit();
         s.drawn = l;
     }
@@ -222,7 +222,7 @@ fn makeSlot(p: *Presenter, l: Layout) (gpu.Context.Error || Window.ImportError |
     // Transparent until the margin is drawn (none when maximised).
     var r = try p.context.record();
     errdefer r.deinit();
-    r.fill(memory.view(), 0, memory.size, 0);
+    try r.fill(memory.view(), 0, memory.size, 0);
     try r.submit();
     const buffer = p.window().importDmabuf(.{ .fd = memory.fd, .width = l.width, .height = l.height, .stride = stride * 4 }) catch |err| switch (err) {
         error.QueueFull, error.TooManyBuffers => return error.FrameNotReady,

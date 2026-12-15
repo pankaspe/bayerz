@@ -34,6 +34,7 @@ test {
     _ = @import("tests/loader_test.zig");
     _ = @import("block_allocator.zig");
     _ = @import("tests/compute_test.zig");
+    _ = @import("tests/recording_test.zig");
     _ = @import("tests/memory_test.zig");
     _ = @import("tests/kernels_test.zig");
     _ = @import("tests/pipeline_test.zig");

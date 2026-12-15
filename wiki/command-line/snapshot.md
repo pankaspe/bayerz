@@ -14,7 +14,7 @@ the history becomes. The darkroom can show one as “before”. See
 | --- | --- |
 | `list` | The default: the current variant’s snapshots (or `--variant VARIANT`’s), numbered from 1, each with the step it was pinned at (0: the start) and the change made there. |
 | `pin [STEP]` | Pins the edit as it is now, or as it was after STEP changes. |
-| `rename N [NAME]` | Names snapshot N (1 to 32 printable ASCII characters but `"` and `\`; quote it for spaces); without NAME, takes its name away. |
+| `rename N [NAME]` | Names snapshot N (1 to 32 characters of any script, accented letters too, but `"` and `\`; quote it for spaces); without NAME, takes its name away. |
 | `unpin N` | Lets snapshot N go. |
 | `variant N NAME` | Makes a variant NAME of snapshot N (with the history up to it, when its point is still there) and makes it current. |
 

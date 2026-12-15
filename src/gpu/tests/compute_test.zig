@@ -93,7 +93,7 @@ fn churnRounds(c: *Context, seed: u32, rounds: u32) !void {
         defer b.deinit(c);
         var r = try c.record();
         errdefer r.deinit();
-        r.fill(b, 0, n * 4, seed);
+        try r.fill(b, 0, n * 4, seed);
         try r.submit();
         try c.download(b, 0, std.mem.sliceAsBytes(back[0..n]));
         for (back[0..n]) |v| if (v != seed) return error.Mixed;

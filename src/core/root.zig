@@ -37,6 +37,8 @@ pub const lut = @import("lut.zig");
 pub const press = @import("press.zig");
 /// Data parallelism on `std.Io`.
 pub const parallel = @import("parallel.zig");
+/// What a user's short text may hold: printable UTF-8.
+pub const text = @import("text.zig");
 
 /// The time spent in the named phases of one task.
 pub const Phases = @import("Phases.zig");

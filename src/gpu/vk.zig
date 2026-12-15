@@ -96,6 +96,10 @@ pub const CommandBufferLevel = enum(i32) {
     secondary = 1,
     _,
 };
+pub const CommandBufferResetFlags = packed struct(u32) {
+    release_resources: bool = false,
+    _0: u31 = 0,
+};
 pub const CommandBufferUsageFlags = packed struct(u32) {
     one_time_submit: bool = false,
     render_pass_continue: bool = false,
@@ -769,6 +773,7 @@ pub const SystemAllocationScope = enum(i32) {
 pub const AccessFlagBits = AccessFlags;
 pub const BufferCreateFlagBits = BufferCreateFlags;
 pub const BufferUsageFlagBits = BufferUsageFlags;
+pub const CommandBufferResetFlagBits = CommandBufferResetFlags;
 pub const CommandBufferUsageFlagBits = CommandBufferUsageFlags;
 pub const CommandPoolCreateFlagBits = CommandPoolCreateFlags;
 pub const CommandPoolResetFlagBits = CommandPoolResetFlags;
@@ -1607,12 +1612,14 @@ pub const PfnDestroyCommandPool = *const fn (device: Device, command_pool: Comma
 pub const PfnResetCommandPool = *const fn (device: Device, command_pool: CommandPool, flags: CommandPoolResetFlags) callconv(.c) Result;
 pub const PfnAllocateCommandBuffers = *const fn (device: Device, p_allocate_info: *const CommandBufferAllocateInfo, p_command_buffers: ?[*]CommandBuffer) callconv(.c) Result;
 pub const PfnFreeCommandBuffers = *const fn (device: Device, command_pool: CommandPool, command_buffer_count: u32, p_command_buffers: ?[*]const CommandBuffer) callconv(.c) void;
+pub const PfnResetCommandBuffer = *const fn (command_buffer: CommandBuffer, flags: CommandBufferResetFlags) callconv(.c) Result;
 pub const PfnBeginCommandBuffer = *const fn (command_buffer: CommandBuffer, p_begin_info: *const CommandBufferBeginInfo) callconv(.c) Result;
 pub const PfnEndCommandBuffer = *const fn (command_buffer: CommandBuffer) callconv(.c) Result;
 pub const PfnCmdBindPipeline = *const fn (command_buffer: CommandBuffer, pipeline_bind_point: PipelineBindPoint, pipeline: Pipeline) callconv(.c) void;
 pub const PfnCmdBindDescriptorSets = *const fn (command_buffer: CommandBuffer, pipeline_bind_point: PipelineBindPoint, layout: PipelineLayout, first_set: u32, descriptor_set_count: u32, p_descriptor_sets: ?[*]const DescriptorSet, dynamic_offset_count: u32, p_dynamic_offsets: ?[*]const u32) callconv(.c) void;
 pub const PfnCmdPushConstants = *const fn (command_buffer: CommandBuffer, layout: PipelineLayout, stage_flags: ShaderStageFlags, offset: u32, size: u32, p_values: *const anyopaque) callconv(.c) void;
 pub const PfnCmdDispatch = *const fn (command_buffer: CommandBuffer, group_count_x: u32, group_count_y: u32, group_count_z: u32) callconv(.c) void;
+pub const PfnCmdDispatchBase = *const fn (command_buffer: CommandBuffer, base_group_x: u32, base_group_y: u32, base_group_z: u32, group_count_x: u32, group_count_y: u32, group_count_z: u32) callconv(.c) void;
 pub const PfnCmdPipelineBarrier = *const fn (command_buffer: CommandBuffer, src_stage_mask: PipelineStageFlags, dst_stage_mask: PipelineStageFlags, dependency_flags: DependencyFlags, memory_barrier_count: u32, p_memory_barriers: ?[*]const MemoryBarrier, buffer_memory_barrier_count: u32, p_buffer_memory_barriers: ?[*]const BufferMemoryBarrier, image_memory_barrier_count: u32, p_image_memory_barriers: ?[*]const ImageMemoryBarrier) callconv(.c) void;
 pub const PfnCmdCopyBuffer = *const fn (command_buffer: CommandBuffer, src_buffer: Buffer, dst_buffer: Buffer, region_count: u32, p_regions: ?[*]const BufferCopy) callconv(.c) void;
 pub const PfnCmdFillBuffer = *const fn (command_buffer: CommandBuffer, dst_buffer: Buffer, dst_offset: DeviceSize, size: DeviceSize, data: u32) callconv(.c) void;
@@ -1711,12 +1718,14 @@ pub const DeviceCommands = struct {
         "vkResetCommandPool",
         "vkAllocateCommandBuffers",
         "vkFreeCommandBuffers",
+        "vkResetCommandBuffer",
         "vkBeginCommandBuffer",
         "vkEndCommandBuffer",
         "vkCmdBindPipeline",
         "vkCmdBindDescriptorSets",
         "vkCmdPushConstants",
         "vkCmdDispatch",
+        "vkCmdDispatchBase",
         "vkCmdPipelineBarrier",
         "vkCmdCopyBuffer",
         "vkCmdFillBuffer",
@@ -1763,12 +1772,14 @@ pub const DeviceCommands = struct {
     resetCommandPool: PfnResetCommandPool,
     allocateCommandBuffers: PfnAllocateCommandBuffers,
     freeCommandBuffers: PfnFreeCommandBuffers,
+    resetCommandBuffer: PfnResetCommandBuffer,
     beginCommandBuffer: PfnBeginCommandBuffer,
     endCommandBuffer: PfnEndCommandBuffer,
     cmdBindPipeline: PfnCmdBindPipeline,
     cmdBindDescriptorSets: PfnCmdBindDescriptorSets,
     cmdPushConstants: PfnCmdPushConstants,
     cmdDispatch: PfnCmdDispatch,
+    cmdDispatchBase: PfnCmdDispatchBase,
     cmdPipelineBarrier: PfnCmdPipelineBarrier,
     cmdCopyBuffer: PfnCmdCopyBuffer,
     cmdFillBuffer: PfnCmdFillBuffer,

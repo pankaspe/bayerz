@@ -10,6 +10,19 @@ what to do if it shows again.
 
 ## Open
 
+### Laptop round 1 (Fedora COSMIC, 0.11.40): what stays open
+
+- **After a lost device, `free` takes 1.6-3.5 s** (the UHD 620, i915): the clean-up of a
+  context whose device was reset. Not reproducible here; look again if round 2 still loses it.
+- **CPU `render` 5.3-7.0 s against Gentoo's 3.3 s** on the same laptop, shrinking run by run,
+  with the performance governor; 3.7 GiB RAM with swap already in use (Firefox closed after).
+  Not a bug of ours yet: compare in round 2 with nothing else open.
+- **The `print` preset writes 16-bit TIFF in sRGB from `render`** (the window uses Settings'
+  profile, `render` never reads `settings.zon`): as decided in 0.11.40, to confirm.
+- **`vulkaninfo` warns the Intel ICD lacks two `VK_KHR_display` functions**: the driver's,
+  nothing Bayerz calls.
+
+
 ### Export window: what was decided alone (0.11.40, to confirm)
 
 - **Decided**: a sheet over the darkroom like Settings (Ctrl+E, gear menu "Export…"), laid out
@@ -20,8 +33,8 @@ what to do if it shows again.
   with (`.last`), so the window opens as left; **an export never writes over a file** (`_2`,
   `_3` added) and the folder is made when missing; folder field: empty = beside the RAW,
   relative = under the RAW's folder, absolute or `~/`; name fields `{name}` `{variant}`
-  `{date}` (an unknown field is refused, not written as is); names and folders ASCII only
-  (the text field types ASCII); the export runs on the developing lane (previews wait for it,
+  `{date}` (an unknown field is refused, not written as is); names and folders ~~ASCII
+  only~~ any printable UTF-8 since 0.11.41 (the author, 2026-12-15: "ovunque"); the export runs on the developing lane (previews wait for it,
   ≈ 0.1-0.5 s), with the edit as it was when Export was pressed; done or failed said in the
   bar under the photo for 8 s (failed 24 s), not a toast; no estimated file size (only what
   was written, measured); no ICC file in the profile menu (built-ins and CMYK); "Signed" is
@@ -714,6 +727,55 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### A full-size GPU develop was reset on the laptop's UHD 620 (0.11.40, fixed 0.11.41, to confirm)
+
+- **Was**: every full-size develop on the Intel UHD 620 (Fedora 45, Mesa 26.2.8, kernel 7.3.8)
+  died with `DeviceLost` right after white balance; `journalctl -k`: `Resetting rcs0 for
+  preemption time out`, `GPU HANG: ecode 9:1:8ed9fff2`; `preempt_timeout_ms` 640. The darkroom
+  at 100 % (913 × 681, denoise) passed once, the bench's synthetic `gpu.render_20mp` (466 ms)
+  and the GPU tests (small pictures) always. On Gentoo the same machine developed (denoise
+  20.8 s): older kernel or no compositor asking for the GPU.
+- **Cause**: `Recording` was one command buffer, one `vkQueueSubmit`: normalize to demosaic
+  (with denoise) in one go. Measured on the RX 6650 XT with timestamps: 6 ms plain, 30 ms
+  denoised in one submission, single denoise dispatches up to 9 ms; the UHD 620 runs this
+  ≈ 90× slower (Gentoo's denoise ratio), so 0.5 to 3 s. i915 preempts between submissions,
+  evidently not between the dispatches inside one on this GPU.
+- **Fix**: batches of bounded work (`Context.batch_ns`, `Kernel.Description.group_ns`,
+  `vkCmdDispatchBase` for split dispatches); tests: piece arithmetic, many small batches equal
+  the CPU, a denoised develop with a mask in thousands of batches equals one batch to the bit,
+  a recording given back after batches waits for them. Round 2 on the laptop confirms it.
+
+### The darkroom closed on a lost GPU (0.11.40, fixed 0.11.41)
+
+- **Was**: `error: cannot develop (DeviceLost)`, exit 1 (window), `darkroom: DeviceLost`
+  (headless); `render` fell back to the CPU already.
+- **Fix**: `app.main` runs the session again on the CPU (`fallBack`, tested), saying so in the
+  bar. Photos opened from the window are not reopened (only the command line's).
+
+### Accented letters typed nothing (0.11.40, fixed 0.11.41)
+
+- **Was**: on an Italian layout à è ì ò ù typed nothing in F2 rename and the export's name,
+  symbols did. Not the keyboard: `widgets.labelChar` and `Recipe.Text` took printable ASCII,
+  as the sidecar's strings (`zon.zig`).
+- **Fix**: `core.text` (printable UTF-8, no invisible reordering), `Edit` by characters,
+  `pipe.validLabel` by characters, `zon` strings UTF-8 validated per sequence (tests for bad
+  sequences, overlong, surrogates, C1, bidi overrides, the byte limit). `Recipe.Text.set` lost
+  a good character after a bad byte (found by its test): one byte skipped, then read afresh.
+
+### The mask view changed the scopes (0.11.40, fixed 0.11.41)
+
+- **Was**: with M the histogram turned to blocks and the bar said Shadows 0.00 %: the overlay
+  was read for the scopes, the shares and the tab's thumbnail.
+- **Fix**: `app.readsPicture`: a preview showing a mask is not read (tested).
+
+### No scroll bar in the export window (0.11.40, fixed 0.11.41)
+
+- **Was**: the Folder row lay just under the body's edge with no sign there was more.
+  `Scroll.end` left the thumb out whenever `ui.popups > 0`, and the window is a sheet.
+- **Fix**: left out only when a popup was written after the column opened (test: the thumb in
+  a sheet drags; it fails with the old rule).
+
 
 ### Match "Like the camera" read an Adobe RGB camera JPEG as sRGB (0.11.17, solved 0.11.39)
 

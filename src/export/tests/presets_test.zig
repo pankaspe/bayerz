@@ -10,6 +10,7 @@ test "written, then read back the same" {
     const gpa = testing.allocator;
     const list = [_]Recipe.Preset{
         .{ .title = .of("Blog"), .recipe = .{ .long_edge = 1600, .quality = 80, .name = .of("{name}_blog"), .folder = .of("export") } },
+        .{ .title = .of("Città è là"), .recipe = .{ .name = .of("{name} – àèìòù"), .folder = .of("Esportazioni/Città") } },
         .{ .title = .of("Archive"), .recipe = .{ .size = .percent, .percent = 50, .format = .tiff, .depth = .@"8", .space = null, .sharpen = .off, .gps = true, .software = false } },
         .{ .title = .of("Box"), .recipe = .{ .size = .box, .width = 1000, .height = 700, .linked = false, .typed = .height, .format = .png, .depth = .@"16", .space = .prophoto, .shooting = false } },
     };

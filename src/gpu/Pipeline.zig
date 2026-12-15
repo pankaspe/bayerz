@@ -194,7 +194,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer white_balance.deinit(c);
     var highlights = try Kernel.init(c, spirv.highlights, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.highlights.Push) });
     errdefer highlights.deinit(c);
-    var demosaic = try Kernel.init(c, spirv.demosaic, .{ .buffers = 8, .push_bytes = @sizeOf(kernels.demosaic.Push) });
+    var demosaic = try Kernel.init(c, spirv.demosaic, .{ .buffers = 8, .push_bytes = @sizeOf(kernels.demosaic.Push), .group_ns = 8 });
     errdefer demosaic.deinit(c);
     var superpixel = try Kernel.init(c, spirv.superpixel, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.demosaic.SuperpixelPush) });
     errdefer superpixel.deinit(c);
@@ -202,7 +202,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer scale.deinit(c);
     var lens = try Kernel.init(c, spirv.lens, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.lens.Push) });
     errdefer lens.deinit(c);
-    var input_color = try Kernel.init(c, spirv.input_color, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.input_color.Push) });
+    var input_color = try Kernel.init(c, spirv.input_color, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.input_color.Push), .group_ns = 4 });
     errdefer input_color.deinit(c);
     var agx = try Kernel.init(c, spirv.agx, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.agx.Push) });
     errdefer agx.deinit(c);
@@ -246,7 +246,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer sharpen.deinit(c);
     var unsharp = try Kernel.init(c, spirv.unsharp, .{ .buffers = 7, .push_bytes = @sizeOf(kernels.unsharp.Push), .sets = max_post + 1 });
     errdefer unsharp.deinit(c);
-    var denoise = try Kernel.init(c, spirv.denoise, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = denoise_sets });
+    var denoise = try Kernel.init(c, spirv.denoise, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = denoise_sets, .group_ns = 128 });
     errdefer denoise.deinit(c);
     var hot_pixels = try Kernel.init(c, spirv.hot_pixels, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.hot_pixels.Push) });
     errdefer hot_pixels.deinit(c);
@@ -256,7 +256,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer chromatic.deinit(c);
     var fringe = try Kernel.init(c, spirv.fringe, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.fringe.Push) });
     errdefer fringe.deinit(c);
-    var retouch = try Kernel.init(c, spirv.retouch, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.retouch.Push) });
+    var retouch = try Kernel.init(c, spirv.retouch, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.retouch.Push), .group_ns = 16 });
     errdefer retouch.deinit(c);
     return .{
         .context = c,
@@ -477,12 +477,12 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     if (hot) |push| {
         try p.hot_pixels.bind(c, 0, &.{ work.mosaic, hot_out.? });
         try rec.dispatch(&p.hot_pixels, 0, std.mem.asBytes(&push), groups);
-        rec.copy(hot_out.?, 0, work.mosaic, 0, n * 4);
+        try rec.copy(hot_out.?, 0, work.mosaic, 0, n * 4);
     }
     if (rebuild) |rb| {
         const copy = if (work.copy) |b| b else work.planes[0];
         try p.highlights.bind(c, 0, &.{ copy, work.mosaic });
-        rec.copy(work.mosaic, 0, copy, 0, n * 4);
+        try rec.copy(work.mosaic, 0, copy, 0, n * 4);
         const push: kernels.highlights.Push = .init(rb, input.multipliers, mosaic_cfa, area.width, area.height);
         try rec.dispatch(&p.highlights, 0, std.mem.asBytes(&push), groups);
     }
@@ -493,11 +493,11 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
             const q = push.with(mode);
             try rec.dispatch(&p.chromatic, 0, std.mem.asBytes(&q), groups);
         }
-        rec.copy(lateral_planes[1], 0, work.mosaic, 0, n * 4);
+        try rec.copy(lateral_planes[1], 0, work.mosaic, 0, n * 4);
     }
     // What the masked denoising starts from, before any.
     const original: ?Buffer = if (masked) try p.extraBuffer(work, n * 4) else null;
-    if (original) |o| rec.copy(work.mosaic, 0, o, 0, n * 4);
+    if (original) |o| try rec.copy(work.mosaic, 0, o, 0, n * 4);
     if (quiet) |q| if (depth) |dp| {
         try p.bindDenoise(work.mosaic, full, small);
         try p.recordDenoise(&rec, q, dp);
@@ -675,8 +675,8 @@ fn denoiseMasked(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernel
     for (made.masked, pushes) |q, push| {
         if (q.mask) |mk| {
             try p.recordMask(&rec, &masks, scratch, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
-        } else rec.fill(scratch, 0, plane_bytes, @bitCast(@as(f32, 1)));
-        rec.copy(original, 0, own, 0, n * 4);
+        } else try rec.fill(scratch, 0, plane_bytes, @bitCast(@as(f32, 1)));
+        try rec.copy(original, 0, own, 0, n * 4);
         if (push) |qp| try p.recordDenoise(&rec, qp, depth.?);
         const blend: kernels.denoise.Push = .blending(w, h, q.opacity);
         try rec.dispatch(&p.denoise, @backingInt(Planes.blend), std.mem.asBytes(&blend), .{ kernels.groupsFor(blend.count), 1, 1 });
@@ -849,7 +849,7 @@ fn second(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, b: *const Base, 
     if (reaches(last, .input_color)) try p.prepareStages(&masks, out, size, place.scale, options, post);
     var rec = try c.record();
     errdefer rec.deinit();
-    rec.copy(b.buffer, 0, out, 0, bytes);
+    try rec.copy(b.buffer, 0, out, 0, bytes);
     if (reaches(last, .input_color)) {
         const colour = kernels.input_color.Push.init(input.withExposure(options.inputEv(image)).kernel(), count);
         try rec.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
@@ -1186,7 +1186,7 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
                 try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
                 // The finish that goes with it keeps the same mask.
                 if (keeps) for (options.post, 0..) |ps, k| if (ps.stage == at and ps.mask != null) {
-                    rec.copy(m.scratch.?, 0, m.post[k].?, 0, @as(u64, count) * 4);
+                    try rec.copy(m.scratch.?, 0, m.post[k].?, 0, @as(u64, count) * 4);
                 };
             }
             const push: kernels.black_white.MixPush = .of(q.mix, count, q.opacity, q.mask != null);
@@ -1209,7 +1209,7 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
     }
     if (post) for (options.post, 0..) |ps, k| if (ps.mask) |mk| if (ps.stage == null) {
         try p.recordMask(rec, m, m.scratch.?, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
-        rec.copy(m.scratch.?, 0, m.post[k].?, 0, @as(u64, count) * 4);
+        try rec.copy(m.scratch.?, 0, m.post[k].?, 0, @as(u64, count) * 4);
     };
     if (options.show_mask and options.post.len == 0) {
         const shown = switch (options.stages[options.stages.len - 1]) {
@@ -1223,7 +1223,7 @@ fn recordStages(p: *Pipeline, rec: *Recording, m: *const Masks, gpa: Allocator, 
 /// range first; a round no pixel is near adds nothing).
 fn recordContrast(p: *Pipeline, rec: *Recording, pyramids: [3]Buffer, layout: kernels.local_contrast.Layout, push: kernels.local_contrast.Push) Error!void {
     const lc = kernels.local_contrast;
-    rec.fill(pyramids[2], 0, @as(u64, layout.total) * 4, 0);
+    try rec.fill(pyramids[2], 0, @as(u64, layout.total) * 4, 0);
     const Ctx = struct {
         p: *Pipeline,
         rec: *Recording,
@@ -1255,7 +1255,7 @@ fn recordMask(p: *Pipeline, rec: *Recording, m: *const Masks, target: Buffer, mk
     const scale = place.scale;
     const count = size.width * size.height;
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
-    if (mk.parts.len == 0) rec.fill(target, 0, @as(u64, count) * 4, @bitCast(@as(f32, 1)));
+    if (mk.parts.len == 0) try rec.fill(target, 0, @as(u64, count) * 4, @bitCast(@as(f32, 1)));
     for (mk.parts, 0..) |part, n| {
         var push: kmask.PartPush = .{ .count = count, .width = size.width, .op = @backingInt(part.op), .source = @backingInt(kmask.PartPush.Source.range), .channel = 0, .invert = 0, .first = @intFromBool(n == 0), .p0 = 0, .p1 = 0, .p2 = 0, .p3 = 0, .prescale = prescale };
         var set = own;

@@ -13,6 +13,7 @@
 //! and everything else (parsing, checking, hashing, listing) is derived from that.
 
 const std = @import("std");
+const core = @import("bz_core");
 
 /// A module's parameters: description, parsing, checks, hash.
 pub const param = @import("param.zig");
@@ -67,15 +68,14 @@ pub const enabled_field = "enabled";
 /// of its name: `exposure:sky.label=Blue sky` (empty: none). Its key keeps the name.
 pub const label_field = "label";
 
-/// The longest label, in bytes.
+/// The longest label, in characters.
 pub const max_label = 32;
 
-/// Whether `s` can be a label: 1 to 32 printable ASCII characters but `"` and `\`, not starting
-/// or ending with a space.
+/// Whether `s` can be a label: 1 to 32 printable characters (`core.text`, any script) but `"`
+/// and `\`, not starting or ending with a space.
 pub fn validLabel(s: []const u8) bool {
-    if (s.len == 0 or s.len > max_label or s[0] == ' ' or s[s.len - 1] == ' ') return false;
-    for (s) |c| if (c < 0x20 or c > 0x7e or c == '"' or c == '\\') return false;
-    return true;
+    if (s.len == 0 or s.len > 4 * max_label or s[0] == ' ' or s[s.len - 1] == ' ') return false;
+    return core.text.printableText(s, "\"\\") and core.text.count(s) <= max_label;
 }
 
 /// The description of module `M`, checked: a mistake in its declarations is a compile error.

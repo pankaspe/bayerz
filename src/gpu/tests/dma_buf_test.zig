@@ -30,7 +30,7 @@ test "a dma-buf: refused without the extensions, else a file descriptor that sho
     try kernel.bind(&c, 0, &.{d.view()});
     var r = try c.record();
     errdefer r.deinit();
-    r.fill(d.view(), 0, size, 0);
+    try r.fill(d.view(), 0, size, 0);
     try r.dispatch(&kernel, 0, std.mem.asBytes(&p), .{ (p.width * p.height + 63) / 64, 1, 1 });
     try r.submit();
     try testing.expectEqual(@as(u32, 0), c.validationErrors());

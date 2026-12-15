@@ -956,7 +956,19 @@ test "a snapshot's name: given, written, read back, taken away; what is refused"
     try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, "a \"quote\""));
     try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, " padded"));
     try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
-    try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, "caff\xc3\xa8"));
+    try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, "caff\xc3"));
+    try testing.expectError(error.InvalidName, v.nameSnapshot(gpa, 0, "caff\u{200b}è"));
+    // Accented, written and read back as UTF-8.
+    try v.nameSnapshot(gpa, 0, "Caffè all'alba");
+    {
+        const accented = try written(gpa, &s);
+        defer gpa.free(accented);
+        try testing.expect(std.mem.indexOf(u8, accented, ".name = \"Caffè all'alba\"") != null);
+        var read = try Sidecar.parse(gpa, accented, null);
+        defer read.deinit(gpa);
+        try testing.expectEqualStrings("Caffè all'alba", read.active().snapshots.items[0].name);
+    }
+    try v.nameSnapshot(gpa, 0, "Before the sky (v2)");
     const text = try written(gpa, &s);
     defer gpa.free(text);
     try testing.expect(std.mem.indexOf(u8, text, ".{ .at = \"2026-11-24T10:12:00Z\", .name = \"Before the sky (v2)\", .step = 1, .edit = ") != null);

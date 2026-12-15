@@ -4,6 +4,51 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.41] - 2026-12-15
+
+From the laptop's first round on Fedora COSMIC: a slow integrated GPU no longer gets reset in
+the middle of a develop, the darkroom carries on on the CPU if a GPU is lost anyway, and names
+take accented letters.
+
+### Fixed
+- **A full-size develop on an integrated GPU was reset by its driver** (Intel UHD 620, i915:
+  `Resetting rcs0 for preemption time out`, `DeviceLost`): the whole chain went to the device
+  in one submission, 0.5 to 3 s of work there, past the driver's 640 ms. A recording now goes
+  in batches of bounded work, estimated from each kernel's measured cost per workgroup
+  (`Kernel.Description.group_ns`): about 1 ms of the reference card's work (≈ 100 ms on the
+  UHD 620) on an integrated or unknown GPU, 8 ms on a discrete card. A dispatch larger than a
+  batch is split with `vkCmdDispatchBase`, the kernels unchanged (same workgroup ids). Batches
+  are sent without waiting, at most four in flight. Same pictures to the bit; on the RX 6650
+  XT +0 to +1.5 % on the GPU's part (`docs/benchmarks.md`). **Not yet confirmed on the
+  laptop** (no Intel GPU here): round 2 there.
+- **The darkroom closed when the GPU was lost** (`error: cannot develop (DeviceLost)`; headless:
+  `darkroom: DeviceLost`): it now opens the same photos again on the CPU, saying so in the bar
+  ("The GPU stopped: developing on the CPU until Bayerz is started again"). Edits are on disk;
+  photos opened from the window rather than the command line are not reopened.
+- **Accented letters typed nothing** in a snapshot's name (F2), a layer's label, a preset's title
+  and the export's file name and folder: text fields took printable ASCII only. They now take
+  any printable character (`core.text`): valid UTF-8, no controls, no invisible characters that
+  reorder or hide text (bidirectional overrides and isolates, zero-width marks, BOM), no
+  noncharacters. Caret, Backspace and Delete go by whole characters; limits count characters.
+- **The mask view changed the histogram and the shares** (Shadows 0.00 %): the scopes, the
+  shares near white and black and the tab's thumbnail were read from the yellow overlay. A
+  develop showing a mask is no longer read; the last reading stays.
+- **A scrolled column inside a sheet showed no bar** (the export window's Folder row hidden
+  below its edge with no hint): the thumb was left out whenever any popup was open. It is now
+  left out only under a popup written after the column.
+
+### Changed
+- Sidecars and `export-presets.zon` read strings of printable UTF-8 (`zon.zig`; before:
+  printable ASCII). Names Bayerz checks itself (variants, instances, masks) stay `a-z 0-9 _ -`.
+  A sidecar with an accented label is refused by an older Bayerz.
+- Snapshot and layer labels: 1 to 32 characters (was bytes).
+- `Recording.copy` and `fill` can fail (a batch sent on the way).
+
+### Owed to the close (0.12.0)
+- Laptop round 2 on Fedora COSMIC: full-size GPU develops, denoise, gpu-diff, the darkroom on
+  the GPU (`docs/fedora_laptop/round2.md`).
+- Fuzz the ZON reader (UTF-8 strings) at 1M.
+
 ## [0.11.40] - 2026-12-13
 
 The export window: a photo written for the web, Instagram, full size or print, or with presets

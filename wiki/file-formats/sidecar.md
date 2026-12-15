@@ -44,6 +44,10 @@ A sidecar is written whole or not at all: the new one is complete before it repl
 - `history`: every change, with its time; undo and redo walk it.
 - `snapshots`: pinned points, each with its own copy of the edit.
 
+Text in it (a snapshot’s name, a layer’s label) is UTF-8: any script, but no `"` or `\`
+(there are no escapes), no control characters and no invisible characters that reorder what
+is shown. Internal names (variants, instances, masks) stay `a-z`, digits, `_` and `-`.
+
 ## Editing it by hand
 
 You may. Bayerz notices the change the next time it reads the sidecar, and records it in the

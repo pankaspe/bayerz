@@ -83,6 +83,11 @@ memory: Memory,
 /// each made when first needed.
 staging: ?Buffer,
 readback: ?Buffer,
+/// The work one batch of a recording may hold, in nanoseconds of the reference device (about a
+/// hundred times that on a slow integrated GPU, well under a driver's patience): `batchFor`.
+batch_ns: u64 = default_batch_ns,
+
+pub const default_batch_ns: u64 = 1_000_000;
 
 /// The size of the staging buffer: bigger transfers go through it in pieces.
 pub const staging_size: u64 = 32 << 20;
@@ -230,7 +235,14 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
         .memory = Memory.init(gpa),
         .staging = null,
         .readback = null,
+        .batch_ns = batchFor(choice.properties.device_type),
     };
+}
+
+/// The work a batch may hold on a device of `kind`: a discrete card runs it near the reference
+/// device's speed; anything else may be a hundred times slower.
+pub fn batchFor(kind: vk.PhysicalDeviceType) u64 {
+    return if (kind == .discrete_gpu) 8 * default_batch_ns else default_batch_ns;
 }
 
 pub fn deinit(c: *Context) void {
@@ -313,7 +325,8 @@ pub fn upload(c: *Context, dst: Buffer, offset: u64, data: []const u8) Error!voi
         const n: usize = @intCast(@min(stage.size, data.len - done));
         @memcpy(stage.bytes[0..n], data[done..][0..n]);
         var r = try c.record();
-        r.copy(stage.*, 0, dst, offset + done, n);
+        errdefer r.deinit();
+        try r.copy(stage.*, 0, dst, offset + done, n);
         try r.submit();
         done += n;
     }
@@ -333,7 +346,8 @@ pub fn download(c: *Context, src: Buffer, offset: u64, out: []u8) Error!void {
     while (done < out.len) {
         const n: usize = @intCast(@min(stage.size, out.len - done));
         var r = try c.record();
-        r.copy(src, offset + done, stage.*, 0, n);
+        errdefer r.deinit();
+        try r.copy(src, offset + done, stage.*, 0, n);
         try r.submit();
         @memcpy(out[done..][0..n], stage.bytes[0..n]);
         done += n;

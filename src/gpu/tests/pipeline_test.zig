@@ -899,6 +899,39 @@ test "denoise and hot pixels: the device agrees with the CPU, in views and at ha
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "small batches: a denoised develop with local contrast and a mask, split into many, is the same picture" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var image = try photoSensor(testing.allocator, 420, 300, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    var prng: std.Random.DefaultPrng = .init(0xBA);
+    for (image.pixels) |*p| {
+        const v: f32 = @floatFromInt(p.*);
+        p.* = @intFromFloat(std.math.clamp(v + @sqrt(v) * 1.5 * prng.random().floatNorm(f32), 0, 4095));
+    }
+    const stages = [_]kernels.develop.Stage{
+        .{ .local_contrast = .{ .settings = .{ .fine = 0.8, .medium = 0.6, .coarse = 0.5 }, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .shape = .{ .ellipse = .{ .centre = .{ 0.5, 0.5 }, .radii = .{ 0.3, 0.25 }, .feather = 0.6 } } } },
+        } } } },
+    };
+    const options: kernels.develop.Options = .{ .denoise = .{ .luminance = 0.9, .detail = 0.5 }, .stages = &stages, .ev = 0.3 };
+    var whole = whole: {
+        var pipeline = try Pipeline.init(&c, testing.io);
+        defer pipeline.deinit();
+        break :whole try pipeline.develop(testing.allocator, image, options);
+    };
+    defer whole.deinit(testing.allocator);
+    // About two of the denoise's workgroups a batch: thousands of batches, every big dispatch
+    // in pieces.
+    c.batch_ns = @import("../Recording.zig").command_ns + 300;
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var split = try pipeline.develop(testing.allocator, image, options);
+    defer split.deinit(testing.allocator);
+    try testing.expectEqualSlices(core.Pixel, whole.pixels, split.pixels);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "false colours: the device agrees with the CPU at every level, in views; the kept base follows the level" {
     var c = try k.openOrSkip();
     defer c.deinit();

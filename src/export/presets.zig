@@ -249,8 +249,7 @@ fn text(node: zon.Node) ?[]const u8 {
         .string => |s| s,
         else => return null,
     };
-    for (s) |c| if (!Recipe.Text.allowed(c)) return null;
-    return s;
+    return if (Recipe.Text.valid(s)) s else null;
 }
 
 /// Writes `presets` and `last` in canonical form (every field).

@@ -1,5 +1,5 @@
 //! A reader for the part of ZON that sidecars use: `.{ ... }` holding fields (`.name = value`)
-//! or items, strings of printable ASCII without escapes, decimal numbers, `.tag` literals,
+//! or items, strings of printable UTF-8 (`core.text`) without escapes, decimal numbers, `.tag` literals,
 //! `true`, `false`, and `//` comments. It builds a tree in an arena; nesting and the lengths
 //! of names, strings and numbers are bounded. What the tree means is the caller's business.
 
@@ -185,7 +185,15 @@ const Parser = struct {
             },
             '\\' => return p.fail("escapes are not used in sidecars"),
             0x20...0x21, 0x23...0x5b, 0x5d...0x7e => if (p.pos - start == max_string) return p.fail("string too long"),
-            else => return p.fail("string with a character other than printable ASCII"),
+            0x80...0xff => {
+                // A whole character, printable; the loop steps over its last byte.
+                const n = std.unicode.utf8ByteSequenceLength(c) catch return p.fail("string not valid UTF-8");
+                if (p.pos + n > p.bytes.len or p.pos - start + n > max_string) return p.fail("string not valid UTF-8 or too long");
+                const seq = p.bytes[p.pos..][0..n];
+                if (!core.text.printableText(seq, "")) return p.fail("string with a character not valid UTF-8 or not printable");
+                p.pos += n - 1;
+            },
+            else => return p.fail("string with a control character"),
         };
         return p.fail("unclosed string");
     }
@@ -244,6 +252,8 @@ test "values and containers" {
     try testing.expectEqual(0, f[5].node.value.fields.len);
     try testing.expectEqual(2, f[6].node.value.items.len);
     try testing.expectEqual(0, f[6].node.value.items[1].value.fields.len);
+    // Strings of any script, as UTF-8.
+    try testing.expectEqualStrings("Città è là — 東京", (try parse(a, ".{ .a = \"Città è là — 東京\" }", null)).value.fields[0].node.value.string);
     // Items that are literals are items, not fields.
     try testing.expectEqual(2, (try parse(a, ".{ .a, .b }", null)).value.items.len);
     try testing.expectEqual(1, (try parse(a, ".{ .a = .b, }", null)).value.fields.len);
@@ -260,7 +270,13 @@ test "malformed input is refused with its offset" {
         .{ .text = ".{ .a = 1, 2 }", .reason = "fields and items mixed", .at = 11 },
         .{ .text = ".{ .a = 1 .b = 2 }", .reason = "expected ',' or '}'", .at = 10 },
         .{ .text = ".{ .a = \"x\\\"\" }", .reason = "escapes are not used in sidecars", .at = 10 },
-        .{ .text = ".{ .a = \"\xc3\xa9\" }", .reason = "string with a character other than printable ASCII", .at = 9 },
+        .{ .text = ".{ .a = \"\x80\" }", .reason = "string not valid UTF-8", .at = 9 },
+        .{ .text = ".{ .a = \"\xc0\xaf\" }", .reason = "string with a character not valid UTF-8 or not printable", .at = 9 },
+        .{ .text = ".{ .a = \"a\xe2\x80\xae\" }", .reason = "string with a character not valid UTF-8 or not printable", .at = 10 },
+        .{ .text = ".{ .a = \"\xc2\x85\" }", .reason = "string with a character not valid UTF-8 or not printable", .at = 9 },
+        .{ .text = ".{ .a = \"\xe8\x80\" }", .reason = "string with a character not valid UTF-8 or not printable", .at = 9 },
+        .{ .text = ".{ .a = \"\xe8", .reason = "string not valid UTF-8 or too long", .at = 9 },
+        .{ .text = ".{ .a = \"\x01\" }", .reason = "string with a control character", .at = 9 },
         .{ .text = ".{ .a = \"x", .reason = "unclosed string", .at = 10 },
         .{ .text = ".{ .a = 1", .reason = "unclosed '.{'", .at = 9 },
         .{ .text = ".{ .a = maybe }", .reason = "expected a value", .at = 8 },
@@ -301,6 +317,9 @@ test "bounds" {
     const long_string = "\"" ++ repeat(max_string + 1, 'a') ++ "\"";
     try testing.expectError(error.Syntax, parse(a, long_string, &d));
     try testing.expectEqualStrings("string too long", d.reason);
+    // Bytes count: a two-byte character past the limit too.
+    try testing.expectError(error.Syntax, parse(a, "\"" ++ repeat(max_string - 1, 'a') ++ "è\"", &d));
+    _ = try parse(a, "\"" ++ repeat(max_string - 2, 'a') ++ "è\"", null);
     _ = try parse(a, "\"" ++ repeat(max_string, 'a') ++ "\"", null);
     try testing.expectError(error.Syntax, parse(a, &repeat(max_number + 1, '1'), null));
     try testing.expectError(error.Syntax, parse(a, "." ++ repeat(max_name + 1, 'a'), null));

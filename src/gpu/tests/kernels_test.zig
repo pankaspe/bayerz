@@ -947,7 +947,7 @@ test "test pattern: the device and the CPU make the same bits, at an offset in l
     defer buffer.deinit(&c);
     var r = try c.record();
     errdefer r.deinit();
-    r.fill(buffer, 0, buffer.size, 0x12345678);
+    try r.fill(buffer, 0, buffer.size, 0x12345678);
     var kernel = try Kernel.init(&c, kernels.spirv.pattern, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.pattern.Push) });
     defer kernel.deinit(&c);
     try kernel.bind(&c, 0, &.{buffer});

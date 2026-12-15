@@ -36,7 +36,7 @@ Three switches: **Shooting data** (camera, lens, owner, date and exposure), **Lo
 
 ## Name and folder
 
-**Name** is the file’s name without its extension: `{name}` is the RAW’s name, `{variant}` the [variant](../editing/variants.md) exported, `{date}` the day the photo was taken (2026-12-01). A name that would be a path (`/`, `:`) has those characters made `_`.
+**Name** is the file’s name without its extension: `{name}` is the RAW’s name, `{variant}` the [variant](../editing/variants.md) exported, `{date}` the day the photo was taken (2026-12-01). Names may hold any letter (accented, of any script); a name that would be a path (`/`, `:`) has those characters made `_`. Invisible characters that would show a name in another order than it is stored are left out.
 
 **Folder** empty writes beside the RAW; a folder name (`export`) writes into that folder beside the RAW, made when missing; a whole path (`/home/me/Pictures`, or `~/Pictures`) writes there. The menu beside it fills the usual ones, and the line under it says where the file goes.
 

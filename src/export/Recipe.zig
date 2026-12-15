@@ -34,7 +34,7 @@ pub const Sharpen = enum {
     print,
 };
 
-/// A short text kept in the recipe itself (printable ASCII but `"` and `\`).
+/// A short text kept in the recipe itself (printable UTF-8 but `"` and `\`, `core.text`).
 pub const Text = struct {
     buf: [max]u8 = undefined,
     len: u8 = 0,
@@ -47,15 +47,31 @@ pub const Text = struct {
         return t;
     }
 
+    /// `s` without what `valid` refuses (a byte that is not UTF-8, a character left out), cut
+    /// between characters at `max` bytes.
     pub fn set(t: *Text, s: []const u8) void {
-        var n: u8 = 0;
-        for (s) |c| {
-            if (n == max) break;
-            if (!allowed(c)) continue;
-            t.buf[n] = c;
-            n += 1;
+        // The built-in presets' texts are made at compile time.
+        @setEvalBranchQuota(20_000);
+        var n: usize = 0;
+        var i: usize = 0;
+        while (i < s.len) {
+            const len = std.unicode.utf8ByteSequenceLength(s[i]) catch {
+                i += 1;
+                continue;
+            };
+            if (i + len > s.len or !std.unicode.utf8ValidateSlice(s[i..][0..len])) {
+                // Not a character: one byte left out, the next read afresh.
+                i += 1;
+                continue;
+            }
+            const seq = s[i..][0..len];
+            i += len;
+            if (!core.text.printableText(seq, "\"\\")) continue;
+            if (n + len > max) break;
+            @memcpy(t.buf[n..][0..len], seq);
+            n += len;
         }
-        t.len = n;
+        t.len = @intCast(n);
     }
 
     pub fn slice(t: *const Text) []const u8 {
@@ -66,8 +82,9 @@ pub const Text = struct {
         return std.mem.eql(u8, a.slice(), b.slice());
     }
 
-    pub fn allowed(c: u8) bool {
-        return c >= 0x20 and c <= 0x7e and c != '"' and c != '\\';
+    /// Whether `s` can be kept whole.
+    pub fn valid(s: []const u8) bool {
+        return s.len <= max and core.text.printableText(s, "\"\\");
     }
 };
 
@@ -221,8 +238,7 @@ pub fn fileName(r: *const Recipe, a: Allocator, f: Fields, at: ?*usize) NameErro
     if (name.len == 0) name = "photo";
     // A file system's name holds 255 bytes.
     const ext = r.format.extension();
-    const keep = @min(name.len, 255 - ext.len - 4);
-    return std.mem.concat(a, u8, &.{ name[0..keep], ext });
+    return std.mem.concat(a, u8, &.{ core.text.cut(name, 255 - ext.len - 4), ext });
 }
 
 /// The folder written in, in `a`: the RAW's (`raw_dir`, absolute), a folder under it, or the

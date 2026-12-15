@@ -570,6 +570,38 @@ test "a scrolled view moves with the wheel and its bar, within its content, and 
     try std.testing.expectEqual(0, d.scene.offset);
 }
 
+test "a scrolled view in a sheet shows its bar: the thumb is there to drag" {
+    const S = struct {
+        open: bool = true,
+        offset: f32 = 0,
+        view: ?Ui.Rect = null,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            const sheet = try w.sheet(ui, ui.id(@src()), &s.open, .{ .data = "Sheet" }, .{ .width = 300 }) orelse {
+                ui.close();
+                return;
+            };
+            const id = ui.id(@src());
+            const sc = try w.scroll(ui, id, .{ .height = .px(100) });
+            for (0..50) |i| try ui.textIn(.none, .{ .data = try ui.print("Row {d}", .{i}) }, .{}, .{ .height = .px(20) });
+            s.offset = sc.offset;
+            try sc.end();
+            sheet.end();
+            s.view = ui.interaction(id).rect;
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    const v = d.scene.view.?;
+    // The thumb at the right edge, at the top; dragged down by half the view.
+    const x = v.x + v.w - 5;
+    try d.send(&.{ motion(x, v.y + 5), press(x, v.y + 5, .left, .{}), motion(x, v.y + 55), release(x, v.y + 55, .left) });
+    try std.testing.expect(d.scene.open);
+    try std.testing.expect(d.scene.offset > 100);
+}
+
 const MenuScene = struct {
     picked: ?usize = null,
     button_clicks: u32 = 0,
@@ -1196,4 +1228,50 @@ test "the busy mark moves one dot on every half second, waking the window for it
     try d.run();
     try std.testing.expectEqualSlices(f32, &second, &Lit.of(&d.ui));
     try std.testing.expect(w.busy_step_ns * 3 > std.time.ns_per_s);
+}
+
+const FieldScene = struct {
+    edit: w.Edit = .{ .limit = 8 },
+    done: ?bool = null,
+    id: Id = .none,
+    fn build(s: *FieldScene, ui: *Ui) !void {
+        try column(ui);
+        s.id = ui.id(@src());
+        if (s.done == null and ui.focus == .none) ui.setFocus(s.id);
+        if (try w.textField(ui, s.id, &s.edit, .{ .accept = w.labelChar })) |d| s.done = d;
+        ui.close();
+    }
+};
+
+test "a label field takes accented letters: whole characters typed, erased and stepped over" {
+    const fonts = try Fonts.init();
+    var d = try driver(FieldScene, &fonts, .{});
+    defer d.deinit();
+    try d.send(&.{ typed("caff"), typed("è"), typed(" à"), typed("\u{202e}"), typed("\"") });
+    try std.testing.expectEqualStrings("caffè à", d.scene.edit.slice());
+    try std.testing.expect(d.shows("caffè à"));
+    // Backspace takes the whole `à`; Left steps over `è` in one go; Delete takes it.
+    try d.send(&.{key(.backspace, .{})});
+    try std.testing.expectEqualStrings("caffè ", d.scene.edit.slice());
+    try d.send(&.{ key(.left, .{}), key(.left, .{}), key(.delete, .{}) });
+    try std.testing.expectEqualStrings("caff ", d.scene.edit.slice());
+    try d.send(&.{typed("ì")});
+    try std.testing.expectEqualStrings("caffì ", d.scene.edit.slice());
+    // The limit counts characters, not bytes: eight, accented or not.
+    try d.send(&.{ key(.end, .{}), typed("òù"), typed("é") });
+    try std.testing.expectEqualStrings("caffì òù", d.scene.edit.slice());
+    try d.send(&.{key(.enter, .{})});
+    try std.testing.expectEqual(@as(?bool, true), d.scene.done);
+}
+
+test "an edit set from longer text is cut between characters" {
+    var e: w.Edit = .{ .limit = 3 };
+    e.set("àèìòù");
+    try std.testing.expectEqualStrings("àèì", e.slice());
+    e.limit = 255;
+    var long: [300]u8 = undefined;
+    @memset(&long, 'a');
+    @memcpy(long[254..256], "è");
+    e.set(&long);
+    try std.testing.expectEqual(@as(usize, 254), e.slice().len);
 }

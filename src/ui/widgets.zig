@@ -5,6 +5,7 @@
 //! keyboard: ← → change it, Enter or Space act.
 
 const std = @import("std");
+const text = @import("bz_core").text;
 const Allocator = std.mem.Allocator;
 const platform = @import("bz_platform");
 const Ui = @import("Ui.zig");
@@ -407,33 +408,38 @@ pub const slider_height = 38;
 
 /// A line being typed: a number in place of a slider, a name.
 pub const Edit = struct {
-    buf: [160]u8 = undefined,
+    /// UTF-8; `caret` is always between characters.
+    buf: [255]u8 = undefined,
     len: u8 = 0,
     caret: u8 = 0,
     /// Everything selected: typing replaces it.
     all: bool = true,
-    /// The longest line taken (a name; a folder takes more).
+    /// The longest line taken, in characters (a name; a folder takes more).
     limit: u8 = 32,
 
     pub fn slice(e: *const Edit) []const u8 {
         return e.buf[0..e.len];
     }
 
+    /// `s` (UTF-8), cut between characters at `limit` characters or what `buf` holds.
     pub fn set(e: *Edit, s: []const u8) void {
-        const n: u8 = @intCast(@min(s.len, e.limit, e.buf.len));
+        var n = text.cut(s, e.buf.len).len;
+        while (text.count(s[0..n]) > e.limit) n = text.before(s, n);
         @memcpy(e.buf[0..n], s[0..n]);
-        e.len = n;
-        e.caret = n;
+        e.len = @intCast(n);
+        e.caret = e.len;
         e.all = true;
     }
 
-    fn insert(e: *Edit, c: u8) void {
+    fn insert(e: *Edit, cp: u21) void {
         if (e.all) e.clear();
-        if (e.len >= @min(e.limit, e.buf.len)) return;
-        std.mem.copyBackwards(u8, e.buf[e.caret + 1 .. e.len + 1], e.buf[e.caret..e.len]);
-        e.buf[e.caret] = c;
-        e.len += 1;
-        e.caret += 1;
+        var bytes: [4]u8 = undefined;
+        const n: u8 = std.unicode.utf8Encode(cp, &bytes) catch return;
+        if (text.count(e.slice()) >= e.limit or e.len + n > e.buf.len) return;
+        std.mem.copyBackwards(u8, e.buf[e.caret + n .. e.len + n], e.buf[e.caret..e.len]);
+        @memcpy(e.buf[e.caret..][0..n], bytes[0..n]);
+        e.len += n;
+        e.caret += n;
     }
 
     fn clear(e: *Edit) void {
@@ -445,16 +451,18 @@ pub const Edit = struct {
     /// Backspace (`forward` false) or Delete.
     fn erase(e: *Edit, forward: bool) void {
         if (e.all) return e.clear();
-        const at = if (forward) e.caret else if (e.caret > 0) e.caret - 1 else return;
+        const at: u8 = if (forward) e.caret else if (e.caret > 0) @intCast(text.before(e.slice(), e.caret)) else return;
         if (at >= e.len) return;
-        std.mem.copyForwards(u8, e.buf[at .. e.len - 1], e.buf[at + 1 .. e.len]);
-        e.len -= 1;
+        const end: u8 = @intCast(text.after(e.slice(), at));
+        const n = end - at;
+        std.mem.copyForwards(u8, e.buf[at .. e.len - n], e.buf[end..e.len]);
+        e.len -= n;
         e.caret = at;
     }
 
     /// A number typed: a comma for the point too.
     fn number(e: *const Edit) ?f32 {
-        var tmp: [160]u8 = undefined;
+        var tmp: [255]u8 = undefined;
         const s = tmp[0..e.len];
         for (s, e.slice()) |*d, c| d.* = if (c == ',') '.' else c;
         const trimmed = std.mem.trim(u8, s, " ");
@@ -657,7 +665,7 @@ fn startEdit(ui: *Ui, st: *SliderState, v: f32, o: SliderOptions) Error!void {
 }
 
 /// What a number field takes.
-fn numberChar(c: u8) ?u8 {
+fn numberChar(c: u21) ?u21 {
     return switch (c) {
         '0'...'9', '.', ',', '-', '+' => c,
         else => null,
@@ -665,7 +673,7 @@ fn numberChar(c: u8) ?u8 {
 }
 
 /// What a name takes (`a-z 0-9 _ -`): capitals as small letters, a space as `-`.
-pub fn nameChar(c: u8) ?u8 {
+pub fn nameChar(c: u21) ?u21 {
     return switch (c) {
         'a'...'z', '0'...'9', '_', '-' => c,
         'A'...'Z' => c + ('a' - 'A'),
@@ -674,16 +682,20 @@ pub fn nameChar(c: u8) ?u8 {
     };
 }
 
-/// What a free label takes (a snapshot's name): printable ASCII but `"` and `\`.
-pub fn labelChar(c: u8) ?u8 {
-    return if (c >= 0x20 and c <= 0x7e and c != '"' and c != '\\') c else null;
+/// What a free label takes (a snapshot's name, a file's): any printable character
+/// (`core.text`) but `"` and `\`.
+pub fn labelChar(c: u21) ?u21 {
+    return if (text.printable(c) and c != '"' and c != '\\') c else null;
 }
 
 /// Keys and text into `e` while `id` has the focus, each character through `accept` (null:
 /// left out): null while typing goes on, true for Enter, false for Escape. Every key is used,
 /// so no shortcut fires while typing (Tab still goes on to the next field).
-fn typeInto(ui: *Ui, id: Id, e: *Edit, accept: *const fn (u8) ?u8) Allocator.Error!?bool {
-    if (ui.textFor(id)) |s| for (s) |c| if (accept(c)) |k| e.insert(k);
+fn typeInto(ui: *Ui, id: Id, e: *Edit, accept: *const fn (u21) ?u21) Allocator.Error!?bool {
+    if (ui.textFor(id)) |s| if (std.unicode.Utf8View.init(s)) |view| {
+        var it = view.iterator();
+        while (it.nextCodepoint()) |c| if (accept(c)) |k| e.insert(k);
+    } else |_| {};
     const k = keyDown(ui, id) orelse return null;
     if (k.key == .tab) return null;
     ui.consumeKey();
@@ -694,11 +706,11 @@ fn typeInto(ui: *Ui, id: Id, e: *Edit, accept: *const fn (u8) ?u8) Allocator.Err
         .delete => e.erase(true),
         .left => {
             e.all = false;
-            e.caret -|= 1;
+            e.caret = @intCast(text.before(e.slice(), e.caret));
         },
         .right => {
             e.all = false;
-            e.caret = @min(e.caret + 1, e.len);
+            e.caret = @intCast(text.after(e.slice(), e.caret));
         },
         .home => {
             e.all = false;
@@ -715,7 +727,7 @@ fn typeInto(ui: *Ui, id: Id, e: *Edit, accept: *const fn (u8) ?u8) Allocator.Err
 
 pub const FieldOptions = struct {
     /// What each typed character becomes; null leaves it out.
-    accept: *const fn (u8) ?u8 = nameChar,
+    accept: *const fn (u21) ?u21 = nameChar,
     height: f32 = 26,
     width: Size = .fill,
     /// Always in sight (a form's field): ringed in the focus colour only while it has the focus.
@@ -2134,6 +2146,8 @@ pub const Scroll = struct {
     offset: f32,
     view: f32,
     content: f32,
+    /// `ui.popups` when it opened: one written since covers it.
+    popups: u32 = 0,
 
     pub fn end(s: *const Scroll) Error!void {
         const ui = s.ui;
@@ -2141,8 +2155,8 @@ pub const Scroll = struct {
         ui.close(); // content
         ui.close(); // viewport
         // A thin thumb over the content's right edge, so nothing gives up its width (not
-        // over an open popup).
-        if (s.content > s.view and s.view > 0 and ui.popups == 0) {
+        // over a popup written while it was open; one inside a popup or a sheet has its own).
+        if (s.content > s.view and s.view > 0 and ui.popups == s.popups) {
             const thumb = thumbId(s.id);
             const ti = ui.interaction(thumb);
             const h = @max(s.view * s.view / s.content, 24);
@@ -2204,7 +2218,7 @@ pub fn scroll(ui: *Ui, id: Id, o: ScrollOptions) Error!Scroll {
     try ui.open(id, .{ .width = o.width, .height = o.height, .scrollable = true });
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column, .clip = true, .scroll = .{ .y = offset } });
     try ui.open(content_id, .{ .width = .fill, .direction = .column, .padding = o.padding, .gap = o.gap });
-    return .{ .ui = ui, .id = id, .offset = offset, .view = view, .content = content };
+    return .{ .ui = ui, .id = id, .offset = offset, .view = view, .content = content, .popups = ui.popups };
 }
 
 /// Moves scroll `id` so that element `target` (as laid out last frame) stands `margin` under

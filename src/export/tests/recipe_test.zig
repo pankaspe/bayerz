@@ -68,8 +68,22 @@ test "fileName: fields filled, a name and not a path" {
     try testing.expectEqual(1, at);
     r = .{ .name = .of("x{name") };
     try testing.expectError(error.UnknownField, r.fileName(a, f, &at));
-    // Text keeps what a name may hold.
+    // Text keeps what a name may hold: any script, no quote, backslash, control, invisible
+    // override or byte that is not UTF-8.
     try testing.expectEqualStrings("ab", Recipe.Text.of("a\"\\\x01b").slice());
+    try testing.expectEqualStrings("Città_è", Recipe.Text.of("Città\u{202e}_\xc3è\xff").slice());
+    try testing.expect(Recipe.Text.valid("Città è là"));
+    try testing.expect(!Recipe.Text.valid("a\u{200b}b"));
+    // Accented names as they are; a long one cut between characters, the extension kept.
+    r = .{ .name = .of("Città {name}") };
+    try testing.expectEqualStrings("Città _C110003.jpg", try r.fileName(a, f, null));
+    var long: [300]u8 = undefined;
+    @memset(&long, 'a');
+    @memcpy(long[246..248], "è");
+    r = .{ .name = .of("{name}") };
+    const cut = try r.fileName(a, .{ .name = &long }, null);
+    try testing.expectEqual(@as(usize, 246 + 4), cut.len);
+    try testing.expect(std.unicode.utf8ValidateSlice(cut));
 }
 
 test "folderFor and freeName" {
