@@ -163,14 +163,19 @@ test "a picture over the kernels' limit is refused before anything is made on th
     defer c.deinit();
     var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
-    // A crop of 2^26 + 1 pixels: the sensor's samples are not even needed to say no.
+    // A crop over 2^27 pixels: the sensor's samples are not even needed to say no.
     var image = try photoSensor(testing.allocator, 66, 40, "RGGB", .normal);
     defer image.deinit(testing.allocator);
-    image.crop = .{ .x = 0, .y = 0, .width = 8200, .height = 8200 };
+    image.crop = .{ .x = 0, .y = 0, .width = 11600, .height = 11600 };
     try testing.expect(image.crop.area() > kernels.gpu_max_pixels);
     const reserved = c.memory.reserved;
     try testing.expectError(error.TooLarge, pipeline.develop(testing.allocator, image, .{}));
     try testing.expectError(error.TooLarge, pipeline.render(testing.allocator, image, .{}, .@"8", .rgb));
+    try testing.expectEqual(reserved, c.memory.reserved);
+    // Under it, but over what this device dispatches.
+    image.crop = .sized(66, 40);
+    c.max_pixels = 66 * 40 - 1;
+    try testing.expectError(error.TooLarge, pipeline.develop(testing.allocator, image, .{}));
     try testing.expectEqual(reserved, c.memory.reserved);
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }

@@ -44,9 +44,10 @@ pub const Options = struct {
     device_index: ?usize = null,
 };
 
-/// Workgroups in one dimension a device must allow: one invocation per pixel of the largest
-/// picture (`kernels.gpu_max_pixels`, 2^26) in workgroups of 64.
-const max_groups: u32 = kernels.gpu_max_pixels / kernels.workgroup;
+/// Workgroups in one dimension a device must allow: one invocation per pixel of a 2^26-pixel
+/// picture in workgroups of 64. A device that allows fewer than `kernels.gpu_max_pixels` needs
+/// takes smaller pictures (`max_pixels`).
+const min_groups: u32 = (1 << 26) / kernels.workgroup;
 
 const validation_layer = "VK_LAYER_KHRONOS_validation";
 /// Device extensions turned on when present: memory exported as a dma-buf file descriptor.
@@ -77,6 +78,9 @@ drm_nodes: [2]?u64,
 /// The largest storage buffer and the largest single allocation the device allows.
 max_buffer: u64,
 max_allocation: u64,
+/// The most pixels a picture developed on this device may have: `kernels.gpu_max_pixels`, or
+/// fewer if the device dispatches fewer workgroups in one dimension.
+max_pixels: u32 = kernels.gpu_max_pixels,
 /// Where buffers get their memory.
 memory: Memory,
 /// Host memory that uploads go through, and cached memory that downloads come back through,
@@ -265,12 +269,19 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
         .drm_nodes = drm_nodes,
         .max_buffer = choice.properties.limits.max_storage_buffer_range,
         .max_allocation = choice.max_allocation,
+        .max_pixels = maxPixels(choice.properties.limits.max_compute_work_group_count[0]),
         .memory = Memory.init(gpa),
         .staging = null,
         .readback = null,
         .batch_ns = batchFor(choice.properties.device_type),
         .yields_to_frames = choice.properties.device_type != .discrete_gpu,
     };
+}
+
+/// The most pixels a picture may have on a device that dispatches `groups` workgroups in one
+/// dimension at most.
+pub fn maxPixels(groups: u32) u32 {
+    return @intCast(@min(@as(u64, groups) * kernels.workgroup, kernels.gpu_max_pixels));
 }
 
 /// The work a batch may hold on a device of `kind`: a discrete card runs it near the reference
@@ -426,7 +437,7 @@ fn suitable(gpa: Allocator, instance: loading.Instance, d: vk.PhysicalDevice) Er
     if (props.api_version < loading.api_version_1_2) return null;
     // The kernels cover a picture with one dimension of workgroups: a 2^26-pixel picture is
     // 2^20 of them (the specification promises 65 535; desktop drivers give far more).
-    if (props.limits.max_compute_work_group_count[0] < max_groups) return null;
+    if (props.limits.max_compute_work_group_count[0] < min_groups) return null;
 
     var features12: vk.PhysicalDeviceVulkan12Features = .{};
     var features2: vk.PhysicalDeviceFeatures2 = .{ .p_next = &features12, .features = .{} };

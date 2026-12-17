@@ -88,8 +88,9 @@ pub const develop = @import("develop.zig");
 pub const workgroup = 64;
 
 /// The most pixels a picture may have on the GPU: what the entry points' buffers are declared
-/// to hold (a larger one would index past them). Above it a picture is developed on the CPU.
-pub const gpu_max_pixels: u32 = 1 << 26;
+/// to hold (a larger one would index past them), 2^27 (every High Res mode, 100 MP at most).
+/// Above it, or above what a device dispatches or allocates, a picture is developed on the CPU.
+pub const gpu_max_pixels: u32 = 1 << 27;
 
 /// The workgroups that cover `count` items.
 pub fn groupsFor(count: u32) u32 {

@@ -4,6 +4,35 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.44] - 2026-12-17
+
+The second Micro Four Thirds step: High Res files develop on the GPU like any other photo,
+and a photo that cannot be developed no longer closes the darkroom.
+
+### Added
+- **High Res on the GPU**: the GPU takes pictures up to 2^27 pixels (was 2^26), every High Res
+  mode included (OM-1 10 368 × 7 776; Panasonic's up to 11 552 × 8 672). OM-1 Tripod HR,
+  `render`, RX 6650 XT: 2.67 s instead of 6.2 s on the CPU; with denoise and local contrast
+  4.3 s instead of 28.5 s; the same picture (90-97 pixels of 80 million differ, by ≤ 2/255).
+  A device that dispatches fewer workgroups takes smaller pictures (`Context.max_pixels`), the
+  rest on the CPU.
+- A folder given to `bayerz darkroom` opens in the Library instead of failing as a photo
+  ("larger than any raw file").
+
+### Fixed
+- **The darkroom quit on a High Res file** (`cannot develop (TooLarge)`): a photo larger than
+  the device takes, or than its memory holds (`OutOfDeviceMemory`), is developed on the CPU and
+  shown as usual (the view, Auto range, export); any other develop error now turns only that
+  photo's tab into a message, never closes the window.
+- The first half of the chain frees the mosaic and its planes once the demosaic is done, before
+  the lens or the scaling makes the base: an HR render peaks at 4.6 GB of video memory instead
+  of 6.1 GB (5.2 GB with denoise and local contrast), same bytes, same time.
+- The install page of the wiki cloned v0.11.42.
+
+### For the 0.12.0 close
+- Laptop: an HR file on the UHD 620 (does the device take it, or the CPU; memory shared with
+  the system).
+
 ## [0.11.43] - 2026-12-17
 
 The first Micro Four Thirds step: every OM System and Olympus body in the test archive now

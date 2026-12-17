@@ -10,21 +10,6 @@ what to do if it shows again.
 
 ## Open
 
-### The darkroom quits on a High Res file: `cannot develop (TooLarge)` (2026-12-17, 0.11.43, present)
-- Seen by the author: `bayerz darkroom /run/media/pankaspe/DATA/fotografia/test/` (a folder:
-  its HR files, 81 MP) → `error: cannot develop (TooLarge)`, the window closes, exit code 1.
-- Cause: `Developer.develop` (the darkroom's view) calls `Pipeline.display` with no CPU
-  fallback; `Pipeline.first` refuses a developed area over `gpu_max_pixels` (2^26) with
-  `TooLarge`, and `app.service` treats every error but `OutOfMemory`/`DeviceLost` as fatal
-  (`std.log.err` + `return 1`). `renderPicture` (export, `render`) already falls back to the
-  CPU on `TooLarge`; `autoRange` and the darkroom view do not.
-- Fix in the High Res step: the GPU over 2^26 (tiles or a wider buffer), and meanwhile a CPU
-  fallback for that one photo instead of closing the window; a develop error should close
-  only its tab, never the darkroom.
-- Also seen: a folder given as an argument says `cannot open (FileTooLarge: file larger than
-  any raw file)`; the message should say it is a folder (or the darkroom should open its RAWs
-  in the Library).
-
 ### Frames wait ~1 s for a buffer on an integrated GPU (2026-12-15, 0.11.41, present)
 - **Seen**: laptop round 2 (UHD 620, COSMIC): tab switches slow every few times, pan lags;
   `click: frame handed over` with `buffer 1000.4`/`1000.7`/`1001.1` ms and `gpu` 1-1.8 s.
@@ -766,6 +751,20 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### The darkroom quits on a High Res file: `cannot develop (TooLarge)` (2026-12-17, 0.11.43) → fixed 0.11.44
+- **Was**: `bayerz darkroom` on a folder with HR files (81 MP) closed with exit 1: the view's
+  `Pipeline.display` refused a picture over 2^26 px (`TooLarge`), the darkroom had no CPU
+  fallback and `app.service` made every develop error fatal. A folder argument also failed as a
+  file ("larger than any raw file").
+- **Fix**: the GPU takes 2^27 px (buffers declared 4 × that, kernels' u32 indices stay below
+  2^31); a device with fewer workgroups in x takes `Context.max_pixels`; `Developer.develop`
+  and `autoRange` develop on the CPU on `TooLarge`/`OutOfDeviceMemory` (words uploaded into the
+  device's slot), `renderPicture` also on `OutOfDeviceMemory`; any other develop error turns
+  that tab into a message (`App.cannotDevelop`); a folder argument opens the Library. OM-1 HR
+  on the GPU: 2.67 s render, the same picture as the CPU's. Untested: the UHD 620 (its buffer
+  range and shared memory decide GPU or CPU).
+
 
 ### Mask view with no reading yet: blank histogram, no shares (2026-12-15, 0.11.41) → fixed 0.11.42
 - **Was**: a view that starts in the mask (`--mask`) has no reading: mask develops are not read.

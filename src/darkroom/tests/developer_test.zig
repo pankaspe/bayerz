@@ -157,6 +157,37 @@ test "the GPU's photos are the CPU's, within a step" {
     try testing.expectEqual(@as(u32, 0), ctx.validationErrors());
 }
 
+test "a photo larger than the device takes is developed on the CPU into the device's slots" {
+    var ctx = try openOrSkip();
+    defer ctx.deinit();
+    var image = try sensor(testing.allocator, 200, 120);
+    defer image.deinit(testing.allocator);
+    var cpu = try Developer.init(testing.allocator, testing.io, null);
+    defer cpu.deinit();
+    const want = try shoot(&cpu, image);
+    defer testing.allocator.free(want.words);
+    const want_range = try cpu.autoRange(image, .{});
+    // As a High Res file on a device that dispatches too few workgroups.
+    ctx.max_pixels = 1000;
+    var d = try Developer.init(testing.allocator, testing.io, &ctx);
+    defer d.deinit();
+    const got = try shoot(&d, image);
+    defer testing.allocator.free(got.words);
+    try testing.expectEqualSlices(u32, want.words, got.words);
+    try testing.expectEqual(want.shares, got.shares);
+    try testing.expectEqual(want_range, try d.autoRange(image, .{}));
+    try testing.expectEqual(@as(u32, 0), ctx.validationErrors());
+}
+
+test "a device's picture limit: its workgroups, never past the kernels' buffers" {
+    try testing.expectEqual(@as(u32, 1 << 26), gpu.Context.maxPixels(1 << 20));
+    try testing.expectEqual(kernels.gpu_max_pixels, gpu.Context.maxPixels(std.math.maxInt(u32)));
+    try testing.expectEqual(kernels.gpu_max_pixels, gpu.Context.maxPixels(kernels.gpu_max_pixels / kernels.workgroup));
+    // Every High Res mode fits: the OM-1's 10 368 × 7 776, the GH6's 11 552 × 8 672.
+    try testing.expect(10368 * 7776 <= kernels.gpu_max_pixels);
+    try testing.expect(11552 * 8672 <= kernels.gpu_max_pixels);
+}
+
 test "a thumbnail averages the preview down to its side" {
     const gpa = testing.allocator;
     // 1024 × 300 of two halves, with marks: 512 × 150, each pixel the mean of 2 × 2.

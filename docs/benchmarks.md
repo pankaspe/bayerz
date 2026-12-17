@@ -1105,6 +1105,23 @@ denoise 117 ns, demosaic 7.2, input colour 2.2, every other ≤ 1.4; each dispat
 (local contrast's 610 small ones: ≈ 16 ms). The develop that hung the laptop's UHD 620 sent
 6 ms (plain) to 30 ms (denoised) of this card's work in one submission, about 0.5 to 3 s there.
 
+### High Res on the GPU (0.11.44)
+
+`_C090009.ORF` (OM-1 Tripod High Res, 10 368 × 7 776 = 80.6 MP, 66 MB), ReleaseFast,
+RX 6650 XT, `render --depth 8 --timings`, three runs each (within 70 ms). Until 0.11.43 the
+GPU refused it (over 2^26 px) and the CPU developed it. Video memory: peak of
+`mem_info_vram_used` over the run, less what was in use before.
+
+| Edit | GPU total | GPU develop (normalize to demosaic + input colour to AgX) | CPU total | CPU develop | Video memory peak |
+|---|---|---|---|---|---|
+| none | 2.67 s | 241 + 221-228 ms | 6.16-6.23 s | 4.39-4.45 s | 4.6 GB (6.1 GB before the first half freed its planes early) |
+| denoise + local contrast | 4.28 s | 1164 + 844 ms | 28.5 s | 26.9 s | 5.2 GB (6.6 GB) |
+
+The rest of the GPU total: reading and decoding 0.89 s, quantize 0.22 s, download 0.19 s,
+PNG 0.64 s. GPU against CPU: 97 (plain) and 90 (denoised) pixels of 80.6 million differ, by
+≤ 2/255. Darkroom (`--png-100 --timings`): preview 510 × 680 of the whole photo 63 ms on the
+GPU, 847 ms on the CPU; a 100 % view 912 × 680: 92-112 ms.
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

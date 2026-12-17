@@ -11,7 +11,7 @@ pub const workgroup = kernels.workgroup;
 /// Elements a buffer is declared to hold (the real size is the buffer's own; kernels guard
 /// their indices with the counts they are given, and a picture over `gpu_max_pixels` is never
 /// sent to the device).
-const declared = 1 << 28;
+const declared = 4 * kernels.gpu_max_pixels;
 
 pub const Pixels = extern struct { v: [kernels.gpu_max_pixels]core.Pixel };
 pub const Floats = extern struct { v: [declared]f32 };

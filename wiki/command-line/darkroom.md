@@ -6,8 +6,10 @@ Open photos in the darkroom, a window to develop them by eye.
 bayerz darkroom [FILE...] [OPTIONS]
 ```
 
-Opens each FILE in a tab; with none, the Library of the current folder. The window itself is
-described in [The darkroom](../darkroom/window.md).
+Opens each FILE in a tab; a folder opens in the Library; with none, the Library of the current
+folder. A photo larger than the graphics card takes (more than 134 million pixels, or more than
+its memory holds) is developed on the processor instead. The window itself is described in
+[The darkroom](../darkroom/window.md).
 
 | Option | What it does |
 | --- | --- |

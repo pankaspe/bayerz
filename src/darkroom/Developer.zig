@@ -124,17 +124,32 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
     const offset = @as(u32, slot) * d.slot_words;
     if (d.device) |*v| {
         v.pipeline.phases = d.phases;
-        const shown = try v.pipeline.display(d.gpa, image, view, options, v.store.?, offset);
-        std.debug.assert(shown.width == want.width and shown.height == want.height);
-    } else {
-        var picture = try kernels.develop.developView(d.gpa, d.io, image, view, options);
-        defer picture.deinit(d.gpa);
-        if (d.phases) |p| p.mark("cpu: develop");
-        try kernels.display.into(d.io, picture, .init(picture.width, picture.height, image.orientation, offset), d.host);
-        if (d.phases) |p| p.mark("cpu: display");
-    }
+        if (v.pipeline.display(d.gpa, image, view, options, v.store.?, offset)) |shown| {
+            std.debug.assert(shown.width == want.width and shown.height == want.height);
+        } else |err| switch (err) {
+            // More than the device holds at once: this photo is developed on the CPU, its
+            // words copied into the device's slot.
+            error.TooLarge, error.OutOfDeviceMemory => {
+                const words = try d.gpa.alloc(u32, @as(usize, want.width) * want.height);
+                defer d.gpa.free(words);
+                try d.onCpu(image, view, options, 0, words);
+                try v.context.upload(v.store.?, @as(u64, offset) * 4, std.mem.sliceAsBytes(words));
+            },
+            else => |e| return e,
+        }
+    } else try d.onCpu(image, view, options, offset, d.host);
     defer d.next_stamp += 1;
     return .{ .offset = offset, .want = want, .stamp = d.next_stamp };
+}
+
+/// `view` of `image` developed with `options` on the CPU, its screen words into `out` at
+/// `offset`.
+fn onCpu(d: *Developer, image: raw.SensorImage, view: kernels.develop.View, options: kernels.develop.Options, offset: u32, out: []u32) Error!void {
+    var picture = try kernels.develop.developView(d.gpa, d.io, image, view, options);
+    defer picture.deinit(d.gpa);
+    if (d.phases) |p| p.mark("cpu: develop");
+    try kernels.display.into(d.io, picture, .init(picture.width, picture.height, image.orientation, offset), out);
+    if (d.phases) |p| p.mark("cpu: display");
 }
 
 /// `view` of `image` developed with `options` and brought back upright, `channels` of `bits`:
@@ -146,7 +161,7 @@ pub fn renderPicture(d: *Developer, image: raw.SensorImage, view: kernels.develo
             return picture;
         } else |err| switch (err) {
             // Larger than the device takes at once: the CPU develops it.
-            error.TooLarge => {},
+            error.TooLarge, error.OutOfDeviceMemory => {},
             else => |e| return e,
         }
     }
@@ -164,7 +179,10 @@ pub fn renderPicture(d: *Developer, image: raw.SensorImage, view: kernels.develo
 pub fn autoRange(d: *Developer, image: raw.SensorImage, options: kernels.develop.Options) Error!kernels.agx.Range {
     const v = if (d.device) |*v| v else return kernels.develop.autoRange(d.gpa, d.io, image, options);
     v.pipeline.phases = d.phases;
-    var scene = try v.pipeline.scene(d.gpa, image, try kernels.develop.rangeView(image, options.crop), options);
+    var scene = v.pipeline.scene(d.gpa, image, try kernels.develop.rangeView(image, options.crop), options) catch |err| switch (err) {
+        error.TooLarge, error.OutOfDeviceMemory => return kernels.develop.autoRange(d.gpa, d.io, image, options),
+        else => |e| return e,
+    };
     defer scene.deinit(d.gpa);
     const r = try kernels.agx.autoRange(d.gpa, d.io, scene, options.look);
     if (d.phases) |p| p.mark("cpu: range read");

@@ -1869,6 +1869,20 @@ const App = struct {
         photo.destroy();
     }
 
+    /// `photo` (tab `key`) failed to develop with `err`: its tab shows why instead of the photo.
+    fn cannotDevelop(app: *App, key: u64, photo: *Photo, err: anyerror) !void {
+        std.log.err("{s}: cannot develop ({t})", .{ photo.path, err });
+        const why = try std.fmt.allocPrint(app.gpa, "it cannot be developed ({s})", .{plainWhy(@errorName(err))});
+        errdefer app.gpa.free(why);
+        try app.failures.ensureUnusedCapacity(app.gpa, 1);
+        const kv = app.photos.fetchSwapRemove(key) orelse return app.gpa.free(why);
+        if (app.developed == key) app.developed = null;
+        app.drop(kv.value);
+        if (app.failures.fetchSwapRemove(key)) |old| app.gpa.free(old.value);
+        app.failures.putAssumeCapacity(key, why);
+        app.titled = null;
+    }
+
     /// `retire`, the photo leaked rather than freed under a running develop when memory fails.
     fn drop(app: *App, photo: *Photo) void {
         app.retire(photo) catch std.log.err("{s}: not freed (out of memory)", .{photo.name});
@@ -2611,7 +2625,13 @@ fn landed(app: *App, done: Developing) !void {
     if (t.kind == .looks) return t.photo.looksRead(&t);
     if (t.kind == .match) return t.photo.matchDone(t.match.?);
     if (t.kind == .source) return t.photo.sourceFound(&t);
-    var layer = try t.layer;
+    var layer = t.layer catch |err| switch (err) {
+        error.OutOfMemory, error.DeviceLost => return err,
+        // Asked again when the edit changes.
+        error.Canceled => return,
+        // This photo alone cannot be developed: its tab says why, the others go on.
+        else => return app.cannotDevelop(t.key, t.photo, err),
+    };
     // The photo's thumbnail, from its newest preview, even when another photo is shown now.
     if (t.reading) |*r| if (r.thumb) |th| {
         if (t.photo.thumb) |*old| old.deinit(t.photo.gpa);
@@ -2953,9 +2973,25 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     };
     defer app.deinit();
     if (sweep) |sw| if (app.drag) |*d| d.sweep(sw) catch return fail();
-    // The Library starts in the first photo's folder, else where the program was started
-    // (the home folder when that is the root, as from a desktop's launcher).
+    // A folder given opens in the Library rather than as a photo; the first one is shown.
+    var folder_given: ?[]const u8 = null;
     {
+        var i: usize = 0;
+        while (i < files.items.len) {
+            if (isFolder(io, files.items[i])) {
+                const f = files.orderedRemove(i);
+                if (folder_given == null) folder_given = f;
+            } else i += 1;
+        }
+    }
+    // The Library starts in the folder given, else the first photo's folder, else where the
+    // program was started (the home folder when that is the root, as from a desktop's
+    // launcher).
+    if (folder_given) |f| {
+        const real = try std.Io.Dir.cwd().realPathFileAlloc(io, f, gpa);
+        defer gpa.free(real);
+        try app.library.open(real);
+    } else {
         const real = if (files.items.len > 0) std.Io.Dir.cwd().realPathFileAlloc(io, files.items[0], gpa) catch null else null;
         defer if (real) |x| gpa.free(x);
         const cwd = try std.process.currentPathAlloc(io, gpa);
@@ -3256,6 +3292,12 @@ const Keeper = struct {
 fn fail() u8 {
     std.log.err("usage: bayerz darkroom " ++ usage, .{});
     return 2;
+}
+
+/// Whether `path` names a folder (a link to one included).
+pub fn isFolder(io: std.Io, path: []const u8) bool {
+    const st = std.Io.Dir.cwd().statFile(io, path, .{}) catch return false;
+    return st.kind == .directory;
 }
 
 /// One frame of the darkroom drawn on the CPU in a PNG, 1280 × 820: fitted with before and after and

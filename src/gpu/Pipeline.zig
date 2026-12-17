@@ -394,7 +394,7 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     if (!cfa.isBayer()) return error.NotBayer;
     const area = r.developed;
     // Past this the kernels would index beyond their buffers; the caller develops it elsewhere.
-    if (area.area() > kernels.gpu_max_pixels) return error.TooLarge;
+    if (area.area() > c.max_pixels) return error.TooLarge;
     const input = try kernels.input_color.derive(image.color, .rec2020, .cat16);
     const inputs = try kernels.prepare.gpuInputs(gpa, image, area);
     defer gpa.free(inputs.params);
@@ -784,7 +784,13 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: 
     const c = p.context;
     var work: Work = undefined;
     try p.first(gpa, image, r, made, .demosaic, &work);
-    defer work.deinit(c);
+    // Only the demosaiced picture is read from here: the mosaic and the planes go before more
+    // is made (on a High Res file they are 2.3 GB).
+    var demosaiced = work.picture.?;
+    work.picture = null;
+    work.deinit(c);
+    var demosaiced_kept = false;
+    defer if (!demosaiced_kept) demosaiced.deinit(c);
 
     // The part asked for, at its size (the lens undone on the way); the demosaiced picture
     // itself when that is all of it.
@@ -804,19 +810,18 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: 
     const whole = optics == null and r.frame == null and push.x == 0 and push.y == 0 and push.src_width == src_width and push.src_height == src_height and
         push.width == src_width and push.height == src_height;
     const buffer = if (whole) blk: {
-        const b = work.picture.?;
-        work.picture = null; // the base now
-        break :blk b;
+        demosaiced_kept = true; // the base now
+        break :blk demosaiced;
     } else blk: {
         var b = try Buffer.init(c, @as(u64, push.count()) * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
         errdefer b.deinit(c);
         if (optics != null or r.frame != null) {
             const lp = kernels.develop.lensPush(optics, r, image, src_width, src_height);
-            try p.lens.bind(c, 0, &.{ work.picture.?, b });
+            try p.lens.bind(c, 0, &.{ demosaiced, b });
             try p.lens.dispatch(c, std.mem.asBytes(&lp), .{ kernels.groupsFor(lp.count()), 1, 1 });
             p.mark("gpu: lens");
         } else {
-            try p.scale.bind(c, 0, &.{ work.picture.?, b });
+            try p.scale.bind(c, 0, &.{ demosaiced, b });
             try p.scale.dispatch(c, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count()), 1, 1 });
             p.mark("gpu: scale");
         }

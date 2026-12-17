@@ -50,3 +50,21 @@ test "the scopes read the picture: a preview, not a mask shown over it, not a sh
     try testing.expect(!app.readsPlainFirst(.preview, .{}, false));
     try testing.expect(!app.readsPlainFirst(.sharp, .{ .show_mask = true }, false));
 }
+
+test "a folder given opens in the Library: told apart from a photo" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(testing.io, "shots", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.ORF", .data = "x" });
+    const base = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+    defer testing.allocator.free(base);
+    const folder = try std.fs.path.join(testing.allocator, &.{ base, "shots" });
+    defer testing.allocator.free(folder);
+    const file = try std.fs.path.join(testing.allocator, &.{ base, "a.ORF" });
+    defer testing.allocator.free(file);
+    const missing = try std.fs.path.join(testing.allocator, &.{ base, "none" });
+    defer testing.allocator.free(missing);
+    try testing.expect(app.isFolder(testing.io, folder));
+    try testing.expect(!app.isFolder(testing.io, file));
+    try testing.expect(!app.isFolder(testing.io, missing));
+}
