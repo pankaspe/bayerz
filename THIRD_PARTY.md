@@ -11,8 +11,9 @@ with where it comes from and under what terms.
   profiles, and no per-unit camera calibration. The clipping level (`white`) is the DNG's
   `WhiteLevel`, except the OM-1's, measured by us on the author's files.
 - **From:** DNG files written by **Adobe DNG Converter** from RAW files: the author's own
-  (OM-1) and, for the other models, sample files gathered over the years from several
-  sources (some sent to the author); a documented sample source is planned.
+  (OM-1) and, for the other models, sample files from **raw.pixls.us**
+  (<https://raw.pixls.us>), the community archive of RAW samples, whose files are released
+  under CC0 1.0 (public domain). The samples are never committed.
   The `source` field of each entry names the converter's version (today:
   `Adobe DNG Converter 19.0 (Windows)`, run under Wine). The values are extracted by
   `zig build camera-entry -- FILE.dng`; nothing is typed by hand.
