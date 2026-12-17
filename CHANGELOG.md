@@ -4,6 +4,49 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.48] - 2026-12-17
+
+The sixth Micro Four Thirds step: the lens distortion every Panasonic body records is undone,
+dead sites are filled, and the last two Panasonic raw formats are read.
+
+### Added
+- **Panasonic lens distortion** (IFD0 tag 0x119), worked out against Adobe's DNG converter:
+  a point of the recorded picture at radius u (in units of word 12, the sensor's half-diagonal,
+  from the sensor borders' centre) lies at scale·u·(1 + a·u² + b·u⁴ + c·u⁶) in the corrected
+  one, with a = word 8, b = word 4, c = word 11 (over 32768), scale = 1 / (1 + word 5 / 32768),
+  applied when word 7's low bits are 1. On the 14 files where the converter applies it (GH3,
+  GH4, GH5, GH5S, G9 High Res included, S1, S1R) the model matches its WarpRectilinear within
+  0.09 px. The loader turns it into the lens correction's own form (corrected → recorded) by
+  least squares over the crop, within 0.1 px; the Lens row's Distortion switch takes it like
+  an Olympus file's. Words 2, 3, 6, 9, 10, 13 are not used (their part, if any, is below what
+  the converter's result shows).
+- **Dead sites**: a zero sample in the active area of an RW2 is filled with the mean of its
+  colour around it (LibRaw's `zero_is_bad`). Every format 4 file of the archive has some: 10
+  to 86 in the visible area.
+- **RW2 format 6 at 14 bits** (S1, S1R, S1H): 11 samples a 16-byte chunk, 14-bit first values
+  and 10-bit steps; values above 14 bits kept (the S1R's brightest sites read up to 26 523).
+  **Format 7** (S5): format 5's plain samples without the swapped blocks. Every sample identical
+  to LibRaw's on the S1, S1R and S5 samples (raw.pixls.us); all 27 Panasonic files still
+  identical.
+- Camera database: Panasonic S1 (white measured: clipped sites read 16 353 and 16 368, 16 343
+  used), S1R, S5 (Adobe DNG Converter 19.0).
+
+### Measured
+- Decode with the loader (`decode-bench`, median of 15; LibRaw `unpack` best of 15): S1
+  106.7 ms (105.4), S1R 208.7 (203.8), S5 64.8 (39.7: buglog), GH4 90.9 (was 87.8: the zero
+  fill), GH5 111.8 (108.4: the zero scan and the distortion fit).
+
+### Decided alone (to confirm)
+- The distortion is applied on the GH5 Mark II, GH6, GH7, G9 Mark II and S5 too, where Adobe's
+  converter leaves it out: there the corrected render lines up with the camera's own JPEG
+  (buglog).
+
+### For the 0.12.0 close
+- The corpus fingerprints of the format 4 files (GH1 to GH4, GF1) now differ from LibRaw's
+  `raw_image` by the filled zeros: compare them with zero fill in mind. The RW2 fuzz targets
+  cover formats 6/14 and 7 (`fuzz: the format 4 and 6 decoders` now also runs the 14-bit
+  decoder).
+
 ## [0.11.47] - 2026-12-17
 
 The fifth Micro Four Thirds step: the current Panasonic bodies open. Their files use a new

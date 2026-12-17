@@ -49,6 +49,15 @@ Bayerz's result was checked against the camera's own JPEGs at 17 mm and 61 mm: t
 within half a pixel everywhere. The vignetting is sixteen gains from the centre to the corner;
 Bayerz fits a smooth curve to them.
 
+**Panasonic** cameras write the distortion the other way round, in their own terms: a point of
+the recorded picture at distance u from the sensor's centre (measured in the sensor's
+half-diagonals) lies at scale·u·(1 + a·u² + b·u⁴ + c·u⁶) in the corrected one, with a switch
+that says whether to apply it. Bayerz turns that around into the form above when the file is
+read (within a tenth of a pixel). The result agrees with what Adobe's DNG converter writes for
+the same files within 0.1 px, and the photo lines up with the camera's own JPEG on the GH5, GH5 Mark II, GH6
+and GH7: Adobe's converter leaves the newer bodies uncorrected, Bayerz does not. Panasonic
+files record no vignetting.
+
 **DNG files** (drones, phones, files from a converter) carry the same corrections as
 **opcodes**, small instructions the file asks a reader to carry out. Bayerz makes these:
 

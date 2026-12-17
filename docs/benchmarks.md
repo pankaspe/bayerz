@@ -1122,6 +1122,19 @@ PNG 0.64 s. GPU against CPU: 97 (plain) and 90 (denoised) pixels of 80.6 million
 ≤ 2/255. Darkroom (`--png-100 --timings`): preview 510 × 680 of the whole photo 63 ms on the
 GPU, 847 ms on the CPU; a 100 % view 912 × 680: 92-112 ms.
 
+### RW2 formats 6 (14-bit) and 7, zero fill and distortion (0.11.48)
+
+`decode-bench` (loader: metadata, decode, the zero fill and the distortion fit; median of 15,
+ReleaseFast) against LibRaw 0.22.3 `unpack` (best of 15). Same samples on the new formats.
+
+| File | Format | Size | Bayerz | LibRaw |
+|---|---|---|---|---|
+| DC-S1 | 6, 14-bit | 6072 × 4016 | 106.7 ms | 105.4 ms |
+| DC-S1R | 6, 14-bit | 8448 × 5632 | 208.7 ms | 203.8 ms |
+| DC-S5 | 7, 14-bit | 6048 × 4016 | 64.8 ms | 39.7 ms |
+| DMC-GH4 | 4 | 4816 × 3472 | 90.9 ms (0.11.46: 87.8) | 103.7 ms |
+| DC-GH5 | 4 | 5264 × 3904 | 111.8 ms (0.11.46: 108.4) | 150.2 ms |
+
 ### RW2 format 8 decode (0.11.47)
 
 `decode-bench` (metadata + decode of a file in memory, median of 15 after two warm-up runs,

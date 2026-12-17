@@ -5,7 +5,8 @@
 //!   on 8 bits with a shared scale, read from the top of a 16-byte chunk;
 //! - format 5 (G9, GH5S…): plain 12-bit (10 a chunk) or 14-bit (9 a chunk) samples, from the
 //!   low bits of each little-endian 16-byte chunk;
-//! - format 6 at 12 bits (GH5 II): 14 samples a chunk, no blocks;
+//! - format 6 (GH5 II at 12 bits, S1/S1R/S1H at 14): 14 or 11 samples a chunk, no blocks;
+//! - format 7 (S5): format 5's chunks, no blocks;
 //! - format 8 (GH6, GH7, G9 II): vertical stripes, each its own bit stream of Huffman-coded
 //!   differences, a 2×2 quad at a time.
 
@@ -53,6 +54,8 @@ pub const tag = struct {
     pub const crop_bottom: u16 = 0x31;
     pub const crop_right: u16 = 0x32;
     pub const raw_data_offset: u16 = 0x118;
+    /// The lens's distortion: 16 signed 16-bit words.
+    pub const distortion: u16 = 0x119;
     // Format 8: the tone curve's shifts and starts, the range, the first predictions, the
     // code table, then the stripes (count, offsets, left columns, sizes in bits, widths,
     // heights).
@@ -89,6 +92,11 @@ pub const Layout = enum {
     plain14,
     /// Format 6, 12 bits: 14 samples a chunk, two first values and scaled steps; no blocks.
     stepped12,
+    /// Format 6, 14 bits: 11 samples a chunk, laid out as `stepped12` with wider fields.
+    stepped14,
+    /// Format 7: format 5's chunks of 10 12-bit or 9 14-bit samples, no blocks.
+    rows12,
+    rows14,
     /// Format 8: Huffman-coded stripes of 16-bit samples.
     huffman16,
 
@@ -96,16 +104,17 @@ pub const Layout = enum {
     pub fn perChunk(l: Layout) u32 {
         return switch (l) {
             .coded12, .stepped12 => v4_group,
+            .stepped14 => 11,
             .huffman16 => 2, // a quad's width
-            .plain12 => 10,
-            .plain14 => 9,
+            .plain12, .rows12 => 10,
+            .plain14, .rows14 => 9,
         };
     }
 
     /// The highest value a sample of this layout can carry.
     pub fn bits(l: Layout) u5 {
         return switch (l) {
-            .plain14 => 14,
+            .plain14, .stepped14, .rows14 => 14,
             .huffman16 => 16,
             else => 12,
         };
@@ -138,7 +147,16 @@ pub const Summary = struct {
                 14 => .plain14,
                 else => null,
             },
-            6 => if (s.bits == 12) .stepped12 else null,
+            6 => switch (s.bits orelse return null) {
+                12 => .stepped12,
+                14 => .stepped14,
+                else => null,
+            },
+            7 => switch (s.bits orelse return null) {
+                12 => .rows12,
+                14 => .rows14,
+                else => null,
+            },
             8 => .huffman16,
             else => null,
         };
@@ -186,9 +204,12 @@ fn rect(ifd: Tiff.Ifd, tags: [4]u16) ?Rect {
 }
 
 /// Bytes of sensor data `layout` needs for `width × height` samples: whole blocks but for
-/// format 6. `width` must be a multiple of the samples per chunk but for format 4.
+/// formats 6 and 7. `width` must be a multiple of the samples per chunk but for format 4.
 pub fn dataSize(layout: Layout, width: u64, height: u64) u64 {
-    if (layout == .stepped12) return width / layout.perChunk() * chunk * height;
+    switch (layout) {
+        .stepped12, .stepped14, .rows12, .rows14 => return width / layout.perChunk() * chunk * height,
+        else => {},
+    }
     const chunks = std.math.divCeil(u64, width * height, layout.perChunk()) catch unreachable;
     return std.mem.alignForward(u64, chunks * chunk, block);
 }
@@ -225,15 +246,15 @@ pub fn decode(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error
     const image: SensorImage = .{ .width = @intCast(width), .height = @intCast(height), .pixels = try gpa.alloc(u16, @intCast(width * height)) };
     switch (layout) {
         .coded12 => decodeCoded(data, image.width, image.pixels),
-        .plain12, .plain14 => unpackPlain(layout, data, image.pixels),
-        .stepped12 => decodeStepped(data, image.pixels),
+        .plain12, .plain14, .rows12, .rows14 => unpackPlain(layout, data, image.pixels),
+        .stepped12, .stepped14 => decodeStepped(layout, data, image.pixels),
         .huffman16 => unreachable,
     }
     return image;
 }
 
 /// Why a format is refused, with the format as the value.
-pub const unread_format = "rw2 raw format not read yet (4, 5, 6 at 12 bits and 8 are)";
+pub const unread_format = "rw2 raw format not read yet (4 to 8 are)";
 
 /// The bytes of block `index` in reading order (its second part first), into `out`.
 fn unswap(data: []const u8, index: usize, out: *[block]u8) void {
@@ -242,13 +263,24 @@ fn unswap(data: []const u8, index: usize, out: *[block]u8) void {
     @memcpy(out[block - split ..], b[0..split]);
 }
 
-/// Format 5: `out.len` samples of `layout` from `data`, whole blocks of at least
+/// Formats 5 and 7: `out.len` samples of `layout` from `data`, at least
 /// `dataSize(layout, out.len, 1)` bytes.
 pub fn unpackPlain(layout: Layout, data: []const u8, out: []u16) void {
     const per = layout.perChunk();
     const n_bits = layout.bits();
     const mask: u128 = (@as(u128, 1) << n_bits) - 1;
-    std.debug.assert(layout != .coded12 and out.len % per == 0 and data.len >= dataSize(layout, out.len, 1));
+    std.debug.assert(out.len % per == 0 and data.len >= dataSize(layout, out.len, 1));
+    std.debug.assert(layout == .plain12 or layout == .plain14 or layout == .rows12 or layout == .rows14);
+    if (layout == .rows12 or layout == .rows14) {
+        for (0..out.len / per) |c| {
+            var v = std.mem.readInt(u128, data[c * chunk ..][0..chunk], .little);
+            for (out[c * per ..][0..per]) |*o| {
+                o.* = @intCast(v & mask);
+                v >>= n_bits;
+            }
+        }
+        return;
+    }
     var buf: [block]u8 = undefined;
     const per_block = block / chunk;
     var at: usize = 0;
@@ -339,41 +371,50 @@ const Fields = struct {
     }
 };
 
-/// Format 6 at 12 bits: `out.len` samples, 14 a chunk. Per chunk two first values of 12 bits
-/// (one per parity), then four groups of a 2-bit scale and three 8-bit values; a value is
-/// scaled and, for small scales, added to the last nonzero one of its parity less a base.
-/// Results lose an offset of 15, clamped at 0.
-pub fn decodeStepped(data: []const u8, out: []u16) void {
-    std.debug.assert(out.len % v4_group == 0 and data.len >= out.len / v4_group * chunk);
-    for (0..out.len / v4_group) |c| {
+/// Format 6: `out.len` samples of `layout`, 14 (12 bits) or 11 (14 bits) a chunk. Per chunk
+/// two first values of the full depth (one per parity), then groups of a 2-bit scale and three
+/// values two bits shorter than the depth's steps (8 or 10 bits); a value is scaled and, for
+/// small scales, added to the last nonzero one of its parity less a base. Results lose an
+/// offset of 15, clamped at 0 and at the most the depth allows (12 bits: 0xFFF; 14: 0xFFFF).
+pub fn decodeStepped(layout: Layout, data: []const u8, out: []u16) void {
+    const wide = switch (layout) {
+        .stepped12 => false,
+        .stepped14 => true,
+        else => unreachable,
+    };
+    const per = layout.perChunk();
+    const first_bits: u7 = if (wide) 14 else 12;
+    const step_bits: u7 = if (wide) 10 else 8;
+    const base0: u32 = if (wide) 0x200 else 0x80;
+    const compare: u32 = if (wide) 0x2000 else 0x800;
+    const max: u32 = if (wide) 0xFFFF else 0xFFF;
+    std.debug.assert(out.len % per == 0 and data.len >= out.len / per * chunk);
+    for (0..out.len / per) |c| {
         var f: Fields = .{ .v = std.mem.readInt(u128, data[c * chunk ..][0..chunk], .little) };
         var first: [2]u32 = .{ 0, 0 };
         var nonzero: [2]u32 = .{ 0, 0 };
         var scale: u5 = 0;
         var base: u32 = 0;
-        for (out[c * v4_group ..][0..v4_group], 0..) |*o, i| {
+        for (out[c * per ..][0..per], 0..) |*o, i| {
             if (i % 3 == 2) {
                 const b: u5 = @intCast(f.next(2));
                 scale = if (b == 3) 4 else b;
-                base = @as(u32, stepped_base) << scale;
+                base = base0 << scale;
             }
             const p = i & 1;
-            var v = f.next(if (i < 2) 12 else 8);
+            var v = f.next(if (i < 2) first_bits else step_bits);
             if (first[p] != 0) {
                 v <<= scale;
-                if (base < stepped_compare and nonzero[p] > base) v += nonzero[p] - base;
+                if (base < compare and nonzero[p] > base) v += nonzero[p] - base;
                 nonzero[p] = v;
             } else {
                 first[p] = v;
                 if (v != 0) nonzero[p] = v else v = nonzero[p];
             }
-            o.* = @intCast(@min(v -| 15, stepped_max));
+            o.* = @intCast(@min(v -| 15, max));
         }
     }
 }
-const stepped_base = 0x80;
-const stepped_compare = 0x800;
-const stepped_max = 0xFFF;
 
 /// Symbols of format 8's code: symbol k is a difference of k bits.
 pub const huffman_symbols = 17;
@@ -619,6 +660,134 @@ pub fn decodeStripe(h: Huffman, table: *const [0x10000]u8, data: []const u8, st:
             bottom[x + 1] = if (curve) h.curve(v[3]) else v[3];
         }
     }
+}
+
+/// Panasonic's distortion model, from tag 0x119's words: a point of the recorded picture at
+/// radius u (in units of `unit` pixels from the sensor borders' centre) lies at radius
+/// scale·u·(1 + a·u² + b·u⁴ + c·u⁶) in the corrected one. Matches what Adobe's converter
+/// writes as a WarpRectilinear within 0.1 pixel.
+pub const Distortion = struct {
+    a: f64,
+    b: f64,
+    c: f64,
+    scale: f64,
+    /// Pixels in a unit of radius: the sensor's half-diagonal.
+    unit: f64,
+
+    /// The corrected radius of recorded radius `u`.
+    pub fn forward(d: Distortion, u: f64) f64 {
+        const uu = u * u;
+        return d.scale * u * (1 + uu * (d.a + uu * (d.b + uu * d.c)));
+    }
+
+    /// The recorded radius of corrected radius `v`; null where the model folds back on
+    /// itself before reaching it.
+    pub fn inverse(d: Distortion, v: f64) ?f64 {
+        if (v == 0) return 0;
+        var hi = v / d.scale;
+        var guard: usize = 0;
+        while (d.forward(hi) < v) : (guard += 1) {
+            if (guard == 8) return null;
+            hi *= 2;
+        }
+        var lo: f64 = 0;
+        for (0..60) |_| {
+            const mid = (lo + hi) / 2;
+            if (d.forward(mid) < v) lo = mid else hi = mid;
+        }
+        return (lo + hi) / 2;
+    }
+};
+
+/// Tag 0x119's model, when the camera says the lens's distortion is to be corrected.
+pub fn distortion(ifd0: Tiff.Ifd) ?Distortion {
+    const b = ifd0.bytes(tag.distortion, 32) orelse return null;
+    if (b.len != 32) return null;
+    var w: [16]i16 = undefined;
+    for (&w, 0..) |*o, k| o.* = std.mem.readInt(i16, b[2 * k ..][0..2], ifd0.tiff.endian);
+    // Word 7's low four bits: the correction on (1) or off.
+    if (w[7] & 0xF != 1 or w[12] <= 0) return null;
+    const unit: f64 = 32768;
+    const d: Distortion = .{
+        .a = @as(f64, @floatFromInt(w[8])) / unit,
+        .b = @as(f64, @floatFromInt(w[4])) / unit,
+        .c = @as(f64, @floatFromInt(w[11])) / unit,
+        .scale = 1 / (1 + @as(f64, @floatFromInt(w[5])) / unit),
+        .unit = @floatFromInt(w[12]),
+    };
+    if (d.a == 0 and d.b == 0 and d.c == 0 and d.scale == 1) return null;
+    return d;
+}
+
+/// The lens correction of a picture whose sensor borders are `active` and whose crop is
+/// `crop`: tag 0x119's model turned into `SensorImage.Lens`'s (which maps the other way)
+/// by least squares over the crop. Nothing when the tag is missing, off, or cannot be so.
+pub fn lens(ifd0: Tiff.Ifd, active: Rect, crop: Rect) SensorImage.Lens {
+    const d = distortion(ifd0) orelse return .{};
+    return lensOf(d, active, crop);
+}
+
+/// `lens` from the model `d`.
+pub fn lensOf(d: Distortion, active: Rect, crop: Rect) SensorImage.Lens {
+    if (crop.width == 0 or crop.height == 0) return .{};
+    // The optical centre, the borders' centre, in the crop's pixels.
+    const cx = @as(f64, @floatFromInt(active.x)) + @as(f64, @floatFromInt(active.width)) / 2 - @as(f64, @floatFromInt(crop.x));
+    const cy = @as(f64, @floatFromInt(active.y)) + @as(f64, @floatFromInt(active.height)) / 2 - @as(f64, @floatFromInt(crop.y));
+    const w: f64 = @floatFromInt(crop.width);
+    const h: f64 = @floatFromInt(crop.height);
+    const centre: [2]f32 = .{ @floatCast(cx / w - 0.5), @floatCast(cy / h - 0.5) };
+    const dx = @max(cx, w - cx);
+    const dy = @max(cy, h - cy);
+    // Radius 1 of the lens correction: the crop's farthest corner.
+    const r_unit = @sqrt(dx * dx + dy * dy);
+    const to_model = r_unit / d.unit;
+    // recorded = s·r·(1 + k1·t² + k2·t⁴ + k3·t⁶), t = s·r: s from the slope at the centre,
+    // k by least squares on (recorded / t − 1), each sample weighted by t (an error in
+    // pixels), out to the corner.
+    const s = 1 / d.scale;
+    var ata: [3][3]f64 = @splat(@splat(0));
+    var atb: [3]f64 = @splat(0);
+    const samples = 256;
+    for (1..samples + 1) |i| {
+        const r = @as(f64, @floatFromInt(i)) / samples;
+        const u = d.inverse(r * to_model) orelse return .{};
+        const t = s * r;
+        const y = u / to_model / t - 1;
+        const t2 = t * t;
+        const basis = [3]f64{ t2, t2 * t2, t2 * t2 * t2 };
+        const weight = t * t;
+        for (0..3) |a| {
+            for (0..3) |b| ata[a][b] += weight * basis[a] * basis[b];
+            atb[a] += weight * basis[a] * y;
+        }
+    }
+    const k = solve3(ata, atb) orelse return .{};
+    const out: SensorImage.Lens = .{ .distortion = .{ @floatCast(k[0]), @floatCast(k[1]), @floatCast(k[2]), @floatCast(s) }, .centre = centre };
+    return if (out.valid()) out else .{};
+}
+
+/// `m`·x = `v` by Gaussian elimination with partial pivoting; null when singular.
+fn solve3(m: [3][3]f64, v: [3]f64) ?[3]f64 {
+    var a = m;
+    var b = v;
+    for (0..3) |col| {
+        var pivot = col;
+        for (col + 1..3) |r| if (@abs(a[r][col]) > @abs(a[pivot][col])) {
+            pivot = r;
+        };
+        if (!(@abs(a[pivot][col]) > 1e-300)) return null;
+        std.mem.swap([3]f64, &a[col], &a[pivot]);
+        std.mem.swap(f64, &b[col], &b[pivot]);
+        for (0..3) |r| if (r != col) {
+            const f = a[r][col] / a[col][col];
+            for (col..3) |c| a[r][c] -= f * a[col][c];
+            b[r] -= f * b[col];
+        };
+    }
+    var x: [3]f64 = undefined;
+    for (&x, 0..) |*o, i| o.* = b[i] / a[i][i];
+    for (x) |e| if (!std.math.isFinite(e)) return null;
+    return x;
 }
 
 fn invalid(diag: ?*Diagnostic, reason: []const u8, offset: ?u64) error{InvalidData} {

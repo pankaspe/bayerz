@@ -164,10 +164,13 @@ fn fromRw2(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
     if (s.crop) |c| if (image.active_area.contains(c)) {
         image.crop = c;
     };
+    // Dead sites store 0, far below black: each becomes the mean of its colour around it.
+    const a = image.active_area;
+    try dng_opcodes.fixConstant(gpa, .{ .pixels = image.pixels, .stride = image.width, .channels = 1, .x = a.x, .y = a.y, .width = a.width, .height = a.height, .cfa = cfa }, 0);
     // Levels by pattern position from the active area's corner.
     const levels = try gpa.alloc(f32, 4);
     for (0..2) |y| for (0..2) |x| {
-        const colour = cfa.at(image.active_area.x + @as(u32, @intCast(x)), image.active_area.y + @as(u32, @intCast(y)));
+        const colour = cfa.at(a.x + @as(u32, @intCast(x)), a.y + @as(u32, @intCast(y)));
         levels[y * 2 + x] = black[colour];
     };
     image.black = .{ .rows = 2, .columns = 2, .levels = levels };
@@ -183,6 +186,7 @@ fn fromRw2(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
         if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
     }
     image.orientation = orientationOf(m.exif);
+    image.lens = rw2.lens(m.ifd0, image.active_area, image.crop);
     return image;
 }
 

@@ -10,11 +10,20 @@ what to do if it shows again.
 
 ## Open
 
-### Panasonic marks dead sites with a zero; not treated as such (2026-12-17, 0.11.46, raw)
-LibRaw reads a zero sample in a Panasonic file as a bad site to fill (`zero_is_bad`); Bayerz
-keeps it as black, so a dead site would show as a dark dot unless the hot pixel row catches
-it. None seen on the 19 files of formats 4-6 (the 5 format 8 files of 0.11.47 not counted). To
-do if one shows: fill zero sites like the hot pixels.
+### Adobe's converter skips Panasonic's distortion on the newer bodies (2026-12-17, 0.11.48, raw)
+On the GH5 Mark II, GH6, GH7, G9 Mark II and S5 files the DNG converter 19.0 writes an identity
+WarpRectilinear for green (only red/blue lateral CA), though tag 0x119 says the correction is on
+and its terms are large (GH7 12 mm: about 9 % at the corner). On the older bodies it applies
+exactly Panasonic's model (Bayerz agrees within 0.1 px). Bayerz applies it everywhere: against
+each body's own JPEG (edge maps, NCC) the corrected render lines up 15-30× better than the
+uncorrected one on GH5, GH5 Mark II, GH6 and GH7. Why Adobe skips them is not known (its own
+lens profiles?). If an author's photo looks over-corrected on one of those bodies: compare with
+its JPEG at the corners first.
+
+### Panasonic format 7 (S5) decodes slower than LibRaw (2026-12-17, 0.11.48, raw)
+65 ms against LibRaw's 40 for 24 MP (`decode-bench`, the zero scan included, about 3 ms): the
+plain chunk loop shifts a u128 per sample. Not MFT; to try if a full-frame user appears: a
+per-chunk unrolled unpack, or rows on several threads.
 
 ### GF1, GH2, GH5, G9 white levels not measured (2026-12-17, 0.11.46, raw)
 Their samples in the archive clip nowhere (GF1, GH2, GH5) or at 4095 (G9), so Adobe's white
@@ -770,6 +779,17 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Panasonic marks dead sites with a zero; not treated as such (2026-12-17, 0.11.46, raw) → fixed 0.11.48
+- **Was**: a zero sample in a Panasonic file is a dead site (LibRaw's `zero_is_bad`); Bayerz
+  kept it as black. The entry said none were seen on formats 4-6: wrong. Counted with LibRaw in
+  0.11.48, the visible area of every format 4 file of the archive has some: GH1 14-21, GF1 10,
+  GH2 19, GH3 48-76, GH4 66-86; the newer formats none.
+- **Fix**: the loader fills each zero site of the active area with the mean of the non-zero
+  sites of its colour within two (`dng_opcodes.fixConstant`, the DNG bad-pixel code), as
+  LibRaw's `remove_zeroes` does (it rounds down; Bayerz to nearest). Costs about 3 ms on 17 MP.
+  The corpus fingerprints of those files now differ from LibRaw's `raw_image`, which LibRaw
+  fills only later.
 
 ### The darkroom quits on a High Res file: `cannot develop (TooLarge)` (2026-12-17, 0.11.43) → fixed 0.11.44
 - **Was**: `bayerz darkroom` on a folder with HR files (81 MP) closed with exit 1: the view's

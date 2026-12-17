@@ -475,6 +475,13 @@ fn perPixel(io: std.Io, s: Samples, area: Area, op: Opcode) error{Canceled}!void
 
 const Bad = union(enum) { constant: u32, list: BadPixels };
 
+/// Each site of `s` storing `constant` replaced as a bad pixel is: Panasonic's dead sites
+/// store 0.
+pub fn fixConstant(gpa: Allocator, s: Samples, constant: u32) Allocator.Error!void {
+    std.debug.assert(s.levels == null);
+    try fixBad(gpa, s, .{ .constant = constant });
+}
+
 /// Each bad site replaced by the mean of the good ones of its colour (its channel for linear
 /// raw) within two sites; left as it is when it has none.
 fn fixBad(gpa: Allocator, s: Samples, bad: Bad) Allocator.Error!void {
@@ -484,16 +491,29 @@ fn fixBad(gpa: Allocator, s: Samples, bad: Bad) Allocator.Error!void {
     defer marks.deinit(gpa);
     var any = false;
     switch (bad) {
-        .constant => |v| for (0..h) |y| for (0..w) |x| {
-            const i = s.index(@intCast(x), @intCast(y), 0);
-            const stored = s.pixels[i];
-            // List 2 compares the linear value at 16 bits, list 1 the stored one.
-            const lv = s.range(@intCast(x), @intCast(y), 0);
-            if (!(lv[1] > lv[0])) continue;
-            const value: f64 = if (s.levels == null) @floatFromInt(stored) else @round((@as(f64, @floatFromInt(stored)) - lv[0]) / (lv[1] - lv[0]) * 65535);
-            if (value == @as(f64, @floatFromInt(v))) {
-                marks.set(y * w + x);
-                any = true;
+        .constant => |v| for (0..h) |y| {
+            if (s.levels == null) {
+                // The stored values themselves: a plain scan of the row.
+                const row = s.pixels[s.index(0, @intCast(y), 0)..][0 .. @as(usize, w) * s.channels];
+                var at: usize = 0;
+                while (std.mem.indexOfScalarPos(u16, row, at, std.math.cast(u16, v) orelse break)) |i| : (at = i + 1) {
+                    if (i % s.channels != 0) continue;
+                    marks.set(y * w + i / s.channels);
+                    any = true;
+                }
+                continue;
+            }
+            for (0..w) |x| {
+                const i = s.index(@intCast(x), @intCast(y), 0);
+                const stored = s.pixels[i];
+                // List 2 compares the linear value at 16 bits (list 1 the stored one, above).
+                const lv = s.range(@intCast(x), @intCast(y), 0);
+                if (!(lv[1] > lv[0])) continue;
+                const value: f64 = @round((@as(f64, @floatFromInt(stored)) - lv[0]) / (lv[1] - lv[0]) * 65535);
+                if (value == @as(f64, @floatFromInt(v))) {
+                    marks.set(y * w + x);
+                    any = true;
+                }
             }
         },
         .list => |b| {

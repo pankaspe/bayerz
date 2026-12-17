@@ -31,6 +31,10 @@ fn roundTrip(layout: raw_testing.Rw2Layout, width: u32, height: u32, seed: u64) 
     const gpa = testing.allocator;
     const px = try smooth(gpa, width, height, seed);
     defer gpa.free(px);
+    // Format 6 at 14 bits steps from a base of 512: values above it.
+    if (layout == .format6_14) for (px) |*p| {
+        p.* += 400;
+    };
     const data = try raw_testing.rw2Data(gpa, layout, px, width);
     defer gpa.free(data);
     const out = try gpa.alloc(u16, px.len);
@@ -39,7 +43,10 @@ fn roundTrip(layout: raw_testing.Rw2Layout, width: u32, height: u32, seed: u64) 
         .format4 => rw2.decodeCoded(data, width, out),
         .format5_12 => rw2.unpackPlain(.plain12, data, out),
         .format5_14 => rw2.unpackPlain(.plain14, data, out),
-        .format6_12 => rw2.decodeStepped(data, out),
+        .format6_12 => rw2.decodeStepped(.stepped12, data, out),
+        .format6_14 => rw2.decodeStepped(.stepped14, data, out),
+        .format7_12 => rw2.unpackPlain(.rows12, data, out),
+        .format7_14 => rw2.unpackPlain(.rows14, data, out),
         .format8 => unreachable,
     }
     try testing.expectEqualSlices(u16, px, out);
@@ -56,6 +63,12 @@ test "round trip: every layout, one block and several" {
     try roundTrip(.format5_12, 1000, 40, 5);
     try roundTrip(.format5_14, 9, 3, 6);
     try roundTrip(.format5_14, 990, 40, 7);
+    try roundTrip(.format6_14, 11, 1, 30);
+    try roundTrip(.format6_14, 1100, 40, 31);
+    try roundTrip(.format7_12, 10, 3, 32);
+    try roundTrip(.format7_12, 1000, 40, 33);
+    try roundTrip(.format7_14, 9, 2, 34);
+    try roundTrip(.format7_14, 990, 40, 35);
 }
 
 test "format 5: the extremes of each bit depth" {
@@ -89,12 +102,56 @@ test "format 6: results lose an offset of 15, clamped to 12 bits" {
     var data: [16]u8 = undefined;
     std.mem.writeInt(u128, &data, w, .little);
     var out: [14]u16 = undefined;
-    rw2.decodeStepped(&data, &out);
+    rw2.decodeStepped(.stepped12, &data, &out);
     try testing.expectEqual(0, out[0]); // 10 − 15
     try testing.expectEqual(4080, out[1]);
     // An even site after a first value of 10 (not above the base): the step alone, 200.
     try testing.expectEqual(200 - 15, out[2]);
     try testing.expectEqual(0xFFF, out[3]); // 4095 + 200 − 128 − 15, clamped
+}
+
+test "format 6 at 14 bits: 11 samples a chunk, wider fields, clamped to 16 bits" {
+    // First values 16383 and 600; then steps of 1023 at scale 16 (code 3) for the first group:
+    // above the compare value, so not added to the last: 1023 × 16 − 15 = 16353, three times.
+    // Then 1000 at scale 1 (base 0x200): added to the last less 512.
+    var w: u128 = 0;
+    var left: u8 = 128;
+    const put = struct {
+        fn f(v: *u128, l: *u8, value: u32, bits: u7) void {
+            l.* -= bits;
+            v.* |= @as(u128, value) << @intCast(l.*);
+        }
+    }.f;
+    put(&w, &left, 16383, 14);
+    put(&w, &left, 600, 14);
+    for (2..11) |i| {
+        if (i % 3 == 2) put(&w, &left, if (i == 2) 3 else 0, 2);
+        put(&w, &left, if (i < 5) 1023 else 1000, 10);
+    }
+    try testing.expectEqual(4, left);
+    var data: [16]u8 = undefined;
+    std.mem.writeInt(u128, &data, w, .little);
+    var out: [11]u16 = undefined;
+    rw2.decodeStepped(.stepped14, &data, &out);
+    try testing.expectEqual(16383 - 15, out[0]);
+    try testing.expectEqual(600 - 15, out[1]);
+    try testing.expectEqualSlices(u16, &.{ 16353, 16353, 16353 }, out[2..5]);
+    // 16368 + 1000 − 512 − 15, then onward from there.
+    try testing.expectEqual(16841, out[5]);
+    try testing.expectEqual(16368 + 488 + 488 - 15, out[7]);
+    // Above 14 bits, as the S1R's brightest sites: kept. Scale 4 (code 2) every group, steps
+    // of 1023: each adds 4092 − 2048 to its parity's last value.
+    w = 0;
+    left = 128;
+    put(&w, &left, 16383, 14);
+    put(&w, &left, 16383, 14);
+    for (2..11) |i| {
+        if (i % 3 == 2) put(&w, &left, 2, 2);
+        put(&w, &left, 1023, 10);
+    }
+    std.mem.writeInt(u128, &data, w, .little);
+    rw2.decodeStepped(.stepped14, &data, &out);
+    try testing.expectEqual(16383 + 5 * 2044 - 15, out[10]);
 }
 
 test "format 4: the scale codes, a group that starts at zero, a stream past the data" {
@@ -141,8 +198,10 @@ test "fuzz: the format 4 and 6 decoders on any bytes" {
                 rw2.decodeCoded(&block, width, out[0 .. width * 16]);
             } else {
                 @memcpy(block[0..in.len], in);
-                rw2.decodeStepped(&block, &out);
+                rw2.decodeStepped(.stepped12, &block, &out);
                 for (out) |v| try testing.expect(v <= 0xFFF);
+                var wide: [11 * 64]u16 = undefined;
+                rw2.decodeStepped(.stepped14, &block, &wide);
             }
         }
     }.parse, &.{ seed4, seed6 });
@@ -172,14 +231,14 @@ test "decode: an RW2 file, its size, its errors and their reasons" {
     try testing.expectEqualStrings("sensor data outside the file", d.reason);
     std.mem.writeInt(u32, file[oat..][0..4], was, .little);
 
-    // Format 7 and others: not read yet.
+    // Format 9 and others: not read yet.
     const format = m.ifd0.find(rw2.tag.raw_format).?;
     const at: usize = @intCast(@intFromPtr(format.field.ptr) - @intFromPtr(file.ptr));
     const keep = file[at];
-    file[at] = 7;
+    file[at] = 9;
     try testing.expectError(error.Unsupported, rw2.decode(gpa, testing.io, try Metadata.read(.init(file), null), &d));
     try testing.expectEqualStrings(rw2.unread_format, d.reason);
-    try testing.expectEqual(7, d.value.?);
+    try testing.expectEqual(9, d.value.?);
     file[at] = keep;
 
     // A size over the limits: refused before any allocation.
@@ -265,6 +324,20 @@ test "load: format 5 and 6 levels as written, 14 bits, a known camera, borders o
     try testing.expectEqualSlices(f32, &.{ 128, 129, 129, 130 }, six.black.levels);
     // Where this model's sites clip, below the file's 12 bits.
     try testing.expectEqual(@as([4]f32, @splat(4070)), six.white);
+
+    // Format 6 at 14 bits and format 7: levels as written, 14 bits.
+    for ([_]raw_testing.Rw2Layout{ .format6_14, .format7_12, .format7_14 }, [_]u32{ 22, 20, 18 }, [_]f32{ 16383, 4095, 16383 }) |l, w, white| {
+        const p = try smooth(gpa, w, 4, 14);
+        defer gpa.free(p);
+        for (p) |*v| v.* += 400;
+        const f = try raw_testing.rw2File(gpa, p, w, .{ .layout = l });
+        defer gpa.free(f);
+        var img = try loader.load(gpa, testing.io, .init(f), null);
+        defer img.deinit(gpa);
+        try testing.expectEqualSlices(u16, p, img.pixels);
+        try testing.expectEqualSlices(f32, &.{ 128, 129, 129, 130 }, img.black.levels);
+        try testing.expectEqual(@as([4]f32, @splat(white)), img.white);
+    }
 }
 
 test "load: black levels at or above white are refused" {
@@ -514,6 +587,8 @@ test "load: format 8 levels as written, 16 bits" {
     const gpa = testing.allocator;
     const px = try wild(gpa, 12, 4, 28);
     defer gpa.free(px);
+    // Zeros are dead sites, filled by the loader.
+    for (px) |*p| p.* = @max(p.*, 1);
     const file = try raw_testing.rw2File(gpa, px, 12, .{ .layout = .format8, .model = "DC-GH6", .black = .{ 2048, 2048, 2048 } });
     defer gpa.free(file);
     var image = try loader.load(gpa, testing.io, .init(file), null);
@@ -522,4 +597,131 @@ test "load: format 8 levels as written, 16 bits" {
     try testing.expectEqualSlices(f32, &@as([4]f32, @splat(2048)), image.black.levels);
     try testing.expectEqual(@as([4]f32, @splat(65535)), image.white);
     try testing.expectEqual(.database, image.color.source);
+}
+
+test "load: dead sites (zeros) in the active area become the mean of their colour around them" {
+    const gpa = testing.allocator;
+    const width = 20;
+    const px = try smooth(gpa, width, 8, 40);
+    defer gpa.free(px);
+    // Borders: a column on the left outside the active area.
+    const dead = [_]usize{ 3 * width + 5, 7 * width + 13 };
+    for (dead) |k| px[k] = 0;
+    px[2 * width] = 0; // outside: kept
+    var want = try gpa.dupe(u16, px);
+    defer gpa.free(want);
+    // Same colour within two sites, inside the active area, not dead: by hand.
+    for (dead) |k| {
+        const x: i64 = @intCast(k % width);
+        const y: i64 = @intCast(k / width);
+        var sum: u64 = 0;
+        var n: u64 = 0;
+        var dy: i64 = -2;
+        while (dy <= 2) : (dy += 2) {
+            var dx: i64 = -2;
+            while (dx <= 2) : (dx += 2) {
+                const nx = x + dx;
+                const ny = y + dy;
+                if ((dx == 0 and dy == 0) or nx < 1 or ny < 0 or nx >= width or ny >= 8) continue;
+                const v = px[@intCast(ny * width + nx)];
+                if (v == 0) continue;
+                sum += v;
+                n += 1;
+            }
+        }
+        want[k] = @intCast((sum + n / 2) / n);
+    }
+    // Format 5 stores any value as it is.
+    const file = try raw_testing.rw2File(gpa, px, width, .{ .layout = .format5_12, .borders = .{ 1, 0, width, 8 } });
+    defer gpa.free(file);
+    var image = try loader.load(gpa, testing.io, .init(file), null);
+    defer image.deinit(gpa);
+    try testing.expectEqualSlices(u16, want, image.pixels);
+}
+
+/// Where `lens` puts the recorded point of corrected point (`x`, `y`) of a `w` × `h` crop.
+fn lensSource(l: SensorImage.Lens, w: f64, h: f64, x: f64, y: f64) [2]f64 {
+    const d = l.distortion.?;
+    const cx = w * (0.5 + l.centre[0]);
+    const cy = h * (0.5 + l.centre[1]);
+    const dx = @max(cx, w - cx);
+    const dy = @max(cy, h - cy);
+    const unit = @sqrt(dx * dx + dy * dy);
+    const r = @sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / unit;
+    const t = d[3] * r;
+    const t2 = t * t;
+    const k = d[3] * (1 + t2 * (d[0] + t2 * (d[1] + t2 * d[2])));
+    return .{ cx + (x - cx) * k, cy + (y - cy) * k };
+}
+
+test "distortion: tag 0x119 read, inverted within a tenth of a pixel over the crop" {
+    const gpa = testing.allocator;
+    const px = try smooth(gpa, 28, 4, 41);
+    defer gpa.free(px);
+    const file = try raw_testing.rw2File(gpa, px, 28, .{ .distortion = raw_testing.gh5_distortion });
+    defer gpa.free(file);
+    const m = try Metadata.read(.init(file), null);
+    const d = rw2.distortion(m.ifd0).?;
+    try testing.expectApproxEqAbs(86.0 / 32768.0, d.a, 1e-12);
+    try testing.expectApproxEqAbs(-312.0 / 32768.0, d.b, 1e-12);
+    try testing.expectApproxEqAbs(107.0 / 32768.0, d.c, 1e-12);
+    try testing.expectApproxEqAbs(1.0 / (1.0 - 160.0 / 32768.0), d.scale, 1e-12);
+    try testing.expectEqual(3240, d.unit);
+    for ([_]f64{ 0, 0.1, 0.5, 1, 1.2 }) |u| try testing.expectApproxEqAbs(u, d.inverse(d.forward(u)).?, 1e-9);
+
+    // The GH5's own geometry: borders 12..5196 × 8..3896, a 1:1 crop off-centre to the left.
+    for ([_]core.Rect{ .{ .x = 12, .y = 8, .width = 5184, .height = 3888 }, .{ .x = 600, .y = 8, .width = 3888, .height = 3888 } }) |crop| {
+        const active: core.Rect = .{ .x = 12, .y = 8, .width = 5184, .height = 3888 };
+        const l = rw2.lensOf(d, active, crop);
+        try testing.expect(l.valid());
+        const w: f64 = @floatFromInt(crop.width);
+        const h: f64 = @floatFromInt(crop.height);
+        // The optical centre: the borders' centre, 2604 and 1952, in the crop.
+        try testing.expectApproxEqAbs(2604 - @as(f64, @floatFromInt(crop.x)), w * (0.5 + l.centre[0]), 1e-3);
+        try testing.expectApproxEqAbs(1952 - 8, h * (0.5 + l.centre[1]), 1e-3);
+        var worst: f64 = 0;
+        for (0..21) |j| for (0..21) |i| {
+            const x = @as(f64, @floatFromInt(i)) / 20 * w;
+            const y = @as(f64, @floatFromInt(j)) / 20 * h;
+            const got = lensSource(l, w, h, x, y);
+            // Exact: the recorded radius whose corrected radius is this point's.
+            const ox = 2604 - @as(f64, @floatFromInt(crop.x));
+            const oy: f64 = 1952 - 8;
+            const v = @sqrt((x - ox) * (x - ox) + (y - oy) * (y - oy)) / d.unit;
+            const u = d.inverse(v).?;
+            const k = if (v == 0) 1 / d.scale else u / v;
+            worst = @max(worst, @abs(got[0] - (ox + (x - ox) * k)), @abs(got[1] - (oy + (y - oy) * k)));
+        };
+        try testing.expect(worst < 0.1);
+    }
+
+    // Through the loader: the RW2's lens comes with the picture.
+    var image = try loader.load(gpa, testing.io, .init(file), null);
+    defer image.deinit(gpa);
+    try testing.expect(image.lens.distortion != null);
+}
+
+test "distortion: off, all zero, or a model folding back: none" {
+    const gpa = testing.allocator;
+    const px = try smooth(gpa, 28, 4, 42);
+    defer gpa.free(px);
+    var words = raw_testing.gh5_distortion;
+    words[7] = 0x10; // low bits 0: off
+    const off = try raw_testing.rw2File(gpa, px, 28, .{ .distortion = words });
+    defer gpa.free(off);
+    try testing.expectEqual(null, rw2.distortion((try Metadata.read(.init(off), null)).ifd0));
+    var image = try loader.load(gpa, testing.io, .init(off), null);
+    defer image.deinit(gpa);
+    try testing.expect(!image.lens.any());
+
+    // The GH1's: on in name only, every term zero.
+    const zero = [16]i16{ 24216, 0, 0, 0, 0, 0, 0, 1, 0, 0, 598, 0, 2500, 0, -5597, -25832 };
+    const z = try raw_testing.rw2File(gpa, px, 28, .{ .distortion = zero });
+    defer gpa.free(z);
+    try testing.expectEqual(null, rw2.distortion((try Metadata.read(.init(z), null)).ifd0));
+
+    // A strongly negative u⁶ term: the corrected radius turns back before the corner.
+    const folding: rw2.Distortion = .{ .a = 0, .b = 0, .c = -0.9, .scale = 1, .unit = 100 };
+    try testing.expectEqual(null, folding.inverse(1));
+    try testing.expect(!rw2.lensOf(folding, .{ .x = 0, .y = 0, .width = 160, .height = 120 }, .{ .x = 0, .y = 0, .width = 160, .height = 120 }).any());
 }

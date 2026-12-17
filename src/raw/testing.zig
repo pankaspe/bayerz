@@ -917,23 +917,25 @@ pub fn flatJpeg(gpa: Allocator, planes: []const []const u8, o: FlatJpegOptions) 
 }
 
 /// The layouts `rw2Data` writes, by Panasonic's raw format.
-pub const Rw2Layout = enum { format4, format5_12, format5_14, format6_12, format8 };
+pub const Rw2Layout = enum { format4, format5_12, format5_14, format6_12, format6_14, format7_12, format7_14, format8 };
 
 /// Panasonic's samples per 16-byte chunk.
 fn rw2PerChunk(layout: Rw2Layout) u32 {
     return switch (layout) {
         .format4, .format6_12 => 14,
-        .format5_12 => 10,
-        .format5_14 => 9,
+        .format6_14 => 11,
+        .format5_12, .format7_12 => 10,
+        .format5_14, .format7_14 => 9,
         .format8 => 2,
     };
 }
 
 /// RW2 sensor data for `pixels` (rows of `width`), as the file stores it: the inverse of
 /// `rw2.decode`'s layouts, written apart from them so that a shared mistake cannot hide.
-/// Formats 4 and 5 fill whole blocks of 0x4000 bytes, each stored with its two parts swapped.
-/// Format 4 codes every value as a step of at most 127 from the last of its parity, at scale
-/// 1; format 6 as a step of −128 to 127 above a base of 128. Fails with `error.Unencodable`
+/// Formats 4 and 5 fill whole blocks of 0x4000 bytes, each stored with its two parts swapped;
+/// 6 and 7 are rows of chunks. Format 4 codes every value as a step of at most 127 from the
+/// last of its parity, at scale 1; format 6 as a step of −128 to 127 above a base of 128 at
+/// 12 bits, −512 to 511 above 512 at 14. Fails with `error.Unencodable`
 /// on samples a layout cannot express that way, or a width not of whole chunks. Owned by the
 /// caller.
 pub fn rw2Data(gpa: Allocator, layout: Rw2Layout, pixels: []const u16, width: u32) (Allocator.Error || error{Unencodable})![]u8 {
@@ -941,34 +943,39 @@ pub fn rw2Data(gpa: Allocator, layout: Rw2Layout, pixels: []const u16, width: u3
     if (layout == .format8 or width % per != 0 or pixels.len % width != 0) return error.Unencodable;
     const chunks = pixels.len / per;
     // In reading order (formats 4 and 5), whole blocks.
-    const size = if (layout == .format6_12) chunks * 16 else std.mem.alignForward(usize, chunks * 16, 0x4000);
+    const blocks = layout == .format4 or layout == .format5_12 or layout == .format5_14;
+    const size = if (!blocks) chunks * 16 else std.mem.alignForward(usize, chunks * 16, 0x4000);
     const out = try gpa.alloc(u8, size);
     errdefer gpa.free(out);
     @memset(out, 0);
     switch (layout) {
         .format8 => unreachable,
-        .format5_12, .format5_14 => {
-            const bits: u7 = if (layout == .format5_12) 12 else 14;
+        .format5_12, .format5_14, .format7_12, .format7_14 => {
+            const bits: u7 = if (layout == .format5_12 or layout == .format7_12) 12 else 14;
             for (0..chunks) |c| {
                 var v: u128 = 0;
                 for (0..per) |k| v |= @as(u128, pixels[c * per + k]) << @intCast(k * bits);
                 std.mem.writeInt(u128, out[c * 16 ..][0..16], v, .little);
             }
         },
-        .format6_12 => for (0..chunks) |c| {
+        .format6_12, .format6_14 => for (0..chunks) |c| {
+            const wide = layout == .format6_14;
+            const first_bits: u7 = if (wide) 14 else 12;
+            const step_bits: u7 = if (wide) 10 else 8;
+            const base: i64 = if (wide) 0x200 else 0x80;
             var w: FieldWriter = .{};
             var last: [2]u32 = .{ 0, 0 };
             for (0..per) |i| {
                 const target = @as(u32, pixels[c * per + i]) + 15;
-                if (i % 3 == 2) w.put(0, 2); // scale 1, base 0x80
+                if (i % 3 == 2) w.put(0, 2); // scale 1
                 if (i < 2) {
-                    if (target == 15 or target > 0xFFF) return error.Unencodable;
-                    w.put(target, 12);
+                    if (target == 15 or target >> @intCast(first_bits) != 0) return error.Unencodable;
+                    w.put(target, first_bits);
                 } else {
-                    // Added to the last value less 0x80: needs a last value above 0x80.
-                    const step = @as(i64, target) - last[i & 1] + 0x80;
-                    if (last[i & 1] <= 0x80 or step < 0 or step > 255) return error.Unencodable;
-                    w.put(@intCast(step), 8);
+                    // Added to the last value less the base: needs a last value above it.
+                    const step = @as(i64, target) - last[i & 1] + base;
+                    if (last[i & 1] <= base or step < 0 or step >> @intCast(step_bits) != 0) return error.Unencodable;
+                    w.put(@intCast(step), step_bits);
                 }
                 last[i & 1] = target;
             }
@@ -998,7 +1005,7 @@ pub fn rw2Data(gpa: Allocator, layout: Rw2Layout, pixels: []const u16, width: u3
             }
         },
     }
-    if (layout != .format6_12) {
+    if (blocks) {
         // Reading order back to the file's: each block's second part first.
         var tmp: [0x4000]u8 = undefined;
         var at: usize = 0;
@@ -1128,7 +1135,12 @@ pub const Rw2Options = struct {
     initial: [4]u16 = @splat(0),
     range: u16 = 0xFFFF,
     curve: ?struct { [6]u32, [6]u16 } = null,
+    /// Tag 0x119's 16 words (the distortion); none written when null.
+    distortion: ?[16]i16 = null,
 };
+
+/// The GH5 with the 12-60 mm at 27 mm: tag 0x119 as the camera wrote it.
+pub const gh5_distortion = [16]i16{ -31872, -20298, 104, 477, -312, -160, 240, -20479, 86, 154, 434, 107, 3240, 654, -14400, -8506 };
 
 /// Format 8's array tag: a 16-bit count, then `values` of `T`, zeros to `len` bytes.
 fn rw2Array(gpa: Allocator, comptime T: type, values: []const T, len: usize) Allocator.Error![]u8 {
@@ -1158,6 +1170,9 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
         .format5_12 => .{ 5, 12 },
         .format5_14 => .{ 5, 14 },
         .format6_12 => .{ 6, 12 },
+        .format6_14 => .{ 6, 14 },
+        .format7_12 => .{ 7, 12 },
+        .format7_14 => .{ 7, 14 },
         .format8 => .{ 8, 16 },
     };
     const make = try std.mem.concat(gpa, u8, &.{ o.make, "\x00" });
@@ -1256,6 +1271,11 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
         .{ .tag = 0x0112, .value = .{ .shorts = &.{1} } },
         .{ .tag = 0x0118, .value = .{ .longs = &.{offset} } },
     });
+    var words: [32]u8 = undefined;
+    if (o.distortion) |d| {
+        for (d, 0..) |v, k| std.mem.writeInt(i16, words[2 * k ..][0..2], v, .little);
+        try fields.append(gpa, .{ .tag = 0x0119, .value = .{ .undef = &words } });
+    }
     b.setFirstIfd(try b.ifd(fields.items));
     return b.finish();
 }
