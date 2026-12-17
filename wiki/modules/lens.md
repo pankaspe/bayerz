@@ -49,6 +49,22 @@ Bayerz's result was checked against the camera's own JPEGs at 17 mm and 61 mm: t
 within half a pixel everywhere. The vignetting is sixteen gains from the centre to the corner;
 Bayerz fits a smooth curve to them.
 
+**DNG files** (drones, phones, files from a converter) carry the same corrections as
+**opcodes**, small instructions the file asks a reader to carry out. Bayerz makes these:
+
+- **WarpRectilinear**: the distortion, around the lens's optical centre, which need not be the
+  middle of the crop. Its radial terms become the distortion above (for a file that gives one
+  per colour, the green one's).
+- **FixVignetteRadial**: the vignetting as a curve from that centre.
+- **GainMap** after the demosaic: a grid of gains laid over the photo, one per colour, that
+  evens the light point by point and takes out the tint some lenses leave in the corners
+  (DJI's drones raise their corners up to 2.6 times, the blue more than the red). The
+  Vignetting switch turns it off with the rest.
+
+The opcodes a DNG asks for before the demosaic (bad sites to fill, a phone's gain maps per
+colour site, tables and curves) are not lens corrections: they are always made, when the file
+is read.
+
 **One resampling.** The correction is the last step of the first half of the pipeline, right
 after the demosaic: each pixel of the result is read from the demosaiced picture where the
 lens put it, and the same step also scales it to the size on screen, so the photo is resampled
@@ -77,5 +93,6 @@ bayerz edit photo.orf set lens.distortion=false
 bayerz render photo.orf -o photo.jpg --set lens.enabled=false   # both off
 ```
 
-Supported today: Olympus and OM System RAW files (ORF). Other cameras' files record their
-corrections differently; they will come.
+Supported today: Olympus and OM System RAW files (ORF), and DNG files that carry the opcodes
+above (DJI's drones among them). Other cameras' files record their corrections differently;
+they will come.

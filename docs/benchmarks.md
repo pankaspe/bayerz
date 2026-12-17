@@ -1122,6 +1122,23 @@ PNG 0.64 s. GPU against CPU: 97 (plain) and 90 (denoised) pixels of 80.6 million
 ≤ 2/255. Darkroom (`--png-100 --timings`): preview 510 × 680 of the whole photo 63 ms on the
 GPU, 847 ms on the CPU; a 100 % view 912 × 680: 92-112 ms.
 
+### DNG opcodes (0.11.45)
+
+`raw_test_photo_new/DJI_0068.DNG` (DJI FC3170, 8000 × 6000 = 48 MP, list 3: a 32 × 32 × 3
+GainMap and WarpRectilinear), full-size `render` to PNG, ReleaseFast, `hyperfine -w 1 -r 5`.
+"Off": `--set lens.vignetting=false --set lens.distortion=false` (as every version before
+0.11.45 rendered this file).
+
+| Backend | Corrections made | Off |
+|---|---|---|
+| GPU (RX 6650 XT) | 1.292 s ± 0.005 | 1.281 s ± 0.012 |
+| CPU | 3.395 s ± 0.030 | 2.982 s ± 0.033 |
+
+On the CPU the difference is the lens resampling at 48 MP (before, no lens step ran for this
+file); the shading map adds a bilinear read per pixel. GPU and CPU outputs identical at 2 %
+(`magick compare -fuzz 2%`: 0 pixels), also for the DJI FC220 (list 1 FixBadPixelsList with
+2 169 sites, list 3 FixVignetteRadial).
+
 ### Executables
 
 | Metric | 0.0.2 | 0.1.0 | 0.1.3 | 0.1.6 | 0.1.8 | 0.2.1 | 0.2.4 |

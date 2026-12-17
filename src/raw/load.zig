@@ -15,6 +15,7 @@ const SensorImage = @import("SensorImage.zig");
 const CameraDb = @import("CameraDb.zig");
 const orf = @import("orf.zig");
 const dng = @import("dng.zig");
+const dng_opcodes = @import("dng_opcodes.zig");
 
 const T = Tiff.tag;
 const Color = SensorImage.Color;
@@ -170,6 +171,11 @@ fn fromDng(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
         .height = @min(@as(u32, @intFromFloat(@round(r.crop.height))), image.active_area.height - cy),
     };
     image.black = try copyBlack(gpa, r);
+    if (r.opcodes[2]) |list| {
+        const o = try dng_opcodes.optics(gpa, list, image.active_area, image.crop);
+        image.lens = o.lens;
+        image.shading = o.shading;
+    }
     image.color = dngColor(m.ifd0);
     fromDatabase(&image.color, m.exif);
     image.orientation = orientationOf(m.exif);

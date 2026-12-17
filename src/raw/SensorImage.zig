@@ -30,17 +30,21 @@ color: Color = .{},
 orientation: core.Orientation = .normal,
 /// What the camera recorded of its lens's geometry and light falloff.
 lens: Lens = .{},
+/// The light falloff the file maps point by point, per colour (a DNG's gain maps).
+shading: Shading = .{},
 
-/// Frees the samples and the black level tables.
+/// Frees the samples and the tables.
 pub fn deinit(s: *SensorImage, gpa: std.mem.Allocator) void {
     gpa.free(s.pixels);
-    s.black.deinit(gpa);
+    s.deinitTables(gpa);
     s.* = undefined;
 }
 
-/// Frees the black level tables only, for an image whose samples belong elsewhere.
+/// Frees the tables only (black levels, shading), for an image whose samples belong elsewhere.
 pub fn deinitTables(s: *SensorImage, gpa: std.mem.Allocator) void {
     s.black.deinit(gpa);
+    gpa.free(s.shading.gains);
+    s.shading = .{};
 }
 
 /// The values of row `y`.
@@ -108,10 +112,60 @@ pub fn validate(s: SensorImage, diag: ?*Diagnostic) error{InvalidData}!void {
     if (c.as_shot_white_xy) |xy| for (xy) |v| if (!(v > 0 and v < 1)) return invalid(diag, "as-shot white out of range", null);
     if (!(@abs(c.baseline_exposure) <= Color.max_baseline_exposure)) return invalid(diag, "baseline exposure out of range", null);
     if (!s.lens.valid()) return invalid(diag, "lens correction out of range", null);
+    if (!s.shading.valid()) return invalid(diag, "shading map out of range", null);
 }
 
+/// A gain per colour on a grid over the crop, to multiply the developed picture by: node
+/// (i, j) at (i / (columns − 1), j / (rows − 1)) of the crop's width and height, read
+/// bilinearly between nodes. Empty: none.
+pub const Shading = struct {
+    columns: u8 = 0,
+    rows: u8 = 0,
+    /// 1 (every colour alike) or 3 (red, green, blue of the camera).
+    planes: u8 = 0,
+    /// `rows * columns * planes`, row by row, the planes of a node together. Owned.
+    gains: []f32 = &.{},
+
+    /// Most nodes along a side.
+    pub const max_side = 64;
+    pub const min_gain = Lens.min_gain;
+    pub const max_gain = 16;
+
+    pub fn any(s: Shading) bool {
+        return s.gains.len != 0;
+    }
+
+    /// The gain of `plane` at (`u`, `v`), fractions of the crop (clamped to it).
+    pub fn at(s: Shading, u: f32, v: f32, plane: u8) f32 {
+        if (!s.any()) return 1;
+        const p = @min(plane, s.planes - 1);
+        const fx = std.math.clamp(u, 0, 1) * @as(f32, @floatFromInt(s.columns - 1));
+        const fy = std.math.clamp(v, 0, 1) * @as(f32, @floatFromInt(s.rows - 1));
+        const x0: usize = @min(@as(usize, @intFromFloat(fx)), s.columns - 2);
+        const y0: usize = @min(@as(usize, @intFromFloat(fy)), s.rows - 2);
+        const tx = fx - @as(f32, @floatFromInt(x0));
+        const ty = fy - @as(f32, @floatFromInt(y0));
+        const n: usize = s.planes;
+        const c: usize = s.columns;
+        const g = s.gains;
+        const top = g[(y0 * c + x0) * n + p] * (1 - tx) + g[(y0 * c + x0 + 1) * n + p] * tx;
+        const bottom = g[((y0 + 1) * c + x0) * n + p] * (1 - tx) + g[((y0 + 1) * c + x0 + 1) * n + p] * tx;
+        return top * (1 - ty) + bottom * ty;
+    }
+
+    /// Sizes consistent, gains finite and within range (or none at all).
+    pub fn valid(s: Shading) bool {
+        if (s.gains.len == 0) return s.columns == 0 and s.rows == 0 and s.planes == 0;
+        if (s.columns < 2 or s.rows < 2 or s.columns > max_side or s.rows > max_side) return false;
+        if (s.planes != 1 and s.planes != 3) return false;
+        if (s.gains.len != @as(usize, s.columns) * s.rows * s.planes) return false;
+        return within(s.gains, min_gain, max_gain);
+    }
+};
+
 /// The lens's distortion and light falloff as the camera recorded them, measured from the
-/// crop's centre in half-diagonals of the crop (`r`).
+/// optical centre in distances to the crop's farthest corner (`r`; half-diagonals of the crop
+/// when the centre is the crop's).
 pub const Lens = struct {
     /// k1, k2, k3, s: a point of the corrected picture at radius r lies at radius
     /// s·r·(1 + k1·(s·r)² + k2·(s·r)⁴ + k3·(s·r)⁶) in the recorded one. Null: none recorded.
@@ -119,8 +173,12 @@ pub const Lens = struct {
     /// The gain that undoes the falloff at radius i / (knots − 1), from the centre (1) out.
     /// Null: none recorded, or the camera already undid it.
     vignetting: ?[knots]f32 = null,
+    /// The optical centre, from the crop's centre, in fractions of the crop's width and height.
+    centre: [2]f32 = .{ 0, 0 },
 
     pub const knots = 16;
+    /// Farthest the optical centre may be from the crop's centre.
+    pub const max_centre = 0.25;
     /// Largest distortion coefficient, and the range of the scale.
     pub const max_coefficient = 1;
     pub const min_scale = 0.5;
@@ -137,6 +195,7 @@ pub const Lens = struct {
             if (!(d[3] >= min_scale and d[3] <= max_scale)) return false;
         }
         if (l.vignetting) |v| for (v) |g| if (!(g >= min_gain and g <= max_gain)) return false;
+        for (l.centre) |c| if (!(@abs(c) <= max_centre)) return false;
         return true;
     }
 

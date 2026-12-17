@@ -20,6 +20,7 @@ const Sample = struct {
     levels: [4]f32 = .{ 60, 61, 62, 63 },
     delta_h: [4]f32 = .{ 0.5, -0.5, 0, 1 },
     delta_v: [3]f32 = .{ 1, 2, 3 },
+    shading: [2 * 2]f32 = .{ 1, 1.25, 1.5, 2.75 },
 
     fn image(s: *Sample) raw.SensorImage {
         for (&s.pixels, 0..) |*p, k| p.* = @intCast(100 + k);
@@ -33,7 +34,8 @@ const Sample = struct {
             .active_area = .{ .x = 1, .y = 1, .width = 4, .height = 3 },
             .crop = .{ .x = 1, .y = 1, .width = 3, .height = 2 },
             .orientation = .rotate_270_cw,
-            .lens = .{ .distortion = .{ -0.07, -0.006, 0.005, 1 }, .vignetting = .{ 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.25, 4.5, 4.75 } },
+            .lens = .{ .distortion = .{ -0.07, -0.006, 0.005, 1 }, .vignetting = .{ 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.25, 4.5, 4.75 }, .centre = .{ 0.0625, -0.125 } },
+            .shading = .{ .columns = 2, .rows = 2, .planes = 1, .gains = &s.shading },
             .color = .{
                 .calibrations = .{
                     .{ .illuminant = .standard_a, .color_matrix = .{ 1, 0.1, 0, 0, 1, 0, 0, 0, 1 }, .forward_matrix = .{ 0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5 } },
@@ -103,6 +105,10 @@ test "an image travels whole: header, payload and back" {
     try testing.expectEqual(core.Orientation.rotate_270_cw, back.orientation);
     // The lens data comes back, its gains in steps of 1/8192 (these are whole steps).
     try testing.expectEqual(s.lens, back.lens);
+    try testing.expectEqual(s.shading.columns, back.shading.columns);
+    try testing.expectEqual(s.shading.rows, back.shading.rows);
+    try testing.expectEqual(s.shading.planes, back.shading.planes);
+    try testing.expectEqualSlices(f32, s.shading.gains, back.shading.gains);
     try testing.expectEqualDeep(s.color, back.color);
     // The samples are the payload's, not a copy.
     try testing.expectEqual(@intFromPtr(payload.ptr), @intFromPtr(back.pixels.ptr));
@@ -141,6 +147,18 @@ test "the payload must be exactly what the header says" {
     bad = h;
     bad.black_delta_v = std.math.maxInt(u32);
     try testing.expectEqual(null, bad.layout());
+    bad = h;
+    bad.shading_columns = 255;
+    bad.shading_rows = 255;
+    try testing.expectEqual(null, bad.layout());
+
+    // A shading map of a size the image refuses.
+    bad = h;
+    bad.shading_planes = 2;
+    bad.shading_rows = 1; // 2 · 1 · 2 = 4 gains, as many as the payload holds
+    var reason: core.Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.InvalidMessage, protocol.readImage(gpa, bad, payload, &reason));
+    try testing.expectEqualStrings("shading map out of range", reason.reason);
 }
 
 test "the padding after the samples is zero" {
@@ -239,7 +257,7 @@ test "fuzz replies" {
 }
 
 test "the reply fits a fuzz input with a small payload" {
-    try testing.expect(Reply.size + 6 * 4 * 2 + 11 * 4 <= core.testing.max_fuzz_input);
+    try testing.expect(Reply.size + 6 * 4 * 2 + (11 + 4) * 4 <= core.testing.max_fuzz_input);
     _ = wire;
 }
 

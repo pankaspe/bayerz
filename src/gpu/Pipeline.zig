@@ -82,7 +82,11 @@ highlights: Kernel,
 demosaic: Kernel,
 superpixel: Kernel,
 scale: Kernel,
+/// `kernels.lens`: the developed picture, the result, the shading map (`shading_table`).
 lens: Kernel,
+/// The gains of the shading map of the image last corrected (host memory, filled before each
+/// lens correction that reads it).
+shading_table: Buffer,
 input_color: Kernel,
 /// `kernels.agx`: the picture, the output space's table (`output_table`).
 agx: Kernel,
@@ -200,8 +204,11 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer superpixel.deinit(c);
     var scale = try Kernel.init(c, spirv.scale, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.scale.Push) });
     errdefer scale.deinit(c);
-    var lens = try Kernel.init(c, spirv.lens, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.lens.Push) });
+    var lens = try Kernel.init(c, spirv.lens, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.lens.Push) });
     errdefer lens.deinit(c);
+    const shading_bytes = raw.SensorImage.Shading.max_side * raw.SensorImage.Shading.max_side * 3 * @sizeOf(f32);
+    var shading_table = try Buffer.init(c, shading_bytes, .{ .storage_buffer = true }, .host);
+    errdefer shading_table.deinit(c);
     var input_color = try Kernel.init(c, spirv.input_color, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.input_color.Push), .group_ns = 4 });
     errdefer input_color.deinit(c);
     var agx = try Kernel.init(c, spirv.agx, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.agx.Push) });
@@ -268,6 +275,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .superpixel = superpixel,
         .scale = scale,
         .lens = lens,
+        .shading_table = shading_table,
         .input_color = input_color,
         .agx = agx,
         .output_table = output_table,
@@ -312,6 +320,7 @@ pub fn deinit(p: *Pipeline) void {
     p.superpixel.deinit(c);
     p.scale.deinit(c);
     p.lens.deinit(c);
+    p.shading_table.deinit(c);
     p.input_color.deinit(c);
     p.agx.deinit(c);
     p.output_table.deinit(c);
@@ -817,7 +826,9 @@ fn base(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, view: View, made: 
         errdefer b.deinit(c);
         if (optics != null or r.frame != null) {
             const lp = kernels.develop.lensPush(optics, r, image, src_width, src_height);
-            try p.lens.bind(c, 0, &.{ demosaiced, b });
+            const gains = image.shading.gains[0..lp.gainCount()];
+            @memcpy(p.shading_table.items(f32)[0..gains.len], gains);
+            try p.lens.bind(c, 0, &.{ demosaiced, b, p.shading_table });
             try p.lens.dispatch(c, std.mem.asBytes(&lp), .{ kernels.groupsFor(lp.count()), 1, 1 });
             p.mark("gpu: lens");
         } else {

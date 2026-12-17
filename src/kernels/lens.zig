@@ -1,6 +1,7 @@
 //! The lens's distortion and light falloff undone, as the camera recorded them: each pixel of
 //! the result is the corrected picture at that point, read from the developed one where the
-//! lens put it, its light raised by the falloff there. It also cuts the view's part at its size,
+//! lens put it, its light raised by the falloff there (radial, and per colour where the file
+//! maps it: `SensorImage.Shading`). It also cuts the view's part at its size,
 //! so the picture is resampled once. Sharp at full size (Catmull-Rom, kept within its nearest
 //! four: no rings), a mean of points spread over the pixel when smaller.
 
@@ -23,24 +24,38 @@ pub const vignetting_terms = 5;
 
 /// The correction of one picture (the camera's crop, `width` × `height`), in the crop's pixels.
 pub const Model = struct {
-    /// The crop's centre.
+    width: f64,
+    height: f64,
+    /// The optical centre.
     cx: f64,
     cy: f64,
-    /// The crop's half-diagonal: what r = 1 is.
+    /// Its distance to the crop's farthest corner: what r = 1 is.
     unit: f64,
     /// k1, k2, k3 and the scale, the zoom that fills the picture taken into it; null: no
     /// distortion undone.
     distortion: ?[4]f64 = null,
     /// gain = 1 + Σ a_j·r^(2j) at the recorded radius; null: no falloff undone.
     vignetting: ?[vignetting_terms]f64 = null,
+    /// The shading map's columns, rows and planes (its gains are the image's); null: none.
+    shading: ?[3]u32 = null,
 
     /// The correction `use` takes of `lens` for a crop of `width` × `height`; null when it is
     /// nothing.
     pub fn init(lens: Lens, use: Use, width: u32, height: u32) ?Model {
+        return initShaded(lens, .{}, use, width, height);
+    }
+
+    /// `init` with the falloff `shading` maps too (with the vignetting).
+    pub fn initShaded(lens: Lens, shading: raw.SensorImage.Shading, use: Use, width: u32, height: u32) ?Model {
         if (width == 0 or height == 0) return null;
         const w: f64 = @floatFromInt(width);
         const h: f64 = @floatFromInt(height);
-        var m: Model = .{ .cx = w / 2, .cy = h / 2, .unit = @sqrt(w * w + h * h) / 2 };
+        const cx = w * (0.5 + lens.centre[0]);
+        const cy = h * (0.5 + lens.centre[1]);
+        const dx = @max(cx, w - cx);
+        const dy = @max(cy, h - cy);
+        var m: Model = .{ .width = w, .height = h, .cx = cx, .cy = cy, .unit = @sqrt(dx * dx + dy * dy) };
+        if (use.vignetting and shading.any()) m.shading = .{ shading.columns, shading.rows, shading.planes };
         if (use.distortion) if (lens.distortion) |d| {
             m.distortion = .{ d[0], d[1], d[2], d[3] };
             m.distortion.?[3] /= m.zoom();
@@ -48,7 +63,7 @@ pub const Model = struct {
         if (use.vignetting) if (lens.vignetting) |v| {
             m.vignetting = fitFalloff(v);
         };
-        if (m.distortion == null and m.vignetting == null) return null;
+        if (m.distortion == null and m.vignetting == null and m.shading == null) return null;
         return m;
     }
 
@@ -86,8 +101,8 @@ pub const Model = struct {
     fn fits(m: Model, z: f64) bool {
         var zoomed = m;
         zoomed.distortion.?[3] /= z;
-        const w = 2 * m.cx;
-        const h = 2 * m.cy;
+        const w = m.width;
+        const h = m.height;
         const steps = 128;
         for (0..steps + 1) |i| {
             const t = @as(f64, @floatFromInt(i)) / steps;
@@ -207,10 +222,23 @@ pub const Push = extern struct {
     /// With `outside_flag`: the corrected picture's size; points beyond it are dark.
     edge_w: f32 = 0,
     edge_h: f32 = 0,
+    /// With `shading_flag`: 1 / the crop's size, and the map's grid (gains in their buffer).
+    inv_w: f32 = 0,
+    inv_h: f32 = 0,
+    grid_columns: u32 = 0,
+    grid_rows: u32 = 0,
+    grid_planes: u32 = 0,
 
     pub const distortion_flag = 1;
     pub const vignetting_flag = 2;
     pub const outside_flag = 4;
+    pub const shading_flag = 8;
+
+    /// Gains the shading map needs in its buffer.
+    pub fn gainCount(p: Push) usize {
+        if (p.flags & shading_flag == 0) return 0;
+        return @as(usize, p.grid_columns) * p.grid_rows * p.grid_planes;
+    }
 
     /// Points beyond a corrected picture of `width` × `height` made dark, not its edge drawn out.
     pub fn outside(p: *Push, width: u32, height: u32) void {
@@ -281,6 +309,14 @@ pub const Push = extern struct {
                 p.k3 = @floatCast(d[2]);
                 p.s = @floatCast(d[3]);
             }
+            if (model.shading) |g| {
+                p.flags |= shading_flag;
+                p.inv_w = @floatCast(1 / model.width);
+                p.inv_h = @floatCast(1 / model.height);
+                p.grid_columns = g[0];
+                p.grid_rows = g[1];
+                p.grid_planes = g[2];
+            }
             if (model.vignetting) |v| {
                 p.flags |= vignetting_flag;
                 p.v1 = @floatCast(v[0]);
@@ -297,10 +333,10 @@ pub const Push = extern struct {
 /// Most points read along a side of a result pixel.
 pub const max_samples = 8;
 
-/// Pixel (`x`, `y`) of the result. `src.v[i]` is pixel `i` of the developed picture (a slice
-/// wrapper on the CPU, a storage buffer on the GPU). `p` is read through a pointer: copying
-/// push constants whole is refused on the device.
-pub inline fn pixel(src: anytype, p: anytype, x: u32, y: u32) core.Pixel {
+/// Pixel (`x`, `y`) of the result. `src.v[i]` is pixel `i` of the developed picture, `gains.v`
+/// the shading map's gains (slice wrappers on the CPU, storage buffers on the GPU). `p` is read
+/// through a pointer: copying push constants whole is refused on the device.
+pub inline fn pixel(src: anytype, gains: anytype, p: anytype, x: u32, y: u32) core.Pixel {
     const n = p.samples;
     if (p.flags & Push.outside_flag != 0) {
         const cx = @as(f32, @floatFromInt(x)) + 0.5;
@@ -311,7 +347,7 @@ pub inline fn pixel(src: anytype, p: anytype, x: u32, y: u32) core.Pixel {
     }
     // The light's gain, at the pixel's centre.
     const centre = where(p, @as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5);
-    const gain: core.Pixel = .{ centre[2], centre[2], centre[2], 1 };
+    const gain = core.Pixel{ centre[2], centre[2], centre[2], 1 } * shade(gains, p, centre[3], centre[4]);
     if (n <= 1) return sharp(src, p, centre[0], centre[1]) * gain;
     const nf: f32 = @floatFromInt(n);
     var sum: core.Pixel = @splat(0);
@@ -326,9 +362,34 @@ pub inline fn pixel(src: anytype, p: anytype, x: u32, y: u32) core.Pixel {
     return sum * core.simd.splat(1 / (nf * nf)) * gain;
 }
 
+/// The shading map's gain per colour at (`x`, `y`) of the recorded crop (its pixels).
+inline fn shade(gains: anytype, p: anytype, x: f32, y: f32) core.Pixel {
+    if (p.flags & Push.shading_flag == 0) return @splat(1);
+    const columns = p.grid_columns;
+    const planes = p.grid_planes;
+    const fx = @min(@max(x * p.inv_w, 0), 1) * @as(f32, @floatFromInt(columns - 1));
+    const fy = @min(@max(y * p.inv_h, 0), 1) * @as(f32, @floatFromInt(p.grid_rows - 1));
+    const x0 = @min(@as(u32, @intFromFloat(fx)), columns - 2);
+    const y0 = @min(@as(u32, @intFromFloat(fy)), p.grid_rows - 2);
+    const tx = fx - @as(f32, @floatFromInt(x0));
+    const ty = fy - @as(f32, @floatFromInt(y0));
+    const a = (y0 * columns + x0) * planes;
+    const b = a + planes;
+    const c = a + columns * planes;
+    const d = c + planes;
+    var out: core.Pixel = @splat(1);
+    inline for (0..3) |k| {
+        const q = @min(@as(u32, k), planes - 1);
+        const top = gains.v[a + q] * (1 - tx) + gains.v[b + q] * tx;
+        const bottom = gains.v[c + q] * (1 - tx) + gains.v[d + q] * tx;
+        out[k] = top * (1 - ty) + bottom * ty;
+    }
+    return out;
+}
+
 /// Where result point (`x`, `y`) (pixel units, continuous) is read in the developed picture,
-/// and the light's gain there.
-inline fn where(p: anytype, x: f32, y: f32) [3]f32 {
+/// the light's radial gain there, and where that is in the recorded crop.
+inline fn where(p: anytype, x: f32, y: f32) [5]f32 {
     var sx = p.m0 * x + p.m1 * y + p.m2;
     var sy = p.m3 * x + p.m4 * y + p.m5;
     var gain: f32 = 1;
@@ -350,7 +411,7 @@ inline fn where(p: anytype, x: f32, y: f32) [3]f32 {
             gain = 1 + t * (p.v1 + t * (p.v2 + t * (p.v3 + t * (p.v4 + t * p.v5))));
         }
     }
-    return .{ (sx + p.ox) * p.f - 0.5, (sy + p.oy) * p.f - 0.5, gain };
+    return .{ (sx + p.ox) * p.f - 0.5, (sy + p.oy) * p.f - 0.5, gain, sx, sy };
 }
 
 inline fn clampIndex(v: i32, n: u32) u32 {
@@ -416,25 +477,28 @@ pub const Error = error{
     Canceled,
 };
 
-/// The result of `p` from `src` into `out` (`p.width` × `p.height`).
-pub fn into(io: std.Io, src: Image, p: Push, out: Image) Error!void {
+/// The result of `p` from `src` into `out` (`p.width` × `p.height`); `gains` the shading
+/// map's (`SensorImage.Shading.gains`, unread without one).
+pub fn into(io: std.Io, src: Image, gains: []const f32, p: Push, out: Image) Error!void {
     if (src.width != p.src_width or src.height != p.src_height or p.stride != src.width or out.width != p.width or out.height != p.height) return error.OutOfBounds;
     if (p.width == 0 or p.height == 0 or p.src_width == 0 or p.src_height == 0) return error.OutOfBounds;
-    const ctx: Context = .{ .src = .{ .v = src.pixels }, .p = p, .out = out };
+    if (gains.len < p.gainCount() or (p.gainCount() != 0 and (p.grid_columns < 2 or p.grid_rows < 2 or p.grid_planes < 1))) return error.OutOfBounds;
+    const ctx: Context = .{ .src = .{ .v = src.pixels }, .gains = .{ .v = gains }, .p = p, .out = out };
     const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), out.height, 8);
     try core.parallel.forRange(io, out.height, grain, &ctx, band);
 }
 
 /// `into` a new image the caller frees.
-pub fn apply(gpa: std.mem.Allocator, io: std.Io, src: Image, p: Push) (Error || Image.InitError)!Image {
+pub fn apply(gpa: std.mem.Allocator, io: std.Io, src: Image, gains: []const f32, p: Push) (Error || Image.InitError)!Image {
     var out = try Image.init(gpa, p.width, p.height);
     errdefer out.deinit(gpa);
-    try into(io, src, p, out);
+    try into(io, src, gains, p, out);
     return out;
 }
 
 const Context = struct {
     src: struct { v: []const core.Pixel },
+    gains: struct { v: []const f32 },
     p: Push,
     out: Image,
 };
@@ -442,7 +506,7 @@ const Context = struct {
 fn band(c: *const Context, begin: usize, end: usize) void {
     for (begin..end) |y| {
         const row = c.out.row(@intCast(y));
-        for (row, 0..) |*px, x| px.* = pixel(c.src, &c.p, @intCast(x), @intCast(y));
+        for (row, 0..) |*px, x| px.* = pixel(c.src, c.gains, &c.p, @intCast(x), @intCast(y));
     }
 }
 

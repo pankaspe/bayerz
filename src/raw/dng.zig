@@ -1,7 +1,8 @@
 //! DNG sensor data: the main raw image (colour filter array or linear raw), uncompressed at 8
 //! to 16 bits (packed MSB-first when not 8 or 16) or lossless JPEG, in strips or tiles, through
 //! the linearization table. The levels, areas and CFA pattern are read as the file states
-//! them; applying them is the development's job. Strips and tiles decode in parallel.
+//! them; applying them is the development's job. Strips and tiles decode in parallel. The
+//! opcodes of lists 1 and 2 are made on the samples here; list 3 is the lens correction's.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -11,6 +12,7 @@ const limits = core.limits;
 const Tiff = @import("Tiff.zig");
 const SensorImage = @import("SensorImage.zig");
 const ljpeg = @import("ljpeg.zig");
+const opcodes = @import("dng_opcodes.zig");
 
 const T = Tiff.tag;
 
@@ -56,7 +58,12 @@ pub const Raw = struct {
     /// The crop the camera meant, within the active area.
     crop: Crop,
     chunks: Chunks,
+    /// Opcode lists 1, 2 and 3, each whole and well-formed; null when missing or not.
+    opcodes: [3]?[]const u8 = .{ null, null, null },
 };
+
+/// Largest opcode list read.
+const max_opcode_bytes = 64 << 20;
 
 pub const Compression = enum { none, lossless_jpeg };
 
@@ -159,6 +166,11 @@ pub fn open(t: Tiff, diag: ?*Diagnostic) Error!Raw {
     };
     readAreas(ifd, &raw);
     readLevels(ifd, &raw);
+    for (&raw.opcodes, [_]u16{ T.opcode_list1, T.opcode_list2, T.opcode_list3 }) |*o, list_tag| {
+        // Lists belong to the raw IFD; some writers put them in IFD0.
+        const bytes = ifd.bytes(list_tag, max_opcode_bytes) orelse ifd0.bytes(list_tag, max_opcode_bytes) orelse continue;
+        if (opcodes.check(bytes)) o.* = bytes;
+    }
     try checkPlausible(raw, diag);
     return raw;
 }
@@ -390,8 +402,40 @@ pub fn decodeInto(gpa: Allocator, pixels: Allocator, io: std.Io, raw: Raw, diag:
         try decodeChunk(raw, image, failed - 1, scratch[0..tile_samples], diag);
         return fail(error.InvalidData, diag, "dng chunk failed to decode", null);
     }
+    if (raw.opcodes[0]) |list| try opcodes.applyRaw(gpa, io, list, .{
+        .pixels = image.pixels,
+        .stride = raw.width,
+        .channels = raw.samples,
+        .width = raw.width,
+        .height = raw.height,
+        .cfa = raw.cfa,
+    });
     if (raw.linearization) |table| try linearize(gpa, image.pixels, table);
+    if (raw.opcodes[1]) |list| {
+        const a = raw.active;
+        try opcodes.applyRaw(gpa, io, list, .{
+            .pixels = image.pixels,
+            .stride = raw.width,
+            .channels = raw.samples,
+            .x = a.left,
+            .y = a.top,
+            .width = a.right - a.left,
+            .height = a.bottom - a.top,
+            .cfa = raw.cfa,
+            .levels = .{ .context = &raw, .black = blackAt, .white = raw.white },
+        });
+    }
     return image;
+}
+
+/// The black of (`x`, `y`) of the active area, sample `c`, for list 2.
+fn blackAt(context: *const anyopaque, x: u32, y: u32, c: u32) f64 {
+    const raw: *const Raw = @ptrCast(@alignCast(context));
+    const b = raw.black;
+    var v = b.level(y, x, @intCast(c), raw.samples);
+    if (b.delta_h) |d| v += d.get(x);
+    if (b.delta_v) |d| v += d.get(y);
+    return v;
 }
 
 /// Decodes chunk `k` into its place in `image`; `scratch` holds one tile when tiles are

@@ -1056,6 +1056,32 @@ test "lens corrections: the device agrees with the CPU, whole, parts, at half si
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "a lens off-centre and a shading map: the device agrees with the CPU" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    var image = try photoSensor(testing.allocator, 420, 300, "RGGB", .normal);
+    defer image.deinit(testing.allocator);
+    var off = barrel;
+    off.centre = .{ 0.08, -0.04 };
+    image.shading = .{ .columns = 5, .rows = 4, .planes = 3, .gains = try testing.allocator.alloc(f32, 5 * 4 * 3) };
+    for (image.shading.gains, 0..) |*g, i| g.* = 1 + @as(f32, @floatFromInt((i * 7) % 11)) / 10;
+    for ([_]raw.SensorImage.Lens{ .{}, off }) |l| {
+        image.lens = l;
+        for ([_]Pipeline.View{ .{}, .{ .area = .{ .x = 37, .y = 41, .width = 200, .height = 150 }, .width = 100, .height = 75 } }) |view| {
+            for ([_]kernels.lens.Use{ .{}, .{ .vignetting = false } }) |use| {
+                var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .lens = use });
+                defer want.deinit(testing.allocator);
+                var got = try pipeline.developView(testing.allocator, image, view, .{ .lens = use });
+                defer got.deinit(testing.allocator);
+                try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-3);
+            }
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "crop: the device agrees with the CPU, turned or not, with a lens, in parts, smaller, and the whole turned" {
     var c = try k.openOrSkip();
     defer c.deinit();

@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.44" src="https://img.shields.io/badge/version-0.11.44-8250df?style=flat-square">
+  <img alt="Current version 0.11.45" src="https://img.shields.io/badge/version-0.11.45-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -54,7 +54,8 @@ full size or print, or with presets of your own, and the command line uses the s
 **Micro Four Thirds first.** Bayerz is shaped around the small sensor. Its files are the ones
 tested first and most, starting with the OM System OM-1, and what matters most for them, noise at
 high ISO and fine detail from small pixels, gets the most care. Today it reads the ORF files of
-every OM System and Olympus body tried so far, back to the E-1, and DNG; the 80-megapixel High
+every OM System and Olympus body tried so far, back to the E-1, and DNG with the corrections the
+file asks for (a drone's vignetting and distortion); the 80-megapixel High
 Res files develop on the graphics card like the rest (2.7 s for an OM-1 export, 6.2 s on the
 processor). Other formats are not second
 class. Every camera that works keeps working, and more are added along the way. Micro Four Thirds
@@ -137,7 +138,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.44 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.45 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

@@ -4,6 +4,48 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.45] - 2026-12-17
+
+The third Micro Four Thirds step: a DNG's own corrections, its opcode lists, are made. Drone
+and phone files (DJI, Hasselblad, converted files) lose their dark, tinted corners and their
+bent horizons as their makers meant.
+
+### Added
+- **DNG opcodes**, read in the sandboxed helper, each list checked whole before any of it is
+  used (a malformed list is left out, the file still opens):
+  - List 1, on the samples as stored: **FixBadPixelsList** and **FixBadPixelsConstant** (each
+    bad site the mean of the good ones of its colour within two sites; the DJI FC220 lists
+    2 169), and the per-pixel maps below.
+  - List 2, on the linear values (black 0, white 1, clipped at white as the DNG SDK does):
+    **GainMap** (phones' lens shading), **MapTable**, **MapPolynomial**, **DeltaPerRow/Column**,
+    **ScalePerRow/Column**, in their area, planes and pitch.
+  - List 3, after the demosaic, made by the Lens row: **WarpRectilinear** as the lens's
+    distortion (the green plane's radial terms; tangential terms and the planes' small lateral
+    differences left out), **FixVignetteRadial** as its vignetting, both from the file's
+    optical centre, and **GainMap** as a new per-colour **shading map** (a 64 × 64 grid over
+    the crop, the maps multiplied; the DJI FC3170 raises its corners up to 2.6×, blue more
+    than red). The Vignetting switch turns the shading map off too.
+  - Not made: TrimBounds (the default crop does it), WarpFisheye, WarpRectilinear2, gain maps
+    of list 3 over part of the picture.
+- The lens model takes an **optical centre** off the crop's centre (`SensorImage.Lens.centre`);
+  r = 1 is then the farthest corner of the crop (the half-diagonal when centred, as before).
+- The Lens row's line counts a shading map as vignetting recorded.
+
+### Measured
+- DJI FC3170 (48 MP), full-size `render`, RX 6650 XT: 1.29 s with the corrections, 1.28 s
+  without; on the processor 3.40 s against 2.98 s (the lens resampling, new for this file).
+  GPU and CPU renders identical (no pixel differs by 2 %); the lens kernel passes `spirv-val`
+  and the validation layer.
+
+### Changed
+- The sandbox's reply carries the shading map (a fourth table after the black levels) and the
+  optical centre; a fuzz input may now be 1152 bytes (was 1024) so a reply with a small
+  payload still fits.
+
+### For the 0.12.0 close
+- Fuzz the new target (`fuzz: DNG opcode lists`) at 1M with the others; the corpus run
+  decodes the DJI files with their lists.
+
 ## [0.11.44] - 2026-12-17
 
 The second Micro Four Thirds step: High Res files develop on the GPU like any other photo,

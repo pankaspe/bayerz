@@ -2591,3 +2591,11 @@ test "the mask shown goes away when its layer closes, not when it was never open
     s.followMaskLayer();
     try testing.expect(!s.show_mask);
 }
+
+test "the Lens row's line counts a map of the falloff as vignetting" {
+    const l: @import("bz_raw").SensorImage.Lens = .{ .distortion = .{ 0.01, 0, 0, 1 } };
+    try testing.expectEqual(.lens_recorded_distortion, sb.lensRecorded(l, false));
+    try testing.expectEqual(.lens_recorded_both, sb.lensRecorded(l, true));
+    try testing.expectEqual(.lens_recorded_vignetting, sb.lensRecorded(.{}, true));
+    try testing.expectEqual(.lens_recorded_none, sb.lensRecorded(.{}, false));
+}

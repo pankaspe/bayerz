@@ -675,7 +675,7 @@ pub fn base(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, view: Vi
     defer rgb.deinit(gpa);
     if (optics != null or r.frame != null) {
         const p = lensPush(optics, r, image, rgb.width, rgb.height);
-        return lens.apply(gpa, io, rgb, p) catch |err| switch (err) {
+        return lens.apply(gpa, io, rgb, image.shading.gains, p) catch |err| switch (err) {
             error.OutOfBounds => unreachable, // the push is made for `rgb`
             else => |e| return e,
         };
@@ -854,7 +854,7 @@ pub fn lensPush(model: ?lens.Model, r: Resolved, image: raw.SensorImage, width: 
 
 /// The lens correction `made` asks for `image` (null: none, or none recorded).
 pub fn lensModel(image: raw.SensorImage, made: Making) ?lens.Model {
-    return lens.Model.init(image.lens, made.lens, image.crop.width, image.crop.height);
+    return lens.Model.initShaded(image.lens, image.shading, made.lens, image.crop.width, image.crop.height);
 }
 
 /// `made.masked` on `mosaic` (of `r.developed`), each denoising `original` (the mosaic before

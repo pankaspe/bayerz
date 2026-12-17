@@ -38,6 +38,7 @@ pub const jpeg_small = @import("jpeg_small.zig");
 pub const ljpeg = @import("ljpeg.zig");
 /// DNG sensor data.
 pub const dng = @import("dng.zig");
+pub const dng_opcodes = @import("dng_opcodes.zig");
 /// Test helpers: synthetic files (tests and test tools only).
 pub const testing = @import("testing.zig");
 

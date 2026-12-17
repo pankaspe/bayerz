@@ -97,7 +97,7 @@ test "no model at the same size is the part itself" {
     defer src.deinit(gpa);
     const area: core.Rect = .{ .x = 5, .y = 4, .width = 20, .height = 10 };
     const p = lens.Push.init(null, area, 20, 10, .{ .x = 2, .y = 1, .width = 40, .height = 30 }, 40, 30, 1);
-    var out = try lens.apply(gpa, testing.io, src, p);
+    var out = try lens.apply(gpa, testing.io, src, &.{}, p);
     defer out.deinit(gpa);
     for (0..10) |y| for (0..20) |x| {
         try testing.expectEqual(src.row(@intCast(y + 3))[x + 3], out.row(@intCast(y))[x]);
@@ -112,7 +112,7 @@ test "distortion: each pixel read where the lens put it" {
     const m = lens.Model.init(barrel, .{ .vignetting = false }, w, h).?;
     const whole: core.Rect = .sized(w, h);
     const p = lens.Push.init(m, whole, w, h, whole, w, h, 1);
-    var out = try lens.apply(gpa, testing.io, src, p);
+    var out = try lens.apply(gpa, testing.io, src, &.{}, p);
     defer out.deinit(gpa);
     // On a ramp, Catmull-Rom is exact: the value is the position read.
     for ([_][2]u32{ .{ 60, 45 }, .{ 0, 0 }, .{ 119, 10 }, .{ 30, 80 } }) |q| {
@@ -134,7 +134,7 @@ test "falloff: the centre kept, the corners raised by the camera's gain" {
     @memset(src.pixels, .{ 0.1, 0.2, 0.3, 1 });
     const m = lens.Model.init(barrel, .{ .distortion = false }, w, h).?;
     const whole: core.Rect = .sized(w, h);
-    var out = try lens.apply(gpa, testing.io, src, lens.Push.init(m, whole, w, h, whole, w, h, 1));
+    var out = try lens.apply(gpa, testing.io, src, &.{}, lens.Push.init(m, whole, w, h, whole, w, h, 1));
     defer out.deinit(gpa);
     try testing.expectApproxEqRel(@as(f32, 0.2), out.row(60)[80][1], 2e-3);
     // The corner pixel's centre lies just inside r = 1.
@@ -153,7 +153,7 @@ test "smaller: a mean of the area, a flat picture stays flat" {
     const whole: core.Rect = .sized(200, 100);
     const p = lens.Push.init(m, whole, 50, 25, whole, 200, 100, 1);
     try testing.expect(p.samples >= 4);
-    var out = try lens.apply(gpa, testing.io, src, p);
+    var out = try lens.apply(gpa, testing.io, src, &.{}, p);
     defer out.deinit(gpa);
     for (out.pixels) |px| try testing.expectApproxEqAbs(@as(f32, 0.5), px[1], 1e-5);
 }
@@ -164,9 +164,58 @@ test "superpixels: the developed picture at half the size is read at half the po
     const area: core.Rect = .{ .x = 20, .y = 10, .width = 60, .height = 40 };
     const p = lens.Push.init(null, area, 30, 20, .sized(120, 80), 60, 40, 0.5);
     try testing.expectEqual(@as(u32, 1), p.samples);
-    var out = try lens.apply(gpa, testing.io, src, p);
+    var out = try lens.apply(gpa, testing.io, src, &.{}, p);
     defer out.deinit(gpa);
     // Result pixel 0 spans crop 20..22: superpixel 10.
     try testing.expectApproxEqAbs(@as(f32, 10), out.row(0)[0][0], 1e-4);
     try testing.expectApproxEqAbs(@as(f32, 5), out.row(0)[0][1], 1e-4);
+}
+
+test "an optical centre off the crop's: r measured from it, 1 at the farthest corner" {
+    var off = barrel;
+    off.centre = .{ 0.125, -0.0625 };
+    const m = lens.Model.init(off, .{}, 200, 100).?;
+    try testing.expectEqual(@as(f64, 125), m.cx);
+    try testing.expectEqual(@as(f64, 43.75), m.cy);
+    try testing.expectApproxEqAbs(@sqrt(125.0 * 125.0 + 56.25 * 56.25), m.unit, 1e-9);
+    // The centre itself does not move.
+    const s = m.source(125, 43.75);
+    try testing.expectApproxEqAbs(@as(f64, 125), s[0], 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 43.75), s[1], 1e-9);
+    // The zoom still leaves no empty corner.
+    for ([_][2]f64{ .{ 0, 0 }, .{ 200, 0 }, .{ 0, 100 }, .{ 200, 100 } }) |p| {
+        const q = m.source(p[0], p[1]);
+        try testing.expect(q[0] >= -1e-3 and q[0] <= 200 + 1e-3 and q[1] >= -1e-3 and q[1] <= 100 + 1e-3);
+    }
+}
+
+test "shading: each colour raised by the map's gain where the pixel is read, and only with the vignetting" {
+    const w = 80;
+    const h = 60;
+    const src = try core.Image.init(gpa, w, h);
+    defer {
+        var s = src;
+        s.deinit(gpa);
+    }
+    @memset(src.pixels, .{ 0.1, 0.2, 0.3, 1 });
+    // 2 × 2 nodes: red 1 → 3 left to right, green 2 everywhere, blue 1 → 2 top to bottom.
+    var gains = [_]f32{ 1, 2, 1, 3, 2, 1, 1, 2, 2, 3, 2, 2 };
+    const shading: raw.SensorImage.Shading = .{ .columns = 2, .rows = 2, .planes = 3, .gains = &gains };
+    try testing.expectEqual(null, lens.Model.initShaded(.{}, shading, .{ .vignetting = false }, w, h));
+    const m = lens.Model.initShaded(.{}, shading, .{}, w, h).?;
+    const whole: core.Rect = .sized(w, h);
+    const p = lens.Push.init(m, whole, w, h, whole, w, h, 1);
+    try testing.expectEqual(12, p.gainCount());
+    try testing.expectError(error.OutOfBounds, lens.apply(gpa, testing.io, src, gains[0..11], p));
+    var out = try lens.apply(gpa, testing.io, src, &gains, p);
+    defer out.deinit(gpa);
+    for ([_][2]u32{ .{ 0, 0 }, .{ 39, 29 }, .{ 79, 59 }, .{ 10, 50 } }) |q| {
+        const u = (@as(f32, @floatFromInt(q[0])) + 0.5) / w;
+        const v = (@as(f32, @floatFromInt(q[1])) + 0.5) / h;
+        const px = out.row(q[1])[q[0]];
+        try testing.expectApproxEqRel(0.1 * shading.at(u, v, 0), px[0], 1e-4);
+        try testing.expectApproxEqRel(0.2 * 2, px[1], 1e-4);
+        try testing.expectApproxEqRel(0.3 * shading.at(u, v, 2), px[2], 1e-4);
+        try testing.expectEqual(@as(f32, 1), px[3]);
+    }
 }

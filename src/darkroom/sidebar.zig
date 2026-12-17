@@ -118,6 +118,8 @@ pub const Sidebar = struct {
     camera_ev: f32 = 0,
     /// What the camera recorded of its lens (the Lens row says so).
     lens: raw.SensorImage.Lens = .{},
+    /// Whether the file maps its falloff point by point too (a DNG's gain maps).
+    shaded: bool = false,
     /// The changes made by this frame's controls, for `apply` once the sidebar is drawn: the
     /// document is only read while it is (a change replaces the edit being listed).
     changes: [max_changes]Queued = undefined,
@@ -2351,7 +2353,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     // A masked raw denoise from an older edit: still read, no longer offered.
     if (id == .denoise and named) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .denoise_masked_old }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = t.small_size, .color = t.text_dim }, .{ .bottom = 4 });
-    if (id == .lens) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = lensRecorded(s.lens) }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
+    if (id == .lens) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = lensRecorded(s.lens, s.shaded) }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     if (modules.presets(id).len != 0) try presetRow(ui, Id.from(mod_id, @src(), 0), s, key, inst);
     if (id == .local_contrast) try contrastLook(ui, mod_id, s, key, inst.params.local_contrast);
     if (id == .colour_grading) {
@@ -2490,11 +2492,12 @@ fn cropControls(ui: *Ui, id: Id, s: *Sidebar, p: modules.crop.Params, strip: boo
     try w.tooltip(ui, whole_id, .{ .str = .tip_crop_whole });
 }
 
-/// What the file records of its lens, in words.
-fn lensRecorded(l: raw.SensorImage.Lens) Str {
-    if (l.distortion != null and l.vignetting != null) return .lens_recorded_both;
+/// What the file records of its lens, in words; `shaded`: a map of its falloff too.
+pub fn lensRecorded(l: raw.SensorImage.Lens, shaded: bool) Str {
+    const vignetting = l.vignetting != null or shaded;
+    if (l.distortion != null and vignetting) return .lens_recorded_both;
     if (l.distortion != null) return .lens_recorded_distortion;
-    if (l.vignetting != null) return .lens_recorded_vignetting;
+    if (vignetting) return .lens_recorded_vignetting;
     return .lens_recorded_none;
 }
 

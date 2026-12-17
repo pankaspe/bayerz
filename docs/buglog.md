@@ -10,6 +10,13 @@ what to do if it shows again.
 
 ## Open
 
+### A Hasselblad L2D-20c DNG says it is wider than its data (2026-12-17, 0.11.45, raw)
+`test/DJI RAW IMAGES/Hasselblad - L2D-20c - 16bit (4_3).tiff`: ImageWidth 5376, but its one
+strip holds 41 775 360 bytes, 5280 × 3956 × 2 (5280 = the ActiveArea's right edge). Refused as
+"dng strip or tile too short", before and after 0.11.45. Possibly a rewritten sample, not the
+camera's own file; LibRaw's reading not checked. To decide: read a strip shorter than the
+declared width when it is exactly the active width, or ask for an original file.
+
 ### Frames wait ~1 s for a buffer on an integrated GPU (2026-12-15, 0.11.41, present)
 - **Seen**: laptop round 2 (UHD 620, COSMIC): tab switches slow every few times, pan lags;
   `click: frame handed over` with `buffer 1000.4`/`1000.7`/`1001.1` ms and `gpu` 1-1.8 s.

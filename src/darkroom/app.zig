@@ -234,7 +234,7 @@ const Photo = struct {
             .doc = doc,
             .width = size[0],
             .height = size[1],
-            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image), .lens = image.lens, .photo = size },
+            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image), .lens = image.lens, .shaded = image.shading.any(), .photo = size },
             .facts = facts,
             .caption = caption,
             .camera = camera,

@@ -171,14 +171,18 @@ pub const Header = struct {
     color: SensorImage.Color = .{},
     orientation: core.Orientation = .normal,
     lens: Lens = .{},
+    shading_columns: u8 = 0,
+    shading_rows: u8 = 0,
+    shading_planes: u8 = 0,
 
     /// `SensorImage.Lens` in fewer bytes: its gains in steps of 1 / `gain_unit`.
     pub const Lens = struct {
         distortion: ?[4]f32 = null,
         vignetting: ?[SensorImage.Lens.knots]u16 = null,
+        centre: [2]f32 = .{ 0, 0 },
 
         fn of(l: SensorImage.Lens) Lens {
-            var out: Lens = .{ .distortion = l.distortion };
+            var out: Lens = .{ .distortion = l.distortion, .centre = l.centre };
             if (l.vignetting) |v| {
                 var g: [SensorImage.Lens.knots]u16 = undefined;
                 for (&g, v) |*o, x| o.* = @intFromFloat(std.math.clamp(@round(x * SensorImage.Lens.gain_unit), 0, 65535));
@@ -188,7 +192,7 @@ pub const Header = struct {
         }
 
         fn image(l: Lens) SensorImage.Lens {
-            var out: SensorImage.Lens = .{ .distortion = l.distortion };
+            var out: SensorImage.Lens = .{ .distortion = l.distortion, .centre = l.centre };
             if (l.vignetting) |v| {
                 var g: [SensorImage.Lens.knots]f32 = undefined;
                 for (&g, v) |*o, x| o.* = @as(f32, @floatFromInt(x)) / SensorImage.Lens.gain_unit;
@@ -216,7 +220,15 @@ pub const Header = struct {
             .color = s.color,
             .orientation = s.orientation,
             .lens = .of(s.lens),
+            .shading_columns = s.shading.columns,
+            .shading_rows = s.shading.rows,
+            .shading_planes = s.shading.planes,
         };
+    }
+
+    /// Gains in the shading table.
+    fn shadingLen(h: Header) u64 {
+        return @as(u64, h.shading_columns) * h.shading_rows * h.shading_planes;
     }
 
     /// Where each array lies in the payload; null when the lengths are beyond any image's,
@@ -229,16 +241,20 @@ pub const Header = struct {
         // A table can be no longer than the active area's side; the image check does the rest.
         const max_table = limits.max_dimension * @as(u64, 4);
         if (h.black_levels > max_table or h.black_delta_h > max_table or h.black_delta_v > max_table) return null;
+        const max_shading = SensorImage.Shading.max_side * SensorImage.Shading.max_side * 3;
+        if (h.shadingLen() > max_shading) return null;
         const pixels = samples * @sizeOf(u16);
         const levels = std.mem.alignForward(u64, pixels, @alignOf(f32));
         const delta_h = levels + @as(u64, h.black_levels) * @sizeOf(f32);
         const delta_v = delta_h + @as(u64, h.black_delta_h) * @sizeOf(f32);
-        const end = delta_v + @as(u64, h.black_delta_v) * @sizeOf(f32);
+        const shading = delta_v + @as(u64, h.black_delta_v) * @sizeOf(f32);
+        const end = shading + h.shadingLen() * @sizeOf(f32);
         return .{
             .samples = @intCast(samples),
             .levels = @intCast(levels),
             .delta_h = @intCast(delta_h),
             .delta_v = @intCast(delta_v),
+            .shading = @intCast(shading),
             .size = @intCast(end),
         };
     }
@@ -251,6 +267,7 @@ pub const Layout = struct {
     levels: usize,
     delta_h: usize,
     delta_v: usize,
+    shading: usize,
     /// Bytes of the whole payload.
     size: usize,
 };
@@ -298,11 +315,12 @@ pub fn writeTables(s: SensorImage, payload: []u8) void {
     @memset(payload[l.samples * 2 .. l.levels], 0);
     @memcpy(payload[l.levels..l.delta_h], std.mem.sliceAsBytes(s.black.levels));
     @memcpy(payload[l.delta_h..l.delta_v], std.mem.sliceAsBytes(s.black.delta_h));
-    @memcpy(payload[l.delta_v..l.size], std.mem.sliceAsBytes(s.black.delta_v));
+    @memcpy(payload[l.delta_v..l.shading], std.mem.sliceAsBytes(s.black.delta_v));
+    @memcpy(payload[l.shading..l.size], std.mem.sliceAsBytes(s.shading.gains));
 }
 
 /// The image a reply describes. Its samples are a view of `payload`, which must outlive it
-/// and be aligned for u16; the black tables are copied, owned by the caller (`freeTables`).
+/// and be aligned for u16; the tables are copied, owned by the caller (`freeTables`).
 /// The image has passed `SensorImage.validate`.
 pub fn readImage(gpa: Allocator, h: Header, payload: []align(@alignOf(u16)) u8, diag: ?*Diagnostic) (Error || Allocator.Error)!SensorImage {
     const l = h.layout() orelse return error.InvalidMessage;
@@ -321,21 +339,20 @@ pub fn readImage(gpa: Allocator, h: Header, payload: []align(@alignOf(u16)) u8, 
         .color = h.color,
         .orientation = h.orientation,
         .lens = h.lens.image(),
+        .shading = .{ .columns = h.shading_columns, .rows = h.shading_rows, .planes = h.shading_planes },
     };
     errdefer freeTables(gpa, &s);
     s.black.levels = try copyTable(gpa, payload[l.levels..l.delta_h]);
     s.black.delta_h = try copyTable(gpa, payload[l.delta_h..l.delta_v]);
-    s.black.delta_v = try copyTable(gpa, payload[l.delta_v..l.size]);
+    s.black.delta_v = try copyTable(gpa, payload[l.delta_v..l.shading]);
+    s.shading.gains = try copyTable(gpa, payload[l.shading..l.size]);
     s.validate(diag) catch return error.InvalidMessage;
     return s;
 }
 
-/// Frees the black tables of an image from `readImage`; the samples are the payload's.
+/// Frees the tables of an image from `readImage`; the samples are the payload's.
 pub fn freeTables(gpa: Allocator, s: *SensorImage) void {
-    gpa.free(s.black.levels);
-    gpa.free(s.black.delta_h);
-    gpa.free(s.black.delta_v);
-    s.black = .{};
+    s.deinitTables(gpa);
 }
 
 fn copyTable(gpa: Allocator, bytes: []const u8) Allocator.Error![]f32 {
