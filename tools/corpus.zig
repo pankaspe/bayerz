@@ -120,9 +120,11 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     if (olympus_file and check.preview == null) return error.OrfWithoutPreview;
     const t0 = std.Io.Timestamp.now(io, .awake);
     const is_dng = m.ifd0.find(raw.Tiff.tag.dng_version) != null;
-    if (!olympus_file and !is_dng) return check;
+    const is_rw2 = m.tiff.kind == .rw2;
+    if (!olympus_file and !is_dng and !is_rw2) return check;
     var image = raw.loader.fromMetadata(gpa, io, m, &check.diag) catch |err| switch (err) {
-        error.Unsupported => if (is_dng) {
+        // Formats not read yet: counted, not failed.
+        error.Unsupported => if (is_dng or is_rw2) {
             check.unsupported = true;
             return check;
         } else return err,

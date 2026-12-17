@@ -184,3 +184,25 @@ test "GPS: position, altitude, time; broken coordinates drop the whole" {
         try testing.expectEqualStrings("2024:06:01", g.date.?);
     }
 }
+
+test "RW2: the ISO from Panasonic's IFD0 field, the EXIF IFD's first" {
+    const gpa = testing.allocator;
+    for ([_]bool{ false, true }) |with_exif| {
+        var b: raw_testing.TiffBuilder = try .initMagic(gpa, .little, "IIU\x00");
+        defer b.deinit();
+        const x = try b.ifd(&.{.{ .tag = 0x8827, .value = .{ .shorts = &.{800} } }});
+        const ifd0 = try b.ifd(if (with_exif) &.{
+            .{ .tag = 0x17, .value = .{ .shorts = &.{200} } },
+            .{ .tag = 0x8769, .value = .{ .longs = &.{@intCast(x)} } },
+        } else &.{.{ .tag = 0x17, .value = .{ .shorts = &.{200} } }});
+        b.setFirstIfd(ifd0);
+        const file = try b.finish();
+        defer gpa.free(file);
+        const m = try Metadata.read(.init(file), null);
+        try testing.expectEqual(@as(u32, if (with_exif) 800 else 200), m.exif.iso.?);
+        // In any other container the field is not the ISO.
+        file[2] = 42;
+        const plain = try Metadata.read(.init(file), null);
+        try testing.expectEqual(if (with_exif) @as(?u32, 800) else null, plain.exif.iso);
+    }
+}

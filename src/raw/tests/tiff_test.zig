@@ -249,7 +249,7 @@ test "headers: byte order, magics, BigTIFF fields, raw magics only when asked" {
     try testing.expectError(error.NotTiff, Tiff.open(.init("IM*\x00\x08\x00\x00\x00"), .{}, &d));
     try testing.expectEqualStrings("no tiff byte order mark", d.reason);
     try testing.expectError(error.NotTiff, Tiff.open(.init("FUJIFILMCCD-RAW 0201"), .{}, &d));
-    try testing.expectEqualStrings("a Fujifilm RAF (only ORF and DNG are read so far)", d.reason);
+    try testing.expectEqualStrings("a Fujifilm RAF (only ORF, RW2 and DNG are read so far)", d.reason);
     try testing.expectError(error.NotTiff, Tiff.open(.init("MM*\x00\x00\x00\x00\x08"), .{}, &d)); // 42 read big-endian is 0x2a00
     try testing.expectEqualStrings("unknown tiff magic", d.reason);
     try testing.expectEqual(0x2a00, d.value);

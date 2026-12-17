@@ -4,6 +4,43 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.46] - 2026-12-17
+
+The fourth Micro Four Thirds step: Panasonic's RW2 files open, from the GH1 to the G9 and the
+GH5 Mark II, High Res included.
+
+### Added
+- **Panasonic RW2**, read in the sandboxed helper (`raw/rw2.zig`), three of Panasonic's raw
+  formats:
+  - format 4 (GH1, GF1, GH2, GH3, GH4, GH5 and the bodies of their years): 14 samples coded in
+    each 16 bytes, blocks of 16 KiB whose halves are swapped;
+  - format 5 (G9, GH5S): plain 12-bit or 14-bit samples, G9 High Res (10 480 × 7 794) included;
+  - format 6 at 12 bits (GH5 Mark II): steps scaled from two first values per 16 bytes.
+  Every sample identical to LibRaw's on the 19 files of the archive (11 models).
+- From Panasonic's own tags: the sensor borders (the masked columns left out), the crop of the
+  aspect ratio chosen in the camera (1:1, 3:2, 16:9 shown as shot), the pattern, the black
+  levels per colour (format 4 and older write them 15 low, as LibRaw reads them), the as-shot
+  white balance (older bodies' red and blue balance too), and the ISO for Info.
+- The camera's own JPEG inside an RW2 (JpgFromRaw) is found as its preview.
+- Twelve Panasonic bodies in the camera database (Adobe matrices via `camera-entry`): DMC-GH1,
+  GF1, GH2, GH3, GH4, DC-GH5, GH5S, GH5M2, G9, and for later the G9M2, GH6, GH7. Where the
+  converter's white is above the sites that clip, the measured level instead: GH1 3970 (clips
+  at 3982, Adobe 3986), GH5 Mark II 4070 (greens clip at 4080, Adobe 4088); the GH5S keeps its
+  file's 16383 (Adobe's 8000 is far below where its counts clip).
+
+### Measured
+- Decode alone (`decode-bench`, best of 15, one thread; LibRaw 0.22.3 `unpack` alongside):
+  GH5 (format 4, 20 MP) 108 ms (LibRaw 152), GH4 88 (105), G9 (format 5) 51 (63), G9 High Res
+  205 (250), GH5 Mark II (format 6) 74 (93), GH5S (14-bit) 27 (23).
+
+### Not yet
+- Format 8 (GH6, GH7, G9 Mark II, the current bodies) and format 6 at 14 bits: refused with
+  their format named. Panasonic's distortion data (most Lumix lenses lean on it) not made.
+
+### For the 0.12.0 close
+- Fuzz the new targets (`fuzz: the format 4 and 6 decoders on any bytes`, the RW2 `load`
+  fuzz) at 1M; the corpus run now decodes RW2 (formats 6/8 counted as unsupported).
+
 ## [0.11.45] - 2026-12-17
 
 The third Micro Four Thirds step: a DNG's own corrections, its opcode lists, are made. Drone

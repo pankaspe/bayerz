@@ -7,9 +7,10 @@ The RAW files Bayerz reads and the pictures it writes.
 | Format | Cameras | Notes |
 | --- | --- | --- |
 | ORF | OM System and Olympus | Tested every day on the OM-1; every sample identical to LibRaw’s on 1 030 real files. Also the OM-3, OM-5, OM-5 Mark II, E-M1 Mark II, E-M5 Mark II, E-M10, E-P5 and the old E-1, E-10, E-20, High Res files included (identical to LibRaw’s on one sample each) |
+| RW2 | Panasonic Lumix | GH1, GF1, GH2, GH3, GH4, GH5, GH5S, GH5 Mark II and G9 (High Res included), and the bodies of their years: Panasonic's raw formats 4, 5 and 6 (12-bit); every sample identical to LibRaw's on 19 files. The crop of the aspect ratio set in the camera is kept. Not yet: format 8 (GH6, GH7, G9 Mark II) and Panasonic's lens distortion data |
 | DNG | Any camera or converter writing Bayer DNG | The file's opcodes are made: bad pixels, gain maps, tables and curves when it is read; its distortion, vignetting and lens shading by the [Lens](../modules/lens.md) row (DJI's drones, phones). Files without a colour matrix, linear DNGs and sensors that are not Bayer (X-Trans, Foveon) are not read yet |
 
-Other RAW formats (Canon CR2/CR3, Nikon NEF, Sony ARW, Fujifilm RAF, Panasonic RW2…) are not
+Other RAW formats (Canon CR2/CR3, Nikon NEF, Sony ARW, Fujifilm RAF…) are not
 read yet. A file Bayerz cannot read is refused with a message saying why (exit code 4), never
 half developed.
 

@@ -61,7 +61,7 @@ pub fn open(src: ByteSource, options: Options, diag: ?*Diagnostic) Error!Tiff {
     else {
         // Fujifilm's RAF is not a TIFF at its start: said by name.
         const raf = src.slice(0, 15) catch "";
-        const reason = if (std.mem.eql(u8, raf, "FUJIFILMCCD-RAW")) "a Fujifilm RAF (only ORF and DNG are read so far)" else "no tiff byte order mark";
+        const reason = if (std.mem.eql(u8, raf, "FUJIFILMCCD-RAW")) "a Fujifilm RAF (only ORF, RW2 and DNG are read so far)" else "no tiff byte order mark";
         Diagnostic.set(diag, .{ .reason = reason, .offset = 0 });
         return error.NotTiff;
     };

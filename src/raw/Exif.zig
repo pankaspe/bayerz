@@ -95,6 +95,8 @@ pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
         .artist = ifd0.text(T.artist, max_text),
         .copyright = ifd0.text(T.copyright, max_text),
         .orientation = int(u16, ifd0, T.orientation),
+        // Panasonic writes the ISO in an RW2's IFD0 only.
+        .iso = if (t.kind == .rw2) int(u32, ifd0, tag.panasonic_iso) else null,
     };
     if (ifd0.int(T.gps_ifd)) |g| if (t.ifd(g, null)) |gi| {
         e.gps = readGps(t, gi);
@@ -106,7 +108,7 @@ pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
     e.offset_time_original = x.text(tag.offset_time_original, max_text);
     e.exposure_time = x.fraction(tag.exposure_time);
     e.f_number = x.fraction(tag.f_number);
-    e.iso = int(u32, x, tag.iso);
+    e.iso = int(u32, x, tag.iso) orelse e.iso;
     e.exposure_bias = x.fraction(tag.exposure_bias);
     e.focal_length = x.fraction(tag.focal_length);
     e.focal_length_35mm = int(u16, x, tag.focal_length_35mm);
@@ -201,6 +203,8 @@ pub const tag = struct {
     pub const f_number: u16 = 0x829D;
     pub const exposure_program: u16 = 0x8822;
     pub const iso: u16 = 0x8827;
+    /// In an RW2's IFD0.
+    pub const panasonic_iso: u16 = 0x17;
     pub const exif_version: u16 = 0x9000;
     pub const date_time_original: u16 = 0x9003;
     pub const date_time_digitized: u16 = 0x9004;

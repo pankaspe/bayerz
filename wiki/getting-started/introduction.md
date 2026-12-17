@@ -21,7 +21,8 @@ A change made in one is seen by the other: both read and write the same sidecar.
 
 ## What works today
 
-- Reading OM System / Olympus ORF and DNG files, inside a sealed helper program.
+- Reading OM System / Olympus ORF, Panasonic RW2 (GH1 to GH5 Mark II, G9) and DNG files,
+  inside a sealed helper program.
 - Developing on the graphics card (Vulkan), with the processor as fallback: the two give the
   same picture to within one 8-bit step.
 - Modules: hot pixels, highlight reconstruction, chromatic aberration and purple fringe, raw
@@ -39,7 +40,8 @@ A change made in one is seen by the other: both read and write the same sidecar.
 
 ## What does not work yet
 
-- Other RAW formats (Canon, Nikon, Sony, Fujifilm, Panasonic…).
+- Other RAW formats (Canon, Nikon, Sony, Fujifilm…), and the newest Panasonic bodies (GH6,
+  GH7, G9 Mark II).
 - The photo library with thumbnails, and comparing shots side by side.
 - Subject and sky selection, output colour profiles, an export window.
 - Windows and macOS (ports have started).

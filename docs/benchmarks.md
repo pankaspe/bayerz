@@ -1122,6 +1122,24 @@ PNG 0.64 s. GPU against CPU: 97 (plain) and 90 (denoised) pixels of 80.6 million
 ≤ 2/255. Darkroom (`--png-100 --timings`): preview 510 × 680 of the whole photo 63 ms on the
 GPU, 847 ms on the CPU; a 100 % view 912 × 680: 92-112 ms.
 
+### RW2 decode (0.11.46)
+
+`decode-bench` (metadata + decode of a file in memory, best of 15 after two warm-up runs,
+ReleaseFast, one thread) against LibRaw 0.22.3 `unpack` (`tools/references/libraw_time.c`, best
+of 15). Same samples (fingerprints equal).
+
+| File | Format | Size | Bayerz | LibRaw |
+|---|---|---|---|---|
+| DC-GH5 | 4 | 5264 × 3904 | 108.4 ms | 152.0 ms |
+| DMC-GH4 | 4 | 4816 × 3472 | 87.8 ms | 105.0 ms |
+| DC-G9 | 5, 12-bit | 5280 × 3904 | 51.2 ms | 63.2 ms |
+| DC-G9 High Res | 5, 12-bit | 10480 × 7794 | 204.8 ms | 249.8 ms |
+| DC-GH5M2 | 6, 12-bit | 5264 × 3904 | 74.0 ms | 92.8 ms |
+| DC-GH5S | 5, 14-bit | 3744 × 2776 | 26.6 ms | 22.6 ms |
+
+Formats 5 and 6 are independent chunks: threads would divide them; format 4 is one stream
+(each 14-sample group starts afresh, but a corrupt group shifts the rest).
+
 ### DNG opcodes (0.11.45)
 
 `raw_test_photo_new/DJI_0068.DNG` (DJI FC3170, 8000 × 6000 = 48 MP, list 3: a 32 × 32 × 3

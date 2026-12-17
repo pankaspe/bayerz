@@ -915,3 +915,200 @@ pub fn flatJpeg(gpa: Allocator, planes: []const []const u8, o: FlatJpegOptions) 
     try out.appendSlice(gpa, &.{ 0xFF, 0xD9 });
     return out.toOwnedSlice(gpa);
 }
+
+/// The layouts `rw2Data` writes, by Panasonic's raw format.
+pub const Rw2Layout = enum { format4, format5_12, format5_14, format6_12 };
+
+/// Panasonic's samples per 16-byte chunk.
+fn rw2PerChunk(layout: Rw2Layout) u32 {
+    return switch (layout) {
+        .format4, .format6_12 => 14,
+        .format5_12 => 10,
+        .format5_14 => 9,
+    };
+}
+
+/// RW2 sensor data for `pixels` (rows of `width`), as the file stores it: the inverse of
+/// `rw2.decode`'s layouts, written apart from them so that a shared mistake cannot hide.
+/// Formats 4 and 5 fill whole blocks of 0x4000 bytes, each stored with its two parts swapped.
+/// Format 4 codes every value as a step of at most 127 from the last of its parity, at scale
+/// 1; format 6 as a step of −128 to 127 above a base of 128. Fails with `error.Unencodable`
+/// on samples a layout cannot express that way, or a width not of whole chunks. Owned by the
+/// caller.
+pub fn rw2Data(gpa: Allocator, layout: Rw2Layout, pixels: []const u16, width: u32) (Allocator.Error || error{Unencodable})![]u8 {
+    const per = rw2PerChunk(layout);
+    if (width % per != 0 or pixels.len % width != 0) return error.Unencodable;
+    const chunks = pixels.len / per;
+    // In reading order (formats 4 and 5), whole blocks.
+    const size = if (layout == .format6_12) chunks * 16 else std.mem.alignForward(usize, chunks * 16, 0x4000);
+    const out = try gpa.alloc(u8, size);
+    errdefer gpa.free(out);
+    @memset(out, 0);
+    switch (layout) {
+        .format5_12, .format5_14 => {
+            const bits: u7 = if (layout == .format5_12) 12 else 14;
+            for (0..chunks) |c| {
+                var v: u128 = 0;
+                for (0..per) |k| v |= @as(u128, pixels[c * per + k]) << @intCast(k * bits);
+                std.mem.writeInt(u128, out[c * 16 ..][0..16], v, .little);
+            }
+        },
+        .format6_12 => for (0..chunks) |c| {
+            var w: FieldWriter = .{};
+            var last: [2]u32 = .{ 0, 0 };
+            for (0..per) |i| {
+                const target = @as(u32, pixels[c * per + i]) + 15;
+                if (i % 3 == 2) w.put(0, 2); // scale 1, base 0x80
+                if (i < 2) {
+                    if (target == 15 or target > 0xFFF) return error.Unencodable;
+                    w.put(target, 12);
+                } else {
+                    // Added to the last value less 0x80: needs a last value above 0x80.
+                    const step = @as(i64, target) - last[i & 1] + 0x80;
+                    if (last[i & 1] <= 0x80 or step < 0 or step > 255) return error.Unencodable;
+                    w.put(@intCast(step), 8);
+                }
+                last[i & 1] = target;
+            }
+            std.mem.writeInt(u128, out[c * 16 ..][0..16], w.v, .little);
+        },
+        .format4 => {
+            var w: Format4Writer = .{ .out = out };
+            for (0..pixels.len / width) |y| {
+                const row = pixels[y * width ..][0..width];
+                var last: [2]i64 = .{ 0, 0 };
+                for (row, 0..) |v, x| {
+                    const i = x % 14;
+                    if (i % 3 == 2) w.put(0, 2); // scale 1
+                    if (i < 2) {
+                        // A first value: its high 8 bits (not zero), then its low 4.
+                        if (v >> 4 == 0 or v > 0xFFF) return error.Unencodable;
+                        w.put(v >> 4, 8);
+                        w.put(v & 15, 4);
+                    } else {
+                        // A step: the last value less 128, plus 1 to 255 (the last at least 128).
+                        const step = @as(i64, v) - last[i & 1] + 128;
+                        if (last[i & 1] < 128 or step < 1 or step > 255) return error.Unencodable;
+                        w.put(@intCast(step), 8);
+                    }
+                    last[i & 1] = v;
+                }
+            }
+        },
+    }
+    if (layout != .format6_12) {
+        // Reading order back to the file's: each block's second part first.
+        var tmp: [0x4000]u8 = undefined;
+        var at: usize = 0;
+        while (at < out.len) : (at += 0x4000) {
+            const b = out[at..][0..0x4000];
+            @memcpy(&tmp, b);
+            @memcpy(b[0x1FF8..], tmp[0 .. 0x4000 - 0x1FF8]);
+            @memcpy(b[0..0x1FF8], tmp[0x4000 - 0x1FF8 ..]);
+        }
+    }
+    return out;
+}
+
+/// Fields from the top of a 128-bit chunk down.
+const FieldWriter = struct {
+    v: u128 = 0,
+    left: u8 = 128,
+
+    fn put(w: *FieldWriter, value: u32, bits: u7) void {
+        w.left -= bits;
+        w.v |= @as(u128, value) << @intCast(w.left);
+    }
+};
+
+/// Format 4's bits: each block of 0x4000 bytes read in 16-byte chunks, each chunk taken as a
+/// little-endian number from its top bit down.
+const Format4Writer = struct {
+    out: []u8,
+    /// Bits written so far.
+    written: usize = 0,
+
+    fn put(w: *Format4Writer, value: u32, bits: u6) void {
+        for (0..bits) |k| {
+            // The k-th bit from the top of the value goes to the next bit down of its chunk.
+            const bit = (value >> @intCast(bits - 1 - k)) & 1;
+            const chunk = w.written / 128;
+            const in_chunk = 127 - w.written % 128;
+            if (bit != 0) w.out[chunk * 16 + in_chunk / 8] |= @as(u8, 1) << @intCast(in_chunk % 8);
+            w.written += 1;
+        }
+    }
+};
+
+/// What `rw2File` writes besides the samples.
+pub const Rw2Options = struct {
+    layout: Rw2Layout = .format4,
+    make: []const u8 = "Panasonic",
+    model: []const u8 = "DC-TEST",
+    /// Left, top, right, bottom (exclusive): the sensor borders and the camera's crop.
+    borders: ?[4]u16 = null,
+    crop: ?[4]u16 = null,
+    /// Panasonic's pattern code: 1 RGGB, 2 GRBG, 3 GBRG, 4 BGGR.
+    cfa: u16 = 1,
+    /// Red, green, blue as written.
+    black: [3]u16 = .{ 128, 129, 130 },
+    /// Red, green, blue multipliers; none written when null.
+    wb: ?[3]u16 = .{ 512, 256, 384 },
+};
+
+/// A small RW2 ("IIU" header) with `rw2Data`'s samples. Owned by the caller.
+pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (Allocator.Error || error{Unencodable})![]u8 {
+    const data = try rw2Data(gpa, o.layout, pixels, width);
+    defer gpa.free(data);
+    const height: u32 = @intCast(pixels.len / width);
+    var b: TiffBuilder = try .initMagic(gpa, .little, "IIU\x00");
+    defer b.deinit();
+    const offset: u32 = @intCast(try b.blob(data));
+    const format: u16, const bits: u16 = switch (o.layout) {
+        .format4 => .{ 4, 12 },
+        .format5_12 => .{ 5, 12 },
+        .format5_14 => .{ 5, 14 },
+        .format6_12 => .{ 6, 12 },
+    };
+    const make = try std.mem.concat(gpa, u8, &.{ o.make, "\x00" });
+    defer gpa.free(make);
+    const model = try std.mem.concat(gpa, u8, &.{ o.model, "\x00" });
+    defer gpa.free(model);
+    var fields: std.ArrayList(TiffBuilder.Field) = .empty;
+    defer fields.deinit(gpa);
+    try fields.appendSlice(gpa, &.{
+        .{ .tag = 0x02, .value = .{ .shorts = &.{@intCast(width)} } },
+        .{ .tag = 0x03, .value = .{ .shorts = &.{@intCast(height)} } },
+    });
+    if (o.borders) |r| for (0..4) |k| {
+        // Tags 4 to 7: top, left, bottom, right.
+        const v = [4]u16{ r[1], r[0], r[3], r[2] };
+        try fields.append(gpa, .{ .tag = @intCast(4 + k), .value = .{ .shorts = (&v[k])[0..1] } });
+    };
+    try fields.appendSlice(gpa, &.{
+        .{ .tag = 0x09, .value = .{ .shorts = &.{o.cfa} } },
+        .{ .tag = 0x0A, .value = .{ .shorts = &.{bits} } },
+        .{ .tag = 0x1C, .value = .{ .shorts = o.black[0..1] } },
+        .{ .tag = 0x1D, .value = .{ .shorts = o.black[1..2] } },
+        .{ .tag = 0x1E, .value = .{ .shorts = o.black[2..3] } },
+    });
+    if (o.wb) |wb| try fields.appendSlice(gpa, &.{
+        .{ .tag = 0x24, .value = .{ .shorts = wb[0..1] } },
+        .{ .tag = 0x25, .value = .{ .shorts = wb[1..2] } },
+        .{ .tag = 0x26, .value = .{ .shorts = wb[2..3] } },
+    });
+    try fields.append(gpa, .{ .tag = 0x2D, .value = .{ .shorts = &.{format} } });
+    if (o.crop) |r| for (0..4) |k| {
+        // Tags 0x2F to 0x32: top, left, bottom, right.
+        const v = [4]u16{ r[1], r[0], r[3], r[2] };
+        try fields.append(gpa, .{ .tag = @intCast(0x2F + k), .value = .{ .shorts = (&v[k])[0..1] } });
+    };
+    try fields.appendSlice(gpa, &.{
+        .{ .tag = 0x010F, .value = .{ .ascii = make } },
+        .{ .tag = 0x0110, .value = .{ .ascii = model } },
+        .{ .tag = 0x0112, .value = .{ .shorts = &.{1} } },
+        .{ .tag = 0x0118, .value = .{ .longs = &.{offset} } },
+    });
+    b.setFirstIfd(try b.ifd(fields.items));
+    return b.finish();
+}

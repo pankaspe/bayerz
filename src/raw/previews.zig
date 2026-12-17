@@ -1,6 +1,6 @@
 //! The JPEG images a RAW file carries besides its sensor data: thumbnails and previews, as the
 //! camera rendered them. Found in any IFD (a JPEGInterchangeFormat pair, or a single JPEG
-//! strip), and in the Olympus maker note. Each is checked to be a baseline or progressive
+//! strip), in an RW2's JpgFromRaw field and in the Olympus maker note. Each is checked to be a baseline or progressive
 //! JPEG (lossless JPEG is sensor data, as in CR2) and measured from its frame header; only a
 //! few bytes of each are read.
 
@@ -10,6 +10,8 @@ const Tiff = @import("Tiff.zig");
 const Metadata = @import("Metadata.zig");
 
 const T = Tiff.tag;
+/// Panasonic's tag for the camera's full-size JPEG, in an RW2's IFD0.
+const jpg_from_raw: u16 = 0x2E;
 
 /// One embedded JPEG.
 pub const Preview = struct {
@@ -63,6 +65,11 @@ pub const List = struct {
 pub fn find(m: Metadata) List {
     var finder: Finder = .{ .src = m.tiff.src };
     _ = m.tiff.walk(&finder, .{}, null);
+    if (m.tiff.kind == .rw2) {
+        if (m.ifd0.find(jpg_from_raw)) |e| if (!e.isInline()) {
+            finder.consider(e.offset, e.byteLen() orelse 0);
+        };
+    }
     if (m.olympus_note) |note| {
         if (note.summary().preview) |p| finder.consider(p.offset, p.length);
     }

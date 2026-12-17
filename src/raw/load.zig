@@ -14,6 +14,7 @@ const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const CameraDb = @import("CameraDb.zig");
 const orf = @import("orf.zig");
+const rw2 = @import("rw2.zig");
 const dng = @import("dng.zig");
 const dng_opcodes = @import("dng_opcodes.zig");
 
@@ -57,8 +58,10 @@ pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metada
         try fromDng(gpa, pixels, io, m, diag)
     else if (m.tiff.kind == .orf)
         try fromOrf(gpa, pixels, m, diag)
+    else if (m.tiff.kind == .rw2)
+        try fromRw2(gpa, pixels, m, diag)
     else
-        return fail(error.Unsupported, diag, "format not read yet (ORF and DNG are)");
+        return fail(error.Unsupported, diag, "format not read yet (ORF, RW2 and DNG are)");
     errdefer discard(&image, gpa, pixels);
     try image.validate(diag);
     return image;
@@ -127,6 +130,59 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
     }
     image.orientation = orientationOf(m.exif);
     image.lens = s.lens();
+    return image;
+}
+
+fn fromRw2(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    const s = rw2.summary(m.ifd0);
+    const cfa = s.cfa orelse return fail(error.Unsupported, diag, "rw2 without a colour filter pattern");
+    const written = s.black orelse return fail(error.Unsupported, diag, "rw2 without black levels");
+    const layout = s.layout() orelse {
+        Diagnostic.set(diag, .{ .reason = "rw2 raw format not read yet (4 and 5 are)", .value = s.raw_format });
+        return error.Unsupported;
+    };
+    // Format 4 and older write the levels 15 below the sensor's own.
+    const extra: u64 = if (s.raw_format.? <= 4) 15 else 0;
+    const white: f32 = @floatFromInt((@as(u32, 1) << layout.bits()) - 1);
+    var black: [3]f32 = undefined;
+    for (&black, written) |*o, v| {
+        o.* = @floatFromInt(v +| extra);
+        if (o.* >= white) {
+            Diagnostic.set(diag, .{ .reason = "rw2 black level not below white", .value = v, .expected = @intFromFloat(white) });
+            return error.InvalidData;
+        }
+    }
+
+    var image = try rw2.decode(pixels, m, diag);
+    errdefer discard(&image, gpa, pixels);
+    image.cfa = cfa;
+    image.active_area = .sized(image.width, image.height);
+    if (s.borders) |b| if (image.active_area.contains(b)) {
+        image.active_area = b;
+    };
+    image.crop = image.active_area;
+    if (s.crop) |c| if (image.active_area.contains(c)) {
+        image.crop = c;
+    };
+    // Levels by pattern position from the active area's corner.
+    const levels = try gpa.alloc(f32, 4);
+    for (0..2) |y| for (0..2) |x| {
+        const colour = cfa.at(image.active_area.x + @as(u32, @intCast(x)), image.active_area.y + @as(u32, @intCast(y)));
+        levels[y * 2 + x] = black[colour];
+    };
+    image.black = .{ .rows = 2, .columns = 2, .levels = levels };
+    image.white = @splat(white);
+    if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
+    fromDatabase(&image.color, m.exif);
+    if (cameraOf(m.exif)) |camera| {
+        if (camera.white) |w| {
+            var above = true;
+            for (levels) |l| above = above and w > l;
+            if (above and w < white and w > white / 2) image.white = @splat(w);
+        }
+        if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
+    }
+    image.orientation = orientationOf(m.exif);
     return image;
 }
 

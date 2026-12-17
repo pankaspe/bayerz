@@ -148,3 +148,24 @@ test "fuzz: previews" {
     defer testing.allocator.free(file);
     try core.testing.fuzzParser(findAny, &.{file});
 }
+
+test "RW2: the camera's JPEG in Panasonic's JpgFromRaw field" {
+    const gpa = testing.allocator;
+    const full = jpeg(0xc0, 1920, 1440, "");
+    var b: Builder = try .initMagic(gpa, .little, "IIU\x00");
+    defer b.deinit();
+    const ifd = try b.ifd(&.{
+        .{ .tag = 0x02, .value = .{ .shorts = &.{14} } },
+        .{ .tag = 0x2E, .value = .{ .undef = full } },
+    });
+    b.setFirstIfd(ifd);
+    const file = try b.finish();
+    defer gpa.free(file);
+    const list = previews.find(try Metadata.read(.init(file), null));
+    try testing.expectEqual(1, list.len);
+    try testing.expectEqual(1920, list.largest().?.width);
+    try testing.expectEqual(full.len, list.largest().?.length);
+    // The same field in a plain TIFF means nothing.
+    file[2] = 42;
+    try testing.expectEqual(0, previews.find(try Metadata.read(.init(file), null)).len);
+}
