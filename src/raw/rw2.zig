@@ -4,7 +4,10 @@
 //! - format 4 (GH1 to GH5, G80…): groups of 14 samples in 128 bits, each a difference coded
 //!   on 8 bits with a shared scale, read from the top of a 16-byte chunk;
 //! - format 5 (G9, GH5S…): plain 12-bit (10 a chunk) or 14-bit (9 a chunk) samples, from the
-//!   low bits of each little-endian 16-byte chunk.
+//!   low bits of each little-endian 16-byte chunk;
+//! - format 6 at 12 bits (GH5 II): 14 samples a chunk, no blocks;
+//! - format 8 (GH6, GH7, G9 II): vertical stripes, each its own bit stream of Huffman-coded
+//!   differences, a 2×2 quad at a time.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -15,6 +18,7 @@ const Rect = core.Rect;
 const Tiff = @import("Tiff.zig");
 const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
+const ByteSource = @import("ByteSource.zig");
 const Cfa = SensorImage.Cfa;
 
 /// Why the sensor data could not be decoded.
@@ -49,6 +53,21 @@ pub const tag = struct {
     pub const crop_bottom: u16 = 0x31;
     pub const crop_right: u16 = 0x32;
     pub const raw_data_offset: u16 = 0x118;
+    // Format 8: the tone curve's shifts and starts, the range, the first predictions, the
+    // code table, then the stripes (count, offsets, left columns, sizes in bits, widths,
+    // heights).
+    pub const curve_shifts: u16 = 0x39;
+    pub const curve_starts: u16 = 0x3A;
+    pub const range: u16 = 0x3B;
+    pub const initial: u16 = 0x3C;
+    pub const codes: u16 = 0x40;
+    pub const code_shifts: u16 = 0x41;
+    pub const stripe_count: u16 = 0x42;
+    pub const stripe_offsets: u16 = 0x44;
+    pub const stripe_lefts: u16 = 0x45;
+    pub const stripe_bits: u16 = 0x46;
+    pub const stripe_widths: u16 = 0x47;
+    pub const stripe_heights: u16 = 0x48;
 };
 
 /// Bytes in one block of sensor data.
@@ -70,11 +89,14 @@ pub const Layout = enum {
     plain14,
     /// Format 6, 12 bits: 14 samples a chunk, two first values and scaled steps; no blocks.
     stepped12,
+    /// Format 8: Huffman-coded stripes of 16-bit samples.
+    huffman16,
 
     /// Samples in one chunk.
     pub fn perChunk(l: Layout) u32 {
         return switch (l) {
             .coded12, .stepped12 => v4_group,
+            .huffman16 => 2, // a quad's width
             .plain12 => 10,
             .plain14 => 9,
         };
@@ -82,7 +104,11 @@ pub const Layout = enum {
 
     /// The highest value a sample of this layout can carry.
     pub fn bits(l: Layout) u5 {
-        return if (l == .plain14) 14 else 12;
+        return switch (l) {
+            .plain14 => 14,
+            .huffman16 => 16,
+            else => 12,
+        };
     }
 };
 
@@ -113,6 +139,7 @@ pub const Summary = struct {
                 else => null,
             },
             6 => if (s.bits == 12) .stepped12 else null,
+            8 => .huffman16,
             else => null,
         };
     }
@@ -166,8 +193,9 @@ pub fn dataSize(layout: Layout, width: u64, height: u64) u64 {
     return std.mem.alignForward(u64, chunks * chunk, block);
 }
 
-/// Decodes the sensor data of the RW2 whose metadata is `m`. The caller owns the result.
-pub fn decode(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+/// Decodes the sensor data of the RW2 whose metadata is `m`, format 8's stripes concurrently
+/// through `io`. The caller owns the result.
+pub fn decode(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     const s = summary(m.ifd0);
     const width = s.width orelse return invalid(diag, "no sensor width", null);
     const height = s.height orelse return invalid(diag, "no sensor height", null);
@@ -176,9 +204,16 @@ pub fn decode(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage
         return error.InvalidData;
     }
     const layout = s.layout() orelse {
-        Diagnostic.set(diag, .{ .reason = "rw2 raw format not read yet (4 and 5 are)", .value = s.raw_format });
+        Diagnostic.set(diag, .{ .reason = unread_format, .value = s.raw_format });
         return error.Unsupported;
     };
+    if (layout == .huffman16) {
+        const h = try huffmanParams(m.ifd0, @intCast(width), @intCast(height), diag);
+        const image: SensorImage = .{ .width = @intCast(width), .height = @intCast(height), .pixels = try gpa.alloc(u16, @intCast(width * height)) };
+        errdefer gpa.free(image.pixels);
+        try decodeHuffman(io, h, m.tiff.src, image.pixels, image.width, diag);
+        return image;
+    }
     if (layout != .coded12 and width % layout.perChunk() != 0) {
         Diagnostic.set(diag, .{ .reason = "rw2 width not whole chunks", .value = width, .expected = layout.perChunk() });
         return error.Unsupported;
@@ -192,9 +227,13 @@ pub fn decode(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage
         .coded12 => decodeCoded(data, image.width, image.pixels),
         .plain12, .plain14 => unpackPlain(layout, data, image.pixels),
         .stepped12 => decodeStepped(data, image.pixels),
+        .huffman16 => unreachable,
     }
     return image;
 }
+
+/// Why a format is refused, with the format as the value.
+pub const unread_format = "rw2 raw format not read yet (4, 5, 6 at 12 bits and 8 are)";
 
 /// The bytes of block `index` in reading order (its second part first), into `out`.
 fn unswap(data: []const u8, index: usize, out: *[block]u8) void {
@@ -335,6 +374,252 @@ pub fn decodeStepped(data: []const u8, out: []u16) void {
 const stepped_base = 0x80;
 const stepped_compare = 0x800;
 const stepped_max = 0xFFF;
+
+/// Symbols of format 8's code: symbol k is a difference of k bits.
+pub const huffman_symbols = 17;
+/// Stripes format 8's tags can hold.
+pub const max_stripes = 12;
+
+/// Format 8's parameters, from IFD0's tags 0x39 to 0x48.
+pub const Huffman = struct {
+    /// The tone curve: each segment's start and shift code.
+    curve_starts: [6]u16 = @splat(0),
+    curve_shifts: [6]u32 = @splat(0),
+    /// The largest value, before and after the curve.
+    range: u16,
+    /// The first quad's predictions: top left, top right, bottom left, bottom right.
+    initial: [4]u16 = @splat(0),
+    /// Each symbol's code: its length in bits (1 to 16) and its bits.
+    lengths: [huffman_symbols]u5,
+    codes: [huffman_symbols]u16,
+    stripes: [max_stripes]Stripe = undefined,
+    stripe_count: u8,
+
+    pub const Stripe = struct {
+        /// Where its bits start in the file, and how many there are.
+        offset: u64,
+        bits: u64,
+        /// Its first column and its width; it spans the sensor's height.
+        left: u32,
+        width: u32,
+    };
+
+    /// The value `v` stands for after the tone curve, as Panasonic's reference computes it.
+    pub fn curve(h: Huffman, v: u16) u16 {
+        var segment: usize = 0;
+        while (segment < 5 and v >= h.curve_starts[segment + 1]) segment += 1;
+        const code = h.curve_shifts[segment];
+        const shift: u5 = @truncate(code);
+        // Below its own segment's start (a first segment starting above 0) the difference
+        // wraps, as the reference's unsigned arithmetic does.
+        var d: u32 = v -% @as(u32, h.curve_starts[segment]);
+        if (shift == 31) return if (segment == 5) h.range else 0;
+        if (code & 0x10 != 0) {
+            d <<= @intCast(code & 0xF);
+        } else if (shift == 15) {
+            return 0;
+        } else if (shift != 0) {
+            d = (d +% (@as(u32, 1) << (shift - 1))) >> shift;
+        }
+        return @intCast(@min(d, h.range));
+    }
+
+    /// Whether the curve changes nothing.
+    pub fn flat(h: Huffman) bool {
+        for (0..0x10000) |v| if (h.curve(@intCast(v)) != v) return false;
+        return true;
+    }
+};
+
+/// The bytes of format 8's array tag `t`: UNDEFINED, `len` bytes, a 16-bit count first.
+fn arrayTag(ifd: Tiff.Ifd, t: u16, len: u64) ?[]const u8 {
+    const e = ifd.find(t) orelse return null;
+    if (e.type != .undef or e.count != len) return null;
+    return ifd.data(e, len);
+}
+
+/// Format 8's parameters for a `width × height` sensor, checked: the stripes tile the
+/// sensor from the left, their bits lie in the file, every code has a length.
+pub fn huffmanParams(ifd: Tiff.Ifd, width: u32, height: u32, diag: ?*Diagnostic) Error!Huffman {
+    const endian = ifd.tiff.endian;
+    const range = ifd.int(tag.range) orelse return invalid(diag, "rw2 format 8 without its range", null);
+    var h: Huffman = .{ .range = @truncate(range), .lengths = undefined, .codes = undefined, .stripe_count = 0 };
+    if (arrayTag(ifd, tag.curve_shifts, 26)) |b| {
+        for (0..@min(6, std.mem.readInt(u16, b[0..2], endian))) |k| h.curve_shifts[k] = std.mem.readInt(u32, b[2 + 4 * k ..][0..4], endian);
+    }
+    if (arrayTag(ifd, tag.curve_starts, 26)) |b| {
+        // Pairs of 16-bit values: the second is the start.
+        for (0..@min(6, std.mem.readInt(u16, b[0..2], endian))) |k| h.curve_starts[k] = std.mem.readInt(u16, b[4 + 4 * k ..][0..2], endian);
+    }
+    for (&h.initial, 0..) |*o, k| o.* = @truncate(ifd.int(tag.initial + @as(u16, @intCast(k))) orelse 0);
+
+    const codes = arrayTag(ifd, tag.codes, 70) orelse return invalid(diag, "rw2 format 8 without its code table", null);
+    if (std.mem.readInt(u16, codes[0..2], endian) < huffman_symbols) return invalid(diag, "rw2 format 8 code table incomplete", null);
+    for (0..huffman_symbols) |k| {
+        const length = std.mem.readInt(u16, codes[2 + 4 * k ..][0..2], endian);
+        if (length == 0 or length > 16) return invalid(diag, "rw2 format 8 code length out of range", length);
+        h.lengths[k] = @intCast(length);
+        h.codes[k] = @intCast(@min(std.mem.readInt(u16, codes[4 + 4 * k ..][0..2], endian), 0xFFF) & ((@as(u32, 1) << @intCast(length)) - 1));
+    }
+    // Shifted codes carry fewer difference bits than their symbol; none seen in a file.
+    if (arrayTag(ifd, tag.code_shifts, 36)) |b| {
+        for (0..@min(huffman_symbols, std.mem.readInt(u16, b[0..2], endian))) |k| {
+            if (std.mem.readInt(u16, b[2 + 2 * k ..][0..2], endian) != 0) {
+                Diagnostic.set(diag, .{ .reason = "rw2 format 8 with shifted codes not read yet" });
+                return error.Unsupported;
+            }
+        }
+    }
+
+    const count = ifd.int(tag.stripe_count) orelse return invalid(diag, "rw2 format 8 without stripes", null);
+    if (count == 0 or count > max_stripes) return invalid(diag, "rw2 format 8 stripe count out of range", count);
+    h.stripe_count = @intCast(count);
+    const offsets = arrayTag(ifd, tag.stripe_offsets, 50);
+    const lefts = arrayTag(ifd, tag.stripe_lefts, 50);
+    const bits = arrayTag(ifd, tag.stripe_bits, 50);
+    const widths = arrayTag(ifd, tag.stripe_widths, 26);
+    const heights = arrayTag(ifd, tag.stripe_heights, 26);
+    const arrays = [_]?[]const u8{ offsets, lefts, bits, widths, heights };
+    for (arrays) |a| {
+        const b = a orelse return invalid(diag, "rw2 format 8 stripe tags missing", null);
+        if (std.mem.readInt(u16, b[0..2], endian) < count) return invalid(diag, "rw2 format 8 stripe tags missing", null);
+    }
+    var next: u32 = 0;
+    for (h.stripes[0..h.stripe_count], 0..) |*st, k| {
+        st.* = .{
+            .offset = std.mem.readInt(u32, offsets.?[2 + 4 * k ..][0..4], endian),
+            .left = std.mem.readInt(u32, lefts.?[2 + 4 * k ..][0..4], endian),
+            .bits = std.mem.readInt(u32, bits.?[2 + 4 * k ..][0..4], endian),
+            .width = std.mem.readInt(u16, widths.?[2 + 2 * k ..][0..2], endian),
+        };
+        const stripe_height = std.mem.readInt(u16, heights.?[2 + 2 * k ..][0..2], endian);
+        // Side by side from the left, whole quads, the sensor's height.
+        if (st.left != next or st.width == 0 or st.width % 2 != 0 or st.width > width - next or stripe_height != height or height % 2 != 0) {
+            return invalid(diag, "rw2 format 8 stripes do not tile the sensor", st.left);
+        }
+        next += st.width;
+        if (!ifd.tiff.src.contains(st.offset, std.math.divCeil(u64, st.bits, 8) catch unreachable)) {
+            return invalid(diag, "rw2 format 8 stripe outside the file", st.offset);
+        }
+    }
+    if (next != width) return invalid(diag, "rw2 format 8 stripes do not tile the sensor", next);
+    return h;
+}
+
+/// For each value of a code's first 16 bits, its symbol; `huffman_symbols` when none.
+pub fn huffmanTable(h: Huffman, table: *[0x10000]u8) void {
+    for (table, 0..) |*o, v| {
+        o.* = huffman_symbols;
+        for (h.lengths, h.codes, 0..) |length, code, k| {
+            if (v >> (16 - @as(u5, length)) == code) {
+                o.* = @intCast(k);
+                break;
+            }
+        }
+    }
+}
+
+/// A bit stream read from each byte's lowest bit up, the next bits at the top of `bits`;
+/// zeros past the data.
+const LowFirst = struct {
+    data: []const u8,
+    at: usize = 0,
+    bits: u64 = 0,
+    count: u7 = 0,
+
+    /// At least 32 bits in `bits`.
+    fn fill(r: *LowFirst) void {
+        if (r.count >= 32) return;
+        var four: [4]u8 = @splat(0);
+        if (r.at + 4 <= r.data.len) {
+            four = r.data[r.at..][0..4].*;
+        } else if (r.at < r.data.len) {
+            @memcpy(four[0 .. r.data.len - r.at], r.data[r.at..]);
+        }
+        r.at += 4;
+        const v: u64 = @bitReverse(std.mem.readInt(u32, &four, .little));
+        r.bits |= v << @intCast(32 - r.count);
+        r.count += 32;
+    }
+
+    fn skip(r: *LowFirst, n: u6) void {
+        r.bits <<= n;
+        r.count -= n;
+    }
+};
+
+/// Format 8: every stripe of `h` from `src` into `out`, rows of `width`. A stripe codes two
+/// rows at a time as 2×2 quads (top left, bottom left, top right, bottom right), each site a
+/// difference from the same site of the quad before; a row's first quad from the first
+/// quad two rows up.
+pub fn decodeHuffman(io: std.Io, h: Huffman, src: ByteSource, out: []u16, width: u32, diag: ?*Diagnostic) Error!void {
+    var table: [0x10000]u8 = undefined;
+    huffmanTable(h, &table);
+    const Job = struct {
+        h: *const Huffman,
+        table: *const [0x10000]u8,
+        data: [max_stripes][]const u8,
+        out: []u16,
+        width: u32,
+        curve: bool,
+        failed: std.atomic.Value(usize) = .init(0),
+
+        fn run(job: *@This(), begin: usize, end: usize) void {
+            for (begin..end) |k| {
+                decodeStripe(job.h.*, job.table, job.data[k], job.h.stripes[k], job.curve, job.out, job.width) catch {
+                    _ = job.failed.cmpxchgStrong(0, k + 1, .monotonic, .monotonic);
+                };
+            }
+        }
+    };
+    var job: Job = .{ .h = &h, .table = &table, .data = undefined, .out = out, .width = width, .curve = !h.flat() };
+    // Sliced here, one by one: a paged source loads them.
+    for (h.stripes[0..h.stripe_count], 0..) |st, k| {
+        job.data[k] = src.slice(st.offset, std.math.divCeil(u64, st.bits, 8) catch unreachable) catch return invalid(diag, "rw2 format 8 stripe outside the file", st.offset);
+    }
+    core.parallel.forRange(io, h.stripe_count, 1, &job, Job.run) catch return invalid(diag, "rw2 decode canceled", null);
+    const failed = job.failed.load(.monotonic);
+    if (failed != 0) return invalid(diag, "rw2 format 8 code not in its table", h.stripes[failed - 1].offset);
+}
+
+/// One stripe of format 8 from `data` into its columns of `out`.
+pub fn decodeStripe(h: Huffman, table: *const [0x10000]u8, data: []const u8, st: Huffman.Stripe, curve: bool, out: []u16, width: u32) error{InvalidData}!void {
+    var r: LowFirst = .{ .data = data };
+    const height = out.len / width;
+    // Slots: top left, top right, bottom left, bottom right; coded 0, 2, 1, 3.
+    var first: [4]i32 = undefined;
+    for (&first, h.initial) |*f, v| f.* = v;
+    const max: i32 = h.range;
+    var y: usize = 0;
+    while (y < height) : (y += 2) {
+        var quad = first;
+        const top = out[y * width + st.left ..][0..st.width];
+        const bottom = out[(y + 1) * width + st.left ..][0..st.width];
+        var x: usize = 0;
+        while (x < st.width) : (x += 2) {
+            inline for (.{ 0, 2, 1, 3 }) |slot| {
+                r.fill();
+                const k = table[@intCast(r.bits >> 48)];
+                if (k == huffman_symbols) return error.InvalidData;
+                r.skip(h.lengths[k]);
+                var d: i32 = 0;
+                if (k != 0) {
+                    const v: i32 = @intCast(r.bits >> @intCast(64 - @as(u32, k)));
+                    // A first bit of 0: the negative half, as in JPEG.
+                    d = if (r.bits >> 63 != 0) v else v - (@as(i32, 1) << @intCast(k)) + 1;
+                    r.skip(@intCast(k));
+                }
+                quad[slot] = std.math.clamp(quad[slot] + d, 0, max);
+            }
+            if (x == 0) first = quad;
+            const v: [4]u16 = .{ @intCast(quad[0]), @intCast(quad[1]), @intCast(quad[2]), @intCast(quad[3]) };
+            top[x] = if (curve) h.curve(v[0]) else v[0];
+            top[x + 1] = if (curve) h.curve(v[1]) else v[1];
+            bottom[x] = if (curve) h.curve(v[2]) else v[2];
+            bottom[x + 1] = if (curve) h.curve(v[3]) else v[3];
+        }
+    }
+}
 
 fn invalid(diag: ?*Diagnostic, reason: []const u8, offset: ?u64) error{InvalidData} {
     Diagnostic.set(diag, .{ .reason = reason, .offset = offset });

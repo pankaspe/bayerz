@@ -1122,6 +1122,21 @@ PNG 0.64 s. GPU against CPU: 97 (plain) and 90 (denoised) pixels of 80.6 million
 ≤ 2/255. Darkroom (`--png-100 --timings`): preview 510 × 680 of the whole photo 63 ms on the
 GPU, 847 ms on the CPU; a 100 % view 912 × 680: 92-112 ms.
 
+### RW2 format 8 decode (0.11.47)
+
+`decode-bench` (metadata + decode of a file in memory, median of 15 after two warm-up runs,
+ReleaseFast) against LibRaw 0.22.3 `unpack` (`tools/references/libraw_time.c`, best of 15).
+Both decode the stripes concurrently (Bayerz through `std.Io`, LibRaw with OpenMP). Same
+samples (fingerprints equal).
+
+| File | Size | Stripes | Bayerz | LibRaw |
+|---|---|---|---|---|
+| DC-GH6 4:3 | 5792 × 4352 | 2 | 95.2 ms | 149.0 ms |
+| DC-GH7 4:3 | 5792 × 4352 | 2 | 85.6 ms | 153.2 ms |
+| DC-GH7 3:2 | 5792 × 4352 | 2 | 85.4 ms | 153.2 ms |
+| DC-GH6 High Res | 11560 × 8680 | 3 | 237.7 ms | 421.7 ms |
+| DC-G9M2 High Res | 11560 × 8680 | 3 | 220.0 ms | 397.9 ms |
+
 ### RW2 decode (0.11.46)
 
 `decode-bench` (metadata + decode of a file in memory, best of 15 after two warm-up runs,

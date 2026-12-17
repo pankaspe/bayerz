@@ -40,6 +40,7 @@ fn roundTrip(layout: raw_testing.Rw2Layout, width: u32, height: u32, seed: u64) 
         .format5_12 => rw2.unpackPlain(.plain12, data, out),
         .format5_14 => rw2.unpackPlain(.plain14, data, out),
         .format6_12 => rw2.decodeStepped(data, out),
+        .format8 => unreachable,
     }
     try testing.expectEqualSlices(u16, px, out);
 }
@@ -155,7 +156,7 @@ test "decode: an RW2 file, its size, its errors and their reasons" {
     defer gpa.free(file);
     const m = try Metadata.read(.init(file), null);
     try testing.expectEqual(.rw2, m.tiff.kind);
-    var image = try rw2.decode(gpa, m, null);
+    var image = try rw2.decode(gpa, testing.io, m, null);
     defer image.deinit(gpa);
     try testing.expectEqual(56, image.width);
     try testing.expectEqual(20, image.height);
@@ -167,18 +168,18 @@ test "decode: an RW2 file, its size, its errors and their reasons" {
     const oat: usize = @intCast(@intFromPtr(offset.field.ptr) - @intFromPtr(file.ptr));
     const was = std.mem.readInt(u32, file[oat..][0..4], .little);
     std.mem.writeInt(u32, file[oat..][0..4], @intCast(file.len - rw2.block + 1), .little);
-    try testing.expectError(error.InvalidData, rw2.decode(gpa, try Metadata.read(.init(file), null), &d));
+    try testing.expectError(error.InvalidData, rw2.decode(gpa, testing.io, try Metadata.read(.init(file), null), &d));
     try testing.expectEqualStrings("sensor data outside the file", d.reason);
     std.mem.writeInt(u32, file[oat..][0..4], was, .little);
 
-    // Format 8 and others: not read yet.
+    // Format 7 and others: not read yet.
     const format = m.ifd0.find(rw2.tag.raw_format).?;
     const at: usize = @intCast(@intFromPtr(format.field.ptr) - @intFromPtr(file.ptr));
     const keep = file[at];
-    file[at] = 8;
-    try testing.expectError(error.Unsupported, rw2.decode(gpa, try Metadata.read(.init(file), null), &d));
-    try testing.expectEqualStrings("rw2 raw format not read yet (4 and 5 are)", d.reason);
-    try testing.expectEqual(8, d.value.?);
+    file[at] = 7;
+    try testing.expectError(error.Unsupported, rw2.decode(gpa, testing.io, try Metadata.read(.init(file), null), &d));
+    try testing.expectEqualStrings(rw2.unread_format, d.reason);
+    try testing.expectEqual(7, d.value.?);
     file[at] = keep;
 
     // A size over the limits: refused before any allocation.
@@ -186,7 +187,7 @@ test "decode: an RW2 file, its size, its errors and their reasons" {
     const wat: usize = @intCast(@intFromPtr(width.field.ptr) - @intFromPtr(file.ptr));
     std.mem.writeInt(u16, file[wat..][0..2], 0, .little);
     var failing: std.testing.FailingAllocator = .init(gpa, .{ .fail_index = 0 });
-    try testing.expectError(error.InvalidData, rw2.decode(failing.allocator(), try Metadata.read(.init(file), null), &d));
+    try testing.expectError(error.InvalidData, rw2.decode(failing.allocator(), testing.io, try Metadata.read(.init(file), null), &d));
     try testing.expectEqualStrings("sensor size out of limits", d.reason);
     try testing.expect(!failing.has_induced_failure);
 }
@@ -202,7 +203,7 @@ test "format 5: a width not of whole chunks is not read" {
     const at: usize = @intCast(@intFromPtr(width.field.ptr) - @intFromPtr(file.ptr));
     std.mem.writeInt(u16, file[at..][0..2], 15, .little);
     var d: Diagnostic = .{ .reason = "" };
-    try testing.expectError(error.Unsupported, rw2.decode(gpa, try Metadata.read(.init(file), null), &d));
+    try testing.expectError(error.Unsupported, rw2.decode(gpa, testing.io, try Metadata.read(.init(file), null), &d));
     try testing.expectEqualStrings("rw2 width not whole chunks", d.reason);
 }
 
@@ -295,7 +296,230 @@ test "allocation failure, a file cut anywhere, fuzz" {
     try testing.expect(small.len <= core.testing.max_fuzz_input);
     const v4 = try raw_testing.rw2File(gpa, px, 28, .{});
     defer gpa.free(v4);
-    for ([_][]const u8{ small, v4 }) |f| try core.testing.expectAllocationFailureSafe(loadAny, f);
-    for (0..small.len) |cut| try loadAny(gpa, small[0..cut]);
-    try core.testing.fuzzParser(loadAny, &.{small});
+    const v8 = try raw_testing.rw2File(gpa, px, 28, .{ .layout = .format8, .stripes = &.{ 12, 16 } });
+    defer gpa.free(v8);
+    try testing.expect(v8.len <= core.testing.max_fuzz_input);
+    for ([_][]const u8{ small, v4, v8 }) |f| try core.testing.expectAllocationFailureSafe(loadAny, f);
+    for ([_][]const u8{ small, v8 }) |f| for (0..f.len) |cut| try loadAny(gpa, f[0..cut]);
+    try core.testing.fuzzParser(loadAny, &.{ small, v8 });
+}
+
+/// Any 16-bit samples, steps of every size: smooth areas, noise, both extremes.
+fn wild(gpa: Allocator, width: u32, height: u32, seed: u64) ![]u16 {
+    const px = try gpa.alloc(u16, @as(usize, width) * height);
+    var prng: std.Random.DefaultPrng = .init(seed);
+    const r = prng.random();
+    for (px, 0..) |*p, k| p.* = switch (r.uintLessThan(u8, 5)) {
+        0 => 0,
+        1 => 0xFFFF,
+        2 => r.int(u16),
+        else => @intCast(2048 + (k % width) * 7 + r.uintLessThan(u32, 64)),
+    };
+    return px;
+}
+
+fn roundTrip8(width: u32, height: u32, stripes: []const u32, initial: [4]u16, seed: u64) !void {
+    const gpa = testing.allocator;
+    const px = try wild(gpa, width, height, seed);
+    defer gpa.free(px);
+    const file = try raw_testing.rw2File(gpa, px, width, .{ .layout = .format8, .stripes = stripes, .initial = initial });
+    defer gpa.free(file);
+    const m = try Metadata.read(.init(file), null);
+    var image = try rw2.decode(gpa, testing.io, m, null);
+    defer image.deinit(gpa);
+    try testing.expectEqualSlices(u16, px, image.pixels);
+}
+
+test "format 8: round trips, one stripe and several, any first predictions" {
+    try roundTrip8(2, 2, &.{}, @splat(0), 20);
+    try roundTrip8(8, 4, &.{}, .{ 100, 65535, 0, 7 }, 21);
+    try roundTrip8(60, 10, &.{ 24, 36 }, @splat(2048), 22);
+    try roundTrip8(300, 40, &.{ 100, 98, 102 }, @splat(0), 23);
+    // As many stripes as the tags hold.
+    try roundTrip8(48, 6, &@as([12]u32, @splat(4)), @splat(9), 24);
+}
+
+test "format 8: the tone curve, as Panasonic's reference computes it" {
+    var h: rw2.Huffman = .{ .range = 0xFFFF, .lengths = undefined, .codes = undefined, .stripe_count = 0 };
+    // Shift codes 0x10000 (the cameras'): nothing changes.
+    h.curve_shifts = @splat(0x10000);
+    try testing.expect(h.flat());
+    // Segments from 0, 100, 200, 300, 400 and 500: halved with rounding, kept, 15 (zero),
+    // shifted up by 2, then 31 (the range) in the last segment.
+    h.curve_starts = .{ 0, 100, 200, 300, 400, 500 };
+    h.curve_shifts = .{ 1, 0, 15, 0x12, 0, 31 };
+    try testing.expect(!h.flat());
+    try testing.expectEqual(50, h.curve(99)); // (99 + 1) / 2
+    try testing.expectEqual(5, h.curve(105)); // 105 − 100
+    try testing.expectEqual(0, h.curve(250));
+    try testing.expectEqual(4 * 50, h.curve(350));
+    try testing.expectEqual(0xFFFF, h.curve(600));
+    // 31 before the last segment: zero; results never above the range.
+    h.curve_shifts[3] = 31;
+    try testing.expectEqual(0, h.curve(350));
+    h.range = 100;
+    h.curve_shifts[4] = 0x14;
+    try testing.expectEqual(100, h.curve(450));
+
+    // Through a file: every value halved with rounding.
+    const gpa = testing.allocator;
+    const px = try wild(gpa, 10, 4, 25);
+    defer gpa.free(px);
+    const file = try raw_testing.rw2File(gpa, px, 10, .{ .layout = .format8, .curve = .{ @splat(1), @splat(0) } });
+    defer gpa.free(file);
+    var image = try rw2.decode(gpa, testing.io, try Metadata.read(.init(file), null), null);
+    defer image.deinit(gpa);
+    for (px, image.pixels) |a, b| try testing.expectEqual(@min((@as(u32, a) + 1) >> 1, 0xFFFF), b);
+}
+
+test "format 8: values clamped to the range" {
+    const gpa = testing.allocator;
+    const px: [16]u16 = .{ 10, 5000, 3000, 70, 2999, 1, 0, 4000, 10, 5000, 3000, 70, 2999, 1, 0, 4000 };
+    const file = try raw_testing.rw2File(gpa, &px, 8, .{ .layout = .format8, .range = 3000 });
+    defer gpa.free(file);
+    var image = try rw2.decode(gpa, testing.io, try Metadata.read(.init(file), null), null);
+    defer image.deinit(gpa);
+    // A site above the range comes out at the range; later quads, predicted from the clamped
+    // value, differ from the samples but stay within it.
+    try testing.expectEqual(10, image.pixels[0]);
+    try testing.expectEqual(3000, image.pixels[1]);
+    for (image.pixels) |v| try testing.expect(v <= 3000);
+}
+
+/// The offset of `t`'s value field in `file`, as `m` read it.
+fn fieldAt(file: []u8, m: Metadata, t: u16) usize {
+    const e = m.ifd0.find(t).?;
+    return @intCast(@intFromPtr(e.field.ptr) - @intFromPtr(file.ptr));
+}
+
+/// The offset of `t`'s values in `file` (out of line).
+fn valuesAt(m: Metadata, t: u16) usize {
+    return @intCast(m.ifd0.find(t).?.offset);
+}
+
+fn expectRefused(file: []u8, err: anyerror, reason: []const u8) !void {
+    var d: Diagnostic = .{ .reason = "" };
+    try testing.expectError(err, rw2.decode(testing.allocator, testing.io, try Metadata.read(.init(file), null), &d));
+    try testing.expectEqualStrings(reason, d.reason);
+}
+
+test "format 8: tags missing or inconsistent, a code not in the table" {
+    const gpa = testing.allocator;
+    const px = try wild(gpa, 12, 4, 26);
+    defer gpa.free(px);
+    const file = try raw_testing.rw2File(gpa, px, 12, .{ .layout = .format8, .stripes = &.{ 4, 8 } });
+    defer gpa.free(file);
+    const m = try Metadata.read(.init(file), null);
+
+    // Tag numbers changed to one nobody reads: the tag is gone.
+    const gone = struct {
+        fn f(bytes: []u8, mm: Metadata, t: u16, err: anyerror, reason: []const u8) !void {
+            const at = fieldAt(bytes, mm, t) - 8;
+            std.mem.writeInt(u16, bytes[at..][0..2], 0xFFF0, .little);
+            defer std.mem.writeInt(u16, bytes[at..][0..2], t, .little);
+            try expectRefused(bytes, err, reason);
+        }
+    }.f;
+    try gone(file, m, rw2.tag.range, error.InvalidData, "rw2 format 8 without its range");
+    try gone(file, m, rw2.tag.codes, error.InvalidData, "rw2 format 8 without its code table");
+    try gone(file, m, rw2.tag.stripe_count, error.InvalidData, "rw2 format 8 without stripes");
+    try gone(file, m, rw2.tag.stripe_widths, error.InvalidData, "rw2 format 8 stripe tags missing");
+
+    const codes = valuesAt(m, rw2.tag.codes);
+    std.mem.writeInt(u16, file[codes..][0..2], 16, .little);
+    try expectRefused(file, error.InvalidData, "rw2 format 8 code table incomplete");
+    std.mem.writeInt(u16, file[codes..][0..2], 17, .little);
+    std.mem.writeInt(u16, file[codes + 2 ..][0..2], 0, .little);
+    try expectRefused(file, error.InvalidData, "rw2 format 8 code length out of range");
+    std.mem.writeInt(u16, file[codes + 2 ..][0..2], 10, .little);
+
+    const shifts = valuesAt(m, rw2.tag.code_shifts);
+    file[shifts + 2 + 2 * 5] = 1;
+    try expectRefused(file, error.Unsupported, "rw2 format 8 with shifted codes not read yet");
+    file[shifts + 2 + 2 * 5] = 0;
+
+    const count = fieldAt(file, m, rw2.tag.stripe_count);
+    for ([_]u8{ 0, 13 }) |n| {
+        file[count] = n;
+        try expectRefused(file, error.InvalidData, "rw2 format 8 stripe count out of range");
+    }
+    // One stripe of the two: it does not reach the right edge.
+    file[count] = 1;
+    try expectRefused(file, error.InvalidData, "rw2 format 8 stripes do not tile the sensor");
+    file[count] = 3;
+    try expectRefused(file, error.InvalidData, "rw2 format 8 stripe tags missing");
+    file[count] = 2;
+
+    const lefts = valuesAt(m, rw2.tag.stripe_lefts);
+    file[lefts + 6] = 5;
+    try expectRefused(file, error.InvalidData, "rw2 format 8 stripes do not tile the sensor");
+    file[lefts + 6] = 4;
+    const heights = valuesAt(m, rw2.tag.stripe_heights);
+    file[heights + 4] = 2;
+    try expectRefused(file, error.InvalidData, "rw2 format 8 stripes do not tile the sensor");
+    file[heights + 4] = 4;
+    const widths = valuesAt(m, rw2.tag.stripe_widths);
+    file[widths + 2] = 3;
+    try expectRefused(file, error.InvalidData, "rw2 format 8 stripes do not tile the sensor");
+    file[widths + 2] = 4;
+
+    const offsets = valuesAt(m, rw2.tag.stripe_offsets);
+    const was = std.mem.readInt(u32, file[offsets + 6 ..][0..4], .little);
+    std.mem.writeInt(u32, file[offsets + 6 ..][0..4], @intCast(file.len), .little);
+    try expectRefused(file, error.InvalidData, "rw2 format 8 stripe outside the file");
+    std.mem.writeInt(u32, file[offsets + 6 ..][0..4], was, .little);
+
+    // The cameras' code is complete: with the last symbol's code the same as the one before,
+    // 0xFFF begins none. The second stripe starts with it.
+    std.mem.writeInt(u16, file[codes + 4 + 4 * 16 ..][0..2], 0xFFE, .little);
+    var table: [0x10000]u8 = undefined;
+    const h = try rw2.huffmanParams(m.ifd0, 12, 4, null);
+    rw2.huffmanTable(h, &table);
+    const free = std.mem.indexOfScalar(u8, &table, rw2.huffman_symbols).?;
+    for (0..16) |k| {
+        const bit = (free >> @intCast(15 - k)) & 1;
+        const byte = &file[was + k / 8];
+        byte.* = (byte.* & ~(@as(u8, 1) << @intCast(k % 8))) | @as(u8, @intCast(bit)) << @intCast(k % 8);
+    }
+    try expectRefused(file, error.InvalidData, "rw2 format 8 code not in its table");
+}
+
+test "fuzz: a format 8 stripe on any bytes" {
+    const gpa = testing.allocator;
+    const px = try wild(gpa, 8, 4, 27);
+    defer gpa.free(px);
+    const file = try raw_testing.rw2File(gpa, px, 8, .{ .layout = .format8 });
+    defer gpa.free(file);
+    const m = try Metadata.read(.init(file), null);
+    const h = try rw2.huffmanParams(m.ifd0, 8, 4, null);
+    const seed = try m.tiff.src.slice(h.stripes[0].offset, (h.stripes[0].bits + 7) / 8);
+    try core.testing.fuzzParser(struct {
+        fn parse(_: Allocator, bytes: []const u8) !void {
+            var hh: rw2.Huffman = .{ .range = 40000, .lengths = undefined, .codes = undefined, .stripe_count = 1 };
+            for (&hh.lengths, &hh.codes, raw_testing.rw2_huffman_lengths, raw_testing.rw2_huffman_codes) |*l, *c, ll, cc| {
+                l.* = @intCast(ll);
+                c.* = cc;
+            }
+            var table: [0x10000]u8 = undefined;
+            rw2.huffmanTable(hh, &table);
+            var out: [16 * 8]u16 = undefined;
+            const st: rw2.Huffman.Stripe = .{ .offset = 0, .bits = bytes.len * 8, .left = 0, .width = 16 };
+            rw2.decodeStripe(hh, &table, bytes, st, false, &out, 16) catch return;
+            for (out) |v| try testing.expect(v <= 40000);
+        }
+    }.parse, &.{seed});
+}
+
+test "load: format 8 levels as written, 16 bits" {
+    const gpa = testing.allocator;
+    const px = try wild(gpa, 12, 4, 28);
+    defer gpa.free(px);
+    const file = try raw_testing.rw2File(gpa, px, 12, .{ .layout = .format8, .model = "DC-GH6", .black = .{ 2048, 2048, 2048 } });
+    defer gpa.free(file);
+    var image = try loader.load(gpa, testing.io, .init(file), null);
+    defer image.deinit(gpa);
+    try testing.expectEqualSlices(u16, px, image.pixels);
+    try testing.expectEqualSlices(f32, &@as([4]f32, @splat(2048)), image.black.levels);
+    try testing.expectEqual(@as([4]f32, @splat(65535)), image.white);
+    try testing.expectEqual(.database, image.color.source);
 }

@@ -917,7 +917,7 @@ pub fn flatJpeg(gpa: Allocator, planes: []const []const u8, o: FlatJpegOptions) 
 }
 
 /// The layouts `rw2Data` writes, by Panasonic's raw format.
-pub const Rw2Layout = enum { format4, format5_12, format5_14, format6_12 };
+pub const Rw2Layout = enum { format4, format5_12, format5_14, format6_12, format8 };
 
 /// Panasonic's samples per 16-byte chunk.
 fn rw2PerChunk(layout: Rw2Layout) u32 {
@@ -925,6 +925,7 @@ fn rw2PerChunk(layout: Rw2Layout) u32 {
         .format4, .format6_12 => 14,
         .format5_12 => 10,
         .format5_14 => 9,
+        .format8 => 2,
     };
 }
 
@@ -937,7 +938,7 @@ fn rw2PerChunk(layout: Rw2Layout) u32 {
 /// caller.
 pub fn rw2Data(gpa: Allocator, layout: Rw2Layout, pixels: []const u16, width: u32) (Allocator.Error || error{Unencodable})![]u8 {
     const per = rw2PerChunk(layout);
-    if (width % per != 0 or pixels.len % width != 0) return error.Unencodable;
+    if (layout == .format8 or width % per != 0 or pixels.len % width != 0) return error.Unencodable;
     const chunks = pixels.len / per;
     // In reading order (formats 4 and 5), whole blocks.
     const size = if (layout == .format6_12) chunks * 16 else std.mem.alignForward(usize, chunks * 16, 0x4000);
@@ -945,6 +946,7 @@ pub fn rw2Data(gpa: Allocator, layout: Rw2Layout, pixels: []const u16, width: u3
     errdefer gpa.free(out);
     @memset(out, 0);
     switch (layout) {
+        .format8 => unreachable,
         .format5_12, .format5_14 => {
             const bits: u7 = if (layout == .format5_12) 12 else 14;
             for (0..chunks) |c| {
@@ -1040,6 +1042,72 @@ const Format4Writer = struct {
     }
 };
 
+/// Format 8's code as the GH6 writes it: each symbol's length and bits.
+pub const rw2_huffman_lengths = [17]u16{ 10, 11, 8, 9, 7, 4, 4, 3, 3, 2, 3, 3, 4, 5, 6, 12, 12 };
+pub const rw2_huffman_codes = [17]u16{ 0x3FE, 0x7FE, 0xFE, 0x1FE, 0x7E, 0xE, 0xC, 4, 2, 0, 3, 5, 0xD, 0x1E, 0x3E, 0xFFE, 0xFFF };
+
+/// Format 8's stripes for `pixels` (rows of `width`, an even count), side by side with
+/// `widths` (even, summing to `width`), stripe after stripe in the result; `bits[k]` gets
+/// each stripe's length in bits. Every site is coded as a difference from the same site of
+/// the quad before (top left, bottom left, top right, bottom right), a row's first quad from
+/// the first two rows up, the very first from `initial`: k bits for a difference of k bits,
+/// a negative one less 1 and without its sign, as JPEG does. Bits fill each byte from its
+/// lowest up, each field from its highest down. Owned by the caller.
+pub fn rw2Huffman(gpa: Allocator, pixels: []const u16, width: u32, widths: []const u32, initial: [4]u16, bits: []u64) (Allocator.Error || error{Unencodable})![]u8 {
+    const height = pixels.len / width;
+    if (height % 2 != 0) return error.Unencodable;
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    var left: usize = 0;
+    for (widths, 0..) |w, s| {
+        if (w % 2 != 0) return error.Unencodable;
+        var stream: BitStream = .{};
+        defer stream.bytes.deinit(gpa);
+        var first: [4]i64 = .{ initial[0], initial[1], initial[2], initial[3] };
+        var y: usize = 0;
+        while (y < height) : (y += 2) {
+            var last = first;
+            var x: usize = 0;
+            while (x < w) : (x += 2) {
+                const at = y * width + left + x;
+                const quad = [4]i64{ pixels[at], pixels[at + 1], pixels[at + width], pixels[at + width + 1] };
+                for ([4]usize{ 0, 2, 1, 3 }) |slot| {
+                    const d = quad[slot] - last[slot];
+                    const k: u6 = if (d == 0) 0 else @intCast(64 - @clz(@abs(d)));
+                    try stream.put(gpa, rw2_huffman_codes[k], @intCast(rw2_huffman_lengths[k]));
+                    if (k != 0) {
+                        const v: u64 = if (d > 0) @intCast(d) else @intCast(d + (@as(i64, 1) << k) - 1);
+                        try stream.put(gpa, v, k);
+                    }
+                }
+                last = quad;
+                if (x == 0) first = quad;
+            }
+        }
+        bits[s] = stream.count;
+        try out.appendSlice(gpa, stream.bytes.items);
+        left += w;
+    }
+    if (left != width) return error.Unencodable;
+    return out.toOwnedSlice(gpa);
+}
+
+/// Bits from each byte's lowest up; a value from its highest bit down.
+const BitStream = struct {
+    bytes: std.ArrayList(u8) = .empty,
+    count: u64 = 0,
+
+    fn put(b: *BitStream, gpa: Allocator, value: u64, n: u6) Allocator.Error!void {
+        var k = n;
+        while (k > 0) {
+            k -= 1;
+            if (b.count % 8 == 0) try b.bytes.append(gpa, 0);
+            if ((value >> k) & 1 != 0) b.bytes.items[b.bytes.items.len - 1] |= @as(u8, 1) << @intCast(b.count % 8);
+            b.count += 1;
+        }
+    }
+};
+
 /// What `rw2File` writes besides the samples.
 pub const Rw2Options = struct {
     layout: Rw2Layout = .format4,
@@ -1054,11 +1122,32 @@ pub const Rw2Options = struct {
     black: [3]u16 = .{ 128, 129, 130 },
     /// Red, green, blue multipliers; none written when null.
     wb: ?[3]u16 = .{ 512, 256, 384 },
+    /// Format 8: the stripes' widths (one stripe when empty), first predictions, range and
+    /// tone curve (shift codes, starts; none written when null).
+    stripes: []const u32 = &.{},
+    initial: [4]u16 = @splat(0),
+    range: u16 = 0xFFFF,
+    curve: ?struct { [6]u32, [6]u16 } = null,
 };
+
+/// Format 8's array tag: a 16-bit count, then `values` of `T`, zeros to `len` bytes.
+fn rw2Array(gpa: Allocator, comptime T: type, values: []const T, len: usize) Allocator.Error![]u8 {
+    const out = try gpa.alloc(u8, len);
+    @memset(out, 0);
+    std.mem.writeInt(u16, out[0..2], @intCast(values.len), .little);
+    for (values, 0..) |v, k| std.mem.writeInt(T, out[2 + k * @sizeOf(T) ..][0..@sizeOf(T)], v, .little);
+    return out;
+}
 
 /// A small RW2 ("IIU" header) with `rw2Data`'s samples. Owned by the caller.
 pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (Allocator.Error || error{Unencodable})![]u8 {
-    const data = try rw2Data(gpa, o.layout, pixels, width);
+    const widths: []const u32 = if (o.stripes.len == 0) &.{width} else o.stripes;
+    var stripe_bits: [12]u64 = undefined;
+    if (widths.len > stripe_bits.len) return error.Unencodable;
+    const data = if (o.layout == .format8)
+        try rw2Huffman(gpa, pixels, width, widths, o.initial, &stripe_bits)
+    else
+        try rw2Data(gpa, o.layout, pixels, width);
     defer gpa.free(data);
     const height: u32 = @intCast(pixels.len / width);
     var b: TiffBuilder = try .initMagic(gpa, .little, "IIU\x00");
@@ -1069,6 +1158,7 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
         .format5_12 => .{ 5, 12 },
         .format5_14 => .{ 5, 14 },
         .format6_12 => .{ 6, 12 },
+        .format8 => .{ 8, 16 },
     };
     const make = try std.mem.concat(gpa, u8, &.{ o.make, "\x00" });
     defer gpa.free(make);
@@ -1103,6 +1193,63 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
         const v = [4]u16{ r[1], r[0], r[3], r[2] };
         try fields.append(gpa, .{ .tag = @intCast(0x2F + k), .value = .{ .shorts = (&v[k])[0..1] } });
     };
+    var arrays: std.ArrayList([]u8) = .empty;
+    defer {
+        for (arrays.items) |a| gpa.free(a);
+        arrays.deinit(gpa);
+    }
+    if (o.layout == .format8) {
+        var offsets: [12]u32 = undefined;
+        var lefts: [12]u32 = undefined;
+        var sizes: [12]u32 = undefined;
+        var w16: [12]u16 = undefined;
+        var h16: [12]u16 = undefined;
+        var at: u32 = offset;
+        var left: u32 = 0;
+        for (widths, 0..) |w, k| {
+            offsets[k] = at;
+            lefts[k] = left;
+            sizes[k] = @intCast(stripe_bits[k]);
+            w16[k] = @intCast(w);
+            h16[k] = @intCast(height);
+            at += @intCast((stripe_bits[k] + 7) / 8);
+            left += w;
+        }
+        const n = widths.len;
+        var pairs: [17]u32 = undefined;
+        for (&pairs, rw2_huffman_lengths, rw2_huffman_codes) |*p, l, c| p.* = l | @as(u32, c) << 16;
+        const curve: struct { [6]u32, [6]u16 } = o.curve orelse .{ @splat(0x10000), @splat(0) };
+        var starts: [6]u32 = undefined;
+        for (&starts, curve[1]) |*p, v| p.* = @as(u32, v) << 16;
+        try arrays.ensureTotalCapacity(gpa, 9);
+        arrays.appendAssumeCapacity(try rw2Array(gpa, u32, &curve[0], 26));
+        arrays.appendAssumeCapacity(try rw2Array(gpa, u32, &starts, 26));
+        arrays.appendAssumeCapacity(try rw2Array(gpa, u32, &pairs, 70));
+        arrays.appendAssumeCapacity(try rw2Array(gpa, u16, &@as([17]u16, @splat(0)), 36));
+        arrays.appendAssumeCapacity(try rw2Array(gpa, u32, offsets[0..n], 50));
+        arrays.appendAssumeCapacity(try rw2Array(gpa, u32, lefts[0..n], 50));
+        arrays.appendAssumeCapacity(try rw2Array(gpa, u32, sizes[0..n], 50));
+        arrays.appendAssumeCapacity(try rw2Array(gpa, u16, w16[0..n], 26));
+        arrays.appendAssumeCapacity(try rw2Array(gpa, u16, h16[0..n], 26));
+        const a = arrays.items;
+        try fields.appendSlice(gpa, &.{
+            .{ .tag = 0x39, .value = .{ .undef = a[0] } },
+            .{ .tag = 0x3A, .value = .{ .undef = a[1] } },
+            .{ .tag = 0x3B, .value = .{ .shorts = (&o.range)[0..1] } },
+            .{ .tag = 0x3C, .value = .{ .shorts = o.initial[0..1] } },
+            .{ .tag = 0x3D, .value = .{ .shorts = o.initial[1..2] } },
+            .{ .tag = 0x3E, .value = .{ .shorts = o.initial[2..3] } },
+            .{ .tag = 0x3F, .value = .{ .shorts = o.initial[3..4] } },
+            .{ .tag = 0x40, .value = .{ .undef = a[2] } },
+            .{ .tag = 0x41, .value = .{ .undef = a[3] } },
+            .{ .tag = 0x42, .value = .{ .shorts = &.{@intCast(n)} } },
+            .{ .tag = 0x44, .value = .{ .undef = a[4] } },
+            .{ .tag = 0x45, .value = .{ .undef = a[5] } },
+            .{ .tag = 0x46, .value = .{ .undef = a[6] } },
+            .{ .tag = 0x47, .value = .{ .undef = a[7] } },
+            .{ .tag = 0x48, .value = .{ .undef = a[8] } },
+        });
+    }
     try fields.appendSlice(gpa, &.{
         .{ .tag = 0x010F, .value = .{ .ascii = make } },
         .{ .tag = 0x0110, .value = .{ .ascii = model } },

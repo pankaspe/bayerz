@@ -13,7 +13,8 @@ what to do if it shows again.
 ### Panasonic marks dead sites with a zero; not treated as such (2026-12-17, 0.11.46, raw)
 LibRaw reads a zero sample in a Panasonic file as a bad site to fill (`zero_is_bad`); Bayerz
 keeps it as black, so a dead site would show as a dark dot unless the hot pixel row catches
-it. None seen on the 19 files. To do if one shows: fill zero sites like the hot pixels.
+it. None seen on the 19 files of formats 4-6 (the 5 format 8 files of 0.11.47 not counted). To
+do if one shows: fill zero sites like the hot pixels.
 
 ### GF1, GH2, GH5, G9 white levels not measured (2026-12-17, 0.11.46, raw)
 Their samples in the archive clip nowhere (GF1, GH2, GH5) or at 4095 (G9), so Adobe's white

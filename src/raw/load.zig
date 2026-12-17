@@ -59,7 +59,7 @@ pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metada
     else if (m.tiff.kind == .orf)
         try fromOrf(gpa, pixels, m, diag)
     else if (m.tiff.kind == .rw2)
-        try fromRw2(gpa, pixels, m, diag)
+        try fromRw2(gpa, pixels, io, m, diag)
     else
         return fail(error.Unsupported, diag, "format not read yet (ORF, RW2 and DNG are)");
     errdefer discard(&image, gpa, pixels);
@@ -133,12 +133,12 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
     return image;
 }
 
-fn fromRw2(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+fn fromRw2(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     const s = rw2.summary(m.ifd0);
     const cfa = s.cfa orelse return fail(error.Unsupported, diag, "rw2 without a colour filter pattern");
     const written = s.black orelse return fail(error.Unsupported, diag, "rw2 without black levels");
     const layout = s.layout() orelse {
-        Diagnostic.set(diag, .{ .reason = "rw2 raw format not read yet (4 and 5 are)", .value = s.raw_format });
+        Diagnostic.set(diag, .{ .reason = rw2.unread_format, .value = s.raw_format });
         return error.Unsupported;
     };
     // Format 4 and older write the levels 15 below the sensor's own.
@@ -153,7 +153,7 @@ fn fromRw2(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
         }
     }
 
-    var image = try rw2.decode(pixels, m, diag);
+    var image = try rw2.decode(pixels, io, m, diag);
     errdefer discard(&image, gpa, pixels);
     image.cfa = cfa;
     image.active_area = .sized(image.width, image.height);

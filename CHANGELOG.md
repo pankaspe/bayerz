@@ -4,6 +4,36 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.47] - 2026-12-17
+
+The fifth Micro Four Thirds step: the current Panasonic bodies open. Their files use a new
+raw format, coded differences instead of plain samples.
+
+### Added
+- **Panasonic RW2 format 8** (GH6, GH7, G9 Mark II, High Res included), read in the sandboxed
+  helper: vertical stripes (two on 25 MP, three on the 100 MP High Res), each its own bit
+  stream, decoded side by side on several threads; each 2×2 quad of sites coded as Huffman
+  differences from the quad before it, with the code table, the first predictions, the range
+  and an optional tone curve from IFD0's tags 0x39 to 0x48. 16-bit samples, black levels as
+  written (2048), white 65535. Every sample identical to LibRaw's on the 5 files of the
+  archive (GH6 ×2, GH7 ×2, G9 Mark II High Res).
+- Refused with a reason rather than guessed: stripes that do not tile the sensor or lie
+  outside the file, a code table not whole, a code the table does not know, and shifted codes
+  (tag 0x41 not zero: no file seen writes them).
+
+### Measured
+- Decode alone (`decode-bench`, median of 15; LibRaw 0.22.3 `unpack` best of 15, both
+  decoding the stripes concurrently): GH6 (25 MP) 95 ms (LibRaw 149), GH7 86 (153), GH6 High
+  Res (100 MP) 238 (422), G9 Mark II High Res 220 (398).
+
+### Not yet
+- Format 6 at 14 bits (no sample), Panasonic's distortion data (IFD0 0x119) and dead sites
+  written as zero: the next step.
+
+### For the 0.12.0 close
+- Fuzz the new targets (`fuzz: a format 8 stripe on any bytes`, the RW2 `load` fuzz now
+  seeded with a format 8 file) at 1M; the corpus run now decodes format 8.
+
 ## [0.11.46] - 2026-12-17
 
 The fourth Micro Four Thirds step: Panasonic's RW2 files open, from the GH1 to the G9 and the
