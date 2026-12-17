@@ -1,11 +1,14 @@
 //! Benchmark harness.
 //!
 //! Usage: bench <baselines-dir> [--save | --only NAME-PREFIX] [--tolerance PERCENT]
+//!              [--gpu-batch-us MICROSECONDS]
 //!
 //! Runs every case in cases.zig, reports the median time per run, and compares it with the
 //! baseline stored for this machine (`<baselines-dir>/<hostname>.zon`). A case slower than
 //! the baseline by more than the tolerance (default 5 %) fails the run. `--save` writes the
 //! current results as the new baseline. Baselines are per machine: timings do not travel.
+//! `--gpu-batch-us` sets the GPU cases' batch size (`Context.batch_ns`), to measure what the
+//! batches cost; never with `--save`.
 
 const std = @import("std");
 const cases = @import("cases.zig");
@@ -51,10 +54,15 @@ pub fn main(init: std.process.Init) !u8 {
         } else if (std.mem.eql(u8, args[i], "--only") and i + 1 < args.len) {
             i += 1;
             only = args[i];
+        } else if (std.mem.eql(u8, args[i], "--gpu-batch-us") and i + 1 < args.len) {
+            i += 1;
+            const us = std.fmt.parseInt(u64, args[i], 10) catch return usage(out);
+            if (us == 0 or us > 1_000_000) return usage(out);
+            cases.gpu_batch_ns = us * std.time.ns_per_us;
         } else return usage(out);
     }
-    // A baseline holds every case.
-    if (save and only != null) return usage(out);
+    // A baseline holds every case, measured as the program runs them.
+    if (save and (only != null or cases.gpu_batch_ns != null)) return usage(out);
 
     var host_buf: [std.posix.HOST_NAME_MAX]u8 = undefined;
     const host = try std.posix.gethostname(&host_buf);
@@ -155,6 +163,6 @@ fn ms(ns: u64) f64 {
 }
 
 fn usage(out: *std.Io.Writer) !u8 {
-    try out.writeAll("Usage: bench <baselines-dir> [--save | --only NAME-PREFIX] [--tolerance PERCENT]\n");
+    try out.writeAll("Usage: bench <baselines-dir> [--save | --only NAME-PREFIX] [--tolerance PERCENT] [--gpu-batch-us MICROSECONDS]\n");
     return 2;
 }

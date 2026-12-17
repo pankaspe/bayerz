@@ -128,6 +128,9 @@ pub const Sidebar = struct {
     /// `show_mask`, and while one of its ranges is dragged (`peek_mask`, set each frame).
     mask_key: ?Key = null,
     show_mask: bool = false,
+    /// `mask_key`'s layer was open last frame (its row, or its mask panel): closed, its mask
+    /// is no longer shown.
+    mask_layer_open: bool = false,
     peek_mask: bool = false,
     /// The instance whose mask picker last marked the photo, and what it said.
     mask_picker: ?Key = null,
@@ -1099,12 +1102,21 @@ pub const Sidebar = struct {
     /// is put away.
     pub fn closeMasks(s: *Sidebar) void {
         s.mask_open = s.mask_open_next;
+        s.followMaskLayer();
         if (s.shape) |at| if (s.mask_open == null or !s.mask_open.?.eql(at.key)) {
             s.shape = null;
         };
         if (s.drawing) |d| if (s.mask_open == null or !s.mask_open.?.eql(d.key)) {
             s.drawing = null;
         };
+    }
+
+    /// The mask shown put away when its layer closes (its row folded, its panel shut); a mask
+    /// shown on a layer never opened (M on a closed row, `--mask`) stays.
+    pub fn followMaskLayer(s: *Sidebar) void {
+        const open = if (s.mask_key) |k| (s.accordion and s.opened(k)) or (if (s.panel) |p| p.eql(k) else false) else false;
+        if (s.mask_layer_open and !open) s.show_mask = false;
+        s.mask_layer_open = open;
     }
 
     /// The tool put away: its layer closed (the layer stays).

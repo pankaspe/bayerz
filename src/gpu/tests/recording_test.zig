@@ -87,3 +87,64 @@ test "a recording given back after batches were sent waits for them" {
     try c.waitIdle();
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
+
+test "a frame waits for its own thread's recordings, never: only other threads yield" {
+    var f: Context.Frame = .{};
+    try testing.expect(!f.waits());
+    f.begin();
+    try testing.expect(!f.waits());
+    const Other = struct {
+        fn run(frame: *const Context.Frame, out: *bool) void {
+            out.* = frame.waits();
+        }
+    };
+    var seen = false;
+    const t = try std.Thread.spawn(.{}, Other.run, .{ &f, &seen });
+    t.join();
+    try testing.expect(seen);
+    f.end();
+    const u = try std.Thread.spawn(.{}, Other.run, .{ &f, &seen });
+    u.join();
+    try testing.expect(!seen);
+}
+
+test "a recording on another thread waits between batches while a frame is made, at most a while" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var a = try Buffer.init(&c, 1 << 16, .{ .storage_buffer = true, .transfer_dst = true }, .device);
+    defer a.deinit(&c);
+    c.batch_ns = Recording.command_ns + 100;
+    const Lane = struct {
+        fn run(ctx: *Context, buf: Buffer, out: *u64, failed: *bool) void {
+            var r = ctx.record() catch {
+                failed.* = true;
+                return;
+            };
+            errdefer r.deinit();
+            for (0..4) |i| r.fill(buf, 0, buf.size, @intCast(i)) catch {
+                failed.* = true;
+            };
+            out.* = r.yielded_ns;
+            r.submit() catch {
+                failed.* = true;
+            };
+        }
+    };
+    // A frame on this thread that never ends: the lane goes on after the most it waits.
+    c.yields_to_frames = true;
+    c.locks.frame.begin();
+    var yielded: u64 = 0;
+    var failed = false;
+    const t = try std.Thread.spawn(.{}, Lane.run, .{ &c, a, &yielded, &failed });
+    t.join();
+    c.locks.frame.end();
+    try testing.expect(!failed);
+    // Three batches sent after the first, each after a wait of about 100 ms.
+    try testing.expect(yielded >= 3 * 90 * std.time.ns_per_ms);
+    // No frame: no wait.
+    const u = try std.Thread.spawn(.{}, Lane.run, .{ &c, a, &yielded, &failed });
+    u.join();
+    try testing.expect(!failed);
+    try testing.expectEqual(@as(u64, 0), yielded);
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}

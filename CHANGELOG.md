@@ -4,6 +4,43 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.42] - 2026-12-17
+
+From the laptop's second round: frames no longer queue behind a develop on an integrated GPU,
+the mask view has its histogram from the start, and the export folder is the system's own
+pictures folder.
+
+### Fixed
+- **Tab switches and pans waited about a second for a frame on an integrated GPU** (UHD 620:
+  `buffer 1000 ms`, `gpu 1-1.8 s` in the click timings): the window's frame and the
+  compositor's read of the last one went to the one queue behind up to four batches of a
+  develop. On a device that is not a discrete card, a recording on another thread now waits
+  between its batches while the window's thread makes a frame (`Context.Frame`): the batches
+  already sent are finished, the next waits until the frame is handed over, at most 100 ms a
+  batch so a develop always moves on. Under `--timings` a develop says how long it left the
+  device to frames (`gpu: left to frames`). A discrete card is unchanged. **To be measured on
+  the laptop** (round 3).
+- **The mask view opened before anything was read** (`darkroom --mask`, or a tab whose first
+  view is a mask) showed a blank histogram and no Highlights/Shadows: a develop showing a mask
+  is never read. The first such develop now makes the picture plain once and reads it.
+- **The export folder's "pictures" choice was a fixed `~/Pictures`**: it now comes from
+  `XDG_PICTURES_DIR` in `user-dirs.dirs` (`~/Immagini` on an Italian desktop), `~/Pictures`
+  when that names none. The menu says which folder: "In your pictures folder (~/Immagini)".
+- **The bar under the photo said nothing about an export while a mask was being edited**: the
+  export's line ("Exporting…", then what was written) now shows there too.
+- **A mask shown over the photo (M) stayed after its layer was closed**: folding the layer's
+  row or shutting its mask panel now puts the mask away. A mask shown on a layer that was never
+  open (M on a closed row, `--mask`) stays until M.
+
+### Added
+- `bench --gpu-batch-us N`: the GPU cases with batches of N µs of the reference card's work, to
+  measure what the batches cost (never with `--save`).
+
+### Owed to the close (0.12.0)
+- Laptop round 3 (`docs/fedora_laptop/round3.md`): frame waits, plain GPU render ≈ CPU, the
+  `gpu.*` bench with larger batches.
+- Fuzz `user_dirs.pictures` at 1M with the others.
+
 ## [0.11.41] - 2026-12-15
 
 From the laptop's first round on Fedora COSMIC: a slow integrated GPU no longer gets reset in

@@ -86,6 +86,10 @@ readback: ?Buffer,
 /// The work one batch of a recording may hold, in nanoseconds of the reference device (about a
 /// hundred times that on a slow integrated GPU, well under a driver's patience): `batchFor`.
 batch_ns: u64 = default_batch_ns,
+/// Recordings of other threads wait between their batches while the window's thread makes a
+/// frame (`Frame`): on one queue of a slow device, a frame behind a develop's batches waited
+/// for them all (a second on an integrated GPU). A discrete card runs them fast enough.
+yields_to_frames: bool = false,
 
 pub const default_batch_ns: u64 = 1_000_000;
 
@@ -99,12 +103,41 @@ pub const Locks = struct {
     /// The staging and readback buffers, for a whole transfer.
     transfer: std.atomic.Mutex = .unlocked,
 
+    frame: Frame = .{},
+
     /// Waits for `m` (held briefly, or for one transfer), then holds it.
     pub fn hold(m: *std.atomic.Mutex) void {
         var spins: u32 = 0;
         while (!m.tryLock()) : (spins +|= 1) {
             if (spins < 100) std.atomic.spinLoopHint() else std.Thread.yield() catch {};
         }
+    }
+};
+
+/// A frame being made: from the buffer asked for to its recording done, on one thread.
+pub const Frame = struct {
+    making: std.atomic.Value(bool) = .init(false),
+    thread: std.atomic.Value(std.Thread.Id) = .init(0),
+    /// Time recordings spent waiting for frames, ns, until `takeYielded`.
+    yielded: std.atomic.Value(u64) = .init(0),
+
+    /// The time waited for frames since the last call.
+    pub fn takeYielded(f: *Frame) u64 {
+        return f.yielded.swap(0, .acq_rel);
+    }
+
+    pub fn begin(f: *Frame) void {
+        f.thread.store(std.Thread.getCurrentId(), .release);
+        f.making.store(true, .release);
+    }
+
+    pub fn end(f: *Frame) void {
+        f.making.store(false, .release);
+    }
+
+    /// A frame is being made on another thread than the caller's.
+    pub fn waits(f: *const Frame) bool {
+        return f.making.load(.acquire) and f.thread.load(.acquire) != std.Thread.getCurrentId();
     }
 };
 
@@ -236,6 +269,7 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
         .staging = null,
         .readback = null,
         .batch_ns = batchFor(choice.properties.device_type),
+        .yields_to_frames = choice.properties.device_type != .discrete_gpu,
     };
 }
 

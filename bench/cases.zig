@@ -1051,12 +1051,17 @@ pub const DeflateDefault = struct {
     }
 };
 
+/// The work a batch holds on the GPU cases' device, when not the device's own (`--gpu-batch-us`).
+pub var gpu_batch_ns: ?u64 = null;
+
 /// A device for the GPU cases; a machine with none skips them (`error.Unsupported`).
 fn gpuContext(gpa: Allocator) !gpu.Context {
-    return gpu.Context.init(gpa, .{ .validation = false }) catch |e| switch (e) {
-        error.LoaderNotFound, error.NoDevice, error.IncompatibleDriver => error.Unsupported,
-        else => e,
+    var c = gpu.Context.init(gpa, .{ .validation = false }) catch |e| switch (e) {
+        error.LoaderNotFound, error.NoDevice, error.IncompatibleDriver => return error.Unsupported,
+        else => return e,
     };
+    if (gpu_batch_ns) |ns| c.batch_ns = ns;
+    return c;
 }
 
 const image_bytes = @as(usize, width) * height * @sizeOf(core.Pixel);

@@ -40,6 +40,8 @@ pub const Window = struct {
     percent: w.Edit = .{},
     name: w.Edit = .{ .limit = Recipe.Text.max },
     folder: w.Edit = .{ .limit = Recipe.Text.max },
+    /// The user's pictures folder (`user-dirs.dirs`), offered in the folder's menu.
+    pictures: Recipe.Text = .of(exporting.user_dirs.fallback),
 
     pub fn deinit(win: *Window, gpa: Allocator) void {
         win.saved.deinit(gpa);
@@ -425,7 +427,9 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
         defer m.end();
         if (try m.item(.{ .str = .export_folder_beside }, .{})) r.folder = .{};
         if (try m.item(.{ .str = .export_folder_sub }, .{})) r.folder = .of("export");
-        if (try m.item(.{ .str = .export_folder_pictures }, .{ .enabled = photo.home != null })) r.folder = .of("~/Pictures");
+        const pictures = win.pictures.slice();
+        const home_needed = std.mem.startsWith(u8, pictures, "~/");
+        if (try m.item(try ui.format(.export_folder_pictures, &.{pictures}), .{ .enabled = photo.home != null or !home_needed })) r.folder = win.pictures;
     }
     ui.close();
     const where = try target(ui.arena(), r, photo, photo.settings_space);

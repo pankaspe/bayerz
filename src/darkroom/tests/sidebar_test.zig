@@ -2565,3 +2565,29 @@ test "retouching: Q takes the tool up with its row open; the spots listed, one c
     try d.click("Done", 0);
     try testing.expect(!s.retouching);
 }
+
+test "the mask shown goes away when its layer closes, not when it was never open" {
+    var s: sb.Sidebar = .{};
+    const sky: sb.Key = .fromSlice("exposure:sky");
+    // Shown on a layer never opened (M, `--mask`): stays.
+    s.mask_key = sky;
+    s.show_mask = true;
+    s.followMaskLayer();
+    s.followMaskLayer();
+    try testing.expect(s.show_mask);
+    // Its row opened, then folded.
+    s.fold(sky, .toggle, false);
+    s.followMaskLayer();
+    try testing.expect(s.show_mask);
+    s.fold(sky, .toggle, true);
+    s.followMaskLayer();
+    try testing.expect(!s.show_mask);
+    // Its mask panel open, then shut.
+    s.show_mask = true;
+    s.openPanel(sky);
+    s.followMaskLayer();
+    try testing.expect(s.show_mask);
+    s.openPanel(null);
+    s.followMaskLayer();
+    try testing.expect(!s.show_mask);
+}

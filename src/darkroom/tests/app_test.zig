@@ -44,4 +44,9 @@ test "the scopes read the picture: a preview, not a mask shown over it, not a sh
     try testing.expect(!app.readsPicture(.preview, .{ .show_mask = true }));
     try testing.expect(!app.readsPicture(.sharp, .{}));
     try testing.expect(!app.readsPicture(.before_preview, .{}));
+    // A view that starts in the mask reads the picture plain once.
+    try testing.expect(app.readsPlainFirst(.preview, .{ .show_mask = true }, false));
+    try testing.expect(!app.readsPlainFirst(.preview, .{ .show_mask = true }, true));
+    try testing.expect(!app.readsPlainFirst(.preview, .{}, false));
+    try testing.expect(!app.readsPlainFirst(.sharp, .{ .show_mask = true }, false));
 }

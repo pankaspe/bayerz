@@ -86,7 +86,7 @@ mask whose shapes come after its ranges (made on the command line) is shown as a
 
 The mask shows over the photo in yellow (the rest a dim grey) while a range is dragged, and
 whenever **Show over the photo**, at the top of the panel, is on, or **M** for the mask last
-touched. The × in the layer's header takes the layer out. Every change is one step of the
+touched. Closing the layer, or its mask panel, puts the mask away. The × in the layer's header takes the layer out. Every change is one step of the
 history.
 
 An edit made before 0.11.9 may have a mask on a module's own capture sharpening or sharpen:

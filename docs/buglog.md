@@ -14,18 +14,14 @@ what to do if it shows again.
 - **Seen**: laptop round 2 (UHD 620, COSMIC): tab switches slow every few times, pan lags;
   `click: frame handed over` with `buffer 1000.4`/`1000.7`/`1001.1` ms and `gpu` 1-1.8 s.
 - **Lead**: `awaitReaders` (dma-buf fence poll) times out at exactly 1 s: the compositor's
-  read of our last buffer likely queues behind our develop batches on the one GPU.
-- **Next**: 0.11.42: lower the develop queue's priority and/or yield between batches while a
-  frame waits; measure on the laptop (round 3).
-
-### Mask view with no reading yet: blank histogram, no shares (2026-12-15, 0.11.41)
-- **Seen**: laptop round 2 and on AMD, headless `darkroom --mask … --png`: the scopes box is
-  empty. 0.11.41 skips reading mask develops and keeps the last reading, but a view that
-  starts in the mask has none. Next: read one plain preview when there is no reading.
-
-### Export folder default `~/Pictures`, not the XDG one (2026-12-15, 0.11.41)
-- **Seen**: Fedora in Italian: the folder is `~/Immagini`; the author typed it by hand.
-  Next: `XDG_PICTURES_DIR` from `~/.config/user-dirs.dirs`, `~/Pictures` as fallback.
+  read of our last buffer, and our own frame's copy (`gpu` 1-1.8 s: same queue), wait behind
+  our develop batches on the one GPU.
+- **0.11.42**: on a non-discrete device, recordings of other threads finish what they sent and
+  hold their next batch while the window's thread makes a frame (≤ 100 ms a batch;
+  `gpu: left to frames` under `--timings`). Global queue priority not tried: it would lower
+  our own frames too (one queue). Not measurable here (discrete card). **Next**: round 3; if
+  frames still wait, a single batch may itself be long on the UHD 620 (≈ 100 ms estimated):
+  then smaller batches on integrated devices (`bench --gpu-batch-us` to price them).
 
 ### Laptop round 1 (Fedora COSMIC, 0.11.40): what stays open
 
@@ -744,6 +740,21 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Mask view with no reading yet: blank histogram, no shares (2026-12-15, 0.11.41) → fixed 0.11.42
+- **Was**: a view that starts in the mask (`--mask`) has no reading: mask develops are not read.
+- **Fix**: the first preview with a mask shown and no scopes yet develops the picture plain
+  once and reads it (`app.readsPlainFirst`). Headless on AMD: histogram and shares shown.
+
+### Export folder default `~/Pictures`, not the XDG one (2026-12-15, 0.11.41) → fixed 0.11.42
+- **Fix**: `XDG_PICTURES_DIR` from `user-dirs.dirs` beside Bayerz's folder
+  (`bz_export.user_dirs`, fuzzed), `~/Pictures` as fallback; the menu names the folder.
+
+### Export line hidden while a mask is edited; mask shown after its layer closed (2026-12-15, 0.11.41) → fixed 0.11.42
+- **Was** (the author, round 2): the mask bar dropped the caption, the export's with it; M's
+  overlay stayed after the row folded or the panel shut.
+- **Fix**: the export line in the mask bar; `Sidebar.followMaskLayer` puts the mask away when
+  its layer goes from open to closed.
 
 ### A full-size GPU develop was reset on the laptop's UHD 620 (0.11.40, fixed 0.11.41, to confirm)
 

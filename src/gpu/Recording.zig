@@ -9,6 +9,7 @@
 //! compositor in (i915: 640 ms), and a slow integrated GPU runs a whole develop for seconds.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const vk = @import("vk.zig");
 const Context = @import("Context.zig");
 const Buffer = @import("Buffer.zig");
@@ -39,6 +40,8 @@ spent: u64 = 0,
 filled: bool = false,
 /// Batches sent so far.
 batches: u32 = 0,
+/// Time spent waiting for frames of the window's thread (`Context.yields_to_frames`), ns.
+yielded_ns: u64 = 0,
 /// The command buffers are still ours: not yet submitted, not yet given back.
 open: bool,
 
@@ -119,9 +122,53 @@ fn send(r: *Recording) Context.Error!void {
 /// sent, and the next slot started.
 fn room(r: *Recording, ns: u64) Context.Error!void {
     if (!r.filled or r.spent + ns <= r.context.batch_ns) return;
+    if (r.context.yields_to_frames and r.context.locks.frame.waits()) try r.yieldToFrame();
     try r.send();
     r.current = (r.current + 1) % in_flight;
     try r.start();
+}
+
+/// The longest a recording leaves the device to a frame before its next batch: this many
+/// pauses of `pause_ns` (100 ms).
+const max_pauses = 400;
+const pause_ns = 250 * std.time.ns_per_us;
+
+/// A frame is being made: the batches sent are waited for, then the next waits until the
+/// frame is done (at most `max_pauses`), so the frame's work, and the compositor's, find
+/// the device free.
+fn yieldToFrame(r: *Recording) Context.Error!void {
+    const c = r.context;
+    const t0 = monotonic();
+    defer {
+        const spent = monotonic() -| t0;
+        r.yielded_ns += spent;
+        _ = c.locks.frame.yielded.fetchAdd(spent, .monotonic);
+    }
+    try r.awaitSent();
+    var n: u32 = 0;
+    while (c.locks.frame.waits() and n < max_pauses) : (n += 1) pause();
+}
+
+/// Every batch sent is done.
+fn awaitSent(r: *Recording) Context.Error!void {
+    const c = r.context;
+    for (r.fences, &r.pending) |f, *p| if (p.*) {
+        _ = try vk.check(c.device.commands.waitForFences(c.device.handle, 1, @ptrCast(&f), .true, std.math.maxInt(u64)));
+        p.* = false;
+    };
+}
+
+fn pause() void {
+    if (builtin.os.tag == .linux) {
+        _ = std.os.linux.nanosleep(&.{ .sec = 0, .nsec = pause_ns }, null);
+    } else std.Thread.yield() catch {};
+}
+
+fn monotonic() u64 {
+    if (builtin.os.tag != .linux) return 0;
+    var ts: std.os.linux.timespec = undefined;
+    _ = std.os.linux.clock_gettime(.MONOTONIC, &ts);
+    return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
 }
 
 /// How many workgroups of a kernel costing `group_ns` each fit in a batch of `batch_ns` with
@@ -204,13 +251,7 @@ fn barrier(r: *Recording) void {
 /// Sends what is left and waits until the device is done with every batch. The recording is
 /// spent.
 pub fn submit(r: *Recording) Context.Error!void {
-    const c = r.context;
-    const cmd = &c.device.commands;
-    const dev = c.device.handle;
     defer r.deinit();
     try r.send();
-    for (r.fences, &r.pending) |f, *p| if (p.*) {
-        _ = try vk.check(cmd.waitForFences(dev, 1, @ptrCast(&f), .true, std.math.maxInt(u64)));
-        p.* = false;
-    };
+    try r.awaitSent();
 }

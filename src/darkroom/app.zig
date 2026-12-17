@@ -1256,6 +1256,9 @@ const Developing = struct {
     layer: Developer.Error!cv.Layer = error.Canceled,
     /// Of a preview of the edit.
     reading: ?Developer.Reading = null,
+    /// Of a preview with a mask shown and nothing read yet: the picture developed plain
+    /// first, for the scopes and the shares.
+    read_plain: bool = false,
     /// Of a range: the AgX instance whose "Auto range" was pressed, and what was found.
     instance: sidebar_mod.Key = .{},
     range: Developer.Error!kernels.agx.Range = error.Canceled,
@@ -1336,6 +1339,18 @@ const Developing = struct {
         }
         // The photo stays warm while this runs (`App.service`).
         const options: kernels.develop.Options = if (t.plan) |p| p.options else .{ .crop = t.crop };
+        if (t.read_plain) {
+            var plain = options;
+            plain.show_mask = false;
+            const l = t.developer.develop(t.slot, t.photo.decoded.?.image, t.want, plain) catch |err| {
+                t.layer = err;
+                return;
+            };
+            t.reading = t.developer.read(l) catch |err| {
+                t.layer = err;
+                return;
+            };
+        }
         t.layer = t.developer.develop(t.slot, t.photo.decoded.?.image, t.want, options);
         const layer = t.layer catch return;
         if (readsPicture(t.kind, options)) t.reading = t.developer.read(layer) catch |err| {
@@ -1347,6 +1362,10 @@ const Developing = struct {
             const r = t.want.region;
             std.log.info("{t}: {d}×{d} of {d},{d} {d}×{d} in {d:.1} ms", .{ t.kind, t.want.width, t.want.height, r.x, r.y, r.width, r.height, @as(f64, @floatFromInt(ns)) / 1e6 });
             for (phases.list()) |e| std.log.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
+            if (t.developer.device) |d| {
+                const y = d.context.locks.frame.takeYielded();
+                if (y > 0) std.log.info("  {s:<40} {d:>7.1} ms", .{ "gpu: left to frames", @as(f64, @floatFromInt(y)) / 1e6 });
+            }
         }
     }
 
@@ -1552,6 +1571,16 @@ const App = struct {
         app.savePresets();
     }
 
+    /// `XDG_PICTURES_DIR` from `user-dirs.dirs`, in the configuration folder `dir` is in.
+    fn loadPicturesFolder(app: *App, dir: []const u8) void {
+        const config_home = std.fs.path.dirname(dir) orelse return;
+        const path = std.fs.path.join(app.gpa, &.{ config_home, "user-dirs.dirs" }) catch return;
+        defer app.gpa.free(path);
+        const bytes = std.Io.Dir.cwd().readFileAlloc(app.io, path, app.gpa, .limited(64 * 1024)) catch return;
+        defer app.gpa.free(bytes);
+        if (bz_export.user_dirs.pictures(bytes)) |t| app.export_window.pictures = t;
+    }
+
     /// The presets saved and the recipe last used, written to Bayerz's folder.
     fn savePresets(app: *App) void {
         const dir = app.env.config_dir orelse return;
@@ -1562,10 +1591,12 @@ const App = struct {
             std.log.warn("{s}: the export presets cannot be saved ({t})", .{ path, err });
     }
 
-    /// The presets saved and the recipe last used, read from Bayerz's folder.
+    /// The presets saved and the recipe last used, read from Bayerz's folder; the pictures
+    /// folder from `user-dirs.dirs` beside it.
     fn loadPresets(app: *App) !void {
         const dir = app.env.config_dir orelse return;
         if (dir.len == 0 or dir[0] != '/') return;
+        app.loadPicturesFolder(dir);
         const path = try std.fs.path.join(app.gpa, &.{ dir, bz_export.presets.file_name });
         defer app.gpa.free(path);
         switch (try bz_export.presets.load(app.gpa, app.io, std.Io.Dir.cwd(), path)) {
@@ -2190,8 +2221,8 @@ const App = struct {
             const choices = [_]Ui.Label{ .{ .str = .shape_add }, .{ .str = .shape_subtract } };
             const name = maskName(&photo.doc, mk);
             const mode: cv.BarMode = .{ .label = try ui.format(.canvas_mask_mode, &.{name}), .choices = &choices, .selected = &sub, .choices_tip = .{ .str = .tip_shape_op_bar } };
-            // The room the shapes' controls need: no caption.
-            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, "", &tools, mode)) |i| {
+            // The room the shapes' controls need: no caption, but an export is still said.
+            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, app.exportCaption(ui) orelse "", &tools, mode)) |i| {
                 const k: sidebar_mod.Parametric.Shape.Kind = switch (i) {
                     0 => .gradient,
                     1 => .ellipse,
@@ -2545,6 +2576,7 @@ fn task(app: *App, job: Job) !Developing {
         .timings = app.timings,
         .instance = instance,
         .pending = pending,
+        .read_plain = if (plan) |p| readsPlainFirst(job.kind, p.options, photo.scopes != null) else false,
     };
 }
 
@@ -2555,6 +2587,12 @@ fn task(app: *App, job: Job) !Developing {
 /// picture; the last reading stays).
 pub fn readsPicture(kind: Kind, options: kernels.develop.Options) bool {
     return kind == .preview and !options.show_mask;
+}
+
+/// Whether a develop of `kind` is first made plain to be read: a preview with a mask shown when
+/// the photo has nothing read yet (a view that starts in the mask).
+pub fn readsPlainFirst(kind: Kind, options: kernels.develop.Options, read_before: bool) bool {
+    return kind == .preview and options.show_mask and !read_before;
 }
 
 fn landed(app: *App, done: Developing) !void {
@@ -3065,6 +3103,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         if (unshown and ready) {
             r.setPhotos(developer.photos());
             if (presenter) |*pr| {
+                // The developing lane's batches wait while the frame is made.
+                context.?.locks.frame.begin();
+                defer context.?.locks.frame.end();
                 const t = try pr.target();
                 var rec = try context.?.record();
                 errdefer rec.deinit();
