@@ -22,6 +22,17 @@ what to do if it shows again.
   our own frames too (one queue). Not measurable here (discrete card). **Next**: round 3; if
   frames still wait, a single batch may itself be long on the UHD 620 (≈ 100 ms estimated):
   then smaller batches on integrated devices (`bench --gpu-batch-us` to price them).
+- **Round 3 (2026-12-17, `report3-2026-12-17.md`)**: the author: "più reattivo, tutto sommato
+  accettabile". Frame `gpu` 20-30 ms (was 1-1.8 s), one 579 ms; `buffer` waits 4 of 29 (one
+  1000 ms, was 14 over 1 s of 58). `left to frames` up to 2.9 s a develop (the preview lands
+  later while frames stream: the trade-off chosen). Batch size priced: 250/default/2000 µs
+  equal within 1 % (so the `gpu.*` +13-18 % against round 1 is run order/heat, not batches).
+  **Still open**: four hand-overs of 1.24-1.51 s with `buffer 0, gpu 20`, after a stream of
+  34 ms "present" turns: the time is outside the parts the click line names; next laptop
+  round, log the turns between the release and the hand-over (frames shown, build time)
+  before guessing. Plain render GPU 6.2-6.4 s vs CPU 5.5-5.8 s on the UHD 620 (normalize to
+  demosaic 2.4 s, input colour to AgX 2.3 s), pictures equal (481 px at 0.5 %): hardware,
+  not chased.
 
 ### Laptop round 1 (Fedora COSMIC, 0.11.40): what stays open
 
