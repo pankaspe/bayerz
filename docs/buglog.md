@@ -10,6 +10,21 @@ what to do if it shows again.
 
 ## Open
 
+### The darkroom quits on a High Res file: `cannot develop (TooLarge)` (2026-12-17, 0.11.43, present)
+- Seen by the author: `bayerz darkroom /run/media/pankaspe/DATA/fotografia/test/` (a folder:
+  its HR files, 81 MP) → `error: cannot develop (TooLarge)`, the window closes, exit code 1.
+- Cause: `Developer.develop` (the darkroom's view) calls `Pipeline.display` with no CPU
+  fallback; `Pipeline.first` refuses a developed area over `gpu_max_pixels` (2^26) with
+  `TooLarge`, and `app.service` treats every error but `OutOfMemory`/`DeviceLost` as fatal
+  (`std.log.err` + `return 1`). `renderPicture` (export, `render`) already falls back to the
+  CPU on `TooLarge`; `autoRange` and the darkroom view do not.
+- Fix in the High Res step: the GPU over 2^26 (tiles or a wider buffer), and meanwhile a CPU
+  fallback for that one photo instead of closing the window; a develop error should close
+  only its tab, never the darkroom.
+- Also seen: a folder given as an argument says `cannot open (FileTooLarge: file larger than
+  any raw file)`; the message should say it is a folder (or the darkroom should open its RAWs
+  in the Library).
+
 ### Frames wait ~1 s for a buffer on an integrated GPU (2026-12-15, 0.11.41, present)
 - **Seen**: laptop round 2 (UHD 620, COSMIC): tab switches slow every few times, pan lags;
   `click: frame handed over` with `buffer 1000.4`/`1000.7`/`1001.1` ms and `gpu` 1-1.8 s.
