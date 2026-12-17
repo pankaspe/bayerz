@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.48" src="https://img.shields.io/badge/version-0.11.48-8250df?style=flat-square">
+  <img alt="Current version 0.11.49" src="https://img.shields.io/badge/version-0.11.49-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -58,7 +58,8 @@ every OM System and Olympus body tried so far, back to the E-1, Panasonic's RW2 
 the GH7 and the G9 Mark II with the lens distortion they record undone, and DNG with the corrections the
 file asks for (a drone's vignetting and distortion); the 80-megapixel High
 Res files develop on the graphics card like the rest (2.7 s for an OM-1 export, 6.2 s on the
-processor). Other formats are not second
+processor). It also reads what the camera did: High Res, Live ND, a bracket or burst and
+which frame, shown on the photo's tab. Other formats are not second
 class. Every camera that works keeps working, and more are added along the way. Micro Four Thirds
 is simply where Bayerz wants to be the best tool there is.
 
@@ -139,7 +140,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.48 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.11.49 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

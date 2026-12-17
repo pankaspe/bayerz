@@ -121,6 +121,67 @@ fn readFacts(gpa: std.mem.Allocator, bytes: []const u8) !void {
     f.line(&w) catch {};
 }
 
+fn modeLineOf(f: *const Facts) ![]u8 {
+    var w: std.Io.Writer.Allocating = .init(testing.allocator);
+    errdefer w.deinit();
+    try f.modeLine(&w.writer);
+    return w.toOwnedSlice();
+}
+
+test "modes: from the file to the summary to the texts and the badge" {
+    const gpa = testing.allocator;
+    const Case = struct { raw.testing.OrfOptions, ?[]const u8, ?[]const u8, ?[]const u8 };
+    const cases = [_]Case{
+        .{ .{ .stacked = .{ 8, 8 } }, "Tripod High Res", null, "HR" },
+        .{ .{ .stacked = .{ 3, 64 } }, "Live ND64 (6 EV)", null, "ND64" },
+        .{ .{ .stacked = .{ 13, 4 } }, "Live GND4 (2 EV)", null, "GND4" },
+        .{ .{ .stacked = .{ 9, 10 } }, "Focus stacked in camera, 10 frames", null, "Stack" },
+        .{ .{ .stacked = .{ 5, 4 } }, "HDR1 (merged in camera)", null, "HDR" },
+        .{ .{ .drive_mode = &.{ 5, 2, 0b11, 0, 4, 0x21 } }, null, "Exposure + white balance bracket, frame 2", "Bkt 2" },
+        .{ .{ .drive_mode = &.{ 0, 5, 0, 0, 4, 0x49 } }, null, "Pro Capture burst, frame 5", "ProCap 5" },
+        .{ .{ .drive_mode = &.{ 0, 0, 0, 0, 4, 0x21 }, .stacked = .{ 0, 0 } }, null, null, null },
+    };
+    for (cases) |c| {
+        const file = try raw.testing.orfWith(gpa, 16, 16, c[0]);
+        defer gpa.free(file);
+        const json = try summaryOf(gpa, file);
+        defer gpa.free(json);
+        var f = try Facts.read(gpa, json);
+        defer f.deinit();
+        for ([_]Facts.Field{ .mode, .series }, [_]?[]const u8{ c[1], c[2] }) |field, want| {
+            if (want) |w| try testing.expectEqualStrings(w, f.get(field).?) else try testing.expectEqual(null, f.get(field));
+        }
+        if (c[3]) |b| try testing.expectEqualStrings(b, f.badge.?) else try testing.expectEqual(null, f.badge);
+    }
+}
+
+test "modes: the line for a tab's tip; unknown kinds and numbers out of range dropped" {
+    const gpa = testing.allocator;
+    var f = try Facts.read(gpa,
+        \\{"mode":{"stack":{"kind":"high_res"},"series":{"kind":"bracket","varies":["exposure","nonsense",3],"shot":6,"of":7}}}
+    );
+    defer f.deinit();
+    const l = try modeLineOf(&f);
+    defer gpa.free(l);
+    try testing.expectEqualStrings("High Res · Exposure bracket, frame 6 of 7", l);
+    try testing.expectEqualStrings("HR", f.badge.?);
+
+    var g = try Facts.read(gpa,
+        \\{"mode":{"stack":{"kind":"warp_drive","stops":6},"series":{"kind":"burst","shot":0,"of":99999999}}}
+    );
+    defer g.deinit();
+    try testing.expectEqual(null, g.get(.mode));
+    try testing.expectEqualStrings("Burst", g.get(.series).?);
+    try testing.expectEqualStrings("Burst", g.badge.?);
+
+    var h = try Facts.read(gpa,
+        \\{"mode":{"stack":{"kind":"live_nd","stops":99},"series":"bracket"}}
+    );
+    defer h.deinit();
+    try testing.expectEqualStrings("Live ND", h.get(.mode).?);
+    try testing.expectEqual(null, h.get(.series));
+}
+
 test "reading facts survives every failed allocation" {
     const gpa = testing.allocator;
     const file = try raw.testing.omSystemOrf(gpa);
@@ -129,11 +190,13 @@ test "reading facts survives every failed allocation" {
     defer gpa.free(json);
     try core.testing.expectAllocationFailureSafe(readFacts, json);
     try core.testing.expectAllocationFailureSafe(readFacts, "{\"camera\":{\"model\":");
+    try core.testing.expectAllocationFailureSafe(readFacts, "{\"mode\":{\"stack\":{\"kind\":\"hdr\",\"stops\":2},\"series\":{\"kind\":\"burst\",\"varies\":[],\"shot\":3}}}");
 }
 
 test "fuzz: facts" {
     try core.testing.fuzzParser(readFacts, &.{
         "{\"camera\":{\"make\":\"A\",\"model\":\"B\"},\"capture\":{\"iso\":100,\"f_number\":{\"numerator\":4,\"denominator\":1}}}",
         "{\"capture\":{\"date_time_original\":\"2026:01:02 03:04:05\",\"focal_length_mm\":{\"numerator\":25,\"denominator\":2},\"focal_length_35mm\":50}}",
+        "{\"mode\":{\"stack\":{\"kind\":\"live_gnd\",\"stops\":3},\"series\":{\"kind\":\"bracket\",\"varies\":[\"focus\"],\"shot\":2,\"of\":5}}}",
     });
 }

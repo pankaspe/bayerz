@@ -32,7 +32,7 @@ pub const Go = union(enum) {
 };
 
 /// The extensions read today, any case.
-const raw_extensions = [_][]const u8{ ".orf", ".dng" };
+const raw_extensions = [_][]const u8{ ".orf", ".ori", ".rw2", ".dng" };
 
 pub fn isRaw(name: []const u8) bool {
     const ext = std.fs.path.extension(name);

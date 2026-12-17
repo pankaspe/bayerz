@@ -18,6 +18,22 @@ Image area     5184 × 3888 at (12, 12)
 Previews       JPEG 3200 × 2400, 1025512 bytes at 0xcc00
 ```
 
+A photo the camera made from several exposures, or one frame of a bracket or burst, adds
+the lines **Mode** and **Series**:
+
+```console
+Mode           Tripod High Res
+Series         Exposure bracket, frame 6 of 7
+```
+
+Modes read from OM System / Olympus files: Tripod and Hand-held High Res, Live ND and Live GND
+(with their strength, e.g. `Live ND64 (6 EV)`), Live Composite and Live Time, the camera's HDR
+and focus stacking. Series: brackets (exposure, white balance, flash, focus, ISO), sequential
+and SH1/SH2 bursts, Pro Capture. From Panasonic files: High Resolution mode, HDR, multiple
+exposure, bursts and brackets (exposure, focus, white balance, aperture). With `--json` they
+are the `mode` object, for example
+`"mode":{"series":{"kind":"bracket","varies":["exposure"],"shot":6,"of":7}}`.
+
 A photo with a position adds a line such as `Location       41.18962° N, 73.90039° W, 120.1 m`; with `--json` it is the `location` object (decimal degrees, and the degrees, minutes and seconds as stored).
 
 | Option | What it does |

@@ -264,12 +264,19 @@ pub const OrfOptions = struct {
     /// ImageProcessing's stream header count and 14-bit black levels, written when given.
     stream_header: ?u16 = null,
     black_levels_14bit: ?[4]u16 = null,
+    /// CameraSettings' DriveMode and StackedImage, written when given.
+    drive_mode: ?[]const u16 = null,
+    stacked: ?[2]u32 = null,
+    /// DateTimeOriginal, when another than the OM-1's.
+    taken: []const u8 = om1.date_time_original,
 };
 
 /// `omSystemOrf`'s metadata with the given sensor size and `o`'s changes. Owned by the caller.
 pub fn orfWith(gpa: Allocator, width: u32, height: u32, o: OrfOptions) Allocator.Error![]u8 {
     const note = try olympusNoteWith(gpa, .little, .om_system, o);
     defer gpa.free(note);
+    const taken = try std.mem.concat(gpa, u8, &.{ o.taken, "\x00" });
+    defer gpa.free(taken);
 
     var b: TiffBuilder = try .initMagic(gpa, .little, "IIRO");
     defer b.deinit();
@@ -278,7 +285,7 @@ pub fn orfWith(gpa: Allocator, width: u32, height: u32, o: OrfOptions) Allocator
         .{ .tag = 0x829D, .value = .{ .rationals = &.{.{ 56, 10 }} } },
         .{ .tag = 0x8822, .value = .{ .shorts = &.{3} } },
         .{ .tag = 0x8827, .value = .{ .shorts = &.{200} } },
-        .{ .tag = 0x9003, .value = .{ .ascii = om1.date_time_original ++ "\x00" } },
+        .{ .tag = 0x9003, .value = .{ .ascii = taken } },
         .{ .tag = 0x9011, .value = .{ .ascii = om1.offset_time_original ++ "\x00" } },
         .{ .tag = 0x9204, .value = .{ .srationals = &.{.{ 7, 10 }} } },
         .{ .tag = 0x9207, .value = .{ .shorts = &.{3} } },
@@ -359,12 +366,17 @@ fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, o:
         .{ .tag = 0x0203, .value = .{ .ascii = om1.lens_model ++ "\x00" } },
     });
     const preview = try b.blob(om1.preview);
-    const settings = try b.ifd(&.{
+    var settings_fields: std.ArrayList(TiffBuilder.Field) = .empty;
+    defer settings_fields.deinit(gpa);
+    try settings_fields.appendSlice(gpa, &.{
         .{ .tag = 0x0100, .value = .{ .longs = &.{1} } },
         .{ .tag = 0x0101, .value = .{ .longs = &.{@intCast(preview)} } },
         .{ .tag = 0x0102, .value = .{ .longs = &.{om1.preview.len} } },
         .{ .tag = 0x050c, .value = .{ .shorts = &.{0} } },
     });
+    if (o.drive_mode) |d| try settings_fields.append(gpa, .{ .tag = 0x0600, .value = .{ .shorts = d } });
+    if (o.stacked) |*v| try settings_fields.append(gpa, .{ .tag = 0x0804, .value = .{ .longs = v } });
+    const settings = try b.ifd(settings_fields.items);
     var matrix: [9]u16 = undefined;
     for (&matrix, om1.color_matrix) |*m, c| m.* = @bitCast(c); // stored as SHORT
     var fields: std.ArrayList(TiffBuilder.Field) = .empty;
@@ -1137,7 +1149,35 @@ pub const Rw2Options = struct {
     curve: ?struct { [6]u32, [6]u16 } = null,
     /// Tag 0x119's 16 words (the distortion); none written when null.
     distortion: ?[16]i16 = null,
+    /// The maker note's fields, in a JpgFromRaw's EXIF; no JpgFromRaw when null.
+    maker_note: ?[]const TiffBuilder.Field = null,
 };
+
+/// A small JPEG (a frame header only) whose EXIF holds a Panasonic maker note of `fields`.
+/// Owned by the caller.
+pub fn panasonicJpeg(gpa: Allocator, fields: []const TiffBuilder.Field) Allocator.Error![]u8 {
+    var n: TiffBuilder = try .initHeader(gpa, .little, "Panasonic\x00\x00\x00");
+    defer n.deinit();
+    _ = try n.ifd(fields);
+    const note = try n.finish();
+    defer gpa.free(note);
+    var b: TiffBuilder = try .init(gpa, .little, false);
+    defer b.deinit();
+    const exif = try b.ifd(&.{.{ .tag = 0x927C, .value = .{ .undef = note } }});
+    b.setFirstIfd(try b.ifd(&.{.{ .tag = 0x8769, .value = .{ .longs = &.{@intCast(exif)} } }}));
+    const tiff = try b.finish();
+    defer gpa.free(tiff);
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, "\xff\xd8\xff\xe1");
+    var len: [2]u8 = undefined;
+    std.mem.writeInt(u16, &len, @intCast(2 + 6 + tiff.len), .big);
+    try out.appendSlice(gpa, &len);
+    try out.appendSlice(gpa, "Exif\x00\x00");
+    try out.appendSlice(gpa, tiff);
+    try out.appendSlice(gpa, om1.preview[2..]);
+    return out.toOwnedSlice(gpa);
+}
 
 /// The GH5 with the 12-60 mm at 27 mm: tag 0x119 as the camera wrote it.
 pub const gh5_distortion = [16]i16{ -31872, -20298, 104, 477, -312, -160, 240, -20479, 86, 154, 434, 107, 3240, 654, -14400, -8506 };
@@ -1203,6 +1243,9 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
         .{ .tag = 0x26, .value = .{ .shorts = wb[2..3] } },
     });
     try fields.append(gpa, .{ .tag = 0x2D, .value = .{ .shorts = &.{format} } });
+    const jpeg: ?[]u8 = if (o.maker_note) |f| try panasonicJpeg(gpa, f) else null;
+    defer if (jpeg) |j| gpa.free(j);
+    if (jpeg) |j| try fields.append(gpa, .{ .tag = 0x2E, .value = .{ .undef = j } });
     if (o.crop) |r| for (0..4) |k| {
         // Tags 0x2F to 0x32: top, left, bottom, right.
         const v = [4]u16{ r[1], r[0], r[3], r[2] };

@@ -10,6 +10,10 @@ The RAW files Bayerz reads and the pictures it writes.
 | RW2 | Panasonic Lumix | GH1, GF1, GH2, GH3, GH4, GH5, GH5S, GH5 Mark II, G9, and the current GH6, GH7 and G9 Mark II (High Res included), and the bodies of their years; the full-frame S1, S1R and S5 too: Panasonic's raw formats 4 to 8 at 12 and 14 bits; every sample identical to LibRaw's on 27 files. The crop of the aspect ratio set in the camera is kept, the lens distortion the camera records is undone, and dead sites (stored as zero) are filled from their neighbours |
 | DNG | Any camera or converter writing Bayer DNG | The file's opcodes are made: bad pixels, gain maps, tables and curves when it is read; its distortion, vignetting and lens shading by the [Lens](../modules/lens.md) row (DJI's drones, phones). Files without a colour matrix, linear DNGs and sensors that are not Bayer (X-Trans, Foveon) are not read yet |
 
+Bayerz also reads what the camera made a file from: High Res, Live ND/GND, HDR, focus
+stacking, and the bracket or burst a frame belongs to (see [info](../command-line/info.md));
+the darkroom shows it on the photo's tab and in its Info tab.
+
 Other RAW formats (Canon CR2/CR3, Nikon NEF, Sony ARW, Fujifilm RAF…) are not
 read yet. A file Bayerz cannot read is refused with a message saying why (exit code 4), never
 half developed.

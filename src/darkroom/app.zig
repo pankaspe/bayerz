@@ -1397,7 +1397,7 @@ fn say(s: Str) []const u8 {
     return bz_ui.strings.get(.english, s);
 }
 
-const raw_globs = [_][]const u8{ "*.orf", "*.ORF", "*.dng", "*.DNG" };
+const raw_globs = [_][]const u8{ "*.orf", "*.ORF", "*.ori", "*.ORI", "*.rw2", "*.RW2", "*.dng", "*.DNG" };
 
 /// A photo asked for, and the tab waiting for it; or only the RAW of a cold photo shown.
 const Pending = struct { key: u64, path: []u8, reread: bool = false };
@@ -1757,6 +1757,12 @@ const App = struct {
             .photo => |p| {
                 try app.photos.ensureUnusedCapacity(app.gpa, 1);
                 try tabs.rename(t.key, p.name);
+                if (p.facts) |*f| if (f.badge) |b| {
+                    var buf: [128]u8 = undefined;
+                    var line: std.Io.Writer = .fixed(&buf);
+                    f.modeLine(&line) catch {};
+                    tabs.setMark(t.key, .init(b, line.buffered()));
+                };
                 app.photos.putAssumeCapacity(t.key, p);
                 p.sidebar.tab = app.start_tab;
                 if (app.start_mask) |k| if (k.len <= sidebar_mod.Key.max) {

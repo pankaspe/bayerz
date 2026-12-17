@@ -172,3 +172,21 @@ test "summary: owner and location, as text and JSON" {
     try testing.expectEqual(false, loc.get("below_sea_level").?.bool);
     try testing.expectEqualStrings("2024:06:01", loc.get("date_utc").?.string);
 }
+
+test "summary: the camera's mode and series, as text rows and JSON" {
+    const gpa = testing.allocator;
+    const file = try raw.testing.orfWith(gpa, 16, 16, .{ .drive_mode = &.{ 5, 4, 1, 0, 4, 0x21 }, .stacked = .{ 11, 12 } });
+    defer gpa.free(file);
+    const m = try raw.Metadata.read(.init(file), null);
+    var w: std.Io.Writer.Allocating = .init(gpa);
+    defer w.deinit();
+    try describe.write(&w.writer, .{}, file.len, m);
+    try testing.expect(std.mem.indexOf(u8, w.written(), "Mode           Hand-held High Res\n") != null);
+    try testing.expect(std.mem.indexOf(u8, w.written(), "Series         Exposure bracket, frame 4\n") != null);
+    w.clearRetainingCapacity();
+    try describe.write(&w.writer, .{ .json = true }, file.len, m);
+    try testing.expect(std.mem.indexOf(u8, w.written(),
+        \\"mode":{"stack":{"kind":"high_res_handheld"},"series":{"kind":"bracket","varies":["exposure"],"shot":4}}
+    ) != null);
+    try describe.check(gpa, w.written(), true);
+}

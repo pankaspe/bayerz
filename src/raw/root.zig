@@ -16,6 +16,10 @@ pub const Tiff = @import("Tiff.zig");
 pub const Exif = @import("Exif.zig");
 /// Olympus and OM System maker notes.
 pub const olympus = @import("olympus.zig");
+/// Panasonic maker notes.
+pub const panasonic = @import("panasonic.zig");
+/// Computational modes (High Res, Live ND, HDR, …) and series (brackets, bursts).
+pub const modes = @import("modes.zig");
 /// Everything a file says about itself, without decoding pixels.
 pub const Metadata = @import("Metadata.zig");
 /// A decoded RAW file: samples, levels, areas, pattern, colour.

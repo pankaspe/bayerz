@@ -9,6 +9,7 @@ const Writer = std.Io.Writer;
 const Tiff = raw.Tiff;
 const Fraction = Tiff.Fraction;
 const olympus = raw.olympus;
+const modes = raw.modes;
 
 pub const Facts = @import("Facts.zig");
 
@@ -180,6 +181,9 @@ pub fn summaryText(w: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) Wr
         if (e.offset_time_original) |o| try w.print(" {f}", .{text(o)});
         try w.writeByte('\n');
     }
+    const mode = modes.of(m);
+    if (mode.stack) |v| try row(w, "Mode", "{f}", .{StackText{ .s = v }});
+    if (mode.series) |v| try row(w, "Series", "{f}", .{SeriesText{ .s = v }});
     if (e.exposure_time != null or e.f_number != null or e.iso != null) {
         try w.print("{s:<15}", .{"Exposure"});
         var sep: []const u8 = "";
@@ -338,6 +342,12 @@ pub fn summaryJson(out: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) 
     if (e.orientation) |v| try coded(&j, "orientation", v, label(&orientations, v));
     try j.endObject();
 
+    const mode = modes.of(m);
+    if (mode.any()) {
+        try j.objectField("mode");
+        try modeJson(&j, mode);
+    }
+
     if (e.gps) |g| {
         try j.objectField("location");
         try j.beginObject();
@@ -381,6 +391,140 @@ pub fn summaryJson(out: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) 
     try j.endObject();
     try out.writeByte('\n');
 }
+
+/// `{"stack":{"kind":"live_nd","stops":6},"series":{"kind":"bracket","varies":["exposure"],"shot":6,"of":7}}`,
+/// what is known of each.
+pub fn modeJson(j: *std.json.Stringify, mode: modes.Mode) Writer.Error!void {
+    try j.beginObject();
+    if (mode.stack) |st| {
+        try j.objectField("stack");
+        try j.beginObject();
+        try field(j, "kind", @tagName(st.kind));
+        if (st.stops) |v| try field(j, "stops", v);
+        if (st.frames) |v| try field(j, "frames", v);
+        if (st.variant) |v| try field(j, "variant", v);
+        try j.endObject();
+    }
+    if (mode.series) |se| {
+        try j.objectField("series");
+        try j.beginObject();
+        try field(j, "kind", @tagName(se.kind));
+        try j.objectField("varies");
+        try j.beginArray();
+        var it = se.varies.iterator();
+        while (it.next()) |v| try j.write(@tagName(v));
+        try j.endArray();
+        if (se.shot) |v| try field(j, "shot", v);
+        if (se.of) |v| try field(j, "of", v);
+        try j.endObject();
+    }
+    try j.endObject();
+}
+
+/// What the camera made of several exposures: "Tripod High Res", "Live ND64 (6 EV)", …
+pub const StackText = struct {
+    s: modes.Stack,
+
+    pub fn format(t: StackText, w: *Writer) Writer.Error!void {
+        const s = t.s;
+        switch (s.kind) {
+            .high_res => try w.writeAll("High Res"),
+            .high_res_tripod => try w.writeAll("Tripod High Res"),
+            .high_res_handheld => try w.writeAll("Hand-held High Res"),
+            .live_nd, .live_gnd => {
+                try w.writeAll(if (s.kind == .live_nd) "Live ND" else "Live GND");
+                if (s.stops) |v| try w.print("{d} ({d} EV)", .{ @as(u64, 1) << @intCast(@min(v, 32)), v });
+            },
+            .live_composite, .live_time => {
+                try w.writeAll(if (s.kind == .live_composite) "Live Composite" else "Live Time");
+                if (s.frames) |n| try w.print(", {d} frames", .{n});
+            },
+            .hdr => {
+                try w.writeAll("HDR");
+                if (s.variant) |v| try w.print("{d}", .{v}) else if (s.stops) |v| try w.print(", {d} EV", .{v});
+                try w.writeAll(" (merged in camera)");
+            },
+            .focus_stack => {
+                try w.writeAll("Focus stacked in camera");
+                if (s.frames) |n| try w.print(", {d} frames", .{n});
+            },
+            .multiple_exposure => try w.writeAll("Multiple exposure"),
+        }
+    }
+};
+
+/// A file's place in its series: "Exposure bracket, frame 6 of 7", "Burst, frame 4", …
+pub const SeriesText = struct {
+    s: modes.Series,
+
+    pub fn format(t: SeriesText, w: *Writer) Writer.Error!void {
+        const s = t.s;
+        switch (s.kind) {
+            .bracket => {
+                var it = s.varies.iterator();
+                var first = true;
+                while (it.next()) |v| {
+                    const name = settingName(v);
+                    if (first) {
+                        try w.print("{c}{s}", .{ std.ascii.toUpper(name[0]), name[1..] });
+                    } else try w.print(" + {s}", .{name});
+                    first = false;
+                }
+                try w.writeAll(if (first) "Bracket" else " bracket");
+            },
+            .burst => try w.writeAll("Burst"),
+            .pro_capture => try w.writeAll("Pro Capture burst"),
+        }
+        if (s.shot) |n| {
+            try w.print(", frame {d}", .{n});
+            if (s.of) |o| try w.print(" of {d}", .{o});
+        }
+    }
+};
+
+fn settingName(s: modes.Setting) []const u8 {
+    return switch (s) {
+        .exposure => "exposure",
+        .white_balance => "white balance",
+        .flash => "flash",
+        .focus => "focus",
+        .iso => "ISO",
+        .aperture => "aperture",
+    };
+}
+
+/// A few characters for a mark on the photo: "HR", "ND64", "Bkt 6/7", …; the stack first.
+pub const Badge = struct {
+    m: modes.Mode,
+
+    pub fn format(b: Badge, w: *Writer) Writer.Error!void {
+        if (b.m.stack) |s| {
+            switch (s.kind) {
+                .high_res, .high_res_tripod, .high_res_handheld => try w.writeAll("HR"),
+                .live_nd, .live_gnd => {
+                    try w.writeAll(if (s.kind == .live_nd) "ND" else "GND");
+                    if (s.stops) |v| try w.print("{d}", .{@as(u64, 1) << @intCast(@min(v, 32))});
+                },
+                .live_composite => try w.writeAll("Comp"),
+                .live_time => try w.writeAll("Live"),
+                .hdr => try w.writeAll("HDR"),
+                .focus_stack => try w.writeAll("Stack"),
+                .multiple_exposure => try w.writeAll("Multi"),
+            }
+            return;
+        }
+        const s = b.m.series orelse return;
+        try w.writeAll(switch (s.kind) {
+            .bracket => "Bkt",
+            .burst => "Burst",
+            .pro_capture => "ProCap",
+        });
+        if (s.shot) |n| {
+            try w.print(" {d}", .{n});
+            if (s.of) |o| try w.print("/{d}", .{o});
+        }
+    }
+};
 
 fn field(j: *std.json.Stringify, name: []const u8, v: anytype) Writer.Error!void {
     try j.objectField(name);

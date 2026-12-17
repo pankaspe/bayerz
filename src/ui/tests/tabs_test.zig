@@ -138,3 +138,19 @@ test "out of memory while adding or naming a tab leaves the tabs as they were" {
     try testing.expectError(error.OutOfMemory, t.rename(a, "b"));
     try testing.expectEqualStrings("a", t.nameOf(a).?);
 }
+
+test "a tab's mark: cut on a whole character, cleared when the tab is renamed" {
+    var t: Tabs = .init(testing.allocator);
+    defer t.deinit();
+    const k = try t.add("_C090009.ORF");
+    t.setMark(k, .init("HR", "Tripod High Res"));
+    const tab = t.items.items[t.indexOf(k).?];
+    try testing.expectEqualStrings("HR", tab.mark.short());
+    try testing.expectEqualStrings("Tripod High Res", tab.mark.long());
+    // 15 ASCII bytes and a two-byte character: the character does not fit and is left out.
+    const m: tabs_mod.Mark = .init("123456789012345é", "");
+    try testing.expectEqualStrings("123456789012345", m.short());
+    t.setMark(99, .init("X", "")); // not open: nothing
+    try t.rename(k, "other.RW2");
+    try testing.expectEqual(0, t.items.items[t.indexOf(k).?].mark.short_len);
+}

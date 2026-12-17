@@ -38,6 +38,8 @@ const camera = [_]Row{
 
 const shot = [_]Row{
     .{ .taken, .info_taken },
+    .{ .mode, .info_mode },
+    .{ .series, .info_series },
     .{ .shutter, .info_shutter },
     .{ .aperture, .info_aperture },
     .{ .iso, .info_iso },

@@ -15,6 +15,38 @@ pub const Tab = struct {
     name: ?[]u8,
     /// Its photo is being read: the tab shows a busy mark.
     busy: bool = false,
+    /// What the camera made of the photo, shown on the tab ("HR", "Bkt 6/7").
+    mark: Mark = .{},
+};
+
+/// A few characters on a tab and what they stand for, cut to fit (whole characters).
+pub const Mark = struct {
+    short_buf: [16]u8 = undefined,
+    short_len: u8 = 0,
+    long_buf: [128]u8 = undefined,
+    long_len: u8 = 0,
+
+    pub fn init(short_text: []const u8, long_text: []const u8) Mark {
+        var m: Mark = .{};
+        m.short_len = copyCut(&m.short_buf, short_text);
+        m.long_len = copyCut(&m.long_buf, long_text);
+        return m;
+    }
+
+    pub fn short(m: *const Mark) []const u8 {
+        return m.short_buf[0..m.short_len];
+    }
+
+    pub fn long(m: *const Mark) []const u8 {
+        return m.long_buf[0..m.long_len];
+    }
+
+    fn copyCut(buf: []u8, text: []const u8) u8 {
+        var n = @min(buf.len, text.len);
+        while (n > 0 and n < text.len and text[n] & 0xC0 == 0x80) n -= 1;
+        @memcpy(buf[0..n], text[0..n]);
+        return @intCast(n);
+    }
 };
 
 /// The keys of tabs seen, the newest last; the oldest is forgotten when it is full.
@@ -107,6 +139,13 @@ pub const Tabs = struct {
         const tab = &t.items.items[i];
         if (tab.name) |old| t.gpa.free(old);
         tab.name = owned;
+        tab.mark = .{};
+    }
+
+    /// Marks the tab `key` (`.{}` clears it); nothing if it is not open.
+    pub fn setMark(t: *Tabs, key: u64, mark: Mark) void {
+        const i = t.indexOf(key) orelse return;
+        t.items.items[i].mark = mark;
     }
 
     /// Shows `key`; the tab left goes in the history, the forward history is dropped.

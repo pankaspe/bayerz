@@ -19,7 +19,7 @@ the desktop portal, the same dialog every other program uses). Choose one photo 
 ## The Library
 
 When the desktop has no portal, or when the darkroom starts with no file, the Library tab
-lists the current folder's RAW photos and its folders. A double click (or `Enter`) opens a
+lists the current folder's RAW photos (ORF, ORI, RW2 and DNG) and its folders. A double click (or `Enter`) opens a
 photo in a tab, or shows its tab if it is open already; on a folder it goes in.
 
 > [!NOTE]
@@ -31,6 +31,12 @@ photo in a tab, or shows its tab if it is open already; on a folder it goes in.
 Each photo gets its tab at once, with a busy mark, while it is read and developed in the
 background: the window keeps answering, and you can work on another photo meanwhile. Resting
 the pointer on the tab says "Opening NAME…". If a photo cannot be opened, its tab says why.
+
+A photo the camera made from several exposures, or one frame of a bracket or burst, carries a
+small mark on its tab: **HR** (High Res), **ND64** or **GND8** (Live ND / GND), **HDR**,
+**Stack** (focus stacked in the camera), **Comp** (Live Composite), **Bkt 6/7** (frame 6 of a
+7-frame bracket), **Burst 4**, **ProCap 5**. Resting the pointer on the tab says it in full,
+as the Info tab does.
 
 ## Many photos, little memory
 

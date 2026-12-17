@@ -395,12 +395,15 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
 /// is read, and the close button.
 fn tabWidth(ui: *const Ui, tab: tabs_mod.Tab) f32 {
     const busy: f32 = if (tab.busy) busy_px + 6 else 0;
-    const w = ui.measure(tabName(ui, tab), .{ .size = ui.theme.text_size }).x + 12 + busy + 6 + 18 + 6;
+    const mark: f32 = if (tab.mark.short_len > 0) ui.measure(tab.mark.short(), .{ .size = ui.theme.small_size }).x + 2 * mark_pad + 6 else 0;
+    const w = ui.measure(tabName(ui, tab), .{ .size = ui.theme.text_size }).x + 12 + busy + mark + 6 + 18 + 6;
     return std.math.clamp(@ceil(w), tab_min, tab_max);
 }
 
 /// The busy mark's side in a tab.
 const busy_px = 12;
+/// Space each side of a tab's mark.
+const mark_pad = 4;
 
 fn tabName(ui: *const Ui, tab: tabs_mod.Tab) []const u8 {
     return tab.name orelse ui.say(.tab_new);
@@ -545,6 +548,11 @@ fn photoTab(ui: *Ui, s: *const Shell, tab: tabs_mod.Tab) Error!void {
         .paint = try ui.paintWith(TabPaint, .{ .chosen = chosen, .accent = t.accent, .divider = t.divider, .first = false }, paintTab),
     });
     if (tab.busy) try widgets.busy(ui, busy_px);
+    if (tab.mark.short_len > 0) {
+        try ui.open(.none, .{ .padding = .xy(mark_pad, 1), .radius = t.radius_sm, .fill = t.control });
+        try ui.text(.none, .{ .data = tab.mark.short() }, .{ .size = t.small_size, .color = if (chosen) t.text else t.text_dim });
+        ui.close();
+    }
     try ui.textIn(.none, .{ .data = name }, .{
         .size = t.text_size,
         .color = if (chosen or in.hovered or x.hovered) t.text else t.text_dim,
@@ -559,7 +567,9 @@ fn photoTab(ui: *Ui, s: *const Shell, tab: tabs_mod.Tab) Error!void {
         .paint = if (shown) try ui.paintWith(widgets.CrossPaint, .{ .color = if (x.hovered) t.text else t.text_dim, .size = 8, .width = 1 }, widgets.paintCross) else null,
     });
     ui.close();
-    if (tab.busy) try widgets.tooltip(ui, id, try ui.format(.opening, &.{name}));
+    if (tab.busy) {
+        try widgets.tooltip(ui, id, try ui.format(.opening, &.{name}));
+    } else if (tab.mark.long_len > 0) try widgets.tooltip(ui, id, try ui.format(.tip_tab_mode, &.{ name, tab.mark.long() }));
 }
 
 /// The strip's edge fading into the bar, over the tabs cut there.

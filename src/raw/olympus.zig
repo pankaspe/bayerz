@@ -274,6 +274,7 @@ pub const tag = struct {
         pub const picture_mode: u16 = 0x0520;
         pub const drive_mode: u16 = 0x0600;
         pub const image_stabilization: u16 = 0x0604;
+        pub const stacked_image: u16 = 0x0804;
     };
     pub const raw_development = struct {
         pub const raw_dev_version: u16 = 0x0000;

@@ -6,7 +6,9 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Writer = std.Io.Writer;
 const describe = @import("root.zig");
-const Fraction = @import("bz_raw").Tiff.Fraction;
+const raw = @import("bz_raw");
+const Fraction = raw.Tiff.Fraction;
+const modes = raw.modes;
 const Facts = @This();
 
 /// Longest text kept from the document; longer ones are cut.
@@ -18,6 +20,10 @@ pub const Field = enum {
     lens,
     lens_serial,
     taken,
+    /// A picture made in the camera from several exposures.
+    mode,
+    /// The bracket or burst the file belongs to.
+    series,
     shutter,
     aperture,
     iso,
@@ -42,6 +48,10 @@ color_space: ?u16 = null,
 summary: []const u8 = "",
 /// When the photo was taken as EXIF writes it ("YYYY:MM:DD HH:MM:SS"); empty when not known.
 taken_exif: []const u8 = "",
+/// The camera's modes, as the summary gives them.
+shooting: modes.Mode = .{},
+/// A few characters saying the mode ("HR", "ND64", "Bkt 6/7"); null for a plain shot.
+badge: ?[]const u8 = null,
 
 pub const Error = Allocator.Error || error{InvalidDocument};
 
@@ -85,6 +95,10 @@ pub fn read(gpa: Allocator, json: []const u8) Error!Facts {
             Date{ .t = cut(t) }, if (offset != null) " " else "", describe.text(cut(offset orelse "")),
         }));
     }
+    f.shooting = modeOf(object(root, "mode"));
+    if (f.shooting.stack) |v| f.texts.set(.mode, try print(a, "{f}", .{describe.StackText{ .s = v }}));
+    if (f.shooting.series) |v| f.texts.set(.series, try print(a, "{f}", .{describe.SeriesText{ .s = v }}));
+    if (f.shooting.any()) f.badge = try print(a, "{f}", .{describe.Badge{ .m = f.shooting }});
     if (fraction(capture, "exposure_time_s")) |v| f.texts.set(.shutter, try print(a, "{f}", .{describe.Seconds{ .f = v }}));
     if (fraction(capture, "f_number")) |v| if (v.denominator != 0) f.texts.set(.aperture, try print(a, "f/{d:.1}", .{v.value()}));
     if (integer(capture, "iso")) |v| f.texts.set(.iso, try print(a, "{d}", .{v}));
@@ -128,10 +142,55 @@ pub fn line(f: *const Facts, w: *Writer) Writer.Error!void {
     };
 }
 
+/// The mode and the series, those known, joined by " · " ("Tripod High Res",
+/// "Exposure bracket, frame 6 of 7").
+pub fn modeLine(f: *const Facts, w: *Writer) Writer.Error!void {
+    var sep: []const u8 = "";
+    for ([_]Field{ .mode, .series }) |field| if (f.get(field)) |v| {
+        try w.print("{s}{s}", .{ sep, v });
+        sep = " · ";
+    };
+}
+
 /// The focal length without its 35 mm equivalent.
 fn focalShort(f: *const Facts) ?[]const u8 {
     const v = f.get(.focal) orelse return null;
     return v[0 .. std.mem.indexOf(u8, v, " (") orelse v.len];
+}
+
+/// `describe.modeJson`'s object read back; a part of an unknown kind, or with a number out of
+/// its range, is left out.
+fn modeOf(o: ?std.json.ObjectMap) modes.Mode {
+    var m: modes.Mode = .{};
+    if (object(o, "stack")) |st| if (string(st, "kind")) |k| if (std.meta.stringToEnum(modes.Stack.Kind, k)) |kind| {
+        m.stack = .{
+            .kind = kind,
+            .stops = ranged(u8, st, "stops", 1, 20),
+            .frames = ranged(u32, st, "frames", 1, 1 << 20),
+            .variant = ranged(u8, st, "variant", 1, 9),
+        };
+    };
+    if (object(o, "series")) |se| if (string(se, "kind")) |k| if (std.meta.stringToEnum(modes.Series.Kind, k)) |kind| {
+        var s: modes.Series = .{
+            .kind = kind,
+            .shot = ranged(u32, se, "shot", 1, 1 << 20),
+            .of = ranged(u32, se, "of", 1, 1 << 20),
+        };
+        switch (se.get("varies") orelse .null) {
+            .array => |list| for (list.items) |v| switch (v) {
+                .string => |name| if (std.meta.stringToEnum(modes.Setting, name)) |x| s.varies.insert(x),
+                else => {},
+            },
+            else => {},
+        }
+        m.series = s;
+    };
+    return m;
+}
+
+fn ranged(comptime T: type, o: std.json.ObjectMap, name: []const u8, lo: T, hi: T) ?T {
+    const v = integer(o, name) orelse return null;
+    return if (v >= lo and v <= hi) @intCast(v) else null;
 }
 
 fn object(o: ?std.json.ObjectMap, name: []const u8) ?std.json.ObjectMap {

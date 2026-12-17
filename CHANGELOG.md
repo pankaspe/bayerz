@@ -4,6 +4,50 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.49] - 2026-12-17
+
+The seventh Micro Four Thirds step: Bayerz says what the camera made a picture from, and
+which bracket or burst a file belongs to. Groundwork for burst stacking, focus stacking and
+culling; the Library lists Panasonic files.
+
+### Added
+- **Computational modes** (`raw.modes`), from the maker notes. OM System / Olympus:
+  CameraSettings' StackedImage (Tripod and Hand-held High Res, Live ND and Live GND with their
+  strength, Live Composite and Live Time with their frames, in-camera HDR1/HDR2 and focus
+  stacking) and DriveMode (brackets by what they vary: exposure, white balance, flash, focus,
+  ISO; sequential and SH1/SH2 bursts; Pro Capture; the frame's number). Panasonic: High
+  Resolution mode, HDR (its range), multiple exposure, burst mode (bursts; exposure, focus,
+  white balance and aperture brackets), the frame's number and, for exposure brackets, their
+  length.
+- **Panasonic maker notes**: an RW2 keeps its note in the EXIF of the camera's JPEG
+  (JpgFromRaw); now found and read (`raw.panasonic`, `previews.exifOf`). Fuzzed through the
+  metadata reader.
+- `bayerz info`: **Mode** and **Series** rows ("Tripod High Res", "Live ND64 (6 EV)",
+  "Exposure bracket, frame 6 of 7"); JSON: a `mode` object (`stack`: kind, stops, frames,
+  variant; `series`: kind, varies, shot, of).
+- Darkroom: the same two rows in the Info tab (Shot group), and a **mark on the photo's tab**
+  ("HR", "ND64", "Bkt 6/7", "ProCap 5"), its tooltip the full line. Text, not colour.
+- **Series grouping** (`modes.group`, `modes.continues`): files in shooting order join a
+  series when the body, the kind and what a bracket varies are the same, the frame numbers
+  follow on (a frame 1 starts a new series, a bracket ends at its last frame) and the gap is at
+  most the exposure plus 2 s (burst) or 10 s (bracket). For the Library's stacks (next phase);
+  not shown yet.
+- **Library**: RW2 and ORI files listed (were ORF and DNG only); the open dialog's filter
+  takes them too.
+
+### Checked
+- All 120 ORF/ORI/RW2 files of the test archive against exiftool: High Res (5 tripod, 1
+  hand-held, 3 Panasonic), Live ND64 (3), the GH4's exposure bracket (frame 6 of 7), the rest
+  plain; no disagreement.
+
+### Decided alone (to confirm)
+- The words: "Mode" and "Series" in Info; marks "HR", "ND64", "GND8", "Comp", "Live", "HDR",
+  "Stack", "Multi", "Bkt n/m", "Burst n", "ProCap n"; the stack's mark wins over the series'.
+- The gaps of a series (2 s and 10 s beyond the exposure).
+- Not verified on real files (none in the archive): Olympus brackets, bursts and Pro Capture,
+  Live GND/Composite/Time, in-camera HDR and focus stacking, Panasonic bursts and focus
+  brackets. Read from the fields' public documentation; samples to shoot (roadmap).
+
 ## [0.11.48] - 2026-12-17
 
 The sixth Micro Four Thirds step: the lens distortion every Panasonic body records is undone,

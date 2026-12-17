@@ -8,12 +8,15 @@ const ByteSource = @import("ByteSource.zig");
 const Tiff = @import("Tiff.zig");
 const Exif = @import("Exif.zig");
 const olympus = @import("olympus.zig");
+const panasonic = @import("panasonic.zig");
 const Metadata = @This();
 
 tiff: Tiff,
 ifd0: Tiff.Ifd,
 exif: Exif,
 olympus_note: ?olympus.MakerNote = null,
+/// An RW2's maker note, when it can be read.
+panasonic_note: ?Tiff.Ifd = null,
 /// Why an Olympus maker note could not be read, when one is there but broken.
 maker_note_problem: ?Diagnostic = null,
 
@@ -34,5 +37,6 @@ pub fn read(src: ByteSource, diag: ?*Diagnostic) Error!Metadata {
             error.InvalidMakerNote, error.InvalidIfd => m.maker_note_problem = d,
         }
     }
+    if (t.kind == .rw2) m.panasonic_note = panasonic.note(t, ifd0);
     return m;
 }

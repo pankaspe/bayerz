@@ -11,7 +11,7 @@ const Metadata = @import("Metadata.zig");
 
 const T = Tiff.tag;
 /// Panasonic's tag for the camera's full-size JPEG, in an RW2's IFD0.
-const jpg_from_raw: u16 = 0x2E;
+pub const jpg_from_raw: u16 = 0x2E;
 
 /// One embedded JPEG.
 pub const Preview = struct {
@@ -132,6 +132,35 @@ pub fn frameSize(jpeg: ByteSource) ?[2]u16 {
             0xc3, 0xc5...0xc7, 0xc9...0xcb, 0xcd...0xcf, 0xda, 0xd9 => return null,
             else => at += 2 + @as(u64, length),
         }
+    }
+    return null;
+}
+
+/// The TIFF container of a JPEG's EXIF segment (APP1 "Exif\0\0"), when it has one before its
+/// image data.
+pub fn exifOf(jpeg: ByteSource) ?ByteSource {
+    if (!jpeg.startsWith("\xff\xd8")) return null;
+    var at: u64 = 2;
+    for (0..max_segments) |_| {
+        const head = jpeg.slice(at, 4) catch return null;
+        if (head[0] != 0xff) return null;
+        const marker = head[1];
+        if (marker == 0xff) {
+            at += 1;
+            continue;
+        }
+        const length = std.mem.readInt(u16, head[2..4], .big);
+        if (length < 2) return null;
+        switch (marker) {
+            0xe1 => if (length >= 8) {
+                const id = jpeg.slice(at + 4, 6) catch return null;
+                if (std.mem.eql(u8, id, "Exif\x00\x00")) return jpeg.sub(at + 10, length - 8) catch null;
+            },
+            // A frame, or image data: the metadata segments come before.
+            0xc0...0xc3, 0xc5...0xc7, 0xc9...0xcb, 0xcd...0xcf, 0xda, 0xd9 => return null,
+            else => {},
+        }
+        at += 2 + @as(u64, length);
     }
     return null;
 }
