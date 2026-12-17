@@ -4,6 +4,39 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.43] - 2026-12-17
+
+The first Micro Four Thirds step: every OM System and Olympus body in the test archive now
+opens, not only the OM-1, its sensor data identical to LibRaw's on each file.
+
+### Added
+- **Ten more cameras**: OM System OM-3, OM-5, OM-5 Mark II; Olympus E-M1 Mark II, E-M5 Mark II,
+  E-M10, E-P5; and the old E-1, E-10, E-20. Their colour matrices, default exposure and
+  clipping level come from Adobe DNG Converter 19.0 (`zig build camera-entry`, which now also
+  prints the DNG's white level), listed in `THIRD_PARTY.md`.
+- **14-bit ORF** (the OM-3's hand-held High Res): the compressed stream's header length comes
+  from the maker note (ImageProcessing 0x0653), samples up to 14 bits, black levels from the
+  14-bit values the camera records (0x0606; else the 12-bit ones × 4), white 16383.
+- **12-bit packed ORF** (the E-M5 II's High Res): three bytes for two samples, a pad byte every
+  ten, told apart by its size (1.6 bytes a sample).
+- **Uncompressed ORF in several strips** (E-1, E-10, E-20): 16-bit samples, the data in the top
+  bits, shifted by the camera's valid bits.
+- **Old maker notes**: sub-IFDs stored as UNDEFINED blobs (the E-1's) are followed, and the
+  black levels, white balance and valid bits that the E-10 and E-20 keep in the main IFD are
+  read.
+
+### Fixed
+- A model's clipping level from the camera database (the OM-1's 4080, at 12-bit scale) is no
+  longer applied to a file at another scale.
+- The corpus check no longer asks old bodies or manual lenses for maker-note values they never
+  write (lens name, crop): it requires the black levels.
+
+### Survey (Micro Four Thirds, 2026-12-17)
+- What the test archive holds and what reads today: `info` reads every file (ORF, RW2,
+  DJI/Hasselblad DNG); RW2 sensor data is not read yet; DNG opcodes (DJI's vignetting) are not
+  applied; High Res is over the GPU's size limit (CPU). Next steps in that order: High Res on
+  the GPU, DNG opcodes, RW2.
+
 ## [0.11.42] - 2026-12-17
 
 From the laptop's second round: frames no longer queue behind a develop on an integrated GPU,

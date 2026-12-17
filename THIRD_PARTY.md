@@ -8,9 +8,10 @@ with where it comes from and under what terms.
 - **What:** per camera model, the colour matrices (XYZ → camera) for the calibration
   illuminants, the DNG `ColorMatrix1` and `ColorMatrix2` values, and the default exposure
   (`BaselineExposure`). Nothing else: no forward matrices or other parts of the converter's
-  profiles, and no per-unit camera calibration. The clipping level (`white`) is measured by
-  us on the author's files.
-- **From:** DNG files written by **Adobe DNG Converter** from RAW files taken by the author.
+  profiles, and no per-unit camera calibration. The clipping level (`white`) is the DNG's
+  `WhiteLevel`, except the OM-1's, measured by us on the author's files.
+- **From:** DNG files written by **Adobe DNG Converter** from RAW files: the author's own
+  (OM-1) and sample files of the other models in the author's test archive.
   The `source` field of each entry names the converter's version (today:
   `Adobe DNG Converter 19.0 (Windows)`, run under Wine). The values are extracted by
   `zig build camera-entry -- FILE.dng`; nothing is typed by hand.
@@ -25,6 +26,9 @@ with where it comes from and under what terms.
 | Camera | Source |
 |---|---|
 | OM Digital Solutions OM-1 | Adobe DNG Converter 19.0 (Windows) |
+| OM Digital Solutions OM-3, OM-5, OM-5 Mark II | Adobe DNG Converter 19.0 (Windows) |
+| Olympus E-M1 Mark II, E-M5 Mark II, E-M10, E-P5 | Adobe DNG Converter 19.0 (Windows) |
+| Olympus E-1, E-10, E-20 | Adobe DNG Converter 19.0 (Windows) |
 
 ## Vulkan registry — `src/gpu/vk.zig`, `src/gpu/tests/layout.zon`
 

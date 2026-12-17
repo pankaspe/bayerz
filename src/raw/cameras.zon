@@ -21,4 +21,174 @@
             },
         },
     },
+    .{
+        .make = "OLYMPUS OPTICAL CO.,LTD",
+        .model = "E-10",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 1023,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.5278, -0.709, -0.0038, -0.6867, 1.5094, 0.1851, -0.1124, 0.1476, 0.7298 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.297, -0.4703, -0.1433, -0.7466, 1.5843, 0.1644, -0.2191, 0.2451, 0.6668 },
+            },
+        },
+    },
+    .{
+        .make = "OLYMPUS OPTICAL CO.,LTD",
+        .model = "E-20,E-20N,E-20P",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 1023,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.6014, -0.7793, 0.0104, -0.6329, 1.4215, 0.2288, -0.1264, 0.1705, 0.7772 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.3414, -0.495, -0.1517, -0.7166, 1.5293, 0.196, -0.2325, 0.2664, 0.7212 },
+            },
+        },
+    },
+    .{
+        .make = "OLYMPUS CORPORATION",
+        .model = "E-1",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.6228, -0.9341, 0.1289, -0.625, 1.487, 0.1403, -0.1358, 0.2842, 0.9053 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1847, -0.4767, -0.0945, -0.7027, 1.5878, 0.1089, -0.2699, 0.4123, 0.8312 },
+            },
+        },
+    },
+    .{
+        .make = "OLYMPUS IMAGING CORP.",
+        .model = "E-P5",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4000,
+        .baseline_exposure = 0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9033, -0.3597, 0.026, -0.2351, 0.97, 0.3111, -0.0181, 0.0807, 0.5838 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.838, -0.263, -0.0639, -0.2887, 1.0725, 0.2496, -0.0627, 0.1427, 0.5438 },
+            },
+        },
+    },
+    .{
+        .make = "OLYMPUS IMAGING CORP.",
+        .model = "E-M10",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4000,
+        .baseline_exposure = 0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9033, -0.3597, 0.026, -0.2351, 0.97, 0.3111, -0.0181, 0.0807, 0.5838 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.838, -0.263, -0.0639, -0.2887, 1.0725, 0.2496, -0.0627, 0.1427, 0.5438 },
+            },
+        },
+    },
+    .{
+        .make = "OLYMPUS IMAGING CORP.",
+        .model = "E-M5MarkII",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4000,
+        .baseline_exposure = 0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.0666, -0.4647, 0.0038, -0.3405, 1.1699, 0.192, -0.0415, 0.1123, 0.6411 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9422, -0.3258, -0.0711, -0.2655, 1.0898, 0.2015, -0.0512, 0.1354, 0.5512 },
+            },
+        },
+    },
+    .{
+        .make = "OLYMPUS CORPORATION",
+        .model = "E-M1MarkII",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4000,
+        .baseline_exposure = 0.81,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.0881, -0.4662, -0.0158, -0.3528, 1.2064, 0.1622, -0.0322, 0.0955, 0.6189 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9383, -0.317, -0.0763, -0.2457, 1.0702, 0.202, -0.0384, 0.1236, 0.5552 },
+            },
+        },
+    },
+    .{
+        .make = "OM Digital Solutions",
+        .model = "OM-5",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4000,
+        .baseline_exposure = 0.32,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.3782, -0.7726, 0.0645, -0.3366, 1.2336, 0.1103, -0.0082, 0.0624, 0.5955 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1896, -0.511, -0.1076, -0.3181, 1.1378, 0.2048, -0.0519, 0.1224, 0.5166 },
+            },
+        },
+    },
+    .{
+        .make = "OM Digital Solutions",
+        .model = "OM-5MarkII",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = 0.32,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.356, -0.8131, 0.0909, -0.2159, 1.0237, 0.2236, 0.0084, 0.0457, 0.5877 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.2008, -0.523, -0.1123, -0.2265, 1.0496, 0.2046, 0.0069, 0.0734, 0.4938 },
+            },
+        },
+    },
+    .{
+        .make = "OM Digital Solutions",
+        .model = "OM-3",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 16383,
+        .baseline_exposure = 0.37,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.0602, -0.5977, 0.0574, -0.3109, 1.1296, 0.2063, 0.0002, 0.0521, 0.6609 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.909, -0.3591, -0.0756, -0.3252, 1.1396, 0.2109, -0.0318, 0.1059, 0.5606 },
+            },
+        },
+    },
 }

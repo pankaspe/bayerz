@@ -6,7 +6,7 @@ The RAW files Bayerz reads and the pictures it writes.
 
 | Format | Cameras | Notes |
 | --- | --- | --- |
-| ORF | OM System and Olympus | Tested every day on the OM-1; every sample identical to LibRaw’s on 1 030 real files |
+| ORF | OM System and Olympus | Tested every day on the OM-1; every sample identical to LibRaw’s on 1 030 real files. Also the OM-3, OM-5, OM-5 Mark II, E-M1 Mark II, E-M5 Mark II, E-M10, E-P5 and the old E-1, E-10, E-20, High Res files included (identical to LibRaw’s on one sample each) |
 | DNG | Any camera or converter writing Bayer DNG | Files without a colour matrix, linear DNGs and sensors that are not Bayer (X-Trans, Foveon) are not read yet |
 
 Other RAW formats (Canon CR2/CR3, Nikon NEF, Sony ARW, Fujifilm RAF, Panasonic RW2…) are not

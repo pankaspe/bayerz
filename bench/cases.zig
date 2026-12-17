@@ -803,7 +803,7 @@ pub const OrfDecompress = struct {
     }
 
     pub fn run(c: *OrfDecompress) void {
-        raw.orf.decompress(c.stream[7..], w, h, c.out) catch unreachable;
+        raw.orf.decompress(c.stream[7..], w, h, 0xFFF, c.out) catch unreachable;
         std.mem.doNotOptimizeAway(c.out.ptr);
     }
 

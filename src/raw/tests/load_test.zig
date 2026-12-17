@@ -93,6 +93,28 @@ test "ORF: black levels follow the pattern's colours" {
     }
 }
 
+test "ORF: a 14-bit body: black levels at 14-bit scale, the database's 12-bit white not used" {
+    const gpa = testing.allocator;
+    const w = 16;
+    const h = 8;
+    const px = try raw_testing.sensorPattern(gpa, w, h, 14);
+    defer gpa.free(px);
+    for (px) |*p| p.* = p.* * 4 + 1100;
+    const stream = try raw_testing.olympusCompress(gpa, px, w, h);
+    defer gpa.free(stream);
+    for ([_]?[4]u16{ .{ 1019, 1018, 1017, 1016 }, null }) |fine| {
+        const file = try raw_testing.orfWith(gpa, w, h, .{ .strips = &.{stream}, .valid_bits = 14, .black_levels_14bit = fine });
+        defer gpa.free(file);
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        try testing.expectEqualSlices(u16, px, image.pixels);
+        // The OM-1's database white (4080) is at 12-bit scale.
+        try testing.expectEqual(@as(f32, 16383), image.white[0]);
+        const want: [4]f32 = if (fine) |v| .{ @floatFromInt(v[0]), @floatFromInt(v[1]), @floatFromInt(v[2]), @floatFromInt(v[3]) } else .{ 1020, 1016, 1016, 1020 };
+        try testing.expectEqualSlices(f32, &want, image.black.levels);
+    }
+}
+
 test "ORF: what is refused, and why" {
     const gpa = testing.allocator;
     const px = try raw_testing.sensorPattern(gpa, 4, 4, 9);

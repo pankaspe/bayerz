@@ -15,7 +15,7 @@ fn roundTrip(pixels: []const u16, width: u32, height: u32) !void {
     defer testing.allocator.free(stream);
     const out = try testing.allocator.alloc(u16, pixels.len);
     defer testing.allocator.free(out);
-    try orf.decompress(stream[7..], width, height, out);
+    try orf.decompress(stream[7..], width, height, 0xFFF, out);
     try testing.expectEqualSlices(u16, pixels, out);
 }
 
@@ -50,17 +50,17 @@ test "a stream cut anywhere is refused; garbage never crashes" {
     defer gpa.free(out);
     // The last bytes may hold only padding bits; cut where real bits are lost.
     for (7..stream.len - 2) |cut| {
-        try testing.expectError(error.Truncated, orf.decompress(stream[7..cut], w, h, out));
+        try testing.expectError(error.Truncated, orf.decompress(stream[7..cut], w, h, 0xFFF, out));
     }
     var prng: std.Random.DefaultPrng = .init(3);
     const junk = try gpa.alloc(u8, stream.len);
     defer gpa.free(junk);
     for (0..200) |_| {
         prng.random().bytes(junk);
-        orf.decompress(junk, w, h, out) catch {};
+        orf.decompress(junk, w, h, 0xFFF, out) catch {};
     }
     @memset(junk, 0xFF);
-    try testing.expectError(error.OutOfRange, orf.decompress(junk, w, h, out));
+    try testing.expectError(error.OutOfRange, orf.decompress(junk, w, h, 0xFFF, out));
 }
 
 test "decode: an ORF file, its errors and their reasons" {
@@ -148,7 +148,7 @@ test "fuzz: the decompressor on any stream" {
             const w: u32 = @max(1, bytes[0] % 64);
             const h: u32 = @max(1, bytes[1] % 64);
             var out: [64 * 64]u16 = undefined;
-            try orf.decompress(bytes[2..], w, h, out[0 .. w * h]);
+            try orf.decompress(bytes[2..], w, h, 0xFFF, out[0 .. w * h]);
         }
     }.parse, &.{seed});
 }
@@ -168,4 +168,133 @@ test "64-bit sizes (LONG8) are refused, never multiplied past 64 bits" {
     try testing.expectError(error.InvalidData, orf.decode(gpa, try Metadata.read(.init(file), null), &d));
     try testing.expectEqualStrings("sensor size out of limits", d.reason);
     try testing.expectEqual(std.math.maxInt(u64), d.value.?);
+}
+
+/// The 12-bit packed layout, written independently of `orf.unpack12`: per ten samples five
+/// little-endian triples (low twelve bits first), then a zero pad byte.
+fn pack12(gpa: Allocator, pixels: []const u16) ![]u8 {
+    const out = try gpa.alloc(u8, pixels.len / 10 * 16);
+    for (0..pixels.len / 10) |g| {
+        const o = out[g * 16 ..][0..16];
+        for (0..5) |k| {
+            const v = @as(u32, pixels[g * 10 + k * 2]) | @as(u32, pixels[g * 10 + k * 2 + 1]) << 12;
+            o[k * 3] = @truncate(v);
+            o[k * 3 + 1] = @truncate(v >> 8);
+            o[k * 3 + 2] = @truncate(v >> 16);
+        }
+        o[15] = 0;
+    }
+    return out;
+}
+
+fn randomPixels(gpa: Allocator, n: usize, max: u16, seed: u64) ![]u16 {
+    const px = try gpa.alloc(u16, n);
+    var prng: std.Random.DefaultPrng = .init(seed);
+    for (px) |*p| p.* = prng.random().uintAtMost(u16, max);
+    return px;
+}
+
+test "12-bit packed with a pad byte every ten samples (E-M5 II High Res)" {
+    const gpa = testing.allocator;
+    const w = 20;
+    const h = 3;
+    const px = try randomPixels(gpa, w * h, 4095, 11);
+    defer gpa.free(px);
+    const data = try pack12(gpa, px);
+    defer gpa.free(data);
+    const file = try raw_testing.orfWith(gpa, w, h, .{ .strips = &.{data}, .crop = .{ 0, 0, w, h } });
+    defer gpa.free(file);
+    var image = try orf.decode(gpa, try Metadata.read(.init(file), null), null);
+    defer image.deinit(gpa);
+    try testing.expectEqualSlices(u16, px, image.pixels);
+}
+
+test "plain 16-bit samples in several strips, the data in the top bits (E-1, E-10, E-20)" {
+    const gpa = testing.allocator;
+    const w = 6;
+    const h = 5;
+    for ([_]u16{ 10, 12 }) |bits| {
+        const px = try randomPixels(gpa, w * h, (@as(u16, 1) << @intCast(bits)) - 1, bits);
+        defer gpa.free(px);
+        const bytes = try gpa.alloc(u8, px.len * 2);
+        defer gpa.free(bytes);
+        for (px, 0..) |p, k| std.mem.writeInt(u16, bytes[k * 2 ..][0..2], p << @intCast(16 - bits), .little);
+        // Strips of two rows, the last one short.
+        const row = w * 2;
+        const strips = [_][]const u8{ bytes[0 .. 2 * row], bytes[2 * row .. 4 * row], bytes[4 * row ..] };
+        const file = try raw_testing.orfWith(gpa, w, h, .{ .strips = &strips, .valid_bits = bits });
+        defer gpa.free(file);
+        var image = try orf.decode(gpa, try Metadata.read(.init(file), null), null);
+        defer image.deinit(gpa);
+        try testing.expectEqualSlices(u16, px, image.pixels);
+    }
+}
+
+test "14-bit compressed data after a header of the maker note's length (OM-3)" {
+    const gpa = testing.allocator;
+    const w = 32;
+    const h = 8;
+    const px = try raw_testing.sensorPattern(gpa, w, h, 12);
+    defer gpa.free(px);
+    for (px) |*p| p.* = p.* * 4 + 8000; // over 12 bits
+    const stream = try raw_testing.olympusCompress(gpa, px, w, h);
+    defer gpa.free(stream);
+    const longer = try std.mem.concat(gpa, u8, &.{ "\x00", stream }); // 8 header bytes
+    defer gpa.free(longer);
+    const file = try raw_testing.orfWith(gpa, w, h, .{ .strips = &.{longer}, .valid_bits = 14, .stream_header = 6 });
+    defer gpa.free(file);
+    var image = try orf.decode(gpa, try Metadata.read(.init(file), null), null);
+    defer image.deinit(gpa);
+    try testing.expectEqualSlices(u16, px, image.pixels);
+
+    // Read as 12 bits, the same stream is out of range.
+    const as12 = try raw_testing.orfWith(gpa, w, h, .{ .strips = &.{longer}, .stream_header = 6 });
+    defer gpa.free(as12);
+    var d: Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.InvalidData, orf.decode(gpa, try Metadata.read(.init(as12), null), &d));
+    try testing.expectEqualStrings("compressed sensor data decodes out of its bit depth", d.reason);
+    // A header longer than any camera writes.
+    const long = try raw_testing.orfWith(gpa, w, h, .{ .strips = &.{longer}, .valid_bits = 14, .stream_header = 40 });
+    defer gpa.free(long);
+    try testing.expectError(error.Unsupported, orf.decode(gpa, try Metadata.read(.init(long), null), &d));
+    try testing.expectEqualStrings("orf stream header not understood", d.reason);
+}
+
+test "strips: counts that match no layout, a strip outside the file" {
+    const gpa = testing.allocator;
+    var d: Diagnostic = .{ .reason = "" };
+    const data: [40]u8 = @splat(0);
+    // Two strips holding fewer bytes than plain samples need.
+    const two = try raw_testing.orfWith(gpa, 4, 4, .{ .strips = &.{ data[0..10], data[10..20] } });
+    defer gpa.free(two);
+    try testing.expectError(error.Unsupported, orf.decode(gpa, try Metadata.read(.init(two), null), &d));
+    try testing.expectEqualStrings("orf layout not supported yet", d.reason);
+    // More bytes than plain samples need.
+    const many = try raw_testing.orfWith(gpa, 4, 4, .{ .strips = &.{&data} });
+    defer gpa.free(many);
+    try testing.expectError(error.Unsupported, orf.decode(gpa, try Metadata.read(.init(many), null), &d));
+    // The second strip's count runs past the end of the file.
+    const file = try raw_testing.orfWith(gpa, 4, 4, .{ .strips = &.{ data[0..16], data[16..32] } });
+    defer gpa.free(file);
+    const m = try Metadata.read(.init(file), null);
+    const counts = m.ifd0.find(0x0117).?;
+    const at: usize = @intCast(counts.offset + 4);
+    std.mem.writeInt(u32, file[at..][0..4], @intCast(file.len), .little);
+    try testing.expectError(error.InvalidData, orf.decode(gpa, try Metadata.read(.init(file), null), &d));
+    try testing.expectEqualStrings("sensor data outside the file", d.reason);
+}
+
+test "allocation failure and fuzz: the packed and plain layouts" {
+    const gpa = testing.allocator;
+    const px = try randomPixels(gpa, 20 * 2, 4095, 13);
+    defer gpa.free(px);
+    const data = try pack12(gpa, px);
+    defer gpa.free(data);
+    const packed_file = try raw_testing.orfWith(gpa, 20, 2, .{ .strips = &.{data} });
+    defer gpa.free(packed_file);
+    try core.testing.expectAllocationFailureSafe(decodeAny, packed_file);
+    const plain_file = try raw_testing.orfWith(gpa, 4, 2, .{ .strips = &.{ data[0..8], data[8..16] } });
+    defer gpa.free(plain_file);
+    try core.testing.expectAllocationFailureSafe(decodeAny, plain_file);
+    try core.testing.fuzzParser(decodeAny, &.{ packed_file, plain_file });
 }

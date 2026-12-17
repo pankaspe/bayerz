@@ -251,7 +251,24 @@ pub fn omSystemOrf(gpa: Allocator) Allocator.Error![]u8 {
 }
 
 fn orfFile(gpa: Allocator, stream: ?[]const u8, width: u32, height: u32, crop: [4]u32) Allocator.Error![]u8 {
-    const note = try olympusNoteWith(gpa, .little, .om_system, crop);
+    const one = [_][]const u8{stream orelse ""};
+    return orfWith(gpa, width, height, .{ .strips = if (stream != null) &one else &.{}, .crop = crop });
+}
+
+/// What `orfWith` varies from an OM-1 file.
+pub const OrfOptions = struct {
+    /// The sensor data, a slice per strip; none for a file of metadata only.
+    strips: []const []const u8 = &.{},
+    crop: [4]u32 = om1.crop,
+    valid_bits: u16 = om1.valid_bits,
+    /// ImageProcessing's stream header count and 14-bit black levels, written when given.
+    stream_header: ?u16 = null,
+    black_levels_14bit: ?[4]u16 = null,
+};
+
+/// `omSystemOrf`'s metadata with the given sensor size and `o`'s changes. Owned by the caller.
+pub fn orfWith(gpa: Allocator, width: u32, height: u32, o: OrfOptions) Allocator.Error![]u8 {
+    const note = try olympusNoteWith(gpa, .little, .om_system, o);
     defer gpa.free(note);
 
     var b: TiffBuilder = try .initMagic(gpa, .little, "IIRO");
@@ -273,14 +290,22 @@ fn orfFile(gpa: Allocator, stream: ?[]const u8, width: u32, height: u32, crop: [
         .{ .tag = 0xA403, .value = .{ .shorts = &.{1} } },
         .{ .tag = 0xA434, .value = .{ .ascii = om1.lens_model ++ "\x00" } },
     });
-    const strip: u64 = if (stream) |d| try b.blob(d) else 0;
+    var offsets: std.ArrayList(u32) = .empty;
+    defer offsets.deinit(gpa);
+    var counts: std.ArrayList(u32) = .empty;
+    defer counts.deinit(gpa);
+    for (o.strips) |d| {
+        try offsets.append(gpa, @intCast(try b.blob(d)));
+        try counts.append(gpa, @intCast(d.len));
+    }
+    const has_data = o.strips.len > 0;
     var fields: std.ArrayList(TiffBuilder.Field) = .empty;
     defer fields.deinit(gpa);
     try fields.appendSlice(gpa, &.{
         .{ .tag = 0x0100, .value = .{ .longs = &.{width} } },
         .{ .tag = 0x0101, .value = .{ .longs = &.{height} } },
     });
-    if (stream != null) try fields.appendSlice(gpa, &.{
+    if (has_data) try fields.appendSlice(gpa, &.{
         .{ .tag = 0x0102, .value = .{ .shorts = &.{16} } },
         .{ .tag = 0x0103, .value = .{ .shorts = &.{1} } },
     });
@@ -288,10 +313,10 @@ fn orfFile(gpa: Allocator, stream: ?[]const u8, width: u32, height: u32, crop: [
         .{ .tag = 0x010F, .value = .{ .ascii = om1.make ++ "\x00" } },
         .{ .tag = 0x0110, .value = .{ .ascii = om1.model ++ "\x00" } },
     });
-    if (stream) |d| try fields.appendSlice(gpa, &.{
-        .{ .tag = 0x0111, .value = .{ .longs = &.{@intCast(strip)} } },
+    if (has_data) try fields.appendSlice(gpa, &.{
+        .{ .tag = 0x0111, .value = .{ .longs = offsets.items } },
         .{ .tag = 0x0112, .value = .{ .shorts = &.{8} } },
-        .{ .tag = 0x0117, .value = .{ .longs = &.{@intCast(d.len)} } },
+        .{ .tag = 0x0117, .value = .{ .longs = counts.items } },
     }) else try fields.append(gpa, .{ .tag = 0x0112, .value = .{ .shorts = &.{8} } });
     try fields.appendSlice(gpa, &.{
         .{ .tag = 0x0131, .value = .{ .ascii = om1.software ++ "\x00" } },
@@ -305,12 +330,13 @@ fn orfFile(gpa: Allocator, stream: ?[]const u8, width: u32, height: u32, crop: [
 /// The maker note of `omSystemOrf`, in either byte order, with an "OM SYSTEM" (16-byte) or
 /// "OLYMPUS" (12-byte) header. Owned by the caller.
 pub fn olympusNote(gpa: Allocator, comptime endian: Endian, style: NoteStyle) Allocator.Error![]u8 {
-    return olympusNoteWith(gpa, endian, style, om1.crop);
+    return olympusNoteWith(gpa, endian, style, .{});
 }
 
 pub const NoteStyle = enum { om_system, olympus };
 
-fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, crop: [4]u32) Allocator.Error![]u8 {
+fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, o: OrfOptions) Allocator.Error![]u8 {
+    const crop = o.crop;
     const mark = if (endian == .little) "II" else "MM";
     const header = switch (style) {
         .om_system => "OM SYSTEM\x00\x00\x00" ++ mark ++ "\x04\x00",
@@ -341,7 +367,9 @@ fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, cr
     });
     var matrix: [9]u16 = undefined;
     for (&matrix, om1.color_matrix) |*m, c| m.* = @bitCast(c); // stored as SHORT
-    const processing = try b.ifd(&.{
+    var fields: std.ArrayList(TiffBuilder.Field) = .empty;
+    defer fields.deinit(gpa);
+    try fields.appendSlice(gpa, &.{
         .{ .tag = 0x0100, .value = .{ .shorts = &om1.wb_rb_levels } },
         .{ .tag = 0x0102, .value = .{ .shorts = &om1.wb_presets[0] } },
         .{ .tag = 0x0106, .value = .{ .shorts = &om1.wb_presets[1] } },
@@ -350,14 +378,21 @@ fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, cr
         .{ .tag = 0x010d, .value = .{ .shorts = &om1.wb_presets[4] } },
         .{ .tag = 0x0200, .value = .{ .shorts = &matrix } },
         .{ .tag = 0x0600, .value = .{ .shorts = &om1.black_levels } },
-        .{ .tag = 0x0611, .value = .{ .shorts = &.{ om1.valid_bits, 0 } } },
+    });
+    if (o.black_levels_14bit) |*v| try fields.append(gpa, .{ .tag = 0x0606, .value = .{ .shorts = v } });
+    try fields.appendSlice(gpa, &.{
+        .{ .tag = 0x0611, .value = .{ .shorts = &.{ o.valid_bits, 0 } } },
         .{ .tag = 0x0612, .value = .{ .shorts = &.{ @intCast(crop[0]), 0 } } },
         .{ .tag = 0x0613, .value = .{ .shorts = &.{ @intCast(crop[1]), 0 } } },
         .{ .tag = 0x0614, .value = .{ .longs = &.{crop[2]} } },
         .{ .tag = 0x0615, .value = .{ .longs = &.{crop[3]} } },
+    });
+    if (o.stream_header) |*v| try fields.append(gpa, .{ .tag = 0x0653, .value = .{ .shorts = v[0..1] } });
+    try fields.appendSlice(gpa, &.{
         .{ .tag = 0x0801, .value = .{ .shorts = &om1.vignetting } },
         .{ .tag = 0x150a, .value = .{ .floats = &om1.distortion } },
     });
+    const processing = try b.ifd(fields.items);
     b.setField(main, 1, equipment);
     b.setField(main, 2, settings);
     b.setField(main, 3, processing);

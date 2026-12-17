@@ -1,7 +1,8 @@
 //! Olympus ORF sensor data. Current cameras (OM-1 and the E-M series) store 12-bit samples
-//! with Olympus' lossless compression: per sample, a sign and two low bits, a unary-coded
-//! high part and an adaptive number of plain bits, added to a prediction from the
-//! neighbours two pixels away (same CFA colour). One bit stream, no restart points.
+//! (14-bit on the OM-3's hand-held High Res) with Olympus' lossless compression: per sample,
+//! a sign and two low bits, a unary-coded high part and an adaptive number of plain bits,
+//! added to a prediction from the neighbours two pixels away (same CFA colour). One bit
+//! stream, no restart points, after a short header whose length the maker note gives.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -12,6 +13,7 @@ const Tiff = @import("Tiff.zig");
 const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const Msb = @import("bit_reader.zig").Msb;
+const olympus = @import("olympus.zig");
 
 /// Why the sensor data could not be decoded.
 pub const Error = error{
@@ -21,12 +23,23 @@ pub const Error = error{
     InvalidData,
 } || Allocator.Error;
 
-/// Bytes before the compressed stream.
-const stream_header = 7;
+/// Bytes before the compressed stream when the maker note does not say.
+pub const default_header = 7;
+/// The longest header taken as real.
+const max_header = 16;
 /// The fewest bits one compressed sample takes: 3 + 1 (unary) + 2.
 const min_bits_per_sample = 6;
 
+/// Most strips an uncompressed ORF may have.
+const max_strips = 4096;
+/// Pixels in one padded group of the 12-bit packed layout, and its bytes (15 + 1 pad).
+const packed_group = 10;
+const packed_group_bytes = 16;
+
 /// Decodes the sensor data of the ORF whose metadata is `m`. The caller owns the result.
+/// Three layouts, told apart by the data's size: Olympus' compression (most bodies), 12-bit
+/// packed with a pad byte every ten pixels (E-M5 II High Res) and plain 16-bit samples, the
+/// data in the top bits (E-1, E-10, E-20).
 pub fn decode(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     const ifd = m.ifd0;
     const T = Tiff.tag;
@@ -36,31 +49,94 @@ pub fn decode(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage
         Diagnostic.set(diag, .{ .reason = "sensor size out of limits", .value = width *| height, .expected = limits.max_pixels });
         return error.InvalidData;
     }
-    const offsets = ifd.ints(T.strip_offsets, 1) orelse return unsupported(diag, "not one strip of sensor data", null);
-    const counts = ifd.ints(T.strip_byte_counts, 1) orelse return unsupported(diag, "not one strip of sensor data", null);
+    const offsets = ifd.ints(T.strip_offsets, max_strips) orelse return unsupported(diag, "no strips of sensor data", null);
+    const counts = ifd.ints(T.strip_byte_counts, max_strips) orelse return unsupported(diag, "no strips of sensor data", null);
+    if (offsets.len() != counts.len()) return invalid(diag, "strip offsets and counts differ in number", null);
     const bits = ifd.int(T.bits_per_sample) orelse 0;
     const compression = ifd.int(T.compression) orelse 0;
-    const data = m.tiff.src.slice(offsets.get(0), counts.get(0)) catch
-        return invalid(diag, "sensor data outside the file", offsets.get(0));
-
-    const samples = width * height;
-    // Olympus marks its compressed data as uncompressed 16-bit: the size tells them apart.
-    if (compression != 1 or bits != 16 or data.len >= samples * 2) {
-        Diagnostic.set(diag, .{ .reason = "orf layout not supported yet", .value = data.len, .expected = samples });
+    if (compression != 1 or bits != 16) {
+        Diagnostic.set(diag, .{ .reason = "orf layout not supported yet", .value = compression, .expected = 1 });
         return error.Unsupported;
     }
-    if (data.len < stream_header + samples * min_bits_per_sample / 8) {
-        return invalid(diag, "sensor data too short for its size", offsets.get(0));
+    var total: u64 = 0;
+    for (0..offsets.len()) |k| {
+        if (!m.tiff.src.contains(offsets.get(k), counts.get(k))) return invalid(diag, "sensor data outside the file", offsets.get(k));
+        total += counts.get(k); // no overflow: each count is within the file
     }
+    const samples = width * height;
+    const s = if (m.olympus_note) |note| note.summary() else olympus.Summary{};
+
+    const Layout = enum { compressed, packed12, plain16 };
+    const layout: Layout = if (total == samples * 2)
+        .plain16
+    else if (offsets.len() == 1 and total * 5 == samples * 8 and width % packed_group == 0)
+        .packed12
+    else if (offsets.len() == 1 and total < samples * 2)
+        .compressed
+    else {
+        Diagnostic.set(diag, .{ .reason = "orf layout not supported yet", .value = total, .expected = samples * 2 });
+        return error.Unsupported;
+    };
+    const first = m.tiff.src.slice(offsets.get(0), counts.get(0)) catch unreachable; // checked above
 
     var image: SensorImage = .{ .width = @intCast(width), .height = @intCast(height), .pixels = undefined };
-    image.pixels = try gpa.alloc(u16, @intCast(samples));
-    errdefer gpa.free(image.pixels);
-    decompress(data[stream_header..], image.width, image.height, image.pixels) catch |err| switch (err) {
-        error.Truncated => return invalid(diag, "compressed sensor data ends early", offsets.get(0)),
-        error.OutOfRange => return invalid(diag, "compressed sensor data decodes out of 12 bits", offsets.get(0)),
-    };
+    switch (layout) {
+        .compressed => {
+            const header = s.stream_header orelse default_header;
+            if (header > max_header) return unsupported(diag, "orf stream header not understood", header);
+            // 12-bit streams, 14-bit on bodies that say so; fewer valid bits only lower white.
+            const max: u16 = if (s.valid_bits == 14) 0x3FFF else 0xFFF;
+            if (first.len < header + samples * min_bits_per_sample / 8) {
+                return invalid(diag, "sensor data too short for its size", offsets.get(0));
+            }
+            image.pixels = try gpa.alloc(u16, @intCast(samples));
+            errdefer gpa.free(image.pixels);
+            decompress(first[@intCast(header)..], image.width, image.height, max, image.pixels) catch |err| switch (err) {
+                error.Truncated => return invalid(diag, "compressed sensor data ends early", offsets.get(0)),
+                error.OutOfRange => return invalid(diag, "compressed sensor data decodes out of its bit depth", offsets.get(0)),
+            };
+        },
+        .packed12 => {
+            image.pixels = try gpa.alloc(u16, @intCast(samples));
+            unpack12(first, image.pixels);
+        },
+        .plain16 => {
+            const valid = s.valid_bits orelse 12;
+            if (valid < 8 or valid > 16) return unsupported(diag, "orf sample depth not supported", valid);
+            image.pixels = try gpa.alloc(u16, @intCast(samples));
+            var at: usize = 0;
+            for (0..offsets.len()) |k| {
+                const strip = m.tiff.src.slice(offsets.get(k), counts.get(k)) catch unreachable; // checked above
+                at += plain(strip, m.tiff.endian, @intCast(16 - valid), image.pixels[at..]);
+            }
+        },
+    }
     return image;
+}
+
+/// The 12-bit packed layout: each three bytes, read little-endian, hold two samples (the
+/// low twelve bits first); a pad byte follows every ten samples. `data` holds exactly
+/// `out.len` samples.
+pub fn unpack12(data: []const u8, out: []u16) void {
+    std.debug.assert(out.len % packed_group == 0 and data.len == out.len / packed_group * packed_group_bytes);
+    var g: usize = 0;
+    while (g * packed_group < out.len) : (g += 1) {
+        const in = data[g * packed_group_bytes ..][0 .. packed_group_bytes - 1];
+        const o = out[g * packed_group ..][0..packed_group];
+        for (0..packed_group / 2) |k| {
+            const v = std.mem.readInt(u24, in[k * 3 ..][0..3], .little);
+            o[k * 2] = @intCast(v & 0xFFF);
+            o[k * 2 + 1] = @intCast(v >> 12);
+        }
+    }
+}
+
+/// 16-bit samples in `endian`, shifted down by `shift`, into `out` from its start; returns
+/// how many were written (a strip's odd last byte is ignored).
+fn plain(strip: []const u8, endian: std.builtin.Endian, shift: u4, out: []u16) usize {
+    const n = @min(strip.len / 2, out.len);
+    for (out[0..n], 0..) |*o, k| o.* = std.mem.readInt(u16, strip[k * 2 ..][0..2], endian) >> shift;
+    return n;
 }
 
 fn invalid(diag: ?*Diagnostic, reason: []const u8, offset: ?u64) error{InvalidData} {
@@ -83,9 +159,9 @@ const Carry = struct {
     run: i64 = 0,
 };
 
-/// Decodes `width * height` samples from the compressed stream `data` (after its 7-byte
-/// header) into `out`. No allocation.
-pub fn decompress(data: []const u8, width: u32, height: u32, out: []u16) error{ Truncated, OutOfRange }!void {
+/// Decodes `width * height` samples, none above `max`, from the compressed stream `data`
+/// (after its header) into `out`. No allocation.
+pub fn decompress(data: []const u8, width: u32, height: u32, max: u16, out: []u16) error{ Truncated, OutOfRange }!void {
     std.debug.assert(out.len == @as(usize, width) * height);
     var r: Msb = .init(data);
     for (0..height) |y| {
@@ -95,20 +171,20 @@ pub fn decompress(data: []const u8, width: u32, height: u32, out: []u16) error{ 
         if (y < 2) {
             for (row, 0..) |*v, x| {
                 const d = sample(&r, &carries[x & 1]);
-                v.* = try checked(if (x < 2) d else row[x - 2] + d);
+                v.* = try checked(max, if (x < 2) d else row[x - 2] + d);
             }
         } else {
             const up = out[(y - 2) * width ..][0..width];
             var x: usize = 0;
-            while (x < @min(2, width)) : (x += 1) row[x] = try checked(up[x] + sample(&r, &carries[x & 1]));
+            while (x < @min(2, width)) : (x += 1) row[x] = try checked(max, up[x] + sample(&r, &carries[x & 1]));
             // From here x is even: the pair is (even column, odd column).
             while (x + 1 < width) : (x += 2) {
                 inline for (0..2) |p| {
                     const d = sample(&r, &carries[p]);
-                    row[x + p] = try checked(predict(row[x + p - 2], up[x + p], up[x + p - 2]) + d);
+                    row[x + p] = try checked(max, predict(row[x + p - 2], up[x + p], up[x + p - 2]) + d);
                 }
             }
-            if (x < width) row[x] = try checked(predict(row[x - 2], up[x], up[x - 2]) + sample(&r, &carries[0]));
+            if (x < width) row[x] = try checked(max, predict(row[x - 2], up[x], up[x - 2]) + sample(&r, &carries[0]));
         }
         if (r.overrun()) return error.Truncated;
     }
@@ -146,8 +222,8 @@ inline fn sample(r: *Msb, c: *Carry) i64 {
     return (diff << 2) | (head & 3);
 }
 
-inline fn checked(value: i64) error{OutOfRange}!u16 {
-    if (@as(u64, @bitCast(value)) > 0xFFF) return error.OutOfRange;
+inline fn checked(max: u16, value: i64) error{OutOfRange}!u16 {
+    if (@as(u64, @bitCast(value)) > max) return error.OutOfRange;
     return @intCast(value);
 }
 

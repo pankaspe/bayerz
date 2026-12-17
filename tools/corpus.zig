@@ -111,10 +111,11 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
         check.walk.invalid +|= r.invalid;
         check.walk.cut +|= r.cut;
         const s = note.summary();
+        // Every field Bayerz reads: old bodies and manual lenses leave some out.
         check.olympus = s.serial_number != null and s.lens_model != null and s.wb_rb_levels != null and
             s.black_levels != null and s.color_matrix != null and s.crop != null and s.preview != null;
-    }
-    if (olympus_file and !check.olympus) return error.OlympusMakerNoteIncomplete;
+        if (s.black_levels == null) return error.OlympusMakerNoteWithoutBlackLevels;
+    } else if (olympus_file) return error.OrfWithoutMakerNote;
     if (raw.previews.find(m).largest()) |p| check.preview = .{ p.width, p.height };
     if (olympus_file and check.preview == null) return error.OrfWithoutPreview;
     const t0 = std.Io.Timestamp.now(io, .awake);
@@ -132,8 +133,10 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     check.sensor = .{ .width = image.width, .height = image.height, .fingerprint = image.fingerprint(), .header = undefined };
     isolate.wire.encode(ImageHeader, .of(image), &check.sensor.?.header);
     if (olympus_file) {
+        // Old bodies record no crop: then the whole sensor is the picture.
+        const cropped = m.olympus_note.?.summary().crop != null;
         if (image.cfa == null or image.black.levels.len != 4 or image.crop.isEmpty() or
-            image.crop.area() == image.active_area.area() or image.color.as_shot_neutral == null)
+            (cropped and image.crop.area() == image.active_area.area()) or image.color.as_shot_neutral == null)
         {
             return error.OrfValuesIncomplete;
         }

@@ -321,7 +321,7 @@ fn Walker(comptime Visitor: type) type {
                         w.result.cut +|= 1;
                         continue;
                     }
-                    const offsets = found.intsOf(entry, limits.max_ifd_chain) orelse {
+                    const offsets = found.pointers(entry, limits.max_ifd_chain) orelse {
                         w.note(.{ .reason = "ifd pointer tag unreadable", .offset = at, .value = child });
                         w.result.invalid +|= 1;
                         continue;
@@ -447,6 +447,16 @@ pub const Ifd = struct {
             .field = field,
             .offset = readUnsigned(field, e),
         };
+    }
+
+    /// The IFD offsets `e` holds: its integers, or for an UNDEFINED value (how old Olympus
+    /// maker notes store their sub-IFDs) the one IFD that value is.
+    pub fn pointers(i: Ifd, e: Entry, max_count: u64) ?Ints {
+        if (e.type == .undef) {
+            if (e.isInline()) return null;
+            return .{ .data = e.field, .type = if (i.tiff.big) .long8 else .long, .endian = i.tiff.endian };
+        }
+        return i.intsOf(e, max_count);
     }
 
     /// The first entry with `t`. Tags are not required to be sorted (files get it wrong).

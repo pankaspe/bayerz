@@ -99,6 +99,81 @@ test "the old layout: offsets from the file's TIFF header" {
     try testing.expectEqualStrings("ZUIKO DIGITAL 14-54mm", note.summary().lens_model.?);
 }
 
+test "the old layout: sub-IFDs stored as UNDEFINED, values in the main IFD (E-1, E-10, E-20)" {
+    // ImageProcessing written as an UNDEFINED blob that is itself an IFD, as on the E-1; with
+    // it or without it, the main IFD's black levels, white balance and depth.
+    for ([_]bool{ true, false }) |with_processing| {
+        var b: Builder = try .init(testing.allocator, .big, false);
+        defer b.deinit();
+        const note_at = try b.blob("OLYMP\x00\x01\x00");
+        var pointer: [4]u8 = @splat(0);
+        const T = olympus.tag.main;
+        const main = try b.ifd(&.{
+            .{ .tag = T.black_level, .value = .{ .shorts = &.{ 32, 33, 34, 35 } } },
+            .{ .tag = T.red_balance, .value = .{ .shorts = &.{ 384, 64 } } },
+            .{ .tag = T.blue_balance, .value = .{ .shorts = &.{ 406, 64 } } },
+            .{ .tag = T.valid_bits, .value = .{ .shorts = &.{ 10, 0 } } },
+            .{ .tag = T.image_processing, .value = .{ .raw = .{ .type = 7, .count = 2 + 3 * 12 + 4, .data = &pointer } } },
+        });
+        if (with_processing) {
+            const P = olympus.tag.image_processing;
+            const processing = try b.ifd(&.{
+                .{ .tag = P.black_level2, .value = .{ .shorts = &.{ 65, 65, 66, 66 } } },
+                .{ .tag = P.black_level_14bit, .value = .{ .shorts = &.{ 260, 260, 264, 264 } } },
+                .{ .tag = P.raw_stream_header, .value = .{ .shorts = &.{6} } },
+            });
+            b.setField(main, 4, processing);
+        }
+        const note_len = b.len() - note_at;
+        std.mem.writeInt(u32, &pointer, @intCast(note_at), .big);
+        const exif = try b.ifd(&.{
+            .{ .tag = Exif.tag.maker_note, .value = .{ .raw = .{ .type = 7, .count = note_len, .data = &pointer } } },
+        });
+        b.setFirstIfd(try b.ifd(&.{.{ .tag = Tiff.tag.exif_ifd, .value = .{ .longs = &.{@intCast(exif)} } }}));
+        const file = try b.finish();
+        defer testing.allocator.free(file);
+
+        const m = try Metadata.read(.init(file), null);
+        const note = m.olympus_note.?;
+        const s = note.summary();
+        try testing.expectEqual([2]u64{ 384, 406 }, s.wb_rb_levels.?);
+        try testing.expectEqual(10, s.valid_bits.?);
+        if (with_processing) {
+            try testing.expectEqual([4]u64{ 65, 65, 66, 66 }, s.black_levels.?); // ImageProcessing wins
+            try testing.expectEqual([4]u64{ 260, 260, 264, 264 }, s.black_levels_14bit.?);
+            try testing.expectEqual(8, s.stream_header.?); // the count, the 1, two zero bytes
+            var reader: struct {
+                n: u32 = 0,
+                pub fn visit(r: *@This(), _: Tiff.Ifd, _: Tiff.Place) void {
+                    r.n += 1;
+                }
+            } = .{};
+            const walked = note.tiff.walk(&reader, .{ .child_tags = &olympus.child_tags }, null);
+            try testing.expect(walked.clean());
+            try testing.expectEqual(2, reader.n);
+        } else {
+            try testing.expectEqual([4]u64{ 32, 33, 34, 35 }, s.black_levels.?);
+            try testing.expectEqual(null, s.stream_header);
+        }
+    }
+}
+
+test "the stream header: a zero count is taken as not given" {
+    var b: Builder = try .init(testing.allocator, .little, false);
+    defer b.deinit();
+    const P = olympus.tag.image_processing;
+    b.setFirstIfd(try b.ifd(&.{
+        .{ .tag = 0x0001, .value = .{ .shorts = &.{0} } },
+    }));
+    const processing = try b.ifd(&.{.{ .tag = P.raw_stream_header, .value = .{ .shorts = &.{0} } }});
+    const main = try b.ifd(&.{.{ .tag = olympus.tag.main.image_processing, .value = .{ .ifds = &.{processing} } }});
+    const file = try b.finish();
+    defer testing.allocator.free(file);
+    const t: Tiff = .headless(.init(file), .little, main);
+    const note: olympus.MakerNote = .{ .style = .olympus_old, .tiff = t, .base = 0, .main = try t.ifd(main, null) };
+    try testing.expectEqual(null, note.summary().stream_header);
+}
+
 test "not Olympus, broken headers, broken IFDs, values out of range" {
     const dummy: Tiff = .headless(.init(""), .little, 0);
     var d: Diagnostic = .{ .reason = "" };

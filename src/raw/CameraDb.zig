@@ -84,6 +84,9 @@ test find {
     try std.testing.expectEqual(om1, find("om digital solutions  ", "om-1 ").?);
     try std.testing.expectEqual(null, find("OM Digital Solutions", "OM-10"));
     try std.testing.expectEqual(null, find("", ""));
+    // Older makes and models as their files write them.
+    try std.testing.expectEqual(4000, find("OLYMPUS IMAGING CORP.  ", "E-M10").?.white.?);
+    try std.testing.expect(find("OLYMPUS OPTICAL CO.,LTD", "E-20,E-20N,E-20P") != null);
 }
 
 test plausible {

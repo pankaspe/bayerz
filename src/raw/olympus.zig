@@ -30,7 +30,8 @@ pub const MakerNote = struct {
 
     /// The sub-IFD a main-IFD tag (`tag.main.equipment`, ...) points to, when readable.
     pub fn sub(m: MakerNote, t: u16) ?Tiff.Ifd {
-        return m.tiff.ifd(m.main.int(t) orelse return null, null) catch null;
+        const offsets = m.main.pointers(m.main.find(t) orelse return null, 1) orelse return null;
+        return m.tiff.ifd(offsets.get(0), null) catch null;
     }
 
     /// The values Bayerz uses, each null when missing or malformed.
@@ -41,6 +42,15 @@ pub const MakerNote = struct {
             s.lens_model = eq.text(tag.equipment.lens_model, Exif.max_text);
             s.lens_serial_number = eq.text(tag.equipment.lens_serial_number, Exif.max_text);
         }
+        // Old bodies (E-10, E-20) give their black levels, white balance and depth in the main IFD
+        // only; the ImageProcessing values, read after, win.
+        if (m.main.ints(tag.main.black_level, 4)) |v| {
+            if (v.len() == 4) s.black_levels = .{ v.get(0), v.get(1), v.get(2), v.get(3) };
+        }
+        if (m.main.int(tag.main.red_balance)) |r| if (m.main.int(tag.main.blue_balance)) |b| {
+            s.wb_rb_levels = .{ r, b };
+        };
+        s.valid_bits = m.main.int(tag.main.valid_bits);
         if (m.sub(tag.main.image_processing)) |ip| {
             const T = tag.image_processing;
             if (ip.ints(T.wb_rb_levels, 4)) |v| {
@@ -61,7 +71,13 @@ pub const MakerNote = struct {
             if (ip.ints(T.black_level2, 4)) |v| {
                 if (v.len() == 4) s.black_levels = .{ v.get(0), v.get(1), v.get(2), v.get(3) };
             }
-            s.valid_bits = ip.int(T.valid_bits);
+            if (ip.ints(T.black_level_14bit, 4)) |v| {
+                if (v.len() == 4) s.black_levels_14bit = .{ v.get(0), v.get(1), v.get(2), v.get(3) };
+            }
+            if (ip.int(T.valid_bits)) |v| s.valid_bits = v;
+            // The count before a 1 and two zero bytes; zero (E-M5 II High Res, not compressed)
+            // is taken as not given.
+            if (ip.int(T.raw_stream_header)) |n| s.stream_header = if (n == 0) null else n +| 2;
             if (ip.find(T.color_matrix)) |e| {
                 // Stored as SHORT, meant as signed.
                 if (e.type == .short or e.type == .sshort) if (ip.data(e, 18)) |d| if (d.len == 18) {
@@ -117,8 +133,12 @@ pub const Summary = struct {
     wb_presets: [SensorImage.white_preset_count]?[2]u64 = @splat(null),
     /// Per colour, in the order R, G (on the red rows), G (on the blue rows), B; sensor values.
     black_levels: ?[4]u64 = null,
+    /// The same at 14-bit scale (the 12-bit ones are rounded), on newer bodies.
+    black_levels_14bit: ?[4]u64 = null,
     /// Bits of a sample that carry data.
     valid_bits: ?u64 = null,
+    /// Bytes before the compressed sensor data.
+    stream_header: ?u64 = null,
     /// Camera colour matrix, 256 = 1.0, rows summing to 256.
     color_matrix: ?[9]i16 = null,
     /// The recorded image area in sensor pixels.
@@ -199,6 +219,10 @@ pub const tag = struct {
         pub const thumbnail_image: u16 = 0x0100;
         pub const special_mode: u16 = 0x0200;
         pub const camera_id: u16 = 0x0209;
+        pub const black_level: u16 = 0x1012;
+        pub const red_balance: u16 = 0x1017;
+        pub const blue_balance: u16 = 0x1018;
+        pub const valid_bits: u16 = 0x102c;
         pub const equipment: u16 = 0x2010;
         pub const camera_settings: u16 = 0x2020;
         pub const raw_development: u16 = 0x2030;
@@ -264,7 +288,9 @@ pub const tag = struct {
         pub const wb_rb_levels_7500k: u16 = 0x010d;
         pub const color_matrix: u16 = 0x0200;
         pub const black_level2: u16 = 0x0600;
+        pub const black_level_14bit: u16 = 0x0606;
         pub const valid_bits: u16 = 0x0611;
+        pub const raw_stream_header: u16 = 0x0653;
         pub const sensor_calibration: u16 = 0x0805;
         pub const vignetting: u16 = 0x0801;
         pub const distortion: u16 = 0x150a;

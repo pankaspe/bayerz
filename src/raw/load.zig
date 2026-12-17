@@ -73,9 +73,12 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
     const s = note.summary();
     const cfa = m.exif.cfa_pattern orelse return fail(error.Unsupported, diag, "orf without a colour filter pattern");
     if (!cfa.isBayer()) return fail(error.Unsupported, diag, "orf colour filter pattern not bayer");
-    const black = s.black_levels orelse return fail(error.Unsupported, diag, "orf without black levels");
-    // The decoder yields 12 bits; fewer when the camera says so.
-    const bits: u5 = if (s.valid_bits) |b| (if (b >= 1 and b <= 12) @intCast(b) else 12) else 12;
+    // The decoder yields 12 bits (14 when the camera says so); fewer when the camera says so.
+    const bits: u5 = if (s.valid_bits) |b| (if (b >= 1 and b <= 14) @intCast(b) else 12) else 12;
+    const black = if (bits == 14)
+        s.black_levels_14bit orelse times4(s.black_levels orelse return fail(error.Unsupported, diag, "orf without black levels"))
+    else
+        s.black_levels orelse return fail(error.Unsupported, diag, "orf without black levels");
     const white: f32 = @floatFromInt((@as(u32, 1) << bits) - 1);
     for (black) |b| if (@as(f32, @floatFromInt(b)) >= white) {
         Diagnostic.set(diag, .{ .reason = "orf black level not below white", .value = b, .expected = @intFromFloat(white) });
@@ -112,10 +115,11 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
     fromDatabase(&image.color, m.exif);
     if (cameraOf(m.exif)) |camera| {
         if (camera.white) |w| {
-            // The file states only its bit depth: where the sensor clips is the model's.
+            // The file states only its bit depth: where the sensor clips is the model's, when
+            // given at the file's scale (a 12-bit value means nothing to a 14-bit file).
             var above = true;
             for (levels) |l| above = above and w > l;
-            if (above and w < white) image.white = @splat(w);
+            if (above and w < white and w > white / 2) image.white = @splat(w);
         }
         // An ORF has no default exposure of its own.
         if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
@@ -123,6 +127,13 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
     image.orientation = orientationOf(m.exif);
     image.lens = s.lens();
     return image;
+}
+
+/// 12-bit levels at 14-bit scale.
+fn times4(v: [4]u64) [4]u64 {
+    var out: [4]u64 = undefined;
+    for (&out, v) |*o, x| o.* = x *| 4;
+    return out;
 }
 
 /// The neutral that Olympus red and blue multipliers (256 = green's) stand for.
