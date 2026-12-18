@@ -181,6 +181,13 @@ fn childOf(inside: []const u8, path: []const u8) ?[]const u8 {
     return path[inside.len + 1 ..];
 }
 
+/// How many of the entries are folders (they come first).
+pub fn folders(lib: *const Library) usize {
+    var n: usize = 0;
+    while (n < lib.entries.items.len and lib.entries.items[n].folder) n += 1;
+    return n;
+}
+
 /// The folder above, if any.
 pub fn parent(lib: *const Library) ?[]const u8 {
     return std.fs.path.dirname(lib.folder);

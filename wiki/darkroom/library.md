@@ -53,8 +53,8 @@ photo. Later versions build on this, so that collections still find a photo you 
 ## The grid
 
 The folder shown is a grid: its folders first, then its photos, each with its thumbnail and
-its name. Double click a photo (or press Enter on it) to open it in a tab; double click a
-folder to go in, **Up** to come back.
+its name. Double click a photo to open it in a tab; double click a folder to go in, **Up** to
+come back. The bar under the grid says how many photos and folders the folder holds.
 
 Thumbnails are **Bayerz's own pictures**: each photo developed small with its edit, or with
 the neutral start when it has none, so the grid shows what the darkroom will show. They are
@@ -96,6 +96,37 @@ theirs. The folder can be deleted at any time: thumbnails are made again when ne
 nothing: quicker on a slow machine, but they show the camera's look, not your edits. Bayerz's
 own is the default.
 
+### Thumbnail size
+
+The **Thumbnail size** slider at the bottom right makes the thumbnails larger or smaller (96
+to 320 pixels wide), and so how many fit in a row; `Ctrl+=` and `Ctrl+-` do the same. The size
+is remembered.
+
+## The keyboard
+
+The Library can be used without the mouse:
+
+| Key | Does |
+|---|---|
+| `←` `→` `↑` `↓` | Choose the photo or folder beside, above or below; the grid follows. |
+| `Home` `End` | The first or the last. |
+| `Page Up` `Page Down` | A screen up or down, in the same column. |
+| `Space` | Show the chosen photo large; `Space` or `Esc` again goes back. |
+| `Enter` | Open the chosen photo in a tab, or go into the chosen folder. |
+| `Backspace` | The folder above. |
+
+## Viewing a photo large
+
+`Space` shows the chosen photo filling the Library, Bayerz's own picture made at the size of
+the view, with its edit. `←` and `→` (or the arrows at the bottom left) go to the photo before
+and after, `Home` and `End` to the first and last, `Enter` or a double click opens it in a
+tab, and `Space` or `Esc` go back to the grid, on the photo you reached.
+
+It is quick because the photos next to the one shown are made while you look at it: going to
+the next one shows it at once. Going faster than that, the thumbnail stands in, made large,
+until the sharp picture is ready ("Making it sharp…" in the bar); on the reference machine a
+20-megapixel OM-1 photo takes about a fifth of a second. These pictures are kept in memory
+only, never in the cache.
+
 > [!NOTE]
-> Arrow keys and full screen, the timeline of your outings, ratings and filters come in the
-> next versions.
+> The timeline of your outings, ratings and filters come in the next versions.

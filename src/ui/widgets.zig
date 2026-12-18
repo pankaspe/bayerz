@@ -2232,6 +2232,16 @@ pub fn scrollTo(ui: *Ui, id: Id, target: Id, margin: f32) Error!bool {
     return true;
 }
 
+/// Moves scroll `id` the least that shows its content from `top` to `bottom` (logical pixels
+/// from the content's top), as far as its view is tall.
+pub fn scrollReveal(ui: *Ui, id: Id, top: f32, bottom: f32) Error!void {
+    const st = try ui.state(ScrollState, id, .{});
+    if (st.view <= 0) return;
+    const was = st.offset;
+    if (top < st.offset) st.offset = top else if (bottom > st.offset + st.view) st.offset = @min(top, bottom - st.view);
+    if (st.offset != was) ui.requestFrame();
+}
+
 fn thumbId(owner: Id) Id {
     return part(owner, @src(), 0);
 }

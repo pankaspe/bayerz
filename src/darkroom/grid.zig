@@ -2,7 +2,7 @@
 //! view allows; only the rows in view are written. A photo's cell shows its thumbnail fitted
 //! in a box, with marks that are shapes (never a colour alone): an edited photo a mark of two
 //! sliders, a camera's preview standing in a mark of a camera; a photo whose disk is not
-//! connected is dimmed; a file that cannot be read shows a crossed-out frame. A double click (or Enter) opens a photo or goes into a folder.
+//! connected is dimmed; a file that cannot be read shows a crossed-out frame. A double click opens a photo or goes into a folder; the keys are the Library's (`moved`).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -12,15 +12,32 @@ const Id = bz_ui.Id;
 const Rect = Ui.Rect;
 const Painter = Ui.Painter;
 const w = bz_ui.widgets;
+const platform = @import("bz_platform");
 const Library = @import("Library.zig");
 const Thumbnails = @import("Thumbnails.zig");
 
-/// A cell's sizes, logical pixels: the box the thumbnail is fitted in, the name under it.
-pub const cell_width = 184;
-pub const box_height = 138;
+/// A cell's sizes, logical pixels, for thumbnails `box` wide: the box the thumbnail is fitted
+/// in (5:4), the name under it.
+pub const Cell = struct {
+    box: f32,
+
+    pub fn boxHeight(c: Cell) f32 {
+        return @round(c.box * 0.8);
+    }
+    pub fn width(c: Cell) f32 {
+        return c.box + 2 * pad;
+    }
+    pub fn height(c: Cell) f32 {
+        return pad + c.boxHeight() + 4 + name_height + pad;
+    }
+};
+
+/// Thumbnail widths the bottom bar's slider gives, logical pixels.
+pub const min_box = bz_ui.shell.thumb_min;
+pub const max_box = bz_ui.shell.thumb_max;
+pub const default_box = bz_ui.shell.thumb_default;
 const pad = 6;
 const name_height = 18;
-pub const cell_height = pad + box_height + 4 + name_height + pad;
 pub const gap = 8;
 
 pub const Action = union(enum) {
@@ -31,25 +48,67 @@ pub const Action = union(enum) {
     into: usize,
 };
 
-/// How many cells fit across `width`.
-pub fn columns(width: f32) usize {
+/// How many cells `cell_width` wide fit across `width`.
+pub fn columns(width: f32, cell_width: f32) usize {
     const n = @floor((width + gap) / (cell_width + gap));
     return if (n >= 1) @intFromFloat(n) else 1;
 }
 
+/// A cell's id in the grid `id`.
+pub fn cellId(id: Id, name: []const u8) Id {
+    return Id.from(id, @src(), std.hash.Wyhash.hash(0, name));
+}
+
+/// Where a key moves the choice among `count` cells `cols` a row, `page` rows a screen; null:
+/// not a key that moves it. Nothing chosen: the first.
+pub fn moved(chosen: ?usize, key: platform.Key, count: usize, cols: usize, page: usize) ?usize {
+    if (count == 0) return null;
+    const last = count - 1;
+    const at = chosen orelse return switch (key) {
+        .left, .right, .up, .down, .home, .page_up, .page_down => 0,
+        .end => last,
+        else => null,
+    };
+    const c = @min(at, last);
+    const step = cols * @max(page, 1);
+    return switch (key) {
+        .left => c -| 1,
+        .right => @min(c + 1, last),
+        .up => if (c >= cols) c - cols else c,
+        // Down from a row above the last, short one: its last cell.
+        .down => if (c + cols <= last) c + cols else if (c / cols < last / cols) last else c,
+        .home => 0,
+        .end => last,
+        .page_up => if (c >= step) c - step else c % cols,
+        .page_down => if (c + step <= last) c + step else blk: {
+            const col = c % cols;
+            const bottom = last / cols * cols + col;
+            break :blk if (bottom <= last) bottom else bottom -| cols;
+        },
+        else => null,
+    };
+}
+
 /// The folder's cells in a scrolled view; `th`'s folder holds the list's photos in order
-/// (they follow its folders).
-pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails) Ui.Error!Action {
+/// (they follow its folders). The chosen cell is brought into view when `reveal` is set
+/// (then cleared).
+pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, c: Cell, reveal: *bool) Ui.Error!Action {
     var action: Action = .none;
     const entries = lib.entries.items;
     var folders: usize = 0;
     while (folders < entries.len and entries[folders].folder) folders += 1;
-    const view_width = if (ui.interaction(id).rect) |r| r.w else cell_width;
-    const cols = columns(view_width - 4);
+    const view_width = if (ui.interaction(id).rect) |r| r.w else c.width();
+    const cols = columns(view_width - 4, c.width());
     const rows_count = (entries.len + cols - 1) / cols;
+    const row_h = c.height() + gap;
+    if (reveal.*) if (lib.selected) |i| {
+        reveal.* = false;
+        const top = @as(f32, @floatFromInt(i / cols)) * row_h;
+        try w.scrollReveal(ui, id, top, top + row_h);
+    };
     th.nextRound();
     const sc = try w.scroll(ui, id, .{ .padding = .{ .bottom = 12 } });
-    const shown = sc.rows(rows_count, cell_height + gap);
+    const shown = sc.rows(rows_count, row_h);
     if (shown.before > 0) try ui.leaf(.none, .{ .width = .fill, .height = .px(shown.before) });
     const scale = ui.geometry.scale.factor();
     for (shown.first..shown.end) |row| {
@@ -57,9 +116,8 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails) Ui.Error!Action {
         defer ui.close();
         for (row * cols..@min(entries.len, (row + 1) * cols)) |i| {
             const e = entries[i];
-            const cid = Id.from(id, @src(), std.hash.Wyhash.hash(0, e.name));
             const entry = if (e.folder) null else th.drawn(i - folders);
-            switch (try cell(ui, cid, th.gpa, lib, i, entry, th.camera_only, scale)) {
+            switch (try cell(ui, cellId(id, e.name), th.gpa, lib, i, entry, th.camera_only, scale, c)) {
                 .none => {},
                 .clicked => lib.selected = i,
                 .opened => {
@@ -74,19 +132,26 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails) Ui.Error!Action {
     return action;
 }
 
+/// The grid's columns and rows a screen as last laid out, for the keys.
+pub fn layout(ui: *const Ui, id: Id, c: Cell) struct { cols: usize, page: usize } {
+    const r = ui.interaction(id).rect orelse return .{ .cols = 1, .page = 1 };
+    const rows: usize = @intFromFloat(@max(@floor(r.h / (c.height() + gap)), 1));
+    return .{ .cols = columns(r.w - 4, c.width()), .page = rows };
+}
+
 const Pressed = enum { none, clicked, opened };
 
-fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?*Thumbnails.Entry, camera_only: bool, scale: f32) Ui.Error!Pressed {
+fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?*Thumbnails.Entry, camera_only: bool, scale: f32, c: Cell) Ui.Error!Pressed {
     const t = &ui.theme;
     const e = lib.entries.items[i];
     const in = ui.interaction(id);
     const over = if (in.rect) |r| (if (ui.pointerPos()) |p| r.contains(p) else false) else false;
-    const keyed = w.activates(ui, id);
-    const clicked = (in.clicks == 1 and in.button == .left) or keyed;
-    const opened = (in.clicks == 2 and in.button == .left) or keyed;
+    // Enter and Space are the Library's keys (open, view), not the focused cell's.
+    const clicked = in.clicks == 1 and in.button == .left;
+    const opened = in.clicks == 2 and in.button == .left;
     try ui.open(id, .{
-        .width = .px(cell_width),
-        .height = .px(cell_height),
+        .width = .px(c.width()),
+        .height = .px(c.height()),
         .direction = .column,
         .padding = .{ .left = pad, .right = pad, .top = pad, .bottom = pad },
         .gap = 4,
@@ -102,8 +167,9 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     var thumb: ThumbPaint = .{ .back = t.panel, .mark_back = 0xc0101010, .mark = 0xffeeeeee, .dim = dim, .folder = e.folder, .folder_color = t.text_dim };
     if (entry) |x| if (x.have) |h| {
         // Fitted in the box, at the screen's own pixels.
-        const box_w = cell_width - 2 * pad;
-        const f = @min(@as(f32, box_w) / @as(f32, @floatFromInt(h.width)), @as(f32, box_height) / @as(f32, @floatFromInt(h.height)));
+        const box_w = c.box;
+        const box_height = c.boxHeight();
+        const f = @min(box_w / @as(f32, @floatFromInt(h.width)), box_height / @as(f32, @floatFromInt(h.height)));
         const lw = @max(1, @round(@as(f32, @floatFromInt(h.width)) * f));
         const lh = @max(1, @round(@as(f32, @floatFromInt(h.height)) * f));
         const pw: u32 = @intFromFloat(@max(1, @round(lw * scale)));
@@ -120,7 +186,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         thumb.provisional = x.provisional(camera_only);
         thumb.unreadable = x.unreadable(camera_only);
     }
-    try ui.leaf(.none, .{ .width = .fill, .height = .px(box_height), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
+    try ui.leaf(.none, .{ .width = .fill, .height = .px(c.boxHeight()), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
     const color = if (dim) t.text_dim else t.text;
     try ui.open(.none, .{ .width = .fill, .height = .px(name_height), .direction = .row, .gap = 2, .align_y = .center, .clip = true });
     try ui.text(.none, .{ .data = e.name }, .{ .size = t.text_size, .weight = if (e.folder) .semibold else .regular, .color = color });
@@ -213,4 +279,8 @@ fn paintFolder(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     const y = a.y + (a.h - fh) / 2;
     try p.rect(.{ .x = x, .y = y, .w = fw * 0.42, .h = fh * 0.22 }, color, 3, 1.5);
     try p.rect(.{ .x = x, .y = y + fh * 0.14, .w = fw, .h = fh * 0.86 }, color, 4, 1.5);
+}
+
+test {
+    _ = @import("tests/grid_test.zig");
 }

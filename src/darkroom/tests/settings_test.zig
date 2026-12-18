@@ -13,14 +13,14 @@ fn text(v: Settings, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true };
+const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240 };
 
 test "settings written read back the same, in one canonical form" {
     var buf: [512]u8 = undefined;
     const bytes = text(chosen, &buf);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 5,
+        \\    .schema = 6,
         \\    .theme = .light,
         \\    .clipping_marks = .stripes,
         \\    .backdrop = .black,
@@ -31,6 +31,7 @@ test "settings written read back the same, in one canonical form" {
         \\    .modules_open = .many,
         \\    .export_profile = .adobe_rgb,
         \\    .thumbnails = .camera,
+        \\    .thumbnail_size = 240,
         \\}
         \\
     , bytes);
@@ -45,11 +46,12 @@ test "settings written read back the same, in one canonical form" {
 
 test "written settings are whole pixels and percents within bounds" {
     var buf: [512]u8 = undefined;
-    const odd: Settings = .{ .margin = 33.6, .frame = 0.104, .sidebar_width = 900.2 };
+    const odd: Settings = .{ .margin = 33.6, .frame = 0.104, .sidebar_width = 900.2, .thumb_size = 20 };
     const r = try settings.parse(testing.allocator, text(odd, &buf), null);
     try testing.expectEqual(@as(f32, 34), r.settings.margin);
     try testing.expectEqual(@as(f32, 0.1), r.settings.frame);
     try testing.expectEqual(@as(f32, bz_ui.shell.sidebar_max), r.settings.sidebar_width);
+    try testing.expectEqual(@as(f32, bz_ui.shell.thumb_min), r.settings.thumb_size);
     try testing.expect(r.settings.eql(odd.normal()));
 }
 
@@ -60,6 +62,7 @@ test "a value refused leaves that setting at its default and the rest read" {
         .{ .text = ".{ .schema = 1, .theme = .light, .frame = 0 }", .reason = "frame" },
         .{ .text = ".{ .schema = 1, .theme = .light, .sidebar_width = 239 }", .reason = "sidebar" },
         .{ .text = ".{ .schema = 1, .theme = .light, .clipping_marks = true }", .reason = "clipping" },
+        .{ .text = ".{ .schema = 1, .theme = .light, .thumbnail_size = 400 }", .reason = "thumbnail size" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = -4 }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = \"24\" }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .colour = .red }", .reason = "unknown field" },
@@ -87,7 +90,7 @@ test "a value refused leaves that setting at its default and the rest read" {
 }
 
 test "a newer file is read for what is known, unknown fields allowed" {
-    const r = try settings.parse(testing.allocator, ".{ .schema = 6, .margin = 12, .loupe = .on }", null);
+    const r = try settings.parse(testing.allocator, ".{ .schema = 7, .margin = 12, .loupe = .on }", null);
     try testing.expect(r.newer);
     try testing.expect(r.refused == null);
     try testing.expectEqual(@as(f32, 12), r.settings.margin);

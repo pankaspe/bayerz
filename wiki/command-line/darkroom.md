@@ -43,6 +43,7 @@ on the processor:
 | `--png-plain OUT` | The photo fitted, nothing more |
 | `--png-100 OUT` | The photo at 100 % |
 | `--png-library OUT` | The Library, once every thumbnail of its folder is made (none kept in the cache) |
+| `--png-viewer OUT` | The Library's first photo shown large (Space), once it is made at the view's size |
 | `--png-opening OUT` | The last file’s tab while it is read |
 | `--png-cold OUT` | The first file’s tab from its thumbnail, once every photo was let go |
 

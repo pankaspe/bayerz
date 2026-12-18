@@ -4,6 +4,35 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.5] - 2026-12-18
+
+### Added
+- **The Library by keyboard.** The arrows choose the photo or folder beside, above or below
+  (the grid scrolls to it), Home and End the first and last, Page Up and Page Down a screen
+  in the same column; Enter opens the chosen photo or goes into the chosen folder, Backspace
+  goes up. The `?` sheet and the wiki's shortcuts page have a Library group.
+- **Space shows the chosen photo large**, filling the Library: Bayerz's own picture made at the
+  view's size with its edit (about 0.22 s for a 20 MP OM-1 in a 1280 × 820 window), the photos
+  before and after it made meanwhile so that ← and → show them at once; until a picture is
+  made, the thumbnail stands in, made large smoothly, and the bar says "Making it sharp…". Home and End
+  the first and last photo, Enter or a double click opens it in a tab, Space or Esc go back to
+  the grid on the photo reached. These pictures live in memory only (three at most), never in
+  the cache; they follow the camera's previews setting.
+- **Thumbnail size** slider in a bar under the grid (96 to 320 px wide, Ctrl+= and Ctrl+-),
+  kept in `settings.zon` (schema 6, `.thumbnail_size = 172`); the bar also counts the folder's
+  photos and folders.
+- `--png-viewer OUT` writes the Library's first photo shown large; `--timings` logs how long a
+  folder takes to list, to hand to the thumbnails, and each large picture.
+
+### Changed
+- Enter and Space no longer act on a focused thumbnail: they are the Library's keys (open,
+  view).
+
+### Fixed
+- `--timings` counted a click that changed nothing on screen until the next frame that did (a
+  tooltip appearing, a thumbnail made meanwhile): the 0.3-1 s clicks of the Library's first
+  live test with no slow part logged. Such a click is now logged as "nothing to show".
+
 ## [0.12.4] - 2026-12-18
 
 ### Added

@@ -175,3 +175,52 @@ test "thumbnails beyond the budget are let go of, and come back once on screen" 
     try testing.expectEqual(@as(usize, Thumbnails.max_kept), kept);
     for (th.folder.items[0..5]) |e| try testing.expect(e.words != null);
 }
+
+test "fitted in a box, never made larger" {
+    try testing.expectEqual([2]u32{ 100, 75 }, Thumbnails.fitIn(400, 300, .{ 100, 100 }));
+    try testing.expectEqual([2]u32{ 50, 100 }, Thumbnails.fitIn(300, 600, .{ 100, 100 }));
+    try testing.expectEqual([2]u32{ 40, 30 }, Thumbnails.fitIn(40, 30, .{ 1000, 1000 }));
+    try testing.expectEqual([2]u32{ 1, 1 }, Thumbnails.fitIn(10000, 1, .{ 1, 1 }));
+}
+
+test "the viewer's pictures: made at the view's size first, again when it changes, let go of when not wanted" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const orf = try orfBytes();
+    defer gpa.free(orf);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF", .data = orf });
+    try tmp.dir.writeFile(io, .{ .sub_path = "b.ORF", .data = "not a RAW" });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const a = try std.fs.path.join(gpa, &.{ root, "a.ORF" });
+    defer gpa.free(a);
+    const b = try std.fs.path.join(gpa, &.{ root, "b.ORF" });
+    defer gpa.free(b);
+
+    var th: Thumbnails = try .init(gpa, io, null);
+    defer th.deinit();
+    try th.start(.in_process, null);
+    defer th.stop();
+    try th.wantLarge(&.{ a, b }, .{ 40, 40 });
+    try settle(&th);
+    const l = th.large(a).?;
+    try testing.expect(l.width <= 40 and l.height <= 40 and (l.width == 40 or l.height == 40));
+    try testing.expectEqual(@as(usize, @as(usize, l.width) * l.height), l.words.?.len);
+    // Not a RAW: none, and not asked again.
+    try testing.expect(th.large(b) == null);
+    try testing.expect(!th.busy());
+    // A larger view: made again, the last one shown meanwhile.
+    try th.wantLarge(&.{a}, .{ 60, 60 });
+    try testing.expect(th.large(a) != null);
+    try testing.expect(th.busy());
+    try settle(&th);
+    try testing.expect(th.large(a).?.width == 60 or th.large(a).?.height == 60);
+    // b was let go of; wanting none lets a go too.
+    try testing.expectEqual(@as(usize, 1), th.larges.items.len);
+    try th.wantLarge(&.{}, .{ 0, 0 });
+    try testing.expectEqual(@as(usize, 0), th.larges.items.len);
+    // Never larger than the photo.
+    try th.wantLarge(&.{a}, .{ 4000, 4000 });
+    try settle(&th);
+    try testing.expect(th.large(a).?.width <= 64 and th.large(a).?.height <= 64);
+}

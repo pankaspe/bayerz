@@ -98,6 +98,11 @@ pub const margins = [_]f32{ 12, 24, 40 };
 /// The assessment frame's widths Settings offers.
 pub const frames = [_]f32{ 0.03, 0.06, 0.10 };
 
+/// The Library's thumbnail widths, logical pixels.
+pub const thumb_min = 96;
+pub const thumb_max = 320;
+pub const thumb_default = 172;
+
 /// The shell's state, kept by the program.
 pub const Shell = struct {
     tabs: Tabs,
@@ -123,6 +128,8 @@ pub const Shell = struct {
     one_module: bool = true,
     /// The Library's thumbnails are the camera's previews, not Bayerz's own (Settings).
     camera_previews: bool = false,
+    /// How wide the Library's thumbnails are, logical pixels (its bottom bar).
+    thumb_size: f32 = thumb_default,
     /// Air around the photo, logical pixels, and what lies behind it (Settings).
     margin: f32 = margins[1],
     backdrop: canvas.Backdrop = .grey,
@@ -887,8 +894,8 @@ fn ctrlShift(k: []const u8) SheetKey {
     return .{ .with = .shortcut_ctrl_shift, .key = .{ .data = k } };
 }
 
-/// Every key, as `?` shows them: the window and its tabs in the first column, the controls
-/// and the photo in the second. The wiki's shortcuts page is checked against it.
+/// Every key, as `?` shows them: the window, its tabs and the Library in the first column, the
+/// controls and the photo in the second. The wiki's shortcuts page is checked against it.
 pub const sheet = [_]SheetGroup{
     .{ .heading = .group_window, .rows = &.{
         .{ .key = ctrl("O"), .str = .shortcut_open },
@@ -944,15 +951,26 @@ pub const sheet = [_]SheetGroup{
         .{ .key = ctrlShift("V"), .str = .shortcut_paste_edit },
         .{ .key = ctrl("E"), .str = .shortcut_export },
     } },
+    .{ .heading = .group_library, .rows = &.{
+        .{ .key = named(.key_arrows), .str = .shortcut_choose },
+        .{ .key = named(.key_home_end), .str = .shortcut_first_last },
+        .{ .key = named(.key_space), .str = .shortcut_view },
+        .{ .key = named(.key_enter), .str = .shortcut_open_chosen },
+        .{ .key = named(.key_backspace), .str = .shortcut_up_folder },
+        .{ .key = alone("Ctrl+=  Ctrl+-"), .str = .shortcut_thumb_size },
+        .{ .key = named(.key_left_right), .str = .shortcut_view_next },
+    } },
 };
 
-/// Every key, in two columns: the window and its tabs, the view and the controls.
+/// Every key, in two columns: the window, its tabs and the Library; the view and the photo.
 fn shortcuts(ui: *Ui) Error!void {
     try ui.open(.none, .{ .width = .fill, .gap = 28 });
-    try shortcutColumn(ui, sheet[0]);
-    try ui.open(.none, .{ .width = .fill, .direction = .column, .gap = 12 });
-    for (sheet[1..]) |g| try shortcutColumn(ui, g);
-    ui.close();
+    // The window and the Library; the controls and the photo.
+    for ([_][]const SheetGroup{ &.{ sheet[0], sheet[3] }, sheet[1..3] }) |groups| {
+        try ui.open(.none, .{ .width = .fill, .direction = .column, .gap = 12 });
+        for (groups) |g| try shortcutColumn(ui, g);
+        ui.close();
+    }
     ui.close();
 }
 

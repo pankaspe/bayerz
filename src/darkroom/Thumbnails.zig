@@ -45,6 +45,8 @@ round: u64 = 1,
 since: ?std.Io.Timestamp = null,
 /// Photos of the folder made by Bayerz since it was shown.
 developed: usize = 0,
+/// The viewer's pictures: the photo shown first, then its neighbours (owned).
+larges: std.ArrayList(*Large) = .empty,
 lane: Lane(Task),
 
 /// Who reads the files: the helpers, or (tests) this process.
@@ -56,7 +58,7 @@ pub const Reader = union(enum) {
 /// Thumbnails kept in memory at most (about 0.4 MB each); the rest come back from the disk.
 pub const max_kept = 240;
 /// Photos given to one task: files looked at, previews read, photos developed.
-pub const batch: std.EnumArray(Work, u8) = .init(.{ .look = 32, .camera = 8, .render = 6 });
+pub const batch: std.EnumArray(Work, u8) = .init(.{ .look = 32, .camera = 8, .render = 6, .large = chunk });
 /// RAWs decoded at once, by as many helpers, while those before them are developed.
 pub const chunk = 3;
 
@@ -166,7 +168,38 @@ pub const Picture = struct {
 
 pub const Scaled = struct { words: []u32, width: u32, height: u32 };
 
-pub const Work = enum { look, camera, render };
+/// A photo the viewer shows or will show next, made to fill its view: kept in memory only.
+pub const Large = struct {
+    /// Absolute (owned).
+    path: []u8,
+    /// The box it is wanted in, physical pixels.
+    box: [2]u32,
+    /// The box `words` were made for; {0, 0}: to be made (again).
+    made: [2]u32 = .{ 0, 0 },
+    /// The viewer still wants it: let go of once back otherwise.
+    wanted: bool = true,
+    busy: bool = false,
+    failed: bool = false,
+    /// Words `0xFFRRGGBB`, upright, fitted in `made` (owned); the last made, while the next is.
+    words: ?[]u32 = null,
+    width: u32 = 0,
+    height: u32 = 0,
+
+    fn needed(l: *const Large) bool {
+        return !l.busy and !l.failed and (l.words == null or l.made[0] != l.box[0] or l.made[1] != l.box[1]);
+    }
+};
+
+/// `width` × `height` fitted in `box`, never made larger.
+pub fn fitIn(width: u32, height: u32, box: [2]u32) [2]u32 {
+    const f = @min(1, @as(f64, @floatFromInt(box[0])) / @as(f64, @floatFromInt(@max(width, 1))), @as(f64, @floatFromInt(box[1])) / @as(f64, @floatFromInt(@max(height, 1))));
+    return .{
+        @max(1, @as(u32, @intFromFloat(@round(@as(f64, @floatFromInt(width)) * f)))),
+        @max(1, @as(u32, @intFromFloat(@round(@as(f64, @floatFromInt(height)) * f)))),
+    };
+}
+
+pub const Work = enum { look, camera, render, large };
 
 /// A batch of photos on the lane.
 pub const Task = struct {
@@ -177,6 +210,11 @@ pub const Task = struct {
     dir: ?[]const u8,
     developer: *Developer,
     work: Work,
+    /// `large`: the box the pictures fill, and whether they are the camera's previews.
+    box: [2]u32 = .{ 0, 0 },
+    preview: bool = false,
+    /// When it was given (the log).
+    given: ?std.Io.Timestamp = null,
     /// Owned.
     items: []Item,
 
@@ -206,21 +244,33 @@ pub const Task = struct {
                 std.log.info("thumbnails: {s}: the camera's preview not read ({t})", .{ it.path, err });
                 it.failed = true;
             },
-            .render => {
-                // A chunk's RAWs decoded at once, by as many helpers, while the chunk before
-                // is developed.
-                var group: std.Io.Group = .init;
-                t.decodeChunk(&group, 0);
-                var at: usize = 0;
-                while (at < t.items.len) : (at += chunk) {
-                    group.await(t.io) catch {};
-                    t.decodeChunk(&group, at + chunk);
-                    for (t.items[at..@min(at + chunk, t.items.len)]) |*it| t.developOne(it);
-                }
-                group.await(t.io) catch {};
-                t.developer.forget();
-            },
+            .large => if (t.preview) {
+                for (t.items) |*it| t.camera(it) catch |err| {
+                    std.log.info("viewer: {s}: the camera's preview not read ({t})", .{ it.path, err });
+                    it.failed = true;
+                };
+            } else t.renderAll(),
+            .render => t.renderAll(),
         }
+    }
+
+    /// A chunk's RAWs decoded at once, by as many helpers, while the chunk before is developed.
+    fn renderAll(t: *Task) void {
+        var group: std.Io.Group = .init;
+        t.decodeChunk(&group, 0);
+        var at: usize = 0;
+        while (at < t.items.len) : (at += chunk) {
+            group.await(t.io) catch {};
+            t.decodeChunk(&group, at + chunk);
+            for (t.items[at..@min(at + chunk, t.items.len)]) |*it| t.developOne(it);
+        }
+        group.await(t.io) catch {};
+        t.developer.forget();
+    }
+
+    /// The size a picture `width` × `height` (upright) is made at.
+    fn sizeFor(t: *const Task, width: u32, height: u32) [2]u32 {
+        return if (t.work == .large) fitIn(width, height, t.box) else thumbs.fit(width, height);
     }
 
     fn decodeChunk(t: *Task, group: *std.Io.Group, from: usize) void {
@@ -297,7 +347,7 @@ pub const Task = struct {
         };
         defer small.deinit(t.gpa);
         const up = small.orientation.size(small.width, small.height);
-        const size = thumbs.fit(up[0], up[1]);
+        const size = t.sizeFor(up[0], up[1]);
         const rgb = try t.gpa.alloc(u8, @as(usize, size[0]) * size[1] * 3);
         defer t.gpa.free(rgb);
         shrinkUpright(small.pixels, small.width, small.height, small.orientation, rgb, size[0], size[1]);
@@ -326,7 +376,7 @@ pub const Task = struct {
         defer plan.deinit();
         const options = thumbOptions(plan.options);
         const upright = kernels.develop.framedSize(image, options.crop);
-        const size = thumbs.fit(upright[0], upright[1]);
+        const size = t.sizeFor(upright[0], upright[1]);
         const view = try kernels.develop.framedView(image, options.crop, .sized(upright[0], upright[1]), size[0], size[1]);
         var picture = try t.developer.renderPicture(image, view, options, .@"8", .rgb);
         defer picture.deinit(t.gpa);
@@ -336,7 +386,8 @@ pub const Task = struct {
     /// `rgb` as the item's picture, and in the cache.
     fn keep(t: *Task, it: *Item, rgb: []const u8, size: [2]u32, kind: thumbs.Kind, edit: u64) !void {
         const th: thumbs.Thumb = .{ .kind = kind, .width = @intCast(size[0]), .height = @intCast(size[1]), .edit = edit, .pixels = rgb };
-        if (t.dir) |dir| thumbs.save(t.gpa, t.io, dir, it.key, th) catch |err| switch (err) {
+        // The viewer's pictures are not kept.
+        if (t.work != .large) if (t.dir) |dir| thumbs.save(t.gpa, t.io, dir, it.key, th) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => std.log.info("thumbnails: {s}: not kept in the cache ({t})", .{ it.path, err }),
         };
@@ -473,6 +524,8 @@ pub fn deinit(th: *Thumbnails) void {
     while (it.next()) |e| th.free(e.*);
     th.entries.deinit(th.gpa);
     th.folder.deinit(th.gpa);
+    for (th.larges.items) |l| th.freeLarge(l);
+    th.larges.deinit(th.gpa);
     if (th.developer) |d| {
         d.deinit();
         th.gpa.destroy(d);
@@ -485,6 +538,55 @@ fn free(th: *Thumbnails, e: *Entry) void {
     e.letGo(th.gpa);
     th.gpa.free(e.path);
     th.gpa.destroy(e);
+}
+
+fn freeLarge(th: *Thumbnails, l: *Large) void {
+    if (l.words) |x| th.gpa.free(x);
+    th.gpa.free(l.path);
+    th.gpa.destroy(l);
+}
+
+/// The viewer shows `paths[0]` (absolute) and may show the rest next, each fitted in `box`
+/// (physical pixels): made in this order before any thumbnail. Those not asked for any more
+/// are let go of (once back from the lane).
+pub fn wantLarge(th: *Thumbnails, paths: []const []const u8, box: [2]u32) Allocator.Error!void {
+    for (th.larges.items) |l| l.wanted = false;
+    try th.larges.ensureUnusedCapacity(th.gpa, paths.len);
+    for (paths, 0..) |p, at| {
+        const found = for (th.larges.items, 0..) |l, i| {
+            if (std.mem.eql(u8, l.path, p)) break i;
+        } else null;
+        const l = if (found) |i| th.larges.orderedRemove(i) else blk: {
+            const l = try th.gpa.create(Large);
+            errdefer th.gpa.destroy(l);
+            l.* = .{ .path = try th.gpa.dupe(u8, p), .box = box };
+            break :blk l;
+        };
+        l.wanted = true;
+        if (l.box[0] != box[0] or l.box[1] != box[1]) {
+            l.box = box;
+            l.failed = false;
+        }
+        th.larges.insertAssumeCapacity(@min(at, th.larges.items.len), l);
+    }
+    th.dropLarges();
+}
+
+/// Lets go of the viewer's pictures not wanted and not on the lane.
+fn dropLarges(th: *Thumbnails) void {
+    var i: usize = 0;
+    while (i < th.larges.items.len) {
+        const l = th.larges.items[i];
+        if (!l.wanted and !l.busy) {
+            th.freeLarge(th.larges.orderedRemove(i));
+        } else i += 1;
+    }
+}
+
+/// The viewer's picture of `path`, if one is made.
+pub fn large(th: *const Thumbnails, path: []const u8) ?*const Large {
+    for (th.larges.items) |l| if (l.words != null and std.mem.eql(u8, l.path, path)) return l;
+    return null;
 }
 
 /// A photo of the folder shown: its absolute path, and its index entry's size and head.
@@ -532,6 +634,10 @@ pub fn nextRound(th: *Thumbnails) void {
 
 /// The photo `path` (absolute) changed (its sidecar written): looked at again.
 pub fn changed(th: *Thumbnails, path: []const u8) void {
+    for (th.larges.items) |l| if (std.mem.eql(u8, l.path, path)) {
+        l.made = .{ 0, 0 };
+        l.failed = false;
+    };
     const e = th.entries.get(path) orelse return;
     if (!e.busy) e.looked = false;
 }
@@ -546,6 +652,7 @@ pub fn progress(th: *const Thumbnails) struct { done: usize, of: usize } {
 /// Work given and not yet back, or work to give.
 pub fn busy(th: *Thumbnails) bool {
     if (th.lane.busy()) return true;
+    for (th.larges.items) |l| if (l.wanted and l.needed()) return true;
     for (th.folder.items) |e| if (!e.done(th.camera_only) and !e.unknown and !e.camera_failed and !e.render_failed) return true;
     return false;
 }
@@ -572,6 +679,28 @@ pub fn step(th: *Thumbnails) Allocator.Error!bool {
 fn apply(th: *Thumbnails, t: Task) Allocator.Error!void {
     var task = t;
     defer task.deinit();
+    if (task.work == .large) {
+        for (task.items) |*it| {
+            const l = for (th.larges.items) |l| {
+                if (l.busy and l.path.ptr == it.path.ptr) break l;
+            } else unreachable;
+            l.busy = false;
+            if (it.picture) |p| {
+                if (l.words) |x| th.gpa.free(x);
+                l.words = p.words;
+                l.width = p.width;
+                l.height = p.height;
+                l.made = task.box;
+                it.picture = null;
+            } else {
+                l.failed = true;
+                if (it.lost_device) th.toCpu();
+            }
+        }
+        th.dropLarges();
+        if (task.given) |at| std.log.info("viewer: {d} made in {d} ms", .{ task.items.len, @divTrunc(at.durationTo(.now(th.io, .awake)).nanoseconds, std.time.ns_per_ms) });
+        return;
+    }
     for (task.items) |*it| {
         const e = th.entries.get(it.path).?;
         e.busy = false;
@@ -607,6 +736,7 @@ fn apply(th: *Thumbnails, t: Task) Allocator.Error!void {
                 e.render_failed = it.failed;
                 if (it.lost_device) th.toCpu();
             },
+            .large => unreachable,
         }
     }
 }
@@ -623,6 +753,7 @@ fn toCpu(th: *Thumbnails) void {
 /// The next batch: the photos on screen first, then the rest of the folder; looks first, then
 /// previews, then renders.
 fn nextTask(th: *Thumbnails) Allocator.Error!?Task {
+    if (!th.paused) if (try th.nextLarge()) |t| return t;
     inline for (.{ Work.look, Work.camera, Work.render }) |work| {
         if (work == .look or !th.paused) {
             var picked: [32]*Entry = undefined;
@@ -636,6 +767,7 @@ fn nextTask(th: *Thumbnails) Allocator.Error!?Task {
                     .look => !e.looked or on_screen and e.words == null and e.have != null,
                     .camera => e.needsCamera(),
                     .render => e.needsRender(th.camera_only),
+                    .large => unreachable,
                 };
                 if (!wanted) continue;
                 picked[n] = e;
@@ -645,6 +777,28 @@ fn nextTask(th: *Thumbnails) Allocator.Error!?Task {
         }
     }
     return null;
+}
+
+/// The viewer's photo alone when it is to be made, else its neighbours to be made, together.
+fn nextLarge(th: *Thumbnails) Allocator.Error!?Task {
+    var picked: [chunk]*Large = undefined;
+    var n: usize = 0;
+    var box: [2]u32 = .{ 0, 0 };
+    for (th.larges.items, 0..) |l, i| {
+        if (!l.wanted or !l.needed()) continue;
+        if (n > 0 and (l.box[0] != box[0] or l.box[1] != box[1])) continue;
+        box = l.box;
+        picked[n] = l;
+        n += 1;
+        if (i == 0 or n == chunk) break;
+    }
+    if (n == 0) return null;
+    const items = try th.gpa.alloc(Task.Item, n);
+    for (picked[0..n], items) |l, *it| {
+        l.busy = true;
+        it.* = .{ .path = l.path, .hint = null, .key = 0 };
+    }
+    return .{ .gpa = th.gpa, .io = th.io, .reader = th.reader, .dir = th.dir, .developer = th.developer.?, .work = .large, .box = box, .preview = th.camera_only, .given = .now(th.io, .awake), .items = items };
 }
 
 fn taskOf(th: *Thumbnails, work: Work, picked: []const *Entry) Allocator.Error!Task {

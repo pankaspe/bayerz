@@ -917,6 +917,21 @@ About 0.4 ms a file with the disk's data in memory. Cold (a disk just plugged in
 the disk: the helper reads only the metadata, the hash the first 64 KiB. A later start reads
 nothing but the listing (size and modification time unchanged).
 
+### Library viewer (0.12.5)
+
+`--png-viewer` (ReleaseFast, reference machine, GPU), a copy of five OM-1 ORF files from
+`fotografia/test` (two with sidecars), window 1280 × 820 (photo area ≈ 1256 × 750 px), one
+sandboxed helper per photo. `--timings` line "viewer: 1 made in".
+
+| Picture | Time |
+|---|---|
+| The photo shown (decode + develop at the view's size), 3 runs | 219-226 ms |
+| Its neighbour, made next | 219-224 ms |
+
+The neighbours are made while the photo is looked at: ← and → show them at once unless pressed
+faster than about four times a second (then the thumbnail stands in until the picture is made).
+Live window and a 2560 × 1440 screen: to measure with the author.
+
 ### Library thumbnails (0.12.4)
 
 `DATA/fotografia/vero`: 163 OM-1 ORF files (2.9 GB), ReleaseFast, reference machine (RX 6650

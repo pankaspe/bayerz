@@ -67,4 +67,16 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Ctrl+Shift+V` | Paste the edit copied |
 | `Ctrl+E` | Export the photo |
 
+## Library
+
+| Key | What it does |
+| --- | --- |
+| `← → ↑ ↓` | Choose a photo or folder |
+| `Home End` | The first or the last |
+| `Space` | View the photo large; Space or Esc back |
+| `Enter` | Open the photo, or go into the folder |
+| `Backspace` | The folder above |
+| `Ctrl+=  Ctrl+-` | Thumbnails larger or smaller |
+| `← →` | Viewing: the photo before or after |
+
 `Ctrl+Y` redoes too. Keys wait while you are typing a number.

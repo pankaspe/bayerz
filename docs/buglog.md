@@ -21,6 +21,15 @@ first frame resampling every visible thumbnail (`Entry.at`). Also "155 photos re
 confirm. To do first in 0.12.5: time each of those steps (`--timings` lines) and move the slow
 one off the window's thread.
 
+0.12.5: every part of the window's turn is already timed ("slow turn" over 10 ms) and none was
+logged, so the time was not spent on the window's thread. The measure itself was wrong: a click
+that changes nothing on screen (one on a cell already chosen, the first of a double click
+whose second opens) left the click waiting, and the next frame that changed anything (a
+tooltip appearing after its delay, a thumbnail made, the progress line) was counted as its
+answer. Now such a click logs "click: nothing to show" and is dropped. Also new lines: "library:
+FOLDER listed in X ms", "thumbnails: N photos given in X ms". Here: 5 photos given in
+< 0.1 ms. Left open until the author's next live test confirms no click above ~30 ms.
+
 ### Camera previews and Bayerz's thumbnails differ in brightness (2026-12-18, 0.12.4, library)
 On the OM-1 the camera's JPEG (the provisional thumbnail) is visibly brighter and warmer than
 Bayerz's own neutral start, so a thumbnail "jumps" when Bayerz's replaces it. Expected (the

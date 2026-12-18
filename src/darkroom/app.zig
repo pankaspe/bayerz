@@ -19,7 +19,7 @@
 //! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
 //! `--png-plain OUT` fitted
 //! and nothing more, `--png-100 OUT` one at
-//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-opening OUT` the last file's tab while it is
+//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab, `--info` on the Info tab; `--tour MS` shows each photo's tab in
@@ -62,6 +62,7 @@ const Library = @import("Library.zig");
 const Places = @import("Places.zig");
 const Thumbnails = @import("Thumbnails.zig");
 const grid_view = @import("grid.zig");
+const Viewer = @import("viewer.zig");
 const bz_library = @import("bz_library");
 const Lane = @import("Lane.zig").Lane;
 const tiers = @import("tiers.zig");
@@ -88,7 +89,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1445,6 +1446,13 @@ const App = struct {
     thumbs_listed: u64 = 0,
     /// The Library was the tab shown at the last pass.
     was_library: bool = false,
+    /// The Library shows its chosen photo large (Space).
+    viewing: bool = false,
+    viewer: Viewer,
+    /// The Library's chosen cell to be brought into view.
+    grid_reveal: bool = false,
+    /// The Library's grid, as last written.
+    grid_id: bz_ui.Id = .none,
     /// A line for the Library and empty tabs (a photo that could not be opened), owned.
     notice: ?[]u8 = null,
     quit: bool = false,
@@ -1526,6 +1534,7 @@ const App = struct {
         app.to_open.deinit(app.gpa);
         app.closed.deinit(app.gpa);
         app.library.deinit();
+        app.viewer.deinit();
         if (app.library_to) |x| app.gpa.free(x);
         if (app.place_add) |x| app.gpa.free(x);
         if (app.notice) |n| app.gpa.free(n);
@@ -2061,8 +2070,10 @@ const App = struct {
                 app.gpa.free(x);
                 app.library_to = null;
             };
+            const start: std.Io.Timestamp = .now(app.io, .awake);
             try app.library.go(go);
             try app.refreshListing();
+            if (app.timings) std.log.info("library: {s} listed in {d:.1} ms ({d} entries)", .{ app.library.folder, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6, app.library.entries.items.len });
             changed = true;
         }
         if (app.place_add) |folder| {
@@ -2416,7 +2427,11 @@ const App = struct {
         const lib = &app.library;
         if (app.thumbs_listed != lib.listing) {
             app.thumbs_listed = lib.listing;
+            const start: std.Io.Timestamp = .now(app.io, .awake);
             try app.listThumbnails();
+            if (app.timings) std.log.info("thumbnails: {d} photos given in {d:.1} ms", .{ app.thumbnails.folder.items.len, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
+            // The viewer follows the photo it showed only while the list stays the same.
+            if (app.viewing) app.stopViewing();
         }
         // Back in the Library: the photos open may have been edited.
         const on = app.shell.tabs.active == bz_ui.shell.library;
@@ -2597,10 +2612,106 @@ const App = struct {
 
     /// The folder's list, and the places beside it.
     fn libraryView(app: *App, ui: *Ui) !void {
+        const lib = &app.library;
+        if (app.viewing) if (app.viewed()) |at| {
+            switch (try app.viewer.view(ui, ui.id(@src()), lib, app.thumbnails, at, lib.folders())) {
+                .none => {},
+                .previous, .next => |d| app.view(d == .next),
+                .open => try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[at].name })),
+                .close => app.stopViewing(),
+            }
+            try app.libraryKeys(ui);
+            return;
+        };
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .row });
         try app.libraryList(ui);
         if (app.shell.showsSidebar()) try app.placesPanel(ui);
         ui.close();
+        try app.libraryKeys(ui);
+    }
+
+    /// The photo the viewer shows, if it still is one of the list's.
+    fn viewed(app: *App) ?usize {
+        const lib = &app.library;
+        const at = lib.selected orelse return null;
+        if (at >= lib.entries.items.len or lib.entries.items[at].folder) return null;
+        return at;
+    }
+
+    /// The viewer to the photo after (or before) the one shown.
+    fn view(app: *App, forward: bool) void {
+        const at = app.viewed() orelse return;
+        const near = Viewer.neighbours(&app.library, at);
+        if (if (forward) near.next else near.previous) |i| app.library.selected = i;
+    }
+
+    fn stopViewing(app: *App) void {
+        app.viewing = false;
+        app.viewer.letGo();
+        app.grid_reveal = true;
+        // Nothing large kept for a viewer that is closed.
+        app.thumbnails.wantLarge(&.{}, .{ 0, 0 }) catch {};
+    }
+
+    /// The Library's keys when nothing else took them: the arrows, Home, End, Page Up and Page
+    /// Down choose; Space shows the chosen photo large and back; Enter opens it (or goes into
+    /// the folder); Backspace goes up; Ctrl+= and Ctrl+- size the thumbnails. Viewing: ← and →
+    /// the photo before and after, Home and End the first and last, Esc back.
+    fn libraryKeys(app: *App, ui: *Ui) !void {
+        if (app.shell.sheet != null or ui.popups > 0 or ui.typing()) return;
+        const k = ui.peekKey() orelse return;
+        if (k.action == .release or k.mods.alt or k.mods.super) return;
+        const lib = &app.library;
+        if (k.mods.ctrl) {
+            const grow: f32 = switch (k.key) {
+                .equal, .keypad_add => 1,
+                .minus, .keypad_subtract => -1,
+                else => return,
+            };
+            ui.consumeKey();
+            if (app.viewing) return;
+            app.shell.thumb_size = std.math.clamp(app.shell.thumb_size + grow * 24, bz_ui.shell.thumb_min, bz_ui.shell.thumb_max);
+            app.grid_reveal = true;
+            ui.requestFrame();
+            return;
+        }
+        if (k.mods.shift) return;
+        const press = k.action == .press;
+        if (app.viewing) {
+            switch (k.key) {
+                .left, .up => app.view(false),
+                .right, .down => app.view(true),
+                .home, .end => if (Viewer.end(lib, k.key == .end)) |i| {
+                    lib.selected = i;
+                },
+                .space, .escape => if (press) app.stopViewing(),
+                .enter, .keypad_enter => if (press) if (app.viewed()) |at| try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[at].name })),
+                else => return,
+            }
+            ui.consumeKey();
+            ui.requestFrame();
+            return;
+        }
+        const c: grid_view.Cell = .{ .box = app.shell.thumb_size };
+        const shape = grid_view.layout(ui, app.grid_id, c);
+        if (grid_view.moved(lib.selected, k.key, lib.entries.items.len, shape.cols, shape.page)) |to| {
+            lib.selected = to;
+            app.grid_reveal = true;
+            ui.setFocus(grid_view.cellId(app.grid_id, lib.entries.items[to].name));
+        } else switch (k.key) {
+            .space => if (press) if (app.viewed() != null) {
+                app.viewing = true;
+            },
+            .enter, .keypad_enter => if (press) if (lib.selected) |i| if (i < lib.entries.items.len) {
+                if (lib.entries.items[i].folder) app.library_go = .{ .into = i } else try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name }));
+            },
+            .backspace => if (press and lib.parent() != null) {
+                app.library_go = .up;
+            },
+            else => return,
+        }
+        ui.consumeKey();
+        ui.requestFrame();
     }
 
     /// The folder's RAW photos and folders: a double click (or Enter) opens a photo or goes in.
@@ -2639,11 +2750,33 @@ const App = struct {
             try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), .{ .size = t.text_size, .color = t.text_dim });
         } else try ui.text(.none, .{ .str = if (lib.entries.items.len == 0) .library_empty else .library_hint }, .{ .size = t.text_size, .color = t.text_dim });
 
-        switch (try grid_view.grid(ui, ui.id(@src()), lib, app.thumbnails)) {
+        app.grid_id = ui.id(@src());
+        switch (try grid_view.grid(ui, app.grid_id, lib, app.thumbnails, .{ .box = app.shell.thumb_size }, &app.grid_reveal)) {
             .none => {},
             .into => |i| app.library_go = .{ .into = i },
             .open => |i| try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name })),
         }
+        try app.libraryBar(ui);
+    }
+
+    /// Under the grid: what the folder holds, and how large the thumbnails are.
+    fn libraryBar(app: *App, ui: *Ui) !void {
+        const t = &ui.theme;
+        const lib = &app.library;
+        try ui.open(.none, .{ .width = .fill, .height = .px(36), .direction = .row, .gap = 10, .align_y = .center });
+        const folders = lib.folders();
+        const photos = lib.entries.items.len - folders;
+        const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
+        try ui.text(.none, if (photos == 1) .{ .str = .library_one_photo } else try ui.format(.library_photos, &.{try ui.print("{d}", .{photos})}), dim);
+        if (folders > 0) try ui.text(.none, if (folders == 1) .{ .str = .library_one_folder } else try ui.format(.library_folders, &.{try ui.print("{d}", .{folders})}), dim);
+        try ui.leaf(.none, .{ .width = .fill });
+        const size = ui.id(@src());
+        try ui.open(.none, .{ .width = .px(180), .align_y = .center });
+        var v = app.shell.thumb_size;
+        if (try w.slider(ui, size, &v, .{ .min = bz_ui.shell.thumb_min, .max = bz_ui.shell.thumb_max, .default = bz_ui.shell.thumb_default, .step = 8, .precision = 0, .label = .{ .str = .library_size }, .unit = "px" })) app.shell.thumb_size = @round(v);
+        ui.close();
+        try w.tooltip(ui, size, .{ .str = .library_size_tip });
+        ui.close();
     }
 };
 
@@ -3001,7 +3134,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, opening, cold };
+const Png = enum { fitted, plain, at_100, library, viewer, opening, cold };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -3210,14 +3343,14 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
             try files.append(gpa, arg);
         } else return fail();
     }
-    if (png != null and png_kind != .library and files.items.len == 0) return fail();
+    if (png != null and png_kind != .library and png_kind != .viewer and files.items.len == 0) return fail();
 
     var pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
     defer pool.deinit();
@@ -3269,6 +3402,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .pool = &pool,
         .camera_pool = &camera_pool,
         .library = .init(gpa, io),
+        .viewer = .init(gpa),
         .places = &places,
         .thumbnails = &thumbnails,
         .timings = timings,
@@ -3364,11 +3498,15 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library) {
+        if (png_kind == .library or png_kind == .viewer) {
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
             _ = try app.serviceThumbnails();
+            if (png_kind == .viewer) {
+                app.library.selected = Viewer.end(&app.library, false) orelse return 1;
+                app.viewing = true;
+            }
             while (thumbnails.busy()) {
                 if (!try thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
             }
@@ -3467,6 +3605,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             if (app.queued()) break;
         }
         lap(app.timings, p, &turn, "build");
+        if (app.timings) click.built(unshown, app.queued());
         if (unshown and ready) {
             r.setPhotos(developer.photos());
             if (presenter) |*pr| {
@@ -3548,6 +3687,14 @@ const Click = struct {
 
     fn released(c: *Click, time: u64, ready: bool) void {
         c.* = .{ .at = time, .ready_at = if (ready) time else null };
+    }
+
+    /// Frames were built after the click: none changed and nothing waits to be done, so what
+    /// is shown next is not the click's (a tooltip, a thumbnail made meanwhile).
+    fn built(c: *Click, unshown: bool, pending: bool) void {
+        if (c.at == null or c.handed != null or unshown or pending) return;
+        std.log.info("click: nothing to show", .{});
+        c.* = .{};
     }
 
     fn frameReady(c: *Click, time: u64, unshown: bool) void {
@@ -3650,11 +3797,19 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .opening, .cold => {},
+            .plain, .library, .viewer, .opening, .cold => {},
         }
     }
     ui.requestFrame();
     try settle(&ui, app, now);
+    if (kind == .viewer) {
+        // The photo made at the view's size.
+        while (app.thumbnails.busy()) {
+            if (!try app.thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
+        }
+        ui.requestFrame();
+        try settle(&ui, app, now);
+    }
     var developed: u32 = 0;
     if (kind == .cold) {
         // Each photo shown and developed in turn (a thumbnail each), then all let go: the
