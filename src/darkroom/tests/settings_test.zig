@@ -13,14 +13,14 @@ fn text(v: Settings, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb };
+const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true };
 
 test "settings written read back the same, in one canonical form" {
     var buf: [512]u8 = undefined;
     const bytes = text(chosen, &buf);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 4,
+        \\    .schema = 5,
         \\    .theme = .light,
         \\    .clipping_marks = .stripes,
         \\    .backdrop = .black,
@@ -30,6 +30,7 @@ test "settings written read back the same, in one canonical form" {
         \\    .scope = .vectorscope,
         \\    .modules_open = .many,
         \\    .export_profile = .adobe_rgb,
+        \\    .thumbnails = .camera,
         \\}
         \\
     , bytes);
@@ -69,6 +70,7 @@ test "a value refused leaves that setting at its default and the rest read" {
         .{ .text = ".{ .schema = 3, .theme = .light, .modules_open = true }", .reason = "modules open" },
         .{ .text = ".{ .schema = 4, .theme = .light, .export_profile = .adobe }", .reason = "export profile" },
         .{ .text = ".{ .schema = 4, .theme = .light, .export_profile = \"srgb\" }", .reason = "export profile" },
+        .{ .text = ".{ .schema = 5, .theme = .light, .thumbnails = .jpeg }", .reason = "thumbnails" },
     };
     for (cases) |c| {
         const r = try settings.parse(testing.allocator, c.text, null);
@@ -85,7 +87,7 @@ test "a value refused leaves that setting at its default and the rest read" {
 }
 
 test "a newer file is read for what is known, unknown fields allowed" {
-    const r = try settings.parse(testing.allocator, ".{ .schema = 5, .margin = 12, .loupe = .on }", null);
+    const r = try settings.parse(testing.allocator, ".{ .schema = 6, .margin = 12, .loupe = .on }", null);
     try testing.expect(r.newer);
     try testing.expect(r.refused == null);
     try testing.expectEqual(@as(f32, 12), r.settings.margin);

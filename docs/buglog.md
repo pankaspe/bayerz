@@ -10,6 +10,12 @@ what to do if it shows again.
 
 ## Open
 
+### Camera previews and Bayerz's thumbnails differ in brightness (2026-12-18, 0.12.4, library)
+On the OM-1 the camera's JPEG (the provisional thumbnail) is visibly brighter and warmer than
+Bayerz's own neutral start, so a thumbnail "jumps" when Bayerz's replaces it. Expected (the
+camera's look vs AgX with the camera's exposure), but worth the author's eye: if it bothers,
+the preview could fade into Bayerz's own. Not a defect.
+
 ### A Windows test binary stalled under Wine once (2026-12-18, 0.12.0 close, tests)
 At the 0.12.0 close `test-windows -fwine` reported "test runner failed to respond for
 1m47.273ms" for one test binary (which one is not named), right after a night of corpus and
@@ -790,6 +796,15 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### The places test failed every time in the `safe` build (2026-12-18, 0.12.4, library)
+`a place added is scanned, watched, saved, and read back` failed with "expected 1, found 0" on
+`outcome.added` in `zig build test -Doptimize=safe` (three runs out of three, also on 0.12.3's
+code), never in Debug. The test created `d.dng` and then wrote it: in the slower build the watch
+saw the creation, a scan added the empty file, and the write's event made a second scan whose
+outcome (the one checked) had nothing added. Cause: the test, not the scan (a file appearing
+in two steps is counted once, as it should). Fixed by writing the file aside and moving it in
+(one event). Seen while checking 0.12.4.
 
 ### RW2 formats 5 and 6 decoded on one core (2026-12-18, 0.11.49, raw) → fixed 0.12.1
 - **Was**: GH5 II (format 6, 20 MP) 90.5 ms against rawspeed's 14.0 and rawler's 39.1: the

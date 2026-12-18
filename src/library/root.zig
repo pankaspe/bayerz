@@ -14,6 +14,8 @@ pub const scan = @import("scan.zig");
 pub const Watch = @import("Watch.zig");
 /// The index's file in Bayerz's data folder.
 pub const store = @import("store.zig");
+/// The thumbnails kept in the cache folder.
+pub const thumbs = @import("thumbs.zig");
 
 test {
     std.testing.refAllDecls(@This());

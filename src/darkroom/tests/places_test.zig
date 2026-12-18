@@ -62,8 +62,10 @@ test "a place added is scanned, watched, saved, and read back" {
         for (ps.index.photos.items) |p| try testing.expect(p.unreadable);
         try testing.expectEqual(@as(u32, 3), ps.last.?.outcome.added);
 
-        // A file added while open: the watch sees it, only it is read.
-        try write(d, "photos/2025/Alpi/d.dng", "new");
+        // A file added while open: the watch sees it, only it is read. Written aside and moved
+        // in, so it arrives whole (created then written, a slow scan could read it twice).
+        try write(d, "d.dng", "new");
+        try d.rename("d.dng", d, "photos/2025/Alpi/d.dng", io);
         try settle(&ps, hasFour);
         try testing.expect(ps.index.find(0, "2025/Alpi/d.dng") != null);
         try testing.expectEqual(@as(u32, 1), ps.last.?.outcome.added);

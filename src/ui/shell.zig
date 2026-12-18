@@ -121,6 +121,8 @@ pub const Shell = struct {
     stripes: bool = false,
     /// The sidebar's modules open one at a time, the open one in focus (Settings).
     one_module: bool = true,
+    /// The Library's thumbnails are the camera's previews, not Bayerz's own (Settings).
+    camera_previews: bool = false,
     /// Air around the photo, logical pixels, and what lies behind it (Settings).
     margin: f32 = margins[1],
     backdrop: canvas.Backdrop = .grey,
@@ -795,6 +797,11 @@ fn settings(ui: *Ui, s: *Shell) Error!void {
     for (std.enums.values(ExportProfile), &profile_names) |p, *n| n.* = .{ .str = p.name() };
     if (try settingRow(ui, profileId(s), .settings_export_profile, &profile_names, &profile)) s.export_profile = @fromBackingInt(@intCast(profile));
     try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_export_profile_hint }, dim, .{});
+    try ui.leaf(.none, .{ .height = .px(8) });
+    var previews: usize = @intFromBool(s.camera_previews);
+    const thumbs = [_]Label{ .{ .str = .thumbnails_bayerz }, .{ .str = .thumbnails_camera } };
+    if (try settingRow(ui, thumbnailsId(s), .settings_thumbnails, &thumbs, &previews)) s.camera_previews = previews == 1;
+    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_thumbnails_hint }, dim, .{});
     try ui.leaf(.none, .{ .height = .px(4) });
     try ui.text(.none, .{ .str = .settings_kept }, dim);
 }
@@ -848,6 +855,10 @@ fn themeId(s: *const Shell) Id {
 }
 
 fn modulesId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn thumbnailsId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 

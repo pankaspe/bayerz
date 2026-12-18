@@ -13,6 +13,8 @@ pub const history = @import("history.zig");
 pub const Library = @import("Library.zig");
 /// The Library's index kept up to date in the background.
 pub const Places = @import("Places.zig");
+/// The Library's thumbnails, made in the background.
+pub const Thumbnails = @import("Thumbnails.zig");
 /// The darkroom program itself (`bayerz darkroom`).
 pub const app = @import("app.zig");
 /// One task at a time on a thread of its own.

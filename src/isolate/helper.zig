@@ -182,6 +182,7 @@ fn small(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File, memory: Memory)
     paged.load(0, @min(len, 2)) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
     var at: usize = 0;
     var size: usize = len;
+    var orientation: core.Orientation = .normal;
     if (len < 2 or paged.region[0] != 0xff or paged.region[1] != 0xd8) {
         const m = switch (metadata(M, &paged, id)) {
             .ok => |v| v,
@@ -192,6 +193,7 @@ fn small(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File, memory: Memory)
         if (p.offset > len or p.length > len - p.offset) return failAs(M, id, .invalid_data, .{ .reason = "embedded JPEG outside the file" });
         at = @intCast(p.offset);
         size = @intCast(p.length);
+        orientation = core.Orientation.fromTag(m.exif.orientation orelse 1) orelse .normal;
     }
     paged.load(at, size) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
     var picture = raw.jpeg_small.decode(gpa, paged.region[at..][0..size]) catch |err| return switch (err) {
@@ -209,7 +211,7 @@ fn small(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File, memory: Memory)
             break :blk .{ .heap = bytes };
         },
     };
-    var a: Answer = .of(M, .{ .id = id, .status = .ok, .diagnostic = .{}, .width = picture.width, .height = picture.height });
+    var a: Answer = .of(M, .{ .id = id, .status = .ok, .diagnostic = .{}, .width = picture.width, .height = picture.height, .orientation = orientation });
     a.payload = payload;
     return a;
 }
@@ -234,6 +236,7 @@ fn failAs(comptime M: type, id: u32, status: protocol.Status, diag: core.Diagnos
         protocol.SmallReply => {
             fields.width = 0;
             fields.height = 0;
+            fields.orientation = .normal;
         },
         else => @compileError("not a reply"),
     }

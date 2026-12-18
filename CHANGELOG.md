@@ -4,6 +4,45 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.4] - 2026-12-18
+
+### Added
+- **The Library shows a grid of thumbnails.** The folder's folders, then its photos, in rows
+  as wide as the window allows; only the rows in view are drawn. A double click (or Enter)
+  opens a photo or goes into a folder.
+- **Thumbnails are Bayerz's own pictures**: each photo developed small (384 px on its long
+  side) with its edit, or its neutral start, on the GPU (the CPU without one), denoise and
+  lateral chromatic aberration left out at that size. Until it is made, the **camera's
+  preview** (the RAW's JPEG read at an eighth, turned upright) stands in, marked with a small
+  camera. The photos on screen come first; "Making previews, 120 of 500" and a bar at the top
+  right say how far the folder is. Three helpers decode the RAWs while the ones before are
+  developed: 163 OM-1 photos in 18 s on the reference machine (500 in about a minute).
+- **A disk cache**, `~/.cache/bayerz/thumbs` (or under `$XDG_CACHE_HOME`): one file per photo,
+  found by its size and first bytes (a moved photo, or one on an unplugged disk, keeps its
+  thumbnail), holding the key of the edit it shows; a changed sidecar makes it again. The same
+  163 photos come back in 177 ms. Its own format (`BZTH`, a CRC-32), with allocation-failure
+  tests and a fuzz target; a damaged file is made again. Deleting the folder loses nothing.
+- **Marks that are shapes**, each with a tooltip: two sliders for an edited photo, a camera for
+  the camera's preview, a crossed-out frame for a file Bayerz cannot read; a photo whose disk
+  is not connected is dimmed.
+- **Settings → Library thumbnails**: Bayerz's own (default) or the camera's previews (nothing
+  developed). `settings.zon` schema 5, `.thumbnails = .bayerz | .camera`.
+- The helper's small picture now says the RAW's orientation (`SmallReply.orientation`).
+
+### Changed
+- While the darkroom develops, opens or exports, the Library's thumbnails wait (only the cache
+  is read): the darkroom never slows down for them. Coming back to the Library makes the
+  thumbnails of the photos edited meanwhile again.
+
+### Fixed
+- The places test could see a file added while it was being written as two changes and fail
+  in the `safe` build (it did every time here): the file is now written aside and moved in.
+
+### For the 0.13.0 close
+- Fuzz 1M the thumbnail file (`library` module; 100K clean here). Laptop round: a folder of a
+  few hundred photos on the UHD 620 (time, the darkroom's frames while thumbnails are made,
+  memory with 80 MP High Res files), an unplugged disk's thumbnails.
+
 ## [0.12.3] - 2026-12-18
 
 ### Added

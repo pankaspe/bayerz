@@ -225,6 +225,8 @@ pub fn preview(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, r
 pub const Small = struct {
     width: u32,
     height: u32,
+    /// How the picture must be turned to stand upright.
+    orientation: core.Orientation = .normal,
     pixels: []const u8,
     memory: Decoded.Memory,
 
@@ -247,7 +249,7 @@ pub fn small(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, rep
     if (r.status == .ok and (pixels == 0 or pixels > protocol.max_small_pixels)) return failed(report, "helper picture out of limits");
     if (r.status != .ok and (r.width != 0 or r.height != 0)) return failed(report, "helper sent a malformed reply");
     memory = try payloadOf(M, x, @intCast(pixels * 3), report);
-    return .{ .width = r.width, .height = r.height, .pixels = bytesOf(memory.?), .memory = memory.? };
+    return .{ .width = r.width, .height = r.height, .orientation = r.orientation, .pixels = bytesOf(memory.?), .memory = memory.? };
 }
 
 fn closeFd(x: anytype) void {

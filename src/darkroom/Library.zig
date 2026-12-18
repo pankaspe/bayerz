@@ -22,6 +22,8 @@ selected: ?usize = null,
 failure: ?anyerror = null,
 /// Listed from the index: the folder's disk is not connected.
 offline: bool = false,
+/// Grows at each listing: what follows the list knows it changed.
+listing: u64 = 0,
 
 /// Entries listed at most (the rest left out).
 pub const max_entries = 10_000;
@@ -66,6 +68,7 @@ pub fn open(lib: *Library, folder: []const u8) Allocator.Error!void {
     lib.selected = null;
     lib.failure = null;
     lib.offline = false;
+    lib.listing +%= 1;
     lib.list() catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
@@ -132,6 +135,7 @@ pub fn openFromIndex(lib: *Library, folder: []const u8, x: *const Index, place: 
     lib.selected = null;
     lib.failure = null;
     lib.offline = true;
+    lib.listing +%= 1;
     const a = lib.names.allocator();
     for (x.photos.items) |p| {
         if (p.place != place) continue;

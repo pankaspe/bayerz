@@ -917,6 +917,26 @@ About 0.4 ms a file with the disk's data in memory. Cold (a disk just plugged in
 the disk: the helper reads only the metadata, the hash the first 64 KiB. A later start reads
 nothing but the listing (size and modification time unchanged).
 
+### Library thumbnails (0.12.4)
+
+`DATA/fotografia/vero`: 163 OM-1 ORF files (2.9 GB), ReleaseFast, reference machine (RX 6650
+XT, 16 threads), three sandboxed helpers. Thumbnails 384 px on the long side, developed on the
+GPU with each photo's edit (sidecars present), denoise and lateral CA left out at that size.
+
+| Run | Time |
+|---|---|
+| Window, cache empty (`--timings`: "163 photos ready") | 18.2 s (camera previews of all first, ≈ 3 s) |
+| Window, cache warm | 177 ms |
+| `--png-library` (no cache), disk cold / page cache warm | 32.5 s / 21.0 s → 17.5 s pipelined |
+| Same, 5 helpers in place of 3 | 15.6 s (dropped: memory, 80 MP files) |
+| One render batch of 3 (measured inside) | decode 156-204 ms, develop 150-180 ms |
+| `render --size 384`, one OM-1, GPU / CPU, unedited | 366 / 499 ms (decode 237 ms of it) |
+| The same with its sidecar (denoise on) | 470 / 1612 ms: why thumbnails leave denoise out |
+
+About 110 ms a photo once decode and develop overlap: 500 OM-1 files in about a minute. The
+develop is the floor (≈ 52 ms each, upload included). Cache: ≈ 330 KB a thumbnail (53 MB for
+163).
+
 ### Darkroom canvas (0.10.1)
 
 `darkroom --timings` on the reference machine (RX 6650 XT, Mesa's cache warm), the OM-1

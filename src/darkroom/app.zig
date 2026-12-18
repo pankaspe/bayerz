@@ -19,7 +19,7 @@
 //! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
 //! `--png-plain OUT` fitted
 //! and nothing more, `--png-100 OUT` one at
-//! 100 %, `--png-library OUT` the Library, `--png-opening OUT` the last file's tab while it is
+//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab, `--info` on the Info tab; `--tour MS` shows each photo's tab in
@@ -60,6 +60,8 @@ const retouch_ui = @import("retouch.zig");
 const history = @import("history.zig");
 const Library = @import("Library.zig");
 const Places = @import("Places.zig");
+const Thumbnails = @import("Thumbnails.zig");
+const grid_view = @import("grid.zig");
 const bz_library = @import("bz_library");
 const Lane = @import("Lane.zig").Lane;
 const tiers = @import("tiers.zig");
@@ -100,6 +102,9 @@ pub const Env = struct {
     /// Bayerz's data folder (`$XDG_DATA_HOME/bayerz`, else `~/.local/share/bayerz`), absolute;
     /// null: the Library's index is not kept.
     data_dir: ?[]const u8 = null,
+    /// Bayerz's cache folder (`$XDG_CACHE_HOME/bayerz`, else `~/.cache/bayerz`), absolute;
+    /// null: thumbnails are not kept.
+    cache_dir: ?[]const u8 = null,
 };
 
 /// A photo open in a tab, and what is made of it.
@@ -1434,6 +1439,12 @@ const App = struct {
     places: *Places,
     /// The place shown open in the Library's sidebar (its folders listed).
     place_open: ?u16 = null,
+    /// The Library's thumbnails, made in the background.
+    thumbnails: *Thumbnails,
+    /// The listing of the Library the thumbnails follow (`Library.listing`).
+    thumbs_listed: u64 = 0,
+    /// The Library was the tab shown at the last pass.
+    was_library: bool = false,
     /// A line for the Library and empty tabs (a photo that could not be opened), owned.
     notice: ?[]u8 = null,
     quit: bool = false,
@@ -1870,6 +1881,7 @@ const App = struct {
     /// later, nothing.
     fn stopThreads(app: *App) void {
         app.places.stop();
+        app.thumbnails.stop();
         if (app.dialog) |d| d.finish();
         app.dialog = null;
         if (app.developing.stop()) |t| {
@@ -2074,6 +2086,7 @@ const App = struct {
             try app.refreshListing();
             changed = true;
         }
+        if (try app.serviceThumbnails()) changed = true;
         if (try app.tier()) changed = true;
         if (!app.opening.busy()) if (app.nextOpening()) |p| app.opening.give(app.openingTask(p));
         return changed;
@@ -2396,6 +2409,47 @@ const App = struct {
         if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{ .kind = .primary })) app.wants_dialog = true;
     }
 
+    /// The thumbnails following the Library's folder and the edits made meanwhile; their lane
+    /// given work unless the darkroom is working. True when one changed.
+    fn serviceThumbnails(app: *App) !bool {
+        const th = app.thumbnails;
+        const lib = &app.library;
+        if (app.thumbs_listed != lib.listing) {
+            app.thumbs_listed = lib.listing;
+            try app.listThumbnails();
+        }
+        // Back in the Library: the photos open may have been edited.
+        const on = app.shell.tabs.active == bz_ui.shell.library;
+        if (on and !app.was_library) for (app.photos.values()) |p| th.changed(p.path);
+        app.was_library = on;
+        th.camera_only = app.shell.camera_previews;
+        th.paused = app.developing.busy() or app.opening.busy() or app.pending.items.len > 0 or app.exports.items.len > 0;
+        return th.step();
+    }
+
+    /// The Library's photos given to the thumbnails, with what the index knows of each.
+    fn listThumbnails(app: *App) !void {
+        const lib = &app.library;
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const at = app.placeOfFolder(lib.folder);
+        var shown: std.ArrayList(Thumbnails.Shown) = .empty;
+        for (lib.entries.items) |e| {
+            if (e.folder) continue;
+            var hint: ?Thumbnails.Hint = null;
+            if (at) |x| {
+                const rel = if (x.inside.len == 0) e.name else try std.fs.path.join(a, &.{ x.inside, e.name });
+                if (app.places.index.find(x.place, rel)) |k| {
+                    const ph = app.places.index.photos.items[k];
+                    hint = .{ .size = ph.size, .head = ph.head };
+                }
+            }
+            try shown.append(a, .{ .path = try std.fs.path.join(a, &.{ lib.folder, e.name }), .hint = hint });
+        }
+        try app.thumbnails.show(shown.items);
+    }
+
     /// The place holding `folder`, by where its folder is now or, for a disk not connected,
     /// where it was; and `folder` inside it.
     fn placeOfFolder(app: *const App, folder: []const u8) ?struct { place: u16, inside: []const u8, connected: bool } {
@@ -2570,6 +2624,14 @@ const App = struct {
             try w.tooltip(ui, add, .{ .str = .places_add_this_tip });
         }
         try ui.text(.none, .{ .data = lib.folder }, .{ .size = t.text_size, .color = t.text_dim });
+        // How far the folder's thumbnails are, at the right (the grid never moves for it).
+        try ui.leaf(.none, .{ .width = .fill });
+        const pr = app.thumbnails.progress();
+        if (pr.done < pr.of) {
+            try ui.text(.none, try ui.format(.library_making, &.{ try ui.print("{d}", .{pr.done}), try ui.print("{d}", .{pr.of}) }), .{ .size = t.text_size, .color = t.text_dim });
+            const share: f32 = @as(f32, @floatFromInt(pr.done)) / @as(f32, @floatFromInt(pr.of));
+            try ui.leaf(.none, .{ .width = .px(80), .height = .px(4), .paint = try ui.paintWith(ProgressPaint, .{ .share = share, .back = t.control, .fill = t.accent }, paintProgress) });
+        }
         ui.close();
         if (app.notice) |n| try ui.text(.none, .{ .data = n }, .{ .size = t.text_size, .color = t.text });
         if (lib.offline) try ui.text(.none, .{ .str = .library_offline }, .{ .size = t.text_size, .color = t.text_dim });
@@ -2577,38 +2639,20 @@ const App = struct {
             try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), .{ .size = t.text_size, .color = t.text_dim });
         } else try ui.text(.none, .{ .str = if (lib.entries.items.len == 0) .library_empty else .library_hint }, .{ .size = t.text_size, .color = t.text_dim });
 
-        const list = ui.id(@src());
-        const sc = try w.scroll(ui, list, .{ .padding = .{ .bottom = 12 } });
-        const row_h = 26;
-        const shown = sc.rows(lib.entries.items.len, row_h);
-        if (shown.before > 0) try ui.leaf(.none, .{ .width = .fill, .height = .px(shown.before) });
-        for (lib.entries.items[shown.first..shown.end], shown.first..) |e, i| {
-            const rid = Id.from(list, @src(), std.hash.Wyhash.hash(0, e.name));
-            const r = try w.listRow(ui, rid, .{ .selected = lib.selected == i, .height = row_h });
-            if (r.clicked) lib.selected = i;
-            // Enter (or Space) on the focused row opens it, as a double click does.
-            const keyed = r.clicked and ui.interaction(rid).clicks == 0;
-            if (r.double or keyed) {
-                lib.selected = i;
-                if (e.folder) {
-                    app.library_go = .{ .into = i };
-                } else {
-                    const path = try std.fs.path.join(ui.arena(), &.{ lib.folder, e.name });
-                    try app.queueOpen(path);
-                }
-            }
-            const color = if (lib.offline) t.text_dim else t.text;
-            if (e.folder) {
-                const named = try std.fmt.allocPrint(ui.arena(), "{s}/", .{e.name});
-                try ui.text(.none, .{ .data = named }, .{ .size = t.text_size, .weight = .semibold, .color = color });
-                if (e.count) |n| try ui.text(.none, .{ .data = try std.fmt.allocPrint(ui.arena(), "{d}", .{n}) }, .{ .size = t.text_size - 2, .color = t.text_dim });
-            } else try ui.text(.none, .{ .data = e.name }, .{ .size = t.text_size, .color = color });
-            r.end();
+        switch (try grid_view.grid(ui, ui.id(@src()), lib, app.thumbnails)) {
+            .none => {},
+            .into => |i| app.library_go = .{ .into = i },
+            .open => |i| try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name })),
         }
-        if (shown.after > 0) try ui.leaf(.none, .{ .width = .fill, .height = .px(shown.after) });
-        try sc.end();
     }
 };
+
+const ProgressPaint = struct { share: f32, back: u32, fill: u32 };
+
+fn paintProgress(v: *const ProgressPaint, p: *Ui.Painter, a: Ui.Rect) std.mem.Allocator.Error!void {
+    try p.rect(a, v.back, 2, 0);
+    try p.rect(.{ .x = a.x, .y = a.y, .w = a.w * std.math.clamp(v.share, 0, 1), .h = a.h }, v.fill, 2, 0);
+}
 
 /// What to develop next, if anything: the edit's view the user is looking at first, then its
 /// preview, then the same two of the picture before (when shown). Stale sharp views go when
@@ -3186,6 +3230,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     // A picture written for a test keeps no index.
     var places = try Places.init(gpa, io, if (png == null) env.data_dir else null);
     defer places.deinit();
+    // The thumbnails' helpers: several RAWs decoded at once.
+    var thumb_pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = Thumbnails.chunk });
+    defer thumb_pool.deinit();
     if (place) |f| {
         const real = std.Io.Dir.cwd().realPathFileAlloc(io, f, gpa) catch return fail();
         defer gpa.free(real);
@@ -3207,6 +3254,11 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     defer if (context) |*ctx| ctx.deinit();
     var developer = try Developer.init(gpa, io, if (context) |*ctx| ctx else null);
     defer developer.deinit();
+    // After the context: its developer goes before the context does.
+    const thumb_dir = if (png == null) (if (env.cache_dir) |c| try std.fs.path.join(gpa, &.{ c, "thumbs" }) else null) else null;
+    defer if (thumb_dir) |d| gpa.free(d);
+    var thumbnails = try Thumbnails.init(gpa, io, thumb_dir);
+    defer thumbnails.deinit();
 
     var app: App = .{
         .gpa = gpa,
@@ -3218,6 +3270,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .camera_pool = &camera_pool,
         .library = .init(gpa, io),
         .places = &places,
+        .thumbnails = &thumbnails,
         .timings = timings,
         .start_tab = start_tab,
         .start_mask = start_mask,
@@ -3311,12 +3364,21 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library) app.shell.tabs.activate(bz_ui.shell.library) else if (app.photos.count() == 0) return 1;
+        if (png_kind == .library) {
+            app.shell.tabs.activate(bz_ui.shell.library);
+            // The thumbnails all made first, here.
+            try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
+            _ = try app.serviceThumbnails();
+            while (thumbnails.busy()) {
+                if (!try thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
+            }
+        } else if (app.photos.count() == 0) return 1;
         return writePng(gpa, io, fonts, faces, &app, out, png_kind);
     }
     try app.opening.start();
     try app.developing.start();
     if (png == null) try places.start(.{ .pool = &library_pool });
+    try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
 
     const wayland_env: platform.wayland.Env = .{ .wayland_display = env.wayland_display, .xdg_runtime_dir = env.xdg_runtime_dir };
     var ui: Ui = .init(gpa, fonts, try .fromLogical(1280, 820, .one), .{});
@@ -3331,6 +3393,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     app.developing.setWake(p);
     places.lane.setWake(p);
     places.watching.setWake(p);
+    thumbnails.lane.setWake(p);
     ui.geometry = p.windowGeometry();
     ui.window_state = p.windowState();
     var r = if (context) |*ctx| try Renderer.initGpu(gpa, io, ctx, .{}) else try Renderer.init(gpa, io, .{});

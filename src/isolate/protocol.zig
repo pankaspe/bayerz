@@ -75,13 +75,16 @@ pub const PreviewReply = Message("BZRV", struct {
 pub const Preview = raw.previews.Preview;
 
 /// The answer to `small`. With status `ok` it comes with the picture as payload: `width` ×
-/// `height` RGB pixels, three bytes each, row after row (at most `max_small_pixels`).
+/// `height` RGB pixels, three bytes each, row after row (at most `max_small_pixels`), as the
+/// JPEG holds them; `orientation` is the RAW's (a camera's preview is stored as the sensor
+/// lies), `normal` for a JPEG file.
 pub const SmallReply = Message("BZRS", struct {
     id: u32,
     status: Status,
     diagnostic: WireDiagnostic,
     width: u32,
     height: u32,
+    orientation: core.Orientation = .normal,
 });
 
 /// Most pixels of a small picture.

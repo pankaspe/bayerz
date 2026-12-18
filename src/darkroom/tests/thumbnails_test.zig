@@ -1,0 +1,177 @@
+const std = @import("std");
+const raw = @import("bz_raw");
+const core = @import("bz_core");
+const library = @import("bz_library");
+const Thumbnails = @import("../Thumbnails.zig");
+const thumbs = library.thumbs;
+const testing = std.testing;
+const gpa = testing.allocator;
+const io = testing.io;
+
+test "made smaller: each pixel the mean of those it covers; larger: the nearest" {
+    const src = [_]u32{ 0xff000000, 0xff0000ff, 0xff00ff00, 0xffff0000 };
+    var one: [1]u32 = undefined;
+    Thumbnails.resample(&src, 2, 2, &one, 1, 1);
+    // (0+0+0+255)/4, (0+0+255+0)/4, (0+255+0+0)/4, rounded.
+    try testing.expectEqual(@as(u32, 0xff404040), one[0]);
+    var four: [16]u32 = undefined;
+    Thumbnails.resample(&src, 2, 2, &four, 4, 4);
+    try testing.expectEqual(src[0], four[0]);
+    try testing.expectEqual(src[1], four[3]);
+    try testing.expectEqual(src[3], four[15]);
+}
+
+test "the camera's preview turned upright as it is made small" {
+    // 3 × 2 "ABC/DEF", one byte per letter in each channel.
+    const letters = "ABCDEF";
+    var src: [18]u8 = undefined;
+    for (letters, 0..) |c, i| @memset(src[i * 3 ..][0..3], c);
+    var out: [18]u8 = undefined;
+    // Turned a quarter clockwise: 2 × 3 "DA/EB/FC".
+    Thumbnails.shrinkUpright(&src, 3, 2, .rotate_90_cw, &out, 2, 3);
+    var got: [6]u8 = undefined;
+    for (&got, 0..) |*g, i| g.* = out[i * 3];
+    try testing.expectEqualStrings("DAEBFC", &got);
+    // Made 1 × 1: the mean of all.
+    var mean: [3]u8 = undefined;
+    Thumbnails.shrinkUpright(&src, 3, 2, .normal, &mean, 1, 1);
+    try testing.expectEqual(@as(u8, ('A' + 'B' + 'C' + 'D' + 'E' + 'F' + 3) / 6), mean[0]);
+}
+
+test "a thumbnail leaves out what its size does not show" {
+    const o = Thumbnails.thumbOptions(.{ .denoise = .{}, .lateral_ca = true, .show_mask = true, .output = .{} });
+    try testing.expect(o.denoise == null and !o.lateral_ca and !o.show_mask and o.output == null);
+}
+
+fn orfBytes() ![]u8 {
+    const px = try raw.testing.sensorPattern(gpa, 64, 48, 3);
+    defer gpa.free(px);
+    return raw.testing.compressedOrf(gpa, px, 64, 48);
+}
+
+fn settle(th: *Thumbnails) !void {
+    var rounds: usize = 0;
+    while (th.busy()) : (rounds += 1) {
+        try testing.expect(rounds < 10_000);
+        _ = try th.step();
+        if (th.lane.busy()) try io.sleep(.fromMilliseconds(1), .awake);
+    }
+}
+
+test "a folder's thumbnails: developed, kept in the cache, made again when the edit changes" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const orf = try orfBytes();
+    defer gpa.free(orf);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF", .data = orf });
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF.bz", .data = "not a sidecar the darkroom reads" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "b.ORF", .data = "not a RAW" });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const cache = try std.fs.path.join(gpa, &.{ root, "cache" });
+    defer gpa.free(cache);
+    const a = try std.fs.path.join(gpa, &.{ root, "a.ORF" });
+    defer gpa.free(a);
+    const b = try std.fs.path.join(gpa, &.{ root, "b.ORF" });
+    defer gpa.free(b);
+    const gone = try std.fs.path.join(gpa, &.{ root, "gone.ORF" });
+    defer gpa.free(gone);
+
+    {
+        var th: Thumbnails = try .init(gpa, io, cache);
+        defer th.deinit();
+        try th.start(.in_process, null);
+        defer th.stop();
+        try th.show(&.{ .{ .path = a }, .{ .path = b }, .{ .path = gone } });
+        try settle(&th);
+        const ea = th.folder.items[0];
+        try testing.expect(ea.edited());
+        try testing.expectEqual(thumbs.Kind.render, ea.have.?.kind);
+        try testing.expectEqual(ea.edit, ea.have.?.edit);
+        try testing.expect(!ea.provisional(false));
+        try testing.expect(ea.have.?.width > 0 and ea.have.?.width <= thumbs.side and ea.have.?.height > 0);
+        const words = (try ea.at(gpa, 10, 8)).?;
+        try testing.expectEqual(@as(usize, 80), words.len);
+        // Not a RAW: nothing made, nothing more asked.
+        const eb = th.folder.items[1];
+        try testing.expect(eb.have == null and eb.camera_failed and eb.render_failed);
+        // Neither readable nor in the index: unknown.
+        try testing.expect(th.folder.items[2].unknown);
+        try testing.expectEqual(@as(usize, 3), th.progress().done);
+    }
+    {
+        // From the cache at once, nothing developed; then a new edit is developed again.
+        var th: Thumbnails = try .init(gpa, io, cache);
+        defer th.deinit();
+        try th.start(.in_process, null);
+        defer th.stop();
+        try th.show(&.{.{ .path = a }});
+        try settle(&th);
+        const e = th.folder.items[0];
+        try testing.expectEqual(thumbs.Kind.render, e.have.?.kind);
+        const before = e.have.?.edit;
+        try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF.bz", .data = "another edit" });
+        th.changed(a);
+        try testing.expect(th.busy());
+        try settle(&th);
+        try testing.expect(e.have.?.edit != before);
+        try testing.expectEqual(thumbs.editKey("another edit"), e.have.?.edit);
+    }
+    {
+        // Its disk not connected: the index's size and head find the thumbnail it had.
+        var th: Thumbnails = try .init(gpa, io, cache);
+        defer th.deinit();
+        try th.start(.in_process, null);
+        defer th.stop();
+        const head = library.Index.headHash(orf[0..@min(orf.len, library.Index.head_bytes)]);
+        try th.show(&.{.{ .path = gone, .hint = .{ .size = orf.len, .head = head } }});
+        try settle(&th);
+        const e = th.folder.items[0];
+        try testing.expect(e.offline);
+        try testing.expectEqual(thumbs.Kind.render, e.have.?.kind);
+        try testing.expect(e.edited());
+    }
+}
+
+test "only the camera's previews: nothing developed, a RAW without one left as it is" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const orf = try orfBytes();
+    defer gpa.free(orf);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF", .data = orf });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const a = try std.fs.path.join(gpa, &.{ root, "a.ORF" });
+    defer gpa.free(a);
+    var th: Thumbnails = try .init(gpa, io, null);
+    defer th.deinit();
+    th.camera_only = true;
+    try th.start(.in_process, null);
+    defer th.stop();
+    try th.show(&.{.{ .path = a }});
+    try settle(&th);
+    const e = th.folder.items[0];
+    try testing.expect(e.camera_failed and !e.render_failed and e.have == null);
+}
+
+test "thumbnails beyond the budget are let go of, and come back once on screen" {
+    var th: Thumbnails = try .init(gpa, io, null);
+    defer th.deinit();
+    var paths: [Thumbnails.max_kept + 5]Thumbnails.Shown = undefined;
+    var names: [Thumbnails.max_kept + 5][16]u8 = undefined;
+    for (&paths, &names, 0..) |*p, *n, i| p.* = .{ .path = try std.fmt.bufPrint(n, "/x/{d}.orf", .{i}) };
+    try th.show(&paths);
+    th.nextRound();
+    for (th.folder.items, 0..) |e, i| {
+        e.looked = true;
+        e.have = .{ .kind = .render, .edit = 0, .width = 1, .height = 1 };
+        e.words = try gpa.dupe(u32, &.{0xff000000});
+        e.seen = if (i < 5) th.round else 0;
+    }
+    // No developer: `step` only takes and lets go.
+    _ = try th.step();
+    var kept: usize = 0;
+    for (th.folder.items) |e| kept += @intFromBool(e.words != null);
+    try testing.expectEqual(@as(usize, Thumbnails.max_kept), kept);
+    for (th.folder.items[0..5]) |e| try testing.expect(e.words != null);
+}

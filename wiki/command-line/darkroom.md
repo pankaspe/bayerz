@@ -42,7 +42,7 @@ on the processor:
 | `--png OUT` | The photo fitted, before and after split down the photo (`--compare horizontal` across it, `--compare side_by_side` two photos), the clipping shown; `--scope histogram\|waveform\|parade\|vectorscope` the scope atop the sidebar |
 | `--png-plain OUT` | The photo fitted, nothing more |
 | `--png-100 OUT` | The photo at 100 % |
-| `--png-library OUT` | The Library |
+| `--png-library OUT` | The Library, once every thumbnail of its folder is made (none kept in the cache) |
 | `--png-opening OUT` | The last file’s tab while it is read |
 | `--png-cold OUT` | The first file’s tab from its thumbnail, once every photo was let go |
 

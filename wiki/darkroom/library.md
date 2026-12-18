@@ -50,5 +50,52 @@ Each photo also has a **fingerprint**: its size, when it was taken, the camera's
 and its first bytes. A photo moved to another folder of your places is recognised as the same
 photo. Later versions build on this, so that collections still find a photo you moved.
 
+## The grid
+
+The folder shown is a grid: its folders first, then its photos, each with its thumbnail and
+its name. Double click a photo (or press Enter on it) to open it in a tab; double click a
+folder to go in, **Up** to come back.
+
+Thumbnails are **Bayerz's own pictures**: each photo developed small with its edit, or with
+the neutral start when it has none, so the grid shows what the darkroom will show. They are
+made in the background, the photos on screen first:
+
+1. A thumbnail made before comes back at once from the cache (163 photos in under a fifth of
+   a second).
+2. Otherwise the **camera's preview** (the JPEG inside the RAW) stands in within a second or
+   two, marked with a small **camera** in its corner.
+3. Then Bayerz develops each photo small and the camera's preview gives way. The top right of
+   the grid says how far it is: "Making previews, 120 of 500", with a bar. On the reference
+   machine a 20-megapixel OM-1 photo takes about a ninth of a second: 500 photos in a minute.
+
+While the darkroom works on a photo, the Library waits, so the darkroom never slows down for
+it.
+
+Marks on a thumbnail are shapes, never a colour alone, and each is explained by its tooltip:
+
+| Mark | Means |
+|---|---|
+| Two sliders, top right | The photo has an edit (a sidecar). |
+| A camera, bottom left | The camera's preview, until Bayerz's own is made. |
+| A frame crossed out | Bayerz cannot read this file. |
+| Dimmed | Its disk is not connected: the thumbnail made before is shown. |
+
+When you edit a photo and come back to the Library, its thumbnail is made again with the new
+edit.
+
+### The cache
+
+Thumbnails are kept in `~/.cache/bayerz/thumbs` (or under `$XDG_CACHE_HOME`), one file per
+photo, about a third of a megabyte each. They are found by the photo's size and first bytes,
+so a photo moved to another folder keeps its thumbnail, and an unplugged disk's photos keep
+theirs. The folder can be deleted at any time: thumbnails are made again when needed.
+
+### Camera previews only
+
+**Settings → Library thumbnails → Camera's previews** shows the camera's JPEGs and develops
+nothing: quicker on a slow machine, but they show the camera's look, not your edits. Bayerz's
+own is the default.
+
 > [!NOTE]
-> Thumbnails, the timeline of your outings, ratings and filters come in the next versions.
+> Arrow keys and full screen, the timeline of your outings, ratings and filters come in the
+> next versions.

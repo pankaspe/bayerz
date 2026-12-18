@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.12.3" src="https://img.shields.io/badge/version-0.12.3-8250df?style=flat-square">
+  <img alt="Current version 0.12.4" src="https://img.shields.io/badge/version-0.12.4-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -47,7 +47,9 @@ full size or print, or with presets of your own, and the command line uses the s
 
 The Library keeps an index of the folders you add as places, on the internal disk or an
 external one: what each photo says about itself, read once and kept up to date as files come
-and go. It never copies or moves a file, and a place on a disk that is unplugged stays listed.
+and go. It never copies or moves a file, and a place on a disk that is unplugged stays listed. Its grid
+shows each photo as Bayerz develops it, with its edit, the camera's preview standing in until
+then; kept in a cache, a folder of 163 photos comes back in under a fifth of a second.
 
 <p align="center">
   <img alt="A mask being edited: a lizard on a branch, the parts the mask selects shown in yellow over a darkened photo. Beside the sidebar the mask's panel lists three drawn paths and the lightness, hue and chroma ranges; the mask, named Iguana ok, is used by two layers" src="assets/masks.jpg" width="100%">
@@ -146,7 +148,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.12.3 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.12.4 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

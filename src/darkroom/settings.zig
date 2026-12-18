@@ -13,6 +13,7 @@
 //!     .scope = .histogram,
 //!     .modules_open = .one,
 //!     .export_profile = .srgb,
+//!     .thumbnails = .bayerz,
 //! }
 //! ```
 //!
@@ -37,7 +38,7 @@ const ExportProfile = bz_ui.shell.ExportProfile;
 /// The file's name in Bayerz's folder.
 pub const file_name = "settings.zon";
 /// The version of the format this code writes.
-pub const schema = 4;
+pub const schema = 5;
 /// The largest file read.
 pub const max_bytes = 64 << 10;
 /// The space round the photo, logical pixels, a file may ask for.
@@ -48,6 +49,8 @@ pub const max_frame = 20;
 
 pub const Marks = enum { colour, stripes };
 pub const Opening = enum { one, many };
+/// What the Library's thumbnails are: Bayerz's own pictures, or the camera's previews.
+pub const Thumbs = enum { bayerz, camera };
 
 pub const Settings = struct {
     theme: Kind = .dark,
@@ -64,9 +67,11 @@ pub const Settings = struct {
     one_module: bool = true,
     /// Since schema 4.
     export_profile: ExportProfile = .srgb,
+    /// The Library shows the camera's previews, not Bayerz's own (since schema 5).
+    camera_previews: bool = false,
 
     pub fn of(s: *const Shell) Settings {
-        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile };
+        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews };
     }
 
     pub fn apply(v: Settings, s: *Shell) void {
@@ -79,6 +84,7 @@ pub const Settings = struct {
         s.scope = v.scope;
         s.one_module = v.one_module;
         s.export_profile = v.export_profile;
+        s.camera_previews = v.camera_previews;
     }
 
     /// As the file holds it: whole pixels, whole percents, within the bounds.
@@ -110,9 +116,10 @@ pub fn write(v: Settings, w: *Writer) Writer.Error!void {
         \\    .scope = .{t},
         \\    .modules_open = .{t},
         \\    .export_profile = .{t},
+        \\    .thumbnails = .{t},
         \\}}
         \\
-    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile });
+    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz });
 }
 
 pub const Read = struct {
@@ -162,7 +169,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
     const s = &out.settings;
     // Each known field once, the first kept (a set, so a file of thousands of fields reads in
     // time linear in its length).
-    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile" };
+    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails" };
     var seen: [known.len]bool = @splat(false);
     for (fields) |f| {
         const refused: ?[]const u8 = blk: {
@@ -190,6 +197,8 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
                 s.one_module = (literal(Opening, f.node) orelse break :blk "modules open not one or many") == .one;
             } else if (std.mem.eql(u8, f.name, "export_profile")) {
                 s.export_profile = literal(ExportProfile, f.node) orelse break :blk "export profile not srgb, display_p3, adobe_rgb, prophoto, rec2020 or cmyk";
+            } else if (std.mem.eql(u8, f.name, "thumbnails")) {
+                s.camera_previews = (literal(Thumbs, f.node) orelse break :blk "thumbnails not bayerz or camera") == .camera;
             } else if (!out.newer) break :blk "unknown field";
             break :blk null;
         };

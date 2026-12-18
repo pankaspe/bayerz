@@ -9,7 +9,7 @@ the command line are never saved.
 
 ```zig
 .{
-    .schema = 3,
+    .schema = 5,
     .theme = .dark,
     .clipping_marks = .colour,
     .backdrop = .grey,
@@ -18,6 +18,8 @@ the command line are never saved.
     .sidebar_width = 320,
     .scope = .histogram,
     .modules_open = .one,
+    .export_profile = .srgb,
+    .thumbnails = .bayerz,
 }
 ```
 
@@ -31,10 +33,13 @@ the command line are never saved.
 | `sidebar_width` | 240 to 560 pixels | 320 |
 | `scope` | Atop the sidebar: `.histogram`, `.waveform`, `.parade`, `.vectorscope` | `.histogram` |
 | `modules_open` | The sidebar's modules open `.one` at a time or `.many` | `.one` |
+| `export_profile` | `.srgb`, `.display_p3`, `.adobe_rgb`, `.prophoto`, `.rec2020`, `.cmyk` | `.srgb` |
+| `thumbnails` | The Library's: `.bayerz` (its own) or `.camera` (the camera's previews) | `.bayerz` |
 
 The file may be edited by hand. A value Bayerz refuses leaves that setting at its default,
 with one warning naming the line; the other settings are still read. A file that cannot be
 read at all gives the defaults. Neither stops the window. A file written by a newer Bayerz is
 read for what this one knows and never written over. A file of schema 1 (before 0.10.17)
 reads as it is, the scope at its default; one of schema 2 (before 0.11.6) with modules open
-one at a time.
+one at a time; one of schema 3 (before 0.11.40) exports in sRGB; one of schema 4 (before
+0.12.4) shows Bayerz's own thumbnails.
