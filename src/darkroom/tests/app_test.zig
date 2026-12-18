@@ -68,3 +68,14 @@ test "a folder given opens in the Library: told apart from a photo" {
     try testing.expect(!app.isFolder(testing.io, file));
     try testing.expect(!app.isFolder(testing.io, missing));
 }
+
+test "a photo with an export waiting keeps its RAW" {
+    var a: app.ExportJob = undefined;
+    a.key = 3;
+    var b: app.ExportJob = undefined;
+    b.key = 7;
+    const waiting = [_]*const app.ExportJob{ &a, &b };
+    try testing.expect(app.exportWaits(&waiting, 7));
+    try testing.expect(!app.exportWaits(&waiting, 4));
+    try testing.expect(!app.exportWaits(&.{}, 3));
+}

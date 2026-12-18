@@ -196,17 +196,19 @@ pub const Job = struct {
             job.why = .{ .step = .create, .err = err };
             return error.Failed;
         };
-        // Free now: another export may have taken the name since it was asked.
-        const free = try exporting.Recipe.freeName(gpa, job.io, job.folder, job.name);
-        gpa.free(job.name);
-        job.name = free;
+        // The name claimed only once the picture is complete, the next free if it was taken.
         const path = try std.fs.path.join(arena.allocator(), &.{ job.folder, job.name });
-        job.bytes = try exporting.write.file(gpa, job.io, std.Io.Dir.cwd(), path, picture.raster(), .{
+        const written = try exporting.write.fileBeside(gpa, job.io, std.Io.Dir.cwd(), path, picture.raster(), .{
             .format = job.recipe.format,
             .quality = job.recipe.quality,
             .color = space.color(job.recipe.format == .png),
             .metadata = if (fields) |*f| f else null,
         }, &job.why);
+        defer gpa.free(written.path);
+        const name = try gpa.dupe(u8, std.fs.path.basename(written.path));
+        gpa.free(job.name);
+        job.name = name;
+        job.bytes = written.bytes;
     }
 };
 

@@ -5,6 +5,8 @@ Brightens or darkens the light, in stops, as the camera's exposure would have.
 **In the darkroom:** DEVELOP (Base) · **Key** `exposure` · the first always there · more can be
 added as adjustments, each with its own mask
 
+![Exposure open in DEVELOP with its one slider, Exposure 0.00 EV](../images/screens/exposure-side.webp "Exposure open in DEVELOP.")
+
 ## What it does
 
 Exposure multiplies the light of the whole picture. **+1 EV** doubles it, as one more stop in

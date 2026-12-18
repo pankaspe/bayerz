@@ -6,6 +6,8 @@ without sharpening the noise.
 **In the darkroom:** DEVELOP (Detail) · **Key** `capture_sharpening` · runs once · on until you
 switch it off · no mask
 
+![Capture sharpening open in DEVELOP: Amount 113.4 %, Radius 0.70, Auto radius switched on, Advanced folded](../images/screens/capture-sharpening-side.webp "Capture sharpening with the radius read from the photo.")
+
 ## What it does
 
 Every photo leaves the camera a little soft. The lens is never perfect, many sensors have a

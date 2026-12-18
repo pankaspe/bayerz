@@ -86,7 +86,7 @@ test "fileName: fields filled, a name and not a path" {
     try testing.expect(std.unicode.utf8ValidateSlice(cut));
 }
 
-test "folderFor and freeName" {
+test "folderFor" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -98,14 +98,6 @@ test "folderFor and freeName" {
     try testing.expectEqualStrings("/home/x/Pictures", try r.folderFor(a, "/p/raw", "/home/x"));
     r.folder = .of("/out");
     try testing.expectEqualStrings("/out", try r.folderFor(a, "/p/raw", null));
-
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
-    try testing.expectEqualStrings("a.jpg", try Recipe.freeName(a, testing.io, dir, "a.jpg"));
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.jpg", .data = "" });
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a_2.jpg", .data = "" });
-    try testing.expectEqualStrings("a_3.jpg", try Recipe.freeName(a, testing.io, dir, "a.jpg"));
 }
 
 test "find: by title, or a built-in's first word" {

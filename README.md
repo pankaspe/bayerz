@@ -16,11 +16,11 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.11.49" src="https://img.shields.io/badge/version-0.11.49-8250df?style=flat-square">
+  <img alt="Current version 0.12.0" src="https://img.shields.io/badge/version-0.12.0-8250df?style=flat-square">
 </p>
 
 <p align="center">
-  <img alt="The darkroom, before and after side by side: an alpine meadow of cotton grass under snowy peaks, the after with a deeper blue sky and darker slopes. The sidebar is one layer stack: adjustments on top (a masked colour grading for the sky, a colour equalizer, local contrast in the shadows, a vignette, a graduated density at the top, a masked exposure), the modules every photo needs in DEVELOP below" src="assets/darkroom.jpg" width="100%">
+  <img alt="The darkroom, before and after side by side: a mountain stream in snow, a valley of larches and firs, a wooden chalet and snowy peaks under clouds, the after warmer on the slopes with a deeper sky. Beside the photo a mask panel picks the highlights by lightness; the sidebar is one layer stack: adjustments on top (sharpen, colour grading, a colour equalizer for the sky, local contrast, exposure and a masked white balance open on Cloudy), the modules every photo needs in DEVELOP below" src="assets/darkroom.jpg" width="100%">
 </p>
 
 > [!NOTE]
@@ -140,7 +140,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.11.49 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.12.0 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

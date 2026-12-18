@@ -54,6 +54,62 @@ pub fn file(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, out: []const u8
         return error.Failed;
     };
     defer atomic.deinit(io);
+    const size = try fill(gpa, io, &atomic, raster, e, why);
+    atomic.replace(io) catch |err| {
+        why.* = .{ .step = .replace, .err = err };
+        return error.Failed;
+    };
+    return size;
+}
+
+/// A file written beside the others: its bytes and where it went (owned).
+pub const Written = struct { bytes: u64, path: []u8 };
+
+/// The most names `fileBeside` tries.
+pub const max_names = 100_000;
+
+/// As `file`, but never over anything already there (a file, a folder, a link, dangling
+/// too): when `out` is taken, the first free of `out` with `_2`, `_3`… before its
+/// extension. Each name is claimed atomically, once the picture is complete.
+pub fn fileBeside(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, out: []const u8, raster: codec.Raster, e: Encoding, why: *Failure) error{ OutOfMemory, Failed }!Written {
+    var path = try gpa.dupe(u8, out);
+    errdefer gpa.free(path);
+    var atomic = dir.createFileAtomic(io, out, .{}) catch |err| {
+        why.* = .{ .step = .create, .err = err };
+        return error.Failed;
+    };
+    defer atomic.deinit(io);
+    const size = try fill(gpa, io, &atomic, raster, e, why);
+    const ext = std.fs.path.extension(out);
+    const stem = out[0 .. out.len - ext.len];
+    // The atomic file names its place from `out`'s folder or from `dir`: the tail of `out`.
+    const tail = atomic.dest_sub_path.len;
+    std.debug.assert(std.mem.endsWith(u8, out, atomic.dest_sub_path));
+    var n: u32 = 1;
+    while (true) {
+        atomic.dest_sub_path = path[out.len - tail ..];
+        atomic.link(io) catch |err| switch (err) {
+            error.PathAlreadyExists => {
+                n += 1;
+                if (n > max_names) {
+                    why.* = .{ .step = .replace, .err = err };
+                    return error.Failed;
+                }
+                gpa.free(path);
+                path = try std.fmt.allocPrint(gpa, "{s}_{d}{s}", .{ stem, n, ext });
+                continue;
+            },
+            else => {
+                why.* = .{ .step = .replace, .err = err };
+                return error.Failed;
+            },
+        };
+        return .{ .bytes = size, .path = path };
+    }
+}
+
+/// `raster` encoded into `atomic`'s file, flushed: the bytes written.
+fn fill(gpa: std.mem.Allocator, io: std.Io, atomic: *std.Io.File.Atomic, raster: codec.Raster, e: Encoding, why: *Failure) error{ OutOfMemory, Failed }!u64 {
     var buf: [64 * 1024]u8 = undefined;
     var fw = atomic.file.writer(io, &buf);
     const w = &fw.interface;
@@ -72,12 +128,7 @@ pub fn file(gpa: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, out: []const u8
         why.* = .{ .step = .write, .err = fw.err orelse error.WriteFailed };
         return error.Failed;
     };
-    const size = fw.pos;
-    atomic.replace(io) catch |err| {
-        why.* = .{ .step = .replace, .err = err };
-        return error.Failed;
-    };
-    return size;
+    return fw.pos;
 }
 
 /// `raster` encoded as `e` says into `w`.
@@ -112,4 +163,37 @@ test "file: written whole, or nothing left" {
     // A folder that does not exist: refused at creation.
     try std.testing.expectError(error.Failed, file(gpa, io, tmp.dir, "no/such/a.png", raster, .{ .format = .png }, &why));
     try std.testing.expectEqual(Failure.Step.create, why.step);
+}
+
+test "fileBeside: never over a file, a link or a dangling link; the next free name" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const pixels = [_]u8{ 1, 2, 3 };
+    const raster: codec.Raster = .{ .width = 1, .height = 1, .channels = .rgb, .samples = .{ .@"8" = &pixels } };
+    var why: Failure = .{};
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.png", .data = "mine" });
+    try tmp.dir.symLink(io, "nowhere", "a_2.png", .{});
+    const first = try fileBeside(gpa, io, tmp.dir, "a.png", raster, .{ .format = .png }, &why);
+    defer gpa.free(first.path);
+    try std.testing.expectEqualStrings("a_3.png", first.path);
+    const kept = try tmp.dir.readFileAlloc(io, "a.png", gpa, .unlimited);
+    defer gpa.free(kept);
+    try std.testing.expectEqualStrings("mine", kept);
+    var link_buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("nowhere", link_buf[0..try tmp.dir.readLink(io, "a_2.png", &link_buf)]);
+    const bytes = try tmp.dir.readFileAlloc(io, "a_3.png", gpa, .unlimited);
+    defer gpa.free(bytes);
+    try std.testing.expectEqual(bytes.len, first.bytes);
+    try tmp.dir.createDirPath(io, "sub");
+    const nested = try fileBeside(gpa, io, tmp.dir, "sub/c.png", raster, .{ .format = .png }, &why);
+    defer gpa.free(nested.path);
+    const again = try fileBeside(gpa, io, tmp.dir, "sub/c.png", raster, .{ .format = .png }, &why);
+    defer gpa.free(again.path);
+    try std.testing.expectEqualStrings("sub/c_2.png", again.path);
+    try tmp.dir.access(io, "sub/c_2.png", .{});
+    const fresh = try fileBeside(gpa, io, tmp.dir, "b.png", raster, .{ .format = .png }, &why);
+    defer gpa.free(fresh.path);
+    try std.testing.expectEqualStrings("b.png", fresh.path);
 }

@@ -6,6 +6,8 @@ straight lines, even light, the edges cut as the camera's own JPEG cuts them.
 **In the darkroom:** DEVELOP, row **Lens** (Raw) · **Key** `lens` · runs once · on by default ·
 no mask
 
+![Lens open in DEVELOP: a line saying this file records the lens’s distortion and vignetting, and the Distortion and Vignetting switches, both on](../images/screens/lens-side.webp "Lens open on an OM-1 file, which records its own corrections.")
+
 ## What it does
 
 Small lenses, the zooms and wide primes of Micro Four Thirds above all, are designed to be

@@ -104,11 +104,14 @@ pub fn decode(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage
             const valid = s.valid_bits orelse 12;
             if (valid < 8 or valid > 16) return unsupported(diag, "orf sample depth not supported", valid);
             image.pixels = try gpa.alloc(u16, @intCast(samples));
+            errdefer gpa.free(image.pixels);
             var at: usize = 0;
             for (0..offsets.len()) |k| {
                 const strip = m.tiff.src.slice(offsets.get(k), counts.get(k)) catch unreachable; // checked above
                 at += plain(strip, m.tiff.endian, @intCast(16 - valid), image.pixels[at..]);
             }
+            // Odd strip lengths drop a byte each: fewer samples than the picture holds.
+            if (at != samples) return invalid(diag, "sensor strips end mid-sample", offsets.get(0));
         },
     }
     return image;

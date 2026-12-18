@@ -278,7 +278,7 @@ fn parse(id: Id, p: []const u8) Error!Opcode {
             m.map_planes = try r.int();
             if (m.points_v < 1 or m.points_h < 1 or m.map_planes < 1) return error.InvalidData;
             if ((m.points_v > 1 and !(m.spacing_v > 0)) or (m.points_h > 1 and !(m.spacing_h > 0))) return error.InvalidData;
-            const n = @as(u64, m.points_v) * m.points_h * m.map_planes;
+            const n = @as(u64, m.points_v) *| m.points_h *| m.map_planes;
             m.gains = try r.bytes(n *| 4);
             var k: usize = 0;
             while (k < m.gains.len) : (k += 4) if (!std.math.isFinite(readF32(m.gains[k..][0..4]))) return error.InvalidData;
@@ -440,10 +440,11 @@ fn perPixel(io: std.Io, s: Samples, area: Area, op: Opcode) error{Canceled}!void
     const right = @min(area.right, s.width);
     if (area.top >= bottom or area.left >= right or area.plane >= s.channels) return;
     const rows = std.math.divCeil(u32, bottom - area.top, area.row_pitch) catch unreachable;
+    const columns = std.math.divCeil(u32, right - area.left, area.column_pitch) catch unreachable;
     const Job = struct {
         s: Samples,
         area: Area,
-        right: u32,
+        columns: u32,
         op: Opcode,
 
         fn run(j: *const @This(), begin: usize, end: usize) void {
@@ -451,8 +452,8 @@ fn perPixel(io: std.Io, s: Samples, area: Area, op: Opcode) error{Canceled}!void
             const last = @min(a.plane +| a.planes, j.s.channels);
             for (begin..end) |k| {
                 const y = a.top + @as(u32, @intCast(k)) * a.row_pitch;
-                var x = a.left;
-                while (x < j.right) : (x += a.column_pitch) {
+                for (0..j.columns) |col| {
+                    const x = a.left + @as(u32, @intCast(col)) * a.column_pitch;
                     for (a.plane..last) |c32| {
                         const c: u32 = @intCast(c32);
                         const i = j.s.index(x, y, c);
@@ -468,7 +469,7 @@ fn perPixel(io: std.Io, s: Samples, area: Area, op: Opcode) error{Canceled}!void
             }
         }
     };
-    const job: Job = .{ .s = s, .area = area, .right = right, .op = op };
+    const job: Job = .{ .s = s, .area = area, .columns = columns, .op = op };
     const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), rows, 16);
     try core.parallel.forRange(io, rows, grain, &job, Job.run);
 }

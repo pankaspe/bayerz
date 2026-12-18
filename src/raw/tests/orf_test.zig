@@ -273,6 +273,11 @@ test "strips: counts that match no layout, a strip outside the file" {
     const many = try raw_testing.orfWith(gpa, 4, 4, .{ .strips = &.{&data} });
     defer gpa.free(many);
     try testing.expectError(error.Unsupported, orf.decode(gpa, try Metadata.read(.init(many), null), &d));
+    // Odd strips (3 and 1 bytes) adding up to a 2 × 1 picture's bytes but one sample short.
+    const odd = try raw_testing.orfWith(gpa, 2, 1, .{ .strips = &.{ data[0..3], data[3..4] } });
+    defer gpa.free(odd);
+    try testing.expectError(error.InvalidData, orf.decode(gpa, try Metadata.read(.init(odd), null), &d));
+    try testing.expectEqualStrings("sensor strips end mid-sample", d.reason);
     // The second strip's count runs past the end of the file.
     const file = try raw_testing.orfWith(gpa, 4, 4, .{ .strips = &.{ data[0..16], data[16..32] } });
     defer gpa.free(file);

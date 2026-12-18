@@ -19,6 +19,8 @@ last applied on top (see [The module sidebar](../darkroom/sidebar.md)), and its 
 panel** opens beside the sidebar. Give the layer its stops in the sidebar and shape the mask
 in the panel.
 
+![The mask panel open beside the sidebar for the Midtones colour grading layer of a chameleon photo: Show over the photo, the shapes to add (Gradient, Ellipse, Path), the Lightness range 40 to 65, Hue and Chroma set to all, Pick from the photo, Start from, Save as a named mask, Opacity 100 % and Refine. The bar under the photo reads Mask · midtones](../images/screens/mask-panel.webp "The mask panel of a colour grading layer.")
+
 ### The mask panel
 
 The panel stands between the photo and the sidebar and pushes the photo aside; on a narrow
@@ -118,6 +120,8 @@ The sidebar's **Masks** tab (Modules · Masks · History · Info) lists the edit
 ```console
 bayerz edit photo.ORF mask exposure:sky add luminance 60 70 100 100 intersect hue 200 220 270 290 feather 20
 ```
+
+![The Masks tab on a photo of a chameleon: under NAMED MASKS, Ellissi pelle (not used) and Iguana ok (2 layers), each with a thumbnail; under IN ONE LAYER, the layers with a mask of their own, such as White balance · Shadows and Colour grading · Midtones, each with its thumbnail](../images/screens/masks-tab.webp "The Masks tab.")
 
 ## Ranges
 

@@ -5,6 +5,8 @@ Covers small things (sensor dust, a twig, a trail in the sky) with the picture f
 **In the darkroom:** DEVELOP, row **Retouch** (Raw) · tool **Q** in the bar under the photo ·
 **Key** `retouch` · runs once · off until a spot is added · no mask
 
+![The retouch tool on a photo of a snowy stream: the tool bar under the photo with Heal chosen, Clone, the hint Click a spot, or drag around one, and Done](../images/screens/retouch.webp "The retouch tool, ready for a spot.")
+
 ## What it does
 
 Each **spot** is a shape (a circle, or a line drawn around something longer) and a **source**,

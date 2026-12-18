@@ -183,6 +183,19 @@ test "what a part of the picture needs read: the spots touching it, their source
     try testing.expect(r.right() <= 1000);
 }
 
+test "a chain of spots, each reading the next one's place, is read whole" {
+    const size: [2]f32 = .{ 1000, 800 };
+    // Spot k at x = 100 + 100·k px, its source 100 px right: on spot k + 1. Listed last to
+    // first, so each round takes in one more.
+    var spots: [6]retouch.Spot = undefined;
+    for (&spots, 0..) |*s, i| {
+        const k: f32 = @floatFromInt(spots.len - 1 - i);
+        s.* = .{ .shape = .{ .circle = .{ .centre = .{ 0.1 + 0.1 * k, 0.5 }, .radius = 0.005 } }, .source = .{ 0.1, 0 }, .feather = 0 };
+    }
+    const r = retouch.reach(&spots, size, .{ .x = 90, .y = 390, .width = 20, .height = 20 }).?;
+    try testing.expect(r.right() >= 705);
+}
+
 test "the layout survives running out of memory" {
     const segs = polygon(&.{ .{ 0.1, 0.1 }, .{ 0.5, 0.1 }, .{ 0.3, 0.5 } });
     const spots = [_]retouch.Spot{
@@ -196,4 +209,20 @@ test "the layout survives running out of memory" {
         }
     }.run, .{@as([]const retouch.Spot, &spots)});
     _ = mask;
+}
+
+test "a workgroup's weight grows with the path, the ring and the box it reads" {
+    var p = std.mem.zeroes(retouch.Push);
+    p.half_box = 1;
+    try testing.expectEqual(@as(u32, 1), retouch.groupWeight(p, .copy));
+    try testing.expectEqual(@as(u32, 1), retouch.groupWeight(p, .fill));
+    p.seg_count = 8192;
+    p.ring_count = retouch.max_ring;
+    const clone = retouch.groupWeight(p, .fill);
+    p.heal = 1;
+    const heal = retouch.groupWeight(p, .fill);
+    try testing.expect(clone >= 1000 and heal > clone);
+    try testing.expectEqual(@as(u32, 1), retouch.groupWeight(p, .copy));
+    p.half_box = 4;
+    try testing.expect(retouch.groupWeight(p, .differences) > 10);
 }

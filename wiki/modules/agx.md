@@ -5,6 +5,8 @@ it keeps, its curve, and a look on top.
 
 **In the darkroom:** DEVELOP (Base) · **Key** `agx` · runs once · always on · no mask
 
+![AgX open in the sidebar: the highlight reconstruction method (Reconstruct) with an arrow to its module, White exposure 2.72 EV, Black exposure −15.60 EV, the Auto range button, Advanced folded, and the curve’s Contrast at +14.4](../images/screens/agx-side.webp "AgX open in DEVELOP, on a Live ND shot.")
+
 ## What it does
 
 Up to AgX, Bayerz works on the light of the scene, which has no upper limit. A screen does: it

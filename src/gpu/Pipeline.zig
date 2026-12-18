@@ -473,6 +473,10 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     try p.white_balance.bind(c, 0, &.{work.mosaic});
     const count: u32 = @intCast(n);
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
+    // The spots, in order: what each needs kept until the recording ran (freed after it,
+    // so declared before it: on an error the recording waits its batches first).
+    var spots: ?Spots = null;
+    defer if (spots) |*sp| sp.deinit(c, gpa);
     var rec = try c.record();
     errdefer rec.deinit();
     try rec.dispatch(&p.normalize, 0, std.mem.asBytes(&inputs.push), groups);
@@ -553,9 +557,6 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
             try rec.dispatch(&p.fringe, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
         }
     }
-    // The spots, in order: what each needs kept until the recording ran.
-    var spots: ?Spots = null;
-    defer if (spots) |*sp| sp.deinit(c, gpa);
     if (reaches(last, .demosaic) and made.retouch.len != 0) {
         const pw: u32 = if (r.half) area.width / 2 else area.width;
         const ph: u32 = if (r.half) area.height / 2 else area.height;
@@ -566,7 +567,7 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
             for (sp.layout.pushes) |q| for ([_]kernels.retouch.Pass{ .differences, .fill, .copy }) |pass| {
                 const push = q.with(pass);
                 if (push.count == 0) continue;
-                try rec.dispatch(&p.retouch, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
+                try rec.dispatchWeighted(&p.retouch, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 }, kernels.retouch.groupWeight(q, pass));
             };
         }
     }

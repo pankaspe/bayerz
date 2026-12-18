@@ -181,8 +181,8 @@ pub fn estimate(gpa: Allocator, io: std.Io, image: SensorImage) (Allocator.Error
         // picture's.
         const room_x = crop.width - span;
         const room_y = crop.height - span;
-        const x = crop.x + (room_x * col / (across - 1)) & ~@as(u32, 1);
-        const y = crop.y + (room_y * row / (down - 1)) & ~@as(u32, 1);
+        const x = evenWithin(crop.x, crop.x + room_x * col / (across - 1));
+        const y = evenWithin(crop.y, crop.y + room_y * row / (down - 1));
         const cx = @as(f32, @floatFromInt(x)) + 0.5 * span;
         const cy = @as(f32, @floatFromInt(y)) + 0.5 * span;
         t.* = .{
@@ -351,6 +351,12 @@ fn solveN(h_in: [terms][terms]f64, g_in: [terms]f64) ?[terms]f64 {
         if (!std.math.isFinite(x[i])) return null;
     }
     return x;
+}
+
+/// `at` rounded down to an even site, or up when that falls before `first`.
+fn evenWithin(first: u32, at: u32) u32 {
+    const even = at & ~@as(u32, 1);
+    return if (even < first) even + 2 else even;
 }
 
 /// Normalises a tile's sites, marks those near a clipped one, interpolates its green and

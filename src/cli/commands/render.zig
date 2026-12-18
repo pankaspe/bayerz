@@ -190,19 +190,19 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
                 out_path = value;
             } else if (std.mem.eql(u8, arg, "--format")) {
                 format = std.meta.stringToEnum(Format, value) orelse
-                    return ctx.fail(.usage, name ++ ": --format is png, tiff or jpeg, not '{s}'", .{value});
+                    return ctx.fail(.usage, name ++ ": --format is png, tiff or jpeg, not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--depth")) {
-                depth = if (std.mem.eql(u8, value, "8")) .@"8" else if (std.mem.eql(u8, value, "16")) .@"16" else return ctx.fail(.usage, name ++ ": --depth is 8 or 16, not '{s}'", .{value});
+                depth = if (std.mem.eql(u8, value, "8")) .@"8" else if (std.mem.eql(u8, value, "16")) .@"16" else return ctx.fail(.usage, name ++ ": --depth is 8 or 16, not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--quality")) {
                 quality = std.fmt.parseInt(u8, value, 10) catch 0;
-                if (quality < 1 or quality > 100) return ctx.fail(.usage, name ++ ": --quality is 1 to 100, not '{s}'", .{value});
+                if (quality < 1 or quality > 100) return ctx.fail(.usage, name ++ ": --quality is 1 to 100, not '{f}'", .{cli.text(value)});
                 given.quality = true;
             } else if (std.mem.eql(u8, arg, "--backend")) {
                 backend = std.meta.stringToEnum(Backend, value) orelse
-                    return ctx.fail(.usage, name ++ ": --backend is auto, gpu or cpu, not '{s}'", .{value});
+                    return ctx.fail(.usage, name ++ ": --backend is auto, gpu or cpu, not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--device")) {
                 device = std.fmt.parseInt(usize, value, 10) catch
-                    return ctx.fail(.usage, name ++ ": --device is a number (0 is the first), not '{s}'", .{value});
+                    return ctx.fail(.usage, name ++ ": --device is a number (0 is the first), not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--edit")) {
                 sidecar_path = value;
             } else if (std.mem.eql(u8, arg, "--variant")) {
@@ -264,7 +264,10 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         if (frame.long_side == 0) frame.sized = recipe;
         if (format == null and (files.items.len > 1 or Format.ofExtension(out_path orelse "") == null)) format = recipe.format;
         if (!given.quality) quality = recipe.quality;
-        if (depth == null) depth = recipe.depth;
+        // A preset's depth (16 for TIFF, or stale from a format switched away) never makes
+        // a JPEG fail: JPEG keeps its own 8 bits.
+        const lands = format orelse Format.ofExtension(out) orelse recipe.format;
+        if (depth == null and lands != .jpeg) depth = recipe.depth;
         if (profile_arg == null) if (recipe.space) |sp| {
             profile_arg = sp.word();
         };
@@ -586,6 +589,7 @@ test "render: what is refused, and nothing is left behind" {
         .{ .args = &.{ "render", f.path, "-o", "out.xyz" }, .code = .usage, .says = "cannot tell the format" },
         .{ .args = &.{ "render", f.path, "-o", out, "--format", "bmp" }, .code = .usage, .says = "--format is png, tiff or jpeg" },
         .{ .args = &.{ "render", f.path, "-o", out, "--depth", "12" }, .code = .usage, .says = "--depth is 8 or 16" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--format", "\x1b[31mpng" }, .code = .usage, .says = "--format is png, tiff or jpeg" },
         .{ .args = &.{ "render", f.path, "-o", out, "--quality", "0" }, .code = .usage, .says = "--quality is 1 to 100" },
         .{ .args = &.{ "render", f.path, "-o", out, "--ev", "nan" }, .code = .usage, .says = "--ev is -10 to 10" },
         .{ .args = &.{ "render", f.path, "-o", out, "--ev", "11" }, .code = .usage, .says = "--ev is -10 to 10" },
@@ -608,6 +612,8 @@ test "render: what is refused, and nothing is left behind" {
         defer r.deinit();
         try testing.expectEqual(c.code, r.code);
         try expectContains(r.err.written(), c.says);
+        // What was typed is shown escaped, never as raw control bytes.
+        try testing.expect(std.mem.indexOfScalar(u8, r.err.written(), 0x1b) == null);
     }
     try testing.expectError(error.FileNotFound, f.tmp.dir.access(testing.io, "out.png", .{}));
 }
@@ -1338,4 +1344,17 @@ test "render: --export-preset, built in or saved; options beside it win" {
     defer u.deinit();
     try testing.expectEqual(.usage, u.code);
     try expectContains(u.err.written(), "no export preset 'nope'");
+    // A 16-bit preset into a JPEG: 8 bits, no usage error. So too a stale depth on a JPEG preset.
+    var v = try runWith(.{ .decoder = .in_process, .config_dir = conf }, &.{ "render", f.path, "-o", out2, "--export-preset", "print" });
+    defer v.deinit();
+    try testing.expectEqual(.ok, v.code);
+    try expectContains(v.out.written(), ": jpeg, 24 × 16, 8-bit, ");
+    var stale_buf: [256]u8 = undefined;
+    const stale = [_]exporting_.Recipe.Preset{.{ .title = .of("Stale"), .recipe = .{ .format = .jpeg, .depth = .@"16" } }};
+    try exporting_.presets.save(gpa, testing.io, std.Io.Dir.cwd(), try std.fmt.bufPrint(&stale_buf, "{s}/{s}", .{ conf, exporting_.presets.file_name }), &stale, null);
+    const out3 = try sibling(&f, &buf, "c.out");
+    var w = try runWith(.{ .decoder = .in_process, .config_dir = conf }, &.{ "render", f.path, "-o", out3, "--export-preset", "stale" });
+    defer w.deinit();
+    try testing.expectEqual(.ok, w.code);
+    try expectContains(w.out.written(), ": jpeg, 24 × 16, 8-bit, ");
 }

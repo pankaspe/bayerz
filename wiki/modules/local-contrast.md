@@ -7,6 +7,8 @@ they are, so no halos.
 **In the darkroom:** an adjustment (Detail) · **Key** `local_contrast` · repeatable · added
 with "+ Add an adjustment mask"
 
+![A local contrast layer named Midtones open on a photo of a chameleon: the Look menu on Texture and, under Detail by size, Fine · texture at +50 %](../images/screens/local-contrast-side.webp "A local contrast layer with the Texture look, masked to the mid-tones.")
+
 ## What it does
 
 Contrast is how far apart light and dark are. Global contrast (AgX's) moves the whole photo's

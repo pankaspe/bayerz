@@ -1235,7 +1235,7 @@ const MatchJob = struct {
     }
 };
 
-const ExportJob = exporting_ui.Job;
+pub const ExportJob = exporting_ui.Job;
 
 /// One view developed on the developing lane, into a slot nothing on screen reads.
 const Developing = struct {
@@ -1920,13 +1920,24 @@ const App = struct {
             tabs.setBusy(tabs.active, true);
             changed = true;
         };
+        // The next export's photo read again too, if it went cold before it was pinned.
+        if (app.exports.items.len > 0) {
+            const key = app.exports.items[0].key;
+            if (app.photos.get(key)) |p| if (p.decoded == null and !app.reading(key)) {
+                const path = try app.gpa.dupe(u8, p.path);
+                errdefer app.gpa.free(path);
+                try app.pending.append(app.gpa, .{ .key = key, .path = path, .reread = true });
+                tabs.setBusy(key, true);
+                changed = true;
+            };
+        }
         const photos = app.photos.values();
         const entries = try app.gpa.alloc(tiers.Entry, photos.len);
         defer app.gpa.free(entries);
         const cold = try app.gpa.alloc(bool, photos.len);
         defer app.gpa.free(cold);
         const busy = app.developingPhoto();
-        for (photos, app.photos.keys(), entries) |p, k, *e| e.* = .{ .seen = p.seen, .bytes = p.bytes(), .active = k == tabs.active, .pinned = p == busy };
+        for (photos, app.photos.keys(), entries) |p, k, *e| e.* = .{ .seen = p.seen, .bytes = p.bytes(), .active = k == tabs.active, .pinned = p == busy or exportWaits(app.exports.items, k) };
         tiers.demote(entries, app.limits, cold);
         for (photos, cold) |p, c| if (c) {
             if (app.timings) std.log.info("{s}: cold (its RAW let go)", .{p.name});
@@ -2521,6 +2532,12 @@ fn nextJob(app: *App, ui: *const Ui, now: u64) !?Job {
     return job;
 }
 
+/// Whether an export of the tab `key` waits in `exports`: its photo keeps its RAW till then.
+pub fn exportWaits(exports: []const *const ExportJob, key: u64) bool {
+    for (exports) |e| if (e.key == key) return true;
+    return false;
+}
+
 /// The export asked first, once its photo has its RAW; one whose tab closed is dropped.
 fn nextExport(app: *App) !?Job {
     while (app.exports.items.len > 0) {
@@ -3048,6 +3065,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
                 t.run();
                 try app.arrived(t);
             }
+            // A folder only (the Library): no tab being read.
+            if (app.pending.items.len == 0) return 1;
             app.shell.tabs.activate(app.pending.items[0].key);
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }

@@ -4,6 +4,78 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-18
+
+Phase 11 closed: every module of the darkroom (0.11.1-0.11.40), the laptop rounds
+(0.11.41-0.11.42) and the first Micro Four Thirds steps (0.11.43-0.11.49), reviewed and put
+through the long gates.
+
+### Fixed
+- **A DNG with a huge GainMap stopped the program** (safe builds) or was refused only by a
+  later check (fast ones): its point and plane counts multiplied beyond 64 bits. The product
+  now saturates and the map is refused. Found by the fuzzer.
+- **A DNG opcode with a column pitch near 2^32 overflowed its column counter** (per-column
+  tables and deltas): columns are now counted by index, as rows were.
+- **An uncompressed ORF in several strips of odd lengths left the end of the picture
+  uninitialised**: a file whose strips do not hold every sample is now refused as damaged.
+- **Lens correction could stop the program on a pincushion lens** that needs a zoom above 1:
+  the area it reads was clamped on the left and top but not on the right and bottom, and
+  rounding could reach one pixel past the crop. Clamped on every side.
+- **Chromatic aberration's first tile could start before the sensor's active area** when the
+  crop began on an odd column there. Tiles stay inside it.
+- **Five or more retouch spots chained into each other** (a spot's source in another's
+  target, and so on) developed a part of the photo too small near its edge: the area each
+  needs is now grown until it stops changing, not four times.
+- **The export window could overwrite a file** made between choosing the name and writing
+  it, or one it could not see (a dangling link, a folder it may not read): it now claims the
+  name atomically and takes the next `_N` when the name is taken.
+- **An export queued for a photo that went cold** (its RAW let go while other photos were
+  shown) waited for ever: a photo with exports queued keeps its RAW, or reads it again.
+- `bayerz render --export-preset` with a 16-bit preset and `-o photo.jpg` refused the
+  command: JPEG takes 8 bits and the preset's depth is now ignored for it.
+- Text editing in a field overflowed its counter at 255 bytes.
+- On Windows a GPU recording's wait for the window's frames had no clock and no sleep: it
+  neither waited nor counted. It reads the performance counter and sleeps there too, and the
+  wait is bounded by time (100 ms).
+- On a dispatch error the retouch spots' buffers could be freed before the GPU had finished
+  with them: they now outlive the recording.
+- `--png-opening` with no file read an empty list; option values in error messages are
+  escaped.
+
+### Changed
+- A retouch spot's GPU work counts its ring points and path segments, so a batch with a long
+  lasso stays short (the UHD 620 is reset at 640 ms). The weights are not measured yet: the
+  laptop's next round.
+- The website and the wiki redone: the header full width everywhere; on the home the new
+  screenshot, Micro Four Thirds and the sealed room in one block, AgX shown on a real photo
+  with its light measured from the RAW, and one chart of RAW decoding per format against
+  rawspeed, rawler and LibRaw; the wiki's index as a book's contents, screenshots of the
+  darkroom in its pages, every module with its category's colour (Effects added). The README
+  shows the new screenshot.
+
+### Checked
+- Independent review of everything since 0.11.0 (three subagents: the code that reads
+  untrusted bytes; the kernels, the GPU and the modules; the darkroom, the interface and the
+  command line): twelve findings, all fixed above, each with a test that fails without it but
+  one (the retouch buffers' order on a GPU error: no failure can be injected there).
+
+### Measured (the close's gates; `docs/benchmarks.md`)
+- Bench on a quiet machine, three runs, flagged cases benched alone on tags from worktrees:
+  `kernel.develop_20mp` (CPU) 509 → ~950 ms, Phase 11's stages on by default, of which
+  +275 ms is chromatic aberration since 0.11.21 (buglog); `raw.om1_metadata_10k` 11.4 →
+  16.7 ms (the maker note reads more); the rest within noise or order. Saved.
+- Corpus (1 182 files, 22.2 GB, `safe`): 0 failed; ORF 1 110, ORI 6, DNG 6, RW2 32 decoded.
+- Fuzz (`safe`, engine and platform at 1M, the interface at 50K): the DNG GainMap overflow
+  above, then clean.
+- Windows (`zig build test-windows -fwine`): 948 tests pass after the frame-wait fix; one
+  stall seen once, not again (buglog).
+- RAW decoding per format against the decoders other editors use (median of 21): OM-1 ORF
+  165 ms (rawspeed 221, rawler 308, LibRaw 416), OM-1 High Res 651 ms (897, 1 132, 1 569),
+  GH7 RW2 90 ms (146, 209, 151); behind on GH5 II RW2, 91 ms (14, 39, 90: the others split
+  its chunks over every core, buglog) and on the Leica M240 DNG, 162 ms (rawspeed 133).
+- The laptop's round 4 (High Res on the UHD 620, retouch weights) is left for the next time
+  on the laptop.
+
 ## [0.11.49] - 2026-12-17
 
 The seventh Micro Four Thirds step: Bayerz says what the camera made a picture from, and

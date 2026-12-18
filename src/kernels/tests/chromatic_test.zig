@@ -194,3 +194,13 @@ test "estimating ends cleanly when allocations fail" {
         }
     }.run, .{image});
 }
+
+test "an active area and a crop starting on an odd site: tiles stay inside" {
+    var image = try shifted(red_shift, blue_shift, 6);
+    defer free(&image);
+    try blackOf(&image);
+    image.active_area = .{ .x = 1, .y = 1, .width = width - 1, .height = height - 1 };
+    image.crop = .{ .x = 1, .y = 1, .width = width - 2, .height = height - 2 };
+    const e = try chromatic.estimate(gpa, testing.io, image);
+    try testing.expect(e.tiles > 100);
+}

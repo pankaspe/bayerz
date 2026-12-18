@@ -10,6 +10,35 @@ what to do if it shows again.
 
 ## Open
 
+### RW2 formats 5 and 6 decode on one core (2026-12-18, 0.11.49+, raw)
+The per-format decoder comparison for the website: GH5 II (format 6, 12-bit, 20 MP) 90.5 ms
+in Bayerz against 14.0 ms in rawspeed and 39.1 ms in rawler, which spread the independent
+chunks over every core; Bayerz reads them in one loop. Not a bug, a slow path: format 5/6
+chunks can be split over `std.Io` threads like format 8's stripes. If it matters before then:
+`decode-bench` on the GH5 II and G9 files.
+
+### A Windows test binary stalled under Wine once (2026-12-18, 0.12.0 close, tests)
+At the 0.12.0 close `test-windows -fwine` reported "test runner failed to respond for
+1m47.273ms" for one test binary (which one is not named), right after a night of corpus and
+fuzz. The rerun passed every step. Wine's start-up of a fresh prefix, or a GPU test meeting
+winevulkan, are the suspects. If it shows again: run each test binary under `wine` by hand to
+name it.
+
+### Retouch workgroup weights are guessed (2026-12-18, 0.12.0 close, gpu)
+The phase review found that a retouch spot's fill pass loops over up to 8192 path segments
+and 128 ring points per pixel while its batches counted a flat 16 ns a workgroup: one batch
+could run for seconds (the UHD 620 was reset at 640 ms). `retouch.groupWeight` now scales the
+cost (one plain invocation per 8 loop steps), but the factor is not measured. To do on the
+laptop's next round: a long lasso heal at full size, `--timings`, kernel log for resets.
+
+### Chromatic aberration costs ~275 ms on the CPU (2026-12-17, 0.11.49, kernels)
+At the 0.12.0 close `kernel.develop_20mp` (CPU, default options) read 946 ms against 509 at
+0.11.0; benching tags alone put +275 ms at 0.11.21 (raw chromatic aberration, lateral and
+fringe on by default), 29 % of the CPU develop. Its changelog measured the GPU only (+2-8 ms)
+and the estimate on the CPU (~21 ms). The CPU is the fallback (the laptop's UHD 620 renders
+≈ CPU): worth a look at the CA kernel's CPU path (threads? a per-pixel search?) before the
+laptop's next round. To do: profile `develop` stage by stage on the CPU (`perf`).
+
 ### Adobe's converter skips Panasonic's distortion on the newer bodies (2026-12-17, 0.11.48, raw)
 On the GH5 Mark II, GH6, GH7, G9 Mark II and S5 files the DNG converter 19.0 writes an identity
 WarpRectilinear for green (only red/blue lateral CA), though tag 0x119 says the correction is on

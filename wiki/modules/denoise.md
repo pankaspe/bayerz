@@ -6,6 +6,8 @@ is from the photo itself.
 **In the darkroom:** DEVELOP (Raw) · **Key** `denoise` · off until you choose a preset · no
 mask
 
+![Raw denoise open in DEVELOP: Off, Low, Medium and High with Low chosen, Luminance 60 %, Colour 100 %, Strength 75 %, and Advanced folded](../images/screens/denoise-side.webp "Raw denoise at Low, on an ISO 800 shot.")
+
 ## What it does
 
 Every photo carries some noise: the grain and the coloured speckles you see in dark areas,

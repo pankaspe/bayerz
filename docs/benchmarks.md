@@ -144,6 +144,37 @@ to those of the ORF through `raw.orf`, and to LibRaw's. Bayerz: median of 5 proc
 The same 20 MP decode from the ORF takes ≈ 148 ms: Olympus' stream has no restart points
 and decodes on one core, a tiled DNG on all of them.
 
+#### Decoders compared per format (0.11.49+, 2026-12-18; quiet machine, load ≈ 0.3)
+
+The 0.10.12 comparison again, now per format the 1.0 target reads (ORF, RW2, DNG), for the
+website's one chart. Same method: the file's bytes in memory → 16-bit sensor samples with the
+metadata, 2 warm-up runs then 21 timed, the median; two rounds, averaged (within 1 %). Each
+decoder with its own threading (rawspeed OpenMP, rawler rayon, Bayerz `std.Io`, LibRaw one
+thread except RW2 format 8's stripes).
+
+- Bayerz: working tree after 0.11.49 (the 0.12.0 fixes), `zig build decode-bench
+  -Doptimize=ReleaseFast -- --runs 21 FILE...`.
+- rawspeed git `74821c0` (2026-12-18), CMake Release, OpenMP, GCC: the `rsbench` calls
+  (`RawParser`, `getDecoder`, `checkSupport`, `decodeRaw`, `decodeMetaData`).
+- rawler 0.8.0, `cargo build --release`, `-C target-cpu=native`: `rawler::decode` on
+  `RawSource::new_from_slice`.
+- LibRaw 0.22.3 (Void), `gcc -O2 -march=native`: `libraw_open_buffer` + `libraw_unpack`.
+
+Harnesses in the scratchpad only (third-party code never enters the repo).
+
+| File | Kind | Bayerz | rawspeed | rawler | LibRaw |
+|---|---|---|---|---|---|
+| OM-1 `_A130029.ORF` | 20 MP, Olympus compressed | **165.3 ms** | 220.7 ms | 307.7 ms | 415.6 ms |
+| OM-1 `HR_C090008.ORF` | 80 MP High Res | **651.0 ms** | 897.4 ms | 1131.6 ms | 1568.6 ms |
+| GH7 RW2 4:3 | 25 MP, format 8 | **89.8 ms** | 146.2 ms | 208.6 ms | 151.3 ms |
+| GH5 II RW2 4:3 | 20 MP, format 6, 12-bit | 90.5 ms | **14.0 ms** | 39.1 ms | 90.2 ms |
+| Leica M240 DNG | 24 MP, one lossless JPEG strip | 161.9 ms | **133.1 ms** | 213.3 ms | 508.4 ms |
+
+Read: ahead on both ORFs and on RW2 format 8. Behind on RW2 formats 5/6, whose independent
+chunks rawspeed and rawler spread over every core while Bayerz decodes them on one (buglog);
+behind rawspeed on the DNG strip, as at 0.10.12. G9 High Res (format 5) left out: rawspeed
+returned 10368 × 7776 in 18 ms, not checked further.
+
 #### Decoders compared (0.10.12, 2026-12-04; the machine in use, load ≈ 0.5)
 
 Bayerz's decoder against the ones other editors use: rawspeed (darktable), rawler (dnglab,
@@ -356,6 +387,43 @@ left out, medians (p95):
 The device reads the commands, the atlas and the picture from host memory across PCIe (the
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
+
+#### The close of Phase 11 (0.12.0, long gates the night of 2026-12-17)
+
+`zig build bench` three times on a quiet machine (Steam idle, nothing else), then once with
+`--save`. The cases flagged in every run, benched alone (`--only`) on tags built in worktrees:
+
+| Case | Baseline (0.11.0) | Alone, by tag | In the suite today | Reading |
+|---|---|---|---|---|
+| `kernel.develop_20mp` (CPU) | 509 ms | v0.11.0 520 · v0.11.1 508 · v0.11.5 551 · v0.11.10 552 · v0.11.15 557 · v0.11.20 662 · v0.11.22 937 · v0.11.40 948 · v0.11.48 946 · HEAD 956 | 938-961 ms | Phase 11's stages on by default: +43 ms by 0.11.5, +105 ms at 0.11.20 (false colours Low, +90 ms as measured then), **+275 ms at 0.11.21 (chromatic aberration, lateral + fringe on by default: the CPU cost was never measured; buglog)**; flat since. Saved |
+| `raw.om1_metadata_10k` | 11.4 ms | v0.11.0 11.3 · v0.11.20 11.5 · v0.11.40 14.6 · v0.11.48 16.8 · HEAD 16.8 | 16.6-16.7 ms | the maker note's summary reads more (lens fields 0.11.24, old bodies' main-IFD values 0.11.43): 1.7 µs a file. Saved |
+| `render.ui_cpu_1280x800` | 1.96 ms | v0.11.0 1.96 · v0.11.20 2.15 · v0.11.40 2.03 · v0.11.48 2.21 · HEAD 2.11 | 2.08-2.13 ms | 0.1-0.2 ms, moving between tags both ways: the machine and the UI's growth. Saved |
+| `codec.tiff_rgb16_20mp` | 81.7 ms | 68.6-69.2 ms on every tag, HEAD too | 85.9-86.3 ms | alone faster than the baseline; slower only after the cases before it: order. Saved (suite reading) |
+| `analysis.tones_rgb16_20mp` | 110.8 ms | 110.1-115.8 ms on every tag | 118.3-119.4 ms | the same. Saved |
+| `kernel.scale_rgba_f32_20mp` | 22.2 ms | HEAD 22.2-22.3 ms (three runs) | 27.0 ms (the `--save` run) | the same; its line was cut from the first three runs' output (`zig build` keeps a failed step's tail). Saved |
+
+Every other case within 5 %. The new baseline (`bench/baselines/void.zon`) carries the suite's
+readings.
+
+Corpus (`zig build corpus`, 1182 files, 22.2 GB, 1h54): 0 failed; 1176 read as TIFF, 1154
+decoded (ORF 1110, ORI 6, DNG 6, RW2 32), 1149 with colour, 1169 previews; three old Panasonic
+`.RAW` (LX1, D-LUX 3, FZ8: RW2 formats below 4) noted as unsupported. Load median 161 ms,
+fastest 7 ms; raw prepare median 50.7 ms; RCD median 245 ms; through the sandboxed helper
+median 160.5 ms.
+
+Fuzz (`-Doptimize=safe`, engine modules and platform at 1M, UI at 50K, side by side): platform
+and UI clean. The engine's campaign stopped on a crash in the DNG opcode reader: a GainMap
+whose point and plane counts multiply beyond 64 bits (`integer overflow` in safe builds; a
+wrapped size in fast ones, then refused by the bounds check). Fixed with a saturating product
+and a test; the engine's campaign run again at 1M on its own after the fix: clean (1h17).
+
+`test-windows -fwine`: one failure and one stall. The failure: a GPU recording's wait for
+frames (0.11.42) had a clock and a sleep only on Linux, so on Windows it neither waited nor
+counted (`yielded = 0`); now Windows reads the performance counter and sleeps with
+`NtDelayExecution`, and the wait is bounded by time (100 ms) rather than by a count of pauses
+(Windows rounds a sleep up to its tick). The stall ("test runner failed to respond" after
+1m47 in one test binary) did not come back on the rerun: 106/106 steps, 948 tests passed
+(buglog).
 
 #### The close of Phase 10 (0.11.0, 2026-12-05)
 

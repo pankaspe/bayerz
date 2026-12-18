@@ -6,6 +6,8 @@ halos kept under control.
 **In the darkroom:** an adjustment (Detail) · **Key** `sharpen` · repeatable · added with
 "+ Add an adjustment mask"
 
+![A Sharpen layer named Shadows open in ADJUSTMENTS: Low, Medium and High with Medium chosen, Amount 100 %, Radius 1.00](../images/screens/sharpen-side.webp "A Sharpen layer, masked to the shadows.")
+
 ## What it does
 
 [Capture sharpening](capture-sharpening.md) gives back what the lens and the sensor took away.

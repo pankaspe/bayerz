@@ -6,6 +6,8 @@ highlights, a cool film, a toned black and white, livelier colours, with three w
 **In the darkroom:** an adjustment (Colour) · **Key** `colour_grading` · repeatable · added
 with "+ Add an adjustment mask"
 
+![A colour grading layer named Highlights open in ADJUSTMENTS: the Look menu on Custom, the Match menu, and the three wheels for shadows, midtones and highlights](../images/screens/colour-grading-side.webp "A colour grading layer, masked to the highlights.")
+
 ## What it does
 
 The photo is split by brightness into three **zones**: shadows, midtones and highlights. Each

@@ -128,9 +128,8 @@ fn room(r: *Recording, ns: u64) Context.Error!void {
     try r.start();
 }
 
-/// The longest a recording leaves the device to a frame before its next batch: this many
-/// pauses of `pause_ns` (100 ms).
-const max_pauses = 400;
+/// The longest a recording leaves the device to a frame before its next batch.
+const max_wait_ns = 100 * std.time.ns_per_ms;
 const pause_ns = 250 * std.time.ns_per_us;
 
 /// A frame is being made: the batches sent are waited for, then the next waits until the
@@ -145,8 +144,10 @@ fn yieldToFrame(r: *Recording) Context.Error!void {
         _ = c.locks.frame.yielded.fetchAdd(spent, .monotonic);
     }
     try r.awaitSent();
+    // By the clock; by the count of pauses where there is none.
+    const t1 = monotonic();
     var n: u32 = 0;
-    while (c.locks.frame.waits() and n < max_pauses) : (n += 1) pause();
+    while (c.locks.frame.waits() and monotonic() -| t1 < max_wait_ns and n < max_wait_ns / pause_ns) : (n += 1) pause();
 }
 
 /// Every batch sent is done.
@@ -159,16 +160,35 @@ fn awaitSent(r: *Recording) Context.Error!void {
 }
 
 fn pause() void {
-    if (builtin.os.tag == .linux) {
-        _ = std.os.linux.nanosleep(&.{ .sec = 0, .nsec = pause_ns }, null);
-    } else std.Thread.yield() catch {};
+    switch (builtin.os.tag) {
+        .linux => _ = std.os.linux.nanosleep(&.{ .sec = 0, .nsec = pause_ns }, null),
+        .windows => {
+            // Relative, in 100 ns units; the system rounds it up to its timer's tick.
+            const interval: std.os.windows.LARGE_INTEGER = -@as(i64, pause_ns / 100);
+            _ = std.os.windows.ntdll.NtDelayExecution(.FALSE, &interval);
+        },
+        else => std.Thread.yield() catch {},
+    }
 }
 
 fn monotonic() u64 {
-    if (builtin.os.tag != .linux) return 0;
-    var ts: std.os.linux.timespec = undefined;
-    _ = std.os.linux.clock_gettime(.MONOTONIC, &ts);
-    return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
+    switch (builtin.os.tag) {
+        .linux => {
+            var ts: std.os.linux.timespec = undefined;
+            _ = std.os.linux.clock_gettime(.MONOTONIC, &ts);
+            return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
+        },
+        .windows => {
+            var count: std.os.windows.LARGE_INTEGER = 0;
+            var hz: std.os.windows.LARGE_INTEGER = 0;
+            _ = std.os.windows.ntdll.RtlQueryPerformanceCounter(&count);
+            _ = std.os.windows.ntdll.RtlQueryPerformanceFrequency(&hz);
+            if (hz <= 0 or count < 0) return 0;
+            const c: u128 = @intCast(count);
+            return @intCast(c * std.time.ns_per_s / @as(u128, @intCast(hz)));
+        },
+        else => return 0,
+    }
 }
 
 /// How many workgroups of a kernel costing `group_ns` each fit in a batch of `batch_ns` with
@@ -182,11 +202,16 @@ pub fn piece(batch_ns: u64, spent: u64, group_ns: u64) u64 {
 /// workgroups; `push` is the push constants, as bytes. Split along the first dimension when
 /// it is more work than a batch holds (the kernels see the same workgroup ids).
 pub fn dispatch(r: *Recording, kernel: *const Kernel, set: u32, push: []const u8, groups: [3]u32) Context.Error!void {
+    return r.dispatchWeighted(kernel, set, push, groups, 1);
+}
+
+/// `dispatch` of a run whose workgroups each cost `weight` times the kernel's `group_ns`.
+pub fn dispatchWeighted(r: *Recording, kernel: *const Kernel, set: u32, push: []const u8, groups: [3]u32, weight: u32) Context.Error!void {
     if (push.len != kernel.description.push_bytes) return error.WrongPushSize;
     if (set >= kernel.sets.len) return error.NoSuchSet;
     const cmd = &r.context.device.commands;
     const rows = @as(u64, groups[1]) * groups[2];
-    const group_ns = @as(u64, kernel.description.group_ns) * rows;
+    const group_ns = @as(u64, kernel.description.group_ns) * @max(1, weight) * rows;
     var done: u32 = 0;
     while (true) {
         const whole = @as(u64, groups[0] - done) * group_ns;

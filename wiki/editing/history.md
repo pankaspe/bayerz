@@ -2,6 +2,8 @@
 
 Undo and redo, going back to any change, and snapshots: points of the edit you keep.
 
+![The History tab: Copy edit and Paste edit, the variants with default chosen, Before set to The photo unedited, and the changes with the latest on top, a black and white layer removed, its looks tried before, then changes to the white balance and a colour grading layer](../images/screens/history.webp "The History tab.")
+
 ## The history
 
 Every change is an entry of the history: "Exposure +0.70 EV", "White balance · Light

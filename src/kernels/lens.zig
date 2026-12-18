@@ -116,8 +116,8 @@ pub const Model = struct {
         return true;
     }
 
-    /// The part of the recorded picture (crop pixels, rounded out) that `area` of the corrected
-    /// one is read from.
+    /// The part of the recorded picture (crop pixels, rounded out, within the crop) that `area`
+    /// of the corrected one is read from.
     pub fn reach(m: Model, area: core.Rect) core.Rect {
         const x0: f64 = @floatFromInt(area.x);
         const y0: f64 = @floatFromInt(area.y);
@@ -136,10 +136,11 @@ pub const Model = struct {
                 hi = .{ @max(hi[0], s[0]), @max(hi[1], s[1]) };
             }
         }
-        const left = @max(0, @floor(lo[0]));
-        const top = @max(0, @floor(lo[1]));
-        const right = @max(left + 1, @ceil(hi[0]));
-        const bottom = @max(top + 1, @ceil(hi[1]));
+        // `fits` allows a hair past the edge: kept within the crop on every side.
+        const left = std.math.clamp(@floor(lo[0]), 0, m.width - 1);
+        const top = std.math.clamp(@floor(lo[1]), 0, m.height - 1);
+        const right = std.math.clamp(@ceil(hi[0]), left + 1, m.width);
+        const bottom = std.math.clamp(@ceil(hi[1]), top + 1, m.height);
         return .{ .x = @intFromFloat(left), .y = @intFromFloat(top), .width = @intFromFloat(right - left), .height = @intFromFloat(bottom - top) };
     }
 };

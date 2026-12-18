@@ -112,6 +112,19 @@ pub const Push = extern struct {
     }
 };
 
+/// How many times a workgroup of pass `pass` of `p` costs one of a spot reading no path, ring
+/// or box: the fill tests each segment of the path, and when healing walks the ring; the
+/// differences read a square per ring point.
+pub fn groupWeight(p: Push, pass: Pass) u32 {
+    const per = 8; // loop steps worth a plain invocation, about
+    const steps: u64 = switch (pass) {
+        .differences => (2 * @as(u64, p.half_box) + 1) * (2 * @as(u64, p.half_box) + 1) * 2,
+        .fill => p.seg_count + (if (p.heal == 1) @as(u64, p.ring_count) else 0),
+        .copy => 0,
+    };
+    return @intCast(@min(1 + steps / per, std.math.maxInt(u16)));
+}
+
 /// The most points of a ring.
 pub const max_ring = 128;
 /// A ring point every this many pixels, about.
@@ -499,10 +512,10 @@ pub fn reach(spots: []const Spot, size: [2]f32, area: core.Rect) ?core.Rect {
     var hi: [2]f32 = .{ lo[0] + @as(f32, @floatFromInt(area.width)), lo[1] + @as(f32, @floatFromInt(area.height)) };
     const long = @max(size[0], size[1]);
     var any = false;
-    // A spot read through another's source needs that one's too: until nothing grows (a
-    // later spot reads what earlier ones left, so a few rounds settle it).
+    // A spot read through another's source needs that one's too: until nothing grows. A
+    // round that grows takes in another spot, so one more than the spots settles any chain.
     var round: usize = 0;
-    while (round < 4) : (round += 1) {
+    while (round <= spots.len) : (round += 1) {
         var grew = false;
         for (spots) |s| {
             const b = bounds(s, size);

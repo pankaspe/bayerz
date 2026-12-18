@@ -435,8 +435,8 @@ pub const Edit = struct {
         if (e.all) e.clear();
         var bytes: [4]u8 = undefined;
         const n: u8 = std.unicode.utf8Encode(cp, &bytes) catch return;
-        if (text.count(e.slice()) >= e.limit or e.len + n > e.buf.len) return;
-        std.mem.copyBackwards(u8, e.buf[e.caret + n .. e.len + n], e.buf[e.caret..e.len]);
+        if (text.count(e.slice()) >= e.limit or @as(usize, e.len) + n > e.buf.len) return;
+        std.mem.copyBackwards(u8, e.buf[@as(usize, e.caret) + n .. @as(usize, e.len) + n], e.buf[e.caret..e.len]);
         @memcpy(e.buf[e.caret..][0..n], bytes[0..n]);
         e.len += n;
         e.caret += n;

@@ -6,6 +6,8 @@ lens: a bright sky brought down towards the land, without touching the land.
 **In the darkroom:** an adjustment (Effects) · the **G** tool of the bar under the photo ·
 **Key** `graduated_density` · repeatable · also added with "+ Add an adjustment mask"
 
+![Graduated density on a photo of a chameleon on a branch: a line across the upper part with its handles, dashed lines where the change starts and ends, and the tool bar under the photo with Density −1.00 EV, Hardness 50 % and Done](../images/screens/graduated-density.webp "A graduated density layer being placed.")
+
 ## What it does
 
 A graduated neutral density filter is a piece of glass, dark at the top and clear at the

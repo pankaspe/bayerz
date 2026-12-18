@@ -251,22 +251,6 @@ pub fn folderFor(r: *const Recipe, a: Allocator, raw_dir: []const u8, home: ?[]c
     return std.fs.path.join(a, &.{ raw_dir, f });
 }
 
-/// `name` in `folder`, or, when a file has it, the first of `stem_2.ext`, `stem_3.ext`, …
-/// that is free (in `a`): an export never writes over a file.
-pub fn freeName(a: Allocator, io: std.Io, folder: []const u8, name: []const u8) Allocator.Error![]u8 {
-    const ext = std.fs.path.extension(name);
-    const stem = name[0 .. name.len - ext.len];
-    var n: u32 = 1;
-    while (true) : (n += 1) {
-        const candidate = if (n == 1) try a.dupe(u8, name) else try std.fmt.allocPrint(a, "{s}_{d}{s}", .{ stem, n, ext });
-        const path = try std.fs.path.join(a, &.{ folder, candidate });
-        defer a.free(path);
-        std.Io.Dir.cwd().access(io, path, .{}) catch return candidate;
-        a.free(candidate);
-        if (n == 9999) return std.fmt.allocPrint(a, "{s}_{d}{s}", .{ stem, n + 1, ext });
-    }
-}
-
 /// A recipe with a name, built in or the user's.
 pub const Preset = struct {
     title: Text,

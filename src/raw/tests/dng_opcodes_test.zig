@@ -219,6 +219,11 @@ test "malformed lists are refused whole" {
     defer g.deinit();
     try g.gainMap(all, .{ 2, 2 }, .{ 0, 1 }, .{ 0, 0 }, 1, &.{ 1, 1, 1, 1 }); // no spacing
     try testing.expect(!ops.check(g.done()));
+    // Point and plane counts whose product overflows: refused, not wrapped.
+    var huge = try List.init(gpa);
+    defer huge.deinit();
+    try huge.gainMap(all, .{ 1 << 31, 1 << 31 }, .{ 1, 1 }, .{ 0, 0 }, 1 << 31, &.{ 1, 1, 1, 1 });
+    try testing.expect(!ops.check(huge.done()));
     var a = try List.init(gpa);
     defer a.deinit();
     try a.polynomial(.{ .top = 3, .left = 0, .bottom = 2, .right = 4, .plane = 0, .planes = 1, .row_pitch = 1, .column_pitch = 1 }, &.{ 0, 1 });
@@ -356,6 +361,17 @@ test "list 2 clips at white, list 1 works on the stored value" {
     var stored = flat(1000);
     try ops.applyRaw(gpa, testing.io, l.done(), .{ .pixels = &stored, .stride = 6, .channels = 1, .width = 6, .height = 6, .cfa = .bayer("RGGB") });
     try testing.expectEqual(flat(3000), stored);
+}
+
+test "a column pitch near 2^32 touches its first column only, never wraps" {
+    const gpa = testing.allocator;
+    var l = try List.init(gpa);
+    defer l.deinit();
+    try l.perLine(.scale_per_column, .{ .top = 0, .left = 1, .bottom = 2, .right = 16, .plane = 0, .planes = 1, .row_pitch = 1, .column_pitch = 0xFFFF_FFFF }, &.{2});
+    try testing.expect(ops.check(l.done()));
+    var px: [32]u16 = @splat(100);
+    try ops.applyRaw(gpa, testing.io, l.done(), .{ .pixels = &px, .stride = 16, .channels = 1, .width = 16, .height = 2, .cfa = .bayer("RGGB") });
+    for (px, 0..) |v, i| try testing.expectEqual(@as(u16, if (i % 16 == 1) 200 else 100), v);
 }
 
 /// The radius, in the DNG's terms (the farthest corner of `active` from its centre 1), of the

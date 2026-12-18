@@ -1264,6 +1264,20 @@ test "a label field takes accented letters: whole characters typed, erased and s
     try std.testing.expectEqual(@as(?bool, true), d.scene.done);
 }
 
+test "a field full to its last bytes refuses more, by characters or by bytes" {
+    const fonts = try Fonts.init();
+    var d = try driver(FieldScene, &fonts, .{});
+    defer d.deinit();
+    d.scene.edit.limit = 160;
+    var long: [254]u8 = undefined;
+    for (0..127) |i| @memcpy(long[i * 2 ..][0..2], "è");
+    d.scene.edit.set(&long);
+    d.scene.edit.all = false;
+    try d.send(&.{ typed("a"), typed("b"), typed("\u{1F600}") });
+    try std.testing.expectEqual(@as(usize, 255), d.scene.edit.slice().len);
+    try std.testing.expectEqualStrings("èa", d.scene.edit.slice()[252..]);
+}
+
 test "an edit set from longer text is cut between characters" {
     var e: w.Edit = .{ .limit = 3 };
     e.set("àèìòù");

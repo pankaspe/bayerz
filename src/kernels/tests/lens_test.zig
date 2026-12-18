@@ -82,6 +82,16 @@ test "the reach of an area covers where its every point is read" {
     };
 }
 
+test "the reach of the whole picture stays within the crop, zoomed pincushion too" {
+    const sizes = [_][2]u32{ .{ 600, 400 }, .{ 5184, 3888 } };
+    for (sizes) |sz| for ([_]f32{ 0.02, 0.05, 0.1, 0.2 }) |k1| {
+        const m = lens.Model.init(.{ .distortion = .{ k1, 0, 0, 1 } }, .{}, sz[0], sz[1]) orelse continue;
+        const r = m.reach(.{ .x = 0, .y = 0, .width = sz[0], .height = sz[1] });
+        try testing.expect(r.right() <= sz[0] and r.bottom() <= sz[1]);
+        try testing.expect(r.width > 0 and r.height > 0);
+    };
+}
+
 fn ramp(w: u32, h: u32) !core.Image {
     const img = try core.Image.init(gpa, w, h);
     for (0..h) |y| for (img.row(@intCast(y)), 0..) |*px, x| {
