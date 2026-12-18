@@ -1,42 +1,93 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="620" height="474" viewBox="0 0 620 474" role="img" aria-label="Reading the RAW data" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="594" viewBox="0 0 880 594" role="img" aria-label="Reading the RAW data" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>Reading the RAW data</title>
-<style>.text{fill:#1f2328}.muted{fill:#656d76}.other{fill:#9aa4af}.track{fill:#eaeef2}@media (prefers-color-scheme: dark){.text{fill:#f0f6fc}.muted{fill:#9198a1}.other{fill:#6e7681}.track{fill:#21262d}}</style>
+<style>.text{fill:#1f2328}.muted{fill:#656d76}.other{fill:#9aa4af}.track{fill:#eaeef2}.d1{fill:#257de0}.d2{fill:#00b894}.d3{fill:#6a4ce2}@media (prefers-color-scheme: dark){.text{fill:#f0f6fc}.muted{fill:#9198a1}.other{fill:#6e7681}.track{fill:#21262d}.d1{fill:#338ced}.d2{fill:#00a888}.d3{fill:#9887ef}}</style>
 <text x="20" y="38" font-size="20" font-weight="700" class="text">Reading the RAW data</text>
-<text x="20" y="66" font-size="13" class="muted">File in memory to 16-bit samples, median of 21 runs. Shorter is faster.</text>
-<text x="20" y="96" font-size="14" font-weight="600" class="text">OM-1 ORF, 20 MP, compressed</text>
-<text x="20" y="124" font-size="14" class="text">Bayerz 0.10.12</text>
-<rect x="236" y="108" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="108" width="111.2" height="22" rx="4" fill="#F7A41D"/>
-<text x="538" y="124" font-size="14" font-weight="700" class="text">160 ms</text>
-<text x="20" y="158" font-size="14" class="text">rawspeed (darktable)</text>
-<rect x="236" y="142" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="142" width="153.2" height="22" rx="4" class="other"/>
-<text x="538" y="158" font-size="14" font-weight="400" class="text">220 ms</text>
-<text x="20" y="192" font-size="14" class="text">rawler 0.8 (dnglab)</text>
-<rect x="236" y="176" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="176" width="196.9" height="22" rx="4" class="other"/>
-<text x="538" y="192" font-size="14" font-weight="400" class="text">283 ms</text>
-<text x="20" y="226" font-size="14" class="text">LibRaw 0.22.3</text>
-<rect x="236" y="210" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="210" width="290.0" height="22" rx="4" class="other"/>
-<text x="538" y="226" font-size="14" font-weight="400" class="text">417 ms</text>
-<text x="20" y="266" font-size="14" font-weight="600" class="text">Leica M240 DNG, 24 MP, one lossless JPEG strip</text>
-<text x="20" y="294" font-size="14" class="text">Bayerz 0.10.12</text>
-<rect x="236" y="278" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="278" width="92.4" height="22" rx="4" fill="#F7A41D"/>
-<text x="538" y="294" font-size="14" font-weight="700" class="text">161 ms</text>
-<text x="20" y="328" font-size="14" class="text">rawspeed (darktable)</text>
-<rect x="236" y="312" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="312" width="76.2" height="22" rx="4" class="other"/>
-<text x="538" y="328" font-size="14" font-weight="400" class="text">133 ms</text>
-<text x="20" y="362" font-size="14" class="text">rawler 0.8 (dnglab)</text>
-<rect x="236" y="346" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="346" width="120.2" height="22" rx="4" class="other"/>
-<text x="538" y="362" font-size="14" font-weight="400" class="text">210 ms</text>
-<text x="20" y="396" font-size="14" class="text">LibRaw 0.22.3</text>
-<rect x="236" y="380" width="290" height="22" rx="4" class="track"/>
-<rect x="236" y="380" width="290.0" height="22" rx="4" class="other"/>
-<text x="538" y="396" font-size="14" font-weight="400" class="text">506 ms</text>
-<text x="20" y="436" font-size="12" class="muted">Every decoder with all its threads. On the other five DNG files</text>
-<text x="20" y="454" font-size="12" class="muted">rawspeed is faster than Bayerz on all, rawler on three: see docs/benchmarks.md.</text>
+<text x="20" y="66" font-size="13" class="muted">File in memory to 16-bit samples, median of 21 runs. Shorter is faster; the bars of one file share one scale.</text>
+<rect x="20" y="84" width="12" height="12" rx="3" fill="#F7A41D"/>
+<text x="38" y="94" font-size="13" class="text"><tspan font-weight="600">Bayerz 0.12.2</tspan></text>
+<rect x="160.2" y="84" width="12" height="12" rx="3" class="d1"/>
+<text x="178.2" y="94" font-size="13" class="text"><tspan font-weight="600">rawspeed</tspan><tspan class="muted" dx="6">darktable</tspan></text>
+<rect x="328.8" y="84" width="12" height="12" rx="3" class="d2"/>
+<text x="346.8" y="94" font-size="13" class="text"><tspan font-weight="600">rawler</tspan><tspan class="muted" dx="6">RapidRAW, dnglab</tspan></text>
+<rect x="528.8" y="84" width="12" height="12" rx="3" class="d3"/>
+<text x="546.8" y="94" font-size="13" class="text"><tspan font-weight="600">LibRaw</tspan><tspan class="muted" dx="6">many programs</tspan></text>
+<rect x="20" y="110" width="840" height="1" class="track"/>
+<text x="20" y="134" font-size="14" class="text"><tspan font-weight="700">ORF</tspan><tspan class="muted" dx="8">OM System, Olympus</tspan></text>
+<text x="20.0" y="160" font-size="13" class="text"><tspan font-weight="600">OM-1</tspan><tspan class="muted" dx="6" font-size="12">20 MP, compressed</tspan></text>
+<rect x="20.0" y="168" width="77.6" height="10" rx="3" fill="#F7A41D"/>
+<text x="103.6" y="177" font-size="11" font-weight="700" class="text">165 ms</text>
+<rect x="20.0" y="182" width="103.7" height="10" rx="3" class="d1"/>
+<text x="129.7" y="191" font-size="11" font-weight="400" class="muted">221 ms</text>
+<rect x="20.0" y="196" width="144.6" height="10" rx="3" class="d2"/>
+<text x="170.6" y="205" font-size="11" font-weight="400" class="muted">308 ms</text>
+<rect x="20.0" y="210" width="195.3" height="10" rx="3" class="d3"/>
+<text x="221.3" y="219" font-size="11" font-weight="400" class="muted">416 ms</text>
+<text x="20.0" y="236" font-size="11.5" font-weight="700" class="text">Bayerz 1.3× faster</text>
+<text x="309.3" y="160" font-size="13" class="text"><tspan font-weight="600">OM-1 High Res</tspan><tspan class="muted" dx="6" font-size="12">80 MP</tspan></text>
+<rect x="309.3" y="168" width="80.6" height="10" rx="3" fill="#F7A41D"/>
+<text x="395.9" y="177" font-size="11" font-weight="700" class="text">647 ms</text>
+<rect x="309.3" y="182" width="111.8" height="10" rx="3" class="d1"/>
+<text x="427.1" y="191" font-size="11" font-weight="400" class="muted">897 ms</text>
+<rect x="309.3" y="196" width="140.9" height="10" rx="3" class="d2"/>
+<text x="456.2" y="205" font-size="11" font-weight="400" class="muted">1,132 ms</text>
+<rect x="309.3" y="210" width="195.3" height="10" rx="3" class="d3"/>
+<text x="510.7" y="219" font-size="11" font-weight="400" class="muted">1,569 ms</text>
+<text x="309.3" y="236" font-size="11.5" font-weight="700" class="text">Bayerz 1.4× faster</text>
+<rect x="20" y="250" width="840" height="1" class="track"/>
+<text x="20" y="274" font-size="14" class="text"><tspan font-weight="700">RW2</tspan><tspan class="muted" dx="8">Panasonic</tspan></text>
+<text x="20.0" y="300" font-size="13" class="text"><tspan font-weight="600">GH7</tspan><tspan class="muted" dx="6" font-size="12">25 MP, format 8</tspan></text>
+<rect x="20.0" y="308" width="84.5" height="10" rx="3" fill="#F7A41D"/>
+<text x="110.5" y="317" font-size="11" font-weight="700" class="text">90 ms</text>
+<rect x="20.0" y="322" width="136.9" height="10" rx="3" class="d1"/>
+<text x="162.9" y="331" font-size="11" font-weight="400" class="muted">146 ms</text>
+<rect x="20.0" y="336" width="195.3" height="10" rx="3" class="d2"/>
+<text x="221.3" y="345" font-size="11" font-weight="400" class="muted">209 ms</text>
+<rect x="20.0" y="350" width="141.7" height="10" rx="3" class="d3"/>
+<text x="167.7" y="359" font-size="11" font-weight="400" class="muted">151 ms</text>
+<text x="20.0" y="376" font-size="11.5" font-weight="700" class="text">Bayerz 1.6× faster</text>
+<text x="309.3" y="300" font-size="13" class="text"><tspan font-weight="600">GH5 II</tspan><tspan class="muted" dx="6" font-size="12">20 MP, format 6</tspan></text>
+<rect x="309.3" y="308" width="34.9" height="10" rx="3" fill="#F7A41D"/>
+<text x="350.2" y="317" font-size="11" font-weight="400" class="muted">16.1 ms</text>
+<rect x="309.3" y="322" width="30.3" height="10" rx="3" class="d1"/>
+<text x="345.7" y="331" font-size="11" font-weight="700" class="text">14.0 ms</text>
+<rect x="309.3" y="336" width="84.7" height="10" rx="3" class="d2"/>
+<text x="400.0" y="345" font-size="11" font-weight="400" class="muted">39 ms</text>
+<rect x="309.3" y="350" width="195.3" height="10" rx="3" class="d3"/>
+<text x="510.7" y="359" font-size="11" font-weight="400" class="muted">90 ms</text>
+<text x="309.3" y="376" font-size="11.5" font-weight="400" class="muted">Bayerz 1.2× slower</text>
+<rect x="20" y="390" width="840" height="1" class="track"/>
+<text x="20" y="414" font-size="14" class="text"><tspan font-weight="700">DNG</tspan><tspan class="muted" dx="8">Leica, DJI, Samsung</tspan></text>
+<text x="20.0" y="440" font-size="13" class="text"><tspan font-weight="600">Leica M240</tspan><tspan class="muted" dx="6" font-size="12">24 MP, lossless JPEG</tspan></text>
+<rect x="20.0" y="448" width="46.1" height="10" rx="3" fill="#F7A41D"/>
+<text x="72.1" y="457" font-size="11" font-weight="700" class="text">120 ms</text>
+<rect x="20.0" y="462" width="51.1" height="10" rx="3" class="d1"/>
+<text x="77.1" y="471" font-size="11" font-weight="400" class="muted">133 ms</text>
+<rect x="20.0" y="476" width="82.0" height="10" rx="3" class="d2"/>
+<text x="108.0" y="485" font-size="11" font-weight="400" class="muted">213 ms</text>
+<rect x="20.0" y="490" width="195.3" height="10" rx="3" class="d3"/>
+<text x="221.3" y="499" font-size="11" font-weight="400" class="muted">508 ms</text>
+<text x="20.0" y="516" font-size="11.5" font-weight="700" class="text">Bayerz 1.1× faster</text>
+<text x="309.3" y="440" font-size="13" class="text"><tspan font-weight="600">DJI FC3170</tspan><tspan class="muted" dx="6" font-size="12">48 MP, uncompressed</tspan></text>
+<rect x="309.3" y="448" width="11.9" height="10" rx="3" fill="#F7A41D"/>
+<text x="327.2" y="457" font-size="11" font-weight="400" class="muted">10.5 ms</text>
+<rect x="309.3" y="462" width="65.3" height="10" rx="3" class="d1"/>
+<text x="380.6" y="471" font-size="11" font-weight="400" class="muted">58 ms</text>
+<rect x="309.3" y="476" width="11.0" height="10" rx="3" class="d2"/>
+<text x="326.3" y="485" font-size="11" font-weight="700" class="text">9.7 ms</text>
+<rect x="309.3" y="490" width="195.3" height="10" rx="3" class="d3"/>
+<text x="510.7" y="499" font-size="11" font-weight="400" class="muted">173 ms</text>
+<text x="309.3" y="516" font-size="11.5" font-weight="400" class="muted">Bayerz 1.1× slower</text>
+<text x="598.7" y="440" font-size="13" class="text"><tspan font-weight="600">Samsung GX20</tspan><tspan class="muted" dx="6" font-size="12">15 MP, packed</tspan></text>
+<rect x="598.7" y="448" width="5.4" height="10" rx="3" fill="#F7A41D"/>
+<text x="610.1" y="457" font-size="11" font-weight="700" class="text">3.8 ms</text>
+<rect x="598.7" y="462" width="16.2" height="10" rx="3" class="d1"/>
+<text x="620.8" y="471" font-size="11" font-weight="400" class="muted">11.3 ms</text>
+<rect x="598.7" y="476" width="5.9" height="10" rx="3" class="d2"/>
+<text x="610.5" y="485" font-size="11" font-weight="400" class="muted">4.1 ms</text>
+<rect x="598.7" y="490" width="195.3" height="10" rx="3" class="d3"/>
+<text x="800.0" y="499" font-size="11" font-weight="400" class="muted">136 ms</text>
+<text x="598.7" y="516" font-size="11.5" font-weight="700" class="text">Bayerz 1.1× faster</text>
+<rect x="20" y="530" width="840" height="1" class="track"/>
+<text x="20" y="552" font-size="11.5" class="muted">Ryzen 7 5700G, each decoder with all its threads: rawspeed git 74821c0, rawler 0.8.0, LibRaw 0.22.3.</text>
+<text x="20" y="569" font-size="11.5" class="muted">Fastest of each file in bold. DJI and GX20 others measured 2026-12-04, the rest 2026-12-18. Method: docs/benchmarks.md.</text>
 </svg>

@@ -100,20 +100,22 @@ pub inline fn decode(h: *const Huffman, reader: anytype) DecodeError!u8 {
         reader.skip(@intCast(entry.length));
         return entry.symbol;
     }
-    return h.decodeLong(reader);
+    // The reader stays with the caller (in registers): the long search sees only its bits.
+    const long = h.decodeLong(reader.peek(16)) orelse return error.InvalidHuffmanCode;
+    reader.skip(@intCast(long.length));
+    return long.symbol;
 }
 
-fn decodeLong(h: *const Huffman, reader: anytype) DecodeError!u8 {
-    const bits = reader.peek(16);
+/// The code longer than `fast_bits` at the top of 16 `bits`, if any.
+fn decodeLong(h: *const Huffman, bits: u32) ?FastEntry {
     inline for (fast_bits + 1..17) |length| {
         const code: i32 = @intCast(bits >> (16 - length));
         if (code <= h.max_code[length]) {
-            reader.skip(length);
             // code <= max_code implies the index is within the symbols given to `init`.
-            return h.symbols[@intCast(code + h.offset[length])];
+            return .{ .length = length, .symbol = h.symbols[@intCast(code + h.offset[length])] };
         }
     }
-    return error.InvalidHuffmanCode;
+    return null;
 }
 
 /// The next difference value of lossless JPEG (and formats built on it): a Huffman symbol

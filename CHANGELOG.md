@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.2] - 2026-12-18
+
+### Changed
+- **Lossless JPEG decodes about a quarter faster** (DNG from Leica, phones and converters):
+  Leica M240 162.6 → 120.0 ms (rawspeed 133, rawler 213), Samsung phone DNG 220.0 → 165.3 ms
+  (rawspeed 178), Canon 350D tiles 8.4 → 7.2 ms (rawspeed 3.7). The bit reader's state now
+  stays in registers in the hot loop: its rare byte-by-byte refill and the long Huffman codes
+  are calls that no longer take the reader's address, and the JPEG refill loads 8 bytes at a
+  time when none is 0xFF. A larger difference table (12 to 14 bits) was measured and dropped:
+  no gain at 12-13, slower at 14.
+- ORF and RW2 unchanged (within 1 %); samples identical to 0.12.1 on every file benched.
+- **The decoder chart, redone** (README `assets/chart-decode.svg` and the website's home): a
+  colour per decoder with a legend, files grouped by format family (ORF, RW2, DNG) three to a
+  row, each file's bars on one scale with their times, the fastest in bold and a line saying
+  how Bayerz compares. Seven files now (OM-1, OM-1 High Res, GH7, GH5 II, Leica M240, DJI,
+  GX20); a new file is one more cell. On the website the chart takes the section's full width
+  under its text.
+- README and wiki name this version again (0.12.1 had left them at 0.12.0).
+
+### For the 0.13.0 close
+- Fuzz 1M and the corpus over the new refill path (200K fuzz of `raw` clean here, 186 tests).
+- Measure rawspeed and rawler again on the DJI and GX20 DNGs (the chart's are from 0.10.12).
+
 ## [0.12.1] - 2026-12-18
 
 ### Changed

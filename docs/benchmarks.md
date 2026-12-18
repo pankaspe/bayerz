@@ -144,6 +144,31 @@ to those of the ORF through `raw.orf`, and to LibRaw's. Bayerz: median of 5 proc
 The same 20 MP decode from the ORF takes ≈ 148 ms: Olympus' stream has no restart points
 and decodes on one core, a tiled DNG on all of them.
 
+#### Lossless JPEG with the reader in registers (0.12.2, 2026-12-18; load ≈ 1.2)
+
+`zig build decode-bench -Doptimize=ReleaseFast -- --runs 21 FILE...`, this version against
+v0.12.1 built from a `git worktree` in the scratchpad, alternated, two rounds, medians averaged.
+Hashes identical on every file.
+
+| File | Kind | 0.12.1 | 0.12.2 | rawspeed | rawler |
+|---|---|---|---|---|---|
+| Leica M240 DNG | 24 MP, one lossless JPEG strip | 162.6 ms | **120.0 ms** | 133.1 | 213.3 |
+| Samsung phone DNG | 12 MP, linear, one lossless JPEG strip | 220.0 ms | **165.3 ms** | 177.7 | 309.7 |
+| Canon 350D DNG (converted) | 8 MP, lossless JPEG tiles | 8.4 ms | 7.2 ms | **3.7** | 11.2 |
+| OM-1 `_A130029.ORF` | 20 MP | 165.8 ms | 165.0 ms | 220.7 | 307.7 |
+| OM-1 `HR_C090008.ORF` | 80 MP High Res | 652.1 ms | 647.1 ms | 897.4 | 1131.6 |
+| GH7 RW2 4:3 | 25 MP, format 8 | 89.7 ms | 90.2 ms | 146.2 | 208.6 |
+| GH5 II RW2 4:3 | 20 MP, format 6 | 16.2 ms | 16.1 ms | 14.0 | 39.1 |
+| G9 RW2 High Res | 82 MP, format 5 | 40.9 ms | 40.9 ms | — | — |
+| GH4 / GH1 RW2 | format 4 | 91.1 / 66.5 ms | 90.6 / 66.2 ms | — | — |
+
+rawspeed and rawler: M240/ORF/RW2 from 2026-12-18, the phone and the 350D from 0.10.12
+(2026-12-04). Callgrind on the M240: 43 instructions a sample, `cache` and `fill` loaded and
+stored around every table lookup because `refill` (not inline) and `decodeLong` took the
+reader's address. With the fast path inline and the slow calls on scalars, 162 → 120 ms. Tried
+and dropped: the 8-byte JPEG refill alone (no change), a difference table of 12/13/14 bits
+(169/166/179 ms: no gain, slower at 14). GH7 uses its own reader: its ±1 ms is code layout.
+
 #### RW2 and uncompressed DNG on every core (0.12.1, 2026-12-18; load ≈ 1.3)
 
 `zig build decode-bench -Doptimize=ReleaseFast -- --runs 21 FILE...`, this version against

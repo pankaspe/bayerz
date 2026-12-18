@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.12.0" src="https://img.shields.io/badge/version-0.12.0-8250df?style=flat-square">
+  <img alt="Current version 0.12.2" src="https://img.shields.io/badge/version-0.12.2-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -89,14 +89,14 @@ tools you use.
 
 How long it takes to read a RAW file, against the decoders inside darktable (rawspeed),
 dnglab and RapidRAW (rawler) and many other programs (LibRaw), measured on a Ryzen 7 5700G with
-the same files for every decoder. Bayerz is the fastest on the OM-1's ORF and on Panasonic's
-newest RW2 (GH6, GH7, G9 II), and level with rawspeed on the older RW2 (GH5 II: 16 ms against 14).
-On DNG it is the fastest on packed data and level with rawler on uncompressed data, but rawspeed
-is still ahead on lossless JPEG DNG, like the Leica M240 below. The method and every number are
-in [`docs/benchmarks.md`](docs/benchmarks.md).
+the same files for every decoder. Bayerz is the fastest on the OM-1's ORF, on Panasonic's newest
+RW2 (GH6, GH7, G9 II), on lossless JPEG DNG in one strip (Leica M240: 120 ms against rawspeed's
+133) and on packed DNG; within 2 ms of the fastest on the older RW2 and on uncompressed DNG.
+rawspeed stays ahead on tiled lossless JPEG (a converted Canon 350D: 3.7 ms against 7.2). The method and
+every number are in [`docs/benchmarks.md`](docs/benchmarks.md).
 
 <p align="center">
-  <img alt="Reading the RAW data: OM-1 ORF, Bayerz 160 ms, rawspeed 220 ms, rawler 283 ms, LibRaw 417 ms; Leica M240 DNG, Bayerz 161 ms, rawspeed 133 ms, rawler 210 ms, LibRaw 506 ms" src="assets/chart-decode.svg" width="100%">
+  <img alt="Reading the RAW data, time per file and decoder (Bayerz, rawspeed, rawler, LibRaw): OM-1 ORF 165, 221, 308, 416 ms; OM-1 High Res 647, 897, 1132, 1569 ms; GH7 RW2 90, 146, 209, 151 ms; GH5 II RW2 16.1, 14.0, 39, 90 ms; Leica M240 DNG 120, 133, 213, 508 ms; DJI FC3170 DNG 10.5, 58, 9.7, 173 ms; Samsung GX20 DNG 3.8, 11.3, 4.1, 136 ms" src="assets/chart-decode.svg" width="100%">
 </p>
 
 A shoot of 100 OM-1 files exports in 15 s on the graphics card. On a small laptop (Intel UHD
@@ -142,7 +142,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.12.0 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.12.2 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

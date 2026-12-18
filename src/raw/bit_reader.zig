@@ -75,7 +75,7 @@ pub fn BitReader(comptime options: Options) type {
         }
 
         /// Whether any padding bit (past the end of the data) has been consumed.
-        pub fn overrun(r: Self) bool {
+        pub inline fn overrun(r: Self) bool {
             return @as(u64, r.padding) * 8 > r.fill;
         }
 
@@ -84,9 +84,10 @@ pub fn BitReader(comptime options: Options) type {
             r.skip(@intCast(r.fill % 8));
         }
 
-        /// Loads bytes until at least 57 bits are buffered.
-        fn refill(r: *Self) void {
-            if (options.stuffing == .none and r.pos + 8 <= r.data.len) {
+        /// Loads bytes until at least 57 bits are buffered. Inline, so that the reader of a
+        /// hot loop stays in registers; the rare byte-wise path is a call taking it by value.
+        inline fn refill(r: *Self) void {
+            if (r.pos + 8 <= r.data.len and (options.stuffing == .none or !hasFF(r.data[r.pos..][0..8]))) {
                 // Fast path: one unaligned 8-byte load. Bits beyond the whole bytes taken are
                 // ORed in early; the next refill ORs the same values again, which is harmless.
                 const taken: u7 = (64 - r.fill) / 8;
@@ -104,7 +105,20 @@ pub fn BitReader(comptime options: Options) type {
                 r.fill += taken * 8;
                 return;
             }
+            // Fields one by one: the reader's address never leaves the caller.
+            const next = refillBytes(r.data.ptr, r.data.len, r.pos, r.cache, r.fill, r.padding, r.marker_pos);
+            r.pos = next.pos;
+            r.cache = next.cache;
+            r.fill = next.fill;
+            r.padding = next.padding;
+            r.marker_pos = next.marker_pos;
+        }
+
+        /// `refill` byte by byte: near the end of the data, or over a JPEG 0xFF.
+        noinline fn refillBytes(ptr: [*]const u8, len: usize, pos: usize, cache: u64, fill: u7, padding: u32, marker_pos: ?usize) Self {
+            var r: Self = .{ .data = ptr[0..len], .pos = pos, .cache = cache, .fill = fill, .padding = padding, .marker_pos = marker_pos };
             while (r.fill <= 56) r.pushByte(r.nextByte());
+            return r;
         }
 
         fn pushByte(r: *Self, byte: u8) void {
@@ -134,6 +148,12 @@ pub fn BitReader(comptime options: Options) type {
             return byte;
         }
     };
+}
+
+/// Whether any of the 8 bytes is 0xFF (a stuffed byte or a marker), checked as one word.
+inline fn hasFF(bytes: *const [8]u8) bool {
+    const v = ~std.mem.readInt(u64, bytes, .little);
+    return (v -% 0x0101010101010101) & ~v & 0x8080808080808080 != 0;
 }
 
 /// MSB-first, no stuffing.
@@ -200,6 +220,39 @@ test "jpeg: stuffed 0xFF and markers" {
     try testing.expectEqual(@as(?usize, 4), r.marker_pos);
     try testing.expectEqual(@as(u32, 0), r.read(8)); // the marker is not data
     try testing.expect(r.overrun());
+}
+
+test "jpeg: word-wide refills agree with the bytes unstuffed, then stop at a marker" {
+    var prng: std.Random.DefaultPrng = .init(0xFF00);
+    const random = prng.random();
+    for (0..50) |_| {
+        // Plain bytes with a stuffed 0xFF now and then, anywhere in an 8-byte window.
+        var plain: [600]u8 = undefined;
+        var stuffed: [1202]u8 = undefined;
+        var n: usize = 0;
+        for (&plain) |*b| {
+            b.* = if (random.uintLessThan(u8, 16) == 0) 0xFF else random.uintLessThan(u8, 0xFF);
+            stuffed[n] = b.*;
+            n += 1;
+            if (b.* == 0xFF) {
+                stuffed[n] = 0x00;
+                n += 1;
+            }
+        }
+        stuffed[n..][0..2].* = .{ 0xFF, 0xD9 };
+        var r: Jpeg = .init(stuffed[0 .. n + 2]);
+        var ref: Msb = .init(&plain);
+        var left: usize = plain.len * 8;
+        while (left > 0) {
+            const w: u6 = @intCast(@min(left, random.uintAtMost(u6, 31) + 1));
+            try testing.expectEqual(ref.read(w), r.read(w));
+            left -= w;
+        }
+        try testing.expect(!r.overrun());
+        try testing.expectEqual(@as(u32, 0), r.read(8));
+        try testing.expect(r.overrun());
+        try testing.expectEqual(@as(?usize, n), r.marker_pos);
+    }
 }
 
 test "jpeg: a lone 0xFF at the very end" {
