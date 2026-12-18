@@ -70,6 +70,14 @@ pub fn main(init: std.process.Init) !u8 {
         std.Io.Dir.path.join(init.arena.allocator(), &.{ h, ".config", "bayerz" }) catch return failure
     else
         null) else null) else null;
+    const data_dir: ?[]const u8 = if (init.environ_map.get("XDG_DATA_HOME")) |x| (if (x.len != 0 and x[0] == '/')
+        std.Io.Dir.path.join(init.arena.allocator(), &.{ x, "bayerz" }) catch return failure
+    else
+        null) else null;
+    const home_data: ?[]const u8 = if (data_dir == null) (if (init.environ_map.get("HOME")) |h| (if (h.len != 0 and h[0] == '/')
+        std.Io.Dir.path.join(init.arena.allocator(), &.{ h, ".local", "share", "bayerz" }) catch return failure
+    else
+        null) else null) else null;
     const env = init.environ_map;
     const room: Room = .{ .gpa = gpa, .io = init.io, .helper = helper, .env = .{
         .wayland_display = env.get("WAYLAND_DISPLAY"),
@@ -77,6 +85,7 @@ pub fn main(init: std.process.Init) !u8 {
         .dbus_session_bus_address = env.get("DBUS_SESSION_BUS_ADDRESS"),
         .home = env.get("HOME"),
         .config_dir = config_dir orelse home_config,
+        .data_dir = data_dir orelse home_data,
     } };
     const code = cli.run(gpa, init.io, .{ .darkroom = .{ .ctx = &room, .run = Room.run }, .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config, .update = .{ .exe = exe } }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;

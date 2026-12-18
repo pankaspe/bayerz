@@ -7,6 +7,7 @@ open.
 
 ```console
 bayerz darkroom                 # the Library of the current folder
+bayerz darkroom --place ~/Foto  # adds a place to the Library and shows it
 bayerz darkroom photo.ORF       # one photo
 bayerz darkroom *.ORF           # many, each in its tab
 ```
@@ -20,11 +21,8 @@ the desktop portal, the same dialog every other program uses). Choose one photo 
 
 When the desktop has no portal, or when the darkroom starts with no file, the Library tab
 lists the current folder's RAW photos (ORF, ORI, RW2 and DNG) and its folders. A double click (or `Enter`) opens a
-photo in a tab, or shows its tab if it is open already; on a folder it goes in.
-
-> [!NOTE]
-> This is a first Library: a list, without thumbnails. The real one, with thumbnails, ratings
-> and comparing shots, comes later.
+photo in a tab, or shows its tab if it is open already; on a folder it goes in. Its places,
+the index and disks that come and go: [The Library](library.md).
 
 ## While photos open
 

@@ -901,6 +901,22 @@ What these numbers say (0.0.3):
 - **`@log2` on vectors is scalarised** (a libm call per lane): ≈ 24 ns per pixel on one thread.
   A vectorised polynomial log2/exp2 in `core.simd` is needed before AgX (0.3.5).
 
+### Library index (0.12.3)
+
+`darkroom --place DATA/fotografia --png-library OUT` (ReleaseFast, reference machine, page
+cache warm, one sandboxed helper): 1154 RAW files (ORF, ORI, RW2, DNG; 27 GB) listed, each
+file's first 64 KiB hashed and its facts read by the helper, then the frame drawn.
+
+| Run | Time |
+|---|---|
+| Whole place indexed (1154 files) | 515-518 ms (3 runs) |
+| The same command with no place | 47 ms |
+| `fotografia/test` alone (120 files) | 0.52 s |
+
+About 0.4 ms a file with the disk's data in memory. Cold (a disk just plugged in) depends on
+the disk: the helper reads only the metadata, the hash the first 64 KiB. A later start reads
+nothing but the listing (size and modification time unchanged).
+
 ### Darkroom canvas (0.10.1)
 
 `darkroom --timings` on the reference machine (RX 6650 XT, Mesa's cache warm), the OM-1

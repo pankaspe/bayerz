@@ -23,6 +23,7 @@ never need it to edit your photos.
 ## The darkroom
 
 - [The window](darkroom/window.md)
+- [The Library](darkroom/library.md)
 - [Opening photos](darkroom/opening-photos.md)
 - [Looking at the photo](darkroom/viewing.md)
 - [The module sidebar](darkroom/sidebar.md)

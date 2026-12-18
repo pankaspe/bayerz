@@ -200,3 +200,21 @@ test "fuzz: facts" {
         "{\"mode\":{\"stack\":{\"kind\":\"live_gnd\",\"stops\":3},\"series\":{\"kind\":\"bracket\",\"varies\":[\"focus\"],\"shot\":2,\"of\":5}}}",
     });
 }
+
+test "the shooting values as numbers, those in range" {
+    var f = try Facts.read(testing.allocator,
+        \\{"capture":{"iso":6400,"focal_length_mm":{"numerator":120,"denominator":10},
+        \\ "f_number":{"numerator":28,"denominator":10},"exposure_time_s":{"numerator":1,"denominator":0}}}
+    );
+    defer f.deinit();
+    try testing.expectEqual(@as(?u32, 6400), f.iso);
+    try testing.expectEqual(@as(?f64, 12), f.focal_mm);
+    try testing.expectApproxEqRel(@as(f64, 2.8), f.f_number.?, 1e-12);
+    try testing.expectEqual(@as(?f64, null), f.exposure_s);
+    var g = try Facts.read(testing.allocator,
+        \\{"capture":{"iso":-5,"focal_length_mm":{"numerator":-1,"denominator":1}}}
+    );
+    defer g.deinit();
+    try testing.expectEqual(@as(?u32, null), g.iso);
+    try testing.expectEqual(@as(?f64, null), g.focal_mm);
+}

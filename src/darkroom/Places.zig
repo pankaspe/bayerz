@@ -1,0 +1,382 @@
+//! The Library's index kept up to date while the window is open: places scanned one at a time
+//! on a lane of their own (listed, then their new and changed files read by the helper in
+//! batches), their folders watched, the index saved after each place. `step` runs between
+//! frames: it takes what the lanes finished and gives them the next piece of work. Everything
+//! here belongs to the window's thread but the tasks, which touch only what they were given.
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const isolate = @import("bz_isolate");
+const describe = @import("bz_describe");
+const library = @import("bz_library");
+const Lane = @import("Lane.zig").Lane;
+const Index = library.Index;
+const scan = library.scan;
+const disks = library.disks;
+const Places = @This();
+
+gpa: Allocator,
+io: std.Io,
+index: Index,
+/// Bayerz's data folder (owned); null: the index is not kept between runs.
+dir: ?[]const u8,
+/// Why the index on disk was not used, when it was not.
+refused: ?anyerror = null,
+/// The system's mounts and UUID links, read at each round of scans.
+system: disks.System = .{},
+system_arena: std.heap.ArenaAllocator,
+/// Where each place's folder is now (in `system_arena`); null: its disk is not connected.
+where: std.ArrayList(?[]const u8) = .empty,
+/// Places waiting for a scan, in order.
+queue: std.ArrayList(u16) = .empty,
+current: ?Current = null,
+/// Grows when places are added or removed: a task given before is stale.
+epoch: u32 = 0,
+lane: Lane(Task),
+watch: ?library.Watch = null,
+watching: Lane(WatchTask),
+/// The index changed since it was saved.
+unsaved: bool = false,
+/// Reads the files; null until `start`.
+reader: ?Reader = null,
+/// What the last finished scan did, for the log.
+last: ?struct { place: u16, outcome: scan.Outcome } = null,
+
+/// Who reads the files: the helpers, or (tests) this process.
+pub const Reader = union(enum) {
+    pool: *isolate.Pool,
+    in_process,
+};
+
+/// Files read per task: a batch between two looks at the window.
+pub const batch = 32;
+
+const Current = struct {
+    place: u16,
+    root: []const u8,
+    listing: scan.Listing,
+    plan: scan.Plan,
+    /// Files of `plan.read` given so far.
+    next: usize = 0,
+    outcome: scan.Outcome = .{},
+
+    fn deinit(c: *Current, gpa: Allocator) void {
+        c.plan.deinit(gpa);
+        c.listing.deinit();
+        gpa.free(c.root);
+    }
+};
+
+/// A piece of a scan, on the lane.
+pub const Task = struct {
+    gpa: Allocator,
+    io: std.Io,
+    reader: Reader,
+    epoch: u32,
+    place: u16,
+    /// Absolute, owned.
+    root: []const u8,
+    work: union(enum) {
+        list: ?scan.Listing,
+        /// Files of the current plan, and one result each; all owned (`files` and their paths
+        /// in one block: the plan may go while the task runs).
+        read: struct { files: []scan.Found, block: []u8, results: []Result },
+    },
+
+    pub const Result = struct { head: u64 = 0, facts: ?describe.Facts = null };
+
+    pub fn run(t: *Task) void {
+        switch (t.work) {
+            .list => |*l| l.* = scan.list(t.gpa, t.io, t.root) catch null,
+            .read => |r| for (r.files, r.results) |f, *out| {
+                out.* = readOne(t.gpa, t.io, t.reader, t.root, f.path);
+            },
+        }
+    }
+
+    fn deinit(t: *Task) void {
+        switch (t.work) {
+            .list => |*l| if (l.*) |*x| x.deinit(),
+            .read => |r| {
+                for (r.results) |*x| if (x.facts) |*f| f.deinit();
+                t.gpa.free(r.results);
+                t.gpa.free(r.files);
+                t.gpa.free(r.block);
+            },
+        }
+        t.gpa.free(t.root);
+    }
+};
+
+/// What the helper reads of `root/path`: the hash of its first bytes and its facts; no facts
+/// when it cannot be read.
+fn readOne(gpa: Allocator, io: std.Io, reader: Reader, root: []const u8, path: []const u8) Task.Result {
+    var r: Task.Result = .{};
+    const abs = std.fs.path.join(gpa, &.{ root, path }) catch return r;
+    defer gpa.free(abs);
+    const file = std.Io.Dir.openFileAbsolute(io, abs, .{}) catch return r;
+    defer file.close(io);
+    var head: [Index.head_bytes]u8 = undefined;
+    const n = file.readPositionalAll(io, &head, 0) catch return r;
+    r.head = Index.headHash(head[0..n]);
+    var report: isolate.Pool.Report = .{};
+    var doc = (switch (reader) {
+        .pool => |pool| pool.describe(gpa, file, .{ .json = true }, &report),
+        .in_process => blk: {
+            var iso: isolate.Isolation = .init(.in_process);
+            break :blk iso.describe(gpa, io, file, .{ .json = true }, &report);
+        },
+    }) catch |err| {
+        std.log.info("library: {s}: {t} ({s})", .{ path, err, report.diagnostic.reason });
+        return r;
+    };
+    defer doc.deinit(gpa);
+    r.facts = describe.Facts.read(gpa, doc.bytes) catch null;
+    return r;
+}
+
+/// Waits for changes in the watched folders.
+pub const WatchTask = struct {
+    watch: *library.Watch,
+    changed: std.StaticBitSet(256) = .empty,
+
+    pub fn run(t: *WatchTask) void {
+        _ = t.watch.changed(&t.changed, 500);
+    }
+};
+
+/// The index kept in `dir` (absolute; null: none kept), loaded now.
+pub fn init(gpa: Allocator, io: std.Io, dir: ?[]const u8) Allocator.Error!Places {
+    const owned = if (dir) |d| try gpa.dupe(u8, d) else null;
+    errdefer if (owned) |d| gpa.free(d);
+    const loaded: library.store.Loaded = if (owned) |d| try library.store.load(gpa, io, d) else .{ .index = try .init(gpa) };
+    if (loaded.refused) |err| std.log.info("library: index not read ({t}): rebuilt by the next scans", .{err});
+    return .{
+        .gpa = gpa,
+        .io = io,
+        .index = loaded.index,
+        .dir = owned,
+        .refused = loaded.refused,
+        .system_arena = .init(gpa),
+        .lane = .{ .io = io },
+        .watching = .{ .io = io },
+    };
+}
+
+/// Starts the lanes and the watch, and queues every place.
+pub fn start(ps: *Places, reader: Reader) !void {
+    ps.reader = reader;
+    try ps.lane.start();
+    if (library.Watch.init(ps.gpa, ps.io)) |wt| {
+        ps.watch = wt;
+        try ps.watching.start();
+        ps.watching.give(.{ .watch = &ps.watch.? });
+    } else |_| std.log.info("library: folders not watched (inotify unavailable)", .{});
+    try ps.refreshSystem();
+    for (0..ps.index.places.items.len) |i| try ps.enqueue(@intCast(i));
+}
+
+/// Waits for the lanes and ends them; saves the index.
+pub fn stop(ps: *Places) void {
+    if (ps.lane.stop()) |t| {
+        var x = t;
+        x.deinit();
+    }
+    if (ps.watch) |*wt| {
+        _ = ps.watching.stop();
+        wt.deinit();
+        ps.watch = null;
+    }
+    ps.save();
+}
+
+pub fn deinit(ps: *Places) void {
+    if (ps.current) |*c| c.deinit(ps.gpa);
+    ps.queue.deinit(ps.gpa);
+    ps.where.deinit(ps.gpa);
+    ps.system_arena.deinit();
+    ps.index.deinit();
+    if (ps.dir) |d| ps.gpa.free(d);
+    ps.* = undefined;
+}
+
+/// Reads the mounts again and where each place is now.
+fn refreshSystem(ps: *Places) Allocator.Error!void {
+    _ = ps.system_arena.reset(.free_all);
+    const a = ps.system_arena.allocator();
+    ps.system = try disks.System.read(a, ps.io);
+    ps.where.clearRetainingCapacity();
+    for (ps.index.places.items) |p| try ps.where.append(ps.gpa, try disks.whereNow(a, ps.system.mounts, ps.system.links, p));
+}
+
+/// Whether the place's disk is connected now.
+pub fn connected(ps: *const Places, place: u16) bool {
+    return place < ps.where.items.len and ps.where.items[place] != null;
+}
+
+fn enqueue(ps: *Places, place: u16) Allocator.Error!void {
+    if (std.mem.indexOfScalar(u16, ps.queue.items, place) != null) return;
+    if (ps.current) |c| if (c.place == place and c.next == 0) return;
+    try ps.queue.append(ps.gpa, place);
+}
+
+pub const AddOutcome = union(enum) { added: u16, already: u16, refused: anyerror };
+
+/// Adds the folder `root` (absolute) as a place, its disk found now, and scans it.
+pub fn add(ps: *Places, root: []const u8) Allocator.Error!AddOutcome {
+    const trimmed = if (root.len > 1) std.mem.trimEnd(u8, root, "/") else root;
+    if (ps.index.placeOf(trimmed)) |p| return .{ .already = p.place };
+    // A place inside the folder: the new place takes it in.
+    for (ps.index.places.items) |p| if (Index.within(trimmed, p.root) != null) return .{ .refused = error.HoldsAPlace };
+    try ps.refreshSystem();
+    const disk = disks.diskOf(ps.system.mounts, ps.system.links, trimmed);
+    const place = ps.index.addPlace(trimmed, disk) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .{ .refused = err },
+    };
+    ps.unsaved = true;
+    ps.save();
+    try ps.refreshSystem();
+    try ps.enqueue(place);
+    return .{ .added = place };
+}
+
+/// Takes the place out of the index (its files stay where they are).
+pub fn remove(ps: *Places, place: u16) Allocator.Error!void {
+    if (place >= ps.index.places.items.len) return;
+    // Every piece of work under way is stale: numbers move.
+    ps.epoch +%= 1;
+    if (ps.current) |*c| c.deinit(ps.gpa);
+    ps.current = null;
+    ps.queue.clearRetainingCapacity();
+    if (ps.watch) |*wt| wt.drop(null);
+    ps.index.removePlace(place);
+    ps.unsaved = true;
+    ps.save();
+    try ps.refreshSystem();
+    for (0..ps.index.places.items.len) |i| try ps.enqueue(@intCast(i));
+}
+
+/// Writes the index when it changed; a failure is said in the log and tried again later.
+pub fn save(ps: *Places) void {
+    if (!ps.unsaved) return;
+    const dir = ps.dir orelse return;
+    library.store.save(ps.gpa, ps.io, dir, &ps.index) catch |err| {
+        std.log.warn("library: index not saved ({t})", .{err});
+        return;
+    };
+    ps.unsaved = false;
+}
+
+/// Takes what the lanes finished and gives them more. True when the index changed.
+pub fn step(ps: *Places) !bool {
+    var changed = false;
+    if (ps.watching.take()) |t| {
+        var it = t.changed.iterator(.{});
+        while (it.next()) |i| if (i < ps.index.places.items.len) try ps.enqueue(@intCast(i));
+        if (ps.watch) |*wt| ps.watching.give(.{ .watch = wt });
+    }
+    if (ps.lane.take()) |t| {
+        var task = t;
+        defer task.deinit();
+        if (task.epoch == ps.epoch) changed = try ps.landed(&task);
+    }
+    if (!ps.lane.busy()) try ps.giveNext();
+    return changed;
+}
+
+fn landed(ps: *Places, t: *Task) !bool {
+    switch (t.work) {
+        .list => |*l| {
+            const listing = l.* orelse return false;
+            l.* = null;
+            var keep = listing;
+            errdefer keep.deinit();
+            var plan = try scan.plan(ps.gpa, &ps.index, t.place, &keep);
+            errdefer plan.deinit(ps.gpa);
+            if (ps.watch) |*wt| {
+                wt.drop(t.place);
+                for (keep.folders.items) |f| {
+                    const abs = if (f.len == 0) t.root else try std.fs.path.join(ps.system_arena.allocator(), &.{ t.root, f });
+                    if (!try wt.add(abs, t.place)) break;
+                }
+            }
+            ps.current = .{ .place = t.place, .root = try ps.gpa.dupe(u8, t.root), .listing = keep, .plan = plan };
+            return false;
+        },
+        .read => |r| {
+            const c = &(ps.current orelse return false);
+            var photos: std.ArrayList(Index.Photo) = .empty;
+            defer photos.deinit(ps.gpa);
+            for (r.files, r.results) |f, *res| {
+                const facts: ?*const describe.Facts = if (res.facts) |*x| x else null;
+                try photos.append(ps.gpa, try scan.photoOf(&ps.index, c.place, f, res.head, facts));
+            }
+            scan.record(&ps.index, photos.items, c.plan.gone, &c.outcome) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                // A path the index refuses, or the index full: those files stay out.
+                else => {},
+            };
+            ps.unsaved = true;
+            return photos.items.len > 0;
+        },
+    }
+}
+
+fn giveNext(ps: *Places) !void {
+    const reader = ps.reader orelse return;
+    if (ps.current) |*c| {
+        if (c.next < c.plan.read.len) {
+            const gpa = ps.gpa;
+            const some = c.plan.read[c.next..@min(c.plan.read.len, c.next + batch)];
+            var bytes: usize = 0;
+            for (some) |f| bytes += f.path.len;
+            const block = try gpa.alloc(u8, bytes);
+            errdefer gpa.free(block);
+            const files = try gpa.alloc(scan.Found, some.len);
+            errdefer gpa.free(files);
+            var at: usize = 0;
+            for (some, files) |f, *out| {
+                @memcpy(block[at..][0..f.path.len], f.path);
+                out.* = f;
+                out.path = block[at..][0..f.path.len];
+                at += f.path.len;
+            }
+            const results = try gpa.alloc(Task.Result, some.len);
+            errdefer gpa.free(results);
+            @memset(results, .{});
+            const root = try gpa.dupe(u8, c.root);
+            c.next += some.len;
+            ps.lane.give(.{ .gpa = gpa, .io = ps.io, .reader = reader, .epoch = ps.epoch, .place = c.place, .root = root, .work = .{ .read = .{ .files = files, .block = block, .results = results } } });
+            return;
+        }
+        scan.finish(&ps.index, c.plan.gone, &c.outcome);
+        const o = c.outcome;
+        if (o.added + o.changed + o.removed > 0) ps.unsaved = true;
+        ps.last = .{ .place = c.place, .outcome = o };
+        std.log.info("library: {s}: {d} added, {d} changed, {d} removed, {d} moved", .{ c.root, o.added, o.changed, o.removed, o.moved });
+        c.deinit(ps.gpa);
+        ps.current = null;
+        ps.save();
+    }
+    while (ps.queue.items.len > 0) {
+        const place = ps.queue.orderedRemove(0);
+        if (place >= ps.index.places.items.len) continue;
+        try ps.refreshSystem();
+        const root = ps.where.items[place] orelse continue;
+        const owned = try ps.gpa.dupe(u8, root);
+        ps.lane.give(.{ .gpa = ps.gpa, .io = ps.io, .reader = reader, .epoch = ps.epoch, .place = place, .root = owned, .work = .{ .list = null } });
+        return;
+    }
+}
+
+/// How far the scan under way is: files read of those to read; null when none is.
+pub fn progress(ps: *const Places) ?struct { place: u16, done: usize, of: usize } {
+    if (ps.current) |c| return .{ .place = c.place, .done = c.next, .of = c.plan.read.len };
+    return null;
+}
+
+/// Scanning or about to.
+pub fn busy(ps: *Places) bool {
+    return ps.current != null or ps.queue.items.len > 0 or ps.lane.current() != null;
+}

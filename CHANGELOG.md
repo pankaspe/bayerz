@@ -4,6 +4,37 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.3] - 2026-12-18
+
+### Added
+- **The Library keeps an index of your photos.** Folders added as **places** (the internal
+  disk, an external one) are scanned in the background: every RAW file under them is listed,
+  its first 64 KiB hashed and its facts read by the sandboxed helper (when it was taken,
+  camera and serial, lens, ISO, focal length, aperture, shutter, the camera's mode and series).
+  1154 files of the reference machine's photo folder are indexed in 0.52 s with the disk's
+  data in memory. Later scans read only files whose size or modification time changed; while
+  Bayerz is open the places' folders are watched (inotify) and a changed place is scanned
+  again. Files are never copied, moved or renamed.
+- **Places in the Library's sidebar**, each with its photo count and where it is; the first
+  run offers the pictures folder (`XDG_PICTURES_DIR`); **Add as a place** adds the folder
+  shown; a right click removes a place (its files stay). Each folder in the list shows its
+  photos counted from the index. `bayerz darkroom --place FOLDER` adds a place and opens it.
+- **Disks known by their filesystem UUID** (`/proc/self/mountinfo` and `/dev/disk/by-uuid`,
+  encrypted and LVM volumes through their `dm` device): a place on an external disk is found
+  again wherever the disk is mounted next; unplugged, it stays listed, greyed, "Not
+  connected", and its folders are listed from the index.
+- **A fingerprint per photo** (size, capture time, camera serial, hash of the first bytes): a
+  file gone from one path and found at another is recognised as moved (counted in the log for
+  now; collections will use it).
+- The index is one file of its own format, `~/.local/share/bayerz/index.bzx` (or under
+  `$XDG_DATA_HOME`): a string table for the texts photos share, every count and length bounded,
+  a CRC-32; written in one step; a damaged file is set aside and the index rebuilt. Its reader
+  and the mountinfo parser have allocation-failure tests and fuzz targets.
+
+### For the 0.13.0 close
+- Fuzz 1M the index file and mountinfo (`library` module, new fuzz binary); a laptop round
+  with an external disk plugged, unplugged and plugged elsewhere; a scan of a cold disk.
+
 ## [0.12.2] - 2026-12-18
 
 ### Changed

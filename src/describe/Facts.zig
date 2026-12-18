@@ -52,6 +52,11 @@ taken_exif: []const u8 = "",
 shooting: modes.Mode = .{},
 /// A few characters saying the mode ("HR", "ND64", "Bkt 6/7"); null for a plain shot.
 badge: ?[]const u8 = null,
+/// The shooting values as numbers, those known and in range.
+iso: ?u32 = null,
+focal_mm: ?f64 = null,
+f_number: ?f64 = null,
+exposure_s: ?f64 = null,
 
 pub const Error = Allocator.Error || error{InvalidDocument};
 
@@ -110,6 +115,12 @@ pub fn read(gpa: Allocator, json: []const u8) Error!Facts {
         else
             try print(a, "{f}", .{describe.Millimetres{ .f = v }}));
     };
+    if (integer(capture, "iso")) |v| if (v > 0 and v <= 1 << 24) {
+        f.iso = @intCast(v);
+    };
+    f.focal_mm = positive(fraction(capture, "focal_length_mm"), 100_000);
+    f.f_number = positive(fraction(capture, "f_number"), 1000);
+    f.exposure_s = positive(fraction(capture, "exposure_time_s"), 1 << 20);
     f.texts.set(.program, try clean(a, string(object(capture, "exposure_program"), "name")));
     f.texts.set(.metering, try clean(a, string(object(capture, "metering_mode"), "name")));
     f.texts.set(.flash, try clean(a, string(object(capture, "flash"), "name")));
@@ -186,6 +197,14 @@ fn modeOf(o: ?std.json.ObjectMap) modes.Mode {
         m.series = s;
     };
     return m;
+}
+
+/// The fraction's value when it is above zero and at most `max`.
+fn positive(v: ?Fraction, max: f64) ?f64 {
+    const x = v orelse return null;
+    if (x.denominator == 0) return null;
+    const value = x.value();
+    return if (std.math.isFinite(value) and value > 0 and value <= max) value else null;
 }
 
 fn ranged(comptime T: type, o: std.json.ObjectMap, name: []const u8, lo: T, hi: T) ?T {

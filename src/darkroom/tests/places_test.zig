@@ -1,0 +1,102 @@
+const std = @import("std");
+const testing = std.testing;
+const io = testing.io;
+const gpa = testing.allocator;
+const Places = @import("../Places.zig");
+
+fn write(d: std.Io.Dir, name: []const u8, bytes: []const u8) !void {
+    var f = try d.createFile(io, name, .{});
+    defer f.close(io);
+    try f.writeStreamingAll(io, bytes);
+}
+
+/// Steps until nothing is under way, or `until` holds.
+fn settle(ps: *Places, until: ?*const fn (*Places) bool) !void {
+    var tries: u32 = 0;
+    while (tries < 4000) : (tries += 1) {
+        _ = try ps.step();
+        if (until) |f| {
+            if (f(ps)) return;
+        } else if (!ps.busy()) return;
+        try std.Io.sleep(io, .fromMilliseconds(2), .awake);
+    }
+    return error.NeverSettled;
+}
+
+fn hasFour(ps: *Places) bool {
+    return ps.index.photos.items.len == 4 and !ps.busy();
+}
+
+test "a place added is scanned, watched, saved, and read back" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    try d.createDirPath(io, "photos/2025/Alpi");
+    try d.createDirPath(io, "data");
+    try write(d, "photos/a.ORF", "not a raw file");
+    try write(d, "photos/2025/b.orf", "nor this");
+    try write(d, "photos/2025/Alpi/c.RW2", "nor this one");
+    try write(d, "photos/2025/notes.txt", "left out");
+    const base = try d.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(base);
+    const data = try std.fs.path.join(gpa, &.{ base, "data" });
+    defer gpa.free(data);
+    const photos = try std.fs.path.join(gpa, &.{ base, "photos" });
+    defer gpa.free(photos);
+
+    {
+        var ps = try Places.init(gpa, io, data);
+        defer ps.deinit();
+        try ps.start(.in_process);
+        defer ps.stop();
+        const added = try ps.add(photos);
+        try testing.expectEqual(@as(u16, 0), added.added);
+        // Again, or a folder inside it: the same place.
+        try testing.expectEqual(@as(u16, 0), (try ps.add(photos)).already);
+        const inner = try std.fs.path.join(gpa, &.{ photos, "2025" });
+        defer gpa.free(inner);
+        try testing.expectEqual(@as(u16, 0), (try ps.add(inner)).already);
+        try testing.expect(ps.connected(0));
+        try settle(&ps, null);
+        try testing.expectEqual(@as(usize, 3), ps.index.photos.items.len);
+        for (ps.index.photos.items) |p| try testing.expect(p.unreadable);
+        try testing.expectEqual(@as(u32, 3), ps.last.?.outcome.added);
+
+        // A file added while open: the watch sees it, only it is read.
+        try write(d, "photos/2025/Alpi/d.dng", "new");
+        try settle(&ps, hasFour);
+        try testing.expect(ps.index.find(0, "2025/Alpi/d.dng") != null);
+        try testing.expectEqual(@as(u32, 1), ps.last.?.outcome.added);
+        try testing.expectEqual(@as(u32, 0), ps.last.?.outcome.changed);
+    }
+    {
+        // Read back from the data folder.
+        var ps = try Places.init(gpa, io, data);
+        defer ps.deinit();
+        try testing.expect(ps.refused == null);
+        try testing.expectEqual(@as(usize, 1), ps.index.places.items.len);
+        try testing.expectEqual(@as(usize, 4), ps.index.photos.items.len);
+        try ps.start(.in_process);
+        defer ps.stop();
+        try settle(&ps, null);
+        // Nothing changed: nothing read again.
+        try testing.expectEqual(@as(u32, 0), ps.last.?.outcome.added + ps.last.?.outcome.changed + ps.last.?.outcome.removed);
+        try ps.remove(0);
+        try testing.expectEqual(@as(usize, 0), ps.index.places.items.len);
+        try testing.expectEqual(@as(usize, 0), ps.index.photos.items.len);
+    }
+    // The files are untouched.
+    (try d.openFile(io, "photos/a.ORF", .{})).close(io);
+}
+
+test "a damaged index file is set aside for a fresh one" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(tmp.dir, "index.bzx", "BZIX garbage");
+    const base = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(base);
+    var ps = try Places.init(gpa, io, base);
+    defer ps.deinit();
+    try testing.expect(ps.refused != null);
+    try testing.expectEqual(@as(usize, 0), ps.index.places.items.len);
+}

@@ -59,6 +59,8 @@ const sidebar_mod = @import("sidebar.zig");
 const retouch_ui = @import("retouch.zig");
 const history = @import("history.zig");
 const Library = @import("Library.zig");
+const Places = @import("Places.zig");
+const bz_library = @import("bz_library");
 const Lane = @import("Lane.zig").Lane;
 const tiers = @import("tiers.zig");
 const settings = @import("settings.zig");
@@ -84,7 +86,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -95,6 +97,9 @@ pub const Env = struct {
     /// Bayerz's own folder (`$XDG_CONFIG_HOME/bayerz`, else `~/.config/bayerz`), absolute;
     /// null: settings are not kept.
     config_dir: ?[]const u8 = null,
+    /// Bayerz's data folder (`$XDG_DATA_HOME/bayerz`, else `~/.local/share/bayerz`), absolute;
+    /// null: the Library's index is not kept.
+    data_dir: ?[]const u8 = null,
 };
 
 /// A photo open in a tab, and what is made of it.
@@ -1425,6 +1430,10 @@ const App = struct {
     /// A develop failed: the program ends.
     develop_failed: ?anyerror = null,
     library: Library,
+    /// The Library's index, kept up to date in the background.
+    places: *Places,
+    /// The place shown open in the Library's sidebar (its folders listed).
+    place_open: ?u16 = null,
     /// A line for the Library and empty tabs (a photo that could not be opened), owned.
     notice: ?[]u8 = null,
     quit: bool = false,
@@ -1442,6 +1451,12 @@ const App = struct {
     to_open: std.ArrayList([]u8) = .empty,
     closed: std.ArrayList(u64) = .empty,
     library_go: ?Library.Go = null,
+    /// `library_go`'s folder, when it names one (owned).
+    library_to: ?[]u8 = null,
+    /// A folder to add as a place (owned), asked this frame.
+    place_add: ?[]u8 = null,
+    /// A place to take out, asked this frame.
+    place_remove: ?u16 = null,
     /// The file dialog, while it is open.
     dialog: ?*dbus.Dialog = null,
     /// Woken when the dialog closes.
@@ -1500,6 +1515,8 @@ const App = struct {
         app.to_open.deinit(app.gpa);
         app.closed.deinit(app.gpa);
         app.library.deinit();
+        if (app.library_to) |x| app.gpa.free(x);
+        if (app.place_add) |x| app.gpa.free(x);
         if (app.notice) |n| app.gpa.free(n);
         if (app.clip) |*c| c.deinit(app.gpa);
         for (app.exports.items) |j| j.destroy();
@@ -1852,6 +1869,7 @@ const App = struct {
     /// Ends the dialog and the lanes, which wake the window: before the window goes. Again
     /// later, nothing.
     fn stopThreads(app: *App) void {
+        app.places.stop();
         if (app.dialog) |d| d.finish();
         app.dialog = null;
         if (app.developing.stop()) |t| {
@@ -1965,6 +1983,7 @@ const App = struct {
     /// dialog, a folder to go in, another tab shown.
     fn queued(app: *const App) bool {
         return app.closed.items.len > 0 or app.to_open.items.len > 0 or app.wants_dialog or app.library_go != null or
+            app.place_add != null or app.place_remove != null or
             app.counted != app.shell.tabs.active;
     }
 
@@ -2026,7 +2045,33 @@ const App = struct {
         }
         if (app.library_go) |go| {
             app.library_go = null;
+            defer if (app.library_to) |x| {
+                app.gpa.free(x);
+                app.library_to = null;
+            };
             try app.library.go(go);
+            try app.refreshListing();
+            changed = true;
+        }
+        if (app.place_add) |folder| {
+            app.place_add = null;
+            defer app.gpa.free(folder);
+            switch (try app.places.add(folder)) {
+                .added, .already => |i| app.place_open = i,
+                .refused => |err| app.say_notice(if (err == error.HoldsAPlace) .places_holds else .places_refused),
+            }
+            try app.refreshListing();
+            changed = true;
+        }
+        if (app.place_remove) |i| {
+            app.place_remove = null;
+            try app.places.remove(i);
+            app.place_open = null;
+            try app.refreshListing();
+            changed = true;
+        }
+        if (try app.places.step()) {
+            try app.refreshListing();
             changed = true;
         }
         if (try app.tier()) changed = true;
@@ -2351,20 +2396,183 @@ const App = struct {
         if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{ .kind = .primary })) app.wants_dialog = true;
     }
 
-    /// The folder's RAW photos and folders: a double click (or Enter) opens a photo or goes in.
+    /// The place holding `folder`, by where its folder is now or, for a disk not connected,
+    /// where it was; and `folder` inside it.
+    fn placeOfFolder(app: *const App, folder: []const u8) ?struct { place: u16, inside: []const u8, connected: bool } {
+        const ps = app.places;
+        for (ps.index.places.items, 0..) |p, i| {
+            const k: u16 = @intCast(i);
+            const root = if (k < ps.where.items.len) (ps.where.items[k] orelse p.root) else p.root;
+            if (bz_library.Index.within(root, folder)) |inside| return .{ .place = k, .inside = inside, .connected = ps.connected(k) };
+        }
+        return null;
+    }
+
+    /// The Library's list brought in line with the index: folders counted, a folder of a disk
+    /// not connected listed from the index.
+    fn refreshListing(app: *App) !void {
+        const lib = &app.library;
+        if (lib.folder.len == 0) return;
+        const at = app.placeOfFolder(lib.folder) orelse return;
+        app.place_open = at.place;
+        if (at.connected and !lib.offline) {
+            lib.countFolders(&app.places.index, at.place, at.inside);
+            return;
+        }
+        if (at.connected) {
+            // Connected again: from the disk.
+            const folder = try app.gpa.dupe(u8, lib.folder);
+            defer app.gpa.free(folder);
+            try lib.open(folder);
+            const again = app.placeOfFolder(lib.folder) orelse return;
+            lib.countFolders(&app.places.index, again.place, again.inside);
+            return;
+        }
+        const chosen = if (lib.selected) |i| try app.gpa.dupe(u8, lib.entries.items[i].name) else null;
+        defer if (chosen) |c| app.gpa.free(c);
+        const inside = try app.gpa.dupe(u8, at.inside);
+        defer app.gpa.free(inside);
+        try lib.openFromIndex(lib.folder, &app.places.index, at.place, inside);
+        if (chosen) |c| for (lib.entries.items, 0..) |e, i| if (std.mem.eql(u8, e.name, c)) {
+            lib.selected = i;
+        };
+    }
+
+    /// Goes to `folder` (copied) in the Library, between frames.
+    fn libraryTo(app: *App, folder: []const u8) !void {
+        if (app.library_to) |x| app.gpa.free(x);
+        app.library_to = try app.gpa.dupe(u8, folder);
+        app.library_go = .{ .to = app.library_to.? };
+    }
+
+    /// The user's pictures folder (`XDG_PICTURES_DIR`, else `~/Pictures`), absolute, in the
+    /// frame's arena; null when there is none to offer (no home, the folder missing, or
+    /// already a place).
+    fn picturesFolder(app: *App, ui: *Ui) !?[]const u8 {
+        const home = app.env.home orelse return null;
+        if (home.len == 0 or home[0] != '/') return null;
+        const a = ui.arena();
+        var named: []const u8 = bz_export.user_dirs.fallback;
+        if (app.env.config_dir) |c| if (std.fs.path.dirname(c)) |config_home| {
+            const file = try std.fs.path.join(a, &.{ config_home, "user-dirs.dirs" });
+            if (std.Io.Dir.cwd().readFileAlloc(app.io, file, a, .limited(64 << 10))) |bytes| {
+                if (bz_export.user_dirs.pictures(bytes)) |t| named = try a.dupe(u8, t.slice());
+            } else |_| {}
+        };
+        const folder = if (std.mem.startsWith(u8, named, "~/")) try std.fs.path.join(a, &.{ home, named[2..] }) else named;
+        if (!isFolder(app.io, folder)) return null;
+        if (app.places.index.placeOf(folder) != null) return null;
+        return folder;
+    }
+
+    /// The Library's sidebar: the places, each with its photos counted and where it is (or
+    /// that its disk is not connected, or how far its scan is).
+    fn placesPanel(app: *App, ui: *Ui) !void {
+        const t = &ui.theme;
+        const ps = app.places;
+        const panel = ui.id(@src());
+        const panel_h = if (ui.interaction(panel).rect) |r| r.h else blk: {
+            ui.requestFrame();
+            break :blk 0;
+        };
+        try ui.open(panel, .{ .width = .px(app.shell.sidebar_width), .height = .fill, .fill = t.panel, .direction = .column });
+        defer ui.close();
+        _ = try w.splitter(ui, ui.id(@src()), &app.shell.sidebar_width, .{
+            .min = bz_ui.shell.sidebar_min,
+            .max = bz_ui.shell.sidebar_max,
+            .default = bz_ui.shell.sidebar_default,
+            .over = panel_h,
+        });
+        try ui.open(.none, .{ .width = .fill, .direction = .row, .padding = .{ .left = 12, .right = 12, .top = 10, .bottom = 6 }, .align_y = .center });
+        try ui.text(.none, .{ .str = .places_title }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+        ui.close();
+
+        const list = ui.id(@src());
+        const sc = try w.scroll(ui, list, .{ .padding = .{ .bottom = 12 } });
+        if (ps.index.places.items.len == 0) {
+            try w.paragraph(ui, ui.id(@src()), .{ .str = .places_none }, .{ .size = t.text_size, .color = t.text_dim }, .{ .left = 12, .right = 12, .bottom = 8 });
+            if (try app.picturesFolder(ui)) |pictures| {
+                try ui.open(.none, .{ .width = .fill, .padding = .{ .left = 12, .right = 12 } });
+                const shown = if (app.env.home) |h| (if (bz_library.Index.within(h, pictures)) |rest| try std.fmt.allocPrint(ui.arena(), "~/{s}", .{rest}) else pictures) else pictures;
+                if (try w.button(ui, ui.id(@src()), try ui.format(.places_add_folder, &.{shown}), .{ .kind = .primary })) {
+                    if (app.place_add) |x| app.gpa.free(x);
+                    app.place_add = try app.gpa.dupe(u8, pictures);
+                }
+                ui.close();
+            }
+        }
+        // Counted once per change of the index.
+        const counts = try ui.arena().alloc(u32, ps.index.places.items.len);
+        @memset(counts, 0);
+        for (ps.index.photos.items) |p| counts[p.place] += 1;
+        const progress = ps.progress();
+        for (ps.index.places.items, 0..) |p, i| {
+            const k: u16 = @intCast(i);
+            const on = ps.connected(k);
+            const rid = Id.from(list, @src(), std.hash.Wyhash.hash(k, p.root));
+            const r = try w.listRow(ui, rid, .{ .selected = app.place_open == k, .height = 44 });
+            if (r.clicked) {
+                app.place_open = k;
+                const now = if (k < ps.where.items.len) (ps.where.items[k] orelse p.root) else p.root;
+                try app.libraryTo(now);
+            }
+            try ui.open(.none, .{ .width = .fill, .direction = .column, .gap = 2 });
+            try ui.open(.none, .{ .width = .fill, .direction = .row, .gap = 6, .align_y = .center });
+            const name = std.fs.path.basename(p.root);
+            try ui.text(.none, .{ .data = if (name.len > 0) name else p.root }, .{ .size = t.text_size, .weight = .semibold, .color = if (on) t.text else t.text_dim });
+            try ui.text(.none, .{ .data = try std.fmt.allocPrint(ui.arena(), "{d}", .{counts[i]}) }, .{ .size = t.text_size - 2, .color = t.text_dim });
+            ui.close();
+            const second: Ui.Label = if (!on)
+                .{ .str = .places_not_connected }
+            else if (progress != null and progress.?.place == k and progress.?.of > 0)
+                try ui.format(.places_reading, &.{ try std.fmt.allocPrint(ui.arena(), "{d}", .{progress.?.done}), try std.fmt.allocPrint(ui.arena(), "{d}", .{progress.?.of}) })
+            else
+                .{ .data = p.root };
+            try ui.text(.none, second, .{ .size = t.text_size - 1, .color = t.text_dim });
+            ui.close();
+            r.end();
+            if (try w.contextMenu(ui, rid)) |m| {
+                var menu = m;
+                if (try menu.item(.{ .str = .places_remove }, .{})) app.place_remove = k;
+                menu.end();
+            }
+            try w.tooltip(ui, rid, .{ .str = if (on) .places_row_tip else .places_offline_tip });
+        }
+        try sc.end();
+    }
+
+    /// The folder's list, and the places beside it.
     fn libraryView(app: *App, ui: *Ui) !void {
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .row });
+        try app.libraryList(ui);
+        if (app.shell.showsSidebar()) try app.placesPanel(ui);
+        ui.close();
+    }
+
+    /// The folder's RAW photos and folders: a double click (or Enter) opens a photo or goes in.
+    fn libraryList(app: *App, ui: *Ui) !void {
         const t = &ui.theme;
         const lib = &app.library;
         try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .padding = .{ .left = 16, .right = 16, .top = 12 }, .gap = 8 });
         defer ui.close();
+        const in_place = app.placeOfFolder(lib.folder);
         try ui.open(.none, .{ .width = .fill, .direction = .row, .gap = 8, .align_y = .center });
         if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{ .kind = .primary })) app.wants_dialog = true;
         const up = ui.id(@src());
         if (try w.button(ui, up, .{ .str = .library_up }, .{ .enabled = lib.parent() != null })) app.library_go = .up;
         try w.tooltip(ui, up, .{ .str = .library_up_tip });
+        if (in_place == null and lib.folder.len > 0 and !lib.offline) {
+            const add = ui.id(@src());
+            if (try w.button(ui, add, .{ .str = .places_add_this }, .{})) {
+                if (app.place_add) |x| app.gpa.free(x);
+                app.place_add = try app.gpa.dupe(u8, lib.folder);
+            }
+            try w.tooltip(ui, add, .{ .str = .places_add_this_tip });
+        }
         try ui.text(.none, .{ .data = lib.folder }, .{ .size = t.text_size, .color = t.text_dim });
         ui.close();
         if (app.notice) |n| try ui.text(.none, .{ .data = n }, .{ .size = t.text_size, .color = t.text });
+        if (lib.offline) try ui.text(.none, .{ .str = .library_offline }, .{ .size = t.text_size, .color = t.text_dim });
         if (lib.failure) |err| {
             try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), .{ .size = t.text_size, .color = t.text_dim });
         } else try ui.text(.none, .{ .str = if (lib.entries.items.len == 0) .library_empty else .library_hint }, .{ .size = t.text_size, .color = t.text_dim });
@@ -2389,10 +2597,12 @@ const App = struct {
                     try app.queueOpen(path);
                 }
             }
+            const color = if (lib.offline) t.text_dim else t.text;
             if (e.folder) {
                 const named = try std.fmt.allocPrint(ui.arena(), "{s}/", .{e.name});
-                try ui.text(.none, .{ .data = named }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
-            } else try ui.text(.none, .{ .data = e.name }, .{ .size = t.text_size, .color = t.text });
+                try ui.text(.none, .{ .data = named }, .{ .size = t.text_size, .weight = .semibold, .color = color });
+                if (e.count) |n| try ui.text(.none, .{ .data = try std.fmt.allocPrint(ui.arena(), "{d}", .{n}) }, .{ .size = t.text_size - 2, .color = t.text_dim });
+            } else try ui.text(.none, .{ .data = e.name }, .{ .size = t.text_size, .color = color });
             r.end();
         }
         if (shown.after > 0) try ui.leaf(.none, .{ .width = .fill, .height = .px(shown.after) });
@@ -2869,6 +3079,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var start_shape: ?u8 = null;
     var start_panel = false;
     var start_export = false;
+    var place: ?[]const u8 = null;
     var start_tool: ?Sidebar.CropMode = null;
     var start_retouch = false;
     var start_match: ?[]const u8 = null;
@@ -2916,6 +3127,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             start_tab = 3;
         } else if (std.mem.eql(u8, arg, "--panel")) {
             start_panel = true;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--place")) {
+            a += 1;
+            place = args[a];
         } else if (std.mem.eql(u8, arg, "--export")) {
             start_export = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--mask")) {
@@ -2966,6 +3180,29 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var camera_pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
     defer camera_pool.deinit();
 
+    // The Library's own helper: scans never wait for a photo being opened, nor make it wait.
+    var library_pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
+    defer library_pool.deinit();
+    // A picture written for a test keeps no index.
+    var places = try Places.init(gpa, io, if (png == null) env.data_dir else null);
+    defer places.deinit();
+    if (place) |f| {
+        const real = std.Io.Dir.cwd().realPathFileAlloc(io, f, gpa) catch return fail();
+        defer gpa.free(real);
+        switch (try places.add(real)) {
+            .added, .already => {},
+            .refused => return fail(),
+        }
+        // For a picture, the place read in full first, here.
+        if (png != null) {
+            try places.start(.{ .pool = &library_pool });
+            while (places.busy()) {
+                _ = try places.step();
+                try std.Io.sleep(io, .fromMilliseconds(2), .awake);
+            }
+        }
+    }
+
     var context: ?gpu.Context = if (cpu) null else try gpu.Context.init(gpa, .{ .validation = false });
     defer if (context) |*ctx| ctx.deinit();
     var developer = try Developer.init(gpa, io, if (context) |*ctx| ctx else null);
@@ -2980,6 +3217,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .pool = &pool,
         .camera_pool = &camera_pool,
         .library = .init(gpa, io),
+        .places = &places,
         .timings = timings,
         .start_tab = start_tab,
         .start_mask = start_mask,
@@ -3010,6 +3248,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     // The Library starts in the folder given, else the first photo's folder, else where the
     // program was started (the home folder when that is the root, as from a desktop's
     // launcher).
+    if (folder_given == null) folder_given = place;
     if (folder_given) |f| {
         const real = try std.Io.Dir.cwd().realPathFileAlloc(io, f, gpa);
         defer gpa.free(real);
@@ -3057,6 +3296,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     const faces = [2]Renderer.Face{ .{ .font = &regular, .id = 0 }, .{ .font = &semibold, .id = 1 } };
     const fonts: Ui.Fonts = .{ .regular = &regular, .semibold = &semibold };
 
+    try app.refreshListing();
     if (png) |out| {
         if (png_kind == .opening) {
             // All read but the last, whose tab is shown while it is being read.
@@ -3076,6 +3316,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     }
     try app.opening.start();
     try app.developing.start();
+    if (png == null) try places.start(.{ .pool = &library_pool });
 
     const wayland_env: platform.wayland.Env = .{ .wayland_display = env.wayland_display, .xdg_runtime_dir = env.xdg_runtime_dir };
     var ui: Ui = .init(gpa, fonts, try .fromLogical(1280, 820, .one), .{});
@@ -3088,6 +3329,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     app.window = p;
     app.opening.setWake(p);
     app.developing.setWake(p);
+    places.lane.setWake(p);
+    places.watching.setWake(p);
     ui.geometry = p.windowGeometry();
     ui.window_state = p.windowState();
     var r = if (context) |*ctx| try Renderer.initGpu(gpa, io, ctx, .{}) else try Renderer.init(gpa, io, .{});

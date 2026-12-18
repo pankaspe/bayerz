@@ -11,6 +11,8 @@ pub const sidebar = @import("sidebar.zig");
 pub const history = @import("history.zig");
 /// One folder's RAW photos and folders, to open photos from.
 pub const Library = @import("Library.zig");
+/// The Library's index kept up to date in the background.
+pub const Places = @import("Places.zig");
 /// The darkroom program itself (`bayerz darkroom`).
 pub const app = @import("app.zig");
 /// One task at a time on a thread of its own.
@@ -30,6 +32,7 @@ test {
     _ = @import("tests/document_test.zig");
     _ = @import("tests/sidebar_test.zig");
     _ = @import("tests/library_test.zig");
+    _ = @import("tests/places_test.zig");
     _ = @import("tests/lane_test.zig");
     _ = @import("tests/tiers_test.zig");
     _ = @import("tests/settings_test.zig");

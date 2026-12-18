@@ -107,3 +107,36 @@ test "an entry of no kind said is opened to see, as a link is" {
     try testing.expect(Library.kindOf(.file) == .file);
     try testing.expect(Library.kindOf(.block_device) == .skip);
 }
+
+test "a folder of a place whose disk is gone, listed from the index; folders counted" {
+    const Index = @import("bz_library").Index;
+    var x: Index = try .init(testing.allocator);
+    defer x.deinit();
+    const p = try x.addPlace("/media/disk/foto", .{ .uuid = "ABCD-1234", .inside = "foto" });
+    const other = try x.addPlace("/home/me/Pictures", null);
+    for ([_][]const u8{ "2025/Alpi/a.ORF", "2025/Alpi/b.ORF", "2025/Liguria/c.RW2", "2025/top.dng", "root.orf", "2025/.hidden/x.orf" }) |path| {
+        _ = try x.put(.{ .place = p, .path = path, .size = 1, .mtime = 1, .head = 1 });
+    }
+    _ = try x.put(.{ .place = other, .path = "2025/elsewhere.orf", .size = 1, .mtime = 1, .head = 1 });
+
+    var lib: Library = .init(testing.allocator, io);
+    defer lib.deinit();
+    try lib.openFromIndex("/media/disk/foto/2025", &x, p, "2025");
+    try testing.expect(lib.offline);
+    const want = [_]struct { []const u8, bool, ?u32 }{
+        .{ "Alpi", true, 2 }, .{ "Liguria", true, 1 }, .{ "top.dng", false, null },
+    };
+    try testing.expectEqual(want.len, lib.entries.items.len);
+    for (want, lib.entries.items) |wnt, e| {
+        try testing.expectEqualStrings(wnt[0], e.name);
+        try testing.expectEqual(wnt[1], e.folder);
+        try testing.expectEqual(wnt[2], e.count);
+    }
+    // The place's own folder: one folder, one photo.
+    try lib.openFromIndex("/media/disk/foto", &x, p, "");
+    try testing.expectEqual(@as(usize, 2), lib.entries.items.len);
+    try testing.expectEqual(@as(?u32, 5), lib.entries.items[0].count);
+    // Listed from the disk again: the flag goes.
+    try lib.open("/");
+    try testing.expect(!lib.offline);
+}

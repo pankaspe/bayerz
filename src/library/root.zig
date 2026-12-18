@@ -1,0 +1,20 @@
+//! bz_library: the Library's index of the user's photos. Places (folders the user added, on
+//! disks known by their UUID), every RAW file under them with what the helper read of it, and
+//! how the index is kept up to date: scans that read only changed files, folders watched while
+//! Bayerz is open. The index points at files; it never copies or moves them.
+
+const std = @import("std");
+
+pub const Index = @import("Index.zig");
+/// Which disk a folder is on, and where that disk is mounted now.
+pub const disks = @import("disks.zig");
+/// Listing a place and bringing its photos up to date.
+pub const scan = @import("scan.zig");
+/// The places' folders watched for changes.
+pub const Watch = @import("Watch.zig");
+/// The index's file in Bayerz's data folder.
+pub const store = @import("store.zig");
+
+test {
+    std.testing.refAllDecls(@This());
+}

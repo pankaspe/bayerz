@@ -35,6 +35,7 @@ const EngineModules = struct {
     ui: *std.Build.Module,
     darkroom: *std.Build.Module,
     exporter: *std.Build.Module,
+    library: *std.Build.Module,
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
@@ -234,6 +235,17 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_edit", .module = edit },
         },
     });
+    // The Library's index: places, the photos under them, scans. Reads its own file back.
+    const library = b.createModule(.{
+        .root_source_file = b.path("src/library/root.zig"),
+        .target = target,
+        .optimize = untrusted_optimize,
+        .imports = &.{
+            .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_raw", .module = raw },
+            .{ .name = "bz_describe", .module = describe },
+        },
+    });
     const cli = b.createModule(.{
         .root_source_file = b.path("src/cli/root.zig"),
         .target = target,
@@ -334,9 +346,10 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_codec", .module = codec },
             .{ .name = "bz_describe", .module = describe },
             .{ .name = "bz_export", .module = exporter },
+            .{ .name = "bz_library", .module = library },
         },
     });
-    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render, .ui = ui, .darkroom = darkroom, .exporter = exporter };
+    return .{ .core = core, .raw = raw, .describe = describe, .isolate = isolate, .kernels = kernels, .codec = codec, .gpu = gpu, .pipe = pipe, .modules = modules, .edit = edit, .analysis = analysis, .dist = dist, .cli = cli, .platform = platform, .present = present, .font = font, .render = render, .ui = ui, .darkroom = darkroom, .exporter = exporter, .library = library };
 }
 
 const Executables = struct { bayerz: *std.Build.Step.Compile, decode: *std.Build.Step.Compile };
@@ -406,7 +419,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run all unit tests");
     // test-module: one module's tests alone (`--fuzz=N` then fuzzes only its targets).
     const module_step = b.step("test-module", "Run some modules' unit tests (-Dmodule=A,B; with --fuzz, fuzz only them)");
-    const only = b.option([]const u8, "module", "test-module step: modules, comma-separated (core, raw, describe, isolate, kernels, codec, gpu, pipe, modules, edit, analysis, dist, cli, platform, present, font, render, ui, darkroom, bayerz, decode, export)");
+    const only = b.option([]const u8, "module", "test-module step: modules, comma-separated (core, raw, describe, isolate, kernels, codec, gpu, pipe, modules, edit, analysis, dist, cli, platform, present, font, render, ui, darkroom, bayerz, decode, export, library)");
     var found: usize = 0;
     const tested = [_]struct { []const u8, *std.Build.Module }{
         .{ "core", core },              .{ "raw", raw },                   .{ "describe", mods.describe },
@@ -416,7 +429,7 @@ pub fn build(b: *std.Build) void {
         .{ "cli", cli },                .{ "platform", mods.platform },    .{ "present", mods.present },
         .{ "font", mods.font },         .{ "render", mods.render },        .{ "ui", mods.ui },
         .{ "darkroom", mods.darkroom }, .{ "bayerz", bayerz.root_module }, .{ "decode", decode.root_module },
-        .{ "export", mods.exporter },
+        .{ "export", mods.exporter },   .{ "library", mods.library },
     };
     for (tested) |entry| {
         const run = b.addRunArtifact(b.addTest(.{ .root_module = entry[1] }));
