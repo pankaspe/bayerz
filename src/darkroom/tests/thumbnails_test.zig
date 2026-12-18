@@ -224,3 +224,30 @@ test "the viewer's pictures: made at the view's size first, again when it change
     try settle(&th);
     try testing.expect(th.large(a).?.width <= 64 and th.large(a).?.height <= 64);
 }
+
+test "an edit changed while its photo is on the lane is looked at again once it is back" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const orf = try orfBytes();
+    defer gpa.free(orf);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF", .data = orf });
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF.bz", .data = "first edit" });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const a = try std.fs.path.join(gpa, &.{ root, "a.ORF" });
+    defer gpa.free(a);
+    var th: Thumbnails = try .init(gpa, io, null);
+    defer th.deinit();
+    try th.start(.in_process, null);
+    defer th.stop();
+    try th.show(&.{.{ .path = a }});
+    // Given to the lane: busy.
+    _ = try th.step();
+    const e = th.folder.items[0];
+    try testing.expect(e.busy);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF.bz", .data = "second edit" });
+    th.changed(a);
+    try settle(&th);
+    try testing.expectEqual(thumbs.editKey("second edit"), e.edit);
+    try testing.expectEqual(thumbs.editKey("second edit"), e.have.?.edit);
+}

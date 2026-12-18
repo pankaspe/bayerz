@@ -1910,6 +1910,9 @@ const App = struct {
 
     /// Frees `photo`, out of the map, once no develop of it runs.
     fn retire(app: *App, photo: *Photo) !void {
+        // Its edit may have changed: its thumbnail is looked at again (the Library is shown
+        // next, and this photo is no longer among the open ones then).
+        app.thumbnails.changed(photo.path);
         if (app.developing.current()) |t| if (t.photo == photo) return app.retired.append(app.gpa, photo);
         photo.destroy();
     }

@@ -817,6 +817,13 @@ driver allows.
 
 ## Solved
 
+### A closed photo's thumbnail kept its old edit (2026-12-18, 0.12.5, library)
+Author's live test: crop reset on `_3110006.ORF` (portrait), tab closed, the Library still
+showed the old square crop. A fresh `--png-library` of a copy was right. Cause: on coming back
+to the Library only the photos still open were re-looked (`th.changed`), and closing the tab
+had removed it. Fixed: `App.retire` calls `changed`; `changed` on a busy entry marks it
+`stale`, re-looked when its task is back (test). Fixed after 0.12.5 (in 0.12.6).
+
 ### The places test failed every time in the `safe` build (2026-12-18, 0.12.4, library)
 `a place added is scanned, watched, saved, and read back` failed with "expected 1, found 0" on
 `outcome.added` in `zig build test -Doptimize=safe` (three runs out of three, also on 0.12.3's

@@ -4,6 +4,17 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- A photo's thumbnail kept its old edit when its tab was closed before going back to the
+  Library (the author's live test: a crop taken off, the grid still showing it square): the
+  photos open when the Library came back were looked at again, but a closed one was no longer
+  among them. Closing a tab now has its thumbnail looked at again; an edit changed while its
+  photo is on the thumbnails' lane is looked at again once it is back.
+- `Ctrl++` did nothing on an Italian or German keyboard (`+` on its own key): it now zooms in
+  as `Ctrl+=` does, in the Library and the darkroom.
+
 ## [0.12.5] - 2026-12-18
 
 ### Added

@@ -83,6 +83,8 @@ pub const Entry = struct {
     render_failed: bool = false,
     /// In a task: neither changed nor freed until it comes back.
     busy: bool = false,
+    /// Changed while busy: looked at again once back.
+    stale: bool = false,
     in_folder: bool = false,
     /// The round it was last drawn in.
     seen: u64 = 0,
@@ -639,7 +641,7 @@ pub fn changed(th: *Thumbnails, path: []const u8) void {
         l.failed = false;
     };
     const e = th.entries.get(path) orelse return;
-    if (!e.busy) e.looked = false;
+    if (e.busy) e.stale = true else e.looked = false;
 }
 
 /// How far the folder is: photos with nothing more to make, of all.
@@ -704,6 +706,10 @@ fn apply(th: *Thumbnails, t: Task) Allocator.Error!void {
     for (task.items) |*it| {
         const e = th.entries.get(it.path).?;
         e.busy = false;
+        defer if (e.stale) {
+            e.stale = false;
+            e.looked = false;
+        };
         switch (task.work) {
             .look => {
                 e.looked = true;
