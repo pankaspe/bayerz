@@ -2130,6 +2130,8 @@ pub const ScrollOptions = struct {
     height: Size = .fill,
     padding: Insets = .{},
     gap: f32 = 0,
+    /// The wheel with Ctrl held is left to the caller (it sizes what is shown).
+    ctrl_passes: bool = false,
 };
 
 const ScrollState = struct {
@@ -2205,7 +2207,7 @@ pub fn scroll(ui: *Ui, id: Id, o: ScrollOptions) Error!Scroll {
         ui.requestFrame();
     }
     const most = @max(content - view, 0);
-    var offset = st.offset + in.scroll.y;
+    var offset = st.offset + if (o.ctrl_passes and in.mods.ctrl) 0 else in.scroll.y;
     const bar = ui.interaction(thumbId(id));
     if (bar.held and view > 0) {
         const h = @max(view * view / @max(content, 1), 24);
@@ -2230,6 +2232,19 @@ pub fn scrollTo(ui: *Ui, id: Id, target: Id, margin: f32) Error!bool {
     st.offset = @max(st.offset + (at.y - view.y) - margin, 0);
     ui.requestFrame();
     return true;
+}
+
+/// Where scroll `id` stands: how far its content is moved up.
+pub fn scrollOffset(ui: *Ui, id: Id) Error!f32 {
+    return (try ui.state(ScrollState, id, .{})).offset;
+}
+
+/// Moves scroll `id` to `offset` (kept within its content when it is next written).
+pub fn scrollSet(ui: *Ui, id: Id, offset: f32) Error!void {
+    const st = try ui.state(ScrollState, id, .{});
+    if (!std.math.isFinite(offset)) return;
+    if (st.offset != offset) ui.requestFrame();
+    st.offset = @max(offset, 0);
 }
 
 /// Moves scroll `id` the least that shows its content from `top` to `bottom` (logical pixels

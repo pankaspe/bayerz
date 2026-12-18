@@ -59,3 +59,187 @@ test "moved: a choice past a shorter list starts from its last" {
     try std.testing.expectEqual(@as(?usize, 3), moved(40, .left, 5, 4, 2));
     try std.testing.expectEqual(@as(?usize, 4), moved(40, .right, 5, 4, 2));
 }
+
+test "sized: a notch up enlarges by 16, a touchpad by half its scroll, within the limits" {
+    try std.testing.expectEqual(@as(f32, 188), grid.sized(172, -1, -40));
+    try std.testing.expectEqual(@as(f32, 156), grid.sized(172, 1, 40));
+    try std.testing.expectEqual(@as(f32, 167), grid.sized(172, 0, 10));
+    try std.testing.expectEqual(grid.max_box, grid.sized(grid.max_box, -3, 0));
+    try std.testing.expectEqual(grid.min_box, grid.sized(grid.min_box, 3, 0));
+}
+
+test "keptOffset: the cell under the pointer stays under it" {
+    const old: grid.Cell = .{ .box = 172 };
+    const new: grid.Cell = .{ .box = 300 };
+    const rh_old = old.height() + grid.gap;
+    const rh_new = new.height() + grid.gap;
+    // Cell 13 (5 a row: row 2, column 3), the pointer a quarter down it, 100 px under the view's top.
+    const p: @import("bz_ui").Ui.Point = .{ .x = 3 * (old.width() + grid.gap) + 10, .y = 2.25 * rh_old };
+    const off = grid.keptOffset(p, 100, old, 5, new, 3, 40);
+    // 3 a row: cell 13 is on row 4.
+    try std.testing.expectApproxEqAbs(@as(f32, 4.25 * rh_new - 100), off, 0.01);
+    // Never above the top; past the last cell, the last.
+    try std.testing.expectEqual(@as(f32, 0), grid.keptOffset(.{ .x = 0, .y = 1 }, 300, old, 5, new, 3, 40));
+    try std.testing.expectEqual(@as(f32, 0), grid.keptOffset(p, 0, old, 5, new, 3, 0));
+    const far = grid.keptOffset(.{ .x = 5000, .y = 1e7 }, 0, old, 5, new, 3, 40);
+    try std.testing.expect(far <= 14 * rh_new + 1);
+}
+
+test "covered: the cells a rectangle meets" {
+    const c: grid.Cell = .{ .box = 172 };
+    const cw = c.width() + grid.gap;
+    const rh = c.height() + grid.gap;
+    // Over the gap between cells 0 and 1 only: neither.
+    const in_gap: @import("bz_ui").Ui.Rect = .{ .x = c.width() + 1, .y = 0, .w = grid.gap - 2, .h = 10 };
+    try std.testing.expect(!grid.covered(in_gap, 0, 4, c));
+    try std.testing.expect(!grid.covered(in_gap, 1, 4, c));
+    // From inside cell 1 to inside cell 6 (4 a row): 1, 2, 5, 6.
+    const span = grid.spanned(.{ .x = cw + 5, .y = 5 }, .{ .x = 2 * cw + 5, .y = rh + 5 });
+    for (0..12) |i| {
+        const want = i == 1 or i == 2 or i == 5 or i == 6;
+        try std.testing.expectEqual(want, grid.covered(span, i, 4, c));
+    }
+}
+
+const font = @import("bz_font");
+const platform = @import("bz_platform");
+const bz_ui = @import("bz_ui");
+const Library = @import("../Library.zig");
+const Thumbnails = @import("../Thumbnails.zig");
+const ms = std.time.ns_per_ms;
+
+/// The grid alone in a window 800 × 600, over a folder of `n` photos.
+const Driver = struct {
+    ui: bz_ui.Ui,
+    lib: Library,
+    th: Thumbnails,
+    box: f32 = grid.default_box,
+    reveal: bool = false,
+    now: u64 = 0,
+
+    fn run(d: *Driver) !void {
+        var n: u32 = 0;
+        while (d.ui.needsFrame(d.now)) : (n += 1) {
+            if (n > 16) return error.NeverSettles;
+            try d.ui.begin(d.now);
+            try d.ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+            _ = try grid.grid(&d.ui, bz_ui.Id.from(.none, @src(), 0), &d.lib, &d.th, &d.box, &d.reveal);
+            d.ui.close();
+            _ = try d.ui.end();
+        }
+    }
+
+    fn send(d: *Driver, kinds: []const platform.event.Kind) !void {
+        for (kinds) |k| {
+            d.now += 10 * ms;
+            try d.ui.feed(&.{.{ .time = d.now, .kind = k }});
+            try d.run();
+        }
+    }
+
+    fn press(d: *Driver, x: f32, y: f32, down: bool, mods: platform.Modifiers) !void {
+        try d.send(&.{.{ .pointer_button = .{ .pos = .{ .x = x, .y = y }, .button = .left, .pressed = down, .mods = mods } }});
+    }
+
+    fn clickAt(d: *Driver, x: f32, y: f32, mods: platform.Modifiers) !void {
+        try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = x, .y = y }, .mods = mods } }});
+        try d.press(x, y, true, mods);
+        try d.press(x, y, false, mods);
+        d.now += 500 * ms;
+    }
+
+    /// The middle of the cell `i`, 4 a row.
+    fn cellAt(d: *const Driver, i: usize) [2]f32 {
+        const c: grid.Cell = .{ .box = d.box };
+        const col: f32 = @floatFromInt(i % 4);
+        const row: f32 = @floatFromInt(i / 4);
+        return .{ col * (c.width() + grid.gap) + c.width() / 2, row * (c.height() + grid.gap) + c.height() / 2 };
+    }
+
+    fn click(d: *Driver, i: usize, mods: platform.Modifiers) !void {
+        const p = d.cellAt(i);
+        try d.clickAt(p[0], p[1], mods);
+    }
+
+    fn picked(d: *const Driver, want: []const usize) !void {
+        for (0..d.lib.entries.items.len) |i| try std.testing.expectEqual(std.mem.indexOfScalar(usize, want, i) != null, d.lib.isPicked(i));
+    }
+};
+
+test "the grid: clicks pick as a file manager, a rectangle on the empty space, Ctrl+wheel and a pinch size the cells" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for (0..12) |i| {
+        var name: [16]u8 = undefined;
+        (try tmp.dir.createFile(io, try std.fmt.bufPrint(&name, "p{d:0>2}.orf", .{i}), .{})).close(io);
+    }
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{
+        .ui = .init(gpa, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(800, 600, .one), .{}),
+        .lib = .init(gpa, io),
+        .th = try .init(gpa, io, null),
+    };
+    defer d.ui.deinit();
+    defer d.lib.deinit();
+    defer d.th.deinit();
+    try d.lib.open(root);
+    try d.run();
+    // 800 wide: 4 cells a row, 3 rows.
+    try std.testing.expectEqual(@as(usize, 4), grid.columns(800 - 4, (grid.Cell{ .box = d.box }).width()));
+
+    try d.click(3, .{});
+    try d.picked(&.{3});
+    try d.click(5, .{ .ctrl = true });
+    try d.picked(&.{ 3, 5 });
+    try d.click(7, .{ .shift = true });
+    try d.picked(&.{ 5, 6, 7 });
+    try d.click(6, .{ .ctrl = true });
+    try d.picked(&.{ 5, 7 });
+
+    // A click on the empty space under the cells picks nothing.
+    try d.clickAt(400, 590, .{});
+    try d.picked(&.{});
+
+    // A rectangle from the empty space up into cell 5: columns 1-3 of rows 1 and 2.
+    const c5 = d.cellAt(5);
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = 790, .y = 590 } } }});
+    try d.press(790, 590, true, .{});
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = c5[0], .y = c5[1] } } }});
+    try d.picked(&.{ 5, 6, 7, 9, 10, 11 });
+    // Drawn while held.
+    var band = false;
+    for (d.ui.packet()) |cmd| switch (cmd) {
+        .rect => |r| if (r.border == 0 and r.color & 0xff000000 == 0x33000000 and r.color & 0xffffff == d.ui.theme.accent & 0xffffff) {
+            band = true;
+        },
+        else => {},
+    };
+    try std.testing.expect(band);
+    try d.press(c5[0], c5[1], false, .{});
+    try d.picked(&.{ 5, 6, 7, 9, 10, 11 });
+    // With Ctrl, one more rectangle adds to it.
+    d.now += 500 * ms;
+    const c0 = d.cellAt(0);
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = 10, .y = 590 }, .mods = .{ .ctrl = true } } }});
+    try d.press(10, 590, true, .{ .ctrl = true });
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = c0[0], .y = c0[1] + 200 }, .mods = .{ .ctrl = true } } }});
+    try d.press(c0[0], c0[1] + 200, false, .{ .ctrl = true });
+    try d.picked(&.{ 4, 5, 6, 7, 8, 9, 10, 11 });
+
+    // Ctrl and a wheel notch up: larger cells; a pinch: larger still; never past the most.
+    d.now += 500 * ms;
+    try d.send(&.{.{ .scroll = .{ .pos = .{ .x = 400, .y = 300 }, .delta = .{ .x = 0, .y = -15 }, .steps = .{ .x = 0, .y = -1 }, .source = .wheel, .mods = .{ .ctrl = true } } }});
+    try std.testing.expectEqual(grid.default_box + 16, d.box);
+    try d.send(&.{.{ .zoom = .{ .pos = .{ .x = 400, .y = 300 }, .factor = 1.25 } }});
+    try std.testing.expectEqual(@round((grid.default_box + 16) * 1.25), d.box);
+    try d.send(&.{.{ .zoom = .{ .pos = .{ .x = 400, .y = 300 }, .factor = 4 } }});
+    try std.testing.expectEqual(grid.max_box, d.box);
+    // The wheel alone scrolls, the size stays.
+    try d.send(&.{.{ .scroll = .{ .pos = .{ .x = 400, .y = 300 }, .delta = .{ .x = 0, .y = 15 }, .steps = .{ .x = 0, .y = 1 }, .source = .wheel } }});
+    try std.testing.expectEqual(grid.max_box, d.box);
+}

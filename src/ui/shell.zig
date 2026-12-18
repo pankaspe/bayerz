@@ -954,10 +954,15 @@ pub const sheet = [_]SheetGroup{
     .{ .heading = .group_library, .rows = &.{
         .{ .key = named(.key_arrows), .str = .shortcut_choose },
         .{ .key = named(.key_home_end), .str = .shortcut_first_last },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_arrows } }, .str = .shortcut_pick_range },
+        .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_space } }, .str = .shortcut_pick_one },
+        .{ .key = ctrl("A"), .str = .shortcut_pick_all },
+        .{ .key = alone("Esc"), .str = .shortcut_pick_none },
         .{ .key = named(.key_space), .str = .shortcut_view },
         .{ .key = named(.key_enter), .str = .shortcut_open_chosen },
         .{ .key = named(.key_backspace), .str = .shortcut_up_folder },
         .{ .key = alone("Ctrl+=  Ctrl+-"), .str = .shortcut_thumb_size },
+        .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_wheel } }, .str = .shortcut_thumb_wheel },
         .{ .key = named(.key_left_right), .str = .shortcut_view_next },
     } },
 };

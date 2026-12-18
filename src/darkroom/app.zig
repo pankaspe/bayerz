@@ -2506,7 +2506,7 @@ const App = struct {
         defer app.gpa.free(inside);
         try lib.openFromIndex(lib.folder, &app.places.index, at.place, inside);
         if (chosen) |c| for (lib.entries.items, 0..) |e, i| if (std.mem.eql(u8, e.name, c)) {
-            lib.selected = i;
+            lib.choose(i);
         };
     }
 
@@ -2645,7 +2645,7 @@ const App = struct {
     fn view(app: *App, forward: bool) void {
         const at = app.viewed() orelse return;
         const near = Viewer.neighbours(&app.library, at);
-        if (if (forward) near.next else near.previous) |i| app.library.selected = i;
+        if (if (forward) near.next else near.previous) |i| app.library.choose(i);
     }
 
     fn stopViewing(app: *App) void {
@@ -2657,35 +2657,27 @@ const App = struct {
     }
 
     /// The Library's keys when nothing else took them: the arrows, Home, End, Page Up and Page
-    /// Down choose; Space shows the chosen photo large and back; Enter opens it (or goes into
-    /// the folder); Backspace goes up; Ctrl+= and Ctrl+- size the thumbnails. Viewing: ← and →
-    /// the photo before and after, Home and End the first and last, Esc back.
+    /// Down choose (with Shift a range, with Ctrl the keys move alone and Ctrl+Space picks);
+    /// Ctrl+A picks all, Esc none; Space shows the chosen photo large and back; Enter opens it
+    /// (or goes into the folder), or every photo picked; Backspace goes up; Ctrl+= and Ctrl+-
+    /// size the thumbnails. Viewing: ← and → the photo before and after, Home and End the first
+    /// and last, Esc back.
     fn libraryKeys(app: *App, ui: *Ui) !void {
         if (app.shell.sheet != null or ui.popups > 0 or ui.typing()) return;
         const k = ui.peekKey() orelse return;
         if (k.action == .release or k.mods.alt or k.mods.super) return;
         const lib = &app.library;
-        if (k.mods.ctrl) {
-            const grow: f32 = switch (k.key) {
-                .equal, .keypad_add => 1,
-                .minus, .keypad_subtract => -1,
-                else => return,
-            };
-            ui.consumeKey();
-            if (app.viewing) return;
-            app.shell.thumb_size = std.math.clamp(app.shell.thumb_size + grow * 24, bz_ui.shell.thumb_min, bz_ui.shell.thumb_max);
-            app.grid_reveal = true;
-            ui.requestFrame();
-            return;
-        }
-        if (k.mods.shift) return;
         const press = k.action == .press;
         if (app.viewing) {
+            if (k.mods.ctrl or k.mods.shift) {
+                if (k.mods.ctrl and !k.mods.shift and sizeKey(k.key) != null) ui.consumeKey();
+                return;
+            }
             switch (k.key) {
                 .left, .up => app.view(false),
                 .right, .down => app.view(true),
                 .home, .end => if (Viewer.end(lib, k.key == .end)) |i| {
-                    lib.selected = i;
+                    lib.choose(i);
                 },
                 .space, .escape => if (press) app.stopViewing(),
                 .enter, .keypad_enter => if (press) if (app.viewed()) |at| try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[at].name })),
@@ -2695,19 +2687,31 @@ const App = struct {
             ui.requestFrame();
             return;
         }
+        if (k.mods.ctrl and !k.mods.shift) if (sizeKey(k.key)) |grow| {
+            ui.consumeKey();
+            app.shell.thumb_size = std.math.clamp(app.shell.thumb_size + grow * 24, bz_ui.shell.thumb_min, bz_ui.shell.thumb_max);
+            app.grid_reveal = true;
+            ui.requestFrame();
+            return;
+        };
         const c: grid_view.Cell = .{ .box = app.shell.thumb_size };
         const shape = grid_view.layout(ui, app.grid_id, c);
         if (grid_view.moved(lib.selected, k.key, lib.entries.items.len, shape.cols, shape.page)) |to| {
-            lib.selected = to;
+            if (k.mods.shift) lib.extend(to, k.mods.ctrl) else if (k.mods.ctrl) lib.moveTo(to) else lib.choose(to);
             app.grid_reveal = true;
             ui.setFocus(grid_view.cellId(app.grid_id, lib.entries.items[to].name));
+        } else if (k.mods.ctrl) switch (k.key) {
+            .a => if (press and !k.mods.shift) lib.pickAll(),
+            .space => if (press and !k.mods.shift) if (lib.selected) |i| lib.toggle(i),
+            else => return,
+        } else if (k.mods.shift) {
+            return;
         } else switch (k.key) {
             .space => if (press) if (app.viewed() != null) {
                 app.viewing = true;
             },
-            .enter, .keypad_enter => if (press) if (lib.selected) |i| if (i < lib.entries.items.len) {
-                if (lib.entries.items[i].folder) app.library_go = .{ .into = i } else try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name }));
-            },
+            .escape => if (press and lib.picked.count() > 0) lib.clearPicks() else return,
+            .enter, .keypad_enter => if (press) try app.openPicked(ui),
             .backspace => if (press and lib.parent() != null) {
                 app.library_go = .up;
             },
@@ -2715,6 +2719,25 @@ const App = struct {
         }
         ui.consumeKey();
         ui.requestFrame();
+    }
+
+    /// Enter in the Library: every photo picked opened in tabs when more than one entry is
+    /// picked, else the chosen one opened (or its folder gone into).
+    fn openPicked(app: *App, ui: *Ui) !void {
+        const lib = &app.library;
+        const n = lib.pickedCount();
+        if (n.photos + n.folders > 1) {
+            var it = lib.picked.iterator(.{});
+            while (it.next()) |i| {
+                if (i >= lib.entries.items.len) break;
+                const e = lib.entries.items[i];
+                if (!e.folder) try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, e.name }));
+            }
+            return;
+        }
+        const i = lib.selected orelse return;
+        if (i >= lib.entries.items.len) return;
+        if (lib.entries.items[i].folder) app.library_go = .{ .into = i } else try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name }));
     }
 
     /// The folder's RAW photos and folders: a double click (or Enter) opens a photo or goes in.
@@ -2754,7 +2777,7 @@ const App = struct {
         } else try ui.text(.none, .{ .str = if (lib.entries.items.len == 0) .library_empty else .library_hint }, .{ .size = t.text_size, .color = t.text_dim });
 
         app.grid_id = ui.id(@src());
-        switch (try grid_view.grid(ui, app.grid_id, lib, app.thumbnails, .{ .box = app.shell.thumb_size }, &app.grid_reveal)) {
+        switch (try grid_view.grid(ui, app.grid_id, lib, app.thumbnails, &app.shell.thumb_size, &app.grid_reveal)) {
             .none => {},
             .into => |i| app.library_go = .{ .into = i },
             .open => |i| try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name })),
@@ -2772,6 +2795,9 @@ const App = struct {
         const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
         try ui.text(.none, if (photos == 1) .{ .str = .library_one_photo } else try ui.format(.library_photos, &.{try ui.print("{d}", .{photos})}), dim);
         if (folders > 0) try ui.text(.none, if (folders == 1) .{ .str = .library_one_folder } else try ui.format(.library_folders, &.{try ui.print("{d}", .{folders})}), dim);
+        const picked = lib.pickedCount();
+        const n = picked.photos + picked.folders;
+        if (n > 1) try ui.text(.none, try ui.format(.library_picked, &.{try ui.print("{d}", .{n})}), .{ .size = t.text_size, .color = t.text });
         try ui.leaf(.none, .{ .width = .fill });
         const size = ui.id(@src());
         try ui.open(.none, .{ .width = .px(180), .align_y = .center });
@@ -2782,6 +2808,15 @@ const App = struct {
         ui.close();
     }
 };
+
+/// The keys that size the thumbnails with Ctrl: + (the `=` key on many layouts) and -.
+fn sizeKey(key: platform.Key) ?f32 {
+    return switch (key) {
+        .equal, .keypad_add => 1,
+        .minus, .keypad_subtract => -1,
+        else => null,
+    };
+}
 
 const ProgressPaint = struct { share: f32, back: u32, fill: u32 };
 

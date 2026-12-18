@@ -99,8 +99,26 @@ own is the default.
 ### Thumbnail size
 
 The **Thumbnail size** slider at the bottom right makes the thumbnails larger or smaller (96
-to 320 pixels wide), and so how many fit in a row; `Ctrl+=` and `Ctrl+-` do the same. The size
-is remembered.
+to 320 pixels wide), and so how many fit in a row; `Ctrl+=` and `Ctrl+-` do the same, and so
+do `Ctrl` with the mouse wheel and a pinch on a touchpad (the photo under the pointer stays
+under it). The size is remembered.
+
+## Selecting photos
+
+The grid selects as a file manager does:
+
+- **A click** selects one photo or folder; **Ctrl+click** adds one, or takes it away;
+  **Shift+click** selects every one from the last clicked to this one (**Ctrl+Shift+click**
+  adds that range to what is already selected).
+- **A rectangle**: press on the empty space between or after the thumbnails and drag; what it
+  touches is selected. Hold `Ctrl` or `Shift` when you start to add to the selection. Dragged
+  past the top or the bottom, the grid scrolls on.
+- A click on the empty space, or `Esc`, selects nothing.
+- `Ctrl+A` selects everything in the folder.
+
+The bar under the grid says how many are selected. **`Enter` opens every selected photo**, each
+in its own tab (folders among them are left out). Copying and moving the selection to another
+folder comes in the next version.
 
 ## The keyboard
 
@@ -111,8 +129,12 @@ The Library can be used without the mouse:
 | `←` `→` `↑` `↓` | Choose the photo or folder beside, above or below; the grid follows. |
 | `Home` `End` | The first or the last. |
 | `Page Up` `Page Down` | A screen up or down, in the same column. |
+| `Shift` + those | Select from the last one clicked to the one reached (`Ctrl+Shift` adds to the selection). |
+| `Ctrl` + those | Move without selecting; `Ctrl+Space` selects or lets go the one reached. |
+| `Ctrl+A` | Select everything. |
+| `Esc` | Select nothing. |
 | `Space` | Show the chosen photo large; `Space` or `Esc` again goes back. |
-| `Enter` | Open the chosen photo in a tab, or go into the chosen folder. |
+| `Enter` | Open the chosen photo in a tab, or go into the chosen folder; with several selected, open them all. |
 | `Backspace` | The folder above. |
 
 ## Viewing a photo large

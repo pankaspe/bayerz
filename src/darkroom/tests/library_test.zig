@@ -140,3 +140,106 @@ test "a folder of a place whose disk is gone, listed from the index; folders cou
     try lib.open("/");
     try testing.expect(!lib.offline);
 }
+
+/// A Library listing `n` photos in a temporary folder, the first `folders` of them folders.
+fn listed(tmp: *testing.TmpDir, n: usize, folders: usize) !Library {
+    for (0..n) |i| {
+        var name: [16]u8 = undefined;
+        if (i < folders) {
+            try tmp.dir.createDirPath(io, try std.fmt.bufPrint(&name, "d{d:0>2}", .{i}));
+        } else (try tmp.dir.createFile(io, try std.fmt.bufPrint(&name, "p{d:0>2}.orf", .{i}), .{})).close(io);
+    }
+    const root = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    var lib: Library = .init(testing.allocator, io);
+    errdefer lib.deinit();
+    try lib.open(root);
+    try testing.expectEqual(n, lib.entries.items.len);
+    return lib;
+}
+
+fn expectPicked(lib: *const Library, want: []const usize) !void {
+    for (0..lib.entries.items.len) |i| try testing.expectEqual(std.mem.indexOfScalar(usize, want, i) != null, lib.isPicked(i));
+}
+
+test "picking as a file manager: one, Ctrl toggles, Shift a range from the anchor, all, none" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var lib = try listed(&tmp, 10, 2);
+    defer lib.deinit();
+    try expectPicked(&lib, &.{});
+
+    lib.choose(3);
+    try expectPicked(&lib, &.{3});
+    lib.toggle(5);
+    try expectPicked(&lib, &.{ 3, 5 });
+    try testing.expectEqual(Library.Picked{ .photos = 2, .folders = 0 }, lib.pickedCount());
+    // Shift: from the last clicked (5) to 8, the others let go.
+    lib.extend(8, false);
+    try expectPicked(&lib, &.{ 5, 6, 7, 8 });
+    try testing.expectEqual(@as(?usize, 8), lib.selected);
+    // Shift again: still from 5, now backwards.
+    lib.extend(1, false);
+    try expectPicked(&lib, &.{ 1, 2, 3, 4, 5 });
+    try testing.expectEqual(Library.Picked{ .photos = 4, .folders = 1 }, lib.pickedCount());
+    // Ctrl+Shift adds a range to what is picked.
+    lib.toggle(9);
+    lib.extend(8, true);
+    try expectPicked(&lib, &.{ 1, 2, 3, 4, 5, 8, 9 });
+    // Ctrl toggles one off; the keys move alone with Ctrl.
+    lib.toggle(3);
+    try expectPicked(&lib, &.{ 1, 2, 4, 5, 8, 9 });
+    lib.moveTo(0);
+    try testing.expectEqual(@as(?usize, 0), lib.selected);
+    try expectPicked(&lib, &.{ 1, 2, 4, 5, 8, 9 });
+
+    lib.pickAll();
+    try testing.expectEqual(Library.Picked{ .photos = 8, .folders = 2 }, lib.pickedCount());
+    lib.clearPicks();
+    try expectPicked(&lib, &.{});
+    try testing.expectEqual(@as(?usize, 0), lib.selected);
+    // Out of the list: nothing.
+    lib.choose(10);
+    lib.toggle(99);
+    lib.extend(10, false);
+    try expectPicked(&lib, &.{});
+}
+
+test "picking: Shift with nothing chosen picks only the one reached; a new listing picks none" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var lib = try listed(&tmp, 4, 0);
+    defer lib.deinit();
+    lib.extend(2, false);
+    try expectPicked(&lib, &.{2});
+    lib.pickAll();
+    const root = try testing.allocator.dupe(u8, lib.folder);
+    defer testing.allocator.free(root);
+    try lib.open(root);
+    try expectPicked(&lib, &.{});
+    try testing.expectEqual(@as(?usize, null), lib.anchor);
+}
+
+test "a rectangle: alone it starts afresh, with Ctrl it adds to what was picked" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var lib = try listed(&tmp, 6, 0);
+    defer lib.deinit();
+    lib.choose(0);
+    lib.bandBegin(false);
+    try expectPicked(&lib, &.{});
+    lib.bandReset();
+    lib.bandPick(2);
+    lib.bandPick(3);
+    try expectPicked(&lib, &.{ 2, 3 });
+    try testing.expectEqual(@as(?usize, 3), lib.selected);
+    // The rectangle shrinks: what it left is let go.
+    lib.bandReset();
+    lib.bandPick(2);
+    try expectPicked(&lib, &.{2});
+
+    lib.bandBegin(true);
+    lib.bandReset();
+    lib.bandPick(5);
+    try expectPicked(&lib, &.{ 2, 5 });
+}

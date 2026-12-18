@@ -2,7 +2,9 @@
 //! view allows; only the rows in view are written. A photo's cell shows its thumbnail fitted
 //! in a box, with marks that are shapes (never a colour alone): an edited photo a mark of two
 //! sliders, a camera's preview standing in a mark of a camera; a photo whose disk is not
-//! connected is dimmed; a file that cannot be read shows a crossed-out frame. A double click opens a photo or goes into a folder; the keys are the Library's (`moved`).
+//! connected is dimmed; a file that cannot be read shows a crossed-out frame. A click picks,
+//! as in a file manager; a double click opens a photo or goes into a folder; the keys are the
+//! Library's (`moved`).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -89,16 +91,84 @@ pub fn moved(chosen: ?usize, key: platform.Key, count: usize, cols: usize, page:
     };
 }
 
+/// A thumbnail width after Ctrl and the wheel: a notch (`steps`) 16 px, a touchpad's scroll
+/// (`delta`, logical pixels) half of it; up enlarges.
+pub fn sized(box: f32, steps: f32, delta: f32) f32 {
+    const to = if (steps != 0) box - steps * 16 else box - delta * 0.5;
+    return std.math.clamp(@round(to), min_box, max_box);
+}
+
+/// The scroll offset that keeps the cell under the pointer under it when the cells go from
+/// `old` (`cols_old` a row) to `new` (`cols_new`): `p` is the pointer in the content, `at` how
+/// far it is from the view's top; `count` cells.
+pub fn keptOffset(p: Ui.Point, at: f32, old: Cell, cols_old: usize, new: Cell, cols_new: usize, count: usize) f32 {
+    if (count == 0) return 0;
+    const rh_old = old.height() + gap;
+    const rh_new = new.height() + gap;
+    const row_f = @max(@floor(p.y / rh_old), 0);
+    const frac = std.math.clamp((p.y - row_f * rh_old) / rh_old, 0, 1);
+    const col_f = @max(@floor(p.x / (old.width() + gap)), 0);
+    const row: usize = @intFromFloat(@min(row_f, 1e9));
+    const col: usize = @min(@as(usize, @intFromFloat(@min(col_f, 1e9))), cols_old - 1);
+    const i = @min(row *| cols_old +| col, count - 1);
+    const row_new: f32 = @floatFromInt(i / @max(cols_new, 1));
+    return @max((row_new + frac) * rh_new - at, 0);
+}
+
+/// Whether the cell `i` (`cols` a row) meets the rectangle `band`, both in the content's
+/// logical pixels.
+pub fn covered(band: Rect, i: usize, cols: usize, c: Cell) bool {
+    const col: f32 = @floatFromInt(i % cols);
+    const row: f32 = @floatFromInt(i / cols);
+    const x = col * (c.width() + gap);
+    const y = row * (c.height() + gap);
+    return band.x < x + c.width() and band.x + band.w > x and band.y < y + c.height() and band.y + band.h > y;
+}
+
+/// The rectangle between two points.
+pub fn spanned(a: Ui.Point, b: Ui.Point) Rect {
+    return .{ .x = @min(a.x, b.x), .y = @min(a.y, b.y), .w = @abs(a.x - b.x), .h = @abs(a.y - b.y) };
+}
+
+/// A rectangle being dragged on the grid's empty space: where it began and where it is, in
+/// the content's logical pixels.
+const Band = struct { on: bool = false, from: Ui.Point = .{}, to: Ui.Point = .{} };
+
 /// The folder's cells in a scrolled view; `th`'s folder holds the list's photos in order
-/// (they follow its folders). The chosen cell is brought into view when `reveal` is set
-/// (then cleared).
-pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, c: Cell, reveal: *bool) Ui.Error!Action {
+/// (they follow its folders). A click picks a cell, with Ctrl one more, with Shift a range; a
+/// rectangle dragged on the empty space picks what it meets; Ctrl and the wheel, or a pinch,
+/// change `box` (the thumbnails' width). The chosen cell is brought into view when `reveal`
+/// is set (then cleared).
+pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: *bool) Ui.Error!Action {
     var action: Action = .none;
     const entries = lib.entries.items;
     var folders: usize = 0;
     while (folders < entries.len and entries[folders].folder) folders += 1;
-    const view_width = if (ui.interaction(id).rect) |r| r.w else c.width();
-    const cols = columns(view_width - 4, c.width());
+    const view = ui.interaction(id);
+    var c: Cell = .{ .box = std.math.clamp(box.*, min_box, max_box) };
+    var cols = columns((if (view.rect) |r| r.w else c.width()) - 4, c.width());
+
+    // Ctrl and the wheel, or a pinch, size the cells; the one under the pointer stays there.
+    if (view.rect) |r| {
+        var to = c.box;
+        if (view.mods.ctrl and (view.scroll.y != 0 or view.steps.y != 0)) to = sized(to, view.steps.y, view.scroll.y);
+        if (ui.zoom()) |z| if (r.contains(.{ .x = z.pos.x, .y = z.pos.y })) {
+            to = std.math.clamp(@round(to * z.factor), min_box, max_box);
+        };
+        if (to != c.box) {
+            const n: Cell = .{ .box = to };
+            const n_cols = columns(r.w - 4, n.width());
+            const p = ui.pointerPos() orelse Ui.Point{ .x = r.x, .y = r.y };
+            const off = try w.scrollOffset(ui, id);
+            const at = std.math.clamp(p.y - r.y, 0, r.h);
+            const in_content: Ui.Point = .{ .x = std.math.clamp(p.x - r.x, 0, r.w), .y = at + off };
+            try w.scrollSet(ui, id, keptOffset(in_content, at, c, cols, n, n_cols, entries.len));
+            box.* = to;
+            c = n;
+            cols = n_cols;
+            ui.requestFrame();
+        }
+    }
     const rows_count = (entries.len + cols - 1) / cols;
     const row_h = c.height() + gap;
     if (reveal.*) if (lib.selected) |i| {
@@ -106,8 +176,49 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, c: Cell, reveal: *b
         const top = @as(f32, @floatFromInt(i / cols)) * row_h;
         try w.scrollReveal(ui, id, top, top + row_h);
     };
+
+    // A rectangle on the empty space (the cells take their own presses).
+    const band_id = Id.from(id, @src(), 0);
+    const bin = ui.interaction(band_id);
+    const band = try ui.state(Band, band_id, .{});
+    if (view.rect) |r| {
+        var off = try w.scrollOffset(ui, id);
+        if (bin.pressed and bin.button == .left) {
+            const from: Ui.Point = .{ .x = bin.press.x - r.x, .y = bin.press.y - r.y + off };
+            band.* = .{ .on = true, .from = from, .to = from };
+            // Alone, it starts a new selection (a click there picks nothing).
+            lib.bandBegin(bin.mods.ctrl or bin.mods.shift);
+        }
+        if (band.on and bin.held) if (ui.pointerPos()) |p| {
+            // Past the top or the bottom, the view goes on.
+            const edge = 16;
+            var move: f32 = 0;
+            if (p.y < r.y + edge) move = -std.math.clamp((r.y + edge - p.y) * 0.5, 2, 40);
+            if (p.y > r.y + r.h - edge) move = std.math.clamp((p.y - (r.y + r.h - edge)) * 0.5, 2, 40);
+            const dragged = @abs(p.x - bin.press.x) + @abs(p.y - bin.press.y) >= 4;
+            if (move != 0 and dragged) {
+                const most = @max(@as(f32, @floatFromInt(rows_count)) * row_h + 12 - r.h, 0);
+                const to_off = std.math.clamp(off + move, 0, most);
+                if (to_off != off) {
+                    try w.scrollSet(ui, id, to_off);
+                    off = to_off;
+                }
+            }
+            band.to = .{ .x = std.math.clamp(p.x - r.x, 0, r.w), .y = std.math.clamp(p.y - r.y, 0, r.h) + off };
+            const span = spanned(band.from, band.to);
+            lib.bandReset();
+            const first: usize = @intFromFloat(@max(@floor(span.y / row_h), 0));
+            const last: usize = @intFromFloat(@max(@floor((span.y + span.h) / row_h), 0));
+            if (entries.len > 0) for (first..@min(last + 1, rows_count)) |row| {
+                for (row * cols..@min(entries.len, (row + 1) * cols)) |i| if (covered(span, i, cols, c)) lib.bandPick(i);
+            };
+        };
+        if (!bin.held) band.on = false;
+    }
+
     th.nextRound();
-    const sc = try w.scroll(ui, id, .{ .padding = .{ .bottom = 12 } });
+    try ui.open(band_id, .{ .width = .fill, .height = .fill, .hit = true });
+    const sc = try w.scroll(ui, id, .{ .padding = .{ .bottom = 12 }, .ctrl_passes = true });
     const shown = sc.rows(rows_count, row_h);
     if (shown.before > 0) try ui.leaf(.none, .{ .width = .fill, .height = .px(shown.before) });
     const scale = ui.geometry.scale.factor();
@@ -117,11 +228,15 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, c: Cell, reveal: *b
         for (row * cols..@min(entries.len, (row + 1) * cols)) |i| {
             const e = entries[i];
             const entry = if (e.folder) null else th.drawn(i - folders);
-            switch (try cell(ui, cellId(id, e.name), th.gpa, lib, i, entry, th.camera_only, scale, c)) {
+            const cid = cellId(id, e.name);
+            switch (try cell(ui, cid, th.gpa, lib, i, entry, th.camera_only, scale, c)) {
                 .none => {},
-                .clicked => lib.selected = i,
+                .clicked => {
+                    const m = ui.interaction(cid).mods;
+                    if (m.shift) lib.extend(i, m.ctrl) else if (m.ctrl) lib.toggle(i) else lib.choose(i);
+                },
                 .opened => {
-                    lib.selected = i;
+                    lib.choose(i);
                     action = if (e.folder) .{ .into = i } else .{ .open = i };
                 },
             }
@@ -129,6 +244,22 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, c: Cell, reveal: *b
     }
     if (shown.after > 0) try ui.leaf(.none, .{ .width = .fill, .height = .px(shown.after) });
     try sc.end();
+    if (band.on and bin.held) {
+        const span = spanned(band.from, band.to);
+        const t = &ui.theme;
+        const y = span.y - sc.offset;
+        const top = @max(y, 0);
+        const bottom = @min(y + span.h, sc.view);
+        if (span.w >= 1 and bottom > top) try ui.leaf(.none, .{
+            .width = .px(span.w),
+            .height = .px(bottom - top),
+            .fill = (t.accent & 0x00ffffff) | 0x33000000,
+            .border = 1,
+            .border_color = t.accent,
+            .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = span.x, .y = top } },
+        });
+    }
+    ui.close();
     return action;
 }
 
@@ -159,7 +290,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         .focusable = true,
         .clip = true,
         .radius = 4,
-        .fill = if (lib.selected == i) t.selection else if (in.held) t.control_press else if (over) t.control_hover else 0,
+        .fill = if (lib.isPicked(i)) t.selection else if (in.held) t.control_press else if (over) t.control_hover else 0,
         .border = w.ring(in),
         .border_color = t.focus,
     });

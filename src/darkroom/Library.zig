@@ -17,7 +17,14 @@ folder: []const u8 = "",
 entries: std.ArrayList(Entry) = .empty,
 /// The entries' names.
 names: std.heap.ArenaAllocator,
+/// The entry the keys are at (the viewer shows it); not always picked.
 selected: ?usize = null,
+/// The entries picked, by index: the selection, many at once.
+picked: std.bit_set.Dynamic = .{},
+/// Where a range picked with Shift begins.
+anchor: ?usize = null,
+/// What was picked when a rectangle began (with Ctrl, it adds to that).
+band_base: std.bit_set.Dynamic = .{},
 /// Why the folder could not be listed.
 failure: ?anyerror = null,
 /// Listed from the index: the folder's disk is not connected.
@@ -52,6 +59,8 @@ pub fn init(gpa: Allocator, io: std.Io) Library {
 pub fn deinit(lib: *Library) void {
     if (lib.folder.len > 0) lib.gpa.free(lib.folder);
     lib.entries.deinit(lib.gpa);
+    lib.picked.deinit(lib.gpa);
+    lib.band_base.deinit(lib.gpa);
     lib.names.deinit();
     lib.* = undefined;
 }
@@ -76,6 +85,17 @@ pub fn open(lib: *Library, folder: []const u8) Allocator.Error!void {
             lib.failure = err;
         },
     };
+    try lib.unpick();
+}
+
+/// Nothing picked, room to pick every entry.
+fn unpick(lib: *Library) Allocator.Error!void {
+    const n = lib.entries.items.len;
+    try lib.picked.resize(lib.gpa, n, false);
+    try lib.band_base.resize(lib.gpa, n, false);
+    lib.picked.unsetAll();
+    lib.band_base.unsetAll();
+    lib.anchor = null;
 }
 
 fn list(lib: *Library) !void {
@@ -153,6 +173,7 @@ pub fn openFromIndex(lib: *Library, folder: []const u8, x: *const Index, place: 
     }
     std.mem.sort(Entry, lib.entries.items, {}, before);
     lib.countFolders(x, place, inside);
+    try lib.unpick();
 }
 
 /// Each listed folder's photos counted from the index `x` (the folder is `inside` the place).
@@ -204,7 +225,7 @@ pub fn go(lib: *Library, g: Go) Allocator.Error!void {
             defer lib.gpa.free(to);
             try lib.open(to);
             for (lib.entries.items, 0..) |e, i| if (e.folder and std.mem.eql(u8, e.name, left)) {
-                lib.selected = i;
+                lib.choose(i);
             };
         },
         .into => |i| {
@@ -219,4 +240,89 @@ pub fn go(lib: *Library, g: Go) Allocator.Error!void {
             try lib.open(to);
         },
     }
+}
+
+/// The selection: one entry chosen and picked alone.
+pub fn choose(lib: *Library, i: usize) void {
+    if (i >= lib.entries.items.len) return;
+    lib.picked.unsetAll();
+    lib.picked.set(i);
+    lib.selected = i;
+    lib.anchor = i;
+}
+
+/// The entry `i` picked or let go, the others kept (Ctrl+click).
+pub fn toggle(lib: *Library, i: usize) void {
+    if (i >= lib.entries.items.len) return;
+    lib.picked.toggle(i);
+    lib.selected = i;
+    lib.anchor = i;
+}
+
+/// The keys moved to `i`, the picks kept (Ctrl+arrows).
+pub fn moveTo(lib: *Library, i: usize) void {
+    if (i >= lib.entries.items.len) return;
+    lib.selected = i;
+    lib.anchor = i;
+}
+
+/// The entries from the anchor (else the chosen one) to `i` picked (Shift); with `add` the
+/// others stay picked (Ctrl+Shift). The anchor stays where it was.
+pub fn extend(lib: *Library, i: usize, add: bool) void {
+    const n = lib.entries.items.len;
+    if (i >= n) return;
+    const from = @min(lib.anchor orelse lib.selected orelse i, n - 1);
+    if (!add) lib.picked.unsetAll();
+    lib.picked.setRangeValue(.{ .start = @min(from, i), .end = @max(from, i) + 1 }, true);
+    lib.selected = i;
+    lib.anchor = from;
+}
+
+/// Every entry picked (Ctrl+A).
+pub fn pickAll(lib: *Library) void {
+    lib.picked.setAll();
+}
+
+/// Nothing picked (Esc, a click on empty space); the keys stay where they are.
+pub fn clearPicks(lib: *Library) void {
+    lib.picked.unsetAll();
+}
+
+pub fn isPicked(lib: *const Library, i: usize) bool {
+    return i < lib.picked.bit_length and lib.picked.isSet(i);
+}
+
+pub const Picked = struct { photos: usize = 0, folders: usize = 0 };
+
+/// How many photos and folders are picked.
+pub fn pickedCount(lib: *const Library) Picked {
+    var out: Picked = .{};
+    var it = lib.picked.iterator(.{});
+    while (it.next()) |i| {
+        if (i >= lib.entries.items.len) break;
+        if (lib.entries.items[i].folder) out.folders += 1 else out.photos += 1;
+    }
+    return out;
+}
+
+/// A rectangle begins: what is picked now is its base when `add`, else nothing is.
+pub fn bandBegin(lib: *Library, add: bool) void {
+    lib.band_base.unsetAll();
+    if (add) lib.band_base.setUnion(lib.picked);
+    lib.picked.unsetAll();
+    lib.picked.setUnion(lib.band_base);
+}
+
+/// The rectangle moved: back to its base, the entries it covers to be picked (`bandPick`).
+pub fn bandReset(lib: *Library) void {
+    lib.picked.unsetAll();
+    lib.picked.setUnion(lib.band_base);
+}
+
+/// The entry `i` under the rectangle: picked, the keys at it.
+pub fn bandPick(lib: *Library, i: usize) void {
+    if (i >= lib.entries.items.len) return;
+    lib.picked.set(i);
+    lib.selected = i;
+    lib.anchor = i;
 }

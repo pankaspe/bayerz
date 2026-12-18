@@ -4,7 +4,20 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.12.6] - 2026-12-18
+
+### Added
+- **Selecting many photos in the Library, as in a file manager.** A click selects one,
+  Ctrl+click adds or takes one away, Shift+click selects the range from the last one clicked
+  (Ctrl+Shift adds it to what is selected); Shift with the arrows, Home, End and the pages
+  does the same from the keyboard, Ctrl with them moves without selecting and Ctrl+Space
+  selects or lets go the one reached. Ctrl+A selects everything, Esc nothing, a click on the
+  empty space too. A **rectangle** dragged from the empty space selects what it meets (with
+  Ctrl or Shift, added to what is selected), the grid scrolling on when it reaches the top or
+  the bottom. Enter opens every selected photo in tabs; the bar under the grid counts them
+  ("12 selected").
+- **Ctrl and the wheel, or a pinch on a touchpad, size the thumbnails**, the photo under the
+  pointer staying under it. The `?` sheet and the wiki list the new keys.
 
 ### Fixed
 - A photo's thumbnail kept its old edit when its tab was closed before going back to the

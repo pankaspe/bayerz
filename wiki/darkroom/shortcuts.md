@@ -73,10 +73,15 @@ Every key of the darkroom, as `?` shows them in the window.
 | --- | --- |
 | `← → ↑ ↓` | Choose a photo or folder |
 | `Home End` | The first or the last |
+| `Shift+← → ↑ ↓` | Select a range (Ctrl+Shift adds it); Ctrl+arrows move alone |
+| `Ctrl+Space` | Select or let go the chosen one (Ctrl+click too) |
+| `Ctrl+A` | Select all |
+| `Esc` | Select none |
 | `Space` | View the photo large; Space or Esc back |
-| `Enter` | Open the photo, or go into the folder |
+| `Enter` | Open the photo (every one selected), or go into the folder |
 | `Backspace` | The folder above |
 | `Ctrl+=  Ctrl+-` | Thumbnails larger or smaller |
+| `Ctrl+wheel` | Thumbnails larger or smaller (a pinch too) |
 | `← →` | Viewing: the photo before or after |
 
 `Ctrl+Y` redoes too. Keys wait while you are typing a number.
