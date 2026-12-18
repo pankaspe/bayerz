@@ -10,6 +10,17 @@ what to do if it shows again.
 
 ## Open
 
+### Some clicks in the Library take 0.3-1 s to show (2026-12-18, 0.12.4, library)
+The author's first live test (`--timings`, `fotografia/test`, thumbnails being made) logged
+most clicks shown in 4-20 ms, but four at 290, 409, 513 and 959 ms ("frame handed over"; the
+compositor, buffer and GPU waits all ~0, so the time is on the window's thread). The 290 ms
+one opened a photo; the others are not known (going into a folder?). Suspects: listing a
+folder on the disk, `listThumbnails` (an index lookup and a path join per photo), the grid's
+first frame resampling every visible thumbnail (`Entry.at`). Also "155 photos ready in 25 s"
+(161 ms a photo, against 112 measured alone): the darkroom was used meanwhile (paused), to
+confirm. To do first in 0.12.5: time each of those steps (`--timings` lines) and move the slow
+one off the window's thread.
+
 ### Camera previews and Bayerz's thumbnails differ in brightness (2026-12-18, 0.12.4, library)
 On the OM-1 the camera's JPEG (the provisional thumbnail) is visibly brighter and warmer than
 Bayerz's own neutral start, so a thumbnail "jumps" when Bayerz's replaces it. Expected (the
