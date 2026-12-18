@@ -4,6 +4,24 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.1] - 2026-12-18
+
+### Changed
+- **Closing a layer's row closes its mask panel.** Before, the panel and the mask over the
+  photo stayed after the layer (a colour equalizer or colour grading adjustment, for example)
+  was closed. A path or shape still being drawn keeps the panel until it is finished or Esc is
+  pressed; a panel opened on a layer whose row was never open stays.
+- **Panasonic RW2 formats 5, 6 and 7 decode on every core**: GH5 II 91 → 16 ms (rawspeed 14,
+  rawler 39), G9 High Res 218 → 41 ms, S1 106 → 19 ms. Format 4 (GH1-GH4) stays on one core.
+- **Uncompressed and packed DNG decode on every core**, by rows even when the file holds one
+  strip; 16-bit data is copied straight and 12-bit read two samples at a time; the
+  linearization table is applied on every core: DJI FC3170 63 → 10.5 ms (rawler 9.7), Samsung
+  GX20 44 → 3.8 ms (rawler 4.1, rawspeed 11.3), Leica M8 6.3 → 4.1 ms.
+- Samples identical to 0.12.0 on all 38 RW2 and DNG test files.
+
+### For the 0.13.0 close
+- Corpus and fuzz over the concurrent RW2 and DNG paths; bench `--save` with the decoders.
+
 ## [0.12.0] - 2026-12-18
 
 Phase 11 closed: every module of the darkroom (0.11.1-0.11.40), the laptop rounds

@@ -52,6 +52,30 @@ fn roundTrip(layout: raw_testing.Rw2Layout, width: u32, height: u32, seed: u64) 
     try testing.expectEqualSlices(u16, px, out);
 }
 
+test "formats 5, 6 and 7 decoded concurrently match the one-thread decode" {
+    const gpa = testing.allocator;
+    const layouts = [_]rw2.Layout{ .plain12, .plain14, .stepped12, .stepped14, .rows12, .rows14 };
+    for (layouts, 0..) |l, i| {
+        // Whole chunks of every layout (9, 10, 11, 14 samples): 17 to 27 blocks, runs of eight
+        // a task, the last block partly used.
+        const n = 6930 * 36;
+        const data = try gpa.alloc(u8, @intCast(rw2.dataSize(l, n, 1)));
+        defer gpa.free(data);
+        var prng: std.Random.DefaultPrng = .init(i);
+        prng.random().bytes(data);
+        const one = try gpa.alloc(u16, n);
+        defer gpa.free(one);
+        const many = try gpa.alloc(u16, n);
+        defer gpa.free(many);
+        switch (l) {
+            .stepped12, .stepped14 => rw2.decodeStepped(l, data, one),
+            else => rw2.unpackPlain(l, data, one),
+        }
+        try rw2.unpackConcurrent(testing.io, l, data, many);
+        try testing.expectEqualSlices(u16, one, many);
+    }
+}
+
 test "round trip: every layout, one block and several" {
     for ([_]raw_testing.Rw2Layout{ .format4, .format6_12 }) |l| {
         try roundTrip(l, 14, 1, 1);

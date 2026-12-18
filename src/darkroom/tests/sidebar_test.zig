@@ -36,7 +36,7 @@ const Scene = struct {
         try sb.maskPanel(ui, ui.id(@src()), &s.side, s.doc, &s.canvas, false, 0);
         ui.close();
         ui.close();
-        s.side.closeMasks();
+        if (s.side.closeMasks()) ui.requestFrame();
         s.side.keys(ui);
         try s.side.apply(ui, s.doc, &s.clip);
         if (!s.side.held) try s.doc.commit();
@@ -1386,6 +1386,63 @@ test "an adjustment's mask: none in DEVELOP; its thumbnail opens it with its lay
     try testing.expect(d.shows("Lightness") and d.shows("Pick from the photo"));
     try testing.expectEqualStrings("sharpen:layer", d.scene.side.panel.?.slice());
     try testing.expectEqualStrings("sharpen:layer", d.scene.side.mask_key.?.slice());
+}
+
+test "a layer's row folded closes its mask panel and its mask on the photo" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    try d.click("+ Add an adjustment mask", 0);
+    try d.clickLast("Sharpen");
+    try d.click("Sharpen · Whole photo", 0);
+    try d.run();
+    try testing.expectEqualStrings("sharpen:layer", d.scene.side.panel.?.slice());
+    d.scene.side.mask_key = keyOf("sharpen:layer");
+    d.scene.side.show_mask = true;
+    // Its title folds the row: the panel goes with it, and the mask shown.
+    try d.click("Layer", 0);
+    try d.run();
+    try testing.expectEqual(null, d.scene.side.panel);
+    try testing.expect(!d.scene.side.show_mask);
+    try testing.expect(!d.shows("Lightness"));
+}
+
+test "the mask panel stays while its row never opened or a path of it is drawn, then closes" {
+    var s: sb.Sidebar = .{};
+    const sky: sb.Key = .fromSlice("exposure:sky");
+    // Opened on a folded row: stays.
+    s.openPanel(sky);
+    s.panel_row_now = false;
+    try testing.expect(!s.followPanelRow());
+    try testing.expect(s.panel != null);
+    // Its row seen open, then folded while a path is drawn: stays until the path is done.
+    s.panel_row_now = true;
+    try testing.expect(!s.followPanelRow());
+    s.drawing = .{ .key = sky, .guide = .{} };
+    s.panel_row_now = false;
+    try testing.expect(!s.followPanelRow());
+    try testing.expect(s.panel != null);
+    s.drawing = null;
+    try testing.expect(s.followPanelRow());
+    try testing.expectEqual(null, s.panel);
+    // A row not drawn this frame (its group folded) changes nothing.
+    s.openPanel(sky);
+    s.panel_row_now = true;
+    _ = s.followPanelRow();
+    s.panel_row_now = null;
+    try testing.expect(!s.followPanelRow());
+    try testing.expect(s.panel != null);
+    // Another layer's panel forgets the first row.
+    s.openPanel(.fromSlice("exposure:b"));
+    s.panel_row_now = false;
+    try testing.expect(!s.followPanelRow());
+    try testing.expect(s.panel != null);
 }
 
 fn keyOf(text: []const u8) sb.Key {

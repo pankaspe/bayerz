@@ -356,6 +356,11 @@ pub fn decodeInto(gpa: Allocator, pixels: Allocator, io: std.Io, raw: Raw, diag:
     image.pixels = try pixels.alloc(u16, samples);
     errdefer pixels.free(image.pixels);
 
+    if (raw.compression == .none) {
+        unpackRows(io, raw, image) catch return error.Canceled;
+        try finish(gpa, io, raw, image);
+        return image;
+    }
     const chunks = raw.chunks.count();
     // Lossless JPEG tiles decode into a scratch tile, one per range of chunks.
     const tile_samples: usize = if (raw.compression == .lossless_jpeg and raw.chunks.tiled)
@@ -402,6 +407,42 @@ pub fn decodeInto(gpa: Allocator, pixels: Allocator, io: std.Io, raw: Raw, diag:
         try decodeChunk(raw, image, failed - 1, scratch[0..tile_samples], diag);
         return fail(error.InvalidData, diag, "dng chunk failed to decode", null);
     }
+    try finish(gpa, io, raw, image);
+    return image;
+}
+
+/// Rows of uncompressed data given to one task.
+const rows_per_task = 64;
+
+/// Uncompressed chunks row by row through `io`'s threads: a file of one strip uses every
+/// core too.
+fn unpackRows(io: std.Io, raw: Raw, image: SensorImage) std.Io.Cancelable!void {
+    const Job = struct {
+        raw: *const Raw,
+        image: *const SensorImage,
+
+        fn run(job: *const @This(), begin: usize, end: usize) void {
+            const r = job.raw;
+            const c = r.chunks;
+            const s: usize = r.samples;
+            const rb: usize = @intCast(rowBytes(r.*));
+            for (begin..end) |y| for (0..c.across) |across| {
+                const down = y / c.height;
+                const k = down * c.across + across;
+                const left = across * c.width;
+                const visible = @min(c.width, r.width - left); // tiles may overhang
+                const data = r.tiff.src.slice(c.offsets.get(k), c.counts.get(k)) catch unreachable; // checked in open
+                const dst = job.image.pixels[(y * r.width + left) * s ..][0 .. visible * s];
+                unpackRow(data[(y % c.height) * rb ..][0..rb], r.bits, r.tiff.endian, dst);
+            };
+        }
+    };
+    const job: Job = .{ .raw = &raw, .image = &image };
+    try core.parallel.forRange(io, raw.height, rows_per_task, &job, Job.run);
+}
+
+/// After the samples: opcode list 1, the linearization table, list 2.
+fn finish(gpa: Allocator, io: std.Io, raw: Raw, image: SensorImage) Error!void {
     if (raw.opcodes[0]) |list| try opcodes.applyRaw(gpa, io, list, .{
         .pixels = image.pixels,
         .stride = raw.width,
@@ -410,7 +451,7 @@ pub fn decodeInto(gpa: Allocator, pixels: Allocator, io: std.Io, raw: Raw, diag:
         .height = raw.height,
         .cfa = raw.cfa,
     });
-    if (raw.linearization) |table| try linearize(gpa, image.pixels, table);
+    if (raw.linearization) |table| try linearize(gpa, io, image.pixels, table);
     if (raw.opcodes[1]) |list| {
         const a = raw.active;
         try opcodes.applyRaw(gpa, io, list, .{
@@ -425,7 +466,6 @@ pub fn decodeInto(gpa: Allocator, pixels: Allocator, io: std.Io, raw: Raw, diag:
             .levels = .{ .context = &raw, .black = blackAt, .white = raw.white },
         });
     }
-    return image;
 }
 
 /// The black of (`x`, `y`) of the active area, sample `c`, for list 2.
@@ -453,13 +493,7 @@ fn decodeChunk(raw: Raw, image: SensorImage, k: usize, scratch: []u16, diag: ?*D
     const data = raw.tiff.src.slice(c.offsets.get(k), c.counts.get(k)) catch unreachable; // checked in open
 
     switch (raw.compression) {
-        .none => {
-            const rb: usize = @intCast(rowBytes(raw));
-            for (0..rows) |y| {
-                const dst = image.pixels[(top + y) * image_row + left * s ..][0 .. visible * s];
-                unpackRow(data[y * rb ..][0..rb], raw.bits, raw.tiff.endian, dst);
-            }
-        },
+        .none => unreachable, // `unpackRows`
         .lossless_jpeg => {
             const dec = try ljpegOf(data, diag);
             // The JPEG's samples fill the chunk row by row; its lines may split them otherwise
@@ -484,6 +518,8 @@ fn ljpegOf(data: []const u8, diag: ?*Diagnostic) error{ Unsupported, InvalidData
     return ljpeg.Decoder.init(data, diag);
 }
 
+const native_endian = @import("builtin").cpu.arch.endian();
+
 /// One row of `dst.len` values of `bits` each: 8 and 16 bits as bytes and words in the file's
 /// byte order, other depths packed with the first bit highest.
 fn unpackRow(src: []const u8, bits: u5, endian: std.builtin.Endian, dst: []u16) void {
@@ -491,8 +527,20 @@ fn unpackRow(src: []const u8, bits: u5, endian: std.builtin.Endian, dst: []u16) 
         8 => for (dst, src[0..dst.len]) |*d, b| {
             d.* = b;
         },
-        16 => for (dst, 0..) |*d, i| {
+        16 => if (endian == native_endian) {
+            @memcpy(std.mem.sliceAsBytes(dst), src[0 .. dst.len * 2]);
+        } else for (dst, 0..) |*d, i| {
             d.* = std.mem.readInt(u16, src[i * 2 ..][0..2], endian);
+        },
+        12 => {
+            // Two samples in three bytes.
+            const pairs = dst.len / 2;
+            for (0..pairs) |i| {
+                const b = src[i * 3 ..][0..3];
+                dst[i * 2] = @as(u16, b[0]) << 4 | b[1] >> 4;
+                dst[i * 2 + 1] = @as(u16, b[1] & 0xF) << 8 | b[2];
+            }
+            if (dst.len % 2 == 1) dst[dst.len - 1] = @as(u16, src[pairs * 3]) << 4 | src[pairs * 3 + 1] >> 4;
         },
         else => {
             var acc: u32 = 0;
@@ -512,14 +560,24 @@ fn unpackRow(src: []const u8, bits: u5, endian: std.builtin.Endian, dst: []u16) 
     }
 }
 
-/// Stored values through the linearization table (values past its end take its last entry).
-fn linearize(gpa: Allocator, pixels: []u16, table: Tiff.Ints) Allocator.Error!void {
+/// Stored values through the linearization table (values past its end take its last entry),
+/// through `io`'s threads.
+fn linearize(gpa: Allocator, io: std.Io, pixels: []u16, table: Tiff.Ints) Error!void {
     const lut = try gpa.alloc(u16, 65536);
     defer gpa.free(lut);
     const n = table.len();
     for (0..n) |i| lut[i] = @intCast(@min(table.get(i), 65535));
     for (n..65536) |i| lut[i] = lut[n - 1];
-    for (pixels) |*p| p.* = lut[p.*];
+    const Job = struct {
+        lut: []const u16,
+        pixels: []u16,
+
+        fn run(job: *const @This(), begin: usize, end: usize) void {
+            for (job.pixels[begin..end]) |*p| p.* = job.lut[p.*];
+        }
+    };
+    const job: Job = .{ .lut = lut, .pixels = pixels };
+    core.parallel.forRange(io, pixels.len, 1 << 18, &job, Job.run) catch return error.Canceled;
 }
 
 fn fail(err: anytype, diag: ?*Diagnostic, reason: []const u8, offset: ?u64) @TypeOf(err) {

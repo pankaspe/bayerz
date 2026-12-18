@@ -144,6 +144,30 @@ to those of the ORF through `raw.orf`, and to LibRaw's. Bayerz: median of 5 proc
 The same 20 MP decode from the ORF takes ≈ 148 ms: Olympus' stream has no restart points
 and decodes on one core, a tiled DNG on all of them.
 
+#### RW2 and uncompressed DNG on every core (0.12.1, 2026-12-18; load ≈ 1.3)
+
+`zig build decode-bench -Doptimize=ReleaseFast -- --runs 21 FILE...`, this version against
+v0.12.0 built from a `git worktree` in the scratchpad, run one after the other. Medians. The
+samples' hashes are identical on all 38 RW2 and DNG test files.
+
+| File | Kind | 0.12.0 | 0.12.1 | rawspeed | rawler |
+|---|---|---|---|---|---|
+| GH5 II RW2 | 20 MP, format 6, 12-bit | 91.0 ms | **16.3 ms** | 14.0 | 39.1 |
+| G9 RW2 | 20 MP, format 5, 12-bit | 55.7 ms | **10.7 ms** | — | — |
+| G9 High Res RW2 | 82 MP, format 5 | 217.7 ms | **40.5 ms** | — | — |
+| S1 RW2 | 24 MP, format 6, 14-bit | 106.4 ms | **18.5 ms** | — | — |
+| S5 RW2 | 24 MP, format 7 | 64.7 ms | **12.3 ms** | — | — |
+| GH5S RW2 | 10 MP, format 5 | 28.8 ms | **5.7 ms** | — | — |
+| DJI FC3170 DNG | 48 MP, 16-bit uncompressed, one strip | 63.0 ms | **10.5 ms** | 57.8 | 9.7 |
+| Samsung GX20 DNG | 15 MP, 12-bit packed | 43.9 ms | **3.8 ms** | 11.3 | 4.1 |
+| Leica M8 DNG | 10 MP, 8-bit + linearization table | 6.3 ms | **4.1 ms** | 3.4 | 3.8 |
+| Leica M240 DNG | 24 MP, one lossless JPEG strip | 162.0 ms | 160.2 ms | 133.1 | 213.3 |
+
+rawspeed and rawler: GH5 II and M240 from the 2026-12-18 comparison below, the other DNGs
+from 0.10.12's (2026-12-04); not run again. Formats 5 to 7 split in runs of eight 16 KiB
+blocks a task (2 to 32 tried: within 1 ms). Of the GH5 II's 16 ms the decode is 13.4 (most of
+it the fresh 41 MB's page faults), the metadata 1.8. Format 4 (GH1 to GH4) stays on one core.
+
 #### Decoders compared per format (0.11.49+, 2026-12-18; quiet machine, load ≈ 0.3)
 
 The 0.10.12 comparison again, now per format the 1.0 target reads (ORF, RW2, DNG), for the

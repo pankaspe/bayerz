@@ -261,6 +261,10 @@ pub const Sidebar = struct {
     path_node: ?u8 = null,
     /// The layer whose mask the mask panel beside the sidebar shows; null: the panel closed.
     panel: ?Key = null,
+    /// The panel's layer, once its row was drawn open: that row folded closes the panel.
+    panel_row: ?Key = null,
+    /// The panel's layer row drawn this frame: whether open.
+    panel_row_now: ?bool = null,
     /// The Masks tab: the named mask unfolded; one being renamed, and the name typed; one whose
     /// deletion asks first.
     masks_open: ?Document.Name = null,
@@ -286,6 +290,7 @@ pub const Sidebar = struct {
     pub fn beginFrame(s: *Sidebar) void {
         s.peek_mask = false;
         s.mask_open_next = null;
+        s.panel_row_now = null;
     }
 
     /// The mask panel opened on layer `key` (null: closed).
@@ -1102,8 +1107,10 @@ pub const Sidebar = struct {
 
     /// The mask the panel showed this frame becomes the bar's; a shape of a mask no longer shown
     /// is put away.
-    pub fn closeMasks(s: *Sidebar) void {
+    /// True when the panel closed with its layer: the frame to be made again.
+    pub fn closeMasks(s: *Sidebar) bool {
         s.mask_open = s.mask_open_next;
+        const closed = s.followPanelRow();
         s.followMaskLayer();
         if (s.shape) |at| if (s.mask_open == null or !s.mask_open.?.eql(at.key)) {
             s.shape = null;
@@ -1111,6 +1118,30 @@ pub const Sidebar = struct {
         if (s.drawing) |d| if (s.mask_open == null or !s.mask_open.?.eql(d.key)) {
             s.drawing = null;
         };
+        return closed;
+    }
+
+    /// The mask panel closed when its layer's row, seen open, is drawn folded; not while a
+    /// shape or path of it is being edited (then once done), nor when the row was never open.
+    pub fn followPanelRow(s: *Sidebar) bool {
+        const p = s.panel orelse {
+            s.panel_row = null;
+            return false;
+        };
+        if (s.panel_row) |r| if (!r.eql(p)) {
+            s.panel_row = null;
+        };
+        const open = s.panel_row_now orelse return false;
+        if (open) {
+            s.panel_row = p;
+            return false;
+        }
+        if (s.panel_row == null) return false;
+        if (s.shape) |at| if (at.key.eql(p)) return false;
+        if (s.drawing) |d| if (d.key.eql(p)) return false;
+        s.panel = null;
+        s.panel_row = null;
+        return true;
     }
 
     /// The mask shown put away when its layer closes (its row folded, its panel shut); a mask
@@ -2308,6 +2339,9 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         .dimmed = s.accordion and extras.focus_shown and s.focus != null and !held,
         .naming = if (renaming) &naming else null,
     });
+    if (s.panel) |p| if (p.eql(key)) {
+        s.panel_row_now = m != null;
+    };
     if (renaming) if (naming.done) |done| {
         s.renaming = null;
         ui.requestFrame();

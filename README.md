@@ -89,9 +89,11 @@ tools you use.
 
 How long it takes to read a RAW file, against the decoders inside darktable (rawspeed),
 dnglab and RapidRAW (rawler) and many other programs (LibRaw), measured on a Ryzen 7 5700G with
-the same files for every decoder. Bayerz is the fastest on the OM-1's ORF. On DNG it is behind
-rawspeed on all six files measured and behind rawler on three. The method and every number are in
-[`docs/benchmarks.md`](docs/benchmarks.md).
+the same files for every decoder. Bayerz is the fastest on the OM-1's ORF and on Panasonic's
+newest RW2 (GH6, GH7, G9 II), and level with rawspeed on the older RW2 (GH5 II: 16 ms against 14).
+On DNG it is the fastest on packed data and level with rawler on uncompressed data, but rawspeed
+is still ahead on lossless JPEG DNG, like the Leica M240 below. The method and every number are
+in [`docs/benchmarks.md`](docs/benchmarks.md).
 
 <p align="center">
   <img alt="Reading the RAW data: OM-1 ORF, Bayerz 160 ms, rawspeed 220 ms, rawler 283 ms, LibRaw 417 ms; Leica M240 DNG, Bayerz 161 ms, rawspeed 133 ms, rawler 210 ms, LibRaw 506 ms" src="assets/chart-decode.svg" width="100%">

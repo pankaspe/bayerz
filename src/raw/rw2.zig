@@ -244,10 +244,10 @@ pub fn decode(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error
     const data = m.tiff.src.slice(offset, size) catch return invalid(diag, "sensor data outside the file", offset);
 
     const image: SensorImage = .{ .width = @intCast(width), .height = @intCast(height), .pixels = try gpa.alloc(u16, @intCast(width * height)) };
+    errdefer gpa.free(image.pixels);
     switch (layout) {
         .coded12 => decodeCoded(data, image.width, image.pixels),
-        .plain12, .plain14, .rows12, .rows14 => unpackPlain(layout, data, image.pixels),
-        .stepped12, .stepped14 => decodeStepped(layout, data, image.pixels),
+        .plain12, .plain14, .rows12, .rows14, .stepped12, .stepped14 => unpackConcurrent(io, layout, data, image.pixels) catch return invalid(diag, "rw2 decode canceled", null),
         .huffman16 => unreachable,
     }
     return image;
@@ -297,6 +297,33 @@ pub fn unpackPlain(layout: Layout, data: []const u8, out: []u16) void {
             at += per;
         }
     }
+}
+
+/// Blocks (format 5) or block-sized runs of chunks (6, 7) given to one task.
+const blocks_per_task = 8;
+
+/// Formats 5, 6 and 7 through `io`'s threads: each block of format 5 and each chunk of 6 and
+/// 7 stands alone, so runs of 16 KiB are decoded apart.
+pub fn unpackConcurrent(io: std.Io, layout: Layout, data: []const u8, out: []u16) std.Io.Cancelable!void {
+    std.debug.assert(layout != .coded12 and layout != .huffman16);
+    const Job = struct {
+        layout: Layout,
+        data: []const u8,
+        out: []u16,
+
+        fn run(job: *const @This(), begin: usize, end: usize) void {
+            const per_block = block / chunk * job.layout.perChunk();
+            const o = job.out[begin * per_block .. @min(end * per_block, job.out.len)];
+            const d = job.data[begin * block ..];
+            switch (job.layout) {
+                .stepped12, .stepped14 => decodeStepped(job.layout, d, o),
+                else => unpackPlain(job.layout, d, o),
+            }
+        }
+    };
+    const job: Job = .{ .layout = layout, .data = data, .out = out };
+    const blocks = std.math.divCeil(usize, out.len, block / chunk * layout.perChunk()) catch unreachable;
+    try core.parallel.forRange(io, blocks, blocks_per_task, &job, Job.run);
 }
 
 /// The bit stream of format 4, as Panasonic's reference reads it: a position counting down

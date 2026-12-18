@@ -64,6 +64,22 @@ test "uncompressed CFA data at 8, 10, 12, 14 and 16 bits, strips of 5 rows, both
     };
 }
 
+test "uncompressed: one strip of many rows, strips, tiles overhanging and linear raw, read on every core" {
+    const gpa = testing.allocator;
+    // Odd widths: a 12-bit row ends on half a pair.
+    const w = 61;
+    const h = 301;
+    const Case = struct { samples: u8, rows: ?u32 = null, tile: ?[2]u32 = null };
+    const cases = [_]Case{ .{ .samples = 1 }, .{ .samples = 1, .rows = 70 }, .{ .samples = 1, .tile = .{ 32, 48 } }, .{ .samples = 3, .rows = 100 } };
+    for (cases) |cs| for ([_]u5{ 12, 14, 16 }) |bits| for ([_]std.builtin.Endian{ .little, .big }) |endian| {
+        const v = try sites(gpa, w, h, cs.samples, bits);
+        defer gpa.free(v);
+        const file = try raw_testing.dngFile(gpa, v, .{ .width = w, .height = h, .bits = bits, .samples = cs.samples, .rows_per_strip = cs.rows, .tile = cs.tile, .endian = endian });
+        defer gpa.free(file);
+        _ = try expectDecodes(file, v);
+    };
+}
+
 test "levels, areas and the linearization table" {
     const gpa = testing.allocator;
     const w = 20;

@@ -2289,7 +2289,7 @@ const App = struct {
         if (!app.shell.showsSidebar()) {
             // No mask panel in sight: no shapes on the photo.
             photo.sidebar.mask_open_next = null;
-            photo.sidebar.closeMasks();
+            if (photo.sidebar.closeMasks()) ui.requestFrame();
             return;
         }
         // The handle lies over the panel's edge: the panel's content starts at its line.
@@ -2316,7 +2316,7 @@ const App = struct {
             .export_profile = app.shell.export_profile.name(),
         });
         ui.close();
-        photo.sidebar.closeMasks();
+        if (photo.sidebar.closeMasks()) ui.requestFrame();
     }
 
     /// A tab whose photo is being read: the busy mark, larger, and what is under way.

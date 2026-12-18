@@ -10,13 +10,6 @@ what to do if it shows again.
 
 ## Open
 
-### RW2 formats 5 and 6 decode on one core (2026-12-18, 0.11.49+, raw)
-The per-format decoder comparison for the website: GH5 II (format 6, 12-bit, 20 MP) 90.5 ms
-in Bayerz against 14.0 ms in rawspeed and 39.1 ms in rawler, which spread the independent
-chunks over every core; Bayerz reads them in one loop. Not a bug, a slow path: format 5/6
-chunks can be split over `std.Io` threads like format 8's stripes. If it matters before then:
-`decode-bench` on the GH5 II and G9 files.
-
 ### A Windows test binary stalled under Wine once (2026-12-18, 0.12.0 close, tests)
 At the 0.12.0 close `test-windows -fwine` reported "test runner failed to respond for
 1m47.273ms" for one test binary (which one is not named), right after a night of corpus and
@@ -571,17 +564,6 @@ max-of-block instead of the mean.
   itself: it right after a tab shown from warm in 382 ms). `drfit` GPU vs CPU PNG: 14 samples
   differ by up to 78 (the whole window: likely the split line or a mark; not examined).
 
-### Uncompressed and packed DNG read 5-10× slower than rawler (seen 0.10.12)
-- **Seen**: 2026-12-04, comparing decoders (`docs/benchmarks.md`, "Decoders compared"):
-  DJI FC3170 (48 MP, 16-bit uncompressed) 62.9 ms against rawler's 9.7; Samsung GX20 (15 MP,
-  12-bit packed) 43.6 ms against 4.1 (rawspeed 11.3). Lossless JPEG DNG are also behind
-  rawspeed (M240 161 against 133 ms).
-- **Likely**: those layouts are unpacked on one core, sample by sample; rawler splits the rows
-  over threads and copies 16-bit data almost as a memcpy. Fresh memory for the 96 MB of the DJI
-  file (page faults) is paid by every decoder alike.
-- **To do**: time the unpack alone; split rows over `std.Io` threads; a plain copy path for
-  16-bit little-endian. Then measure again with the same harnesses.
-
 ### `bayerz-sign` says only `FileNotFound` (seen 0.7.0)
 - **Seen**: 2026-11-27, signing 0.7.0: the key had moved to `~/chiave-bayerz/`, and `sign`
   printed `error: FileNotFound` with no file named; `verify` before signing said the same of
@@ -808,6 +790,23 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### RW2 formats 5 and 6 decoded on one core (2026-12-18, 0.11.49, raw) → fixed 0.12.1
+- **Was**: GH5 II (format 6, 20 MP) 90.5 ms against rawspeed's 14.0 and rawler's 39.1: the
+  independent chunks were read in one loop.
+- **Fix**: formats 5, 6 and 7 split into runs of 16 KiB blocks over `std.Io` threads
+  (`rw2.unpackConcurrent`); GH5 II 16.3 ms, G9 High Res 218 → 41 ms, S1 106 → 19 ms; samples
+  identical to 0.12.0 on all 38 RW2/DNG test files. The rest against rawspeed is the fresh
+  memory's page faults and 1.8 ms of metadata. Format 4 stays on one core: its blocks hold a
+  varying number of samples.
+
+### Uncompressed and packed DNG read 5-10× slower than rawler (2026-12-04, 0.10.12, raw) → fixed 0.12.1
+- **Was**: DJI FC3170 (48 MP, 16-bit, one strip) 62.9 ms against rawler's 9.7; Samsung GX20
+  (12-bit packed) 43.6 against 4.1; the work went by strip, and a file of one strip used one
+  core; the linearization table on one core too (Leica M8).
+- **Fix**: uncompressed data split by rows over every strip or tile, 16-bit in the machine's
+  byte order copied, 12-bit read two samples per three bytes, the table applied on every core:
+  DJI 10.5 ms, GX20 3.8, M8 4.1. Lossless JPEG DNG left for 0.12.2.
 
 ### Panasonic marks dead sites with a zero; not treated as such (2026-12-17, 0.11.46, raw) → fixed 0.11.48
 - **Was**: a zero sample in a Panasonic file is a dead site (LibRaw's `zero_is_bad`); Bayerz
