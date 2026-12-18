@@ -135,7 +135,8 @@ pub fn toKey(ks: u32) Key {
         0xff52 => .up,
         0xff54 => .down,
         '-' => .minus,
-        '=' => .equal,
+        // The key that zooms in: `=` on a US keyboard, `+` on an Italian or German one.
+        '=', '+' => .equal,
         '[' => .left_bracket,
         ']' => .right_bracket,
         '\\' => .backslash,

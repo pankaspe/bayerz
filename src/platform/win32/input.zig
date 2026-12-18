@@ -88,7 +88,8 @@ pub fn keyFromVk(vk: u16, scancode: u8, extended: bool, char: u32) Key {
 fn keyFromChar(c: u32) Key {
     return switch (c) {
         '-' => .minus,
-        '=' => .equal,
+        // The key that zooms in: `=` on a US keyboard, `+` on an Italian or German one.
+        '=', '+' => .equal,
         '[' => .left_bracket,
         ']' => .right_bracket,
         '\\' => .backslash,

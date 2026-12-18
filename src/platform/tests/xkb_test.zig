@@ -276,6 +276,9 @@ test "xkb: keysyms type text and name keys" {
     try testing.expectEqual(.z, keysym.toKey('Z'));
     try testing.expectEqual(.@"5", keysym.toKey('5'));
     try testing.expectEqual(.f12, keysym.toKey(0xffc9));
+    // `+` on its own key (Italian, German layouts) zooms in as `=` does on a US one.
+    try testing.expectEqual(.equal, keysym.toKey('+'));
+    try testing.expectEqual(.equal, keysym.toKey('='));
     try testing.expectEqual(.unknown, keysym.toKey(0xffca));
     try testing.expectEqual(.keypad_7, keysym.toKey(0xff95));
     try testing.expectEqual(.right_alt, keysym.toKey(keysym.level3_shift));
