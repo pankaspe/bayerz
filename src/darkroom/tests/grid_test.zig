@@ -116,6 +116,10 @@ const Driver = struct {
     box: f32 = grid.default_box,
     reveal: bool = false,
     now: u64 = 0,
+    options: grid.Options = .{},
+    action: grid.Action = .none,
+    /// The last action other than none.
+    last: grid.Action = .none,
 
     fn run(d: *Driver) !void {
         var n: u32 = 0;
@@ -123,7 +127,8 @@ const Driver = struct {
             if (n > 16) return error.NeverSettles;
             try d.ui.begin(d.now);
             try d.ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
-            _ = try grid.grid(&d.ui, bz_ui.Id.from(.none, @src(), 0), &d.lib, &d.th, &d.box, &d.reveal);
+            d.action = try grid.grid(&d.ui, bz_ui.Id.from(.none, @src(), 0), &d.lib, &d.th, &d.box, &d.reveal, d.options);
+            if (d.action != .none) d.last = d.action;
             d.ui.close();
             _ = try d.ui.end();
         }
@@ -242,4 +247,138 @@ test "the grid: clicks pick as a file manager, a rectangle on the empty space, C
     // The wheel alone scrolls, the size stays.
     try d.send(&.{.{ .scroll = .{ .pos = .{ .x = 400, .y = 300 }, .delta = .{ .x = 0, .y = 15 }, .steps = .{ .x = 0, .y = 1 }, .source = .wheel } }});
     try std.testing.expectEqual(grid.max_box, d.box);
+}
+
+/// Outings of 5, 2 and 6 cells, 3 a row: rows 0-2, 3-4 | 5-6 | 7-9, 10-12.
+fn outings() [3]Library.Section {
+    return .{
+        .{ .first = 0, .count = 5, .start = 3, .end = 3, .folder = "/a", .connected = true },
+        .{ .first = 5, .count = 2, .start = 2, .end = 2, .folder = "/b", .connected = true },
+        .{ .first = 7, .count = 6, .start = 1, .end = 1, .folder = "/c", .connected = false },
+    };
+}
+
+test "layout: each outing begins a row of its own under its header" {
+    const s = outings();
+    const c: grid.Cell = .{ .box = 172 };
+    const l: grid.Layout = .{ .sections = &s, .count = 13, .cols = 3, .cell = c, .header = grid.header_height };
+    const rh = c.height() + grid.gap;
+    try std.testing.expectEqual(@as(usize, 5), l.rowCount());
+    try std.testing.expectApproxEqAbs(3 * grid.header_height + 5 * rh, l.total(), 0.01);
+    // Cell 5 heads the second outing: its first column, under two headers and two rows.
+    const r5 = l.cellRect(5);
+    try std.testing.expectEqual(@as(f32, 0), r5.x);
+    try std.testing.expectApproxEqAbs(2 * grid.header_height + 2 * rh, r5.y, 0.01);
+    try std.testing.expectEqual(@as(usize, 1), l.spanOf(6));
+    try std.testing.expectEqual(@as(usize, 2), l.spanOf(7));
+    try std.testing.expectEqual(@as(usize, 1), l.spanOf(5));
+    try std.testing.expectEqual(@as(usize, 0), l.spanOf(4));
+    // A point on a header is its outing's first cell, at its top.
+    const on_header = l.cellAt(.{ .x = 400, .y = l.spanTop(2) + 4 }).?;
+    try std.testing.expectEqual(@as(usize, 7), on_header.i);
+    try std.testing.expectEqual(@as(f32, 0), on_header.frac);
+    const in_cell = l.cellAt(.{ .x = r5.x + 10, .y = r5.y + rh / 2 }).?;
+    try std.testing.expectEqual(@as(usize, 5), in_cell.i);
+    // Kept under the pointer: cell 5 at its new place, whatever the columns.
+    const wide: grid.Layout = .{ .sections = &s, .count = 13, .cols = 6, .cell = c, .header = grid.header_height };
+    const off = grid.keptOffsetIn(.{ .x = r5.x + 10, .y = r5.y + rh / 2 }, 0, l, wide);
+    try std.testing.expectApproxEqAbs(wide.cellRect(5).y + rh / 2, off, 0.01);
+}
+
+test "layout: the keys cross outings by rows, keeping the column" {
+    const s = outings();
+    const l: grid.Layout = .{ .sections = &s, .count = 13, .cols = 3, .cell = .{ .box = 172 }, .header = grid.header_height };
+    // Down from cell 2 (row 0, column 2): row 1 holds 3-4, its last.
+    try std.testing.expectEqual(@as(?usize, 4), l.moved(2, .down, 2));
+    // Down from 4: the next outing's row, column 1.
+    try std.testing.expectEqual(@as(?usize, 6), l.moved(4, .down, 2));
+    try std.testing.expectEqual(@as(?usize, 8), l.moved(6, .down, 2));
+    // Up from 9 (column 2) into the short outing: its last.
+    try std.testing.expectEqual(@as(?usize, 6), l.moved(9, .up, 2));
+    try std.testing.expectEqual(@as(?usize, 3), l.moved(5, .up, 2));
+    // Right runs on across outings.
+    try std.testing.expectEqual(@as(?usize, 5), l.moved(4, .right, 2));
+    // Pages: two rows.
+    // Two rows down from cell 2: the short outing, its last.
+    try std.testing.expectEqual(@as(?usize, 6), l.moved(2, .page_down, 2));
+    try std.testing.expectEqual(@as(?usize, 12), l.moved(9, .page_down, 2));
+    try std.testing.expectEqual(@as(?usize, 4), l.moved(8, .page_up, 2));
+    try std.testing.expectEqual(@as(?usize, 12), l.moved(null, .end, 2));
+}
+
+test "the timeline's grid: headers above the outings, a click on a folder's name asks for it" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    const library = @import("bz_library");
+    var x: library.Index = try .init(gpa);
+    defer x.deinit();
+    const place = try x.addPlace("/photos", null);
+    const day = 20_000 * std.time.s_per_day;
+    for (0..6) |i| {
+        var name: [32]u8 = undefined;
+        const p = try std.fmt.bufPrint(&name, "{s}/p{d}.ORF", .{ if (i < 4) "Alpi" else "Lago", i });
+        // Four in the morning, two in the evening.
+        _ = try x.put(.{ .place = place, .path = p, .size = 1, .mtime = 0, .head = 0, .taken = day + @as(i64, if (i < 4) 9 else 18) * 3600 + @as(i64, @intCast(i)) });
+    }
+    var t = try library.timeline.build(gpa, &x);
+    defer t.deinit(gpa);
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{
+        .ui = .init(gpa, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(800, 600, .one), .{}),
+        .lib = .init(gpa, io),
+        .th = try .init(gpa, io, null),
+    };
+    defer d.ui.deinit();
+    defer d.lib.deinit();
+    defer d.th.deinit();
+    try d.lib.showTimeline(&x, t, &.{"/photos"}, &.{true});
+    var top: ?usize = null;
+    d.options = .{ .today = library.timeline.dayOf(day) + 1, .top = &top };
+    try d.run();
+    try std.testing.expectEqual(@as(?usize, 0), top);
+    // The evening's two first, under a header; the morning's four under another.
+    const c: grid.Cell = .{ .box = d.box };
+    const rh = c.height() + grid.gap;
+    try d.clickAt(c.width() / 2, grid.header_height + c.height() / 2, .{});
+    try d.picked(&.{0});
+    try std.testing.expectEqualStrings("p4.ORF", d.lib.shownName(d.lib.entries.items[0]));
+    try d.clickAt(c.width() / 2, 2 * grid.header_height + rh + c.height() / 2, .{});
+    try d.picked(&.{2});
+    try std.testing.expectEqualStrings("/photos/Alpi/p0.ORF", d.lib.entries.items[2].name);
+    // "Yesterday" over both, and the folder's name.
+    var yesterday = false;
+    var folder = false;
+    for (d.ui.packet()) |cmd| switch (cmd) {
+        .text => |tx| {
+            if (std.mem.eql(u8, tx.s, "Yesterday")) yesterday = true;
+            if (std.mem.eql(u8, tx.s, "Alpi")) folder = true;
+        },
+        else => {},
+    };
+    try std.testing.expect(yesterday and folder);
+    // The second header's folder name: right of the title, on its line.
+    var at: ?bz_ui.Ui.Rect = null;
+    for (d.ui.packet()) |cmd| switch (cmd) {
+        .text => |tx| if (std.mem.eql(u8, tx.s, "Alpi")) {
+            at = .{ .x = tx.x, .y = tx.y - tx.px / 3, .w = 10, .h = 4 };
+        },
+        else => {},
+    };
+    try d.clickAt(at.?.x + 4, at.?.y, .{});
+    try std.testing.expect(d.last == .folder);
+    try std.testing.expectEqual(@as(usize, 1), d.last.folder);
+}
+
+test "sharesDay: outings of one day are told apart" {
+    const day: i64 = 20_000 * std.time.s_per_day;
+    const s = [_]Library.Section{
+        .{ .first = 0, .count = 1, .start = day + 80_000, .end = day + 80_000, .folder = "", .connected = true },
+        .{ .first = 1, .count = 1, .start = day + 100, .end = day + 200, .folder = "", .connected = true },
+        .{ .first = 2, .count = 1, .start = day - 100, .end = day - 100, .folder = "", .connected = true },
+        .{ .first = 3, .count = 1, .start = @import("bz_library").Index.no_time, .end = @import("bz_library").Index.no_time, .folder = "", .connected = true },
+    };
+    try std.testing.expect(grid.sharesDay(&s, 0));
+    try std.testing.expect(grid.sharesDay(&s, 1));
+    try std.testing.expect(!grid.sharesDay(&s, 2));
 }

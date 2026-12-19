@@ -27,6 +27,8 @@ its memory holds) is developed on the processor instead. The window itself is de
 | `--shape N` | With `--open`: shape N (from 0) of the first instance's mask, edited on the photo. |
 | `--tool crop\|straighten` | Takes up the crop or straightening tool on each photo opened. |
 | `--export` | Opens the [export window](../darkroom/export.md) on the first photo. |
+| `--place FOLDER` | Adds FOLDER to the Library's places and shows it. |
+| `--timeline` | Opens the Library on the [timeline](../darkroom/library.md#the-timeline): every place's photos by date, in outings. |
 | `--memory MIB` | The most memory the RAWs kept open may take together (1024 by default). |
 | `--timings` | Logs each develop and its phases. |
 

@@ -54,7 +54,8 @@ used from the keyboard: the arrows choose, Space shows the photo large, made at 
 size, with the photos beside it made meanwhile so that ← and → go through a folder at once.
 It selects and handles files as a file manager does: rename, copy or move to a folder (each
 copy read back and compared, nothing ever overwritten), the desktop's trash, the photo's edit
-always going with it.
+always going with it. Its timeline shows every place's photos together by date, grouped into
+outings (Yesterday, Saturday 23 April), with the years and months beside them.
 
 The window speaks English and Italian, following the system's language or the one chosen in
 Settings.

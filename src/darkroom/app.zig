@@ -63,6 +63,7 @@ const Places = @import("Places.zig");
 const Thumbnails = @import("Thumbnails.zig");
 const grid_view = @import("grid.zig");
 const Viewer = @import("viewer.zig");
+const days = @import("days.zig");
 const filing = @import("filing.zig");
 const lib_files = bz_library.files;
 const bz_library = @import("bz_library");
@@ -91,7 +92,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1446,6 +1447,13 @@ const App = struct {
     places: *Places,
     /// The place shown open in the Library's sidebar (its folders listed).
     place_open: ?u16 = null,
+    /// The years of the timeline's sidebar shown otherwise than at first (the newest open,
+    /// the others folded).
+    years_toggled: std.AutoHashMapUnmanaged(i32, void) = .empty,
+    /// The outing the timeline's sidebar asked for, brought to the grid's top.
+    timeline_scroll: ?usize = null,
+    /// The outing at the top of the timeline's grid, as last written.
+    timeline_top: ?usize = null,
     /// The Library's thumbnails, made in the background.
     thumbnails: *Thumbnails,
     /// The listing of the Library the thumbnails follow (`Library.listing`).
@@ -1556,6 +1564,7 @@ const App = struct {
         app.to_open.deinit(app.gpa);
         app.closed.deinit(app.gpa);
         app.library.deinit();
+        app.years_toggled.deinit(app.gpa);
         app.viewer.deinit();
         if (app.library_to) |x| app.gpa.free(x);
         if (app.place_add) |x| app.gpa.free(x);
@@ -2150,8 +2159,13 @@ const App = struct {
                 app.library_to = null;
             };
             const start: std.Io.Timestamp = .now(app.io, .awake);
-            try app.library.go(go);
-            try app.refreshListing();
+            if (go == .timeline) {
+                try app.refreshTimeline();
+                app.grid_reveal = true;
+            } else {
+                try app.library.go(go);
+                try app.refreshListing();
+            }
             if (app.timings) std.log.info("library: {s} listed in {d:.1} ms ({d} entries)", .{ app.library.folder, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6, app.library.entries.items.len });
             changed = true;
         }
@@ -2188,7 +2202,7 @@ const App = struct {
         const sh = &app.shell;
         if (sh.id == .none) sh.id = ui.id(@src());
         ui.options.language = sh.languageNow();
-        sh.context = if (app.activeName()) |n| .{ .data = n } else if (sh.tabs.active == bz_ui.shell.library) .{ .data = app.library.folder } else null;
+        sh.context = if (app.activeName()) |n| .{ .data = n } else if (sh.tabs.active == bz_ui.shell.library) (if (app.library.timeline) .{ .str = .timeline_all } else .{ .data = app.library.folder }) else null;
         if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
             .quit => app.quit = true,
             .open => app.wants_dialog = true,
@@ -2534,17 +2548,22 @@ const App = struct {
         const a = arena.allocator();
         const at = app.placeOfFolder(lib.folder);
         var shown: std.ArrayList(Thumbnails.Shown) = .empty;
-        for (lib.entries.items) |e| {
+        for (lib.entries.items, 0..) |e, i| {
             if (e.folder) continue;
             var hint: ?Thumbnails.Hint = null;
-            if (at) |x| {
+            if (lib.timeline) {
+                if (e.photo) |k| if (k < app.places.index.photos.items.len) {
+                    const ph = app.places.index.photos.items[k];
+                    hint = .{ .size = ph.size, .head = ph.head };
+                };
+            } else if (at) |x| {
                 const rel = if (x.inside.len == 0) e.name else try std.fs.path.join(a, &.{ x.inside, e.name });
                 if (app.places.index.find(x.place, rel)) |k| {
                     const ph = app.places.index.photos.items[k];
                     hint = .{ .size = ph.size, .head = ph.head };
                 }
             }
-            try shown.append(a, .{ .path = try std.fs.path.join(a, &.{ lib.folder, e.name }), .hint = hint });
+            try shown.append(a, .{ .path = try lib.pathOf(a, i), .hint = hint });
         }
         try app.thumbnails.show(shown.items);
     }
@@ -2565,6 +2584,7 @@ const App = struct {
     /// not connected listed from the index.
     fn refreshListing(app: *App) !void {
         const lib = &app.library;
+        if (lib.timeline) return app.refreshTimeline();
         if (lib.folder.len == 0) return;
         const at = app.placeOfFolder(lib.folder) orelse return;
         app.place_open = at.place;
@@ -2589,6 +2609,27 @@ const App = struct {
         if (chosen) |c| for (lib.entries.items, 0..) |e, i| if (std.mem.eql(u8, e.name, c)) {
             lib.choose(i);
         };
+    }
+
+    /// The timeline listed from the index as it is now (nothing changes when it lists the same).
+    fn refreshTimeline(app: *App) !void {
+        const ps = app.places;
+        const start: std.Io.Timestamp = .now(app.io, .awake);
+        var t = try bz_library.timeline.build(app.gpa, &ps.index);
+        defer t.deinit(app.gpa);
+        const n = ps.index.places.items.len;
+        const roots = try app.gpa.alloc([]const u8, n);
+        defer app.gpa.free(roots);
+        const connected = try app.gpa.alloc(bool, n);
+        defer app.gpa.free(connected);
+        for (ps.index.places.items, roots, connected, 0..) |p, *r, *c, i| {
+            const k: u16 = @intCast(i);
+            r.* = if (k < ps.where.items.len) (ps.where.items[k] orelse p.root) else p.root;
+            c.* = ps.connected(k);
+        }
+        const was = app.library.listing;
+        try app.library.showTimeline(&ps.index, t, roots, connected);
+        if (app.timings and app.library.listing != was) std.log.info("library: timeline of {d} photos in {d} outings listed in {d:.1} ms", .{ t.order.len, t.outings.len, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
     }
 
     /// Goes to `folder` (copied) in the Library, between frames.
@@ -2636,9 +2677,17 @@ const App = struct {
             .default = bz_ui.shell.sidebar_default,
             .over = panel_h,
         });
-        try ui.open(.none, .{ .width = .fill, .direction = .row, .padding = .{ .left = 12, .right = 12, .top = 10, .bottom = 6 }, .align_y = .center });
-        try ui.text(.none, .{ .str = .places_title }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+        // Places · Timeline: the grid follows the tab.
+        try ui.open(.none, .{ .width = .fill, .direction = .row, .padding = .{ .left = 12, .right = 12, .top = 10, .bottom = 8 }, .align_y = .center });
+        const tabs = ui.id(@src());
+        const labels = [_]Ui.Label{ .{ .str = .places_title }, .{ .str = .timeline_title } };
+        var tab: usize = @intFromBool(app.library.timeline);
+        if (try w.segmented(ui, tabs, &labels, &tab, .{ .width = .fill })) {
+            if (tab == 1) app.library_go = .timeline else if (app.library.folder.len > 0) try app.libraryTo(app.library.folder);
+        }
+        try w.tooltip(ui, tabs, .{ .str = if (app.library.timeline) .timeline_tip else .places_tip });
         ui.close();
+        if (app.library.timeline) return app.timelineTree(ui);
 
         const list = ui.id(@src());
         const sc = try w.scroll(ui, list, .{ .padding = .{ .bottom = 12 } });
@@ -2694,6 +2743,78 @@ const App = struct {
         try sc.end();
     }
 
+    /// The timeline's sidebar: every photo counted, then years (the newest open) and their
+    /// months, each counted; a month's click brings its newest outing to the grid's top, the
+    /// month in view lit.
+    fn timelineTree(app: *App, ui: *Ui) !void {
+        const t = &ui.theme;
+        const lib = &app.library;
+        const sections = lib.sections.items;
+        const list = ui.id(@src());
+        const sc = try w.scroll(ui, list, .{ .padding = .{ .bottom = 12 } });
+        const all = Id.from(list, @src(), 0);
+        const r_all = try w.listRow(ui, all, .{ .height = 30 });
+        if (r_all.clicked) app.timeline_scroll = 0;
+        try ui.text(.none, try ui.format(.timeline_all_count, &.{try ui.print("{d}", .{lib.entries.items.len})}), .{ .size = t.text_size - 1, .weight = .semibold, .color = t.text_dim });
+        r_all.end();
+        const top_month = if (app.timeline_top) |k| (if (k < sections.len and sections[k].dated()) monthKey(sections[k].start) else null) else null;
+        const newest_year: ?i32 = if (sections.len > 0 and sections[0].dated()) bz_library.timeline.civil(bz_library.timeline.dayOf(sections[0].start)).year else null;
+        var k: usize = 0;
+        while (k < sections.len) {
+            const s0 = sections[k];
+            if (!s0.dated()) {
+                // The photos with no date, last.
+                const rid = Id.from(list, @src(), k);
+                const row = try w.listRow(ui, rid, .{ .selected = app.timeline_top == k, .height = 28 });
+                if (row.clicked) app.timeline_scroll = k;
+                try ui.text(.none, .{ .str = .timeline_undated }, .{ .size = t.text_size, .color = t.text });
+                try ui.leaf(.none, .{ .width = .fill });
+                try ui.text(.none, .{ .data = try ui.print("{d}", .{s0.count}) }, .{ .size = t.text_size - 1, .color = t.text_dim });
+                row.end();
+                k += 1;
+                continue;
+            }
+            const year = bz_library.timeline.civil(bz_library.timeline.dayOf(s0.start)).year;
+            var year_end = k;
+            var year_count: usize = 0;
+            while (year_end < sections.len and sections[year_end].dated() and bz_library.timeline.civil(bz_library.timeline.dayOf(sections[year_end].start)).year == year) : (year_end += 1) year_count += sections[year_end].count;
+            const unfolded = (newest_year == year) != app.years_toggled.contains(year);
+            const yid = Id.from(list, @src(), @as(u64, @bitCast(@as(i64, year))));
+            const yrow = try w.listRow(ui, yid, .{ .height = 28, .padding = .{ .left = 8, .right = 6 } });
+            if (yrow.clicked) {
+                if (app.years_toggled.contains(year)) _ = app.years_toggled.remove(year) else try app.years_toggled.put(app.gpa, year, {});
+            }
+            try ui.leaf(.none, .{ .width = .px(14), .height = .fill, .paint = try ui.paintWith(Fold, .{ .open = unfolded, .color = t.text_dim }, paintFold) });
+            try ui.text(.none, .{ .data = try ui.print("{d}", .{year}) }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+            try ui.leaf(.none, .{ .width = .fill });
+            try ui.text(.none, .{ .data = try ui.print("{d}", .{year_count}) }, .{ .size = t.text_size - 1, .color = t.text_dim });
+            yrow.end();
+            try w.tooltip(ui, yid, try ui.format(.timeline_year_tip, &.{try ui.print("{d}", .{year})}));
+            if (unfolded) {
+                var m = k;
+                while (m < year_end) {
+                    const key = monthKey(sections[m].start);
+                    var m_end = m;
+                    var count: usize = 0;
+                    while (m_end < year_end and monthKey(sections[m_end].start) == key) : (m_end += 1) count += sections[m_end].count;
+                    const mid = Id.from(list, @src(), @as(u64, @bitCast(key)));
+                    const mrow = try w.listRow(ui, mid, .{ .selected = top_month == key, .height = 26, .padding = .{ .left = 30, .right = 6 } });
+                    if (mrow.clicked) app.timeline_scroll = m;
+                    const name = try capitalised(ui, ui.say(days.month(@intCast(@mod(key, 12) + 1))));
+                    try ui.text(.none, .{ .data = name }, .{ .size = t.text_size, .color = t.text });
+                    try ui.leaf(.none, .{ .width = .fill });
+                    try ui.text(.none, .{ .data = try ui.print("{d}", .{count}) }, .{ .size = t.text_size - 1, .color = t.text_dim });
+                    mrow.end();
+                    try w.tooltip(ui, mid, try ui.format(.timeline_month_tip, &.{try ui.print("{s} {d}", .{ name, year })}));
+                    m = m_end;
+                }
+            }
+            k = year_end;
+        }
+        try w.paragraph(ui, ui.id(@src()), .{ .str = .timeline_gap }, .{ .size = t.text_size - 1, .color = t.text_dim }, .{ .left = 12, .right = 12, .top = 12 });
+        try sc.end();
+    }
+
     /// The folder's list, and the places beside it.
     fn libraryView(app: *App, ui: *Ui) !void {
         const lib = &app.library;
@@ -2701,7 +2822,7 @@ const App = struct {
             switch (try app.viewer.view(ui, ui.id(@src()), lib, app.thumbnails, at, lib.folders())) {
                 .none => {},
                 .previous, .next => |d| app.view(d == .next),
-                .open => try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[at].name })),
+                .open => try app.queueOpen(try lib.pathOf(ui.arena(), at)),
                 .close => app.stopViewing(),
             }
             try app.libraryKeys(ui);
@@ -2857,8 +2978,10 @@ const App = struct {
         const n = lib.pickedCount();
         const i = lib.selected orelse return;
         if (n.photos != 1 or n.folders != 0 or !lib.isPicked(i) or lib.entries.items[i].folder or lib.offline) return app.say_notice(.file_only_one);
-        const name = lib.entries.items[i].name;
-        const folder = try app.gpa.dupe(u8, lib.folder);
+        const path = try lib.pathOf(app.gpa, i);
+        defer if (!lib.timeline) app.gpa.free(path);
+        const name = std.fs.path.basename(path);
+        const folder = try app.gpa.dupe(u8, std.fs.path.dirname(path) orelse "/");
         errdefer app.gpa.free(folder);
         const old = try app.gpa.dupe(u8, name);
         errdefer app.gpa.free(old);
@@ -2893,7 +3016,7 @@ const App = struct {
                 r.failure = err;
                 return;
             };
-            if (std.mem.eql(u8, app.library.folder, r.folder)) {
+            if (!app.library.timeline and std.mem.eql(u8, app.library.folder, r.folder)) {
                 try app.library.relist(new);
                 app.grid_reveal = true;
             }
@@ -3099,7 +3222,7 @@ const App = struct {
                     lib.choose(i);
                 },
                 .space, .escape => if (press) app.stopViewing(),
-                .enter, .keypad_enter => if (press) if (app.viewed()) |at| try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[at].name })),
+                .enter, .keypad_enter => if (press) if (app.viewed()) |at| try app.queueOpen(try lib.pathOf(ui.arena(), at)),
                 else => return,
             }
             ui.consumeKey();
@@ -3114,8 +3237,8 @@ const App = struct {
             return;
         };
         const c: grid_view.Cell = .{ .box = app.shell.thumb_size };
-        const shape = grid_view.layout(ui, app.grid_id, c);
-        if (grid_view.moved(lib.selected, k.key, lib.entries.items.len, shape.cols, shape.page)) |to| {
+        const shape = grid_view.layout(ui, app.grid_id, lib, c);
+        if (shape.layout.moved(lib.selected, k.key, shape.page)) |to| {
             if (k.mods.shift) lib.extend(to, k.mods.ctrl) else if (k.mods.ctrl) lib.moveTo(to) else lib.choose(to);
             app.grid_reveal = true;
             ui.setFocus(grid_view.cellId(app.grid_id, lib.entries.items[to].name));
@@ -3156,14 +3279,13 @@ const App = struct {
             var it = lib.picked.iterator(.{});
             while (it.next()) |i| {
                 if (i >= lib.entries.items.len) break;
-                const e = lib.entries.items[i];
-                if (!e.folder) try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, e.name }));
+                if (!lib.entries.items[i].folder) try app.queueOpen(try lib.pathOf(ui.arena(), i));
             }
             return;
         }
         const i = lib.selected orelse return;
         if (i >= lib.entries.items.len) return;
-        if (lib.entries.items[i].folder) app.library_go = .{ .into = i } else try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name }));
+        if (lib.entries.items[i].folder) app.library_go = .{ .into = i } else try app.queueOpen(try lib.pathOf(ui.arena(), i));
     }
 
     /// The folder's RAW photos and folders: a double click (or Enter) opens a photo or goes in.
@@ -3175,10 +3297,14 @@ const App = struct {
         const in_place = app.placeOfFolder(lib.folder);
         try ui.open(.none, .{ .width = .fill, .direction = .row, .gap = 8, .align_y = .center });
         if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{ .kind = .primary })) app.wants_dialog = true;
-        const up = ui.id(@src());
-        if (try w.button(ui, up, .{ .str = .library_up }, .{ .enabled = lib.parent() != null })) app.library_go = .up;
-        try w.tooltip(ui, up, .{ .str = .library_up_tip });
-        if (in_place == null and lib.folder.len > 0 and !lib.offline) {
+        if (lib.timeline) {
+            try ui.text(.none, .{ .str = .timeline_all }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+        } else {
+            const up = ui.id(@src());
+            if (try w.button(ui, up, .{ .str = .library_up }, .{ .enabled = lib.parent() != null })) app.library_go = .up;
+            try w.tooltip(ui, up, .{ .str = .library_up_tip });
+        }
+        if (!lib.timeline and in_place == null and lib.folder.len > 0 and !lib.offline) {
             const add = ui.id(@src());
             if (try w.button(ui, add, .{ .str = .places_add_this }, .{})) {
                 if (app.place_add) |x| app.gpa.free(x);
@@ -3186,7 +3312,7 @@ const App = struct {
             }
             try w.tooltip(ui, add, .{ .str = .places_add_this_tip });
         }
-        try ui.text(.none, .{ .data = lib.folder }, .{ .size = t.text_size, .color = t.text_dim });
+        if (!lib.timeline) try ui.text(.none, .{ .data = lib.folder }, .{ .size = t.text_size, .color = t.text_dim });
         // How far the folder's thumbnails are, at the right (the grid never moves for it).
         try ui.leaf(.none, .{ .width = .fill });
         const pr = app.thumbnails.progress();
@@ -3200,13 +3326,25 @@ const App = struct {
         if (lib.offline) try ui.text(.none, .{ .str = .library_offline }, .{ .size = t.text_size, .color = t.text_dim });
         if (lib.failure) |err| {
             try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), .{ .size = t.text_size, .color = t.text_dim });
-        } else try w.paragraph(ui, ui.id(@src()), .{ .str = if (lib.entries.items.len == 0) .library_empty else .library_hint }, .{ .size = t.text_size, .color = t.text_dim }, .{});
+        } else {
+            const hint: bz_ui.Str = if (lib.timeline)
+                (if (lib.entries.items.len == 0) .timeline_empty else .timeline_hint)
+            else if (lib.entries.items.len == 0) .library_empty else .library_hint;
+            try w.paragraph(ui, ui.id(@src()), .{ .str = hint }, .{ .size = t.text_size, .color = t.text_dim }, .{});
+        }
 
         app.grid_id = ui.id(@src());
-        switch (try grid_view.grid(ui, app.grid_id, lib, app.thumbnails, &app.shell.thumb_size, &app.grid_reveal)) {
+        switch (try grid_view.grid(ui, app.grid_id, lib, app.thumbnails, &app.shell.thumb_size, &app.grid_reveal, .{
+            .today = days.today(app.io),
+            .scroll_to = &app.timeline_scroll,
+            .top = &app.timeline_top,
+        })) {
             .none => {},
+            .folder => |k| if (k < lib.sections.items.len) {
+                try app.libraryTo(lib.sections.items[k].folder);
+            },
             .into => |i| app.library_go = .{ .into = i },
-            .open => |i| try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name })),
+            .open => |i| try app.queueOpen(try lib.pathOf(ui.arena(), i)),
             .menu => {
                 app.menu_at = ui.pointerPos() orelse app.menu_at;
                 try w.openMenu(ui, app.menuId());
@@ -3240,6 +3378,27 @@ const App = struct {
         ui.close();
     }
 };
+
+/// A month of the timeline as one number: year × 12 + month - 1, by the camera's clock.
+fn monthKey(taken: i64) i64 {
+    const c = bz_library.timeline.civil(bz_library.timeline.dayOf(taken));
+    return @as(i64, c.year) * 12 + c.month - 1;
+}
+
+/// `text` with its first letter capital (a month named alone heads a row).
+fn capitalised(ui: *Ui, text: []const u8) ![]const u8 {
+    if (text.len == 0 or !std.ascii.isLower(text[0])) return text;
+    const out = try ui.arena().dupe(u8, text);
+    out[0] = std.ascii.toUpper(out[0]);
+    return out;
+}
+
+const Fold = struct { open: bool, color: u32 };
+
+/// A year's row folded (pointing right) or open (pointing down).
+fn paintFold(v: *const Fold, p: *Ui.Painter, a: Ui.Rect) std.mem.Allocator.Error!void {
+    if (v.open) try w.paintChevronDown(p, a, v.color) else try w.paintChevronRight(p, a, v.color);
+}
 
 /// What the user asks of the Library's selected photos.
 const FileAsk = enum { copy, move, trash, delete, rename };
@@ -3780,6 +3939,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var start_panel = false;
     var start_export = false;
     var place: ?[]const u8 = null;
+    var start_timeline = false;
     var start_tool: ?Sidebar.CropMode = null;
     var start_retouch = false;
     var start_match: ?[]const u8 = null;
@@ -3828,6 +3988,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             start_tab = 3;
         } else if (std.mem.eql(u8, arg, "--panel")) {
             start_panel = true;
+        } else if (std.mem.eql(u8, arg, "--timeline")) {
+            start_timeline = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--place")) {
             a += 1;
             place = args[a];
@@ -3977,6 +4139,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         const folder = if (real) |x| std.fs.path.dirname(x) orelse "/" else if (std.mem.eql(u8, cwd, "/")) home orelse cwd else cwd;
         try app.library.open(folder);
     }
+    if (start_timeline) try app.refreshTimeline();
     app.shell.version = core.version;
     app.shell.backend = if (cpu) .cpu else .gpu;
     if (context) |*ctx| app.shell.device = ctx.deviceName();

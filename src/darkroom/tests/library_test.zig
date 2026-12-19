@@ -291,3 +291,60 @@ test "listed again after files went: the picks and the chosen kept by name" {
     lib.choose(0);
     try testing.expectEqual(@as(usize, 0), (try lib.pickedPhotos(arena.allocator())).len);
 }
+
+test "the timeline: every place's photos by path, in outings; picks kept by path; the same listing changes nothing" {
+    const gpa = std.testing.allocator;
+    const timeline = @import("bz_library").timeline;
+    const Index = @import("bz_library").Index;
+    var x: Index = try .init(gpa);
+    defer x.deinit();
+    const a = try x.addPlace("/data", null);
+    const b = try x.addPlace("/card", null);
+    const day = 20_000 * std.time.s_per_day;
+    _ = try x.put(.{ .place = a, .path = "Alpi/1.ORF", .size = 1, .mtime = 0, .head = 0, .taken = day });
+    _ = try x.put(.{ .place = b, .path = "DCIM/2.ORF", .size = 1, .mtime = 0, .head = 0, .taken = day + 60 });
+    _ = try x.put(.{ .place = a, .path = "Sera/3.ORF", .size = 1, .mtime = 0, .head = 0, .taken = day + 9 * 3600 });
+    var lib: Library = .init(gpa, io);
+    defer lib.deinit();
+    var t = try timeline.build(gpa, &x);
+    defer t.deinit(gpa);
+    // The card's disk is mounted elsewhere now, and not the data's.
+    try lib.showTimeline(&x, t, &.{ "/data", "/media/card" }, &.{ false, true });
+    try std.testing.expect(lib.timeline);
+    try std.testing.expectEqual(@as(usize, 3), lib.entries.items.len);
+    try std.testing.expectEqualStrings("/data/Sera/3.ORF", lib.entries.items[0].name);
+    try std.testing.expectEqualStrings("/media/card/DCIM/2.ORF", try lib.pathOf(gpa, 2));
+    try std.testing.expectEqualStrings("2.ORF", lib.shownName(lib.entries.items[2]));
+    try std.testing.expectEqual(@as(usize, 2), lib.sections.items.len);
+    try std.testing.expectEqualStrings("/data/Sera", lib.sections.items[0].folder);
+    try std.testing.expect(!lib.sections.items[0].connected);
+    try std.testing.expectEqual(@as(?usize, 1), lib.sectionOf(2));
+    try std.testing.expectEqual(@as(?usize, 0), lib.sectionOf(0));
+    try std.testing.expectEqual(@as(?usize, null), lib.sectionOf(3));
+    try std.testing.expectEqual(@as(?[]const u8, null), lib.parent());
+    lib.choose(2);
+    lib.toggle(1);
+    const listing = lib.listing;
+    try lib.showTimeline(&x, t, &.{ "/data", "/media/card" }, &.{ false, true });
+    try std.testing.expectEqual(listing, lib.listing);
+    // A photo comes in before them: the picks follow their paths.
+    _ = try x.put(.{ .place = a, .path = "Sera/4.ORF", .size = 1, .mtime = 0, .head = 0, .taken = day + 10 * 3600 });
+    var t2 = try timeline.build(gpa, &x);
+    defer t2.deinit(gpa);
+    try lib.showTimeline(&x, t2, &.{ "/data", "/media/card" }, &.{ false, true });
+    try std.testing.expect(lib.listing != listing);
+    try std.testing.expect(lib.isPicked(2) and lib.isPicked(3) and !lib.isPicked(0) and !lib.isPicked(1));
+    try std.testing.expectEqual(@as(?usize, 2), lib.selected);
+    const paths = try lib.pickedPhotos(gpa);
+    defer gpa.free(paths);
+    try std.testing.expectEqual(@as(usize, 2), paths.len);
+    try std.testing.expectEqualStrings("/data/Alpi/1.ORF", paths[0]);
+    // A folder opened leaves the timeline.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    try lib.open(root);
+    try std.testing.expect(!lib.timeline);
+    try std.testing.expectEqual(@as(usize, 0), lib.sections.items.len);
+}

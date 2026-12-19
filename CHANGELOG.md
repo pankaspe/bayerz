@@ -4,6 +4,32 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.9] - 2026-12-19
+
+### Added
+- **The Library's timeline.** A **Timeline** tab beside **Places** in the Library's sidebar
+  shows every place's photos together, by the day they were taken (the camera's clock), grouped
+  into **outings**: an outing ends after 3 hours without photos. The newest outing comes first,
+  each one's photos in the order they were taken, the photos with no date last.
+- Each outing has a header: its day named as people say it (Today, Yesterday, Tuesday within
+  the week, else Saturday 23 April, with the year when it is not this one), its photos counted
+  as a small superscript, the date in full beside Today/Yesterday/a weekday, the times
+  ("07:55–09:24") when one day holds more than one outing, and the folder most of its photos
+  are in: a click on that name goes to the folder.
+- The sidebar lists **All photos** with their count, then the years (the newest open, the others
+  folded) and their months, each counted; a click on a month brings its newest outing to the top
+  of the grid, and the month in view is lit. A photo on a disk that is not connected stays,
+  dimmed, its outing's header greyed.
+- Everything the grid does works on the timeline: selection, keys (the arrows go from outing
+  to outing, keeping the column), Space to view, Enter to open, the menu, F2, copy, move, trash.
+  The timeline follows the index as files come and go, keeping what was selected.
+- `bayerz darkroom --timeline` opens the Library on the timeline (`--png-library` with it
+  writes it to a PNG).
+
+### For the close of 0.13.0
+- Live test by the author: the 3 hour gap, the order (newest outing first, photos inside it
+  oldest first), the headers, the months in the sidebar, on the DATA disk and the external one.
+
 ## [0.12.8] - 2026-12-19
 
 ### Added

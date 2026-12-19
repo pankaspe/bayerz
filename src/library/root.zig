@@ -19,6 +19,8 @@ pub const store = @import("store.zig");
 pub const thumbs = @import("thumbs.zig");
 /// Rename, copy, move, trash and delete, asked by the user.
 pub const files = @import("files.zig");
+/// The photos by the time they were taken, in outings.
+pub const timeline = @import("timeline.zig");
 
 test {
     std.testing.refAllDecls(@This());

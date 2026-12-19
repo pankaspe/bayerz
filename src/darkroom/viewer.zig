@@ -93,7 +93,7 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, lib: *const Library, th: *Thumbnails, a
     const photo_id = Id.from(id, @src(), 0);
     const scale = ui.geometry.scale.factor();
     const area = ui.interaction(photo_id).rect;
-    const path = try std.fs.path.join(ui.arena(), &.{ lib.folder, e.name });
+    const path = try lib.pathOf(ui.arena(), at);
     // The photo and its neighbours, made at the view's size.
     if (area) |r| {
         const box: [2]u32 = .{ @intFromFloat(@max(1, @round(r.w * scale))), @intFromFloat(@max(1, @round(r.h * scale))) };
@@ -102,7 +102,7 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, lib: *const Library, th: *Thumbnails, a
         var n: usize = 1;
         const near = neighbours(lib, at);
         for ([_]?usize{ near.next, near.previous }) |x| if (x) |i| {
-            paths[n] = try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name });
+            paths[n] = try lib.pathOf(ui.arena(), i);
             n += 1;
         };
         if (!lib.offline) try th.wantLarge(paths[0..n], box);
@@ -131,7 +131,7 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, lib: *const Library, th: *Thumbnails, a
     const near = neighbours(lib, at);
     if (try w.iconButton(ui, Id.from(id, @src(), 0), paintBefore, .{ .tip = try w.withKey(ui, .{ .str = .viewer_previous }, .{ .str = .key_left }), .enabled = near.previous != null })) action = .previous;
     if (try w.iconButton(ui, Id.from(id, @src(), 0), paintAfter, .{ .tip = try w.withKey(ui, .{ .str = .viewer_next }, .{ .str = .key_right }), .enabled = near.next != null })) action = .next;
-    try ui.text(.none, .{ .data = e.name }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+    try ui.text(.none, .{ .data = lib.shownName(e) }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
     const photos = lib.entries.items.len - folders;
     try ui.text(.none, try ui.format(.viewer_position, &.{ try ui.print("{d}", .{at - folders + 1}), try ui.print("{d}", .{photos}) }), .{ .size = t.text_size, .color = t.text_dim });
     if (th.large(path) == null and !lib.offline) try ui.text(.none, .{ .str = .viewer_making }, .{ .size = t.text_size, .color = t.text_dim });
