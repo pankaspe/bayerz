@@ -4,6 +4,40 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.10] - 2026-12-19
+
+### Added
+- **Ratings in the Library.** `1` to `5` give the selected photos that many stars, `0` takes
+  the rating away, `X` rejects them (again: takes the rejection back; over several photos it
+  rejects them all unless all were rejected). Stars and a rejection never go together. The
+  keypad's digits work too, and the same keys rate the photo shown large in the viewer.
+- The grid shows the stars at the bottom right of each thumbnail; a rejected photo is dimmed
+  and marked with a crossed circle; the tooltip says it in words ("3 stars", "Rejected"). The
+  viewer's bar shows five stars, those given filled, the rest outlined.
+- The rating is the photo's, whatever its variants: kept in its sidecar (schema 16, a
+  `.rating = 3` or `.rating = .rejected` line), so it goes with the photo when it is renamed,
+  copied or moved. A photo only rated gets a sidecar holding nothing else, which is not marked
+  as edited and does not make its thumbnail again; taking the rating away deletes it.
+- Ratings are written on a lane of their own: the grid shows the new rating at once, then reads
+  the sidecar again; the ones still to write are written before the window closes. A sidecar
+  that cannot be read, or one from a newer Bayerz, is never written over: the bar says why.
+- `bayerz rate FILE [1-5 | reject | none]` shows or sets a rating (`--json` too), and the MCP
+  server has a `rate` tool.
+- The `?` sheet lists the three new keys.
+
+### Changed
+- Sidecar schema 16 (a sidecar written by this version cannot be read by an older one, as with
+  every schema).
+- A thumbnail's edit key leaves the rating's line out, so a rating never makes a thumbnail again.
+
+### Fixed
+- The README and the wiki's install page still named 0.12.8.
+
+### For the close of 0.13.0
+- Live test by the author: rating while culling (grid and viewer), the look of the stars and of
+  a rejected photo, X over a mixed selection. The darkroom has no rating keys yet (they come
+  with its filmstrip, 0.12.14); the photo's menu has no rating entries.
+
 ## [0.12.9] - 2026-12-19
 
 ### Added

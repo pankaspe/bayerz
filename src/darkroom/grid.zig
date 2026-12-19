@@ -17,6 +17,8 @@ const w = bz_ui.widgets;
 const platform = @import("bz_platform");
 const Library = @import("Library.zig");
 const Thumbnails = @import("Thumbnails.zig");
+const icons = bz_ui.icons;
+const Rating = @import("bz_edit").Sidecar.Rating;
 const days = @import("days.zig");
 const timeline = @import("bz_library").timeline;
 
@@ -567,6 +569,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         thumb.edited = x.edited();
         thumb.provisional = x.provisional(camera_only);
         thumb.unreadable = x.unreadable(camera_only);
+        thumb.rating = x.shownRating();
     }
     try ui.leaf(.none, .{ .width = .fill, .height = .px(c.boxHeight()), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
     const color = if (dim) t.text_dim else t.text;
@@ -579,15 +582,30 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     const tip: Ui.Label = if (entry) |x| blk: {
         if (x.unreadable(camera_only)) break :blk try ui.format(.thumb_tip_unreadable, &.{name});
         const prov = x.provisional(camera_only);
-        if (x.edited() and prov) break :blk try ui.format(.thumb_tip_both, &.{name});
-        if (x.edited()) break :blk try ui.format(.thumb_tip_edited, &.{name});
-        if (prov) break :blk try ui.format(.thumb_tip_camera, &.{name});
-        break :blk .{ .data = name };
+        // The rating after the name, in words.
+        const who = switch (x.shownRating()) {
+            .none => name,
+            else => |r| try ui.print("{s} ({s})", .{ name, try ratingWords(ui, r) }),
+        };
+        if (x.edited() and prov) break :blk try ui.format(.thumb_tip_both, &.{who});
+        if (x.edited()) break :blk try ui.format(.thumb_tip_edited, &.{who});
+        if (prov) break :blk try ui.format(.thumb_tip_camera, &.{who});
+        break :blk .{ .data = who };
     } else .{ .data = name };
     try w.tooltip(ui, id, tip);
     if (opened) return .opened;
     if (menu) return .menu;
     return if (clicked) .clicked else .none;
+}
+
+/// A rating in words: "3 stars", "Rejected".
+pub fn ratingWords(ui: *Ui, r: Rating) Ui.Error![]const u8 {
+    return switch (r) {
+        .none => ui.say(.rating_none),
+        .rejected => ui.say(.rating_rejected),
+        .one => ui.say(.rating_one),
+        else => (try ui.format(.rating_n, &.{try ui.print("{d}", .{r.stars()})})).formatted,
+    };
 }
 
 const ThumbPaint = struct {
@@ -605,6 +623,7 @@ const ThumbPaint = struct {
     edited: bool = false,
     provisional: bool = false,
     unreadable: bool = false,
+    rating: Rating = .none,
 };
 
 fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
@@ -619,8 +638,58 @@ fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
     const r: Rect = .{ .x = a.x + v.fit.x, .y = a.y + v.fit.y, .w = v.fit.w, .h = v.fit.h };
     try p.image(r, v.width, v.height, words);
     if (v.dim) try p.rect(r, 0x99000000, 0, 0);
+    // A rejected photo is dimmed too, and marked.
+    if (v.rating == .rejected and !v.dim) try p.rect(r, 0x80000000, 0, 0);
+    try paintRating(p, r, v.rating, v.mark_back, v.mark);
     if (v.edited) try paintEdited(p, .{ .x = r.x + r.w - 22, .y = r.y + 4, .w = 18, .h = 14 }, v.mark_back, v.mark);
     if (v.provisional) try paintCamera(p, .{ .x = r.x + 4, .y = r.y + r.h - 18, .w = 18, .h = 14 }, v.mark_back, v.mark);
+}
+
+/// A rating at the picture's lower right: its stars, or a crossed circle when rejected.
+fn paintRating(p: *Painter, r: Rect, rating: Rating, back: u32, color: u32) Allocator.Error!void {
+    switch (rating) {
+        .none => {},
+        .rejected => {
+            const m: Rect = .{ .x = r.x + r.w - 22, .y = r.y + r.h - 18, .w = 18, .h = 14 };
+            try p.rect(m, back, 3, 0);
+            try paintRejected(p, .{ .x = m.x + 4, .y = m.y + 2, .w = 10, .h = 10 }, color);
+        },
+        else => {
+            const n: f32 = @floatFromInt(rating.stars());
+            const side = 10;
+            const m: Rect = .{ .x = r.x + r.w - 4 - (n * side + 6), .y = r.y + r.h - 18, .w = n * side + 6, .h = 14 };
+            try p.rect(m, back, 3, 0);
+            for (0..rating.stars()) |i| try p.shape(&icons.star, m.x + 3 + @as(f32, @floatFromInt(i)) * side, m.y + 2, side, color);
+        },
+    }
+}
+
+/// A rating as five stars, those given filled and the rest outlined, or a crossed circle when
+/// rejected; `side` a star.
+pub const Stars = struct {
+    rating: Rating,
+    color: u32,
+    /// The stars not given.
+    faint: u32,
+    pub const side = 14;
+    pub const spacing = 3;
+    pub const width = 5 * side + 4 * spacing;
+};
+
+pub fn paintStars(v: *const Stars, p: *Painter, a: Rect) Allocator.Error!void {
+    const y = a.y + (a.h - Stars.side) / 2;
+    if (v.rating == .rejected) return paintRejected(p, .{ .x = a.x + 1, .y = y + 1, .w = Stars.side - 2, .h = Stars.side - 2 }, v.color);
+    for (0..5) |i| {
+        const x = a.x + @as(f32, @floatFromInt(i)) * (Stars.side + Stars.spacing);
+        if (i < v.rating.stars()) try p.shape(&icons.star, x, y, Stars.side, v.color) else try p.shape(&icons.star_outline, x, y, Stars.side, v.faint);
+    }
+}
+
+/// A circle crossed: set aside.
+pub fn paintRejected(p: *Painter, r: Rect, color: u32) Allocator.Error!void {
+    try p.rect(r, color, r.w / 2, 1.5);
+    const k = r.w * 0.5 * (1 - std.math.sqrt1_2);
+    try p.line(.{ .x = r.x + k, .y = r.y + k }, .{ .x = r.x + r.w - k, .y = r.y + r.h - k }, 1.5, color);
 }
 
 /// Two sliders, their knobs at different places: the photo has an edit.

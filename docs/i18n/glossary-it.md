@@ -37,6 +37,9 @@ changed here is changed in the whole table, never in one string alone.
 | rename | rinomina | |
 | file manager | gestore file | |
 | outing (timeline) | uscita | |
+| rating, rate | valutazione, valuta | |
+| star(s) | stella, stelle | |
+| reject, rejected | scarta, scartata | the photo set aside (X) |
 | Timeline (the Library's tab) | Per data | "Cronologia" is the history; "Tutte le foto" for All photos |
 | photo | foto | invariable: una foto, le foto |
 | edit (noun) | modifica, le modifiche | "its edit" → "le sue modifiche" |

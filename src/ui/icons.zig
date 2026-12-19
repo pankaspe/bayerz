@@ -63,6 +63,27 @@ const half_built = buildHalf();
 const half_points = half_built.points[0..half_built.n].*;
 const half_ends = half_built.ends[0..half_built.c].*;
 
+/// A rating's star: five points, filled.
+pub const star: Font.Shape = .{
+    .id = 8,
+    .units_per_em = icon_px,
+    .contours = .{ .points = &star_points, .ends = &star_ends },
+};
+
+/// A star not given: the same star, outlined.
+pub const star_outline: Font.Shape = .{
+    .id = 9,
+    .units_per_em = icon_px,
+    .contours = .{ .points = &star_outline_points, .ends = &star_outline_ends },
+};
+
+const star_built = buildStar(false);
+const star_points = star_built.points[0..star_built.n].*;
+const star_ends = star_built.ends[0..star_built.c].*;
+const star_outline_built = buildStar(true);
+const star_outline_points = star_outline_built.points[0..star_outline_built.n].*;
+const star_outline_ends = star_outline_built.ends[0..star_outline_built.c].*;
+
 const Builder = struct {
     points: [128]Font.Point = undefined,
     n: usize = 0,
@@ -239,4 +260,29 @@ fn buildHalf() Builder {
     b.arc(c, c, hole, pi / 2.0, -pi / 2.0);
     b.close(-1);
     return b;
+}
+
+fn buildStar(outline: bool) Builder {
+    @setEvalBranchQuota(100_000);
+    var b: Builder = .{};
+    const c: f64 = icon_px / 2.0;
+    // Points up (y up, as glyphs); the centre a little low so the star sits in the box.
+    const cy = c - 0.6;
+    starPoints(&b, c, cy, c, c * 0.42);
+    b.close(1);
+    if (outline) {
+        // A hole about 1.3 units in from each edge.
+        starPoints(&b, c, cy, c - 2.2, (c - 2.2) * 0.42);
+        b.close(-1);
+    }
+    return b;
+}
+
+fn starPoints(b: *Builder, cx: f64, cy: f64, outer: f64, inner: f64) void {
+    const pi = std.math.pi;
+    for (0..10) |i| {
+        const r = if (i % 2 == 0) outer else inner;
+        const a = pi / 2.0 + pi * @as(f64, @floatFromInt(i)) / 5.0;
+        b.add(cx + r * @cos(a), cy + r * @sin(a), true);
+    }
 }

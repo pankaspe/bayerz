@@ -7,6 +7,8 @@ const std = @import("std");
 pub const Sidecar = @import("Sidecar.zig");
 pub const Variant = Sidecar.Variant;
 pub const Preset = @import("Preset.zig");
+/// A photo's rating written into its sidecar.
+pub const rating = @import("rating.zig");
 /// The part of ZON sidecars are written in.
 pub const zon = @import("zon.zig");
 
@@ -16,4 +18,5 @@ pub const extension = ".bz";
 test {
     std.testing.refAllDecls(@This());
     _ = @import("tests/sidecar_test.zig");
+    _ = @import("tests/rating_test.zig");
 }

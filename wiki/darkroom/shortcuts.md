@@ -83,6 +83,9 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Ctrl+=  Ctrl+-` | Thumbnails larger or smaller |
 | `Ctrl+wheel` | Thumbnails larger or smaller (a pinch too) |
 | `← →` | Viewing: the photo before or after |
+| `1 … 5` | Rate the selection, 1 to 5 stars |
+| `0` | Take the rating away |
+| `X` | Reject, or take the rejection back |
 | `F2` | Rename the photo |
 | `Delete` | Move the selection to the trash |
 | `Shift+Delete` | Delete the selection permanently |

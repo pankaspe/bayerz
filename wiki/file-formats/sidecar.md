@@ -12,7 +12,9 @@ A sidecar is written whole or not at all: the new one is complete before it repl
 
 ```zig
 .{
-    .schema = 8,
+    .schema = 16,
+    .written_by = "Bayerz 0.12.10",
+    .rating = 4,
     .current = "punchy",
     .variants = .{
         .{
@@ -39,6 +41,11 @@ A sidecar is written whole or not at all: the new one is complete before it repl
 
 - `schema`: the version of the format. Bayerz reads every older schema and writes the
   newest; a sidecar from a newer Bayerz is read but never written over.
+- `written_by`: the Bayerz that saved it last.
+- `rating`: the photo's rating, 1 to 5 stars or `.rejected`; absent when it has none. It is
+  the photo's, whatever the variant (set in the [Library](../darkroom/library.md#rating-photos)
+  or with [`bayerz rate`](../command-line/rate.md)). A sidecar holding nothing but a rating
+  does not count as an edit, and goes away when the rating does.
 - `current`: the [variant](../editing/variants.md) commands use.
 - `edit`: the instances in the order they run, and the named masks.
 - `history`: every change, with its time; undo and redo walk it.

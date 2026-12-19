@@ -85,6 +85,7 @@ never need it to edit your photos.
   - [get](command-line/get.md)
   - [variant](command-line/variant.md)
   - [snapshot](command-line/snapshot.md)
+  - [rate](command-line/rate.md)
   - [preset](command-line/preset.md)
 - Inspecting
   - [info](command-line/info.md)

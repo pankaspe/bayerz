@@ -15,6 +15,7 @@ bayerz [OPTIONS] COMMAND [ARGS]
 | `preview` | Develop a small picture of a RAW file, quickly. |
 | `variant` | List, create, switch to, rename or delete the variants of a picture’s edit. |
 | `snapshot` | List, pin, name or unpin snapshots of a picture’s edit, or make a variant of one. |
+| `rate` | Show or set a photo's rating: 1 to 5 stars, reject, or none. |
 | `preset` | Save part of an edit under a name, and apply it to other pictures. |
 | `edit` | Change a picture’s edit: set parameters, masks, remove or reset instances, paste another’s, undo, redo. |
 | `get` | Show the values of a picture’s edit. |

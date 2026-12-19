@@ -20,6 +20,7 @@ const Developer = @import("Developer.zig");
 const Lane = @import("Lane.zig").Lane;
 const thumbs = library.thumbs;
 const Index = library.Index;
+const Rating = bz_edit.Sidecar.Rating;
 
 const Thumbnails = @This();
 
@@ -75,6 +76,10 @@ pub const Entry = struct {
     key: u64 = 0,
     /// The key of the edit its sidecar holds now (`thumbs.none`: no sidecar).
     edit: u64 = thumbs.none,
+    /// Its sidecar's rating, as last read.
+    rating: Rating = .none,
+    /// A rating being written: shown in place of `rating` until the sidecar is read again.
+    wanted: ?Rating = null,
     /// The file could not be read: what the cache had stays.
     offline: bool = false,
     /// Its file key is not known (unreadable, and not in the index).
@@ -95,7 +100,12 @@ pub const Entry = struct {
     /// `words` made to the size they were last drawn at (owned).
     scaled: ?Scaled = null,
 
-    /// Has a sidecar.
+    /// The rating it shows.
+    pub fn shownRating(e: *const Entry) Rating {
+        return e.wanted orelse e.rating;
+    }
+
+    /// Has a sidecar with an edit.
     pub fn edited(e: *const Entry) bool {
         return e.edit != thumbs.none;
     }
@@ -227,6 +237,7 @@ pub const Task = struct {
         /// Given for `camera` and `render`; found by `look`.
         key: u64,
         edit: u64 = thumbs.none,
+        rating: Rating = .none,
         offline: bool = false,
         unknown: bool = false,
         failed: bool = false,
@@ -314,7 +325,8 @@ pub const Task = struct {
             it.key = thumbs.key(st.size, Index.headHash(head[0..n]));
             const bytes = try sidecarOf(t.gpa, t.io, it.path);
             defer if (bytes) |b| t.gpa.free(b);
-            it.edit = thumbs.editKey(bytes);
+            it.edit = editKeyOf(bytes);
+            it.rating = if (bytes) |b| try bz_edit.Sidecar.ratingOf(t.gpa, b) else .none;
         } else |_| {
             const h = it.hint orelse {
                 it.unknown = true;
@@ -382,7 +394,7 @@ pub const Task = struct {
         const view = try kernels.develop.framedView(image, options.crop, .sized(upright[0], upright[1]), size[0], size[1]);
         var picture = try t.developer.renderPicture(image, view, options, .@"8", .rgb);
         defer picture.deinit(t.gpa);
-        try t.keep(it, picture.samples.@"8", .{ picture.width, picture.height }, .render, thumbs.editKey(bytes));
+        try t.keep(it, picture.samples.@"8", .{ picture.width, picture.height }, .render, editKeyOf(bytes));
     }
 
     /// `rgb` as the item's picture, and in the cache.
@@ -411,6 +423,13 @@ fn decodeOne(t: *Task, it: *Task.Item) void {
         std.log.info("thumbnails: {s}: not decoded ({t}{s}{s})", .{ it.path, err, if (report.diagnostic.reason.len > 0) ": " else "", report.diagnostic.reason });
         return;
     };
+}
+
+/// The edit key of a photo whose sidecar has these bytes (null: none): its rating left out, and
+/// `thumbs.none` when it holds nothing but a rating.
+pub fn editKeyOf(sidecar: ?[]const u8) u64 {
+    const bytes = sidecar orelse return thumbs.none;
+    return thumbs.editKey(bz_edit.Sidecar.editPart(bytes));
 }
 
 /// The bytes of `photo`'s sidecar (owned); null when it has none or it cannot be read.
@@ -716,7 +735,10 @@ fn apply(th: *Thumbnails, t: Task) Allocator.Error!void {
                 e.offline = it.offline;
                 e.unknown = it.unknown;
                 e.key = it.key;
-                if (!it.offline) e.edit = it.edit;
+                if (!it.offline) {
+                    e.edit = it.edit;
+                    e.rating = it.rating;
+                }
                 if (it.picture) |p| {
                     e.take(th.gpa, p);
                     it.picture = null;

@@ -4,6 +4,7 @@ const core = @import("bz_core");
 const library = @import("bz_library");
 const Thumbnails = @import("../Thumbnails.zig");
 const thumbs = library.thumbs;
+const bz_edit = @import("bz_edit");
 const testing = std.testing;
 const gpa = testing.allocator;
 const io = testing.io;
@@ -115,7 +116,7 @@ test "a folder's thumbnails: developed, kept in the cache, made again when the e
         try testing.expect(th.busy());
         try settle(&th);
         try testing.expect(e.have.?.edit != before);
-        try testing.expectEqual(thumbs.editKey("another edit"), e.have.?.edit);
+        try testing.expectEqual(Thumbnails.editKeyOf("another edit"), e.have.?.edit);
     }
     {
         // Its disk not connected: the index's size and head find the thumbnail it had.
@@ -248,6 +249,43 @@ test "an edit changed while its photo is on the lane is looked at again once it 
     try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF.bz", .data = "second edit" });
     th.changed(a);
     try settle(&th);
-    try testing.expectEqual(thumbs.editKey("second edit"), e.edit);
-    try testing.expectEqual(thumbs.editKey("second edit"), e.have.?.edit);
+    try testing.expectEqual(Thumbnails.editKeyOf("second edit"), e.edit);
+    try testing.expectEqual(Thumbnails.editKeyOf("second edit"), e.have.?.edit);
+}
+
+test "a rating is read with the edit, and a sidecar holding only one is no edit" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const orf = try orfBytes();
+    defer gpa.free(orf);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF", .data = orf });
+    try bz_edit.rating.write(gpa, io, tmp.dir, "a.ORF", .four);
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const a = try std.fs.path.join(gpa, &.{ root, "a.ORF" });
+    defer gpa.free(a);
+    var th: Thumbnails = try .init(gpa, io, null);
+    defer th.deinit();
+    try th.start(.in_process, null);
+    defer th.stop();
+    try th.show(&.{.{ .path = a }});
+    try settle(&th);
+    const e = th.folder.items[0];
+    try testing.expectEqual(.four, e.shownRating());
+    try testing.expect(!e.edited());
+    // Shown at once while written, read again after.
+    e.wanted = .rejected;
+    try testing.expectEqual(.rejected, e.shownRating());
+    try bz_edit.rating.write(gpa, io, tmp.dir, "a.ORF", .rejected);
+    e.wanted = null;
+    th.changed(a);
+    // Its camera preview failed, so `busy` does not wait for the look: step until it is back.
+    var rounds: usize = 0;
+    while (!e.looked or e.busy) : (rounds += 1) {
+        try testing.expect(rounds < 10_000);
+        _ = try th.step();
+        if (th.lane.busy()) try io.sleep(.fromMilliseconds(1), .awake);
+    }
+    try testing.expectEqual(.rejected, e.shownRating());
+    try testing.expect(!e.edited());
 }

@@ -201,6 +201,10 @@ pub const tools = [_]Tool{
         .{ .name = "name", .kind = .string, .doc = "With variant: the new variant's name; with rename: the snapshot's name (none takes it away).", .to = .positional },
         variant_param,
     } },
+    .{ .name = "rate", .title = "Show or set a photo's rating: 1 to 5 stars, reject, or none", .command = "rate", .read_only = false, .params = &.{
+        file_param,
+        .{ .name = "rating", .kind = .{ .choice = &.{ "0", "1", "2", "3", "4", "5", "reject", "none" } }, .doc = "The rating to set (shown, not changed, when absent).", .to = .positional },
+    } },
     .{ .name = "analyze", .title = "Measure clipping and tones of a developed picture", .command = "analyze", .read_only = true, .params = &.{
         file_param,
         variant_param,

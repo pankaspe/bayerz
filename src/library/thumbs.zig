@@ -49,10 +49,14 @@ pub const Error = error{
 /// The edit key of a photo without a sidecar.
 pub const none: u64 = 0;
 
-/// The key of the edit a sidecar of these bytes holds; `none` without one.
-pub fn editKey(sidecar: ?[]const u8) u64 {
-    const bytes = sidecar orelse return none;
-    return std.hash.Wyhash.hash(0x42544845, bytes) | 1;
+/// The key of the edit a sidecar holds, given as the pieces of its bytes that say what the edit
+/// is (the rating left out); `none` without one.
+pub fn editKey(sidecar: ?[2][]const u8) u64 {
+    const parts = sidecar orelse return none;
+    var h: std.hash.Wyhash = .init(0x42544845);
+    h.update(parts[0]);
+    h.update(parts[1]);
+    return h.final() | 1;
 }
 
 /// A photo's key: its size and the hash of its first bytes (`Index.headHash`).

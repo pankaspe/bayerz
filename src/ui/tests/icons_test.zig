@@ -4,7 +4,7 @@ const font = @import("bz_font");
 const icons = @import("../icons.zig");
 
 test "sun, moon, half and reset: closed contours inside their box" {
-    for ([_]*const font.Font.Shape{ &icons.sun, &icons.moon, &icons.half_disc, &icons.reset }) |sh| {
+    for ([_]*const font.Font.Shape{ &icons.sun, &icons.moon, &icons.half_disc, &icons.reset, &icons.star, &icons.star_outline }) |sh| {
         try testing.expect(sh.contours.ends.len > 0);
         try testing.expectEqual(sh.contours.points.len, sh.contours.ends[sh.contours.ends.len - 1]);
         for (sh.contours.points) |p| {
@@ -14,6 +14,8 @@ test "sun, moon, half and reset: closed contours inside their box" {
     }
     try testing.expectEqual(@as(usize, 9), icons.sun.contours.ends.len);
     try testing.expectEqual(@as(usize, 1), icons.moon.contours.ends.len);
+    try testing.expectEqual(@as(usize, 1), icons.star.contours.ends.len);
+    try testing.expectEqual(@as(usize, 2), icons.star_outline.contours.ends.len);
 }
 
 /// Coverage of the pixel whose corner nearest the shape's origin is (`fx`, `fy`), in the

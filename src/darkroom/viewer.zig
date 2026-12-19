@@ -12,6 +12,7 @@ const Painter = Ui.Painter;
 const w = bz_ui.widgets;
 const Library = @import("Library.zig");
 const Thumbnails = @import("Thumbnails.zig");
+const grid = @import("grid.zig");
 
 const Viewer = @This();
 
@@ -134,6 +135,12 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, lib: *const Library, th: *Thumbnails, a
     try ui.text(.none, .{ .data = lib.shownName(e) }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
     const photos = lib.entries.items.len - folders;
     try ui.text(.none, try ui.format(.viewer_position, &.{ try ui.print("{d}", .{at - folders + 1}), try ui.print("{d}", .{photos}) }), .{ .size = t.text_size, .color = t.text_dim });
+    // Its rating: the stars, and the word when rejected.
+    const r = if (th.entries.get(path)) |x| x.shownRating() else .none;
+    const sid = Id.from(id, @src(), 0);
+    try ui.leaf(sid, .{ .width = .px(if (r == .rejected) grid.Stars.side else grid.Stars.width), .height = .px(grid.Stars.side), .hit = true, .paint = try ui.paintWith(grid.Stars, .{ .rating = r, .color = t.text, .faint = t.text_dim }, grid.paintStars) });
+    try w.tooltip(ui, sid, .{ .data = try grid.ratingWords(ui, r) });
+    if (r == .rejected) try ui.text(.none, .{ .str = .rating_rejected }, .{ .size = t.text_size, .color = t.text });
     if (th.large(path) == null and !lib.offline) try ui.text(.none, .{ .str = .viewer_making }, .{ .size = t.text_size, .color = t.text_dim });
     try ui.leaf(.none, .{ .width = .fill });
     try ui.text(.none, .{ .str = .viewer_hint }, .{ .size = t.text_size, .color = t.text_dim });

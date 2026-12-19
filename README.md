@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.12.8" src="https://img.shields.io/badge/version-0.12.8-8250df?style=flat-square">
+  <img alt="Current version 0.12.10" src="https://img.shields.io/badge/version-0.12.10-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -55,7 +55,9 @@ size, with the photos beside it made meanwhile so that ← and → go through a 
 It selects and handles files as a file manager does: rename, copy or move to a folder (each
 copy read back and compared, nothing ever overwritten), the desktop's trash, the photo's edit
 always going with it. Its timeline shows every place's photos together by date, grouped into
-outings (Yesterday, Saturday 23 April), with the years and months beside them.
+outings (Yesterday, Saturday 23 April), with the years and months beside them. Photos are
+rated with the keys 1 to 5 and rejected with X, in the grid or shown large; the rating is kept
+in the photo's sidecar, beside its edit.
 
 The window speaks English and Italian, following the system's language or the one chosen in
 Settings.
@@ -157,7 +159,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.12.8 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.12.10 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

@@ -89,8 +89,10 @@ test "keys: a photo's by its size and first bytes, an edit's by its sidecar" {
     try testing.expect(thumbs.key(10, 20) != thumbs.key(11, 20));
     try testing.expectEqual(thumbs.key(10, 20), thumbs.key(10, 20));
     try testing.expectEqual(thumbs.none, thumbs.editKey(null));
-    try testing.expect(thumbs.editKey("") != thumbs.none);
-    try testing.expect(thumbs.editKey("a") != thumbs.editKey("b"));
+    try testing.expect(thumbs.editKey(.{ "", "" }) != thumbs.none);
+    try testing.expect(thumbs.editKey(.{ "a", "" }) != thumbs.editKey(.{ "b", "" }));
+    // Pieces hash as the bytes joined.
+    try testing.expectEqual(thumbs.editKey(.{ "ab", "c" }), thumbs.editKey(.{ "a", "bc" }));
     var buf: [2 + 1 + 16 + thumbs.extension.len]u8 = undefined;
     try testing.expectEqualStrings("01/0123456789abcdef.bzt", thumbs.name(&buf, 0x0123456789abcdef));
 }

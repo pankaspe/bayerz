@@ -114,6 +114,8 @@ Marks on a thumbnail are shapes, never a colour alone, and each is explained by 
 | A camera, bottom left | The camera's preview, until Bayerz's own is made. |
 | A frame crossed out | Bayerz cannot read this file. |
 | Dimmed | Its disk is not connected: the thumbnail made before is shown. |
+| Stars, bottom right | Its [rating](#rating-photos): 1 to 5 stars. |
+| A crossed circle, bottom right, and dimmed | Rejected. |
 
 When you edit a photo and come back to the Library, its thumbnail is made again with the new
 edit.
@@ -170,6 +172,9 @@ The Library can be used without the mouse:
 | `Space` | Show the chosen photo large; `Space` or `Esc` again goes back. |
 | `Enter` | Open the chosen photo in a tab, or go into the chosen folder; with several selected, open them all. |
 | `Backspace` | The folder above. |
+| `1` … `5` | Rate the selected photos 1 to 5 stars. |
+| `0` | Take their rating away. |
+| `X` | Reject them, or take the rejection back. |
 | `F2` | Rename the chosen photo. |
 | `Delete` | Move the selected photos to the trash. |
 | `Shift+Delete` | Delete the selected photos permanently (asks first). |
@@ -222,12 +227,33 @@ managers do. A disk that cannot hold a trash says so, and the photo stays.
 **Deleting permanently.** `Shift+Delete` asks first (`Cancel` is chosen, so `Enter` keeps the
 photos), then deletes the photos and their edits for good.
 
+## Rating photos
+
+Sorting a day's photos is quicker with a rating: **`1` to `5`** give the selected photos that
+many stars, **`0`** takes the rating away, and **`X`** rejects them (`X` again takes the
+rejection back; over several photos it rejects them all unless all were rejected). A photo
+has stars or is rejected, never both. The keypad's digits work too.
+
+The stars show at the bottom right of the thumbnail; a rejected photo is dimmed, with a
+crossed circle. The tooltip says it in words ("3 stars", "Rejected"). While viewing a photo
+large, the same keys rate the photo shown, and the bar under it shows its five stars, those
+given filled.
+
+The rating is the photo's, not one variant's: it is kept in its [sidecar](../file-formats/sidecar.md)
+beside the edit, so it goes wherever the photo goes (renamed, copied, moved) and the
+[command line](../command-line/rate.md) reads it. A photo rated but never edited gets a sidecar
+holding only its rating, still not marked as edited; taking the rating away deletes it again.
+It is written in the background, so rating hundreds of photos at once never waits on the disk;
+a sidecar Bayerz cannot read (or one saved by a newer Bayerz) is left as it is, and the bar
+says why.
+
 ## Viewing a photo large
 
 `Space` shows the chosen photo filling the Library, Bayerz's own picture made at the size of
 the view, with its edit. `←` and `→` (or the arrows at the bottom left) go to the photo before
 and after, `Home` and `End` to the first and last, `Enter` or a double click opens it in a
-tab, and `Space` or `Esc` go back to the grid, on the photo you reached.
+tab, `1` to `5`, `0` and `X` [rate it](#rating-photos), and `Space` or `Esc` go back to the
+grid, on the photo you reached.
 
 It is quick because the photos next to the one shown are made while you look at it: going to
 the next one shows it at once. Going faster than that, the thumbnail stands in, made large,
@@ -236,4 +262,4 @@ until the sharp picture is ready ("Making it sharp…" in the bar); on the refer
 only, never in the cache.
 
 > [!NOTE]
-> Ratings and filters come in the next versions.
+> Filters (by rating, camera, lens, day, mode…) come in the next version.

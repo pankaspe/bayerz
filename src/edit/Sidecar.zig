@@ -21,6 +21,29 @@ current: usize = 0,
 /// The Bayerz that last wrote it, as read ("Bayerz 0.11.37"); null before schema 15. Writing
 /// always names this one.
 written_by: ?[]u8 = null,
+/// The photographer's verdict on the photo, whatever its variants.
+rating: Rating = .none,
+
+/// One to five stars, or rejected: never both.
+pub const Rating = enum(u8) {
+    none = 0,
+    one = 1,
+    two = 2,
+    three = 3,
+    four = 4,
+    five = 5,
+    rejected = 6,
+
+    /// 0 when none or rejected.
+    pub fn stars(r: Rating) u8 {
+        return if (r == .rejected) 0 else @backingInt(r);
+    }
+
+    /// `n` stars (0: none); null past 5.
+    pub fn ofStars(n: u32) ?Rating {
+        return if (n <= 5) @fromBackingInt(@intCast(n)) else null;
+    }
+};
 
 pub const Named = struct {
     name: []const u8,
@@ -39,8 +62,9 @@ pub const Named = struct {
 /// older edit it keeps the radius it had. 11: a named instance's label (`.label`), a variant's
 /// groups of layers (`.groups`). 12: masks' paths (`.path`). 13: named masks renamed, deleted
 /// (each user keeping a copy) and detached (`.rename_mask`, `.delete_mask`, `.detach_mask`).
-/// 14: retouching's spots. 15: the Bayerz that wrote it (`.written_by`).
-pub const schema = Variant.written_by_schema;
+/// 14: retouching's spots. 15: the Bayerz that wrote it (`.written_by`). 16: the photo's
+/// rating (`.rating`: 1 to 5, or `.rejected`).
+pub const schema = Variant.rating_schema;
 /// What `.written_by` says of this build.
 pub const writer = "Bayerz " ++ core.version;
 /// Longest `.written_by` read.
@@ -173,7 +197,13 @@ pub fn delete(s: *Sidecar, gpa: Allocator, name: []const u8) ChangeError!void {
 
 /// Writes the sidecar in its canonical form: the same sidecar always gives the same bytes.
 pub fn write(s: *const Sidecar, w: *Writer) Writer.Error!void {
-    try w.print(".{{\n    .schema = {d},\n    .written_by = \"{s}\",\n    .current = \"{s}\",\n    .variants = .{{\n", .{ schema, writer, s.currentName() });
+    try w.print(".{{\n    .schema = {d},\n    .written_by = \"{s}\",\n", .{ schema, writer });
+    switch (s.rating) {
+        .none => {},
+        .rejected => try w.writeAll(rating_line ++ ".rejected,\n"),
+        else => try w.print(rating_line ++ "{d},\n", .{s.rating.stars()}),
+    }
+    try w.print("    .current = \"{s}\",\n    .variants = .{{\n", .{s.currentName()});
     for (s.variants.items) |n| {
         try w.print("        .{{\n            .name = \"{s}\",\n", .{n.name});
         try n.variant.writeFields(w, 3);
@@ -213,7 +243,9 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Sideca
         return s;
     }
 
-    const top = if (version >= Variant.written_by_schema)
+    const top = if (version >= Variant.rating_schema)
+        try r.object(root, &.{ "schema", "written_by", "rating", "current", "variants" })
+    else if (version >= Variant.written_by_schema)
         try r.object(root, &.{ "schema", "written_by", "current", "variants" })
     else
         try r.object(root, &.{ "schema", "current", "variants" });
@@ -223,6 +255,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Sideca
         if (by.len == 0 or by.len > max_written_by) return r.fail(node.offset, "written_by not of 1 to 64 characters", error.InvalidEdit);
         s.written_by = try gpa.dupe(u8, by);
     }
+    if (top.get("rating")) |node| s.rating = try readRating(&r, node);
     const items = try r.list(try r.need(top, root, "variants"), max_variants, "too many variants");
     if (items.len == 0) return r.fail(root.offset, "no variants", error.Schema);
     try s.variants.ensureTotalCapacity(gpa, items.len);
@@ -239,6 +272,86 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Sideca
     const current_node = try r.need(top, root, "current");
     s.current = s.find(try r.string(current_node)) orelse return r.fail(current_node.offset, "no variant of that name", error.InvalidEdit);
     return s;
+}
+
+/// How the rating starts its line in the canonical form.
+const rating_line = "    .rating = ";
+
+fn readRating(r: *const Variant.Reader, node: zon.Node) Error!Rating {
+    const why = "rating not 1 to 5 nor .rejected";
+    return switch (node.value) {
+        .literal => |l| if (std.mem.eql(u8, l, "rejected")) .rejected else r.fail(node.offset, why, error.InvalidEdit),
+        .number => blk: {
+            const n = try r.integer(node);
+            if (n == 0) break :blk r.fail(node.offset, why, error.InvalidEdit);
+            break :blk Rating.ofStars(n) orelse r.fail(node.offset, why, error.InvalidEdit);
+        },
+        else => r.fail(node.offset, why, error.InvalidEdit),
+    };
+}
+
+/// The rating a sidecar of these bytes holds, read without its variants: `.none` when it has
+/// none or cannot be read (an unreadable sidecar's photo shows no rating).
+pub fn ratingOf(gpa: Allocator, bytes: []const u8) Allocator.Error!Rating {
+    if (bytes.len > max_bytes) return .none;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const root = zon.parse(arena.allocator(), bytes, null) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .none,
+    };
+    const fields = switch (root.value) {
+        .fields => |f| f,
+        else => return .none,
+    };
+    const r: Variant.Reader = .{ .gpa = gpa, .diag = null };
+    var version: u32 = 0;
+    var rating: Rating = .none;
+    for (fields) |f| {
+        if (std.mem.eql(u8, f.name, "schema")) version = r.integer(f.node) catch return .none;
+        if (std.mem.eql(u8, f.name, "rating")) rating = readRating(&r, f.node) catch return .none;
+    }
+    if (version < Variant.rating_schema or version > schema) return .none;
+    return rating;
+}
+
+/// The bytes of a sidecar without its rating's line, as two pieces: what the edit is, whatever
+/// the rating (a canonical sidecar's; another's rating stays in).
+pub fn withoutRating(bytes: []const u8) [2][]const u8 {
+    const at = std.mem.indexOf(u8, bytes, "\n" ++ rating_line) orelse return .{ bytes, "" };
+    const end = std.mem.indexOfScalarPos(u8, bytes, at + 1, '\n') orelse return .{ bytes, "" };
+    return .{ bytes[0 .. at + 1], bytes[end + 1 ..] };
+}
+
+/// What the edit of a sidecar of these bytes is, without its rating (`withoutRating`); null
+/// when it is the edit of a photo without one: a sidecar kept only for a rating.
+pub fn editPart(bytes: []const u8) ?[2][]const u8 {
+    const parts = withoutRating(bytes);
+    var one = [1]Named{.{ .name = default_name, .variant = .{} }};
+    var empty: Sidecar = .{ .variants = .initBuffer(&one) };
+    empty.variants.items.len = one.len;
+    var buf: [512]u8 = undefined;
+    var w: Writer = .fixed(&buf);
+    empty.write(&w) catch return parts;
+    const b = w.buffered();
+    const same = parts[0].len + parts[1].len == b.len and std.mem.startsWith(u8, b, parts[0]) and std.mem.endsWith(u8, b, parts[1]);
+    return if (same) null else parts;
+}
+
+/// Whether `s` holds nothing but what a photo without a sidecar has: one empty variant
+/// `default` with no history, and no rating.
+pub fn bare(s: *const Sidecar, gpa: Allocator) Allocator.Error!bool {
+    if (s.rating != .none) return false;
+    var empty = try init(gpa);
+    defer empty.deinit(gpa);
+    const a = s.serialize(gpa) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.TooLarge => return false,
+    };
+    defer gpa.free(a);
+    const b = empty.serialize(gpa) catch return error.OutOfMemory;
+    defer gpa.free(b);
+    return std.mem.eql(u8, a, b);
 }
 
 /// The canonical bytes of `s`, owned by the caller; `error.TooLarge` when over `max_bytes` (it

@@ -19,6 +19,8 @@ pub const Thumbnails = @import("Thumbnails.zig");
 pub const grid = @import("grid.zig");
 /// The Library's file operations, on a lane of their own.
 pub const filing = @import("filing.zig");
+/// The photos' ratings, written on a lane of their own.
+pub const rating = @import("rating.zig");
 /// The Library's photo shown large.
 pub const Viewer = @import("viewer.zig");
 /// The darkroom program itself (`bayerz darkroom`).

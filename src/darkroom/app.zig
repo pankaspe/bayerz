@@ -65,6 +65,8 @@ const grid_view = @import("grid.zig");
 const Viewer = @import("viewer.zig");
 const days = @import("days.zig");
 const filing = @import("filing.zig");
+const rating = @import("rating.zig");
+const Rating = edit.Sidecar.Rating;
 const lib_files = bz_library.files;
 const bz_library = @import("bz_library");
 const Lane = @import("Lane.zig").Lane;
@@ -1492,6 +1494,10 @@ const App = struct {
     place_remove: ?u16 = null,
     /// The Library's file operations (copy, move, trash, delete), one request at a time.
     filing: Lane(filing.Task),
+    /// The photos' ratings written into their sidecars.
+    rating: Lane(rating.Task),
+    /// Ratings asked and not yet given to the lane, oldest first (owned).
+    rating_queue: std.ArrayList(rating.Item) = .empty,
     /// What the user asked of the selected photos this frame, done between frames.
     file_ask: ?FileAsk = null,
     /// A copy or move waiting for the folder dialog: what, and the photos (owned).
@@ -1563,6 +1569,8 @@ const App = struct {
         for (app.to_open.items) |p| app.gpa.free(p);
         app.to_open.deinit(app.gpa);
         app.closed.deinit(app.gpa);
+        for (app.rating_queue.items) |it| app.gpa.free(it.path);
+        app.rating_queue.deinit(app.gpa);
         app.library.deinit();
         app.years_toggled.deinit(app.gpa);
         app.viewer.deinit();
@@ -1940,6 +1948,17 @@ const App = struct {
             var left = t;
             left.deinit();
         }
+        // Every rating asked is written before the window goes.
+        if (app.rating.stop()) |t| {
+            var left = t;
+            left.run();
+            left.deinit();
+        }
+        if (app.rating_queue.items.len > 0) {
+            var left: rating.Task = .{ .gpa = app.gpa, .io = app.io, .items = app.rating_queue.toOwnedSlice(app.gpa) catch &.{} };
+            left.run();
+            left.deinit();
+        }
         app.places.stop();
         app.thumbnails.stop();
         if (app.dialog) |d| d.finish();
@@ -2132,6 +2151,16 @@ const App = struct {
             defer done.deinit();
             try app.filed(&done);
             changed = true;
+        }
+        if (app.rating.take()) |t| {
+            var done = t;
+            defer done.deinit();
+            app.rated(&done);
+            changed = true;
+        }
+        if (app.rating_queue.items.len > 0 and !app.rating.busy()) {
+            const items = try app.rating_queue.toOwnedSlice(app.gpa);
+            app.rating.give(.{ .gpa = app.gpa, .io = app.io, .items = items });
         }
         if (app.file_ask) |ask| {
             app.file_ask = null;
@@ -3062,6 +3091,58 @@ const App = struct {
         app.say_notice(.file_path_copied);
     }
 
+    /// A rating key over photos `paths` (absolute): each shown rated at once, its sidecar
+    /// written on the rating lane.
+    fn rate(app: *App, paths: []const []const u8, key: rating.Key) !void {
+        if (paths.len == 0) return;
+        try app.rating_queue.ensureUnusedCapacity(app.gpa, paths.len);
+        // X over several photos rejects them all unless all were rejected.
+        const was: Rating = if (app.allRejected(paths)) .rejected else .none;
+        for (paths) |path| {
+            const entry = app.thumbnails.entries.get(path);
+            const r = rating.apply(key, was);
+            if (entry) |e| e.wanted = r;
+            app.rating_queue.appendAssumeCapacity(.{ .path = try app.gpa.dupe(u8, path), .rating = r });
+        }
+    }
+
+    fn allRejected(app: *const App, paths: []const []const u8) bool {
+        for (paths) |path| {
+            const e = app.thumbnails.entries.get(path) orelse return false;
+            if (e.shownRating() != .rejected) return false;
+        }
+        return true;
+    }
+
+    /// The rating lane gave its photos back: each read again, a failure told.
+    fn rated(app: *App, t: *const rating.Task) void {
+        var failed: u32 = 0;
+        var why: anyerror = error.Unexpected;
+        for (t.items) |it| {
+            if (it.failed) |err| {
+                failed += 1;
+                why = err;
+            }
+            const e = app.thumbnails.entries.get(it.path) orelse continue;
+            // A later rating of it still to write keeps showing.
+            const later = for (app.rating_queue.items) |q| {
+                if (std.mem.eql(u8, q.path, it.path)) break true;
+            } else false;
+            if (!later) e.wanted = null;
+            app.thumbnails.changed(it.path);
+        }
+        if (failed == 0) return;
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const l = app.language();
+        const reason = rating.why(l, why);
+        const text = if (failed == 1)
+            bz_ui.strings.format(arena.allocator(), l, .rating_failed, &.{reason})
+        else
+            bz_ui.strings.format(arena.allocator(), l, .rating_failed_n, &.{ std.fmt.allocPrint(arena.allocator(), "{d}", .{failed}) catch "", reason });
+        app.setNotice("{s}", .{text catch return});
+    }
+
     /// The Menu key (or Shift+F10): the menu at the chosen cell.
     fn menuAtChosen(app: *App, ui: *Ui) !void {
         const lib = &app.library;
@@ -3201,8 +3282,9 @@ const App = struct {
     /// Down choose (with Shift a range, with Ctrl the keys move alone and Ctrl+Space picks);
     /// Ctrl+A picks all, Esc none; Space shows the chosen photo large and back; Enter opens it
     /// (or goes into the folder), or every photo picked; Backspace goes up; Ctrl+= and Ctrl+-
-    /// size the thumbnails. Viewing: ← and → the photo before and after, Home and End the first
-    /// and last, Esc back.
+    /// size the thumbnails; 1 to 5 rate the photos picked, 0 takes the rating away, X rejects.
+    /// Viewing: ← and → the photo before and after, Home and End the first and last, Esc back,
+    /// the rating keys on the photo shown.
     fn libraryKeys(app: *App, ui: *Ui) !void {
         if (app.shell.sheet != null or ui.popups > 0 or ui.typing()) return;
         if (app.renaming != null or app.deleting != null) return;
@@ -3223,7 +3305,10 @@ const App = struct {
                 },
                 .space, .escape => if (press) app.stopViewing(),
                 .enter, .keypad_enter => if (press) if (app.viewed()) |at| try app.queueOpen(try lib.pathOf(ui.arena(), at)),
-                else => return,
+                else => {
+                    const rk = rating.ofKey(k.key) orelse return;
+                    if (press and !lib.offline) if (app.viewed()) |at| try app.rate(&.{try lib.pathOf(ui.arena(), at)}, rk);
+                },
             }
             ui.consumeKey();
             ui.requestFrame();
@@ -3264,7 +3349,10 @@ const App = struct {
             .backspace => if (press and lib.parent() != null) {
                 app.library_go = .up;
             },
-            else => return,
+            else => {
+                const rk = rating.ofKey(k.key) orelse return;
+                if (press and !lib.offline) try app.rate(try lib.pickedPhotos(ui.arena()), rk);
+            },
         }
         ui.consumeKey();
         ui.requestFrame();
@@ -4107,6 +4195,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .opening = .{ .io = io },
         .developing = .{ .io = io },
         .filing = .{ .io = io },
+        .rating = .{ .io = io },
         .drag = if (drag) |every| .{ .every = every } else null,
     };
     defer app.deinit();
@@ -4210,6 +4299,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     try app.opening.start();
     try app.developing.start();
     try app.filing.start();
+    try app.rating.start();
     if (png == null) try places.start(.{ .pool = &library_pool });
     try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
 
@@ -4225,6 +4315,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     app.opening.setWake(p);
     app.developing.setWake(p);
     app.filing.setWake(p);
+    app.rating.setWake(p);
     places.lane.setWake(p);
     places.watching.setWake(p);
     thumbnails.lane.setWake(p);

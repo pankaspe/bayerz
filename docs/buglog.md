@@ -10,6 +10,14 @@ what to do if it shows again.
 
 ## Open
 
+### `Thumbnails.busy` misses a re-look of a photo whose camera preview failed (2026-12-19, 0.12.10, library)
+Writing the rating test: after `changed(path)` on a photo whose camera preview had failed
+(the synthetic ORF has none), `busy()` returned false while the photo still waited to be looked
+at again (`!camera_failed` in its condition), so a loop "until not busy" stopped early. The
+window calls `step` every frame, so the look still happens there; only code that waits on
+`busy()` (tests, a PNG render) is affected. The test steps until the entry is looked at. To
+do if it matters: count `!looked` entries as busy whatever their camera preview.
+
 ### Some clicks in the Library take 0.3-1 s to show (2026-12-18, 0.12.4, library)
 The author's first live test (`--timings`, `fotografia/test`, thumbnails being made) logged
 most clicks shown in 4-20 ms, but four at 290, 409, 513 and 959 ms ("frame handed over"; the
