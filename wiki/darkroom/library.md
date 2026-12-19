@@ -62,8 +62,10 @@ shutter, and the camera's modes (High Res, Live ND, HDR, focus stacking, bracket
 It is read in the background by the same sandboxed helper that opens photos, a few dozen at a
 time: the window keeps answering, and the place's row says "Reading 120 of 500" meanwhile.
 
-Only new and changed files are read again (a file whose size and date are the same is not
-opened). While Bayerz is open, the places' folders are **watched**: a photo copied in, deleted
+It also reads each photo's [sidecar](../file-formats/sidecar.md): its rating and whether it
+holds an edit, so the [filters](#filtering) know them without opening anything. Only new and
+changed files are read again (a file whose size and date are the same is not opened); a photo
+whose sidecar alone changed has only its sidecar read again. While Bayerz is open, the places' folders are **watched**: a photo copied in, deleted
 or renamed is noticed at once.
 
 Each folder in the list shows how many photos it holds, in it and below.
@@ -91,7 +93,8 @@ The Library looks like the darkroom: the photos lie on the same **18 % grey** (o
 chosen in [Settings](settings.md)), their names light and centred under them, and the bar
 under them is the darkroom's bar. Above the grid, one line says what is shown: **All photos**
 and how many outings, or the folder's name and where it is, with **Up**, **Add as place** for a
-folder outside your places, an **(i)** whose tooltip explains the clicks and keys, and **Open
+folder outside your places, an **(i)** whose tooltip explains the clicks and keys, the
+[search line](#filtering), the **funnel** that shows or hides the filter bar, and **Open
 photos…** at the right.
 
 The folder shown holds its folders first, then its photos. Double click a photo to open it in
@@ -298,5 +301,45 @@ until the sharp picture is ready ("Making it sharp…" in the bar); on the refer
 20-megapixel OM-1 photo takes about a fifth of a second. These pictures are kept in memory
 only, never in the cache.
 
-> [!NOTE]
-> Filters (by rating, camera, lens, day, mode…) come in the next version.
+## Filtering
+
+The **filter bar**, under the header, narrows what the grid shows: in a folder, its photos (its
+folders always stay); on the timeline, every place's photos, an outing left out when none of
+its photos is. Each choice is a word with a small number above it: **how many photos a click
+would show**, the other choices as they are. A choice made is bold and underlined in the
+accent; choices with nothing to show are faint. Click a choice again to let it go.
+
+| Group | Choices |
+|---|---|
+| **Stars** | **Any**, **1+** to **4+** (at least that many), **5**. Beside them **Not rejected** and **Rejected**, then **Edited** and **Not edited**. |
+| **Mode** | The camera's modes: **Single** (none), **High Res**, **Live ND**, **HDR**, **Focus stack**, **Bracket**, **Burst** (and **Other** when there are some: live composite, live time, multiple exposure). Several at once show any of them. |
+| **Camera**, **Lens** | The most common first, each camera by its model (its full name in the tooltip); the others behind **+N**, in a list. |
+| **Day** | The newest days first; the others behind **+N**. |
+| **ISO**, **mm** | A range with two ends, from the lowest to the highest of the photos shown: drag either end (ISO goes by thirds of a stop, focal length by millimetres). `←` `→` move the low end, with `Shift` the high one; a double click takes everything again. |
+
+The groups add up: **3+** with **Live ND** shows the Live ND photos with three stars or more.
+Photos whose ISO or focal length is not known are left out once a range is narrowed.
+
+**Search.** The line in the header, beside the magnifying glass, looks for the words typed in
+the photo's name, camera and lens. It also takes the bar's choices as words, and more:
+
+| Typed | Shows |
+|---|---|
+| `alpi` | Photos with *alpi* in the name, camera or lens. |
+| `camera:om` `lens:"12-40"` | The camera or lens holds those letters (`camera="OM-1"`: exactly that). |
+| `iso>=3200` `focal<=50` `f<=4` | Comparisons (`>=`, `<=`, `>`, `<`, `=`); `focal` in millimetres, `f` the aperture. |
+| `iso=200..800` `focal=12..` | A range; an end may be left out. |
+| `stars>=3` `stars=0` | At least three stars; no stars. |
+| `day=2025-04-23` | Taken that day. |
+| `mode=high_res` | That mode (`single`, `high_res`, `live_nd`, `hdr`, `focus_stack`, `bracket`, `burst`, `other`). |
+| `edited` `rejected` | Edited, rejected; `-edited`, `-rejected` the others (a `-` before any word turns it round). |
+
+**Saved filters.** **Save…** keeps the filter under a name you type; it then sits in the
+**Saved** row, one click away (bold while it is the filter in use). A right click removes it.
+They are kept in `~/.local/share/bayerz/filters.txt`, one a line: the name, a tab, the filter
+in the words above. **Clear** lets every choice go.
+
+The bar under the grid says how many photos the filter lets through ("12 of 118 photos"). The
+**funnel** in the header hides the bar (remembered); the filter goes on working, and the header
+says how many choices narrow, with **Clear** beside them. A folder outside your places has no
+index to filter by: add it as a place first. The filter is not kept when Bayerz closes.

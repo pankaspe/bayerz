@@ -12,11 +12,11 @@ fn sample(a: std.mem.Allocator) !Index {
     const pics = try x.addPlace("/home/me/Immagini", null);
     const om1 = try x.intern("OM Digital Solutions OM-1");
     const lens = try x.intern("M.Zuiko 12-40mm F2.8 PRO");
-    _ = try x.put(.{ .place = data, .path = "2025/Alpi/_8310007.ORF", .size = 20_000_000, .mtime = 1_700_000_000_123_456_789, .head = 77, .taken = 1_700_000_000, .camera = om1, .serial = try x.intern("BHX123"), .lens = lens, .iso = 200, .focal = 120, .aperture = 28, .exposure = 1.0 / 250.0, .mode = .{ .stack = .{ .kind = .live_nd, .stops = 6 } } });
+    _ = try x.put(.{ .place = data, .path = "2025/Alpi/_8310007.ORF", .size = 20_000_000, .mtime = 1_700_000_000_123_456_789, .head = 77, .taken = 1_700_000_000, .camera = om1, .model = try x.intern("OM-1"), .serial = try x.intern("BHX123"), .lens = lens, .iso = 200, .focal = 120, .aperture = 28, .exposure = 1.0 / 250.0, .mode = .{ .stack = .{ .kind = .live_nd, .stops = 6 } } });
     var varies: std.EnumSet(raw.modes.Setting) = .empty;
     varies.insert(.exposure);
     _ = try x.put(.{ .place = data, .path = "2025/Alpi/_8310008.ORF", .size = 20_000_001, .mtime = 5, .head = 78, .camera = om1, .mode = .{ .series = .{ .kind = .bracket, .varies = varies, .shot = 2, .of = 5 } } });
-    _ = try x.put(.{ .place = pics, .path = "città/P1000077.RW2", .size = 1, .mtime = -3, .head = 0, .unreadable = true });
+    _ = try x.put(.{ .place = pics, .path = "città/P1000077.RW2", .size = 1, .mtime = -3, .head = 0, .unreadable = true, .sidecar = 99, .rating = Index.rating_rejected, .edited = true });
     return x;
 }
 
@@ -52,8 +52,13 @@ test "an index written and read back is the same" {
         try testing.expectEqual(a.exposure, b.exposure);
         try testing.expectEqual(a.unreadable, b.unreadable);
         try testing.expect(std.meta.eql(a.mode, b.mode));
+        try testing.expectEqual(a.sidecar, b.sidecar);
+        try testing.expectEqual(a.rating, b.rating);
+        try testing.expectEqual(a.edited, b.edited);
+        try testing.expectEqualStrings(x.string(a.model), y.string(b.model));
     }
     try testing.expectEqual(@as(?u32, 2), y.find(1, "città/P1000077.RW2"));
+    try testing.expect(y.photos.items[2].rejected());
     try testing.expectEqual(@as(?u32, null), y.find(0, "città/P1000077.RW2"));
 }
 
@@ -157,6 +162,58 @@ test "an index with a right sum but wrong fields is refused" {
     defer w.deinit();
     try n.encode(&w.writer);
     try testing.expectError(error.InvalidIndex, Index.decode(gpa, w.written()));
+}
+
+test "an index of version 1 is read, its photos to be read again whole" {
+    var x = try sample(gpa);
+    defer x.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try x.encodeAs(&out.writer, 1);
+    var y = try Index.decode(gpa, out.written());
+    defer y.deinit();
+    try testing.expectEqual(x.photos.items.len, y.photos.items.len);
+    for (y.photos.items) |p| {
+        try testing.expectEqual(Index.sidecar_unread, p.sidecar);
+        try testing.expectEqual(Index.stale_mtime, p.mtime);
+        try testing.expectEqual(@as(u8, 0), p.rating);
+        try testing.expect(!p.edited);
+    }
+    try testing.expectEqualStrings("2025/Alpi/_8310007.ORF", y.photos.items[0].path);
+}
+
+test "a photo's marks set: its stars, rejected or not, the index's generation moved" {
+    var x = try sample(gpa);
+    defer x.deinit();
+    const g = x.generation;
+    x.setMarks(0, .{ .sidecar = 5, .rating = 4, .edited = true });
+    try testing.expect(x.generation != g);
+    try testing.expectEqual(@as(u8, 4), x.photos.items[0].stars());
+    try testing.expect(!x.photos.items[0].rejected());
+    const h = x.generation;
+    x.setMarks(0, .{ .sidecar = 5, .rating = 4, .edited = true });
+    try testing.expectEqual(h, x.generation);
+    x.setMarks(0, .{ .sidecar = 6, .rating = Index.rating_rejected });
+    try testing.expectEqual(@as(u8, 0), x.photos.items[0].stars());
+    try testing.expect(x.photos.items[0].rejected());
+    x.setMarks(99, .{}); // past the end: nothing
+}
+
+test "marks that do not fit are refused" {
+    var x = try sample(gpa);
+    defer x.deinit();
+    x.photos.items[0].rating = 7;
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try x.encode(&out.writer);
+    try testing.expectError(error.InvalidIndex, Index.decode(gpa, out.written()));
+    // A rating on a sidecar never looked at.
+    x.photos.items[0].rating = 2;
+    x.photos.items[0].sidecar = Index.sidecar_unread;
+    var out2: std.Io.Writer.Allocating = .init(gpa);
+    defer out2.deinit();
+    try x.encode(&out2.writer);
+    try testing.expectError(error.InvalidIndex, Index.decode(gpa, out2.written()));
 }
 
 fn decodeOne(a: std.mem.Allocator, bytes: []const u8) !void {

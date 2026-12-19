@@ -102,3 +102,60 @@ test "a damaged index file is set aside for a fresh one" {
     try testing.expect(ps.refused != null);
     try testing.expectEqual(@as(usize, 0), ps.index.places.items.len);
 }
+
+fn ratedRejected(ps: *Places) bool {
+    const i = ps.index.find(0, "a.ORF") orelse return false;
+    return ps.index.photos.items[i].rejected() and !ps.busy();
+}
+
+test "a photo's sidecar read with it: its rating and edit; a sidecar changed alone read again alone" {
+    const bz_edit = @import("bz_edit");
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    try d.createDirPath(io, "photos");
+    try write(d, "photos/a.ORF", "not a raw file");
+    try write(d, "photos/b.ORF", "nor this");
+    var pd = try d.openDir(io, "photos", .{});
+    defer pd.close(io);
+    try bz_edit.rating.write(gpa, io, pd, "a.ORF", .three);
+    const base = try d.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(base);
+    const photos = try std.fs.path.join(gpa, &.{ base, "photos" });
+    defer gpa.free(photos);
+
+    var ps = try Places.init(gpa, io, null);
+    defer ps.deinit();
+    try ps.start(.in_process);
+    defer ps.stop();
+    _ = try ps.add(photos);
+    try settle(&ps, null);
+    const a = ps.index.photos.items[ps.index.find(0, "a.ORF").?];
+    try testing.expectEqual(@as(u8, 3), a.stars());
+    try testing.expect(!a.edited);
+    try testing.expect(a.sidecar != @import("bz_library").Index.no_sidecar);
+    const b = ps.index.photos.items[ps.index.find(0, "b.ORF").?];
+    try testing.expectEqual(@as(u8, 0), b.rating);
+    try testing.expectEqual(@as(i64, @import("bz_library").Index.no_sidecar), b.sidecar);
+
+    // Rejected: the watch sees the sidecar, only it is read (the photo not read again).
+    try bz_edit.rating.write(gpa, io, pd, "a.ORF", .rejected);
+    try settle(&ps, ratedRejected);
+    try testing.expectEqual(@as(u32, 0), ps.last.?.outcome.changed);
+    try testing.expectEqual(@as(u32, 0), ps.last.?.outcome.added);
+}
+
+test "a sidecar's marks: none without one, nothing from one that cannot be read" {
+    const library = @import("bz_library");
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(tmp.dir, "x.ORF", "raw");
+    try write(tmp.dir, "x.ORF.bz", "not a sidecar at all");
+    const base = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(base);
+    const none = Places.marksOf(gpa, io, base, .{ .path = "x.ORF", .size = 3, .mtime = 0 });
+    try testing.expectEqual(library.Index.Marks{}, none);
+    const bad = Places.marksOf(gpa, io, base, .{ .path = "x.ORF", .size = 3, .mtime = 0, .sidecar = 77 });
+    try testing.expectEqual(@as(i64, 77), bad.sidecar);
+    try testing.expectEqual(@as(u8, 0), bad.rating);
+}

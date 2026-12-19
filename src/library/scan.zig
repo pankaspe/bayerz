@@ -1,6 +1,7 @@
 //! Bringing a place's photos in the index up to date: list its RAW files (`list`), see which
-//! are new or changed by size and modification time (`plan`: only those are read again), and
-//! record what was read (`apply`). A file gone from one path and found at another with the
+//! are new or changed by size and modification time (`plan`: only those are read again; a
+//! photo whose sidecar alone changed has only that read again), and record what was read
+//! (`apply`). A file gone from one path and found at another with the
 //! same fingerprint counts as moved.
 
 const std = @import("std");
@@ -28,7 +29,12 @@ pub const Found = struct {
     path: []const u8,
     size: u64,
     mtime: i64,
+    /// Its sidecar's modification time; `Index.no_sidecar` when it has none.
+    sidecar: i64 = Index.no_sidecar,
 };
+
+/// The extension of a photo's sidecar.
+pub const sidecar_extension = ".bz";
 
 /// A place's RAW files and folders, texts in `arena`.
 pub const Listing = struct {
@@ -93,13 +99,27 @@ pub fn list(gpa: Allocator, io: std.Io, root: []const u8) Allocator.Error!Listin
                     }
                     const st = dir.statFile(io, e.name, .{}) catch continue;
                     if (st.kind != .file) continue;
-                    try l.files.append(gpa, .{ .path = sub, .size = st.size, .mtime = nanoseconds(st.mtime) });
+                    try l.files.append(gpa, .{ .path = sub, .size = st.size, .mtime = nanoseconds(st.mtime), .sidecar = sidecarTime(io, dir, e.name) });
                 },
                 else => {},
             }
         }
     }
     return l;
+}
+
+/// The modification time of the sidecar of the photo `name` in `dir`; `Index.no_sidecar` when
+/// it has none (or it is not a file).
+pub fn sidecarTime(io: std.Io, dir: std.Io.Dir, name: []const u8) i64 {
+    var buf: [std.Io.Dir.max_name_bytes]u8 = undefined;
+    if (name.len + sidecar_extension.len > buf.len) return Index.no_sidecar;
+    @memcpy(buf[0..name.len], name);
+    @memcpy(buf[name.len..][0..sidecar_extension.len], sidecar_extension);
+    const st = dir.statFile(io, buf[0 .. name.len + sidecar_extension.len], .{}) catch return Index.no_sidecar;
+    if (st.kind != .file) return Index.no_sidecar;
+    const t = nanoseconds(st.mtime);
+    // Never taken for "none" or "not looked at".
+    return if (t == Index.no_sidecar or t == Index.sidecar_unread) 1 else t;
 }
 
 fn nanoseconds(t: std.Io.Timestamp) i64 {
@@ -110,11 +130,14 @@ fn nanoseconds(t: std.Io.Timestamp) i64 {
 pub const Plan = struct {
     /// Files new or changed: to be read.
     read: []const Found,
+    /// Files unchanged whose sidecar changed (or was never looked at): only it to be read.
+    marks: []const Found,
     /// One flag per photo of the index: gone from the place.
     gone: []bool,
 
     pub fn deinit(p: *Plan, gpa: Allocator) void {
         gpa.free(p.read);
+        gpa.free(p.marks);
         gpa.free(p.gone);
         p.* = undefined;
     }
@@ -128,27 +151,35 @@ pub fn plan(gpa: Allocator, x: *const Index, place: u16, listing: *const Listing
     for (gone, x.photos.items) |*g, p| g.* = p.place == place and !listing.incomplete;
     var read: std.ArrayList(Found) = .empty;
     errdefer read.deinit(gpa);
+    var marks: std.ArrayList(Found) = .empty;
+    errdefer marks.deinit(gpa);
     for (listing.files.items) |f| {
         if (x.find(place, f.path)) |i| {
             gone[i] = false;
             const p = x.photos.items[i];
-            if (p.size == f.size and p.mtime == f.mtime) continue;
+            if (p.size == f.size and p.mtime == f.mtime) {
+                if (p.sidecar != f.sidecar) try marks.append(gpa, f);
+                continue;
+            }
         }
         try read.append(gpa, f);
     }
-    return .{ .read = try read.toOwnedSlice(gpa), .gone = gone };
+    const r = try read.toOwnedSlice(gpa);
+    errdefer gpa.free(r);
+    return .{ .read = r, .marks = try marks.toOwnedSlice(gpa), .gone = gone };
 }
 
-/// A photo record for `found` in `place`: its first bytes' hash `head`, and `facts` when the
-/// helper read them (null: unreadable).
-pub fn photoOf(x: *Index, place: u16, found: Found, head: u64, facts: ?*const describe.Facts) Allocator.Error!Index.Photo {
-    var p: Index.Photo = .{ .place = place, .path = found.path, .size = found.size, .mtime = found.mtime, .head = head };
+/// A photo record for `found` in `place`: its first bytes' hash `head`, what its sidecar says
+/// (`marks`), and `facts` when the helper read them (null: unreadable).
+pub fn photoOf(x: *Index, place: u16, found: Found, head: u64, marks: Index.Marks, facts: ?*const describe.Facts) Allocator.Error!Index.Photo {
+    var p: Index.Photo = .{ .place = place, .path = found.path, .size = found.size, .mtime = found.mtime, .head = head, .sidecar = marks.sidecar, .rating = @min(marks.rating, Index.rating_rejected), .edited = marks.edited };
     const f = facts orelse {
         p.unreadable = true;
         return p;
     };
     p.taken = if (f.taken_exif.len > 0) (raw.modes.secondsOf(f.taken_exif) orelse Index.no_time) else Index.no_time;
     p.camera = try x.intern(f.get(.camera) orelse "");
+    p.model = try x.intern(f.model orelse "");
     p.serial = try x.intern(f.get(.camera_serial) orelse "");
     p.lens = try x.intern(f.get(.lens) orelse "");
     p.iso = f.iso orelse 0;
@@ -193,6 +224,12 @@ pub fn record(x: *Index, read: []const Index.Photo, gone: []const bool, o: *Outc
 pub fn finish(x: *Index, gone: []const bool, o: *Outcome) void {
     for (gone) |g| o.removed += @intFromBool(g);
     x.removeMarked(gone);
+}
+
+/// Records what the sidecars of photos already indexed say (`found` from the plan's `marks`,
+/// `marks` one each).
+pub fn recordMarks(x: *Index, place: u16, found: []const Found, marks: []const Index.Marks) void {
+    for (found, marks) |f, m| if (x.find(place, f.path)) |i| x.setMarks(i, m);
 }
 
 /// `record` and `finish` in one.

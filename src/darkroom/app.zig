@@ -67,6 +67,7 @@ const Viewer = @import("viewer.zig");
 const days = @import("days.zig");
 const filing = @import("filing.zig");
 const rating = @import("rating.zig");
+const filterbar = @import("filterbar.zig");
 const Rating = edit.Sidecar.Rating;
 const lib_files = bz_library.files;
 const bz_library = @import("bz_library");
@@ -95,7 +96,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1472,6 +1473,8 @@ const App = struct {
     grid_id: bz_ui.Id = .none,
     /// The Library's entry under the pointer, as last written.
     grid_hovered: ?usize = null,
+    /// The Library's filter bar: the filter, its counts, the filters saved.
+    filters: filterbar.State,
     /// A line for the Library and empty tabs (a photo that could not be opened), owned.
     notice: ?[]u8 = null,
     quit: bool = false,
@@ -1575,6 +1578,7 @@ const App = struct {
         for (app.rating_queue.items) |it| app.gpa.free(it.path);
         app.rating_queue.deinit(app.gpa);
         app.library.deinit();
+        app.filters.deinit();
         app.years_toggled.deinit(app.gpa);
         app.viewer.deinit();
         if (app.library_to) |x| app.gpa.free(x);
@@ -2260,6 +2264,7 @@ const App = struct {
         if (sh.sheet == null and sh.tabs.active == bz_ui.shell.library) {
             const l = ui.geometry.logical();
             try app.fileSheets(ui, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
+            try filterbar.saveSheet(ui, &app.filters, app.io, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
         }
         if (sh.sheet == null) if (app.active()) |photo| {
             const l = ui.geometry.logical();
@@ -2662,6 +2667,76 @@ const App = struct {
         const was = app.library.listing;
         try app.library.showTimeline(&ps.index, t, roots, connected);
         if (app.timings and app.library.listing != was) std.log.info("library: timeline of {d} photos in {d} outings listed in {d:.1} ms", .{ t.order.len, t.outings.len, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
+    }
+
+    /// The Library's list narrowed by the filter bar's filter, and the bar's counts made, when
+    /// the list, the index or the filter changed since. A folder outside every place has no
+    /// facts to filter by: shown whole.
+    fn applyFilter(app: *App) !void {
+        const lib = &app.library;
+        const fb = &app.filters;
+        const x = &app.places.index;
+        const at = if (lib.timeline) null else app.placeOfFolder(lib.folder);
+        fb.available = lib.timeline or at != null;
+        var h: std.hash.Wyhash = .init(fb.hash());
+        h.update(std.mem.asBytes(&lib.full_listing));
+        h.update(std.mem.asBytes(&x.generation));
+        h.update(std.mem.asBytes(&fb.available));
+        const key = h.final() | 1;
+        if (key == fb.key) return;
+        fb.key = key;
+        _ = fb.arena.reset(.retain_capacity);
+        fb.counts = .{};
+        if (!fb.available) return lib.narrow(null);
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        // The photos' facts (folders always shown, never counted).
+        var facts: std.ArrayList(bz_library.filter.Facts) = .empty;
+        var which: std.ArrayList(usize) = .empty;
+        try facts.ensureTotalCapacity(a, lib.full.items.len);
+        try which.ensureTotalCapacity(a, lib.full.items.len);
+        for (lib.full.items, 0..) |e, i| {
+            if (e.folder) continue;
+            const name = lib.shownName(e);
+            var f: bz_library.filter.Facts = .{ .name = name };
+            const k: ?u32 = if (lib.timeline) e.photo else blk: {
+                const pl = at.?;
+                const rel = if (pl.inside.len == 0) e.name else try std.fs.path.join(a, &.{ pl.inside, e.name });
+                break :blk x.find(pl.place, rel);
+            };
+            if (k) |n| if (n < x.photos.items.len) {
+                f = .of(x, x.photos.items[n], name);
+            };
+            facts.appendAssumeCapacity(f);
+            which.appendAssumeCapacity(i);
+        }
+        const kept = try a.alloc(bool, facts.items.len);
+        fb.counts = try bz_library.filter.apply(fb.arena.allocator(), &fb.filter, facts.items, kept);
+        if (fb.filter.empty()) return lib.narrow(null);
+        const keep = try a.alloc(bool, lib.full.items.len);
+        @memset(keep, true);
+        for (which.items, kept) |i, k| keep[i] = k;
+        try lib.narrow(keep);
+    }
+
+    /// The index told at once of a rating given in the Library (the sidecar follows on its
+    /// lane): the filters count it now.
+    fn markRated(app: *App, path: []const u8, r: Rating) void {
+        const ps = app.places;
+        const Index = bz_library.Index;
+        for (ps.index.places.items, 0..) |p, i| {
+            const k: u16 = @intCast(i);
+            const root = if (k < ps.where.items.len) (ps.where.items[k] orelse p.root) else p.root;
+            const inside = Index.within(root, path) orelse continue;
+            const n = ps.index.find(k, inside) orelse return;
+            const ph = ps.index.photos.items[n];
+            // Its sidecar's time stays as last read: the next scan reads it again once written.
+            const time = if (ph.sidecar == Index.sidecar_unread) Index.no_sidecar else ph.sidecar;
+            ps.index.setMarks(n, .{ .sidecar = time, .rating = @backingInt(r), .edited = ph.edited });
+            ps.unsaved = true;
+            return;
+        }
     }
 
     /// Goes to `folder` (copied) in the Library, between frames.
@@ -3105,6 +3180,7 @@ const App = struct {
             const entry = app.thumbnails.entries.get(path);
             const r = rating.apply(key, was);
             if (entry) |e| e.wanted = r;
+            app.markRated(path, r);
             app.rating_queue.appendAssumeCapacity(.{ .path = try app.gpa.dupe(u8, path), .rating = r });
         }
     }
@@ -3290,7 +3366,7 @@ const App = struct {
     /// the rating keys on the photo shown.
     fn libraryKeys(app: *App, ui: *Ui) !void {
         if (app.shell.sheet != null or ui.popups > 0 or ui.typing()) return;
-        if (app.renaming != null or app.deleting != null) return;
+        if (app.renaming != null or app.deleting != null or app.filters.naming != null) return;
         const k = ui.peekKey() orelse return;
         if (k.action == .release or k.mods.alt or k.mods.super) return;
         const lib = &app.library;
@@ -3386,15 +3462,22 @@ const App = struct {
         try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column });
         defer ui.close();
         try app.libraryHeader(ui);
+        if (app.shell.library_filters) {
+            if (try filterbar.bar(ui, &app.filters, .{ .io = app.io, .today = days.today(app.io) })) ui.requestFrame();
+        }
+        try app.applyFilter();
         const line: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
-        if (app.notice != null or lib.offline or lib.failure != null or lib.entries.items.len == 0) {
+        // Folders left, but no photo the filter lets through.
+        const filtered_out = lib.narrowed and lib.entries.items.len == lib.folders();
+        if (app.notice != null or lib.offline or lib.failure != null or lib.entries.items.len == 0 or filtered_out) {
             try ui.open(.none, .{ .width = .fill, .direction = .column, .gap = 4, .padding = .{ .left = 16, .right = 16, .bottom = 8 } });
             if (app.notice) |n| try ui.text(.none, .{ .data = n }, .{ .size = t.text_size, .color = t.text });
             if (lib.offline) try ui.text(.none, .{ .str = .library_offline }, line);
             if (lib.failure) |err| {
                 try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), line);
-            } else if (lib.entries.items.len == 0) {
-                try w.paragraph(ui, ui.id(@src()), .{ .str = if (lib.timeline) .timeline_empty else .library_empty }, line, .{});
+            } else if (lib.entries.items.len == 0 or filtered_out) {
+                const why: Str = if (lib.narrowed) .library_filtered_empty else if (lib.timeline) .timeline_empty else .library_empty;
+                try w.paragraph(ui, ui.id(@src()), .{ .str = why }, line, .{});
             }
             ui.close();
         }
@@ -3457,8 +3540,20 @@ const App = struct {
             }
             try w.tooltip(ui, add, .{ .str = .places_add_this_tip });
         }
-        // The filters' room.
         try ui.leaf(.none, .{ .width = .fill });
+        // The filters: the words typed, how many narrow, the bar shown or hidden, all let go
+        // when hidden.
+        if (app.filters.available) try filterbar.search(ui, &app.filters, 220);
+        const narrowing = app.filters.filter.active();
+        if (narrowing > 0 and app.filters.available) {
+            try ui.text(.none, if (narrowing == 1) .{ .str = .filters_one_active } else try ui.format(.filters_active, &.{try ui.print("{d}", .{narrowing})}), dim);
+            if (!app.shell.library_filters) {
+                const clear = ui.id(@src());
+                if (try w.button(ui, clear, .{ .str = .filters_clear }, .{ .kind = .ghost })) app.filters.clear();
+                try w.tooltip(ui, clear, .{ .str = .filters_clear_tip });
+            }
+        }
+        _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.library_filters, filterbar.paintFunnel, .{ .tip = .{ .str = .filters_toggle_tip } });
         if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{})) app.wants_dialog = true;
     }
 
@@ -3490,7 +3585,11 @@ const App = struct {
         const photos = lib.entries.items.len - folders;
         var said: std.ArrayList(u8) = .empty;
         const a = ui.arena();
-        try said.appendSlice(a, (try ui.resolve(if (photos == 1) .{ .str = .library_one_photo } else try ui.format(.library_photos, &.{try ui.print("{d}", .{photos})}))));
+        if (lib.narrowed) {
+            var all: usize = 0;
+            for (lib.full.items) |e| all += @intFromBool(!e.folder);
+            try said.appendSlice(a, try ui.resolve(try ui.format(.library_photos_of, &.{ try ui.print("{d}", .{photos}), try ui.print("{d}", .{all}) })));
+        } else try said.appendSlice(a, (try ui.resolve(if (photos == 1) .{ .str = .library_one_photo } else try ui.format(.library_photos, &.{try ui.print("{d}", .{photos})}))));
         if (folders > 0) try said.print(a, " · {s}", .{try ui.resolve(if (folders == 1) .{ .str = .library_one_folder } else try ui.format(.library_folders, &.{try ui.print("{d}", .{folders})}))});
         const picked = lib.pickedCount();
         const n = picked.photos + picked.folders;
@@ -4119,6 +4218,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var sweep: ?[]const u8 = null;
     var theme: ?bz_ui.Theme.Kind = null;
     var library_view: ?bz_ui.shell.LibraryView = null;
+    var filter_line: ?[]const u8 = null;
     var no_names = false;
     var language: ?bz_ui.shell.LanguageChoice = null;
     var a: usize = 0;
@@ -4198,6 +4298,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--language")) {
             a += 1;
             language = if (std.mem.eql(u8, args[a], "auto")) .automatic else if (std.mem.eql(u8, args[a], "en")) .english else if (std.mem.eql(u8, args[a], "it")) .italian else return fail();
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--filter")) {
+            a += 1;
+            filter_line = args[a];
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--library-view")) {
             a += 1;
             library_view = std.meta.stringToEnum(bz_ui.shell.LibraryView, args[a]) orelse return fail();
@@ -4266,6 +4369,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .pool = &pool,
         .camera_pool = &camera_pool,
         .library = .init(gpa, io),
+        .filters = try .init(gpa, io, if (png == null) env.data_dir else null),
         .viewer = .init(gpa),
         .places = &places,
         .thumbnails = &thumbnails,
@@ -4333,6 +4437,12 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     if (theme) |t| app.shell.setTheme(t);
     if (library_view) |v| app.shell.library_view = v;
     if (no_names) app.shell.library_names = false;
+    if (filter_line) |line| {
+        const f = try bz_library.filter.read(gpa, line);
+        app.filters.filter.deinit(gpa);
+        app.filters.filter = f;
+        app.filters.search.set(f.text.items);
+    }
     if (stripes) app.shell.stripes = true;
     if (margin) |m| app.shell.margin = m;
     if (frame) |fr| app.shell.frame = fr;

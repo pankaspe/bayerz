@@ -153,6 +153,8 @@ pub const Shell = struct {
     /// How the Library lays its photos out, and whether it names them (its bottom bar).
     library_view: LibraryView = .rows,
     library_names: bool = true,
+    /// The Library's filter bar shown.
+    library_filters: bool = true,
     /// The interface's language (Settings); automatic: `system_language`.
     language: LanguageChoice = .automatic,
     /// The language the environment asks for, read at start.

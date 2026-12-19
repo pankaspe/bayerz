@@ -348,3 +348,69 @@ test "the timeline: every place's photos by path, in outings; picks kept by path
     try std.testing.expect(!lib.timeline);
     try std.testing.expectEqual(@as(usize, 0), lib.sections.items.len);
 }
+
+test "narrowed by a filter: folders stay, picks and the chosen kept by name, the nearest chosen when it goes" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    for ([_][]const u8{ "a.ORF", "b.ORF", "c.ORF", "d.ORF" }) |n| (try d.createFile(io, n, .{})).close(io);
+    try d.createDirPath(io, "sub");
+    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    var lib: Library = .init(testing.allocator, io);
+    defer lib.deinit();
+    try lib.open(root);
+    try testing.expectEqual(@as(usize, 5), lib.full.items.len);
+    lib.choose(2); // b
+    lib.toggle(4); // d
+    const listing = lib.listing;
+    // sub, a, b, c, d: b and c go (a folder always stays).
+    try lib.narrow(&.{ false, true, false, false, true });
+    try testing.expect(lib.narrowed);
+    try testing.expect(lib.listing != listing);
+    try testing.expectEqual(@as(usize, 3), lib.entries.items.len);
+    try testing.expectEqualStrings("sub", lib.entries.items[0].name);
+    try testing.expectEqualStrings("d.ORF", lib.entries.items[2].name);
+    try testing.expect(lib.isPicked(2) and !lib.isPicked(1));
+    // b went: the keys at the entry now where it was (d).
+    try testing.expectEqual(@as(?usize, 2), lib.selected);
+    // The same again changes nothing.
+    const again = lib.listing;
+    try lib.narrow(&.{ false, true, false, false, true });
+    try testing.expectEqual(again, lib.listing);
+    // Everything back.
+    try lib.narrow(null);
+    try testing.expect(!lib.narrowed);
+    try testing.expectEqual(@as(usize, 5), lib.entries.items.len);
+    try testing.expect(lib.isPicked(4));
+    try testing.expectEqualStrings("d.ORF", lib.entries.items[lib.selected.?].name);
+}
+
+test "the timeline narrowed: outings without a photo left go, the rest renumbered" {
+    const gpa = std.testing.allocator;
+    const timeline = @import("bz_library").timeline;
+    const Index = @import("bz_library").Index;
+    var x: Index = try .init(gpa);
+    defer x.deinit();
+    const a = try x.addPlace("/data", null);
+    const day = 20_000 * std.time.s_per_day;
+    _ = try x.put(.{ .place = a, .path = "1.ORF", .size = 1, .mtime = 0, .head = 0, .taken = day });
+    _ = try x.put(.{ .place = a, .path = "2.ORF", .size = 1, .mtime = 0, .head = 0, .taken = day + 60 });
+    _ = try x.put(.{ .place = a, .path = "3.ORF", .size = 1, .mtime = 0, .head = 0, .taken = day + 9 * 3600 });
+    var lib: Library = .init(gpa, io);
+    defer lib.deinit();
+    var t = try timeline.build(gpa, &x);
+    defer t.deinit(gpa);
+    try lib.showTimeline(&x, t, &.{"/data"}, &.{true});
+    // Newest outing first (3 alone), photos inside oldest first (1, 2).
+    try testing.expectEqual(@as(usize, 2), lib.sections.items.len);
+    try lib.narrow(&.{ false, true, false });
+    try testing.expectEqual(@as(usize, 1), lib.entries.items.len);
+    try testing.expectEqualStrings("/data/1.ORF", lib.entries.items[0].name);
+    try testing.expectEqual(@as(usize, 1), lib.sections.items.len);
+    try testing.expectEqual(@as(usize, 0), lib.sections.items[0].first);
+    try testing.expectEqual(@as(usize, 1), lib.sections.items[0].count);
+    try lib.narrow(null);
+    try testing.expectEqual(@as(usize, 2), lib.sections.items.len);
+    try testing.expectEqual(@as(usize, 2), lib.sections.items[1].count);
+}

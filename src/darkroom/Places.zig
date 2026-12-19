@@ -9,6 +9,7 @@ const Allocator = std.mem.Allocator;
 const isolate = @import("bz_isolate");
 const describe = @import("bz_describe");
 const library = @import("bz_library");
+const bz_edit = @import("bz_edit");
 const Lane = @import("Lane.zig").Lane;
 const Index = library.Index;
 const scan = library.scan;
@@ -58,6 +59,8 @@ const Current = struct {
     plan: scan.Plan,
     /// Files of `plan.read` given so far.
     next: usize = 0,
+    /// Files of `plan.marks` given so far.
+    next_marks: usize = 0,
     outcome: scan.Outcome = .{},
 
     fn deinit(c: *Current, gpa: Allocator) void {
@@ -81,15 +84,21 @@ pub const Task = struct {
         /// Files of the current plan, and one result each; all owned (`files` and their paths
         /// in one block: the plan may go while the task runs).
         read: struct { files: []scan.Found, block: []u8, results: []Result },
+        /// Files whose sidecar alone is to be read, and what each says; owned as `read`'s.
+        marks: struct { files: []scan.Found, block: []u8, results: []Index.Marks },
     },
 
-    pub const Result = struct { head: u64 = 0, facts: ?describe.Facts = null };
+    pub const Result = struct { head: u64 = 0, marks: Index.Marks = .{}, facts: ?describe.Facts = null };
 
     pub fn run(t: *Task) void {
         switch (t.work) {
             .list => |*l| l.* = scan.list(t.gpa, t.io, t.root) catch null,
             .read => |r| for (r.files, r.results) |f, *out| {
                 out.* = readOne(t.gpa, t.io, t.reader, t.root, f.path);
+                out.marks = marksOf(t.gpa, t.io, t.root, f);
+            },
+            .marks => |r| for (r.files, r.results) |f, *out| {
+                out.* = marksOf(t.gpa, t.io, t.root, f);
             },
         }
     }
@@ -103,10 +112,29 @@ pub const Task = struct {
                 t.gpa.free(r.files);
                 t.gpa.free(r.block);
             },
+            .marks => |r| {
+                t.gpa.free(r.results);
+                t.gpa.free(r.files);
+                t.gpa.free(r.block);
+            },
         }
         t.gpa.free(t.root);
     }
 };
+
+/// What the sidecar of `root/found` says: its rating, and whether it holds an edit. A sidecar
+/// that cannot be read says nothing (its photo shows no rating, as in the grid).
+pub fn marksOf(gpa: Allocator, io: std.Io, root: []const u8, found: scan.Found) Index.Marks {
+    if (found.sidecar == Index.no_sidecar) return .{};
+    var m: Index.Marks = .{ .sidecar = found.sidecar };
+    const path = std.mem.concat(gpa, u8, &.{ root, "/", found.path, bz_edit.extension }) catch return m;
+    defer gpa.free(path);
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(bz_edit.Sidecar.max_bytes)) catch return m;
+    defer gpa.free(bytes);
+    m.rating = @backingInt(bz_edit.Sidecar.ratingOf(gpa, bytes) catch .none);
+    m.edited = bz_edit.Sidecar.editPart(bytes) != null;
+    return m;
+}
 
 /// What the helper reads of `root/path`: the hash of its first bytes and its facts; no facts
 /// when it cannot be read.
@@ -310,7 +338,7 @@ fn landed(ps: *Places, t: *Task) !bool {
             defer photos.deinit(ps.gpa);
             for (r.files, r.results) |f, *res| {
                 const facts: ?*const describe.Facts = if (res.facts) |*x| x else null;
-                try photos.append(ps.gpa, try scan.photoOf(&ps.index, c.place, f, res.head, facts));
+                try photos.append(ps.gpa, try scan.photoOf(&ps.index, c.place, f, res.head, res.marks, facts));
             }
             scan.record(&ps.index, photos.items, c.plan.gone, &c.outcome) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
@@ -320,8 +348,36 @@ fn landed(ps: *Places, t: *Task) !bool {
             ps.unsaved = true;
             return photos.items.len > 0;
         },
+        .marks => |r| {
+            const c = &(ps.current orelse return false);
+            const was = ps.index.generation;
+            scan.recordMarks(&ps.index, c.place, r.files, r.results);
+            if (ps.index.generation == was) return false;
+            ps.unsaved = true;
+            return true;
+        },
     }
 }
+
+/// The files `some` copied for a task, their paths in one block (both owned).
+fn copyFound(gpa: Allocator, some: []const scan.Found) Allocator.Error!struct { files: []scan.Found, block: []u8 } {
+    var bytes: usize = 0;
+    for (some) |f| bytes += f.path.len;
+    const block = try gpa.alloc(u8, bytes);
+    errdefer gpa.free(block);
+    const files = try gpa.alloc(scan.Found, some.len);
+    var at: usize = 0;
+    for (some, files) |f, *out| {
+        @memcpy(block[at..][0..f.path.len], f.path);
+        out.* = f;
+        out.path = block[at..][0..f.path.len];
+        at += f.path.len;
+    }
+    return .{ .files = files, .block = block };
+}
+
+/// Sidecars read per task: cheap, many at once.
+const marks_batch = 256;
 
 fn giveNext(ps: *Places) !void {
     const reader = ps.reader orelse return;
@@ -329,30 +385,34 @@ fn giveNext(ps: *Places) !void {
         if (c.next < c.plan.read.len) {
             const gpa = ps.gpa;
             const some = c.plan.read[c.next..@min(c.plan.read.len, c.next + batch)];
-            var bytes: usize = 0;
-            for (some) |f| bytes += f.path.len;
-            const block = try gpa.alloc(u8, bytes);
-            errdefer gpa.free(block);
-            const files = try gpa.alloc(scan.Found, some.len);
-            errdefer gpa.free(files);
-            var at: usize = 0;
-            for (some, files) |f, *out| {
-                @memcpy(block[at..][0..f.path.len], f.path);
-                out.* = f;
-                out.path = block[at..][0..f.path.len];
-                at += f.path.len;
-            }
+            const copy = try copyFound(gpa, some);
+            errdefer gpa.free(copy.block);
+            errdefer gpa.free(copy.files);
             const results = try gpa.alloc(Task.Result, some.len);
             errdefer gpa.free(results);
             @memset(results, .{});
             const root = try gpa.dupe(u8, c.root);
             c.next += some.len;
-            ps.lane.give(.{ .gpa = gpa, .io = ps.io, .reader = reader, .epoch = ps.epoch, .place = c.place, .root = root, .work = .{ .read = .{ .files = files, .block = block, .results = results } } });
+            ps.lane.give(.{ .gpa = gpa, .io = ps.io, .reader = reader, .epoch = ps.epoch, .place = c.place, .root = root, .work = .{ .read = .{ .files = copy.files, .block = copy.block, .results = results } } });
+            return;
+        }
+        if (c.next_marks < c.plan.marks.len) {
+            const gpa = ps.gpa;
+            const some = c.plan.marks[c.next_marks..@min(c.plan.marks.len, c.next_marks + marks_batch)];
+            const copy = try copyFound(gpa, some);
+            errdefer gpa.free(copy.block);
+            errdefer gpa.free(copy.files);
+            const results = try gpa.alloc(Index.Marks, some.len);
+            errdefer gpa.free(results);
+            @memset(results, .{});
+            const root = try gpa.dupe(u8, c.root);
+            c.next_marks += some.len;
+            ps.lane.give(.{ .gpa = gpa, .io = ps.io, .reader = reader, .epoch = ps.epoch, .place = c.place, .root = root, .work = .{ .marks = .{ .files = copy.files, .block = copy.block, .results = results } } });
             return;
         }
         scan.finish(&ps.index, c.plan.gone, &c.outcome);
         const o = c.outcome;
-        if (o.added + o.changed + o.removed > 0) ps.unsaved = true;
+        if (o.added + o.changed + o.removed + c.plan.marks.len > 0) ps.unsaved = true;
         ps.last = .{ .place = c.place, .outcome = o };
         std.log.info("library: {s}: {d} added, {d} changed, {d} removed, {d} moved", .{ c.root, o.added, o.changed, o.removed, o.moved });
         c.deinit(ps.gpa);

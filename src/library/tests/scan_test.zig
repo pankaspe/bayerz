@@ -68,14 +68,35 @@ const summary =
     \\ "mode":{"stack":{"kind":"live_nd","stops":6}}}
 ;
 
+test "a photo's sidecar seen at listing: its time, none without one" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    try write(d, "a.ORF", "one");
+    try write(d, "a.ORF.bz", ".{}");
+    try write(d, "b.ORF", "two");
+    try d.createDirPath(io, "c.ORF.bz");
+    try write(d, "c.ORF", "three");
+    try testing.expect(scan.sidecarTime(io, d, "a.ORF") != Index.no_sidecar);
+    try testing.expect(scan.sidecarTime(io, d, "a.ORF") != Index.sidecar_unread);
+    try testing.expectEqual(Index.no_sidecar, scan.sidecarTime(io, d, "b.ORF"));
+    try testing.expectEqual(Index.no_sidecar, scan.sidecarTime(io, d, "c.ORF"));
+    const root = try d.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    var l = try scan.list(gpa, io, root);
+    defer l.deinit();
+    for (l.files.items) |f| try testing.expectEqual(std.mem.eql(u8, f.path, "a.ORF"), f.sidecar != Index.no_sidecar);
+}
+
 test "a record made of what the helper read" {
     var x: Index = try .init(gpa);
     defer x.deinit();
     const place = try x.addPlace("/p", null);
     var f = try describe.Facts.read(gpa, summary);
     defer f.deinit();
-    const p = try scan.photoOf(&x, place, .{ .path = "a.ORF", .size = 3, .mtime = 4 }, 5, &f);
+    const p = try scan.photoOf(&x, place, .{ .path = "a.ORF", .size = 3, .mtime = 4, .sidecar = 9 }, 5, .{ .sidecar = 9, .rating = 3, .edited = true }, &f);
     try testing.expectEqualStrings("OM Digital Solutions OM-1", x.string(p.camera));
+    try testing.expectEqualStrings("OM-1", x.string(p.model));
     try testing.expectEqualStrings("BHX01", x.string(p.serial));
     try testing.expectEqualStrings("M.Zuiko 12-40mm F2.8 PRO", x.string(p.lens));
     try testing.expectEqual(@as(u32, 200), p.iso);
@@ -84,8 +105,12 @@ test "a record made of what the helper read" {
     try testing.expectApproxEqRel(@as(f32, 0.004), p.exposure, 1e-6);
     try testing.expect(p.taken != Index.no_time);
     try testing.expectEqual(@as(?u8, 6), p.mode.stack.?.stops);
-    const u = try scan.photoOf(&x, place, .{ .path = "b.ORF", .size = 3, .mtime = 4 }, 5, null);
+    try testing.expectEqual(@as(i64, 9), p.sidecar);
+    try testing.expectEqual(@as(u8, 3), p.stars());
+    try testing.expect(p.edited);
+    const u = try scan.photoOf(&x, place, .{ .path = "b.ORF", .size = 3, .mtime = 4 }, 5, .{}, null);
     try testing.expect(u.unreadable);
+    try testing.expectEqual(Index.no_sidecar, u.sidecar);
 }
 
 test "a scan reads only new and changed files, takes out those gone, counts the moved" {
@@ -93,7 +118,8 @@ test "a scan reads only new and changed files, takes out those gone, counts the 
     defer x.deinit();
     const place = try x.addPlace("/p", null);
     const other = try x.addPlace("/q", null);
-    _ = try x.put(.{ .place = place, .path = "same.orf", .size = 1, .mtime = 1, .head = 1 });
+    _ = try x.put(.{ .place = place, .path = "same.orf", .size = 1, .mtime = 1, .head = 1, .sidecar = Index.no_sidecar });
+    _ = try x.put(.{ .place = place, .path = "rated.orf", .size = 5, .mtime = 5, .head = 5, .sidecar = 50, .rating = 2 });
     _ = try x.put(.{ .place = place, .path = "edited.orf", .size = 2, .mtime = 2, .head = 2 });
     _ = try x.put(.{ .place = place, .path = "old/moved.orf", .size = 3, .mtime = 3, .head = 3, .taken = 30 });
     _ = try x.put(.{ .place = other, .path = "elsewhere.orf", .size = 4, .mtime = 4, .head = 4 });
@@ -101,6 +127,7 @@ test "a scan reads only new and changed files, takes out those gone, counts the 
     var l: scan.Listing = .{ .arena = .init(gpa) };
     defer l.deinit();
     try l.files.append(gpa, .{ .path = "same.orf", .size = 1, .mtime = 1 });
+    try l.files.append(gpa, .{ .path = "rated.orf", .size = 5, .mtime = 5, .sidecar = 51 });
     try l.files.append(gpa, .{ .path = "edited.orf", .size = 2, .mtime = 22 });
     try l.files.append(gpa, .{ .path = "new/moved.orf", .size = 3, .mtime = 33 });
 
@@ -109,7 +136,12 @@ test "a scan reads only new and changed files, takes out those gone, counts the 
     try testing.expectEqual(@as(usize, 2), p.read.len);
     try testing.expectEqualStrings("edited.orf", p.read[0].path);
     try testing.expectEqualStrings("new/moved.orf", p.read[1].path);
-    try testing.expectEqualSlices(bool, &.{ false, false, true, false }, p.gone);
+    try testing.expectEqualSlices(bool, &.{ false, false, false, true, false }, p.gone);
+    // The sidecar alone changed: only it is read again.
+    try testing.expectEqual(@as(usize, 1), p.marks.len);
+    try testing.expectEqualStrings("rated.orf", p.marks[0].path);
+    scan.recordMarks(&x, place, p.marks, &.{.{ .sidecar = 51, .rating = Index.rating_rejected }});
+    try testing.expect(x.photos.items[x.find(place, "rated.orf").?].rejected());
 
     const read = [_]Index.Photo{
         .{ .place = place, .path = "edited.orf", .size = 2, .mtime = 22, .head = 2 },
@@ -117,7 +149,7 @@ test "a scan reads only new and changed files, takes out those gone, counts the 
     };
     const o = try scan.apply(&x, &read, p.gone);
     try testing.expectEqual(scan.Outcome{ .added = 1, .changed = 1, .removed = 1, .moved = 1 }, o);
-    try testing.expectEqual(@as(usize, 4), x.photos.items.len);
+    try testing.expectEqual(@as(usize, 5), x.photos.items.len);
     try testing.expect(x.find(place, "old/moved.orf") == null);
     try testing.expectEqual(@as(i64, 22), x.photos.items[x.find(place, "edited.orf").?].mtime);
     try testing.expect(x.find(other, "elsewhere.orf") != null);

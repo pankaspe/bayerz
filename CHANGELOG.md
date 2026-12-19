@@ -4,6 +4,47 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.12] - 2026-12-19
+
+### Added
+- **A filter bar in the Library**, under its header (on a folder's photos, its folders always
+  shown; on the timeline, an outing without a photo left goes). Choices are plain words with
+  their count as a small superscript, the chosen bold and underlined in the accent, the empty
+  faint; each count says how many photos a click would show, the other groups as they are:
+  - **Stars**: Any, 1+ to 4+, 5; **Not rejected**, **Rejected**; **Edited**, **Not edited**.
+  - **Mode**: Single, High Res, Live ND, HDR, Focus stack, Bracket, Burst (Other when there are
+    some), several at once.
+  - **Camera** (shown by its model, the full name in the tooltip) and **Lens**: the five most
+    common, the rest behind **+N** in a list; **Day**: the newest five, the rest likewise.
+  - **ISO** and **mm** ranges with two ends between the lowest and highest seen (ISO by thirds
+    of a stop, focal length by millimetres; ← → the low end, Shift the high one, a double click
+    all); photos without the value left out once narrowed.
+- **Search** in the header: words looked for in the name, camera and lens, and terms:
+  `camera:om`, `lens:"12-40"`, `camera="OM-1"`, `iso>=3200`, `focal<=50`, `f<=4`,
+  `iso=200..800`, `stars>=3`, `day=2025-04-23`, `mode=high_res`, `edited`, `rejected`, a `-`
+  before any to turn it round.
+- **Saved filters**: Save… keeps the filter under a name (its line shown), a Saved row brings it
+  back with a click (bold while in use), a right click removes it; kept in
+  `filters.txt` in Bayerz's data folder (one a line: name, tab, filter), read as untrusted
+  (bounded, fuzzed). **Clear** lets everything go.
+- The funnel in the header shows or hides the bar (settings schema 9, `library_filters`); hidden,
+  the header says how many choices narrow, with Clear. The bar under the grid says "12 of 118
+  photos"; "No photo here answers the filter." when none does.
+- `--filter LINE` (the darkroom): the Library narrowed as a saved filter would.
+
+### Changed
+- **The index reads each photo's sidecar** (index version 2): its rating, whether it holds an
+  edit, its time, and the camera's model alone. A photo whose sidecar alone changed has only the
+  sidecar read again (on the Places lane, no helper); a rating given in the Library reaches the
+  index at once. An index of version 1 is read, its photos read again whole by the next scan
+  (once, in the background).
+
+### For the close of 0.13.0
+- Live test by the author: the bar's look and room (five rows at most), counts while rating,
+  the ranges' feel, the search terms, saving; whether the filter should be kept between runs
+  (not now) and whether the bar starts shown.
+- Long gates: fuzz of `filter line`, `saved filters file`, `index file` (v1 and v2) at 1M.
+
 ## [0.12.11] - 2026-12-19
 
 ### Added

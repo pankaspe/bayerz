@@ -25,6 +25,8 @@ pub const filing = @import("filing.zig");
 pub const rating = @import("rating.zig");
 /// The Library's photo shown large.
 pub const Viewer = @import("viewer.zig");
+/// The Library's filter bar.
+pub const filterbar = @import("filterbar.zig");
 /// The darkroom program itself (`bayerz darkroom`).
 pub const app = @import("app.zig");
 /// One task at a time on a thread of its own.

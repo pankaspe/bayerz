@@ -5,6 +5,9 @@
 //!
 //! Or the timeline: every place's photos from the index, in outings (`bz_library.timeline`),
 //! each entry's name its absolute path, the outings as `sections`.
+//!
+//! Either list may be narrowed by a filter (`narrow`): `entries` and `sections` then hold what
+//! it lets through, `full` and `full_sections` everything listed.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -40,6 +43,13 @@ timeline: bool = false,
 sections: std.ArrayList(Section) = .empty,
 /// What the timeline listed last (its photos and outings), to tell a new listing.
 timeline_hash: u64 = 0,
+/// Everything listed, before a filter narrowed it (`entries` then a part of it).
+full: std.ArrayList(Entry) = .empty,
+full_sections: std.ArrayList(Section) = .empty,
+/// `entries` is a part of `full`.
+narrowed: bool = false,
+/// Grows at each listing of `full`: a filter made before is to be made again.
+full_listing: u64 = 0,
 
 /// Entries listed at most (the rest left out).
 pub const max_entries = 10_000;
@@ -89,6 +99,8 @@ pub fn deinit(lib: *Library) void {
     if (lib.folder.len > 0) lib.gpa.free(lib.folder);
     lib.entries.deinit(lib.gpa);
     lib.sections.deinit(lib.gpa);
+    lib.full.deinit(lib.gpa);
+    lib.full_sections.deinit(lib.gpa);
     lib.picked.deinit(lib.gpa);
     lib.band_base.deinit(lib.gpa);
     lib.names.deinit();
@@ -116,7 +128,90 @@ pub fn open(lib: *Library, folder: []const u8) Allocator.Error!void {
             lib.failure = err;
         },
     };
+    try lib.keepFull();
     try lib.unpick();
+}
+
+/// What was just listed kept whole: nothing narrowed yet.
+fn keepFull(lib: *Library) Allocator.Error!void {
+    lib.full.clearRetainingCapacity();
+    lib.full_sections.clearRetainingCapacity();
+    try lib.full.appendSlice(lib.gpa, lib.entries.items);
+    try lib.full_sections.appendSlice(lib.gpa, lib.sections.items);
+    lib.narrowed = false;
+    lib.full_listing +%= 1;
+}
+
+/// Shows only the entries of `full` that `keep` says (one each; folders always), or all of
+/// them (`keep` null). What was picked and chosen stays, by name, when still shown; else the
+/// keys go on from the entry now nearest. Grows `listing` when what is shown changes.
+pub fn narrow(lib: *Library, keep: ?[]const bool) Allocator.Error!void {
+    if (keep) |k| std.debug.assert(k.len == lib.full.items.len);
+    var arena: std.heap.ArenaAllocator = .init(lib.gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var picked: std.StringHashMapUnmanaged(void) = .empty;
+    var it = lib.picked.iterator(.{});
+    while (it.next()) |i| {
+        if (i >= lib.entries.items.len) break;
+        try picked.put(a, lib.entries.items[i].name, {});
+    }
+    const was: ?[]const u8 = if (lib.selected) |i| (if (i < lib.entries.items.len) lib.entries.items[i].name else null) else null;
+    const anchor: ?[]const u8 = if (lib.anchor) |i| (if (i < lib.entries.items.len) lib.entries.items[i].name else null) else null;
+    // Where the chosen entry is in the whole list, to find its nearest shown.
+    var was_full: ?usize = null;
+    if (was) |name| for (lib.full.items, 0..) |e, i| if (e.name.ptr == name.ptr) {
+        was_full = i;
+        break;
+    };
+
+    var shown: std.ArrayList(Entry) = .empty;
+    var sections: std.ArrayList(Section) = .empty;
+    try shown.ensureTotalCapacity(a, lib.full.items.len);
+    try sections.ensureTotalCapacity(a, lib.full_sections.items.len);
+    // Each entry of `full` as the shown entry at or after it.
+    const at_shown = try a.alloc(usize, lib.full.items.len);
+    @memset(at_shown, 0);
+    if (lib.full_sections.items.len > 0) {
+        for (lib.full_sections.items) |sec| {
+            const first = shown.items.len;
+            for (sec.first..sec.first + sec.count) |i| {
+                at_shown[i] = shown.items.len;
+                if (keep == null or keep.?[i]) shown.appendAssumeCapacity(lib.full.items[i]);
+            }
+            if (shown.items.len > first) {
+                var s = sec;
+                s.first = first;
+                s.count = shown.items.len - first;
+                sections.appendAssumeCapacity(s);
+            }
+        }
+    } else for (lib.full.items, 0..) |e, i| {
+        at_shown[i] = shown.items.len;
+        if (keep == null or e.folder or keep.?[i]) shown.appendAssumeCapacity(e);
+    }
+
+    const same = shown.items.len == lib.entries.items.len and sections.items.len == lib.sections.items.len and for (shown.items, lib.entries.items) |x, y| {
+        if (x.name.ptr != y.name.ptr) break false;
+    } else true;
+    lib.narrowed = keep != null and shown.items.len != lib.full.items.len;
+    if (same) return;
+    lib.entries.clearRetainingCapacity();
+    lib.sections.clearRetainingCapacity();
+    try lib.entries.appendSlice(lib.gpa, shown.items);
+    try lib.sections.appendSlice(lib.gpa, sections.items);
+    lib.listing +%= 1;
+    try lib.unpick();
+    lib.selected = null;
+    for (lib.entries.items, 0..) |e, i| {
+        if (picked.contains(e.name)) lib.picked.set(i);
+        if (was != null and e.name.ptr == was.?.ptr) lib.selected = i;
+        if (anchor != null and e.name.ptr == anchor.?.ptr) lib.anchor = i;
+    }
+    if (lib.selected == null) if (was_full) |i| if (lib.entries.items.len > 0) {
+        lib.selected = @min(at_shown[i], lib.entries.items.len - 1);
+    };
+    if (lib.anchor == null) lib.anchor = lib.selected;
 }
 
 /// Lists the folder again (files came or went): the entries still there stay picked, the
@@ -240,6 +335,7 @@ pub fn showTimeline(lib: *Library, x: *const Index, t: library.timeline.Timeline
         const p = x.photos.items[k];
         lib.entries.appendAssumeCapacity(.{ .name = try std.fs.path.join(names, &.{ roots[p.place], p.path }), .folder = false, .photo = k });
     }
+    try lib.keepFull();
     try lib.unpick();
     for (lib.entries.items, 0..) |e, i| if (picked.contains(e.name)) lib.picked.set(i);
     if (was) |name| for (lib.entries.items, 0..) |e, i| if (std.mem.eql(u8, e.name, name)) {
@@ -353,26 +449,36 @@ pub fn openFromIndex(lib: *Library, folder: []const u8, x: *const Index, place: 
         }
     }
     std.mem.sort(Entry, lib.entries.items, {}, before);
+    try lib.keepFull();
     lib.countFolders(x, place, inside);
     try lib.unpick();
 }
 
 /// Each listed folder's photos counted from the index `x` (the folder is `inside` the place).
 pub fn countFolders(lib: *Library, x: *const Index, place: u16, inside: []const u8) void {
-    for (lib.entries.items) |*e| if (e.folder) {
+    for (lib.full.items) |*e| if (e.folder) {
         e.count = 0;
     };
     for (x.photos.items) |p| {
         if (p.place != place) continue;
         const rest = childOf(inside, p.path) orelse continue;
         const slash = std.mem.indexOfScalar(u8, rest, '/') orelse continue;
-        if (lib.indexOfFolder(rest[0..slash])) |i| lib.entries.items[i].count.? += 1;
+        if (folderIn(lib.full.items, rest[0..slash])) |i| lib.full.items[i].count.? += 1;
+    }
+    // The folders shown are the first of both lists, the same.
+    for (lib.entries.items, 0..) |*e, i| {
+        if (!e.folder or i >= lib.full.items.len) break;
+        e.count = lib.full.items[i].count;
     }
 }
 
 fn indexOfFolder(lib: *const Library, name: []const u8) ?usize {
+    return folderIn(lib.entries.items, name);
+}
+
+fn folderIn(entries: []const Entry, name: []const u8) ?usize {
     // Folders come first once sorted; before, anywhere: a short list either way.
-    for (lib.entries.items, 0..) |e, i| if (e.folder and std.mem.eql(u8, e.name, name)) return i;
+    for (entries, 0..) |e, i| if (e.folder and std.mem.eql(u8, e.name, name)) return i;
     return null;
 }
 

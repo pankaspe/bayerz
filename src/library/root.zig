@@ -21,6 +21,10 @@ pub const thumbs = @import("thumbs.zig");
 pub const files = @import("files.zig");
 /// The photos by the time they were taken, in outings.
 pub const timeline = @import("timeline.zig");
+/// Narrowing the photos shown: by rating, mode, camera, words typed.
+pub const filter = @import("filter.zig");
+/// Filters saved under a name.
+pub const saved = @import("saved.zig");
 
 test {
     std.testing.refAllDecls(@This());

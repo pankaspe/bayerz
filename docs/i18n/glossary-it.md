@@ -40,6 +40,10 @@ changed here is changed in the whole table, never in one string alone.
 | rating, rate | valutazione, valuta | |
 | star(s) | stella, stelle | |
 | reject, rejected | scarta, scartata | the photo set aside (X) |
+| filter (Library), filters | filtro, filtri | "Azzera" lets them all go; saved filters "filtri salvati" |
+| edited / not edited (filter) | modificate / non modificate | feminine plural: le foto |
+| single (no camera mode) | singola | |
+| focus stack, bracket, burst | focus stacking, bracketing, raffica | as Italian photographers say them |
 | Timeline (the Library's tab) | Per data | "Cronologia" is the history; "Tutte le foto" for All photos |
 | photo | foto | invariable: una foto, le foto |
 | edit (noun) | modifica, le modifiche | "its edit" → "le sue modifiche" |

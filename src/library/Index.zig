@@ -1,8 +1,8 @@
 //! What the Library knows of the user's photos without opening them: the places (folders the
 //! user added) and, for every RAW file under them, its size and modification time (to tell a
 //! changed file), a fingerprint (to recognise a moved one) and the facts the helper read
-//! (date, camera, lens, ISO, focal length, mode, series). Files are never copied or moved: the
-//! index only points at them.
+//! (date, camera, lens, ISO, focal length, mode, series), with what its sidecar says (rating,
+//! edited). Files are never copied or moved: the index only points at them.
 //!
 //! Kept in one file of its own format (`encode`, `decode`): little-endian, a string table for
 //! the texts many photos share (camera, lens), every count and length bounded, a CRC-32 at
@@ -29,7 +29,12 @@ by_path: std.HashMapUnmanaged(Key, u32, KeyContext, 80) = .empty,
 generation: u64 = 0,
 
 pub const magic = "BZIX";
-pub const version: u32 = 1;
+pub const version: u32 = 2;
+/// The oldest version read: version 1 had no sidecar marks nor models (its photos read again
+/// by the next scan).
+pub const oldest_version: u32 = 1;
+/// `Photo.mtime` of a photo to read again whatever its file's time.
+pub const stale_mtime: i64 = std.math.minInt(i64);
 
 /// Bounds of the file: anything larger is refused.
 pub const max_places = 256;
@@ -80,6 +85,24 @@ pub const Photo = struct {
     /// Seconds; 0: not known.
     exposure: f32 = 0,
     mode: modes.Mode = .{},
+    /// Its sidecar's modification time (nanoseconds since 1970): `no_sidecar` when it has
+    /// none, `sidecar_unread` when it was never looked at.
+    sidecar: i64 = sidecar_unread,
+    /// The sidecar's rating, as `bz_edit.Sidecar.Rating` numbers it: 0 none, 1-5 stars,
+    /// `rejected`.
+    rating: u8 = 0,
+    /// The sidecar holds an edit (not only a rating).
+    edited: bool = false,
+    /// The camera's model alone (`camera` has the maker too); a shared text, 0: not known.
+    model: u32 = 0,
+
+    pub fn stars(p: Photo) u8 {
+        return if (p.rating <= 5) p.rating else 0;
+    }
+
+    pub fn rejected(p: Photo) bool {
+        return p.rating == rating_rejected;
+    }
 
     /// What stays of a file when it moves: its size, when it was taken, the camera's serial,
     /// its first bytes.
@@ -87,6 +110,13 @@ pub const Photo = struct {
         return a.size == b.size and a.head == b.head and a.taken == b.taken and a.serial == b.serial;
     }
 };
+
+/// `Photo.sidecar` of a photo without a sidecar.
+pub const no_sidecar: i64 = 0;
+/// `Photo.sidecar` of a photo whose sidecar was never looked at.
+pub const sidecar_unread: i64 = std.math.minInt(i64);
+/// `Photo.rating` of a rejected photo.
+pub const rating_rejected: u8 = 6;
 
 /// Bytes hashed into `Photo.head`.
 pub const head_bytes = 64 << 10;
@@ -250,6 +280,20 @@ pub fn removeMarked(x: *Index, gone: []const bool) void {
     x.generation +%= 1;
 }
 
+/// What photo `i`'s sidecar says now (`sidecar` its time, `Photo.sidecar`).
+pub fn setMarks(x: *Index, i: u32, m: Marks) void {
+    if (i >= x.photos.items.len) return;
+    const p = &x.photos.items[i];
+    if (p.sidecar == m.sidecar and p.rating == m.rating and p.edited == m.edited) return;
+    p.sidecar = m.sidecar;
+    p.rating = @min(m.rating, rating_rejected);
+    p.edited = m.edited;
+    x.generation +%= 1;
+}
+
+/// What a photo's sidecar says.
+pub const Marks = struct { sidecar: i64 = no_sidecar, rating: u8 = 0, edited: bool = false };
+
 fn rehash(x: *Index) Allocator.Error!void {
     x.by_path.clearRetainingCapacity();
     for (x.photos.items, 0..) |p, i| try x.by_path.put(x.gpa, .{ .place = p.place, .path = p.path }, @intCast(i));
@@ -287,10 +331,17 @@ fn validUuid(u: []const u8) bool {
 // --- The file.
 
 pub fn encode(x: *const Index, w: *Writer) Writer.Error!void {
+    return x.encodeAs(w, version);
+}
+
+/// `encode` as the version `v` wrote it (`oldest_version` up to `version`): what an older
+/// Bayerz left, for tests.
+pub fn encodeAs(x: *const Index, w: *Writer, v: u32) Writer.Error!void {
+    std.debug.assert(v >= oldest_version and v <= version);
     var crc: Crc = .{ .w = w };
     const c = &crc;
     try c.bytes(magic);
-    try c.int(u32, version);
+    try c.int(u32, v);
     try c.int(u32, @intCast(x.strings.items.len - 1));
     for (x.strings.items[1..]) |s| try c.text(u16, s);
     try c.int(u32, @intCast(x.places.items.len));
@@ -319,6 +370,11 @@ pub fn encode(x: *const Index, w: *Writer) Writer.Error!void {
         try c.int(u16, p.aperture);
         try c.int(u32, @bitCast(p.exposure));
         try encodeMode(c, p.mode);
+        if (v < 2) continue;
+        try c.int(i64, p.sidecar);
+        try c.int(u8, p.rating);
+        try c.int(u8, @intFromBool(p.edited));
+        try c.int(u32, p.model);
     }
     const sum = c.hash.final();
     try w.writeInt(u32, sum, .little);
@@ -380,7 +436,8 @@ pub fn decode(gpa: Allocator, bytes: []const u8) DecodeError!Index {
     if (std.hash.Crc32.hash(body) != sum) return error.InvalidIndex;
     var r: Reader = .{ .b = body };
     if (!std.mem.eql(u8, try r.take(magic.len), magic)) return error.InvalidIndex;
-    if (try r.int(u32) != version) return error.InvalidIndex;
+    const v = try r.int(u32);
+    if (v < oldest_version or v > version) return error.InvalidIndex;
 
     var x: Index = try .init(gpa);
     errdefer x.deinit();
@@ -421,7 +478,7 @@ pub fn decode(gpa: Allocator, bytes: []const u8) DecodeError!Index {
 
     const n_photos = try r.count(max_photos);
     // Each photo takes at least `photo_min` bytes: a count beyond what is left is a lie.
-    const photo_min = 2 + 2 + 8 + 8 + 8 + 1 + 8 + 4 * 5 + 2 + 4 + mode_bytes;
+    const photo_min: usize = 2 + 2 + 8 + 8 + 8 + 1 + 8 + 4 * 5 + 2 + 4 + mode_bytes + @as(usize, if (v >= 2) marks_bytes else 0);
     if (n_photos > r.left() / photo_min) return error.InvalidIndex;
     try x.photos.ensureTotalCapacity(gpa, n_photos);
     try x.by_path.ensureTotalCapacity(gpa, @intCast(n_photos));
@@ -449,6 +506,21 @@ pub fn decode(gpa: Allocator, bytes: []const u8) DecodeError!Index {
         p.exposure = @bitCast(try r.int(u32));
         if (!std.math.isFinite(p.exposure) or p.exposure < 0) return error.InvalidIndex;
         p.mode = try decodeMode(&r);
+        if (v >= 2) {
+            p.sidecar = try r.int(i64);
+            p.rating = try r.int(u8);
+            if (p.rating > rating_rejected) return error.InvalidIndex;
+            p.edited = switch (try r.int(u8)) {
+                0 => false,
+                1 => true,
+                else => return error.InvalidIndex,
+            };
+            if (p.sidecar == sidecar_unread and (p.rating != 0 or p.edited)) return error.InvalidIndex;
+            p.model = try r.stringId(&x);
+        } else {
+            // Read again whole by the next scan: version 1 knew no model.
+            p.mtime = stale_mtime;
+        }
         const got = x.by_path.getOrPutAssumeCapacity(.{ .place = p.place, .path = p.path });
         if (got.found_existing) return error.InvalidIndex;
         got.value_ptr.* = @intCast(x.photos.items.len);
@@ -459,6 +531,8 @@ pub fn decode(gpa: Allocator, bytes: []const u8) DecodeError!Index {
 }
 
 const mode_bytes = 1 + 1 + 4 + 1 + 1 + 1 + 4 + 4;
+/// Version 2's: the sidecar's marks, the model.
+const marks_bytes = 8 + 1 + 1 + 4;
 
 fn decodeMode(r: *Reader) DecodeError!modes.Mode {
     var m: modes.Mode = .{};
