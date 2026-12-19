@@ -83,5 +83,9 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Ctrl+=  Ctrl+-` | Thumbnails larger or smaller |
 | `Ctrl+wheel` | Thumbnails larger or smaller (a pinch too) |
 | `← →` | Viewing: the photo before or after |
+| `F2` | Rename the photo |
+| `Delete` | Move the selection to the trash |
+| `Shift+Delete` | Delete the selection permanently |
+| `Menu` | The photo's menu (right click too) |
 
 `Ctrl+Y` redoes too. Keys wait while you are typing a number.

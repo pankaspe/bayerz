@@ -14,6 +14,8 @@ pub const Options = struct {
     title: []const u8,
     accept_label: ?[]const u8 = null,
     multiple: bool = false,
+    /// A folder is chosen, not files (the filters are then left out).
+    directory: bool = false,
     /// The first is chosen when the dialog opens.
     filters: []const Filter = &.{},
     /// The folder the dialog opens in (absolute).

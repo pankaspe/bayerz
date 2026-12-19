@@ -243,3 +243,51 @@ test "a rectangle: alone it starts afresh, with Ctrl it adds to what was picked"
     lib.bandPick(5);
     try expectPicked(&lib, &.{ 2, 5 });
 }
+
+test "listed again after files went: the picks and the chosen kept by name" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    for ([_][]const u8{ "a.ORF", "b.ORF", "c.ORF", "d.ORF" }) |n| (try d.createFile(io, n, .{})).close(io);
+    try d.createDirPath(io, "sub");
+    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    var lib: Library = .init(testing.allocator, io);
+    defer lib.deinit();
+    try lib.open(root);
+    // sub, a, b, c, d: b and d picked, c chosen.
+    lib.choose(2);
+    lib.toggle(4);
+    lib.moveTo(3);
+
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const picked = try lib.pickedPhotos(arena.allocator());
+    try testing.expectEqual(@as(usize, 2), picked.len);
+    try testing.expect(std.mem.endsWith(u8, picked[0], "/b.ORF"));
+    try testing.expect(std.mem.endsWith(u8, picked[1], "/d.ORF"));
+
+    try d.deleteFile(io, "b.ORF");
+    try lib.relist(null);
+    try testing.expectEqual(@as(usize, 4), lib.entries.items.len);
+    try testing.expectEqualStrings("c.ORF", lib.entries.items[lib.selected.?].name);
+    try testing.expect(lib.isPicked(3));
+    try testing.expectEqual(@as(usize, 1), lib.picked.count());
+
+    // The chosen one gone: the one now at its place.
+    try d.deleteFile(io, "c.ORF");
+    try lib.relist(null);
+    try testing.expectEqualStrings("d.ORF", lib.entries.items[lib.selected.?].name);
+
+    // Renamed: chosen alone under its new name.
+    try d.rename("a.ORF", d, "z.ORF", io);
+    try lib.relist("z.ORF");
+    try testing.expectEqualStrings("z.ORF", lib.entries.items[lib.selected.?].name);
+    try testing.expectEqual(@as(usize, 1), lib.picked.count());
+
+    // Nothing picked is nothing, the chosen photo too; a folder is never a photo.
+    lib.clearPicks();
+    try testing.expectEqual(@as(usize, 0), (try lib.pickedPhotos(arena.allocator())).len);
+    lib.choose(0);
+    try testing.expectEqual(@as(usize, 0), (try lib.pickedPhotos(arena.allocator())).len);
+}

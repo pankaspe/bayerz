@@ -3,8 +3,8 @@
 //! in a box, with marks that are shapes (never a colour alone): an edited photo a mark of two
 //! sliders, a camera's preview standing in a mark of a camera; a photo whose disk is not
 //! connected is dimmed; a file that cannot be read shows a crossed-out frame. A click picks,
-//! as in a file manager; a double click opens a photo or goes into a folder; the keys are the
-//! Library's (`moved`).
+//! as in a file manager; a double click opens a photo or goes into a folder; a right click
+//! asks for its menu; the keys are the Library's (`moved`).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -48,6 +48,9 @@ pub const Action = union(enum) {
     open: usize,
     /// Into the folder at this index of the list.
     into: usize,
+    /// The entry at this index pressed with the right button (picked first if it was not):
+    /// its menu.
+    menu: usize,
 };
 
 /// How many cells `cell_width` wide fit across `width`.
@@ -239,6 +242,10 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
                     lib.choose(i);
                     action = if (e.folder) .{ .into = i } else .{ .open = i };
                 },
+                .menu => {
+                    if (!lib.isPicked(i)) lib.choose(i) else lib.moveTo(i);
+                    action = .{ .menu = i };
+                },
             }
         }
     }
@@ -270,7 +277,7 @@ pub fn layout(ui: *const Ui, id: Id, c: Cell) struct { cols: usize, page: usize 
     return .{ .cols = columns(r.w - 4, c.width()), .page = rows };
 }
 
-const Pressed = enum { none, clicked, opened };
+const Pressed = enum { none, clicked, opened, menu };
 
 fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?*Thumbnails.Entry, camera_only: bool, scale: f32, c: Cell) Ui.Error!Pressed {
     const t = &ui.theme;
@@ -280,6 +287,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     // Enter and Space are the Library's keys (open, view), not the focused cell's.
     const clicked = in.clicks == 1 and in.button == .left;
     const opened = in.clicks == 2 and in.button == .left;
+    const menu = in.pressed and in.button == .right;
     try ui.open(id, .{
         .width = .px(c.width()),
         .height = .px(c.height()),
@@ -335,6 +343,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     } else .{ .data = e.name };
     try w.tooltip(ui, id, tip);
     if (opened) return .opened;
+    if (menu) return .menu;
     return if (clicked) .clicked else .none;
 }
 

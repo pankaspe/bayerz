@@ -205,7 +205,8 @@ pub fn openFileBody(arena: Allocator, o: Options, token: []const u8) Allocator.E
     if (o.accept_label) |l| try opts.append(arena, try entry(arena, "accept_label", "s", .{ .string = l }));
     try opts.append(arena, try entry(arena, "modal", "b", .{ .boolean = true }));
     try opts.append(arena, try entry(arena, "multiple", "b", .{ .boolean = o.multiple }));
-    if (o.filters.len > 0) {
+    if (o.directory) try opts.append(arena, try entry(arena, "directory", "b", .{ .boolean = true }));
+    if (o.filters.len > 0 and !o.directory) {
         const fs = try arena.alloc(Value, o.filters.len);
         for (fs, o.filters) |*v, f| v.* = try filterValue(arena, f);
         try opts.append(arena, try entry(arena, "filters", "a(sa(us))", .{ .array = fs }));

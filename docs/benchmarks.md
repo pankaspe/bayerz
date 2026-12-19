@@ -917,6 +917,20 @@ About 0.4 ms a file with the disk's data in memory. Cold (a disk just plugged in
 the disk: the helper reads only the metadata, the hash the first 64 KiB. A later start reads
 nothing but the listing (size and modification time unchanged).
 
+### Library file copies (0.12.7)
+
+`bz_library.files.transfer(.copy)` (ReleaseFast, reference machine), four OM-1 ORF files
+(74.4 MB together, one sidecar) from tmpfs. Each copy: a new file written, its date kept,
+`fsync`, the pages dropped from the cache (`POSIX_FADV_DONTNEED`), read back and compared
+byte for byte with the original.
+
+| Destination | Time | Rate |
+|---|---|---|
+| DATA disk (ext4, SATA) | 374 ms | 199 MB/s |
+| tmpfs | 56 ms | 1.3 GB/s |
+
+To an external USB disk: to measure with the author's live test.
+
 ### Library viewer (0.12.5)
 
 `--png-viewer` (ReleaseFast, reference machine, GPU), a copy of five OM-1 ORF files from

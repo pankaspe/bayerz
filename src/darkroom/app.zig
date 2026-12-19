@@ -19,7 +19,7 @@
 //! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
 //! `--png-plain OUT` fitted
 //! and nothing more, `--png-100 OUT` one at
-//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large, `--png-opening OUT` the last file's tab while it is
+//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab, `--info` on the Info tab; `--tour MS` shows each photo's tab in
@@ -63,6 +63,8 @@ const Places = @import("Places.zig");
 const Thumbnails = @import("Thumbnails.zig");
 const grid_view = @import("grid.zig");
 const Viewer = @import("viewer.zig");
+const filing = @import("filing.zig");
+const lib_files = bz_library.files;
 const bz_library = @import("bz_library");
 const Lane = @import("Lane.zig").Lane;
 const tiers = @import("tiers.zig");
@@ -89,7 +91,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1476,6 +1478,22 @@ const App = struct {
     place_add: ?[]u8 = null,
     /// A place to take out, asked this frame.
     place_remove: ?u16 = null,
+    /// The Library's file operations (copy, move, trash, delete), one request at a time.
+    filing: Lane(filing.Task),
+    /// What the user asked of the selected photos this frame, done between frames.
+    file_ask: ?FileAsk = null,
+    /// A copy or move waiting for the folder dialog: what, and the photos (owned).
+    file_waiting: ?Waiting = null,
+    /// What the open file dialog is for.
+    dialog_for: enum { open, folder } = .open,
+    /// The rename sheet, while it is open.
+    renaming: ?Renaming = null,
+    /// The photos a permanent delete asks to confirm (owned), its sheet open meanwhile.
+    deleting: ?[]const []const u8 = null,
+    /// The delete sheet's Cancel to be given the focus.
+    deleting_focus: bool = false,
+    /// The photos' menu: where it opens.
+    menu_at: Ui.Point = .{ .x = 0, .y = 0 },
     /// The file dialog, while it is open.
     dialog: ?*dbus.Dialog = null,
     /// Woken when the dialog closes.
@@ -1537,6 +1555,9 @@ const App = struct {
         app.viewer.deinit();
         if (app.library_to) |x| app.gpa.free(x);
         if (app.place_add) |x| app.gpa.free(x);
+        if (app.file_waiting) |x| freePaths(app.gpa, x.paths);
+        if (app.renaming) |*r| r.deinit(app.gpa);
+        if (app.deleting) |x| freePaths(app.gpa, x);
         if (app.notice) |n| app.gpa.free(n);
         if (app.clip) |*c| c.deinit(app.gpa);
         for (app.exports.items) |j| j.destroy();
@@ -1869,6 +1890,7 @@ const App = struct {
     fn startDialog(app: *App) void {
         if (app.dialog != null) return app.say_notice(.open_busy);
         const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return app.noDialog();
+        app.dialog_for = .open;
         const folder = if (app.active()) |p| std.fs.path.dirname(p.path) else app.library.folder;
         const filters = [_]platform.chooser.Filter{
             .{ .name = say(.open_filter_raw), .globs = &raw_globs },
@@ -1889,6 +1911,11 @@ const App = struct {
     /// Ends the dialog and the lanes, which wake the window: before the window goes. Again
     /// later, nothing.
     fn stopThreads(app: *App) void {
+        if (app.filing.current()) |t| t.stopSoon();
+        if (app.filing.stop()) |t| {
+            var left = t;
+            left.deinit();
+        }
         app.places.stop();
         app.thumbnails.stop();
         if (app.dialog) |d| d.finish();
@@ -2007,24 +2034,29 @@ const App = struct {
     /// dialog, a folder to go in, another tab shown.
     fn queued(app: *const App) bool {
         return app.closed.items.len > 0 or app.to_open.items.len > 0 or app.wants_dialog or app.library_go != null or
-            app.place_add != null or app.place_remove != null or
+            app.place_add != null or app.place_remove != null or app.file_ask != null or
             app.counted != app.shell.tabs.active;
     }
 
     /// What the frame asked: tabs closed, the dialog, paths to open, the Library's folder;
     /// and what the lanes finished. True when something changed.
+    /// What was the tab `key`'s, its tab closed: its photo, its failure, its opening.
+    fn letTabGo(app: *App, key: u64) !void {
+        if (app.photos.fetchSwapRemove(key)) |kv| try app.retire(kv.value);
+        if (app.failures.fetchSwapRemove(key)) |kv| app.gpa.free(kv.value);
+        var i: usize = 0;
+        while (i < app.pending.items.len) {
+            if (app.pending.items[i].key == key) {
+                app.gpa.free(app.pending.orderedRemove(i).path);
+            } else i += 1;
+        }
+        if (app.developed == key) app.developed = null;
+    }
+
     fn service(app: *App) !bool {
         var changed = false;
         for (app.closed.items) |key| {
-            if (app.photos.fetchSwapRemove(key)) |kv| try app.retire(kv.value);
-            if (app.failures.fetchSwapRemove(key)) |kv| app.gpa.free(kv.value);
-            var i: usize = 0;
-            while (i < app.pending.items.len) {
-                if (app.pending.items[i].key == key) {
-                    app.gpa.free(app.pending.orderedRemove(i).path);
-                } else i += 1;
-            }
-            if (app.developed == key) app.developed = null;
+            try app.letTabGo(key);
             changed = true;
         }
         app.closed.clearRetainingCapacity();
@@ -2043,16 +2075,39 @@ const App = struct {
             if (result) |outcome| {
                 var o = outcome;
                 defer o.deinit(app.gpa);
-                switch (o) {
+                if (app.dialog_for == .folder) {
+                    switch (o) {
+                        .chosen => |paths| if (paths.len > 0) try app.folderChosen(paths[0]) else app.dropWaiting(),
+                        .cancelled => app.dropWaiting(),
+                        .no_portal => {
+                            app.dropWaiting();
+                            app.say_notice(.library_no_dialog);
+                        },
+                    }
+                } else switch (o) {
                     .chosen => |paths| for (paths) |p| try app.queueOpen(p),
                     .cancelled => {},
                     .no_portal => app.noDialog(),
                 }
             } else |err| {
                 std.log.warn("file dialog: {t}", .{err});
-                app.noDialog();
+                if (app.dialog_for == .folder) {
+                    app.dropWaiting();
+                    app.say_notice(.library_no_dialog);
+                } else app.noDialog();
             }
         };
+        if (app.filing.take()) |t| {
+            var done = t;
+            defer done.deinit();
+            try app.filed(&done);
+            changed = true;
+        }
+        if (app.file_ask) |ask| {
+            app.file_ask = null;
+            try app.fileAsked(ask);
+            changed = true;
+        }
         if (app.wants_dialog) {
             app.wants_dialog = false;
             app.startDialog();
@@ -2134,6 +2189,10 @@ const App = struct {
         } else try app.emptyTab(ui);
         ui.close();
         try bz_ui.shell.sheets(ui, sh);
+        if (sh.sheet == null and sh.tabs.active == bz_ui.shell.library) {
+            const l = ui.geometry.logical();
+            try app.fileSheets(ui, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
+        }
         if (sh.sheet == null) if (app.active()) |photo| {
             const l = ui.geometry.logical();
             const area: bz_ui.Ui.Rect = .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) };
@@ -2656,6 +2715,343 @@ const App = struct {
         app.thumbnails.wantLarge(&.{}, .{ 0, 0 }) catch {};
     }
 
+    // --- The Library's file operations.
+
+    /// What the user asked of the selected photos, between frames.
+    fn fileAsked(app: *App, ask: FileAsk) !void {
+        if (ask == .rename) return app.renameNow();
+        if (app.filing.busy() or app.file_waiting != null) {
+            if (ask == .delete) app.dropDeleting();
+            return app.say_notice(.filing_busy);
+        }
+        if (ask == .delete) {
+            const paths = app.deleting orelse return;
+            app.deleting = null;
+            defer freePaths(app.gpa, paths);
+            return app.startFiling(.delete, paths, null);
+        }
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const paths = try app.library.pickedPhotos(arena.allocator());
+        if (paths.len == 0) return app.say_notice(.filing_none);
+        switch (ask) {
+            .trash => try app.startFiling(.trash, paths, null),
+            .copy, .move => {
+                app.file_waiting = .{ .kind = if (ask == .copy) .copy else .move, .paths = try dupePaths(app.gpa, paths) };
+                app.startFolderDialog(ask == .copy);
+            },
+            .delete, .rename => unreachable,
+        }
+    }
+
+    /// Hands the photos `paths` to the file lane; the tabs showing any of them close first
+    /// (but for a copy).
+    fn startFiling(app: *App, kind: filing.Kind, paths: []const []const u8, folder: ?[]const u8) !void {
+        if (app.filing.busy()) return app.say_notice(.filing_busy);
+        if (kind != .copy) try app.closeTabsOf(paths);
+        var home_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        // Without a data folder, only the disks' own trashes.
+        const trash: lib_files.Trash = .{
+            .home = if (app.env.data_dir) |d| (if (std.fs.path.dirname(d)) |share| std.fmt.bufPrint(&home_buf, "{s}/Trash", .{share}) catch "" else "") else "",
+            .uid = std.os.linux.getuid(),
+        };
+        const now = std.Io.Timestamp.now(app.io, .real).toSeconds();
+        var given = try filing.Task.init(app.gpa, app.io, kind, paths, folder, trash, filing.localDate(now));
+        given.shared.wake = app.window;
+        app.filing.give(given);
+    }
+
+    /// The folder dialog's answer for the copy or move waiting.
+    fn folderChosen(app: *App, folder: []const u8) !void {
+        const waiting = app.file_waiting orelse return;
+        app.file_waiting = null;
+        defer freePaths(app.gpa, waiting.paths);
+        try app.startFiling(waiting.kind, waiting.paths, folder);
+    }
+
+    fn dropWaiting(app: *App) void {
+        if (app.file_waiting) |x| freePaths(app.gpa, x.paths);
+        app.file_waiting = null;
+    }
+
+    fn dropDeleting(app: *App) void {
+        if (app.deleting) |x| freePaths(app.gpa, x);
+        app.deleting = null;
+    }
+
+    /// The desktop's dialog, asked for a folder to copy (or move) the photos waiting to.
+    fn startFolderDialog(app: *App, copy: bool) void {
+        if (app.dialog != null) {
+            app.dropWaiting();
+            return app.say_notice(.open_busy);
+        }
+        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch {
+            app.dropWaiting();
+            return app.say_notice(.library_no_dialog);
+        };
+        app.dialog_for = .folder;
+        app.dialog = dbus.Dialog.start(app.gpa, socket, .{
+            .title = say(if (copy) .folder_copy_title else .folder_move_title),
+            .accept_label = say(if (copy) .folder_copy_accept else .folder_move_accept),
+            .directory = true,
+            .folder = app.library.folder,
+        }, app.window) catch |err| {
+            std.log.warn("folder dialog: {t}", .{err});
+            app.dropWaiting();
+            return app.say_notice(.library_no_dialog);
+        };
+    }
+
+    /// The file lane gave a task back: what was done told, the folder listed again.
+    fn filed(app: *App, t: *const filing.Task) !void {
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const text = try filing.reportText(arena.allocator(), t.kind, t.report(), if (t.folder) |f| std.fs.path.basename(f) else "");
+        app.setNotice("{s}", .{text});
+        try app.library.relist(null);
+        try app.refreshListing();
+    }
+
+    /// Closes the tabs showing (or opening) any of the photos `paths`.
+    fn closeTabsOf(app: *App, paths: []const []const u8) !void {
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        // Tabs keep their photos' real paths.
+        var real: std.StringHashMapUnmanaged(void) = .empty;
+        for (paths) |p| try real.put(a, std.Io.Dir.cwd().realPathFileAlloc(app.io, p, a) catch p, {});
+        var keys: std.ArrayList(u64) = .empty;
+        for (app.photos.keys(), app.photos.values()) |k, p| if (real.contains(p.path)) try keys.append(a, k);
+        for (app.pending.items) |p| if (real.contains(p.path)) try keys.append(a, p.key);
+        for (keys.items) |k| {
+            _ = app.shell.tabs.close(k);
+            try app.letTabGo(k);
+        }
+    }
+
+    /// F2: the rename sheet, for the one photo picked.
+    fn startRename(app: *App) !void {
+        const lib = &app.library;
+        const n = lib.pickedCount();
+        const i = lib.selected orelse return;
+        if (n.photos != 1 or n.folders != 0 or !lib.isPicked(i) or lib.entries.items[i].folder or lib.offline) return app.say_notice(.file_only_one);
+        const name = lib.entries.items[i].name;
+        const folder = try app.gpa.dupe(u8, lib.folder);
+        errdefer app.gpa.free(folder);
+        const old = try app.gpa.dupe(u8, name);
+        errdefer app.gpa.free(old);
+        if (app.renaming) |*r| r.deinit(app.gpa);
+        app.renaming = .{ .folder = folder, .old = old };
+        const ext = std.fs.path.extension(name);
+        app.renaming.?.edit.set(name[0 .. name.len - ext.len]);
+    }
+
+    /// The rename sheet's name taken: the photo and its sidecar renamed (its tab closed
+    /// first), or the sheet says why not.
+    fn renameNow(app: *App) !void {
+        const r = if (app.renaming) |*x| x else return;
+        r.problem = null;
+        var buf: [lib_files.max_name]u8 = undefined;
+        const new = lib_files.renamed(&buf, r.old, r.edit.slice()) orelse {
+            r.problem = .rename_invalid;
+            return;
+        };
+        if (!std.mem.eql(u8, new, r.old)) {
+            const old_path = try std.fs.path.join(app.gpa, &.{ r.folder, r.old });
+            defer app.gpa.free(old_path);
+            const new_path = try std.fs.path.join(app.gpa, &.{ r.folder, new });
+            defer app.gpa.free(new_path);
+            if (std.Io.Dir.cwd().statFile(app.io, new_path, .{ .follow_symlinks = false })) |_| {
+                r.problem = .rename_taken;
+                return;
+            } else |_| {}
+            try app.closeTabsOf(&.{old_path});
+            lib_files.rename(app.io, r.folder, r.old, new) catch |err| {
+                r.problem = if (err == error.PathAlreadyExists) .rename_taken else .rename_failed;
+                r.failure = err;
+                return;
+            };
+            if (std.mem.eql(u8, app.library.folder, r.folder)) {
+                try app.library.relist(new);
+                app.grid_reveal = true;
+            }
+        }
+        r.deinit(app.gpa);
+        app.renaming = null;
+    }
+
+    /// Shift+Delete: the sheet that asks before the photos picked are deleted for good.
+    fn askDelete(app: *App) !void {
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const paths = try app.library.pickedPhotos(arena.allocator());
+        if (paths.len == 0) return app.say_notice(.filing_none);
+        app.dropDeleting();
+        app.deleting = try dupePaths(app.gpa, paths);
+        app.deleting_focus = true;
+    }
+
+    /// The photos `paths` shown chosen in the desktop's file manager.
+    fn showInFileManager(app: *App, ui: *Ui, paths: []const []const u8) !void {
+        const a = ui.arena();
+        const uris = try a.alloc([]const u8, paths.len);
+        for (uris, paths) |*u, p| {
+            var out: std.Io.Writer.Allocating = .init(a);
+            out.writer.writeAll("file://") catch return error.OutOfMemory;
+            lib_files.percentEncode(&out.writer, p) catch return error.OutOfMemory;
+            u.* = out.written();
+        }
+        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return app.say_notice(.file_shown_none);
+        const shown = dbus.file_manager.showItems(app.gpa, socket, uris) catch |err| {
+            std.log.warn("file manager: {t}", .{err});
+            return app.say_notice(.file_shown_none);
+        };
+        if (shown == .none) app.say_notice(.file_shown_none);
+    }
+
+    /// The paths of `paths`, a line each, to the clipboard.
+    fn copyPaths(app: *App, ui: *Ui, paths: []const []const u8) !void {
+        const text = try std.mem.join(ui.arena(), "\n", paths);
+        const p = app.window orelse return app.say_notice(.file_no_clipboard);
+        p.setClipboard(text) catch return app.say_notice(.file_no_clipboard);
+        app.say_notice(.file_path_copied);
+    }
+
+    /// The Menu key (or Shift+F10): the menu at the chosen cell.
+    fn menuAtChosen(app: *App, ui: *Ui) !void {
+        const lib = &app.library;
+        const i = lib.selected orelse return;
+        if (i >= lib.entries.items.len) return;
+        const r = ui.interaction(grid_view.cellId(app.grid_id, lib.entries.items[i].name)).rect orelse return;
+        if (!lib.isPicked(i)) lib.choose(i);
+        app.menu_at = .{ .x = r.x + r.w / 2, .y = r.y + r.h / 2 };
+        try w.openMenu(ui, app.menuId());
+    }
+
+    /// The photos' menu (a right click on a cell, or the Menu key), written every frame.
+    fn menuId(app: *const App) Id {
+        return Id.from(app.grid_id, @src(), 0);
+    }
+
+    fn photoMenu(app: *App, ui: *Ui) !void {
+        var m = (try w.menu(ui, app.menuId(), .{ .anchor = .{ .point = app.menu_at }, .at = .{ .start, .start }, .offset = .{ .x = 2, .y = 2 } })) orelse return;
+        defer m.end();
+        const lib = &app.library;
+        const n = lib.pickedCount();
+        const a = ui.arena();
+        const busy = app.filing.busy() or app.file_waiting != null;
+        if (n.photos == 0) {
+            // A folder.
+            const i = lib.selected orelse return;
+            if (i >= lib.entries.items.len or !lib.entries.items[i].folder) return;
+            const path = try std.fs.path.join(a, &.{ lib.folder, lib.entries.items[i].name });
+            if (try m.item(.{ .str = .file_open_folder }, .{ .shortcut = .{ .str = .key_enter } })) app.library_go = .{ .into = i };
+            if (try m.item(.{ .str = .file_show }, .{})) try app.showInFileManager(ui, &.{path});
+            if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, &.{path});
+            return;
+        }
+        const paths = try lib.pickedPhotos(a);
+        const open_label: Ui.Label = if (n.photos > 1) try ui.format(.file_open_n, &.{try ui.print("{d}", .{n.photos})}) else .{ .str = .file_open };
+        if (try m.item(open_label, .{ .shortcut = .{ .str = .key_enter } })) {
+            for (paths) |p| try app.queueOpen(p);
+        }
+        if (try m.item(.{ .str = .file_show }, .{})) try app.showInFileManager(ui, paths);
+        if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, paths);
+        try m.separator();
+        const one = n.photos == 1 and n.folders == 0 and !lib.offline;
+        if (try m.item(.{ .str = .file_rename }, .{ .shortcut = .{ .data = "F2" }, .enabled = one, .tip = if (one) null else .{ .str = .file_only_one } })) try app.startRename();
+        const can = !busy and !lib.offline;
+        if (try m.item(.{ .str = .file_copy_to }, .{ .enabled = can })) app.file_ask = .copy;
+        if (try m.item(.{ .str = .file_move_to }, .{ .enabled = can })) app.file_ask = .move;
+        try m.separator();
+        if (try m.item(.{ .str = .file_trash }, .{ .shortcut = .{ .data = "Delete" }, .enabled = can })) app.file_ask = .trash;
+        if (try m.item(.{ .str = .file_delete }, .{ .shortcut = .{ .data = "Shift+Delete" }, .enabled = can })) try app.askDelete();
+    }
+
+    /// The rename and delete sheets over the Library, when open.
+    fn fileSheets(app: *App, ui: *Ui, area: Ui.Rect) !void {
+        const t = &ui.theme;
+        if (app.renaming) |*r| {
+            var shown = true;
+            const id = ui.id(@src());
+            if (try w.sheet(ui, id, &shown, .{ .str = .rename_title }, .{ .area = area, .width = 480, .note = .{ .str = .rename_note } })) |sh| {
+                // Escape gives up; the field left for anything else takes the focus back.
+                const escape = if (ui.peekKey()) |k| k.key == .escape and k.action == .press else false;
+                try ui.open(.none, .{ .width = .fill, .gap = 6, .align_y = .center });
+                const fid = Id.from(id, @src(), 0);
+                if (r.focus) {
+                    ui.setFocus(fid);
+                    r.focus = false;
+                }
+                const done = try w.textField(ui, fid, &r.edit, .{ .accept = fileChar });
+                try ui.text(.none, .{ .data = std.fs.path.extension(r.old) }, .{ .size = t.text_size, .color = t.text_dim });
+                ui.close();
+                if (r.problem) |pr| {
+                    const label: Ui.Label = if (pr == .rename_failed) try ui.format(pr, &.{filing.why(r.failure)}) else .{ .str = pr };
+                    try ui.text(.none, label, .{ .size = t.text_size, .color = t.text });
+                }
+                try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
+                try ui.leaf(.none, .{ .width = .fill });
+                const cancel = try w.button(ui, Id.from(id, @src(), 0), .{ .str = .rename_cancel }, .{});
+                const go = try w.button(ui, Id.from(id, @src(), 0), .{ .str = .rename_do }, .{ .kind = .primary });
+                ui.close();
+                sh.end();
+                if (go or (done orelse false)) {
+                    app.file_ask = .rename;
+                    r.focus = true;
+                } else if (cancel or escape) {
+                    shown = false;
+                } else if (done != null) r.focus = true;
+            }
+            if (!shown) {
+                r.deinit(app.gpa);
+                app.renaming = null;
+            }
+        }
+        if (app.deleting) |paths| if (app.file_ask != .delete) {
+            var shown = true;
+            const id = ui.id(@src());
+            if (try w.sheet(ui, id, &shown, .{ .str = .delete_title }, .{ .area = area, .width = 480 })) |sh| {
+                const what = if (paths.len == 1) std.fs.path.basename(paths[0]) else try filing.photos(ui.arena(), @intCast(paths.len));
+                try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(if (paths.len == 1) .delete_one else .delete_many, &.{what}), .{ .size = t.text_size, .color = t.text }, .{});
+                try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
+                try ui.leaf(.none, .{ .width = .fill });
+                const cid = Id.from(id, @src(), 0);
+                // Enter keeps the photos: Cancel has the focus first.
+                if (app.deleting_focus) {
+                    ui.setFocus(cid);
+                    app.deleting_focus = false;
+                }
+                const cancel = try w.button(ui, cid, .{ .str = .delete_cancel }, .{});
+                const go = try w.button(ui, Id.from(id, @src(), 0), .{ .str = .delete_do }, .{ .kind = .primary });
+                ui.close();
+                sh.end();
+                if (go) app.file_ask = .delete else if (cancel) shown = false;
+            }
+            if (!shown) app.dropDeleting();
+        };
+    }
+
+    /// Under the grid while the file lane works: how far, and a button to stop.
+    fn filingLine(app: *App, ui: *Ui) !void {
+        const running = app.filing.current() orelse return;
+        const t = &ui.theme;
+        const done = running.progress();
+        const of: u32 = @intCast(running.paths.len);
+        const s: Str = switch (running.kind) {
+            .copy => .filing_copying,
+            .move => .filing_moving,
+            .trash => .filing_trashing,
+            .delete => .filing_deleting,
+        };
+        try ui.text(.none, try ui.format(s, &.{ try ui.print("{d}", .{@min(done + 1, of)}), try ui.print("{d}", .{of}) }), .{ .size = t.text_size, .color = t.text });
+        const share: f32 = if (of > 0) @as(f32, @floatFromInt(done)) / @as(f32, @floatFromInt(of)) else 0;
+        try ui.leaf(.none, .{ .width = .px(80), .height = .px(4), .paint = try ui.paintWith(ProgressPaint, .{ .share = share, .back = t.control, .fill = t.accent }, paintProgress) });
+        const sid = ui.id(@src());
+        if (try w.button(ui, sid, .{ .str = .filing_stop }, .{ .kind = .ghost })) running.stopSoon();
+        try w.tooltip(ui, sid, .{ .str = .filing_stop_tip });
+    }
+
     /// The Library's keys when nothing else took them: the arrows, Home, End, Page Up and Page
     /// Down choose (with Shift a range, with Ctrl the keys move alone and Ctrl+Space picks);
     /// Ctrl+A picks all, Esc none; Space shows the chosen photo large and back; Enter opens it
@@ -2664,6 +3060,7 @@ const App = struct {
     /// and last, Esc back.
     fn libraryKeys(app: *App, ui: *Ui) !void {
         if (app.shell.sheet != null or ui.popups > 0 or ui.typing()) return;
+        if (app.renaming != null or app.deleting != null) return;
         const k = ui.peekKey() orelse return;
         if (k.action == .release or k.mods.alt or k.mods.super) return;
         const lib = &app.library;
@@ -2704,9 +3101,16 @@ const App = struct {
             .a => if (press and !k.mods.shift) lib.pickAll(),
             .space => if (press and !k.mods.shift) if (lib.selected) |i| lib.toggle(i),
             else => return,
-        } else if (k.mods.shift) {
-            return;
+        } else if (k.mods.shift) switch (k.key) {
+            .delete => if (press and !lib.offline) try app.askDelete(),
+            .f10 => if (press) try app.menuAtChosen(ui),
+            else => return,
         } else switch (k.key) {
+            .f2 => if (press) try app.startRename(),
+            .delete => if (press and !lib.offline) {
+                app.file_ask = .trash;
+            },
+            .menu => if (press) try app.menuAtChosen(ui),
             .space => if (press) if (app.viewed() != null) {
                 app.viewing = true;
             },
@@ -2781,7 +3185,12 @@ const App = struct {
             .none => {},
             .into => |i| app.library_go = .{ .into = i },
             .open => |i| try app.queueOpen(try std.fs.path.join(ui.arena(), &.{ lib.folder, lib.entries.items[i].name })),
+            .menu => {
+                app.menu_at = ui.pointerPos() orelse app.menu_at;
+                try w.openMenu(ui, app.menuId());
+            },
         }
+        try app.photoMenu(ui);
         try app.libraryBar(ui);
     }
 
@@ -2799,6 +3208,7 @@ const App = struct {
         const n = picked.photos + picked.folders;
         if (n > 1) try ui.text(.none, try ui.format(.library_picked, &.{try ui.print("{d}", .{n})}), .{ .size = t.text_size, .color = t.text });
         try ui.leaf(.none, .{ .width = .fill });
+        try app.filingLine(ui);
         const size = ui.id(@src());
         try ui.open(.none, .{ .width = .px(180), .align_y = .center });
         var v = app.shell.thumb_size;
@@ -2808,6 +3218,59 @@ const App = struct {
         ui.close();
     }
 };
+
+/// What the user asks of the Library's selected photos.
+const FileAsk = enum { copy, move, trash, delete, rename };
+
+/// A copy or move waiting for its folder.
+const Waiting = struct {
+    kind: filing.Kind,
+    /// Absolute, owned.
+    paths: []const []const u8,
+};
+
+/// The rename sheet: the photo, and the name typed (without its extension, kept).
+const Renaming = struct {
+    /// Owned.
+    folder: []const u8,
+    old: []const u8,
+    edit: w.Edit = .{ .limit = 200 },
+    /// The field to be given the focus.
+    focus: bool = true,
+    /// Why the name typed was not taken.
+    problem: ?Str = null,
+    failure: ?anyerror = null,
+
+    fn deinit(r: *Renaming, gpa: Allocator) void {
+        gpa.free(r.folder);
+        gpa.free(r.old);
+        r.* = undefined;
+    }
+};
+
+fn freePaths(gpa: Allocator, paths: []const []const u8) void {
+    for (paths) |p| gpa.free(p);
+    gpa.free(paths);
+}
+
+fn dupePaths(gpa: Allocator, paths: []const []const u8) Allocator.Error![]const []const u8 {
+    const out = try gpa.alloc([]const u8, paths.len);
+    var made: usize = 0;
+    errdefer {
+        for (out[0..made]) |p| gpa.free(p);
+        gpa.free(out);
+    }
+    for (paths) |p| {
+        out[made] = try gpa.dupe(u8, p);
+        made += 1;
+    }
+    return out;
+}
+
+/// What a file's name takes: any printable character but '/' (and `"` and `\`, as a label).
+fn fileChar(c: u21) ?u21 {
+    return if (c == '/') null else w.labelChar(c);
+}
 
 /// The keys that size the thumbnails with Ctrl: + (the `=` key on many layouts) and -.
 fn sizeKey(key: platform.Key) ?f32 {
@@ -3172,7 +3635,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, opening, cold };
+const Png = enum { fitted, plain, at_100, library, viewer, opening, cold, menu, rename };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -3381,7 +3844,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
@@ -3455,6 +3918,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .limits = .{ .budget = memory },
         .opening = .{ .io = io },
         .developing = .{ .io = io },
+        .filing = .{ .io = io },
         .drag = if (drag) |every| .{ .every = every } else null,
     };
     defer app.deinit();
@@ -3536,7 +4000,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library or png_kind == .viewer) {
+        if (png_kind == .library or png_kind == .viewer or png_kind == .menu or png_kind == .rename) {
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
@@ -3553,6 +4017,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     }
     try app.opening.start();
     try app.developing.start();
+    try app.filing.start();
     if (png == null) try places.start(.{ .pool = &library_pool });
     try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
 
@@ -3567,6 +4032,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     app.window = p;
     app.opening.setWake(p);
     app.developing.setWake(p);
+    app.filing.setWake(p);
     places.lane.setWake(p);
     places.watching.setWake(p);
     thumbnails.lane.setWake(p);
@@ -3835,11 +4301,27 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .opening, .cold => {},
+            .plain, .library, .viewer, .opening, .cold, .menu, .rename => {},
         }
     }
     ui.requestFrame();
     try settle(&ui, app, now);
+    if (kind == .menu or kind == .rename) {
+        // The first photo chosen (the next two picked too for the menu), then its menu or
+        // the rename sheet.
+        const lib = &app.library;
+        const first = Viewer.end(lib, false) orelse return 1;
+        lib.choose(first);
+        if (kind == .menu) {
+            lib.extend(@min(first + 2, lib.entries.items.len - 1), false);
+            lib.selected = first;
+            try app.menuAtChosen(&ui);
+        } else try app.startRename();
+        ui.requestFrame();
+        try settle(&ui, app, now);
+        ui.requestFrame();
+        try settle(&ui, app, now);
+    }
     if (kind == .viewer) {
         // The photo made at the view's size.
         while (app.thumbnails.busy()) {

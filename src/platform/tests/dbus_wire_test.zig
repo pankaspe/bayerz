@@ -328,6 +328,23 @@ test "the dialog's arguments" {
     const filter = opts.lookup("current_filter").?.unwrap().structure;
     try testing.expectEqualStrings("RAW photos", filter[0].string);
     try testing.expectEqualStrings("*.ORF", filter[1].array[1].structure[1].string);
+    try testing.expect(opts.lookup("directory") == null);
+}
+
+test "a folder asked of the dialog: no filters" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const body = try portal.openFileBody(a, .{
+        .title = "Copy to folder",
+        .directory = true,
+        .filters = &.{.{ .name = "RAW photos", .globs = &.{"*.orf"} }},
+    }, "bayerz_folder");
+    const bytes = try wire.encode(a, .{ .serial = 1, .path = "/a", .member = "OpenFile", .signature = "ssa{sv}", .body = body });
+    const opts = (try wire.decode(a, bytes)).body[2];
+    try testing.expect(opts.lookup("directory").?.unwrap().boolean);
+    try testing.expect(opts.lookup("filters") == null);
+    try testing.expect(opts.lookup("current_filter") == null);
 }
 
 /// Any bytes as a message; a message read is written and read back the same.
@@ -378,4 +395,17 @@ test "any bus address is read safely" {
 
 test "any URI is read safely" {
     try core.testing.fuzzParser(uriOf, &.{ "file:///a%20b", "file://localhost/x" });
+}
+
+test "the file manager asked to show files" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var m = try dbus.file_manager.showItemsMessage(a, &.{ "file:///p/a.ORF", "file:///p/b%20c.ORF" });
+    m.serial = 7;
+    const back = try wire.decode(a, try wire.encode(a, m));
+    try testing.expectEqualStrings("ShowItems", back.member.?);
+    try testing.expectEqualStrings("ass", back.signature);
+    try testing.expectEqualStrings("file:///p/b%20c.ORF", back.body[0].array[1].string);
+    try testing.expectEqualStrings("", back.body[1].string);
 }

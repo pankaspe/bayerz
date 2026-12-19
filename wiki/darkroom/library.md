@@ -1,7 +1,9 @@
 # The Library
 
 The Library is the first tab: where your photos are found. It keeps an **index** of them, never
-a copy: files stay where they are, and nothing is moved or renamed by Bayerz.
+a copy: files stay where they are, and Bayerz never moves or renames anything by itself. You
+can rename, copy, move and delete photos from it, as in a file manager
+([Working with files](#working-with-files)).
 
 ## Places
 
@@ -117,8 +119,7 @@ The grid selects as a file manager does:
 - `Ctrl+A` selects everything in the folder.
 
 The bar under the grid says how many are selected. **`Enter` opens every selected photo**, each
-in its own tab (folders among them are left out). Copying and moving the selection to another
-folder comes in the next version.
+in its own tab (folders among them are left out).
 
 ## The keyboard
 
@@ -136,6 +137,57 @@ The Library can be used without the mouse:
 | `Space` | Show the chosen photo large; `Space` or `Esc` again goes back. |
 | `Enter` | Open the chosen photo in a tab, or go into the chosen folder; with several selected, open them all. |
 | `Backspace` | The folder above. |
+| `F2` | Rename the chosen photo. |
+| `Delete` | Move the selected photos to the trash. |
+| `Shift+Delete` | Delete the selected photos permanently (asks first). |
+| `Menu` or `Shift+F10` | The menu of the selection, as a right click. |
+
+## Working with files
+
+A **right click** on a photo opens its menu (on a photo not selected, it selects it first; on
+a selection, it acts on all of it):
+
+| Item | Does |
+|---|---|
+| **Open** | Opens the photo, or every one selected, in tabs. |
+| **Show in the file manager** | Opens its folder in your file manager with the photo selected. |
+| **Copy path** | Puts the photo's full path on the clipboard (one line a photo). |
+| **Rename…** (`F2`) | Gives the photo a new name. |
+| **Copy to folder…** | Copies the selection to a folder you choose. |
+| **Move to folder…** | Moves the selection to a folder you choose. |
+| **Move to the trash** (`Delete`) | Puts the selection in the trash. |
+| **Delete permanently…** (`Shift+Delete`) | Deletes the selection for good, after asking. |
+
+A folder's menu has **Open folder**, **Show in the file manager** and **Copy path**.
+
+Whatever you do to a photo, its **edit goes with it**: the sidecar (`NAME.ORF.bz`) is renamed,
+copied, moved or deleted together with the photo, so an edit never loses its photo. Nothing
+else goes with it: a camera JPEG of the same name, or an `.xmp` of another program, stays a
+file of its own. A photo open in a tab is closed first (but for a copy).
+
+**Renaming.** `F2` asks for the new name; the extension stays as it is (typing it again does no
+harm). A name already taken in the folder is refused, and nothing changes.
+
+**Copying and moving.** The desktop's own dialog asks for the folder. The photos are copied in
+the background, one after another, while you keep working; the bar under the grid says how far
+it is ("Copying 3 of 12") and **Stop** ends it after the photo in hand. Then a line says what
+was done: how many copied, how many were already there, how many could not be done and why.
+
+- **Nothing is ever overwritten**: a photo whose name is already in the folder is left as it
+  is, the one in the folder too.
+- **Each copy is checked**: written to the disk, then read back and compared with the original
+  byte for byte; a copy that differs is deleted and counted as not done. The copy keeps the
+  original's date.
+- **Moving** on the same disk is a rename, at once. To another disk it is a checked copy, and
+  only then is the original deleted.
+
+**The trash.** `Delete` puts the selected photos in your desktop's trash, the same one your file
+manager uses: they can be put back from there. A photo on the home disk goes to your home's
+trash; one on an external disk to that disk's own trash (`.Trash-1000` at its top), as file
+managers do. A disk that cannot hold a trash says so, and the photo stays.
+
+**Deleting permanently.** `Shift+Delete` asks first (`Cancel` is chosen, so `Enter` keeps the
+photos), then deletes the photos and their edits for good.
 
 ## Viewing a photo large
 

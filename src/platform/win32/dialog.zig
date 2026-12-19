@@ -21,6 +21,7 @@ const changed_mode: HRESULT = @bitCast(@as(u32, 0x80010106));
 const COINIT_APARTMENTTHREADED = 0x2;
 const COINIT_DISABLE_OLE1DDE = 0x4;
 const CLSCTX_INPROC_SERVER = 0x1;
+const FOS_PICKFOLDERS = 0x20;
 const FOS_FORCEFILESYSTEM = 0x40;
 const FOS_ALLOWMULTISELECT = 0x200;
 const FOS_PATHMUSTEXIST = 0x800;
@@ -172,12 +173,13 @@ pub fn prepare(gpa: Allocator, options: chooser.Options) Error!Prepared {
 
     var f: u32 = 0;
     try check(d.vtable.GetOptions(d, &f), "GetOptions");
-    f |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST;
+    f |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
+    f |= if (options.directory) FOS_PICKFOLDERS else FOS_FILEMUSTEXIST;
     if (options.multiple) f |= FOS_ALLOWMULTISELECT;
     try check(d.vtable.SetOptions(d, f), "SetOptions");
     try check(d.vtable.SetTitle(d, try wide(a, options.title)), "SetTitle");
     if (options.accept_label) |l| try check(d.vtable.SetOkButtonLabel(d, try wide(a, l)), "SetOkButtonLabel");
-    if (options.filters.len > 0) {
+    if (options.filters.len > 0 and !options.directory) {
         const specs = try a.alloc(FilterSpec, options.filters.len);
         for (specs, options.filters) |*s, filter| {
             // Windows matches without case: one of each glob is enough, `;`-joined.

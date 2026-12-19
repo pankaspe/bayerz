@@ -4,6 +4,42 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.7] - 2026-12-19
+
+### Added
+- **Working with files from the Library, as in a file manager.** A right click on a photo (or
+  the Menu key, Shift+F10) opens its menu: Open, Show in the file manager (the desktop's own,
+  through `org.freedesktop.FileManager1`, the photo selected in its folder), Copy path, Rename…,
+  Copy to folder…, Move to folder…, Move to the trash, Delete permanently…; on a selection it
+  acts on all of it, on a folder it opens, shows and copies its path. Whatever is done to a
+  photo, **its sidecar goes with it** (the author's choice: only the `.bz`; an `.xmp` or the
+  camera's JPEG stays a file of its own); a photo open in a tab is closed first (but for a copy).
+- **F2 renames** the chosen photo: the name typed keeps the photo's extension; a name already
+  in the folder (or a sidecar left there by another photo) is refused and nothing changes; a
+  sidecar that cannot follow puts the photo back.
+- **Copy and move to a folder**, chosen in the desktop's dialog (the portal's folder chooser,
+  `FOS_PICKFOLDERS` on Windows): done on a lane of their own while the window keeps working,
+  "Copying 3 of 12" and a bar under the grid with **Stop** (after the photo in hand), then a
+  line saying how many were done, already there, not done and why. Nothing is ever overwritten
+  (a file created new, never over one); each copy is written to the disk, read back from it
+  and compared byte for byte (a copy that differs is deleted), and keeps the original's date.
+  A move on one disk is a rename; to another disk, a checked copy and then the original
+  deleted. Four OM-1 files (74 MB) copied and checked in 0.37 s to the reference machine's SATA
+  disk.
+- **Delete moves the selection to the trash** (author 2026-12-19), the desktop's own
+  (freedesktop.org Trash specification): the home trash for a photo on the home's disk, else
+  the disk's own (`.Trash/UID` when usable, else `.Trash-UID`), a `.trashinfo` written for each
+  file with the local time, so the file manager can put it back. **Shift+Delete deletes for
+  good** after a sheet that asks (Cancel has the focus: Enter keeps the photos).
+- `--png-menu OUT` and `--png-rename OUT`: the Library's menu on its first photos, and the
+  rename sheet, written to a PNG.
+
+### For the close of 0.13.0
+- Live test by the author: menu, F2, Delete/Shift+Delete, copy/move to an external disk,
+  restore from the file manager's trash, Show in the file manager on COSMIC.
+- The Windows build (test-windows): the folder dialog's `FOS_PICKFOLDERS`; the trash is Linux
+  only.
+
 ## [0.12.6] - 2026-12-18
 
 ### Added

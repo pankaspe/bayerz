@@ -964,6 +964,10 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("Ctrl+=  Ctrl+-"), .str = .shortcut_thumb_size },
         .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_wheel } }, .str = .shortcut_thumb_wheel },
         .{ .key = named(.key_left_right), .str = .shortcut_view_next },
+        .{ .key = alone("F2"), .str = .shortcut_rename_photo },
+        .{ .key = alone("Delete"), .str = .shortcut_trash },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "Delete" } }, .str = .shortcut_delete },
+        .{ .key = alone("Menu"), .str = .shortcut_menu },
     } },
 };
 

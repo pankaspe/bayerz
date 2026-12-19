@@ -88,6 +88,50 @@ pub fn open(lib: *Library, folder: []const u8) Allocator.Error!void {
     try lib.unpick();
 }
 
+/// Lists the folder again (files came or went): the entries still there stay picked, the
+/// chosen one stays chosen (else the one now at its place, `chosen` naming it when given).
+pub fn relist(lib: *Library, chosen: ?[]const u8) Allocator.Error!void {
+    if (lib.folder.len == 0 or lib.offline) return;
+    var arena: std.heap.ArenaAllocator = .init(lib.gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var picked: std.StringHashMapUnmanaged(void) = .empty;
+    var it = lib.picked.iterator(.{});
+    while (it.next()) |i| {
+        if (i >= lib.entries.items.len) break;
+        try picked.put(a, try a.dupe(u8, lib.entries.items[i].name), {});
+    }
+    const was: ?[]const u8 = if (chosen) |c| try a.dupe(u8, c) else if (lib.selected) |i| (if (i < lib.entries.items.len) try a.dupe(u8, lib.entries.items[i].name) else null) else null;
+    const at = lib.selected;
+    const folder = try a.dupe(u8, lib.folder);
+    try lib.open(folder);
+    for (lib.entries.items, 0..) |e, i| if (picked.contains(e.name)) lib.picked.set(i);
+    if (was) |name| for (lib.entries.items, 0..) |e, i| if (std.mem.eql(u8, e.name, name)) {
+        lib.selected = i;
+        lib.anchor = i;
+        if (chosen != null) lib.choose(i);
+        return;
+    };
+    // Gone: the entry now where it was, so the keys go on from there.
+    if (at) |i| if (lib.entries.items.len > 0) {
+        lib.selected = @min(i, lib.entries.items.len - 1);
+        lib.anchor = lib.selected;
+    };
+}
+
+/// The picked photos' paths (absolute, in `arena`), in the list's order (folders left out).
+/// Nothing picked is nothing, even with an entry chosen (Esc let the selection go).
+pub fn pickedPhotos(lib: *const Library, arena: Allocator) Allocator.Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    var it = lib.picked.iterator(.{});
+    while (it.next()) |i| {
+        if (i >= lib.entries.items.len) break;
+        const e = lib.entries.items[i];
+        if (!e.folder) try out.append(arena, try std.fs.path.join(arena, &.{ lib.folder, e.name }));
+    }
+    return out.toOwnedSlice(arena);
+}
+
 /// Nothing picked, room to pick every entry.
 fn unpick(lib: *Library) Allocator.Error!void {
     const n = lib.entries.items.len;

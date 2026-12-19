@@ -1,7 +1,8 @@
 //! bz_library: the Library's index of the user's photos. Places (folders the user added, on
 //! disks known by their UUID), every RAW file under them with what the helper read of it, and
 //! how the index is kept up to date: scans that read only changed files, folders watched while
-//! Bayerz is open. The index points at files; it never copies or moves them.
+//! Bayerz is open. The index points at files; it never copies or moves them by itself (`files`
+//! does, when the user asks).
 
 const std = @import("std");
 
@@ -16,6 +17,8 @@ pub const Watch = @import("Watch.zig");
 pub const store = @import("store.zig");
 /// The thumbnails kept in the cache folder.
 pub const thumbs = @import("thumbs.zig");
+/// Rename, copy, move, trash and delete, asked by the user.
+pub const files = @import("files.zig");
 
 test {
     std.testing.refAllDecls(@This());
