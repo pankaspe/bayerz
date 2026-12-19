@@ -91,7 +91,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -108,6 +108,8 @@ pub const Env = struct {
     /// Bayerz's cache folder (`$XDG_CACHE_HOME/bayerz`, else `~/.cache/bayerz`), absolute;
     /// null: thumbnails are not kept.
     cache_dir: ?[]const u8 = null,
+    /// The language the locale asks for (`LC_ALL`, `LC_MESSAGES`, `LANG`, `LANGUAGE`).
+    language: Language = .english,
 };
 
 /// A photo open in a tab, and what is made of it.
@@ -929,6 +931,8 @@ const Opening = struct {
     /// The RAW only, of a photo open but cold (`path` resolved).
     reread: bool = false,
     timings: bool = false,
+    /// The words of why it failed.
+    language: Language = .english,
     outcome: union(enum) {
         photo: *Photo,
         decoded: isolate.Isolation.Decoded,
@@ -957,7 +961,7 @@ const Opening = struct {
         }
         const reason = report.diagnostic.reason;
         std.log.err("{s}: cannot open ({t}{s}{s})", .{ t.path, err, if (reason.len > 0) ": " else "", reason });
-        const why = if (reason.len > 0) reason else plainWhy(@errorName(err));
+        const why = if (reason.len > 0) reason else plainWhy(t.language, @errorName(err));
         t.outcome = if (t.gpa.dupe(u8, why)) |copy| .{ .failed = copy } else |_| .out_of_memory;
     }
 
@@ -1393,22 +1397,22 @@ const Developing = struct {
 };
 
 /// An error's name in words, for the ones a person meets.
-fn plainWhy(name: []const u8) []const u8 {
-    const plain = [_][2][]const u8{
-        .{ "FileNotFound", "no such file" },
-        .{ "AccessDenied", "not allowed" },
-        .{ "PermissionDenied", "not allowed" },
-        .{ "IsDir", "a folder" },
-        .{ "NotDir", "no such folder" },
+/// Why, in `l`'s words when the error is a common one, else its name.
+fn plainWhy(l: Language, name: []const u8) []const u8 {
+    const plain = [_]struct { []const u8, Str }{
+        .{ "FileNotFound", .why_no_such_file },
+        .{ "AccessDenied", .why_denied },
+        .{ "PermissionDenied", .why_denied },
+        .{ "IsDir", .why_is_folder },
+        .{ "NotDir", .why_no_folder },
+        .{ "NoSpaceLeft", .why_full },
+        .{ "ReadOnlyFileSystem", .why_read_only },
     };
-    for (plain) |p| if (std.mem.eql(u8, p[0], name)) return p[1];
+    for (plain) |p| if (std.mem.eql(u8, p[0], name)) return bz_ui.strings.get(l, p[1]);
     return name;
 }
 
-/// The words of the file dialog.
-fn say(s: Str) []const u8 {
-    return bz_ui.strings.get(.english, s);
-}
+const Language = bz_ui.strings.Language;
 
 const raw_globs = [_][]const u8{ "*.orf", "*.ORF", "*.ori", "*.ORI", "*.rw2", "*.RW2", "*.dng", "*.DNG" };
 
@@ -1679,7 +1683,7 @@ const App = struct {
         _ = now;
         var arena: std.heap.ArenaAllocator = .init(app.gpa);
         defer arena.deinit();
-        const text = bz_ui.strings.format(arena.allocator(), .english, s, args) catch |err| switch (err) {
+        const text = bz_ui.strings.format(arena.allocator(), app.language(), s, args) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.BadTemplate => unreachable,
         };
@@ -1695,6 +1699,7 @@ const App = struct {
         if (job.result) |_| {
             const mb = @as(f64, @floatFromInt(job.bytes)) / 1e6;
             const size = if (mb >= 1) std.fmt.bufPrint(&buf[2], "{d:.1} MB", .{mb}) catch "" else std.fmt.bufPrint(&buf[2], "{d} KB", .{(job.bytes + 999) / 1000}) catch "";
+            Ui.localDecimal(@constCast(size), app.language());
             try app.exportLine(.export_done, &.{
                 job.name,
                 std.fmt.bufPrint(&buf[0], "{d}", .{job.size[0]}) catch "",
@@ -1705,9 +1710,9 @@ const App = struct {
         } else |err| {
             var why_buf: [160]u8 = undefined;
             const why = if (err == error.Failed)
-                std.fmt.bufPrint(&why_buf, "cannot {s} {s} ({s})", .{ @tagName(job.why.step), job.folder, plainWhy(@errorName(job.why.err)) }) catch "cannot write"
+                std.fmt.bufPrint(&why_buf, "{s}: {s} ({s})", .{ job.folder, @tagName(job.why.step), plainWhy(app.language(), @errorName(job.why.err)) }) catch "?"
             else
-                plainWhy(@errorName(err));
+                plainWhy(app.language(), @errorName(err));
             try app.exportLine(.export_failed, &.{ job.name, why }, now + 3 * export_shown_ns, now);
             std.log.err("export of {s}/{s} failed: {s}", .{ job.folder, job.name, why });
         }
@@ -1736,13 +1741,23 @@ const App = struct {
         return tabs.nameOf(tabs.active);
     }
 
+    /// The language the interface speaks now.
+    fn language(app: *const App) Language {
+        return app.shell.languageNow();
+    }
+
+    /// A word in the interface's language, outside a frame.
+    fn say(app: *const App, s: Str) []const u8 {
+        return bz_ui.strings.get(app.language(), s);
+    }
+
     fn setNotice(app: *App, comptime fmt: []const u8, args: anytype) void {
         if (app.notice) |n| app.gpa.free(n);
         app.notice = std.fmt.allocPrint(app.gpa, fmt, args) catch null;
     }
 
     fn say_notice(app: *App, s: Str) void {
-        app.setNotice("{s}", .{say(s)});
+        app.setNotice("{s}", .{app.say(s)});
     }
 
     /// `path` to open between frames (copied).
@@ -1795,7 +1810,7 @@ const App = struct {
     }
 
     fn openingTask(app: *App, p: Pending) Opening {
-        return .{ .gpa = app.gpa, .io = app.io, .pool = app.pool, .key = p.key, .path = p.path, .reread = p.reread, .timings = app.timings };
+        return .{ .gpa = app.gpa, .io = app.io, .pool = app.pool, .key = p.key, .path = p.path, .reread = p.reread, .timings = app.timings, .language = app.language() };
     }
 
     /// A photo read (or not): into its tab, if the tab is still open.
@@ -1893,12 +1908,12 @@ const App = struct {
         app.dialog_for = .open;
         const folder = if (app.active()) |p| std.fs.path.dirname(p.path) else app.library.folder;
         const filters = [_]platform.chooser.Filter{
-            .{ .name = say(.open_filter_raw), .globs = &raw_globs },
-            .{ .name = say(.open_filter_all), .globs = &.{"*"} },
+            .{ .name = app.say(.open_filter_raw), .globs = &raw_globs },
+            .{ .name = app.say(.open_filter_all), .globs = &.{"*"} },
         };
         app.dialog = dbus.Dialog.start(app.gpa, socket, .{
-            .title = say(.open_title),
-            .accept_label = say(.open_accept),
+            .title = app.say(.open_title),
+            .accept_label = app.say(.open_accept),
             .multiple = true,
             .filters = &filters,
             .folder = folder,
@@ -1947,7 +1962,13 @@ const App = struct {
     /// `photo` (tab `key`) failed to develop with `err`: its tab shows why instead of the photo.
     fn cannotDevelop(app: *App, key: u64, photo: *Photo, err: anyerror) !void {
         std.log.err("{s}: cannot develop ({t})", .{ photo.path, err });
-        const why = try std.fmt.allocPrint(app.gpa, "it cannot be developed ({s})", .{plainWhy(@errorName(err))});
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const words = bz_ui.strings.format(arena.allocator(), app.language(), .develop_cannot, &.{plainWhy(app.language(), @errorName(err))}) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadTemplate => unreachable,
+        };
+        const why = try app.gpa.dupe(u8, words);
         errdefer app.gpa.free(why);
         try app.failures.ensureUnusedCapacity(app.gpa, 1);
         const kv = app.photos.fetchSwapRemove(key) orelse return app.gpa.free(why);
@@ -2166,6 +2187,7 @@ const App = struct {
         defer ui.close();
         const sh = &app.shell;
         if (sh.id == .none) sh.id = ui.id(@src());
+        ui.options.language = sh.languageNow();
         sh.context = if (app.activeName()) |n| .{ .data = n } else if (sh.tabs.active == bz_ui.shell.library) .{ .data = app.library.folder } else null;
         if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
             .quit => app.quit = true,
@@ -2791,8 +2813,8 @@ const App = struct {
         };
         app.dialog_for = .folder;
         app.dialog = dbus.Dialog.start(app.gpa, socket, .{
-            .title = say(if (copy) .folder_copy_title else .folder_move_title),
-            .accept_label = say(if (copy) .folder_copy_accept else .folder_move_accept),
+            .title = app.say(if (copy) .folder_copy_title else .folder_move_title),
+            .accept_label = app.say(if (copy) .folder_copy_accept else .folder_move_accept),
             .directory = true,
             .folder = app.library.folder,
         }, app.window) catch |err| {
@@ -2806,7 +2828,7 @@ const App = struct {
     fn filed(app: *App, t: *const filing.Task) !void {
         var arena: std.heap.ArenaAllocator = .init(app.gpa);
         defer arena.deinit();
-        const text = try filing.reportText(arena.allocator(), t.kind, t.report(), if (t.folder) |f| std.fs.path.basename(f) else "");
+        const text = try filing.reportText(arena.allocator(), app.language(), t.kind, t.report(), if (t.folder) |f| std.fs.path.basename(f) else "");
         app.setNotice("{s}", .{text});
         try app.library.relist(null);
         try app.refreshListing();
@@ -2964,8 +2986,8 @@ const App = struct {
         if (try m.item(.{ .str = .file_copy_to }, .{ .enabled = can })) app.file_ask = .copy;
         if (try m.item(.{ .str = .file_move_to }, .{ .enabled = can })) app.file_ask = .move;
         try m.separator();
-        if (try m.item(.{ .str = .file_trash }, .{ .shortcut = .{ .data = "Delete" }, .enabled = can })) app.file_ask = .trash;
-        if (try m.item(.{ .str = .file_delete }, .{ .shortcut = .{ .data = "Shift+Delete" }, .enabled = can })) try app.askDelete();
+        if (try m.item(.{ .str = .file_trash }, .{ .shortcut = .{ .str = .key_delete }, .enabled = can })) app.file_ask = .trash;
+        if (try m.item(.{ .str = .file_delete }, .{ .shortcut = try ui.format(.shortcut_shift, &.{ui.say(.key_delete)}), .enabled = can })) try app.askDelete();
     }
 
     /// The rename and delete sheets over the Library, when open.
@@ -2987,7 +3009,7 @@ const App = struct {
                 try ui.text(.none, .{ .data = std.fs.path.extension(r.old) }, .{ .size = t.text_size, .color = t.text_dim });
                 ui.close();
                 if (r.problem) |pr| {
-                    const label: Ui.Label = if (pr == .rename_failed) try ui.format(pr, &.{filing.why(r.failure)}) else .{ .str = pr };
+                    const label: Ui.Label = if (pr == .rename_failed) try ui.format(pr, &.{filing.why(app.language(), r.failure)}) else .{ .str = pr };
                     try ui.text(.none, label, .{ .size = t.text_size, .color = t.text });
                 }
                 try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
@@ -3012,7 +3034,7 @@ const App = struct {
             var shown = true;
             const id = ui.id(@src());
             if (try w.sheet(ui, id, &shown, .{ .str = .delete_title }, .{ .area = area, .width = 480 })) |sh| {
-                const what = if (paths.len == 1) std.fs.path.basename(paths[0]) else try filing.photos(ui.arena(), @intCast(paths.len));
+                const what = if (paths.len == 1) std.fs.path.basename(paths[0]) else try filing.photos(ui.arena(), app.language(), @intCast(paths.len));
                 try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(if (paths.len == 1) .delete_one else .delete_many, &.{what}), .{ .size = t.text_size, .color = t.text }, .{});
                 try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
                 try ui.leaf(.none, .{ .width = .fill });
@@ -3178,7 +3200,7 @@ const App = struct {
         if (lib.offline) try ui.text(.none, .{ .str = .library_offline }, .{ .size = t.text_size, .color = t.text_dim });
         if (lib.failure) |err| {
             try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), .{ .size = t.text_size, .color = t.text_dim });
-        } else try ui.text(.none, .{ .str = if (lib.entries.items.len == 0) .library_empty else .library_hint }, .{ .size = t.text_size, .color = t.text_dim });
+        } else try w.paragraph(ui, ui.id(@src()), .{ .str = if (lib.entries.items.len == 0) .library_empty else .library_hint }, .{ .size = t.text_size, .color = t.text_dim }, .{});
 
         app.grid_id = ui.id(@src());
         switch (try grid_view.grid(ui, app.grid_id, lib, app.thumbnails, &app.shell.thumb_size, &app.grid_reveal)) {
@@ -3635,7 +3657,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, opening, cold, menu, rename };
+const Png = enum { fitted, plain, at_100, library, viewer, opening, cold, menu, rename, settings };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -3768,6 +3790,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var drag: ?u64 = null;
     var sweep: ?[]const u8 = null;
     var theme: ?bz_ui.Theme.Kind = null;
+    var language: ?bz_ui.shell.LanguageChoice = null;
     var a: usize = 0;
     while (a < args.len) : (a += 1) {
         const arg = args[a];
@@ -3840,18 +3863,21 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             const mib = std.fmt.parseInt(u32, args[a], 10) catch return fail();
             memory = @as(u64, mib) << 20;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--language")) {
+            a += 1;
+            language = if (std.mem.eql(u8, args[a], "auto")) .automatic else if (std.mem.eql(u8, args[a], "en")) .english else if (std.mem.eql(u8, args[a], "it")) .italian else return fail();
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--theme")) {
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
             try files.append(gpa, arg);
         } else return fail();
     }
-    if (png != null and png_kind != .library and png_kind != .viewer and files.items.len == 0) return fail();
+    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .settings and files.items.len == 0) return fail();
 
     var pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
     defer pool.deinit();
@@ -3962,6 +3988,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         keeper.?.keeper.file.apply(&app.shell);
     };
     defer if (keeper) |*k| k.deinit(gpa);
+    // A PNG speaks English unless asked otherwise, whatever the locale.
+    if (png == null) app.shell.system_language = env.language;
+    if (language) |l| app.shell.language = l;
     if (theme) |t| app.shell.setTheme(t);
     if (stripes) app.shell.stripes = true;
     if (margin) |m| app.shell.margin = m;
@@ -4000,7 +4029,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library or png_kind == .viewer or png_kind == .menu or png_kind == .rename) {
+        if (png_kind == .library or png_kind == .viewer or png_kind == .menu or png_kind == .rename or png_kind == .settings) {
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
@@ -4301,7 +4330,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .opening, .cold, .menu, .rename => {},
+            .plain, .library, .viewer, .opening, .cold, .menu, .rename, .settings => {},
         }
     }
     ui.requestFrame();
@@ -4317,6 +4346,13 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
             lib.selected = first;
             try app.menuAtChosen(&ui);
         } else try app.startRename();
+        ui.requestFrame();
+        try settle(&ui, app, now);
+        ui.requestFrame();
+        try settle(&ui, app, now);
+    }
+    if (kind == .settings) {
+        app.shell.sheet = .settings;
         ui.requestFrame();
         try settle(&ui, app, now);
         ui.requestFrame();

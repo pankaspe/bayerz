@@ -770,7 +770,7 @@ fn formatValue(ui: *Ui, v: f32, o: SliderOptions) Allocator.Error![]const u8 {
     const sign: []const u8 = if (o.origin != null and r > 0) "+" else "";
     const space: []const u8 = if (o.unit.len > 0) " " else "";
     return switch (digits) {
-        inline 0...4 => |d| ui.print("{s}{d:." ++ std.fmt.comptimePrint("{d}", .{d}) ++ "}{s}{s}", .{ sign, r, space, o.unit }),
+        inline 0...4 => |d| ui.number("{s}{d:." ++ std.fmt.comptimePrint("{d}", .{d}) ++ "}{s}{s}", .{ sign, r, space, o.unit }),
         else => unreachable,
     };
 }

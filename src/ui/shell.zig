@@ -22,7 +22,8 @@ const Label = Ui.Label;
 const Rect = Ui.Rect;
 const Point = Ui.Point;
 const Painter = Ui.Painter;
-const Str = @import("strings.zig").Str;
+const strings = @import("strings.zig");
+const Str = strings.Str;
 const Theme = @import("theme.zig").Theme;
 
 pub const Tabs = tabs_mod.Tabs;
@@ -103,6 +104,21 @@ pub const thumb_min = 96;
 pub const thumb_max = 320;
 pub const thumb_default = 172;
 
+/// The interface's language as Settings choose it: the system's, or one named.
+pub const LanguageChoice = enum {
+    automatic,
+    english,
+    italian,
+
+    pub fn name(c: LanguageChoice) Str {
+        return switch (c) {
+            .automatic => .language_automatic,
+            .english => .language_english,
+            .italian => .language_italian,
+        };
+    }
+};
+
 /// The shell's state, kept by the program.
 pub const Shell = struct {
     tabs: Tabs,
@@ -130,6 +146,10 @@ pub const Shell = struct {
     camera_previews: bool = false,
     /// How wide the Library's thumbnails are, logical pixels (its bottom bar).
     thumb_size: f32 = thumb_default,
+    /// The interface's language (Settings); automatic: `system_language`.
+    language: LanguageChoice = .automatic,
+    /// The language the environment asks for, read at start.
+    system_language: strings.Language = .english,
     /// Air around the photo, logical pixels, and what lies behind it (Settings).
     margin: f32 = margins[1],
     backdrop: canvas.Backdrop = .grey,
@@ -157,6 +177,15 @@ pub const Shell = struct {
     /// Where the workspace starts: under the bars, or at the top while they are hidden.
     pub fn top(s: *const Shell) f32 {
         return if (s.hidden) 0 else top_height;
+    }
+
+    /// The language the interface speaks now.
+    pub fn languageNow(s: *const Shell) strings.Language {
+        return switch (s.language) {
+            .automatic => s.system_language,
+            .english => .english,
+            .italian => .italian,
+        };
     }
 
     pub fn setTheme(s: *Shell, kind: Theme.Kind) void {
@@ -755,6 +784,15 @@ const licence_lines = blk: {
 /// The theme, chosen from the three greys; the clipping marks, coloured or striped.
 fn settings(ui: *Ui, s: *Shell) Error!void {
     const t = &ui.theme;
+    var language: usize = @backingInt(s.language);
+    var language_names: [std.enums.values(LanguageChoice).len]Label = undefined;
+    for (std.enums.values(LanguageChoice), &language_names) |c, *n| n.* = .{ .str = c.name() };
+    if (try settingRow(ui, languageId(s), .settings_language, &language_names, &language)) {
+        s.language = @fromBackingInt(@intCast(language));
+        ui.options.language = s.languageNow();
+    }
+    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_language_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{});
+    try ui.leaf(.none, .{ .height = .px(8) });
     try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 12 });
     try ui.textIn(.none, .{ .str = .settings_theme }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill });
     var chosen: usize = @backingInt(s.theme);
@@ -865,6 +903,10 @@ fn modulesId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 
+fn languageId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
 fn thumbnailsId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
@@ -943,7 +985,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("Q"), .str = .shortcut_retouch },
         .{ .key = alone("E"), .str = .shortcut_shape_ellipse },
         .{ .key = alone("P"), .str = .shortcut_shape_path },
-        .{ .key = alone("Delete"), .str = .shortcut_shape_remove },
+        .{ .key = named(.key_delete), .str = .shortcut_shape_remove },
         .{ .key = alone("Esc"), .str = .shortcut_panel_close },
         .{ .key = ctrl("Z"), .str = .shortcut_undo },
         .{ .key = ctrlShift("Z"), .str = .shortcut_redo },
@@ -965,8 +1007,8 @@ pub const sheet = [_]SheetGroup{
         .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_wheel } }, .str = .shortcut_thumb_wheel },
         .{ .key = named(.key_left_right), .str = .shortcut_view_next },
         .{ .key = alone("F2"), .str = .shortcut_rename_photo },
-        .{ .key = alone("Delete"), .str = .shortcut_trash },
-        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "Delete" } }, .str = .shortcut_delete },
+        .{ .key = named(.key_delete), .str = .shortcut_trash },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_delete } }, .str = .shortcut_delete },
         .{ .key = alone("Menu"), .str = .shortcut_menu },
     } },
 };

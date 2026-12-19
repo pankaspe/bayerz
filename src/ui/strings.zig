@@ -1081,9 +1081,60 @@ pub const Str = enum(u16) {
     export_failed,
     export_bytes_mb,
     export_bytes_kb,
+    settings_language,
+    settings_language_hint,
+    language_automatic,
+    language_english,
+    language_italian,
+    key_delete,
+    why_no_such_file,
+    why_is_folder,
+    why_no_folder,
+    develop_cannot,
+    preset_web,
+    preset_instagram,
+    preset_full,
+    preset_print,
 };
 
-pub const Language = enum { english };
+/// The languages of the interface. A table lists every word: one missing fails the build.
+pub const Language = enum {
+    english,
+    italian,
+
+    /// The character between a number's whole part and its decimals.
+    pub fn decimal(l: Language) u8 {
+        return switch (l) {
+            .english => '.',
+            .italian => ',',
+        };
+    }
+
+    /// The language a POSIX locale name asks for (`it_IT.UTF-8`, `it`, `en_GB`), null for one
+    /// the interface does not have (or `C`, `POSIX`).
+    pub fn ofLocale(name: []const u8) ?Language {
+        const end = std.mem.indexOfAny(u8, name, "_.@") orelse name.len;
+        const code = name[0..end];
+        if (std.ascii.eqlIgnoreCase(code, "it")) return .italian;
+        if (std.ascii.eqlIgnoreCase(code, "en")) return .english;
+        return null;
+    }
+
+    /// The language the environment asks for, as POSIX reads it: `LC_ALL`, else
+    /// `LC_MESSAGES`, else `LANG`, the first set and not empty; `LANGUAGE`'s list (GNU) is
+    /// read first when the locale is not `C`. English when none names a language there is.
+    pub fn ofEnvironment(lc_all: ?[]const u8, lc_messages: ?[]const u8, lang: ?[]const u8, language: ?[]const u8) Language {
+        const locale = for ([_]?[]const u8{ lc_all, lc_messages, lang }) |v| {
+            if (v) |x| if (x.len > 0) break x;
+        } else "";
+        const plain = locale.len == 0 or std.mem.eql(u8, locale, "C") or std.mem.eql(u8, locale, "POSIX");
+        if (!plain) if (language) |list| {
+            var it = std.mem.splitScalar(u8, list, ':');
+            while (it.next()) |one| if (ofLocale(one)) |l| return l;
+        };
+        return ofLocale(locale) orelse .english;
+    }
+};
 
 const Table = std.enums.EnumArray(Str, []const u8);
 
@@ -2165,12 +2216,32 @@ const english: Table = blk: {
         .export_failed = "Export of {0} failed: {1}",
         .export_bytes_mb = "{0} MB",
         .export_bytes_kb = "{0} KB",
+        .settings_language = "Language",
+        .settings_language_hint = "Automatic follows the system's language; file names and the command line stay in English.",
+        .language_automatic = "Automatic",
+        .language_english = "English",
+        .language_italian = "Italiano",
+        .key_delete = "Delete",
+        .why_no_such_file = "no such file",
+        .why_is_folder = "a folder",
+        .why_no_folder = "no such folder",
+        .develop_cannot = "it cannot be developed ({0})",
+        .preset_web = "Web 2048",
+        .preset_instagram = "Instagram 4:5",
+        .preset_full = "Full size",
+        .preset_print = "Print TIFF",
     });
+};
+
+const italian: Table = blk: {
+    @setEvalBranchQuota(10_000);
+    break :blk .init(@import("strings_it.zig").words);
 };
 
 pub fn get(language: Language, s: Str) []const u8 {
     return switch (language) {
         .english => english.get(s),
+        .italian => italian.get(s),
     };
 }
 

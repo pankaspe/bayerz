@@ -8,6 +8,7 @@ const Allocator = std.mem.Allocator;
 const platform = @import("bz_platform");
 const files = @import("bz_library").files;
 const strings = @import("bz_ui").strings;
+const Language = strings.Language;
 const Str = strings.Str;
 
 pub const Kind = enum { copy, move, trash, delete };
@@ -147,7 +148,7 @@ pub const Report = struct {
 
 /// What the user is told once a task is done: what was done (to `folder`, its name), what was
 /// already there, what failed and why, what was left when stopped.
-pub fn reportText(arena: Allocator, kind: Kind, r: Report, folder: []const u8) Allocator.Error![]const u8 {
+pub fn reportText(arena: Allocator, l: Language, kind: Kind, r: Report, folder: []const u8) Allocator.Error![]const u8 {
     var parts: std.ArrayList([]const u8) = .empty;
     if (r.done > 0) {
         const s: Str = switch (kind) {
@@ -156,16 +157,16 @@ pub fn reportText(arena: Allocator, kind: Kind, r: Report, folder: []const u8) A
             .trash => .filing_trashed,
             .delete => .filing_deleted,
         };
-        try parts.append(arena, try say(arena, s, &.{ try photos(arena, r.done), folder }));
+        try parts.append(arena, try say(arena, l, s, &.{ try photos(arena, l, r.done), folder }));
     }
-    if (r.exists > 0) try parts.append(arena, try say(arena, .filing_exists, &.{try photos(arena, r.exists)}));
-    if (r.failed > 0) try parts.append(arena, try say(arena, .filing_failed, &.{ try photos(arena, r.failed), why(r.first_error) }));
-    if (r.left > 0) try parts.append(arena, try say(arena, .filing_left, &.{try photos(arena, r.left)}));
+    if (r.exists > 0) try parts.append(arena, try say(arena, l, .filing_exists, &.{try photos(arena, l, r.exists)}));
+    if (r.failed > 0) try parts.append(arena, try say(arena, l, .filing_failed, &.{ try photos(arena, l, r.failed), why(l, r.first_error) }));
+    if (r.left > 0) try parts.append(arena, try say(arena, l, .filing_left, &.{try photos(arena, l, r.left)}));
     return std.mem.join(arena, "; ", parts.items);
 }
 
-fn say(arena: Allocator, s: Str, args: []const []const u8) Allocator.Error![]const u8 {
-    return strings.format(arena, .english, s, args) catch |err| switch (err) {
+fn say(arena: Allocator, l: Language, s: Str, args: []const []const u8) Allocator.Error![]const u8 {
+    return strings.format(arena, l, s, args) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         // The templates are ours, checked by the strings' own tests.
         else => unreachable,
@@ -173,13 +174,13 @@ fn say(arena: Allocator, s: Str, args: []const []const u8) Allocator.Error![]con
 }
 
 /// "1 photo", "3 photos".
-pub fn photos(arena: Allocator, n: u32) Allocator.Error![]const u8 {
-    if (n == 1) return strings.get(.english, .library_one_photo);
-    return say(arena, .library_photos, &.{try std.fmt.allocPrint(arena, "{d}", .{n})});
+pub fn photos(arena: Allocator, l: Language, n: u32) Allocator.Error![]const u8 {
+    if (n == 1) return strings.get(l, .library_one_photo);
+    return say(arena, l, .library_photos, &.{try std.fmt.allocPrint(arena, "{d}", .{n})});
 }
 
 /// Why a photo was not done, in words.
-pub fn why(err: ?anyerror) []const u8 {
+pub fn why(l: Language, err: ?anyerror) []const u8 {
     const e = err orelse return "";
     const s: Str = switch (e) {
         error.NoTrash, error.Unsupported => .why_no_trash,
@@ -192,7 +193,7 @@ pub fn why(err: ?anyerror) []const u8 {
         error.InvalidName, error.NameTooLong, error.BadPathName => .why_name,
         else => return @errorName(e),
     };
-    return strings.get(.english, s);
+    return strings.get(l, s);
 }
 
 /// The local time of `seconds` since 1970, as the trash writes it: by the C library's clock

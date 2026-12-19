@@ -51,32 +51,49 @@ const shot = [_]Row{
     .{ .white_balance, .info_white_balance },
 };
 
+/// Every row's name, for the widest.
+const names = blk: {
+    var out: [camera.len + shot.len + 7]Str = undefined;
+    for (camera ++ shot, 0..) |r, i| out[i] = r[1];
+    const rest = [_]Str{ .info_camera_space, .info_working, .info_screen, .info_export, .info_name, .info_folder, .info_size };
+    for (rest, camera.len + shot.len..) |n, i| out[i] = n;
+    break :blk out;
+};
+
+/// The names' column: the widest name in the language, a gap after it; `name_width` at least.
+fn nameWidth(ui: *const Ui) f32 {
+    var most: f32 = name_width - 8;
+    for (names) |n| most = @max(most, ui.measure(ui.say(n), .{ .size = ui.theme.small_size }).x);
+    return @ceil(most) + 8;
+}
+
 pub fn tab(ui: *Ui, id: Id, info: Info) Ui.Error!void {
     const t = &ui.theme;
     const sc = try w.scroll(ui, Id.from(id, @src(), 0), .{ .padding = .{ .bottom = 12 } });
+    const nw = nameWidth(ui);
     if (info.facts) |f| {
         var any = false;
         inline for (.{ .{ Str.info_section_camera, &camera }, .{ Str.info_section_shot, &shot } }) |group| {
             if (has(f, group[1])) {
                 any = true;
                 try heading(ui, group[0]);
-                for (group[1]) |r| if (f.get(r[0])) |v| try row(ui, Id.from(id, @src(), @backingInt(r[0])), r[1], .{ .data = v });
+                for (group[1]) |r| if (f.get(r[0])) |v| try row(ui, nw, Id.from(id, @src(), @backingInt(r[0])), r[1], .{ .data = v });
             }
         }
         if (!any) try note(ui, Id.from(id, @src(), 0), .{ .str = .info_nothing }, t.text_dim);
     } else try note(ui, Id.from(id, @src(), 0), .{ .str = .info_unread }, t.text_dim);
     try heading(ui, .info_section_colour);
-    if (info.facts) |f| if (f.get(.color_space)) |v| try row(ui, Id.from(id, @src(), 0), .info_camera_space, .{ .data = v });
-    try row(ui, Id.from(id, @src(), 0), .info_working, .{ .str = .info_working_value });
-    try row(ui, Id.from(id, @src(), 0), .info_screen, .{ .str = .profile_srgb });
-    try row(ui, Id.from(id, @src(), 0), .info_export, .{ .str = info.export_profile });
+    if (info.facts) |f| if (f.get(.color_space)) |v| try row(ui, nw, Id.from(id, @src(), 0), .info_camera_space, .{ .data = v });
+    try row(ui, nw, Id.from(id, @src(), 0), .info_working, .{ .str = .info_working_value });
+    try row(ui, nw, Id.from(id, @src(), 0), .info_screen, .{ .str = .profile_srgb });
+    try row(ui, nw, Id.from(id, @src(), 0), .info_export, .{ .str = info.export_profile });
     try note(ui, Id.from(id, @src(), 0), .{ .str = .info_colour_note }, t.text_dim);
     try heading(ui, .info_section_file);
-    try row(ui, Id.from(id, @src(), 0), .info_name, .{ .data = info.name });
-    try rowIn(ui, Id.from(id, @src(), 0), .info_folder, .{ .data = info.folder }, true);
+    try row(ui, nw, Id.from(id, @src(), 0), .info_name, .{ .data = info.name });
+    try rowIn(ui, nw, Id.from(id, @src(), 0), .info_folder, .{ .data = info.folder }, true);
     const mp = @as(f64, @floatFromInt(@as(u64, info.width) * info.height)) / 1e6;
-    try row(ui, Id.from(id, @src(), 0), .info_size, try ui.format(.info_size_value, &.{
-        try ui.print("{d}", .{info.width}), try ui.print("{d}", .{info.height}), try ui.print("{d:.1}", .{mp}),
+    try row(ui, nw, Id.from(id, @src(), 0), .info_size, try ui.format(.info_size_value, &.{
+        try ui.print("{d}", .{info.width}), try ui.print("{d}", .{info.height}), try ui.number("{d:.1}", .{mp}),
     }));
     try sc.end();
 }
@@ -94,16 +111,16 @@ fn heading(ui: *Ui, label: Str) Ui.Error!void {
 }
 
 /// A name and its value, the value wrapped under itself when long.
-fn row(ui: *Ui, id: Id, name: Str, value: Ui.Label) Ui.Error!void {
-    return rowIn(ui, id, name, value, false);
+fn row(ui: *Ui, nw: f32, id: Id, name: Str, value: Ui.Label) Ui.Error!void {
+    return rowIn(ui, nw, id, name, value, false);
 }
 
 /// `row`; a `path` wraps after its slashes too.
-fn rowIn(ui: *Ui, id: Id, name: Str, value: Ui.Label, path: bool) Ui.Error!void {
+fn rowIn(ui: *Ui, nw: f32, id: Id, name: Str, value: Ui.Label, path: bool) Ui.Error!void {
     const t = &ui.theme;
     const style: Ui.TextStyle = .{ .size = t.small_size, .color = t.text };
     try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 3, .bottom = 3 } });
-    try ui.textIn(.none, .{ .str = name }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .px(name_width), .clip = true });
+    try ui.textIn(.none, .{ .str = name }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .px(nw), .clip = true });
     if (path) try w.pathParagraph(ui, id, value, style, .{}) else try w.paragraph(ui, id, value, style, .{});
     ui.close();
 }

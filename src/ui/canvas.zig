@@ -2401,11 +2401,11 @@ pub fn paintStraighten(p: *Painter, area: Rect, color: u32) Allocator.Error!void
 }
 
 fn percent(ui: *Ui, v: f64) Allocator.Error![]const u8 {
-    return if (v < 10) ui.print("{d:.1}", .{v}) else ui.print("{d:.0}", .{v});
+    return if (v < 10) ui.number("{d:.1}", .{v}) else ui.number("{d:.0}", .{v});
 }
 
 fn share(ui: *Ui, v: f64) Allocator.Error![]const u8 {
-    return ui.print("{d:.2}", .{v * 100});
+    return ui.number("{d:.2}", .{v * 100});
 }
 
 fn paintSun(p: *Painter, area: Rect, color: u32) Allocator.Error!void {

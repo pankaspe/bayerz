@@ -4,6 +4,42 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.8] - 2026-12-19
+
+### Added
+- **The interface speaks Italian.** Every word of the window (about 1090) has its Italian
+  beside the English, following one glossary (`docs/i18n/glossary-it.md`: the informal "tu",
+  the terms of Italian photographers, "color grading" and "preset" kept). **Settings →
+  Language**: Automatic (the default: the system's language from `LC_ALL`, `LC_MESSAGES`,
+  `LANG`, or `LANGUAGE`'s list; English when it names no language Bayerz has), English,
+  Italiano; the change is immediate and kept (`settings.zon` schema 7, `.language`).
+  `bayerz darkroom --language auto|en|it` for one run.
+- In Italian, numbers are written with a decimal comma (`+0,37 EV`, `Ombre 15,56 %`, sliders,
+  history, export sizes) and typed with either; keys are named as on an Italian keyboard
+  (Maiusc, Invio, Canc, Spazio). The words built in code are words too: the file dialogs'
+  titles, the reasons a file could not be opened or developed, the file operations' reports,
+  the built-in export presets' names (the command line keeps `web`, `print`…).
+- A missing translation fails the build; a test checks that each one fills the same places
+  (`{0}`, `{1}`) as the English and keeps the export name's fields (`{name}`) untranslated.
+  `zig build strings-review -- it` writes every word in English beside its Italian as a
+  Markdown table, to read a translation through.
+
+### Changed
+- The Info tab's names take the width of the longest in the language (Italian "Bilanciamento
+  del bianco" was cut); the Library's hint wraps instead of running off the edge.
+
+### Not yet
+- What the RAW file itself says in Info (program, metering, flash, white balance, the
+  exposure compensation's decimal point) comes from the decoder in English.
+- The command line, its messages and the logs stay in English; the wiki and the site too
+  (the wiki will be translated later).
+- Windows reads the language from `LANG` only: its own setting (`GetUserDefaultUILanguage`)
+  later.
+
+### For the close of 0.13.0
+- The author reads the Italian through (`zig build strings-review -- it`) and in the window:
+  terms, tone, words that do not fit.
+
 ## [0.12.7] - 2026-12-19
 
 ### Added

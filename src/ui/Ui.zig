@@ -795,6 +795,20 @@ pub fn print(ui: *Ui, comptime fmt: []const u8, args: anytype) Allocator.Error![
     return std.fmt.allocPrint(ui.arena(), fmt, args);
 }
 
+/// `print` for numbers shown to the user: the decimal point written as the language writes it.
+/// Only for text whose every '.' is a decimal point.
+pub fn number(ui: *Ui, comptime fmt: []const u8, args: anytype) Allocator.Error![]const u8 {
+    const out = try std.fmt.allocPrint(ui.arena(), fmt, args);
+    localDecimal(out, ui.options.language);
+    return out;
+}
+
+/// The decimal points of `digits` (a number as `std.fmt` writes it) as `language` writes them.
+pub fn localDecimal(digits: []u8, language: strings.Language) void {
+    const d = language.decimal();
+    if (d != '.') std.mem.replaceScalar(u8, digits, '.', d);
+}
+
 /// The logical size of a line of `s` in `style`: the pen's advance, and ascent plus descent.
 pub fn measure(ui: *const Ui, s: []const u8, style: TextStyle) Point {
     const f = ui.fonts.get(style.weight);

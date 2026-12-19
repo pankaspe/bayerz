@@ -14,6 +14,7 @@ its memory holds) is developed on the processor instead. The window itself is de
 | Option | What it does |
 | --- | --- |
 | `--cpu` | Develops and draws on the processor instead of the graphics card. |
+| `--language auto\|en\|it` | The interface's language, for this run (auto: the system's). |
 | `--theme light\|medium\|dark` | The grey of the interface, for this run. |
 | `--stripes` | Clipping shown as stripes instead of colour. |
 | `--backdrop grey\|theme\|black\|white` | What lies behind the photo. |
@@ -46,6 +47,7 @@ on the processor:
 | `--png-viewer OUT` | The Library's first photo shown large (Space), once it is made at the view's size |
 | `--png-menu OUT` | The Library's first three photos selected, the menu of a right click open |
 | `--png-rename OUT` | The Library's rename sheet (F2) on its first photo |
+| `--png-settings OUT` | The Settings sheet (in the language `--language` names, English by default) |
 | `--png-opening OUT` | The last file’s tab while it is read |
 | `--png-cold OUT` | The first file’s tab from its thumbnail, once every photo was let go |
 

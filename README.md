@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.12.7" src="https://img.shields.io/badge/version-0.12.7-8250df?style=flat-square">
+  <img alt="Current version 0.12.8" src="https://img.shields.io/badge/version-0.12.8-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -55,6 +55,9 @@ size, with the photos beside it made meanwhile so that ← and → go through a 
 It selects and handles files as a file manager does: rename, copy or move to a folder (each
 copy read back and compared, nothing ever overwritten), the desktop's trash, the photo's edit
 always going with it.
+
+The window speaks English and Italian, following the system's language or the one chosen in
+Settings.
 
 <p align="center">
   <img alt="A mask being edited: a lizard on a branch, the parts the mask selects shown in yellow over a darkened photo. Beside the sidebar the mask's panel lists three drawn paths and the lightness, hue and chroma ranges; the mask, named Iguana ok, is used by two layers" src="assets/masks.jpg" width="100%">
@@ -153,7 +156,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.12.7 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.12.8 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

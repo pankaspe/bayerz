@@ -2774,13 +2774,13 @@ pub fn displayName(ui: *Ui, name: []const u8) Ui.Error![]const u8 {
 /// What a layer's row says it is set to, at its right: a number, a preset, a choice.
 fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Label {
     switch (inst.params) {
-        .exposure => |p| return .{ .data = try std.fmt.allocPrint(ui.arena(), "{s}{d:.2} EV", .{ if (p.ev > 0) "+" else "", p.ev }) },
+        .exposure => |p| return .{ .data = try ui.number("{s}{d:.2} EV", .{ if (p.ev > 0) "+" else "", p.ev }) },
         .white_balance => |p| {
             if (p.preset == .custom) return .{ .data = try std.fmt.allocPrint(ui.arena(), "{d:.0} K", .{p.temperature}) };
             return .{ .str = words.choices(.white_balance, 0)[@backingInt(p.preset)] };
         },
         .highlights => |p| return if (!inst.enabled) .{ .str = .value_off } else .{ .str = words.choices(.highlights, 0)[@backingInt(p.method)] },
-        .capture_sharpening => |p| return if (!inst.enabled) .{ .str = .value_off } else if (p.auto_radius) .{ .str = .value_auto } else .{ .data = try std.fmt.allocPrint(ui.arena(), "{d:.2} px", .{p.radius}) },
+        .capture_sharpening => |p| return if (!inst.enabled) .{ .str = .value_off } else if (p.auto_radius) .{ .str = .value_auto } else .{ .data = try ui.number("{d:.2} px", .{p.radius}) },
         .denoise, .sharpen => {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
             if (modules.presetOf(inst.params)) |l| return .{ .str = words.preset(l) };
@@ -2794,15 +2794,15 @@ fn summary(ui: *Ui, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Labe
             if (modules.crop.cropOf(p).isWhole()) return null;
             const shape = ui.say(words.choices(.crop, aspect_field)[@backingInt(p.aspect)]);
             if (p.angle == 0) return .{ .data = shape };
-            return .{ .data = try ui.print("{s} · {d:.1}°", .{ shape, p.angle }) };
+            return .{ .data = try ui.print("{s} · {s}°", .{ shape, try ui.number("{d:.1}", .{p.angle}) }) };
         },
         .graduated_density => |p| {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
-            return .{ .data = try std.fmt.allocPrint(ui.arena(), "{s}{d:.1} EV", .{ if (p.density > 0) "+" else "", p.density }) };
+            return .{ .data = try ui.number("{s}{d:.1} EV", .{ if (p.density > 0) "+" else "", p.density }) };
         },
         .vignette => |p| {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
-            return .{ .data = try std.fmt.allocPrint(ui.arena(), "{s}{d:.1} EV", .{ if (p.amount > 0) "+" else "", p.amount }) };
+            return .{ .data = try ui.number("{s}{d:.1} EV", .{ if (p.amount > 0) "+" else "", p.amount }) };
         },
         .local_contrast => |p| {
             if (!inst.enabled or !exists) return .{ .str = .value_off };
@@ -4064,7 +4064,7 @@ fn ceqValue(ui: *Ui, c: Equalizer.Curve, v: f32) Ui.Error![]const u8 {
     return switch (c) {
         .hue => ui.print("{s}{d:.0}°", .{ sign, @abs(v) }),
         .saturation => ui.print("{s}{d:.0} %", .{ sign, @abs(v) }),
-        .brightness => ui.print("{s}{d:.2} EV", .{ sign, @abs(v) }),
+        .brightness => ui.number("{s}{d:.2} EV", .{ sign, @abs(v) }),
     };
 }
 
@@ -4491,7 +4491,7 @@ const filter_hues = [_]?f32{ null, 95, 60, 25, 145, 260 };
 
 /// Stops as a readout shows them, signed.
 fn signedStops(ui: *Ui, v: f32) Ui.Error![]const u8 {
-    return ui.print("{s}{d:.2} EV", .{ if (v > 0) "+" else if (v < 0) "−" else "", @abs(v) });
+    return ui.number("{s}{d:.2} EV", .{ if (v > 0) "+" else if (v < 0) "−" else "", @abs(v) });
 }
 
 fn bwBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, key: Key, inst: modules.Edit.Instance, defaults: modules.Params) Ui.Error!void {

@@ -95,6 +95,7 @@ pub fn main(init: std.process.Init) !u8 {
         .config_dir = config_dir orelse home_config,
         .data_dir = data_dir orelse home_data,
         .cache_dir = cache_dir orelse home_cache,
+        .language = .ofEnvironment(env.get("LC_ALL"), env.get("LC_MESSAGES"), env.get("LANG"), env.get("LANGUAGE")),
     } };
     const code = cli.run(gpa, init.io, .{ .darkroom = .{ .ctx = &room, .run = Room.run }, .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config, .update = .{ .exe = exe } }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;

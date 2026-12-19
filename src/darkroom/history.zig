@@ -447,7 +447,7 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
                         const sign: []const u8 = if (r.min < 0 and r.max > 0 and sidebar.rounded(v, digits) > 0) "+" else "";
                         const unit = if (words.unit(f.unit)) |u| ui.say(u) else "";
                         const number = switch (digits) {
-                            inline 0...2 => |d| try ui.print("{d:." ++ std.fmt.comptimePrint("{d}", .{d}) ++ "}", .{sidebar.rounded(v, d)}),
+                            inline 0...2 => |d| try ui.number("{d:." ++ std.fmt.comptimePrint("{d}", .{d}) ++ "}", .{sidebar.rounded(v, d)}),
                             else => value,
                         };
                         break :blk try ui.print("{s}{s}{s}{s}", .{ sign, number, if (unit.len > 0) " " else "", unit });

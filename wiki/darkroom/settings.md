@@ -6,6 +6,7 @@ What the Settings sheet changes, and where it is kept.
 
 | Setting | Choices |
 | --- | --- |
+| Language | Automatic (the default: the system's language, from `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE`; English when the system's is not one Bayerz speaks), English or Italiano. The change is immediate. Italian writes decimals with a comma (`+0,37 EV`) and names keys as an Italian keyboard does (Maiusc, Invio, Canc). File names, sidecars, presets' files, the command line and its messages stay in English |
 | Theme | Light, medium or dark grey (dark by default); `Ctrl+Shift+L` or the button beside the gear goes to the next |
 | Clipping marks | Colour (the default) or stripes |
 | Behind the photo | Medium grey (18 %, the default), the theme's grey, black or white; the Library keeps the theme |
@@ -19,5 +20,5 @@ These settings, the sidebar's width and the scope atop it are kept for the next 
 Bayerz's folder: `$XDG_CONFIG_HOME/bayerz`, or `~/.config/bayerz`. See
 [settings.zon](../file-formats/settings.md).
 
-Options given to `bayerz darkroom` on the command line (`--theme`, `--stripes`…) last for
+Options given to `bayerz darkroom` on the command line (`--language`, `--theme`, `--stripes`…) last for
 that run only and are never saved.

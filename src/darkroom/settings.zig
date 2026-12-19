@@ -15,6 +15,7 @@
 //!     .export_profile = .srgb,
 //!     .thumbnails = .bayerz,
 //!     .thumbnail_size = 172,
+//!     .language = .automatic,
 //! }
 //! ```
 //!
@@ -35,11 +36,12 @@ const Backdrop = bz_ui.canvas.Backdrop;
 const Kind = bz_ui.Theme.Kind;
 const Scope = bz_ui.scopes.Kind;
 const ExportProfile = bz_ui.shell.ExportProfile;
+const LanguageChoice = bz_ui.shell.LanguageChoice;
 
 /// The file's name in Bayerz's folder.
 pub const file_name = "settings.zon";
 /// The version of the format this code writes.
-pub const schema = 6;
+pub const schema = 7;
 /// The largest file read.
 pub const max_bytes = 64 << 10;
 /// The space round the photo, logical pixels, a file may ask for.
@@ -72,9 +74,11 @@ pub const Settings = struct {
     camera_previews: bool = false,
     /// The Library's thumbnail width, logical pixels (since schema 6).
     thumb_size: f32 = bz_ui.shell.thumb_default,
+    /// The interface's language (since schema 7).
+    language: LanguageChoice = .automatic,
 
     pub fn of(s: *const Shell) Settings {
-        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size };
+        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size, .language = s.language };
     }
 
     pub fn apply(v: Settings, s: *Shell) void {
@@ -89,6 +93,7 @@ pub const Settings = struct {
         s.export_profile = v.export_profile;
         s.camera_previews = v.camera_previews;
         s.thumb_size = v.thumb_size;
+        s.language = v.language;
     }
 
     /// As the file holds it: whole pixels, whole percents, within the bounds.
@@ -123,9 +128,10 @@ pub fn write(v: Settings, w: *Writer) Writer.Error!void {
         \\    .export_profile = .{t},
         \\    .thumbnails = .{t},
         \\    .thumbnail_size = {d:.0},
+        \\    .language = .{t},
         \\}}
         \\
-    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size });
+    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size, n.language });
 }
 
 pub const Read = struct {
@@ -175,7 +181,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
     const s = &out.settings;
     // Each known field once, the first kept (a set, so a file of thousands of fields reads in
     // time linear in its length).
-    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size" };
+    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size", "language" };
     var seen: [known.len]bool = @splat(false);
     for (fields) |f| {
         const refused: ?[]const u8 = blk: {
@@ -207,6 +213,8 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
                 s.camera_previews = (literal(Thumbs, f.node) orelse break :blk "thumbnails not bayerz or camera") == .camera;
             } else if (std.mem.eql(u8, f.name, "thumbnail_size")) {
                 s.thumb_size = @floatFromInt(integer(f.node, bz_ui.shell.thumb_min, bz_ui.shell.thumb_max) orelse break :blk "thumbnail size not whole pixels from 96 to 320");
+            } else if (std.mem.eql(u8, f.name, "language")) {
+                s.language = literal(LanguageChoice, f.node) orelse break :blk "language not automatic, english or italian";
             } else if (!out.newer) break :blk "unknown field";
             break :blk null;
         };

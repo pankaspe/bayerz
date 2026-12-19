@@ -825,6 +825,20 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     }) })).step);
 
+    // strings-review: every word of the interface beside its translation, a Markdown table.
+    const strings_review = b.addExecutable(.{
+        .name = "strings-review",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/strings_review.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "bz_ui", .module = mods.ui }},
+        }),
+    });
+    const run_strings_review = b.addRunArtifact(strings_review);
+    run_strings_review.addPassthruArgs();
+    b.step("strings-review", "Every word in English beside its Italian, a Markdown table (-- [it])").dependOn(&run_strings_review.step);
+
     // gpu-diff: the developing chain on the CPU and on the GPU, stage by stage, on one RAW file.
     const gpu_diff = b.addExecutable(.{
         .name = "gpu-diff",

@@ -230,8 +230,8 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
     // Presets: the built-ins side by side, then the saved in a list.
     try heading(ui, .export_preset);
     try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
-    var labels: [Recipe.builtins.len]Ui.Label = undefined;
-    for (&Recipe.builtins, &labels) |*b, *l| l.* = .{ .data = b.title.slice() };
+    // The built-ins' titles name them on the command line too: shown in the language.
+    const labels = [Recipe.builtins.len]Ui.Label{ .{ .str = .preset_web }, .{ .str = .preset_instagram }, .{ .str = .preset_full }, .{ .str = .preset_print } };
     var chosen: usize = win.chosen orelse labels.len;
     if (chosen >= labels.len) chosen = labels.len;
     if (try w.segmented(ui, Id.from(id, @src(), 0), &labels, &chosen, .{ .width = .fill })) {
@@ -300,7 +300,7 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
         ui.requestFrame();
     }
     const out = r.pixels(photo.size);
-    const mp = try ui.print("{d:.1}", .{@as(f64, @floatFromInt(@as(u64, out[0]) * out[1])) / 1e6});
+    const mp = try ui.number("{d:.1}", .{@as(f64, @floatFromInt(@as(u64, out[0]) * out[1])) / 1e6});
     switch (r.size) {
         .long_edge => {
             try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
@@ -534,7 +534,7 @@ fn ratio(ui: *Ui, size: [2]u32) Ui.Error![]const u8 {
     for (known) |k| if (@abs(r - @as(f64, @floatFromInt(k[0])) / @as(f64, @floatFromInt(k[1]))) < 0.01) {
         return if (size[0] >= size[1]) ui.print("{d}:{d}", .{ k[0], k[1] }) else ui.print("{d}:{d}", .{ k[1], k[0] });
     };
-    return ui.print("{d:.2}:1", .{r});
+    return ui.number("{d:.2}:1", .{r});
 }
 
 /// Two links of a chain, side by side.

@@ -128,12 +128,14 @@ test "what the user is told once done" {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
-    try testing.expectEqualStrings("3 photos copied to Backup", try filing.reportText(a, .copy, .{ .done = 3 }, "Backup"));
-    try testing.expectEqualStrings("1 photo moved to the trash", try filing.reportText(a, .trash, .{ .done = 1 }, ""));
+    try testing.expectEqualStrings("3 photos copied to Backup", try filing.reportText(a, .english, .copy, .{ .done = 3 }, "Backup"));
+    try testing.expectEqualStrings("1 photo moved to the trash", try filing.reportText(a, .english, .trash, .{ .done = 1 }, ""));
     try testing.expectEqualStrings(
         "2 photos moved to Alpi; 1 photo already there, left as they were; 1 photo not done (the disk is full); 4 photos not done (stopped)",
-        try filing.reportText(a, .move, .{ .done = 2, .exists = 1, .failed = 1, .left = 4, .first_error = error.NoSpaceLeft }, "Alpi"),
+        try filing.reportText(a, .english, .move, .{ .done = 2, .exists = 1, .failed = 1, .left = 4, .first_error = error.NoSpaceLeft }, "Alpi"),
     );
-    try testing.expectEqualStrings("1 photo not done (no trash can be used on that disk)", try filing.reportText(a, .trash, .{ .failed = 1, .first_error = error.NoTrash }, ""));
-    try testing.expectEqualStrings("WeirdError", filing.why(error.WeirdError));
+    try testing.expectEqualStrings("1 photo not done (no trash can be used on that disk)", try filing.reportText(a, .english, .trash, .{ .failed = 1, .first_error = error.NoTrash }, ""));
+    try testing.expectEqualStrings("WeirdError", filing.why(.english, error.WeirdError));
+    try testing.expectEqualStrings("Copia in Backup riuscita: 3 foto", try filing.reportText(a, .italian, .copy, .{ .done = 3 }, "Backup"));
+    try testing.expectEqualStrings("Non riuscito (il disco è pieno): 1 foto", try filing.reportText(a, .italian, .move, .{ .failed = 1, .first_error = error.NoSpaceLeft }, ""));
 }
