@@ -2408,11 +2408,11 @@ fn share(ui: *Ui, v: f64) Allocator.Error![]const u8 {
     return ui.number("{d:.2}", .{v * 100});
 }
 
-fn paintSun(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+pub fn paintSun(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     try shapeIn(p, area, &icons.sun, color);
 }
 
-fn paintMoon(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+pub fn paintMoon(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     try shapeIn(p, area, &icons.moon, color);
 }
 

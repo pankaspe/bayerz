@@ -648,6 +648,11 @@ pub fn drawn(th: *Thumbnails, i: usize) ?*Entry {
     return e;
 }
 
+/// The folder's photo `i`, not marked as drawn.
+pub fn peek(th: *const Thumbnails, i: usize) ?*const Entry {
+    return if (i < th.folder.items.len) th.folder.items[i] else null;
+}
+
 /// A new frame of the grid begins.
 pub fn nextRound(th: *Thumbnails) void {
     th.round += 1;

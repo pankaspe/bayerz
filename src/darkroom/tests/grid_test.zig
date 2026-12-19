@@ -382,3 +382,213 @@ test "sharesDay: outings of one day are told apart" {
     try std.testing.expect(grid.sharesDay(&s, 1));
     try std.testing.expect(!grid.sharesDay(&s, 2));
 }
+
+test "place: rows of one height as wide as the view, in reading order, the last row as asked" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const shapes = [_]f32{ 1.5, 1.5, 0.75, 1.5, 1.5, 3, 1, 1.5, 0.75 };
+    const c: grid.Cell = .{ .box = 172 };
+    const width = 800;
+    const p = try grid.place(arena.allocator(), .rows, &.{}, shapes.len, width, c, 0, &shapes);
+    try std.testing.expect(p.rows.len >= 2);
+    var next: usize = 0;
+    for (p.rows, 0..) |row, k| {
+        // Every cell once, in order.
+        try std.testing.expectEqual(next, row.first);
+        next += row.count;
+        const first = p.rects[row.first];
+        const last = p.rects[row.first + row.count - 1];
+        for (row.first..row.first + row.count) |i| {
+            try std.testing.expectEqual(first.y, p.rects[i].y);
+            try std.testing.expectEqual(first.h, p.rects[i].h);
+            if (i > row.first) try std.testing.expect(p.rects[i].x > p.rects[i - 1].x);
+        }
+        if (k + 1 < p.rows.len) {
+            // Full rows reach the right edge and are no taller than asked.
+            try std.testing.expectApproxEqAbs(@as(f32, width), last.x + last.w, 0.01);
+            try std.testing.expect(first.h <= c.height());
+        } else {
+            try std.testing.expectEqual(c.height(), first.h);
+            try std.testing.expect(last.x + last.w <= width);
+        }
+        // A picture keeps its shape (the last of a full row takes what is left).
+        const pic = first.h - 2 * grid.pad - c.label();
+        try std.testing.expectApproxEqAbs(shapes[row.first] * pic, first.w - 2 * grid.pad, 1.01);
+    }
+    try std.testing.expectEqual(shapes.len, next);
+    const end = p.rects[shapes.len - 1];
+    try std.testing.expectApproxEqAbs(end.y + end.h + grid.gap, p.tops[1], 0.01);
+}
+
+test "place: names off, the cells lose the name's room" {
+    const shapes = [_]f32{ 1.5, 1.5, 1.5 };
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const with = try grid.place(arena.allocator(), .rows, &.{}, 3, 2000, .{ .box = 172 }, 0, &shapes);
+    const without = try grid.place(arena.allocator(), .rows, &.{}, 3, 2000, .{ .box = 172, .names = false }, 0, &shapes);
+    try std.testing.expectEqual(with.rects[0].h - (grid.Cell{ .box = 172 }).label(), without.rects[0].h);
+}
+
+test "layout in rows: outings begin rows of their own; up and down go to the nearest across" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const s = outings();
+    var shapes: [13]f32 = undefined;
+    for (&shapes, 0..) |*v, i| v.* = if (i % 3 == 0) 0.75 else 1.5;
+    const c: grid.Cell = .{ .box = 172 };
+    var l: grid.Layout = .{ .sections = &s, .count = 13, .cols = 3, .cell = c, .header = grid.header_height };
+    l.placed = try grid.place(a, .rows, &s, 13, 600, c, grid.header_height, &shapes);
+    for (0..l.spans()) |k| {
+        const first = l.span(k).first;
+        try std.testing.expectEqual(l.firstRow(k), l.rowOf(first));
+        try std.testing.expectApproxEqAbs(l.spanTop(k) + grid.header_height, l.cellRect(first).y, 0.01);
+        try std.testing.expectEqual(@as(f32, 0), l.cellRect(first).x);
+    }
+    try std.testing.expectEqual(@as(usize, 2), l.spanAtY(l.spanTop(2) + 1));
+    // A point on a header: its outing's first cell; in a cell: that one.
+    try std.testing.expectEqual(@as(usize, 7), l.cellAt(.{ .x = 300, .y = l.spanTop(2) + 4 }).?.i);
+    const r6 = l.cellRect(6);
+    try std.testing.expectEqual(@as(usize, 6), l.cellAt(.{ .x = r6.x + 3, .y = r6.y + 3 }).?.i);
+    // Down: into the next row, the cell whose middle is nearest across.
+    for (0..13) |i| {
+        const row = l.rowOf(i);
+        const to = l.moved(i, .down, 1).?;
+        if (row + 1 == l.rowCount()) {
+            try std.testing.expectEqual(i, to);
+            continue;
+        }
+        try std.testing.expectEqual(row + 1, l.rowOf(to));
+        const mid = l.cellRect(i).x + l.cellRect(i).w / 2;
+        const b = l.rowBounds(row + 1);
+        for (b.first..b.first + b.count) |j| {
+            const q = l.cellRect(j);
+            const t = l.cellRect(to);
+            try std.testing.expect(@abs(t.x + t.w / 2 - mid) <= @abs(q.x + q.w / 2 - mid));
+        }
+        try std.testing.expectEqual(row, l.rowOf(l.moved(to, .up, 1).?));
+    }
+    try std.testing.expectEqual(@as(?usize, 12), l.moved(null, .end, 2));
+    try std.testing.expectEqual(@as(?usize, 0), l.moved(5, .home, 2));
+}
+
+test "layout in columns: each photo to the shortest column; up and down keep the column, across outings" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const c: grid.Cell = .{ .box = 172 };
+    // Three columns.
+    const width = 3 * c.width() + 2 * grid.gap + 10;
+    const s = [_]@import("../Library.zig").Section{
+        .{ .first = 0, .count = 5, .start = 3, .end = 3, .folder = "/a", .connected = true },
+        .{ .first = 5, .count = 3, .start = 2, .end = 2, .folder = "/b", .connected = true },
+    };
+    const shapes = [_]f32{ 1, 2, 1, 1, 0.5, 1, 1, 1 };
+    var l: grid.Layout = .{ .sections = &s, .count = 8, .cols = 3, .cell = c, .header = grid.header_height };
+    l.placed = try grid.place(a, .columns, &s, 8, width, c, grid.header_height, &shapes);
+    const p = l.placed.?;
+    try std.testing.expectEqual(@as(usize, 3), p.cols);
+    // 0, 1, 2 across; 3 under the wide 1 (the shortest); 4 under 0 or 2, the leftmost.
+    try std.testing.expectEqualSlices(u16, &.{ 0, 1, 2, 1, 0, 0, 1, 2 }, p.col);
+    try std.testing.expectApproxEqAbs(l.cellRect(1).y + l.cellRect(1).h + grid.gap, l.cellRect(3).y, 0.01);
+    // The second outing under the first one's longest column.
+    var bottom: f32 = 0;
+    for (0..5) |i| bottom = @max(bottom, l.cellRect(i).y + l.cellRect(i).h + grid.gap);
+    try std.testing.expectApproxEqAbs(bottom + grid.header_height, l.cellRect(5).y, 0.01);
+    try std.testing.expectEqual(@as(usize, 0), l.rowCount());
+    try std.testing.expectEqual(@as(?usize, 3), l.moved(1, .down, 1));
+    try std.testing.expectEqual(@as(?usize, 1), l.moved(3, .up, 1));
+    // Past the outing's end: the next one's in that column, and back.
+    try std.testing.expectEqual(@as(?usize, 6), l.moved(3, .down, 1));
+    try std.testing.expectEqual(@as(?usize, 3), l.moved(6, .up, 1));
+    try std.testing.expectEqual(@as(?usize, 7), l.moved(2, .down, 1));
+    try std.testing.expectEqual(@as(?usize, 2), l.moved(2, .up, 1));
+    try std.testing.expectEqual(@as(?usize, 7), l.moved(7, .down, 1));
+    try std.testing.expectEqual(@as(?usize, 2), l.moved(3, .left, 1));
+    try std.testing.expectEqual(@as(?usize, 5), l.moved(0, .page_down, 2));
+    const r3 = l.cellRect(3);
+    try std.testing.expectEqual(@as(usize, 3), l.cellAt(.{ .x = r3.x + 5, .y = r3.y + 5 }).?.i);
+}
+
+test "fillUnknown: the shapes not known take the usual one" {
+    var a = [_]f32{ std.math.nan(f32), 1.5, 0.75, 0.66, std.math.nan(f32) };
+    grid.fillUnknown(&a);
+    try std.testing.expectEqual(@as(f32, 0.66), a[0]);
+    try std.testing.expectEqual(@as(f32, 0.66), a[4]);
+    var b = [_]f32{ std.math.nan(f32), std.math.nan(f32) };
+    grid.fillUnknown(&b);
+    try std.testing.expectEqual(grid.default_aspect, b[0]);
+    var c = [_]f32{ 1.5, 1.33, std.math.nan(f32) };
+    grid.fillUnknown(&c);
+    try std.testing.expectEqual(@as(f32, 1.33), c[2]);
+}
+
+test "inkOn: names light on the darkroom's grey and black, dark on white" {
+    try std.testing.expectEqual(@as(u32, 0xfff2f2f2), grid.inkOn(0xff767676).text);
+    try std.testing.expectEqual(@as(u32, 0xfff2f2f2), grid.inkOn(0xff000000).text);
+    try std.testing.expectEqual(@as(u32, 0xff1a1a1a), grid.inkOn(0xffffffff).text);
+}
+
+test "the timeline in rows: the outing at the top keeps its header there; the photo under the pointer is said" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    const library = @import("bz_library");
+    var x: library.Index = try .init(gpa);
+    defer x.deinit();
+    const place = try x.addPlace("/photos", null);
+    const day = 20_000 * std.time.s_per_day;
+    for (0..40) |i| {
+        var name: [32]u8 = undefined;
+        const p = try std.fmt.bufPrint(&name, "{s}/p{d}.ORF", .{ if (i < 20) "Alpi" else "Lago", i });
+        _ = try x.put(.{ .place = place, .path = p, .size = 1, .mtime = 0, .head = 0, .taken = day + @as(i64, if (i < 20) 9 else 18) * 3600 + @as(i64, @intCast(i)) });
+    }
+    var t = try library.timeline.build(gpa, &x);
+    defer t.deinit(gpa);
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{
+        .ui = .init(gpa, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(800, 600, .one), .{}),
+        .lib = .init(gpa, io),
+        .th = try .init(gpa, io, null),
+    };
+    defer d.ui.deinit();
+    defer d.lib.deinit();
+    defer d.th.deinit();
+    try d.lib.showTimeline(&x, t, &.{"/photos"}, &.{true});
+    var top: ?usize = null;
+    var hovered: ?usize = null;
+    d.options = .{ .today = library.timeline.dayOf(day) + 1, .top = &top, .view = .rows, .hovered = &hovered };
+    try d.run();
+    const headers = struct {
+        fn atTop(ui: *bz_ui.Ui) usize {
+            var n: usize = 0;
+            for (ui.packet()) |cmd| switch (cmd) {
+                .text => |tx| if (std.mem.eql(u8, tx.s, "Yesterday") and tx.y >= 0 and tx.y <= grid.header_height) {
+                    n += 1;
+                },
+                else => {},
+            };
+            return n;
+        }
+    };
+    try std.testing.expectEqual(@as(usize, 1), headers.atTop(&d.ui));
+    // Scrolled down within the first outing: its header still at the top, drawn once there.
+    for (0..4) |_| try d.send(&.{.{ .scroll = .{ .pos = .{ .x = 400, .y = 300 }, .delta = .{ .x = 0, .y = 60 }, .steps = .{ .x = 0, .y = 1 }, .source = .wheel } }});
+    try std.testing.expectEqual(@as(?usize, 0), top);
+    try std.testing.expectEqual(@as(usize, 1), headers.atTop(&d.ui));
+    // Its link still answers there.
+    var link: ?[2]f32 = null;
+    for (d.ui.packet()) |cmd| switch (cmd) {
+        .text => |tx| if (std.mem.eql(u8, tx.s, "Lago") and tx.y >= 0 and tx.y <= grid.header_height) {
+            link = .{ tx.x + 4, tx.y - tx.px / 3 };
+        },
+        else => {},
+    };
+    try d.clickAt(link.?[0], link.?[1], .{});
+    try std.testing.expect(d.last == .folder);
+    try std.testing.expectEqual(@as(usize, 0), d.last.folder);
+    // The pointer over a photo names it.
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = 60, .y = 300 }, .mods = .{} } }});
+    try std.testing.expect(hovered != null);
+    try std.testing.expect(!d.lib.entries.items[hovered.?].folder);
+}

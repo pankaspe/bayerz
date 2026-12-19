@@ -17,6 +17,8 @@ pub const Places = @import("Places.zig");
 pub const Thumbnails = @import("Thumbnails.zig");
 /// The Library's grid of thumbnails.
 pub const grid = @import("grid.zig");
+/// A photo's shooting data in one line.
+pub const shot = @import("shot.zig");
 /// The Library's file operations, on a lane of their own.
 pub const filing = @import("filing.zig");
 /// The photos' ratings, written on a lane of their own.

@@ -7,7 +7,7 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "darkroom",
     .summary = "open photos in the darkroom, a window to develop them by eye",
-    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]",
+    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]",
     .description =
     \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos);
     \\the photos are read one after another while the window answers. Ctrl+O shows
@@ -35,8 +35,10 @@ pub const command: cli.commands.Command = .{
     \\the crop, straightening or retouching tool on each photo opened; --export opens
     \\the export window (Ctrl+E) on the first photo; --place adds FOLDER to the
     \\Library's places (kept in its index, scanned in the background) and shows it;
-    \\--timeline opens the Library on every place's photos by date, in outings.
-    \\--tour shows
+    \\--timeline opens the Library on every place's photos by date, in outings;
+    \\--library-view lays the Library out as cells of one size, rows of one height
+    \\or columns of one width (rows by default), --no-names leaves the photos'
+    \\names out. --tour shows
     \\each tab in turn, twice, MS apart, then ends; --drag zooms the first photo to
     \\100 % and moves its exposure (or --drag-sweep's KEY) as a slider held, a step
     \\every MS, then lets go and ends, saying how soon each step was shown (with
@@ -44,10 +46,10 @@ pub const command: cli.commands.Command = .{
     \\--png-menu, --png-rename, --png-settings, --png-opening and --png-cold write one
     \\frame to a PNG instead of opening a window: fitted, before and after split down
     \\the photo (or as --compare says) and the clipping shown; fitted and nothing
-    \\more; at 100 %; the Library; its first photo shown large; the menu of its first
-    \\photos; the rename sheet of its first photo; the Settings sheet; the last file's
-    \\tab while it is read; the first file's tab from its thumbnail after all were let
-    \\go.
+    \\more; at 100 %; the Library, its first photo chosen; that photo shown large;
+    \\the menu of its first photos; the rename sheet of its first photo; the Settings
+    \\sheet; the last file's tab while it is read; the first file's tab from its
+    \\thumbnail after all were let go.
     ,
     .run = run,
 };

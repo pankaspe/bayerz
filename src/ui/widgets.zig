@@ -401,7 +401,13 @@ pub const SliderOptions = struct {
     /// from the left end to the right; empty: a grey track filled in the accent from the
     /// origin to the value.
     gradient: []const u32 = &.{},
+    /// The track alone, `compact_height` tall, for a bar (its words in a tooltip, its value
+    /// written beside it by the caller).
+    compact: bool = false,
 };
+
+/// A compact slider's height.
+pub const compact_height = 24;
 
 /// A slider's height: its words over a thin track.
 pub const slider_height = 38;
@@ -615,7 +621,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
         const origin = std.math.clamp(o.from orelse o.origin orelse lo, lo, hi);
         try ui.open(id, .{
             .width = .fill,
-            .height = .px(slider_height),
+            .height = .px(if (o.compact) compact_height else slider_height),
             .direction = .column,
             .padding = .{ .top = 2 },
             .radius = t.radius_sm,
@@ -628,11 +634,13 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
             .border_color = t.focus,
             .cursor = if (in.held) .resize_ew else null,
         });
-        const small: Ui.TextStyle = .{ .size = t.text_size, .color = t.text };
-        try ui.open(.none, .{ .width = .fill, .height = .px(18), .align_y = .center, .gap = 8 });
-        if (o.label) |l| try ui.textIn(.none, l, small, .{ .width = .fill }) else try ui.leaf(.none, .{ .width = .fill });
-        try ui.text(.none, .{ .data = try formatValue(ui, v, o) }, .{ .size = t.text_size, .color = if (in.hovered or in.held) t.text else t.text_dim });
-        ui.close();
+        if (!o.compact) {
+            const small: Ui.TextStyle = .{ .size = t.text_size, .color = t.text };
+            try ui.open(.none, .{ .width = .fill, .height = .px(18), .align_y = .center, .gap = 8 });
+            if (o.label) |l| try ui.textIn(.none, l, small, .{ .width = .fill }) else try ui.leaf(.none, .{ .width = .fill });
+            try ui.text(.none, .{ .data = try formatValue(ui, v, o) }, .{ .size = t.text_size, .color = if (in.hovered or in.held) t.text else t.text_dim });
+            ui.close();
+        }
         try ui.leaf(.none, .{
             .width = .fill,
             .height = .fill,

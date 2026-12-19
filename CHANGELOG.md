@@ -4,6 +4,48 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.11] - 2026-12-19
+
+### Added
+- **The Library in three layouts**, chosen by the first buttons of its bar and remembered:
+  **rows** (the new default: every photo in its own shape, side by side in rows of one height,
+  each row as wide as the window, nothing cropped), **columns** (every photo in its own shape in
+  columns of one width, each going to the shortest) and the **grid** of cells of one size. The
+  thumbnail size sets the rows' height and the columns' width. Order, keys and Shift ranges
+  follow the photos' order; up and down go to the photo nearest across (rows) or in the same
+  column (columns), across outings too. A photo's shape comes from its thumbnail; until known,
+  the shape most of the others have.
+- A button shows or hides the photos' names (remembered).
+- On the timeline, the outing at the top keeps its header (and its folder link) in view while
+  scrolled through, until the next one pushes it away.
+- The bar shows the photo under the pointer (else the chosen one) with its shooting data from the
+  index: name, camera, lens, focal length, aperture, shutter, ISO, decimals as the language
+  writes them.
+- `--library-view grid|rows|columns` and `--no-names`; `--png-library` chooses the first photo.
+
+### Changed
+- **The Library looks like the darkroom** (author 2026-12-19): the photos on the darkroom's
+  backdrop (18 % grey unless Settings choose another), names smaller, light and centred under
+  them (dark on a white backdrop), a selected photo a lighter shade with the accent round it;
+  the bar under them is the darkroom's (its height, colour, icon buttons): layouts, names, the
+  count and selection ("27 photos · 1 selected") at the left, the photo in the middle, work in
+  progress, the thumbnail size (a compact slider and its number) and the light and dark themes
+  at the right.
+- The header is one line: what is shown ("All photos · by date · 16 outings", or Up, the
+  folder's name and path), an (i) whose tooltip holds the help that was a line of text, "Add as
+  place", and "Open photos…" at the right; the room between is the filters'. The thumbnails'
+  progress moved to the bar (a small bar, its words in the tooltip).
+- Stars on a dark tag at the thumbnail's lower left, in the accent; the camera mark at the top
+  left.
+- Settings schema 8 (`library_view`, `library_names`).
+- Sliders have a compact form (`compact`, the track alone) for bars.
+
+### For the close of 0.13.0
+- Live test by the author: the three layouts while culling, the shapes arriving on a cold
+  folder (rows may reflow once as the thumbnails tell portraits apart), sticky headers, the
+  bar's data, sun/moon beside the title bar's theme button, names on the black and white
+  backdrops.
+
 ## [0.12.10] - 2026-12-19
 
 ### Added

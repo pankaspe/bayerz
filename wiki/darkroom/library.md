@@ -87,9 +87,44 @@ photo. Later versions build on this, so that collections still find a photo you 
 
 ## The grid
 
-The folder shown is a grid: its folders first, then its photos, each with its thumbnail and
-its name. Double click a photo to open it in a tab; double click a folder to go in, **Up** to
-come back. The bar under the grid says how many photos and folders the folder holds.
+The Library looks like the darkroom: the photos lie on the same **18 % grey** (or the backdrop
+chosen in [Settings](settings.md)), their names light and centred under them, and the bar
+under them is the darkroom's bar. Above the grid, one line says what is shown: **All photos**
+and how many outings, or the folder's name and where it is, with **Up**, **Add as place** for a
+folder outside your places, an **(i)** whose tooltip explains the clicks and keys, and **Open
+photos…** at the right.
+
+The folder shown holds its folders first, then its photos. Double click a photo to open it in
+a tab; double click a folder to go in, **Up** to come back.
+
+### Three layouts
+
+The first three buttons of the bar lay the photos out three ways; the choice is remembered:
+
+| Button | Layout |
+|---|---|
+| Four squares | **Grid**: every photo in a cell of one size, fitted in it. |
+| Two rows of frames | **Rows** (the default): every photo in its own shape, side by side in rows of one height, each row as wide as the window. Portraits take less room, panoramas more; nothing is cropped. |
+| Two columns of frames | **Columns**: every photo in its own shape, in columns of one width, each photo going to the shortest column. |
+
+In rows and columns the photos keep the order they were taken in, so the keys and **Shift**
+ranges follow it: `←` and `→` go to the photo before and after, `↑` and `↓` to the photo above
+or below (in rows the one nearest across, in columns the one in the same column). A photo's
+shape comes with its thumbnail; until it is known it takes the shape most of the others have.
+
+The fourth button shows or hides the **names** under the photos.
+
+### The bar
+
+At the left: the layouts, the names, how many photos and folders there are and how many are
+selected. In the middle: the photo under the pointer (or the chosen one) with its shooting
+data, as the index has them: `_7230018.ORF · OM-1 · M.12-100mm F4.0 · 35 mm · f/8 · 1/800 s ·
+ISO 200`. At the right: a copy or move going on, how far the thumbnails are (a bar; its tooltip
+says "Making previews, 120 of 500"), the **thumbnail size** and the **light** (sun) and
+**dark** (moon) themes.
+
+On the timeline, the outing at the top keeps its **header** in view while you scroll through
+it, until the next one pushes it away.
 
 Thumbnails are **Bayerz's own pictures**: each photo developed small with its edit, or with
 the neutral start when it has none, so the grid shows what the darkroom will show. They are
@@ -99,8 +134,9 @@ made in the background, the photos on screen first:
    a second).
 2. Otherwise the **camera's preview** (the JPEG inside the RAW) stands in within a second or
    two, marked with a small **camera** in its corner.
-3. Then Bayerz develops each photo small and the camera's preview gives way. The top right of
-   the grid says how far it is: "Making previews, 120 of 500", with a bar. On the reference
+3. Then Bayerz develops each photo small and the camera's preview gives way. A bar at the
+   right of the bar under the grid says how far it is (its tooltip: "Making previews, 120 of
+   500"). On the reference
    machine a 20-megapixel OM-1 photo takes about a ninth of a second: 500 photos in a minute.
 
 While the darkroom works on a photo, the Library waits, so the darkroom never slows down for
@@ -111,10 +147,10 @@ Marks on a thumbnail are shapes, never a colour alone, and each is explained by 
 | Mark | Means |
 |---|---|
 | Two sliders, top right | The photo has an edit (a sidecar). |
-| A camera, bottom left | The camera's preview, until Bayerz's own is made. |
+| A camera, top left | The camera's preview, until Bayerz's own is made. |
 | A frame crossed out | Bayerz cannot read this file. |
 | Dimmed | Its disk is not connected: the thumbnail made before is shown. |
-| Stars, bottom right | Its [rating](#rating-photos): 1 to 5 stars. |
+| Stars on a dark tag, bottom left | Its [rating](#rating-photos): 1 to 5 stars, in the accent colour. |
 | A crossed circle, bottom right, and dimmed | Rejected. |
 
 When you edit a photo and come back to the Library, its thumbnail is made again with the new
@@ -135,8 +171,9 @@ own is the default.
 
 ### Thumbnail size
 
-The **Thumbnail size** slider at the bottom right makes the thumbnails larger or smaller (96
-to 320 pixels wide), and so how many fit in a row; `Ctrl+=` and `Ctrl+-` do the same, and so
+The **thumbnail size** slider in the bar's right makes the thumbnails larger or smaller (96
+to 320 pixels wide in the grid; in rows and columns, the rows' height and the columns' width
+follow it), and so how many fit in a row; `Ctrl+=` and `Ctrl+-` do the same, and so
 do `Ctrl` with the mouse wheel and a pinch on a touchpad (the photo under the pointer stays
 under it). The size is remembered.
 
@@ -164,7 +201,7 @@ The Library can be used without the mouse:
 |---|---|
 | `←` `→` `↑` `↓` | Choose the photo or folder beside, above or below; the grid follows. |
 | `Home` `End` | The first or the last. |
-| `Page Up` `Page Down` | A screen up or down, in the same column. |
+| `Page Up` `Page Down` | A screen up or down, in the same column (in rows, the nearest across). |
 | `Shift` + those | Select from the last one clicked to the one reached (`Ctrl+Shift` adds to the selection). |
 | `Ctrl` + those | Move without selecting; `Ctrl+Space` selects or lets go the one reached. |
 | `Ctrl+A` | Select everything. |
@@ -234,8 +271,8 @@ many stars, **`0`** takes the rating away, and **`X`** rejects them (`X` again t
 rejection back; over several photos it rejects them all unless all were rejected). A photo
 has stars or is rejected, never both. The keypad's digits work too.
 
-The stars show at the bottom right of the thumbnail; a rejected photo is dimmed, with a
-crossed circle. The tooltip says it in words ("3 stars", "Rejected"). While viewing a photo
+The stars show at the bottom left of the thumbnail, on a dark tag; a rejected photo is
+dimmed, with a crossed circle at the bottom right. The tooltip says it in words ("3 stars", "Rejected"). While viewing a photo
 large, the same keys rate the photo shown, and the bar under it shows its five stars, those
 given filled.
 

@@ -22,10 +22,14 @@ const Rating = @import("bz_edit").Sidecar.Rating;
 const days = @import("days.zig");
 const timeline = @import("bz_library").timeline;
 
+/// How the Library lays its photos out (the bottom bar's buttons).
+pub const View = bz_ui.shell.LibraryView;
+
 /// A cell's sizes, logical pixels, for thumbnails `box` wide: the box the thumbnail is fitted
-/// in (5:4), the name under it.
+/// in (5:4), the name under it when `names`.
 pub const Cell = struct {
     box: f32,
+    names: bool = true,
 
     pub fn boxHeight(c: Cell) f32 {
         return @round(c.box * 0.8);
@@ -33,8 +37,12 @@ pub const Cell = struct {
     pub fn width(c: Cell) f32 {
         return c.box + 2 * pad;
     }
+    /// Under the picture: the name and the space above it.
+    pub fn label(c: Cell) f32 {
+        return if (c.names) 4 + name_height else 0;
+    }
     pub fn height(c: Cell) f32 {
-        return pad + c.boxHeight() + 4 + name_height + pad;
+        return pad + c.boxHeight() + c.label() + pad;
     }
 };
 
@@ -42,9 +50,14 @@ pub const Cell = struct {
 pub const min_box = bz_ui.shell.thumb_min;
 pub const max_box = bz_ui.shell.thumb_max;
 pub const default_box = bz_ui.shell.thumb_default;
-const pad = 6;
-const name_height = 18;
+pub const pad = 6;
+const name_height = 16;
 pub const gap = 8;
+/// The shape a photo is given until its thumbnail says (width over height).
+pub const default_aspect: f32 = 4.0 / 3.0;
+/// The narrowest and widest shapes laid out as they are; past them a photo is fitted in.
+const min_aspect: f32 = 0.33;
+const max_aspect: f32 = 4;
 
 pub const Action = union(enum) {
     none,
@@ -83,8 +96,116 @@ pub const Span = struct { first: usize, count: usize };
 /// Height of an outing's header above its cells.
 pub const header_height = 44;
 
-/// Where the cells lie: in rows `cols` wide; on the timeline each outing begins a row of its
-/// own under its header. In the content's logical pixels.
+/// Every cell's rectangle when the cells are not all of one size: rows of one height each,
+/// as wide as the view, the photos side by side in their own shapes (`rows`); or columns of
+/// one width, each photo going to the shortest (`columns`). In the content's logical pixels.
+pub const Placed = struct {
+    view: View,
+    rects: []Rect,
+    /// Each span's top (its header's), then the bottom of the last.
+    tops: []f32,
+    /// Rows: each row's cells, in order, and each span's first row (then the rows in all).
+    rows: []Span = &.{},
+    first_row: []usize = &.{},
+    /// Columns: each cell's column.
+    col: []u16 = &.{},
+    cols: usize = 1,
+};
+
+/// The rectangles of `count` cells (`shapes` their shapes, width over height) in `sections`
+/// (none: one run), laid out `view` (rows or columns) across `width`, `c` the cells' size.
+pub fn place(a: Allocator, view: View, sections: []const Library.Section, count: usize, width: f32, c: Cell, head: f32, shapes: []const f32) Allocator.Error!*Placed {
+    std.debug.assert(view != .grid);
+    std.debug.assert(shapes.len >= count);
+    const spans = if (sections.len > 0) sections.len else 1;
+    const out = try a.create(Placed);
+    out.* = .{ .view = view, .rects = try a.alloc(Rect, count), .tops = try a.alloc(f32, spans + 1) };
+    var rows: std.ArrayList(Span) = .empty;
+    if (view == .rows) out.first_row = try a.alloc(usize, spans + 1);
+    if (view == .columns) {
+        out.col = try a.alloc(u16, count);
+        out.cols = @min(columns(width, c.width()), 64);
+    }
+    const extra = 2 * pad + c.label();
+    const room = @max(width, c.width());
+    var heights: [64]f32 = undefined;
+    var y: f32 = 0;
+    for (0..spans) |k| {
+        const s: Span = if (sections.len > 0) .{ .first = sections[k].first, .count = sections[k].count } else .{ .first = 0, .count = count };
+        const end = @min(s.first + s.count, count);
+        out.tops[k] = y;
+        y += head;
+        switch (view) {
+            .grid => unreachable,
+            .rows => {
+                out.first_row[k] = rows.items.len;
+                const target = c.boxHeight();
+                var i = s.first;
+                while (i < end) {
+                    var j = i;
+                    var sum: f32 = 0;
+                    var full = false;
+                    while (j < end) {
+                        sum += shapeOf(shapes[j]);
+                        j += 1;
+                        if (sum * target + rowFixed(j - i) >= room) {
+                            full = true;
+                            break;
+                        }
+                    }
+                    // A full row is brought to the view's width; the last one keeps the height.
+                    const h = if (full) @max(@floor((room - rowFixed(j - i)) / sum), 8) else target;
+                    var x: f32 = 0;
+                    for (i..j) |n| {
+                        var cw = @floor(shapeOf(shapes[n]) * h) + 2 * pad;
+                        if (full and n + 1 == j) cw = @max(room - x, 2 * pad + 1);
+                        out.rects[n] = .{ .x = x, .y = y, .w = cw, .h = h + extra };
+                        x += cw + gap;
+                    }
+                    try rows.append(a, .{ .first = i, .count = j - i });
+                    y += h + extra + gap;
+                    i = j;
+                }
+            },
+            .columns => {
+                const n = out.cols;
+                const cw = @floor((room - @as(f32, @floatFromInt(n - 1)) * gap) / @as(f32, @floatFromInt(n)));
+                for (heights[0..n]) |*v| v.* = y;
+                for (s.first..end) |i| {
+                    var col: usize = 0;
+                    for (heights[0..n], 0..) |v, m| if (v < heights[col]) {
+                        col = m;
+                    };
+                    const h = @round((cw - 2 * pad) / shapeOf(shapes[i]));
+                    out.rects[i] = .{ .x = @as(f32, @floatFromInt(col)) * (cw + gap), .y = heights[col], .w = cw, .h = h + extra };
+                    out.col[i] = @intCast(col);
+                    heights[col] += h + extra + gap;
+                }
+                for (heights[0..n]) |v| y = @max(y, v);
+            },
+        }
+    }
+    out.tops[spans] = y;
+    if (view == .rows) {
+        out.first_row[spans] = rows.items.len;
+        out.rows = rows.items;
+    }
+    return out;
+}
+
+/// Room a row of `n` cells takes besides their pictures.
+fn rowFixed(n: usize) f32 {
+    const f: f32 = @floatFromInt(n);
+    return f * 2 * pad + (f - 1) * gap;
+}
+
+/// A shape within the bounds laid out.
+fn shapeOf(aspect: f32) f32 {
+    return if (std.math.isFinite(aspect)) std.math.clamp(aspect, min_aspect, max_aspect) else default_aspect;
+}
+
+/// Where the cells lie: in rows `cols` wide (or as `placed` says); on the timeline each outing
+/// begins a row of its own under its header. In the content's logical pixels.
 pub const Layout = struct {
     /// The timeline's outings; none: the entries are one run.
     sections: []const Library.Section = &.{},
@@ -92,10 +213,19 @@ pub const Layout = struct {
     cols: usize,
     cell: Cell,
     header: f32 = 0,
+    /// Rows of one height or columns: every cell's rectangle; null: cells of one size.
+    placed: ?*const Placed = null,
 
     pub fn of(lib: *const Library, cols: usize, c: Cell) Layout {
         if (lib.timeline and lib.sections.items.len > 0) return .{ .sections = lib.sections.items, .count = lib.entries.items.len, .cols = cols, .cell = c, .header = header_height };
         return .{ .count = lib.entries.items.len, .cols = cols, .cell = c };
+    }
+
+    /// The layout of `lib`'s cells `view` across `width`, `shapes` their shapes.
+    pub fn build(a: Allocator, lib: *const Library, view: View, width: f32, c: Cell, shapes: []const f32) Allocator.Error!Layout {
+        var l: Layout = .of(lib, columns(width, c.width()), c);
+        if (view != .grid) l.placed = try place(a, view, l.sections, l.count, width, c, l.header, shapes);
+        return l;
     }
 
     pub fn spans(l: Layout) usize {
@@ -108,6 +238,7 @@ pub const Layout = struct {
         return .{ .first = s.first, .count = s.count };
     }
 
+    /// A row's height in the cells of one size.
     pub fn rowHeight(l: Layout) f32 {
         return l.cell.height() + gap;
     }
@@ -116,16 +247,23 @@ pub const Layout = struct {
         return @max(l.cols, 1);
     }
 
+    fn columnsView(l: Layout) bool {
+        return if (l.placed) |p| p.view == .columns else false;
+    }
+
     pub fn rowsIn(l: Layout, k: usize) usize {
+        if (l.placed) |p| return if (p.view == .rows) p.first_row[k + 1] - p.first_row[k] else 0;
         return (l.span(k).count + l.colsNow() - 1) / l.colsNow();
     }
 
     pub fn spanHeight(l: Layout, k: usize) f32 {
+        if (l.placed) |p| return p.tops[k + 1] - p.tops[k];
         return l.header + @as(f32, @floatFromInt(l.rowsIn(k))) * l.rowHeight();
     }
 
     /// The top of the span `k` (its header's).
     pub fn spanTop(l: Layout, k: usize) f32 {
+        if (l.placed) |p| return p.tops[@min(k, l.spans())];
         var y: f32 = 0;
         for (0..@min(k, l.spans())) |j| y += l.spanHeight(j);
         return y;
@@ -148,6 +286,15 @@ pub const Layout = struct {
 
     /// The span at `y`, the last one past the end.
     pub fn spanAtY(l: Layout, y: f32) usize {
+        if (l.placed) |p| {
+            var lo: usize = 0;
+            var hi: usize = l.spans();
+            while (lo + 1 < hi) {
+                const mid = (lo + hi) / 2;
+                if (p.tops[mid] <= y) lo = mid else hi = mid;
+            }
+            return lo;
+        }
         var top: f32 = 0;
         for (0..l.spans()) |k| {
             top += l.spanHeight(k);
@@ -158,6 +305,7 @@ pub const Layout = struct {
 
     /// The cell `i`'s rectangle.
     pub fn cellRect(l: Layout, i: usize) Rect {
+        if (l.placed) |p| return p.rects[i];
         const k = l.spanOf(i);
         const at = i -| l.span(k).first;
         const col: f32 = @floatFromInt(at % l.colsNow());
@@ -165,15 +313,25 @@ pub const Layout = struct {
         return .{ .x = col * (l.cell.width() + gap), .y = l.spanTop(k) + l.header + row * l.rowHeight(), .w = l.cell.width(), .h = l.cell.height() };
     }
 
-    /// The rows in all, counted from the first.
+    /// The rows in all, counted from the first (none in columns).
     pub fn rowCount(l: Layout) usize {
+        if (l.placed) |p| return p.rows.len;
         var n: usize = 0;
         for (0..l.spans()) |k| n += l.rowsIn(k);
         return n;
     }
 
+    /// The first row of the span `k`, counted from the first.
+    pub fn firstRow(l: Layout, k: usize) usize {
+        if (l.placed) |p| return if (p.view == .rows) p.first_row[k] else 0;
+        var n: usize = 0;
+        for (0..k) |j| n += l.rowsIn(j);
+        return n;
+    }
+
     /// The cells of the row `row`, counted from the first.
     pub fn rowBounds(l: Layout, row: usize) Span {
+        if (l.placed) |p| return if (row < p.rows.len) p.rows[row] else .{ .first = l.count, .count = 0 };
         var r = row;
         for (0..l.spans()) |k| {
             const n = l.rowsIn(k);
@@ -189,10 +347,17 @@ pub const Layout = struct {
 
     /// The row holding the cell `i`, counted from the first.
     pub fn rowOf(l: Layout, i: usize) usize {
+        if (l.placed) |p| {
+            var lo: usize = 0;
+            var hi: usize = p.rows.len;
+            while (lo + 1 < hi) {
+                const mid = (lo + hi) / 2;
+                if (p.rows[mid].first <= i) lo = mid else hi = mid;
+            }
+            return lo;
+        }
         const k = l.spanOf(i);
-        var n: usize = 0;
-        for (0..k) |j| n += l.rowsIn(j);
-        return n + (i -| l.span(k).first) / l.colsNow();
+        return l.firstRow(k) + (i -| l.span(k).first) / l.colsNow();
     }
 
     /// The cell under `p`, and how far down its row `p` is (0-1); a header is its outing's
@@ -204,6 +369,25 @@ pub const Layout = struct {
         if (s.count == 0) return .{ .i = @min(s.first, l.count - 1), .frac = 0 };
         const in_span = @max(p.y, 0) - l.spanTop(k) - l.header;
         if (in_span < 0) return .{ .i = s.first, .frac = 0 };
+        if (l.placed) |pl| {
+            const end = @min(s.first + s.count, l.count);
+            // The cell holding the point, else the nearest.
+            var best = s.first;
+            var far = std.math.inf(f32);
+            for (s.first..end) |i| {
+                const r = pl.rects[i];
+                const dx = @max(r.x - p.x, 0, p.x - (r.x + r.w));
+                const dy = @max(r.y - p.y, 0, p.y - (r.y + r.h + gap));
+                const d = dx * dx + dy * dy;
+                if (d < far) {
+                    far = d;
+                    best = i;
+                    if (d == 0) break;
+                }
+            }
+            const r = pl.rects[best];
+            return .{ .i = best, .frac = std.math.clamp((p.y - r.y) / (r.h + gap), 0, 1) };
+        }
         const rh = l.rowHeight();
         const row_f = @floor(in_span / rh);
         const frac = std.math.clamp((in_span - row_f * rh) / rh, 0, 1);
@@ -214,7 +398,8 @@ pub const Layout = struct {
     }
 
     /// Where a key moves the choice, `page` rows a screen; null: not a key that moves it.
-    /// Nothing chosen: the first. Up and down keep the column, to a shorter row's last cell.
+    /// Nothing chosen: the first. Up and down keep the column (in rows of one height, the
+    /// place across), to a shorter row's last cell.
     pub fn moved(l: Layout, chosen: ?usize, key: platform.Key, page: usize) ?usize {
         if (l.count == 0) return null;
         const last = l.count - 1;
@@ -224,33 +409,96 @@ pub const Layout = struct {
             else => null,
         };
         const c = @min(at, last);
-        const row = l.rowOf(c);
-        const col = c - l.rowBounds(row).first;
-        const rows = l.rowCount();
         const step = @max(page, 1);
+        if (l.columnsView()) return switch (key) {
+            .left => c -| 1,
+            .right => @min(c + 1, last),
+            .up => l.vertical(c, false),
+            .down => l.vertical(c, true),
+            .home => 0,
+            .end => last,
+            .page_up, .page_down => blk: {
+                var to = c;
+                for (0..step) |_| to = l.vertical(to, key == .page_down);
+                break :blk to;
+            },
+            else => null,
+        };
+        const row = l.rowOf(c);
+        const rows = l.rowCount();
         return switch (key) {
             .left => c -| 1,
             .right => @min(c + 1, last),
-            .up => if (row > 0) l.inRow(row - 1, col) else c,
-            .down => if (row + 1 < rows) l.inRow(row + 1, col) else c,
+            .up => if (row > 0) l.inRow(row - 1, c) else c,
+            .down => if (row + 1 < rows) l.inRow(row + 1, c) else c,
             .home => 0,
             .end => last,
-            .page_up => l.inRow(row -| step, col),
+            .page_up => l.inRow(row -| step, c),
             .page_down => blk: {
                 // Past the end: the last row; when it lacks the column, the row above if
                 // that one holds it.
                 var to = @min(row + step, rows - 1);
-                if (to == rows - 1 and to > row + 1 and col >= l.rowBounds(to).count and col < l.rowBounds(to - 1).count) to -= 1;
-                break :blk l.inRow(to, col);
+                if (l.placed == null) {
+                    const col = c - l.rowBounds(row).first;
+                    if (to == rows - 1 and to > row + 1 and col >= l.rowBounds(to).count and col < l.rowBounds(to - 1).count) to -= 1;
+                }
+                break :blk l.inRow(to, c);
             },
             else => null,
         };
     }
 
-    /// The cell at column `col` of the row `row`, else that row's last.
-    fn inRow(l: Layout, row: usize, col: usize) usize {
+    /// The cell of the row `row` under the cell `from`: at its column, else that row's last;
+    /// in rows of one height, the one nearest across.
+    fn inRow(l: Layout, row: usize, from: usize) usize {
         const b = l.rowBounds(row);
+        if (b.count == 0) return from;
+        if (l.placed) |p| {
+            const r = p.rects[from];
+            const centre = r.x + r.w / 2;
+            var best = b.first;
+            var far = std.math.inf(f32);
+            for (b.first..b.first + b.count) |i| {
+                const q = p.rects[i];
+                const d = @abs(q.x + q.w / 2 - centre);
+                if (d < far) {
+                    far = d;
+                    best = i;
+                }
+            }
+            return best;
+        }
+        const col = from - l.rowBounds(l.rowOf(from)).first;
         return b.first + @min(col, b.count -| 1);
+    }
+
+    /// In columns: the cell above (or below) `i` in its column; past its outing's end, the
+    /// next outing's in that column, else its nearest end.
+    fn vertical(l: Layout, i: usize, down: bool) usize {
+        const p = l.placed.?;
+        const k = l.spanOf(i);
+        const s = l.span(k);
+        const col = p.col[i];
+        if (down) {
+            for (i + 1..s.first + s.count) |j| if (p.col[j] == col) return j;
+            if (k + 1 >= l.spans()) return i;
+            const n = l.span(k + 1);
+            for (n.first..n.first + n.count) |j| if (p.col[j] == col) return j;
+            return if (n.count > 0) n.first else i;
+        }
+        var j = i;
+        while (j > s.first) {
+            j -= 1;
+            if (p.col[j] == col) return j;
+        }
+        if (k == 0) return i;
+        const n = l.span(k - 1);
+        j = n.first + n.count;
+        while (j > n.first) {
+            j -= 1;
+            if (p.col[j] == col) return j;
+        }
+        return if (n.count > 0) n.first + n.count - 1 else i;
     }
 };
 
@@ -271,8 +519,8 @@ pub fn keptOffset(p: Ui.Point, at: f32, old: Cell, cols_old: usize, new: Cell, c
 /// `keptOffset` between two layouts of the same cells.
 pub fn keptOffsetIn(p: Ui.Point, at: f32, old: Layout, new: Layout) f32 {
     const under = old.cellAt(p) orelse return 0;
-    const top = new.cellRect(under.i).y;
-    return @max(top + under.frac * new.rowHeight() - at, 0);
+    const r = new.cellRect(under.i);
+    return @max(r.y + under.frac * (r.h + gap) - at, 0);
 }
 
 /// Whether the cell `i` (`cols` a row) meets the rectangle `band`, both in the content's
@@ -301,21 +549,77 @@ pub const Options = struct {
     scroll_to: ?*?usize = null,
     /// Set to the outing at the view's top.
     top: ?*?usize = null,
+    view: View = .grid,
+    /// Each photo's name under it.
+    names: bool = true,
+    /// Behind the cells (the darkroom's backdrop): the names are light or dark to be read on it.
+    backdrop: u32 = 0xff767676,
+    /// Set to the entry under the pointer, if any.
+    hovered: ?*?usize = null,
 };
+
+/// Each entry's shape, width over height, as its thumbnail has it: a folder the box's, a photo
+/// not known yet the shape most of the known ones have (else `default_aspect`).
+pub fn aspects(a: Allocator, lib: *const Library, th: *const Thumbnails) Allocator.Error![]f32 {
+    const entries = lib.entries.items;
+    const out = try a.alloc(f32, entries.len);
+    var folders: usize = 0;
+    while (folders < entries.len and entries[folders].folder) folders += 1;
+    for (entries, 0..) |e, i| {
+        out[i] = std.math.nan(f32);
+        if (e.folder) {
+            out[i] = 1.25;
+            continue;
+        }
+        const x = th.peek(i - folders) orelse continue;
+        const h = x.have orelse continue;
+        if (h.width == 0 or h.height == 0) continue;
+        out[i] = @as(f32, @floatFromInt(h.width)) / @as(f32, @floatFromInt(h.height));
+    }
+    fillUnknown(out);
+    return out;
+}
+
+/// The shapes not known (NaN) given the usual one: of the known shapes, the last of the
+/// orientation most of them have; none known, `default_aspect`.
+pub fn fillUnknown(shapes: []f32) void {
+    var wide: usize = 0;
+    var tall: usize = 0;
+    var last_wide = default_aspect;
+    var last_tall = 1 / default_aspect;
+    for (shapes) |v| {
+        if (std.math.isNan(v)) continue;
+        if (v >= 1) {
+            wide += 1;
+            last_wide = v;
+        } else {
+            tall += 1;
+            last_tall = v;
+        }
+    }
+    const usual = if (tall > wide) last_tall else last_wide;
+    for (shapes) |*v| if (std.math.isNan(v.*)) {
+        v.* = usual;
+    };
+}
 
 /// The folder's cells in a scrolled view, or the timeline's under their outings' headers;
 /// `th`'s folder holds the list's photos in order (they follow its folders). A click picks a
 /// cell, with Ctrl one more, with Shift a range; a rectangle dragged on the empty space picks
 /// what it meets; Ctrl and the wheel, or a pinch, change `box` (the thumbnails' width). The
-/// chosen cell is brought into view when `reveal` is set (then cleared).
+/// chosen cell is brought into view when `reveal` is set (then cleared). The outing at the
+/// top keeps its header there.
 pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: *bool, o: Options) Ui.Error!Action {
     var action: Action = .none;
+    const a = ui.arena();
     const entries = lib.entries.items;
     var folders: usize = 0;
     while (folders < entries.len and entries[folders].folder) folders += 1;
     const view = ui.interaction(id);
-    var c: Cell = .{ .box = std.math.clamp(box.*, min_box, max_box) };
-    var l: Layout = .of(lib, columns((if (view.rect) |r| r.w else c.width()) - 4, c.width()), c);
+    const shapes = try aspects(a, lib, th);
+    var c: Cell = .{ .box = std.math.clamp(box.*, min_box, max_box), .names = o.names };
+    const across = (if (view.rect) |r| r.w else c.width()) - 4;
+    var l: Layout = try .build(a, lib, o.view, across, c, shapes);
 
     // Ctrl and the wheel, or a pinch, size the cells; the one under the pointer stays there.
     if (view.rect) |r| {
@@ -325,8 +629,8 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
             to = std.math.clamp(@round(to * z.factor), min_box, max_box);
         };
         if (to != c.box) {
-            const n: Cell = .{ .box = to };
-            const nl: Layout = .of(lib, columns(r.w - 4, n.width()), n);
+            const n: Cell = .{ .box = to, .names = o.names };
+            const nl: Layout = try .build(a, lib, o.view, across, n, shapes);
             const p = ui.pointerPos() orelse Ui.Point{ .x = r.x, .y = r.y };
             const off = try w.scrollOffset(ui, id);
             const at = std.math.clamp(p.y - r.y, 0, r.h);
@@ -338,14 +642,13 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
             ui.requestFrame();
         }
     }
-    const row_h = l.rowHeight();
     if (reveal.*) if (lib.selected) |i| if (i < entries.len) {
         reveal.* = false;
         const cr = l.cellRect(i);
         // The first row of an outing shows its header too.
         const k = l.spanOf(i);
-        const top = if (i - l.span(k).first < l.cols) cr.y - l.header else cr.y;
-        try w.scrollReveal(ui, id, top, cr.y + row_h);
+        const top = if (cr.y <= l.spanTop(k) + l.header + 0.5) cr.y - l.header else cr.y;
+        try w.scrollReveal(ui, id, top, cr.y + cr.h + gap);
     };
     if (o.scroll_to) |want| if (want.*) |k| {
         want.* = null;
@@ -382,20 +685,12 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
             band.to = .{ .x = std.math.clamp(p.x - r.x, 0, r.w), .y = std.math.clamp(p.y - r.y, 0, r.h) + off };
             const span = spanned(band.from, band.to);
             lib.bandReset();
-            var top: f32 = 0;
             for (0..l.spans()) |k| {
-                const sh = l.spanHeight(k);
-                defer top += sh;
+                const top = l.spanTop(k);
                 if (top > span.y + span.h) break;
-                if (top + sh < span.y) continue;
+                if (top + l.spanHeight(k) < span.y) continue;
                 const s = l.span(k);
-                const y0 = top + l.header;
-                const first_row: usize = @intFromFloat(@max(@floor((span.y - y0) / row_h), 0));
-                const last_row: usize = @intFromFloat(@max(@floor((span.y + span.h - y0) / row_h), 0));
-                for (first_row..@min(last_row + 1, l.rowsIn(k))) |row| {
-                    const a = s.first + row * l.cols;
-                    for (a..@min(s.first + s.count, a + l.cols)) |i| if (meets(span, l.cellRect(i))) lib.bandPick(i);
-                }
+                for (s.first..@min(s.first + s.count, l.count)) |i| if (meets(span, l.cellRect(i))) lib.bandPick(i);
             }
         };
         if (!bin.held) band.on = false;
@@ -404,57 +699,57 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
     th.nextRound();
     try ui.open(band_id, .{ .width = .fill, .height = .fill, .hit = true });
     const sc = try w.scroll(ui, id, .{ .padding = .{ .bottom = 12 }, .ctrl_passes = true });
-    if (o.top) |out| out.* = if (lib.timeline and lib.sections.items.len > 0) l.spanAtY(sc.offset + 1) else null;
-    // Only the lines in view are written, between two spacers.
-    const from_y = sc.offset - row_h;
-    const to_y = sc.offset + @max(sc.view, row_h) + row_h;
-    const scale = ui.geometry.scale.factor();
-    var y: f32 = 0;
+    const top_span: ?usize = if (l.header > 0) l.spanAtY(sc.offset + 1) else null;
+    if (o.top) |out| out.* = top_span;
+    if (o.hovered) |out| out.* = null;
+    var draw: Draw = .{ .ui = ui, .id = id, .lib = lib, .th = th, .l = l, .folders = folders, .o = o, .action = &action };
+    // Only what is in view is written, between spacers.
+    const from_y = sc.offset - 64;
+    const to_y = sc.offset + @max(sc.view, 64) + 64;
     var written: f32 = 0;
     for (0..l.spans()) |k| {
+        const y = l.spanTop(k);
         const sh = l.spanHeight(k);
-        defer y += sh;
         if (y + sh < from_y or y > to_y) continue;
         if (l.header > 0 and y + l.header >= from_y and y <= to_y) {
             if (y > written) try ui.leaf(.none, .{ .width = .fill, .height = .px(y - written) });
-            if (try header(ui, Id.from(id, @src(), k), lib, k, o.today)) action = .{ .folder = k };
+            if (try header(ui, Id.from(id, @src(), k), lib, k, o.today, o.backdrop)) action = .{ .folder = k };
             written = y + l.header;
         }
-        const s = l.span(k);
-        for (0..l.rowsIn(k)) |row| {
-            const ry = y + l.header + @as(f32, @floatFromInt(row)) * row_h;
-            if (ry + row_h < from_y) continue;
-            if (ry > to_y) break;
-            if (ry > written) try ui.leaf(.none, .{ .width = .fill, .height = .px(ry - written) });
-            written = ry + row_h;
+        if (l.columnsView()) {
+            try draw.columnsOf(k, &written, from_y, to_y);
+            continue;
+        }
+        const first = l.firstRow(k);
+        for (first..first + l.rowsIn(k)) |row| {
+            const b = l.rowBounds(row);
+            const rr = l.cellRect(b.first);
+            if (rr.y + rr.h + gap < from_y) continue;
+            if (rr.y > to_y) break;
+            if (rr.y > written) try ui.leaf(.none, .{ .width = .fill, .height = .px(rr.y - written) });
+            written = rr.y + rr.h + gap;
             try ui.open(.none, .{ .direction = .row, .gap = gap, .padding = .{ .bottom = gap } });
             defer ui.close();
-            const a = s.first + row * l.cols;
-            for (a..@min(s.first + s.count, a + l.cols)) |i| {
-                const e = entries[i];
-                const entry = if (e.folder) null else th.drawn(i - folders);
-                const cid = cellId(id, e.name);
-                switch (try cell(ui, cid, th.gpa, lib, i, entry, th.camera_only, scale, c)) {
-                    .none => {},
-                    .clicked => {
-                        const m = ui.interaction(cid).mods;
-                        if (m.shift) lib.extend(i, m.ctrl) else if (m.ctrl) lib.toggle(i) else lib.choose(i);
-                    },
-                    .opened => {
-                        lib.choose(i);
-                        action = if (e.folder) .{ .into = i } else .{ .open = i };
-                    },
-                    .menu => {
-                        if (!lib.isPicked(i)) lib.choose(i) else lib.moveTo(i);
-                        action = .{ .menu = i };
-                    },
-                }
-            }
+            for (b.first..b.first + b.count) |i| try draw.one(i);
         }
     }
     const total = l.total();
     if (total > written) try ui.leaf(.none, .{ .width = .fill, .height = .px(total - written) });
     try sc.end();
+    // The outing at the top keeps its header in view, pushed up by the next one's.
+    if (top_span) |k| if (sc.offset > l.spanTop(k) + 0.5) {
+        const next = if (k + 1 < l.spans()) l.spanTop(k + 1) - sc.offset else std.math.inf(f32);
+        const at = @min(0, next - l.header);
+        try ui.open(.none, .{
+            .width = .px(@max(across, 1)),
+            .height = .px(l.header),
+            .fill = o.backdrop,
+            .clip = true,
+            .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = 0, .y = at } },
+        });
+        if (try header(ui, Id.from(id, @src(), k), lib, k, o.today, o.backdrop)) action = .{ .folder = k };
+        ui.close();
+    };
     if (band.on and bin.held) {
         const span = spanned(band.from, band.to);
         const t = &ui.theme;
@@ -473,31 +768,110 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
     return action;
 }
 
+/// What writing the cells needs.
+const Draw = struct {
+    ui: *Ui,
+    id: Id,
+    lib: *Library,
+    th: *Thumbnails,
+    l: Layout,
+    folders: usize,
+    o: Options,
+    action: *Action,
+
+    /// The cell `i`, and what was done to it.
+    fn one(d: *Draw, i: usize) Ui.Error!void {
+        const ui = d.ui;
+        const lib = d.lib;
+        const e = lib.entries.items[i];
+        const entry = if (e.folder) null else d.th.drawn(i - d.folders);
+        const cid = cellId(d.id, e.name);
+        const r = d.l.cellRect(i);
+        const pic: [2]f32 = if (d.l.placed == null) .{ d.l.cell.box, d.l.cell.boxHeight() } else .{ r.w - 2 * pad, r.h - 2 * pad - d.l.cell.label() };
+        const scale = ui.geometry.scale.factor();
+        switch (try cell(ui, cid, d.th.gpa, lib, i, entry, d.th.camera_only, scale, .{ .w = r.w, .h = r.h, .pic = pic, .names = d.o.names, .backdrop = d.o.backdrop })) {
+            .none => {},
+            .clicked => {
+                const m = ui.interaction(cid).mods;
+                if (m.shift) lib.extend(i, m.ctrl) else if (m.ctrl) lib.toggle(i) else lib.choose(i);
+            },
+            .opened => {
+                lib.choose(i);
+                d.action.* = if (e.folder) .{ .into = i } else .{ .open = i };
+            },
+            .menu => {
+                if (!lib.isPicked(i)) lib.choose(i) else lib.moveTo(i);
+                d.action.* = .{ .menu = i };
+            },
+        }
+        if (d.o.hovered) |out| if (ui.interaction(cid).hovered) {
+            out.* = i;
+        };
+    }
+
+    /// The span `k`'s cells in columns, those in view.
+    fn columnsOf(d: *Draw, k: usize, written: *f32, from_y: f32, to_y: f32) Ui.Error!void {
+        const ui = d.ui;
+        const l = d.l;
+        const p = l.placed.?;
+        const s = l.span(k);
+        const body = l.spanTop(k) + l.header;
+        const end = l.spanTop(k + 1);
+        if (end <= body) return;
+        if (body > written.*) try ui.leaf(.none, .{ .width = .fill, .height = .px(body - written.*) });
+        written.* = end;
+        try ui.open(.none, .{ .direction = .row, .gap = gap, .height = .px(end - body) });
+        defer ui.close();
+        const last = @min(s.first + s.count, l.count);
+        for (0..p.cols) |col| {
+            var cw: f32 = 0;
+            for (s.first..last) |i| if (p.col[i] == col) {
+                cw = p.rects[i].w;
+                break;
+            };
+            if (cw == 0) continue;
+            try ui.open(.none, .{ .direction = .column, .width = .px(cw) });
+            defer ui.close();
+            var y = body;
+            for (s.first..last) |i| {
+                if (p.col[i] != col) continue;
+                const r = p.rects[i];
+                if (r.y + r.h < from_y) continue;
+                if (r.y > to_y) break;
+                if (r.y > y) try ui.leaf(.none, .{ .width = .fill, .height = .px(r.y - y) });
+                try d.one(i);
+                y = r.y + r.h;
+            }
+        }
+    }
+};
+
 /// An outing's header: its day, its photos counted, the date in full when the day is named
 /// otherwise, and the folder most of it is in (a click goes there). True when that was clicked.
-fn header(ui: *Ui, id: Id, lib: *const Library, k: usize, today: i64) Ui.Error!bool {
+fn header(ui: *Ui, id: Id, lib: *const Library, k: usize, today: i64, backdrop: u32) Ui.Error!bool {
     const t = &ui.theme;
     const s = lib.sections.items[k];
+    const ink = inkOn(backdrop);
     try ui.open(.none, .{ .width = .fill, .height = .px(header_height), .direction = .row, .gap = 10, .align_y = .end, .padding = .{ .bottom = 10, .left = 2 }, .clip = true });
     defer ui.close();
-    const color = if (s.connected) t.text else t.text_dim;
+    const color = if (s.connected) ink.text else ink.dim;
     try ui.open(.none, .{ .direction = .row, .gap = 2 });
     try ui.text(.none, if (s.dated()) try days.title(ui, timeline.dayOf(s.start), today) else .{ .str = .timeline_undated }, .{ .size = t.text_size + 3, .weight = .semibold, .color = color });
-    try ui.textIn(.none, .{ .data = try ui.print("{d}", .{s.count}) }, .{ .size = t.text_size - 3, .color = t.text_dim }, .{ .padding = .{ .bottom = 8 } });
+    try ui.textIn(.none, .{ .data = try ui.print("{d}", .{s.count}) }, .{ .size = t.text_size - 3, .color = ink.dim }, .{ .padding = .{ .bottom = 8 } });
     ui.close();
     if (s.dated()) if (try days.full(ui, timeline.dayOf(s.start), today)) |full| {
-        try ui.text(.none, full, .{ .size = t.text_size, .color = t.text_dim });
+        try ui.text(.none, full, .{ .size = t.text_size, .color = ink.dim });
     };
     // A day of more than one outing: when each was.
-    if (s.dated() and sharesDay(lib.sections.items, k)) try ui.text(.none, .{ .data = try days.hours(ui, s.start, s.end) }, .{ .size = t.text_size, .color = t.text_dim });
+    if (s.dated() and sharesDay(lib.sections.items, k)) try ui.text(.none, .{ .data = try days.hours(ui, s.start, s.end) }, .{ .size = t.text_size, .color = ink.dim });
     if (s.folder.len == 0) return false;
     const in = ui.interaction(id);
     const name = std.fs.path.basename(s.folder);
-    try ui.text(.none, .{ .data = "·" }, .{ .size = t.text_size, .color = t.text_dim });
+    try ui.text(.none, .{ .data = "·" }, .{ .size = t.text_size, .color = ink.dim });
     try ui.textIn(id, .{ .data = if (name.len > 0) name else s.folder }, .{
         .size = t.text_size,
-        .color = if (in.hovered) t.text else t.text_dim,
-    }, .{ .hit = true, .focusable = true, .border = w.ring(in), .border_color = t.focus, .radius = 3, .paint = try ui.paintWith(u32, if (in.hovered) t.text else t.text_dim, paintUnderline) });
+        .color = if (in.hovered) ink.text else ink.dim,
+    }, .{ .hit = true, .focusable = true, .border = w.ring(in), .border_color = t.focus, .radius = 3, .paint = try ui.paintWith(u32, if (in.hovered) ink.text else ink.dim, paintUnderline) });
     try w.tooltip(ui, id, try ui.format(.timeline_folder_tip, &.{s.folder}));
     return (in.clicks == 1 and in.button == .left) or w.activates(ui, id);
 }
@@ -509,21 +883,36 @@ pub fn sharesDay(sections: []const Library.Section, k: usize) bool {
     return k + 1 < sections.len and sections[k + 1].dated() and timeline.dayOf(sections[k + 1].start) == day;
 }
 
+/// Text colours that read on `back`: light on a dark or middle grey, dark on a light one.
+pub const Ink = struct { text: u32, dim: u32 };
+
+pub fn inkOn(back: u32) Ink {
+    const r: f32 = @floatFromInt((back >> 16) & 0xff);
+    const g: f32 = @floatFromInt((back >> 8) & 0xff);
+    const b: f32 = @floatFromInt(back & 0xff);
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return if (luma > 150) .{ .text = 0xff1a1a1a, .dim = 0xff3a3a3a } else .{ .text = 0xfff2f2f2, .dim = 0xffd0d0d0 };
+}
+
 /// A link's line under its words.
 fn paintUnderline(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
     try p.rect(.{ .x = a.x, .y = a.y + a.h - 2, .w = a.w, .h = 1 }, (color.* & 0x00ffffff) | 0x99000000, 0, 0);
 }
 
 /// The grid's columns and rows a screen as last laid out, for the keys.
-pub fn layout(ui: *const Ui, id: Id, lib: *const Library, c: Cell) struct { layout: Layout, page: usize } {
+pub fn layout(ui: *Ui, id: Id, lib: *const Library, th: *const Thumbnails, c: Cell, view: View) Allocator.Error!struct { layout: Layout, page: usize } {
     const r = ui.interaction(id).rect orelse return .{ .layout = .of(lib, 1, c), .page = 1 };
     const rows: usize = @intFromFloat(@max(@floor(r.h / (c.height() + gap)), 1));
-    return .{ .layout = .of(lib, columns(r.w - 4, c.width()), c), .page = rows };
+    const a = ui.arena();
+    return .{ .layout = try .build(a, lib, view, r.w - 4, c, try aspects(a, lib, th)), .page = rows };
 }
 
 const Pressed = enum { none, clicked, opened, menu };
 
-fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?*Thumbnails.Entry, camera_only: bool, scale: f32, c: Cell) Ui.Error!Pressed {
+/// A cell's size: all of it, and its picture's box.
+const Size = struct { w: f32, h: f32, pic: [2]f32, names: bool, backdrop: u32 };
+
+fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?*Thumbnails.Entry, camera_only: bool, scale: f32, z: Size) Ui.Error!Pressed {
     const t = &ui.theme;
     const e = lib.entries.items[i];
     const name = lib.shownName(e);
@@ -533,9 +922,14 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     const clicked = in.clicks == 1 and in.button == .left;
     const opened = in.clicks == 2 and in.button == .left;
     const menu = in.pressed and in.button == .right;
+    const picked = lib.isPicked(i);
+    const ink = inkOn(z.backdrop);
+    // On the backdrop: picked a lighter shade with the accent round it, hovered a little.
+    const lift: u32 = if (ink.text == 0xff1a1a1a) 0 else 0x00ffffff;
+    const focus = w.ring(in);
     try ui.open(id, .{
-        .width = .px(c.width()),
-        .height = .px(c.height()),
+        .width = .px(z.w),
+        .height = .px(z.h),
         .direction = .column,
         .padding = .{ .left = pad, .right = pad, .top = pad, .bottom = pad },
         .gap = 4,
@@ -543,16 +937,16 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         .focusable = true,
         .clip = true,
         .radius = 4,
-        .fill = if (lib.isPicked(i)) t.selection else if (in.held) t.control_press else if (over) t.control_hover else 0,
-        .border = w.ring(in),
-        .border_color = t.focus,
+        .fill = if (picked) lift | 0x30000000 else if (in.held) lift | 0x24000000 else if (over) lift | 0x18000000 else 0,
+        .border = if (focus > 0) focus else if (picked) 2 else 0,
+        .border_color = if (focus > 0) t.focus else t.accent,
     });
     const dim = lib.offline or (if (entry) |x| x.offline else false);
-    var thumb: ThumbPaint = .{ .back = t.panel, .mark_back = 0xc0101010, .mark = 0xffeeeeee, .dim = dim, .folder = e.folder, .folder_color = t.text_dim };
+    var thumb: ThumbPaint = .{ .back = 0x33000000, .mark_back = 0xc0101010, .mark = 0xffeeeeee, .stars = t.accent, .dim = dim, .folder = e.folder, .folder_color = ink.dim };
     if (entry) |x| if (x.have) |h| {
         // Fitted in the box, at the screen's own pixels.
-        const box_w = c.box;
-        const box_height = c.boxHeight();
+        const box_w = z.pic[0];
+        const box_height = z.pic[1];
         const f = @min(box_w / @as(f32, @floatFromInt(h.width)), box_height / @as(f32, @floatFromInt(h.height)));
         const lw = @max(1, @round(@as(f32, @floatFromInt(h.width)) * f));
         const lh = @max(1, @round(@as(f32, @floatFromInt(h.height)) * f));
@@ -571,13 +965,15 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         thumb.unreadable = x.unreadable(camera_only);
         thumb.rating = x.shownRating();
     }
-    try ui.leaf(.none, .{ .width = .fill, .height = .px(c.boxHeight()), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
-    const color = if (dim) t.text_dim else t.text;
-    try ui.open(.none, .{ .width = .fill, .height = .px(name_height), .direction = .row, .gap = 2, .align_y = .center, .clip = true });
-    try ui.text(.none, .{ .data = name }, .{ .size = t.text_size, .weight = if (e.folder) .semibold else .regular, .color = color });
-    // A folder's photos as a small superscript count.
-    if (e.count) |n| try ui.textIn(.none, .{ .data = try ui.print("{d}", .{n}) }, .{ .size = t.text_size - 3, .color = t.text_dim }, .{ .padding = .{ .bottom = 6 } });
-    ui.close();
+    try ui.leaf(.none, .{ .width = .fill, .height = .px(z.pic[1]), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
+    if (z.names) {
+        const color = if (dim) ink.dim else ink.text;
+        try ui.open(.none, .{ .width = .fill, .height = .px(name_height), .direction = .row, .gap = 2, .align_x = .center, .align_y = .center, .clip = true });
+        try ui.text(.none, .{ .data = name }, .{ .size = t.small_size, .weight = if (e.folder or picked) .semibold else .regular, .color = color });
+        // A folder's photos as a small superscript count.
+        if (e.count) |n| try ui.textIn(.none, .{ .data = try ui.print("{d}", .{n}) }, .{ .size = t.small_size - 2, .color = ink.dim }, .{ .padding = .{ .bottom = 6 } });
+        ui.close();
+    }
     ui.close();
     const tip: Ui.Label = if (entry) |x| blk: {
         if (x.unreadable(camera_only)) break :blk try ui.format(.thumb_tip_unreadable, &.{name});
@@ -617,6 +1013,8 @@ const ThumbPaint = struct {
     back: u32,
     mark_back: u32,
     mark: u32,
+    /// The stars' colour.
+    stars: u32,
     dim: bool,
     folder: bool,
     folder_color: u32,
@@ -640,13 +1038,14 @@ fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
     if (v.dim) try p.rect(r, 0x99000000, 0, 0);
     // A rejected photo is dimmed too, and marked.
     if (v.rating == .rejected and !v.dim) try p.rect(r, 0x80000000, 0, 0);
-    try paintRating(p, r, v.rating, v.mark_back, v.mark);
+    try paintRating(p, r, v.rating, v.mark_back, v.mark, v.stars);
     if (v.edited) try paintEdited(p, .{ .x = r.x + r.w - 22, .y = r.y + 4, .w = 18, .h = 14 }, v.mark_back, v.mark);
-    if (v.provisional) try paintCamera(p, .{ .x = r.x + 4, .y = r.y + r.h - 18, .w = 18, .h = 14 }, v.mark_back, v.mark);
+    if (v.provisional) try paintCamera(p, .{ .x = r.x + 4, .y = r.y + 4, .w = 18, .h = 14 }, v.mark_back, v.mark);
 }
 
-/// A rating at the picture's lower right: its stars, or a crossed circle when rejected.
-fn paintRating(p: *Painter, r: Rect, rating: Rating, back: u32, color: u32) Allocator.Error!void {
+/// A rating on a dark tag: its stars at the picture's lower left, or a crossed circle at its
+/// lower right when rejected.
+fn paintRating(p: *Painter, r: Rect, rating: Rating, back: u32, color: u32, stars: u32) Allocator.Error!void {
     switch (rating) {
         .none => {},
         .rejected => {
@@ -657,9 +1056,9 @@ fn paintRating(p: *Painter, r: Rect, rating: Rating, back: u32, color: u32) Allo
         else => {
             const n: f32 = @floatFromInt(rating.stars());
             const side = 10;
-            const m: Rect = .{ .x = r.x + r.w - 4 - (n * side + 6), .y = r.y + r.h - 18, .w = n * side + 6, .h = 14 };
+            const m: Rect = .{ .x = r.x + 4, .y = r.y + r.h - 18, .w = n * side + 6, .h = 14 };
             try p.rect(m, back, 3, 0);
-            for (0..rating.stars()) |i| try p.shape(&icons.star, m.x + 3 + @as(f32, @floatFromInt(i)) * side, m.y + 2, side, color);
+            for (0..rating.stars()) |i| try p.shape(&icons.star, m.x + 3 + @as(f32, @floatFromInt(i)) * side, m.y + 2, side, stars);
         },
     }
 }
@@ -731,6 +1130,50 @@ fn paintFolder(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     const y = a.y + (a.h - fh) / 2;
     try p.rect(.{ .x = x, .y = y, .w = fw * 0.42, .h = fh * 0.22 }, color, 3, 1.5);
     try p.rect(.{ .x = x, .y = y + fh * 0.14, .w = fw, .h = fh * 0.86 }, color, 4, 1.5);
+}
+
+/// Four squares: cells of one size.
+pub fn paintViewGrid(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    for ([_][2]f32{ .{ 0, 0 }, .{ 8, 0 }, .{ 0, 8 }, .{ 8, 8 } }) |o| try p.rect(.{ .x = x + o[0], .y = y + o[1], .w = 6, .h = 6 }, color, 1, 1.2);
+}
+
+/// Two rows of frames of different widths: rows of one height.
+pub fn paintViewRows(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 8, .h = 6 }, color, 1, 1.2);
+    try p.rect(.{ .x = x + 10, .y = y, .w = 4, .h = 6 }, color, 1, 1.2);
+    try p.rect(.{ .x = x, .y = y + 8, .w = 4, .h = 6 }, color, 1, 1.2);
+    try p.rect(.{ .x = x + 6, .y = y + 8, .w = 8, .h = 6 }, color, 1, 1.2);
+}
+
+/// Two columns of frames of different heights: columns of one width.
+pub fn paintViewColumns(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 6, .h = 8 }, color, 1, 1.2);
+    try p.rect(.{ .x = x, .y = y + 10, .w = 6, .h = 4 }, color, 1, 1.2);
+    try p.rect(.{ .x = x + 8, .y = y, .w = 6, .h = 4 }, color, 1, 1.2);
+    try p.rect(.{ .x = x + 8, .y = y + 6, .w = 6, .h = 8 }, color, 1, 1.2);
+}
+
+/// A picture with a line under it: names under the photos.
+pub fn paintNames(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.rect(.{ .x = x + 1, .y = y, .w = 12, .h = 8 }, color, 1, 1.2);
+    try p.rect(.{ .x = x + 3, .y = y + 11, .w = 8, .h = 1.5 }, color, 0.5, 0);
+}
+
+/// An i in a circle: help.
+pub fn paintInfo(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 14 }, color, 7, 1.2);
+    try p.rect(.{ .x = x + 6.25, .y = y + 3, .w = 1.5, .h = 1.5 }, color, 0.75, 0);
+    try p.rect(.{ .x = x + 6.25, .y = y + 6, .w = 1.5, .h = 5 }, color, 0.5, 0);
 }
 
 test {

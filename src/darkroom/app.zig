@@ -62,6 +62,7 @@ const Library = @import("Library.zig");
 const Places = @import("Places.zig");
 const Thumbnails = @import("Thumbnails.zig");
 const grid_view = @import("grid.zig");
+const shot = @import("shot.zig");
 const Viewer = @import("viewer.zig");
 const days = @import("days.zig");
 const filing = @import("filing.zig");
@@ -94,7 +95,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1469,6 +1470,8 @@ const App = struct {
     grid_reveal: bool = false,
     /// The Library's grid, as last written.
     grid_id: bz_ui.Id = .none,
+    /// The Library's entry under the pointer, as last written.
+    grid_hovered: ?usize = null,
     /// A line for the Library and empty tabs (a photo that could not be opened), owned.
     notice: ?[]u8 = null,
     quit: bool = false,
@@ -3321,8 +3324,8 @@ const App = struct {
             ui.requestFrame();
             return;
         };
-        const c: grid_view.Cell = .{ .box = app.shell.thumb_size };
-        const shape = grid_view.layout(ui, app.grid_id, lib, c);
+        const c: grid_view.Cell = .{ .box = app.shell.thumb_size, .names = app.shell.library_names };
+        const shape = try grid_view.layout(ui, app.grid_id, lib, app.thumbnails, c, app.shell.library_view);
         if (shape.layout.moved(lib.selected, k.key, shape.page)) |to| {
             if (k.mods.shift) lib.extend(to, k.mods.ctrl) else if (k.mods.ctrl) lib.moveTo(to) else lib.choose(to);
             app.grid_reveal = true;
@@ -3380,52 +3383,33 @@ const App = struct {
     fn libraryList(app: *App, ui: *Ui) !void {
         const t = &ui.theme;
         const lib = &app.library;
-        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .padding = .{ .left = 16, .right = 16, .top = 12 }, .gap = 8 });
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column });
         defer ui.close();
-        const in_place = app.placeOfFolder(lib.folder);
-        try ui.open(.none, .{ .width = .fill, .direction = .row, .gap = 8, .align_y = .center });
-        if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{ .kind = .primary })) app.wants_dialog = true;
-        if (lib.timeline) {
-            try ui.text(.none, .{ .str = .timeline_all }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
-        } else {
-            const up = ui.id(@src());
-            if (try w.button(ui, up, .{ .str = .library_up }, .{ .enabled = lib.parent() != null })) app.library_go = .up;
-            try w.tooltip(ui, up, .{ .str = .library_up_tip });
-        }
-        if (!lib.timeline and in_place == null and lib.folder.len > 0 and !lib.offline) {
-            const add = ui.id(@src());
-            if (try w.button(ui, add, .{ .str = .places_add_this }, .{})) {
-                if (app.place_add) |x| app.gpa.free(x);
-                app.place_add = try app.gpa.dupe(u8, lib.folder);
+        try app.libraryHeader(ui);
+        const line: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
+        if (app.notice != null or lib.offline or lib.failure != null or lib.entries.items.len == 0) {
+            try ui.open(.none, .{ .width = .fill, .direction = .column, .gap = 4, .padding = .{ .left = 16, .right = 16, .bottom = 8 } });
+            if (app.notice) |n| try ui.text(.none, .{ .data = n }, .{ .size = t.text_size, .color = t.text });
+            if (lib.offline) try ui.text(.none, .{ .str = .library_offline }, line);
+            if (lib.failure) |err| {
+                try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), line);
+            } else if (lib.entries.items.len == 0) {
+                try w.paragraph(ui, ui.id(@src()), .{ .str = if (lib.timeline) .timeline_empty else .library_empty }, line, .{});
             }
-            try w.tooltip(ui, add, .{ .str = .places_add_this_tip });
-        }
-        if (!lib.timeline) try ui.text(.none, .{ .data = lib.folder }, .{ .size = t.text_size, .color = t.text_dim });
-        // How far the folder's thumbnails are, at the right (the grid never moves for it).
-        try ui.leaf(.none, .{ .width = .fill });
-        const pr = app.thumbnails.progress();
-        if (pr.done < pr.of) {
-            try ui.text(.none, try ui.format(.library_making, &.{ try ui.print("{d}", .{pr.done}), try ui.print("{d}", .{pr.of}) }), .{ .size = t.text_size, .color = t.text_dim });
-            const share: f32 = @as(f32, @floatFromInt(pr.done)) / @as(f32, @floatFromInt(pr.of));
-            try ui.leaf(.none, .{ .width = .px(80), .height = .px(4), .paint = try ui.paintWith(ProgressPaint, .{ .share = share, .back = t.control, .fill = t.accent }, paintProgress) });
-        }
-        ui.close();
-        if (app.notice) |n| try ui.text(.none, .{ .data = n }, .{ .size = t.text_size, .color = t.text });
-        if (lib.offline) try ui.text(.none, .{ .str = .library_offline }, .{ .size = t.text_size, .color = t.text_dim });
-        if (lib.failure) |err| {
-            try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), .{ .size = t.text_size, .color = t.text_dim });
-        } else {
-            const hint: bz_ui.Str = if (lib.timeline)
-                (if (lib.entries.items.len == 0) .timeline_empty else .timeline_hint)
-            else if (lib.entries.items.len == 0) .library_empty else .library_hint;
-            try w.paragraph(ui, ui.id(@src()), .{ .str = hint }, .{ .size = t.text_size, .color = t.text_dim }, .{});
+            ui.close();
         }
 
+        const backdrop = app.shell.backdrop.color(t.workspace);
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = backdrop, .direction = .column, .padding = .{ .left = 16, .right = 6, .top = 8 } });
         app.grid_id = ui.id(@src());
         switch (try grid_view.grid(ui, app.grid_id, lib, app.thumbnails, &app.shell.thumb_size, &app.grid_reveal, .{
             .today = days.today(app.io),
             .scroll_to = &app.timeline_scroll,
             .top = &app.timeline_top,
+            .view = app.shell.library_view,
+            .names = app.shell.library_names,
+            .backdrop = backdrop,
+            .hovered = &app.grid_hovered,
         })) {
             .none => {},
             .folder => |k| if (k < lib.sections.items.len) {
@@ -3438,32 +3422,128 @@ const App = struct {
                 try w.openMenu(ui, app.menuId());
             },
         }
+        ui.close();
         try app.photoMenu(ui);
         try app.libraryBar(ui);
     }
 
-    /// Under the grid: what the folder holds, and how large the thumbnails are.
+    /// Above the grid, one line: what is shown (the timeline, or the folder and where it is),
+    /// the help behind an (i), Up and "Add as place" for a folder, "Open photos…" at the right.
+    fn libraryHeader(app: *App, ui: *Ui) !void {
+        const t = &ui.theme;
+        const lib = &app.library;
+        try ui.open(.none, .{ .width = .fill, .height = .px(44), .direction = .row, .gap = 10, .align_y = .center, .padding = .{ .left = 16, .right = 16 }, .clip = true });
+        defer ui.close();
+        const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
+        if (lib.timeline) {
+            try ui.text(.none, .{ .str = .timeline_all }, .{ .size = t.text_size + 1, .weight = .semibold, .color = t.text });
+            const n = lib.sections.items.len;
+            if (n > 0) try ui.text(.none, if (n == 1) .{ .str = .timeline_one_outing } else try ui.format(.timeline_outings, &.{try ui.print("{d}", .{n})}), dim);
+        } else {
+            const up = ui.id(@src());
+            if (try w.button(ui, up, .{ .str = .library_up }, .{ .enabled = lib.parent() != null })) app.library_go = .up;
+            try w.tooltip(ui, up, .{ .str = .library_up_tip });
+            const name = std.fs.path.basename(lib.folder);
+            try ui.text(.none, .{ .data = if (name.len > 0) name else lib.folder }, .{ .size = t.text_size + 1, .weight = .semibold, .color = t.text });
+            try ui.textIn(.none, .{ .data = lib.folder }, dim, .{ .clip = true });
+        }
+        const help = ui.id(@src());
+        _ = try w.iconButton(ui, help, grid_view.paintInfo, .{ .tip = .{ .str = if (lib.timeline) .timeline_hint else .library_hint } });
+        if (!lib.timeline and app.placeOfFolder(lib.folder) == null and lib.folder.len > 0 and !lib.offline) {
+            const add = ui.id(@src());
+            if (try w.button(ui, add, .{ .str = .places_add_this }, .{})) {
+                if (app.place_add) |x| app.gpa.free(x);
+                app.place_add = try app.gpa.dupe(u8, lib.folder);
+            }
+            try w.tooltip(ui, add, .{ .str = .places_add_this_tip });
+        }
+        // The filters' room.
+        try ui.leaf(.none, .{ .width = .fill });
+        if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{})) app.wants_dialog = true;
+    }
+
+    /// Under the grid, as the darkroom's bar: the layouts, the names, what the folder holds
+    /// and how much is picked at the left; the photo under the pointer (else the chosen one)
+    /// and its shooting data in the middle; work going on, the thumbnails' size and the theme
+    /// at the right.
     fn libraryBar(app: *App, ui: *Ui) !void {
         const t = &ui.theme;
         const lib = &app.library;
-        try ui.open(.none, .{ .width = .fill, .height = .px(36), .direction = .row, .gap = 10, .align_y = .center });
+        const small: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
+        try ui.open(.none, .{ .width = .fill, .height = .px(cv.bar_height), .fill = t.bar, .direction = .row, .align_y = .center, .padding = .xy(6, 0), .gap = 2 });
+        defer ui.close();
+        const views = [_]struct { v: bz_ui.shell.LibraryView, paint: w.IconPaintFn, tip: Str }{
+            .{ .v = .grid, .paint = grid_view.paintViewGrid, .tip = .library_view_grid },
+            .{ .v = .rows, .paint = grid_view.paintViewRows, .tip = .library_view_rows },
+            .{ .v = .columns, .paint = grid_view.paintViewColumns, .tip = .library_view_columns },
+        };
+        for (views, 0..) |x, k| {
+            var on = app.shell.library_view == x.v;
+            if (try w.iconSwitch(ui, Id.from(ui.id(@src()), @src(), k), &on, x.paint, .{ .tip = .{ .str = x.tip } })) {
+                app.shell.library_view = x.v;
+                app.grid_reveal = true;
+            }
+        }
+        _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.library_names, grid_view.paintNames, .{ .tip = .{ .str = .library_names_tip } });
+        try ui.leaf(.none, .{ .width = .px(10) });
         const folders = lib.folders();
         const photos = lib.entries.items.len - folders;
-        const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
-        try ui.text(.none, if (photos == 1) .{ .str = .library_one_photo } else try ui.format(.library_photos, &.{try ui.print("{d}", .{photos})}), dim);
-        if (folders > 0) try ui.text(.none, if (folders == 1) .{ .str = .library_one_folder } else try ui.format(.library_folders, &.{try ui.print("{d}", .{folders})}), dim);
+        var said: std.ArrayList(u8) = .empty;
+        const a = ui.arena();
+        try said.appendSlice(a, (try ui.resolve(if (photos == 1) .{ .str = .library_one_photo } else try ui.format(.library_photos, &.{try ui.print("{d}", .{photos})}))));
+        if (folders > 0) try said.print(a, " · {s}", .{try ui.resolve(if (folders == 1) .{ .str = .library_one_folder } else try ui.format(.library_folders, &.{try ui.print("{d}", .{folders})}))});
         const picked = lib.pickedCount();
         const n = picked.photos + picked.folders;
-        if (n > 1) try ui.text(.none, try ui.format(.library_picked, &.{try ui.print("{d}", .{n})}), .{ .size = t.text_size, .color = t.text });
-        try ui.leaf(.none, .{ .width = .fill });
+        if (n > 0) try said.print(a, " · {s}", .{try ui.resolve(if (n == 1) .{ .str = .library_one_picked } else try ui.format(.library_picked, &.{try ui.print("{d}", .{n})}))});
+        try ui.text(.none, .{ .data = said.items }, small);
+        // The photo in the middle of the room left, clipped when the bar is narrow.
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .align_x = .center, .align_y = .center, .clip = true, .padding = .xy(12, 0) });
+        if (try app.shotLine(ui, app.grid_hovered orelse lib.selected)) |shown| {
+            try ui.text(.none, .{ .data = shown }, .{ .size = t.small_size, .color = t.text });
+        }
+        ui.close();
         try app.filingLine(ui);
+        const pr = app.thumbnails.progress();
+        if (pr.done < pr.of) {
+            const making = ui.id(@src());
+            const share: f32 = @as(f32, @floatFromInt(pr.done)) / @as(f32, @floatFromInt(pr.of));
+            try ui.leaf(making, .{ .width = .px(60), .height = .px(4), .hit = true, .paint = try ui.paintWith(ProgressPaint, .{ .share = share, .back = t.control, .fill = t.accent }, paintProgress) });
+            try w.tooltip(ui, making, try ui.format(.library_making, &.{ try ui.print("{d}", .{pr.done}), try ui.print("{d}", .{pr.of}) }));
+            try ui.leaf(.none, .{ .width = .px(10) });
+        }
         const size = ui.id(@src());
-        try ui.open(.none, .{ .width = .px(180), .align_y = .center });
+        try ui.open(.none, .{ .width = .px(120), .align_y = .center });
         var v = app.shell.thumb_size;
-        if (try w.slider(ui, size, &v, .{ .min = bz_ui.shell.thumb_min, .max = bz_ui.shell.thumb_max, .default = bz_ui.shell.thumb_default, .step = 8, .precision = 0, .label = .{ .str = .library_size }, .unit = "px" })) app.shell.thumb_size = @round(v);
+        if (try w.slider(ui, size, &v, .{ .min = bz_ui.shell.thumb_min, .max = bz_ui.shell.thumb_max, .default = bz_ui.shell.thumb_default, .step = 8, .precision = 0, .label = .{ .str = .library_size }, .unit = "px", .compact = true })) app.shell.thumb_size = @round(v);
         ui.close();
         try w.tooltip(ui, size, .{ .str = .library_size_tip });
-        ui.close();
+        try ui.textIn(.none, .{ .data = try ui.print("{d:.0}", .{app.shell.thumb_size}) }, small, .{ .width = .px(30), .align_x = .end });
+        try ui.leaf(.none, .{ .width = .px(8) });
+        var light = app.shell.theme == .light;
+        if (try w.iconSwitch(ui, ui.id(@src()), &light, cv.paintSun, .{ .tip = .{ .str = .library_theme_light } })) app.shell.setTheme(.light);
+        var dark = app.shell.theme == .dark;
+        if (try w.iconSwitch(ui, ui.id(@src()), &dark, cv.paintMoon, .{ .tip = .{ .str = .library_theme_dark } })) app.shell.setTheme(.dark);
+    }
+
+    /// The entry `at`'s name and shooting data, as the index has them; null: no photo.
+    fn shotLine(app: *App, ui: *Ui, at: ?usize) !?[]const u8 {
+        const lib = &app.library;
+        const i = at orelse return null;
+        if (i >= lib.entries.items.len or lib.entries.items[i].folder) return null;
+        const e = lib.entries.items[i];
+        const x = &app.places.index;
+        var s: shot.Shot = .{};
+        const k: ?u32 = if (lib.timeline) e.photo else if (app.placeOfFolder(lib.folder)) |pl| blk: {
+            const rel = if (pl.inside.len == 0) e.name else try std.fs.path.join(ui.arena(), &.{ pl.inside, e.name });
+            break :blk x.find(pl.place, rel);
+        } else null;
+        if (k) |n| if (n < x.photos.items.len) {
+            const ph = x.photos.items[n];
+            s = .{ .camera = x.string(ph.camera), .lens = x.string(ph.lens), .focal = ph.focal, .aperture = ph.aperture, .exposure = ph.exposure, .iso = ph.iso };
+        };
+        var out: std.Io.Writer.Allocating = .init(ui.arena());
+        shot.line(&out.writer, lib.shownName(e), s, ui.options.language.decimal()) catch return error.OutOfMemory;
+        return out.written();
     }
 };
 
@@ -4038,6 +4118,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var drag: ?u64 = null;
     var sweep: ?[]const u8 = null;
     var theme: ?bz_ui.Theme.Kind = null;
+    var library_view: ?bz_ui.shell.LibraryView = null;
+    var no_names = false;
     var language: ?bz_ui.shell.LanguageChoice = null;
     var a: usize = 0;
     while (a < args.len) : (a += 1) {
@@ -4116,6 +4198,11 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--language")) {
             a += 1;
             language = if (std.mem.eql(u8, args[a], "auto")) .automatic else if (std.mem.eql(u8, args[a], "en")) .english else if (std.mem.eql(u8, args[a], "it")) .italian else return fail();
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--library-view")) {
+            a += 1;
+            library_view = std.meta.stringToEnum(bz_ui.shell.LibraryView, args[a]) orelse return fail();
+        } else if (std.mem.eql(u8, arg, "--no-names")) {
+            no_names = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--theme")) {
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
@@ -4244,6 +4331,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     if (png == null) app.shell.system_language = env.language;
     if (language) |l| app.shell.language = l;
     if (theme) |t| app.shell.setTheme(t);
+    if (library_view) |v| app.shell.library_view = v;
+    if (no_names) app.shell.library_names = false;
     if (stripes) app.shell.stripes = true;
     if (margin) |m| app.shell.margin = m;
     if (frame) |fr| app.shell.frame = fr;
@@ -4290,6 +4379,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
                 app.library.selected = Viewer.end(&app.library, false) orelse return 1;
                 app.viewing = true;
             }
+            // The first photo chosen, its shooting data in the bar.
+            if (png_kind == .library) if (Viewer.end(&app.library, false)) |i| app.library.choose(i);
             while (thumbnails.busy()) {
                 if (!try thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
             }

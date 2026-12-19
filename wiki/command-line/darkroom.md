@@ -29,6 +29,8 @@ its memory holds) is developed on the processor instead. The window itself is de
 | `--export` | Opens the [export window](../darkroom/export.md) on the first photo. |
 | `--place FOLDER` | Adds FOLDER to the Library's places and shows it. |
 | `--timeline` | Opens the Library on the [timeline](../darkroom/library.md#the-timeline): every place's photos by date, in outings. |
+| `--library-view grid\|rows\|columns` | The Library's [layout](../darkroom/library.md#three-layouts): cells of one size, rows of one height (the default) or columns of one width. |
+| `--no-names` | The Library's photos without their names. |
 | `--memory MIB` | The most memory the RAWs kept open may take together (1024 by default). |
 | `--timings` | Logs each develop and its phases. |
 
@@ -45,7 +47,7 @@ on the processor:
 | `--png OUT` | The photo fitted, before and after split down the photo (`--compare horizontal` across it, `--compare side_by_side` two photos), the clipping shown; `--scope histogram\|waveform\|parade\|vectorscope` the scope atop the sidebar |
 | `--png-plain OUT` | The photo fitted, nothing more |
 | `--png-100 OUT` | The photo at 100 % |
-| `--png-library OUT` | The Library, once every thumbnail of its folder is made (none kept in the cache) |
+| `--png-library OUT` | The Library, once every thumbnail of its folder is made (none kept in the cache), its first photo chosen |
 | `--png-viewer OUT` | The Library's first photo shown large (Space), once it is made at the view's size |
 | `--png-menu OUT` | The Library's first three photos selected, the menu of a right click open |
 | `--png-rename OUT` | The Library's rename sheet (F2) on its first photo |

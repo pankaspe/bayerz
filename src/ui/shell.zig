@@ -104,6 +104,10 @@ pub const thumb_min = 96;
 pub const thumb_max = 320;
 pub const thumb_default = 172;
 
+/// How the Library lays its photos out: cells of one size, rows of one height each (widths by
+/// each photo's shape), or columns of one width.
+pub const LibraryView = enum { grid, rows, columns };
+
 /// The interface's language as Settings choose it: the system's, or one named.
 pub const LanguageChoice = enum {
     automatic,
@@ -146,6 +150,9 @@ pub const Shell = struct {
     camera_previews: bool = false,
     /// How wide the Library's thumbnails are, logical pixels (its bottom bar).
     thumb_size: f32 = thumb_default,
+    /// How the Library lays its photos out, and whether it names them (its bottom bar).
+    library_view: LibraryView = .rows,
+    library_names: bool = true,
     /// The interface's language (Settings); automatic: `system_language`.
     language: LanguageChoice = .automatic,
     /// The language the environment asks for, read at start.
