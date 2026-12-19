@@ -5,7 +5,7 @@
 //!
 //! A filter is also a line of text (`write`, `read`): what is saved under a name, and what can
 //! be typed. Its terms, separated by spaces (a value with spaces in double quotes):
-//!   `stars>=3` (at least 3 stars; `stars=0` none), `rejected` / `-rejected`, `edited` /
+//!   `stars=3` (exactly 3 stars), `stars>=3` (at least 3; `stars=0` none), `rejected` / `-rejected`, `edited` /
 //!   `-edited`, `mode=high_res,live_nd` (`modeName`), `camera="OM-1"` and `lens="…"` (exactly,
 //!   any case; `camera:om` holds the letters), `day=2025-04-23`, `iso=200..6400` (an end may
 //!   be left out), `iso>=3200`, `focal<=50` (millimetres), `f<=4` (aperture), `name:_C09`;
@@ -169,8 +169,9 @@ pub const Picks = struct {
 };
 
 pub const Filter = struct {
-    /// At least this many stars; 0: any.
+    /// This many stars (or more, `stars_more`); 0: any.
     stars: u8 = 0,
+    stars_more: bool = false,
     /// Yes: only the rejected; no: all but them.
     rejected: Flag = .any,
     edited: Flag = .any,
@@ -224,6 +225,7 @@ pub const Filter = struct {
     /// Every group let go.
     pub fn clear(f: *Filter, gpa: Allocator) void {
         f.stars = 0;
+        f.stars_more = false;
         f.rejected = .any;
         f.edited = .any;
         f.modes = .empty;
@@ -255,7 +257,7 @@ pub const Filter = struct {
     }
 
     pub fn eql(a: *const Filter, b: *const Filter) bool {
-        return a.stars == b.stars and a.rejected == b.rejected and a.edited == b.edited and
+        return a.stars == b.stars and (a.stars == 0 or a.stars_more == b.stars_more) and a.rejected == b.rejected and a.edited == b.edited and
             a.modes.eql(b.modes) and a.cameras.eql(&b.cameras) and a.lenses.eql(&b.lenses) and
             std.mem.eql(i64, a.days.items, b.days.items) and std.meta.eql(a.iso, b.iso) and
             std.meta.eql(a.focal, b.focal) and std.mem.eql(u8, a.text.items, b.text.items);
@@ -263,7 +265,7 @@ pub const Filter = struct {
 
     /// A copy, owning its own texts.
     pub fn clone(f: *const Filter, gpa: Allocator) Allocator.Error!Filter {
-        var c: Filter = .{ .stars = f.stars, .rejected = f.rejected, .edited = f.edited, .modes = f.modes, .iso = f.iso, .focal = f.focal };
+        var c: Filter = .{ .stars = f.stars, .stars_more = f.stars_more, .rejected = f.rejected, .edited = f.edited, .modes = f.modes, .iso = f.iso, .focal = f.focal };
         errdefer c.deinit(gpa);
         for (f.cameras.items.items) |s| try c.cameras.add(gpa, s);
         for (f.lenses.items.items) |s| try c.lenses.add(gpa, s);
@@ -485,6 +487,8 @@ pub const Counts = struct {
     shown: u32 = 0,
     /// `stars[n]`: with at least `n` stars (`stars[0]`: all).
     stars: [6]u32 = @splat(0),
+    /// `stars_exact[n]`: with `n` stars (0: none, or rejected).
+    stars_exact: [6]u32 = @splat(0),
     rejected: u32 = 0,
     not_rejected: u32 = 0,
     edited: u32 = 0,
@@ -521,7 +525,7 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
             c.focal.max = @max(c.focal.max, p.focal);
         }
         var fails: G = .empty;
-        if (f.stars > 0 and p.stars() < f.stars) fails.insert(.stars);
+        if (f.stars > 0 and (if (f.stars_more) p.stars() < f.stars else p.stars() != f.stars)) fails.insert(.stars);
         switch (f.rejected) {
             .any => {},
             .yes => if (!p.rejected()) fails.insert(.rejected),
@@ -555,9 +559,10 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
                 return o == null or o.? == g;
             }
         };
-        if (counts.in(only, .stars)) for (0..p.stars() + 1) |n| {
-            c.stars[n] += 1;
-        };
+        if (counts.in(only, .stars)) {
+            for (0..p.stars() + 1) |n| c.stars[n] += 1;
+            c.stars_exact[p.stars()] += 1;
+        }
         if (counts.in(only, .rejected)) {
             if (p.rejected()) c.rejected += 1 else c.not_rejected += 1;
         }
@@ -610,7 +615,7 @@ pub fn write(f: *const Filter, w: *Writer) Writer.Error!void {
     };
     if (f.stars > 0) {
         try S.space(w, &sep);
-        try w.print("stars>={d}", .{f.stars});
+        try w.print("stars{s}{d}", .{ if (f.stars_more) ">=" else "=", f.stars });
     }
     if (f.rejected != .any) {
         try S.space(w, &sep);
@@ -717,8 +722,9 @@ fn lift(gpa: Allocator, f: *Filter, word: []const u8) Allocator.Error!bool {
     const t = termOf(word);
     if (t.negated) return false;
     switch (t.field) {
-        .stars => if (t.op == .ge and t.lo >= 1 and t.lo <= 5) {
+        .stars => if ((t.op == .ge or t.op == .eq) and t.lo >= 1 and t.lo <= 5) {
             f.stars = @intCast(t.lo);
+            f.stars_more = t.op == .ge;
             return true;
         },
         .camera, .lens => if (t.op == .eq and t.text.len > 0 and word[word.len - 1] == '"') {

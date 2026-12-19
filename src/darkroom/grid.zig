@@ -70,6 +70,8 @@ pub const Action = union(enum) {
     menu: usize,
     /// The folder of the timeline's outing at this index asked for.
     folder: usize,
+    /// The photo at this index given this rating, by its stars under the pointer.
+    rate: struct { i: usize, rating: Rating },
 };
 
 /// How many cells `cell_width` wide fit across `width`.
@@ -803,6 +805,7 @@ const Draw = struct {
                 if (!lib.isPicked(i)) lib.choose(i) else lib.moveTo(i);
                 d.action.* = .{ .menu = i };
             },
+            .rate => |given| d.action.* = .{ .rate = .{ .i = i, .rating = given } },
         }
         if (d.o.hovered) |out| if (ui.interaction(cid).hovered) {
             out.* = i;
@@ -907,7 +910,7 @@ pub fn layout(ui: *Ui, id: Id, lib: *const Library, th: *const Thumbnails, c: Ce
     return .{ .layout = try .build(a, lib, view, r.w - 4, c, try aspects(a, lib, th)), .page = rows };
 }
 
-const Pressed = enum { none, clicked, opened, menu };
+const Pressed = union(enum) { none, clicked, opened, menu, rate: Rating };
 
 /// A cell's size: all of it, and its picture's box.
 const Size = struct { w: f32, h: f32, pic: [2]f32, names: bool, backdrop: u32 };
@@ -965,7 +968,12 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         thumb.unreadable = x.unreadable(camera_only);
         thumb.rating = x.shownRating();
     }
+    // Under the pointer: five stars to click over the picture, in place of its rating's tag.
+    const stars_shown = over and !e.folder and !dim and entry != null and thumb.words != null and !thumb.unreadable;
+    thumb.hide_rating = stars_shown;
     try ui.leaf(.none, .{ .width = .fill, .height = .px(z.pic[1]), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
+    var rated: ?Rating = null;
+    if (stars_shown) rated = try hoverStars(ui, id, thumb, entry.?.shownRating());
     if (z.names) {
         const color = if (dim) ink.dim else ink.text;
         try ui.open(.none, .{ .width = .fill, .height = .px(name_height), .direction = .row, .gap = 2, .align_x = .center, .align_y = .center, .clip = true });
@@ -989,9 +997,31 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         break :blk .{ .data = who };
     } else .{ .data = name };
     try w.tooltip(ui, id, tip);
+    if (rated) |r| return .{ .rate = r };
     if (opened) return .opened;
     if (menu) return .menu;
     return if (clicked) .clicked else .none;
+}
+
+const hover_gap = 2;
+
+/// Five stars on a dark tag at the picture's lower left (`thumb.fit`, within the cell's
+/// padding): lit up to the one pointed at; a click gives that many (the one given again: none).
+fn hoverStars(ui: *Ui, cell_id: Id, thumb: ThumbPaint, r: Rating) Ui.Error!?Rating {
+    const tag_w: f32 = 5 * Stars.side + 4 * hover_gap + 8;
+    const tag_h: f32 = Stars.side + 6;
+    try ui.open(.none, .{
+        .direction = .row,
+        .gap = hover_gap,
+        .padding = .{ .left = 4, .right = 4, .top = 3, .bottom = 3 },
+        .width = .px(tag_w),
+        .height = .px(tag_h),
+        .radius = 3,
+        .fill = thumb.mark_back,
+        .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = pad + thumb.fit.x + 4, .y = pad + thumb.fit.y + thumb.fit.h - tag_h - 4 } },
+    });
+    defer ui.close();
+    return starRow(ui, Id.from(cell_id, @src(), 0), r, thumb.mark);
 }
 
 /// A rating in words: "3 stars", "Rejected".
@@ -1022,6 +1052,8 @@ const ThumbPaint = struct {
     provisional: bool = false,
     unreadable: bool = false,
     rating: Rating = .none,
+    /// Its stars to click shown over it instead.
+    hide_rating: bool = false,
 };
 
 fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
@@ -1038,7 +1070,7 @@ fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
     if (v.dim) try p.rect(r, 0x99000000, 0, 0);
     // A rejected photo is dimmed too, and marked.
     if (v.rating == .rejected and !v.dim) try p.rect(r, 0x80000000, 0, 0);
-    try paintRating(p, r, v.rating, v.mark_back, v.mark, v.stars);
+    if (!v.hide_rating) try paintRating(p, r, v.rating, v.mark_back, v.mark, v.stars);
     if (v.edited) try paintEdited(p, .{ .x = r.x + r.w - 22, .y = r.y + 4, .w = 18, .h = 14 }, v.mark_back, v.mark);
     if (v.provisional) try paintCamera(p, .{ .x = r.x + 4, .y = r.y + 4, .w = 18, .h = 14 }, v.mark_back, v.mark);
 }
@@ -1082,6 +1114,38 @@ pub fn paintStars(v: *const Stars, p: *Painter, a: Rect) Allocator.Error!void {
         const x = a.x + @as(f32, @floatFromInt(i)) * (Stars.side + Stars.spacing);
         if (i < v.rating.stars()) try p.shape(&icons.star, x, y, Stars.side, v.color) else try p.shape(&icons.star_outline, x, y, Stars.side, v.faint);
     }
+}
+
+/// Five stars to click, laid out in the element open: lit up to the one pointed at (in the
+/// hover accent), else up to `r`'s; `idle` the colour of those not lit. A click gives that many
+/// stars, the one given again none.
+pub fn starRow(ui: *Ui, id: Id, r: Rating, idle: u32) Ui.Error!?Rating {
+    const t = &ui.theme;
+    var pointed: u8 = 0;
+    for (1..6) |n| {
+        if (ui.interaction(Id.from(id, @src(), n)).hovered) pointed = @intCast(n);
+    }
+    var out: ?Rating = null;
+    for (1..6) |n| {
+        const sid = Id.from(id, @src(), n);
+        const lit = if (pointed > 0) n <= pointed else n <= r.stars();
+        const color = if (pointed > 0 and lit) t.accent_hover else if (lit) t.accent else idle;
+        try ui.leaf(sid, .{ .width = .px(Stars.side), .height = .px(Stars.side), .hit = true, .paint = try ui.paintWith(OneStar, .{ .filled = lit, .color = color }, paintOneStar) });
+        const as = Rating.ofStars(@intCast(n)).?;
+        const given: Rating = if (r == as) .none else as;
+        try w.tooltip(ui, sid, .{ .data = try ratingWords(ui, given) });
+        const in = ui.interaction(sid);
+        if (in.clicks == 1 and in.button == .left) out = given;
+    }
+    return out;
+}
+
+/// One star, filled (given) or outlined.
+pub const OneStar = struct { filled: bool, color: u32 };
+
+pub fn paintOneStar(v: *const OneStar, p: *Painter, a: Rect) Allocator.Error!void {
+    const y = a.y + (a.h - Stars.side) / 2;
+    try p.shape(if (v.filled) &icons.star else &icons.star_outline, a.x, y, Stars.side, v.color);
 }
 
 /// A circle crossed: set aside.

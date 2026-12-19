@@ -593,6 +593,12 @@ pub fn wantLarge(th: *Thumbnails, paths: []const []const u8, box: [2]u32) Alloca
     th.dropLarges();
 }
 
+/// The viewer closed: none of its pictures wanted any more. Their words stay until the next
+/// `step`, as the frame being built may still paint them.
+pub fn letGoLarges(th: *Thumbnails) void {
+    for (th.larges.items) |l| l.wanted = false;
+}
+
 /// Lets go of the viewer's pictures not wanted and not on the lane.
 fn dropLarges(th: *Thumbnails) void {
     var i: usize = 0;
@@ -696,6 +702,7 @@ pub fn step(th: *Thumbnails) Allocator.Error!bool {
             th.since = null;
         };
     }
+    th.dropLarges();
     th.evict();
     if (th.developer == null or th.lane.busy()) return any;
     if (try th.nextTask()) |t| th.lane.give(t);

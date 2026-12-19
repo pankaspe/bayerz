@@ -825,6 +825,17 @@ driver allows.
 
 ## Solved
 
+### Crash leaving the viewer (2026-12-19, 0.12.12, library)
+The author, under gdb (`bayerz darkroom fotografia/test/ --timings`): SIGSEGV on the main thread
+in `memcpy`, first on a stripped release after rating with 5 (so the rating was suspected), then
+on a ReleaseSafe build: `memcpyFast` of 4 871 776 bytes from unmapped memory into fresh (0xAA)
+memory. Cause: `App.stopViewing` (Space/Esc/Back, handled after `viewer.view` in the same frame)
+freed the viewer's large pictures (`wantLarge(&.{})`) and its stand-in while the frame's paint
+closure still pointed at their words; `Painter.image` copies them at `ui.end`. Reproduced in
+`--png-viewer` by closing the viewer between `build` and `end`: same backtrace. Fixed:
+`Thumbnails.letGoLarges` only marks them unwanted, `step` drops them; the stand-in let go of in
+`App.service` (`viewer_closed`). Test in `thumbnails_test`. The rating played no part.
+
 ### A closed photo's thumbnail kept its old edit (2026-12-18, 0.12.5, library)
 Author's live test: crop reset on `_3110006.ORF` (portrait), tab closed, the Library still
 showed the old square crop. A fresh `--png-library` of a copy was right. Cause: on coming back

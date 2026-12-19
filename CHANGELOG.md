@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.13] - 2026-12-19
+
+### Added
+- **Stars at the pointer.** Over a thumbnail, five stars show at its bottom left in place of its
+  rating's tag: lit up to the one under the pointer, a click gives that photo that many stars
+  (its own stars again: none), the selection unchanged. The bar of a photo shown large has the
+  same five stars to click, and the sidebar shows the chosen photo's stars and shooting data
+  at its bottom, under the places or the timeline.
+
+### Changed
+- **The filter bar's stars are five stars**: a click shows the photos with exactly that many
+  (again: any), **and more** beside them that many or more; the count after them is the one
+  of the star under the pointer, or of the one chosen. Typed and saved, `stars=3` is exactly
+  three and `stars>=3` at least three (filters saved before keep meaning at least).
+- Given stars are drawn in the accent colour everywhere (the viewer's bar drew them in the
+  text's colour).
+
+### Fixed
+- **Leaving a photo shown large could crash the Library** (Space, Esc or Back): its picture and
+  stand-in were let go of while the frame being drawn still read them. They are let go of
+  between frames now. It was first seen after rating a photo; the rating played no part.
+- A star clicked in the viewer showed fixed only at the pointer's next move.
+
 ## [0.12.12] - 2026-12-19
 
 ### Added

@@ -63,6 +63,7 @@ const Places = @import("Places.zig");
 const Thumbnails = @import("Thumbnails.zig");
 const grid_view = @import("grid.zig");
 const shot = @import("shot.zig");
+const chosen_panel = @import("chosen.zig");
 const Viewer = @import("viewer.zig");
 const days = @import("days.zig");
 const filing = @import("filing.zig");
@@ -1466,6 +1467,9 @@ const App = struct {
     was_library: bool = false,
     /// The Library shows its chosen photo large (Space).
     viewing: bool = false,
+    /// The viewer closed during a frame: its stand-in let go of between frames, as that frame
+    /// may still paint it.
+    viewer_closed: bool = false,
     viewer: Viewer,
     /// The Library's chosen cell to be brought into view.
     grid_reveal: bool = false,
@@ -2111,6 +2115,10 @@ const App = struct {
 
     fn service(app: *App) !bool {
         var changed = false;
+        if (app.viewer_closed) {
+            app.viewer_closed = false;
+            if (!app.viewing) app.viewer.letGo();
+        }
         for (app.closed.items) |key| {
             try app.letTabGo(key);
             changed = true;
@@ -2766,11 +2774,11 @@ const App = struct {
         return folder;
     }
 
-    /// The Library's sidebar: the places, each with its photos counted and where it is (or
-    /// that its disk is not connected, or how far its scan is).
+    /// The Library's sidebar: Places · Timeline, the places (each with its photos counted and
+    /// where it is, or that its disk is not connected, or how far its scan is) or the timeline,
+    /// and the chosen photo under them.
     fn placesPanel(app: *App, ui: *Ui) !void {
         const t = &ui.theme;
-        const ps = app.places;
         const panel = ui.id(@src());
         const panel_h = if (ui.interaction(panel).rect) |r| r.h else blk: {
             ui.requestFrame();
@@ -2794,8 +2802,14 @@ const App = struct {
         }
         try w.tooltip(ui, tabs, .{ .str = if (app.library.timeline) .timeline_tip else .places_tip });
         ui.close();
-        if (app.library.timeline) return app.timelineTree(ui);
+        if (app.library.timeline) try app.timelineTree(ui) else try app.placesList(ui);
+        try app.chosenPanel(ui);
+    }
 
+    /// The places, each with its photos counted and where it is.
+    fn placesList(app: *App, ui: *Ui) !void {
+        const t = &ui.theme;
+        const ps = app.places;
         const list = ui.id(@src());
         const sc = try w.scroll(ui, list, .{ .padding = .{ .bottom = 12 } });
         if (ps.index.places.items.len == 0) {
@@ -2928,9 +2942,15 @@ const App = struct {
         if (app.viewing) if (app.viewed()) |at| {
             switch (try app.viewer.view(ui, ui.id(@src()), lib, app.thumbnails, at, lib.folders())) {
                 .none => {},
-                .previous, .next => |d| app.view(d == .next),
+                .previous => app.view(false),
+                .next => app.view(true),
                 .open => try app.queueOpen(try lib.pathOf(ui.arena(), at)),
                 .close => app.stopViewing(),
+                .rate => |r| if (!lib.offline) {
+                    try app.rate(&.{try lib.pathOf(ui.arena(), at)}, .{ .set = r });
+                    // Shown fixed at once, not at the pointer's next move.
+                    ui.requestFrame();
+                },
             }
             try app.libraryKeys(ui);
             return;
@@ -2957,12 +2977,13 @@ const App = struct {
         if (if (forward) near.next else near.previous) |i| app.library.choose(i);
     }
 
+    /// Called while a frame is built: what the viewer painted is let go of between frames.
     fn stopViewing(app: *App) void {
         app.viewing = false;
-        app.viewer.letGo();
+        app.viewer_closed = true;
         app.grid_reveal = true;
         // Nothing large kept for a viewer that is closed.
-        app.thumbnails.wantLarge(&.{}, .{ 0, 0 }) catch {};
+        app.thumbnails.letGoLarges();
     }
 
     // --- The Library's file operations.
@@ -3500,6 +3521,10 @@ const App = struct {
             },
             .into => |i| app.library_go = .{ .into = i },
             .open => |i| try app.queueOpen(try lib.pathOf(ui.arena(), i)),
+            .rate => |x| if (!lib.offline and x.i < lib.entries.items.len) {
+                try app.rate(&.{try lib.pathOf(ui.arena(), x.i)}, .{ .set = x.rating });
+                ui.requestFrame();
+            },
             .menu => {
                 app.menu_at = ui.pointerPos() orelse app.menu_at;
                 try w.openMenu(ui, app.menuId());
@@ -3622,6 +3647,21 @@ const App = struct {
         if (try w.iconSwitch(ui, ui.id(@src()), &light, cv.paintSun, .{ .tip = .{ .str = .library_theme_light } })) app.shell.setTheme(.light);
         var dark = app.shell.theme == .dark;
         if (try w.iconSwitch(ui, ui.id(@src()), &dark, cv.paintMoon, .{ .tip = .{ .str = .library_theme_dark } })) app.shell.setTheme(.dark);
+    }
+
+    /// The chosen photo under the sidebar's list: its stars and shooting data.
+    fn chosenPanel(app: *App, ui: *Ui) !void {
+        const lib = &app.library;
+        const i = lib.selected orelse return;
+        if (i >= lib.entries.items.len or lib.entries.items[i].folder) return;
+        const path = try lib.pathOf(ui.arena(), i);
+        const entry = app.thumbnails.entries.get(path);
+        const line = (try app.shotLine(ui, i)) orelse return;
+        const shown: chosen_panel.Shown = .{ .rating = if (entry) |x| x.shownRating() else .none, .line = line, .offline = lib.offline };
+        if (try chosen_panel.panel(ui, ui.id(@src()), shown)) |given| {
+            try app.rate(&.{path}, .{ .set = given });
+            ui.requestFrame();
+        }
     }
 
     /// The entry `at`'s name and shooting data, as the index has them; null: no photo.

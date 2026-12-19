@@ -274,10 +274,16 @@ many stars, **`0`** takes the rating away, and **`X`** rejects them (`X` again t
 rejection back; over several photos it rejects them all unless all were rejected). A photo
 has stars or is rejected, never both. The keypad's digits work too.
 
+The pointer gives stars too: over a thumbnail, five stars show at its bottom left; they light
+up to the one under the pointer, and a click gives that photo that many stars (clicking the
+stars it already has takes them away), without changing the selection. The chosen photo's
+stars and shooting data also sit at the bottom of the sidebar, under the places or the
+timeline, to click the same way.
+
 The stars show at the bottom left of the thumbnail, on a dark tag; a rejected photo is
 dimmed, with a crossed circle at the bottom right. The tooltip says it in words ("3 stars", "Rejected"). While viewing a photo
 large, the same keys rate the photo shown, and the bar under it shows its five stars, those
-given filled.
+given filled in the accent colour, to click as well.
 
 The rating is the photo's, not one variant's: it is kept in its [sidecar](../file-formats/sidecar.md)
 beside the edit, so it goes wherever the photo goes (renamed, copied, moved) and the
@@ -311,13 +317,14 @@ accent; choices with nothing to show are faint. Click a choice again to let it g
 
 | Group | Choices |
 |---|---|
-| **Stars** | **Any**, **1+** to **4+** (at least that many), **5**. Beside them **Not rejected** and **Rejected**, then **Edited** and **Not edited**. |
+| **Stars** | **Any**, then five stars: click the third and only the photos with three stars show (again: any). **and more** beside them shows that many stars or more. The small number after the stars counts the photos of the star under the pointer, or of the one chosen. Then **Not rejected** and **Rejected**, **Edited** and **Not edited**. |
 | **Mode** | The camera's modes: **Single** (none), **High Res**, **Live ND**, **HDR**, **Focus stack**, **Bracket**, **Burst** (and **Other** when there are some: live composite, live time, multiple exposure). Several at once show any of them. |
 | **Camera**, **Lens** | The most common first, each camera by its model (its full name in the tooltip); the others behind **+N**, in a list. |
 | **Day** | The newest days first; the others behind **+N**. |
 | **ISO**, **mm** | A range with two ends, from the lowest to the highest of the photos shown: drag either end (ISO goes by thirds of a stop, focal length by millimetres). `←` `→` move the low end, with `Shift` the high one; a double click takes everything again. |
 
-The groups add up: **3+** with **Live ND** shows the Live ND photos with three stars or more.
+The groups add up: three stars with **and more** and **Live ND** shows the Live ND photos with
+three stars or more.
 Photos whose ISO or focal length is not known are left out once a range is narrowed.
 
 **Search.** The line in the header, beside the magnifying glass, looks for the words typed in
@@ -329,7 +336,7 @@ the photo's name, camera and lens. It also takes the bar's choices as words, and
 | `camera:om` `lens:"12-40"` | The camera or lens holds those letters (`camera="OM-1"`: exactly that). |
 | `iso>=3200` `focal<=50` `f<=4` | Comparisons (`>=`, `<=`, `>`, `<`, `=`); `focal` in millimetres, `f` the aperture. |
 | `iso=200..800` `focal=12..` | A range; an end may be left out. |
-| `stars>=3` `stars=0` | At least three stars; no stars. |
+| `stars=3` `stars>=3` `stars=0` | Exactly three stars; at least three; no stars. |
 | `day=2025-04-23` | Taken that day. |
 | `mode=high_res` | That mode (`single`, `high_res`, `live_nd`, `hdr`, `focus_stack`, `bracket`, `burst`, `other`). |
 | `edited` `rejected` | Edited, rejected; `-edited`, `-rejected` the others (a `-` before any word turns it round). |

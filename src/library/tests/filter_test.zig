@@ -68,6 +68,7 @@ test "a group's counts follow the other groups, never its own" {
     defer f.deinit(gpa);
     try f.cameras.toggle(gpa, "om-1");
     f.stars = 3;
+    f.stars_more = true;
     var keep: [photos.len]bool = undefined;
     const c = try run(&f, &keep);
     defer done();
@@ -172,7 +173,7 @@ test "the typed words narrow with the chosen" {
 }
 
 test "a filter written as a line reads back the same" {
-    var f: filter.Filter = .{ .stars = 2, .rejected = .no, .edited = .yes, .iso = .{ .min = 200, .max = 6400 }, .focal = .{ .min = 125 } };
+    var f: filter.Filter = .{ .stars = 2, .stars_more = true, .rejected = .no, .edited = .yes, .iso = .{ .min = 200, .max = 6400 }, .focal = .{ .min = 125 } };
     defer f.deinit(gpa);
     f.modes.insert(.high_res);
     f.modes.insert(.focus_stack);
@@ -192,6 +193,32 @@ test "a filter written as a line reads back the same" {
     try testing.expect(h.eql(&f));
     h.clear(gpa);
     try testing.expect(h.empty());
+}
+
+test "stars asked exactly by default, or that many and more" {
+    var keep: [photos.len]bool = undefined;
+    var f: filter.Filter = .{ .stars = 3 };
+    defer f.deinit(gpa);
+    const c = try run(&f, &keep);
+    defer done();
+    try testing.expectEqualSlices(bool, &.{ true, false, false, false, false }, &keep);
+    // Each count exact, whatever is asked: 3 none (the rejected among them), one of 3, one of 5.
+    try testing.expectEqualSlices(u32, &.{ 3, 0, 0, 1, 0, 1 }, &c.stars_exact);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try filter.write(&f, &out.writer);
+    try testing.expectEqualStrings("stars=3", out.written());
+    var g = try filter.read(gpa, out.written());
+    defer g.deinit(gpa);
+    try testing.expect(f.eql(&g) and !g.stars_more);
+    // And more: the 5 too; a line saved before (`stars>=3`) reads so.
+    var h = try filter.read(gpa, "stars>=3");
+    defer h.deinit(gpa);
+    try testing.expect(h.stars == 3 and h.stars_more);
+    try testing.expect(!f.eql(&h));
+    done();
+    _ = try run(&h, &keep);
+    try testing.expectEqualSlices(bool, &.{ true, true, false, false, false }, &keep);
 }
 
 test "a picked text toggles, any case, and stays within bounds" {

@@ -226,6 +226,35 @@ test "the viewer's pictures: made at the view's size first, again when it change
     try testing.expect(th.large(a).?.width <= 64 and th.large(a).?.height <= 64);
 }
 
+test "the viewer closed during a frame: its picture kept for that frame's painting, let go of at the next step" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const orf = try orfBytes();
+    defer gpa.free(orf);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF", .data = orf });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const a = try std.fs.path.join(gpa, &.{ root, "a.ORF" });
+    defer gpa.free(a);
+
+    var th: Thumbnails = try .init(gpa, io, null);
+    defer th.deinit();
+    try th.start(.in_process, null);
+    defer th.stop();
+    try th.wantLarge(&.{a}, .{ 40, 40 });
+    try settle(&th);
+    const words = th.large(a).?.words.?;
+    th.letGoLarges();
+    // Still readable, as a frame painting it would.
+    try testing.expectEqual(@as(usize, 1), th.larges.items.len);
+    var sum: u64 = 0;
+    for (words) |w| sum +%= w;
+    std.mem.doNotOptimizeAway(sum);
+    try testing.expect(!th.busy());
+    _ = try th.step();
+    try testing.expectEqual(@as(usize, 0), th.larges.items.len);
+}
+
 test "an edit changed while its photo is on the lane is looked at again once it is back" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

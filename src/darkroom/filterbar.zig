@@ -1,6 +1,6 @@
 //! The Library's filter bar, over the photos: plain words with their counts as small
 //! superscripts (the one chosen bold, underlined in the accent), in groups headed by small
-//! capitals: stars, rejected, edited; the camera's modes; cameras, lenses, days; ISO and focal
+//! capitals: stars (five to click, exactly that many or with "and more"), rejected, edited; the camera's modes; cameras, lenses, days; ISO and focal
 //! length ranges with two ends each; the filters saved under a name; and, in the header, a line
 //! to type in (`search`). Each
 //! count says how many photos a click would show, the other groups as they are.
@@ -18,6 +18,8 @@ const library = @import("bz_library");
 const filter = library.filter;
 const saved = library.saved;
 const days = @import("days.zig");
+const grid = @import("grid.zig");
+const Rating = @import("bz_edit").Sidecar.Rating;
 
 /// The bar's state, kept by the window.
 pub const State = struct {
@@ -160,10 +162,10 @@ pub fn bar(ui: *Ui, st: *State, o: Options) !bool {
     try row(ui);
     try heading(ui, .filters_stars);
     if (try chip(ui, ui.id(@src()), .{ .str = .filters_any }, c.stars[0], f.stars == 0)) f.stars = 0;
-    for (1..6) |n| {
-        const label: Ui.Label = .{ .data = if (n == 5) "5" else try ui.print("{d}+", .{n}) };
-        if (try chip(ui, Id.from(ui.id(@src()), @src(), n), label, c.stars[n], f.stars == n)) f.stars = if (f.stars == n) 0 else @intCast(n);
-    }
+    try starPicks(ui, ui.id(@src()), f, c);
+    const more = ui.id(@src());
+    if (try chip(ui, more, .{ .str = .filters_stars_more }, null, f.stars_more)) f.stars_more = !f.stars_more;
+    try w.tooltip(ui, more, .{ .str = .filters_stars_more_tip });
     try divider(ui);
     if (try chip(ui, ui.id(@src()), .{ .str = .filters_not_rejected }, c.not_rejected, f.rejected == .no)) f.rejected = if (f.rejected == .no) .any else .no;
     if (try chip(ui, ui.id(@src()), .{ .str = .filters_rejected }, c.rejected, f.rejected == .yes)) f.rejected = if (f.rejected == .yes) .any else .yes;
@@ -265,6 +267,37 @@ pub fn chip(ui: *Ui, id: Id, label: Ui.Label, count: ?u32, on: bool) !bool {
     try ui.leaf(.none, .{ .width = .fill, .height = .px(2), .radius = 1, .fill = if (on) t.accent else 0 });
     ui.close();
     return clicked;
+}
+
+/// Five stars: a click asks that many (again: any), lit up to the one pointed at; the count of
+/// the one pointed at (else asked) as a superscript after them.
+fn starPicks(ui: *Ui, id: Id, f: *filter.Filter, c: *const filter.Counts) !void {
+    const t = &ui.theme;
+    var pointed: u8 = 0;
+    for (1..6) |n| {
+        const in = ui.interaction(Id.from(id, @src(), n));
+        if (in.hovered or in.focus_visible) pointed = @intCast(n);
+    }
+    const shown = if (pointed > 0) pointed else f.stars;
+    try ui.open(.none, .{ .direction = .row, .align_y = .center, .padding = .{ .left = 4, .right = 2 } });
+    for (1..6) |n| {
+        const sid = Id.from(id, @src(), n);
+        const in = ui.interaction(sid);
+        const lit = n <= shown;
+        const color = if (pointed > 0 and lit) t.accent_hover else if (lit) t.accent else t.text_dim;
+        try ui.open(sid, .{ .padding = .{ .left = 2, .right = 2, .top = 4, .bottom = 4 }, .radius = t.radius_sm, .hit = true, .focusable = true, .border = w.ring(in), .border_color = t.focus });
+        try ui.leaf(.none, .{ .width = .px(grid.Stars.side), .height = .px(grid.Stars.side), .paint = try ui.paintWith(grid.OneStar, .{ .filled = lit, .color = color }, grid.paintOneStar) });
+        ui.close();
+        const words = try grid.ratingWords(ui, Rating.ofStars(@intCast(n)).?);
+        try w.tooltip(ui, sid, try ui.format(if (f.stars_more) .filters_stars_more_n_tip else .filters_stars_n_tip, &.{words}));
+        if ((in.clicks > 0 and in.button == .left) or w.activates(ui, sid)) f.stars = if (f.stars == n) 0 else @intCast(n);
+    }
+    if (shown > 0) {
+        const n = if (f.stars_more) c.stars[shown] else c.stars_exact[shown];
+        try ui.text(.none, .{ .data = try ui.print("{d}", .{n}) }, .{ .size = t.small_size - 2, .color = if (n == 0) t.text_off else t.text_dim });
+    }
+    ui.close();
+    try ui.leaf(.none, .{ .width = .px(2) });
 }
 
 /// Cameras or lenses: the most common first, the picked ones always, the rest in a menu.
