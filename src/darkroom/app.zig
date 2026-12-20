@@ -19,7 +19,7 @@
 //! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
 //! `--png-plain OUT` fitted
 //! and nothing more, `--png-100 OUT` one at
-//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-opening OUT` the last file's tab while it is
+//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-filmstrip OUT` the first photo over the filmstrip, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab, `--info` on the Info tab (the Library's too); `--tour MS` shows each photo's tab in
@@ -70,6 +70,7 @@ const days = @import("days.zig");
 const filing = @import("filing.zig");
 const rating = @import("rating.zig");
 const filterbar = @import("filterbar.zig");
+const filmstrip = @import("filmstrip.zig");
 const Rating = edit.Sidecar.Rating;
 const lib_files = bz_library.files;
 const bz_library = @import("bz_library");
@@ -1780,6 +1781,57 @@ const App = struct {
         return tabs.nameOf(tabs.active);
     }
 
+    /// The absolute path of the photo the tab shown holds, read or being read.
+    fn activePath(app: *App) ?[]const u8 {
+        const key = app.shell.tabs.active;
+        if (key == bz_ui.shell.library) return null;
+        if (app.photos.get(key)) |p| return p.path;
+        for (app.pending.items) |p| if (p.key == key) return p.path;
+        if (app.opening.current()) |t| if (t.key == key) return t.path;
+        return null;
+    }
+
+    /// The Library's photo `i` in the darkroom: its own tab shown when it has one, else in
+    /// the tab shown, in place of the photo there (whose edit and history are in its sidecar).
+    fn showLibraryPhoto(app: *App, i: usize) !void {
+        const th = app.thumbnails;
+        if (i >= th.folder.items.len) return;
+        const tabs = &app.shell.tabs;
+        const old = tabs.active;
+        const n = tabs.count();
+        try app.open(th.folder.items[i].path);
+        if (old == bz_ui.shell.library or tabs.count() == n) return;
+        // Its thumbnail made again with the edit it was left with.
+        if (app.photos.get(old)) |p| th.changed(p.path);
+        _ = tabs.close(old);
+        try app.closed.append(app.gpa, old);
+    }
+
+    /// The Library's photo before (`step` −1) or after (1) the one shown, if any.
+    fn stepPhoto(app: *App, step: i2) !void {
+        const path = app.activePath() orelse return;
+        const at = filmstrip.indexOf(app.thumbnails, path) orelse return;
+        const to = filmstrip.neighbour(app.thumbnails.folder.items.len, at, step) orelse return;
+        try app.showLibraryPhoto(to);
+    }
+
+    /// A photo's tab: F shows or hides the filmstrip, ← → the Library's photo before or after,
+    /// unless something took them (a control in focus moves its value).
+    fn photoKeys(app: *App, ui: *Ui) !void {
+        if (app.shell.tabs.active == bz_ui.shell.library or app.shell.sheet != null or app.export_window.open or ui.typing()) return;
+        const k = ui.peekKey() orelse return;
+        if (k.action == .release or k.mods.ctrl or k.mods.alt or k.mods.shift or k.mods.super) return;
+        switch (k.key) {
+            .f => if (k.action == .press) {
+                app.shell.filmstrip = !app.shell.filmstrip;
+            },
+            .left, .right => try app.stepPhoto(if (k.key == .left) -1 else 1),
+            else => return,
+        }
+        ui.consumeKey();
+        ui.requestFrame();
+    }
+
     /// The language the interface speaks now.
     fn language(app: *const App) Language {
         return app.shell.languageNow();
@@ -2296,7 +2348,7 @@ const App = struct {
             }
         };
         if (ui.takeClose()) app.quit = true;
-        const p = app.active() orelse return;
+        const p = app.active() orelse return app.photoKeys(ui);
         if (p.canvas.picked) |shown| {
             p.canvas.picked = null;
             const pick = p.pickOnPhoto(shown);
@@ -2311,6 +2363,7 @@ const App = struct {
         // The edit's keys, the sidebar shown or not, unless a sheet is over it; then what the
         // sidebar and they asked.
         if (sh.sheet == null and !app.export_window.open) p.sidebar.keys(ui);
+        try app.photoKeys(ui);
         try p.sidebar.apply(ui, &p.doc, &app.clip);
         p.canvas.masking = p.doc.maskShown() != null;
         // A change made by a control let go goes to the history and the sidecar.
@@ -2412,6 +2465,7 @@ const App = struct {
         photo.canvas.assess = app.shell.assess;
         photo.canvas.frame = app.shell.frame;
         photo.canvas.before_label = try photo.beforeLabel(ui);
+        photo.canvas.filmstrip = if (app.thumbnails.folder.items.len > 0) app.shell.filmstrip else null;
         photo.sidebar.beginFrame();
         // The mask panel pushes the photo, unless that leaves it too little room: then it lies
         // over it.
@@ -2507,6 +2561,11 @@ const App = struct {
         };
         // Assessment is for every photo: switched on one, it stays on the next.
         app.shell.assess = photo.canvas.assess;
+        if (photo.canvas.filmstrip) |on| app.shell.filmstrip = on;
+        if (app.shell.filmstrip and !app.shell.hidden and app.thumbnails.folder.items.len > 0) {
+            const at = filmstrip.indexOf(app.thumbnails, photo.path);
+            if (try filmstrip.strip(ui, ui.id(@src()), app.thumbnails, at, app.shell.camera_previews)) |i| try app.showLibraryPhoto(i);
+        }
         ui.close();
         if (!panel_over and app.shell.showsSidebar()) try sidebar_mod.maskPanel(ui, panel_id, &photo.sidebar, &photo.doc, &photo.canvas, false, 0);
         if (!app.shell.showsSidebar()) {
@@ -4246,7 +4305,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, opening, cold, menu, rename, settings };
+const Png = enum { fitted, plain, at_100, library, viewer, opening, cold, menu, rename, settings, filmstrip };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -4473,7 +4532,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
@@ -4663,6 +4722,16 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
                 if (!try thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
             }
         } else if (app.photos.count() == 0) return 1;
+        if (png_kind == .filmstrip) {
+            // The Library's thumbnails made first, for the strip under the photo.
+            app.shell.filmstrip = true;
+            try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
+            try app.applyFilter();
+            _ = try app.serviceThumbnails();
+            while (thumbnails.busy()) {
+                if (!try thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
+            }
+        }
         return writePng(gpa, io, fonts, faces, &app, out, png_kind);
     }
     try app.opening.start();
@@ -4953,7 +5022,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .opening, .cold, .menu, .rename, .settings => {},
+            .plain, .library, .viewer, .opening, .cold, .menu, .rename, .settings, .filmstrip => {},
         }
     }
     ui.requestFrame();

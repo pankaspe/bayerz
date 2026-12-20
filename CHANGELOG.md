@@ -4,6 +4,24 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.16] - 2026-12-20
+
+### Added
+- **A filmstrip in the darkroom.** Under the bar under the photo, the Library's photos in a row
+  as the Library shows them (filtered, a series as its cover), the photo shown outlined in the
+  accent and kept in view; the wheel scrolls it. A click shows another photo **in the same
+  tab**, in place of the one there (its edit and history are in its sidecar); a photo with a
+  tab of its own is shown in that tab. `F` or a button at the right of the bar shows or hides
+  it, remembered in the settings (`.filmstrip`, schema 10). `--png-filmstrip OUT` draws it.
+- **`←` `→` in the darkroom** show the Library's photo before or after, the same way, unless a
+  control has the focus (then they move its value, as before).
+
+### Changed
+- The Library's tab shows its four squares in the accent, the one tab that never closes.
+- `Esc` never leaves the darkroom (it cancels there); a photo closes with its tab, `Ctrl+W` or
+  its ×, and `Ctrl+1` or the Library's tab goes back to the Library with the photo left open.
+  `Enter` and a double click in the Library open a photo, or show its tab when it is open.
+
 ## [0.12.15] - 2026-12-20
 
 ### Added

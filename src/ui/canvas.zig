@@ -554,6 +554,8 @@ pub const Canvas = struct {
     backdrop: Backdrop = .theme,
     /// Colour assessment: the photo in a white frame on 18 % grey.
     assess: bool = false,
+    /// The filmstrip under the bar shown; null: the bar has no switch for it.
+    filmstrip: ?bool = null,
     /// The white frame's width, a share of the canvas's shorter side (a setting).
     frame: f32 = 0.06,
     /// The viewport in physical pixels, as the last frame drew it: the canvas less the margin
@@ -2238,8 +2240,8 @@ pub const BarMode = struct {
 /// The bar under the photo: the zoom (a click fits or shows 100 %), the `tools`, `caption` in
 /// the middle (what the photo is: camera, lens, exposure), then the clipped shares
 /// when shown, and the switches for the clipped highlights (a sun), the shadows (a moon),
-/// before, before and after (a click shows the next way) and the colour assessment; each says
-/// what it is and its key in a tooltip. The tool clicked, if any, by its place in `tools`.
+/// before, before and after (a click shows the next way) and the colour assessment, then the
+/// filmstrip's when it has one; each says what it is and its key in a tooltip. The tool clicked, if any, by its place in `tools`.
 pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool, mode: ?BarMode) Ui.Error!?usize {
     const t = &ui.theme;
     const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
@@ -2315,6 +2317,12 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool
     };
     if (try widgets.iconSwitch(ui, part(id, @src(), 3), &on, icon, .{ .tip = try widgets.withKey(ui, tip, .{ .data = "Y" }) })) c.compare = c.compare.next();
     _ = try widgets.iconSwitch(ui, part(id, @src(), 5), &c.assess, paintAssess, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_assess }, .{ .data = "A" }) });
+    if (c.filmstrip) |shown| {
+        var strip = shown;
+        try ui.leaf(.none, .{ .width = .px(6) });
+        const strip_tip: Ui.Label = .{ .str = if (shown) .tip_filmstrip_hide else .tip_filmstrip_show };
+        if (try widgets.iconSwitch(ui, part(id, @src(), 6), &strip, paintFilmstrip, .{ .tip = try widgets.withKey(ui, strip_tip, .{ .data = "F" }) })) c.filmstrip = strip;
+    }
     ui.close();
     return clicked;
 }
@@ -2454,6 +2462,14 @@ fn paintStacked(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
 }
 
 /// A photo in a wide frame: a 14 × 12 outline round a filled 6 × 4.
+/// The filmstrip: three frames in a row on a line.
+fn paintFilmstrip(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 16) / 2);
+    const y = @round(area.y + (area.h - 12) / 2);
+    for (0..3) |i| try p.rect(.{ .x = x + @as(f32, @floatFromInt(i)) * 6, .y = y, .w = 4, .h = 7 }, color, 1, 0);
+    try p.rect(.{ .x = x, .y = y + 10, .w = 16, .h = 1.5 }, color, 0, 0);
+}
+
 fn paintAssess(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     const x = @round(area.x + (area.w - 14) / 2);
     const y = @round(area.y + (area.h - 12) / 2);

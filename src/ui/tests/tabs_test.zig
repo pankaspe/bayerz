@@ -154,3 +154,19 @@ test "a tab's mark: cut on a whole character, cleared when the tab is renamed" {
     try t.rename(k, "other.RW2");
     try testing.expectEqual(0, t.items.items[t.indexOf(k).?].mark.short_len);
 }
+
+test "a photo stepped to in the tab shown takes its place in the row" {
+    var t: Tabs = .init(testing.allocator);
+    defer t.deinit();
+    const a = try t.add("a.ORF");
+    const b = try t.add("b.ORF");
+    t.activate(a);
+    // The filmstrip's way: the next photo's tab made after the one shown, which then closes.
+    const c = try t.add("c.ORF");
+    try testing.expect(t.close(a));
+    try testing.expectEqual(c, t.active);
+    try testing.expectEqual(@as(?u64, c), t.keyAt(1));
+    try testing.expectEqual(@as(?u64, b), t.keyAt(2));
+    // Back does not lead to the tab gone.
+    try testing.expect(!t.canGoBack() or t.goBack() and t.active != a);
+}

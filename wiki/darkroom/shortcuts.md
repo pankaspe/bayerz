@@ -49,6 +49,8 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Y` | Before and after: split down, split across, two photos, off |
 | `Shift+Y` | Before and after, in the other order |
 | `A` | Colour assessment |
+| `F` | The filmstrip shown or hidden |
+| `← →` | The Library's photo before or after, in this tab |
 | `M` | The mask last touched, shown over the photo |
 | `C` | Crop on the photo (again: put it away) |
 | `R` | Straighten: draw a line along the horizon |

@@ -34,7 +34,8 @@ draws that mask's shapes instead: its name, the gradient (`G`), the ellipse (`E`
 choice to add or subtract (see [Masks](../editing/masks.md#drawing-shapes-on-the-photo)). In the middle, what the photo is: the
 camera, the lens, the focal length, the aperture, the shutter and the ISO, as the file says
 (all of it is in the sidebar's [Info](sidebar.md#info) tab). At its right, the clipping
-shares and the buttons below.
+shares, the buttons below, and the one that shows or hides the
+[filmstrip](window.md#the-filmstrip) (`F`).
 
 ## Clipping
 

@@ -155,6 +155,8 @@ pub const Shell = struct {
     library_names: bool = true,
     /// The Library's filter bar shown.
     library_filters: bool = true,
+    /// The darkroom's filmstrip shown (`F`, the arrow in the bar under the photo).
+    filmstrip: bool = true,
     /// The interface's language (Settings); automatic: `system_language`.
     language: LanguageChoice = .automatic,
     /// The language the environment asks for, read at start.
@@ -518,7 +520,8 @@ fn tabBar(ui: *Ui, s: *Shell) Error!?Command {
     }
     try ui.leaf(.none, .{ .width = .px(4) });
 
-    // The Library: its icon; its name too when it is the tab shown.
+    // The Library: its icon, in the accent as the one tab that never closes; its name too when
+    // it is the tab shown.
     const lib_on = tabs.active == library;
     try ui.open(tabId(s, library), .{
         .height = .fill,
@@ -532,7 +535,7 @@ fn tabBar(ui: *Ui, s: *Shell) Error!?Command {
     try ui.leaf(.none, .{
         .width = .px(12),
         .height = .px(12),
-        .paint = try ui.paintWith(u32, if (lib_on or lib.hovered) t.text else t.text_dim, paintLibrary),
+        .paint = try ui.paintWith(u32, if (lib.hovered) t.accent_hover else t.accent, paintLibrary),
     });
     if (lib_on) try ui.text(.none, .{ .str = .mode_library }, .{ .size = t.text_size, .color = t.text });
     ui.close();
@@ -984,6 +987,8 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("Y"), .str = .shortcut_compare },
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "Y" } }, .str = .shortcut_compare_back },
         .{ .key = alone("A"), .str = .shortcut_assess },
+        .{ .key = alone("F"), .str = .shortcut_filmstrip },
+        .{ .key = named(.key_left_right), .str = .shortcut_photo_step },
         .{ .key = alone("M"), .str = .shortcut_mask },
         .{ .key = alone("C"), .str = .shortcut_crop },
         .{ .key = alone("R"), .str = .shortcut_straighten },

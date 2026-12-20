@@ -13,14 +13,14 @@ fn text(v: Settings, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false };
+const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false };
 
 test "settings written read back the same, in one canonical form" {
-    var buf: [512]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     const bytes = text(chosen, &buf);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 9,
+        \\    .schema = 10,
         \\    .theme = .light,
         \\    .clipping_marks = .stripes,
         \\    .backdrop = .black,
@@ -36,6 +36,7 @@ test "settings written read back the same, in one canonical form" {
         \\    .library_view = .columns,
         \\    .library_names = .hidden,
         \\    .library_filters = .hidden,
+        \\    .filmstrip = .hidden,
         \\}
         \\
     , bytes);
@@ -49,7 +50,7 @@ test "settings written read back the same, in one canonical form" {
 }
 
 test "written settings are whole pixels and percents within bounds" {
-    var buf: [512]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     const odd: Settings = .{ .margin = 33.6, .frame = 0.104, .sidebar_width = 900.2, .thumb_size = 20 };
     const r = try settings.parse(testing.allocator, text(odd, &buf), null);
     try testing.expectEqual(@as(f32, 34), r.settings.margin);
@@ -71,6 +72,7 @@ test "a value refused leaves that setting at its default and the rest read" {
         .{ .text = ".{ .schema = 8, .theme = .light, .library_view = .list }", .reason = "library view" },
         .{ .text = ".{ .schema = 8, .theme = .light, .library_names = true }", .reason = "library names" },
         .{ .text = ".{ .schema = 9, .theme = .light, .library_filters = .yes }", .reason = "library filters" },
+        .{ .text = ".{ .schema = 10, .theme = .light, .filmstrip = true }", .reason = "filmstrip" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = -4 }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = \"24\" }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .colour = .red }", .reason = "unknown field" },
@@ -98,7 +100,7 @@ test "a value refused leaves that setting at its default and the rest read" {
 }
 
 test "a newer file is read for what is known, unknown fields allowed" {
-    const r = try settings.parse(testing.allocator, ".{ .schema = 10, .margin = 12, .loupe = .on }", null);
+    const r = try settings.parse(testing.allocator, ".{ .schema = 11, .margin = 12, .loupe = .on }", null);
     try testing.expect(r.newer);
     try testing.expect(r.refused == null);
     try testing.expectEqual(@as(f32, 12), r.settings.margin);
@@ -138,7 +140,7 @@ test "what is not a settings file says why" {
 fn parseAny(gpa: Allocator, bytes: []const u8) anyerror!void {
     const r = try settings.parse(gpa, bytes, null);
     // What reads, written, reads back the same (made whole and within bounds already).
-    var buf: [512]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     const back = settings.parse(gpa, text(r.settings, &buf), null) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => @panic("settings written do not read back"),
@@ -160,14 +162,14 @@ test "a field given many times: the first kept" {
 }
 
 test "reading settings fails cleanly when memory runs out" {
-    var buf: [512]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     try core.testing.expectAllocationFailureSafe(parseAny, text(chosen, &buf));
     try core.testing.expectAllocationFailureSafe(parseAny, ".{ .schema = 1, .margin = 999, .x = .{ .{ 1 }, \"s\" } }");
     try core.testing.expectAllocationFailureSafe(parseAny, ".{ .schema = 1,");
 }
 
 test "fuzz settings" {
-    var buf: [512]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     try core.testing.fuzzParser(parseAny, &.{
         text(chosen, &buf),
         ".{ .schema = 2, .theme = .medium, .margin = 0, .frame = 20, .other = .{ 1, 2 } }",

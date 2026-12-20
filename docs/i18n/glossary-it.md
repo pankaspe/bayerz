@@ -45,6 +45,7 @@ changed here is changed in the whole table, never in one string alone.
 | single (no camera mode) | singola | |
 | focus stack, bracket, burst | focus stacking, bracketing, raffica | as Italian photographers say them |
 | Timeline (the Library's tab) | Per data | "Cronologia" is the history; "Tutte le foto" for All photos |
+| filmstrip (darkroom) | striscia delle foto | "pellicola" is a film look already |
 | photo | foto | invariable: una foto, le foto |
 | edit (noun) | modifica, le modifiche | "its edit" → "le sue modifiche" |
 | sidecar | file delle modifiche | the `.bz` beside the RAW |

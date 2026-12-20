@@ -31,11 +31,27 @@ system's window menu.
 Under the title bar, one tab per photo, like a code editor's:
 
 - `<` and `>` go back and forward through the tabs you have looked at (`Alt+←`, `Alt+→`).
-- The **Library** is always the first tab.
+- The **Library** is always the first tab, its four squares in orange; it never closes.
 - Each photo has its own tab, with its own zoom and its own place in the sidebar. A tab
   still opening shows a small ring of dots; one that failed says why.
 - `Ctrl+T` opens an empty tab, `Ctrl+W` closes one, `Ctrl+Tab` and `Ctrl+Shift+Tab` move
   between them, `Ctrl+1`…`Ctrl+9` jump to one (1 the Library, 9 the last).
+- A photo stays open until its tab closes (`Ctrl+W` or its ×). `Esc` never leaves the
+  darkroom: there it only cancels (a shape being drawn, a field, a panel). To go back to the
+  Library and keep the photo open, click the Library's tab or press `Ctrl+1`.
+
+## The filmstrip
+
+Under the bar under the photo, the **filmstrip** shows the Library's photos in a row, as the
+Library shows them (filtered, a series as its top frame), the photo shown outlined in orange.
+A click on another shows it **in the same tab**, in place of the one there: its edit and history
+are already saved in its sidecar, so nothing is lost, and it comes back with the same click.
+A photo that already has a tab of its own is shown in that tab instead. `←` and `→` do the same
+with the photo before or after; while a control has the focus (after a click on a slider, or
+`↑` `↓`), they move its value, and `Esc` lets it go. The wheel scrolls the strip.
+
+`F`, or the strip button at the right of the bar under the photo, shows or hides it; Bayerz
+remembers which. `Tab` hides it with the other bars.
 
 ## Hiding what is not the photo
 

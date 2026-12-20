@@ -1151,7 +1151,7 @@ pub fn ratingWords(ui: *Ui, r: Rating) Ui.Error![]const u8 {
     };
 }
 
-const ThumbPaint = struct {
+pub const ThumbPaint = struct {
     words: ?[]const u32 = null,
     width: u32 = 0,
     height: u32 = 0,
@@ -1175,7 +1175,7 @@ const ThumbPaint = struct {
     stacked: bool = false,
 };
 
-fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
+pub fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
     if (v.folder) return paintFolder(p, a, v.folder_color);
     const words = v.words orelse {
         // Not made yet: a quiet frame where it will be.

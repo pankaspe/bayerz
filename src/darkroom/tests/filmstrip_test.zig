@@ -1,0 +1,46 @@
+const std = @import("std");
+const filmstrip = @import("../filmstrip.zig");
+const Thumbnails = @import("../Thumbnails.zig");
+const grid = @import("../grid.zig");
+const testing = std.testing;
+
+test "the photo before or after stops at the ends" {
+    try testing.expectEqual(@as(?usize, null), filmstrip.neighbour(3, 0, -1));
+    try testing.expectEqual(@as(?usize, 1), filmstrip.neighbour(3, 0, 1));
+    try testing.expectEqual(@as(?usize, 1), filmstrip.neighbour(3, 2, -1));
+    try testing.expectEqual(@as(?usize, null), filmstrip.neighbour(3, 2, 1));
+    // Not among them (or none at all): nowhere to go.
+    try testing.expectEqual(@as(?usize, null), filmstrip.neighbour(3, 3, -1));
+    try testing.expectEqual(@as(?usize, null), filmstrip.neighbour(0, 0, 1));
+}
+
+test "the photo shown is brought into view centred, left alone when in view" {
+    try testing.expectEqual(@as(f32, 100), filmstrip.keepInView(100, 400, .{ 150, 250 }));
+    // Past the right end, then before the left one: centred.
+    try testing.expectEqual(@as(f32, 450), filmstrip.keepInView(100, 400, .{ 600, 700 }));
+    try testing.expectEqual(@as(f32, -150), filmstrip.keepInView(100, 400, .{ 0, 100 }));
+}
+
+test "a cell keeps its photo's shape within bounds, the grid's until known" {
+    const plain = filmstrip.cellWidth(null);
+    const four_three = filmstrip.cellWidth(.{ .kind = .camera, .edit = 0, .width = 400, .height = 300 });
+    try testing.expectEqual(plain, four_three);
+    try testing.expect(grid.default_aspect == 4.0 / 3.0);
+    const wide = filmstrip.cellWidth(.{ .kind = .camera, .edit = 0, .width = 6000, .height = 300 });
+    const tall = filmstrip.cellWidth(.{ .kind = .camera, .edit = 0, .width = 100, .height = 6000 });
+    try testing.expect(tall < plain and plain < wide);
+    // Clamped: a panorama no wider than 2.4 frames of height, a sliver no narrower than half.
+    try testing.expectEqual(filmstrip.cellWidth(.{ .kind = .camera, .edit = 0, .width = 9000, .height = 300 }), wide);
+    try testing.expectEqual(filmstrip.cellWidth(.{ .kind = .camera, .edit = 0, .width = 1, .height = 9000 }), tall);
+    // A broken size does not divide by zero.
+    try testing.expectEqual(plain, filmstrip.cellWidth(.{ .kind = .camera, .edit = 0, .width = 10, .height = 0 }));
+}
+
+test "a photo found among the Library's by its absolute path" {
+    var th: Thumbnails = try .init(testing.allocator, testing.io, null);
+    defer th.deinit();
+    try th.show(&.{ .{ .path = "/p/a.ORF" }, .{ .path = "/p/b.ORF" }, .{ .path = "/p/c.RW2" } });
+    try testing.expectEqual(@as(?usize, 1), filmstrip.indexOf(&th, "/p/b.ORF"));
+    try testing.expectEqual(@as(?usize, null), filmstrip.indexOf(&th, "/q/b.ORF"));
+    try testing.expectEqual(@as(?usize, null), filmstrip.indexOf(&th, "b.ORF"));
+}

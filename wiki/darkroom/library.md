@@ -97,8 +97,11 @@ folder outside your places, an **(i)** whose tooltip explains the clicks and key
 [search line](#filtering), the **funnel** that shows or hides the filter bar, and **Open
 photos…** at the right.
 
-The folder shown holds its folders first, then its photos. Double click a photo to open it in
-a tab; double click a folder to go in, **Up** to come back.
+The folder shown holds its folders first, then its photos. Double click a photo (or `Enter`)
+to open it in a tab, or to show its tab when it is open already; double click a folder to go
+in, **Up** to come back. In the darkroom, the [filmstrip](window.md#the-filmstrip) and `←` `→`
+go through the Library's photos as shown here; the Library's tab (or `Ctrl+1`) comes back
+with the photo left open.
 
 ### Three layouts
 

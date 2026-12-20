@@ -10,6 +10,13 @@ what to do if it shows again.
 
 ## Open
 
+### The bar under the photo runs out of room at 1280 px with the clipping shares shown (2026-12-20, 0.12.16, darkroom)
+In the `--png` render (1280 × 820, sidebar 320, the photo's caption, "Highlights 0.00 %" and
+"Shadows 0.00 %" shown), the bar's last buttons are cut at the right edge: the colour
+assessment and, since 0.12.16, the filmstrip's switch. The caption is clipped but the shares and
+buttons are not; nothing shrinks. Without the shares (the normal case) all fits. To do: let
+the caption give way first, or move the shares into the caption's room.
+
 ### `Thumbnails.busy` misses a re-look of a photo whose camera preview failed (2026-12-19, 0.12.10, library)
 Writing the rating test: after `changed(path)` on a photo whose camera preview had failed
 (the synthetic ORF has none), `busy()` returned false while the photo still waited to be looked
