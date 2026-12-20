@@ -45,7 +45,9 @@ listing: u64 = 0,
 timeline: bool = false,
 /// The timeline's outings, in order; empty for a folder.
 sections: std.ArrayList(Section) = .empty,
-/// What the timeline listed last (its photos and outings), to tell a new listing.
+/// The gallery shown (by its number), not `folder`.
+gallery: ?usize = null,
+/// What the timeline or gallery listed last, to tell a new listing.
 timeline_hash: u64 = 0,
 /// Everything listed, before a filter narrowed it (`entries` then a part of it).
 full: std.ArrayList(Entry) = .empty,
@@ -131,6 +133,8 @@ pub const Go = union(enum) {
     to: []const u8,
     /// To the timeline (listed by the owner of the index).
     timeline,
+    /// To a gallery, by its number (listed by the owner of the galleries).
+    gallery: usize,
 };
 
 pub const isRaw = library.scan.isRaw;
@@ -339,7 +343,7 @@ const Walk = struct {
 /// The path of `full`'s entry `k` (absolute; in `arena` for a folder's).
 pub fn fullPath(lib: *const Library, arena: Allocator, k: usize) Allocator.Error![]const u8 {
     const e = lib.full.items[k];
-    if (lib.timeline) return e.name;
+    if (lib.byPath()) return e.name;
     return std.fs.path.join(arena, &.{ lib.folder, e.name });
 }
 
@@ -393,7 +397,7 @@ pub fn photosShown(lib: *const Library) usize {
 /// Lists the folder again (files came or went): the entries still there stay picked, the
 /// chosen one stays chosen (else the one now at its place, `chosen` naming it when given).
 pub fn relist(lib: *Library, chosen: ?[]const u8) Allocator.Error!void {
-    if (lib.folder.len == 0 or lib.offline or lib.timeline) return;
+    if (lib.folder.len == 0 or lib.offline or lib.byPath()) return;
     var arena: std.heap.ArenaAllocator = .init(lib.gpa);
     defer arena.deinit();
     const a = arena.allocator();
@@ -459,17 +463,18 @@ pub fn framesOf(lib: *const Library, arena: Allocator, i: usize, out: *std.Array
 /// name).
 pub fn pathOf(lib: *const Library, arena: Allocator, i: usize) Allocator.Error![]const u8 {
     const e = lib.entries.items[i];
-    if (lib.timeline) return e.name;
+    if (lib.byPath()) return e.name;
     return std.fs.path.join(arena, &.{ lib.folder, e.name });
 }
 
 /// The name an entry is shown by: the timeline's photos by their file's name.
 pub fn shownName(lib: *const Library, e: Entry) []const u8 {
-    return if (lib.timeline) std.fs.path.basename(e.name) else e.name;
+    return if (lib.byPath()) std.fs.path.basename(e.name) else e.name;
 }
 
 fn leaveTimeline(lib: *Library) void {
     lib.timeline = false;
+    lib.gallery = null;
     lib.sections.clearRetainingCapacity();
     lib.timeline_hash = 0;
 }
@@ -495,22 +500,10 @@ pub fn showTimeline(lib: *Library, x: *const Index, t: library.timeline.Timeline
 
     var arena: std.heap.ArenaAllocator = .init(lib.gpa);
     defer arena.deinit();
-    const a = arena.allocator();
-    var picked: std.StringHashMapUnmanaged(void) = .empty;
-    var was: ?[]const u8 = null;
-    var at = lib.selected;
-    if (lib.timeline) {
-        var it = lib.picked.iterator(.{});
-        while (it.next()) |i| {
-            if (i >= lib.entries.items.len) break;
-            try picked.put(a, try a.dupe(u8, lib.entries.items[i].name), {});
-        }
-        if (lib.selected) |i| if (i < lib.entries.items.len) {
-            was = try a.dupe(u8, lib.entries.items[i].name);
-        };
-    } else at = null;
+    const kept = try lib.keepPicks(arena.allocator());
 
     lib.timeline = true;
+    lib.gallery = null;
     lib.timeline_hash = h;
     lib.entries.clearRetainingCapacity();
     lib.sections.clearRetainingCapacity();
@@ -535,16 +528,82 @@ pub fn showTimeline(lib: *Library, x: *const Index, t: library.timeline.Timeline
     }
     try lib.keepFull();
     try lib.unpick();
-    for (lib.entries.items, 0..) |e, i| if (picked.contains(e.name)) lib.picked.set(i);
-    if (was) |name| for (lib.entries.items, 0..) |e, i| if (std.mem.eql(u8, e.name, name)) {
+    lib.restorePicks(kept);
+}
+
+/// What was picked and chosen in a list by path, to find again in the next.
+const Kept = struct {
+    picked: std.StringHashMapUnmanaged(void) = .empty,
+    chosen: ?[]const u8 = null,
+    at: ?usize = null,
+};
+
+fn keepPicks(lib: *const Library, a: Allocator) Allocator.Error!Kept {
+    var k: Kept = .{};
+    if (!lib.byPath()) return k;
+    k.at = lib.selected;
+    var it = lib.picked.iterator(.{});
+    while (it.next()) |i| {
+        if (i >= lib.entries.items.len) break;
+        try k.picked.put(a, try a.dupe(u8, lib.entries.items[i].name), {});
+    }
+    if (lib.selected) |i| if (i < lib.entries.items.len) {
+        k.chosen = try a.dupe(u8, lib.entries.items[i].name);
+    };
+    return k;
+}
+
+fn restorePicks(lib: *Library, k: Kept) void {
+    for (lib.entries.items, 0..) |e, i| if (k.picked.contains(e.name)) lib.picked.set(i);
+    if (k.chosen) |name| for (lib.entries.items, 0..) |e, i| if (std.mem.eql(u8, e.name, name)) {
         lib.selected = i;
         lib.anchor = i;
         return;
     };
-    if (at) |i| if (lib.entries.items.len > 0) {
+    if (k.at) |i| if (lib.entries.items.len > 0) {
         lib.selected = @min(i, lib.entries.items.len - 1);
         lib.anchor = lib.selected;
     };
+}
+
+/// The entries are photos named by their absolute path (the timeline's, a gallery's).
+pub fn byPath(lib: *const Library) bool {
+    return lib.timeline or lib.gallery != null;
+}
+
+/// Lists gallery `g`: its photos at `paths` (absolute), in its order, `photos` their numbers
+/// in the index (null: not in it). Nothing changes when the gallery is shown and lists the
+/// same; else what was picked and chosen stays, by path.
+pub fn showGallery(lib: *Library, g: usize, paths: []const []const u8, photos: []const ?u32) Allocator.Error!void {
+    std.debug.assert(paths.len == photos.len);
+    var hash: std.hash.Wyhash = .init(g);
+    for (paths, photos) |p, k| {
+        hash.update(p);
+        const n: u32 = k orelse std.math.maxInt(u32);
+        hash.update(std.mem.asBytes(&n));
+    }
+    const h = hash.final() | 1;
+    if (lib.gallery == g and h == lib.timeline_hash) return;
+    var arena: std.heap.ArenaAllocator = .init(lib.gpa);
+    defer arena.deinit();
+    const kept = try lib.keepPicks(arena.allocator());
+    lib.timeline = false;
+    lib.sections.clearRetainingCapacity();
+    lib.gallery = g;
+    lib.timeline_hash = h;
+    lib.entries.clearRetainingCapacity();
+    _ = lib.names.reset(.free_all);
+    lib.selected = null;
+    lib.failure = null;
+    lib.offline = false;
+    lib.listing +%= 1;
+    const names = lib.names.allocator();
+    const n = @min(paths.len, max_timeline);
+    try lib.entries.ensureTotalCapacity(lib.gpa, n);
+    for (paths[0..n], photos[0..n]) |p, k| lib.entries.appendAssumeCapacity(.{ .name = try names.dupe(u8, p), .folder = false, .photo = k });
+    try lib.keepFull();
+    try lib.unpick();
+    lib.restorePicks(kept);
 }
 
 /// Photos the timeline lists at most.
@@ -696,7 +755,7 @@ pub fn folders(lib: *const Library) usize {
 
 /// The folder above, if any.
 pub fn parent(lib: *const Library) ?[]const u8 {
-    if (lib.timeline) return null;
+    if (lib.byPath()) return null;
     return std.fs.path.dirname(lib.folder);
 }
 
@@ -725,7 +784,7 @@ pub fn go(lib: *Library, g: Go) Allocator.Error!void {
             defer lib.gpa.free(to);
             try lib.open(to);
         },
-        .timeline => {},
+        .timeline, .gallery => {},
     }
 }
 

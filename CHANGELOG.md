@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.17] - 2026-12-20
+
+### Added
+- **The Library's sidebar is one list**, its control centre, in place of the Places, Timeline
+  and Info tabs: LIBRARY (All photos, Marked), BY DATE (years, folded, and their months),
+  PLACES (a **+** asks for a folder to add), GALLERIES (**+** makes one; the saved filters
+  listed with a funnel, a click shows what they let through). Each section folds; each row an
+  icon, a name and a count, the one shown lit with an accent bar. The chosen photo sits under
+  the list: stars, mark, shooting data, the galleries it is in, and an **(i)** for its Info
+  (with **Back to the list**).
+- **Galleries**: photos put together under a name, in their own order, a photo in as many as
+  wanted; references only (`galleries.txt` in the data folder: path + size, first bytes, time
+  taken, camera serial), so a photo moved or renamed is found again by its fingerprint. Photos
+  go in by dragging them onto a gallery's name, `B` (the last gallery used; the first time a
+  new one is named) or the menu; in a gallery they are dragged into order (an accent line shows
+  where), `Delete` takes them out (the files stay), **Copy to folder…** in the header copies
+  them all. Rename or remove one by a right click. Only photos of a place go in.
+- **Marked photos**: `M`, the ribbon beside the chosen photo's stars or **Mark** in the menu
+  marks a photo to come back to; a white ribbon on its thumbnail; **Marked** shows them all.
+
+### Changed
+- Places are added with the **+** of PLACES too; the years under BY DATE start folded.
+
 ## [0.12.16] - 2026-12-20
 
 ### Added

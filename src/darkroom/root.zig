@@ -33,6 +33,8 @@ pub const chosen = @import("chosen.zig");
 pub const photo_info = @import("photo_info.zig");
 /// The Library's filter bar.
 pub const filterbar = @import("filterbar.zig");
+/// The Library's sidebar list and the galleries.
+pub const sources = @import("sources.zig");
 /// The darkroom program itself (`bayerz darkroom`).
 pub const app = @import("app.zig");
 /// One task at a time on a thread of its own.

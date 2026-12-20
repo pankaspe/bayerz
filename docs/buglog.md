@@ -10,6 +10,11 @@ what to do if it shows again.
 
 ## Open
 
+### The Library's search field is hard to see in the light theme (2026-12-20, 0.12.17, library)
+In the light theme's `--png-library` render only the magnifier shows in the header; the
+field's box has almost the header's shade. Seen while checking the galleries' PNGs; not from
+0.12.17's change. To do: give the field the control fill of the other themes.
+
 ### The bar under the photo runs out of room at 1280 px with the clipping shares shown (2026-12-20, 0.12.16, darkroom)
 In the `--png` render (1280 × 820, sidebar 320, the photo's caption, "Highlights 0.00 %" and
 "Shadows 0.00 %" shown), the bar's last buttons are cut at the right edge: the colour

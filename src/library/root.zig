@@ -25,6 +25,8 @@ pub const timeline = @import("timeline.zig");
 pub const filter = @import("filter.zig");
 /// Filters saved under a name.
 pub const saved = @import("saved.zig");
+/// Photos put together under a name; the marked photos.
+pub const galleries = @import("galleries.zig");
 
 test {
     std.testing.refAllDecls(@This());

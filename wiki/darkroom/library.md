@@ -5,15 +5,32 @@ a copy: files stay where they are, and Bayerz never moves or renames anything by
 can rename, copy, move and delete photos from it, as in a file manager
 ([Working with files](#working-with-files)).
 
+## The sidebar
+
+The sidebar on the right is where you choose what the Library shows. It is one list, in four
+sections that each fold with a click on their name:
+
+- **LIBRARY**: **All photos** (the [timeline](#the-timeline)) and **Marked**, the photos you
+  [marked](#marked-photos) to come back to.
+- **BY DATE**: the years, each with how many photos it holds; click a year to open it on its
+  months, and a month to bring it to the top of the timeline.
+- **PLACES**: your [places](#places); the **+** at the right of the name adds one.
+- **GALLERIES**: your [galleries](#galleries), and the filters you saved; **+** makes a
+  gallery.
+
+Each row has an icon, a name and a count; the one shown has an orange bar at its left and its
+name in bold. Under the list, the **chosen photo**: its stars, its mark, its shooting data,
+the galleries it is in, and an **(i)** for [everything about it](#info).
+
 ## Places
 
 A place is a folder you tell the Library about, with every folder inside it: your photo
 folder on the internal disk, the external disk you keep your archive on. The **Places** list
 on the right shows each one with how many RAW photos it holds.
 
-- **Adding a place.** The first time, the Library offers your pictures folder (`~/Pictures`,
-  or its name in your language, such as `~/Immagini`). Any other folder: go to it in the list
-  and press **Add as place**. A folder inside a place is already part of it.
+- **Adding a place.** The **+** at the right of PLACES asks for a folder. You can also go to a
+  folder in the grid and press **Add as place**. A folder inside a place is already part of
+  it.
 - **Removing a place.** Right click it in the list, **Remove place**. Its photos leave the
   index; the files themselves are not touched.
 - **Showing a place.** Click it: the list shows its folder.
@@ -23,8 +40,7 @@ on it.
 
 ## The timeline
 
-The **Timeline** tab, beside **Places** at the top of the sidebar, shows the photos of every
-place together, by the day they were taken, wherever they are on your disks. They are grouped
+**All photos**, at the top of the sidebar, shows the photos of every place together, by the day they were taken, wherever they are on your disks. They are grouped
 into **outings**: photos taken less than 3 hours apart belong to the same outing, so a day in
 the mountains is one outing and the evening's photos at home another. The newest outing comes
 first; inside it, the photos follow the order they were taken. Photos whose date is not known
@@ -39,18 +55,17 @@ Each outing has a header:
 - **The times** (*07:55–09:24*) when the same day holds more than one outing.
 - **The folder** most of its photos are in: click it to go to that folder.
 
-The sidebar lists **All photos** and how many there are, then the **years**, the newest open
-and the others folded (click a year to open or fold it), and under each its **months**, with
-their counts. Click a month and its newest outing comes to the top of the grid; the month you
-are looking at is lit as you scroll.
+Under **BY DATE** the sidebar lists the **years**, folded (click a year to open or fold it),
+and under each its **months**, with their counts. Click a month and its newest outing comes to
+the top of the grid; the month you are looking at is lit as you scroll.
 
 Dates are those of the camera's clock, as the photo records them: a camera set to the wrong
 time puts its photos on the wrong day.
 
 Everything else works as in a folder: selecting, the keys (the arrows go from one outing to
 the next, keeping the column), viewing large, opening, the menu, renaming, copying, moving and
-deleting. A photo on a disk that is not connected stays in the timeline, dimmed. Click
-**Places** to go back to the folder you were in.
+deleting. A photo on a disk that is not connected stays in the timeline, dimmed. Click a place
+to go back to its folder.
 
 From the command line, `bayerz darkroom --timeline` opens the Library on the timeline.
 
@@ -221,8 +236,10 @@ The Library can be used without the mouse:
 | `0` | Take their rating away. |
 | `X` | Reject them, or take the rejection back. |
 | `S` | Open or close the chosen photo's [series](#series). |
+| `M` | [Mark](#marked-photos) the selected photos, or take the mark away. |
+| `B` | Put the selected photos in the last [gallery](#galleries) used (the first time, name a new one). |
 | `F2` | Rename the chosen photo. |
-| `Delete` | Move the selected photos to the trash. |
+| `Delete` | Move the selected photos to the trash; in a gallery, take them out of it (the files stay). |
 | `Shift+Delete` | Delete the selected photos permanently (asks first). |
 | `Menu` or `Shift+F10` | The menu of the selection, as a right click. |
 
@@ -283,8 +300,8 @@ has stars or is rejected, never both. The keypad's digits work too.
 The pointer gives stars too: over a thumbnail, five stars show at its bottom left; they light
 up to the one under the pointer, and a click gives that photo that many stars (clicking the
 stars it already has takes them away), without changing the selection. The chosen photo's
-stars and shooting data also sit at the bottom of the sidebar, under the places or the
-timeline, to click the same way, and at the top of its [Info](#info) tab.
+stars and shooting data also sit at the bottom of the sidebar, under the list, to click the
+same way, and at the top of its [Info](#info).
 
 The stars show at the bottom left of the thumbnail, on a dark tag; a rejected photo is
 dimmed, with a crossed circle at the bottom right. The tooltip says it in words ("3 stars", "Rejected"). While viewing a photo
@@ -320,10 +337,52 @@ or **Close the series** too.
   is shown alone.
 - Which series are open is not kept when Bayerz closes.
 
+## Marked photos
+
+A mark is a bookmark on one photo: *this one I want to come back to*. **`M`** marks the
+selected photos (or takes the mark away when they all have it), and so does the ribbon beside
+the chosen photo's stars at the bottom of the sidebar, or **Mark** in the menu. A marked photo
+has a white ribbon at its top right. **Marked**, under LIBRARY in the sidebar, shows them all,
+wherever they are; there `Delete` takes the mark away. A mark says nothing about how good a
+photo is (that is what stars are for): it is a reminder.
+
+## Galleries
+
+A gallery is photos you put together under a name, **in your own order**: a trip, a series
+for a contest, the portraits of one person. A photo can be in as many galleries as you like;
+a gallery only points at its photos, so nothing is copied and the files stay where they are.
+
+- **Making one.** The **+** at the right of GALLERIES, or **Add to a new gallery…** in the
+  menu of the selected photos (they go in it).
+- **Putting photos in.** Drag them from the grid onto a gallery's name in the sidebar (the
+  row lights up under the pointer), press **`B`** (the last gallery you used), or **Add to …**
+  in the menu. Photos already in it are not added twice.
+- **The order.** In a gallery, drag photos to where you want them: an orange line shows where
+  they will go. Without a filter on, the order is yours and kept.
+- **Taking photos out.** `Delete`, or **Take out of the gallery** in the menu: only the
+  gallery forgets them.
+- **Copying it.** **Copy to folder…** in the header copies every photo shown, with its
+  sidecar, to a folder you choose (an external disk, a folder to send): never over a file
+  already there, each copy checked.
+- **Renaming, removing.** Right click its name in the sidebar. Removing a gallery leaves its
+  photos where they are.
+- **Moved photos.** A photo moved or renamed (by Bayerz or anything else) is found again by
+  its fingerprint, as long as its new folder is in a place; the header counts any it cannot
+  find (a disk not connected under another name, a photo deleted).
+- Only photos of a [place](#places) go in a gallery.
+
+The **filters you saved** are listed under the galleries with a funnel: a click shows every
+photo the filter lets through, always up to date (a *smart* gallery). Right click one to
+forget it.
+
+Galleries and marks are kept in `galleries.txt` in Bayerz's data folder
+(`~/.local/share/bayerz/`).
+
 ## Info
 
-The sidebar's third tab, **Info** (beside Places and Timeline), shows everything about the
-chosen photo; the grid stays as it was, places or timeline.
+The **(i)** at the right of the chosen photo, at the bottom of the sidebar, shows everything
+about it in the sidebar; the grid stays as it was. **Back to the list**, at the top, goes back.
+
 
 - Its **stars**, to click (not while its disk is not connected), and "Rejected" when it is.
 - The **scopes** of its thumbnail, with the darkroom's four views (histogram, waveform, RGB

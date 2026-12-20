@@ -20,6 +20,7 @@ const Thumbnails = @import("Thumbnails.zig");
 const icons = bz_ui.icons;
 const Rating = @import("bz_edit").Sidecar.Rating;
 const days = @import("days.zig");
+const sources = @import("sources.zig");
 const timeline = @import("bz_library").timeline;
 
 /// How the Library lays its photos out (the bottom bar's buttons).
@@ -558,7 +559,31 @@ pub const Options = struct {
     backdrop: u32 = 0xff767676,
     /// Set to the entry under the pointer, if any.
     hovered: ?*?usize = null,
+    /// Photos dragged from a cell: followed here.
+    drag: ?*Drag = null,
+    /// The photos marked (by absolute path): a ribbon on each.
+    marked: ?*const std.StringHashMapUnmanaged(void) = null,
+    /// Photos dragged over a cell show where they would go (a gallery's own order).
+    reorder: bool = false,
 };
+
+/// Photos dragged out of the grid: a cell held and moved.
+pub const Drag = struct {
+    /// The cell the drag began on, while held.
+    from: ?usize = null,
+    /// The cell under the pointer, and whether the pointer is past its middle.
+    over: ?usize = null,
+    after: bool = false,
+    /// Let go of in this frame (at `over`, if any).
+    dropped: bool = false,
+
+    pub fn on(d: Drag) bool {
+        return d.from != null;
+    }
+};
+
+/// Moved this far from where it was pressed, a held cell is dragged.
+const drag_start = 8;
 
 /// Each entry's shape, width over height, as its thumbnail has it: a folder the box's, a photo
 /// not known yet the shape most of the known ones have (else `default_aspect`).
@@ -619,6 +644,10 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
     while (folders < entries.len and entries[folders].folder) folders += 1;
     const view = ui.interaction(id);
     const shapes = try aspects(a, lib, th);
+    if (o.drag) |dg| {
+        if (dg.dropped) dg.* = .{};
+        dg.over = null;
+    }
     var c: Cell = .{ .box = std.math.clamp(box.*, min_box, max_box), .names = o.names };
     const across = (if (view.rect) |r| r.w else c.width()) - 4;
     var l: Layout = try .build(a, lib, o.view, across, c, shapes);
@@ -792,7 +821,8 @@ const Draw = struct {
         const r = d.l.cellRect(i);
         const pic: [2]f32 = if (d.l.placed == null) .{ d.l.cell.box, d.l.cell.boxHeight() } else .{ r.w - 2 * pad, r.h - 2 * pad - d.l.cell.label() };
         const scale = ui.geometry.scale.factor();
-        switch (try cell(ui, cid, d.th.gpa, lib, i, entry, d.th.camera_only, scale, .{ .w = r.w, .h = r.h, .pic = pic, .names = d.o.names, .backdrop = d.o.backdrop })) {
+        const marked = if (d.o.marked) |m| (!e.folder and m.contains(try lib.pathOf(ui.arena(), i))) else false;
+        switch (try cell(ui, cid, d.th.gpa, lib, i, entry, d.th.camera_only, scale, .{ .w = r.w, .h = r.h, .pic = pic, .names = d.o.names, .backdrop = d.o.backdrop, .marked = marked })) {
             .none => {},
             .clicked => {
                 const m = ui.interaction(cid).mods;
@@ -816,6 +846,33 @@ const Draw = struct {
         if (d.o.hovered) |out| if (ui.interaction(cid).hovered) {
             out.* = i;
         };
+        if (d.o.drag) |dg| try d.dragging(dg, cid, i);
+    }
+
+    /// A photo's cell held and moved begins a drag (the photos picked, or this one); the cell
+    /// under the pointer followed; where it was let go of told.
+    fn dragging(d: *Draw, dg: *Drag, cid: Id, i: usize) Ui.Error!void {
+        const ui = d.ui;
+        const in = ui.interaction(cid);
+        const p = ui.pointerPos() orelse return;
+        if (in.held and in.button == .left and !d.lib.entries.items[i].folder and dg.from == null) {
+            if (@abs(p.x - in.press.x) + @abs(p.y - in.press.y) >= drag_start) {
+                dg.from = i;
+                if (!d.lib.isPicked(i)) d.lib.choose(i);
+            }
+        }
+        if (dg.from == i and in.released) dg.dropped = true;
+        if (dg.from == i and !in.held and !in.released) dg.* = .{};
+        if (dg.from == null) return;
+        const r = in.rect orelse return;
+        if (!r.contains(p)) return;
+        dg.over = i;
+        dg.after = p.x > r.x + r.w / 2;
+        if (!d.o.reorder) return;
+        // Where the photos would go: a line at the cell's side.
+        const t = &ui.theme;
+        const x = if (dg.after) r.x + r.w + gap / 2 - 1.5 else r.x - gap / 2 - 1.5;
+        try ui.leaf(.none, .{ .width = .px(3), .height = .px(r.h), .fill = t.accent, .radius = 1.5, .float = .{ .anchor = .{ .rect = .{ .x = x, .y = r.y, .w = 3, .h = r.h } }, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
     }
 
     /// The span `k`'s cells in columns, those in view.
@@ -955,7 +1012,7 @@ fn seriesName(kind: @import("bz_raw").modes.Series.Kind) bz_ui.Str {
 }
 
 /// A cell's size: all of it, and its picture's box.
-const Size = struct { w: f32, h: f32, pic: [2]f32, names: bool, backdrop: u32 };
+const Size = struct { w: f32, h: f32, pic: [2]f32, names: bool, backdrop: u32, marked: bool = false };
 
 fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?*Thumbnails.Entry, camera_only: bool, scale: f32, z: Size) Ui.Error!Pressed {
     const t = &ui.theme;
@@ -1004,6 +1061,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
             thumb.fit = .{ .x = (box_w - lw) / 2, .y = (box_height - lh) / 2, .w = lw, .h = lh };
         }
     };
+    thumb.marked = z.marked;
     if (entry) |x| {
         thumb.edited = x.edited();
         thumb.provisional = x.provisional(camera_only);
@@ -1066,7 +1124,8 @@ fn seriesMark(ui: *Ui, cell_id: Id, e: Library.Entry, thumb: ThumbPaint, z: Size
     var offset: Ui.Point = .{ .x = pad + fit.x + 4, .y = pad + fit.y + 4 };
     if (thumb.provisional) offset.x += 22;
     const at: [2]Ui.Align = if (st.closed()) .{ .end, .start } else .{ .start, .start };
-    if (st.closed()) offset.x = -(z.w - (pad + fit.x + fit.w) + 4 + (if (thumb.edited) @as(f32, 22) else 0));
+    if (st.closed()) offset.x = -(z.w - (pad + fit.x + fit.w) + 4 + (if (thumb.edited) @as(f32, 22) else 0) + (if (thumb.marked) @as(f32, 20) else 0));
+
     try ui.open(mid, .{
         .direction = .row,
         .gap = 4,
@@ -1173,6 +1232,8 @@ pub const ThumbPaint = struct {
     hide_rating: bool = false,
     /// The cover of a closed series: frames stacked behind it.
     stacked: bool = false,
+    /// Marked to come back to: a ribbon.
+    marked: bool = false,
 };
 
 pub fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
@@ -1196,6 +1257,11 @@ pub fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!vo
     if (v.rating == .rejected and !v.dim) try p.rect(r, 0x80000000, 0, 0);
     if (!v.hide_rating) try paintRating(p, r, v.rating, v.mark_back, v.mark, v.stars);
     if (v.edited) try paintEdited(p, .{ .x = r.x + r.w - 22, .y = r.y + 4, .w = 18, .h = 14 }, v.mark_back, v.mark);
+    if (v.marked) {
+        const m: Rect = .{ .x = r.x + r.w - 20 - (if (v.edited) @as(f32, 22) else 0), .y = r.y, .w = 16, .h = 20 };
+        try p.rect(m, v.mark_back, 3, 0);
+        try sources.paintBookmarked(p, .{ .x = m.x, .y = m.y + 2, .w = 16, .h = 16 }, v.mark);
+    }
     if (v.provisional) try paintCamera(p, .{ .x = r.x + 4, .y = r.y + 4, .w = 18, .h = 14 }, v.mark_back, v.mark);
 }
 

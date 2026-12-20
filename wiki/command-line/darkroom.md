@@ -22,7 +22,7 @@ its memory holds) is developed on the processor instead. The window itself is de
 | `--assess` | Starts in the colour assessment view. |
 | `--frame PCT` | The assessment frame’s width, 1 to 20 % of the shorter side. |
 | `--history` | Opens the sidebar on the History tab. |
-| `--info` | Opens the sidebar on the Info tab, the Library's too. |
+| `--info` | Opens the sidebar on the Info tab; in the Library, on the chosen photo's Info. |
 | `--open INSTANCE[,INSTANCE]` | Opens a module in the sidebar, in focus (`exposure`, `exposure:sky`), and a second one beside it. |
 | `--shape N` | With `--open`: shape N (from 0) of the first instance's mask, edited on the photo. |
 | `--tool crop\|straighten` | Takes up the crop or straightening tool on each photo opened. |
