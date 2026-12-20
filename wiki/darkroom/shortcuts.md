@@ -79,7 +79,10 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Ctrl+Space` | Select or let go the chosen one (Ctrl+click too) |
 | `Ctrl+A` | Select all |
 | `Esc` | Select none |
-| `Space` | View the photo large; Space or Esc back |
+| `Space` | View the photo large over the Library; Space or Esc back |
+| `Space` | With two or more photos picked: compare them |
+| `I` | Viewing: its Info beside it |
+| `Z` | Viewing: fit or 1:1 |
 | `Enter` | Open the photo (every one selected), or go into the folder |
 | `Backspace` | The folder above |
 | `Ctrl+=  Ctrl+-` | Thumbnails larger or smaller |
@@ -93,7 +96,6 @@ Every key of the darkroom, as `?` shows them in the window.
 | `B` | Put the selection in the last gallery used |
 | `F2` | Rename the photo |
 | `Delete` | Move the selection to the trash; in a gallery, take it out of the gallery |
-
 | `Shift+Delete` | Delete the selection permanently |
 | `Menu` | The photo's menu (right click too) |
 

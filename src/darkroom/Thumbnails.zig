@@ -571,12 +571,29 @@ fn freeLarge(th: *Thumbnails, l: *Large) void {
 /// (physical pixels): made in this order before any thumbnail. Those not asked for any more
 /// are let go of (once back from the lane).
 pub fn wantLarge(th: *Thumbnails, paths: []const []const u8, box: [2]u32) Allocator.Error!void {
+    const wants = try th.gpa.alloc(Want, paths.len);
+    defer th.gpa.free(wants);
+    for (paths, wants) |p, *x| x.* = .{ .path = p, .box = box };
+    return th.wantLarges(wants);
+}
+
+/// A picture the viewer wants: of `path` (absolute), fitted in `box` (physical pixels).
+pub const Want = struct { path: []const u8, box: [2]u32 };
+
+/// The viewer shows the first of `wants` (and those after it) and may show the rest next,
+/// each at its own size: made in this order before any thumbnail. Those not asked for any
+/// more are let go of (once back from the lane).
+pub fn wantLarges(th: *Thumbnails, wants: []const Want) Allocator.Error!void {
     for (th.larges.items) |l| l.wanted = false;
-    try th.larges.ensureUnusedCapacity(th.gpa, paths.len);
-    for (paths, 0..) |p, at| {
+    try th.larges.ensureUnusedCapacity(th.gpa, wants.len);
+    for (wants, 0..) |want, at| {
+        const p = want.path;
+        const box = want.box;
         const found = for (th.larges.items, 0..) |l, i| {
             if (std.mem.eql(u8, l.path, p)) break i;
         } else null;
+        // Asked twice: the first asking stands.
+        if (found) |i| if (th.larges.items[i].wanted and i < at) continue;
         const l = if (found) |i| th.larges.orderedRemove(i) else blk: {
             const l = try th.gpa.create(Large);
             errdefer th.gpa.destroy(l);

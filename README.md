@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.12.17" src="https://img.shields.io/badge/version-0.12.17-8250df?style=flat-square">
+  <img alt="Current version 0.12.18" src="https://img.shields.io/badge/version-0.12.18-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -51,8 +51,10 @@ and go. It never copies or moves a file by itself, and a place on a disk that is
 the darkroom, the photos on the same grey, laid out in rows where each keeps its own shape, in
 columns, or in a grid. It shows each photo as Bayerz develops it, with its edit, the camera's preview standing in until
 then; kept in a cache, a folder of 163 photos comes back in under a fifth of a second. It is
-used from the keyboard: the arrows choose, Space shows the photo large, made at the screen's
-size, with the photos beside it made meanwhile so that ← and → go through a folder at once.
+used from the keyboard: the arrows choose, Space shows the photo large over the grid with its
+histogram, shooting data and stars, made at the screen's size, with the photos beside it made
+meanwhile so that ← and → go through a folder at once; with several selected, Space compares
+them side by side, the values that differ marked, at 100 % moved together.
 It selects and handles files as a file manager does: rename, copy or move to a folder (each
 copy read back and compared, nothing ever overwritten), the desktop's trash, the photo's edit
 always going with it. Its timeline shows every place's photos together by date, grouped into
@@ -166,7 +168,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.12.17 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.12.18 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

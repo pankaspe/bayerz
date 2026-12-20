@@ -4,6 +4,27 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.18] - 2026-12-20
+
+### Added
+- **Quick look**: `Space` shows the chosen photo floating over the Library, the grid dimmed
+  behind it; the photo grows out of its thumbnail and goes back into it. A bar under it holds
+  its histogram, name and date, camera, lens and shooting values, five stars to click, its mark,
+  **(i)** and **Open**; a round **×** closes it, round arrows at the sides go to the photo
+  before and after. `I` shows its Info in a column beside it, `Z` (or a double click) shows it
+  at 1:1, dragged to move, the wheel between fitted and 1:1.
+- **Compare**: with two or more photos selected, `Space` shows them side by side (2 beside
+  each other, 4 in two rows, up to 9 a page), each with its name, stars and shooting values,
+  those that differ from the others in the accent. The one in focus is outlined; `Tab`, `←`
+  `→` or a click move the focus, `Delete` takes it out of the comparison. `Z` shows them all at
+  1:1 and, with **Zoom together**, a drag moves them all to the same spot.
+- Settings → **Animations**: shown or reduced (settings schema 11).
+- `--png-compare`; `--png-viewer` with `--info`.
+
+### Changed
+- The shortcuts sheet lists `M` and `B` in the Library, and that `Delete` in a gallery takes
+  the photo out.
+
 ## [0.12.17] - 2026-12-20
 
 ### Added

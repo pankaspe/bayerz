@@ -9,7 +9,7 @@ the command line are never saved.
 
 ```zig
 .{
-    .schema = 10,
+    .schema = 11,
     .theme = .dark,
     .clipping_marks = .colour,
     .backdrop = .grey,
@@ -26,6 +26,7 @@ the command line are never saved.
     .library_names = .shown,
     .library_filters = .shown,
     .filmstrip = .shown,
+    .animations = .shown,
 }
 ```
 
@@ -47,6 +48,7 @@ the command line are never saved.
 | `library_names` | Names under the Library's photos: `.shown`, `.hidden` | `.shown` |
 | `library_filters` | The Library's [filter bar](../darkroom/library.md#filtering): `.shown`, `.hidden` | `.shown` |
 | `filmstrip` | The darkroom's [filmstrip](../darkroom/window.md#the-filmstrip): `.shown`, `.hidden` | `.shown` |
+| `animations` | Whether the photo shown large in the Library grows out of its thumbnail: `.shown`, `.reduced` | `.shown` |
 
 The file may be edited by hand. A value Bayerz refuses leaves that setting at its default,
 with one warning naming the line; the other settings are still read. A file that cannot be
@@ -57,4 +59,4 @@ one at a time; one of schema 3 (before 0.11.40) exports in sRGB; one of schema 4
 0.12.4) shows Bayerz's own thumbnails; one of schema 5 (before 0.12.5) at 172 pixels; one of
 schema 6 (before 0.12.8) in the system's language; one of schema 7 (before 0.12.11) lays the
 Library out in rows, with names; one of schema 8 (before 0.12.12) shows the filter bar; one of schema 9 (before 0.12.16)
-shows the darkroom's filmstrip.
+shows the darkroom's filmstrip; one of schema 10 (before 0.12.18) shows animations.

@@ -10,6 +10,17 @@ what to do if it shows again.
 
 ## Open
 
+### The Library viewer's backdrop is a veil, not a blur (2026-12-20, 0.12.18, library)
+The quick look's design (mockup B) had the grid blurred behind the photo. The renderer paints
+tile by tile, each pixel on its own, so a blur of what is under a float needs a pass of its
+own over the finished frame. 0.12.18 draws a strong veil of the workspace colour instead. To
+do if the author wants it: a backdrop pass in the renderer.
+
+### Quick look and compare untested live (2026-12-20, 0.12.18, library)
+Checked only in `--png-viewer`/`--png-compare` renders (dark, light, medium, Italian, with
+Info): the opening/closing motion, drag at 1:1, Zoom together, wheel and paging past nine
+were never seen in a window. To do: the author's live test.
+
 ### The Library's search field is hard to see in the light theme (2026-12-20, 0.12.17, library)
 In the light theme's `--png-library` render only the magnifier shows in the header; the
 field's box has almost the header's shade. Seen while checking the galleries' PNGs; not from

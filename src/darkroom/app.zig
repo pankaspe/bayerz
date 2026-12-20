@@ -19,7 +19,7 @@
 //! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
 //! `--png-plain OUT` fitted
 //! and nothing more, `--png-100 OUT` one at
-//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-filmstrip OUT` the first photo over the filmstrip, `--png-opening OUT` the last file's tab while it is
+//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large (with `--info` its Info beside it), `--png-compare OUT` its first four photos compared, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-filmstrip OUT` the first photo over the filmstrip, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab, `--info` on the Info tab (the Library's too); `--tour MS` shows each photo's tab in
@@ -100,7 +100,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-menu|-rename|-settings|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1498,6 +1498,11 @@ const App = struct {
     /// may still paint it.
     viewer_closed: bool = false,
     viewer: Viewer,
+    /// The photos compared (entries of the Library's list, in its order); fewer than two: the
+    /// chosen photo shown alone.
+    compared: std.ArrayList(usize) = .empty,
+    /// Of `compared`: the one the keys act on.
+    compare_focus: usize = 0,
     /// The Library's chosen cell to be brought into view.
     grid_reveal: bool = false,
     /// The Library's grid, as last written.
@@ -1614,6 +1619,7 @@ const App = struct {
         app.moved.deinit(app.gpa);
         if (app.library_scope_data) |d| app.gpa.destroy(d);
         app.viewer.deinit();
+        app.compared.deinit(app.gpa);
         if (app.library_to) |x| app.gpa.free(x);
         if (app.place_add) |x| app.gpa.free(x);
         if (app.file_waiting) |x| freePaths(app.gpa, x.paths);
@@ -2669,8 +2675,8 @@ const App = struct {
             const start: std.Io.Timestamp = .now(app.io, .awake);
             try app.listThumbnails();
             if (app.timings) std.log.info("thumbnails: {d} photos given in {d:.1} ms", .{ app.thumbnails.folder.items.len, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
-            // The viewer follows the photo it showed only while the list stays the same.
-            if (app.viewing) app.stopViewing();
+            // The viewer follows the photos it showed only while the list stays the same.
+            if (app.viewing) app.endViewing(false) else if (app.viewer.ghosting()) app.finishViewing();
         }
         // Back in the Library: the photos open may have been edited.
         const on = app.shell.tabs.active == bz_ui.shell.library;
@@ -3176,8 +3182,32 @@ const App = struct {
         const lib = &app.library;
         const i = lib.selected orelse return app.infoOf(ui, null, null);
         if (i >= lib.entries.items.len or lib.entries.items[i].folder) return app.infoOf(ui, null, null);
-        const a = ui.arena();
-        const path = try lib.pathOf(a, i);
+        const path = try lib.pathOf(ui.arena(), i);
+        const entry = app.thumbnails.entries.get(path);
+        var s = try app.shownOf(ui, i);
+        // The scopes, counted again only for another thumbnail.
+        const of = std.hash.Wyhash.hash(0, path);
+        if (entry) |e| if (e.words) |words| if (e.have) |h| if (words.len == @as(usize, h.width) * h.height and h.width < 1 << 16) {
+            const id = @intFromPtr(words.ptr) ^ words.len;
+            if (of != app.library_scope_of or id != app.library_scope_words or app.library_scope_data == null) {
+                const d = app.library_scope_data orelse try app.gpa.create(bz_ui.scopes.Data);
+                app.library_scope_data = d;
+                d.count(words, h.width, h.height);
+                app.library_scope_of = of;
+                app.library_scope_words = id;
+                app.library_scope_kind = h.kind;
+            }
+        };
+        const counted = app.library_scope_data != null and app.library_scope_of == of;
+        if (counted) s.source = app.library_scope_kind;
+        try app.infoOf(ui, s, if (counted) path else null);
+    }
+
+    /// What the Info of the entry `i` (a photo) shows, as the index has it; what its scopes
+    /// are counted from is left to the caller.
+    fn shownOf(app: *App, ui: *Ui, i: usize) !photo_info.Shown {
+        const lib = &app.library;
+        const path = try lib.pathOf(ui.arena(), i);
         const entry = app.thumbnails.entries.get(path);
         var s: photo_info.Shown = .{
             .name = lib.shownName(lib.entries.items[i]),
@@ -3211,22 +3241,7 @@ const App = struct {
             };
         };
         if (lib.offline) s.where.connected = false;
-        // The scopes, counted again only for another thumbnail.
-        const of = std.hash.Wyhash.hash(0, path);
-        if (entry) |e| if (e.words) |words| if (e.have) |h| if (words.len == @as(usize, h.width) * h.height and h.width < 1 << 16) {
-            const id = @intFromPtr(words.ptr) ^ words.len;
-            if (of != app.library_scope_of or id != app.library_scope_words or app.library_scope_data == null) {
-                const d = app.library_scope_data orelse try app.gpa.create(bz_ui.scopes.Data);
-                app.library_scope_data = d;
-                d.count(words, h.width, h.height);
-                app.library_scope_of = of;
-                app.library_scope_words = id;
-                app.library_scope_kind = h.kind;
-            }
-        };
-        const counted = app.library_scope_data != null and app.library_scope_of == of;
-        if (counted) s.source = app.library_scope_kind;
-        try app.infoOf(ui, s, if (counted) path else null);
+        return s;
     }
 
     /// The Info tab of `s` (`path` its file: its stars given there).
@@ -3239,30 +3254,96 @@ const App = struct {
         }
     }
 
-    /// The folder's list, and the places beside it.
+    /// The folder's list, and the places beside it; the viewer over them.
     fn libraryView(app: *App, ui: *Ui) !void {
-        const lib = &app.library;
-        if (app.viewing) if (app.viewed()) |at| {
-            switch (try app.viewer.view(ui, ui.id(@src()), lib, app.thumbnails, at, lib.folders())) {
-                .none => {},
-                .previous => app.view(false),
-                .next => app.view(true),
-                .open => try app.queueOpen(try lib.pathOf(ui.arena(), at)),
-                .close => app.stopViewing(),
-                .rate => |r| if (!lib.offline) {
-                    try app.rate(&.{try lib.pathOf(ui.arena(), at)}, .{ .set = r });
-                    // Shown fixed at once, not at the pointer's next move.
-                    ui.requestFrame();
-                },
-            }
-            try app.libraryKeys(ui);
-            return;
-        };
-        try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .row });
+        const area_id = ui.id(@src());
+        try ui.open(area_id, .{ .width = .fill, .height = .fill, .direction = .row });
         try app.libraryList(ui);
         if (app.shell.showsSidebar()) try app.placesPanel(ui);
         ui.close();
+        const area = ui.interaction(area_id).rect;
+        if (app.viewing) {
+            try app.viewerFrame(ui, area);
+        } else if (app.viewer.ghosting()) {
+            var ats: [Viewer.per_page]usize = undefined;
+            var cells: [Viewer.per_page]?Ui.Rect = undefined;
+            const back = app.viewer.ghostEntries(&ats);
+            for (back, 0..) |i, k| cells[k] = app.cellOf(ui, i);
+            if (!try app.viewer.ghost(ui, ui.id(@src()), area, cells[0..back.len])) app.finishViewing();
+        }
         try app.libraryKeys(ui);
+    }
+
+    /// The grid's cell of the entry `i` in the last frame, when it had one.
+    fn cellOf(app: *App, ui: *Ui, i: usize) ?Ui.Rect {
+        const lib = &app.library;
+        if (i >= lib.entries.items.len) return null;
+        return ui.interaction(grid_view.cellId(app.grid_id, lib.entries.items[i].name)).rect;
+    }
+
+    /// The viewer over the Library's box `area`: the photos compared, else the chosen one.
+    fn viewerFrame(app: *App, ui: *Ui, area: ?Ui.Rect) !void {
+        const lib = &app.library;
+        const a = ui.arena();
+        const many = app.compared.items.len >= 2;
+        const ats: []const usize = if (many) app.compared.items else &.{app.viewed() orelse return app.stopViewing()};
+        for (ats) |i| if (i >= lib.entries.items.len or lib.entries.items[i].folder) return app.stopViewing();
+        const focus = if (many) @min(app.compare_focus, ats.len - 1) else 0;
+        const photos = try a.alloc(Viewer.Photo, ats.len);
+        for (ats, photos) |i, *ph| ph.* = try app.viewerPhoto(ui, i);
+        var o: Viewer.Options = .{ .area = area, .photos = photos, .focus = focus, .offline = lib.offline, .still = app.shell.reduce_motion };
+        if (!many) {
+            const at = ats[0];
+            const near = Viewer.neighbours(lib, at);
+            o.previous = near.previous != null;
+            o.next = near.next != null;
+            var after: std.ArrayList([]const u8) = .empty;
+            for ([_]?usize{ near.next, near.previous }) |x| if (x) |i| try after.append(a, try lib.pathOf(a, i));
+            o.neighbours = after.items;
+            const folders = lib.folders();
+            o.position = .{ at -| folders + 1, lib.entries.items.len -| folders };
+        }
+        if (app.viewer.info) {
+            var s = try app.shownOf(ui, ats[focus]);
+            s.source = if (app.thumbnails.large(photos[focus].path) != null) .render else if (app.thumbnails.entries.get(photos[focus].path)) |e| (if (e.have) |h| h.kind else null) else null;
+            o.info = s;
+        }
+        switch (try app.viewer.view(ui, ui.id(@src()), app.thumbnails, o)) {
+            .none => {},
+            .previous => app.view(false),
+            .next => app.view(true),
+            .close => app.stopViewing(),
+            .focus => |k| app.focusCompared(k),
+            .open => |k| try app.queueOpen(photos[k].path),
+            .rate => |r| if (!lib.offline) {
+                try app.rate(&.{photos[r.index].path}, .{ .set = r.rating });
+                // Shown fixed at once, not at the pointer's next move.
+                ui.requestFrame();
+            },
+            .mark => |k| try app.toggleMarks(&.{photos[k].path}),
+        }
+    }
+
+    /// What the viewer shows of the entry `i` (a photo).
+    fn viewerPhoto(app: *App, ui: *Ui, i: usize) !Viewer.Photo {
+        const lib = &app.library;
+        const path = try lib.pathOf(ui.arena(), i);
+        const th = app.thumbnails;
+        var ph: Viewer.Photo = .{ .at = i, .path = path, .name = lib.shownName(lib.entries.items[i]), .marked = app.sources.set.isMarked(path), .cell = app.cellOf(ui, i) };
+        const entry = th.entries.get(path);
+        if (entry) |e| ph.rating = e.shownRating();
+        const folders = lib.folders();
+        if (i >= folders) if (th.drawn(i - folders)) |d| if (d.words) |words| if (d.have) |h| {
+            ph.thumb = .{ .words = words, .width = h.width, .height = h.height };
+        };
+        const x = &app.places.index;
+        if (try app.indexPhoto(ui, i)) |k| {
+            const p = x.photos.items[k];
+            ph.shot = .{ .camera = x.string(p.camera), .lens = x.string(p.lens), .focal = p.focal, .aperture = p.aperture, .exposure = p.exposure, .iso = p.iso };
+            if (p.taken != bz_library.Index.no_time) ph.taken = p.taken;
+            if (entry == null) ph.rating = std.enums.fromInt(Rating, p.rating) orelse .none;
+        }
+        return ph;
     }
 
     /// The photo the viewer shows, if it still is one of the list's.
@@ -3273,6 +3354,13 @@ const App = struct {
         return at;
     }
 
+    /// The photo the viewer's keys act on: the one in the accent of those compared, else the
+    /// one shown.
+    fn viewerFocus(app: *App) ?usize {
+        if (app.compared.items.len >= 2) return app.compared.items[@min(app.compare_focus, app.compared.items.len - 1)];
+        return app.viewed();
+    }
+
     /// The viewer to the photo after (or before) the one shown.
     fn view(app: *App, forward: bool) void {
         const at = app.viewed() orelse return;
@@ -3280,12 +3368,79 @@ const App = struct {
         if (if (forward) near.next else near.previous) |i| app.library.choose(i);
     }
 
-    /// Called while a frame is built: what the viewer painted is let go of between frames.
+    /// Space: the photos picked compared when two or more are, else the chosen one shown.
+    fn startViewing(app: *App) !void {
+        const lib = &app.library;
+        app.compared.clearRetainingCapacity();
+        app.compare_focus = 0;
+        var it = lib.picked.iterator(.{});
+        while (it.next()) |i| {
+            if (i >= lib.entries.items.len) break;
+            if (!lib.entries.items[i].folder) try app.compared.append(app.gpa, i);
+        }
+        if (app.compared.items.len >= 2) {
+            const chosen = lib.selected orelse app.compared.items[0];
+            app.compare_focus = std.mem.indexOfScalar(usize, app.compared.items, chosen) orelse 0;
+            app.focusCompared(app.compare_focus);
+        } else {
+            app.compared.clearRetainingCapacity();
+            if (app.viewed() == null) return;
+        }
+        // A closing still on its way is done at once.
+        if (app.viewer.ghosting()) app.finishViewing();
+        app.viewing = true;
+        app.viewer_closed = false;
+        app.viewer.opened(app.shell.reduce_motion);
+    }
+
+    /// Of the photos compared, the `k`th the one the keys act on (and the Library's chosen).
+    fn focusCompared(app: *App, k: usize) void {
+        if (k >= app.compared.items.len) return;
+        app.compare_focus = k;
+        app.library.moveTo(app.compared.items[k]);
+    }
+
+    /// Of the photos compared, the next (or the one before) the one the keys act on.
+    fn stepCompared(app: *App, forward: bool) void {
+        const n = app.compared.items.len;
+        if (n < 2) return;
+        const k = @min(app.compare_focus, n - 1);
+        app.focusCompared(if (forward) (k + 1) % n else (k + n - 1) % n);
+    }
+
+    /// Delete while comparing: the photo in the accent taken out of the compare (its file
+    /// stays); one left is shown alone.
+    fn dropCompared(app: *App) void {
+        const n = app.compared.items.len;
+        if (n < 2) return;
+        const k = @min(app.compare_focus, n - 1);
+        _ = app.compared.orderedRemove(k);
+        if (app.compared.items.len == 1) {
+            app.library.moveTo(app.compared.items[0]);
+            app.compared.clearRetainingCapacity();
+            return;
+        }
+        app.focusCompared(@min(k, app.compared.items.len - 1));
+    }
+
+    /// Called while a frame is built: the viewer goes back into the cells (unless the settings
+    /// reduce the animations); what it painted is let go of between frames once it is gone.
     fn stopViewing(app: *App) void {
+        app.endViewing(true);
+    }
+
+    fn endViewing(app: *App, animated: bool) void {
         app.viewing = false;
-        app.viewer_closed = true;
         app.grid_reveal = true;
-        // Nothing large kept for a viewer that is closed.
+        app.compared.clearRetainingCapacity();
+        if (animated and app.viewer.closing(app.shell.reduce_motion)) return;
+        app.finishViewing();
+    }
+
+    /// The viewer gone: what it painted let go of between frames, nothing large kept.
+    fn finishViewing(app: *App) void {
+        app.viewer.motion = null;
+        app.viewer_closed = true;
         app.thumbnails.letGoLarges();
     }
 
@@ -3722,11 +3877,12 @@ const App = struct {
 
     /// The Library's keys when nothing else took them: the arrows, Home, End, Page Up and Page
     /// Down choose (with Shift a range, with Ctrl the keys move alone and Ctrl+Space picks);
-    /// Ctrl+A picks all, Esc none; Space shows the chosen photo large and back; Enter opens it
-    /// (or goes into the folder), or every photo picked; Backspace goes up; Ctrl+= and Ctrl+-
-    /// size the thumbnails; 1 to 5 rate the photos picked, 0 takes the rating away, X rejects.
-    /// Viewing: ← and → the photo before and after, Home and End the first and last, Esc back,
-    /// the rating keys on the photo shown.
+    /// Ctrl+A picks all, Esc none; Space shows the chosen photo large (the photos picked
+    /// compared, two or more) and back; Enter opens it (or goes into the folder), or every photo
+    /// picked; Backspace goes up; Ctrl+= and Ctrl+- size the thumbnails; 1 to 5 rate the photos
+    /// picked, 0 takes the rating away, X rejects. Viewing: ← and → the photo before and after
+    /// (comparing, Tab too: the next one compared), Home and End the first and last, Esc back,
+    /// I its Info, Z 1:1, Delete out of the compare, the rating keys and M on the photo shown.
     fn libraryKeys(app: *App, ui: *Ui) !void {
         if (app.shell.sheet != null or ui.popups > 0 or ui.typing()) return;
         if (app.renaming != null or app.deleting != null or app.filters.naming != null or app.sources.naming != null) return;
@@ -3735,22 +3891,35 @@ const App = struct {
         const lib = &app.library;
         const press = k.action == .press;
         if (app.viewing) {
-            if (k.mods.ctrl or k.mods.shift) {
-                if (k.mods.ctrl and !k.mods.shift and sizeKey(k.key) != null) ui.consumeKey();
+            const many = app.compared.items.len >= 2;
+            if (k.mods.ctrl) {
+                if (!k.mods.shift and sizeKey(k.key) != null) ui.consumeKey();
                 return;
             }
+            if (k.mods.shift and k.key != .tab) return;
             switch (k.key) {
-                .left, .up => app.view(false),
-                .right, .down => app.view(true),
-                .home, .end => if (Viewer.end(lib, k.key == .end)) |i| {
+                .left, .up => if (many) app.stepCompared(false) else app.view(false),
+                .right, .down => if (many) app.stepCompared(true) else app.view(true),
+                .tab => if (many) {
+                    if (press) app.stepCompared(!k.mods.shift);
+                } else return,
+                .home, .end => if (!many) if (Viewer.end(lib, k.key == .end)) |i| {
                     lib.choose(i);
                 },
                 .space, .escape => if (press) app.stopViewing(),
-                .enter, .keypad_enter => if (press) if (app.viewed()) |at| try app.queueOpen(try lib.pathOf(ui.arena(), at)),
-                .m => if (press) if (app.viewed()) |at| try app.toggleMarks(&.{try lib.pathOf(ui.arena(), at)}),
+                .enter, .keypad_enter => if (press) if (app.viewerFocus()) |at| try app.queueOpen(try lib.pathOf(ui.arena(), at)),
+                .m => if (press) if (app.viewerFocus()) |at| try app.toggleMarks(&.{try lib.pathOf(ui.arena(), at)}),
+                .i => if (press) {
+                    app.viewer.info = !app.viewer.info;
+                },
+                .z => if (press) {
+                    app.viewer.zoom.on = !app.viewer.zoom.on;
+                },
+                // Comparing, Delete only takes the photo out of the compare.
+                .delete => if (many and press) app.dropCompared() else if (!many) return,
                 else => {
                     const rk = rating.ofKey(k.key) orelse return;
-                    if (press and !lib.offline) if (app.viewed()) |at| try app.rate(&.{try lib.pathOf(ui.arena(), at)}, rk);
+                    if (press and !lib.offline) if (app.viewerFocus()) |at| try app.rate(&.{try lib.pathOf(ui.arena(), at)}, rk);
                 },
             }
             ui.consumeKey();
@@ -3789,9 +3958,7 @@ const App = struct {
             .m => if (press) try app.toggleMarks(try lib.pickedFrames(ui.arena())),
             .b => if (press) try app.addToLast(try lib.pickedFrames(ui.arena())),
             .menu => if (press) try app.menuAtChosen(ui),
-            .space => if (press) if (app.viewed() != null) {
-                app.viewing = true;
-            },
+            .space => if (press) try app.startViewing(),
             .escape => if (press and lib.picked.count() > 0) lib.clearPicks() else return,
             .s => if (press) if (lib.selected) |i| {
                 if (!try lib.toggleSeries(i)) return;
@@ -3840,7 +4007,8 @@ const App = struct {
         if (app.shell.library_filters) {
             if (try filterbar.bar(ui, &app.filters, .{ .io = app.io, .today = days.today(app.io) })) ui.requestFrame();
         }
-        try app.applyFilter();
+        // Not while viewing: a photo rated there stays, whatever the filter.
+        if (!app.viewing) try app.applyFilter();
         // Narrowed now: the thumbnails follow before the cells are drawn.
         if (app.thumbs_listed != lib.listing) {
             app.thumbs_listed = lib.listing;
@@ -4575,7 +4743,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, opening, cold, menu, rename, settings, filmstrip };
+const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -4802,14 +4970,14 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
             try files.append(gpa, arg);
         } else return fail();
     }
-    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .settings and files.items.len == 0) return fail();
+    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .compare and png_kind != .settings and files.items.len == 0) return fail();
 
     var pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
     defer pool.deinit();
@@ -4976,16 +5144,23 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library or png_kind == .viewer or png_kind == .menu or png_kind == .rename or png_kind == .settings) {
+        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings) {
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
             // The list as the window will show it: filtered, its series stacked.
             try app.applyFilter();
             _ = try app.serviceThumbnails();
-            if (png_kind == .viewer) {
-                app.library.selected = Viewer.end(&app.library, false) orelse return 1;
-                app.viewing = true;
+            if (png_kind == .viewer or png_kind == .compare) {
+                const first = Viewer.end(&app.library, false) orelse return 1;
+                app.library.choose(first);
+                // Compared: the first four photos picked.
+                if (png_kind == .compare) app.library.extend(@min(first + 3, app.library.entries.items.len - 1), false);
+                app.library.selected = first;
+                try app.startViewing();
+                app.viewer.motion = null;
+                app.viewer.info = start_tab == 2;
+                if (!app.viewing) return 1;
             }
             // The first photo chosen, its shooting data in the bar.
             if (png_kind == .library) if (Viewer.end(&app.library, false)) |i| app.library.choose(i);
@@ -5293,7 +5468,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .opening, .cold, .menu, .rename, .settings, .filmstrip => {},
+            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip => {},
         }
     }
     ui.requestFrame();
@@ -5321,8 +5496,8 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
         ui.requestFrame();
         try settle(&ui, app, now);
     }
-    if (kind == .viewer) {
-        // The photo made at the view's size.
+    if (kind == .viewer or kind == .compare) {
+        // The photos made at the view's size.
         while (app.thumbnails.busy()) {
             if (!try app.thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
         }

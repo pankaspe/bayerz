@@ -49,7 +49,8 @@ on the processor:
 | `--png-plain OUT` | The photo fitted, nothing more |
 | `--png-100 OUT` | The photo at 100 % |
 | `--png-library OUT` | The Library, once every thumbnail of its folder is made (none kept in the cache), its first photo chosen |
-| `--png-viewer OUT` | The Library's first photo shown large (Space), once it is made at the view's size |
+| `--png-viewer OUT` | The Library's first photo shown large (Space), once it is made at the view's size; with `--info`, its Info beside it |
+| `--png-compare OUT` | The Library's first four photos compared (Space with them selected) |
 | `--png-filmstrip OUT` | The first photo with the [filmstrip](../darkroom/window.md#the-filmstrip) under it, once every thumbnail of the Library's folder is made |
 | `--png-menu OUT` | The Library's first three photos selected, the menu of a right click open |
 | `--png-rename OUT` | The Library's rename sheet (F2) on its first photo |

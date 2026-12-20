@@ -229,7 +229,7 @@ The Library can be used without the mouse:
 | `Ctrl` + those | Move without selecting; `Ctrl+Space` selects or lets go the one reached. |
 | `Ctrl+A` | Select everything. |
 | `Esc` | Select nothing. |
-| `Space` | Show the chosen photo large; `Space` or `Esc` again goes back. |
+| `Space` | Show the chosen photo large over the grid; with two or more selected, [compare them](#comparing-photos). `Space` or `Esc` again goes back. |
 | `Enter` | Open the chosen photo in a tab, or go into the chosen folder; with several selected, open them all. |
 | `Backspace` | The folder above. |
 | `1` … `5` | Rate the selected photos 1 to 5 stars. |
@@ -400,11 +400,36 @@ about it in the sidebar; the grid stays as it was. **Back to the list**, at the 
 
 ## Viewing a photo large
 
-`Space` shows the chosen photo filling the Library, Bayerz's own picture made at the size of
-the view, with its edit. `←` and `→` (or the arrows at the bottom left) go to the photo before
-and after, `Home` and `End` to the first and last, `Enter` or a double click opens it in a
-tab, `1` to `5`, `0` and `X` [rate it](#rating-photos), and `Space` or `Esc` go back to the
-grid, on the photo you reached.
+`Space` shows the chosen photo large, floating over the Library, which stays dimmed behind it:
+the photo grows out of its thumbnail and goes back into it when you close. It is Bayerz's own
+picture made at the size of the view, with its edit. Under it a bar gathers what matters about
+it: its histogram, its name and when it was taken, camera, lens, focal length, aperture, shutter
+and ISO, its five stars to click, its [mark](#marked-photos) and **Open**.
+
+- `←` and `→` (or the round arrows at the sides) go to the photo before and after, `Home` and
+  `End` to the first and last.
+- `I` (or the **(i)** in the bar) shows its [Info](#info) in a column beside it: scopes,
+  shooting data, file, place.
+- `Z` (or the magnifier, or a double click on the photo) shows it at 1:1, pixel for pixel; drag
+  it to move around, the wheel goes back and forth between fitted and 1:1.
+- `1` to `5`, `0` and `X` [rate it](#rating-photos), `M` marks it, `Enter` opens it in a tab.
+- `Space`, `Esc` or the **×** at the top right go back to the grid, on the photo you reached.
+
+### Comparing photos
+
+With two or more photos selected, `Space` shows them side by side over the grid: two beside
+each other, four in two rows, up to nine at a time (more go to pages, "1–9 of 12"). Each has
+its own bar with name, stars and shooting data, and **the values that differ from the others are
+in orange**: in a bracket the shutter stands out at a glance. The one in focus is outlined in
+orange; `Tab` or `←` `→` move the focus, a click chooses it.
+
+`Z` shows them all at 1:1, and with **Zoom together** on (the default) a drag on one moves them
+all over the same spot: the quickest way to pick the sharpest of a burst. `Delete` takes the
+photo in focus out of the comparison (the file stays); when one is left it is shown alone.
+`1` to `5`, `M` and `Enter` act on the one in focus.
+
+Setting **Animations** to **Reduced** in [Settings](settings.md) shows and hides the viewer
+without moving.
 
 It is quick because the photos next to the one shown are made while you look at it: going to
 the next one shows it at once. Going faster than that, the thumbnail stands in, made large,

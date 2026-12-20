@@ -157,6 +157,8 @@ pub const Shell = struct {
     library_filters: bool = true,
     /// The darkroom's filmstrip shown (`F`, the arrow in the bar under the photo).
     filmstrip: bool = true,
+    /// Things that move kept still: the Library's viewer opens without growing (Settings).
+    reduce_motion: bool = false,
     /// The interface's language (Settings); automatic: `system_language`.
     language: LanguageChoice = .automatic,
     /// The language the environment asks for, read at start.
@@ -855,6 +857,11 @@ fn settings(ui: *Ui, s: *Shell) Error!void {
     if (try settingRow(ui, profileId(s), .settings_export_profile, &profile_names, &profile)) s.export_profile = @fromBackingInt(@intCast(profile));
     try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_export_profile_hint }, dim, .{});
     try ui.leaf(.none, .{ .height = .px(8) });
+    var motion: usize = @intFromBool(s.reduce_motion);
+    const motions = [_]Label{ .{ .str = .motion_shown }, .{ .str = .motion_reduced } };
+    if (try settingRow(ui, motionId(s), .settings_motion, &motions, &motion)) s.reduce_motion = motion == 1;
+    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_motion_hint }, dim, .{});
+    try ui.leaf(.none, .{ .height = .px(8) });
     var previews: usize = @intFromBool(s.camera_previews);
     const thumbs = [_]Label{ .{ .str = .thumbnails_bayerz }, .{ .str = .thumbnails_camera } };
     if (try settingRow(ui, thumbnailsId(s), .settings_thumbnails, &thumbs, &previews)) s.camera_previews = previews == 1;
@@ -881,6 +888,10 @@ fn nearest(values: []const f32, v: f32) usize {
         best = i;
     };
     return best;
+}
+
+fn motionId(s: *const Shell) Id {
+    return part(s, @src(), 0);
 }
 
 fn profileId(s: *const Shell) Id {
@@ -1015,6 +1026,9 @@ pub const sheet = [_]SheetGroup{
         .{ .key = ctrl("A"), .str = .shortcut_pick_all },
         .{ .key = alone("Esc"), .str = .shortcut_pick_none },
         .{ .key = named(.key_space), .str = .shortcut_view },
+        .{ .key = named(.key_space), .str = .shortcut_compare_picked },
+        .{ .key = alone("I"), .str = .shortcut_viewer_info },
+        .{ .key = alone("Z"), .str = .shortcut_viewer_zoom },
         .{ .key = named(.key_enter), .str = .shortcut_open_chosen },
         .{ .key = named(.key_backspace), .str = .shortcut_up_folder },
         .{ .key = alone("Ctrl+=  Ctrl+-"), .str = .shortcut_thumb_size },
@@ -1024,6 +1038,8 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("0"), .str = .shortcut_rate_none },
         .{ .key = alone("X"), .str = .shortcut_reject },
         .{ .key = alone("S"), .str = .shortcut_series },
+        .{ .key = alone("M"), .str = .shortcut_mark },
+        .{ .key = alone("B"), .str = .shortcut_gallery_last },
         .{ .key = alone("F2"), .str = .shortcut_rename_photo },
         .{ .key = named(.key_delete), .str = .shortcut_trash },
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_delete } }, .str = .shortcut_delete },

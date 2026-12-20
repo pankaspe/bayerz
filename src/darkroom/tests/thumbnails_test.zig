@@ -226,6 +226,39 @@ test "the viewer's pictures: made at the view's size first, again when it change
     try testing.expect(th.large(a).?.width <= 64 and th.large(a).?.height <= 64);
 }
 
+test "pictures wanted each at its own size: the 1:1 one beside the neighbours fitted" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const orf = try orfBytes();
+    defer gpa.free(orf);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF", .data = orf });
+    try tmp.dir.writeFile(io, .{ .sub_path = "b.ORF", .data = orf });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const a = try std.fs.path.join(gpa, &.{ root, "a.ORF" });
+    defer gpa.free(a);
+    const b = try std.fs.path.join(gpa, &.{ root, "b.ORF" });
+    defer gpa.free(b);
+
+    var th: Thumbnails = try .init(gpa, io, null);
+    defer th.deinit();
+    try th.start(.in_process, null);
+    defer th.stop();
+    try th.wantLarges(&.{ .{ .path = a, .box = .{ 8192, 8192 } }, .{ .path = b, .box = .{ 20, 20 } } });
+    try settle(&th);
+    const big = th.large(a).?;
+    const small = th.large(b).?;
+    try testing.expect(big.width > 20 or big.height > 20);
+    try testing.expectEqual([2]u32{ 8192, 8192 }, big.made);
+    try testing.expect(small.width <= 20 and small.height <= 20);
+    try testing.expectEqual([2]u32{ 20, 20 }, small.made);
+    // Asked twice in one call: the first asking stands.
+    try th.wantLarges(&.{ .{ .path = b, .box = .{ 20, 20 } }, .{ .path = b, .box = .{ 30, 30 } } });
+    try testing.expectEqual(@as(usize, 1), th.larges.items.len);
+    try testing.expectEqual([2]u32{ 20, 20 }, th.larges.items[0].box);
+    try testing.expect(!th.busy());
+}
+
 test "the viewer closed during a frame: its picture kept for that frame's painting, let go of at the next step" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

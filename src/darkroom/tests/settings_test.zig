@@ -13,14 +13,14 @@ fn text(v: Settings, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false };
+const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false, .reduce_motion = true };
 
 test "settings written read back the same, in one canonical form" {
     var buf: [1024]u8 = undefined;
     const bytes = text(chosen, &buf);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 10,
+        \\    .schema = 11,
         \\    .theme = .light,
         \\    .clipping_marks = .stripes,
         \\    .backdrop = .black,
@@ -37,6 +37,7 @@ test "settings written read back the same, in one canonical form" {
         \\    .library_names = .hidden,
         \\    .library_filters = .hidden,
         \\    .filmstrip = .hidden,
+        \\    .animations = .reduced,
         \\}
         \\
     , bytes);
@@ -73,6 +74,7 @@ test "a value refused leaves that setting at its default and the rest read" {
         .{ .text = ".{ .schema = 8, .theme = .light, .library_names = true }", .reason = "library names" },
         .{ .text = ".{ .schema = 9, .theme = .light, .library_filters = .yes }", .reason = "library filters" },
         .{ .text = ".{ .schema = 10, .theme = .light, .filmstrip = true }", .reason = "filmstrip" },
+        .{ .text = ".{ .schema = 11, .theme = .light, .animations = .off }", .reason = "animations" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = -4 }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = \"24\" }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .colour = .red }", .reason = "unknown field" },
@@ -100,7 +102,7 @@ test "a value refused leaves that setting at its default and the rest read" {
 }
 
 test "a newer file is read for what is known, unknown fields allowed" {
-    const r = try settings.parse(testing.allocator, ".{ .schema = 11, .margin = 12, .loupe = .on }", null);
+    const r = try settings.parse(testing.allocator, ".{ .schema = 12, .margin = 12, .loupe = .on }", null);
     try testing.expect(r.newer);
     try testing.expect(r.refused == null);
     try testing.expectEqual(@as(f32, 12), r.settings.margin);
