@@ -27,6 +27,8 @@ pub const rating = @import("rating.zig");
 pub const Viewer = @import("viewer.zig");
 /// The Library sidebar's chosen photo.
 pub const chosen = @import("chosen.zig");
+/// The Library sidebar's Info tab.
+pub const photo_info = @import("photo_info.zig");
 /// The Library's filter bar.
 pub const filterbar = @import("filterbar.zig");
 /// The darkroom program itself (`bayerz darkroom`).
@@ -48,6 +50,7 @@ test {
     _ = @import("tests/document_test.zig");
     _ = @import("tests/sidebar_test.zig");
     _ = @import("tests/library_test.zig");
+    _ = @import("tests/photo_info_test.zig");
     _ = @import("tests/places_test.zig");
     _ = @import("tests/lane_test.zig");
     _ = @import("tests/tiers_test.zig");

@@ -103,7 +103,7 @@ fn has(f: *const Facts, rows: []const Row) bool {
     return false;
 }
 
-fn heading(ui: *Ui, label: Str) Ui.Error!void {
+pub fn heading(ui: *Ui, label: Str) Ui.Error!void {
     const t = &ui.theme;
     try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 14, .bottom = 4 } });
     try ui.textIn(.none, .{ .str = label }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim }, .{ .width = .fill, .clip = true });
@@ -111,12 +111,12 @@ fn heading(ui: *Ui, label: Str) Ui.Error!void {
 }
 
 /// A name and its value, the value wrapped under itself when long.
-fn row(ui: *Ui, nw: f32, id: Id, name: Str, value: Ui.Label) Ui.Error!void {
+pub fn row(ui: *Ui, nw: f32, id: Id, name: Str, value: Ui.Label) Ui.Error!void {
     return rowIn(ui, nw, id, name, value, false);
 }
 
 /// `row`; a `path` wraps after its slashes too.
-fn rowIn(ui: *Ui, nw: f32, id: Id, name: Str, value: Ui.Label, path: bool) Ui.Error!void {
+pub fn rowIn(ui: *Ui, nw: f32, id: Id, name: Str, value: Ui.Label, path: bool) Ui.Error!void {
     const t = &ui.theme;
     const style: Ui.TextStyle = .{ .size = t.small_size, .color = t.text };
     try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 3, .bottom = 3 } });
@@ -125,7 +125,7 @@ fn rowIn(ui: *Ui, nw: f32, id: Id, name: Str, value: Ui.Label, path: bool) Ui.Er
     ui.close();
 }
 
-fn note(ui: *Ui, id: Id, line: Ui.Label, color: u32) Ui.Error!void {
+pub fn note(ui: *Ui, id: Id, line: Ui.Label, color: u32) Ui.Error!void {
     try ui.open(.none, .{ .width = .fill, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 12 } });
     try w.paragraph(ui, id, line, .{ .size = ui.theme.small_size, .color = color }, .{});
     ui.close();

@@ -281,7 +281,7 @@ The pointer gives stars too: over a thumbnail, five stars show at its bottom lef
 up to the one under the pointer, and a click gives that photo that many stars (clicking the
 stars it already has takes them away), without changing the selection. The chosen photo's
 stars and shooting data also sit at the bottom of the sidebar, under the places or the
-timeline, to click the same way.
+timeline, to click the same way, and at the top of its [Info](#info) tab.
 
 The stars show at the bottom left of the thumbnail, on a dark tag; a rejected photo is
 dimmed, with a crossed circle at the bottom right. The tooltip says it in words ("3 stars", "Rejected"). While viewing a photo
@@ -316,6 +316,25 @@ or **Close the series** too.
 - With a [filter](#filtering), a series holds only the frames it lets through; one frame left
   is shown alone.
 - Which series are open is not kept when Bayerz closes.
+
+## Info
+
+The sidebar's third tab, **Info** (beside Places and Timeline), shows everything about the
+chosen photo; the grid stays as it was, places or timeline.
+
+- Its **stars**, to click (not while its disk is not connected), and "Rejected" when it is.
+- The **scopes** of its thumbnail, with the darkroom's four views (histogram, waveform, RGB
+  parade, vectorscope) behind the icons at their corner. They are counted from Bayerz's own
+  thumbnail (the photo's edit, or its neutral start); while only the camera's preview is there,
+  the line under them says so. They read the thumbnail, so they are a guide, not the
+  darkroom's scopes of the full photo.
+- **Shot**: when it was taken (by the camera's clock), camera, lens, focal length, aperture,
+  shutter, ISO, and the camera's mode and series when it has one ("Tripod High Res",
+  "Exposure bracket, frame 2 of 5"), as the [index](#the-index) has them. A photo in a folder
+  that is not a place has none of these: the tab says to add its folder as a place.
+- **File**: its name, its folder (the whole path), its size on disk, whether it is edited,
+  the place it belongs to, and that place's disk: **Connected** or **Not connected**, and the
+  disk's ID (the start of its UUID, enough to tell one disk from another).
 
 ## Viewing a photo large
 

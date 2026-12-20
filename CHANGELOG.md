@@ -4,6 +4,18 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.15] - 2026-12-20
+
+### Added
+- **Info in the Library's sidebar.** A third tab beside Places and Timeline (the grid keeps
+  its places or timeline) shows the chosen photo: its stars to click; the scopes of its
+  thumbnail (histogram, waveform, RGB parade, vectorscope; the line under them says whether
+  they come from Bayerz's thumbnail or still from the camera's preview); its shot as the index
+  has it (taken, camera, lens, focal length, aperture, shutter, ISO, the camera's mode and its
+  series); its file: name, folder, size on disk, edited or not, its place, the place's disk
+  connected or not and the disk's ID. A photo outside every place says to add its folder as a
+  place. `--info` opens the Library on it too (with `--scope`).
+
 ## [0.12.14] - 2026-12-20
 
 ### Added

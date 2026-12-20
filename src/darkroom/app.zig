@@ -22,7 +22,7 @@
 //! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
-//! `--history` opens the sidebar on the History tab, `--info` on the Info tab; `--tour MS` shows each photo's tab in
+//! `--history` opens the sidebar on the History tab, `--info` on the Info tab (the Library's too); `--tour MS` shows each photo's tab in
 //! turn, twice, `MS` apart, then ends (to time a switch); `--drag MS` zooms the first photo to
 //! 100 % and moves its exposure (`--drag-sweep KEY=FROM..TO` another value) as a slider held,
 //! a step every `MS`, then lets go and ends, logging how soon each step was shown (to time a
@@ -64,6 +64,7 @@ const Thumbnails = @import("Thumbnails.zig");
 const grid_view = @import("grid.zig");
 const shot = @import("shot.zig");
 const chosen_panel = @import("chosen.zig");
+const photo_info = @import("photo_info.zig");
 const Viewer = @import("viewer.zig");
 const days = @import("days.zig");
 const filing = @import("filing.zig");
@@ -1455,6 +1456,15 @@ const App = struct {
     /// The years of the timeline's sidebar shown otherwise than at first (the newest open,
     /// the others folded).
     years_toggled: std.AutoHashMapUnmanaged(i32, void) = .empty,
+    /// The Library's sidebar on its Info tab (the grid keeps its places or timeline).
+    library_info: bool = false,
+    /// The Info tab's scope and its counts (owned), of the thumbnail `library_scope_of` and
+    /// `library_scope_words` name.
+    library_scope: bz_ui.scopes.Kind = .histogram,
+    library_scope_data: ?*bz_ui.scopes.Data = null,
+    library_scope_of: u64 = 0,
+    library_scope_words: usize = 0,
+    library_scope_kind: bz_library.thumbs.Kind = .render,
     /// The outing the timeline's sidebar asked for, brought to the grid's top.
     timeline_scroll: ?usize = null,
     /// The outing at the top of the timeline's grid, as last written.
@@ -1584,6 +1594,7 @@ const App = struct {
         app.library.deinit();
         app.filters.deinit();
         app.years_toggled.deinit(app.gpa);
+        if (app.library_scope_data) |d| app.gpa.destroy(d);
         app.viewer.deinit();
         if (app.library_to) |x| app.gpa.free(x);
         if (app.place_add) |x| app.gpa.free(x);
@@ -2810,15 +2821,87 @@ const App = struct {
         // Places · Timeline: the grid follows the tab.
         try ui.open(.none, .{ .width = .fill, .direction = .row, .padding = .{ .left = 12, .right = 12, .top = 10, .bottom = 8 }, .align_y = .center });
         const tabs = ui.id(@src());
-        const labels = [_]Ui.Label{ .{ .str = .places_title }, .{ .str = .timeline_title } };
-        var tab: usize = @intFromBool(app.library.timeline);
+        const labels = [_]Ui.Label{ .{ .str = .places_title }, .{ .str = .timeline_title }, .{ .str = .sidebar_info } };
+        var tab: usize = if (app.library_info) 2 else @intFromBool(app.library.timeline);
         if (try w.segmented(ui, tabs, &labels, &tab, .{ .width = .fill })) {
-            if (tab == 1) app.library_go = .timeline else if (app.library.folder.len > 0) try app.libraryTo(app.library.folder);
+            app.library_info = tab == 2;
+            if (tab == 1 and !app.library.timeline) {
+                app.library_go = .timeline;
+            } else if (tab == 0 and app.library.timeline and app.library.folder.len > 0) try app.libraryTo(app.library.folder);
         }
-        try w.tooltip(ui, tabs, .{ .str = if (app.library.timeline) .timeline_tip else .places_tip });
+        try w.tooltip(ui, tabs, .{ .str = if (app.library_info) .library_info_tip else if (app.library.timeline) .timeline_tip else .places_tip });
         ui.close();
+        if (app.library_info) return app.infoTab(ui);
         if (app.library.timeline) try app.timelineTree(ui) else try app.placesList(ui);
         try app.chosenPanel(ui);
+    }
+
+    /// The Info tab: the chosen photo's stars, scopes, shooting data and where its file is.
+    fn infoTab(app: *App, ui: *Ui) !void {
+        const lib = &app.library;
+        const i = lib.selected orelse return app.infoOf(ui, null, null);
+        if (i >= lib.entries.items.len or lib.entries.items[i].folder) return app.infoOf(ui, null, null);
+        const a = ui.arena();
+        const path = try lib.pathOf(a, i);
+        const entry = app.thumbnails.entries.get(path);
+        var s: photo_info.Shown = .{
+            .name = lib.shownName(lib.entries.items[i]),
+            .folder = std.fs.path.dirname(path) orelse path,
+            .rating = if (entry) |x| x.shownRating() else .none,
+            .edited = if (entry) |x| x.edited() else false,
+        };
+        const x = &app.places.index;
+        var place: ?u16 = null;
+        if (try app.indexPhoto(ui, i)) |k| {
+            const ph = x.photos.items[k];
+            s.shot = .{ .camera = x.string(ph.camera), .lens = x.string(ph.lens), .focal = ph.focal, .aperture = ph.aperture, .exposure = ph.exposure, .iso = ph.iso };
+            if (ph.taken != bz_library.Index.no_time) s.taken = ph.taken;
+            s.mode = ph.mode;
+            s.bytes = ph.size;
+            if (entry == null) {
+                s.rating = std.enums.fromInt(Rating, ph.rating) orelse .none;
+                s.edited = ph.edited;
+            }
+            place = ph.place;
+        } else if (!lib.timeline) if (app.placeOfFolder(lib.folder)) |pl| {
+            place = pl.place;
+        };
+        if (place) |k| if (k < x.places.items.len) {
+            const root = x.places.items[k].root;
+            const name = std.fs.path.basename(root);
+            s.where = .{
+                .place = if (name.len > 0) name else root,
+                .disk = if (x.places.items[k].disk) |d| d.uuid else null,
+                .connected = app.places.connected(k),
+            };
+        };
+        if (lib.offline) s.where.connected = false;
+        // The scopes, counted again only for another thumbnail.
+        const of = std.hash.Wyhash.hash(0, path);
+        if (entry) |e| if (e.words) |words| if (e.have) |h| if (words.len == @as(usize, h.width) * h.height and h.width < 1 << 16) {
+            const id = @intFromPtr(words.ptr) ^ words.len;
+            if (of != app.library_scope_of or id != app.library_scope_words or app.library_scope_data == null) {
+                const d = app.library_scope_data orelse try app.gpa.create(bz_ui.scopes.Data);
+                app.library_scope_data = d;
+                d.count(words, h.width, h.height);
+                app.library_scope_of = of;
+                app.library_scope_words = id;
+                app.library_scope_kind = h.kind;
+            }
+        };
+        const counted = app.library_scope_data != null and app.library_scope_of == of;
+        if (counted) s.source = app.library_scope_kind;
+        try app.infoOf(ui, s, if (counted) path else null);
+    }
+
+    /// The Info tab of `s` (`path` its file: its stars given there).
+    fn infoOf(app: *App, ui: *Ui, s: ?photo_info.Shown, path: ?[]const u8) !void {
+        const data: ?*const bz_ui.scopes.Data = if (path != null) app.library_scope_data else null;
+        if (try photo_info.tab(ui, ui.id(@src()), s, &app.library_scope, data)) |given| {
+            const p = if (s) |x| (if (path) |q| q else try std.fs.path.join(ui.arena(), &.{ x.folder, x.name })) else return;
+            try app.rate(&.{p}, .{ .set = given });
+            ui.requestFrame();
+        }
     }
 
     /// The places, each with its photos counted and where it is.
@@ -3695,6 +3778,19 @@ const App = struct {
         }
     }
 
+    /// The index's photo of the Library's entry `i` (a photo), if the index has it.
+    fn indexPhoto(app: *App, ui: *Ui, i: usize) !?u32 {
+        const lib = &app.library;
+        const e = lib.entries.items[i];
+        const x = &app.places.index;
+        const k: ?u32 = if (lib.timeline) e.photo else if (app.placeOfFolder(lib.folder)) |pl| blk: {
+            const rel = if (pl.inside.len == 0) e.name else try std.fs.path.join(ui.arena(), &.{ pl.inside, e.name });
+            break :blk x.find(pl.place, rel);
+        } else null;
+        const n = k orelse return null;
+        return if (n < x.photos.items.len) n else null;
+    }
+
     /// The entry `at`'s name and shooting data, as the index has them; null: no photo.
     fn shotLine(app: *App, ui: *Ui, at: ?usize) !?[]const u8 {
         const lib = &app.library;
@@ -3703,14 +3799,10 @@ const App = struct {
         const e = lib.entries.items[i];
         const x = &app.places.index;
         var s: shot.Shot = .{};
-        const k: ?u32 = if (lib.timeline) e.photo else if (app.placeOfFolder(lib.folder)) |pl| blk: {
-            const rel = if (pl.inside.len == 0) e.name else try std.fs.path.join(ui.arena(), &.{ pl.inside, e.name });
-            break :blk x.find(pl.place, rel);
-        } else null;
-        if (k) |n| if (n < x.photos.items.len) {
+        if (try app.indexPhoto(ui, i)) |n| {
             const ph = x.photos.items[n];
             s = .{ .camera = x.string(ph.camera), .lens = x.string(ph.lens), .focal = ph.focal, .aperture = ph.aperture, .exposure = ph.exposure, .iso = ph.iso };
-        };
+        }
         var out: std.Io.Writer.Allocating = .init(ui.arena());
         shot.line(&out.writer, lib.shownName(e), s, ui.options.language.decimal()) catch return error.OutOfMemory;
         return out.written();
@@ -4521,6 +4613,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     app.shell.assess = assess;
     if (compare) |m| app.png_compare = m;
     if (scope) |k| app.shell.scope = k;
+    if (scope) |k| app.library_scope = k;
+    // The Library opens on its sidebar's Info tab.
+    app.library_info = start_tab == 2;
     if (keeper) |*k| k.keeper.start = .of(&app.shell);
     // The export presets too (not for a PNG).
     if (png == null) try app.loadPresets();

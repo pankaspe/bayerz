@@ -39,13 +39,13 @@ pub fn line(w: *Writer, name: []const u8, s: Shot, decimal: u8) Writer.Error!voi
 }
 
 /// A number held in tenths: whole when it is, else with one decimal.
-fn tenths(w: *Writer, v: u32, decimal: u8) Writer.Error!void {
+pub fn tenths(w: *Writer, v: u32, decimal: u8) Writer.Error!void {
     try w.print("{d}", .{v / 10});
     if (v % 10 != 0) try w.print("{c}{d}", .{ decimal, v % 10 });
 }
 
 /// "1/800 s" under a second (the nearest whole fraction), "2 s" or "1.3 s" from a second up.
-fn seconds(w: *Writer, s: f32, decimal: u8) Writer.Error!void {
+pub fn seconds(w: *Writer, s: f32, decimal: u8) Writer.Error!void {
     if (s < 1) {
         const d: u32 = @intFromFloat(@min(@round(1 / s), 1e9));
         if (d > 1) return w.print("1/{d} s", .{d});

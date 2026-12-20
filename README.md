@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.12.14" src="https://img.shields.io/badge/version-0.12.14-8250df?style=flat-square">
+  <img alt="Current version 0.12.15" src="https://img.shields.io/badge/version-0.12.15-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -62,7 +62,8 @@ in the photo's sidecar, beside its edit. A filter bar narrows a folder or the ti
 rejected or edited, the camera's mode (High Res, Live ND, brackets…), camera, lens, day, ISO and
 focal length ranges and words typed, each choice saying how many photos it would show; filters
 can be saved under a name. The frames of a bracket or a burst sit together as one stack, opened
-in place with a click.
+in place with a click. An Info tab in the sidebar shows the chosen photo's scopes, shooting
+data and where its file is, its disk connected or not.
 
 The window speaks English and Italian, following the system's language or the one chosen in
 Settings.
@@ -164,7 +165,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.12.14 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.12.15 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg
