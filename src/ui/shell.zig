@@ -1018,6 +1018,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("1 … 5"), .str = .shortcut_rate },
         .{ .key = alone("0"), .str = .shortcut_rate_none },
         .{ .key = alone("X"), .str = .shortcut_reject },
+        .{ .key = alone("S"), .str = .shortcut_series },
         .{ .key = alone("F2"), .str = .shortcut_rename_photo },
         .{ .key = named(.key_delete), .str = .shortcut_trash },
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_delete } }, .str = .shortcut_delete },

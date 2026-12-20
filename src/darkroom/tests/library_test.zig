@@ -414,3 +414,99 @@ test "the timeline narrowed: outings without a photo left go, the rest renumbere
     try testing.expectEqual(@as(usize, 2), lib.sections.items.len);
     try testing.expectEqual(@as(usize, 2), lib.sections.items[1].count);
 }
+
+test "series shown as stacks: closed by their most starred frame, opened in place, filtered" {
+    const modes = @import("bz_raw").modes;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    for ([_][]const u8{ "a.ORF", "b.ORF", "c.ORF", "d.ORF", "e.ORF", "f.ORF" }) |n| (try d.createFile(io, n, .{})).close(io);
+    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    var lib: Library = .init(testing.allocator, io);
+    defer lib.deinit();
+    try lib.open(root);
+
+    const t0: i64 = 1_700_000_000;
+    const bracket = struct {
+        fn of(n: u32) modes.Series {
+            return .{ .kind = .bracket, .shot = n, .of = 3 };
+        }
+    }.of;
+    const shots = [_]modes.Shot{
+        .{ .series = null, .camera = "1", .time = t0 },
+        .{ .series = bracket(1), .camera = "1", .time = t0 + 30 },
+        .{ .series = bracket(2), .camera = "1", .time = t0 + 31 },
+        .{ .series = bracket(3), .camera = "1", .time = t0 + 32 },
+        .{ .series = .{ .kind = .burst }, .camera = "1", .time = t0 + 90 },
+        .{ .series = .{ .kind = .burst }, .camera = "1", .time = t0 + 90 },
+    };
+    try lib.setSeries(&shots, &.{ 0, 0, 3, 1, 0, 0 });
+    try lib.narrow(null);
+    // a, the bracket by c (3 stars), the burst by e.
+    try testing.expectEqual(@as(usize, 3), lib.entries.items.len);
+    try testing.expect(!lib.narrowed);
+    try testing.expectEqualStrings("c.ORF", lib.entries.items[1].name);
+    try testing.expect(lib.entries.items[1].stack.closed());
+    try testing.expectEqual(@as(u32, 3), lib.entries.items[1].stack.count);
+    try testing.expectEqualStrings("e.ORF", lib.entries.items[2].name);
+    try testing.expectEqual(@as(u32, 2), lib.entries.items[2].stack.count);
+    try testing.expect(!lib.entries.items[0].stack.closed());
+    try testing.expectEqual(@as(usize, 6), lib.photosShown());
+
+    // The cover picked: its frames opened, copied, deleted.
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    lib.choose(1);
+    const frames = try lib.pickedFrames(arena.allocator());
+    try testing.expectEqual(@as(usize, 3), frames.len);
+    try testing.expect(std.mem.endsWith(u8, frames[0], "/b.ORF") and std.mem.endsWith(u8, frames[2], "/d.ORF"));
+    try testing.expectEqual(@as(usize, 1), (try lib.pickedPhotos(arena.allocator())).len);
+
+    // Opened: its frames in place, numbered; the chosen cover stays chosen.
+    try testing.expect(try lib.toggleSeries(1));
+    try lib.narrow(null);
+    try testing.expectEqual(@as(usize, 5), lib.entries.items.len);
+    for (lib.entries.items[1..4], 0..) |e, k| {
+        try testing.expect(e.stack.opened());
+        try testing.expectEqual(@as(u32, @intCast(k)), e.stack.at);
+    }
+    try testing.expectEqualStrings("c.ORF", lib.entries.items[lib.selected.?].name);
+    // A frame chosen, the series closed: the cover is chosen and picked.
+    lib.choose(3);
+    try testing.expect(try lib.toggleSeries(3));
+    try lib.narrow(null);
+    try testing.expectEqual(@as(usize, 3), lib.entries.items.len);
+    try testing.expectEqual(@as(?usize, 1), lib.selected);
+    try testing.expect(lib.isPicked(1));
+
+    // A filter letting one frame of each through: no stacks left.
+    try lib.narrow(&.{ true, false, false, true, false, true });
+    try testing.expect(lib.narrowed);
+    try testing.expectEqual(@as(usize, 3), lib.entries.items.len);
+    for (lib.entries.items) |e| try testing.expectEqual(@as(u32, 0), e.stack.count);
+    // Two of the bracket: a stack of two.
+    try lib.narrow(&.{ false, true, true, false, false, false });
+    try testing.expectEqual(@as(usize, 1), lib.entries.items.len);
+    try testing.expectEqual(@as(u32, 2), lib.entries.items[0].stack.count);
+    try testing.expectEqual(@as(usize, 2), lib.photosShown());
+}
+
+test "series: a photo in none is never stacked, nor is one alone" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    for ([_][]const u8{ "a.ORF", "b.ORF" }) |n| (try d.createFile(io, n, .{})).close(io);
+    try d.createDirPath(io, "sub");
+    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    var lib: Library = .init(testing.allocator, io);
+    defer lib.deinit();
+    try lib.open(root);
+    // A burst's first frame then a bracket's: two series of one frame each.
+    try lib.setSeries(&.{ .{ .series = null }, .{ .series = .{ .kind = .burst } }, .{ .series = .{ .kind = .bracket, .shot = 1, .of = 3 } } }, &.{ 0, 0, 0 });
+    try lib.narrow(null);
+    try testing.expectEqual(@as(usize, 3), lib.entries.items.len);
+    for (lib.full.items) |e| try testing.expect(e.series == null);
+    try testing.expect(!try lib.toggleSeries(1));
+}

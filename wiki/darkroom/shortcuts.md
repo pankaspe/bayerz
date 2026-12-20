@@ -86,6 +86,7 @@ Every key of the darkroom, as `?` shows them in the window.
 | `1 … 5` | Rate the selection, 1 to 5 stars |
 | `0` | Take the rating away |
 | `X` | Reject, or take the rejection back |
+| `S` | Open or close the chosen photo's series (bracket, burst) |
 | `F2` | Rename the photo |
 | `Delete` | Move the selection to the trash |
 | `Shift+Delete` | Delete the selection permanently |

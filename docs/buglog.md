@@ -825,6 +825,13 @@ driver allows.
 
 ## Solved
 
+### The grid drew one frame with the list's old thumbnails after a filter (2026-12-20, 0.12.12, library)
+Seen in `--png-library` pictures of the series stacks: names right, pictures each its old
+neighbour's. `applyFilter` narrows the list while the grid is being drawn, but the thumbnails
+follow `listing` in `serviceThumbnails`, before the drawing: one frame (every `--png-library`
+with a filter or a stack) paired new entries with the old `Thumbnails.folder`. Fixed in 0.12.14:
+the thumbnails are listed again right after `applyFilter`, and the PNG path filters first.
+
 ### Crash leaving the viewer (2026-12-19, 0.12.12, library)
 The author, under gdb (`bayerz darkroom fotografia/test/ --timings`): SIGSEGV on the main thread
 in `memcpy`, first on a stripped release after rating with 5 (so the rating was suspected), then

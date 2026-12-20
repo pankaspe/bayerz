@@ -2690,6 +2690,7 @@ const App = struct {
         h.update(std.mem.asBytes(&lib.full_listing));
         h.update(std.mem.asBytes(&x.generation));
         h.update(std.mem.asBytes(&fb.available));
+        h.update(std.mem.asBytes(&lib.opened_generation));
         const key = h.final() | 1;
         if (key == fb.key) return;
         fb.key = key;
@@ -2704,6 +2705,11 @@ const App = struct {
         var which: std.ArrayList(usize) = .empty;
         try facts.ensureTotalCapacity(a, lib.full.items.len);
         try which.ensureTotalCapacity(a, lib.full.items.len);
+        // Each photo's series, from the index (a folder in none).
+        const shots = try a.alloc(raw.modes.Shot, lib.full.items.len);
+        const stars = try a.alloc(u8, lib.full.items.len);
+        @memset(shots, .{ .series = null });
+        @memset(stars, 0);
         for (lib.full.items, 0..) |e, i| {
             if (e.folder) continue;
             const name = lib.shownName(e);
@@ -2714,11 +2720,20 @@ const App = struct {
                 break :blk x.find(pl.place, rel);
             };
             if (k) |n| if (n < x.photos.items.len) {
-                f = .of(x, x.photos.items[n], name);
+                const p = x.photos.items[n];
+                f = .of(x, p, name);
+                shots[i] = .{
+                    .series = p.mode.series,
+                    .camera = try std.fmt.allocPrint(a, "{d}/{d}", .{ p.camera, p.serial }),
+                    .time = if (p.taken == bz_library.Index.no_time) null else p.taken,
+                    .exposure_s = p.exposure,
+                };
+                stars[i] = p.stars();
             };
             facts.appendAssumeCapacity(f);
             which.appendAssumeCapacity(i);
         }
+        try lib.setSeries(shots, stars);
         const kept = try a.alloc(bool, facts.items.len);
         fb.counts = try bz_library.filter.apply(fb.arena.allocator(), &fb.filter, facts.items, kept);
         if (fb.filter.empty()) return lib.narrow(null);
@@ -2898,7 +2913,7 @@ const App = struct {
             const year = bz_library.timeline.civil(bz_library.timeline.dayOf(s0.start)).year;
             var year_end = k;
             var year_count: usize = 0;
-            while (year_end < sections.len and sections[year_end].dated() and bz_library.timeline.civil(bz_library.timeline.dayOf(sections[year_end].start)).year == year) : (year_end += 1) year_count += sections[year_end].count;
+            while (year_end < sections.len and sections[year_end].dated() and bz_library.timeline.civil(bz_library.timeline.dayOf(sections[year_end].start)).year == year) : (year_end += 1) year_count += sections[year_end].photos;
             const unfolded = (newest_year == year) != app.years_toggled.contains(year);
             const yid = Id.from(list, @src(), @as(u64, @bitCast(@as(i64, year))));
             const yrow = try w.listRow(ui, yid, .{ .height = 28, .padding = .{ .left = 8, .right = 6 } });
@@ -2917,7 +2932,7 @@ const App = struct {
                     const key = monthKey(sections[m].start);
                     var m_end = m;
                     var count: usize = 0;
-                    while (m_end < year_end and monthKey(sections[m_end].start) == key) : (m_end += 1) count += sections[m_end].count;
+                    while (m_end < year_end and monthKey(sections[m_end].start) == key) : (m_end += 1) count += sections[m_end].photos;
                     const mid = Id.from(list, @src(), @as(u64, @bitCast(key)));
                     const mrow = try w.listRow(ui, mid, .{ .selected = top_month == key, .height = 26, .padding = .{ .left = 30, .right = 6 } });
                     if (mrow.clicked) app.timeline_scroll = m;
@@ -3003,7 +3018,7 @@ const App = struct {
         }
         var arena: std.heap.ArenaAllocator = .init(app.gpa);
         defer arena.deinit();
-        const paths = try app.library.pickedPhotos(arena.allocator());
+        const paths = try app.library.pickedFrames(arena.allocator());
         if (paths.len == 0) return app.say_notice(.filing_none);
         switch (ask) {
             .trash => try app.startFiling(.trash, paths, null),
@@ -3157,7 +3172,7 @@ const App = struct {
     fn askDelete(app: *App) !void {
         var arena: std.heap.ArenaAllocator = .init(app.gpa);
         defer arena.deinit();
-        const paths = try app.library.pickedPhotos(arena.allocator());
+        const paths = try app.library.pickedFrames(arena.allocator());
         if (paths.len == 0) return app.say_notice(.filing_none);
         app.dropDeleting();
         app.deleting = try dupePaths(app.gpa, paths);
@@ -3276,11 +3291,16 @@ const App = struct {
             if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, &.{path});
             return;
         }
-        const paths = try lib.pickedPhotos(a);
-        const open_label: Ui.Label = if (n.photos > 1) try ui.format(.file_open_n, &.{try ui.print("{d}", .{n.photos})}) else .{ .str = .file_open };
+        const paths = try lib.pickedFrames(a);
+        const open_label: Ui.Label = if (paths.len > 1) try ui.format(.file_open_n, &.{try ui.print("{d}", .{paths.len})}) else .{ .str = .file_open };
         if (try m.item(open_label, .{ .shortcut = .{ .str = .key_enter } })) {
             for (paths) |p| try app.queueOpen(p);
         }
+        // The chosen photo's series opened in the list, or closed.
+        if (lib.selected) |i| if (i < lib.entries.items.len and lib.entries.items[i].stack.count > 1) {
+            const st = lib.entries.items[i].stack;
+            if (try m.item(.{ .str = if (st.open) .series_close else .series_open }, .{ .shortcut = .{ .data = "S" } })) _ = try lib.toggleSeries(i);
+        };
         if (try m.item(.{ .str = .file_show }, .{})) try app.showInFileManager(ui, paths);
         if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, paths);
         try m.separator();
@@ -3445,6 +3465,9 @@ const App = struct {
                 app.viewing = true;
             },
             .escape => if (press and lib.picked.count() > 0) lib.clearPicks() else return,
+            .s => if (press) if (lib.selected) |i| {
+                if (!try lib.toggleSeries(i)) return;
+            },
             .enter, .keypad_enter => if (press) try app.openPicked(ui),
             .backspace => if (press and lib.parent() != null) {
                 app.library_go = .up;
@@ -3464,16 +3487,19 @@ const App = struct {
         const lib = &app.library;
         const n = lib.pickedCount();
         if (n.photos + n.folders > 1) {
-            var it = lib.picked.iterator(.{});
-            while (it.next()) |i| {
-                if (i >= lib.entries.items.len) break;
-                if (!lib.entries.items[i].folder) try app.queueOpen(try lib.pathOf(ui.arena(), i));
-            }
+            for (try lib.pickedFrames(ui.arena())) |p| try app.queueOpen(p);
             return;
         }
         const i = lib.selected orelse return;
         if (i >= lib.entries.items.len) return;
-        if (lib.entries.items[i].folder) app.library_go = .{ .into = i } else try app.queueOpen(try lib.pathOf(ui.arena(), i));
+        if (lib.entries.items[i].folder) app.library_go = .{ .into = i } else try app.openFrames(ui, i);
+    }
+
+    /// The photo at `i` opened in a tab, or every frame of the closed series it is the cover of.
+    fn openFrames(app: *App, ui: *Ui, i: usize) !void {
+        var paths: std.ArrayList([]const u8) = .empty;
+        try app.library.framesOf(ui.arena(), i, &paths);
+        for (paths.items) |p| try app.queueOpen(p);
     }
 
     /// The folder's RAW photos and folders: a double click (or Enter) opens a photo or goes in.
@@ -3487,6 +3513,11 @@ const App = struct {
             if (try filterbar.bar(ui, &app.filters, .{ .io = app.io, .today = days.today(app.io) })) ui.requestFrame();
         }
         try app.applyFilter();
+        // Narrowed now: the thumbnails follow before the cells are drawn.
+        if (app.thumbs_listed != lib.listing) {
+            app.thumbs_listed = lib.listing;
+            try app.listThumbnails();
+        }
         const line: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
         // Folders left, but no photo the filter lets through.
         const filtered_out = lib.narrowed and lib.entries.items.len == lib.folders();
@@ -3520,7 +3551,7 @@ const App = struct {
                 try app.libraryTo(lib.sections.items[k].folder);
             },
             .into => |i| app.library_go = .{ .into = i },
-            .open => |i| try app.queueOpen(try lib.pathOf(ui.arena(), i)),
+            .open => |i| try app.openFrames(ui, i),
             .rate => |x| if (!lib.offline and x.i < lib.entries.items.len) {
                 try app.rate(&.{try lib.pathOf(ui.arena(), x.i)}, .{ .set = x.rating });
                 ui.requestFrame();
@@ -3607,7 +3638,7 @@ const App = struct {
         _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.library_names, grid_view.paintNames, .{ .tip = .{ .str = .library_names_tip } });
         try ui.leaf(.none, .{ .width = .px(10) });
         const folders = lib.folders();
-        const photos = lib.entries.items.len - folders;
+        const photos = lib.photosShown();
         var said: std.ArrayList(u8) = .empty;
         const a = ui.arena();
         if (lib.narrowed) {
@@ -4524,6 +4555,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
+            // The list as the window will show it: filtered, its series stacked.
+            try app.applyFilter();
             _ = try app.serviceThumbnails();
             if (png_kind == .viewer) {
                 app.library.selected = Viewer.end(&app.library, false) orelse return 1;

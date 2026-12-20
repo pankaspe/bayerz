@@ -8,11 +8,15 @@
 //!
 //! Either list may be narrowed by a filter (`narrow`): `entries` and `sections` then hold what
 //! it lets through, `full` and `full_sections` everything listed.
+//!
+//! A series (a bracket, a burst: `setSeries`) is shown as one stack, its cover, until opened;
+//! then its frames follow one another, each marked as one of it.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const library = @import("bz_library");
 const Index = library.Index;
+const modes = @import("bz_raw").modes;
 
 const Library = @This();
 
@@ -50,6 +54,12 @@ full_sections: std.ArrayList(Section) = .empty,
 narrowed: bool = false,
 /// Grows at each listing of `full`: a filter made before is to be made again.
 full_listing: u64 = 0,
+/// The frames of the closed series shown, by their number in `full` (`Stack.frames`).
+frames: std.ArrayList(u32) = .empty,
+/// The series opened, by their first frame's path (absolute, owned).
+opened: std.StringHashMapUnmanaged(void) = .empty,
+/// Grows when a series opens or closes: the list is to be narrowed again.
+opened_generation: u64 = 0,
 
 /// Entries listed at most (the rest left out).
 pub const max_entries = 10_000;
@@ -61,12 +71,46 @@ pub const Entry = struct {
     count: ?u32 = null,
     /// The timeline's: the photo's number in the index it was listed from.
     photo: ?u32 = null,
+    /// The series it is in (`setSeries`): its first frame's number in `full`.
+    series: ?u32 = null,
+    series_kind: modes.Series.Kind = .burst,
+    /// Its stars: a closed series shows the frame given most.
+    stars: u8 = 0,
+    /// How it is shown in its series (`narrow`).
+    stack: Stack = .{},
+};
+
+/// An entry's place in the series shown.
+pub const Stack = struct {
+    /// Its series' frames shown: below 2, no stack (in none, or the only frame let through).
+    count: u32 = 0,
+    /// Its place among them, 0 the first (an open series').
+    at: u32 = 0,
+    open: bool = false,
+    /// A closed series' frames: `Library.frames.items[frames..][0..count]`.
+    frames: u32 = 0,
+
+    /// The cover of a series closed.
+    pub fn closed(s: Stack) bool {
+        return s.count > 1 and !s.open;
+    }
+
+    /// A frame of a series opened.
+    pub fn opened(s: Stack) bool {
+        return s.count > 1 and s.open;
+    }
+
+    fn eql(a: Stack, b: Stack) bool {
+        return a.count == b.count and a.at == b.at and a.open == b.open;
+    }
 };
 
 /// An outing of the timeline: its entries, when it was, where most of it is.
 pub const Section = struct {
     first: usize,
     count: usize,
+    /// Its photos, those inside closed series too.
+    photos: usize = 0,
     /// When its first and last photos were taken (`Index.no_time`: no date).
     start: i64,
     end: i64,
@@ -103,6 +147,10 @@ pub fn deinit(lib: *Library) void {
     lib.full_sections.deinit(lib.gpa);
     lib.picked.deinit(lib.gpa);
     lib.band_base.deinit(lib.gpa);
+    lib.frames.deinit(lib.gpa);
+    var it = lib.opened.keyIterator();
+    while (it.next()) |k| lib.gpa.free(k.*);
+    lib.opened.deinit(lib.gpa);
     lib.names.deinit();
     lib.* = undefined;
 }
@@ -143,8 +191,10 @@ fn keepFull(lib: *Library) Allocator.Error!void {
 }
 
 /// Shows only the entries of `full` that `keep` says (one each; folders always), or all of
-/// them (`keep` null). What was picked and chosen stays, by name, when still shown; else the
-/// keys go on from the entry now nearest. Grows `listing` when what is shown changes.
+/// them (`keep` null); a series closed as its cover alone, the frame of it given most stars
+/// (the first of those). What was picked and chosen stays, by name, when still shown (a frame
+/// gone into a closed series: its cover); else the keys go on from the entry now nearest.
+/// Grows `listing` when what is shown changes.
 pub fn narrow(lib: *Library, keep: ?[]const bool) Allocator.Error!void {
     if (keep) |k| std.debug.assert(k.len == lib.full.items.len);
     var arena: std.heap.ArenaAllocator = .init(lib.gpa);
@@ -155,6 +205,11 @@ pub fn narrow(lib: *Library, keep: ?[]const bool) Allocator.Error!void {
     while (it.next()) |i| {
         if (i >= lib.entries.items.len) break;
         try picked.put(a, lib.entries.items[i].name, {});
+        // A closed series picked: its frames are.
+        const st = lib.entries.items[i].stack;
+        if (st.closed()) for (lib.frames.items[st.frames..][0..st.count]) |k| {
+            try picked.put(a, lib.full.items[k].name, {});
+        };
     }
     const was: ?[]const u8 = if (lib.selected) |i| (if (i < lib.entries.items.len) lib.entries.items[i].name else null) else null;
     const anchor: ?[]const u8 = if (lib.anchor) |i| (if (i < lib.entries.items.len) lib.entries.items[i].name else null) else null;
@@ -165,53 +220,174 @@ pub fn narrow(lib: *Library, keep: ?[]const bool) Allocator.Error!void {
         break;
     };
 
-    var shown: std.ArrayList(Entry) = .empty;
-    var sections: std.ArrayList(Section) = .empty;
-    try shown.ensureTotalCapacity(a, lib.full.items.len);
-    try sections.ensureTotalCapacity(a, lib.full_sections.items.len);
+    var walk: Walk = .{ .lib = lib, .a = a, .keep = keep };
+    try walk.shown.ensureTotalCapacity(a, lib.full.items.len);
+    try walk.sections.ensureTotalCapacity(a, lib.full_sections.items.len);
     // Each entry of `full` as the shown entry at or after it.
-    const at_shown = try a.alloc(usize, lib.full.items.len);
-    @memset(at_shown, 0);
+    walk.at_shown = try a.alloc(usize, lib.full.items.len);
+    @memset(walk.at_shown, 0);
     if (lib.full_sections.items.len > 0) {
         for (lib.full_sections.items) |sec| {
-            const first = shown.items.len;
-            for (sec.first..sec.first + sec.count) |i| {
-                at_shown[i] = shown.items.len;
-                if (keep == null or keep.?[i]) shown.appendAssumeCapacity(lib.full.items[i]);
-            }
-            if (shown.items.len > first) {
+            const first = walk.shown.items.len;
+            const photos = try walk.range(sec.first, sec.first + sec.count);
+            if (walk.shown.items.len > first) {
                 var s = sec;
                 s.first = first;
-                s.count = shown.items.len - first;
-                sections.appendAssumeCapacity(s);
+                s.count = walk.shown.items.len - first;
+                s.photos = photos;
+                walk.sections.appendAssumeCapacity(s);
             }
         }
-    } else for (lib.full.items, 0..) |e, i| {
-        at_shown[i] = shown.items.len;
-        if (keep == null or e.folder or keep.?[i]) shown.appendAssumeCapacity(e);
-    }
+    } else _ = try walk.range(0, lib.full.items.len);
+    const shown = walk.shown.items;
 
-    const same = shown.items.len == lib.entries.items.len and sections.items.len == lib.sections.items.len and for (shown.items, lib.entries.items) |x, y| {
-        if (x.name.ptr != y.name.ptr) break false;
+    lib.frames.clearRetainingCapacity();
+    try lib.frames.appendSlice(lib.gpa, walk.frames.items);
+    const same = shown.len == lib.entries.items.len and walk.sections.items.len == lib.sections.items.len and for (shown, lib.entries.items) |x, y| {
+        if (x.name.ptr != y.name.ptr or !x.stack.eql(y.stack)) break false;
     } else true;
-    lib.narrowed = keep != null and shown.items.len != lib.full.items.len;
+    lib.narrowed = walk.left_out;
     if (same) return;
     lib.entries.clearRetainingCapacity();
     lib.sections.clearRetainingCapacity();
-    try lib.entries.appendSlice(lib.gpa, shown.items);
-    try lib.sections.appendSlice(lib.gpa, sections.items);
+    try lib.entries.appendSlice(lib.gpa, shown);
+    try lib.sections.appendSlice(lib.gpa, walk.sections.items);
     lib.listing +%= 1;
     try lib.unpick();
     lib.selected = null;
     for (lib.entries.items, 0..) |e, i| {
         if (picked.contains(e.name)) lib.picked.set(i);
+        if (e.stack.closed()) for (lib.frames.items[e.stack.frames..][0..e.stack.count]) |k| {
+            if (picked.contains(lib.full.items[k].name)) lib.picked.set(i);
+        };
         if (was != null and e.name.ptr == was.?.ptr) lib.selected = i;
         if (anchor != null and e.name.ptr == anchor.?.ptr) lib.anchor = i;
     }
     if (lib.selected == null) if (was_full) |i| if (lib.entries.items.len > 0) {
-        lib.selected = @min(at_shown[i], lib.entries.items.len - 1);
+        lib.selected = @min(walk.at_shown[i], lib.entries.items.len - 1);
     };
     if (lib.anchor == null) lib.anchor = lib.selected;
+}
+
+/// What `narrow` makes of `full`.
+const Walk = struct {
+    lib: *const Library,
+    a: Allocator,
+    keep: ?[]const bool,
+    shown: std.ArrayList(Entry) = .empty,
+    sections: std.ArrayList(Section) = .empty,
+    frames: std.ArrayList(u32) = .empty,
+    at_shown: []usize = &.{},
+    /// A photo was not let through.
+    left_out: bool = false,
+
+    fn kept(w: *Walk, i: usize) bool {
+        const e = w.lib.full.items[i];
+        const yes = w.keep == null or e.folder or w.keep.?[i];
+        if (!yes) w.left_out = true;
+        return yes;
+    }
+
+    /// The entries `full[from..to]` shown; how many photos that is, closed series' frames too.
+    fn range(w: *Walk, from: usize, to: usize) Allocator.Error!usize {
+        const full = w.lib.full.items;
+        var photos: usize = 0;
+        var i = from;
+        while (i < to) {
+            const e = full[i];
+            const series = e.series orelse {
+                w.at_shown[i] = w.shown.items.len;
+                if (w.kept(i)) {
+                    w.shown.appendAssumeCapacity(e);
+                    photos += @intFromBool(!e.folder);
+                }
+                i += 1;
+                continue;
+            };
+            var end = i;
+            while (end < to and full[end].series == series) end += 1;
+            var members: std.ArrayList(u32) = .empty;
+            for (i..end) |k| if (w.kept(k)) try members.append(w.a, @intCast(k));
+            const n: u32 = @intCast(members.items.len);
+            photos += n;
+            if (n <= 1 or w.lib.opened.contains(try w.lib.fullPath(w.a, series))) {
+                for (i..end) |k| {
+                    w.at_shown[k] = w.shown.items.len;
+                    if (std.mem.indexOfScalar(u32, members.items, @intCast(k))) |at| {
+                        var x = full[k];
+                        x.stack = if (n <= 1) .{} else .{ .count = n, .at = @intCast(at), .open = true };
+                        w.shown.appendAssumeCapacity(x);
+                    }
+                }
+            } else {
+                var cover = members.items[0];
+                for (members.items) |k| if (full[k].stars > full[cover].stars) {
+                    cover = k;
+                };
+                var x = full[cover];
+                x.stack = .{ .count = n, .frames = @intCast(w.frames.items.len) };
+                try w.frames.appendSlice(w.a, members.items);
+                for (i..end) |k| w.at_shown[k] = w.shown.items.len;
+                w.shown.appendAssumeCapacity(x);
+            }
+            i = end;
+        }
+        return photos;
+    }
+};
+
+/// The path of `full`'s entry `k` (absolute; in `arena` for a folder's).
+pub fn fullPath(lib: *const Library, arena: Allocator, k: usize) Allocator.Error![]const u8 {
+    const e = lib.full.items[k];
+    if (lib.timeline) return e.name;
+    return std.fs.path.join(arena, &.{ lib.folder, e.name });
+}
+
+/// Each photo of `full` put in its series, or in none: `shots` (one each, a folder's with no
+/// series) in the list's order, `stars` their ratings' stars. A series is the frames
+/// `modes.group` finds one after another. `narrow` shows them.
+pub fn setSeries(lib: *Library, shots: []const modes.Shot, stars: []const u8) Allocator.Error!void {
+    const full = lib.full.items;
+    std.debug.assert(shots.len == full.len and stars.len == full.len);
+    const first = try lib.gpa.alloc(usize, full.len);
+    defer lib.gpa.free(first);
+    modes.group(shots, first);
+    for (full, 0..) |*e, i| {
+        e.stars = stars[i];
+        const alone = first[i] == i and (i + 1 >= full.len or first[i + 1] != i);
+        e.series = if (alone) null else @intCast(first[i]);
+        if (shots[i].series) |s| e.series_kind = s.kind;
+    }
+}
+
+/// The entry `i`'s series opened, or closed when open. False when it is in none.
+pub fn toggleSeries(lib: *Library, i: usize) Allocator.Error!bool {
+    if (i >= lib.entries.items.len) return false;
+    const e = lib.entries.items[i];
+    const series = e.series orelse return false;
+    if (e.stack.count < 2) return false;
+    var arena: std.heap.ArenaAllocator = .init(lib.gpa);
+    defer arena.deinit();
+    const path = try lib.fullPath(arena.allocator(), series);
+    if (lib.opened.fetchRemove(path)) |kv| {
+        lib.gpa.free(kv.key);
+    } else {
+        const owned = try lib.gpa.dupe(u8, path);
+        errdefer lib.gpa.free(owned);
+        try lib.opened.put(lib.gpa, owned, {});
+    }
+    lib.opened_generation +%= 1;
+    return true;
+}
+
+/// The photos shown, a closed series' frames counted too.
+pub fn photosShown(lib: *const Library) usize {
+    var n: usize = 0;
+    for (lib.entries.items) |e| {
+        if (e.folder) continue;
+        n += if (e.stack.closed()) e.stack.count else 1;
+    }
+    return n;
 }
 
 /// Lists the folder again (files came or went): the entries still there stay picked, the
@@ -255,6 +431,28 @@ pub fn pickedPhotos(lib: *const Library, arena: Allocator) Allocator.Error![]con
         if (!lib.entries.items[i].folder) try out.append(arena, try lib.pathOf(arena, i));
     }
     return out.toOwnedSlice(arena);
+}
+
+/// `pickedPhotos` with each closed series picked as all its frames: what is opened, copied,
+/// moved or deleted.
+pub fn pickedFrames(lib: *const Library, arena: Allocator) Allocator.Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    var it = lib.picked.iterator(.{});
+    while (it.next()) |i| {
+        if (i >= lib.entries.items.len) break;
+        try lib.framesOf(arena, i, &out);
+    }
+    return out.toOwnedSlice(arena);
+}
+
+/// The entry `i`'s photos' paths added to `out`: a closed series' frames, else its own (none
+/// for a folder).
+pub fn framesOf(lib: *const Library, arena: Allocator, i: usize, out: *std.ArrayList([]const u8)) Allocator.Error!void {
+    const e = lib.entries.items[i];
+    if (e.folder) return;
+    if (e.stack.closed()) {
+        for (lib.frames.items[e.stack.frames..][0..e.stack.count]) |k| try out.append(arena, try lib.fullPath(arena, k));
+    } else try out.append(arena, try lib.pathOf(arena, i));
 }
 
 /// The entry `i`'s absolute path (in `arena` for a folder's entry; the timeline's is its
@@ -329,7 +527,7 @@ pub fn showTimeline(lib: *Library, x: *const Index, t: library.timeline.Timeline
         if (o.first >= n) break;
         const count = @min(o.count, n - o.first);
         const folder = if (o.folder.len == 0) try names.dupe(u8, roots[o.place]) else try std.fs.path.join(names, &.{ roots[o.place], o.folder });
-        lib.sections.appendAssumeCapacity(.{ .first = o.first, .count = count, .start = o.start, .end = o.end, .folder = folder, .connected = connected[o.place] });
+        lib.sections.appendAssumeCapacity(.{ .first = o.first, .count = count, .photos = count, .start = o.start, .end = o.end, .folder = folder, .connected = connected[o.place] });
     }
     for (t.order[0..n]) |k| {
         const p = x.photos.items[k];

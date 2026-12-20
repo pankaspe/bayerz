@@ -155,6 +155,8 @@ Marks on a thumbnail are shapes, never a colour alone, and each is explained by 
 | Dimmed | Its disk is not connected: the thumbnail made before is shown. |
 | Stars on a dark tag, bottom left | Its [rating](#rating-photos): 1 to 5 stars, in the accent colour. |
 | A crossed circle, bottom right, and dimmed | Rejected. |
+| Cards behind it, a count top right | A [series](#series) closed into one. |
+| `1/5`, top left, under an orange line | A frame of a [series](#series) opened. |
 
 When you edit a photo and come back to the Library, its thumbnail is made again with the new
 edit.
@@ -215,6 +217,7 @@ The Library can be used without the mouse:
 | `1` … `5` | Rate the selected photos 1 to 5 stars. |
 | `0` | Take their rating away. |
 | `X` | Reject them, or take the rejection back. |
+| `S` | Open or close the chosen photo's [series](#series). |
 | `F2` | Rename the chosen photo. |
 | `Delete` | Move the selected photos to the trash. |
 | `Shift+Delete` | Delete the selected photos permanently (asks first). |
@@ -292,6 +295,27 @@ holding only its rating, still not marked as edited; taking the rating away dele
 It is written in the background, so rating hundreds of photos at once never waits on the disk;
 a sidecar Bayerz cannot read (or one saved by a newer Bayerz) is left as it is, and the bar
 says why.
+
+## Series
+
+The frames of a bracket or a burst (Pro Capture too) are shown as **one stack**: the series'
+cover with two cards behind it and, at its top right, the series' sign and how many frames it
+holds. A **click on that count**, or **`S`**, opens it where it is: its frames follow one
+another, an orange line over them, each numbered (`2/5`); the first carries `‹ 1/5`, and a
+click there (or `S` again) closes it. The menu of a photo in a series has **Open the series**
+or **Close the series** too.
+
+- Bayerz knows a series from what the camera wrote in each file: the drive mode, the frame's
+  number, the same camera, frames taken one after another (within 2 seconds for a burst, 10
+  for a bracket, longer exposures allowed for).
+- The cover is the frame with the most stars, else the first.
+- **Opening** a closed stack (double click, `Enter`) opens all its frames in tabs; copying,
+  moving and deleting it take all its frames too. **Stars** given to it go to the cover alone:
+  open the series to rate the others.
+- The counts in the bar, the outings' headers and the timeline count every frame.
+- With a [filter](#filtering), a series holds only the frames it lets through; one frame left
+  is shown alone.
+- Which series are open is not kept when Bayerz closes.
 
 ## Viewing a photo large
 

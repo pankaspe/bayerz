@@ -4,6 +4,25 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.14] - 2026-12-20
+
+### Added
+- **Series in the Library.** The frames of a bracket, a burst or a Pro Capture series (as the
+  camera wrote them: drive mode, frame number, one camera, frames one after another) are shown
+  as one stack: the cover, the frame given most stars (else the first), with two cards behind
+  it and the series' sign and frame count at its top right. A click on the count, `S`, or the
+  menu's **Open the series** opens it in place: its frames one after another under an orange
+  line, numbered `1/5`…`5/5`; a click on `‹ 1/5`, `S` again or **Close the series** closes it.
+  Opening, copying, moving or deleting a closed stack takes all its frames; stars given to it
+  go to the cover. Filters see every frame (one frame left: shown alone); the bar, the outings'
+  headers and the timeline count every frame. Which series are open is not kept between runs.
+
+### Fixed
+- After a filter changed what the Library shows, the grid could draw one frame with the
+  thumbnails of the list before (each cell its old neighbour's picture); `--png-library` with
+  `--filter` showed it every time. The thumbnails now follow the list before the cells are
+  drawn.
+
 ## [0.12.13] - 2026-12-19
 
 ### Added

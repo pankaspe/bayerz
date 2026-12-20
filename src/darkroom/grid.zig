@@ -733,6 +733,7 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
             try ui.open(.none, .{ .direction = .row, .gap = gap, .padding = .{ .bottom = gap } });
             defer ui.close();
             for (b.first..b.first + b.count) |i| try draw.one(i);
+            try seriesLines(ui, lib, l, b);
         }
     }
     const total = l.total();
@@ -806,6 +807,11 @@ const Draw = struct {
                 d.action.* = .{ .menu = i };
             },
             .rate => |given| d.action.* = .{ .rate = .{ .i = i, .rating = given } },
+            .series => {
+                lib.choose(i);
+                _ = try lib.toggleSeries(i);
+                ui.requestFrame();
+            },
         }
         if (d.o.hovered) |out| if (ui.interaction(cid).hovered) {
             out.* = i;
@@ -860,7 +866,7 @@ fn header(ui: *Ui, id: Id, lib: *const Library, k: usize, today: i64, backdrop: 
     const color = if (s.connected) ink.text else ink.dim;
     try ui.open(.none, .{ .direction = .row, .gap = 2 });
     try ui.text(.none, if (s.dated()) try days.title(ui, timeline.dayOf(s.start), today) else .{ .str = .timeline_undated }, .{ .size = t.text_size + 3, .weight = .semibold, .color = color });
-    try ui.textIn(.none, .{ .data = try ui.print("{d}", .{s.count}) }, .{ .size = t.text_size - 3, .color = ink.dim }, .{ .padding = .{ .bottom = 8 } });
+    try ui.textIn(.none, .{ .data = try ui.print("{d}", .{s.photos}) }, .{ .size = t.text_size - 3, .color = ink.dim }, .{ .padding = .{ .bottom = 8 } });
     ui.close();
     if (s.dated()) if (try days.full(ui, timeline.dayOf(s.start), today)) |full| {
         try ui.text(.none, full, .{ .size = t.text_size, .color = ink.dim });
@@ -910,7 +916,43 @@ pub fn layout(ui: *Ui, id: Id, lib: *const Library, th: *const Thumbnails, c: Ce
     return .{ .layout = try .build(a, lib, view, r.w - 4, c, try aspects(a, lib, th)), .page = rows };
 }
 
-const Pressed = union(enum) { none, clicked, opened, menu, rate: Rating };
+const Pressed = union(enum) { none, clicked, opened, menu, rate: Rating, series };
+
+/// Over each open series' frames in the row `b`, one accent line from its first to its last.
+fn seriesLines(ui: *Ui, lib: *const Library, l: Layout, b: Span) Ui.Error!void {
+    const entries = lib.entries.items;
+    const x0 = l.cellRect(b.first).x;
+    var i = b.first;
+    const end = b.first + b.count;
+    while (i < end) {
+        const st = entries[i].stack;
+        if (!st.opened()) {
+            i += 1;
+            continue;
+        }
+        var j = i + 1;
+        while (j < end and entries[j].stack.opened() and entries[j].series == entries[i].series) j += 1;
+        const from = l.cellRect(i);
+        const to = l.cellRect(j - 1);
+        try ui.leaf(.none, .{
+            .width = .px(to.x + to.w - from.x - 2 * pad),
+            .height = .px(3),
+            .radius = 1.5,
+            .fill = ui.theme.accent,
+            .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = from.x - x0 + pad, .y = 1 } },
+        });
+        i = j;
+    }
+}
+
+/// A series' kind in words: "Bracket", "Burst".
+fn seriesName(kind: @import("bz_raw").modes.Series.Kind) bz_ui.Str {
+    return switch (kind) {
+        .bracket => .filters_mode_bracket,
+        .burst => .filters_mode_burst,
+        .pro_capture => .series_pro_capture,
+    };
+}
 
 /// A cell's size: all of it, and its picture's box.
 const Size = struct { w: f32, h: f32, pic: [2]f32, names: bool, backdrop: u32 };
@@ -945,7 +987,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         .border_color = if (focus > 0) t.focus else t.accent,
     });
     const dim = lib.offline or (if (entry) |x| x.offline else false);
-    var thumb: ThumbPaint = .{ .back = 0x33000000, .mark_back = 0xc0101010, .mark = 0xffeeeeee, .stars = t.accent, .dim = dim, .folder = e.folder, .folder_color = ink.dim };
+    var thumb: ThumbPaint = .{ .back = 0x33000000, .mark_back = 0xc0101010, .mark = 0xffeeeeee, .stars = t.accent, .dim = dim, .folder = e.folder, .folder_color = ink.dim, .stacked = e.stack.closed() };
     if (entry) |x| if (x.have) |h| {
         // Fitted in the box, at the screen's own pixels.
         const box_w = z.pic[0];
@@ -974,6 +1016,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     try ui.leaf(.none, .{ .width = .fill, .height = .px(z.pic[1]), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
     var rated: ?Rating = null;
     if (stars_shown) rated = try hoverStars(ui, id, thumb, entry.?.shownRating());
+    const series = if (e.stack.count > 1) try seriesMark(ui, id, e, thumb, z) else false;
     if (z.names) {
         const color = if (dim) ink.dim else ink.text;
         try ui.open(.none, .{ .width = .fill, .height = .px(name_height), .direction = .row, .gap = 2, .align_x = .center, .align_y = .center, .clip = true });
@@ -998,12 +1041,86 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     } else .{ .data = name };
     try w.tooltip(ui, id, tip);
     if (rated) |r| return .{ .rate = r };
+    if (series) return .series;
     if (opened) return .opened;
     if (menu) return .menu;
     return if (clicked) .clicked else .none;
 }
 
 const hover_gap = 2;
+
+/// A series' mark on its picture: on a closed one's cover, at the upper right, its kind and
+/// frames counted; on an open one's frames, at the upper left, the frame's place, the first
+/// naming the series. A click on the cover's or the first frame's opens or closes it (true).
+fn seriesMark(ui: *Ui, cell_id: Id, e: Library.Entry, thumb: ThumbPaint, z: Size) Ui.Error!bool {
+    const t = &ui.theme;
+    const st = e.stack;
+    const mid = Id.from(cell_id, @src(), 0);
+    const in = ui.interaction(mid);
+    const fit: Rect = if (thumb.words != null) thumb.fit else .{ .w = z.pic[0], .h = z.pic[1] };
+    const clickable = st.closed() or st.at == 0;
+    const back = if (clickable and in.hovered) 0xe0303030 else thumb.mark_back;
+    const name = ui.say(seriesName(e.series_kind));
+    const count = try ui.print("{d}", .{st.count});
+    const icon: SeriesIcon = .{ .kind = e.series_kind, .color = thumb.mark };
+    var offset: Ui.Point = .{ .x = pad + fit.x + 4, .y = pad + fit.y + 4 };
+    if (thumb.provisional) offset.x += 22;
+    const at: [2]Ui.Align = if (st.closed()) .{ .end, .start } else .{ .start, .start };
+    if (st.closed()) offset.x = -(z.w - (pad + fit.x + fit.w) + 4 + (if (thumb.edited) @as(f32, 22) else 0));
+    try ui.open(mid, .{
+        .direction = .row,
+        .gap = 4,
+        .align_y = .center,
+        .padding = .{ .left = 4, .right = 6, .top = 2, .bottom = 2 },
+        .radius = 3,
+        .fill = back,
+        .hit = clickable,
+        .float = .{ .anchor = .parent, .at = at, .pivot = at, .offset = offset },
+    });
+    if (st.closed()) {
+        try ui.leaf(.none, .{ .width = .px(16), .height = .px(14), .paint = try ui.paintWith(SeriesIcon, icon, paintSeriesIcon) });
+        try ui.text(.none, .{ .data = count }, .{ .size = t.small_size, .weight = .semibold, .color = thumb.mark });
+    } else if (st.at == 0) {
+        try ui.leaf(.none, .{ .width = .px(8), .height = .px(14), .paint = try ui.paintWith(u32, thumb.mark, paintFold) });
+        try ui.leaf(.none, .{ .width = .px(16), .height = .px(14), .paint = try ui.paintWith(SeriesIcon, icon, paintSeriesIcon) });
+        try ui.text(.none, .{ .data = try ui.print("1/{d}", .{st.count}) }, .{ .size = t.small_size, .weight = .semibold, .color = thumb.mark });
+    } else {
+        try ui.text(.none, .{ .data = try ui.print("{d}/{d}", .{ st.at + 1, st.count }) }, .{ .size = t.small_size, .weight = .semibold, .color = thumb.mark });
+    }
+    ui.close();
+    if (!clickable) return false;
+    try w.tooltip(ui, mid, try ui.format(if (st.closed()) .series_open_tip else .series_close_tip, &.{ name, count }));
+    return in.clicks == 1 and in.button == .left;
+}
+
+const SeriesIcon = struct { kind: @import("bz_raw").modes.Series.Kind, color: u32 };
+
+/// A bracket: three frames side by side, the middle one larger. A burst: a frame with the
+/// lines of its pace behind.
+fn paintSeriesIcon(v: *const SeriesIcon, p: *Painter, a: Rect) Allocator.Error!void {
+    const x = @round(a.x + (a.w - 14) / 2);
+    const y = @round(a.y + (a.h - 12) / 2);
+    const faint = (v.color & 0x00ffffff) | 0x90000000;
+    switch (v.kind) {
+        .bracket => {
+            try p.rect(.{ .x = x, .y = y + 2, .w = 4, .h = 8 }, faint, 0.8, 1.2);
+            try p.rect(.{ .x = x + 10, .y = y + 2, .w = 4, .h = 8 }, faint, 0.8, 1.2);
+            try p.rect(.{ .x = x + 4.5, .y = y, .w = 5, .h = 12 }, v.color, 0.8, 1.2);
+        },
+        .burst, .pro_capture => {
+            try p.rect(.{ .x = x + 5, .y = y + 1, .w = 9, .h = 10 }, v.color, 0.8, 1.2);
+            for ([_]f32{ 3, 6, 9 }, [_]f32{ 3, 3.5, 3 }) |dy, len| try p.line(.{ .x = x, .y = y + dy }, .{ .x = x + len, .y = y + dy }, 1.2, v.color);
+        },
+    }
+}
+
+/// An arrow pointing left: closes.
+fn paintFold(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
+    const cx = a.x + a.w / 2;
+    const cy = a.y + a.h / 2;
+    try p.line(.{ .x = cx + 1.5, .y = cy - 3.5 }, .{ .x = cx - 2, .y = cy }, 1.5, color.*);
+    try p.line(.{ .x = cx - 2, .y = cy }, .{ .x = cx + 1.5, .y = cy + 3.5 }, 1.5, color.*);
+}
 
 /// Five stars on a dark tag at the picture's lower left (`thumb.fit`, within the cell's
 /// padding): lit up to the one pointed at; a click gives that many (the one given again: none).
@@ -1054,6 +1171,8 @@ const ThumbPaint = struct {
     rating: Rating = .none,
     /// Its stars to click shown over it instead.
     hide_rating: bool = false,
+    /// The cover of a closed series: frames stacked behind it.
+    stacked: bool = false,
 };
 
 fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
@@ -1066,6 +1185,11 @@ fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
         return;
     };
     const r: Rect = .{ .x = a.x + v.fit.x, .y = a.y + v.fit.y, .w = v.fit.w, .h = v.fit.h };
+    if (v.stacked) for ([_]f32{ 6, 3 }, [_]u32{ 0xff4a4a4a, 0xff5c5c5c }) |o, fill| {
+        const behind: Rect = .{ .x = r.x + o, .y = r.y - o, .w = r.w, .h = r.h };
+        try p.rect(behind, fill, 2, 0);
+        try p.rect(behind, 0x66000000, 2, 1);
+    };
     try p.image(r, v.width, v.height, words);
     if (v.dim) try p.rect(r, 0x99000000, 0, 0);
     // A rejected photo is dimmed too, and marked.
