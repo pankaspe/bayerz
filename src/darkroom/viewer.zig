@@ -1,5 +1,5 @@
 //! The Library's viewer, a quick look over the Library: the chosen photo floating over the grid,
-//! the grid veiled behind it, a bar under it with the photo's histogram, shot and stars, its
+//! the grid fading behind it as it opens, a bar under it with the photo's histogram, shot and stars, its
 //! Info beside it on `I`. With photos picked, those photos side by side, the values of their
 //! shots that differ in the accent, the one the keys act on outlined. Fit or 1:1 (`Z`, the
 //! wheel, a drag to move), the photos compared moved together unless asked otherwise. It
@@ -62,9 +62,11 @@ const cell_hud_height = 50;
 const bar_height = 34;
 const hints_height = 16;
 const arrow_side = 40;
-const veil_alpha = 0xec;
+const veil_alpha = 0xff;
 const open_ns = 180 * std.time.ns_per_ms;
 const close_ns = 150 * std.time.ns_per_ms;
+/// How soon the next frame of a motion is asked for.
+const frame_ns = 8 * std.time.ns_per_ms;
 
 pub const Zoom = struct {
     on: bool = false,
@@ -221,10 +223,9 @@ fn progress(v: *Viewer, ui: *Ui, ready: bool) f32 {
     };
     const length: u64 = if (m.closing) close_ns else open_ns;
     const f = @min(1, @as(f32, @floatFromInt(ui.now -| since)) / @as(f32, @floatFromInt(length)));
-    if (f < 1) {
-        ui.wakeAt(ui.now + 12 * std.time.ns_per_ms);
-        ui.requestFrame();
-    }
+    // The next frame when the screen can take one: never asked at once, or the window would
+    // build frame after frame without showing them.
+    if (f < 1) ui.wakeAt(ui.now + frame_ns);
     const e = ease(f);
     return if (m.closing) 1 - e else e;
 }

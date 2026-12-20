@@ -3257,9 +3257,14 @@ const App = struct {
     /// The folder's list, and the places beside it; the viewer over them.
     fn libraryView(app: *App, ui: *Ui) !void {
         const area_id = ui.id(@src());
-        try ui.open(area_id, .{ .width = .fill, .height = .fill, .direction = .row });
-        try app.libraryList(ui);
-        if (app.shell.showsSidebar()) try app.placesPanel(ui);
+        try ui.open(area_id, .{ .width = .fill, .height = .fill, .direction = .row, .fill = if (app.viewing) ui.theme.workspace else 0 });
+        // Under the viewer only while it moves (it grows out of a cell): once open, nothing of
+        // the Library is made under it, the grid's thumbnails asking nothing of the lane the
+        // viewer's pictures are made on.
+        if (!app.viewing or app.viewer.motion != null) {
+            try app.libraryList(ui);
+            if (app.shell.showsSidebar()) try app.placesPanel(ui);
+        }
         ui.close();
         const area = ui.interaction(area_id).rect;
         if (app.viewing) {

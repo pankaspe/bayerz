@@ -10,16 +10,12 @@ what to do if it shows again.
 
 ## Open
 
-### The Library viewer's backdrop is a veil, not a blur (2026-12-20, 0.12.18, library)
+### The Library viewer's backdrop is plain, not the blurred grid (2026-12-20, 0.12.18, library)
 The quick look's design (mockup B) had the grid blurred behind the photo. The renderer paints
 tile by tile, each pixel on its own, so a blur of what is under a float needs a pass of its
-own over the finished frame. 0.12.18 draws a strong veil of the workspace colour instead. To
-do if the author wants it: a backdrop pass in the renderer.
-
-### Quick look and compare untested live (2026-12-20, 0.12.18, library)
-Checked only in `--png-viewer`/`--png-compare` renders (dark, light, medium, Italian, with
-Info): the opening/closing motion, drag at 1:1, Zoom together, wheel and paging past nine
-were never seen in a window. To do: the author's live test.
+own over the finished frame. Since 0.12.19 the grid is not even built under the open viewer
+(it slowed it); it only shows while the photo grows or shrinks. To do if the author wants it:
+a backdrop pass in the renderer.
 
 ### The Library's search field is hard to see in the light theme (2026-12-20, 0.12.17, library)
 In the light theme's `--png-library` render only the magnifier shows in the header; the
@@ -847,6 +843,14 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### The quick look's motion asked for frames at once (2026-12-20, 0.12.18 → fixed 0.12.19, library)
+Author's live test under gdb: opening and closing in jerks, the Library "less fluid", stars
+seemingly not taking. `viewer.progress` called `requestFrame` on every motion frame, so the
+window built `max_frames_per_turn` (16) frames a turn, showing only the last; and 0.12.18
+built the whole Library under the open viewer. Fixed with `wakeAt` only and the Library
+built under it only while it moves. A probe (frames fed with a clock) showed 16 builds a step
+before, 1 after.
 
 ### The grid drew one frame with the list's old thumbnails after a filter (2026-12-20, 0.12.12, library)
 Seen in `--png-library` pictures of the series stacks: names right, pictures each its old

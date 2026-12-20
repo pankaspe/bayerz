@@ -4,6 +4,16 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.19] - 2026-12-20
+
+### Fixed
+- The photo shown large opened and closed in jerks and the Library felt slower while it was
+  open: each step of its motion asked for a frame at once, so the window made up to sixteen
+  frames before showing one. It now asks for the next when the screen can take it.
+- Nothing of the Library is made under a photo shown large any more (its grid only shows while
+  the photo grows out of it or goes back), so its thumbnails no longer slow the making of the
+  photo; the backdrop behind it is now plain.
+
 ## [0.12.18] - 2026-12-20
 
 ### Added

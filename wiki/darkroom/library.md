@@ -400,7 +400,7 @@ about it in the sidebar; the grid stays as it was. **Back to the list**, at the 
 
 ## Viewing a photo large
 
-`Space` shows the chosen photo large, floating over the Library, which stays dimmed behind it:
+`Space` shows the chosen photo large, floating over the Library, which fades behind it:
 the photo grows out of its thumbnail and goes back into it when you close. It is Bayerz's own
 picture made at the size of the view, with its edit. Under it a bar gathers what matters about
 it: its histogram, its name and when it was taken, camera, lens, focal length, aperture, shutter
