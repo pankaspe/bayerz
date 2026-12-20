@@ -45,6 +45,8 @@ pub const tiers = @import("tiers.zig");
 pub const settings = @import("settings.zig");
 /// The export window.
 pub const exporting = @import("exporting.zig");
+/// The Library's exports, in the background.
+pub const Exports = @import("Exports.zig");
 /// The modules' words in the interface.
 pub const words = @import("words.zig");
 

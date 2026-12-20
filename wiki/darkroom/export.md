@@ -44,6 +44,24 @@ Three switches: **Shooting data** (camera, lens, owner, date and exposure), **Lo
 
 An export never writes over a file: when the name is taken, `_2`, `_3` and so on are added. The line at the bottom of the window says the size, the format, the profile and the file’s name before you press **Export**.
 
+## Exporting from the Library
+
+Select photos in the Library (a click, `Ctrl` and `Shift` clicks, `Ctrl+A`, or a gallery's photos) and press `Ctrl+E`, choose **Export…** in the gear menu, or right-click one of them and choose **Export 12 photos…**. The same window opens, saying how many photos it will write instead of their sizes: each photo is written with the edit saved beside it (its sidecar, the variant it shows) and keeps its own proportions, so a landscape and a portrait both get the long edge you chose. A closed series exports all its frames.
+
+**Export** closes the window at once and the photos are written in the background, one at a time, while you go on. A thumbnail waiting to be exported shows an arrow out of a tray. In the title bar, beside the sun or moon, a mark says how far they are, in words and with a thin line under them:
+
+| The mark says | Meaning |
+| --- | --- |
+| Exporting 12/40 | 12 of 40 photos finished |
+| Waiting 12/40 | The darkroom is developing or reading a photo: the exports wait for it |
+| Paused 12/40 | You paused them |
+| Exported 40 · 2 failed | All done; 2 could not be written |
+
+A click on it, or `Ctrl+Shift+E`, opens its panel: the photo being written, how many are left, the folder last written into, **Pause** (or **Resume**), **Cancel the rest**, **Open the folder** (shows the last file written in your file manager) and, when some failed, each one with why (the file cannot be read, it is no longer there, the disk is full…). **Clear** forgets them once the exports are over. When all are done the bar at the bottom says how many were written and where, and the mark stays a few seconds.
+
+> [!NOTE]
+> Quitting while photos wait asks what to do: **Wait, then quit** closes Bayerz once the last one is written, **Quit now** finishes the photo in hand and keeps the rest for the next start (they are listed in `export-queue.txt` in Bayerz's data folder), **Stay** goes back. Quitting a second time quits now.
+
 ## From the command line
 
 `bayerz render photo.ORF -o out.jpg --export-preset web` uses the same presets (`web`, `instagram`, `full`, `print`, or one you saved, by its name). See [render](../command-line/render.md).

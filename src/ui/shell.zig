@@ -64,8 +64,24 @@ pub const Command = union(enum) {
     new_tab,
     /// This tab was closed (already gone from `tabs`): its photo can go.
     closed: u64,
-    /// Ctrl+E or the gear menu: the program opens the export window for the photo shown.
+    /// Ctrl+E or the gear menu: the program opens the export window for the photo shown, or
+    /// for the Library's photos picked.
     export_photo,
+    /// The exports' mark in the title bar clicked, or Ctrl+Shift+E: the program opens their
+    /// panel under it (`exportRect`).
+    export_queue,
+};
+
+/// The exports in the background, as the title bar shows them.
+pub const Exporting = struct {
+    /// Finished (written or failed) of `total`.
+    done: u32,
+    total: u32,
+    failed: u32 = 0,
+    /// Held by the person.
+    held: bool = false,
+    /// Waiting for the darkroom.
+    waiting: bool = false,
 };
 
 pub const SheetKind = enum { settings, shortcuts, about, licences };
@@ -174,6 +190,10 @@ pub const Shell = struct {
     scope: scopes.Kind = .histogram,
     /// The space photos are written in unless an export says otherwise (Settings).
     export_profile: ExportProfile = .srgb,
+    /// The exports in the background, while there are any (and a while after).
+    exporting: ?Exporting = null,
+    /// The Library has photos picked that Export would take.
+    library_export: bool = false,
 
     pub fn init(gpa: Allocator) Shell {
         return .{ .tabs = .init(gpa) };
@@ -236,6 +256,10 @@ fn themeButtonId(s: *const Shell) Id {
 }
 
 fn menuId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+fn exportId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 
@@ -334,6 +358,10 @@ fn titleBar(ui: *Ui, s: *Shell) Error!?Command {
     if (s.context) |c| try ui.text(.none, c, .{ .size = t.small_size, .color = t.text_dim });
     ui.close();
 
+    if (s.exporting) |e| if (try exportMark(ui, s, e)) {
+        command = .export_queue;
+    };
+
     // The theme: the sun, a half disc or the moon, for the one shown; a click goes to the next.
     const ti = ui.interaction(themeButtonId(s));
     if (ti.clicks > 0 and ti.button == .left) s.nextTheme();
@@ -388,6 +416,62 @@ fn titleBar(ui: *Ui, s: *Shell) Error!?Command {
     return command;
 }
 
+/// The exports' mark: an arrow out of a tray, how far they are in words ("Exporting 12/40",
+/// "Paused …", "Exported 40 · 2 failed") and as a line under them; true when clicked.
+fn exportMark(ui: *Ui, s: *const Shell, e: Exporting) Error!bool {
+    const t = &ui.theme;
+    const id = exportId(s);
+    const in = ui.interaction(id);
+    const finished = e.done >= e.total;
+    var buf: [2][16]u8 = undefined;
+    const done = std.fmt.bufPrint(&buf[0], "{d}", .{@min(e.done, e.total)}) catch "";
+    const total = std.fmt.bufPrint(&buf[1], "{d}", .{e.total}) catch "";
+    const words = try ui.resolve(if (finished)
+        try ui.format(.export_status_done, &.{try ui.print("{d}", .{e.total - @min(e.failed, e.total)})})
+    else
+        try ui.format(if (e.held) .export_status_held else if (e.waiting) .export_status_waiting else .export_status_running, &.{ done, total }));
+    const line = if (e.failed > 0) try ui.print("{s} · {s}", .{ words, try ui.resolve(try ui.format(.export_status_failed, &.{try ui.print("{d}", .{e.failed})})) }) else words;
+    const share: f32 = if (e.total == 0) 1 else @as(f32, @floatFromInt(@min(e.done, e.total))) / @as(f32, @floatFromInt(e.total));
+    const color = if (in.hovered) t.text else t.text_dim;
+    try ui.open(id, .{
+        .height = .fill,
+        .padding = .xy(10, 0),
+        .gap = 6,
+        .align_y = .center,
+        .hit = true,
+        .fill = if (in.held) t.control_press else if (in.hovered) t.control_hover else 0,
+        .paint = try ui.paintWith(MarkPaint, .{ .share = share, .color = if (e.held or finished) t.text_dim else t.accent, .track = t.divider }, paintMarkLine),
+    });
+    try ui.leaf(.none, .{ .width = .px(14), .height = .px(14), .paint = try ui.paintWith(u32, color, paintExportIcon) });
+    try ui.text(.none, .{ .data = line }, .{ .size = t.small_size, .color = color });
+    ui.close();
+    try widgets.tooltip(ui, id, try widgets.withKey(ui, .{ .str = .tip_export_status }, try ui.format(.shortcut_ctrl_shift, &.{"E"})));
+    return in.clicks > 0 and in.button == .left;
+}
+
+const MarkPaint = struct { share: f32, color: u32, track: u32 };
+
+/// A thin line at the bottom of the mark: the share done over the rest.
+fn paintMarkLine(m: *const MarkPaint, p: *Painter, a: Rect) Allocator.Error!void {
+    const y = a.y + a.h - 3;
+    const x = a.x + 8;
+    const w = @max(a.w - 16, 0);
+    try p.rect(.{ .x = x, .y = y, .w = w, .h = 2 }, m.track, 1, 0);
+    if (m.share > 0) try p.rect(.{ .x = x, .y = y, .w = w * m.share, .h = 2 }, m.color, 1, 0);
+}
+
+/// An arrow up out of an open tray.
+fn paintExportIcon(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
+    const c = color.*;
+    const cx = a.x + a.w / 2;
+    try p.line(.{ .x = cx, .y = a.y + 1.5 }, .{ .x = cx, .y = a.y + 9.5 }, 1.5, c);
+    try p.line(.{ .x = cx - 3.5, .y = a.y + 5 }, .{ .x = cx, .y = a.y + 1.5 }, 1.5, c);
+    try p.line(.{ .x = cx + 3.5, .y = a.y + 5 }, .{ .x = cx, .y = a.y + 1.5 }, 1.5, c);
+    try p.line(.{ .x = a.x + 1.5, .y = a.y + 8 }, .{ .x = a.x + 1.5, .y = a.y + a.h - 1.5 }, 1.5, c);
+    try p.line(.{ .x = a.x + 1.5, .y = a.y + a.h - 1.5 }, .{ .x = a.x + a.w - 1.5, .y = a.y + a.h - 1.5 }, 1.5, c);
+    try p.line(.{ .x = a.x + a.w - 1.5, .y = a.y + a.h - 1.5 }, .{ .x = a.x + a.w - 1.5, .y = a.y + 8 }, 1.5, c);
+}
+
 /// "Bayerz 1.2.3 · GPU" beside the logo, sliding in from under it: its box grows from
 /// nothing to the words' width (eased), the words cut by it.
 fn identity(ui: *Ui, s: *const Shell, ident: *const Identity) Error!void {
@@ -429,7 +513,8 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
         var m = opened;
         defer m.end();
         if (try m.item(.{ .str = .menu_open }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"O"}) })) command = .open;
-        if (try m.item(.{ .str = .menu_export }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = s.tabs.active != library and s.context != null })) command = .export_photo;
+        const can_export = if (s.tabs.active == library) s.library_export else s.context != null;
+        if (try m.item(.{ .str = .menu_export }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = can_export })) command = .export_photo;
         try m.separator();
         if (try m.item(.{ .str = .menu_settings }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{","}) })) s.sheet = .settings;
         if (try m.item(.{ .str = .menu_shortcuts }, .{ .shortcut = .{ .str = .key_question } })) s.sheet = .shortcuts;
@@ -635,7 +720,7 @@ fn fade(ui: *Ui, side: Ui.Align) Error!void {
 }
 
 /// The shell's keys, when no one took the key or the text and nothing is being typed: Ctrl+Q,
-/// Ctrl+O, Ctrl+E, Ctrl+, and `?`; Ctrl+T, Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9
+/// Ctrl+O, Ctrl+E, Ctrl+Shift+E, Ctrl+, and `?`; Ctrl+T, Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9
 /// the last), Alt+← and Alt+→ through the tabs seen; Ctrl+B the sidebar, Ctrl+Shift+L the
 /// theme.
 fn keys(ui: *Ui, s: *Shell) Error!?Command {
@@ -648,7 +733,13 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
         if (m.ctrl and !m.alt) switch (k.key) {
             .q => command = .quit,
             .o => command = .open,
-            .e => command = .export_photo,
+            .e => if (!m.shift) {
+                command = .export_photo;
+            } else if (s.exporting != null) {
+                command = .export_queue;
+            } else {
+                used = false;
+            },
             .comma => s.sheet = .settings,
             .t => command = .new_tab,
             .w => {
@@ -1040,6 +1131,8 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("S"), .str = .shortcut_series },
         .{ .key = alone("M"), .str = .shortcut_mark },
         .{ .key = alone("B"), .str = .shortcut_gallery_last },
+        .{ .key = ctrl("E"), .str = .shortcut_export_picked },
+        .{ .key = ctrlShift("E"), .str = .shortcut_export_panel },
         .{ .key = alone("F2"), .str = .shortcut_rename_photo },
         .{ .key = named(.key_delete), .str = .shortcut_trash },
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_delete } }, .str = .shortcut_delete },
@@ -1094,7 +1187,7 @@ pub fn chrome(ui: *const Ui, s: *const Shell) platform.Chrome {
     var c: platform.Chrome = .{};
     const r = ui.interaction(titleId(s)).rect orelse return c;
     c.bar = toPlatform(r);
-    for ([_]Id{ logoId(s), themeButtonId(s), gearId(s), buttonId(s, .minimize), buttonId(s, .close) }) |id| {
+    for ([_]Id{ logoId(s), exportId(s), themeButtonId(s), gearId(s), buttonId(s, .minimize), buttonId(s, .close) }) |id| {
         if (ui.interaction(id).rect) |h| c.addHole(toPlatform(h));
     }
     if (ui.interaction(buttonId(s, .maximize)).rect) |m| c.maximize = toPlatform(m);
@@ -1106,6 +1199,11 @@ pub fn chrome(ui: *const Ui, s: *const Shell) platform.Chrome {
 /// Boxes in the frame just ended (to script clicks on them).
 pub fn gearRect(ui: *const Ui, s: *const Shell) ?Rect {
     return ui.interaction(gearId(s)).rect;
+}
+
+/// The exports' mark in the title bar, while shown.
+pub fn exportRect(ui: *const Ui, s: *const Shell) ?Rect {
+    return ui.interaction(exportId(s)).rect;
 }
 
 pub fn themeButtonRect(ui: *const Ui, s: *const Shell) ?Rect {

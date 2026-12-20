@@ -110,6 +110,11 @@ pub const Photo = struct {
     size: [2]u32,
     /// The space Settings names.
     settings_space: Space,
+    /// Photos exported together (the Library's picked): `file`, `fields` and `folder` are the
+    /// first's.
+    count: u32 = 1,
+    /// `size` is known (a photo open in the darkroom); else no sizes are said.
+    sized: bool = true,
 };
 
 /// What the window asks of the program.
@@ -220,7 +225,7 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
     if (!win.open) return .none;
     const t = &ui.theme;
     var ask: Ask = .none;
-    const opened = try w.sheet(ui, id, &win.open, .{ .str = .sheet_export }, .{ .area = area, .width = sheet_width, .note = .{ .data = photo.file } }) orelse return .none;
+    const opened = try w.sheet(ui, id, &win.open, .{ .str = .sheet_export }, .{ .area = area, .width = sheet_width, .note = if (photo.count > 1) try ui.format(.export_photos_n, &.{try ui.print("{d}", .{photo.count})}) else .{ .data = photo.file } }) orelse return .none;
     defer opened.end();
     const before = win.recipe;
     const r = &win.recipe;
@@ -307,9 +312,9 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
             try ui.textIn(.none, .{ .str = .export_long_edge }, .{ .size = t.text_size, .color = t.text }, .{ .width = .px(label_width) });
             _ = try number(ui, Id.from(id, @src(), 0), &win.long, &r.long_edge, 1, core.limits.max_dimension, .export_px);
             try ui.leaf(.none, .{ .width = .fill });
-            try ui.text(.none, try ui.format(.export_megapixels, &.{mp}), dim);
+            if (photo.sized) try ui.text(.none, try ui.format(.export_megapixels, &.{mp}), dim);
             ui.close();
-            try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(.export_long_hint, &.{ try ui.print("{d}", .{photo.size[0]}), try ui.print("{d}", .{photo.size[1]}) }), dim, .{});
+            if (photo.sized) try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(.export_long_hint, &.{ try ui.print("{d}", .{photo.size[0]}), try ui.print("{d}", .{photo.size[1]}) }), dim, .{});
         },
         .box => {
             try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
@@ -317,36 +322,40 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
             const wid = Id.from(id, @src(), 0);
             if (try number(ui, wid, &win.width, &r.width, 1, core.limits.max_dimension, .export_px)) {
                 r.typed = .width;
-                r.follow(photo.size);
+                if (photo.sized) r.follow(photo.size);
             }
             const lid = Id.from(id, @src(), 0);
             if (try w.iconSwitch(ui, lid, &r.linked, paintLink, .{ .tip = .{ .str = .tip_export_link } })) {
-                r.follow(photo.size);
+                if (photo.sized) r.follow(photo.size);
                 ui.requestFrame();
             }
             try ui.textIn(.none, .{ .str = .export_height }, .{ .size = t.text_size, .color = t.text }, .{});
             const hid = Id.from(id, @src(), 0);
             if (try number(ui, hid, &win.height, &r.height, 1, core.limits.max_dimension, .export_px)) {
                 r.typed = .height;
-                r.follow(photo.size);
+                if (photo.sized) r.follow(photo.size);
             }
             try ui.leaf(.none, .{ .width = .fill });
-            try ui.text(.none, try ui.format(.export_megapixels, &.{mp}), dim);
+            if (photo.sized) try ui.text(.none, try ui.format(.export_megapixels, &.{mp}), dim);
             ui.close();
-            const hint: Ui.Label = if (r.linked) try ui.format(.export_linked_hint, &.{ try ui.print("{d}", .{photo.size[0]}), try ui.print("{d}", .{photo.size[1]}), try ratio(ui, photo.size) }) else .{ .str = .export_unlinked_hint };
-            try w.paragraph(ui, Id.from(id, @src(), 0), hint, dim, .{});
+            if (photo.sized) {
+                const hint: Ui.Label = if (r.linked) try ui.format(.export_linked_hint, &.{ try ui.print("{d}", .{photo.size[0]}), try ui.print("{d}", .{photo.size[1]}), try ratio(ui, photo.size) }) else .{ .str = .export_unlinked_hint };
+                try w.paragraph(ui, Id.from(id, @src(), 0), hint, dim, .{});
+            }
         },
-        .full => try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(.export_full_hint, &.{ try ui.print("{d}", .{out[0]}), try ui.print("{d}", .{out[1]}), try ui.resolve(try ui.format(.export_megapixels, &.{mp})) }), dim, .{}),
+        .full => if (photo.sized) try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(.export_full_hint, &.{ try ui.print("{d}", .{out[0]}), try ui.print("{d}", .{out[1]}), try ui.resolve(try ui.format(.export_megapixels, &.{mp})) }), dim, .{}),
         .percent => {
             try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
             try ui.textIn(.none, .{ .str = .export_percent }, .{ .size = t.text_size, .color = t.text }, .{ .width = .px(label_width) });
             var pct: u32 = r.percent;
             if (try number(ui, Id.from(id, @src(), 0), &win.percent, &pct, 1, 100, .value_percent)) r.percent = @intCast(pct);
             try ui.leaf(.none, .{ .width = .fill });
-            try ui.text(.none, try ui.format(.export_percent_hint, &.{ try ui.print("{d}", .{out[0]}), try ui.print("{d}", .{out[1]}), try ui.resolve(try ui.format(.export_megapixels, &.{mp})) }), dim);
+            if (photo.sized) try ui.text(.none, try ui.format(.export_percent_hint, &.{ try ui.print("{d}", .{out[0]}), try ui.print("{d}", .{out[1]}), try ui.resolve(try ui.format(.export_megapixels, &.{mp})) }), dim);
             ui.close();
         },
     }
+
+    if (!photo.sized) try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .export_batch_hint }, dim, .{});
 
     // File.
     try heading(ui, .export_file);
@@ -445,7 +454,10 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
     try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
     const line: Ui.Label = switch (where) {
-        .path => |p| try ui.format(.export_summary, &.{ try ui.print("{d}", .{out[0]}), try ui.print("{d}", .{out[1]}), try formatWord(ui, r, space), p.name }),
+        .path => |p| if (photo.sized)
+            try ui.format(.export_summary, &.{ try ui.print("{d}", .{out[0]}), try ui.print("{d}", .{out[1]}), try formatWord(ui, r, space), p.name })
+        else
+            try ui.format(.export_batch_summary, &.{ try ui.resolve(try ui.format(.export_photos_n, &.{try ui.print("{d}", .{photo.count})})), try formatWord(ui, r, space), p.name }),
         .bad_field => |f| try ui.format(.export_bad_field, &.{f}),
         .png_cmyk => .{ .str = .export_png_cmyk },
     };

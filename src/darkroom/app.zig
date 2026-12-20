@@ -79,6 +79,7 @@ const Lane = @import("Lane.zig").Lane;
 const tiers = @import("tiers.zig");
 const settings = @import("settings.zig");
 const exporting_ui = @import("exporting.zig");
+const Exports = @import("Exports.zig");
 const bz_export = @import("bz_export");
 const Allocator = std.mem.Allocator;
 const Renderer = render.Renderer;
@@ -100,7 +101,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1597,6 +1598,16 @@ const App = struct {
     export_line: ?struct { text: []u8, until: u64 } = null,
     /// `--export`: the window opened on the first photo.
     start_export: bool = false,
+    /// The Library's exports, in the background.
+    export_queue: *Exports,
+    /// The export window was opened for the Library's photos picked.
+    export_library: bool = false,
+    /// The exports' mark stays in the title bar until then, once they are all done.
+    export_shown_until: u64 = 0,
+    /// The exports' panel is to open under their mark.
+    export_panel: bool = false,
+    /// A quit asked while photos wait to be exported: its sheet, or quitting once they are done.
+    quit_ask: ?enum { asking, waiting } = null,
 
     fn deinit(app: *App) void {
         app.stopThreads();
@@ -1634,9 +1645,191 @@ const App = struct {
         app.shell.deinit();
     }
 
+    /// The export window opened on the Library's photos picked.
+    fn openLibraryExport(app: *App) void {
+        if (app.library.offline or app.library.pickedCount().photos == 0) return;
+        app.export_library = true;
+        app.export_window.open = true;
+    }
+
+    /// What the export window says of the Library's photos picked: the first's name and folder,
+    /// their count, no size (each has its own).
+    fn libraryExportPhoto(app: *App, a: Allocator, paths: []const []const u8) exporting_ui.Photo {
+        const first = if (paths.len > 0) paths[0] else "/";
+        const file = std.fs.path.basename(first);
+        const ext = std.fs.path.extension(file);
+        _ = a;
+        return .{
+            .file = file,
+            .fields = .{ .name = file[0 .. file.len - ext.len] },
+            .folder = std.fs.path.dirname(first) orelse "/",
+            .home = if (app.env.home) |h| (if (h.len > 0 and h[0] == '/') h else null) else null,
+            .size = .{ 0, 0 },
+            .settings_space = std.meta.stringToEnum(bz_export.Space, @tagName(app.shell.export_profile)).?,
+            .count = @intCast(paths.len),
+            .sized = false,
+        };
+    }
+
+    /// The Library's photos picked queued for export with the window's recipe.
+    fn queueLibraryExport(app: *App, paths: []const []const u8, facts: exporting_ui.Photo) !void {
+        const r = app.export_window.recipe;
+        const n = try app.export_queue.add(r, r.space orelse facts.settings_space, paths);
+        app.export_shown_until = 0;
+        app.savePresets();
+        if (n == 0) return;
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const l = app.language();
+        const text = if (n == 1)
+            bz_ui.strings.format(arena.allocator(), l, .export_queued_one, &.{std.fs.path.basename(paths[0])})
+        else
+            bz_ui.strings.format(arena.allocator(), l, .export_queued, &.{try std.fmt.allocPrint(arena.allocator(), "{d}", .{n})});
+        app.setNotice("{s}", .{text catch return});
+    }
+
+    /// What the title bar shows of the exports, if anything.
+    fn exportStatus(app: *App, now: u64) ?bz_ui.shell.Exporting {
+        const xq = app.export_queue;
+        if (xq.asked == 0) return null;
+        const st: bz_ui.shell.Exporting = .{
+            .done = xq.finished,
+            .total = xq.asked,
+            .failed = xq.failed,
+            .held = xq.held,
+            .waiting = xq.paused and xq.running() == null,
+        };
+        if (!xq.idle()) return st;
+        // All done: shown a while, or until the failures are cleared.
+        if (xq.failed > 0 or now < app.export_shown_until) return st;
+        xq.forgetCounts();
+        return null;
+    }
+
+    /// The photo the exports finished: said, and the end of them all.
+    fn exportFinished(app: *App, now: u64) !void {
+        const xq = app.export_queue;
+        if (!xq.idle()) return;
+        app.export_shown_until = now + export_shown_ns;
+        if (app.quit_ask == .waiting) app.quit = true;
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const l = app.language();
+        const written = xq.finished -| xq.failed;
+        const text = if (xq.failed == 0)
+            bz_ui.strings.format(a, l, .export_all_done, &.{ try std.fmt.allocPrint(a, "{d}", .{written}), if (xq.last_file) |f| std.fs.path.dirname(f) orelse f else "" })
+        else
+            bz_ui.strings.format(a, l, .export_all_done_failed, &.{ try std.fmt.allocPrint(a, "{d}", .{written}), try std.fmt.allocPrint(a, "{d}", .{xq.finished}), try std.fmt.allocPrint(a, "{d}", .{xq.failed}) });
+        app.setNotice("{s}", .{text catch return});
+    }
+
+    /// Why a photo was not exported, in words.
+    fn exportWhy(app: *const App, ui: *Ui, why: Exports.Why) ![]const u8 {
+        const l = app.language();
+        return switch (why) {
+            .missing => |err| plainWhy(l, @errorName(err)),
+            .unreadable => ui.say(.export_why_unreadable),
+            .bad_name => ui.say(.export_why_name),
+            .develop => |err| plainWhy(l, @errorName(err)),
+            .write => |f| ui.print("{s} ({s})", .{ @tagName(f.step), plainWhy(l, @errorName(f.err)) }),
+        };
+    }
+
+    fn exportMenuId(app: *const App) Id {
+        return Id.from(app.shell.id, @src(), 0);
+    }
+
+    /// The exports' panel under their mark in the title bar: how far they are, pause, cancel,
+    /// the folder, what failed.
+    fn exportPanel(app: *App, ui: *Ui) !void {
+        const id = app.exportMenuId();
+        if (app.export_panel) {
+            app.export_panel = false;
+            try w.openMenu(ui, id);
+        }
+        const anchor = bz_ui.shell.exportRect(ui, &app.shell);
+        var m = (try w.menu(ui, id, .{
+            .anchor = if (anchor) |r| .{ .rect = r } else .window,
+            .at = .{ .end, .end },
+            .pivot = .{ .end, .start },
+            .offset = .{ .x = 0, .y = 2 },
+        })) orelse return;
+        defer m.end();
+        const t = &ui.theme;
+        const xq = app.export_queue;
+        const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
+        const line: Ui.TextStyle = .{ .size = t.text_size, .color = t.text };
+        const pad: Ui.Insets = .xy(8, 3);
+        if (xq.running()) |r| try ui.textIn(.none, try ui.format(.export_panel_now, &.{std.fs.path.basename(r)}), line, .{ .width = .fill, .padding = pad, .clip = true });
+        const waiting = xq.queue.count();
+        if (waiting > 0) try ui.textIn(.none, try ui.format(.export_panel_left, &.{try ui.print("{d}", .{waiting})}), dim, .{ .width = .fill, .padding = pad });
+        if (xq.paused and xq.running() == null and waiting > 0 and !xq.held) try ui.textIn(.none, .{ .str = .export_panel_darkroom }, dim, .{ .width = .fill, .padding = pad });
+        if (xq.last_file) |f| try ui.textIn(.none, try ui.format(.export_panel_to, &.{std.fs.path.dirname(f) orelse f}), dim, .{ .width = .fill, .padding = pad, .clip = true });
+        try m.separator();
+        const busy = !xq.idle();
+        if (try m.item(.{ .str = if (xq.held) .export_resume else .export_pause }, .{ .enabled = busy })) xq.held = !xq.held;
+        if (try m.item(.{ .str = .export_cancel_rest }, .{ .enabled = waiting > 0 })) {
+            xq.cancel();
+            if (app.quit_ask == .waiting and xq.idle()) app.quit = true;
+        }
+        if (try m.item(.{ .str = .export_open_folder }, .{ .enabled = xq.last_file != null })) try app.showInFileManager(ui, &.{xq.last_file.?});
+        if (xq.failed > 0) {
+            try m.separator();
+            try ui.textIn(.none, .{ .str = .export_failures }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim }, .{ .width = .fill, .padding = pad });
+            const shown = @min(xq.failures.items.len, 8);
+            for (xq.failures.items[0..shown]) |f| try ui.textIn(.none, try ui.format(.export_failure_row, &.{ std.fs.path.basename(f.path), try app.exportWhy(ui, f.why) }), line, .{ .width = .fill, .padding = pad, .clip = true });
+            if (xq.failed > shown) try ui.textIn(.none, try ui.format(.export_failures_more, &.{try ui.print("{d}", .{xq.failed - shown})}), dim, .{ .width = .fill, .padding = pad });
+            if (try m.item(.{ .str = .export_clear }, .{ .enabled = !busy })) xq.forgetCounts();
+        }
+    }
+
+    /// The sheet a quit opens while photos wait to be exported.
+    fn quitSheet(app: *App, ui: *Ui, area: Ui.Rect) !void {
+        if (app.quit_ask != .asking) return;
+        const xq = app.export_queue;
+        var shown = true;
+        const id = ui.id(@src());
+        const left = xq.queue.count() + @intFromBool(xq.running() != null);
+        if (try w.sheet(ui, id, &shown, .{ .str = .quit_exports_title }, .{ .area = area, .width = 480 })) |sh| {
+            try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(.quit_exports_note, &.{try ui.print("{d}", .{left})}), .{ .size = ui.theme.text_size, .color = ui.theme.text }, .{});
+            try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
+            try ui.leaf(.none, .{ .width = .fill });
+            const stay = try w.button(ui, Id.from(id, @src(), 0), .{ .str = .quit_stay }, .{});
+            const now = try w.button(ui, Id.from(id, @src(), 0), .{ .str = .quit_now }, .{});
+            const wait_id = Id.from(id, @src(), 0);
+            const wait = try w.button(ui, wait_id, .{ .str = .quit_wait }, .{ .kind = .primary });
+            ui.close();
+            sh.end();
+            if (stay) app.quit_ask = null;
+            if (now) {
+                app.quit_ask = null;
+                app.quit = true;
+            }
+            if (wait) {
+                app.quit_ask = .waiting;
+                xq.held = false;
+                app.say_notice(.quit_waiting);
+            }
+            ui.requestFrame();
+        }
+        if (!shown and app.quit_ask == .asking) app.quit_ask = null;
+    }
+
+    /// A quit asked: asked again first while photos wait to be exported.
+    fn askQuit(app: *App) void {
+        // Asked again (the sheet open, or waiting): quit now.
+        if (app.export_queue.idle() or app.quit_ask != null) {
+            app.quit = true;
+            return;
+        }
+        app.quit_ask = .asking;
+    }
+
     /// The export window opened on the photo shown.
     fn openExport(app: *App) void {
         if (app.active() == null) return;
+        app.export_library = false;
         app.export_window.open = true;
     }
 
@@ -2058,6 +2251,7 @@ const App = struct {
         }
         app.places.stop();
         app.thumbnails.stop();
+        app.export_queue.stop();
         if (app.dialog) |d| d.finish();
         app.dialog = null;
         if (app.developing.stop()) |t| {
@@ -2268,6 +2462,15 @@ const App = struct {
             try app.fileAsked(ask);
             changed = true;
         }
+        {
+            // The darkroom first: no export begun while it develops or reads a photo.
+            const xq = app.export_queue;
+            xq.paused = app.developing.busy() or app.opening.busy() or app.pending.items.len > 0 or app.exports.items.len > 0;
+            if (try xq.step()) {
+                try app.exportFinished(if (app.window) |p| p.now() else 0);
+                changed = true;
+            }
+        }
         if (app.wants_dialog) {
             app.wants_dialog = false;
             app.startDialog();
@@ -2341,12 +2544,16 @@ const App = struct {
         if (sh.id == .none) sh.id = ui.id(@src());
         ui.options.language = sh.languageNow();
         sh.context = if (app.activeName()) |n| .{ .data = n } else if (sh.tabs.active == bz_ui.shell.library) (if (app.library.timeline) .{ .str = .timeline_all } else .{ .data = app.library.folder }) else null;
+        sh.exporting = app.exportStatus(ui.now);
+        if (sh.exporting != null and app.export_shown_until > ui.now) ui.wakeAt(app.export_shown_until);
+        sh.library_export = sh.tabs.active == bz_ui.shell.library and !app.library.offline and app.library.pickedCount().photos > 0;
         if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
-            .quit => app.quit = true,
+            .quit => app.askQuit(),
             .open => app.wants_dialog = true,
             .new_tab => _ = try sh.tabs.add(null),
             .closed => |key| try app.closed.append(app.gpa, key),
-            .export_photo => app.openExport(),
+            .export_photo => if (sh.tabs.active == bz_ui.shell.library) app.openLibraryExport() else app.openExport(),
+            .export_queue => app.export_panel = true,
             else => app.command = c,
         };
         try ui.open(.none, .{ .width = .fill, .height = .fill });
@@ -2369,7 +2576,22 @@ const App = struct {
             try filterbar.saveSheet(ui, &app.filters, app.io, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
             if (try sources_list.nameSheet(ui, &app.sources, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) })) |name| try app.galleryNamed(ui, name);
         }
-        if (sh.sheet == null) if (app.active()) |photo| {
+        if (sh.sheet == null and sh.tabs.active == bz_ui.shell.library and app.export_library and app.export_window.open) {
+            const l = ui.geometry.logical();
+            const area: bz_ui.Ui.Rect = .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) };
+            const paths = try app.library.pickedFrames(ui.arena());
+            const facts = app.libraryExportPhoto(ui.arena(), paths);
+            switch (try exporting_ui.window(ui, ui.id(@src()), &app.export_window, facts, area)) {
+                .none => {},
+                .run => try app.queueLibraryExport(paths, facts),
+                .save_presets => app.savePresets(),
+            }
+        }
+        if (sh.sheet == null and app.quit_ask == .asking) {
+            const l = ui.geometry.logical();
+            try app.quitSheet(ui, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
+        }
+        if (sh.sheet == null and !app.export_library) if (app.active()) |photo| {
             const l = ui.geometry.logical();
             const area: bz_ui.Ui.Rect = .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) };
             const facts = app.exportPhoto(photo);
@@ -2379,7 +2601,9 @@ const App = struct {
                 .save_presets => app.savePresets(),
             }
         };
-        if (ui.takeClose()) app.quit = true;
+        // Last, so that it floats over everything.
+        if (sh.exporting != null) try app.exportPanel(ui);
+        if (ui.takeClose()) app.askQuit();
         const p = app.active() orelse return app.photoKeys(ui);
         if (p.canvas.picked) |shown| {
             p.canvas.picked = null;
@@ -3736,6 +3960,19 @@ const App = struct {
         try w.openMenu(ui, app.menuId());
     }
 
+    /// The photos waiting to be exported or being exported, by absolute path (in the frame's
+    /// arena); null when none.
+    fn waitingPaths(app: *App, ui: *Ui) !?*const std.StringHashMapUnmanaged(void) {
+        const xq = app.export_queue;
+        if (xq.idle()) return null;
+        const a = ui.arena();
+        const set = try a.create(std.StringHashMapUnmanaged(void));
+        set.* = .empty;
+        if (xq.running()) |r| try set.put(a, r, {});
+        for (xq.queue.batches.items) |*b| for (b.left()) |p| try set.put(a, p, {});
+        return set;
+    }
+
     /// The photos' menu (a right click on a cell, or the Menu key), written every frame.
     fn menuId(app: *const App) Id {
         return Id.from(app.grid_id, @src(), 0);
@@ -3770,6 +4007,9 @@ const App = struct {
         };
         if (try m.item(.{ .str = .file_show }, .{})) try app.showInFileManager(ui, paths);
         if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, paths);
+        try m.separator();
+        const export_label: Ui.Label = if (paths.len > 1) try ui.format(.export_n, &.{try ui.print("{d}", .{paths.len})}) else .{ .str = .menu_export };
+        if (try m.item(export_label, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = !lib.offline })) app.openLibraryExport();
         try m.separator();
         // Marks and galleries.
         const st = &app.sources;
@@ -3890,7 +4130,7 @@ const App = struct {
     /// I its Info, Z 1:1, Delete out of the compare, the rating keys and M on the photo shown.
     fn libraryKeys(app: *App, ui: *Ui) !void {
         if (app.shell.sheet != null or ui.popups > 0 or ui.typing()) return;
-        if (app.renaming != null or app.deleting != null or app.filters.naming != null or app.sources.naming != null) return;
+        if (app.export_window.open or app.quit_ask != null or app.renaming != null or app.deleting != null or app.filters.naming != null or app.sources.naming != null) return;
         const k = ui.peekKey() orelse return;
         if (k.action == .release or k.mods.alt or k.mods.super) return;
         const lib = &app.library;
@@ -4048,6 +4288,7 @@ const App = struct {
             .hovered = &app.grid_hovered,
             .drag = &app.photo_drag,
             .marked = try app.sources.markedPaths(),
+            .waiting = try app.waitingPaths(ui),
             .reorder = lib.gallery != null and !lib.narrowed,
         })) {
             .none => {},
@@ -4748,7 +4989,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip };
+const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -4975,14 +5216,14 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
             try files.append(gpa, arg);
         } else return fail();
     }
-    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .compare and png_kind != .settings and files.items.len == 0) return fail();
+    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .compare and png_kind != .settings and png_kind != .exports and png_kind != .export_batch and files.items.len == 0) return fail();
 
     var pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
     defer pool.deinit();
@@ -5024,6 +5265,11 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     defer if (thumb_dir) |d| gpa.free(d);
     var thumbnails = try Thumbnails.init(gpa, io, thumb_dir);
     defer thumbnails.deinit();
+    // The exports' own helper, and the queue a quit left (not for a picture).
+    var export_pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
+    defer export_pool.deinit();
+    var exports = try Exports.init(gpa, io, if (png == null) env.data_dir else null, if (env.home) |h| (if (h.len > 0 and h[0] == '/') h else null) else null);
+    defer exports.deinit();
 
     var app: App = .{
         .gpa = gpa,
@@ -5039,6 +5285,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .viewer = .init(gpa),
         .places = &places,
         .thumbnails = &thumbnails,
+        .export_queue = &exports,
         .timings = timings,
         .start_tab = start_tab,
         .start_mask = start_mask,
@@ -5149,7 +5396,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings) {
+        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings or png_kind == .exports or png_kind == .export_batch) {
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
@@ -5191,6 +5438,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     try app.rating.start();
     if (png == null) try places.start(.{ .pool = &library_pool });
     try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
+    try exports.start(.{ .pool = &export_pool }, if (context) |*ctx| ctx else null);
 
     const wayland_env: platform.wayland.Env = .{ .wayland_display = env.wayland_display, .xdg_runtime_dir = env.xdg_runtime_dir };
     var ui: Ui = .init(gpa, fonts, try .fromLogical(1280, 820, .one), .{});
@@ -5208,6 +5456,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     places.lane.setWake(p);
     places.watching.setWake(p);
     thumbnails.lane.setWake(p);
+    exports.lane.setWake(p);
     ui.geometry = p.windowGeometry();
     ui.window_state = p.windowState();
     var r = if (context) |*ctx| try Renderer.initGpu(gpa, io, ctx, .{}) else try Renderer.init(gpa, io, .{});
@@ -5473,7 +5722,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip => {},
+            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch => {},
         }
     }
     ui.requestFrame();
@@ -5489,6 +5738,34 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
             lib.selected = first;
             try app.menuAtChosen(&ui);
         } else try app.startRename();
+        ui.requestFrame();
+        try settle(&ui, app, now);
+        ui.requestFrame();
+        try settle(&ui, app, now);
+    }
+    if (kind == .exports or kind == .export_batch) {
+        // Exports as they would stand part way: 12 of 40 finished, 2 of them failed; their
+        // panel open. Or the export window on three photos picked.
+        const lib = &app.library;
+        const first = Viewer.end(lib, false) orelse return 1;
+        lib.choose(first);
+        lib.extend(@min(first + 2, lib.entries.items.len - 1), false);
+        lib.selected = first;
+        if (kind == .exports) {
+            const xq = app.export_queue;
+            const a = ui.arena();
+            var fake: [28][]const u8 = undefined;
+            for (&fake, 0..) |*f, i| f.* = try std.fmt.allocPrint(a, "/photos/2026-12-20/P12200{d:0>3}.ORF", .{i + 13});
+            _ = try xq.add(.{}, .srgb, try lib.pickedFrames(a));
+            _ = try xq.add(.{}, .srgb, fake[3..]);
+            xq.asked = 40;
+            xq.finished = 12;
+            xq.failed = 2;
+            for ([_][]const u8{ "/photos/P1220004.ORF", "/photos/P1220009.ORF" }, [_]Exports.Why{ .unreadable, .{ .missing = error.FileNotFound } }) |p, why|
+                try xq.failures.append(gpa, .{ .path = try gpa.dupe(u8, p), .why = why });
+            xq.last_file = try gpa.dupe(u8, "/home/me/Pictures/export/P1220012.jpg");
+            app.export_panel = true;
+        } else app.openLibraryExport();
         ui.requestFrame();
         try settle(&ui, app, now);
         ui.requestFrame();

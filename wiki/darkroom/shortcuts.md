@@ -94,6 +94,8 @@ Every key of the darkroom, as `?` shows them in the window.
 | `S` | Open or close the chosen photo's series (bracket, burst) |
 | `M` | Mark the selection, or take the mark away |
 | `B` | Put the selection in the last gallery used |
+| `Ctrl+E` | Export the photos selected |
+| `Ctrl+Shift+E` | The exports' panel: pause, cancel, the folder |
 | `F2` | Rename the photo |
 | `Delete` | Move the selection to the trash; in a gallery, take it out of the gallery |
 | `Shift+Delete` | Delete the selection permanently |

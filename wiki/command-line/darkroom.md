@@ -57,6 +57,8 @@ on the processor:
 | `--png-settings OUT` | The Settings sheet (in the language `--language` names, English by default) |
 | `--png-opening OUT` | The last file’s tab while it is read |
 | `--png-cold OUT` | The first file’s tab from its thumbnail, once every photo was let go |
+| `--png-exports OUT` | The Library with exports part way (12 of 40, 2 failed), the mark in the title bar and its panel open |
+| `--png-export-batch OUT` | The export window on the Library's first three photos |
 
 `--tour MS` shows each tab in turn, twice, MS milliseconds apart, then ends (to time a switch).
 

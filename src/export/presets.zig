@@ -306,6 +306,42 @@ fn one(p: Preset, w: *Writer) Writer.Error!void {
     }
 }
 
+/// `r` on one line, as a preset without a title (the export queue's batches).
+pub fn writeRecipe(r: Recipe, w: *Writer) Writer.Error!void {
+    var buf: [2048]u8 = undefined;
+    var one_w: Writer = .fixed(&buf);
+    one(.{ .title = .{}, .recipe = r }, &one_w) catch unreachable;
+    // The same fields as a preset's, its new lines and indents made single spaces (texts hold
+    // no `"`, so what lies between two is a text, kept as it is), the last comma left out.
+    const all = std.mem.trimEnd(u8, one_w.buffered(), "\n,");
+    var quoted = false;
+    var space = false;
+    for (all) |c| {
+        if (c == '"') quoted = !quoted;
+        if (!quoted and (c == '\n' or c == ' ')) {
+            space = true;
+            continue;
+        }
+        if (space) try w.writeByte(' ');
+        space = false;
+        try w.writeByte(c);
+    }
+}
+
+/// A recipe written by `writeRecipe` (or a preset's fields, title ignored); null when its
+/// bytes do not read as one.
+pub fn readRecipe(gpa: Allocator, bytes: []const u8) Allocator.Error!?Recipe {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const node = zon.parse(arena.allocator(), bytes, null) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return null,
+    };
+    var why: Diagnostic = .{ .reason = "" };
+    const p = preset(node, false, false, &why) orelse return null;
+    return p.recipe;
+}
+
 /// What `load` found.
 pub const Loaded = union(enum) {
     none,

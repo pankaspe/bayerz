@@ -7,7 +7,7 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "darkroom",
     .summary = "open photos in the darkroom, a window to develop them by eye",
-    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold] OUT]",
+    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]",
     .description =
     \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos);
     \\the photos are read one after another while the window answers. Ctrl+O shows
@@ -44,14 +44,16 @@ pub const command: cli.commands.Command = .{
     \\100 % and moves its exposure (or --drag-sweep's KEY) as a slider held, a step
     \\every MS, then lets go and ends, saying how soon each step was shown (with
     \\--timings). --png, --png-plain, --png-100, --png-library, --png-viewer,
-    \\--png-compare, --png-menu, --png-rename, --png-settings, --png-opening and
-    \\--png-cold write one frame to a PNG instead of opening a window: fitted, before
-    \\and after split down the photo (or as --compare says) and the clipping shown;
+    \\--png-compare, --png-menu, --png-rename, --png-settings, --png-opening,
+    \\--png-cold, --png-exports and --png-export-batch write one frame to a PNG
+    \\instead of opening a window: fitted, before and after split down the photo (or
+    \\as --compare says) and the clipping shown;
     \\fitted and nothing more; at 100 %; the Library, its first photo chosen; that
     \\photo shown large over it (with --info, its Info beside it); its first four
     \\photos compared; the menu of its first photos; the rename sheet of its first
     \\photo; the Settings sheet; the last file's tab while it is read; the first
-    \\file's tab from its thumbnail after all were let go.
+    \\file's tab from its thumbnail after all were let go; exports part way with their
+    \\panel open; the export window on the Library's first three photos.
     ,
     .run = run,
 };

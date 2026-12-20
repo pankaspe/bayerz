@@ -4,6 +4,36 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.20] - 2026-12-20
+
+### Added
+- **Exports from the Library**: `Ctrl+E`, **Export…** in the gear menu or **Export N
+  photos…** in the right-click menu opens the export window on the photos selected (a series'
+  frames all included). The window is the darkroom's, with the number of photos in place of
+  sizes; each photo is written with the edit saved in its sidecar and keeps its own
+  proportions. **Export** closes it at once and the photos go out in the background, one at a
+  time, never over another file.
+- **The exports' mark** in the title bar: an arrow out of a tray, "Exporting 12/40" in words
+  and a thin line of how far, "Paused", "Waiting" while the darkroom works, "Exported 40" and
+  how many failed at the end. A click or `Ctrl+Shift+E` opens its panel: the photo in hand, how
+  many are left, the folder last written, **Pause** / **Resume**, **Cancel the rest**, **Open
+  the folder** (the last file shown in the file manager) and each photo not exported with why.
+- Thumbnails of the photos waiting to be exported show the same arrow, and say so in their
+  tooltip.
+- **The darkroom first**: no export begins while a photo is developing or being read in the
+  darkroom; the one in hand finishes.
+- **Nothing lost on quit**: what waits is kept in `export-queue.txt` in Bayerz's data folder
+  and goes on at the next start. Quitting while photos wait asks first: **Wait, then quit**,
+  **Quit now** (the photo in hand finished, the rest next time) or **Stay**; a second quit
+  quits now.
+- `--png-exports` and `--png-export-batch` draw the mark with its panel, and the window on three
+  photos, for checks.
+
+### Notes for the 0.13.0 close
+- Fuzz the new queue file parser (`export: fuzz: any bytes are read, and what is read reads
+  back`) with the rest; time a 100-photo export from the Library on the laptop (three
+  developers share its GPU: thumbnails, darkroom, exports).
+
 ## [0.12.19] - 2026-12-20
 
 ### Fixed

@@ -563,6 +563,8 @@ pub const Options = struct {
     drag: ?*Drag = null,
     /// The photos marked (by absolute path): a ribbon on each.
     marked: ?*const std.StringHashMapUnmanaged(void) = null,
+    /// The photos waiting to be exported (by absolute path): an arrow out of a tray on each.
+    waiting: ?*const std.StringHashMapUnmanaged(void) = null,
     /// Photos dragged over a cell show where they would go (a gallery's own order).
     reorder: bool = false,
 };
@@ -822,7 +824,8 @@ const Draw = struct {
         const pic: [2]f32 = if (d.l.placed == null) .{ d.l.cell.box, d.l.cell.boxHeight() } else .{ r.w - 2 * pad, r.h - 2 * pad - d.l.cell.label() };
         const scale = ui.geometry.scale.factor();
         const marked = if (d.o.marked) |m| (!e.folder and m.contains(try lib.pathOf(ui.arena(), i))) else false;
-        switch (try cell(ui, cid, d.th.gpa, lib, i, entry, d.th.camera_only, scale, .{ .w = r.w, .h = r.h, .pic = pic, .names = d.o.names, .backdrop = d.o.backdrop, .marked = marked })) {
+        const waiting = if (d.o.waiting) |m| (!e.folder and m.count() > 0 and m.contains(try lib.pathOf(ui.arena(), i))) else false;
+        switch (try cell(ui, cid, d.th.gpa, lib, i, entry, d.th.camera_only, scale, .{ .w = r.w, .h = r.h, .pic = pic, .names = d.o.names, .backdrop = d.o.backdrop, .marked = marked, .waiting = waiting })) {
             .none => {},
             .clicked => {
                 const m = ui.interaction(cid).mods;
@@ -1012,7 +1015,7 @@ fn seriesName(kind: @import("bz_raw").modes.Series.Kind) bz_ui.Str {
 }
 
 /// A cell's size: all of it, and its picture's box.
-const Size = struct { w: f32, h: f32, pic: [2]f32, names: bool, backdrop: u32, marked: bool = false };
+const Size = struct { w: f32, h: f32, pic: [2]f32, names: bool, backdrop: u32, marked: bool = false, waiting: bool = false };
 
 fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?*Thumbnails.Entry, camera_only: bool, scale: f32, z: Size) Ui.Error!Pressed {
     const t = &ui.theme;
@@ -1062,6 +1065,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         }
     };
     thumb.marked = z.marked;
+    thumb.waiting = z.waiting;
     if (entry) |x| {
         thumb.edited = x.edited();
         thumb.provisional = x.provisional(camera_only);
@@ -1097,7 +1101,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         if (prov) break :blk try ui.format(.thumb_tip_camera, &.{who});
         break :blk .{ .data = who };
     } else .{ .data = name };
-    try w.tooltip(ui, id, tip);
+    try w.tooltip(ui, id, if (z.waiting) .{ .data = try ui.print("{s} · {s}", .{ try ui.resolve(tip), ui.say(.export_mark) }) } else tip);
     if (rated) |r| return .{ .rate = r };
     if (series) return .series;
     if (opened) return .opened;
@@ -1234,6 +1238,8 @@ pub const ThumbPaint = struct {
     stacked: bool = false,
     /// Marked to come back to: a ribbon.
     marked: bool = false,
+    /// Waiting to be exported: an arrow out of a tray.
+    waiting: bool = false,
 };
 
 pub fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
@@ -1263,6 +1269,24 @@ pub fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!vo
         try sources.paintBookmarked(p, .{ .x = m.x, .y = m.y + 2, .w = 16, .h = 16 }, v.mark);
     }
     if (v.provisional) try paintCamera(p, .{ .x = r.x + 4, .y = r.y + 4, .w = 18, .h = 14 }, v.mark_back, v.mark);
+    if (v.waiting) {
+        const m: Rect = .{ .x = r.x + 4 + (if (v.provisional) @as(f32, 22) else 0), .y = r.y + 4, .w = 18, .h = 16 };
+        try p.rect(m, v.mark_back, 3, 0);
+        try paintExporting(p, .{ .x = m.x + 3, .y = m.y + 2, .w = 12, .h = 12 }, v.mark);
+    }
+}
+
+/// An arrow up out of an open tray: a photo waiting to be exported.
+pub fn paintExporting(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const cx = a.x + a.w / 2;
+    const top = a.y + 0.5;
+    try p.line(.{ .x = cx, .y = top }, .{ .x = cx, .y = a.y + a.h * 0.65 }, 1.4, color);
+    try p.line(.{ .x = cx - a.w * 0.28, .y = top + a.h * 0.28 }, .{ .x = cx, .y = top }, 1.4, color);
+    try p.line(.{ .x = cx + a.w * 0.28, .y = top + a.h * 0.28 }, .{ .x = cx, .y = top }, 1.4, color);
+    const b = a.y + a.h - 0.7;
+    try p.line(.{ .x = a.x + 0.7, .y = a.y + a.h * 0.55 }, .{ .x = a.x + 0.7, .y = b }, 1.4, color);
+    try p.line(.{ .x = a.x + 0.7, .y = b }, .{ .x = a.x + a.w - 0.7, .y = b }, 1.4, color);
+    try p.line(.{ .x = a.x + a.w - 0.7, .y = b }, .{ .x = a.x + a.w - 0.7, .y = a.y + a.h * 0.55 }, 1.4, color);
 }
 
 /// A rating on a dark tag: its stars at the picture's lower left, or a crossed circle at its

@@ -253,6 +253,7 @@ a selection, it acts on all of it):
 | **Open** | Opens the photo, or every one selected, in tabs. |
 | **Show in the file manager** | Opens its folder in your file manager with the photo selected. |
 | **Copy path** | Puts the photo's full path on the clipboard (one line a photo). |
+| **Export…** (`Ctrl+E`) | Exports the selection in the background: see [Exporting from the Library](export.md#exporting-from-the-library). |
 | **Rename…** (`F2`) | Gives the photo a new name. |
 | **Copy to folder…** | Copies the selection to a folder you choose. |
 | **Move to folder…** | Moves the selection to a folder you choose. |
