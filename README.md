@@ -69,6 +69,14 @@ in place with a click. An Info tab in the sidebar shows the chosen photo's scope
 data and where its file is, its disk connected or not. In the darkroom, a filmstrip under the
 photo and the ← and → keys go through the Library's photos as it shows them, in the same tab.
 
+<p align="center">
+  <img alt="The Library in Italian on a folder of winter OM-1 shots: a filter bar over the photos (stars, rejected or edited, the camera's modes with High Res, Live ND and Bracketing counted, camera, lens, days, ISO and focal length ranges), the photos laid out in rows each keeping its shape, misty snowy forests and a village at night; four focus brackets stacked as one photo each with its frame count; on the right the sidebar lists all photos, marked, by date, four places and a gallery" src="assets/library.jpg" width="100%">
+</p>
+
+<p align="center">
+  <img alt="Three photos compared side by side: a woman's silhouette on a rock against a blue evening sky, each with its name, stars and shooting values, the shutter speeds and focal lengths that differ shown in orange; the third, in focus, outlined, its full Info in a column on the right (histogram, date, camera, lens, exposure, file, place and disk)" src="assets/compare.jpg" width="100%">
+</p>
+
 The window speaks English and Italian, following the system's language or the one chosen in
 Settings.
 
