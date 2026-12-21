@@ -50,6 +50,10 @@ A photo that already has a tab of its own is shown in that tab instead. `←` an
 with the photo before or after; while a control has the focus (after a click on a slider, or
 `↑` `↓`), they move its value, and `Esc` lets it go. The wheel scrolls the strip.
 
+Its pictures can be made taller or shorter, from 40 to 200 pixels: drag the strip's top edge,
+turn the wheel with `Ctrl` held over the strip, or press `Ctrl+↑` / `Ctrl+↓`. A double click on
+the edge puts them back to 54 pixels. Bayerz remembers the size.
+
 `F`, or the strip button at the right of the bar under the photo, shows or hides it; Bayerz
 remembers which. `Tab` hides it with the other bars.
 

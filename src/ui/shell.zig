@@ -120,6 +120,11 @@ pub const thumb_min = 96;
 pub const thumb_max = 320;
 pub const thumb_default = 172;
 
+/// The darkroom filmstrip's picture height, logical pixels.
+pub const strip_min = 40;
+pub const strip_max = 200;
+pub const strip_default = 54;
+
 /// How the Library lays its photos out: cells of one size, rows of one height each (widths by
 /// each photo's shape), or columns of one width.
 pub const LibraryView = enum { grid, rows, columns };
@@ -173,6 +178,8 @@ pub const Shell = struct {
     library_filters: bool = true,
     /// The darkroom's filmstrip shown (`F`, the arrow in the bar under the photo).
     filmstrip: bool = true,
+    /// How tall the filmstrip's pictures are, logical pixels (its top edge dragged).
+    strip_size: f32 = strip_default,
     /// Things that move kept still: the Library's viewer opens without growing (Settings).
     reduce_motion: bool = false,
     /// The interface's language (Settings); automatic: `system_language`.
@@ -1090,6 +1097,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "Y" } }, .str = .shortcut_compare_back },
         .{ .key = alone("A"), .str = .shortcut_assess },
         .{ .key = alone("F"), .str = .shortcut_filmstrip },
+        .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_up_down } }, .str = .shortcut_strip_size },
         .{ .key = named(.key_left_right), .str = .shortcut_photo_step },
         .{ .key = alone("M"), .str = .shortcut_mask },
         .{ .key = alone("C"), .str = .shortcut_crop },

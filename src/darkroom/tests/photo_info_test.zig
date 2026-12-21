@@ -76,7 +76,7 @@ test "info of a Library photo: its shot, mode and series, the file, its place an
         "OM-1",      "OLYMPUS M.12-100mm F4.0",       "35 mm",            "f/8",
         "1/800 s",   "200",                           "Tripod High Res",  "Exposure bracket, frame 2 of 5",
         "File",      "_D130042.ORF",                  "Dolomites",        "23.5 MB",
-        "Edited",    "Place",                         "Photos",           "Connected",
+        "Edited",    "In Folders",                    "Photos",           "Connected",
         "1c2d-77aa", "The thumbnail is not made yet",
     });
     try testing.expect(!d.shows("Rejected"));
@@ -103,7 +103,7 @@ test "info of a Library photo: its shot, mode and series, the file, its place an
     // In no place, nothing known of the shot: the file's rows stay, no disk.
     d.shown = .{ .name = "loose.dng", .folder = "/tmp/x" };
     try d.run();
-    try d.expectShown(&.{ "loose.dng", "In no place", "Add its folder as a place to see the shooting data." });
+    try d.expectShown(&.{ "loose.dng", "Not in Folders", "Add its folder to Folders to see the shooting data." });
     try testing.expect(!d.shows("Disk") and !d.shows("Lens") and !d.shows("Taken"));
 }
 
@@ -114,5 +114,5 @@ test "info in Italian: decimal comma, the words translated" {
     defer d.ui.deinit();
     d.shown = .{ .name = "a.ORF", .folder = "/f", .shot = .{ .focal = 125, .aperture = 56, .exposure = 1.3 }, .bytes = 1_250_000, .where = .{ .place = "Foto", .connected = false } };
     try d.run();
-    try d.expectShown(&.{ "12,5 mm", "f/5,6", "1,3 s", "1,3 MB", "Luogo", "Non collegato", "Non modificata" });
+    try d.expectShown(&.{ "12,5 mm", "f/5,6", "1,3 s", "1,3 MB", "In Cartelle", "Non collegato", "Non modificata" });
 }

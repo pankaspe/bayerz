@@ -1454,6 +1454,38 @@ pub fn paintInfo(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
     try p.rect(.{ .x = x + 6.25, .y = y + 6, .w = 1.5, .h = 5 }, color, 0.5, 0);
 }
 
+/// An arrow pointing up: the folder holding this one.
+pub fn paintUp(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + area.w / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.line(.{ .x = x, .y = y + 1 }, .{ .x = x, .y = y + 13 }, 1.4, color);
+    try p.line(.{ .x = x - 5, .y = y + 6 }, .{ .x = x, .y = y + 1 }, 1.4, color);
+    try p.line(.{ .x = x + 5, .y = y + 6 }, .{ .x = x, .y = y + 1 }, 1.4, color);
+}
+
+/// A folder opened: choose a folder to show.
+pub fn paintFolderOpen(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 16) / 2);
+    const y = @round(area.y + (area.h - 16) / 2);
+    try p.line(.{ .x = x + 1.5, .y = y + 13 }, .{ .x = x + 1.5, .y = y + 3.5 }, 1.3, color);
+    try p.line(.{ .x = x + 1.5, .y = y + 3.5 }, .{ .x = x + 6, .y = y + 3.5 }, 1.3, color);
+    try p.line(.{ .x = x + 6, .y = y + 3.5 }, .{ .x = x + 7.5, .y = y + 5.5 }, 1.3, color);
+    try p.line(.{ .x = x + 7.5, .y = y + 5.5 }, .{ .x = x + 13, .y = y + 5.5 }, 1.3, color);
+    try p.line(.{ .x = x + 13, .y = y + 5.5 }, .{ .x = x + 13, .y = y + 7.5 }, 1.3, color);
+    try p.line(.{ .x = x + 1.5, .y = y + 13 }, .{ .x = x + 4, .y = y + 7.5 }, 1.3, color);
+    try p.line(.{ .x = x + 4, .y = y + 7.5 }, .{ .x = x + 15, .y = y + 7.5 }, 1.3, color);
+    try p.line(.{ .x = x + 15, .y = y + 7.5 }, .{ .x = x + 12.5, .y = y + 13 }, 1.3, color);
+    try p.line(.{ .x = x + 12.5, .y = y + 13 }, .{ .x = x + 1.5, .y = y + 13 }, 1.3, color);
+}
+
+/// A window with a panel at its right: the sidebar.
+pub fn paintSidebar(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 12) / 2);
+    try p.rect(.{ .x = x, .y = y, .w = 14, .h = 12 }, color, 1.5, 1.2);
+    try p.rect(.{ .x = x + 8.5, .y = y, .w = 1.2, .h = 12 }, color, 0, 0);
+}
+
 test {
     _ = @import("tests/grid_test.zig");
 }

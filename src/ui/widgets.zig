@@ -93,6 +93,8 @@ pub const ButtonOptions = struct {
     enabled: bool = true,
     /// A chevron after the words: it opens a menu.
     chevron: bool = false,
+    /// An icon before the words.
+    icon: ?IconPaintFn = null,
 };
 
 /// A button with a label: true when clicked, or Enter/Space while focused.
@@ -106,11 +108,11 @@ pub fn button(ui: *Ui, id: Id, label: Label, o: ButtonOptions) Error!bool {
         .ghost => if (in.held) t.control_press else if (in.hovered) t.control_hover else 0,
     };
     const color = if (!o.enabled) t.text_off else if (o.kind == .primary) t.on_accent else t.text;
-    if (o.chevron) {
+    if (o.chevron or o.icon != null) {
         try ui.open(id, .{
             .width = o.width,
             .height = .px(t.control_height),
-            .padding = .{ .left = 10, .right = 6 },
+            .padding = .{ .left = if (o.icon != null) 8 else 10, .right = if (o.chevron) 6 else 12 },
             .gap = 4,
             .align_y = .center,
             .fill = if (o.enabled) fill else t.control,
@@ -120,8 +122,9 @@ pub fn button(ui: *Ui, id: Id, label: Label, o: ButtonOptions) Error!bool {
             .hit = o.enabled,
             .focusable = o.enabled,
         });
+        if (o.icon) |paint| try ui.leaf(.none, .{ .width = .px(16), .height = .px(16), .paint = try ui.paintWith(SwitchPaint, .{ .paint = paint, .color = color }, paintSwitch) });
         try ui.text(.none, label, .{ .size = t.text_size, .color = color });
-        try icon(ui, .chevron_down, if (o.enabled) t.text_dim else t.text_off, 14);
+        if (o.chevron) try icon(ui, .chevron_down, if (o.enabled) t.text_dim else t.text_off, 14);
         ui.close();
         return clicked;
     }
@@ -1959,6 +1962,9 @@ pub const SplitterOptions = struct {
     /// Laid over the panel's edge (written first inside it, this tall) instead of beside it:
     /// the panel's content starts at the line.
     over: ?f32 = null,
+    /// A handle across the top or bottom edge that sizes a panel's height (dragged up or
+    /// down); `panel_after`: the panel is below it.
+    vertical: bool = false,
 };
 
 const SplitterState = struct { start: f32 = 0 };
@@ -1983,30 +1989,33 @@ pub fn splitter(ui: *Ui, id: Id, size: *f32, o: SplitterOptions) Error!bool {
     if (in.pressed and in.button == .left) st.start = v;
     // From where it was pressed, not step by step: back over the limit it turns at once.
     if (in.held and in.button == .left) if (ui.pointerPos()) |p| {
-        const moved = p.x - in.press.x;
+        const moved = if (o.vertical) p.y - in.press.y else p.x - in.press.x;
         v = st.start + if (o.panel_after) -moved else moved;
     };
     if (in.clicks == 2 and in.button == .left) v = default;
     v = @round(std.math.clamp(v, lo, hi));
     size.* = v;
+    const across: Size = if (o.over) |h| .px(h) else .fill;
     try ui.leaf(id, .{
-        .width = .px(splitter_width),
-        .height = if (o.over) |h| .px(h) else .fill,
+        .width = if (o.vertical) across else .px(splitter_width),
+        .height = if (o.vertical) .px(splitter_width) else across,
         .float = if (o.over != null) .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start } } else null,
         .hit = true,
-        .cursor = .resize_ew,
+        .cursor = if (o.vertical) .resize_ns else .resize_ew,
         .fill = if (o.over != null) 0 else o.fill orelse t.panel,
         .paint = try ui.paintWith(EdgePaint, .{
             .color = if (in.held) t.fill_hover else if (in.hovered) t.fill else t.divider,
             .left = o.panel_after,
+            .vertical = o.vertical,
         }, paintEdge),
     });
     return v != before;
 }
 
-const EdgePaint = struct { color: u32, left: bool };
+const EdgePaint = struct { color: u32, left: bool, vertical: bool = false };
 
 fn paintEdge(v: *const EdgePaint, p: *Painter, a: Rect) Allocator.Error!void {
+    if (v.vertical) return p.rect(.{ .x = a.x, .y = if (v.left) a.y else a.y + a.h - 1, .w = a.w, .h = 1 }, v.color, 0, 0);
     try p.rect(.{ .x = if (v.left) a.x else a.x + a.w - 1, .y = a.y, .w = 1, .h = a.h }, v.color, 0, 0);
 }
 

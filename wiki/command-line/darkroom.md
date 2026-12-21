@@ -19,6 +19,7 @@ its memory holds) is developed on the processor instead. The window itself is de
 | `--stripes` | Clipping shown as stripes instead of colour. |
 | `--backdrop grey\|theme\|black\|white` | What lies behind the photo. |
 | `--margin PX` | The space round the photo, in pixels. |
+| `--filmstrip-size PX` | The [filmstrip](../darkroom/window.md#the-filmstrip)'s pictures this tall (40 to 200 pixels). |
 | `--assess` | Starts in the colour assessment view. |
 | `--frame PCT` | The assessment frame’s width, 1 to 20 % of the shorter side. |
 | `--history` | Opens the sidebar on the History tab. |
@@ -27,8 +28,8 @@ its memory holds) is developed on the processor instead. The window itself is de
 | `--shape N` | With `--open`: shape N (from 0) of the first instance's mask, edited on the photo. |
 | `--tool crop\|straighten` | Takes up the crop or straightening tool on each photo opened. |
 | `--export` | Opens the [export window](../darkroom/export.md) on the first photo. |
-| `--place FOLDER` | Adds FOLDER to the Library's places and shows it. |
-| `--timeline` | Opens the Library on the [timeline](../darkroom/library.md#the-timeline): every place's photos by date, in outings. |
+| `--place FOLDER` | Adds FOLDER to the Library's [Folders](../darkroom/library.md#folders) and shows it. |
+| `--timeline` | Opens the Library on the [timeline](../darkroom/library.md#the-timeline): the photos of all your Folders by date, in outings. |
 | `--library-view grid\|rows\|columns` | The Library's [layout](../darkroom/library.md#three-layouts): cells of one size, rows of one height (the default) or columns of one width. |
 | `--no-names` | The Library's photos without their names. |
 | `--filter LINE` | Narrows the Library as its [filter bar](../darkroom/library.md#filtering) would; `LINE` as a saved filter, such as `"stars>=3 -rejected mode=high_res iso=..800 alpi"`. |

@@ -25,6 +25,7 @@ pub const filing = @import("filing.zig");
 pub const rating = @import("rating.zig");
 /// The darkroom's filmstrip of the Library's photos.
 pub const filmstrip = @import("filmstrip.zig");
+pub const crumbs = @import("crumbs.zig");
 /// The Library's photo shown large.
 pub const Viewer = @import("viewer.zig");
 /// The Library sidebar's chosen photo.

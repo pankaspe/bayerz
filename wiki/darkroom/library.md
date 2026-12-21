@@ -7,40 +7,41 @@ can rename, copy, move and delete photos from it, as in a file manager
 
 ## The sidebar
 
-The sidebar on the right is where you choose what the Library shows. It is one list, in four
-sections that each fold with a click on their name:
+The sidebar on the right is where you choose what the Library shows. At its top, always in
+sight, **All photos** (the [timeline](#the-timeline)) and **Marked**, the photos you
+[marked](#marked-photos) to come back to. Under them, three tabs:
 
-- **LIBRARY**: **All photos** (the [timeline](#the-timeline)) and **Marked**, the photos you
-  [marked](#marked-photos) to come back to.
-- **BY DATE**: the years, each with how many photos it holds; click a year to open it on its
+- **Folders**: your [folders](#folders); **Add a folder…** at the end adds one.
+- **By date**: the years, each with how many photos it holds; click a year to open it on its
   months, and a month to bring it to the top of the timeline.
-- **PLACES**: your [places](#places); the **+** at the right of the name adds one.
-- **GALLERIES**: your [galleries](#galleries), and the filters you saved; **+** makes a
-  gallery.
+- **Galleries**: your [galleries](#galleries), and the filters you saved; **New gallery**
+  makes one. While photos are dragged from the grid, this tab shows by itself, so they can be
+  dropped on a gallery's name.
 
 Each row has an icon, a name and a count; the one shown has an orange bar at its left and its
 name in bold. Under the list, the **chosen photo**: its stars, its mark, its shooting data,
-the galleries it is in, and an **(i)** for [everything about it](#info).
+the galleries it is in, and an **(i)** for [everything about it](#info). The sidebar hides
+and shows with the button at the right of the line above the grid, or `Ctrl+B`.
 
-## Places
+## Folders
 
-A place is a folder you tell the Library about, with every folder inside it: your photo
-folder on the internal disk, the external disk you keep your archive on. The **Places** list
-on the right shows each one with how many RAW photos it holds.
+The folders you add to **Folders** are the ones the Library knows, with every folder inside
+them: your photo folder on the internal disk, the external disk you keep your archive on. The
+**Folders** tab shows each one with how many RAW photos it holds.
 
-- **Adding a place.** The **+** at the right of PLACES asks for a folder. You can also go to a
-  folder in the grid and press **Add as place**. A folder inside a place is already part of
-  it.
-- **Removing a place.** Right click it in the list, **Remove place**. Its photos leave the
-  index; the files themselves are not touched.
-- **Showing a place.** Click it: the list shows its folder.
+- **Adding a folder.** **Add a folder…** at the end of the tab asks for one. You can also go to
+  a folder in the grid (**Open folder…** above the grid shows any folder) and press **Add to
+  Folders**. A folder inside one already added is already part of it.
+- **Removing a folder.** Right click it in the tab, **Remove from Folders**. Its photos leave
+  the index; the files themselves are not touched.
+- **Showing a folder.** Click it: the grid shows its photos.
 
-From the command line, `bayerz darkroom --place FOLDER` adds a place and opens the Library
-on it.
+From the command line, `bayerz darkroom --place FOLDER` adds a folder to Folders and opens
+the Library on it.
 
 ## The timeline
 
-**All photos**, at the top of the sidebar, shows the photos of every place together, by the day they were taken, wherever they are on your disks. They are grouped
+**All photos**, at the top of the sidebar, shows the photos of all your Folders together, by the day they were taken, wherever they are on your disks. They are grouped
 into **outings**: photos taken less than 3 hours apart belong to the same outing, so a day in
 the mountains is one outing and the evening's photos at home another. The newest outing comes
 first; inside it, the photos follow the order they were taken. Photos whose date is not known
@@ -64,23 +65,23 @@ time puts its photos on the wrong day.
 
 Everything else works as in a folder: selecting, the keys (the arrows go from one outing to
 the next, keeping the column), viewing large, opening, the menu, renaming, copying, moving and
-deleting. A photo on a disk that is not connected stays in the timeline, dimmed. Click a place
+deleting. A photo on a disk that is not connected stays in the timeline, dimmed. Click a folder
 to go back to its folder.
 
 From the command line, `bayerz darkroom --timeline` opens the Library on the timeline.
 
 ## The index
 
-When a place is added, and each time Bayerz starts, the Library reads what each RAW photo
+When a folder is added to Folders, and each time Bayerz starts, the Library reads what each RAW photo
 says about itself: when it was taken, the camera and lens, ISO, focal length, aperture and
 shutter, and the camera's modes (High Res, Live ND, HDR, focus stacking, brackets and bursts).
 It is read in the background by the same sandboxed helper that opens photos, a few dozen at a
-time: the window keeps answering, and the place's row says "Reading 120 of 500" meanwhile.
+time: the window keeps answering, and the folder's row says "Reading 120 of 500" meanwhile.
 
 It also reads each photo's [sidecar](../file-formats/sidecar.md): its rating and whether it
 holds an edit, so the [filters](#filtering) know them without opening anything. Only new and
 changed files are read again (a file whose size and date are the same is not opened); a photo
-whose sidecar alone changed has only its sidecar read again. While Bayerz is open, the places' folders are **watched**: a photo copied in, deleted
+whose sidecar alone changed has only its sidecar read again. While Bayerz is open, your Folders are **watched**: a photo copied in, deleted
 or renamed is noticed at once.
 
 Each folder in the list shows how many photos it holds, in it and below.
@@ -91,15 +92,15 @@ aside the same way.
 
 ## Disks that come and go
 
-A place on an external disk is known by the **disk itself** (its filesystem's identifier), not
-by the folder it is mounted on. When the disk is unplugged, the place stays in the list,
+A folder of Folders on an external disk is known by the **disk itself** (its filesystem's identifier), not
+by the folder it is mounted on. When the disk is unplugged, the folder stays in the tab,
 greyed, marked **Not connected**, and its folders and photos are still listed from the index.
-Plug the disk in again, even somewhere else, and the place is found there.
+Plug the disk in again, even somewhere else, and the folder is found there.
 
 ## Moved files
 
 Each photo also has a **fingerprint**: its size, when it was taken, the camera's serial number
-and its first bytes. A photo moved to another folder of your places is recognised as the same
+and its first bytes. A photo moved to another folder of your Folders is recognised as the same
 photo. Later versions build on this, so that collections still find a photo you moved.
 
 ## The grid
@@ -107,14 +108,16 @@ photo. Later versions build on this, so that collections still find a photo you 
 The Library looks like the darkroom: the photos lie on the same **18 % grey** (or the backdrop
 chosen in [Settings](settings.md)), their names light and centred under them, and the bar
 under them is the darkroom's bar. Above the grid, one line says what is shown: **All photos**
-and how many outings, or the folder's name and where it is, with **Up**, **Add as place** for a
-folder outside your places, an **(i)** whose tooltip explains the clicks and keys, the
-[search line](#filtering), the **funnel** that shows or hides the filter bar, and **Open
-photos…** at the right.
+and how many outings, or the folder as a path of links: **↑** goes to the folder above
+(`Backspace`), then each folder of the path, from the one in Folders that holds it, a click away;
+the last, the folder shown, in bold. Then an **(i)** whose tooltip explains the clicks and keys,
+**Open folder…** to show any folder, **Add to Folders** for a folder not in them, the
+[search line](#filtering), the **funnel** that shows or hides the filter bar and the
+**sidebar** button. Single photos open with `Ctrl+O` or **Open photos…** in the gear menu.
 
 The folder shown holds its folders first, then its photos. Double click a photo (or `Enter`)
 to open it in a tab, or to show its tab when it is open already; double click a folder to go
-in, **Up** to come back. In the darkroom, the [filmstrip](window.md#the-filmstrip) and `←` `→`
+in, **↑** to come back. In the darkroom, the [filmstrip](window.md#the-filmstrip) and `←` `→`
 go through the Library's photos as shown here; the Library's tab (or `Ctrl+1`) comes back
 with the photo left open.
 
@@ -368,9 +371,9 @@ a gallery only points at its photos, so nothing is copied and the files stay whe
 - **Renaming, removing.** Right click its name in the sidebar. Removing a gallery leaves its
   photos where they are.
 - **Moved photos.** A photo moved or renamed (by Bayerz or anything else) is found again by
-  its fingerprint, as long as its new folder is in a place; the header counts any it cannot
+  its fingerprint, as long as its new folder is in your Folders; the header counts any it cannot
   find (a disk not connected under another name, a photo deleted).
-- Only photos of a [place](#places) go in a gallery.
+- Only photos of your [Folders](#folders) go in a gallery.
 
 The **filters you saved** are listed under the galleries with a funnel: a click shows every
 photo the filter lets through, always up to date (a *smart* gallery). Right click one to
@@ -394,9 +397,9 @@ about it in the sidebar; the grid stays as it was. **Back to the list**, at the 
 - **Shot**: when it was taken (by the camera's clock), camera, lens, focal length, aperture,
   shutter, ISO, and the camera's mode and series when it has one ("Tripod High Res",
   "Exposure bracket, frame 2 of 5"), as the [index](#the-index) has them. A photo in a folder
-  that is not a place has none of these: the tab says to add its folder as a place.
+  not in Folders has none of these: the tab says to add its folder to Folders.
 - **File**: its name, its folder (the whole path), its size on disk, whether it is edited,
-  the place it belongs to, and that place's disk: **Connected** or **Not connected**, and the
+  the folder of Folders it belongs to, and that folder's disk: **Connected** or **Not connected**, and the
   disk's ID (the start of its UUID, enough to tell one disk from another).
 
 ## Viewing a photo large
@@ -410,7 +413,7 @@ and ISO, its five stars to click, its [mark](#marked-photos) and **Open**.
 - `←` and `→` (or the round arrows at the sides) go to the photo before and after, `Home` and
   `End` to the first and last.
 - `I` (or the **(i)** in the bar) shows its [Info](#info) in a column beside it: scopes,
-  shooting data, file, place.
+  shooting data, file, folder.
 - `Z` (or the magnifier, or a double click on the photo) shows it at 1:1, pixel for pixel; drag
   it to move around, the wheel goes back and forth between fitted and 1:1.
 - `1` to `5`, `0` and `X` [rate it](#rating-photos), `M` marks it, `Enter` opens it in a tab.
@@ -441,7 +444,7 @@ only, never in the cache.
 ## Filtering
 
 The **filter bar**, under the header, narrows what the grid shows: in a folder, its photos (its
-folders always stay); on the timeline, every place's photos, an outing left out when none of
+folders always stay); on the timeline, the photos of all your Folders, an outing left out when none of
 its photos is. Each choice is a word with a small number above it: **how many photos a click
 would show**, the other choices as they are. A choice made is bold and underlined in the
 accent; choices with nothing to show are faint. Click a choice again to let it go.
@@ -479,5 +482,5 @@ in the words above. **Clear** lets every choice go.
 
 The bar under the grid says how many photos the filter lets through ("12 of 118 photos"). The
 **funnel** in the header hides the bar (remembered); the filter goes on working, and the header
-says how many choices narrow, with **Clear** beside them. A folder outside your places has no
-index to filter by: add it as a place first. The filter is not kept when Bayerz closes.
+says how many choices narrow, with **Clear** beside them. A folder outside your Folders has no
+index to filter by: add it to Folders first. The filter is not kept when Bayerz closes.

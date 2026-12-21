@@ -1,7 +1,8 @@
-//! The Library's sidebar as one list of where photos come from, its control centre: LIBRARY
-//! (all photos, the marked ones), BY DATE (years and their months), PLACES, GALLERIES (made by
-//! hand, and the saved filters). Each row an icon, a name and a count; the one shown lit by an
-//! accent bar. Every section folds. Photos dragged from the grid drop on a gallery's row.
+//! The Library's sidebar, where photos come from: all photos and the marked ones always in
+//! sight, then tabs FOLDERS (the folders added, their disks), BY DATE (years and their months),
+//! GALLERIES (made by hand, and the saved filters). Each row an icon, a name and a count; the
+//! one shown lit by an accent bar. Photos dragged from the grid drop on a gallery's row (the
+//! galleries shown while they are dragged).
 //!
 //! Also the galleries themselves (`State`): kept in Bayerz's data folder, named in a sheet.
 
@@ -21,7 +22,8 @@ const Index = library.Index;
 const days = @import("days.zig");
 const filterbar = @import("filterbar.zig");
 
-pub const Section = enum { library, dates, places, galleries };
+/// The sidebar's tabs under all photos and the marked ones.
+pub const Tab = enum { folders, dates, galleries };
 
 /// The galleries, and what the list remembers between frames.
 pub const State = struct {
@@ -34,7 +36,7 @@ pub const State = struct {
     /// The gallery `B` adds to: the last one photos were put in, or made.
     last: ?usize = null,
     naming: ?Naming = null,
-    folded: std.EnumSet(Section) = .empty,
+    tab: Tab = .folders,
     /// The years unfolded (all folded at first).
     years_toggled: std.AutoHashMapUnmanaged(i32, void) = .empty,
     /// The dates and places counted from the index, for its generation.
@@ -214,28 +216,59 @@ pub const Action = union(enum) {
     smart_remove: usize,
 };
 
+/// The tab shown: the one chosen, the galleries while photos are dragged (they drop there).
+pub fn shownTab(st: *const State, dragging: bool) Tab {
+    return if (dragging) .galleries else st.tab;
+}
+
 /// The list; `drop` set to the gallery (0: the marked photos) under the pointer while photos
 /// are dragged.
 pub fn list(ui: *Ui, id: Id, st: *State, m: Model, drop: *?usize) Ui.Error!Action {
     const t = &ui.theme;
     var action: Action = .none;
     drop.* = null;
-    const sc = try w.scroll(ui, id, .{ .padding = .{ .top = 6, .bottom = 12 } });
     const set = &st.set;
 
-    if (try heading(ui, Id.from(id, @src(), 0), st, .library, .{ .str = .sources_library }, null)) {}
-    if (!st.folded.contains(.library)) {
-        if (try row(ui, Id.from(id, @src(), 0), .{ .icon = paintPhotos, .label = .{ .str = .timeline_all }, .count = m.all, .on = m.on == .all, .tip = .{ .str = .sources_all_tip } })) action = .all;
-        const mid = Id.from(id, @src(), 0);
-        if (try row(ui, mid, .{ .icon = paintBookmark, .label = .{ .str = .sources_marked }, .count = set.list.items[0].refs.items.len, .on = m.on == .marked, .target = m.dragging, .tip = .{ .str = .sources_marked_tip } })) action = .marked;
-        if (m.dragging and over(ui, mid)) drop.* = 0;
-    }
+    // All photos and the marked ones, always in sight.
+    try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .top = 6 } });
+    if (try row(ui, Id.from(id, @src(), 0), .{ .icon = paintPhotos, .label = .{ .str = .timeline_all }, .count = m.all, .on = m.on == .all, .tip = .{ .str = .sources_all_tip } })) action = .all;
+    const mid = Id.from(id, @src(), 0);
+    if (try row(ui, mid, .{ .icon = paintBookmark, .label = .{ .str = .sources_marked }, .count = set.list.items[0].refs.items.len, .on = m.on == .marked, .target = m.dragging, .tip = .{ .str = .sources_marked_tip } })) action = .marked;
+    if (m.dragging and over(ui, mid)) drop.* = 0;
+    ui.close();
 
-    if (st.years.len > 0 or st.undated > 0) {
-        _ = try heading(ui, Id.from(id, @src(), 0), st, .dates, .{ .str = .timeline_title }, null);
-        if (!st.folded.contains(.dates)) {
+    const shown = shownTab(st, m.dragging);
+    try ui.open(.none, .{ .width = .fill, .padding = .{ .left = 10, .right = 10, .top = 6, .bottom = 4 } });
+    var sel: usize = @backingInt(shown);
+    const labels = [_]Ui.Label{ .{ .str = .places_title }, .{ .str = .timeline_title }, .{ .str = .sources_galleries } };
+    if (try w.segmented(ui, Id.from(id, @src(), 0), &labels, &sel, .{})) st.tab = @fromBackingInt(@intCast(sel));
+    ui.close();
+
+    const sc = try w.scroll(ui, id, .{ .padding = .{ .top = 4, .bottom = 12 } });
+    switch (shown) {
+        .folders => {
+            if (m.places.len == 0) try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .places_none }, .{ .size = t.text_size - 1, .color = t.text_dim }, .{ .left = 14, .right = 12, .bottom = 6 });
+            for (m.places, 0..) |p, i| {
+                const k: u16 = @intCast(i);
+                const pid = Id.from(id, @src(), std.hash.Wyhash.hash(k, p.root));
+                const note: ?Ui.Label = if (!p.connected)
+                    .{ .str = .places_not_connected }
+                else if (p.reading) |rd|
+                    try ui.format(.places_reading, &.{ try ui.print("{d}", .{rd[0]}), try ui.print("{d}", .{rd[1]}) })
+                else
+                    null;
+                if (try row(ui, pid, .{ .icon = if (p.connected) paintDisk else paintDiskOff, .label = .{ .data = p.name }, .note = note, .count = p.count, .on = m.on == .place and m.on.place == k, .dim = !p.connected, .tip = .{ .data = p.root } })) action = .{ .place = k };
+                if (try w.contextMenu(ui, pid)) |cm| {
+                    var menu = cm;
+                    if (try menu.item(.{ .str = .places_remove }, .{})) action = .{ .place_remove = k };
+                    menu.end();
+                }
+            }
+            if (try row(ui, Id.from(id, @src(), 0), .{ .icon = paintPlus, .label = .{ .str = .sources_place_add }, .dim = true, .tip = .{ .str = .places_tip } })) action = .place_add;
+        },
+        .dates => {
+            if (st.years.len == 0 and st.undated == 0) try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .timeline_empty }, .{ .size = t.text_size - 1, .color = t.text_dim }, .{ .left = 14, .right = 12, .bottom = 6 });
             const lit = m.month;
-
             for (st.years) |y| {
                 const open = st.years_toggled.contains(y.year);
                 const yid = Id.from(id, @src(), @as(u64, @bitCast(@as(i64, y.year))));
@@ -252,60 +285,38 @@ pub fn list(ui: *Ui, id: Id, st: *State, m: Model, drop: *?usize) Ui.Error!Actio
                 if (!open) continue;
                 for (y.months) |mo| {
                     const name = try capitalised(ui, ui.say(days.month(@intCast(@mod(mo.key, 12) + 1))));
-                    const mid = Id.from(id, @src(), @as(u64, @bitCast(mo.key)));
-                    if (try row(ui, mid, .{ .label = .{ .data = name }, .count = mo.count, .on = lit == mo.key, .indent = 38, .tip = try ui.format(.timeline_month_tip, &.{try ui.print("{s} {d}", .{ name, y.year })}) })) action = .{ .month = mo.key };
+                    const moid = Id.from(id, @src(), @as(u64, @bitCast(mo.key)));
+                    if (try row(ui, moid, .{ .label = .{ .data = name }, .count = mo.count, .on = lit == mo.key, .indent = 38, .tip = try ui.format(.timeline_month_tip, &.{try ui.print("{s} {d}", .{ name, y.year })}) })) action = .{ .month = mo.key };
                 }
             }
             if (st.undated > 0) {
                 if (try row(ui, Id.from(id, @src(), 0), .{ .label = .{ .str = .timeline_undated }, .count = st.undated, .indent = 38 })) action = .undated;
             }
-        }
-    }
-
-    if (try heading(ui, Id.from(id, @src(), 0), st, .places, .{ .str = .places_title }, .{ .str = .sources_place_add })) action = .place_add;
-    if (!st.folded.contains(.places)) {
-        if (m.places.len == 0) try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .places_none }, .{ .size = t.text_size - 1, .color = t.text_dim }, .{ .left = 14, .right = 12, .bottom = 6 });
-        for (m.places, 0..) |p, i| {
-            const k: u16 = @intCast(i);
-            const pid = Id.from(id, @src(), std.hash.Wyhash.hash(k, p.root));
-            const note: ?Ui.Label = if (!p.connected)
-                .{ .str = .places_not_connected }
-            else if (p.reading) |rd|
-                try ui.format(.places_reading, &.{ try ui.print("{d}", .{rd[0]}), try ui.print("{d}", .{rd[1]}) })
-            else
-                null;
-            if (try row(ui, pid, .{ .icon = if (p.connected) paintDisk else paintDiskOff, .label = .{ .data = p.name }, .note = note, .count = p.count, .on = m.on == .place and m.on.place == k, .dim = !p.connected, .tip = .{ .data = p.root } })) action = .{ .place = k };
-            if (try w.contextMenu(ui, pid)) |cm| {
-                var menu = cm;
-                if (try menu.item(.{ .str = .places_remove }, .{})) action = .{ .place_remove = k };
-                menu.end();
+        },
+        .galleries => {
+            for (set.list.items[1..], 1..) |g, i| {
+                const gid = Id.from(id, @src(), std.hash.Wyhash.hash(i, g.name));
+                if (try row(ui, gid, .{ .icon = paintGallery, .label = .{ .data = g.name }, .count = g.refs.items.len, .on = m.on == .gallery and m.on.gallery == i, .target = m.dragging, .tip = .{ .str = .sources_gallery_tip } })) action = .{ .gallery = i };
+                if (m.dragging and over(ui, gid)) drop.* = i;
+                if (try w.contextMenu(ui, gid)) |cm| {
+                    var menu = cm;
+                    if (try menu.item(.{ .str = .sources_gallery_rename }, .{})) action = .{ .gallery_rename = i };
+                    if (try menu.item(.{ .str = .sources_gallery_remove }, .{ .tip = .{ .str = .sources_gallery_remove_tip } })) action = .{ .gallery_remove = i };
+                    menu.end();
+                }
             }
-        }
-    }
-
-    if (try heading(ui, Id.from(id, @src(), 0), st, .galleries, .{ .str = .sources_galleries }, .{ .str = .sources_gallery_new })) action = .gallery_new;
-    if (!st.folded.contains(.galleries)) {
-        for (set.list.items[1..], 1..) |g, i| {
-            const gid = Id.from(id, @src(), std.hash.Wyhash.hash(i, g.name));
-            if (try row(ui, gid, .{ .icon = paintGallery, .label = .{ .data = g.name }, .count = g.refs.items.len, .on = m.on == .gallery and m.on.gallery == i, .target = m.dragging, .tip = .{ .str = .sources_gallery_tip } })) action = .{ .gallery = i };
-            if (m.dragging and over(ui, gid)) drop.* = i;
-            if (try w.contextMenu(ui, gid)) |cm| {
-                var menu = cm;
-                if (try menu.item(.{ .str = .sources_gallery_rename }, .{})) action = .{ .gallery_rename = i };
-                if (try menu.item(.{ .str = .sources_gallery_remove }, .{ .tip = .{ .str = .sources_gallery_remove_tip } })) action = .{ .gallery_remove = i };
-                menu.end();
+            for (m.smart, 0..) |name, i| {
+                const sid = Id.from(id, @src(), std.hash.Wyhash.hash(i, name));
+                if (try row(ui, sid, .{ .icon = filterbar.paintFunnel, .label = .{ .data = name }, .on = m.on == .smart and m.on.smart == i, .tip = .{ .str = .sources_smart_tip } })) action = .{ .smart = i };
+                if (try w.contextMenu(ui, sid)) |cm| {
+                    var menu = cm;
+                    if (try menu.item(.{ .str = .sources_smart_remove }, .{})) action = .{ .smart_remove = i };
+                    menu.end();
+                }
             }
-        }
-        for (m.smart, 0..) |name, i| {
-            const sid = Id.from(id, @src(), std.hash.Wyhash.hash(i, name));
-            if (try row(ui, sid, .{ .icon = filterbar.paintFunnel, .label = .{ .data = name }, .on = m.on == .smart and m.on.smart == i, .tip = .{ .str = .sources_smart_tip } })) action = .{ .smart = i };
-            if (try w.contextMenu(ui, sid)) |cm| {
-                var menu = cm;
-                if (try menu.item(.{ .str = .sources_smart_remove }, .{})) action = .{ .smart_remove = i };
-                menu.end();
-            }
-        }
-        try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = if (set.list.items.len > 1) .sources_drag_hint else .sources_none }, .{ .size = t.text_size - 1, .color = t.text_dim }, .{ .left = 14, .right = 12, .top = 6 });
+            if (try row(ui, Id.from(id, @src(), 0), .{ .icon = paintPlus, .label = .{ .str = .sources_gallery_new }, .dim = true })) action = .gallery_new;
+            try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = if (set.list.items.len > 1) .sources_drag_hint else .sources_none }, .{ .size = t.text_size - 1, .color = t.text_dim }, .{ .left = 14, .right = 12, .top = 6 });
+        },
     }
     try sc.end();
     return action;
@@ -316,23 +327,6 @@ fn over(ui: *Ui, id: Id) bool {
     const r = ui.interaction(id).rect orelse return false;
     const p = ui.pointerPos() orelse return false;
     return r.contains(p);
-}
-
-/// A section's heading: a fold, its name in small capitals, and a + at the right when it adds
-/// something (true when clicked).
-fn heading(ui: *Ui, id: Id, st: *State, s: Section, label: Ui.Label, add: ?Ui.Label) Ui.Error!bool {
-    const t = &ui.theme;
-    const open = !st.folded.contains(s);
-    try ui.open(.none, .{ .width = .fill, .direction = .row, .align_y = .center, .padding = .{ .top = 8, .right = 8 } });
-    defer ui.close();
-    const r = try w.listRow(ui, id, .{ .height = 26, .padding = .{ .left = 10, .right = 6 } });
-    if (r.clicked) st.folded.toggle(s);
-    try ui.leaf(.none, .{ .width = .px(14), .height = .fill, .paint = try ui.paintWith(Fold, .{ .open = open, .color = t.text_dim }, paintFold) });
-    try ui.text(.none, .{ .data = try upper(ui, try ui.resolve(label)) }, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim });
-    r.end();
-    try w.tooltip(ui, id, .{ .str = if (open) .sources_fold else .sources_unfold });
-    const a = add orelse return false;
-    return w.iconButton(ui, Id.from(id, @src(), 0), paintPlus, .{ .tip = a });
 }
 
 const Row = struct {
@@ -368,13 +362,6 @@ fn row(ui: *Ui, id: Id, o: Row) Ui.Error!bool {
 
 fn number(ui: *Ui, n: usize) Ui.Error![]const u8 {
     return ui.print("{d}", .{n});
-}
-
-fn upper(ui: *Ui, s: []const u8) Ui.Error![]const u8 {
-    // Letters of the basic alphabet raised; others (accented) left as they are.
-    const out = try ui.arena().dupe(u8, s);
-    for (out) |*c| c.* = std.ascii.toUpper(c.*);
-    return out;
 }
 
 fn capitalised(ui: *Ui, s: []const u8) Ui.Error![]const u8 {

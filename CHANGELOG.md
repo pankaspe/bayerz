@@ -4,6 +4,28 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.21] - 2026-12-21
+
+### Added
+- **The filmstrip's size**: its pictures go from 40 to 200 pixels tall (54 by default). Drag the
+  strip's top edge, turn the wheel with `Ctrl` held over it, or press `Ctrl+↑` / `Ctrl+↓`; a
+  double click on the edge puts it back. Kept in the settings (`filmstrip_size`, schema 12).
+- **Open folder…** above the Library's grid shows any folder chosen in the desktop's dialog.
+- `--filmstrip-size PX` for the darkroom, for checks.
+
+### Changed
+- **Places are now Folders** ("Cartelle" in Italian), everywhere: the sidebar, the buttons
+  (**Add to Folders**, **Remove from Folders**), the Info rows, the messages.
+- **The Library's sidebar in tabs**: **All photos** and **Marked** always at the top, then
+  **Folders · By date · Galleries**; **Add a folder…** and **New gallery** close their tabs.
+  While photos are dragged from the grid, the galleries show by themselves.
+- **The line above the grid**: an arrow up (`Backspace`) in place of "Up", the folder as a path
+  of links (from the folder of Folders that holds it, a disk before it; elsewhere the start left
+  out past four parts), **Open folder…**, **Add to Folders** with a pin, the funnel and a button
+  for the sidebar (`Ctrl+B`). Single photos open with `Ctrl+O` or the gear menu.
+- The Library's bottom bar no longer has the sun and moon: the theme switch is in the title bar.
+- Buttons can carry an icon before their words.
+
 ## [0.12.20] - 2026-12-20
 
 ### Added

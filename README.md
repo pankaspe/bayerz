@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.12.20" src="https://img.shields.io/badge/version-0.12.20-8250df?style=flat-square">
+  <img alt="Current version 0.12.21" src="https://img.shields.io/badge/version-0.12.21-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -46,9 +46,9 @@ by several layers. When a photo is ready, the export window writes it for the we
 full size or print, or with presets of your own, and the command line uses the same presets.
 Photos selected in the Library export the same way, in the background, while you keep working.
 
-The Library keeps an index of the folders you add as places, on the internal disk or an
+The Library keeps an index of the folders you add to its Folders, on the internal disk or an
 external one: what each photo says about itself, read once and kept up to date as files come
-and go. It never copies or moves a file by itself, and a place on a disk that is unplugged stays listed. It looks like
+and go. It never copies or moves a file by itself, and a folder on a disk that is unplugged stays listed. It looks like
 the darkroom, the photos on the same grey, laid out in rows where each keeps its own shape, in
 columns, or in a grid. It shows each photo as Bayerz develops it, with its edit, the camera's preview standing in until
 then; kept in a cache, a folder of 163 photos comes back in under a fifth of a second. It is
@@ -58,7 +58,7 @@ meanwhile so that ← and → go through a folder at once; with several selected
 them side by side, the values that differ marked, at 100 % moved together.
 It selects and handles files as a file manager does: rename, copy or move to a folder (each
 copy read back and compared, nothing ever overwritten), the desktop's trash, the photo's edit
-always going with it. Its timeline shows every place's photos together by date, grouped into
+always going with it. Its timeline shows the photos of all those folders together by date, grouped into
 outings (Yesterday, Saturday 23 April), with the years and months beside them. Photos are
 rated with the keys 1 to 5 and rejected with X, in the grid or shown large; the rating is kept
 in the photo's sidecar, beside its edit. A filter bar narrows a folder or the timeline by stars,
@@ -67,7 +67,7 @@ focal length ranges and words typed, each choice saying how many photos it would
 can be saved under a name. The frames of a bracket or a burst sit together as one stack, opened
 in place with a click. An Info tab in the sidebar shows the chosen photo's scopes, shooting
 data and where its file is, its disk connected or not. In the darkroom, a filmstrip under the
-photo and the ← and → keys go through the Library's photos as it shows them, in the same tab.
+photo (its pictures made as tall as you like) and the ← and → keys go through the Library's photos as it shows them, in the same tab.
 
 <p align="center">
   <img alt="The Library in Italian on a folder of winter OM-1 shots: a filter bar over the photos (stars, rejected or edited, the camera's modes with High Res, Live ND and Bracketing counted, camera, lens, days, ISO and focal length ranges), the photos laid out in rows each keeping its shape, misty snowy forests and a village at night; four focus brackets stacked as one photo each with its frame count; on the right the sidebar lists all photos, marked, by date, four places and a gallery" src="assets/library.jpg" width="100%">
@@ -177,7 +177,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.12.20 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.12.21 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

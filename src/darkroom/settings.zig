@@ -20,6 +20,7 @@
 //!     .library_names = .shown,
 //!     .library_filters = .shown,
 //!     .filmstrip = .shown,
+//!     .filmstrip_size = 54,
 //!     .animations = .shown,
 //! }
 //! ```
@@ -47,7 +48,7 @@ const LibraryView = bz_ui.shell.LibraryView;
 /// The file's name in Bayerz's folder.
 pub const file_name = "settings.zon";
 /// The version of the format this code writes.
-pub const schema = 11;
+pub const schema = 12;
 /// The largest file read.
 pub const max_bytes = 64 << 10;
 /// The space round the photo, logical pixels, a file may ask for.
@@ -93,11 +94,13 @@ pub const Settings = struct {
     library_filters: bool = true,
     /// The darkroom's filmstrip shown (since schema 10).
     filmstrip: bool = true,
+    /// Its pictures' height, logical pixels (since schema 12).
+    strip_size: f32 = bz_ui.shell.strip_default,
     /// Things that move kept still (since schema 11).
     reduce_motion: bool = false,
 
     pub fn of(s: *const Shell) Settings {
-        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size, .language = s.language, .library_view = s.library_view, .library_names = s.library_names, .library_filters = s.library_filters, .filmstrip = s.filmstrip, .reduce_motion = s.reduce_motion };
+        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size, .language = s.language, .library_view = s.library_view, .library_names = s.library_names, .library_filters = s.library_filters, .filmstrip = s.filmstrip, .strip_size = s.strip_size, .reduce_motion = s.reduce_motion };
     }
 
     pub fn apply(v: Settings, s: *Shell) void {
@@ -117,6 +120,7 @@ pub const Settings = struct {
         s.library_names = v.library_names;
         s.library_filters = v.library_filters;
         s.filmstrip = v.filmstrip;
+        s.strip_size = v.strip_size;
         s.reduce_motion = v.reduce_motion;
     }
 
@@ -127,6 +131,7 @@ pub const Settings = struct {
         n.frame = std.math.clamp(@round(v.frame * 100), min_frame, max_frame) / 100;
         n.sidebar_width = std.math.clamp(@round(v.sidebar_width), bz_ui.shell.sidebar_min, bz_ui.shell.sidebar_max);
         n.thumb_size = std.math.clamp(@round(v.thumb_size), bz_ui.shell.thumb_min, bz_ui.shell.thumb_max);
+        n.strip_size = std.math.clamp(@round(v.strip_size), bz_ui.shell.strip_min, bz_ui.shell.strip_max);
         return n;
     }
 
@@ -157,10 +162,11 @@ pub fn write(v: Settings, w: *Writer) Writer.Error!void {
         \\    .library_names = .{t},
         \\    .library_filters = .{t},
         \\    .filmstrip = .{t},
+        \\    .filmstrip_size = {d:.0},
         \\    .animations = .{t},
         \\}}
         \\
-    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size, n.language, n.library_view, if (n.library_names) Names.shown else Names.hidden, if (n.library_filters) Names.shown else Names.hidden, if (n.filmstrip) Names.shown else Names.hidden, if (n.reduce_motion) Motion.reduced else Motion.shown });
+    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size, n.language, n.library_view, if (n.library_names) Names.shown else Names.hidden, if (n.library_filters) Names.shown else Names.hidden, if (n.filmstrip) Names.shown else Names.hidden, n.strip_size, if (n.reduce_motion) Motion.reduced else Motion.shown });
 }
 
 pub const Read = struct {
@@ -210,7 +216,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
     const s = &out.settings;
     // Each known field once, the first kept (a set, so a file of thousands of fields reads in
     // time linear in its length).
-    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size", "language", "library_view", "library_names", "library_filters", "filmstrip", "animations" };
+    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size", "language", "library_view", "library_names", "library_filters", "filmstrip", "filmstrip_size", "animations" };
     var seen: [known.len]bool = @splat(false);
     for (fields) |f| {
         const refused: ?[]const u8 = blk: {
@@ -252,6 +258,8 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
                 s.library_filters = (literal(Names, f.node) orelse break :blk "library filters not shown or hidden") == .shown;
             } else if (std.mem.eql(u8, f.name, "filmstrip")) {
                 s.filmstrip = (literal(Names, f.node) orelse break :blk "filmstrip not shown or hidden") == .shown;
+            } else if (std.mem.eql(u8, f.name, "filmstrip_size")) {
+                s.strip_size = @floatFromInt(integer(f.node, bz_ui.shell.strip_min, bz_ui.shell.strip_max) orelse break :blk "filmstrip size not whole pixels from 40 to 200");
             } else if (std.mem.eql(u8, f.name, "animations")) {
                 s.reduce_motion = (literal(Motion, f.node) orelse break :blk "animations not shown or reduced") == .reduced;
             } else if (!out.newer) break :blk "unknown field";

@@ -72,6 +72,7 @@ const rating = @import("rating.zig");
 const filterbar = @import("filterbar.zig");
 const sources_list = @import("sources.zig");
 const filmstrip = @import("filmstrip.zig");
+const crumbs = @import("crumbs.zig");
 const Rating = edit.Sidecar.Rating;
 const lib_files = bz_library.files;
 const bz_library = @import("bz_library");
@@ -101,7 +102,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1476,6 +1477,8 @@ const App = struct {
     moved_of: u64 = 0,
     /// The folder dialog asks for a place, not where to copy or move.
     place_dialog: bool = false,
+    /// The folder dialog asked for a folder to show.
+    browse_dialog: bool = false,
     /// The Info tab's scope and its counts (owned), of the thumbnail `library_scope_of` and
     /// `library_scope_words` name.
     library_scope: bz_ui.scopes.Kind = .histogram,
@@ -2036,7 +2039,17 @@ const App = struct {
     fn photoKeys(app: *App, ui: *Ui) !void {
         if (app.shell.tabs.active == bz_ui.shell.library or app.shell.sheet != null or app.export_window.open or ui.typing()) return;
         const k = ui.peekKey() orelse return;
-        if (k.action == .release or k.mods.ctrl or k.mods.alt or k.mods.shift or k.mods.super) return;
+        if (k.action == .release or k.mods.alt or k.mods.shift or k.mods.super) return;
+        if (k.mods.ctrl) {
+            // Ctrl+Up/Down: the filmstrip's pictures taller or shorter.
+            if (k.key != .up and k.key != .down) return;
+            if (!app.shell.filmstrip) return;
+            const step: f32 = if (k.key == .up) filmstrip.key_step else -filmstrip.key_step;
+            app.shell.strip_size = std.math.clamp(@round(app.shell.strip_size + step), bz_ui.shell.strip_min, bz_ui.shell.strip_max);
+            ui.consumeKey();
+            ui.requestFrame();
+            return;
+        }
         switch (k.key) {
             .f => if (k.action == .press) {
                 app.shell.filmstrip = !app.shell.filmstrip;
@@ -2820,7 +2833,7 @@ const App = struct {
         if (photo.canvas.filmstrip) |on| app.shell.filmstrip = on;
         if (app.shell.filmstrip and !app.shell.hidden and app.thumbnails.folder.items.len > 0) {
             const at = filmstrip.indexOf(app.thumbnails, photo.path);
-            if (try filmstrip.strip(ui, ui.id(@src()), app.thumbnails, at, app.shell.camera_previews)) |i| try app.showLibraryPhoto(i);
+            if (try filmstrip.strip(ui, ui.id(@src()), app.thumbnails, at, app.shell.camera_previews, &app.shell.strip_size)) |i| try app.showLibraryPhoto(i);
         }
         ui.close();
         if (!panel_over and app.shell.showsSidebar()) try sidebar_mod.maskPanel(ui, panel_id, &photo.sidebar, &photo.doc, &photo.canvas, false, 0);
@@ -3721,6 +3734,10 @@ const App = struct {
 
     /// The folder dialog's answer for the copy or move waiting.
     fn folderChosen(app: *App, folder: []const u8) !void {
+        if (app.browse_dialog) {
+            app.browse_dialog = false;
+            return app.libraryTo(folder);
+        }
         if (app.place_dialog) {
             app.place_dialog = false;
             if (app.place_add) |x| app.gpa.free(x);
@@ -3737,6 +3754,7 @@ const App = struct {
         if (app.file_waiting) |x| freePaths(app.gpa, x.paths);
         app.file_waiting = null;
         app.place_dialog = false;
+        app.browse_dialog = false;
     }
 
     fn dropDeleting(app: *App) void {
@@ -3750,13 +3768,18 @@ const App = struct {
         app.startFolderDialogFor(.place);
     }
 
+    /// The desktop's dialog, asked for a folder to show in the Library.
+    fn startBrowseDialog(app: *App) void {
+        app.browse_dialog = true;
+        app.startFolderDialogFor(.browse);
+    }
+
     /// The desktop's dialog, asked for a folder to copy (or move) the photos waiting to.
     fn startFolderDialog(app: *App, copy: bool) void {
         app.startFolderDialogFor(if (copy) .copy else .move);
     }
 
-    fn startFolderDialogFor(app: *App, purpose: enum { copy, move, place }) void {
-        const copy = purpose == .copy;
+    fn startFolderDialogFor(app: *App, purpose: enum { copy, move, place, browse }) void {
         if (app.dialog != null) {
             app.dropWaiting();
             return app.say_notice(.open_busy);
@@ -3767,9 +3790,18 @@ const App = struct {
         };
         app.dialog_for = .folder;
         app.dialog = dbus.Dialog.start(app.gpa, socket, .{
-            .title = app.say(if (purpose == .place) .sources_place_add else if (copy) .folder_copy_title else .folder_move_title),
-            .accept_label = app.say(if (purpose == .place) .places_add_this else if (copy) .folder_copy_accept else .folder_move_accept),
-
+            .title = app.say(switch (purpose) {
+                .place => .sources_place_add,
+                .browse => .library_open_folder,
+                .copy => .folder_copy_title,
+                .move => .folder_move_title,
+            }),
+            .accept_label = app.say(switch (purpose) {
+                .place => .places_add_this,
+                .browse => .library_open_folder_accept,
+                .copy => .folder_copy_accept,
+                .move => .folder_move_accept,
+            }),
             .directory = true,
             .folder = app.library.folder,
         }, app.window) catch |err| {
@@ -4366,25 +4398,21 @@ const App = struct {
             try ui.text(.none, .{ .str = .timeline_all }, .{ .size = t.text_size + 1, .weight = .semibold, .color = t.text });
             const n = lib.sections.items.len;
             if (n > 0) try ui.text(.none, if (n == 1) .{ .str = .timeline_one_outing } else try ui.format(.timeline_outings, &.{try ui.print("{d}", .{n})}), dim);
-        } else {
-            const up = ui.id(@src());
-            if (try w.button(ui, up, .{ .str = .library_up }, .{ .enabled = lib.parent() != null })) app.library_go = .up;
-            try w.tooltip(ui, up, .{ .str = .library_up_tip });
-            const name = std.fs.path.basename(lib.folder);
-            try ui.text(.none, .{ .data = if (name.len > 0) name else lib.folder }, .{ .size = t.text_size + 1, .weight = .semibold, .color = t.text });
-            try ui.textIn(.none, .{ .data = lib.folder }, dim, .{ .clip = true });
-        }
+        } else try app.folderCrumbs(ui);
         const help = ui.id(@src());
         _ = try w.iconButton(ui, help, grid_view.paintInfo, .{ .tip = .{ .str = if (lib.gallery) |g| (if (g == 0) .sources_marked_tip else .sources_gallery_tip) else if (lib.timeline) .timeline_hint else .library_hint } });
+        try ui.leaf(.none, .{ .width = .fill });
+        const open_folder = ui.id(@src());
+        if (try w.button(ui, open_folder, .{ .str = .library_open_folder }, .{ .icon = grid_view.paintFolderOpen })) app.startBrowseDialog();
+        try w.tooltip(ui, open_folder, .{ .str = .library_open_folder_tip });
         if (!lib.byPath() and app.placeOfFolder(lib.folder) == null and lib.folder.len > 0 and !lib.offline) {
             const add = ui.id(@src());
-            if (try w.button(ui, add, .{ .str = .places_add_this }, .{})) {
+            if (try w.button(ui, add, .{ .str = .places_add_this }, .{ .icon = w.paintPin })) {
                 if (app.place_add) |x| app.gpa.free(x);
                 app.place_add = try app.gpa.dupe(u8, lib.folder);
             }
             try w.tooltip(ui, add, .{ .str = .places_add_this_tip });
         }
-        try ui.leaf(.none, .{ .width = .fill });
         // The filters: the words typed, how many narrow, the bar shown or hidden, all let go
         // when hidden.
         if (app.filters.available) try filterbar.search(ui, &app.filters, 220);
@@ -4408,14 +4436,44 @@ const App = struct {
             }
         }
         _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.library_filters, filterbar.paintFunnel, .{ .tip = .{ .str = .filters_toggle_tip } });
+        _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.sidebar, grid_view.paintSidebar, .{ .tip = try w.withKey(ui, .{ .str = .shortcut_sidebar }, try ui.format(.shortcut_ctrl, &.{"B"})) });
+    }
 
-        if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{})) app.wants_dialog = true;
+    /// The folder shown as links: ↑ to the folder above, then each folder of its path (from
+    /// the folder of Folders holding it, a disk before it), the last one in bold.
+    fn folderCrumbs(app: *App, ui: *Ui) !void {
+        const t = &ui.theme;
+        const lib = &app.library;
+        const up = ui.id(@src());
+        if (try w.iconButton(ui, up, grid_view.paintUp, .{ .enabled = lib.parent() != null, .tip = try w.withKey(ui, .{ .str = .library_up_tip }, .{ .str = .key_backspace }) })) app.library_go = .up;
+        const pl = app.placeOfFolder(lib.folder);
+        const root: ?[]const u8 = if (pl) |x| app.placeRoot(x.place) else null;
+        const parts = try crumbs.of(ui.arena(), lib.folder, root);
+        try ui.open(.none, .{ .direction = .row, .gap = 2, .align_y = .center, .clip = true });
+        defer ui.close();
+        if (pl) |x| try ui.leaf(.none, .{ .width = .px(18), .height = .px(18), .paint = try ui.paintWith(GalleryIcon, .{ .disk = true, .off = !x.connected, .color = t.text_dim }, paintGalleryIcon) });
+        if (parts.len == 0) {
+            try ui.text(.none, .{ .data = lib.folder }, .{ .size = t.text_size + 1, .weight = .semibold, .color = t.text });
+            return;
+        }
+        for (parts, 0..) |c, i| {
+            if (i + 1 == parts.len) {
+                const last = Id.from(ui.id(@src()), @src(), 0);
+                try ui.textIn(last, .{ .data = c.name }, .{ .size = t.text_size + 1, .weight = .semibold, .color = t.text }, .{ .padding = .xy(4, 0), .hit = true });
+                try w.tooltip(ui, last, .{ .data = lib.folder });
+                break;
+            }
+            const cid = Id.from(ui.id(@src()), @src(), i);
+            if (try w.button(ui, cid, .{ .data = if (c.name.len == 0) "…" else c.name }, .{ .kind = .ghost })) try app.libraryTo(c.path);
+            try w.tooltip(ui, cid, try ui.format(.library_go_to, &.{c.path}));
+            try ui.leaf(.none, .{ .width = .px(10), .height = .px(14), .paint = try ui.paintWith(u32, t.text_off, paintCrumbSep) });
+        }
     }
 
     /// Under the grid, as the darkroom's bar: the layouts, the names, what the folder holds
     /// and how much is picked at the left; the photo under the pointer (else the chosen one)
-    /// and its shooting data in the middle; work going on, the thumbnails' size and the theme
-    /// at the right.
+    /// and its shooting data in the middle; work going on and the thumbnails' size at the
+    /// right.
     fn libraryBar(app: *App, ui: *Ui) !void {
         const t = &ui.theme;
         const lib = &app.library;
@@ -4472,11 +4530,6 @@ const App = struct {
         ui.close();
         try w.tooltip(ui, size, .{ .str = .library_size_tip });
         try ui.textIn(.none, .{ .data = try ui.print("{d:.0}", .{app.shell.thumb_size}) }, small, .{ .width = .px(30), .align_x = .end });
-        try ui.leaf(.none, .{ .width = .px(8) });
-        var light = app.shell.theme == .light;
-        if (try w.iconSwitch(ui, ui.id(@src()), &light, cv.paintSun, .{ .tip = .{ .str = .library_theme_light } })) app.shell.setTheme(.light);
-        var dark = app.shell.theme == .dark;
-        if (try w.iconSwitch(ui, ui.id(@src()), &dark, cv.paintMoon, .{ .tip = .{ .str = .library_theme_dark } })) app.shell.setTheme(.dark);
     }
 
     /// The chosen photo under the sidebar's list: its stars and shooting data.
@@ -4551,10 +4604,19 @@ fn paintBack(color: *const u32, p: *Ui.Painter, a: Ui.Rect) std.mem.Allocator.Er
     try p.line(.{ .x = cx - 2, .y = cy }, .{ .x = cx + 2, .y = cy + 4 }, 1.5, color.*);
 }
 
-const GalleryIcon = struct { marked: bool, color: u32 };
+const GalleryIcon = struct { marked: bool = false, disk: bool = false, off: bool = false, color: u32 };
 
 fn paintGalleryIcon(v: *const GalleryIcon, p: *Ui.Painter, a: Ui.Rect) std.mem.Allocator.Error!void {
+    if (v.disk) return if (v.off) sources_list.paintDiskOff(p, a, v.color) else sources_list.paintDisk(p, a, v.color);
     if (v.marked) try sources_list.paintBookmark(p, a, v.color) else try sources_list.paintGallery(p, a, v.color);
+}
+
+/// A small chevron between the folders of a path.
+fn paintCrumbSep(color: *const u32, p: *Ui.Painter, a: Ui.Rect) std.mem.Allocator.Error!void {
+    const cx = a.x + a.w / 2;
+    const cy = a.y + a.h / 2;
+    try p.line(.{ .x = cx - 1.5, .y = cy - 3.5 }, .{ .x = cx + 2, .y = cy }, 1.2, color.*);
+    try p.line(.{ .x = cx + 2, .y = cy }, .{ .x = cx - 1.5, .y = cy + 3.5 }, 1.2, color.*);
 }
 
 /// `timeline_month` for the photos with no date.
@@ -5102,6 +5164,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var timings = false;
     var stripes = false;
     var margin: ?f32 = null;
+    var strip_size: ?f32 = null;
     var frame: ?f32 = null;
     var assess = false;
     var backdrop: ?cv.Backdrop = null;
@@ -5139,6 +5202,11 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--margin")) {
             a += 1;
             margin = @floatFromInt(std.fmt.parseInt(u8, args[a], 10) catch return fail());
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--filmstrip-size")) {
+            a += 1;
+            const v = std.fmt.parseInt(u16, args[a], 10) catch return fail();
+            if (v < bz_ui.shell.strip_min or v > bz_ui.shell.strip_max) return fail();
+            strip_size = @floatFromInt(v);
         } else if (std.mem.eql(u8, arg, "--assess")) {
             assess = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--frame")) {
@@ -5358,6 +5426,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     }
     if (stripes) app.shell.stripes = true;
     if (margin) |m| app.shell.margin = m;
+    if (strip_size) |v| app.shell.strip_size = v;
     if (frame) |fr| app.shell.frame = fr;
     if (backdrop) |b| app.shell.backdrop = b;
     app.shell.assess = assess;

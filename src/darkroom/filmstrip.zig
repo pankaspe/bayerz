@@ -1,6 +1,7 @@
 //! The darkroom's filmstrip: the Library's photos in a row under the photo, as the Library
 //! lists them (filtered, a series closed to its cover), the photo shown outlined in the accent
-//! and kept in view; the wheel scrolls it, a click asks for the photo clicked.
+//! and kept in view; the wheel scrolls it, a click asks for the photo clicked. Its top edge
+//! dragged, Ctrl and the wheel over it, or Ctrl+Up/Down size its pictures.
 
 const std = @import("std");
 const bz_ui = @import("bz_ui");
@@ -10,9 +11,23 @@ const w = bz_ui.widgets;
 const Thumbnails = @import("Thumbnails.zig");
 const grid = @import("grid.zig");
 
-/// The strip's height, logical pixels.
-pub const height: f32 = pic_height + 2 * pad + 2 * margin;
-const pic_height: f32 = 54;
+const shell = bz_ui.shell;
+
+/// The strip's height for pictures `pic` tall, logical pixels.
+pub fn height(pic: f32) f32 {
+    return pic + 2 * pad + 2 * margin;
+}
+
+/// The pictures' height from `pic` after `steps` wheel notches (or `delta` pixels of a smooth
+/// scroll; up makes them taller), within the bounds.
+pub fn sized(pic: f32, steps: f32, delta: f32) f32 {
+    const to = if (steps != 0) pic - steps * 8 else pic - delta * 0.25;
+    return std.math.clamp(@round(to), shell.strip_min, shell.strip_max);
+}
+
+/// The step Ctrl+Up/Down takes.
+pub const key_step: f32 = 8;
+
 const pad: f32 = 3;
 const margin: f32 = 5;
 const gap: f32 = 4;
@@ -32,9 +47,9 @@ pub fn neighbour(count: usize, at: usize, step: i2) ?usize {
     return if (at + 1 < count) at + 1 else null;
 }
 
-/// A cell's width: its thumbnail's shape at the strip's height, the grid's frame until
-/// one is known.
-pub fn cellWidth(have: ?Thumbnails.Have) f32 {
+/// A cell's width: its thumbnail's shape at pictures `pic_height` tall, the grid's frame
+/// until one is known.
+pub fn cellWidth(have: ?Thumbnails.Have, pic_height: f32) f32 {
     const aspect = if (have) |h| (if (h.height > 0) @as(f32, @floatFromInt(h.width)) / @as(f32, @floatFromInt(h.height)) else grid.default_aspect) else grid.default_aspect;
     return @round(pic_height * std.math.clamp(aspect, min_aspect, max_aspect)) + 2 * pad;
 }
@@ -52,23 +67,31 @@ const State = struct {
     kept: ?usize = null,
 };
 
-/// The strip, `shown` outlined; the photo clicked, by its place among the folder's.
-pub fn strip(ui: *Ui, id: Id, th: *Thumbnails, shown: ?usize, camera_only: bool) Ui.Error!?usize {
+/// The strip under its handle, `shown` outlined, pictures `size.*` tall (changed by the
+/// handle or Ctrl and the wheel); the photo clicked, by its place among the folder's.
+pub fn strip(ui: *Ui, id: Id, th: *Thumbnails, shown: ?usize, camera_only: bool, size: *f32) Ui.Error!?usize {
     const t = &ui.theme;
     const in = ui.interaction(id);
     const st = try ui.state(State, id, .{});
     const photos = th.folder.items;
+    if (in.mods.ctrl and (in.scroll.y != 0 or in.steps.y != 0)) {
+        size.* = sized(size.*, in.steps.y, in.scroll.y);
+        ui.requestFrame();
+    }
+    try ui.open(.none, .{ .width = .fill, .direction = .column });
+    if (try w.splitter(ui, Id.from(id, @src(), 0), size, .{ .min = shell.strip_min, .max = shell.strip_max, .default = shell.strip_default, .vertical = true, .fill = t.bar })) ui.requestFrame();
+    const pic_height = std.math.clamp(@round(size.*), shell.strip_min, shell.strip_max);
     var content: f32 = margin;
     var span: ?[2]f32 = null;
     for (photos, 0..) |e, i| {
-        const cw = cellWidth(e.have);
+        const cw = cellWidth(e.have, pic_height);
         if (shown == i) span = .{ content, content + cw };
         content += cw + gap;
     }
     content += margin - gap;
     const view = if (in.rect) |r| r.w else 0;
     const most = @max(content - view, 0);
-    var offset = st.offset + in.scroll.y + in.scroll.x;
+    var offset = st.offset + if (in.mods.ctrl) 0 else in.scroll.y + in.scroll.x;
     if (shown != st.kept and view > 0) {
         if (span) |s| offset = keepInView(offset, view, s);
         st.kept = shown;
@@ -83,7 +106,7 @@ pub fn strip(ui: *Ui, id: Id, th: *Thumbnails, shown: ?usize, camera_only: bool)
     var clicked: ?usize = null;
     try ui.open(id, .{
         .width = .fill,
-        .height = .px(height),
+        .height = .px(height(pic_height)),
         .fill = t.bar,
         .clip = true,
         .scroll = .{ .x = offset },
@@ -96,7 +119,7 @@ pub fn strip(ui: *Ui, id: Id, th: *Thumbnails, shown: ?usize, camera_only: bool)
     var x: f32 = margin;
     var hidden: f32 = 0;
     for (photos, 0..) |e, i| {
-        const cw = cellWidth(e.have);
+        const cw = cellWidth(e.have, pic_height);
         defer x += cw + gap;
         // Not measured yet (the first frame): nothing drawn.
         if (view == 0 or x + cw < offset or x > offset + view) {
@@ -107,14 +130,15 @@ pub fn strip(ui: *Ui, id: Id, th: *Thumbnails, shown: ?usize, camera_only: bool)
             try ui.leaf(.none, .{ .width = .px(hidden - gap) });
             hidden = 0;
         }
-        if (try cell(ui, Id.from(id, @src(), i), th, i, cw, shown == i, camera_only, scale)) clicked = i;
+        if (try cell(ui, Id.from(id, @src(), i), th, i, cw, pic_height, shown == i, camera_only, scale)) clicked = i;
     }
     if (hidden > gap) try ui.leaf(.none, .{ .width = .px(hidden - gap) });
+    ui.close();
     ui.close();
     return clicked;
 }
 
-fn cell(ui: *Ui, id: Id, th: *Thumbnails, i: usize, cw: f32, chosen: bool, camera_only: bool, scale: f32) Ui.Error!bool {
+fn cell(ui: *Ui, id: Id, th: *Thumbnails, i: usize, cw: f32, pic_height: f32, chosen: bool, camera_only: bool, scale: f32) Ui.Error!bool {
     const t = &ui.theme;
     const e = th.drawn(i).?;
     const in = ui.interaction(id);

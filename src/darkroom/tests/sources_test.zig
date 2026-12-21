@@ -51,3 +51,13 @@ test "marked paths follow the marked photos; a gallery let go of moves the last 
     st.removed(1);
     try testing.expectEqual(@as(?usize, null), st.last);
 }
+
+test "the galleries' tab shown while photos are dragged, the one chosen otherwise" {
+    var st = try sources.State.init(gpa, io, null);
+    defer st.deinit();
+    try testing.expectEqual(sources.Tab.folders, sources.shownTab(&st, false));
+    try testing.expectEqual(sources.Tab.galleries, sources.shownTab(&st, true));
+    st.tab = .dates;
+    try testing.expectEqual(sources.Tab.dates, sources.shownTab(&st, false));
+    try testing.expectEqual(sources.Tab.galleries, sources.shownTab(&st, true));
+}
