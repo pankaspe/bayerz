@@ -91,3 +91,19 @@ test "focal bars: a range's bars and back, the ends at the edges open" {
     try testing.expectEqual(@as(u32, 600), one.min);
     try testing.expectEqual(@as(u32, 600), one.max);
 }
+
+test "the bar's words read on its panel in every theme: text 4.5:1, a value that would show nothing 3:1" {
+    const bz_ui = @import("bz_ui");
+    const contrast = bz_ui.theme.contrast;
+    const over = bz_ui.theme.over;
+    for ([_]bz_ui.Theme.Kind{ .light, .medium, .dark }) |kind| {
+        const t: bz_ui.Theme = .of(kind);
+        try testing.expect(contrast(filterbar.dim(&t), t.panel) >= 4.5);
+        const behind = over(filterbar.chipFill(&t, false), t.panel);
+        try testing.expect(contrast(filterbar.chipInk(&t, false), behind) >= 4.5);
+        const faded = over(filterbar.chipFill(&t, true), t.panel);
+        try testing.expect(contrast(filterbar.chipInk(&t, true), faded) >= 3);
+        // Faded reads apart from the rest by its words, not by its background alone.
+        try testing.expect(filterbar.chipInk(&t, true) != filterbar.chipInk(&t, false));
+    }
+}

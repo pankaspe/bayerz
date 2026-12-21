@@ -15,7 +15,8 @@ pub const layout = @import("layout.zig");
 pub const draw = @import("draw.zig");
 pub const strings = @import("strings.zig");
 pub const Str = strings.Str;
-pub const Theme = @import("theme.zig").Theme;
+pub const theme = @import("theme.zig");
+pub const Theme = theme.Theme;
 pub const widgets = @import("widgets.zig");
 /// The window's title bar and tab bar, the gear's menu and the sheets.
 pub const shell = @import("shell.zig");

@@ -212,3 +212,13 @@ test "closing: back into the cells only when something was drawn and motion is n
     v.opened(true);
     try testing.expect(v.motion == null and !v.zoom.on);
 }
+
+test "the quick look's panels and keys' line read on every theme: text 4.5:1" {
+    const bz_ui = @import("bz_ui");
+    const contrast = bz_ui.theme.contrast;
+    const t = Viewer.chrome_theme;
+    for ([_]u32{ t.text, t.text_dim }) |ink| try testing.expect(contrast(ink, t.panel) >= 4.5);
+    try testing.expect(contrast(Viewer.hint_color, Viewer.veil_color) >= 4.5);
+    // The panels stand off the backdrop.
+    try testing.expect(contrast(t.panel, Viewer.veil_color) > 1.2);
+}

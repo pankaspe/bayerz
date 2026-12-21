@@ -1891,6 +1891,14 @@ pub fn paintChevronRight(p: *Painter, a: Rect, color: u32) Allocator.Error!void 
     try p.line(.{ .x = cx + 2, .y = cy }, .{ .x = cx - 2, .y = cy + 4 }, 1.4, color);
 }
 
+/// A chevron pointing left: what opens on the left side, 8 px.
+pub fn paintChevronLeft(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const cx = @round(a.x + a.w / 2);
+    const cy = @round(a.y + a.h / 2);
+    try p.line(.{ .x = cx + 2, .y = cy - 4 }, .{ .x = cx - 2, .y = cy }, 1.4, color);
+    try p.line(.{ .x = cx - 2, .y = cy }, .{ .x = cx + 2, .y = cy + 4 }, 1.4, color);
+}
+
 /// A chevron pointing down (open), 8 px.
 pub fn paintChevronDown(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     const cx = @round(a.x + a.w / 2);

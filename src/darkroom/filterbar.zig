@@ -148,14 +148,29 @@ const max_days = 5;
 const max_isos = 10;
 
 /// The bar, under the Library's header. The filter changes in place; true when it did.
+/// Secondary words on the bar's panel: its dim grey where that reads, else the text's.
+pub fn dim(t: *const Ui.Theme) u32 {
+    return t.readable(t.text_dim, t.panel);
+}
+
+/// A value's words: plain text, dim when it would show nothing (its background `chipFill`
+/// faded too); a chosen one has its tick, bold and the accent line besides.
+pub fn chipInk(t: *const Ui.Theme, none: bool) u32 {
+    return if (none) t.text_dim else t.text;
+}
+
+pub fn chipFill(t: *const Ui.Theme, none: bool) u32 {
+    return if (none) (t.control & 0xffffff) | 0x80 << 24 else t.control;
+}
+
 pub fn bar(ui: *Ui, st: *State, o: Options) !bool {
     const t = &ui.theme;
     const before = st.hash();
-    try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = 16, .right = 16, .top = 4, .bottom = 8 }, .gap = 4 });
+    try ui.open(.none, .{ .width = .fill, .direction = .column, .fill = t.panel, .padding = .{ .left = 16, .right = 16, .top = 4, .bottom = 8 }, .gap = 4 });
     defer ui.close();
     if (!st.available) {
         try row(ui);
-        try ui.text(.none, .{ .str = .filters_not_here }, .{ .size = t.text_size, .color = t.text_dim });
+        try ui.text(.none, .{ .str = .filters_not_here }, .{ .size = t.text_size, .color = dim(t) });
         ui.close();
         return false;
     }
@@ -246,7 +261,7 @@ fn row(ui: *Ui) !void {
 
 fn heading(ui: *Ui, s: Str) !void {
     const t = &ui.theme;
-    try ui.textIn(.none, .{ .str = s }, .{ .size = t.small_size - 1, .weight = .semibold, .color = t.text_dim }, .{ .width = .px(label_width) });
+    try ui.textIn(.none, .{ .str = s }, .{ .size = t.small_size - 1, .weight = .semibold, .color = dim(t) }, .{ .width = .px(label_width) });
 }
 
 fn divider(ui: *Ui) !void {
@@ -261,13 +276,13 @@ pub fn chip(ui: *Ui, id: Id, label: Ui.Label, count: ?u32, on: bool) !bool {
     const in = ui.interaction(id);
     const clicked = (in.clicks > 0 and in.button == .left) or w.activates(ui, id);
     const none = !on and count != null and count.? == 0;
-    const ink = if (on) t.text else if (none) t.text_off else t.text_dim;
+    const ink = chipInk(t, none);
     try ui.open(id, .{
         .direction = .column,
         .padding = .{ .left = 7, .right = 7, .top = 3 },
         .gap = 1,
         .radius = t.radius_sm,
-        .fill = if (in.held) t.control_press else if (in.hovered) t.control_hover else if (none) (t.control & 0xffffff) | 0x80 << 24 else t.control,
+        .fill = if (in.held) t.control_press else if (in.hovered) t.control_hover else chipFill(t, none),
         .hit = true,
         .focusable = true,
         .border = w.ring(in),
@@ -276,7 +291,7 @@ pub fn chip(ui: *Ui, id: Id, label: Ui.Label, count: ?u32, on: bool) !bool {
     try ui.open(.none, .{ .direction = .row, .gap = 2, .align_y = .center });
     if (on) try w.icon(ui, .check, t.accent, 12);
     try ui.text(.none, label, .{ .size = t.text_size, .weight = if (on) .semibold else .regular, .color = ink });
-    if (count) |n| try ui.text(.none, .{ .data = try ui.print("{d}", .{n}) }, .{ .size = t.small_size - 2, .color = if (none) t.text_off else t.text_dim });
+    if (count) |n| try ui.text(.none, .{ .data = try ui.print("{d}", .{n}) }, .{ .size = t.small_size - 2, .color = chipInk(t, none) });
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(2), .radius = 1, .fill = if (on) t.accent else 0 });
     ui.close();
@@ -308,7 +323,7 @@ fn starPicks(ui: *Ui, id: Id, f: *filter.Filter, c: *const filter.Counts) !void 
     }
     if (shown > 0) {
         const n = if (f.stars_more) c.stars[shown] else c.stars_exact[shown];
-        try ui.text(.none, .{ .data = try ui.print("{d}", .{n}) }, .{ .size = t.small_size - 2, .color = if (n == 0) t.text_off else t.text_dim });
+        try ui.text(.none, .{ .data = try ui.print("{d}", .{n}) }, .{ .size = t.small_size - 2, .color = if (n == 0) t.text_dim else dim(t) });
     }
     ui.close();
     try ui.leaf(.none, .{ .width = .px(2) });
@@ -462,7 +477,7 @@ pub fn saveSheet(ui: *Ui, st: *State, io: std.Io, area: Rect) !void {
             n.focus = false;
         }
         const done = try w.textField(ui, fid, &n.edit, .{ .accept = anyChar });
-        try ui.text(.none, .{ .data = try st.line(ui.arena()) }, .{ .size = t.small_size, .color = t.text_dim });
+        try ui.text(.none, .{ .data = try st.line(ui.arena()) }, .{ .size = t.small_size, .color = dim(t) });
         if (n.problem) |p| try ui.text(.none, .{ .str = p }, .{ .size = t.text_size, .color = t.text });
         try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
         try ui.leaf(.none, .{ .width = .fill });
@@ -489,7 +504,7 @@ fn isoChips(ui: *Ui, id: Id, st: *State) !void {
     const f = &st.filter;
     const list = st.counts.isos;
     if (list.len == 0 and f.isos.items.len == 0 and f.iso.open()) {
-        try ui.text(.none, .{ .data = "—" }, .{ .size = t.text_size, .color = t.text_dim });
+        try ui.text(.none, .{ .data = "—" }, .{ .size = t.text_size, .color = dim(t) });
         return;
     }
     // The most common, by their count.
@@ -626,7 +641,7 @@ fn focalBars(ui: *Ui, id: Id, r: *filter.Range, values: []const filter.NumberCou
     const bs = bars(&buf, values);
     if (bs.len == 0) {
         try ui.open(.none, .{ .height = .px(28), .align_y = .center });
-        try ui.text(.none, .{ .data = "—" }, .{ .size = t.text_size, .color = t.text_dim });
+        try ui.text(.none, .{ .data = "—" }, .{ .size = t.text_size, .color = dim(t) });
         ui.close();
         return;
     }
@@ -731,7 +746,7 @@ fn focalBars(ui: *Ui, id: Id, r: *filter.Range, values: []const filter.NumberCou
     for (0..n) |k| {
         const named = std.mem.indexOfScalar(usize, &marks, k) != null and (k == 0 or k == n - 1 or (k != 1 and k + 2 != n));
         const label = if (named) try mmOf(ui, bs[k].lo, bs[k].lo, dec) else "";
-        try ui.textIn(.none, .{ .data = label }, .{ .size = t.small_size - 1, .color = t.text_dim }, .{ .width = .px(bw), .align_x = .center });
+        try ui.textIn(.none, .{ .data = label }, .{ .size = t.small_size - 1, .color = dim(t) }, .{ .width = .px(bw), .align_x = .center });
     }
     ui.close();
     ui.close();
@@ -739,8 +754,8 @@ fn focalBars(ui: *Ui, id: Id, r: *filter.Range, values: []const filter.NumberCou
     try ui.open(.none, .{ .width = .px(280), .direction = .column, .gap = 6, .padding = .{ .top = 6 } });
     const lo = bs[a].lo;
     const hi = bs[b].hi;
-    try ui.text(.none, try ui.format(.filters_focal_shown, &.{ try mmOf(ui, lo, hi, dec), try ui.print("{d}", .{if (all) shown else sum}) }), .{ .size = t.text_size, .weight = .semibold, .color = if (all) t.text_dim else t.text });
-    try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .filters_focal_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{});
+    try ui.text(.none, try ui.format(.filters_focal_shown, &.{ try mmOf(ui, lo, hi, dec), try ui.print("{d}", .{if (all) shown else sum}) }), .{ .size = t.text_size, .weight = .semibold, .color = if (all) dim(t) else t.text });
+    try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .filters_focal_hint }, .{ .size = t.small_size, .color = dim(t) }, .{});
     ui.close();
     ui.close();
 }

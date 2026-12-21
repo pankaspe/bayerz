@@ -907,6 +907,7 @@ pub const words: std.enums.EnumFieldStruct(Str, []const u8, null) = .{
     .viewer_making = "La rendo nitida…",
     .viewer_close = "Chiudi (Spazio)",
     .viewer_info = "Le sue informazioni accanto (I)",
+    .viewer_info_close = "Chiudi le sue informazioni (I)",
     .viewer_zoom = "Adattata o 1:1 (Z, la rotella); trascina per spostarla",
     .viewer_open = "Apri",
     .viewer_open_tip = "Aprila nella camera oscura (Invio)",

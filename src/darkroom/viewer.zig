@@ -63,6 +63,12 @@ const bar_height = 34;
 const hints_height = 16;
 const arrow_side = 40;
 const veil_alpha = 0xff;
+/// The quick look's panels, dark on every theme, on a backdrop near black: the photo stands
+/// out, nothing else does.
+pub const chrome_theme = Ui.Theme.dark;
+pub const veil_color = 0xff141414;
+/// The keys' line, straight on the backdrop.
+pub const hint_color = chrome_theme.readable(chrome_theme.text_dim, veil_color);
 const open_ns = 180 * std.time.ns_per_ms;
 const close_ns = 150 * std.time.ns_per_ms;
 /// How soon the next frame of a motion is asked for.
@@ -549,6 +555,9 @@ fn photoId(id: Id, k: usize) Id {
 pub fn view(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options) Ui.Error!Action {
     v.frame += 1;
     v.sweep();
+    const own = ui.theme;
+    ui.theme = chrome_theme;
+    defer ui.theme = own;
     const t = &ui.theme;
     const area = o.area orelse {
         ui.requestFrame();
@@ -594,7 +603,7 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options) Ui.Error!A
     };
     const chrome = v.motion == null;
 
-    const veil = (t.workspace & 0xffffff) | @as(u32, @intFromFloat(@round(veil_alpha * p))) << 24;
+    const veil = (veil_color & 0xffffff) | @as(u32, @intFromFloat(@round(veil_alpha * p))) << 24;
     try ui.open(id, .{
         .width = .px(area.w),
         .height = .px(area.h),
@@ -659,6 +668,13 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options) Ui.Error!A
     }
     if (v.info) {
         try ui.open(.none, .{ .width = .px(info_width), .height = .fill, .direction = .column, .fill = t.panel, .radius = 10, .border = 1, .border_color = t.divider, .clip = true });
+        if (chrome) {
+            // Its close: a round button on the column's top corner (I and Esc close it too).
+            try ui.open(.none, .{ .width = .fill, .direction = .row, .padding = .{ .top = 8, .right = 8 } });
+            try ui.leaf(.none, .{ .width = .fill });
+            if (try roundButton(ui, Id.from(id, @src(), 0), paintClose, .{ .str = .viewer_info_close }, true, 26)) v.info = false;
+            ui.close();
+        }
         if (chrome) if (try photo_info.tab(ui, Id.from(id, @src(), 0), o.info, &v.scope_kind, v.scope)) |given| if (!o.offline) {
             action = .{ .rate = .{ .index = focus, .rating = given } };
         };
@@ -682,7 +698,7 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options) Ui.Error!A
         ui.close();
     }
     try ui.open(.none, .{ .width = .fill, .height = .px(hints_height), .direction = .row, .align_x = .center });
-    if (chrome) try ui.text(.none, .{ .str = if (single) .viewer_keys else .viewer_compare_keys }, .{ .size = t.small_size, .color = t.text_dim });
+    if (chrome) try ui.text(.none, .{ .str = if (single) .viewer_keys else .viewer_compare_keys }, .{ .size = t.small_size, .color = hint_color });
     ui.close();
     ui.close();
 
@@ -894,7 +910,7 @@ pub fn ghost(v: *Viewer, ui: *Ui, id: Id, area: ?Rect, cells: []const ?Rect) Ui.
         return false;
     };
     const a = area orelse return true;
-    const veil = (t.workspace & 0xffffff) | @as(u32, @intFromFloat(@round(veil_alpha * p))) << 24;
+    const veil = (veil_color & 0xffffff) | @as(u32, @intFromFloat(@round(veil_alpha * p))) << 24;
     try ui.open(id, .{ .width = .px(a.w), .height = .px(a.h), .float = .{ .anchor = .{ .rect = a }, .at = .{ .start, .start }, .pivot = .{ .start, .start } }, .fill = veil });
     for (v.drawn[0..v.drawn_count], 0..) |d, k| {
         const pic = d.picture orelse continue;

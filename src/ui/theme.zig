@@ -73,6 +73,11 @@ pub const Theme = struct {
         };
     }
 
+    /// `ink` where it reads as text on `bg` (4.5:1), else the plain text colour.
+    pub fn readable(t: Theme, ink: u32, bg: u32) u32 {
+        return if (contrast(ink, bg) >= 4.5) ink else t.text;
+    }
+
     pub fn of(kind: Kind) Theme {
         return switch (kind) {
             .light => light,

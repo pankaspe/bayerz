@@ -4208,7 +4208,11 @@ const App = struct {
                 .home, .end => if (!many) if (Viewer.end(lib, k.key == .end)) |i| {
                     lib.choose(i);
                 },
-                .space, .escape => if (press) app.stopViewing(),
+                .space => if (press) app.stopViewing(),
+                // The Info column first, then the photo.
+                .escape => if (press) {
+                    if (app.viewer.info) app.viewer.info = false else app.stopViewing();
+                },
                 .enter, .keypad_enter => if (press) if (app.viewerFocus()) |at| try app.queueOpen(try lib.pathOf(ui.arena(), at)),
                 .m => if (press) if (app.viewerFocus()) |at| try app.toggleMarks(&.{try lib.pathOf(ui.arena(), at)}),
                 .i => if (press) {
@@ -4308,6 +4312,7 @@ const App = struct {
         try app.libraryHeader(ui);
         if (app.shell.library_filters) {
             if (try filterbar.bar(ui, &app.filters, .{ .io = app.io, .today = days.today(app.io) })) ui.requestFrame();
+            try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
         }
         // Not while viewing: a photo rated there stays, whatever the filter.
         if (!app.viewing) try app.applyFilter();

@@ -3262,7 +3262,8 @@ fn maskRow(ui: *Ui, mod_id: Id, s: *Sidebar, doc: *const Document, key: Key, ins
     try w.iconMark(ui, w.paintMask, if (open) t.accent else t.text_dim, .{ .width = 18, .height = 30 });
     try ui.textIn(.none, .{ .str = .mask }, .{ .size = t.small_size, .color = t.text_dim }, .{});
     try ui.textIn(.none, what, .{ .size = t.small_size, .weight = .semibold, .color = t.text }, .{ .width = .fill, .clip = true });
-    try w.iconMark(ui, w.paintChevronRight, if (open) t.accent else t.text_dim, .{ .width = 18, .height = 30 });
+    // The panel opens on the sidebar's left.
+    try w.iconMark(ui, w.paintChevronLeft, if (open) t.accent else t.text_dim, .{ .width = 18, .height = 30 });
     ui.close();
     try w.tooltip(ui, rid, .{ .str = if (open) .tip_mask_row_close else .tip_mask_row });
     if (in.clicks > 0) {

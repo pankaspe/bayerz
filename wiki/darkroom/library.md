@@ -248,7 +248,7 @@ The Library can be used without the mouse:
 | `Ctrl` + those | Move without selecting; `Ctrl+Space` selects or lets go the one reached. |
 | `Ctrl+A` | Select everything. |
 | `Esc` | Select nothing. |
-| `Space` | Show the chosen photo large over the grid; with two or more selected, [compare them](#comparing-photos). `Space` or `Esc` again goes back. |
+| `Space` | Show the chosen photo large over the grid; with two or more selected, [compare them](#comparing-photos). `Space` again goes back; `Esc` closes its Info first, then goes back. |
 | `Enter` | Open the chosen photo in a tab, or go into the chosen folder; with several selected, open them all. |
 | `Backspace` | The folder above. |
 | `1` … `5` | Rate the selected photos 1 to 5 stars. |
@@ -420,8 +420,9 @@ about it in the sidebar; the grid stays as it was. **Back to the list**, at the 
 
 ## Viewing a photo large
 
-`Space` shows the chosen photo large, floating over the Library, which fades behind it:
-the photo grows out of its thumbnail and goes back into it when you close. It is Bayerz's own
+`Space` shows the chosen photo large, floating over the Library, which fades to near black
+behind it: the photo grows out of its thumbnail and goes back into it when you close. Its bar
+and its Info are dark in every theme, so nothing around the photo competes with it. It is Bayerz's own
 picture made at the size of the view, with its edit. Under it a bar gathers what matters about
 it: its histogram, its name and when it was taken, camera, lens, focal length, aperture, shutter
 and ISO, its five stars to click, its [mark](#marked-photos) and **Open**.
@@ -429,11 +430,13 @@ and ISO, its five stars to click, its [mark](#marked-photos) and **Open**.
 - `←` and `→` (or the round arrows at the sides) go to the photo before and after, `Home` and
   `End` to the first and last.
 - `I` (or the **(i)** in the bar) shows its [Info](#info) in a column beside it: scopes,
-  shooting data, file, folder.
+  shooting data, file, folder. `I` again, `Esc` or the round **×** at the column's top corner
+  close it.
 - `Z` (or the magnifier, or a double click on the photo) shows it at 1:1, pixel for pixel; drag
   it to move around, the wheel goes back and forth between fitted and 1:1.
 - `1` to `5`, `0` and `X` [rate it](#rating-photos), `M` marks it, `Enter` opens it in a tab.
-- `Space`, `Esc` or the **×** at the top right go back to the grid, on the photo you reached.
+- `Space`, `Esc` (once the Info column is closed) or the **×** at the top right go back to the
+  grid, on the photo you reached.
 
 ### Comparing photos
 
@@ -459,12 +462,14 @@ only, never in the cache.
 
 ## Filtering
 
-The **filter bar**, under the header, narrows what the grid shows: in a folder, its photos (its
+The **filter bar**, under the header on the sidebar's grey like a panel pulled down over the
+photos, narrows what the grid shows: in a folder, its photos (its
 folders always stay); on the timeline, the photos of all your Folders, an outing left out when none of
 its photos is. Each choice is a word on a small background with a small number above it: **how
 many photos a click would show**, the other choices as they are. A choice made has a tick, bold
-words and an orange line under it; choices with nothing to show are faint. Click a choice again
-to let it go.
+words and an orange line under it; choices with nothing to show are faint, in a dimmer grey on a fainter background. Click a
+choice again to let it go. Every word reads at a contrast of at least 4.5:1 in every theme
+(the faint ones 3:1).
 
 | Group | Choices |
 |---|---|

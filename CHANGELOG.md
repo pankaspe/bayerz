@@ -4,6 +4,26 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.24] - 2026-12-21
+
+### Changed
+- **The filter bar as a panel**: on the sidebar's grey with a thin line under it, pulled down
+  over the photos (picked from PNGs in the three themes). Its values read in the plain text
+  colour, chosen ones with their tick, bold words and accent line; a value that would show
+  nothing in the dim grey on a fainter background. Headings and notes use the dim grey only
+  where it reads at 4.5:1, else the text's (medium theme).
+- **The quick look in the dark**: the backdrop behind the photo is near black (#141414) and
+  its bar, Info column, counter and round buttons dark in every theme, like Lightroom's lights
+  out (picked from PNGs). The keys' line under it reads at 4.5:1.
+- **The Info column closes from its corner**: a round × at its top right (tooltip "Close its
+  Info (I)"); `Esc` now closes the Info column first, then the viewer; `I` as before.
+- **The mask row's arrow points left** (‹), the side its panel opens to.
+
+### Tests
+- Contrast measured in tests: the filter bar's words 4.5:1 on its panel and chips in every
+  theme, the faded values 3:1 and set apart by their words; the quick look's words 4.5:1 on its
+  panels and its keys' line on the backdrop.
+
 ## [0.12.23] - 2026-12-21
 
 ### Added
