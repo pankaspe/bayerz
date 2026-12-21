@@ -49,12 +49,21 @@ drawn_count: usize = 0,
 scope: ?*scopes.Data = null,
 scope_from: usize = 0,
 scope_kind: scopes.Kind = .histogram,
+/// The photo the keys act on (its path's hash) and since when: looked at long enough, its 1:1
+/// picture is made ahead.
+looked: u64 = 0,
+looked_since: u64 = 0,
 
 /// Photos compared on one page; more go on further pages.
 pub const per_page = 9;
 /// The longest side asked for 1:1: one or two photos, more.
 const full_side = 8192;
 const full_side_many = 4096;
+/// A photo looked at this long has its 1:1 picture made ahead (and the next one's): flicking
+/// through is not held up by pictures it will not zoom into.
+const dwell_ns = 400 * std.time.ns_per_ms;
+/// Compared photos made ahead at 1:1 at most; more: only the one in the accent.
+const ahead_most = 4;
 /// Logical pixels.
 const info_width = 300;
 const hud_height = 64;
@@ -192,6 +201,7 @@ pub fn sweep(v: *Viewer) void {
 pub fn opened(v: *Viewer, still: bool) void {
     v.motion = if (still) null else .{ .closing = false };
     v.zoom = .{};
+    v.looked = 0;
 }
 
 /// Closing: true when it goes back into the cells, drawn by `ghost` until it is done.
@@ -498,16 +508,19 @@ fn fullBox(count: usize) [2]u32 {
 fn shownIn(v: *Viewer, th: *Thumbnails, ph: Photo, box: Rect, scale: f32, zoomed: bool, full: [2]u32, lean: [2]Lean) Allocator.Error!?Shown {
     var src: Pixels = undefined;
     var is_full = false;
-    if (th.large(ph.path)) |l| {
-        src = .{ .words = l.words.?, .width = l.width, .height = l.height };
-        is_full = l.made[0] == full[0] and l.made[1] == full[1];
+    const big = th.largeOf(ph.path, true);
+    if (zoomed and big != null and big.?.made[0] == full[0] and big.?.made[1] == full[1]) {
+        src = pixelsOf(big.?);
+        is_full = true;
+    } else if (th.large(ph.path)) |l| {
+        src = pixelsOf(l);
     } else if (ph.thumb) |t| {
         src = t;
     } else return null;
     if (src.width == 0 or src.height == 0 or src.words.len != @as(usize, src.width) * src.height) return null;
     const vw: u32 = @intFromFloat(@max(1, @round(box.w * scale)));
     const vh: u32 = @intFromFloat(@max(1, @round(box.h * scale)));
-    if (zoomed and is_full) {
+    if (is_full) {
         const wx = window(src.width, vw, v.zoom.centre[0]);
         const wy = window(src.height, vh, v.zoom.centre[1]);
         const got = try v.pictureOf(keyOf(src.words, [4]u32{ wx.from, wy.from, 1, 0 }), wx.count, wy.count);
@@ -534,6 +547,22 @@ fn shownIn(v: *Viewer, th: *Thumbnails, ph: Photo, box: Rect, scale: f32, zoomed
     const got = try v.pictureOf(keyOf(src.words, [4]u32{ src.width, src.height, 0, 0 }), tw, tht);
     if (got.fresh) resample(src.words, src.width, src.height, .{ 0, 0, @floatFromInt(src.width), @floatFromInt(src.height) }, got.p.words, tw, tht);
     return .{ .picture = got.p, .at = at };
+}
+
+fn pixelsOf(l: *const Thumbnails.Large) Pixels {
+    return .{ .words = l.words.?, .width = l.width, .height = l.height };
+}
+
+/// Null when the photo the keys act on (`path`) has been looked at long enough, at `now`, for
+/// its 1:1 picture to be made ahead; else when it will have been.
+pub fn lookedAt(v: *Viewer, now: u64, path: []const u8) ?u64 {
+    const key = std.hash.Wyhash.hash(0, path) | 1;
+    if (key != v.looked) {
+        v.looked = key;
+        v.looked_since = now;
+    }
+    const at = v.looked_since + dwell_ns;
+    return if (now >= at) null else at;
 }
 
 /// The scopes of `px`, counted again only for other pixels.
@@ -574,11 +603,14 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options) Ui.Error!A
     const full = fullBox(shown.len);
     var action: Action = .none;
 
-    // The pictures wanted: those shown at their boxes' size (1:1 when zoomed), the neighbours
-    // next at the same size.
+    // The pictures wanted: those shown at their boxes' size (the 1:1 one first when zoomed),
+    // the neighbours next at the same size; then, once the photo has been looked at a while,
+    // the 1:1 pictures not shown yet (the next photo's too), so 1:1 is there when asked.
     var ready = true;
     {
+        const a = ui.arena();
         var wants: std.ArrayList(Thumbnails.Want) = .empty;
+        var ahead: std.ArrayList(Thumbnails.Want) = .empty;
         var box: ?[2]u32 = null;
         for (shown, 0..) |ph, k| {
             const r = ui.interaction(photoId(id, first + k)).rect orelse {
@@ -587,15 +619,26 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options) Ui.Error!A
             };
             const b: [2]u32 = .{ @intFromFloat(@max(1, @round(r.w * scale))), @intFromFloat(@max(1, @round(r.h * scale))) };
             box = box orelse b;
-            try wants.append(ui.arena(), .{ .path = ph.path, .box = if (v.zoomedAt(first + k, focus, single)) full else b });
+            const big: Thumbnails.Want = .{ .path = ph.path, .box = full, .full = true };
+            if (v.zoomedAt(first + k, focus, single)) {
+                try wants.append(a, big);
+            } else if (v.wouldZoom(first + k, focus, single) and (shown.len <= ahead_most or first + k == focus)) try ahead.append(a, big);
+            try wants.append(a, .{ .path = ph.path, .box = b });
         }
-        if (box) |b| for (o.neighbours) |p| try wants.append(ui.arena(), .{ .path = p, .box = b });
+        if (box) |b| for (o.neighbours) |p| try wants.append(a, .{ .path = p, .box = b });
+        const wait = v.lookedAt(ui.now, o.photos[focus].path);
+        if (wait) |at| ui.wakeAt(at);
+        if (!o.offline and v.motion == null and wait == null) {
+            try wants.appendSlice(a, ahead.items);
+            if (o.neighbours.len > 0) try wants.append(a, .{ .path = o.neighbours[0], .box = full, .full = true });
+        }
         if (!o.offline and wants.items.len > 0) try th.wantLarges(wants.items);
     }
-    // The histogram of the photo the keys act on, from its best picture.
+    // The histogram of the photo the keys act on, from its best picture (the fitted one: a
+    // 1:1 one is many times the pixels to count).
     {
         const ph = o.photos[focus];
-        if (th.large(ph.path)) |l| try v.countScopes(.{ .words = l.words.?, .width = l.width, .height = l.height }) else if (ph.thumb) |x| try v.countScopes(x);
+        if (th.large(ph.path)) |l| try v.countScopes(pixelsOf(l)) else if (ph.thumb) |x| try v.countScopes(x);
     }
     const p = v.progress(ui, ready);
     if (v.motion) |m| if (!m.closing and p >= 1 and m.since != null) {
@@ -707,7 +750,12 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options) Ui.Error!A
 
 /// Whether the photo `index` (of the photos) is shown 1:1.
 fn zoomedAt(v: *const Viewer, index: usize, focus: usize, single: bool) bool {
-    return v.zoom.on and (single or v.together or index == focus);
+    return v.zoom.on and v.wouldZoom(index, focus, single);
+}
+
+/// Whether the photo `index` would be shown 1:1 were 1:1 asked for.
+fn wouldZoom(v: *const Viewer, index: usize, focus: usize, single: bool) bool {
+    return single or v.together or index == focus;
 }
 
 /// One photo's box: the photo (and under it, when compared, its name, stars and shot).
@@ -766,7 +814,7 @@ fn cell(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options, index: usize, 
     };
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column, .gap = 6, .align_x = if (zoomed) .center else side });
     const making = zoomed and !o.offline and blk: {
-        const l = th.large(ph.path) orelse break :blk true;
+        const l = th.largeOf(ph.path, true) orelse break :blk true;
         break :blk l.made[0] != full[0] or l.made[1] != full[1];
     };
     try ui.leaf(pid, .{

@@ -259,6 +259,51 @@ test "pictures wanted each at its own size: the 1:1 one beside the neighbours fi
     try testing.expect(!th.busy());
 }
 
+test "a photo's 1:1 picture kept beside its fitted one: in and out of 1:1 makes nothing again" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const orf = try orfBytes();
+    defer gpa.free(orf);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.ORF", .data = orf });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const a = try std.fs.path.join(gpa, &.{ root, "a.ORF" });
+    defer gpa.free(a);
+
+    var th: Thumbnails = try .init(gpa, io, null);
+    defer th.deinit();
+    try th.start(.in_process, null);
+    defer th.stop();
+    const fitted: Thumbnails.Want = .{ .path = a, .box = .{ 20, 20 } };
+    const full: Thumbnails.Want = .{ .path = a, .box = .{ 8192, 8192 }, .full = true };
+    // Fitted first, the 1:1 one made after it (preloaded).
+    try th.wantLarges(&.{ fitted, full });
+    try settle(&th);
+    try testing.expectEqual(@as(usize, 2), th.larges.items.len);
+    try testing.expectEqual([2]u32{ 20, 20 }, th.largeOf(a, false).?.made);
+    try testing.expectEqual([2]u32{ 8192, 8192 }, th.largeOf(a, true).?.made);
+    try testing.expect(th.largeOf(a, true).?.width > 20);
+    // The fitted one is the one shown when both are made.
+    try testing.expect(!th.large(a).?.full);
+    // 1:1 now (the fitted one asked after), then out again: nothing to make either time.
+    try th.wantLarges(&.{ full, fitted });
+    try testing.expect(!th.busy());
+    try th.wantLarges(&.{fitted});
+    try testing.expect(!th.busy());
+    _ = try th.step();
+    // The 1:1 one not wanted any more: let go of; the fitted one stands alone.
+    try testing.expectEqual(@as(usize, 1), th.larges.items.len);
+    try testing.expect(th.largeOf(a, true) == null);
+    try testing.expect(th.large(a) != null);
+    // Only the 1:1 one wanted: it stands for the view too.
+    try th.wantLarges(&.{full});
+    try settle(&th);
+    try th.wantLarges(&.{full});
+    _ = try th.step();
+    try testing.expectEqual(@as(usize, 1), th.larges.items.len);
+    try testing.expect(th.large(a).?.full);
+}
+
 test "the viewer closed during a frame: its picture kept for that frame's painting, let go of at the next step" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

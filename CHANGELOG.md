@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.25] - 2026-12-21
+
+### Changed
+- **1:1 in the quick look without waiting**: a photo looked at for 400 ms has its 1:1 picture
+  made in the background, and the next photo's after it, so `Z`, a double click or the wheel
+  show it at once (measured on the OM-1 files: 1:1 was developed when asked, 420-445 ms on
+  this machine, several seconds on the laptop; now nothing is left to make). Photos flicked
+  through faster are not held up by pictures nobody zooms into.
+- **Back to fitted makes nothing again**: a photo keeps its fitted picture beside its 1:1 one
+  (each was made again at every switch); the histogram is counted on the fitted picture, not
+  on the 1:1 one's many more pixels.
+- **Comparing**: up to four photos compared are made at 1:1 ahead (with Zoom together, or
+  the one in focus); five to nine, the one in focus.
+
+### Added
+- `--zoom` with `--png-viewer`/`--png-compare`: the photos looked at a second, then at 1:1
+  around the middle (the log says what was still made after 1:1 was asked: nothing).
+
+### Tests
+- A photo's 1:1 picture kept beside its fitted one, in and out of 1:1 with nothing to make;
+  the 1:1 picture made ahead only after the photo was looked at 400 ms, the wait starting over
+  on another photo and on opening.
+
 ## [0.12.24] - 2026-12-21
 
 ### Changed

@@ -931,6 +931,23 @@ byte for byte with the original.
 
 To an external USB disk: to measure with the author's live test.
 
+### Library viewer at 1:1 (0.12.25)
+
+`--png-viewer`/`--png-compare --zoom` (ReleaseFast, reference machine, GPU), four OM-1 ORF
+copies from `fotografia/test` (`_C090002`-`05`, 5184 × 3888), window 1280 × 820. Log lines
+"viewer: N made in".
+
+| Picture | Time |
+|---|---|
+| Fitted picture of the photo shown | 217-220 ms |
+| Its 1:1 picture (8192 box: the whole 20 MP), made when asked until 0.12.24 | 419-445 ms |
+| Compared four: each 1:1 picture (4096 box) | 363-411 ms |
+| `Z` after 400 ms on the photo (made ahead since 0.12.25) | nothing left to make |
+| Back to fitted (remade at every switch until 0.12.24) | nothing left to make |
+
+Memory held ahead: a 1:1 picture is 80 MB (20 MP) to 200 MB (80 MP High Res, 8192 side);
+single view keeps the shown and the next photo's, compare up to four at 4096 (≈ 50 MB each).
+
 ### Library viewer (0.12.5)
 
 `--png-viewer` (ReleaseFast, reference machine, GPU), a copy of five OM-1 ORF files from

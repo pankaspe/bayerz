@@ -433,7 +433,9 @@ and ISO, its five stars to click, its [mark](#marked-photos) and **Open**.
   shooting data, file, folder. `I` again, `Esc` or the round **×** at the column's top corner
   close it.
 - `Z` (or the magnifier, or a double click on the photo) shows it at 1:1, pixel for pixel; drag
-  it to move around, the wheel goes back and forth between fitted and 1:1.
+  it to move around, the wheel goes back and forth between fitted and 1:1. A photo you stay on
+  for a moment is made at 1:1 in the background (the next one too), so `Z` shows it at once;
+  going back to fitted makes nothing again.
 - `1` to `5`, `0` and `X` [rate it](#rating-photos), `M` marks it, `Enter` opens it in a tab.
 - `Space`, `Esc` (once the Info column is closed) or the **×** at the top right go back to the
   grid, on the photo you reached.
@@ -447,7 +449,9 @@ in orange**: in a bracket the shutter stands out at a glance. The one in focus i
 orange; `Tab` or `←` `→` move the focus, a click chooses it.
 
 `Z` shows them all at 1:1, and with **Zoom together** on (the default) a drag on one moves them
-all over the same spot: the quickest way to pick the sharpest of a burst. `Delete` takes the
+all over the same spot: the quickest way to pick the sharpest of a burst. Up to four photos
+compared are made at 1:1 in the background while you look at them; with more, the one in
+focus. `Delete` takes the
 photo in focus out of the comparison (the file stays); when one is left it is shown alone.
 `1` to `5`, `M` and `Enter` act on the one in focus.
 

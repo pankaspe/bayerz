@@ -180,12 +180,15 @@ pub const Picture = struct {
 
 pub const Scaled = struct { words: []u32, width: u32, height: u32 };
 
-/// A photo the viewer shows or will show next, made to fill its view: kept in memory only.
+/// A photo the viewer shows or will show next, made to fill its view (or at 1:1): kept in
+/// memory only.
 pub const Large = struct {
     /// Absolute (owned).
     path: []u8,
     /// The box it is wanted in, physical pixels.
     box: [2]u32,
+    /// Made for 1:1: a photo may have one of each, so going in and out of 1:1 makes nothing.
+    full: bool = false,
     /// The box `words` were made for; {0, 0}: to be made (again).
     made: [2]u32 = .{ 0, 0 },
     /// The viewer still wants it: let go of once back otherwise.
@@ -577,8 +580,9 @@ pub fn wantLarge(th: *Thumbnails, paths: []const []const u8, box: [2]u32) Alloca
     return th.wantLarges(wants);
 }
 
-/// A picture the viewer wants: of `path` (absolute), fitted in `box` (physical pixels).
-pub const Want = struct { path: []const u8, box: [2]u32 };
+/// A picture the viewer wants: of `path` (absolute), fitted in `box` (physical pixels); `full`:
+/// the one for 1:1 (kept apart from the one fitting the view).
+pub const Want = struct { path: []const u8, box: [2]u32, full: bool = false };
 
 /// The viewer shows the first of `wants` (and those after it) and may show the rest next,
 /// each at its own size: made in this order before any thumbnail. Those not asked for any
@@ -590,14 +594,14 @@ pub fn wantLarges(th: *Thumbnails, wants: []const Want) Allocator.Error!void {
         const p = want.path;
         const box = want.box;
         const found = for (th.larges.items, 0..) |l, i| {
-            if (std.mem.eql(u8, l.path, p)) break i;
+            if (l.full == want.full and std.mem.eql(u8, l.path, p)) break i;
         } else null;
         // Asked twice: the first asking stands.
         if (found) |i| if (th.larges.items[i].wanted and i < at) continue;
         const l = if (found) |i| th.larges.orderedRemove(i) else blk: {
             const l = try th.gpa.create(Large);
             errdefer th.gpa.destroy(l);
-            l.* = .{ .path = try th.gpa.dupe(u8, p), .box = box };
+            l.* = .{ .path = try th.gpa.dupe(u8, p), .box = box, .full = want.full };
             break :blk l;
         };
         l.wanted = true;
@@ -627,9 +631,14 @@ fn dropLarges(th: *Thumbnails) void {
     }
 }
 
-/// The viewer's picture of `path`, if one is made.
+/// The viewer's picture of `path`, if one is made: the one fitting the view, else the 1:1 one.
 pub fn large(th: *const Thumbnails, path: []const u8) ?*const Large {
-    for (th.larges.items) |l| if (l.words != null and std.mem.eql(u8, l.path, path)) return l;
+    return th.largeOf(path, false) orelse th.largeOf(path, true);
+}
+
+/// The viewer's picture of `path` made for 1:1 (`full`) or for the view, if made.
+pub fn largeOf(th: *const Thumbnails, path: []const u8, full: bool) ?*const Large {
+    for (th.larges.items) |l| if (l.full == full and l.words != null and std.mem.eql(u8, l.path, path)) return l;
     return null;
 }
 
@@ -836,18 +845,19 @@ fn nextTask(th: *Thumbnails) Allocator.Error!?Task {
     return null;
 }
 
-/// The viewer's photo alone when it is to be made, else its neighbours to be made, together.
+/// The viewer's photo alone when it is to be made, else its neighbours to be made, together;
+/// a 1:1 picture always alone (it is long to make, and wanted as soon as it is).
 fn nextLarge(th: *Thumbnails) Allocator.Error!?Task {
     var picked: [chunk]*Large = undefined;
     var n: usize = 0;
     var box: [2]u32 = .{ 0, 0 };
     for (th.larges.items, 0..) |l, i| {
         if (!l.wanted or !l.needed()) continue;
-        if (n > 0 and (l.box[0] != box[0] or l.box[1] != box[1])) continue;
+        if (n > 0 and (l.full or l.box[0] != box[0] or l.box[1] != box[1])) continue;
         box = l.box;
         picked[n] = l;
         n += 1;
-        if (i == 0 or n == chunk) break;
+        if (i == 0 or n == chunk or l.full) break;
     }
     if (n == 0) return null;
     const items = try th.gpa.alloc(Task.Item, n);

@@ -192,6 +192,23 @@ test "pictures: allocation failures leak nothing" {
     }.run, .{});
 }
 
+test "lookedAt: the 1:1 picture made ahead only once a photo has been looked at a while" {
+    var v: Viewer = .init(testing.allocator);
+    defer v.deinit();
+    const ms = std.time.ns_per_ms;
+    // Just shown: not yet, a frame wanted 400 ms on.
+    try testing.expectEqual(@as(?u64, 1000 * ms + 400 * ms), v.lookedAt(1000 * ms, "/a.ORF"));
+    try testing.expect(v.lookedAt(1399 * ms, "/a.ORF") != null);
+    try testing.expectEqual(@as(?u64, null), v.lookedAt(1400 * ms, "/a.ORF"));
+    // Another photo: the wait begins again; back to the first one too.
+    try testing.expectEqual(@as(?u64, 1500 * ms + 400 * ms), v.lookedAt(1500 * ms, "/b.ORF"));
+    try testing.expect(v.lookedAt(1600 * ms, "/a.ORF") != null);
+    // Opened again: the wait too.
+    try testing.expectEqual(@as(?u64, null), v.lookedAt(2000 * ms, "/a.ORF"));
+    v.opened(true);
+    try testing.expect(v.lookedAt(2001 * ms, "/a.ORF") != null);
+}
+
 test "closing: back into the cells only when something was drawn and motion is not reduced" {
     var v = Viewer.init(testing.allocator);
     defer v.deinit();

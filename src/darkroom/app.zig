@@ -102,7 +102,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1526,6 +1526,8 @@ const App = struct {
     last_viewport: [2]u32 = .{ 0, 0 },
     /// How `--png` shows before and after.
     png_compare: cv.Compare = .vertical,
+    /// `--png-viewer`/`--png-compare` at 1:1 (`--zoom`).
+    png_zoom: bool = false,
     /// Whose views the developer's slots hold.
     developed: ?u64 = null,
     /// Asked this frame, done between frames: the file dialog, paths to open, tabs closed, a
@@ -5238,6 +5240,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var library_view: ?bz_ui.shell.LibraryView = null;
     var filter_line: ?[]const u8 = null;
     var no_names = false;
+    var zoom = false;
     var pinned_only: ?bool = null;
     var language: ?bz_ui.shell.LanguageChoice = null;
     var a: usize = 0;
@@ -5330,6 +5333,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             library_view = std.meta.stringToEnum(bz_ui.shell.LibraryView, args[a]) orelse return fail();
         } else if (std.mem.eql(u8, arg, "--no-names")) {
             no_names = true;
+        } else if (std.mem.eql(u8, arg, "--zoom")) {
+            zoom = true;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--folders")) {
             a += 1;
             pinned_only = (std.meta.stringToEnum(settings.Folders, args[a]) orelse return fail()) == .pinned;
@@ -5471,6 +5476,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     if (theme) |t| app.shell.setTheme(t);
     if (library_view) |v| app.shell.library_view = v;
     if (no_names) app.shell.library_names = false;
+    app.png_zoom = zoom;
     if (pinned_only) |on| app.shell.pinned_only = on;
     if (filter_line) |line| {
         const f = try bz_library.filter.read(gpa, line);
@@ -5902,12 +5908,21 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
         try settle(&ui, app, now);
     }
     if (kind == .viewer or kind == .compare) {
-        // The photos made at the view's size.
-        while (app.thumbnails.busy()) {
-            if (!try app.thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
+        // The photos made at the view's size; then, with `--zoom`, looked at a while (their
+        // 1:1 pictures made ahead) and at 1:1 around the middle.
+        for (0..@as(usize, if (app.png_zoom) 3 else 1)) |round| {
+            if (round > 0) {
+                if (round == 1) now += std.time.ns_per_s else app.viewer.zoom = .{ .on = true };
+                std.log.info("viewer: {s}", .{if (round == 1) "looked at a second" else "1:1 asked"});
+                ui.requestFrame();
+                try settle(&ui, app, now);
+            }
+            while (app.thumbnails.busy()) {
+                if (!try app.thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
+            }
+            ui.requestFrame();
+            try settle(&ui, app, now);
         }
-        ui.requestFrame();
-        try settle(&ui, app, now);
     }
     var developed: u32 = 0;
     if (kind == .cold) {
