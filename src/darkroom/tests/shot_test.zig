@@ -31,3 +31,21 @@ test "line: what is not known is left out; whole seconds and odd shutters" {
     try std.testing.expectEqualStrings("x · 1 s", try written("x", .{ .exposure = 0.8 }, '.'));
     try std.testing.expectEqualStrings("x", try written("x", .{ .exposure = std.math.inf(f32) }, '.'));
 }
+
+test "gear and exposure: the line's two halves, each alone" {
+    var buf: [128]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    const s: shot.Shot = .{ .camera = "OM-1", .lens = "M.12-100mm F4.0", .focal = 350, .aperture = 80, .iso = 200 };
+    var first = true;
+    try shot.gear(&w, s, &first);
+    try std.testing.expectEqualStrings("OM-1 · M.12-100mm F4.0", w.buffered());
+    w = .fixed(&buf);
+    first = true;
+    try shot.exposure(&w, s, '.', &first);
+    try std.testing.expectEqualStrings("35 mm · f/8 · ISO 200", w.buffered());
+    w = .fixed(&buf);
+    first = true;
+    try shot.gear(&w, .{}, &first);
+    try std.testing.expect(first);
+    try std.testing.expectEqualStrings("", w.buffered());
+}

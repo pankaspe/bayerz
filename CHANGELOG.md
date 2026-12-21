@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.23] - 2026-12-21
+
+### Added
+- **ISO speeds as choices**: every speed of the photos shown, lowest first, each with its count;
+  several can be chosen at once (photos at any of them). The ten most common are shown, the
+  rest in a `+N` list. In a filter's line: `iso=200,400` (typed too). A range typed or from an
+  older saved filter (`iso=200..6400`) shows as one more choice, a click letting it go.
+- **Focal lengths as a histogram**: a bar for each length (or for lengths sharing a step of a
+  logarithmic scale when there are more than 16), as tall as the photos it would show. Two
+  handles under it stop at the bars' edges: drag the nearer, `←` `→` move the low one and
+  with `Shift` the high one, a double click takes them all; a click on a bar takes only it (a
+  second click all again). Beside it, the lengths chosen and how many photos they show.
+- **The chosen photo, docked** under the sidebar: its name and an (i), the histogram of its
+  thumbnail (the Info tab's scopes, counted once), five bigger stars, its mark with the word
+  **Mark** / **Marked**, the camera and lens on one line and the exposure on the next.
+
+### Changed
+- **The filter bar's look**: every value on a small background; one chosen has a tick, bold
+  words and an accent line under it (never colour alone); one that would show nothing is
+  faded. Groups headed STARS, MODE, CAMERA and LENS, DAY, ISO, FOCAL, SAVED, one a line.
+- **Save… and Clear** moved to the saved filters' line, always shown.
+- The ISO and focal range sliders are gone (the choices and the histogram replace them).
+
 ## [0.12.22] - 2026-12-21
 
 ### Added

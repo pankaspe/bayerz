@@ -20,22 +20,42 @@ pub const Shot = struct {
 /// decimals take `decimal` for their point.
 pub fn line(w: *Writer, name: []const u8, s: Shot, decimal: u8) Writer.Error!void {
     try w.writeAll(name);
-    if (s.camera.len > 0) try w.print(" · {s}", .{s.camera});
-    if (s.lens.len > 0) try w.print(" · {s}", .{s.lens});
+    var first = false;
+    try gear(w, s, &first);
+    try exposure(w, s, decimal, &first);
+}
+
+/// "OM-1 · M.12-100mm F4.0", those known; " · " first unless `first` (then cleared).
+pub fn gear(w: *Writer, s: Shot, first: *bool) Writer.Error!void {
+    if (s.camera.len > 0) try part(w, first, s.camera);
+    if (s.lens.len > 0) try part(w, first, s.lens);
+}
+
+/// "35 mm · f/8 · 1/800 s · ISO 200", those known; " · " first unless `first` (then cleared).
+pub fn exposure(w: *Writer, s: Shot, decimal: u8, first: *bool) Writer.Error!void {
     if (s.focal > 0) {
-        try w.writeAll(" · ");
+        try part(w, first, "");
         try tenths(w, s.focal, decimal);
         try w.writeAll(" mm");
     }
     if (s.aperture > 0) {
-        try w.writeAll(" · f/");
+        try part(w, first, "f/");
         try tenths(w, s.aperture, decimal);
     }
     if (s.exposure > 0 and std.math.isFinite(s.exposure)) {
-        try w.writeAll(" · ");
+        try part(w, first, "");
         try seconds(w, s.exposure, decimal);
     }
-    if (s.iso > 0) try w.print(" · ISO {d}", .{s.iso});
+    if (s.iso > 0) {
+        try part(w, first, "ISO ");
+        try w.print("{d}", .{s.iso});
+    }
+}
+
+fn part(w: *Writer, first: *bool, text: []const u8) Writer.Error!void {
+    if (!first.*) try w.writeAll(" · ");
+    first.* = false;
+    try w.writeAll(text);
 }
 
 /// A number held in tenths: whole when it is, else with one decimal.

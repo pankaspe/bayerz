@@ -254,10 +254,62 @@ fn readOne(a: std.mem.Allocator, bytes: []const u8) !void {
     if (!f.eql(&g)) return error.NotTheSame;
 }
 
+test "ISO speeds picked: any of them, kept in order, counted with every speed listed" {
+    var f: filter.Filter = .{};
+    defer f.deinit(gpa);
+    try f.toggleIso(gpa, 3200);
+    try f.toggleIso(gpa, 200);
+    try f.toggleIso(gpa, 0);
+    try testing.expectEqualSlices(u32, &.{ 200, 3200 }, f.isos.items);
+    var keep: [photos.len]bool = undefined;
+    {
+        const c = try run(&f, &keep);
+        defer done();
+        try testing.expectEqualSlices(bool, &.{ true, false, true, false, false }, &keep);
+        // Every speed listed, lowest first, counted as if the ISO group were let go.
+        try testing.expectEqual(@as(usize, 4), c.isos.len);
+        try testing.expectEqual(@as(u32, 200), c.isos[0].value);
+        try testing.expectEqual(@as(u32, 1), c.isos[3].count);
+        // Focal lengths listed lowest first, counted among the photos the ISO picks let through.
+        try testing.expectEqual(@as(usize, 3), c.focals.len);
+        try testing.expectEqual(@as(u32, 120), c.focals[0].value);
+        try testing.expectEqual(@as(u32, 0), c.focals[0].count);
+        try testing.expectEqual(@as(u32, 1), c.focals[1].count);
+    }
+    f.rejected = .no;
+    {
+        const c = try run(&f, &keep);
+        defer done();
+        // A speed whose photos are all turned away by another group: listed, none.
+        try testing.expectEqual(@as(u32, 3200), c.isos[2].value);
+        try testing.expectEqual(@as(u32, 0), c.isos[2].count);
+    }
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try filter.write(&f, &out.writer);
+    try testing.expectEqualStrings("-rejected iso=200,3200", out.written());
+    var g = try filter.read(gpa, out.written());
+    defer g.deinit(gpa);
+    try testing.expect(f.eql(&g));
+    try f.toggleIso(gpa, 200);
+    try testing.expectEqualSlices(u32, &.{3200}, f.isos.items);
+    f.clear(gpa);
+    try testing.expect(f.empty());
+
+    // Typed: a list of speeds, any of them.
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const ts = try filter.terms(arena.allocator(), "iso=800,6400 iso=8x,1");
+    try testing.expect(filter.matches(ts[0], photos[1]));
+    try testing.expect(filter.matches(ts[0], photos[3]));
+    try testing.expect(!filter.matches(ts[0], photos[0]));
+    try testing.expectEqual(filter.Field.any, ts[1].field);
+}
+
 test "reading and applying a line survives every allocation failing" {
-    try core.testing.expectAllocationFailureSafe(readOne, "stars>=2 -rejected mode=hdr camera=\"OM-1\" day=2026-12-17 iso=..3200 foo");
+    try core.testing.expectAllocationFailureSafe(readOne, "stars>=2 -rejected mode=hdr camera=\"OM-1\" day=2026-12-17 iso=..3200 iso=200,400 foo");
 }
 
 test "fuzz: filter line" {
-    try core.testing.fuzzParser(readOne, &.{ "stars>=3 edited camera=\"OM-1\" iso=200..6400 focal=12..100", "mode=live_nd,bracket -rejected day=2025-04-23 \"a b\"" });
+    try core.testing.fuzzParser(readOne, &.{ "stars>=3 edited camera=\"OM-1\" iso=200..6400 focal=12..100", "mode=live_nd,bracket -rejected day=2025-04-23 \"a b\"", "iso=200,400,800 iso=1,2" });
 }

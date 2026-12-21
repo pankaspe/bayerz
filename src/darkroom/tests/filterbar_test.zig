@@ -50,15 +50,44 @@ test "the typed words kept when a saved filter is used; the hash follows the fil
     st.remove(io, 0);
 }
 
-test "range ends snap to ISO thirds and whole millimetres, and step within the photos'" {
-    const K = filterbar.RangeKind;
-    try testing.expectEqual(@as(u32, 3200), filterbar.snap(3100, 200, 6400, K.iso));
-    try testing.expectEqual(@as(u32, 200), filterbar.snap(150, 200, 6400, K.iso));
-    try testing.expectEqual(@as(u32, 6400), filterbar.snap(9000, 200, 6400, K.iso));
-    try testing.expectEqual(@as(u32, 250), filterbar.step(200, true, 200, 6400, K.iso));
-    try testing.expectEqual(@as(u32, 200), filterbar.step(200, false, 200, 6400, K.iso));
-    try testing.expectEqual(@as(u32, 6400), filterbar.step(6400, true, 200, 6400, K.iso));
-    try testing.expectEqual(@as(u32, 250), filterbar.snap(247, 120, 1000, K.focal));
-    try testing.expectEqual(@as(u32, 130), filterbar.step(120, true, 120, 1000, K.focal));
-    try testing.expectEqual(@as(u32, 120), filterbar.step(125, false, 120, 1000, K.focal));
+test "focal bars: one a length when few, shared on a log scale when many" {
+    const N = @import("bz_library").filter.NumberCount;
+    var buf: [filterbar.max_bars]filterbar.Bar = undefined;
+    try testing.expectEqual(@as(usize, 0), filterbar.bars(&buf, &.{}).len);
+    const few = [_]N{ .{ .value = 120, .count = 3 }, .{ .value = 350, .count = 0 }, .{ .value = 1000, .count = 5 } };
+    const bs = filterbar.bars(&buf, &few);
+    try testing.expectEqual(@as(usize, 3), bs.len);
+    try testing.expectEqual(@as(u32, 350), bs[1].lo);
+
+    // Many: 80 to 3000 mm in steps of 1 mm, each held by one photo.
+    var many: [2921]N = undefined;
+    for (&many, 0..) |*v, k| v.* = .{ .value = @intCast(800 + 10 * k), .count = 1 };
+    const ms = filterbar.bars(&buf, &many);
+    try testing.expect(ms.len <= filterbar.max_bars and ms.len > 8);
+    var total: u32 = 0;
+    for (ms, 0..) |b, k| {
+        total += b.count;
+        try testing.expect(b.lo <= b.hi);
+        if (k > 0) try testing.expect(b.lo > ms[k - 1].hi);
+    }
+    try testing.expectEqual(@as(u32, many.len), total);
+    try testing.expectEqual(@as(u32, 800), ms[0].lo);
+    try testing.expectEqual(@as(u32, 30000), ms[ms.len - 1].hi);
+}
+
+test "focal bars: a range's bars and back, the ends at the edges open" {
+    const bs = [_]filterbar.Bar{ .{ .lo = 120, .hi = 120, .count = 1 }, .{ .lo = 250, .hi = 300, .count = 2 }, .{ .lo = 600, .hi = 600, .count = 1 }, .{ .lo = 1000, .hi = 1000, .count = 4 } };
+    try testing.expectEqual(.{ @as(usize, 0), @as(usize, 3) }, filterbar.barsOf(&bs, .{}));
+    try testing.expectEqual(.{ @as(usize, 1), @as(usize, 2) }, filterbar.barsOf(&bs, .{ .min = 250, .max = 600 }));
+    // A range typed between the bars: the bars it reaches.
+    try testing.expectEqual(.{ @as(usize, 1), @as(usize, 2) }, filterbar.barsOf(&bs, .{ .min = 200, .max = 700 }));
+    try testing.expectEqual(@as(u32, 250), filterbar.rangeOf(&bs, 1, 2).min);
+    try testing.expectEqual(@as(u32, 600), filterbar.rangeOf(&bs, 1, 2).max);
+    try testing.expect(filterbar.rangeOf(&bs, 0, 3).open());
+    try testing.expectEqual(@as(u32, 0), filterbar.rangeOf(&bs, 0, 1).min);
+    try testing.expectEqual(@as(u32, 0), filterbar.rangeOf(&bs, 2, 3).max);
+    // One bar alone, both ends set.
+    const one = filterbar.rangeOf(&bs, 2, 2);
+    try testing.expectEqual(@as(u32, 600), one.min);
+    try testing.expectEqual(@as(u32, 600), one.max);
 }

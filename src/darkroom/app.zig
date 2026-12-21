@@ -3441,11 +3441,17 @@ const App = struct {
         const i = lib.selected orelse return app.infoOf(ui, null, null);
         if (i >= lib.entries.items.len or lib.entries.items[i].folder) return app.infoOf(ui, null, null);
         const path = try lib.pathOf(ui.arena(), i);
-        const entry = app.thumbnails.entries.get(path);
         var s = try app.shownOf(ui, i);
-        // The scopes, counted again only for another thumbnail.
+        const counted = try app.libraryScopes(path) != null;
+        if (counted) s.source = app.library_scope_kind;
+        try app.infoOf(ui, s, if (counted) path else null);
+    }
+
+    /// The scopes of the thumbnail of `path`, counted again only for another thumbnail; null:
+    /// no thumbnail yet.
+    fn libraryScopes(app: *App, path: []const u8) !?*const bz_ui.scopes.Data {
         const of = std.hash.Wyhash.hash(0, path);
-        if (entry) |e| if (e.words) |words| if (e.have) |h| if (words.len == @as(usize, h.width) * h.height and h.width < 1 << 16) {
+        if (app.thumbnails.entries.get(path)) |e| if (e.words) |words| if (e.have) |h| if (words.len == @as(usize, h.width) * h.height and h.width < 1 << 16) {
             const id = @intFromPtr(words.ptr) ^ words.len;
             if (of != app.library_scope_of or id != app.library_scope_words or app.library_scope_data == null) {
                 const d = app.library_scope_data orelse try app.gpa.create(bz_ui.scopes.Data);
@@ -3456,9 +3462,7 @@ const App = struct {
                 app.library_scope_kind = h.kind;
             }
         };
-        const counted = app.library_scope_data != null and app.library_scope_of == of;
-        if (counted) s.source = app.library_scope_kind;
-        try app.infoOf(ui, s, if (counted) path else null);
+        return if (app.library_scope_data != null and app.library_scope_of == of) app.library_scope_data else null;
     }
 
     /// What the Info of the entry `i` (a photo) shows, as the index has it; what its scopes
@@ -4559,9 +4563,28 @@ const App = struct {
         const i = lib.selected orelse return;
         if (i >= lib.entries.items.len or lib.entries.items[i].folder) return;
         const path = try lib.pathOf(ui.arena(), i);
-        const entry = app.thumbnails.entries.get(path);
-        const line = (try app.shotLine(ui, i)) orelse return;
-        var shown: chosen_panel.Shown = .{ .rating = if (entry) |x| x.shownRating() else .none, .line = line, .offline = lib.offline };
+        var info_of = try app.shownOf(ui, i);
+        // The camera by its model alone, as the filters name it.
+        if (try app.indexPhoto(ui, i)) |k| {
+            const model = app.places.index.string(app.places.index.photos.items[k].model);
+            if (model.len > 0) info_of.shot.camera = model;
+        }
+        const a = ui.arena();
+        const dec = ui.options.language.decimal();
+        var gear: std.Io.Writer.Allocating = .init(a);
+        var first = true;
+        shot.gear(&gear.writer, info_of.shot, &first) catch return error.OutOfMemory;
+        var exposure: std.Io.Writer.Allocating = .init(a);
+        first = true;
+        shot.exposure(&exposure.writer, info_of.shot, dec, &first) catch return error.OutOfMemory;
+        var shown: chosen_panel.Shown = .{
+            .name = lib.shownName(lib.entries.items[i]),
+            .rating = info_of.rating,
+            .gear = gear.written(),
+            .exposure = exposure.written(),
+            .offline = lib.offline,
+            .scopes = try app.libraryScopes(path),
+        };
         const set = &app.sources.set;
         if (try app.indexOf(ui.arena(), path) != null) shown.marked = set.isMarked(path);
         var also: std.Io.Writer.Allocating = .init(ui.arena());
@@ -4570,7 +4593,7 @@ const App = struct {
             also.writer.writeAll(set.list.items[g].name) catch return error.OutOfMemory;
         }
         shown.also = also.written();
-        if (try chosen_panel.panel(ui, ui.id(@src()), shown)) |given| {
+        if (try chosen_panel.panel(ui, ui.id(@src()), shown, &app.library_scope)) |given| {
             switch (given) {
                 .rating => |r| try app.rate(&.{path}, .{ .set = r }),
                 .mark => try app.toggleMarks(&.{path}),

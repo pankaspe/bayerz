@@ -7,8 +7,9 @@
 //! be typed. Its terms, separated by spaces (a value with spaces in double quotes):
 //!   `stars=3` (exactly 3 stars), `stars>=3` (at least 3; `stars=0` none), `rejected` / `-rejected`, `edited` /
 //!   `-edited`, `mode=high_res,live_nd` (`modeName`), `camera="OM-1"` and `lens="…"` (exactly,
-//!   any case; `camera:om` holds the letters), `day=2025-04-23`, `iso=200..6400` (an end may
-//!   be left out), `iso>=3200`, `focal<=50` (millimetres), `f<=4` (aperture), `name:_C09`;
+//!   any case; `camera:om` holds the letters), `day=2025-04-23`, `iso=200,400` (any of these
+//!   speeds), `iso=200..6400` (an end may be left out), `iso>=3200`, `focal<=50`
+//!   (millimetres), `f<=4` (aperture), `name:_C09`;
 //!   any other word is looked for in the name, camera and lens.
 
 const std = @import("std");
@@ -181,6 +182,8 @@ pub const Filter = struct {
     lenses: Picks = .{},
     /// Any of these days (`timeline.dayOf`).
     days: std.ArrayList(i64) = .empty,
+    /// Any of these speeds (none: any), within `iso`.
+    isos: std.ArrayList(u32) = .empty,
     iso: Range = .{},
     /// Tenths of a millimetre.
     focal: Range = .{},
@@ -191,6 +194,7 @@ pub const Filter = struct {
         f.cameras.deinit(gpa);
         f.lenses.deinit(gpa);
         f.days.deinit(gpa);
+        f.isos.deinit(gpa);
         f.text.deinit(gpa);
         f.* = undefined;
     }
@@ -216,7 +220,7 @@ pub const Filter = struct {
             .camera => f.cameras.items.items.len > 0,
             .lens => f.lenses.items.items.len > 0,
             .day => f.days.items.len > 0,
-            .iso => !f.iso.open(),
+            .iso => !f.iso.open() or f.isos.items.len > 0,
             .focal => !f.focal.open(),
             .text => std.mem.trim(u8, f.text.items, " ").len > 0,
         };
@@ -232,6 +236,7 @@ pub const Filter = struct {
         f.cameras.clear(gpa);
         f.lenses.clear(gpa);
         f.days.clearRetainingCapacity();
+        f.isos.clearRetainingCapacity();
         f.iso = .{};
         f.focal = .{};
         f.text.clearRetainingCapacity();
@@ -250,6 +255,28 @@ pub const Filter = struct {
         return std.mem.indexOfScalar(i64, f.days.items, day) != null;
     }
 
+    /// The speed `iso` picked, or let go when it was; kept in order.
+    pub fn toggleIso(f: *Filter, gpa: Allocator, iso: u32) Allocator.Error!void {
+        if (std.mem.indexOfScalar(u32, f.isos.items, iso)) |i| {
+            _ = f.isos.orderedRemove(i);
+            return;
+        }
+        if (iso == 0 or f.isos.items.len >= max_picks) return;
+        var at: usize = 0;
+        while (at < f.isos.items.len and f.isos.items[at] < iso) at += 1;
+        try f.isos.insert(gpa, at, iso);
+    }
+
+    pub fn hasIso(f: *const Filter, iso: u32) bool {
+        return std.mem.indexOfScalar(u32, f.isos.items, iso) != null;
+    }
+
+    /// Whether a photo of speed `iso` passes the ISO group.
+    pub fn holdsIso(f: *const Filter, iso: u32) bool {
+        if (!f.iso.holds(iso)) return false;
+        return f.isos.items.len == 0 or f.hasIso(iso);
+    }
+
     /// What is typed replaced by `s` (cut to `max_text`).
     pub fn setText(f: *Filter, gpa: Allocator, s: []const u8) Allocator.Error!void {
         f.text.clearRetainingCapacity();
@@ -259,7 +286,7 @@ pub const Filter = struct {
     pub fn eql(a: *const Filter, b: *const Filter) bool {
         return a.stars == b.stars and (a.stars == 0 or a.stars_more == b.stars_more) and a.rejected == b.rejected and a.edited == b.edited and
             a.modes.eql(b.modes) and a.cameras.eql(&b.cameras) and a.lenses.eql(&b.lenses) and
-            std.mem.eql(i64, a.days.items, b.days.items) and std.meta.eql(a.iso, b.iso) and
+            std.mem.eql(i64, a.days.items, b.days.items) and std.mem.eql(u32, a.isos.items, b.isos.items) and std.meta.eql(a.iso, b.iso) and
             std.meta.eql(a.focal, b.focal) and std.mem.eql(u8, a.text.items, b.text.items);
     }
 
@@ -270,6 +297,7 @@ pub const Filter = struct {
         for (f.cameras.items.items) |s| try c.cameras.add(gpa, s);
         for (f.lenses.items.items) |s| try c.lenses.add(gpa, s);
         try c.days.appendSlice(gpa, f.days.items);
+        try c.isos.appendSlice(gpa, f.isos.items);
         try c.text.appendSlice(gpa, f.text.items);
         return c;
     }
@@ -380,6 +408,13 @@ fn termOf(word: []const u8) Term {
             t.day = dayOfText(v) orelse return plain;
         },
         .stars, .iso, .focal, .f => {
+            // ISO speeds listed: any of them.
+            if (field == .iso and (op == .eq or op == .has) and std.mem.indexOfScalar(u8, v, ',') != null) {
+                var vs = std.mem.splitScalar(u8, v, ',');
+                while (vs.next()) |x| _ = std.fmt.parseInt(u32, x, 10) catch return plain;
+                t.op = .eq;
+                return t;
+            }
             const scale: u32 = if (field == .focal or field == .f) 10 else 1;
             if (op == .eq or op == .has) if (std.mem.indexOf(u8, v, "..")) |dots| {
                 t.op = .range;
@@ -442,11 +477,19 @@ pub fn matches(t: Term, facts: Facts) bool {
         .mode => facts.mode == t.mode,
         .day => facts.day != null and facts.day.? == t.day,
         .stars => compare(facts.stars(), t, true),
-        .iso => compare(facts.iso, t, false),
+        .iso => if (std.mem.indexOfScalar(u8, t.text, ',') != null and t.op == .eq) listed(facts.iso, t.text) else compare(facts.iso, t, false),
         .focal => compare(facts.focal, t, false),
         .f => compare(facts.aperture, t, false),
     };
     return yes != t.negated;
+}
+
+/// Whether `v` is one of the comma-separated whole numbers of `list`.
+fn listed(v: u32, list: []const u8) bool {
+    if (v == 0) return false;
+    var vs = std.mem.splitScalar(u8, list, ',');
+    while (vs.next()) |x| if ((std.fmt.parseInt(u32, x, 10) catch continue) == v) return true;
+    return false;
 }
 
 fn text(have: []const u8, t: Term) bool {
@@ -479,6 +522,9 @@ fn contains(have: []const u8, want: []const u8) bool {
 /// hold it.
 pub const Value = struct { text: []const u8, label: []const u8, count: u32 };
 pub const DayCount = struct { day: i64, count: u32 };
+/// A number held by some of the photos (an ISO speed, a focal length in tenths) and how many
+/// of them a click would show (0: none now).
+pub const NumberCount = struct { value: u32, count: u32 };
 
 /// What each choice would show, the other groups as they are.
 pub const Counts = struct {
@@ -503,6 +549,10 @@ pub const Counts = struct {
     /// ranges' ends stay still.
     iso: Range = .{},
     focal: Range = .{},
+    /// Every speed and focal length of the photos given, lowest first, so they stay still;
+    /// each counted among the photos the other groups let through.
+    isos: []NumberCount = &.{},
+    focals: []NumberCount = &.{},
 };
 
 /// Which photos of `facts` `f` lets through (`keep`, one each) and what each choice would
@@ -514,6 +564,8 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
     var cameras: std.StringArrayHashMapUnmanaged(Tally) = .empty;
     var lenses: std.StringArrayHashMapUnmanaged(Tally) = .empty;
     var days: std.AutoArrayHashMapUnmanaged(i64, u32) = .empty;
+    var isos: std.AutoArrayHashMapUnmanaged(u32, u32) = .empty;
+    var focals: std.AutoArrayHashMapUnmanaged(u32, u32) = .empty;
     const G = std.EnumSet(Group);
     for (facts, keep) |p, *k| {
         if (p.iso > 0) {
@@ -524,6 +576,9 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
             if (c.focal.min == 0 or p.focal < c.focal.min) c.focal.min = p.focal;
             c.focal.max = @max(c.focal.max, p.focal);
         }
+        // Every value listed, whatever its count.
+        const iso_n = if (p.iso > 0) try isos.getOrPutValue(a, p.iso, 0) else null;
+        const focal_n = if (p.focal > 0) try focals.getOrPutValue(a, p.focal, 0) else null;
         var fails: G = .empty;
         if (f.stars > 0 and (if (f.stars_more) p.stars() < f.stars else p.stars() != f.stars)) fails.insert(.stars);
         switch (f.rejected) {
@@ -540,7 +595,7 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
         if (f.cameras.items.items.len > 0 and !f.cameras.has(p.camera)) fails.insert(.camera);
         if (f.lenses.items.items.len > 0 and !f.lenses.has(p.lens)) fails.insert(.lens);
         if (f.days.items.len > 0 and (p.day == null or !f.hasDay(p.day.?))) fails.insert(.day);
-        if (!f.iso.holds(p.iso)) fails.insert(.iso);
+        if (!f.holdsIso(p.iso)) fails.insert(.iso);
         if (!f.focal.holds(p.focal)) fails.insert(.focal);
         for (typed) |t| if (!matches(t, p)) {
             fails.insert(.text);
@@ -575,7 +630,15 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
         if (counts.in(only, .day)) if (p.day) |d| {
             (try days.getOrPutValue(a, d, 0)).value_ptr.* += 1;
         };
+        if (counts.in(only, .iso)) if (iso_n) |n| {
+            n.value_ptr.* += 1;
+        };
+        if (counts.in(only, .focal)) if (focal_n) |n| {
+            n.value_ptr.* += 1;
+        };
     }
+    c.isos = try numbers(a, &isos);
+    c.focals = try numbers(a, &focals);
     c.cameras = try values(a, &cameras);
     c.lenses = try values(a, &lenses);
     c.days = try a.alloc(DayCount, days.count());
@@ -586,6 +649,17 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
         }
     }.newer);
     return c;
+}
+
+fn numbers(a: Allocator, m: *const std.AutoArrayHashMapUnmanaged(u32, u32)) Allocator.Error![]NumberCount {
+    const out = try a.alloc(NumberCount, m.count());
+    for (m.keys(), m.values(), out) |k, n, *o| o.* = .{ .value = k, .count = n };
+    std.mem.sort(NumberCount, out, {}, struct {
+        fn lower(_: void, x: NumberCount, y: NumberCount) bool {
+            return x.value < y.value;
+        }
+    }.lower);
+    return out;
 }
 
 const Tally = struct { label: []const u8, count: u32 = 0 };
@@ -649,6 +723,14 @@ pub fn write(f: *const Filter, w: *Writer) Writer.Error!void {
         const cv = timeline.civil(d);
         try w.print("day={d:0>4}-{d:0>2}-{d:0>2}", .{ @as(u32, @intCast(@max(cv.year, 0))), cv.month, cv.day });
     }
+    if (f.isos.items.len > 0) {
+        try S.space(w, &sep);
+        try w.writeAll("iso=");
+        for (f.isos.items, 0..) |v, i| {
+            if (i > 0) try w.writeByte(',');
+            try w.print("{d}", .{v});
+        }
+    }
     if (!f.iso.open()) {
         try S.space(w, &sep);
         try w.writeAll("iso=");
@@ -710,6 +792,19 @@ fn lift(gpa: Allocator, f: *Filter, word: []const u8) Allocator.Error!bool {
     }
     if (std.mem.eql(u8, word, "edited") or std.mem.eql(u8, word, "-edited")) {
         f.edited = if (word[0] == '-') .no else .yes;
+        return true;
+    }
+    if (std.mem.startsWith(u8, word, "iso=") and std.mem.indexOf(u8, word, "..") == null) {
+        // One speed or several, each a whole number.
+        var list: std.ArrayList(u32) = .empty;
+        defer list.deinit(gpa);
+        var vs = std.mem.splitScalar(u8, word["iso=".len..], ',');
+        while (vs.next()) |v| {
+            const n = std.fmt.parseInt(u32, v, 10) catch return false;
+            if (n == 0 or n > 10_000_000) return false;
+            try list.append(gpa, n);
+        }
+        for (list.items) |n| if (!f.hasIso(n)) try f.toggleIso(gpa, n);
         return true;
     }
     if (std.mem.startsWith(u8, word, "mode=")) {

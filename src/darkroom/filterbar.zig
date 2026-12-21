@@ -1,9 +1,10 @@
-//! The Library's filter bar, over the photos: plain words with their counts as small
-//! superscripts (the one chosen bold, underlined in the accent), in groups headed by small
-//! capitals: stars (five to click, exactly that many or with "and more"), rejected, edited; the camera's modes; cameras, lenses, days; ISO and focal
-//! length ranges with two ends each; the filters saved under a name; and, in the header, a line
-//! to type in (`search`). Each
-//! count says how many photos a click would show, the other groups as they are.
+//! The Library's filter bar, over the photos: values on a small background with their counts as
+//! small superscripts (the ones chosen with a tick, bold, underlined in the accent; those that
+//! would show nothing faded), in groups headed by small capitals: stars (five to click, exactly
+//! that many or with "and more"), rejected, edited; the camera's modes; cameras, lenses, days;
+//! ISO speeds (several at once); focal lengths as a histogram with two handles; the filters
+//! saved under a name with Save and Clear; and, in the header, a line to type in (`search`).
+//! Each count says how many photos a click would show, the other groups as they are.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -19,6 +20,7 @@ const filter = library.filter;
 const saved = library.saved;
 const days = @import("days.zig");
 const grid = @import("grid.zig");
+const shot = @import("shot.zig");
 const Rating = @import("bz_edit").Sidecar.Rating;
 
 /// The bar's state, kept by the window.
@@ -137,17 +139,19 @@ pub const Options = struct {
 };
 
 /// Group headings' width.
-const label_width = 74;
+const label_width = 88;
 /// Cameras and lenses shown before the rest go into a menu.
 const max_texts = 5;
 /// Days shown before the rest go into a menu.
 const max_days = 5;
+/// ISO speeds shown before the rest go into a menu.
+const max_isos = 10;
 
 /// The bar, under the Library's header. The filter changes in place; true when it did.
 pub fn bar(ui: *Ui, st: *State, o: Options) !bool {
     const t = &ui.theme;
     const before = st.hash();
-    try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = 16, .right = 16, .bottom = 6 }, .gap = 0 });
+    try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = 16, .right = 16, .top = 4, .bottom = 8 }, .gap = 4 });
     defer ui.close();
     if (!st.available) {
         try row(ui);
@@ -158,7 +162,7 @@ pub fn bar(ui: *Ui, st: *State, o: Options) !bool {
     const f = &st.filter;
     const c = &st.counts;
 
-    // Stars, rejected, edited; Save and Clear.
+    // Stars, rejected, edited.
     try row(ui);
     try heading(ui, .filters_stars);
     if (try chip(ui, ui.id(@src()), .{ .str = .filters_any }, c.stars[0], f.stars == 0)) f.stars = 0;
@@ -172,11 +176,6 @@ pub fn bar(ui: *Ui, st: *State, o: Options) !bool {
     try divider(ui);
     if (try chip(ui, ui.id(@src()), .{ .str = .filters_edited }, c.edited, f.edited == .yes)) f.edited = if (f.edited == .yes) .any else .yes;
     if (try chip(ui, ui.id(@src()), .{ .str = .filters_not_edited }, c.not_edited, f.edited == .no)) f.edited = if (f.edited == .no) .any else .no;
-    try ui.leaf(.none, .{ .width = .fill });
-    try saveButton(ui, st);
-    const clear = ui.id(@src());
-    if (try w.button(ui, clear, .{ .str = .filters_clear }, .{ .kind = .ghost, .enabled = !f.empty() })) st.clear();
-    try w.tooltip(ui, clear, .{ .str = .filters_clear_tip });
     ui.close();
 
     // The camera's modes.
@@ -202,34 +201,47 @@ pub fn bar(ui: *Ui, st: *State, o: Options) !bool {
     try row(ui);
     try heading(ui, .filters_camera);
     try texts(ui, ui.id(@src()), c.cameras, &f.cameras, st.gpa);
-    try divider(ui);
+    try ui.leaf(.none, .{ .width = .px(12) });
     try heading(ui, .filters_lens);
     try texts(ui, ui.id(@src()), c.lenses, &f.lenses, st.gpa);
     ui.close();
 
-    // Days; the ranges.
+    // Days.
     try row(ui);
     try heading(ui, .filters_day);
     try dayChips(ui, ui.id(@src()), st, o);
-    try ui.leaf(.none, .{ .width = .fill });
-    try range(ui, ui.id(@src()), &f.iso, c.iso, .iso);
-    try ui.leaf(.none, .{ .width = .px(14) });
-    try range(ui, ui.id(@src()), &f.focal, c.focal, .focal);
     ui.close();
 
-    // The filters saved.
-    if (st.saved.items.items.len > 0) {
-        try row(ui);
-        try heading(ui, .filters_saved);
-        try savedChips(ui, st, o.io);
-        ui.close();
-    }
+    // ISO speeds.
+    try row(ui);
+    try heading(ui, .filters_iso);
+    try isoChips(ui, ui.id(@src()), st);
+    ui.close();
+
+    // Focal lengths.
+    try ui.open(.none, .{ .width = .fill, .direction = .row, .gap = 4 });
+    try ui.open(.none, .{ .height = .px(28), .align_y = .center });
+    try heading(ui, .filters_focal);
+    ui.close();
+    try focalBars(ui, ui.id(@src()), &f.focal, c.focals, c.shown);
+    ui.close();
+
+    // The filters saved; Save and Clear.
+    try row(ui);
+    try heading(ui, .filters_saved);
+    try savedChips(ui, st, o.io);
+    try ui.leaf(.none, .{ .width = .fill });
+    try saveButton(ui, st);
+    const clear = ui.id(@src());
+    if (try w.button(ui, clear, .{ .str = .filters_clear }, .{ .enabled = !f.empty() })) st.clear();
+    try w.tooltip(ui, clear, .{ .str = .filters_clear_tip });
+    ui.close();
 
     return st.hash() != before;
 }
 
 fn row(ui: *Ui) !void {
-    try ui.open(.none, .{ .width = .fill, .height = .px(30), .direction = .row, .align_y = .center, .gap = 1, .clip = true });
+    try ui.open(.none, .{ .width = .fill, .height = .px(30), .direction = .row, .align_y = .center, .gap = 6, .clip = true });
 }
 
 fn heading(ui: *Ui, s: Str) !void {
@@ -239,29 +251,31 @@ fn heading(ui: *Ui, s: Str) !void {
 
 fn divider(ui: *Ui) !void {
     try ui.leaf(.none, .{ .width = .px(1), .height = .px(14), .fill = ui.theme.divider });
-    try ui.leaf(.none, .{ .width = .px(8) });
 }
 
-/// A choice: its words, its count as a small superscript; when on, bold and underlined in the
-/// accent (not by colour alone). True when clicked (or Enter/Space while focused).
+/// A choice on a small background: its words, its count as a small superscript; when on, a
+/// tick, bold and underlined in the accent (never by colour alone); faded when it would show
+/// nothing. True when clicked (or Enter/Space while focused).
 pub fn chip(ui: *Ui, id: Id, label: Ui.Label, count: ?u32, on: bool) !bool {
     const t = &ui.theme;
     const in = ui.interaction(id);
     const clicked = (in.clicks > 0 and in.button == .left) or w.activates(ui, id);
     const none = !on and count != null and count.? == 0;
+    const ink = if (on) t.text else if (none) t.text_off else t.text_dim;
     try ui.open(id, .{
         .direction = .column,
-        .padding = .{ .left = 5, .right = 5, .top = 3 },
-        .gap = 2,
+        .padding = .{ .left = 7, .right = 7, .top = 3 },
+        .gap = 1,
         .radius = t.radius_sm,
-        .fill = if (in.held) t.control_press else if (in.hovered) t.control_hover else 0,
+        .fill = if (in.held) t.control_press else if (in.hovered) t.control_hover else if (none) (t.control & 0xffffff) | 0x80 << 24 else t.control,
         .hit = true,
         .focusable = true,
         .border = w.ring(in),
         .border_color = t.focus,
     });
-    try ui.open(.none, .{ .direction = .row, .gap = 1 });
-    try ui.text(.none, label, .{ .size = t.text_size, .weight = if (on) .semibold else .regular, .color = if (on) t.text else if (none) t.text_off else t.text_dim });
+    try ui.open(.none, .{ .direction = .row, .gap = 2, .align_y = .center });
+    if (on) try w.icon(ui, .check, t.accent, 12);
+    try ui.text(.none, label, .{ .size = t.text_size, .weight = if (on) .semibold else .regular, .color = ink });
     if (count) |n| try ui.text(.none, .{ .data = try ui.print("{d}", .{n}) }, .{ .size = t.small_size - 2, .color = if (none) t.text_off else t.text_dim });
     ui.close();
     try ui.leaf(.none, .{ .width = .fill, .height = .px(2), .radius = 1, .fill = if (on) t.accent else 0 });
@@ -428,7 +442,7 @@ fn anyChar(c: u21) ?u21 {
 
 fn saveButton(ui: *Ui, st: *State) !void {
     const id = ui.id(@src());
-    if (try w.button(ui, id, .{ .str = .filters_save }, .{ .kind = .ghost, .enabled = !st.filter.empty() and st.dir != null })) {
+    if (try w.button(ui, id, .{ .str = .filters_save }, .{ .enabled = !st.filter.empty() and st.dir != null })) {
         st.naming = .{};
     }
     try w.tooltip(ui, id, .{ .str = .filters_save_tip });
@@ -465,159 +479,306 @@ pub fn saveSheet(ui: *Ui, st: *State, io: std.Io, area: Rect) !void {
     if (!shown) st.naming = null;
 }
 
-// --- Two ends.
+// --- ISO speeds.
 
-pub const RangeKind = enum { iso, focal };
+/// Every ISO speed of the photos, lowest first, a click adding it or taking it away (several:
+/// any of them); the most common shown, the rest in a menu. A range typed or saved shows as
+/// one more choice, to be let go.
+fn isoChips(ui: *Ui, id: Id, st: *State) !void {
+    const t = &ui.theme;
+    const f = &st.filter;
+    const list = st.counts.isos;
+    if (list.len == 0 and f.isos.items.len == 0 and f.iso.open()) {
+        try ui.text(.none, .{ .data = "—" }, .{ .size = t.text_size, .color = t.text_dim });
+        return;
+    }
+    // The most common, by their count.
+    const shown = try ui.arena().alloc(bool, list.len);
+    @memset(shown, list.len <= max_isos);
+    if (list.len > max_isos) {
+        const order = try ui.arena().alloc(usize, list.len);
+        for (order, 0..) |*x, k| x.* = k;
+        std.mem.sort(usize, order, list, struct {
+            fn more(l: []const filter.NumberCount, a: usize, b: usize) bool {
+                return if (l[a].count != l[b].count) l[a].count > l[b].count else a < b;
+            }
+        }.more);
+        for (order[0..max_isos]) |k| shown[k] = true;
+        for (list, shown) |v, *x| if (f.hasIso(v.value)) {
+            x.* = true;
+        };
+    }
+    var hidden: usize = 0;
+    for (list, shown, 0..) |v, on_list, k| {
+        if (!on_list) {
+            hidden += 1;
+            continue;
+        }
+        const cid = Id.from(id, @src(), k);
+        if (try chip(ui, cid, .{ .data = try ui.print("{d}", .{v.value}) }, v.count, f.hasIso(v.value))) try f.toggleIso(st.gpa, v.value);
+        try w.tooltip(ui, cid, .{ .str = .filters_iso_tip });
+    }
+    // Picked, and none of the photos now: still shown, to be let go.
+    for (f.isos.items, 0..) |v, k| {
+        const there = for (list) |x| {
+            if (x.value == v) break true;
+        } else false;
+        if (there) continue;
+        if (try chip(ui, Id.from(id, @src(), k), .{ .data = try ui.print("{d}", .{v}) }, 0, true)) {
+            try f.toggleIso(st.gpa, v);
+            return;
+        }
+    }
+    if (!f.iso.open()) {
+        const rid = Id.from(id, @src(), 0);
+        const lo = if (f.iso.min > 0) try ui.print("{d}", .{f.iso.min}) else "";
+        const hi = if (f.iso.max > 0) try ui.print("{d}", .{f.iso.max}) else "";
+        if (try chip(ui, rid, .{ .data = try ui.print("{s}–{s}", .{ lo, hi }) }, null, true)) f.iso = .{};
+        try w.tooltip(ui, rid, .{ .str = .filters_iso_range_tip });
+    }
+    if (hidden == 0) return;
+    const more = Id.from(id, @src(), 0);
+    const r = ui.interaction(more).rect;
+    if (try chip(ui, more, .{ .data = try ui.print("+{d}", .{hidden}) }, null, false)) try w.openMenu(ui, more);
+    try w.tooltip(ui, more, .{ .str = .filters_more_tip });
+    if (try w.menu(ui, more, .{ .anchor = if (r) |x| .{ .rect = x } else .parent })) |m0| {
+        var m = m0;
+        for (list) |v| {
+            if (try m.item(.{ .data = try ui.print("ISO {d}  ({d})", .{ v.value, v.count }) }, .{ .checked = f.hasIso(v.value) })) try f.toggleIso(st.gpa, v.value);
+        }
+        m.end();
+    }
+}
 
-const slider_width = 96;
-const value_width = 66;
+// --- Focal lengths.
 
-const RangeState = struct {
-    /// The end being dragged: the low one, or the high.
+/// Bars of the focal histogram at most; more lengths share bars by a logarithmic scale.
+pub const max_bars = 16;
+
+/// A bar: the lengths from `lo` to `hi` (tenths of a millimetre, both held by photos), and how
+/// many photos they show.
+pub const Bar = struct { lo: u32, hi: u32, count: u32 };
+
+/// The bars of `values` (lowest first) in `out` (`max_bars` long): one a length when they are
+/// few, else lengths sharing a step of a logarithmic scale, the steps holding none left out.
+pub fn bars(out: []Bar, values: []const filter.NumberCount) []Bar {
+    std.debug.assert(out.len >= max_bars);
+    if (values.len == 0) return out[0..0];
+    if (values.len <= max_bars) {
+        for (values, out[0..values.len]) |v, *b| b.* = .{ .lo = v.value, .hi = v.value, .count = v.count };
+        return out[0..values.len];
+    }
+    const lo: f32 = @floatFromInt(@max(values[0].value, 1));
+    const span = @log(@as(f32, @floatFromInt(values[values.len - 1].value)) / lo);
+    var n: usize = 0;
+    var last: usize = std.math.maxInt(usize);
+    for (values) |v| {
+        const at: usize = if (span <= 0) 0 else @min(@as(usize, @intFromFloat(@log(@as(f32, @floatFromInt(v.value)) / lo) / span * max_bars)), max_bars - 1);
+        if (at != last) {
+            out[n] = .{ .lo = v.value, .hi = v.value, .count = 0 };
+            n += 1;
+            last = at;
+        }
+        out[n - 1].hi = v.value;
+        out[n - 1].count += v.count;
+    }
+    return out[0..n];
+}
+
+/// The first and last bar a range holds (all of them when it is open).
+pub fn barsOf(bs: []const Bar, r: filter.Range) struct { usize, usize } {
+    if (bs.len == 0) return .{ 0, 0 };
+    var a: usize = 0;
+    if (r.min != 0) while (a + 1 < bs.len and bs[a].hi < r.min) {
+        a += 1;
+    };
+    var b: usize = bs.len - 1;
+    if (r.max != 0) while (b > 0 and bs[b].lo > r.max) {
+        b -= 1;
+    };
+    return .{ a, @max(a, b) };
+}
+
+/// The range from bar `a` to bar `b`, an end at the edge left open.
+pub fn rangeOf(bs: []const Bar, a: usize, b: usize) filter.Range {
+    return .{
+        .min = if (a == 0) 0 else bs[a].lo,
+        .max = if (b + 1 >= bs.len) 0 else bs[b].hi,
+    };
+}
+
+const FocalState = struct {
+    /// The handle being dragged: the high one, or the low.
     high: bool = false,
 };
 
-/// ISO speeds a third of a stop apart, as cameras write them.
-const iso_stops = [_]u32{ 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800, 16000, 20000, 25600, 32000, 40000, 51200, 64000, 80000, 102400 };
+const bars_width = 420;
+const bars_height = 44;
+const track_height = 18;
 
-/// A range of the photos' ISO or focal lengths between the lowest and highest seen (`seen`),
-/// on a scale of stops: each end dragged (the nearer one), Left/Right the low end and Shift
-/// with them the high one, a double click lets the range go. An end at the edge is open.
-fn range(ui: *Ui, id: Id, r: *filter.Range, seen: filter.Range, kind: RangeKind) !void {
+/// The focal lengths as a histogram, a range of them chosen with two handles under it that
+/// stop at the bars' edges (drag the nearer one; Left/Right move the low one, with Shift the
+/// high one; a double click takes them all); a click on a bar takes only it (again: all).
+/// `shown`: the photos let through now, for the line over it.
+fn focalBars(ui: *Ui, id: Id, r: *filter.Range, values: []const filter.NumberCount, shown: u32) !void {
     const t = &ui.theme;
-    const small: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
-    try ui.text(.none, .{ .str = if (kind == .iso) .filters_iso else .filters_focal }, small);
-    try ui.leaf(.none, .{ .width = .px(6) });
-    const lo = seen.min;
-    const hi = seen.max;
-    if (lo == 0 or hi <= lo) {
-        // Nothing to choose between: what there is.
-        const v = if (lo == 0) "—" else try show(ui, lo, kind);
-        try ui.textIn(.none, .{ .data = v }, small, .{ .width = .px(slider_width + 6 + value_width) });
+    var buf: [max_bars]Bar = undefined;
+    const bs = bars(&buf, values);
+    if (bs.len == 0) {
+        try ui.open(.none, .{ .height = .px(28), .align_y = .center });
+        try ui.text(.none, .{ .data = "—" }, .{ .size = t.text_size, .color = t.text_dim });
+        ui.close();
         return;
     }
-    const in = ui.interaction(id);
-    const st = try ui.state(RangeState, id, .{});
-    const span = @log(@as(f32, @floatFromInt(hi)) / @as(f32, @floatFromInt(lo)));
-    const frac = struct {
-        fn of(v: u32, a: u32, s: f32) f32 {
-            return std.math.clamp(@log(@as(f32, @floatFromInt(@max(v, 1))) / @as(f32, @floatFromInt(a))) / s, 0, 1);
+    const n = bs.len;
+    const bar_id = Id.from(id, @src(), 0);
+    const track_id = Id.from(id, @src(), 0);
+    const st = try ui.state(FocalState, id, .{});
+    var a, var b = barsOf(bs, r.*);
+    const bw: f32 = bars_width / @as(f32, @floatFromInt(n));
+    // The bars: a click takes one.
+    const bin = ui.interaction(bar_id);
+    var pointed: ?usize = null;
+    if (bin.rect) |box| if (bin.hovered) if (ui.pointerPos()) |p| {
+        pointed = @min(@as(usize, @intFromFloat(@max(p.x - box.x, 0) / bw)), n - 1);
+    };
+    if (bin.clicks == 1 and bin.button == .left) if (bin.rect) |box| {
+        const k = @min(@as(usize, @intFromFloat(@max(bin.press.x - box.x, 0) / bw)), n - 1);
+        if (a == k and b == k) {
+            a = 0;
+            b = n - 1;
+        } else {
+            a = k;
+            b = k;
         }
     };
-    var a_v = if (r.min != 0) std.math.clamp(r.min, lo, hi) else lo;
-    var b_v = if (r.max != 0) std.math.clamp(r.max, lo, hi) else hi;
-    const knob = 6.0;
-    if (in.rect) |box| if (box.w > 2 * knob) {
-        const width = box.w - 2 * knob;
-        if (in.pressed and in.button == .left) {
-            const x = (in.press.x - box.x - knob) / width;
-            const da = @abs(x - frac.of(a_v, lo, span));
-            const db = @abs(x - frac.of(b_v, lo, span));
-            st.high = db < da or (db == da and x > frac.of(b_v, lo, span));
+    // The handles.
+    const tin = ui.interaction(track_id);
+    if (tin.rect) |box| {
+        if (tin.pressed and tin.button == .left) {
+            const x = tin.press.x - box.x;
+            const da = @abs(x - @as(f32, @floatFromInt(a)) * bw);
+            const db = @abs(x - @as(f32, @floatFromInt(b + 1)) * bw);
+            st.high = db < da or (db == da and x > @as(f32, @floatFromInt(b + 1)) * bw);
         }
-        if (in.held and in.button == .left) if (ui.pointerPos()) |p| {
-            const x = std.math.clamp((p.x - box.x - knob) / width, 0, 1);
-            const v = snap(@as(f32, @floatFromInt(lo)) * @exp(x * span), lo, hi, kind);
-            if (st.high) b_v = @max(v, a_v) else a_v = @min(v, b_v);
+        if (tin.held and tin.button == .left) if (ui.pointerPos()) |p| {
+            const k: usize = @intFromFloat(std.math.clamp(@round((p.x - box.x) / bw), 0, @as(f32, @floatFromInt(n))));
+            if (st.high) b = @max(k, a + 1) - 1 else a = @min(k, b);
         };
-    };
-    if (in.clicks == 2 and in.button == .left) {
-        a_v = lo;
-        b_v = hi;
     }
-    if (ui.keyFor(id)) |k| if (k.action != .release) switch (k.key) {
+    if (tin.clicks == 2 and tin.button == .left) {
+        a = 0;
+        b = n - 1;
+    }
+    if (ui.keyFor(track_id)) |k| if (k.action != .release) switch (k.key) {
         .left, .right => {
             const up = k.key == .right;
-            if (k.mods.shift) b_v = @max(step(b_v, up, lo, hi, kind), a_v) else a_v = @min(step(a_v, up, lo, hi, kind), b_v);
+            if (k.mods.shift) {
+                b = if (up) @min(b + 1, n - 1) else @max(b, a + 1) - 1;
+            } else {
+                a = if (up) @min(a + 1, b) else a -| 1;
+            }
             ui.consumeKey();
         },
         else => {},
     };
-    r.min = if (a_v <= lo) 0 else a_v;
-    r.max = if (b_v >= hi) 0 else b_v;
-    try ui.leaf(id, .{
-        .width = .px(slider_width),
-        .height = .px(20),
+    // Kept as the photos' lengths only when the bars moved: a range typed stays as typed.
+    const was = barsOf(bs, r.*);
+    if (a != was[0] or b != was[1]) r.* = rangeOf(bs, a, b);
+
+    const counts = try ui.arena().alloc(u32, n);
+    var most: u32 = 1;
+    var sum: u32 = 0;
+    for (bs, counts, 0..) |x, *cn, k| {
+        cn.* = x.count;
+        most = @max(most, x.count);
+        if (k >= a and k <= b) sum += x.count;
+    }
+    const all = a == 0 and b + 1 == n;
+    const dec = ui.options.language.decimal();
+    try ui.open(.none, .{ .direction = .row, .gap = 20 });
+    try ui.open(.none, .{ .direction = .column, .gap = 2, .padding = .{ .top = 6 } });
+    try ui.leaf(bar_id, .{
+        .width = .px(bars_width),
+        .height = .px(bars_height),
+        .hit = true,
+        // All of them (nothing chosen): every bar in the same quiet colour.
+        .paint = try ui.paintWith(BarsPaint, .{ .counts = counts, .most = most, .a = a, .b = b, .pointed = pointed, .on = if (all) (t.text_dim & 0xffffff) | 0x90 << 24 else t.accent, .hover = t.accent_hover, .off = (t.text_dim & 0xffffff) | 0x48 << 24, .none = t.text_off }, paintBars),
+    });
+    if (pointed) |k| try w.tooltip(ui, bar_id, try ui.format(.filters_focal_bar_tip, &.{ try mmOf(ui, bs[k].lo, bs[k].hi, dec), try ui.print("{d}", .{bs[k].count}) }));
+    try ui.leaf(track_id, .{
+        .width = .px(bars_width),
+        .height = .px(track_height),
         .hit = true,
         .focusable = true,
-        .border = w.ring(in),
+        .border = w.ring(tin),
         .border_color = t.focus,
         .radius = t.radius_sm,
-        .cursor = if (in.held) .resize_ew else null,
-        .paint = try ui.paintWith(RangePaint, .{
-            .from = frac.of(a_v, lo, span),
-            .to = frac.of(b_v, lo, span),
+        .cursor = if (tin.held) .resize_ew else null,
+        .paint = try ui.paintWith(TrackPaint, .{
+            .from = @as(f32, @floatFromInt(a)) / @as(f32, @floatFromInt(n)),
+            .to = @as(f32, @floatFromInt(b + 1)) / @as(f32, @floatFromInt(n)),
             .track = t.control_press,
-            .fill = if (r.open()) t.text_off else t.accent,
+            .fill = if (all) t.text_off else t.accent,
             .knob = t.text,
-            .big = in.hovered or in.held,
-        }, paintRange),
+            .big = tin.hovered or tin.held,
+        }, paintTrack),
     });
-    try w.tooltip(ui, id, .{ .str = if (kind == .iso) .filters_iso_tip else .filters_focal_tip });
-    try ui.leaf(.none, .{ .width = .px(6) });
-    try ui.textIn(.none, .{ .data = try ui.print("{s}–{s}", .{ try show(ui, a_v, kind), try show(ui, b_v, kind) }) }, .{ .size = t.small_size, .color = if (r.open()) t.text_dim else t.text }, .{ .width = .px(value_width) });
+    try w.tooltip(ui, track_id, .{ .str = .filters_focal_tip });
+    // Lengths under some bars: the first, the last, a few between.
+    try ui.open(.none, .{ .width = .px(bars_width), .direction = .row });
+    const marks = [_]usize{ 0, n / 4, n / 2, (3 * n) / 4, n - 1 };
+    for (0..n) |k| {
+        const named = std.mem.indexOfScalar(usize, &marks, k) != null and (k == 0 or k == n - 1 or (k != 1 and k + 2 != n));
+        const label = if (named) try mmOf(ui, bs[k].lo, bs[k].lo, dec) else "";
+        try ui.textIn(.none, .{ .data = label }, .{ .size = t.small_size - 1, .color = t.text_dim }, .{ .width = .px(bw), .align_x = .center });
+    }
+    ui.close();
+    ui.close();
+    // What is chosen, and how.
+    try ui.open(.none, .{ .width = .px(280), .direction = .column, .gap = 6, .padding = .{ .top = 6 } });
+    const lo = bs[a].lo;
+    const hi = bs[b].hi;
+    try ui.text(.none, try ui.format(.filters_focal_shown, &.{ try mmOf(ui, lo, hi, dec), try ui.print("{d}", .{if (all) shown else sum}) }), .{ .size = t.text_size, .weight = .semibold, .color = if (all) t.text_dim else t.text });
+    try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .filters_focal_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{});
+    ui.close();
+    ui.close();
 }
 
-fn show(ui: *Ui, v: u32, kind: RangeKind) ![]const u8 {
-    return switch (kind) {
-        .iso => ui.print("{d}", .{v}),
-        .focal => ui.print("{d}", .{(v + 5) / 10}),
-    };
+/// "12–100" or "35" (millimetres from tenths).
+fn mmOf(ui: *Ui, lo: u32, hi: u32, decimal: u8) ![]const u8 {
+    var out: std.Io.Writer.Allocating = .init(ui.arena());
+    shot.tenths(&out.writer, lo, decimal) catch return error.OutOfMemory;
+    if (hi != lo) {
+        out.writer.writeAll("–") catch return error.OutOfMemory;
+        shot.tenths(&out.writer, hi, decimal) catch return error.OutOfMemory;
+    }
+    return out.written();
 }
 
-/// The value nearest `v` a range takes: an ISO third of a stop, a whole millimetre; kept
-/// within `lo` and `hi`.
-pub fn snap(v: f32, lo: u32, hi: u32, kind: RangeKind) u32 {
-    const out: u32 = switch (kind) {
-        .iso => blk: {
-            var best: u32 = lo;
-            var err: f32 = std.math.inf(f32);
-            for (iso_stops) |s| {
-                const e = @abs(@log(@as(f32, @floatFromInt(s)) / v));
-                if (e < err) {
-                    err = e;
-                    best = s;
-                }
-            }
-            break :blk best;
-        },
-        .focal => @intFromFloat(@round(v / 10) * 10),
-    };
-    return std.math.clamp(out, lo, hi);
+const BarsPaint = struct { counts: []const u32, most: u32, a: usize, b: usize, pointed: ?usize, on: u32, hover: u32, off: u32, none: u32 };
+
+fn paintBars(v: *const BarsPaint, p: *Painter, area: Rect) Allocator.Error!void {
+    const n: f32 = @floatFromInt(v.counts.len);
+    const bw = area.w / n;
+    for (v.counts, 0..) |c, k| {
+        const x = area.x + @as(f32, @floatFromInt(k)) * bw;
+        const h = if (c == 0) 2 else @max(3, @round(area.h * @as(f32, @floatFromInt(c)) / @as(f32, @floatFromInt(v.most))));
+        const chosen = k >= v.a and k <= v.b;
+        const color = if (c == 0) v.none else if (v.pointed != null and v.pointed.? == k) v.hover else if (chosen) v.on else v.off;
+        try p.rect(.{ .x = @round(x + 1), .y = area.y + area.h - h, .w = @max(@round(bw - 2), 1), .h = h }, color, 1, 0);
+    }
 }
 
-/// The next value up or down from `v`.
-pub fn step(v: u32, up: bool, lo: u32, hi: u32, kind: RangeKind) u32 {
-    const out: u32 = switch (kind) {
-        .iso => blk: {
-            if (up) {
-                for (iso_stops) |s| if (s > v) break :blk s;
-                break :blk hi;
-            }
-            var k = iso_stops.len;
-            while (k > 0) {
-                k -= 1;
-                if (iso_stops[k] < v) break :blk iso_stops[k];
-            }
-            break :blk lo;
-        },
-        .focal => if (up) v + 10 else v -| 10,
-    };
-    return std.math.clamp(out, lo, hi);
-}
+const TrackPaint = struct { from: f32, to: f32, track: u32, fill: u32, knob: u32, big: bool };
 
-const RangePaint = struct { from: f32, to: f32, track: u32, fill: u32, knob: u32, big: bool };
-
-fn paintRange(v: *const RangePaint, p: *Painter, a: Rect) Allocator.Error!void {
-    const knob = 6.0;
-    const left = a.x + knob;
-    const width = @max(a.w - 2 * knob, 1);
+fn paintTrack(v: *const TrackPaint, p: *Painter, a: Rect) Allocator.Error!void {
     const cy = @round(a.y + a.h / 2);
-    try p.rect(.{ .x = left, .y = cy - 2, .w = width, .h = 4 }, v.track, 2, 0);
-    const x0 = left + width * v.from;
-    const x1 = left + width * v.to;
-    if (x1 - x0 >= 0.5) try p.rect(.{ .x = x0, .y = cy - 2, .w = x1 - x0, .h = 4 }, v.fill, 2, 0);
-    const r: f32 = if (v.big) knob + 1 else knob;
+    try p.rect(.{ .x = a.x, .y = cy - 1.5, .w = a.w, .h = 3 }, v.track, 1.5, 0);
+    const x0 = a.x + a.w * v.from;
+    const x1 = a.x + a.w * v.to;
+    if (x1 - x0 >= 0.5) try p.rect(.{ .x = x0, .y = cy - 1.5, .w = x1 - x0, .h = 3 }, v.fill, 1.5, 0);
+    const r: f32 = if (v.big) 7 else 6;
     for ([2]f32{ x0, x1 }) |x| {
         try p.rect(.{ .x = x - r - 1, .y = cy - r - 1, .w = 2 * r + 2, .h = 2 * r + 2 }, 0x80000000, r + 1, 0);
         try p.rect(.{ .x = x - r, .y = cy - r, .w = 2 * r, .h = 2 * r }, v.knob, r, 0);

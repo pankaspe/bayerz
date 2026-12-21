@@ -1334,6 +1334,11 @@ pub fn paintStars(v: *const Stars, p: *Painter, a: Rect) Allocator.Error!void {
 /// hover accent), else up to `r`'s; `idle` the colour of those not lit. A click gives that many
 /// stars, the one given again none.
 pub fn starRow(ui: *Ui, id: Id, r: Rating, idle: u32) Ui.Error!?Rating {
+    return starRowSized(ui, id, r, idle, Stars.side);
+}
+
+/// `starRow` with stars `side` pixels big (the row's gap sets them apart).
+pub fn starRowSized(ui: *Ui, id: Id, r: Rating, idle: u32, side: f32) Ui.Error!?Rating {
     const t = &ui.theme;
     var pointed: u8 = 0;
     for (1..6) |n| {
@@ -1344,7 +1349,7 @@ pub fn starRow(ui: *Ui, id: Id, r: Rating, idle: u32) Ui.Error!?Rating {
         const sid = Id.from(id, @src(), n);
         const lit = if (pointed > 0) n <= pointed else n <= r.stars();
         const color = if (pointed > 0 and lit) t.accent_hover else if (lit) t.accent else idle;
-        try ui.leaf(sid, .{ .width = .px(Stars.side), .height = .px(Stars.side), .hit = true, .paint = try ui.paintWith(OneStar, .{ .filled = lit, .color = color }, paintOneStar) });
+        try ui.leaf(sid, .{ .width = .px(side), .height = .px(side), .hit = true, .paint = try ui.paintWith(OneStar, .{ .filled = lit, .color = color, .side = side }, paintOneStar) });
         const as = Rating.ofStars(@intCast(n)).?;
         const given: Rating = if (r == as) .none else as;
         try w.tooltip(ui, sid, .{ .data = try ratingWords(ui, given) });
@@ -1355,11 +1360,11 @@ pub fn starRow(ui: *Ui, id: Id, r: Rating, idle: u32) Ui.Error!?Rating {
 }
 
 /// One star, filled (given) or outlined.
-pub const OneStar = struct { filled: bool, color: u32 };
+pub const OneStar = struct { filled: bool, color: u32, side: f32 = Stars.side };
 
 pub fn paintOneStar(v: *const OneStar, p: *Painter, a: Rect) Allocator.Error!void {
-    const y = a.y + (a.h - Stars.side) / 2;
-    try p.shape(if (v.filled) &icons.star else &icons.star_outline, a.x, y, Stars.side, v.color);
+    const y = a.y + (a.h - v.side) / 2;
+    try p.shape(if (v.filled) &icons.star else &icons.star_outline, a.x, y, v.side, v.color);
 }
 
 /// A circle crossed: set aside.
