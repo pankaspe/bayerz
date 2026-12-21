@@ -102,7 +102,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1457,6 +1457,8 @@ const App = struct {
     places: *Places,
     /// The place shown open in the Library's sidebar (its folders listed).
     place_open: ?u16 = null,
+    /// The folder (hashed) the Folders tree was last opened to.
+    tree_shown: u64 = 0,
     /// The Library's sidebar shows the chosen photo's Info (the grid keeps what it shows).
     library_info: bool = false,
     /// The galleries, and the Library's sidebar list.
@@ -3333,7 +3335,18 @@ const App = struct {
             if (app.timeline_top) |k| if (k < lib.sections.items.len and lib.sections.items[k].dated()) {
                 m.month = monthKey(lib.sections.items[k].start);
             };
-        } else if (app.placeOfFolder(lib.folder)) |pl| m.on = .{ .place = pl.place };
+        } else if (app.placeOfFolder(lib.folder)) |pl| {
+            m.on = .{ .place = pl.place };
+            m.inside = pl.inside;
+            // A folder newly shown: the folders holding it opened in the tree.
+            const shown = std.hash.Wyhash.hash(1, lib.folder);
+            if (app.tree_shown != shown) {
+                app.tree_shown = shown;
+                try st.reveal(&ps.index, pl.place, pl.inside);
+            }
+        }
+        st.setPinnedOnly(app.shell.pinned_only);
+        try st.tree(&ps.index);
         return m;
     }
 
@@ -3367,6 +3380,14 @@ const App = struct {
                 app.place_open = k;
                 try app.libraryTo(app.placeRoot(k));
             },
+            .folder => |f| if (f.place < app.places.index.places.items.len) {
+                app.place_open = f.place;
+                const root = app.placeRoot(f.place);
+                const folder = try std.fs.path.join(app.gpa, &.{ root, f.inside });
+                defer app.gpa.free(folder);
+                try app.libraryTo(folder);
+            },
+            .pinned_only => |on| app.shell.pinned_only = on,
             .place_add => app.startPlaceDialog(),
             .place_remove => |k| app.place_remove = k,
             .gallery => |g| app.library_go = .{ .gallery = g },
@@ -5189,6 +5210,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var library_view: ?bz_ui.shell.LibraryView = null;
     var filter_line: ?[]const u8 = null;
     var no_names = false;
+    var pinned_only: ?bool = null;
     var language: ?bz_ui.shell.LanguageChoice = null;
     var a: usize = 0;
     while (a < args.len) : (a += 1) {
@@ -5280,6 +5302,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             library_view = std.meta.stringToEnum(bz_ui.shell.LibraryView, args[a]) orelse return fail();
         } else if (std.mem.eql(u8, arg, "--no-names")) {
             no_names = true;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--folders")) {
+            a += 1;
+            pinned_only = (std.meta.stringToEnum(settings.Folders, args[a]) orelse return fail()) == .pinned;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--theme")) {
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
@@ -5418,6 +5443,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     if (theme) |t| app.shell.setTheme(t);
     if (library_view) |v| app.shell.library_view = v;
     if (no_names) app.shell.library_names = false;
+    if (pinned_only) |on| app.shell.pinned_only = on;
     if (filter_line) |line| {
         const f = try bz_library.filter.read(gpa, line);
         app.filters.filter.deinit(gpa);

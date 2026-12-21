@@ -13,14 +13,14 @@ fn text(v: Settings, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false, .strip_size = 120, .reduce_motion = true };
+const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false, .strip_size = 120, .reduce_motion = true, .pinned_only = true };
 
 test "settings written read back the same, in one canonical form" {
     var buf: [1024]u8 = undefined;
     const bytes = text(chosen, &buf);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 12,
+        \\    .schema = 13,
         \\    .theme = .light,
         \\    .clipping_marks = .stripes,
         \\    .backdrop = .black,
@@ -39,6 +39,7 @@ test "settings written read back the same, in one canonical form" {
         \\    .filmstrip = .hidden,
         \\    .filmstrip_size = 120,
         \\    .animations = .reduced,
+        \\    .folders = .pinned,
         \\}
         \\
     , bytes);
@@ -78,6 +79,7 @@ test "a value refused leaves that setting at its default and the rest read" {
         .{ .text = ".{ .schema = 9, .theme = .light, .library_filters = .yes }", .reason = "library filters" },
         .{ .text = ".{ .schema = 10, .theme = .light, .filmstrip = true }", .reason = "filmstrip" },
         .{ .text = ".{ .schema = 11, .theme = .light, .animations = .off }", .reason = "animations" },
+        .{ .text = ".{ .schema = 13, .theme = .light, .folders = .flat }", .reason = "folders" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = -4 }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = \"24\" }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .colour = .red }", .reason = "unknown field" },

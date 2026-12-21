@@ -4,6 +4,25 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.22] - 2026-12-21
+
+### Added
+- **The Folders tree**: the Library's Folders tab shows each folder added (a pin after its
+  name) with a chevron that opens it on the folders inside it, each with its photos counted
+  (those below included), as deep as they go. The folders come from the index (only those
+  holding photos somewhere below), so a disk not connected can be browsed too, greyed. A
+  folder shown in the grid opens the folders holding it and is lit; with one of them closed,
+  the row in sight that holds it is lit.
+- **Keys in the tree**: `↑` `↓` move, `Home` `End` the first and last, `→` opens a folder or
+  goes into it, `←` closes it or goes to the one holding it, `Enter` shows it.
+- **Only pinned folders**, a switch under the tree: the folders added alone, as a short list.
+  Kept in the settings (`folders = .tree | .pinned`, schema 13); `--folders tree|pinned` for
+  the darkroom.
+
+### Changed
+- The settings are written through a 1 KiB buffer (512 bytes no longer held every setting at
+  its longest once the new one was added; the tests caught it).
+
 ## [0.12.21] - 2026-12-21
 
 ### Added

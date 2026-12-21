@@ -22,6 +22,7 @@
 //!     .filmstrip = .shown,
 //!     .filmstrip_size = 54,
 //!     .animations = .shown,
+//!     .folders = .tree,
 //! }
 //! ```
 //!
@@ -48,7 +49,7 @@ const LibraryView = bz_ui.shell.LibraryView;
 /// The file's name in Bayerz's folder.
 pub const file_name = "settings.zon";
 /// The version of the format this code writes.
-pub const schema = 12;
+pub const schema = 13;
 /// The largest file read.
 pub const max_bytes = 64 << 10;
 /// The space round the photo, logical pixels, a file may ask for.
@@ -65,6 +66,8 @@ pub const Thumbs = enum { bayerz, camera };
 pub const Names = enum { shown, hidden };
 /// Things that move: as they are, or kept still.
 pub const Motion = enum { shown, reduced };
+/// The Library's Folders: a tree, or the pinned folders alone.
+pub const Folders = enum { tree, pinned };
 
 pub const Settings = struct {
     theme: Kind = .dark,
@@ -98,9 +101,11 @@ pub const Settings = struct {
     strip_size: f32 = bz_ui.shell.strip_default,
     /// Things that move kept still (since schema 11).
     reduce_motion: bool = false,
+    /// The Folders tab shows the pinned folders alone (since schema 13).
+    pinned_only: bool = false,
 
     pub fn of(s: *const Shell) Settings {
-        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size, .language = s.language, .library_view = s.library_view, .library_names = s.library_names, .library_filters = s.library_filters, .filmstrip = s.filmstrip, .strip_size = s.strip_size, .reduce_motion = s.reduce_motion };
+        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size, .language = s.language, .library_view = s.library_view, .library_names = s.library_names, .library_filters = s.library_filters, .filmstrip = s.filmstrip, .strip_size = s.strip_size, .reduce_motion = s.reduce_motion, .pinned_only = s.pinned_only };
     }
 
     pub fn apply(v: Settings, s: *Shell) void {
@@ -122,6 +127,7 @@ pub const Settings = struct {
         s.filmstrip = v.filmstrip;
         s.strip_size = v.strip_size;
         s.reduce_motion = v.reduce_motion;
+        s.pinned_only = v.pinned_only;
     }
 
     /// As the file holds it: whole pixels, whole percents, within the bounds.
@@ -164,9 +170,10 @@ pub fn write(v: Settings, w: *Writer) Writer.Error!void {
         \\    .filmstrip = .{t},
         \\    .filmstrip_size = {d:.0},
         \\    .animations = .{t},
+        \\    .folders = .{t},
         \\}}
         \\
-    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size, n.language, n.library_view, if (n.library_names) Names.shown else Names.hidden, if (n.library_filters) Names.shown else Names.hidden, if (n.filmstrip) Names.shown else Names.hidden, n.strip_size, if (n.reduce_motion) Motion.reduced else Motion.shown });
+    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size, n.language, n.library_view, if (n.library_names) Names.shown else Names.hidden, if (n.library_filters) Names.shown else Names.hidden, if (n.filmstrip) Names.shown else Names.hidden, n.strip_size, if (n.reduce_motion) Motion.reduced else Motion.shown, if (n.pinned_only) Folders.pinned else Folders.tree });
 }
 
 pub const Read = struct {
@@ -216,7 +223,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
     const s = &out.settings;
     // Each known field once, the first kept (a set, so a file of thousands of fields reads in
     // time linear in its length).
-    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size", "language", "library_view", "library_names", "library_filters", "filmstrip", "filmstrip_size", "animations" };
+    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size", "language", "library_view", "library_names", "library_filters", "filmstrip", "filmstrip_size", "animations", "folders" };
     var seen: [known.len]bool = @splat(false);
     for (fields) |f| {
         const refused: ?[]const u8 = blk: {
@@ -262,6 +269,8 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
                 s.strip_size = @floatFromInt(integer(f.node, bz_ui.shell.strip_min, bz_ui.shell.strip_max) orelse break :blk "filmstrip size not whole pixels from 40 to 200");
             } else if (std.mem.eql(u8, f.name, "animations")) {
                 s.reduce_motion = (literal(Motion, f.node) orelse break :blk "animations not shown or reduced") == .reduced;
+            } else if (std.mem.eql(u8, f.name, "folders")) {
+                s.pinned_only = (literal(Folders, f.node) orelse break :blk "folders not tree or pinned") == .pinned;
             } else if (!out.newer) break :blk "unknown field";
             break :blk null;
         };
@@ -331,7 +340,7 @@ fn lineOf(bytes: []const u8, offset: ?u64) usize {
 /// Writes `v` to `path` (from `dir`) in one step, making its folder when missing.
 pub fn save(io: std.Io, dir: std.Io.Dir, path: []const u8, v: Settings) !void {
     if (std.fs.path.dirname(path)) |folder| try dir.createDirPath(io, folder);
-    var buf: [512]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     var w: Writer = .fixed(&buf);
     write(v, &w) catch unreachable;
     var atomic = try dir.createFileAtomic(io, path, .{ .replace = true });

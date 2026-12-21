@@ -61,3 +61,120 @@ test "the galleries' tab shown while photos are dragged, the one chosen otherwis
     try testing.expectEqual(sources.Tab.dates, sources.shownTab(&st, false));
     try testing.expectEqual(sources.Tab.galleries, sources.shownTab(&st, true));
 }
+
+fn photo(x: *Index, place: u16, path: []const u8) !void {
+    _ = try x.put(.{ .place = place, .path = path, .size = 1, .mtime = 0, .head = 0 });
+}
+
+fn treeIndex(x: *Index) !void {
+    const a = try x.addPlace("/data/foto", null);
+    const b = try x.addPlace("/card", null);
+    try photo(x, a, "top.ORF");
+    try photo(x, a, "liguria/a.ORF");
+    try photo(x, a, "liguria/cinque terre/b.ORF");
+    try photo(x, a, "liguria/portofino/c.ORF");
+    try photo(x, a, "varie/d.ORF");
+    try photo(x, b, "e.ORF");
+}
+
+fn shape(st: *const sources.State, out: []u8) []const u8 {
+    // Each row as depth, a mark (+ closed with folders inside, - open, . none), its name.
+    var w: std.Io.Writer = .fixed(out);
+    for (st.rows) |r| w.print("{d}{s}{s};", .{ r.depth, if (r.open) "-" else if (r.nested) "+" else ".", if (r.depth == 0) "@" else r.name() }) catch unreachable;
+    return w.buffered();
+}
+
+test "tree: places closed at first, a folder opened shows the ones inside, from the index" {
+    var x = try Index.init(gpa);
+    defer x.deinit();
+    try treeIndex(&x);
+    var st = try sources.State.init(gpa, io, null);
+    defer st.deinit();
+    var buf: [256]u8 = undefined;
+    try st.tree(&x);
+    try testing.expectEqualStrings("0+@;0.@;", shape(&st, &buf));
+    try st.fold(st.rows[0].key, true);
+    try st.tree(&x);
+    try testing.expectEqualStrings("0-@;1+liguria;1.varie;0.@;", shape(&st, &buf));
+    try testing.expectEqual(@as(usize, 3), st.rows[1].photos);
+    try st.fold(st.rows[1].key, true);
+    try st.tree(&x);
+    try testing.expectEqualStrings("0-@;1-liguria;2.cinque terre;2.portofino;1.varie;0.@;", shape(&st, &buf));
+    try testing.expectEqualStrings("liguria/portofino", st.rows[3].inside);
+    // The place closed: the ones inside out of sight, their state kept for when it opens.
+    try st.fold(st.rows[0].key, false);
+    try st.tree(&x);
+    try testing.expectEqualStrings("0+@;0.@;", shape(&st, &buf));
+    try st.fold(st.rows[0].key, true);
+    try st.tree(&x);
+    try testing.expectEqualStrings("0-@;1-liguria;2.cinque terre;2.portofino;1.varie;0.@;", shape(&st, &buf));
+    // The pinned folders alone.
+    st.setPinnedOnly(true);
+    try st.tree(&x);
+    try testing.expectEqualStrings("0.@;0.@;", shape(&st, &buf));
+}
+
+test "tree: a folder shown opens the ones holding it; the deepest row in sight lit" {
+    var x = try Index.init(gpa);
+    defer x.deinit();
+    try treeIndex(&x);
+    var st = try sources.State.init(gpa, io, null);
+    defer st.deinit();
+    var buf: [256]u8 = undefined;
+    try st.reveal(&x, 0, "liguria/portofino");
+    try st.tree(&x);
+    try testing.expectEqualStrings("0-@;1-liguria;2.cinque terre;2.portofino;1.varie;0.@;", shape(&st, &buf));
+    try testing.expectEqual(@as(?usize, 3), sources.litRow(st.rows, 0, "liguria/portofino"));
+    try testing.expectEqual(@as(?usize, 0), sources.litRow(st.rows, 0, ""));
+    try testing.expectEqual(@as(?usize, 5), sources.litRow(st.rows, 1, ""));
+    // Closed above it: the folder holding it in sight is lit.
+    try st.fold(st.rows[1].key, false);
+    try st.tree(&x);
+    try testing.expectEqual(@as(?usize, 1), sources.litRow(st.rows, 0, "liguria/portofino"));
+    // Not a name that only starts the same; a place out of range is ignored.
+    try testing.expectEqual(@as(?usize, 0), sources.litRow(st.rows, 0, "ligurian"));
+    try st.reveal(&x, 9, "a/b");
+}
+
+test "tree keys: up and down move, left closes or goes up, right opens or goes in" {
+    var x = try Index.init(gpa);
+    defer x.deinit();
+    try treeIndex(&x);
+    var st = try sources.State.init(gpa, io, null);
+    defer st.deinit();
+    try st.reveal(&x, 0, "liguria/portofino");
+    try st.tree(&x);
+    // 0 place, 1 liguria (open), 2 cinque terre, 3 portofino, 4 varie, 5 card.
+    const rows = st.rows;
+    try testing.expectEqual(@as(?usize, 2), sources.treeStep(rows, 3, .up).?.to);
+    try testing.expectEqual(@as(?usize, 4), sources.treeStep(rows, 3, .down).?.to);
+    try testing.expectEqual(@as(?usize, 5), sources.treeStep(rows, 5, .down).?.to);
+    try testing.expectEqual(@as(?usize, 0), sources.treeStep(rows, 0, .up).?.to);
+    try testing.expectEqual(@as(?usize, 1), sources.treeStep(rows, 3, .left).?.to);
+    try testing.expectEqual(@as(?bool, false), sources.treeStep(rows, 1, .left).?.fold);
+    try testing.expectEqual(@as(?usize, 2), sources.treeStep(rows, 1, .right).?.to);
+    try testing.expectEqual(@as(?usize, 4), sources.treeStep(rows, 4, .right).?.to);
+    try testing.expectEqual(@as(?usize, 5), sources.treeStep(rows, 5, .left).?.to);
+    try testing.expectEqual(@as(?usize, 0), sources.treeStep(rows, 4, .home).?.to);
+    try testing.expectEqual(@as(?usize, 5), sources.treeStep(rows, 1, .end).?.to);
+    try testing.expect(sources.treeStep(rows, 1, .a) == null);
+    try testing.expect(sources.treeStep(rows, 9, .up) == null);
+    try st.fold(rows[1].key, false);
+    try st.tree(&x);
+    try testing.expectEqual(@as(?bool, true), sources.treeStep(st.rows, 1, .right).?.fold);
+}
+
+test "tree: out of memory leaks nothing" {
+    var x = try Index.init(gpa);
+    defer x.deinit();
+    try treeIndex(&x);
+    const Run = struct {
+        fn run(al: std.mem.Allocator, ix: *const Index) !void {
+            var st = try sources.State.init(al, io, null);
+            defer st.deinit();
+            try st.reveal(ix, 0, "liguria/portofino");
+            try st.tree(ix);
+        }
+    };
+    try testing.checkAllAllocationFailures(gpa, Run.run, .{&x});
+}

@@ -7,7 +7,7 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "darkroom",
     .summary = "open photos in the darkroom, a window to develop them by eye",
-    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]",
+    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]",
     .description =
     \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos);
     \\the photos are read one after another while the window answers. Ctrl+O shows
@@ -38,7 +38,9 @@ pub const command: cli.commands.Command = .{
     \\--timeline opens the Library on every place's photos by date, in outings;
     \\--library-view lays the Library out as cells of one size, rows of one height
     \\or columns of one width (rows by default), --no-names leaves the photos'
-    \\names out; --filter narrows the Library as its filter bar would (LINE as a
+    \\names out; --folders pinned shows only the pinned folders in the Library's
+    \\Folders tab, not the tree of the folders inside them; --filter narrows the
+    \\Library as its filter bar would (LINE as a
     \\saved filter: "stars>=3 -rejected mode=high_res iso=..800 alpi"). --tour shows
     \\each tab in turn, twice, MS apart, then ends; --drag zooms the first photo to
     \\100 % and moves its exposure (or --drag-sweep's KEY) as a slider held, a step

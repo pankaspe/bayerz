@@ -182,6 +182,8 @@ pub const Shell = struct {
     strip_size: f32 = strip_default,
     /// Things that move kept still: the Library's viewer opens without growing (Settings).
     reduce_motion: bool = false,
+    /// The Library's Folders tab shows the pinned folders alone (its switch).
+    pinned_only: bool = false,
     /// The interface's language (Settings); automatic: `system_language`.
     language: LanguageChoice = .automatic,
     /// The language the environment asks for, read at start.

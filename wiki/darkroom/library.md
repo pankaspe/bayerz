@@ -11,7 +11,8 @@ The sidebar on the right is where you choose what the Library shows. At its top,
 sight, **All photos** (the [timeline](#the-timeline)) and **Marked**, the photos you
 [marked](#marked-photos) to come back to. Under them, three tabs:
 
-- **Folders**: your [folders](#folders); **Add a folder…** at the end adds one.
+- **Folders**: your [folders](#folders) and the folders inside them, as a tree; **Add a
+  folder…** at the end adds one.
 - **By date**: the years, each with how many photos it holds; click a year to open it on its
   months, and a month to bring it to the top of the timeline.
 - **Galleries**: your [galleries](#galleries), and the filters you saved; **New gallery**
@@ -27,14 +28,27 @@ and shows with the button at the right of the line above the grid, or `Ctrl+B`.
 
 The folders you add to **Folders** are the ones the Library knows, with every folder inside
 them: your photo folder on the internal disk, the external disk you keep your archive on. The
-**Folders** tab shows each one with how many RAW photos it holds.
+**Folders** tab shows each one, with a pin after its name, and how many RAW photos it holds.
+
+The tab is a **tree**: a chevron before a folder opens it on the folders inside it, each
+with its photos counted (those in the folders below included). Only folders that hold photos
+somewhere below are listed; they come from the index, so a folder on a disk that is not
+connected can be opened too, greyed. When the grid shows a folder, the folders holding it
+open by themselves and its row is lit; with one of them closed, the row in sight that holds it
+is lit instead. **Only pinned folders**, under the tree, lists the folders you added alone, as
+a short list; it is kept in the settings.
+
+With a row of the tree chosen (click it, or move to it with the arrows), the keys move in the
+tree: `↑` `↓` the row above or below, `Home` `End` the first or last, `→` opens a folder (and
+then goes into it), `←` closes it (or goes to the folder holding it), `Enter` shows it in the
+grid.
 
 - **Adding a folder.** **Add a folder…** at the end of the tab asks for one. You can also go to
   a folder in the grid (**Open folder…** above the grid shows any folder) and press **Add to
   Folders**. A folder inside one already added is already part of it.
 - **Removing a folder.** Right click it in the tab, **Remove from Folders**. Its photos leave
   the index; the files themselves are not touched.
-- **Showing a folder.** Click it: the grid shows its photos.
+- **Showing a folder.** Click it (not its chevron): the grid shows its photos.
 
 From the command line, `bayerz darkroom --place FOLDER` adds a folder to Folders and opens
 the Library on it.

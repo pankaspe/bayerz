@@ -32,6 +32,7 @@ its memory holds) is developed on the processor instead. The window itself is de
 | `--timeline` | Opens the Library on the [timeline](../darkroom/library.md#the-timeline): the photos of all your Folders by date, in outings. |
 | `--library-view grid\|rows\|columns` | The Library's [layout](../darkroom/library.md#three-layouts): cells of one size, rows of one height (the default) or columns of one width. |
 | `--no-names` | The Library's photos without their names. |
+| `--folders tree\|pinned` | The Library's [Folders](../darkroom/library.md#folders) tab as a tree (the default) or the pinned folders alone. |
 | `--filter LINE` | Narrows the Library as its [filter bar](../darkroom/library.md#filtering) would; `LINE` as a saved filter, such as `"stars>=3 -rejected mode=high_res iso=..800 alpi"`. |
 | `--memory MIB` | The most memory the RAWs kept open may take together (1024 by default). |
 | `--timings` | Logs each develop and its phases. |

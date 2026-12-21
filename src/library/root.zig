@@ -21,6 +21,8 @@ pub const thumbs = @import("thumbs.zig");
 pub const files = @import("files.zig");
 /// The photos by the time they were taken, in outings.
 pub const timeline = @import("timeline.zig");
+/// A place's folders as the index has them, for the Folders tree.
+pub const folders = @import("folders.zig");
 /// Narrowing the photos shown: by rating, mode, camera, words typed.
 pub const filter = @import("filter.zig");
 /// Filters saved under a name.
