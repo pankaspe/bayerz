@@ -135,3 +135,9 @@ with where it comes from and under what terms.
   licence travels with `bayerz` twice: its text follows the GNU AGPL in `LICENSE`, the file
   every release archive carries (a test keeps it word for word equal to `OFL.txt`), and the
   program shows it (About → Licences).
+
+## The settings' sample photo — `src/ui/sample/grignetta.png`
+
+- **What:** a 480 × 360 picture shown in the darkroom's settings, embedded in `bayerz`.
+- **From:** a photo by Bayerz's author, developed with Bayerz; no metadata in it.
+- **Terms:** the author's own, distributed with Bayerz under its licence.

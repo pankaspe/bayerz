@@ -94,6 +94,8 @@ fn build(ui: *Ui, app: *App) !void {
     const active = sh.tabs.active;
     if (active == bz_ui.shell.library)
         try library(ui, app)
+    else if (sh.showsSettings())
+        try bz_ui.settings.page(ui, sh)
     else if (sh.tabs.nameOf(active) == null)
         try emptyTab(ui, app)
     else
@@ -273,9 +275,8 @@ pub fn main(init: std.process.Init) !u8 {
     app.shell.setTheme(theme);
     if (png_about) app.shell.sheet = .about;
     if (png_licences) app.shell.sheet = .licences;
-    if (png_settings) app.shell.sheet = .settings;
 
-    if (png) |path| return writePng(gpa, io, fonts, faces, &app, path, if (png_library) .library else if (png_empty) .empty else if (png_about or png_licences or png_settings) .about else .photo);
+    if (png) |path| return writePng(gpa, io, fonts, faces, &app, path, if (png_library) .library else if (png_empty) .empty else if (png_settings) .settings else if (png_about or png_licences) .about else .photo);
 
     const env: platform.wayland.Env = .{
         .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),
@@ -360,7 +361,7 @@ pub fn main(init: std.process.Init) !u8 {
     return 0;
 }
 
-const View = enum { photo, library, empty, about };
+const View = enum { photo, library, empty, about, settings };
 
 fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face, app: *App, path: []const u8, view: View) !u8 {
     const width = 1100;
@@ -377,7 +378,9 @@ fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Rende
         .photo, .about => shown,
         .library => bz_ui.shell.library,
         .empty => empty,
+        .settings => tabs.active,
     });
+    if (view == .settings) try app.shell.openSettings();
     var now: u64 = 0;
     try settle(&ui, app, now);
     // The Library: our name beside the logo, slid in.
@@ -391,7 +394,7 @@ fn writePng(gpa: std.mem.Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Rende
     const target = switch (view) {
         .photo => ui.interaction(app.preset_id).rect,
         .library => bz_ui.shell.gearRect(&ui, &app.shell),
-        .empty, .about => null,
+        .empty, .about, .settings => null,
     };
     var frames: u32 = 0;
     if (target) |r| {

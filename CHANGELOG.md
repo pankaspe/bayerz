@@ -4,6 +4,32 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.27] - 2026-12-22
+
+### Changed
+- **Settings are a tab**, no longer a sheet: `Ctrl+,` or the gear's menu opens it, or goes back
+  to it; × or `Ctrl+W` closes it and the tab before comes back; `Esc` does not leave it. The
+  sections are at the left (Appearance, Darkroom, Library, Export), the settings at the right,
+  scrolled when the window is small. As before, each change takes effect at once and is kept.
+- The choices are all in sight instead of in lists (but the export profile's, six of them);
+  what lies behind the photo is chosen from its own colours, each with its name.
+
+### Added
+- A **sample photo** beside Appearance and Darkroom (over the settings in a narrow window)
+  follows each choice: the backdrop, the space around the photo, the assessment's frame, the
+  clipping marks in colour or stripes, with their meaning under it. The frame is shown as in the
+  darkroom, on its own 18 % grey, by a switch or by choosing its width.
+- `--section` picks the section `--png-settings` shows.
+
+### Fixed
+- In a window 820 pixels tall the last settings could not be reached.
+
+### Tests
+- One settings tab, from the keys, the menu and over a sheet; every setting changed with the
+  pointer, sections and choices from the keyboard; the sample following each choice, pixel for
+  pixel in its box; a narrow window scrolled to its last row; the sample read whole, memory
+  running out while it is read.
+
 ## [0.12.26] - 2026-12-22
 
 ### Added

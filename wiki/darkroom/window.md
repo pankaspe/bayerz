@@ -34,6 +34,7 @@ Under the title bar, one tab per photo, like a code editor's:
 - The **Library** is always the first tab, its four squares in orange; it never closes.
 - Each photo has its own tab, with its own zoom and its own place in the sidebar. A tab
   still opening shows a small ring of dots; one that failed says why.
+- [Settings](settings.md) (`Ctrl+,`) are a tab too, with a gear; there is only one.
 - `Ctrl+T` opens an empty tab, `Ctrl+W` closes one, `Ctrl+Tab` and `Ctrl+Shift+Tab` move
   between them, `Ctrl+1`…`Ctrl+9` jump to one (1 the Library, 9 the last).
 - A photo stays open until its tab closes (`Ctrl+W` or its ×). `Esc` never leaves the
@@ -65,6 +66,5 @@ remembers which. `Tab` hides it with the other bars.
 
 ## Sheets
 
-Settings (`Ctrl+,`), the keyboard shortcuts (`?`) and About open over the window. `Esc` closes
-them. About has a **Licences** button with the licence of Bayerz (GNU AGPL 3.0 or later) and
+The keyboard shortcuts (`?`) and About open over the window. `Esc` closes them. About has a **Licences** button with the licence of Bayerz (GNU AGPL 3.0 or later) and
 of its font, IBM Plex Sans (SIL Open Font License 1.1).

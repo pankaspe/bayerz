@@ -56,7 +56,7 @@ on the processor:
 | `--png-filmstrip OUT` | The first photo with the [filmstrip](../darkroom/window.md#the-filmstrip) under it, once every thumbnail of the Library's folder is made |
 | `--png-menu OUT` | The Library's first three photos selected, the menu of a right click open |
 | `--png-rename OUT` | The Library's rename sheet (F2) on its first photo |
-| `--png-settings OUT` | The Settings sheet (in the language `--language` names, English by default) |
+| `--png-settings OUT` | The Settings tab, at its first section or at `--section look\|darkroom\|library\|exports` (in the language `--language` names, English by default) |
 | `--png-opening OUT` | The last file’s tab while it is read |
 | `--png-cold OUT` | The first file’s tab from its thumbnail, once every photo was let go |
 | `--png-exports OUT` | The Library with exports part way (12 of 40, 2 failed), the mark in the title bar and its panel open |

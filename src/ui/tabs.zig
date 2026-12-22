@@ -1,5 +1,5 @@
 //! The tabs of the window, as data: the Library first and always there, then one tab per
-//! photo (or an empty one, waiting for a file), in order, one of them active; and the history
+//! photo (or an empty one, waiting for a file) and at most one for the settings, in order, one of them active; and the history
 //! of the tabs seen, to go back and forward. Tabs are named by a key that stays the same while
 //! the order changes; what a key holds is the program's business.
 
@@ -9,8 +9,12 @@ const Allocator = std.mem.Allocator;
 /// The Library's key: never closed, never in `items`.
 pub const library: u64 = 0;
 
+/// What a tab shows: a photo (or nothing yet), or the settings.
+pub const Kind = enum { photo, settings };
+
 pub const Tab = struct {
     key: u64,
+    kind: Kind = .photo,
     /// The photo's name (owned), or null for an empty tab.
     name: ?[]u8,
     /// Its photo is being read: the tab shows a busy mark.
@@ -130,6 +134,18 @@ pub const Tabs = struct {
         t.next_key += 1;
         t.activate(key);
         return key;
+    }
+
+    /// The settings' tab shown: the one open, else a new one right after the active tab.
+    pub fn openSettings(t: *Tabs) Allocator.Error!void {
+        for (t.items.items) |tab| if (tab.kind == .settings) return t.activate(tab.key);
+        const key = try t.add(null);
+        t.items.items[t.indexOf(key).?].kind = .settings;
+    }
+
+    pub fn isSettings(t: *const Tabs, key: u64) bool {
+        const i = t.indexOf(key) orelse return false;
+        return t.items.items[i].kind == .settings;
     }
 
     /// Names (or empties, with null) the tab `key`: the file an empty tab opened.

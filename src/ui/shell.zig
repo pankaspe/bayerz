@@ -3,7 +3,7 @@
 //! button (sun, half disc, moon: a click for the next), the gear and its menu, the window's buttons `─ □ ✕` (none when the system draws its own title bar); where it
 //! holds nothing the window moves from it (`chrome` tells the platform where). The tab bar
 //! under it: back and forward through the tabs seen, the Library (always first), then one
-//! tab per photo. The settings, the shortcuts and About are sheets over the workspace. The
+//! tab per photo and one for the settings (`settings.page`). The shortcuts and About are sheets over the workspace. The
 //! shell keeps the theme (Ctrl+Shift+L goes to the next of the three), the bars and panels hidden by Tab,
 //! the sidebar shown (Ctrl+B) and its width.
 
@@ -22,6 +22,8 @@ const Label = Ui.Label;
 const Rect = Ui.Rect;
 const Point = Ui.Point;
 const Painter = Ui.Painter;
+const settings = @import("settings.zig");
+const Sample = @import("sample.zig").Sample;
 const strings = @import("strings.zig");
 const Str = strings.Str;
 const Theme = @import("theme.zig").Theme;
@@ -84,7 +86,7 @@ pub const Exporting = struct {
     waiting: bool = false,
 };
 
-pub const SheetKind = enum { settings, shortcuts, about, licences };
+pub const SheetKind = enum { shortcuts, about, licences };
 
 pub const Backend = enum { gpu, cpu };
 
@@ -155,6 +157,12 @@ pub const Shell = struct {
     /// The graphics card's name, in About.
     device: []const u8 = "",
     sheet: ?SheetKind = null,
+    /// The section the settings' tab shows.
+    section: settings.Section = .look,
+    /// The sample photo is shown in the assessment's frame.
+    sample_frame: bool = false,
+    /// The settings' sample photo, read when first shown.
+    sample: ?Sample = null,
     /// Names every part of the shell.
     id: Id = .none,
     theme: Theme.Kind = .dark,
@@ -209,7 +217,19 @@ pub const Shell = struct {
     }
 
     pub fn deinit(s: *Shell) void {
+        if (s.sample) |*x| x.deinit(s.tabs.gpa);
         s.tabs.deinit();
+    }
+
+    /// The settings' tab opened, or shown again.
+    pub fn openSettings(s: *Shell) Allocator.Error!void {
+        try s.tabs.openSettings();
+        s.sheet = null;
+    }
+
+    /// Whether the tab shown is the settings'.
+    pub fn showsSettings(s: *const Shell) bool {
+        return s.tabs.isSettings(s.tabs.active);
     }
 
     pub fn showsSidebar(s: *const Shell) bool {
@@ -470,7 +490,7 @@ fn paintMarkLine(m: *const MarkPaint, p: *Painter, a: Rect) Allocator.Error!void
 }
 
 /// An arrow up out of an open tray.
-fn paintExportIcon(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
+pub fn paintExportIcon(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
     const c = color.*;
     const cx = a.x + a.w / 2;
     try p.line(.{ .x = cx, .y = a.y + 1.5 }, .{ .x = cx, .y = a.y + 9.5 }, 1.5, c);
@@ -522,10 +542,10 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
         var m = opened;
         defer m.end();
         if (try m.item(.{ .str = .menu_open }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"O"}) })) command = .open;
-        const can_export = if (s.tabs.active == library) s.library_export else s.context != null;
+        const can_export = if (s.tabs.active == library) s.library_export else s.context != null and !s.showsSettings();
         if (try m.item(.{ .str = .menu_export }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = can_export })) command = .export_photo;
         try m.separator();
-        if (try m.item(.{ .str = .menu_settings }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{","}) })) s.sheet = .settings;
+        if (try m.item(.{ .str = .menu_settings }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{","}) })) try s.openSettings();
         if (try m.item(.{ .str = .menu_shortcuts }, .{ .shortcut = .{ .str = .key_question } })) s.sheet = .shortcuts;
         if (try m.item(.{ .str = .menu_documentation }, .{})) command = .documentation;
         if (try m.item(.{ .str = .menu_check_updates }, .{})) command = .check_updates;
@@ -539,7 +559,7 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
 /// The width of a photo's tab: its name, the space round it, the busy mark while its photo
 /// is read, and the close button.
 fn tabWidth(ui: *const Ui, tab: tabs_mod.Tab) f32 {
-    const busy: f32 = if (tab.busy) busy_px + 6 else 0;
+    const busy: f32 = if (tab.busy) busy_px + 6 else if (tab.kind == .settings) icons.gear_px + 6 else 0;
     const mark: f32 = if (tab.mark.short_len > 0) ui.measure(tab.mark.short(), .{ .size = ui.theme.small_size }).x + 2 * mark_pad + 6 else 0;
     const w = ui.measure(tabName(ui, tab), .{ .size = ui.theme.text_size }).x + 12 + busy + mark + 6 + 18 + 6;
     return std.math.clamp(@ceil(w), tab_min, tab_max);
@@ -551,6 +571,7 @@ const busy_px = 12;
 const mark_pad = 4;
 
 fn tabName(ui: *const Ui, tab: tabs_mod.Tab) []const u8 {
+    if (tab.kind == .settings) return ui.say(.sheet_settings);
     return tab.name orelse ui.say(.tab_new);
 }
 
@@ -694,6 +715,7 @@ fn photoTab(ui: *Ui, s: *const Shell, tab: tabs_mod.Tab) Error!void {
         .paint = try ui.paintWith(TabPaint, .{ .chosen = chosen, .accent = t.accent, .divider = t.divider, .first = false }, paintTab),
     });
     if (tab.busy) try widgets.busy(ui, busy_px);
+    if (tab.kind == .settings) try ui.leaf(.none, .{ .width = .px(icons.gear_px), .height = .px(icons.gear_px), .paint = try ui.paintWith(u32, if (chosen or in.hovered or x.hovered) t.text else t.text_dim, paintGear) });
     if (tab.mark.short_len > 0) {
         try ui.open(.none, .{ .padding = .xy(mark_pad, 1), .radius = t.radius_sm, .fill = t.control });
         try ui.text(.none, .{ .data = tab.mark.short() }, .{ .size = t.small_size, .color = if (chosen) t.text else t.text_dim });
@@ -749,7 +771,7 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
             } else {
                 used = false;
             },
-            .comma => s.sheet = .settings,
+            .comma => try s.openSettings(),
             .t => command = .new_tab,
             .w => {
                 const key = tabs.active;
@@ -804,7 +826,6 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
     const t = &ui.theme;
     var open = true;
     const title: Label = .{ .str = switch (kind) {
-        .settings => .sheet_settings,
         .shortcuts => .sheet_shortcuts,
         .about => .sheet_about,
         .licences => .sheet_licences,
@@ -812,7 +833,6 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
     const opened = try widgets.sheet(ui, sheetId(s), &open, title, .{ .area = area, .width = switch (kind) {
         .about => 400,
         .licences => 560,
-        .settings => 520,
         .shortcuts => 760,
     } });
     if (!open) s.sheet = null;
@@ -824,7 +844,6 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
     defer sh.end();
     const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
     switch (kind) {
-        .settings => try settings(ui, s),
         .shortcuts => try shortcuts(ui),
         .about => {
             try ui.open(.none, .{ .width = .fill, .direction = .column, .align_x = .center, .gap = 6, .padding = .{ .bottom = 4 } });
@@ -895,147 +914,12 @@ const licence_lines = blk: {
     break :blk &out;
 };
 
-/// The theme, chosen from the three greys; the clipping marks, coloured or striped.
-fn settings(ui: *Ui, s: *Shell) Error!void {
-    const t = &ui.theme;
-    var language: usize = @backingInt(s.language);
-    var language_names: [std.enums.values(LanguageChoice).len]Label = undefined;
-    for (std.enums.values(LanguageChoice), &language_names) |c, *n| n.* = .{ .str = c.name() };
-    if (try settingRow(ui, languageId(s), .settings_language, &language_names, &language)) {
-        s.language = @fromBackingInt(@intCast(language));
-        ui.options.language = s.languageNow();
-    }
-    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_language_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{});
-    try ui.leaf(.none, .{ .height = .px(8) });
-    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 12 });
-    try ui.textIn(.none, .{ .str = .settings_theme }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill });
-    var chosen: usize = @backingInt(s.theme);
-    const names = [_]Label{ .{ .str = themeName(.light) }, .{ .str = themeName(.medium) }, .{ .str = themeName(.dark) } };
-    if (try widgets.dropdown(ui, themeId(s), &names, &chosen, .{ .width = .px(180) })) {
-        s.setTheme(@fromBackingInt(@intCast(chosen)));
-        ui.requestFrame();
-    }
-    ui.close();
-    const dim: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
-    try ui.text(.none, try ui.format(.settings_theme_hint, &.{try ui.resolve(try ui.format(.shortcut_ctrl_shift, &.{"L"}))}), dim);
-    try ui.leaf(.none, .{ .height = .px(8) });
-    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 12 });
-    try ui.textIn(.none, .{ .str = .settings_marks }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill });
-    var marks: usize = @intFromBool(s.stripes);
-    const kinds = [_]Label{ .{ .str = .marks_colour }, .{ .str = .marks_stripes } };
-    if (try widgets.dropdown(ui, marksId(s), &kinds, &marks, .{ .width = .px(180) })) {
-        s.stripes = marks == 1;
-        ui.requestFrame();
-    }
-    ui.close();
-    try ui.text(.none, .{ .str = .settings_marks_hint }, dim);
-    try ui.leaf(.none, .{ .height = .px(8) });
-    var backdrop: usize = @backingInt(s.backdrop);
-    const backdrops = [_]Label{ .{ .str = .backdrop_grey }, .{ .str = .backdrop_theme }, .{ .str = .backdrop_black }, .{ .str = .backdrop_white } };
-    if (try settingRow(ui, backdropId(s), .settings_backdrop, &backdrops, &backdrop)) s.backdrop = @fromBackingInt(@intCast(backdrop));
-    try ui.text(.none, .{ .str = .settings_backdrop_hint }, dim);
-    try ui.leaf(.none, .{ .height = .px(8) });
-    var margin = nearest(&margins, s.margin);
-    var margin_names: [margins.len]Label = undefined;
-    for (margins, &margin_names) |m, *n| n.* = try ui.format(.unit_px, &.{try ui.print("{d:.0}", .{m})});
-    if (try settingRow(ui, marginId(s), .settings_margin, &margin_names, &margin)) s.margin = margins[margin];
-    try ui.leaf(.none, .{ .height = .px(8) });
-    var frame = nearest(&frames, s.frame);
-    var frame_names: [frames.len]Label = undefined;
-    for (frames, &frame_names) |f, *n| n.* = try ui.format(.value_percent, &.{try ui.print("{d:.0}", .{f * 100})});
-    if (try settingRow(ui, frameId(s), .settings_frame, &frame_names, &frame)) s.frame = frames[frame];
-    try ui.text(.none, try ui.format(.settings_frame_hint, &.{"A"}), dim);
-    try ui.leaf(.none, .{ .height = .px(8) });
-    var opening: usize = @intFromBool(!s.one_module);
-    const openings = [_]Label{ .{ .str = .modules_one }, .{ .str = .modules_many } };
-    if (try settingRow(ui, modulesId(s), .settings_modules, &openings, &opening)) s.one_module = opening == 0;
-    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_modules_hint }, dim, .{});
-    try ui.leaf(.none, .{ .height = .px(8) });
-    var profile: usize = @backingInt(s.export_profile);
-    var profile_names: [std.enums.values(ExportProfile).len]Label = undefined;
-    for (std.enums.values(ExportProfile), &profile_names) |p, *n| n.* = .{ .str = p.name() };
-    if (try settingRow(ui, profileId(s), .settings_export_profile, &profile_names, &profile)) s.export_profile = @fromBackingInt(@intCast(profile));
-    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_export_profile_hint }, dim, .{});
-    try ui.leaf(.none, .{ .height = .px(8) });
-    var motion: usize = @intFromBool(s.reduce_motion);
-    const motions = [_]Label{ .{ .str = .motion_shown }, .{ .str = .motion_reduced } };
-    if (try settingRow(ui, motionId(s), .settings_motion, &motions, &motion)) s.reduce_motion = motion == 1;
-    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_motion_hint }, dim, .{});
-    try ui.leaf(.none, .{ .height = .px(8) });
-    var previews: usize = @intFromBool(s.camera_previews);
-    const thumbs = [_]Label{ .{ .str = .thumbnails_bayerz }, .{ .str = .thumbnails_camera } };
-    if (try settingRow(ui, thumbnailsId(s), .settings_thumbnails, &thumbs, &previews)) s.camera_previews = previews == 1;
-    try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .settings_thumbnails_hint }, dim, .{});
-    try ui.leaf(.none, .{ .height = .px(4) });
-    try ui.text(.none, .{ .str = .settings_kept }, dim);
-}
-
-/// A setting's name and its dropdown on one line; true when the choice changed.
-fn settingRow(ui: *Ui, id: Id, name: Str, choices: []const Label, chosen: *usize) Error!bool {
-    const t = &ui.theme;
-    try ui.open(.none, .{ .width = .fill, .align_y = .center, .gap = 12 });
-    try ui.textIn(.none, .{ .str = name }, .{ .size = t.text_size, .color = t.text }, .{ .width = .fill });
-    const changed = try widgets.dropdown(ui, id, choices, chosen, .{ .width = .px(180) });
-    ui.close();
-    if (changed) ui.requestFrame();
-    return changed;
-}
-
-/// The index of the value in `values` closest to `v`.
-fn nearest(values: []const f32, v: f32) usize {
-    var best: usize = 0;
-    for (values, 0..) |x, i| if (@abs(x - v) < @abs(values[best] - v)) {
-        best = i;
-    };
-    return best;
-}
-
-fn motionId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn profileId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn backdropId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn marginId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn frameId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn themeName(kind: Theme.Kind) Str {
+pub fn themeName(kind: Theme.Kind) Str {
     return switch (kind) {
         .light => .theme_light,
         .medium => .theme_medium,
         .dark => .theme_dark,
     };
-}
-
-fn themeId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn modulesId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn languageId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn thumbnailsId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn marksId(s: *const Shell) Id {
-    return part(s, @src(), 0);
 }
 
 /// A key of the shortcuts sheet: alone, or inside a modifier pattern such as "Ctrl+{0}".

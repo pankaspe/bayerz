@@ -10,12 +10,6 @@ what to do if it shows again.
 
 ## Open
 
-### The Settings sheet is taller than a small window and does not scroll (2026-12-22, 0.12.26, interface)
-In `--png-settings` (1280 × 820) the sheet runs past the bottom edge: "Animations" is the last
-row in sight and what follows it (the Library's thumbnails) cannot be reached. It grew a row
-at a time (language, thumbnails, animations); not from 0.12.26's change. On a taller window
-all of it fits. To do: its rows in a scrolled view, as the export window's.
-
 ### The Library viewer's backdrop is plain, not the blurred grid (2026-12-20, 0.12.18, library)
 The quick look's design (mockup B) had the grid blurred behind the photo. The renderer paints
 tile by tile, each pixel on its own, so a blur of what is under a float needs a pass of its
@@ -849,6 +843,12 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### The Settings sheet is taller than a small window and does not scroll (2026-12-22, 0.12.26, interface)
+In `--png-settings` (1280 × 820) the sheet runs past the bottom edge: "Animations" is the last
+row in sight and what follows it (the Library's thumbnails) cannot be reached. It grew a row
+at a time (language, thumbnails, animations); not from 0.12.26's change. On a taller window
+all of it fits. **Fixed in 0.12.27**: Settings are a tab whose rows scroll.
 
 ### The quick look's motion asked for frames at once (2026-12-20, 0.12.18 → fixed 0.12.19, library)
 Author's live test under gdb: opening and closing in jerks, the Library "less fluid", stars

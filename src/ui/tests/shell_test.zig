@@ -6,6 +6,8 @@ const Ui = @import("../Ui.zig");
 const shell = @import("../shell.zig");
 const logo = @import("../logo.zig");
 const icons = @import("../icons.zig");
+const draw = @import("../draw.zig");
+const settings = @import("../settings.zig");
 const widgets = @import("../widgets.zig");
 const Theme = @import("../theme.zig").Theme;
 
@@ -48,7 +50,7 @@ const Scene = struct {
         if (try shell.bar(ui, &s.sh)) |c| try s.commands.append(testing.allocator, c);
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         s.slider = ui.id(@src());
-        _ = try widgets.slider(ui, s.slider, &s.value, .{ .max = 10 });
+        if (s.sh.showsSettings()) try settings.page(ui, &s.sh) else _ = try widgets.slider(ui, s.slider, &s.value, .{ .max = 10 });
         ui.close();
         try shell.sheets(ui, &s.sh);
         ui.close();
@@ -217,16 +219,10 @@ test "the gear's menu: its rows open the sheets or ask the program; a press on t
     try testing.expectEqualSlices(shell.Command, &.{.quit}, s.commands.items);
 }
 
-test "keys: Ctrl+Q quits, Ctrl+, opens the settings, ? the shortcuts; Escape closes a sheet" {
+test "keys: Ctrl+Q quits, ? opens the shortcuts; Escape closes a sheet" {
     var s: Scene = undefined;
     try s.init(900);
     defer s.deinit();
-    try s.key(.comma, .{ .ctrl = true });
-    try testing.expectEqual(shell.SheetKind.settings, s.sh.sheet.?);
-    try testing.expect(s.shows("Settings"));
-    try s.key(.escape, .{});
-    try testing.expectEqual(null, s.sh.sheet);
-    try testing.expect(!s.shows("Settings"));
     var it = platform.text.Pieces.init("?");
     try s.send(&.{.{ .text = it.next().? }});
     try testing.expectEqual(shell.SheetKind.shortcuts, s.sh.sheet.?);
@@ -609,38 +605,6 @@ test "Ctrl+B hides and shows the sidebar; Ctrl+Shift+L and the theme's button go
     try testing.expect(hole);
 }
 
-test "the settings choose the theme from the three greys; the shortcuts sheet lists the new keys" {
-    var s: Scene = undefined;
-    try s.init(900);
-    defer s.deinit();
-    try s.key(.comma, .{ .ctrl = true });
-    try testing.expect(s.shows("Dark grey") and s.shows("Ctrl+Shift+L, or the button beside the gear, goes to the next one."));
-    try s.click(centre(s.textRect("Dark grey").?));
-    try testing.expect(s.shows("Medium grey") and s.shows("Light grey"));
-    try s.click(centre(s.textRect("Medium grey").?));
-    try testing.expectEqual(.medium, s.sh.theme);
-    try testing.expectEqual(Theme.medium.popup, s.ui.theme.popup);
-    try s.key(.escape, .{});
-    try s.send(&.{.{ .text = piece("?") }});
-    for ([_][]const u8{ "Hide or show every bar and panel", "Ctrl+B", "Ctrl+Shift+L", "↑ ↓", "← →", "Next number, while typing" }) |t| {
-        try testing.expect(s.shows(t));
-    }
-}
-
-test "Escape with the theme's list open closes the list, a second the settings" {
-    var s: Scene = undefined;
-    try s.init(900);
-    defer s.deinit();
-    try s.key(.comma, .{ .ctrl = true });
-    try s.click(centre(s.textRect("Dark grey").?));
-    try testing.expect(s.shows("Light grey"));
-    try s.key(.escape, .{});
-    try testing.expectEqual(shell.SheetKind.settings, s.sh.sheet.?);
-    try testing.expect(s.shows("Settings") and !s.shows("Light grey"));
-    try s.key(.escape, .{});
-    try testing.expectEqual(null, s.sh.sheet);
-}
-
 test "a tab made active while the bars are hidden is in view when they come back" {
     var s: Scene = undefined;
     try s.init(600);
@@ -687,30 +651,157 @@ test "a tab whose photo is being read shows a busy mark and says so on rest; it 
     try testing.expect(!s.sh.tabs.isBusy(a + 100));
 }
 
-test "the settings choose what lies behind the photo, the space around it, the assessment frame and how modules open; A is listed" {
+test "the settings are one tab: opened again it is shown again, Escape leaves it, Ctrl+W goes back to the tab before" {
     var s: Scene = undefined;
-    try s.initSized(900, 700);
+    try s.initSized(1280, 820);
+    defer s.deinit();
+    const photo = try s.sh.tabs.add("a.ORF");
+    try s.run();
+    try s.key(.comma, .{ .ctrl = true });
+    const key = s.sh.tabs.active;
+    try testing.expect(s.sh.showsSettings() and key != photo);
+    try testing.expect(s.shows("Settings") and s.shows("Dark grey"));
+    try s.key(.escape, .{});
+    try testing.expectEqual(key, s.sh.tabs.active);
+    // From the photo, and over a sheet: the same tab.
+    try s.click(centre(shell.tabRect(&s.ui, &s.sh, photo).?));
+    try testing.expect(!s.sh.showsSettings());
+    s.sh.sheet = .about;
+    try s.sh.openSettings();
+    try testing.expectEqual(key, s.sh.tabs.active);
+    try testing.expectEqual(null, s.sh.sheet);
+    try testing.expectEqual(2, s.sh.tabs.items.items.len);
+    s.ui.requestFrame();
+    try s.run();
+    try s.key(.w, .{ .ctrl = true });
+    try testing.expectEqual(photo, s.sh.tabs.active);
+    try testing.expectEqual(shell.Command{ .closed = key }, s.commands.getLast());
+    // The gear's menu opens it too.
+    try s.click(centre(shell.gearRect(&s.ui, &s.sh).?));
+    try s.click(centre(s.textRect("Settings…").?));
+    try testing.expect(s.sh.showsSettings());
+}
+
+test "the settings change what they name at once, section by section, with the pointer" {
+    var s: Scene = undefined;
+    try s.initSized(1280, 820);
     defer s.deinit();
     try s.key(.comma, .{ .ctrl = true });
-    // The defaults: 18 % grey, 24 px, 10 %.
-    try testing.expectEqual(.grey, s.sh.backdrop);
-    try testing.expect(s.shows("Medium grey (18 %)") and s.shows("24 px") and s.shows("10 %"));
-    try s.click(centre(s.textRect("Medium grey (18 %)").?));
+    try testing.expect(s.shows("Ctrl+Shift+L, or the button beside the gear, goes to the next one.") or s.shows("Animations"));
+    try s.click(centre(s.textRect("Medium grey").?));
+    try testing.expectEqual(.medium, s.sh.theme);
+    try testing.expectEqual(Theme.medium.panel, s.ui.theme.panel);
+    try s.click(centre(s.textRect("Reduced").?));
+    try testing.expect(s.sh.reduce_motion);
+    try s.click(centre(s.textRect("Italiano").?));
+    try testing.expectEqual(.italian, s.sh.language);
+    try testing.expect(s.shows("Aspetto"));
+    try s.click(centre(s.textRect("English").?));
+
+    try s.click(centre(settings.sectionRect(&s.ui, &s.sh, .darkroom).?));
+    try testing.expect(s.shows("Behind the photo") and !s.shows("Animations"));
     try s.click(centre(s.textRect("Black").?));
     try testing.expectEqual(.black, s.sh.backdrop);
-    try s.click(centre(s.textRect("24 px").?));
     try s.click(centre(s.textRect("40 px").?));
     try testing.expectEqual(@as(f32, 40), s.sh.margin);
-    try s.click(centre(s.textRect("10 %").?));
     try s.click(centre(s.textRect("3 %").?));
     try testing.expectEqual(@as(f32, 0.03), s.sh.frame);
-    try testing.expect(s.shows("The white frame's width, a share of the shorter side. A shows it."));
-    // Modules one at a time by default; any number once chosen.
-    try testing.expect(s.sh.one_module);
-    try s.click(centre(s.textRect("One at a time").?));
+    try s.click(centre(s.textRect("Stripes").?));
+    try testing.expect(s.sh.stripes);
     try s.click(centre(s.textRect("Any number").?));
     try testing.expect(!s.sh.one_module);
+
+    try s.click(centre(settings.sectionRect(&s.ui, &s.sh, .library).?));
+    try s.click(centre(s.textRect("Camera's previews").?));
+    try testing.expect(s.sh.camera_previews);
+    try testing.expectEqual(null, settings.sampleRect(&s.ui, &s.sh));
+
+    // A list: Escape closes it, the tab stays.
+    try s.click(centre(settings.sectionRect(&s.ui, &s.sh, .exports).?));
+    try s.click(centre(s.textRect("sRGB").?));
+    try testing.expect(s.shows("Adobe RGB (1998)") or s.shows("Display P3"));
     try s.key(.escape, .{});
-    try s.send(&.{.{ .text = piece("?") }});
-    try testing.expect(s.shows("Colour assessment"));
+    try testing.expect(s.sh.showsSettings() and !s.shows("Display P3"));
+}
+
+test "the settings from the keyboard: down to a section, Enter; the arrows change a choice" {
+    var s: Scene = undefined;
+    try s.initSized(1280, 820);
+    defer s.deinit();
+    try s.key(.comma, .{ .ctrl = true });
+    try s.key(.down, .{});
+    try s.key(.down, .{});
+    try s.key(.enter, .{});
+    try testing.expectEqual(.darkroom, s.sh.section);
+    for (0..3) |_| try s.key(.down, .{});
+    // Past the last end nothing moves.
+    for (0..5) |_| try s.key(.right, .{});
+    try testing.expectEqual(.white, s.sh.backdrop);
+    try s.key(.left, .{});
+    try testing.expectEqual(.black, s.sh.backdrop);
+}
+
+test "the sample photo follows the choices: backdrop, margin, frame, marks; over the rows in a narrow window, which scroll" {
+    var s: Scene = undefined;
+    try s.initSized(1280, 820);
+    defer s.deinit();
+    s.sh.section = .darkroom;
+    s.sh.sample_frame = true;
+    try s.key(.comma, .{ .ctrl = true });
+    const wide = settings.sampleRect(&s.ui, &s.sh).?;
+    try testing.expect(wide.x > 640 and wide.x + wide.w <= 1280);
+    const Seen = struct { frame: draw.Area, image: draw.Image };
+    const look = struct {
+        fn at(sc: *const Scene) Seen {
+            var out: Seen = undefined;
+            var last: draw.Area = undefined;
+            var most: u32 = 0;
+            for (sc.ui.packet()) |c| switch (c) {
+                .rect => |r| last = r.area,
+                .image => |m| if (m.width > most) {
+                    most = m.width;
+                    out = .{ .frame = last, .image = m };
+                },
+                else => {},
+            };
+            return out;
+        }
+    }.at;
+    const a = look(&s);
+    // Pixel for pixel in its box; both marks there.
+    try testing.expectEqual(@as(i32, @intCast(a.image.width)), a.image.box.x1 - a.image.box.x0);
+    try testing.expectEqual(@as(i32, @intCast(a.image.height)), a.image.box.y1 - a.image.box.y0);
+    try testing.expect(std.mem.indexOfScalar(u32, a.image.pixels, 0xffff3030) != null);
+    try testing.expect(std.mem.indexOfScalar(u32, a.image.pixels, 0xff3070ff) != null);
+    try testing.expect(a.frame.x0 > wide.x and a.frame.x1 < wide.x + wide.w);
+    // A thinner frame: a larger photo. A wider margin: a smaller frame.
+    s.sh.frame = 0.03;
+    s.ui.requestFrame();
+    try s.run();
+    const b = look(&s);
+    try testing.expect(b.image.width > a.image.width);
+    s.sh.margin = 100;
+    s.ui.requestFrame();
+    try s.run();
+    try testing.expect(look(&s).image.width < b.image.width);
+
+    // Another backdrop is shown without the frame, which has its own grey; a width shows it.
+    try s.click(centre(s.textRect("White").?));
+    try testing.expect(!s.sh.sample_frame);
+    try s.click(centre(s.textRect("6 %").?));
+    try testing.expect(s.sh.sample_frame and s.sh.backdrop == .white);
+
+    var n: Scene = undefined;
+    try n.initSized(700, 480);
+    defer n.deinit();
+    n.sh.section = .darkroom;
+    try n.key(.comma, .{ .ctrl = true });
+    const over = settings.sampleRect(&n.ui, &n.sh).?;
+    try testing.expect(over.x >= 200 and over.x + over.w <= 700);
+    const before = n.textRect("Modules open");
+    try n.send(&.{.{ .scroll = .{ .pos = .{ .x = over.x + 20, .y = over.y + 20 }, .delta = .{ .x = 0, .y = 100_000 }, .source = .wheel } }});
+    try n.run();
+    const after = n.textRect("Modules open").?;
+    if (before) |r0| try testing.expect(after.y < r0.y);
+    try testing.expect(after.y < 480);
 }

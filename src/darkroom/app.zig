@@ -102,7 +102,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1528,6 +1528,8 @@ const App = struct {
     png_compare: cv.Compare = .vertical,
     /// `--png-viewer`/`--png-compare` at 1:1 (`--zoom`).
     png_zoom: bool = false,
+    /// `--section`: the settings' section their PNG shows.
+    png_section: ?bz_ui.settings.Section = null,
     /// Whose views the developer's slots hold.
     developed: ?u64 = null,
     /// Asked this frame, done between frames: the file dialog, paths to open, tabs closed, a
@@ -2043,7 +2045,7 @@ const App = struct {
     /// A photo's tab: F shows or hides the filmstrip, ← → the Library's photo before or after,
     /// unless something took them (a control in focus moves its value).
     fn photoKeys(app: *App, ui: *Ui) !void {
-        if (app.shell.tabs.active == bz_ui.shell.library or app.shell.sheet != null or app.export_window.open or ui.typing()) return;
+        if (app.shell.tabs.active == bz_ui.shell.library or app.shell.showsSettings() or app.shell.sheet != null or app.export_window.open or ui.typing()) return;
         const k = ui.peekKey() orelse return;
         if (k.action == .release or k.mods.alt or k.mods.shift or k.mods.super) return;
         if (k.mods.ctrl) {
@@ -2121,7 +2123,7 @@ const App = struct {
     /// A photo's tab that holds nothing yet: no photo, none being read, no failure.
     fn isEmpty(app: *const App, key: u64) bool {
         const tabs = &app.shell.tabs;
-        return key != bz_ui.shell.library and tabs.indexOf(key) != null and tabs.nameOf(key) == null and
+        return key != bz_ui.shell.library and !tabs.isSettings(key) and tabs.indexOf(key) != null and tabs.nameOf(key) == null and
             app.photos.get(key) == null and app.failures.get(key) == null and !tabs.isBusy(key);
     }
 
@@ -2562,7 +2564,7 @@ const App = struct {
         const sh = &app.shell;
         if (sh.id == .none) sh.id = ui.id(@src());
         ui.options.language = sh.languageNow();
-        sh.context = if (app.activeName()) |n| .{ .data = n } else if (sh.tabs.active == bz_ui.shell.library) (if (app.library.timeline) .{ .str = .timeline_all } else .{ .data = app.library.folder }) else null;
+        sh.context = if (sh.showsSettings()) .{ .str = .sheet_settings } else if (app.activeName()) |n| .{ .data = n } else if (sh.tabs.active == bz_ui.shell.library) (if (app.library.timeline) .{ .str = .timeline_all } else .{ .data = app.library.folder }) else null;
         sh.exporting = app.exportStatus(ui.now);
         if (sh.exporting != null and app.export_shown_until > ui.now) ui.wakeAt(app.export_shown_until);
         sh.library_export = sh.tabs.active == bz_ui.shell.library and !app.library.offline and app.library.pickedCount().photos > 0;
@@ -2582,6 +2584,8 @@ const App = struct {
         app.built_tab = sh.tabs.active;
         if (sh.tabs.active == bz_ui.shell.library) {
             try app.libraryView(ui);
+        } else if (sh.showsSettings()) {
+            try bz_ui.settings.page(ui, sh);
         } else if (app.active()) |p| {
             app.claim(sh.tabs.active, p);
             try app.room(ui, p);
@@ -5246,6 +5250,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var filter_line: ?[]const u8 = null;
     var no_names = false;
     var zoom = false;
+    var section: ?bz_ui.settings.Section = null;
     var pinned_only: ?bool = null;
     var language: ?bz_ui.shell.LanguageChoice = null;
     var a: usize = 0;
@@ -5340,6 +5345,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             no_names = true;
         } else if (std.mem.eql(u8, arg, "--zoom")) {
             zoom = true;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--section")) {
+            a += 1;
+            section = std.meta.stringToEnum(bz_ui.settings.Section, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--folders")) {
             a += 1;
             pinned_only = (std.meta.stringToEnum(settings.Folders, args[a]) orelse return fail()) == .pinned;
@@ -5482,6 +5490,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     if (library_view) |v| app.shell.library_view = v;
     if (no_names) app.shell.library_names = false;
     app.png_zoom = zoom;
+    app.png_section = section;
     if (pinned_only) |on| app.shell.pinned_only = on;
     if (filter_line) |line| {
         const f = try bz_library.filter.read(gpa, line);
@@ -5908,7 +5917,8 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
         try settle(&ui, app, now);
     }
     if (kind == .settings) {
-        app.shell.sheet = .settings;
+        try app.shell.openSettings();
+        if (app.png_section) |x| app.shell.section = x;
         ui.requestFrame();
         try settle(&ui, app, now);
         ui.requestFrame();

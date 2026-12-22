@@ -22,6 +22,8 @@ pub const Theme = theme.Theme;
 pub const widgets = @import("widgets.zig");
 /// The window's title bar and tab bar, the gear's menu and the sheets.
 pub const shell = @import("shell.zig");
+/// The settings' tab.
+pub const settings = @import("settings.zig");
 /// The tabs as data: order, the one shown, the history.
 pub const tabs = @import("tabs.zig");
 /// Small icons drawn like glyphs.
@@ -50,6 +52,7 @@ test {
     _ = @import("tests/widgets_test.zig");
     _ = @import("tests/shell_test.zig");
     _ = @import("tests/tabs_test.zig");
+    _ = @import("tests/sample_test.zig");
     _ = @import("tests/canvas_test.zig");
     _ = @import("tests/path_test.zig");
     _ = @import("tests/icons_test.zig");

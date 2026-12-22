@@ -170,3 +170,22 @@ test "a photo stepped to in the tab shown takes its place in the row" {
     // Back does not lead to the tab gone.
     try testing.expect(!t.canGoBack() or t.goBack() and t.active != a);
 }
+
+test "the settings have one tab, beside the one shown; closed, the tab before comes back" {
+    var t: Tabs = .init(testing.allocator);
+    defer t.deinit();
+    const a = try t.add("a.ORF");
+    const b = try t.add("b.ORF");
+    t.activate(a);
+    try t.openSettings();
+    const s = t.active;
+    try testing.expect(t.isSettings(s) and !t.isSettings(a) and !t.isSettings(library));
+    try testing.expectEqual(1, t.indexOf(s).?);
+    t.activate(b);
+    try t.openSettings();
+    try testing.expectEqual(s, t.active);
+    try testing.expectEqual(4, t.count());
+    try testing.expect(t.close(s));
+    try testing.expectEqual(b, t.active);
+    try testing.expect(!t.isSettings(s));
+}

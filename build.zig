@@ -318,6 +318,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = optimize,
         .imports = &.{
             .{ .name = "bz_core", .module = core },
+            .{ .name = "bz_kernels", .module = kernels },
             .{ .name = "bz_font", .module = font },
             .{ .name = "bz_platform", .module = platform },
         },
