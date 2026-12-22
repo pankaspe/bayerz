@@ -13,6 +13,8 @@ pub const TextStyle = Ui.TextStyle;
 pub const Interaction = Ui.Interaction;
 pub const layout = @import("layout.zig");
 pub const draw = @import("draw.zig");
+/// Short eased motion: what opens and closes.
+pub const motion = @import("motion.zig");
 pub const strings = @import("strings.zig");
 pub const Str = strings.Str;
 pub const theme = @import("theme.zig");
@@ -53,4 +55,5 @@ test {
     _ = @import("tests/icons_test.zig");
     _ = @import("tests/scopes_test.zig");
     _ = @import("tests/ranges_test.zig");
+    _ = @import("tests/motion_test.zig");
 }

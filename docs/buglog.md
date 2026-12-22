@@ -10,6 +10,12 @@ what to do if it shows again.
 
 ## Open
 
+### The Settings sheet is taller than a small window and does not scroll (2026-12-22, 0.12.26, interface)
+In `--png-settings` (1280 × 820) the sheet runs past the bottom edge: "Animations" is the last
+row in sight and what follows it (the Library's thumbnails) cannot be reached. It grew a row
+at a time (language, thumbnails, animations); not from 0.12.26's change. On a taller window
+all of it fits. To do: its rows in a scrolled view, as the export window's.
+
 ### The Library viewer's backdrop is plain, not the blurred grid (2026-12-20, 0.12.18, library)
 The quick look's design (mockup B) had the grid blurred behind the photo. The renderer paints
 tile by tile, each pixel on its own, so a blur of what is under a float needs a pass of its

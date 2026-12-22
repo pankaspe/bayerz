@@ -196,8 +196,7 @@ fn goTo(ui: *Ui, s: *Sidebar, key: Key, panel: bool) void {
     const k = Edit.parseKey(key.slice(), null) catch return;
     s.groups_open.insert(k.module);
     if (s.accordion and !s.opened(key)) s.fold(key, .toggle, false);
-    s.bring = key;
-    s.bring_frames = 3;
+    s.bringTo(key);
     if (panel) s.openPanel(key);
     ui.requestFrame();
 }

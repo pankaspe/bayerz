@@ -137,6 +137,9 @@ open one stands out; it also keeps its open chevron and its controls, so the foc
 shown by colour alone. While a DEVELOP module is open, DEVELOP takes the room it needs and the
 adjustments keep three rows. An open module starts with one short sentence on what it does.
 
+Rows slide open and closed in a moment, so you see where the controls go; with
+**Animations: Reduced** in [Settings](settings.md) they open and close at once.
+
 **Shift+click** a second row to open it beside the first: to compare two exposures, say. A
 plain click on another row goes back to one. In Settings, **Modules open: any number** lets
 each row open and close its own (see [Settings](settings.md)).

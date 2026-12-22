@@ -112,6 +112,8 @@ pub const Sidebar = struct {
     /// (laid out anew, its place moves once the one closed above it is gone).
     bring: ?Key = null,
     bring_frames: u8 = 0,
+    /// How far on its way there the list is.
+    bring_glide: bz_ui.motion.Glide = .{},
     /// The photo's presets' lights (`lightsOf`).
     lights: Lights = .initFill(null),
     /// The photo's own exposure as its camera gives it (`cameraEv`).
@@ -546,8 +548,14 @@ pub const Sidebar = struct {
         };
         s.focus = key;
         s.beside = null;
+        s.bringTo(key);
+    }
+
+    /// The layer list scrolled to `key`'s row.
+    pub fn bringTo(s: *Sidebar, key: Key) void {
         s.bring = key;
         s.bring_frames = 3;
+        s.bring_glide = .{};
     }
 
     /// `key` is open (`accordion`).
@@ -1955,9 +1963,16 @@ fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.E
         if (try w.scrollTo(ui, if (develop) dev_id else adj_id, moduleId(id, key), 0)) s.goto = null;
     }
     if (s.bring) |key| {
-        _ = try w.scrollTo(ui, if (inStackDevelop(key)) dev_id else adj_id, moduleId(id, key), 0);
-        s.bring_frames -|= 1;
-        if (s.bring_frames == 0) s.bring = null else ui.requestFrame();
+        const list = if (inStackDevelop(key)) dev_id else adj_id;
+        const share = ui.glide(&s.bring_glide);
+        if (share < 1) {
+            // While its parts unfold, the list goes along.
+            try w.scrollToward(ui, list, moduleId(id, key), share);
+        } else {
+            _ = try w.scrollTo(ui, list, moduleId(id, key), 0);
+            s.bring_frames -|= 1;
+            if (s.bring_frames == 0) s.bring = null else ui.requestFrame();
+        }
     }
     const seen_before = s.focus_seen;
     s.focus_seen = false;
@@ -2016,7 +2031,11 @@ fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.E
         s.develop_open = !s.develop_open;
         ui.requestFrame();
     }
-    if (s.develop_open) {
+    const dev_body = Id.from(dev_id, @src(), 0);
+    if (try ui.beginFold(dev_body, s.develop_open, .column)) {
+        defer ui.endFold();
+        try ui.open(dev_body, .{ .width = .fill, .direction = .column, .motion = .fold });
+        defer ui.close();
         const most = @max(room - adjustments_min - 2 * caption_height - add_height, w.layer_height);
         const want_id = Id.from(dev_id, @src(), 0);
         const want = (try ui.state(f32, want_id, 7 * w.layer_height)).*;
@@ -2426,8 +2445,9 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         }
         if (id == .agx and k == range_group) try autoRange(ui, Id.from(mod_id, @src(), 0), s, key);
         if (advanced) {
-            if (try w.section(ui, Id.from(mod_id, @src(), k), .{ .str = .sidebar_advanced }, .{ .open = false })) {
-                const nest = try w.nested(ui);
+            const advanced_id = Id.from(mod_id, @src(), k);
+            if (try w.section(ui, advanced_id, .{ .str = .sidebar_advanced }, .{ .open = false })) {
+                const nest = try w.nested(ui, advanced_id);
                 defer nest.end();
                 for (k..end) |j| if (fields[j].advanced) try field(ui, mod_id, s, key, inst.params, defaults, j);
             }
@@ -2465,8 +2485,9 @@ fn cropBody(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, inst: modules.Edit.Insta
     try w.tooltip(ui, level_id, try w.withKey(ui, .{ .str = .tip_tool_straighten }, .{ .data = "R" }));
     ui.close();
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = if (s.cropping == .level) .crop_level_hint else .crop_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
-    if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
-        const nest = try w.nested(ui);
+    const advanced_id = Id.from(mod_id, @src(), 0);
+    if (try w.section(ui, advanced_id, .{ .str = .sidebar_advanced }, .{ .open = false })) {
+        const nest = try w.nested(ui, advanced_id);
         defer nest.end();
         for (modules.info(.crop).fields, 0..) |f, j| if (f.advanced) try field(ui, mod_id, s, key, inst.params, defaults, j);
     }
@@ -2679,8 +2700,9 @@ fn sensor(ui: *Ui, list: Id, s: *Sidebar, doc: *const Document, extras: Extras) 
         ui.close();
     }
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
-    if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
-        const nest = try w.nested(ui);
+    const advanced_id = Id.from(mod_id, @src(), 0);
+    if (try w.section(ui, advanced_id, .{ .str = .sidebar_advanced }, .{ .open = false })) {
+        const nest = try w.nested(ui, advanced_id);
         defer nest.end();
         try fieldAs(ui, mod_id, s, hot.key(), hot.inst.params, modules.defaults(.hot_pixels), 0, .sensor_hot_threshold);
     }
@@ -3283,7 +3305,11 @@ pub const panel_photo_min = 520;
 /// for a named mask how many layers use it (and Detach), then its shapes, ranges and
 /// refinements. `over`: laid over the photo, `room` high (the photo's room).
 pub fn maskPanel(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas, over: bool, room: f32) Ui.Error!void {
-    const key = s.panelLayer(doc) orelse return;
+    const shown = s.panelLayer(doc);
+    // Beside the photo it slides in and out, the photo making room; over it, it fades.
+    if (!over and !try ui.beginFold(id, shown != null, .row)) return;
+    defer if (!over) ui.endFold();
+    const key = shown orelse return;
     const inst = layerOf(doc, key).?.*;
     const t = &ui.theme;
     const fl: ?Ui.Float = if (over) .{ .anchor = .parent, .at = .{ .end, .start }, .pivot = .{ .end, .start }, .offset = .{ .x = -10, .y = 10 } } else null;
@@ -3294,6 +3320,7 @@ pub fn maskPanel(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canv
         .fill = t.module_body,
         .float = fl,
         .radius = if (over) 6 else 0,
+        .motion = if (over) .pop else .fold,
         .hit = true,
         .paint = try ui.paintWith(PanelEdge, .{ .divider = t.divider, .over = over }, paintPanelEdge),
     });
@@ -3398,7 +3425,10 @@ fn maskBody(ui: *Ui, sid: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document, 
         changed = true;
     }
     if (try w.sliderHeld(ui, opacity_id)) held = true;
-    if (try w.section(ui, Id.from(sid, @src(), 0), .{ .str = .mask_refine }, .{ .open = !m.refine.isNone() })) {
+    const refine_id = Id.from(sid, @src(), 0);
+    if (try w.section(ui, refine_id, .{ .str = .mask_refine }, .{ .open = !m.refine.isNone() })) {
+        const part = try w.unfolded(ui, refine_id, 6);
+        defer part.end();
         const refines = [_]Slider{
             .{ .label = .mask_feather, .max = 100, .precision = 1 },
             .{ .label = .mask_blur, .max = 100, .precision = 1 },
@@ -4448,8 +4478,9 @@ fn gradingBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst: 
     };
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .cg_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
     // The zones' ribbon and softness, advanced.
-    if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
-        const nest = try w.nested(ui);
+    const advanced_id = Id.from(mod_id, @src(), 0);
+    if (try w.section(ui, advanced_id, .{ .str = .sidebar_advanced }, .{ .open = false })) {
+        const nest = try w.nested(ui, advanced_id);
         defer nest.end();
         try ui.text(.none, .{ .str = .cg_zones }, .{ .size = t.small_size, .color = t.text_dim });
         const ribbon_id = Id.from(mod_id, @src(), 0);
@@ -4589,8 +4620,9 @@ fn bwBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     };
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .bw_hint }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 2, .bottom = 4 });
     // The eight colours, the toning, the grain's size and the channels, advanced.
-    if (try w.section(ui, Id.from(mod_id, @src(), 0), .{ .str = .sidebar_advanced }, .{ .open = false })) {
-        const nest = try w.nested(ui);
+    const advanced_id = Id.from(mod_id, @src(), 0);
+    if (try w.section(ui, advanced_id, .{ .str = .sidebar_advanced }, .{ .open = false })) {
+        const nest = try w.nested(ui, advanced_id);
         defer nest.end();
         try ui.text(.none, .{ .str = .bw_colours }, .{ .size = t.small_size, .color = t.text_dim });
         var values: [8]f32 = undefined;

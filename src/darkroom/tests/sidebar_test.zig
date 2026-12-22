@@ -2656,3 +2656,45 @@ test "the Lens row's line counts a map of the falloff as vignetting" {
     try testing.expectEqual(.lens_recorded_vignetting, sb.lensRecorded(.{}, true));
     try testing.expectEqual(.lens_recorded_none, sb.lensRecorded(.{}, false));
 }
+
+test "with animations: a module opened slides open and is brought to the top, ending as without them; a frame or few a step" {
+    var ends: [2][3][2]f32 = undefined;
+    for ([_]bool{ false, true }, &ends) |animate, *end| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+        defer doc.deinit();
+        const regular: font.Font = try .init(font.plex.regular);
+        const semibold: font.Font = try .init(font.plex.semibold);
+        var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 600, .one), .{}), .scene = .{ .doc = &doc } };
+        defer d.ui.deinit();
+        d.ui.animate = animate;
+        d.ui.turn();
+        try d.run();
+        // AgX, then White balance: the first folds while the other unfolds.
+        for ([_]modules.Id{ .agx, .white_balance }) |id| {
+            d.scene.side.fold(.of(.{ .name = "", .params = modules.defaults(id), .enabled = true }), .toggle, false);
+            d.ui.requestFrame();
+            var places: usize = 0;
+            var last: f32 = -1;
+            for (0..30) |_| {
+                d.now += 10 * ms;
+                d.ui.turn();
+                var built: u32 = 0;
+                while (d.ui.needsFrame(d.now)) : (built += 1) {
+                    try testing.expect(built < 8);
+                    try d.ui.begin(d.now);
+                    try d.scene.build(&d.ui);
+                    _ = try d.ui.end();
+                }
+                const y = d.at("White balance", 0).?[1];
+                if (y != last) places += 1;
+                last = y;
+            }
+            // On its way in steps, not at once.
+            try testing.expect(!animate or places > 5);
+        }
+        end.* = .{ d.at("White balance", 0).?, d.at("DEVELOP", 0).?, d.at("ADJUSTMENTS", 0).? };
+    }
+    try testing.expectEqual(ends[0], ends[1]);
+}

@@ -4,6 +4,28 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.26] - 2026-12-22
+
+### Added
+- **Motion in the darkroom**, short (0.15 s, fast then settling) and never in the way: a module
+  or a group slides open and closed under its row, Advanced, Refine and DEVELOP too, and the
+  module brought to the top of the list travels there instead of jumping; the mask panel slides
+  in beside the photo, which makes room for it (over the photo, in a narrow window, it fades);
+  menus, lists and sheets fade in and out, in the Library too.
+- What is closed is gone at once for the pointer and the keys; only its last picture lingers.
+- The photo is never developed for a step of a motion: the ready picture is scaled, and
+  developed once at its new size when the motion is over.
+- Another photo's tab is shown as it stands: its modules do not slide from the last one's.
+
+### Changed
+- Settings → **Animations: Reduced** turns all of it off, not only the quick look's.
+
+### Tests
+- Unfolding, folding and turning back half way; what is beside a sliding panel giving way;
+  fades with nothing left to press; one step of a motion per turn of the window however long a
+  frame takes; nothing kept once over; memory running out in the middle of a motion; the real
+  sidebar ending with animations exactly where it ends without.
+
 ## [0.12.25] - 2026-12-21
 
 ### Changed

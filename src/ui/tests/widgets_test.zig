@@ -475,7 +475,7 @@ test "a nested part sits in a drawer a step darker than the module's body, sunk 
     const S = struct {
         fn build(_: *@This(), ui: *Ui) !void {
             try column(ui);
-            const m = try w.nested(ui);
+            const m = try w.nested(ui, ui.id(@src()));
             try ui.text(.none, .{ .data = "Threshold" }, .{});
             m.end();
             ui.close();

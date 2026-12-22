@@ -3,7 +3,7 @@
 The Library is the first tab: where your photos are found. It keeps an **index** of them, never
 a copy: files stay where they are, and Bayerz never moves or renames anything by itself. You
 can rename, copy, move and delete photos from it, as in a file manager
-([Working with files](#working-with-files)).
+([Working with files](library.md#working-with-files)).
 
 ## The sidebar
 

@@ -934,7 +934,8 @@ fn popupBegin(ui: *Ui, owner: Id, place: Placement) Error!bool {
         .center => 0,
         .end => shadow_pad + 2,
     };
-    try ui.open(.none, .{
+    try ui.open(part(owner, @src(), 0), .{
+        .motion = .pop,
         .padding = .all(shadow_pad),
         .float = .{ .anchor = place.anchor, .at = place.at, .pivot = place.pivot, .offset = off },
         .paint = try ui.paintWith(ShadowPaint, .{ .color = t.shadow, .radius = t.radius }, paintShadow),
@@ -1361,6 +1362,8 @@ pub fn section(ui: *Ui, id: Id, label: Label, o: SectionOptions) Error!bool {
         try ui.leaf(.none, .{ .width = .px(30) });
     }
     ui.close();
+    // What `nested` wrote under it folds away.
+    if (!open.*) _ = try ui.beginFold(foldId(id), false, .column);
     return open.*;
 }
 
@@ -1533,9 +1536,12 @@ pub const Module = struct {
     ui: *Ui,
     /// Header and body inside a box of their own (in focus).
     wrapped: bool = false,
+    /// It unfolds and folds under its header.
+    folds: bool = false,
 
     pub fn end(m: *const Module) void {
         m.ui.close();
+        if (m.folds) m.ui.endFold();
         if (m.wrapped) m.ui.close();
     }
 };
@@ -1592,10 +1598,14 @@ const DrawerPaint = struct {
 };
 
 /// An open part inside an opened module (its Advanced): its rows in a drawer a step darker,
-/// sunk under its header as the module's own. The caller writes the rows, then `end`.
-pub fn nested(ui: *Ui) Error!Module {
+/// sunk under its header (section `id`) as the module's own. The caller writes the rows, then
+/// `end`.
+pub fn nested(ui: *Ui, id: Id) Error!Module {
     const t = &ui.theme;
-    try ui.open(.none, .{
+    const body = foldId(id);
+    _ = try ui.beginFold(body, true, .column);
+    try ui.open(body, .{
+        .motion = .fold,
         .width = .fill,
         .direction = .column,
         .padding = .{ .left = 8, .right = 8, .top = 8, .bottom = 10 },
@@ -1603,7 +1613,21 @@ pub fn nested(ui: *Ui) Error!Module {
         .fill = t.module_nested,
         .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade }, paintDrawer),
     });
-    return .{ .ui = ui };
+    return .{ .ui = ui, .folds = true };
+}
+
+/// An open part under section `id`, on the surface it is in, its rows `gap` apart. The caller
+/// writes the rows, then `end`.
+pub fn unfolded(ui: *Ui, id: Id, gap: f32) Error!Module {
+    const body = foldId(id);
+    _ = try ui.beginFold(body, true, .column);
+    try ui.open(body, .{ .motion = .fold, .width = .fill, .direction = .column, .gap = gap });
+    return .{ .ui = ui, .folds = true };
+}
+
+/// The part under header `id` that unfolds and folds.
+fn foldId(id: Id) Id {
+    return part(id, @src(), 0);
 }
 
 /// A drawer's edges: sunk under the header (a dark line, then a shade fading down over four
@@ -1815,17 +1839,20 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
         if (o.locked_tip) |tip| try tooltip(ui, eid, tip);
     }
     ui.close();
-    if (!open.*) return null;
+    const body = foldId(id);
+    if (!try ui.beginFold(body, open.*, .column)) return null;
     if (o.group) {
-        try ui.open(.none, .{
+        try ui.open(body, .{
+            .motion = .fold,
             .width = .fill,
             .direction = .column,
             .padding = .{ .left = group_indent },
             .paint = try ui.paintWith(DrawerPaint, .{ .divider = 0, .shade = 0, .edge = o.strong }, paintDrawer),
         });
-        return .{ .ui = ui };
+        return .{ .ui = ui, .folds = true };
     }
-    try ui.open(.none, .{
+    try ui.open(body, .{
+        .motion = .fold,
         .width = .fill,
         .direction = .column,
         .padding = .{ .left = module_pad + focus_edge, .right = module_pad, .top = 10, .bottom = 12 },
@@ -1833,7 +1860,7 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
         .fill = t.module_body,
         .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade, .edge = o.strong }, paintDrawer),
     });
-    return .{ .ui = ui };
+    return .{ .ui = ui, .folds = true };
 }
 
 /// A text as wide as it is, giving back room by `weight` when its row lacks it (cut short).
@@ -2183,7 +2210,8 @@ pub const Scroll = struct {
         ui.close(); // viewport
         // A thin thumb over the content's right edge, so nothing gives up its width (not
         // over a popup written while it was open; one inside a popup or a sheet has its own).
-        if (s.content > s.view and s.view > 0 and ui.popups == s.popups) {
+        // It floats, so a part still unfolding would not cut it: it waits.
+        if (s.content > s.view and s.view > 0 and ui.popups == s.popups and ui.unfolding == 0) {
             const thumb = thumbId(s.id);
             const ti = ui.interaction(thumb);
             const h = @max(s.view * s.view / s.content, 24);
@@ -2257,6 +2285,14 @@ pub fn scrollTo(ui: *Ui, id: Id, target: Id, margin: f32) Error!bool {
     st.offset = @max(st.offset + (at.y - view.y) - margin, 0);
     ui.requestFrame();
     return true;
+}
+
+/// Moves scroll `id` a `share` of the way to where `scrollTo` would (a glide's step).
+pub fn scrollToward(ui: *Ui, id: Id, target: Id, share: f32) Error!void {
+    const view = ui.interaction(id).rect orelse return;
+    const at = ui.interaction(target).rect orelse return;
+    const st = try ui.state(ScrollState, id, .{});
+    st.offset = @max(@round(st.offset + (at.y - view.y) * share), 0);
 }
 
 /// Where scroll `id` stands: how far its content is moved up.
@@ -2454,12 +2490,14 @@ pub fn sheet(ui: *Ui, id: Id, open: *bool, title: Label, o: SheetOptions) Error!
     try ui.leaf(scrim, .{
         .width = .px(area.w),
         .height = .px(area.h),
+        .motion = .fade,
         .fill = 0x80000000,
         .hit = true,
         .scrollable = true,
         .float = .{ .anchor = anchor, .at = .{ .start, .start } },
     });
-    try ui.open(.none, .{
+    try ui.open(part(id, @src(), 0), .{
+        .motion = .pop,
         .padding = .all(shadow_pad),
         .float = .{ .anchor = anchor, .at = .{ .center, .start }, .pivot = .{ .center, .start }, .offset = .{ .y = 48 - shadow_pad } },
         .paint = try ui.paintWith(ShadowPaint, .{ .color = t.shadow, .radius = t.radius }, paintShadow),

@@ -1566,6 +1566,8 @@ const App = struct {
     dialog: ?*dbus.Dialog = null,
     /// Woken when the dialog closes.
     window: ?platform.Platform = null,
+    /// The tab the last frame showed.
+    built_tab: ?u64 = null,
     /// The title shown, by the tab it names.
     titled: ?u64 = null,
     /// The sidebar tab photos open on (`Sidebar.tab`).
@@ -2574,7 +2576,10 @@ const App = struct {
             else => app.command = c,
         };
         try ui.open(.none, .{ .width = .fill, .height = .fill });
-        // The bar may have switched tabs.
+        // The bar may have switched tabs. Another photo is shown as it stands: its modules do not
+        // unfold from the last one's.
+        if (app.built_tab != sh.tabs.active) ui.cut();
+        app.built_tab = sh.tabs.active;
         if (sh.tabs.active == bz_ui.shell.library) {
             try app.libraryView(ui);
         } else if (app.active()) |p| {
@@ -5629,7 +5634,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         // A few frames per turn at most: something asking for frames for ever still lets the
         // window read its events and show what it drew.
         var frames: usize = 0;
+        ui.turn();
         while (frames < max_frames_per_turn and ui.needsFrame(p.now())) : (frames += 1) {
+            ui.animate = !app.shell.reduce_motion;
             try ui.begin(p.now());
             if (app.active()) |ph| ph.sidebar.held = if (app.drag) |d| d.at != null and d.released == null and !d.done else false;
             try app.build(&ui);

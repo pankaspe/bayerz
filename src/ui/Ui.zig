@@ -24,6 +24,7 @@ const Geometry = platform.Geometry;
 const layout = @import("layout.zig");
 const draw = @import("draw.zig");
 const strings = @import("strings.zig");
+const motion = @import("motion.zig");
 pub const Id = @import("id.zig").Id;
 
 pub const Size = layout.Size;
@@ -105,6 +106,8 @@ pub const Element = struct {
     cursor: ?Cursor = null,
     /// Drawing of its own, once its box is known.
     paint: ?Paint = null,
+    /// How it comes and goes while `animate` is on (with an id of its own).
+    motion: motion.Kind = .none,
 };
 
 /// The part of a `wheel` element's width that takes the wheel: a band around a point `at` of the
@@ -239,7 +242,8 @@ seen: std.AutoHashMapUnmanaged(Id, u32) = .empty,
 draws: std.ArrayList(Draw) = .empty,
 /// Clips while painting (logical, and the box sent to the renderer).
 clips: std.ArrayList(Rect) = .empty,
-clip_ends: std.ArrayList(u32) = .empty,
+/// Where the clips, and the elements kept for their motion, end.
+ends: std.ArrayList(End) = .empty,
 /// Floating elements met while painting, painted after.
 floats: std.ArrayList(u32) = .empty,
 focus_order: std.ArrayList(Id) = .empty,
@@ -277,6 +281,29 @@ popups: u32 = 0,
 window_state: platform.WindowState = .{ .activated = true },
 /// This frame's input.
 input: FrameInput = .{},
+
+/// What opens and closes moves there; else it is there, or gone, at once.
+animate: bool = false,
+/// The time motion goes by: it stands still while a turn's frames settle (`turn`).
+clock: u64 = 0,
+clock_free: bool = true,
+/// This frame is the turn's first: motion took its step in it.
+stepped: bool = false,
+/// When motion wants its next step.
+motion_at: ?u64 = null,
+/// Nothing begins to move in this frame (`cut`).
+cutting: bool = false,
+/// Parts being written that are still unfolding.
+unfolding: u32 = 0,
+/// The parts of the packet with a motion, in this frame and in the last; the last frame's
+/// packet and memory, kept while `animate` is on.
+kept: std.ArrayList(motion.Kept) = .empty,
+kept_last: std.ArrayList(motion.Kept) = .empty,
+draws_last: std.ArrayList(Draw) = .empty,
+arena_last: std.heap.ArenaAllocator,
+/// The pictures of the parts folding, and what pops up or goes away.
+folded: std.ArrayList(FoldGhost) = .empty,
+pops: std.ArrayList(Pop) = .empty,
 /// The scrolling gesture going on: where it began (what takes it), when it last moved, and
 /// whether Ctrl was held (pressed or let go, a new one begins).
 gesture: Id = .none,
@@ -288,6 +315,24 @@ requested: bool = true,
 wake_at: ?u64 = null,
 settle: u32 = 0,
 stats: Stats = .{},
+
+const End = struct {
+    node: u32,
+    /// Of `kept`; null: a clip.
+    kept: ?u32 = null,
+};
+
+const FoldGhost = struct { id: Id, frame: u64, ghost: motion.Ghost };
+
+const Pop = struct {
+    id: Id,
+    kind: motion.Kind,
+    slide: motion.Slide,
+    /// The last frame that wrote it.
+    frame: u64 = 0,
+    /// Its last picture, once gone.
+    ghost: ?motion.Ghost = null,
+};
 
 const FrameInput = struct {
     pressed: Id = .none,
@@ -305,17 +350,19 @@ const FrameInput = struct {
 };
 
 pub fn init(gpa: Allocator, fonts: Fonts, geometry: Geometry, options: Options) Ui {
-    return .{ .gpa = gpa, .arena_state = .init(gpa), .options = options, .fonts = fonts, .geometry = geometry };
+    return .{ .gpa = gpa, .arena_state = .init(gpa), .arena_last = .init(gpa), .options = options, .fonts = fonts, .geometry = geometry };
 }
 
 pub fn deinit(ui: *Ui) void {
     var it = ui.states.valueIterator();
     while (it.next()) |s| ui.gpa.free(s.bytes);
     ui.states.deinit(ui.gpa);
-    inline for (.{ &ui.nodes, &ui.elems, &ui.stack, &ui.draws, &ui.clips, &ui.clip_ends, &ui.floats, &ui.focus_order, &ui.edit_order, &ui.widths, &ui.hits, &ui.queue }) |l| l.deinit(ui.gpa);
+    ui.forgetMotion();
+    inline for (.{ &ui.kept, &ui.kept_last, &ui.draws_last, &ui.folded, &ui.pops, &ui.nodes, &ui.elems, &ui.stack, &ui.draws, &ui.clips, &ui.ends, &ui.floats, &ui.focus_order, &ui.edit_order, &ui.widths, &ui.hits, &ui.queue }) |l| l.deinit(ui.gpa);
     ui.seen.deinit(ui.gpa);
     ui.rects.deinit(ui.gpa);
     ui.arena_state.deinit();
+    ui.arena_last.deinit();
     ui.* = undefined;
 }
 
@@ -362,6 +409,7 @@ pub fn wakeAt(ui: *Ui, time: u64) void {
 /// the same one under the pointer) is taken here without one.
 pub fn needsFrame(ui: *Ui, now: u64) bool {
     if (ui.requested or ui.settle > 0) return true;
+    if (ui.clock_free) if (ui.motion_at) |m| if (now >= m) return true;
     if (ui.wake_at) |w| if (now >= w) return true;
     while (ui.head < ui.queue.items.len) {
         const e = ui.queue.items[ui.head];
@@ -382,18 +430,34 @@ pub fn needsFrame(ui: *Ui, now: u64) bool {
 /// due, null when only an event can bring one.
 pub fn timeout(ui: *Ui, now: u64) ?u64 {
     if (ui.needsFrame(now)) return 0;
-    if (ui.wake_at) |w| return w - now;
-    return null;
+    const at = @min(ui.wake_at orelse std.math.maxInt(u64), ui.motion_at orelse std.math.maxInt(u64));
+    return if (at == std.math.maxInt(u64)) null else at -| now;
 }
 
 /// Starts a frame at `now` (the platform's clock), taking the queued events it will answer.
 pub fn begin(ui: *Ui, now: u64) Allocator.Error!void {
     std.debug.assert(!ui.building);
+    if (ui.animate) {
+        // The frame before stays readable: what is closed in this one leaves its picture.
+        std.mem.swap(std.heap.ArenaAllocator, &ui.arena_state, &ui.arena_last);
+        std.mem.swap(std.ArrayList(Draw), &ui.draws, &ui.draws_last);
+        std.mem.swap(std.ArrayList(motion.Kept), &ui.kept, &ui.kept_last);
+    } else ui.forgetMotion();
+    ui.kept.clearRetainingCapacity();
     // Keeping the arena's memory may need a larger block: out of memory if it cannot.
     if (!ui.arena_state.reset(.retain_capacity)) return error.OutOfMemory;
     ui.building = true;
     ui.frame += 1;
     ui.now = now;
+    if (ui.clock_free) {
+        ui.clock = now;
+        ui.motion_at = null;
+        ui.clock_free = false;
+        ui.stepped = true;
+    } else ui.stepped = false;
+    ui.cutting = false;
+    ui.unfolding = 0;
+    ui.sweepFolded();
     ui.requested = false;
     if (ui.wake_at) |w| if (now >= w) {
         ui.wake_at = null;
@@ -603,6 +667,7 @@ pub fn end(ui: *Ui) Error!Outcome {
     const logical = ui.geometry.logical();
     layout.solve(nodes, .{ logical.w, logical.h });
     try ui.paint();
+    if (ui.animate) try ui.movePops();
     for (ui.widths.items) |b| if (ui.rects.get(b.id)) |r| if (r.w != b.w) {
         ui.requested = true;
     };
@@ -969,6 +1034,204 @@ pub fn state(ui: *Ui, comptime T: type, element_id: Id, initial: T) Allocator.Er
 }
 
 // ---------------------------------------------------------------------------------------------
+// Motion.
+
+/// A new turn of the window's loop (its events just read): motion may take a step in its first
+/// frame. The turn's other frames settle at the same moment, so one step is built and shown at
+/// a time however long a frame takes.
+pub fn turn(ui: *Ui) void {
+    ui.clock_free = true;
+}
+
+/// Nothing begins to move in this frame: what it shows is another thing (another photo), not
+/// the same one changed.
+pub fn cut(ui: *Ui) void {
+    ui.cutting = true;
+}
+
+/// Motion goes on: a frame when its next step is due.
+pub fn keepMoving(ui: *Ui) void {
+    ui.motion_at = ui.clock + motion.step_ns;
+}
+
+/// The share of the way left that `g` covers in this frame (1: all of it, there).
+pub fn glide(ui: *Ui, g: *motion.Glide) f32 {
+    if (!ui.animate or ui.cutting) return 1;
+    const share = g.step(ui.clock);
+    if (share < 1) ui.keepMoving();
+    return share;
+}
+
+/// A part that unfolds and folds along `along`: call it every frame where the part goes. True
+/// while `open_now`: the caller writes one element with id `part_id` and `.motion = .fold`,
+/// then `endFold`. While it folds, its last picture shrinks there. A part first asked for
+/// stands as it is asked.
+pub fn beginFold(ui: *Ui, part_id: Id, open_now: bool, along: Direction) Allocator.Error!bool {
+    const to: f32 = if (open_now) 1 else 0;
+    const slide = try ui.state(motion.Slide, Id.from(part_id, @src(), 0), .rest(to));
+    if (!ui.animate or ui.cutting) {
+        slide.* = .rest(to);
+    } else if (slide.to != to) {
+        slide.aim(to, ui.clock);
+        ui.dropFolded(part_id);
+        if (!open_now) {
+            if (ui.lastPicture(part_id)) |k| {
+                try ui.folded.ensureUnusedCapacity(ui.gpa, 1);
+                ui.folded.appendAssumeCapacity(.{ .id = part_id, .frame = ui.frame, .ghost = try .of(ui.gpa, ui.draws_last.items[k.start..k.end], k.rect) });
+            } else slide.* = .rest(0);
+        }
+    }
+    const moving = slide.moving(ui.clock);
+    if (moving) ui.keepMoving();
+    // A step taken, the last too: what measures the part (a list) follows in the next frame.
+    if (slide.from != slide.to and ui.stepped) ui.requested = true;
+    if (!moving) slide.* = .rest(to);
+    const share = slide.at(ui.clock);
+    const across = along == .row;
+    if (!open_now) {
+        if (moving) for (ui.folded.items) |*f| if (f.id == part_id) {
+            f.frame = ui.frame;
+            const size = Size.px(@round((if (across) f.ghost.rect.w else f.ghost.rect.h) * share));
+            try ui.leaf(.none, .{
+                .width = if (across) size else .fill,
+                .height = if (across) .fill else size,
+                .clip = true,
+                .paint = try ui.paintWith(motion.Ghost, f.ghost, paintGhost),
+            });
+            break;
+        };
+        return false;
+    }
+    var size: Size = .fit_content;
+    if (moving) {
+        ui.unfolding += 1;
+        // Its size is the last frame's: none before it was laid out once.
+        const whole = if (ui.rects.get(part_id)) |r| (if (across) r.w else r.h) else blk: {
+            ui.requested = true;
+            break :blk 0;
+        };
+        size = .px(@round(whole * share));
+    }
+    try ui.open(Id.from(part_id, @src(), 0), .{
+        .width = if (across) size else .fill,
+        .height = if (across) .fill else size,
+        .direction = if (across) .row else .column,
+        .clip = moving,
+    });
+    return true;
+}
+
+pub fn endFold(ui: *Ui) void {
+    // The wrapper is cut only while it moves.
+    if (ui.elems.items[ui.stack.items[ui.stack.items.len - 1]].el.clip) ui.unfolding -= 1;
+    ui.close();
+}
+
+fn paintGhost(g: *const motion.Ghost, p: *Painter, area: Rect) Allocator.Error!void {
+    const s = p.ui.geometry.scale.factor();
+    try p.ui.addGhost(g, @intFromFloat(@round(area.x * s) - @round(g.rect.x * s)), @intFromFloat(@round(area.y * s) - @round(g.rect.y * s)), 1);
+}
+
+fn addGhost(ui: *Ui, g: *const motion.Ghost, dx: i32, dy: i32, alpha: f32) Allocator.Error!void {
+    const start = ui.draws.items.len;
+    try ui.draws.appendSlice(ui.gpa, g.draws);
+    try motion.change(ui.arena(), ui.draws.items[start..], dx, dy, alpha);
+}
+
+/// Where `which` lies in the last frame's packet.
+fn lastPicture(ui: *const Ui, which: Id) ?motion.Kept {
+    for (ui.kept_last.items) |k| if (k.id == which) return k;
+    return null;
+}
+
+/// What pops up comes in and what was there in the last frame and is no more goes out, over
+/// everything: the packet of the frame just painted changed so.
+fn movePops(ui: *Ui) Allocator.Error!void {
+    for (ui.kept.items) |k| {
+        if (k.kind == .fold) continue;
+        const pop = for (ui.pops.items) |*p| {
+            if (p.id == k.id) break p;
+        } else blk: {
+            try ui.pops.append(ui.gpa, .{ .id = k.id, .kind = k.kind, .slide = .{ .from = 0, .to = 0, .length = motion.pop_ns } });
+            break :blk &ui.pops.items[ui.pops.items.len - 1];
+        };
+        if (pop.ghost) |*g| {
+            g.deinit();
+            pop.ghost = null;
+        }
+        pop.kind = k.kind;
+        pop.frame = ui.frame;
+        if (ui.cutting) pop.slide = .{ .from = 1, .to = 1, .length = motion.pop_ns } else pop.slide.aim(1, ui.clock);
+        if (!pop.slide.moving(ui.clock)) continue;
+        ui.keepMoving();
+        const share = pop.slide.at(ui.clock);
+        try motion.change(ui.arena(), ui.draws.items[k.start..k.end], 0, ui.rise(pop.kind, share), share);
+    }
+    var i: usize = 0;
+    while (i < ui.pops.items.len) {
+        const pop = &ui.pops.items[i];
+        if (pop.frame == ui.frame) {
+            i += 1;
+            continue;
+        }
+        // Still there but moving another way now: no picture of it.
+        const gone = !ui.cutting and !ui.seen.contains(pop.id);
+        if (pop.ghost == null and gone) if (ui.lastPicture(pop.id)) |k| {
+            pop.ghost = try .of(ui.gpa, ui.draws_last.items[k.start..k.end], k.rect);
+            // Its picture is as faint as it was: from there to nothing.
+            pop.slide = .{ .from = 1, .to = 0, .since = ui.clock, .length = motion.pop_ns };
+        };
+        if (pop.ghost == null or !gone or !pop.slide.moving(ui.clock)) {
+            if (pop.ghost) |*g| g.deinit();
+            _ = ui.pops.orderedRemove(i);
+            continue;
+        }
+        ui.keepMoving();
+        const share = pop.slide.at(ui.clock);
+        try ui.addGhost(&pop.ghost.?, 0, ui.rise(pop.kind, share), share);
+        i += 1;
+    }
+}
+
+/// How far from its place (physical pixels) what pops up is, `share` of the way in.
+fn rise(ui: *const Ui, kind: motion.Kind, share: f32) i32 {
+    if (kind != .pop) return 0;
+    return @intFromFloat(@round(-(1 - share) * motion.pop_rise * ui.geometry.scale.factor()));
+}
+
+/// The picture of `which` no longer drawn; freed by `sweepFolded` once the last frame's packet,
+/// which may hold it, is gone too.
+fn dropFolded(ui: *Ui, which: Id) void {
+    for (ui.folded.items) |*f| if (f.id == which) {
+        f.id = .none;
+    };
+}
+
+/// The pictures the last frame did not draw let go of.
+fn sweepFolded(ui: *Ui) void {
+    var i: usize = 0;
+    while (i < ui.folded.items.len) {
+        const f = &ui.folded.items[i];
+        if (f.frame + 1 >= ui.frame) {
+            i += 1;
+            continue;
+        }
+        f.ghost.deinit();
+        _ = ui.folded.swapRemove(i);
+    }
+}
+
+/// Every picture kept for a motion let go of.
+fn forgetMotion(ui: *Ui) void {
+    for (ui.folded.items) |*f| f.ghost.deinit();
+    ui.folded.clearRetainingCapacity();
+    for (ui.pops.items) |*p| if (p.ghost) |*g| g.deinit();
+    ui.pops.clearRetainingCapacity();
+    ui.kept_last.clearRetainingCapacity();
+    ui.motion_at = null;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Painting.
 
 /// Drawing in an element's box (logical pixels), turned into the packet's physical pixels.
@@ -1069,17 +1332,13 @@ fn paintTree(ui: *Ui, root: u32) Error!void {
     const s = ui.geometry.scale.factor();
     const nodes = ui.nodes.items;
     ui.clips.clearRetainingCapacity();
-    ui.clip_ends.clearRetainingCapacity();
+    ui.ends.clearRetainingCapacity();
     try ui.clips.append(ui.gpa, nodes[0].rect);
     var painter: Painter = .{ .ui = ui };
     var i = root;
     const stop = nodes[root].end;
     while (i < stop) : (i += 1) {
-        while (ui.clip_ends.items.len > 0 and ui.clip_ends.items[ui.clip_ends.items.len - 1] <= i) {
-            _ = ui.clip_ends.pop();
-            _ = ui.clips.pop();
-            try ui.draws.append(ui.gpa, .pop_clip);
-        }
+        while (ui.ends.items.len > 0 and ui.ends.items[ui.ends.items.len - 1].node <= i) try ui.finish(ui.ends.pop().?);
         const n = &nodes[i];
         if (i != root and n.float != null) {
             try ui.floats.append(ui.gpa, i);
@@ -1102,13 +1361,17 @@ fn paintTree(ui: *Ui, root: u32) Error!void {
         }
         if (i == 0) continue;
         const el = &e.el;
+        if (ui.animate and el.motion != .none and e.id != .none) {
+            try ui.ends.append(ui.gpa, .{ .node = n.end, .kept = @intCast(ui.kept.items.len) });
+            try ui.kept.append(ui.gpa, .{ .id = e.id, .kind = el.motion, .start = ui.draws.items.len, .rect = r });
+        }
         if (el.fill >> 24 != 0) try painter.rect(r, el.fill, el.radius, 0);
         if (el.border > 0 and el.border_color >> 24 != 0) try painter.rect(r, el.border_color, el.radius, el.border);
         const clipped = el.clip and (n.first != layout.none or el.paint != null or e.text != null);
         if (clipped) {
             const c = r.intersect(clip);
             try ui.clips.append(ui.gpa, c);
-            try ui.clip_ends.append(ui.gpa, n.end);
+            try ui.ends.append(ui.gpa, .{ .node = n.end });
             try ui.draws.append(ui.gpa, .{ .push_clip = box(c, s) });
         }
         if (e.text) |t| {
@@ -1123,10 +1386,17 @@ fn paintTree(ui: *Ui, root: u32) Error!void {
         }
         if (el.paint) |p| try p.func(p.ctx, &painter, r);
     }
-    while (ui.clip_ends.pop()) |_| {
-        _ = ui.clips.pop();
-        try ui.draws.append(ui.gpa, .pop_clip);
+    while (ui.ends.pop()) |e| try ui.finish(e);
+}
+
+/// A clip, or an element kept for its motion, ends here.
+fn finish(ui: *Ui, e: End) Allocator.Error!void {
+    if (e.kept) |k| {
+        ui.kept.items[k].end = ui.draws.items.len;
+        return;
     }
+    _ = ui.clips.pop();
+    try ui.draws.append(ui.gpa, .pop_clip);
 }
 
 /// The packet of the last frame (valid until the next `begin`).
