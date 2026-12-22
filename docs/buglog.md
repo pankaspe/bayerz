@@ -1542,3 +1542,9 @@ in two steps is counted once, as it should). Fixed by writing the file aside and
   be listed both ways for modules that can be switched off. Small fix for a patch, with a test.
 - **Not a bug, same report**: `mask ... add ellipse ... soft 0.5` echoes without `soft 0.5`
   because 0.5 is the default feather; the sidecar stores it, and `soft 0.2` is echoed.
+
+### `zig build release` fails on 0.12.28 (seen and fixed 2026-12-22)
+- **Seen**: "not the code of ...: its symbols would name the wrong lines": the build with debug
+  information had `.text` 0x90 bytes shorter than the stripped one, though a 300 KB test program gave
+  the same functions in both. No release was published from that tag.
+- **Fixed in 0.12.29**: one build with symbols; the shipped program is it without them.

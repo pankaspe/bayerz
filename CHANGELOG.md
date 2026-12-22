@@ -4,6 +4,15 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.29] - 2026-12-22
+
+### Fixed
+- `zig build release` failed in 0.12.28: the program built again with its symbols was not the
+  one shipped (the compiler makes slightly other code). Each program is now built once, with its
+  symbols; the one shipped is that one without them, everything loaded the same byte for byte,
+  and the one with them is kept in `zig-out/release-symbols/VERSION/`. The darkroom is as in
+  0.12.28.
+
 ## [0.12.28] - 2026-12-22
 
 ### Added

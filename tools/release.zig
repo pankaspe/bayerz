@@ -4,8 +4,8 @@
 //!
 //! Usage: release OUTDIR --mtime SECONDS (--archive NAME ([-x] FILE=PATH)...)...
 //! `-x` marks the next file executable (mode 755, else 644).
-//! Or: release --same-code SHIPPED WITH-SYMBOLS, which fails unless both hold the same functions
-//! at the same addresses, so that a crash of the first is read with the symbols of the second.
+//! Or: release --strip PROGRAM OUT, the program without its symbols: what is loaded is the same
+//! byte for byte, so that a crash of the one shipped is read with the symbols of the one kept.
 
 const std = @import("std");
 
@@ -44,45 +44,55 @@ pub fn sumLine(out: *std.Io.Writer, name: []const u8, data: []const u8) !void {
     try out.print("{x}  {s}\n", .{ &digest, name });
 }
 
-/// Whether two ELF programs hold the same functions at the same addresses: their unwind tables
-/// (a function's start and length each) and their code's place and size are the same.
-pub fn sameCode(a: []const u8, b: []const u8) !bool {
-    for ([_][]const u8{ ".text", ".eh_frame", ".eh_frame_hdr" }) |name| {
-        const x = try section(a, name);
-        const y = try section(b, name);
-        if (x.address != y.address or x.bytes.len != y.bytes.len) return false;
-        if (!std.mem.eql(u8, name, ".text") and !std.mem.eql(u8, x.bytes, y.bytes)) return false;
-    }
-    return true;
-}
-
-const Section = struct { address: u64, bytes: []const u8 };
-
-/// The section `name` of the 64-bit little-endian ELF `file` (one just built here).
-fn section(file: []const u8, name: []const u8) !Section {
+/// The 64-bit little-endian ELF `file` (one just built here) without the sections that are not
+/// loaded: symbols and debug information, which the linker writes after all the others. The
+/// loaded ones keep their bytes, places and headers.
+pub fn strip(gpa: std.mem.Allocator, file: []const u8) ![]u8 {
     if (file.len < 64 or !std.mem.eql(u8, file[0..6], "\x7fELF\x02\x01")) return error.NotElf;
-    const table = std.mem.readInt(u64, file[0x28..][0..8], .little);
-    const count = std.mem.readInt(u16, file[0x3c..][0..2], .little);
-    const names = try header(file, table, std.mem.readInt(u16, file[0x3e..][0..2], .little));
-    for (0..count) |i| {
-        const h = try header(file, table, i);
-        if (h.name >= names.bytes.len) return error.NotElf;
-        if (std.mem.eql(u8, std.mem.sliceTo(names.bytes[h.name..], 0), name)) return .{ .address = h.address, .bytes = h.bytes };
+    const table = std.math.cast(usize, std.mem.readInt(u64, file[0x28..0x30], .little)) orelse return error.NotElf;
+    const count: usize = std.mem.readInt(u16, file[0x3c..0x3e], .little);
+    const names_at: usize = std.mem.readInt(u16, file[0x3e..0x40], .little);
+    if (names_at >= count or table > file.len or (file.len - table) / 64 < count) return error.NotElf;
+    const headers = file[table..][0 .. count * 64];
+
+    var kept: usize = 1;
+    var end: usize = 64;
+    while (kept < count) : (kept += 1) {
+        const h = headers[kept * 64 ..][0..64];
+        if (!loaded(h)) break;
+        // `.bss` takes no room in the file.
+        const size = if (std.mem.readInt(u32, h[4..8], .little) == 8) 0 else std.mem.readInt(u64, h[0x20..0x28], .little);
+        const offset = std.mem.readInt(u64, h[0x18..0x20], .little);
+        if (offset > file.len or size > file.len - offset) return error.NotElf;
+        if (size > 0) end = @max(end, @as(usize, @intCast(offset + size)));
     }
-    return error.NoSection;
+    // Were a loaded section after one that is not, cutting there would lose it.
+    for (kept..count) |i| {
+        const h = headers[i * 64 ..][0..64];
+        if (loaded(h) or std.mem.readInt(u64, h[0x18..0x20], .little) < end) return error.UnexpectedOrder;
+    }
+
+    const names = headers[names_at * 64 ..][0..64];
+    const names_from = std.mem.readInt(u64, names[0x18..0x20], .little);
+    const names_size = std.mem.readInt(u64, names[0x20..0x28], .little);
+    if (names_from > file.len or names_size > file.len - names_from) return error.NotElf;
+    const at = std.mem.alignForward(usize, end + @as(usize, @intCast(names_size)), 8);
+    const out = try gpa.alloc(u8, at + (kept + 1) * 64);
+    @memset(out, 0);
+    @memcpy(out[0..end], file[0..end]);
+    @memcpy(out[end..][0..@intCast(names_size)], file[@intCast(names_from)..][0..@intCast(names_size)]);
+    @memcpy(out[at..][0 .. kept * 64], headers[0 .. kept * 64]);
+    const last = out[at + kept * 64 ..][0..64];
+    last.* = names.*;
+    std.mem.writeInt(u64, last[0x18..0x20], end, .little);
+    std.mem.writeInt(u64, out[0x28..0x30], at, .little);
+    std.mem.writeInt(u16, out[0x3c..0x3e], @intCast(kept + 1), .little);
+    std.mem.writeInt(u16, out[0x3e..0x40], @intCast(kept), .little);
+    return out;
 }
 
-fn header(file: []const u8, table: u64, index: usize) !struct { name: u32, address: u64, bytes: []const u8 } {
-    const at = std.math.cast(usize, table) orelse return error.NotElf;
-    const start = std.math.add(usize, at, index * 64) catch return error.NotElf;
-    if (start > file.len or file.len - start < 64) return error.NotElf;
-    const h = file[start..][0..64];
-    const offset = std.mem.readInt(u64, h[0x18..0x20], .little);
-    const size = std.mem.readInt(u64, h[0x20..0x28], .little);
-    // A section that lies in no file (`.bss`).
-    const none = std.mem.readInt(u32, h[4..8], .little) == 8;
-    if (!none and (offset > file.len or size > file.len - offset)) return error.NotElf;
-    return .{ .name = std.mem.readInt(u32, h[0..4], .little), .address = std.mem.readInt(u64, h[0x10..0x18], .little), .bytes = if (none) "" else file[@intCast(offset)..][0..@intCast(size)] };
+fn loaded(h: *const [64]u8) bool {
+    return std.mem.readInt(u64, h[8..16], .little) & 2 != 0;
 }
 
 pub fn main(init: std.process.Init) !u8 {
@@ -90,13 +100,11 @@ pub fn main(init: std.process.Init) !u8 {
     const io = init.io;
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
-    if (args.len == 4 and std.mem.eql(u8, args[1], "--same-code")) {
+    if (args.len == 4 and std.mem.eql(u8, args[1], "--strip")) {
         const dir = std.Io.Dir.cwd();
-        const shipped = try dir.readFileAlloc(io, args[2], arena, .limited64(256 << 20));
-        const symbols = try dir.readFileAlloc(io, args[3], arena, .limited64(256 << 20));
-        if (try sameCode(shipped, symbols)) return 0;
-        std.log.err("{s}: not the code of {s}: its symbols would name the wrong lines", .{ args[3], args[2] });
-        return 1;
+        const program = try dir.readFileAlloc(io, args[2], arena, .limited64(256 << 20));
+        try dir.writeFile(io, .{ .sub_path = args[3], .data = try strip(arena, program), .flags = .{ .permissions = .executable_file } });
+        return 0;
     }
     if (args.len < 4 or !std.mem.eql(u8, args[2], "--mtime")) return usage();
     const out_path = args[1];
@@ -191,39 +199,48 @@ test "a sum line is what sha256sum writes" {
     try std.testing.expectEqualStrings("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.tar.gz\n", w.buffered());
 }
 
-/// A small ELF of `.text` at `address` and unwind tables `eh`.
-fn program(comptime address: u64, comptime text: []const u8, comptime eh: []const u8) []const u8 {
-    const names = "\x00.text\x00.eh_frame\x00.eh_frame_hdr\x00";
-    const body = text ++ eh ++ names;
-    const sections = [_]struct { name: u32, address: u64, offset: u64, size: u64 }{
-        .{ .name = 1, .address = address, .offset = 64, .size = text.len },
-        .{ .name = 7, .address = 0, .offset = 64 + text.len, .size = eh.len },
-        .{ .name = 17, .address = 0, .offset = 64, .size = 0 },
-        .{ .name = 0, .address = 0, .offset = 64 + text.len + eh.len, .size = names.len },
-    };
-    comptime var head: [64]u8 = @splat(0);
-    head[0..6].* = "\x7fELF\x02\x01".*;
-    std.mem.writeInt(u64, head[0x28..0x30], 64 + body.len, .little);
-    std.mem.writeInt(u16, head[0x3c..0x3e], sections.len, .little);
-    std.mem.writeInt(u16, head[0x3e..0x40], sections.len - 1, .little);
-    comptime var table: [64 * sections.len]u8 = @splat(0);
-    inline for (sections, 0..) |x, i| {
-        const h = table[64 * i ..][0..64];
-        std.mem.writeInt(u32, h[0..4], x.name, .little);
-        std.mem.writeInt(u64, h[0x10..0x18], x.address, .little);
-        std.mem.writeInt(u64, h[0x18..0x20], x.offset, .little);
-        std.mem.writeInt(u64, h[0x20..0x28], x.size, .little);
+/// A small ELF whose sections are `sections`, their names a byte each.
+fn elfOf(gpa: std.mem.Allocator, sections: []const struct { bytes: []const u8, loaded: bool }) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendNTimes(gpa, 0, 64);
+    out.items[0..6].* = "\x7fELF\x02\x01".*;
+    var table: std.ArrayList(u8) = .empty;
+    defer table.deinit(gpa);
+    try table.appendNTimes(gpa, 0, 64);
+    for (sections) |x| {
+        var h: [64]u8 = @splat(0);
+        std.mem.writeInt(u64, h[8..16], if (x.loaded) 2 else 0, .little);
+        std.mem.writeInt(u64, h[0x18..0x20], out.items.len, .little);
+        std.mem.writeInt(u64, h[0x20..0x28], x.bytes.len, .little);
+        try out.appendSlice(gpa, x.bytes);
+        try table.appendSlice(gpa, &h);
     }
-    const all = head ++ body.* ++ table;
-    return &all;
+    std.mem.writeInt(u64, out.items[0x28..0x30], out.items.len, .little);
+    std.mem.writeInt(u16, out.items[0x3c..0x3e], @intCast(sections.len + 1), .little);
+    std.mem.writeInt(u16, out.items[0x3e..0x40], @intCast(sections.len), .little);
+    try out.appendSlice(gpa, table.items);
+    return out.toOwnedSlice(gpa);
 }
 
-test "the same code: functions, place and size; a constant in it may differ" {
-    const a = comptime program(0x1000, "abcd", "tables");
-    try std.testing.expect(try sameCode(a, comptime program(0x1000, "abxd", "tables")));
-    try std.testing.expect(!try sameCode(a, comptime program(0x1000, "abcd", "tablex")));
-    try std.testing.expect(!try sameCode(a, comptime program(0x1000, "abcde", "tables")));
-    try std.testing.expect(!try sameCode(a, comptime program(0x2000, "abcd", "tables")));
-    try std.testing.expectError(error.NotElf, sameCode(a, "not a program"));
-    try std.testing.expectError(error.NotElf, sameCode(a[0..100], a));
+test "stripped: what is loaded the same, symbols gone, names kept" {
+    const gpa = std.testing.allocator;
+    const file = try elfOf(gpa, &.{ .{ .bytes = "code", .loaded = true }, .{ .bytes = "tables", .loaded = true }, .{ .bytes = "secret paths", .loaded = false }, .{ .bytes = "names", .loaded = false } });
+    defer gpa.free(file);
+    const out = try strip(gpa, file);
+    defer gpa.free(out);
+    try std.testing.expectEqualStrings("codetablesnames", out[64..][0..15]);
+    try std.testing.expect(std.mem.indexOf(u8, out, "secret") == null);
+    try std.testing.expectEqual(@as(u16, 4), std.mem.readInt(u16, out[0x3c..0x3e], .little));
+    try std.testing.expectEqual(@as(u16, 3), std.mem.readInt(u16, out[0x3e..0x40], .little));
+    // Again: nothing more to take away.
+    const again = try strip(gpa, out);
+    defer gpa.free(again);
+    try std.testing.expectEqualSlices(u8, out, again);
+
+    const mixed = try elfOf(gpa, &.{ .{ .bytes = "a", .loaded = true }, .{ .bytes = "b", .loaded = false }, .{ .bytes = "c", .loaded = true }, .{ .bytes = "n", .loaded = false } });
+    defer gpa.free(mixed);
+    try std.testing.expectError(error.UnexpectedOrder, strip(gpa, mixed));
+    try std.testing.expectError(error.NotElf, strip(gpa, "not a program"));
+    try std.testing.expectError(error.NotElf, strip(gpa, file[0..100]));
 }

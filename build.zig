@@ -1094,23 +1094,22 @@ pub fn build(b: *std.Build) void {
         pack.addArgs(&.{ "--mtime", b.fmt("{d}", .{time}) });
         for (release_targets) |rt| {
             const rt_target = b.resolveTargetQuery(std.Target.Query.parse(rt.query) catch @panic("bad release target"));
-            const rt_exes = executables(b, rt_target, .fast, engineModules(b, rt_target, .fast, true), true);
+            const rt_mods = engineModules(b, rt_target, .fast, true);
+            const decode_exe = executables(b, rt_target, .fast, rt_mods, true).decode;
+            // Built once, with its symbols: what is shipped is it without them, and it is kept
+            // here. A crash in a log gives addresses, `addr2line -Cfipe` on it their lines.
+            const symbols = executables(b, rt_target, .fast, rt_mods, false).bayerz.getEmittedBin();
+            const stripping = b.addRunArtifact(release_tool);
+            stripping.addArg("--strip");
+            stripping.addFileArg(symbols);
+            const shipped = stripping.addOutputFileArg("bayerz");
+            release_step.dependOn(&b.addInstallFile(symbols, b.fmt("release-symbols/{s}/bayerz-{s}", .{ manifest.version, rt.name })).step);
             pack.addArgs(&.{ "--archive", b.fmt("bayerz-{s}-{s}", .{ manifest.version, rt.name }) });
             pack.addArg("-x");
-            pack.addPrefixedFileArg("bayerz=", rt_exes.bayerz.getEmittedBin());
+            pack.addPrefixedFileArg("bayerz=", shipped);
             pack.addArg("-x");
-            pack.addPrefixedFileArg("bayerz-decode=", rt_exes.decode.getEmittedBin());
+            pack.addPrefixedFileArg("bayerz-decode=", decode_exe.getEmittedBin());
             pack.addPrefixedFileArg("LICENSE=", b.path("LICENSE"));
-            // The same program with its symbols, kept here and never shipped: a crash in a log
-            // gives addresses, `addr2line -Cfipe` on this file the lines they are.
-            const symbols = executables(b, rt_target, .fast, engineModules(b, rt_target, .fast, true), false).bayerz;
-            const check = b.addRunArtifact(release_tool);
-            check.addArg("--same-code");
-            check.addFileArg(rt_exes.bayerz.getEmittedBin());
-            check.addFileArg(symbols.getEmittedBin());
-            const kept = b.addInstallFile(symbols.getEmittedBin(), b.fmt("release-symbols/{s}/bayerz-{s}", .{ manifest.version, rt.name }));
-            kept.step.dependOn(&check.step);
-            release_step.dependOn(&kept.step);
         }
         release_step.dependOn(&b.addInstallDirectory(.{ .source_dir = dist, .install_dir = .prefix, .install_subdir = b.fmt("release/{s}", .{manifest.version}) }).step);
     } else {
