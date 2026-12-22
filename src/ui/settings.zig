@@ -26,6 +26,7 @@ pub const Section = enum {
     darkroom,
     library,
     exports,
+    log,
 
     pub fn name(s: Section) Str {
         return switch (s) {
@@ -33,6 +34,7 @@ pub const Section = enum {
             .darkroom => .settings_darkroom,
             .library => .mode_library,
             .exports => .settings_exports,
+            .log => .settings_log,
         };
     }
 
@@ -95,6 +97,7 @@ pub fn page(ui: *Ui, s: *Shell) Error!void {
         .darkroom => try darkroom(&rows),
         .library => try library(&rows),
         .exports => try exports(&rows),
+        .log => try log(&rows),
     }
     ui.close();
     try sc.end();
@@ -182,6 +185,10 @@ fn paintSection(v: *const SectionPaint, p: *Painter, a: Rect) Allocator.Error!vo
         },
         .library => for ([_][2]f32{ .{ 2, 2 }, .{ 9, 2 }, .{ 2, 9 }, .{ 9, 9 } }) |o| {
             try p.rect(.{ .x = x + o[0], .y = y + o[1], .w = 5, .h = 5 }, c, 1, 0);
+        },
+        // Lines written one under the other.
+        .log => for ([_]f32{ 14, 10, 14, 7 }, 0..) |length, i| {
+            try p.rect(.{ .x = x + 1, .y = y + 2 + 3.5 * @as(f32, @floatFromInt(i)), .w = length, .h = 1.5 }, c, 0.5, 0);
         },
         .exports => try shell.paintExportIcon(&c, p, .{ .x = x + 1, .y = y + 1, .w = 14, .h = 14 }),
     }
@@ -298,6 +305,29 @@ fn exports(r: *Rows) Error!void {
     if (try widgets.dropdown(ui, controlId(s, .settings_export_profile), &names, &profile, .{ .width = r.width() })) {
         s.export_profile = @fromBackingInt(@intCast(profile));
         ui.requestFrame();
+    }
+}
+
+fn log(r: *Rows) Error!void {
+    const s = r.s;
+    const ui = r.ui;
+    const t = &ui.theme;
+    var detailed: usize = @intFromBool(s.detailed_log);
+    if (try r.choice(.settings_log_takes, .{ .str = .settings_log_takes_hint }, &.{ .{ .str = .log_errors }, .{ .str = .log_detailed } }, &detailed)) s.detailed_log = detailed == 1;
+
+    try r.begin(.settings_log_copy, .{ .str = .settings_log_copy_hint });
+    defer r.end();
+    try ui.open(.none, .{ .width = r.width(), .direction = .column, .gap = 8 });
+    defer ui.close();
+    if (try widgets.button(ui, controlId(s, .settings_log_save), .{ .str = .settings_log_save }, .{ .width = .fill })) s.log_ask = .save;
+    if (try widgets.button(ui, controlId(s, .settings_log_folder), .{ .str = .settings_log_folder }, .{ .width = .fill })) s.log_ask = .folder;
+    if (s.log_said) |said| {
+        const words: Label = switch (said) {
+            .saved => try ui.format(said.text(), &.{s.log_copy[0..s.log_copy_len]}),
+            .no_dialog, .no_file_manager => try ui.format(said.text(), &.{s.log_folder}),
+            .failed, .none => .{ .str = said.text() },
+        };
+        try widgets.paragraph(ui, part(s, @src(), 0), words, .{ .size = t.small_size, .color = t.text }, .{});
     }
 }
 

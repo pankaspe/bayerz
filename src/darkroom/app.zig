@@ -81,6 +81,9 @@ const tiers = @import("tiers.zig");
 const settings = @import("settings.zig");
 const exporting_ui = @import("exporting.zig");
 const Exports = @import("Exports.zig");
+const logging = @import("logging.zig");
+const log_copy = @import("log_copy.zig");
+const detail = logging.detail;
 const bz_export = @import("bz_export");
 const Allocator = std.mem.Allocator;
 const Renderer = render.Renderer;
@@ -102,7 +105,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -119,6 +122,11 @@ pub const Env = struct {
     /// Bayerz's cache folder (`$XDG_CACHE_HOME/bayerz`, else `~/.cache/bayerz`), absolute;
     /// null: thumbnails are not kept.
     cache_dir: ?[]const u8 = null,
+    /// Bayerz's state folder (`$XDG_STATE_HOME/bayerz`, else `~/.local/state/bayerz`), absolute;
+    /// null: no log is kept.
+    state_dir: ?[]const u8 = null,
+    /// The user's name, left out of a copy of the log.
+    user: ?[]const u8 = null,
     /// The language the locale asks for (`LC_ALL`, `LC_MESSAGES`, `LANG`, `LANGUAGE`).
     language: Language = .english,
 };
@@ -957,12 +965,12 @@ const Opening = struct {
         var report: isolate.Pool.Report = .{};
         if (t.reread) {
             t.outcome = .{ .decoded = Photo.read(t.gpa, t.io, t.pool, t.path, &report, null, null) catch |err| return t.failed(err, &report) };
-            if (t.timings) std.log.info("{s}: read again in {d:.0} ms", .{ std.fs.path.basename(t.path), @as(f64, @floatFromInt(start.durationTo(.now(t.io, .awake)).nanoseconds)) / 1e6 });
+            if (t.timings) detail.info("{s}: read again in {d:.0} ms", .{ std.fs.path.basename(t.path), @as(f64, @floatFromInt(start.durationTo(.now(t.io, .awake)).nanoseconds)) / 1e6 });
             return;
         }
         const photo = Photo.load(t.gpa, t.io, t.pool, t.path, &report) catch |err| return t.failed(err, &report);
         t.outcome = .{ .photo = photo };
-        if (t.timings) std.log.info("{s}: read in {d:.0} ms", .{ photo.name, @as(f64, @floatFromInt(start.durationTo(.now(t.io, .awake)).nanoseconds)) / 1e6 });
+        if (t.timings) detail.info("{s}: read in {d:.0} ms", .{ photo.name, @as(f64, @floatFromInt(start.durationTo(.now(t.io, .awake)).nanoseconds)) / 1e6 });
     }
 
     fn failed(t: *Opening, err: anyerror, report: *const isolate.Pool.Report) void {
@@ -1310,12 +1318,12 @@ const Developing = struct {
         const start: std.Io.Timestamp = .now(io, .awake);
         if (t.kind == .thumbs) {
             t.thumbs.?.run(t.developer.gpa, io, t.photo);
-            if (t.timings) std.log.info("thumbs: {d} read in {d:.1} ms", .{ t.thumbs.?.n, @as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6 });
+            if (t.timings) detail.info("thumbs: {d} read in {d:.1} ms", .{ t.thumbs.?.n, @as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6 });
             return;
         }
         if (t.kind == .looks) {
             t.looks.?.run(t.developer, t.slot, t.photo.decoded.?.image);
-            if (t.timings) std.log.info("looks: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
+            if (t.timings) detail.info("looks: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
             return;
         }
         if (t.kind == .exported) {
@@ -1324,14 +1332,14 @@ const Developing = struct {
             defer t.developer.phases = null;
             t.exported.?.run(t.developer, t.photo.decoded.?.image);
             if (t.timings) {
-                std.log.info("export: {s} in {d:.1} ms", .{ t.exported.?.name, @as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6 });
-                for (phases.list()) |e| std.log.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
+                detail.info("export: {s} in {d:.1} ms", .{ t.exported.?.name, @as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6 });
+                for (phases.list()) |e| detail.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
             }
             return;
         }
         if (t.kind == .match) {
             t.match.?.run(t.developer, t.slot, t.photo.decoded.?.image);
-            if (t.timings) std.log.info("match: in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
+            if (t.timings) detail.info("match: in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
             return;
         }
         if (t.kind == .source) {
@@ -1344,14 +1352,14 @@ const Developing = struct {
                 break :blk null;
             };
             if (found) |q| t.found = .{ q[0], q[1] };
-            if (t.timings) std.log.info("source: found in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
+            if (t.timings) detail.info("source: found in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
             return;
         }
         if (t.kind == .shares) {
             var made = t.plan.?.options.making();
             made.masked = made.masked[0..@min(made.masked.len, sidebar_mod.Shares.max)];
             t.shares = kernels.develop.maskedShares(t.developer.gpa, io, t.photo.decoded.?.image, made, shares_side, t.share_values[0..made.masked.len]);
-            if (t.timings) std.log.info("shares: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
+            if (t.timings) detail.info("shares: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
             return;
         }
         var phases: core.Phases = .start(io);
@@ -1360,8 +1368,8 @@ const Developing = struct {
         if (t.kind == .range) {
             t.range = t.developer.autoRange(t.photo.decoded.?.image, t.plan.?.options);
             if (t.timings) {
-                std.log.info("range: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
-                for (phases.list()) |e| std.log.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
+                detail.info("range: read in {d:.1} ms", .{@as(f64, @floatFromInt(start.durationTo(.now(io, .awake)).nanoseconds)) / 1e6});
+                for (phases.list()) |e| detail.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
             }
             return;
         }
@@ -1388,11 +1396,11 @@ const Developing = struct {
         if (t.timings) {
             const ns = start.durationTo(.now(io, .awake)).nanoseconds;
             const r = t.want.region;
-            std.log.info("{t}: {d}×{d} of {d},{d} {d}×{d} in {d:.1} ms", .{ t.kind, t.want.width, t.want.height, r.x, r.y, r.width, r.height, @as(f64, @floatFromInt(ns)) / 1e6 });
-            for (phases.list()) |e| std.log.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
+            detail.info("{t}: {d}×{d} of {d},{d} {d}×{d} in {d:.1} ms", .{ t.kind, t.want.width, t.want.height, r.x, r.y, r.width, r.height, @as(f64, @floatFromInt(ns)) / 1e6 });
+            for (phases.list()) |e| detail.info("  {s:<40} {d:>7.1} ms", .{ e.name, @as(f64, @floatFromInt(e.ns)) / 1e6 });
             if (t.developer.device) |d| {
                 const y = d.context.locks.frame.takeYielded();
-                if (y > 0) std.log.info("  {s:<40} {d:>7.1} ms", .{ "gpu: left to frames", @as(f64, @floatFromInt(y)) / 1e6 });
+                if (y > 0) detail.info("  {s:<40} {d:>7.1} ms", .{ "gpu: left to frames", @as(f64, @floatFromInt(y)) / 1e6 });
             }
         }
     }
@@ -1481,6 +1489,10 @@ const App = struct {
     place_dialog: bool = false,
     /// The folder dialog asked for a folder to show.
     browse_dialog: bool = false,
+    /// The folder dialog asked where to save a copy of the log.
+    log_dialog: bool = false,
+    /// What the detailed log last said is in use.
+    in_use: InUse = .{},
     /// The Info tab's scope and its counts (owned), of the thumbnail `library_scope_of` and
     /// `library_scope_words` name.
     library_scope: bz_ui.scopes.Kind = .histogram,
@@ -2370,7 +2382,7 @@ const App = struct {
         for (photos, app.photos.keys(), entries) |p, k, *e| e.* = .{ .seen = p.seen, .bytes = p.bytes(), .active = k == tabs.active, .pinned = p == busy or exportWaits(app.exports.items, k) };
         tiers.demote(entries, app.limits, cold);
         for (photos, cold) |p, c| if (c) {
-            if (app.timings) std.log.info("{s}: cold (its RAW let go)", .{p.name});
+            if (app.timings) detail.info("{s}: cold (its RAW let go)", .{p.name});
             p.letGo();
         };
         // The GPU's copies of a photo closed or cold go too, once no develop reads them.
@@ -2523,7 +2535,7 @@ const App = struct {
                 try app.library.go(go);
                 try app.refreshListing();
             }
-            if (app.timings) std.log.info("library: {s} listed in {d:.1} ms ({d} entries)", .{ app.library.folder, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6, app.library.entries.items.len });
+            if (app.timings) detail.info("library: {s} listed in {d:.1} ms ({d} entries)", .{ app.library.folder, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6, app.library.entries.items.len });
             changed = true;
         }
         if (app.place_add) |folder| {
@@ -2586,6 +2598,15 @@ const App = struct {
             try app.libraryView(ui);
         } else if (sh.showsSettings()) {
             try bz_ui.settings.page(ui, sh);
+            if (sh.log_ask) |ask| {
+                sh.log_ask = null;
+                sh.log_said = null;
+                switch (ask) {
+                    .save => app.startLogDialog(),
+                    .folder => try app.showLog(ui),
+                }
+                ui.requestFrame();
+            }
         } else if (app.active()) |p| {
             app.claim(sh.tabs.active, p);
             try app.room(ui, p);
@@ -2924,7 +2945,7 @@ const App = struct {
             app.thumbs_listed = lib.listing;
             const start: std.Io.Timestamp = .now(app.io, .awake);
             try app.listThumbnails();
-            if (app.timings) std.log.info("thumbnails: {d} photos given in {d:.1} ms", .{ app.thumbnails.folder.items.len, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
+            if (app.timings) detail.info("thumbnails: {d} photos given in {d:.1} ms", .{ app.thumbnails.folder.items.len, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
             // The viewer follows the photos it showed only while the list stays the same.
             if (app.viewing) app.endViewing(false) else if (app.viewer.ghosting()) app.finishViewing();
         }
@@ -3027,7 +3048,7 @@ const App = struct {
         }
         const was = app.library.listing;
         try app.library.showTimeline(&ps.index, t, roots, connected);
-        if (app.timings and app.library.listing != was) std.log.info("library: timeline of {d} photos in {d} outings listed in {d:.1} ms", .{ t.order.len, t.outings.len, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
+        if (app.timings and app.library.listing != was) detail.info("library: timeline of {d} photos in {d} outings listed in {d:.1} ms", .{ t.order.len, t.outings.len, @as(f64, @floatFromInt(start.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
         // A month asked for: its newest outing at the top.
         if (app.timeline_month) |key| {
             app.timeline_month = null;
@@ -3774,6 +3795,10 @@ const App = struct {
             app.browse_dialog = false;
             return app.libraryTo(folder);
         }
+        if (app.log_dialog) {
+            app.log_dialog = false;
+            return app.saveLog(folder);
+        }
         if (app.place_dialog) {
             app.place_dialog = false;
             if (app.place_add) |x| app.gpa.free(x);
@@ -3791,6 +3816,7 @@ const App = struct {
         app.file_waiting = null;
         app.place_dialog = false;
         app.browse_dialog = false;
+        app.log_dialog = false;
     }
 
     fn dropDeleting(app: *App) void {
@@ -3810,12 +3836,55 @@ const App = struct {
         app.startFolderDialogFor(.browse);
     }
 
+    /// The desktop's dialog, asked where to save a copy of the log.
+    fn startLogDialog(app: *App) void {
+        if (logging.current() == null) {
+            app.shell.log_said = .none;
+            return;
+        }
+        // Another dialog is open already: that one's answer first.
+        if (app.dialog != null) return;
+        app.log_dialog = true;
+        app.startFolderDialogFor(.log);
+        if (app.dialog == null) app.shell.log_said = .no_dialog;
+    }
+
+    /// The copy of the log saved in `folder`, and what is said of it under its row.
+    fn saveLog(app: *App, folder: []const u8) !void {
+        const sh = &app.shell;
+        const l = logging.current() orelse {
+            sh.log_said = .none;
+            return;
+        };
+        const name = log_copy.save(app.gpa, app.io, l.dir, folder, app.env.home, app.env.user, std.Io.Clock.real.now(app.io).toMilliseconds(), &sh.log_copy) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            std.log.warn("{s}: the log's copy not saved ({t})", .{ folder, err });
+            sh.log_said = .failed;
+            return;
+        };
+        sh.log_copy_len = name.len;
+        sh.log_said = .saved;
+    }
+
+    /// The log shown chosen in the desktop's file manager.
+    fn showLog(app: *App, ui: *Ui) !void {
+        const dir = app.env.state_dir orelse {
+            app.shell.log_said = .none;
+            return;
+        };
+        if (logging.current() == null) {
+            app.shell.log_said = .none;
+            return;
+        }
+        if (!try app.shownInFileManager(ui, &.{try std.fs.path.join(ui.arena(), &.{ dir, logging.file_name })})) app.shell.log_said = .no_file_manager;
+    }
+
     /// The desktop's dialog, asked for a folder to copy (or move) the photos waiting to.
     fn startFolderDialog(app: *App, copy: bool) void {
         app.startFolderDialogFor(if (copy) .copy else .move);
     }
 
-    fn startFolderDialogFor(app: *App, purpose: enum { copy, move, place, browse }) void {
+    fn startFolderDialogFor(app: *App, purpose: enum { copy, move, place, browse, log }) void {
         if (app.dialog != null) {
             app.dropWaiting();
             return app.say_notice(.open_busy);
@@ -3831,15 +3900,17 @@ const App = struct {
                 .browse => .library_open_folder,
                 .copy => .folder_copy_title,
                 .move => .folder_move_title,
+                .log => .settings_log_save,
             }),
             .accept_label = app.say(switch (purpose) {
                 .place => .places_add_this,
                 .browse => .library_open_folder_accept,
                 .copy => .folder_copy_accept,
                 .move => .folder_move_accept,
+                .log => .settings_log_save_accept,
             }),
             .directory = true,
-            .folder = app.library.folder,
+            .folder = if (purpose == .log) app.env.home orelse app.library.folder else app.library.folder,
         }, app.window) catch |err| {
             std.log.warn("folder dialog: {t}", .{err});
             app.dropWaiting();
@@ -3940,6 +4011,11 @@ const App = struct {
 
     /// The photos `paths` shown chosen in the desktop's file manager.
     fn showInFileManager(app: *App, ui: *Ui, paths: []const []const u8) !void {
+        if (!try app.shownInFileManager(ui, paths)) app.say_notice(.file_shown_none);
+    }
+
+    /// Asks the file manager to show `paths`; false: none did.
+    fn shownInFileManager(app: *App, ui: *Ui, paths: []const []const u8) !bool {
         const a = ui.arena();
         const uris = try a.alloc([]const u8, paths.len);
         for (uris, paths) |*u, p| {
@@ -3948,12 +4024,12 @@ const App = struct {
             lib_files.percentEncode(&out.writer, p) catch return error.OutOfMemory;
             u.* = out.written();
         }
-        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return app.say_notice(.file_shown_none);
+        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return false;
         const shown = dbus.file_manager.showItems(app.gpa, socket, uris) catch |err| {
             std.log.warn("file manager: {t}", .{err});
-            return app.say_notice(.file_shown_none);
+            return false;
         };
-        if (shown == .none) app.say_notice(.file_shown_none);
+        return shown != .none;
     }
 
     /// The paths of `paths`, a line each, to the clipboard.
@@ -5043,7 +5119,7 @@ fn landed(app: *App, done: Developing) !void {
             }
             if (t.photo.shown_at) |at| {
                 t.photo.shown_at = null;
-                if (app.timings) std.log.info("{s}: shown from {s} in {d:.0} ms", .{ t.photo.name, if (t.photo.shown_cold) "cold" else "warm", @as(f64, @floatFromInt(at.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
+                if (app.timings) detail.info("{s}: shown from {s} in {d:.0} ms", .{ t.photo.name, if (t.photo.shown_cold) "cold" else "warm", @as(f64, @floatFromInt(at.durationTo(.now(app.io, .awake)).nanoseconds)) / 1e6 });
             }
         },
         .before_preview => c.before.preview = layer,
@@ -5198,7 +5274,12 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
             return session(r.gpa, r.io, r.env, r.decoder, r.args, cpu);
         }
     };
-    return fallBack(Run{ .gpa = gpa, .io = io, .env = env, .decoder = decoder, .args = args }, Run.go);
+    const code = fallBack(Run{ .gpa = gpa, .io = io, .env = env, .decoder = decoder, .args = args }, Run.go) catch |err| {
+        logging.end("{t}", .{err});
+        return err;
+    };
+    logging.end("closed ({d})", .{code});
+    return code;
 }
 
 /// `run(ctx, false)`, and when the device was lost (a driver's watchdog, a crash: everything
@@ -5364,6 +5445,10 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     }
     if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .compare and png_kind != .settings and png_kind != .exports and png_kind != .export_batch and files.items.len == 0) return fail();
 
+    logging.showDetail(timings);
+    // A window's session, not a picture written for a test.
+    if (png == null) if (env.state_dir) |dir| logging.begin(io, dir);
+
     var pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
     defer pool.deinit();
     var camera_pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
@@ -5473,8 +5558,10 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     }
     if (start_timeline) try app.refreshTimeline();
     app.shell.version = core.version;
+    app.shell.log_folder = env.state_dir orelse "";
     app.shell.backend = if (cpu) .cpu else .gpu;
     if (context) |*ctx| app.shell.device = ctx.deviceName();
+    if (context == null) logging.say("developing on the processor", .{}) else logging.say("graphics card: {s}", .{app.shell.device});
     // The settings kept between runs (not for a PNG: those show the defaults), then the
     // command's options over them, for this run.
     var keeper: ?Keeper = null;
@@ -5630,6 +5717,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             if (try dragStep(&app, d, p.now())) ui.requestFrame();
             if (d.done) break;
         }
+        logging.setDetailed(app.shell.detailed_log);
+        app.timings = timings or app.shell.detailed_log and logging.current() != null;
         var turn = p.now();
         const served = app.service() catch |err| switch (err) {
             error.OutOfMemory, error.DeviceLost => return err,
@@ -5674,6 +5763,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             // A tab closed or a photo asked for: done before the next frame.
             if (app.queued()) break;
         }
+        if (app.timings) app.in_use.note(&app);
         lap(app.timings, p, &turn, "build");
         if (app.timings) click.built(unshown, app.queued());
         if (unshown and ready) {
@@ -5733,6 +5823,52 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     return 0;
 }
 
+/// The detailed log's lines on what is used: written when it changes.
+const InUse = struct {
+    const Place = enum { library, viewer, settings, photo, opening };
+
+    place: ?Place = null,
+    exporting: bool = false,
+    module: ?sidebar_mod.Key = null,
+    tool: ?sidebar_mod.Key = null,
+    panel: ?sidebar_mod.Key = null,
+    crop: ?Sidebar.CropMode = null,
+    retouching: bool = false,
+
+    fn note(u: *InUse, app: *App) void {
+        const sh = &app.shell;
+        const place: Place = if (sh.tabs.active == bz_ui.shell.library) (if (app.viewing) .viewer else .library) else if (sh.showsSettings()) .settings else if (app.active() != null) .photo else .opening;
+        if (u.place != place) {
+            detail.info("use: {t}", .{place});
+            u.place = place;
+        }
+        if (u.exporting != app.export_window.open) {
+            u.exporting = app.export_window.open;
+            detail.info("use: export window {s}", .{if (u.exporting) "opened" else "closed"});
+        }
+        const photo = app.active() orelse return;
+        const s = &photo.sidebar;
+        key("module", &u.module, s.focus);
+        key("tool", &u.tool, s.tool);
+        key("mask panel", &u.panel, s.panel);
+        if (u.crop != s.cropping) {
+            u.crop = s.cropping;
+            if (u.crop) |m| detail.info("use: crop ({t})", .{m}) else detail.info("use: crop closed", .{});
+        }
+        if (u.retouching != s.retouching) {
+            u.retouching = s.retouching;
+            detail.info("use: retouching {s}", .{if (u.retouching) "on" else "off"});
+        }
+    }
+
+    fn key(what: []const u8, was: *?sidebar_mod.Key, is: ?sidebar_mod.Key) void {
+        const same = if (was.*) |a| (if (is) |b| a.eql(b) else false) else is == null;
+        if (same) return;
+        was.* = is;
+        if (is) |k| detail.info("use: {s} {s}", .{ what, k.slice() }) else detail.info("use: {s} closed", .{what});
+    }
+};
+
 /// How long the bar says an export is done.
 const export_shown_ns = 8 * std.time.ns_per_s;
 
@@ -5742,7 +5878,7 @@ const max_frames_per_turn = 16;
 /// `--timings`: a part of the window's turn over 10 ms, logged (it delays what is shown).
 fn lap(on: bool, p: platform.Platform, t: *u64, what: []const u8) void {
     const n = p.now();
-    if (on and n - t.* > 10 * std.time.ns_per_ms) std.log.info("slow turn: {s} {d:.1} ms", .{ what, Drag.ms(n - t.*) });
+    if (on and n - t.* > 10 * std.time.ns_per_ms) detail.info("slow turn: {s} {d:.1} ms", .{ what, Drag.ms(n - t.*) });
     t.* = n;
 }
 
@@ -5763,14 +5899,14 @@ const Click = struct {
     /// is shown next is not the click's (a tooltip, a thumbnail made meanwhile).
     fn built(c: *Click, unshown: bool, pending: bool) void {
         if (c.at == null or c.handed != null or unshown or pending) return;
-        std.log.info("click: nothing to show", .{});
+        detail.info("click: nothing to show", .{});
         c.* = .{};
     }
 
     fn frameReady(c: *Click, time: u64, unshown: bool) void {
         if (c.handed) |h| {
             const at = c.at.?;
-            std.log.info("click: shown by the compositor {d:.1} ms after the click ({d:.1} after handed over)", .{ Drag.ms(time - at), Drag.ms(time - h) });
+            detail.info("click: shown by the compositor {d:.1} ms after the click ({d:.1} after handed over)", .{ Drag.ms(time - at), Drag.ms(time - h) });
             c.* = .{};
             return;
         }
@@ -5782,7 +5918,7 @@ const Click = struct {
         if (c.handed != null) return;
         c.handed = now;
         const waited = if (c.ready_at) |r| r - at else 0;
-        std.log.info("click: frame handed over in {d:.1} ms (waited for the compositor's frame {d:.1}, buffer {d:.1}, gpu {d:.1}, commit {d:.1})", .{ Drag.ms(now - at), Drag.ms(waited), Drag.ms(t.wait), Drag.ms(t.gpu), Drag.ms(t.present) });
+        detail.info("click: frame handed over in {d:.1} ms (waited for the compositor's frame {d:.1}, buffer {d:.1}, gpu {d:.1}, commit {d:.1})", .{ Drag.ms(now - at), Drag.ms(waited), Drag.ms(t.wait), Drag.ms(t.gpu), Drag.ms(t.present) });
     }
 };
 

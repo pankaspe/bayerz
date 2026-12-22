@@ -1101,6 +1101,16 @@ pub fn build(b: *std.Build) void {
             pack.addArg("-x");
             pack.addPrefixedFileArg("bayerz-decode=", rt_exes.decode.getEmittedBin());
             pack.addPrefixedFileArg("LICENSE=", b.path("LICENSE"));
+            // The same program with its symbols, kept here and never shipped: a crash in a log
+            // gives addresses, `addr2line -Cfipe` on this file the lines they are.
+            const symbols = executables(b, rt_target, .fast, engineModules(b, rt_target, .fast, true), false).bayerz;
+            const check = b.addRunArtifact(release_tool);
+            check.addArg("--same-code");
+            check.addFileArg(rt_exes.bayerz.getEmittedBin());
+            check.addFileArg(symbols.getEmittedBin());
+            const kept = b.addInstallFile(symbols.getEmittedBin(), b.fmt("release-symbols/{s}/bayerz-{s}", .{ manifest.version, rt.name }));
+            kept.step.dependOn(&check.step);
+            release_step.dependOn(&kept.step);
         }
         release_step.dependOn(&b.addInstallDirectory(.{ .source_dir = dist, .install_dir = .prefix, .install_subdir = b.fmt("release/{s}", .{manifest.version}) }).step);
     } else {

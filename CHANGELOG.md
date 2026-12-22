@@ -4,6 +4,36 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.28] - 2026-12-22
+
+### Added
+- **A log on this computer**, never sent anywhere: `bayerz.log` in `$XDG_STATE_HOME/bayerz`
+  (else `~/.local/state/bayerz`) and the one before it, half a megabyte each, for their owner
+  alone. The darkroom's errors and warnings, until now on the terminal only, each session's
+  start (version, system, graphics card) and end are always written.
+- **A crash leaves a trace**: a panic or a bad memory access is written with the addresses of
+  the calls that led there, those in a graphics driver by the library's name, before the
+  program ends as it did.
+- Settings → **Log**: *Errors only* (the default) or *Detailed*, which adds the modules and
+  tools used, each edit's step, how long each develop and its phases took, slow turns of the
+  window and its waits for the graphics card; it applies at once. **Save the log…** writes a
+  copy where you choose, never over a file, in which photos are `photo-1.ORF`, folders
+  `folder-1`, and your home folder and name are left out; **Show its folder**.
+- `settings.zon` is schema 14 (`log = .errors | .detailed`); `--section log`.
+- `zig build release` keeps each program with its symbols in `zig-out/release-symbols/VERSION/`
+  (never shipped), after checking that it holds the same functions at the same addresses as the
+  one released, so that a log's addresses can be read.
+
+### Changed
+- Every command reports a bad memory access with its addresses, not only the test builds.
+
+### Tests
+- Lines, names between quotes, control characters, cuts at whole characters, the turn to a new
+  file with two windows writing; the copy: names, folders and user left out, the same photo
+  always the same, memory running out, a fuzz target that the home folder is never in it;
+  the Log section with the pointer; two programs' code compared.
+- For 0.13.0's long gates: the fuzz of `log_copy`; the crash on the laptop's driver.
+
 ## [0.12.27] - 2026-12-22
 
 ### Changed

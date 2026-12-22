@@ -51,7 +51,7 @@ click. You can also name the photos when starting: `bayerz darkroom *.ORF`.
 ## A setting is not kept
 
 Settings are written to `~/.config/bayerz/settings.zon`. If that folder cannot be written,
-the darkroom says so once on its output and keeps working with the settings of this run. See
+the darkroom says so once in its [log](darkroom/settings.md#the-log) and keeps working with the settings of this run. See
 [settings.zon](file-formats/settings.md).
 
 ## `bayerz update` refuses
@@ -61,6 +61,11 @@ the darkroom says so once on its output and keeps working with the settings of t
 - `bayerz update --rollback` always goes back to the version you had.
 
 ## Reporting a bug
+
+From the darkroom: Settings → Log → **Save the log…**, read the file, and attach it. It holds the
+version, your system and graphics card, the errors and any crash, without your photos' names (see
+[The log](darkroom/settings.md#the-log)). If the problem can be repeated, set the log to *Detailed*
+first and do it once more.
 
 Open an issue on GitHub with the command you ran, what it printed, `bayerz version`, your
 graphics card and, if you can share it, the RAW file. Exit code 70 means Bayerz itself leaked

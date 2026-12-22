@@ -5,6 +5,32 @@ const core = @import("bz_core");
 const cli = @import("bz_cli");
 const darkroom = @import("bz_darkroom");
 
+const logging = darkroom.logging;
+
+pub const std_options: std.Options = .{
+    .logFn = logging.logFn,
+    // A release has no symbols, but its unwind tables give a crash's addresses.
+    .allow_stack_tracing = true,
+    .enable_segfault_handler = std.debug.have_segfault_handling_support,
+};
+
+/// A panic goes to the darkroom's log, then ends the program as ever.
+pub const panic = std.debug.FullPanic(onPanic);
+
+fn onPanic(message: []const u8, first: ?usize) noreturn {
+    @branchHint(.cold);
+    logging.crashed(message, .{ .first = first orelse @returnAddress() });
+    std.debug.defaultPanic(message, first orelse @returnAddress());
+}
+
+pub const debug = struct {
+    /// So does a bad memory access.
+    pub fn handleSegfault(address: ?usize, name: []const u8, context: ?std.debug.CpuContextPtr) noreturn {
+        logging.crashed(name, .{ .fault = address, .context = context });
+        std.debug.defaultHandleSegfault(address, name, context);
+    }
+};
+
 /// What `bayerz darkroom` needs, kept for the CLI's call.
 const Room = struct {
     gpa: std.mem.Allocator,
@@ -87,6 +113,12 @@ pub fn main(init: std.process.Init) !u8 {
     else
         null) else null) else null;
     const env = init.environ_map;
+    const state_dir: ?[]const u8 = if (absolute(env.get("XDG_STATE_HOME"))) |x|
+        std.Io.Dir.path.join(init.arena.allocator(), &.{ x, "bayerz" }) catch return failure
+    else if (absolute(env.get("HOME"))) |h|
+        std.Io.Dir.path.join(init.arena.allocator(), &.{ h, ".local", "state", "bayerz" }) catch return failure
+    else
+        null;
     const room: Room = .{ .gpa = gpa, .io = init.io, .helper = helper, .env = .{
         .wayland_display = env.get("WAYLAND_DISPLAY"),
         .xdg_runtime_dir = env.get("XDG_RUNTIME_DIR"),
@@ -95,12 +127,19 @@ pub fn main(init: std.process.Init) !u8 {
         .config_dir = config_dir orelse home_config,
         .data_dir = data_dir orelse home_data,
         .cache_dir = cache_dir orelse home_cache,
+        .state_dir = state_dir,
+        .user = env.get("USER"),
         .language = .ofEnvironment(env.get("LC_ALL"), env.get("LC_MESSAGES"), env.get("LANG"), env.get("LANGUAGE")),
     } };
     const code = cli.run(gpa, init.io, .{ .darkroom = .{ .ctx = &room, .run = Room.run }, .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config, .update = .{ .exe = exe } }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;
     err_file.interface.flush() catch return failure;
     return @backingInt(code);
+}
+
+fn absolute(path: ?[]const u8) ?[]const u8 {
+    const p = path orelse return null;
+    return if (p.len > 0 and p[0] == '/') p else null;
 }
 
 test "the darkroom's help names every option its window takes" {

@@ -44,6 +44,10 @@ pub const Lane = @import("Lane.zig").Lane;
 pub const tiers = @import("tiers.zig");
 /// The darkroom's settings, kept between runs.
 pub const settings = @import("settings.zig");
+/// The log on this computer.
+pub const logging = @import("logging.zig");
+/// The log saved for someone else to read.
+pub const log_copy = @import("log_copy.zig");
 /// The export window.
 pub const exporting = @import("exporting.zig");
 /// The Library's exports, in the background.
@@ -62,6 +66,7 @@ test {
     _ = @import("tests/lane_test.zig");
     _ = @import("tests/tiers_test.zig");
     _ = @import("tests/settings_test.zig");
+    _ = @import("tests/logging_test.zig");
     _ = @import("tests/exporting_test.zig");
     _ = @import("tests/app_test.zig");
 }

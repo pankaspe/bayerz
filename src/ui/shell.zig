@@ -146,6 +146,29 @@ pub const LanguageChoice = enum {
     }
 };
 
+/// A copy of the log saved where the person chooses, or its folder shown.
+pub const LogAsk = enum { save, folder };
+
+pub const LogSaid = enum {
+    saved,
+    failed,
+    /// No log is kept (its folder cannot be written).
+    none,
+    /// The desktop has no dialog to choose a folder in.
+    no_dialog,
+    no_file_manager,
+
+    pub fn text(s: LogSaid) Str {
+        return switch (s) {
+            .saved => .settings_log_saved,
+            .failed => .settings_log_failed,
+            .none => .settings_log_none,
+            .no_dialog => .settings_log_no_dialog,
+            .no_file_manager => .settings_log_no_manager,
+        };
+    }
+};
+
 /// The shell's state, kept by the program.
 pub const Shell = struct {
     tabs: Tabs,
@@ -192,6 +215,16 @@ pub const Shell = struct {
     reduce_motion: bool = false,
     /// The Library's Folders tab shows the pinned folders alone (its switch).
     pinned_only: bool = false,
+    /// The log on this computer takes what the program does too, not errors alone (Settings).
+    detailed_log: bool = false,
+    /// What the settings asked of the log this frame (the program does it, and clears it).
+    log_ask: ?LogAsk = null,
+    /// The folder it is in.
+    log_folder: []const u8 = "",
+    /// What became of it, under its row; the copy's name, once saved.
+    log_said: ?LogSaid = null,
+    log_copy: [64]u8 = undefined,
+    log_copy_len: usize = 0,
     /// The interface's language (Settings); automatic: `system_language`.
     language: LanguageChoice = .automatic,
     /// The language the environment asks for, read at start.

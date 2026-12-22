@@ -17,6 +17,7 @@ const bz_edit = @import("bz_edit");
 const Sidecar = bz_edit.Sidecar;
 const Variant = bz_edit.Variant;
 const pipe = @import("bz_pipe");
+const detail = @import("logging.zig").detail;
 const Edit = modules.Edit;
 const Document = @This();
 
@@ -741,12 +742,28 @@ fn now(d: *const Document) i64 {
 /// `op` on top of the sidecar's current variant, saved. One the sidecar refuses as it is now
 /// is dropped.
 fn record(d: *Document, op: bz_edit.Variant.Op) Allocator.Error!void {
+    note(op);
     if (d.sidecar.active().apply(d.gpa, op, d.now(), null)) {
         try d.save();
     } else |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {},
     }
+}
+
+/// The step for the detailed log: the names the person gave to layers and masks left out.
+fn note(op: bz_edit.Variant.Op) void {
+    const what: []const u8 = switch (op) {
+        .set => |text| blk: {
+            const eq = std.mem.indexOfScalar(u8, text, '=') orelse text.len;
+            break :blk if (std.mem.endsWith(u8, text[0..eq], ".label")) "(a layer's name)" else text;
+        },
+        .mask => |m| m.instance,
+        .detach_mask => |m| m.instance,
+        .remove, .reset => |k| k,
+        .named_mask, .rename_mask, .delete_mask, .spot, .replace, .preset, .paste => "",
+    };
+    detail.info("edit: {t} {s}", .{ op, what });
 }
 
 /// The edit shown becomes the sidecar's.

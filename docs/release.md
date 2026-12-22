@@ -66,6 +66,10 @@ Key ID `238D0F9875368EC6`, made 2026-11-27. The same as `src/dist/bayerz.pub` an
    This writes `zig-out/release/X.Y.Z/`, one folder per version: the archives and `SHA256SUMS`.
    The same commit gives the same bytes on any machine, in any folder (fixed file time, owner
    and modes; Zig 0.17.1, no build paths in the stripped programs).
+   It also keeps the same programs with their symbols in `zig-out/release-symbols/X.Y.Z/`: do
+   not publish them, do not lose them. A crash in a user's log gives addresses (`bayerz
+   0x1753350`), which `addr2line -Cfipe zig-out/release-symbols/X.Y.Z/bayerz-PLATFORM 0x1753350`
+   turns into lines; the log's start says which processor type the program was built for.
 3. **Reproduce** on a second machine (the laptop, or a fresh checkout in another folder with an
    empty `ZIG_GLOBAL_CACHE_DIR`): its `SHA256SUMS` must be the same file. If they differ, do
    not publish: find out why first.

@@ -103,6 +103,12 @@ const Scene = struct {
         return s.textColor(text) != null;
     }
 
+    /// Whether a line drawn holds `part`.
+    fn showsPart(s: *const Scene, part: []const u8) bool {
+        for (s.ui.packet()) |c| if (c == .text and std.mem.indexOf(u8, c.text.s, part) != null) return true;
+        return false;
+    }
+
     /// Where the last text `text` is drawn (its line, in logical pixels).
     fn textRect(s: *const Scene, text: []const u8) ?Ui.Rect {
         var found: ?Ui.Rect = null;
@@ -722,6 +728,26 @@ test "the settings change what they name at once, section by section, with the p
     try testing.expect(s.shows("Adobe RGB (1998)") or s.shows("Display P3"));
     try s.key(.escape, .{});
     try testing.expect(s.sh.showsSettings() and !s.shows("Display P3"));
+
+    // The log: what it takes, and what is asked of the program.
+    try s.click(centre(settings.sectionRect(&s.ui, &s.sh, .log).?));
+    try s.click(centre(s.textRect("Detailed").?));
+    try testing.expect(s.sh.detailed_log);
+    try s.click(centre(s.textRect("Errors only").?));
+    try testing.expect(!s.sh.detailed_log);
+    try s.click(centre(s.textRect("Save the log…").?));
+    try testing.expectEqual(.save, s.sh.log_ask.?);
+    try s.click(centre(s.textRect("Show its folder").?));
+    try testing.expectEqual(.folder, s.sh.log_ask.?);
+    s.sh.log_folder = "/state/bayerz";
+    for (std.enums.values(@import("../shell.zig").LogSaid), [_][]const u8{ "Saved as x.txt.", "could not be saved", "There is no log", "/state/bayerz", "/state/bayerz" }) |said, words| {
+        s.sh.log_said = said;
+        s.sh.log_copy[0..5].* = "x.txt".*;
+        s.sh.log_copy_len = 5;
+        s.ui.requestFrame();
+        try s.run();
+        try testing.expect(s.showsPart(words));
+    }
 }
 
 test "the settings from the keyboard: down to a section, Enter; the arrows change a choice" {
@@ -733,7 +759,7 @@ test "the settings from the keyboard: down to a section, Enter; the arrows chang
     try s.key(.down, .{});
     try s.key(.enter, .{});
     try testing.expectEqual(.darkroom, s.sh.section);
-    for (0..3) |_| try s.key(.down, .{});
+    for (0..4) |_| try s.key(.down, .{});
     // Past the last end nothing moves.
     for (0..5) |_| try s.key(.right, .{});
     try testing.expectEqual(.white, s.sh.backdrop);

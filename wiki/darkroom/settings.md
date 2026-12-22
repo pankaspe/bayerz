@@ -7,7 +7,7 @@ open. Its × or `Ctrl+W` closes it and shows the tab you came from; `Esc` does n
 
 The sections are at the left: **Appearance** (theme, language, animations), **Darkroom** (behind
 the photo, space around it, assessment frame, clipping marks, modules open), **Library**
-(thumbnails) and **Export** (colour profile). Every change takes effect at once; there is
+(thumbnails), **Export** (colour profile) and **Log**. Every change takes effect at once; there is
 nothing to save. From the keyboard, `↑` and `↓` go through sections and settings, `Enter` opens a
 section, `←` and `→` change a choice.
 
@@ -32,6 +32,26 @@ shadows marked in colour or stripes. **Assessment frame** under it puts it in th
 | Export colour profile | sRGB (the default), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 or CMYK (coated press): what photos are written in unless an export says otherwise. The darkroom always shows sRGB. `bayerz render` follows `--profile` only |
 | Animations | Shown (the default) or reduced. Shown: modules slide open and closed, the mask panel slides in beside the photo, menus and sheets fade, a photo shown large grows out of its thumbnail; all in about 0.15 s. Reduced: everything appears and leaves at once |
 | Library thumbnails | Bayerz's own (the default: each photo developed small with its edit) or the camera's previews (quicker, the camera's look, no edit); see [the Library](library.md#the-grid) |
+
+| Log: what it takes | Errors only (the default) or detailed; see [The log](#the-log) |
+
+## The log
+
+Bayerz keeps a log on your computer, `bayerz.log` in `$XDG_STATE_HOME/bayerz` or
+`~/.local/state/bayerz`, so that a problem leaves a trace even when Bayerz was not started from a
+terminal. **It is never sent anywhere.** It holds at most about 1 MB: when the file is full it
+becomes `bayerz.1.log`, and the one before goes.
+
+- **Errors only**: errors, warnings, when Bayerz was opened and closed, its version, your system
+  and graphics card, and a crash with where in the program it happened.
+- **Detailed** adds the modules and tools you use, each step of an edit, how long developing took
+  and anything that made the window wait. Turn it on to look into something slow or odd, do it
+  again, then save the log.
+
+**Save the log…** asks for a folder and writes `bayerz-log-DATE.txt` there, a text file you can
+read before giving it to anyone. In it your photos are `photo-1.ORF`, `photo-2.ORF`… (the same
+photo always the same number), folders are `folder-1`, and your home folder and user name are left
+out. The log in its own folder does have your photos' names and paths: give the saved copy.
 
 ## Where they are kept
 
