@@ -108,6 +108,7 @@ const Fake = struct {
         keyboard: u32 = 0,
         shape_device: u32 = 0,
         pinch: u32 = 0,
+        hold: u32 = 0,
         data_device: u32 = 0,
         source: u32 = 0,
     } = .{},
@@ -359,6 +360,7 @@ const Fake = struct {
             },
             .zwp_pointer_gestures_v1 => |r| switch (r) {
                 .get_pinch_gesture => |a| f.ids.pinch = a.id.id.raw(),
+                .get_hold_gesture => |a| f.ids.hold = a.id.id.raw(),
                 else => {},
             },
             .wl_data_device_manager => |r| switch (r) {
@@ -1376,7 +1378,8 @@ test "scrolls: wheel notches, fingers and their stop; a pinch zooms" {
     try s.f.event(protocol.wl_pointer, ptr, .axis, .{ .time = 0, .axis = @backingInt(Axis.vertical), .value = fx(7.5) });
     try s.f.event(protocol.wl_pointer, ptr, .frame, .{});
     try s.f.event(protocol.wl_pointer, ptr, .axis_source, .{ .source = 1 });
-    try s.f.event(protocol.wl_pointer, ptr, .axis, .{ .time = 0, .axis = @backingInt(Axis.horizontal), .value = fx(-3.25) });
+    try s.f.event(protocol.wl_pointer, ptr, .axis_relative_direction, .{ .axis = @backingInt(Axis.horizontal), .direction = 1 });
+    try s.f.event(protocol.wl_pointer, ptr, .axis, .{ .time = 1234, .axis = @backingInt(Axis.horizontal), .value = fx(-3.25) });
     try s.f.event(protocol.wl_pointer, ptr, .frame, .{});
     try s.f.event(protocol.wl_pointer, ptr, .axis_source, .{ .source = 1 });
     try s.f.event(protocol.wl_pointer, ptr, .axis_stop, .{ .time = 0, .axis = @backingInt(Axis.horizontal) });
@@ -1391,7 +1394,17 @@ test "scrolls: wheel notches, fingers and their stop; a pinch zooms" {
     try testing.expectEqual(.finger, finger.source);
     try testing.expectEqual(-3.25, finger.delta.x);
     try testing.expectEqual(0, finger.steps.x);
+    try testing.expect(finger.inverted and !wheel.inverted);
+    try testing.expectEqual(1234, finger.device_ms.?);
     try testing.expect(events[2].kind.scroll.stop);
+    try testing.expect(!events[2].kind.scroll.inverted);
+
+    // Fingers resting are told; lifting them is not.
+    try s.f.event(protocol.zwp_pointer_gesture_hold_v1, s.f.ids.hold, .begin, .{ .serial = 1, .time = 0, .surface = surfaceId(&s), .fingers = 2 });
+    try s.f.event(protocol.zwp_pointer_gesture_hold_v1, s.f.ids.hold, .end, .{ .serial = 2, .time = 0, .cancelled = 0 });
+    events = try poll(&s, &buf);
+    try testing.expectEqual(1, events.len);
+    try testing.expect(events[0].kind == .hold);
 
     const pinch = s.f.ids.pinch;
     try s.f.event(protocol.zwp_pointer_gesture_pinch_v1, pinch, .begin, .{ .serial = 1, .time = 0, .surface = surfaceId(&s), .fingers = 2 });

@@ -13,7 +13,11 @@ read as they are. Both can be changed in [Settings](settings.md).
 | `Ctrl+0` | Fit |
 | `Ctrl+=` / `Ctrl+-` | Zoom in, zoom out |
 | The wheel, or a pinch | Zoom round the pointer |
-| A drag | Pan |
+| A drag, or two fingers on a touchpad | Pan |
+| `Ctrl` and two fingers | Zoom round the pointer |
+
+On a touchpad the photo follows your fingers and goes on a little when you lift them; rest them
+on it to stop it. The direction is the one your system is set to (natural scrolling or not).
 
 Zooming out goes on past Fit, down to a quarter of it, with the grey all round: room to see
 and reach a shape that runs off the photo. Whichever way you come, the zoom stops on Fit once

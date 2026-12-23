@@ -538,7 +538,7 @@ fn treeRow(ui: *Ui, id: Id, o: TreeOptions) Ui.Error!struct { clicked: bool, fol
     const fold = r.nested and ui.interaction(cid).clicks > 0;
     const indent = 6 + @as(f32, @floatFromInt(r.depth)) * 16;
     const lr = try w.listRow(ui, id, .{ .selected = o.on, .height = tree_row_height, .padding = .{ .left = indent, .right = 12 } });
-    if (o.on) try ui.leaf(.none, .{ .width = .px(3), .height = .px(tree_row_height), .fill = t.accent, .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
+    if (o.on) try ui.leaf(.none, .{ .width = .px(3), .height = .px(tree_row_height), .fill = t.accent, .float = .{ .within = true, .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
     const ink = if (o.connected) t.text else t.text_dim;
     if (r.nested) {
         const live = ui.interaction(cid).hovered;
@@ -589,7 +589,7 @@ fn row(ui: *Ui, id: Id, o: Row) Ui.Error!bool {
     const lit = o.target and over(ui, id);
     const r = try w.listRow(ui, id, .{ .selected = o.on or lit, .height = 28, .padding = .{ .left = o.indent, .right = 12 } });
     // The accent bar at the left of the one shown.
-    if (o.on or lit) try ui.leaf(.none, .{ .width = .px(3), .height = .px(28), .fill = t.accent, .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
+    if (o.on or lit) try ui.leaf(.none, .{ .width = .px(3), .height = .px(28), .fill = t.accent, .float = .{ .within = true, .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
     const ink = if (o.dim) t.text_dim else t.text;
     if (o.icon) |paint| try ui.leaf(.none, .{ .width = .px(18), .height = .px(18), .paint = try ui.paintWith(Icon, .{ .paint = paint, .color = if (o.on) t.accent else t.text_dim }, paintIcon) });
     try ui.textIn(.none, o.label, .{ .size = t.text_size, .weight = if (o.on) .semibold else .regular, .color = ink }, .{ .clip = true });

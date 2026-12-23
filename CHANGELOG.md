@@ -4,6 +4,37 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.30] - 2026-12-23
+
+### Added
+- **Touchpad**: lists, the filmstrip, the tabs and a zoomed photo go on when the fingers lift,
+  slowing down in about a third of a second (to 1/e), and stop at an end, at a press, a key, or
+  when fingers rest on the touchpad (`zwp_pointer_gesture_hold_v1`, where the compositor has
+  it). Not with Animations reduced. Lists go 1.75 times as far as the fingers; a photo stays
+  under them.
+- The direction is the system's (natural scrolling or not). What sets a value follows the
+  fingers in both: with natural scrolling, fingers up on a slider's knob now raise it, and
+  with `Ctrl` make the thumbnails larger; before they did the opposite (wl_pointer 9).
+- `Ctrl` with two fingers zooms the photo in the darkroom, as the wheel does.
+- Quick look: two fingers move a photo at 1:1, a pinch goes to 1:1 and back.
+
+### Fixed
+- Library, by date: the outing's name at the top, pushed up by the next one's, went over the
+  bar above the grid and left a step at its sides; the stars, the series' marks and lines and
+  the sidebar's row bars could go over it too. They are now cut where the list is (`Float.within`).
+- That name no longer covers a photo's tooltip.
+- Quick look: the mouse wheel did nothing, though it was said to show the photo at 1:1.
+- Quick look at 1:1: dragged past the photo's edge, the way back began late.
+
+### Changed
+- New screenshots in the README.
+
+### Tests
+- The speed of a gesture and the way it goes on, across the device clock's wrap; a list that
+  coasts, stops by itself, by rest, press and end; nothing drawn over the bar above the grid
+  while an outing's name is pushed up; the window's hold, inverted and stop events.
+- For 0.13.0's long gates: the fuzz of `ui` and `platform`; the laptop's touchpad.
+
 ## [0.12.29] - 2026-12-22
 
 ### Fixed

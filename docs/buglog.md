@@ -1543,6 +1543,18 @@ in two steps is counted once, as it should). Fixed by writing the file aside and
 - **Not a bug, same report**: `mask ... add ellipse ... soft 0.5` echoes without `soft 0.5`
   because 0.5 is the default feather; the sidecar stores it, and `soft 0.2` is echoed.
 
+### A step in the bar above the Library's grid while scrolling (seen and fixed 2026-12-23)
+- **Seen** (the author, 0.12.29, two screenshots): by date, just before the next outing reaches
+  the top, a grey band covered the lower part of the header, or the filters' last line, but not
+  its margins.
+- **Cause**: the header kept at the top is a float, and floats were cut by nothing: pushed up,
+  it left the grid. The same for the stars, the series' marks and the sidebar's row bars.
+- **Fixed in 0.12.30**: `Float.within` cuts a float as the element it is written in.
+
+### The quick look's wheel did nothing (found by reading and fixed 2026-12-23)
+- **Cause**: the photo's element was not `scrollable`, so the veil behind it took the wheel.
+- **Fixed in 0.12.30**. To confirm live: the wheel and a pinch, one photo and several.
+
 ### `zig build release` fails on 0.12.28 (seen and fixed 2026-12-22)
 - **Seen**: "not the code of ...: its symbols would name the wrong lines": the build with debug
   information had `.text` 0x90 bytes shorter than the stripped one, though a 300 KB test program gave

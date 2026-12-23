@@ -458,6 +458,10 @@ fn handle(w: *Window, m: C.Message) OpenError!void {
         .wl_pointer => |e| if (current(w.pointer.id, m.object)) try w.onPointer(e),
         .wl_keyboard => |e| if (current(w.keyboard_id, m.object)) try w.onKeyboard(e) else C.closeEventFds(m.event),
         .zwp_pointer_gesture_pinch_v1 => |e| if (current(w.pointer.pinch, m.object)) w.onPinch(e),
+        .zwp_pointer_gesture_hold_v1 => |e| if (current(w.pointer.hold, m.object)) switch (e) {
+            .begin => |a| if (w.isOurs(a.surface)) w.push(.hold),
+            .end => {},
+        },
         .wl_data_device => |e| try w.clipboard.onDevice(c, e),
         .wl_data_offer => |e| w.clipboard.onOffer(m.object, e),
         .wl_data_source => |e| try w.clipboard.onSource(w.gpa, c, m.object, e),
@@ -596,6 +600,11 @@ fn onCapabilities(w: *Window, caps: u32) OpenError!void {
             const pinch = try c.create(protocol.zwp_pointer_gesture_pinch_v1, c.versionOf(g));
             try c.request(g, .get_pinch_gesture, .{ .id = pinch, .pointer = p.id });
             w.pointer.pinch = pinch.id;
+            if (c.versionOf(g) >= 3) {
+                const hold = try c.create(protocol.zwp_pointer_gesture_hold_v1, c.versionOf(g));
+                try c.request(g, .get_hold_gesture, .{ .id = hold, .pointer = p.id });
+                w.pointer.hold = hold.id;
+            }
         }
     } else if (caps & Cap.pointer == 0 and w.pointer.id != null) {
         w.leaveContent();
@@ -618,6 +627,7 @@ fn current(id: anytype, object: u32) bool {
 fn dropPointer(w: *Window) void {
     const c = &w.conn;
     if (w.pointer.pinch) |p| c.request(p, .destroy, .{}) catch {};
+    if (w.pointer.hold) |p| c.request(p, .destroy, .{}) catch {};
     if (w.pointer.shape_device) |d| c.request(d, .destroy, .{}) catch {};
     if (w.pointer.id) |p| if (c.versionOf(p) >= 3) c.request(p, .release, .{}) catch {};
     w.pointer = .{};
@@ -726,6 +736,7 @@ const Pointer = struct {
     id: ?Id(protocol.wl_pointer) = null,
     shape_device: ?Id(protocol.wp_cursor_shape_device_v1) = null,
     pinch: ?Id(protocol.zwp_pointer_gesture_pinch_v1) = null,
+    hold: ?Id(protocol.zwp_pointer_gesture_hold_v1) = null,
     /// The latest `enter`'s serial: a cursor is set against it.
     enter_serial: u32 = 0,
     on_surface: bool = false,
@@ -752,6 +763,8 @@ const Pointer = struct {
         steps_y: f64 = 0,
         source: ?event.ScrollSource = null,
         stop: bool = false,
+        inverted: bool = false,
+        time: ?u32 = null,
         /// Version 8 sends value120: the older discrete steps are then ignored.
         high_resolution: bool = false,
         any: bool = false,
@@ -935,6 +948,7 @@ fn onPointer(w: *Window, e: protocol.wl_pointer.Event) OpenError!void {
                 _ => return,
             }
             p.scroll.any = true;
+            p.scroll.time = a.time;
             if (w.conn.versionOf(p.id.?) < 5) w.flushScroll();
         },
         .frame => w.flushScroll(),
@@ -944,8 +958,9 @@ fn onPointer(w: *Window, e: protocol.wl_pointer.Event) OpenError!void {
             .continuous => .continuous,
             _ => null,
         },
-        .axis_stop => {
+        .axis_stop => |a| {
             p.scroll.stop = true;
+            p.scroll.time = a.time;
             p.scroll.any = true;
         },
         .axis_discrete => |a| if (!p.scroll.high_resolution) w.addSteps(a.axis, @floatFromInt(a.discrete)),
@@ -957,7 +972,7 @@ fn onPointer(w: *Window, e: protocol.wl_pointer.Event) OpenError!void {
             p.scroll.high_resolution = true;
             w.addSteps(a.axis, @as(f64, @floatFromInt(a.value120)) / 120.0);
         },
-        .axis_relative_direction => {},
+        .axis_relative_direction => |a| p.scroll.inverted = a.direction == 1,
     }
 }
 
@@ -989,6 +1004,8 @@ fn flushScroll(w: *Window) void {
         .steps = steps,
         .source = source,
         .stop = s.stop,
+        .inverted = s.inverted,
+        .device_ms = s.time,
         .mods = w.keyboard.modifiers(),
     } });
 }

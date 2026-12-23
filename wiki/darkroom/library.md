@@ -433,7 +433,8 @@ and ISO, its five stars to click, its [mark](#marked-photos) and **Open**.
   shooting data, file, folder. `I` again, `Esc` or the round **×** at the column's top corner
   close it.
 - `Z` (or the magnifier, or a double click on the photo) shows it at 1:1, pixel for pixel; drag
-  it to move around, the wheel goes back and forth between fitted and 1:1. A photo you stay on
+  it to move around (or use two fingers on a touchpad); the wheel, or a pinch, goes back and
+  forth between fitted and 1:1. A photo you stay on
   for a moment is made at 1:1 in the background (the next one too), so `Z` shows it at once;
   going back to fitted makes nothing again.
 - `1` to `5`, `0` and `X` [rate it](#rating-photos), `M` marks it, `Enter` opens it in a tab.

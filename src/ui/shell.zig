@@ -702,7 +702,9 @@ fn tabBar(ui: *Ui, s: *Shell) Error!?Command {
     }
     const view = if (strip_in.rect) |r| r.w else 0;
     const most = @max(content - view, 0);
-    var offset = st.offset + strip_in.scroll.y + strip_in.scroll.x;
+    const by = strip_in.travel();
+    var offset = st.offset + by.y + by.x;
+    if (by.x + by.y != 0 and (offset <= 0 or offset >= most)) ui.endCoast(stripId(s));
     // A tab just made active is brought into view.
     if (tabs.active != st.kept) if (active_x) |ax| {
         if (ax[0] < offset) offset = ax[0];

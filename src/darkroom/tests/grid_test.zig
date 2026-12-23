@@ -117,6 +117,8 @@ const Driver = struct {
     reveal: bool = false,
     now: u64 = 0,
     options: grid.Options = .{},
+    /// A bar's height above the grid.
+    bar: f32 = 0,
     action: grid.Action = .none,
     /// The last action other than none.
     last: grid.Action = .none,
@@ -127,6 +129,7 @@ const Driver = struct {
             if (n > 16) return error.NeverSettles;
             try d.ui.begin(d.now);
             try d.ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+            if (d.bar > 0) try d.ui.leaf(.none, .{ .width = .fill, .height = .px(d.bar) });
             d.action = try grid.grid(&d.ui, bz_ui.Id.from(.none, @src(), 0), &d.lib, &d.th, &d.box, &d.reveal, d.options);
             if (d.action != .none) d.last = d.action;
             d.ui.close();
@@ -591,4 +594,55 @@ test "the timeline in rows: the outing at the top keeps its header there; the ph
     try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = 60, .y = 300 }, .mods = .{} } }});
     try std.testing.expect(hovered != null);
     try std.testing.expect(!d.lib.entries.items[hovered.?].folder);
+}
+
+test "the outing at the top pushed up by the next stays within the grid, never over the bar above it" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    const library = @import("bz_library");
+    var x: library.Index = try .init(gpa);
+    defer x.deinit();
+    const place = try x.addPlace("/photos", null);
+    const day = 20_000 * std.time.s_per_day;
+    for (0..40) |i| {
+        var name: [32]u8 = undefined;
+        const p = try std.fmt.bufPrint(&name, "{s}/p{d}.ORF", .{ if (i < 20) "Alpi" else "Lago", i });
+        _ = try x.put(.{ .place = place, .path = p, .size = 1, .mtime = 0, .head = 0, .taken = day + @as(i64, if (i < 20) 9 else 18) * 3600 + @as(i64, @intCast(i)) });
+    }
+    var t = try library.timeline.build(gpa, &x);
+    defer t.deinit(gpa);
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{
+        .ui = .init(gpa, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(800, 600, .one), .{}),
+        .lib = .init(gpa, io),
+        .th = try .init(gpa, io, null),
+        .bar = 100,
+    };
+    defer d.ui.deinit();
+    defer d.lib.deinit();
+    defer d.th.deinit();
+    try d.lib.showTimeline(&x, t, &.{"/photos"}, &.{true});
+    var top: ?usize = null;
+    d.options = .{ .today = library.timeline.dayOf(day) + 1, .top = &top, .view = .rows, .backdrop = 0xff777777 };
+    try d.run();
+    var pushed = false;
+    var n: usize = 0;
+    while (top == 0 and n < 400) : (n += 1) {
+        try d.send(&.{.{ .scroll = .{ .pos = .{ .x = 400, .y = 300 }, .delta = .{ .x = 0, .y = 7 }, .source = .wheel } }});
+        // Nothing is drawn above the grid but the bar: every other thing is cut at its top.
+        var cut: std.ArrayList(i32) = .empty;
+        defer cut.deinit(gpa);
+        for (d.ui.packet()) |cmd| switch (cmd) {
+            .push_clip => |c| try cut.append(gpa, c.y0),
+            .pop_clip => _ = cut.pop(),
+            .rect => |r| if (r.color == 0xff777777 and r.area.y0 < 100) {
+                pushed = true;
+                try std.testing.expect(cut.items.len > 0 and cut.items[cut.items.len - 1] >= 100);
+            },
+            .text => |tx| if (tx.y < 100) try std.testing.expect(cut.items.len > 0 and cut.items[cut.items.len - 1] >= 100),
+            else => {},
+        };
+    }
+    try std.testing.expect(pushed);
 }

@@ -89,6 +89,7 @@ pub fn main(init: std.process.Init) !u8 {
             .pointer_leave => std.log.info("pointer out", .{}),
             .pointer_button => |b| std.log.info("{t} {s} at {d:.1},{d:.1}{s}", .{ b.button, if (b.pressed) "down" else "up", b.pos.x, b.pos.y, modText(&mbuf, b.mods) }),
             .scroll => |sc| std.log.info("scroll {t} {d:.2},{d:.2} steps {d:.2},{d:.2}{s}", .{ sc.source, sc.delta.x, sc.delta.y, sc.steps.x, sc.steps.y, if (sc.stop) " stop" else "" }),
+            .hold => std.log.info("fingers at rest", .{}),
             .zoom => |z| std.log.info("zoom ×{d:.3}", .{z.factor}),
             .key => |k| {
                 std.log.info("key {t} {t} (code {d}){s}", .{ k.key, k.action, k.scancode, modText(&mbuf, k.mods) });

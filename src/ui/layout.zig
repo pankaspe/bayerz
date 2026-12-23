@@ -128,6 +128,9 @@ pub const Float = struct {
     at: [2]Align = .{ .start, .end },
     pivot: [2]Align = .{ .start, .start },
     offset: Point = .{},
+    /// Cut by what cuts the element it is written in, and under every float that is not: a
+    /// mark on a scrolled cell. Else (a menu, a tooltip) it is over the whole window.
+    within: bool = false,
 
     fn sanitized(f: Float) Float {
         var out = f;

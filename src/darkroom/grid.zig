@@ -657,7 +657,7 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
     // Ctrl and the wheel, or a pinch, size the cells; the one under the pointer stays there.
     if (view.rect) |r| {
         var to = c.box;
-        if (view.mods.ctrl and (view.scroll.y != 0 or view.steps.y != 0)) to = sized(to, view.steps.y, view.scroll.y);
+        if (view.mods.ctrl and (view.scroll.y != 0 or view.steps.y != 0)) to = sized(to, view.pushed_steps.y, view.pushed.y);
         if (ui.zoom()) |z| if (r.contains(.{ .x = z.pos.x, .y = z.pos.y })) {
             to = std.math.clamp(@round(to * z.factor), min_box, max_box);
         };
@@ -730,7 +730,7 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
     }
 
     th.nextRound();
-    try ui.open(band_id, .{ .width = .fill, .height = .fill, .hit = true });
+    try ui.open(band_id, .{ .width = .fill, .height = .fill, .hit = true, .clip = true });
     const sc = try w.scroll(ui, id, .{ .padding = .{ .bottom = 12 }, .ctrl_passes = true });
     const top_span: ?usize = if (l.header > 0) l.spanAtY(sc.offset + 1) else null;
     if (o.top) |out| out.* = top_span;
@@ -779,7 +779,7 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
             .height = .px(l.header),
             .fill = o.backdrop,
             .clip = true,
-            .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = 0, .y = at } },
+            .float = .{ .within = true, .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = 0, .y = at } },
         });
         if (try header(ui, Id.from(id, @src(), k), lib, k, o.today, o.backdrop)) action = .{ .folder = k };
         ui.close();
@@ -795,7 +795,7 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
             .fill = (t.accent & 0x00ffffff) | 0x33000000,
             .border = 1,
             .border_color = t.accent,
-            .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = span.x, .y = top } },
+            .float = .{ .within = true, .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = span.x, .y = top } },
         });
     }
     ui.close();
@@ -875,7 +875,7 @@ const Draw = struct {
         // Where the photos would go: a line at the cell's side.
         const t = &ui.theme;
         const x = if (dg.after) r.x + r.w + gap / 2 - 1.5 else r.x - gap / 2 - 1.5;
-        try ui.leaf(.none, .{ .width = .px(3), .height = .px(r.h), .fill = t.accent, .radius = 1.5, .float = .{ .anchor = .{ .rect = .{ .x = x, .y = r.y, .w = 3, .h = r.h } }, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
+        try ui.leaf(.none, .{ .width = .px(3), .height = .px(r.h), .fill = t.accent, .radius = 1.5, .float = .{ .within = true, .anchor = .{ .rect = .{ .x = x, .y = r.y, .w = 3, .h = r.h } }, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
     }
 
     /// The span `k`'s cells in columns, those in view.
@@ -999,7 +999,7 @@ fn seriesLines(ui: *Ui, lib: *const Library, l: Layout, b: Span) Ui.Error!void {
             .height = .px(3),
             .radius = 1.5,
             .fill = ui.theme.accent,
-            .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = from.x - x0 + pad, .y = 1 } },
+            .float = .{ .within = true, .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = from.x - x0 + pad, .y = 1 } },
         });
         i = j;
     }
@@ -1138,7 +1138,7 @@ fn seriesMark(ui: *Ui, cell_id: Id, e: Library.Entry, thumb: ThumbPaint, z: Size
         .radius = 3,
         .fill = back,
         .hit = clickable,
-        .float = .{ .anchor = .parent, .at = at, .pivot = at, .offset = offset },
+        .float = .{ .within = true, .anchor = .parent, .at = at, .pivot = at, .offset = offset },
     });
     if (st.closed()) {
         try ui.leaf(.none, .{ .width = .px(16), .height = .px(14), .paint = try ui.paintWith(SeriesIcon, icon, paintSeriesIcon) });
@@ -1198,7 +1198,7 @@ fn hoverStars(ui: *Ui, cell_id: Id, thumb: ThumbPaint, r: Rating) Ui.Error!?Rati
         .height = .px(tag_h),
         .radius = 3,
         .fill = thumb.mark_back,
-        .float = .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = pad + thumb.fit.x + 4, .y = pad + thumb.fit.y + thumb.fit.h - tag_h - 4 } },
+        .float = .{ .within = true, .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = pad + thumb.fit.x + 4, .y = pad + thumb.fit.y + thumb.fit.h - tag_h - 4 } },
     });
     defer ui.close();
     return starRow(ui, Id.from(cell_id, @src(), 0), r, thumb.mark);

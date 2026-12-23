@@ -3,6 +3,7 @@ const font = @import("bz_font");
 const platform = @import("bz_platform");
 const core = @import("bz_core");
 const Ui = @import("../Ui.zig");
+const widgets = @import("../widgets.zig");
 const draw = @import("../draw.zig");
 const Id = Ui.Id;
 const Draw = Ui.Draw;
@@ -636,4 +637,165 @@ test "fuzz: scenes and events from bytes keep every frame sound" {
 
 test "frames survive every failed allocation" {
     for (seeds) |s| try core.testing.expectAllocationFailureSafe(session, s);
+}
+
+test "a float kept within is cut as the element it is written in, and lies under the others" {
+    const fx = try Fixture.init();
+    var ui = try fx.ui(std.testing.allocator, 400, 300, 1);
+    defer ui.deinit();
+    try ui.feed(&.{motion(0, 10, 45)});
+    var hovered = false;
+    for (0..2) |_| {
+        try ui.begin(0);
+        // A view from y 50, scrolled by 20: its cell begins above it.
+        try ui.open(.none, .{ .direction = .column });
+        try ui.leaf(.none, .{ .width = .px(100), .height = .px(50) });
+        try ui.open(.none, .{ .width = .px(100), .height = .px(100), .clip = true, .direction = .column, .scroll = .{ .y = 20 } });
+        try ui.open(.none, .{ .width = .px(100), .height = .px(60) });
+        try ui.leaf(.none, .{ .width = .px(10), .height = .px(10), .fill = 0xff0000ff, .float = .{ .at = .{ .start, .start } } });
+        const mark = ui.id(@src());
+        hovered = ui.interaction(mark).hovered;
+        try ui.leaf(mark, .{ .width = .px(40), .height = .px(40), .hit = true, .fill = 0xff00ff00, .float = .{ .within = true, .at = .{ .start, .start } } });
+        ui.close();
+        ui.close();
+        ui.close();
+        _ = try ui.end();
+    }
+    // Above the view it is not there for the pointer.
+    try std.testing.expect(!hovered);
+    const p = ui.packet();
+    var at: ?usize = null;
+    for (p, 0..) |cmd, i| if (cmd == .rect and cmd.rect.color == 0xff00ff00) {
+        at = i;
+    };
+    try std.testing.expectEqual(Draw{ .push_clip = .{ .x0 = 0, .y0 = 50, .x1 = 100, .y1 = 150 } }, p[at.? - 1]);
+    try std.testing.expect(p[at.? + 1] == .pop_clip);
+    // The free one was written before it, and is over it.
+    try std.testing.expectEqual(@as(u32, 0xff0000ff), p[p.len - 1].rect.color);
+}
+
+/// A list 100 tall of 5000, and a slider's like box: turns of a window at 60 frames a second.
+const Coasting = struct {
+    ui: *Ui,
+    now: u64 = 1000 * ms,
+    offset: f32 = 0,
+    pushed: f32 = 0,
+
+    fn turn(c: *Coasting) !void {
+        c.ui.turn();
+        var n: usize = 0;
+        while (c.ui.needsFrame(c.now)) : (n += 1) {
+            if (n > 8) return error.NeverSettles;
+            try c.ui.begin(c.now);
+            try c.ui.open(.none, .{ .direction = .column });
+            const list = c.ui.id(@src());
+            const s = try widgets.scroll(c.ui, list, .{ .width = .px(100), .height = .px(100) });
+            c.offset = s.offset;
+            try c.ui.leaf(.none, .{ .width = .px(100), .height = .px(5000) });
+            try s.end();
+            const knob = c.ui.id(@src());
+            c.pushed += c.ui.interaction(knob).pushed.y;
+            try c.ui.leaf(knob, .{ .width = .px(100), .height = .px(50), .hit = true, .wheel = true, .wheel_zone = .{ .at = 0.5, .half = 50 } });
+            c.ui.close();
+            _ = try c.ui.end();
+        }
+    }
+
+    fn pass(c: *Coasting, turns: usize) !void {
+        for (0..turns) |_| {
+            c.now += 16 * ms;
+            try c.turn();
+        }
+    }
+
+    fn send(c: *Coasting, y: f32, dy: f32, stop: bool) !void {
+        c.now += 10 * ms;
+        try c.ui.feed(&.{.{ .time = c.now, .kind = .{ .scroll = .{ .pos = .{ .x = 50, .y = y }, .delta = .{ .x = 0, .y = dy }, .source = .finger, .stop = stop, .inverted = true, .device_ms = @truncate(c.now / ms) } } }});
+        try c.turn();
+    }
+
+    /// Fingers move by 10 every 10 ms, eight times, then lift.
+    fn flick(c: *Coasting, y: f32) !void {
+        for (0..8) |_| try c.send(y, 10, false);
+        try c.send(y, 0, true);
+    }
+};
+
+test "a list goes on when the fingers lift, slows down and stops; resting them or a press stops it" {
+    const fx = try Fixture.init();
+    var ui = try fx.ui(std.testing.allocator, 400, 300, 1);
+    defer ui.deinit();
+    ui.animate = true;
+    var c: Coasting = .{ .ui = &ui };
+    try c.pass(2);
+
+    try c.flick(50);
+    const at_lift = c.offset;
+    try std.testing.expect(at_lift >= 80 * Ui.finger_travel);
+    try c.pass(4);
+    const soon = c.offset - at_lift;
+    try std.testing.expect(soon > 20);
+    try c.pass(200);
+    const rest = c.offset;
+    // 1000 a second for 325 ms at 1/e.
+    try std.testing.expectApproxEqAbs(at_lift + 1000 * 0.325 * Ui.finger_travel, rest, 12);
+    // Still: nothing asks for a frame.
+    try std.testing.expectEqual(null, ui.timeout(c.now));
+    try c.pass(4);
+    try std.testing.expectEqual(rest, c.offset);
+
+    try c.flick(50);
+    try c.pass(2);
+    try ui.feed(&.{.{ .time = c.now, .kind = .hold }});
+    try c.pass(1);
+    const held = c.offset;
+    try c.pass(10);
+    try std.testing.expectEqual(held, c.offset);
+
+    try c.flick(50);
+    try c.pass(2);
+    try ui.feed(&.{button(c.now, 50, 50, true)});
+    try c.pass(1);
+    const pressed = c.offset;
+    try c.pass(10);
+    try std.testing.expectEqual(pressed, c.offset);
+    try ui.feed(&.{button(c.now, 50, 50, false)});
+    try c.pass(1);
+
+    // Fingers that stood still before they lifted leave nothing.
+    for (0..8) |_| try c.send(50, 10, false);
+    c.now += 200 * ms;
+    try c.send(50, 0, true);
+    const stood = c.offset;
+    try c.pass(10);
+    try std.testing.expectEqual(stood, c.offset);
+
+    // Animations reduced: it stops with the fingers.
+    ui.animate = false;
+    try c.flick(50);
+    const reduced = c.offset;
+    try c.pass(10);
+    try std.testing.expectEqual(reduced, c.offset);
+}
+
+test "a list at its end stops there; a slider follows the fingers and never goes on" {
+    const fx = try Fixture.init();
+    var ui = try fx.ui(std.testing.allocator, 400, 300, 1);
+    defer ui.deinit();
+    ui.animate = true;
+    var c: Coasting = .{ .ui = &ui };
+    try c.pass(2);
+    try c.send(50, 2700, false);
+    c.now += 400 * ms;
+    try c.flick(50);
+    try c.pass(6);
+    try std.testing.expectEqual(4900, c.offset);
+    try std.testing.expectEqual(null, ui.coast);
+
+    c.now += 400 * ms;
+    try c.flick(125);
+    // Natural scrolling: down for the content is up for the fingers.
+    try std.testing.expectEqual(-80, c.pushed);
+    try c.pass(10);
+    try std.testing.expectEqual(-80, c.pushed);
 }

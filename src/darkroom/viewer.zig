@@ -311,6 +311,16 @@ pub fn window(length: u32, span: u32, centre: f32) struct { from: u32, count: u3
     return .{ .from = @intFromFloat(std.math.clamp(want, 0, most)), .count = span, .at = 0 };
 }
 
+/// The 1:1 picture's centre moved by `by` pixels along a side of `length`, `span` of it seen:
+/// at the photo's edge it stays there, so the way back begins at once.
+pub fn movedCentre(centre: f32, by: f32, length: u32, span: f32) f32 {
+    const l: f32 = @floatFromInt(@max(length, 1));
+    if (l <= span) return centre;
+    const half = span / 2 / l;
+    const c = std.math.clamp(centre, half, 1 - half) + by / l;
+    return if (std.math.isFinite(c)) std.math.clamp(c, half, 1 - half) else centre;
+}
+
 /// The shot's values a compare shows, in its order.
 pub const Field = enum { shutter, aperture, iso, focal };
 
@@ -783,20 +793,31 @@ fn cell(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options, index: usize, 
             }
             // Dragged while 1:1: moved.
             if (s.full) |f| if (in.held and (in.drag.x != 0 or in.drag.y != 0)) {
-                v.zoom.centre[0] = std.math.clamp(v.zoom.centre[0] - in.drag.x * scale / @as(f32, @floatFromInt(f[0])), 0, 1);
-                v.zoom.centre[1] = std.math.clamp(v.zoom.centre[1] - in.drag.y * scale / @as(f32, @floatFromInt(f[1])), 0, 1);
+                v.zoom.centre[0] = movedCentre(v.zoom.centre[0], -in.drag.x * scale, f[0], r.w * scale);
+                v.zoom.centre[1] = movedCentre(v.zoom.centre[1], -in.drag.y * scale, f[1], r.h * scale);
                 ui.requestFrame();
             };
-            // The wheel: up 1:1 at the pointer, down fitted.
-            if (chrome and in.steps.y != 0) {
-                if (in.steps.y < 0 and !v.zoom.on) {
+            // Two fingers on a touchpad: moved too, going on a little when they lift.
+            if (in.fingers and in.steps.y == 0) if (s.full) |f| {
+                const was = v.zoom.centre;
+                v.zoom.centre[0] = movedCentre(was[0], in.scroll.x * scale, f[0], r.w * scale);
+                v.zoom.centre[1] = movedCentre(was[1], in.scroll.y * scale, f[1], r.h * scale);
+                if (std.meta.eql(was, v.zoom.centre)) ui.endCoast(pid) else ui.requestFrame();
+            } else ui.endCoast(pid);
+            // The wheel up, or fingers spread: 1:1 at the pointer; the other way fitted.
+            var nearer = -in.steps.y;
+            if (ui.zoom()) |z| if (r.contains(.{ .x = z.pos.x, .y = z.pos.y })) {
+                nearer = if (z.factor > 1) 1 else if (z.factor < 1) -1 else 0;
+            };
+            if (chrome and nearer != 0) {
+                if (nearer > 0 and !v.zoom.on) {
                     if (ui.pointerPos()) |q| v.zoom.centre = .{
                         std.math.clamp((q.x - r.x - s.at.x) / @max(1, s.at.w), 0, 1),
                         std.math.clamp((q.y - r.y - s.at.y) / @max(1, s.at.h), 0, 1),
                     };
                     v.zoom.on = true;
                     if (!single and !v.together and index != focus) action = .{ .focus = index };
-                } else if (in.steps.y > 0) v.zoom.on = false;
+                } else if (nearer < 0) v.zoom.on = false;
                 ui.requestFrame();
             }
         }
@@ -821,6 +842,7 @@ fn cell(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options, index: usize, 
         .width = .fill,
         .height = .fill,
         .hit = true,
+        .scrollable = true,
         .cursor = if (zoomed and !making) (if (in.held) .grabbing else .grab) else null,
         .paint = try ui.paintWith(PhotoPaint, paint, paintPhoto),
     });

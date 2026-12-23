@@ -161,6 +161,12 @@ pub const Scroll = struct {
     steps: Point = .{ .x = 0, .y = 0 },
     source: ScrollSource,
     stop: bool = false,
+    /// The fingers (or the wheel) went the other way: natural scrolling. What sets a value
+    /// follows the fingers, not the content.
+    inverted: bool = false,
+    /// When it happened by the device's clock, milliseconds (it wraps): events read together
+    /// keep their distance.
+    device_ms: ?u32 = null,
     mods: Modifiers = .{},
 };
 
@@ -199,6 +205,8 @@ pub const Kind = union(enum) {
     pointer_button: PointerButton,
     scroll: Scroll,
     zoom: Zoom,
+    /// Fingers came to rest on a touchpad: what still scrolls by itself stops.
+    hold,
     key: KeyEvent,
     /// Typed text, after the layout and any input method; never control characters.
     text: text.Piece,
@@ -230,7 +238,7 @@ pub const Event = struct {
             .zoom => |z| z.pos.finite() and std.math.isFinite(z.factor) and z.factor > 0,
             .text => |*t| t.valid(),
             .resize, .scale => |g| if (g.check()) |_| true else |_| false,
-            .pointer_leave, .key, .focus, .window_state, .frame_ready, .close => true,
+            .pointer_leave, .hold, .key, .focus, .window_state, .frame_ready, .close => true,
         };
     }
 };

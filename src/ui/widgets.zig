@@ -569,10 +569,10 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
         if (in.clicks == 2 and in.button == .left) v = default;
         const base = if (o.step > 0 and std.math.isFinite(o.step)) o.step else range / 100;
         // The wheel's notches, or a touchpad's pixels; up and right are more.
-        const notches = if (in.steps.x != 0 or in.steps.y != 0)
-            in.steps.x - in.steps.y
+        const notches = if (in.pushed_steps.x != 0 or in.pushed_steps.y != 0)
+            in.pushed_steps.x - in.pushed_steps.y
         else
-            (in.scroll.x - in.scroll.y) / pixels_per_step;
+            (in.pushed.x - in.pushed.y) / pixels_per_step;
         if (notches != 0 and std.math.isFinite(notches) and !in.held) {
             // From the unrounded value the last move left, while the number shown is still it.
             const half_digit = 0.5 / std.math.pow(f32, 10, @floatFromInt(@min(o.precision, 4)));
@@ -2260,7 +2260,10 @@ pub fn scroll(ui: *Ui, id: Id, o: ScrollOptions) Error!Scroll {
         ui.requestFrame();
     }
     const most = @max(content - view, 0);
-    var offset = st.offset + if (o.ctrl_passes and in.mods.ctrl) 0 else in.scroll.y;
+    const by = if (o.ctrl_passes and in.mods.ctrl) 0 else in.travel().y;
+    var offset = st.offset + by;
+    // At an end: nothing more to go on for.
+    if ((by < 0 and offset <= 0) or (by > 0 and offset >= most)) ui.endCoast(id);
     const bar = ui.interaction(thumbId(id));
     if (bar.held and view > 0) {
         const h = @max(view * view / @max(content, 1), 24);

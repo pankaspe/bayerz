@@ -169,7 +169,7 @@ pub fn graph(ui: *Ui, id: Id, o: Options) Error!Result {
         }
         // The wheel over a node: its width.
         if (hovered_node) |k| {
-            const notches = if (in.steps.x != 0 or in.steps.y != 0) in.steps.x - in.steps.y else (in.scroll.x - in.scroll.y) / 24;
+            const notches = if (in.pushed_steps.x != 0 or in.pushed_steps.y != 0) in.pushed_steps.x - in.pushed_steps.y else (in.pushed.x - in.pushed.y) / 24;
             if (notches != 0 and std.math.isFinite(notches)) {
                 const step = if (in.mods.shift) width_coarse else width_step;
                 const wd = std.math.clamp(@round((o.nodes[c][k].width + notches * step) / step) * step, min_width, max_width);

@@ -486,20 +486,36 @@ pub const wp_cursor_shape_device_v1 = struct {
 
 pub const zwp_pointer_gestures_v1 = struct {
     pub const name = "zwp_pointer_gestures_v1";
-    pub const version = 2;
+    pub const version = 3;
     pub const Request = union(enum) {
         get_swipe_gesture: struct { id: NewId(zwp_pointer_gesture_swipe_v1), pointer: Id(wl_pointer) },
         get_pinch_gesture: struct { id: NewId(zwp_pointer_gesture_pinch_v1), pointer: Id(wl_pointer) },
         /// Since 2.
         release: struct {},
+        /// Since 3.
+        get_hold_gesture: struct { id: NewId(zwp_pointer_gesture_hold_v1), pointer: Id(wl_pointer) },
     };
     pub const Event = union(enum) {};
     pub const destructors = .{.release};
 };
 
+/// Fingers resting on a touchpad without moving.
+pub const zwp_pointer_gesture_hold_v1 = struct {
+    pub const name = "zwp_pointer_gesture_hold_v1";
+    pub const version = 3;
+    pub const Request = union(enum) {
+        destroy: struct {},
+    };
+    pub const Event = union(enum) {
+        begin: struct { serial: u32, time: u32, surface: Id(wl_surface), fingers: u32 },
+        end: struct { serial: u32, time: u32, cancelled: i32 },
+    };
+    pub const destructors = .{.destroy};
+};
+
 pub const zwp_pointer_gesture_pinch_v1 = struct {
     pub const name = "zwp_pointer_gesture_pinch_v1";
-    pub const version = 2;
+    pub const version = 3;
     pub const Request = union(enum) {
         destroy: struct {},
     };
@@ -640,9 +656,9 @@ pub const zwp_linux_dmabuf_feedback_v1 = struct {
 
 /// What Bayerz speaks.
 pub const core = Protocol(.{
-    wl_display,              wl_registry,                  wl_callback,                 wl_shm,                     wl_shm_pool,                  wl_buffer,
-    wl_compositor,           wl_surface,                   wl_region,                   wl_output,                  xdg_wm_base,                  xdg_surface,
-    xdg_toplevel,            zxdg_decoration_manager_v1,   zxdg_toplevel_decoration_v1, wl_seat,                    wl_pointer,                   wl_keyboard,
-    wl_data_device_manager,  wl_data_source,               wl_data_device,              wl_data_offer,              wp_cursor_shape_manager_v1,   wp_cursor_shape_device_v1,
-    zwp_pointer_gestures_v1, zwp_pointer_gesture_pinch_v1, zwp_linux_dmabuf_v1,         zwp_linux_buffer_params_v1, zwp_linux_dmabuf_feedback_v1,
+    wl_display,              wl_registry,                  wl_callback,                 wl_shm,              wl_shm_pool,                wl_buffer,
+    wl_compositor,           wl_surface,                   wl_region,                   wl_output,           xdg_wm_base,                xdg_surface,
+    xdg_toplevel,            zxdg_decoration_manager_v1,   zxdg_toplevel_decoration_v1, wl_seat,             wl_pointer,                 wl_keyboard,
+    wl_data_device_manager,  wl_data_source,               wl_data_device,              wl_data_offer,       wp_cursor_shape_manager_v1, wp_cursor_shape_device_v1,
+    zwp_pointer_gestures_v1, zwp_pointer_gesture_pinch_v1, zwp_pointer_gesture_hold_v1, zwp_linux_dmabuf_v1, zwp_linux_buffer_params_v1, zwp_linux_dmabuf_feedback_v1,
 });

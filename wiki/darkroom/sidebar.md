@@ -163,7 +163,8 @@ reconstruction: METHOD →** (or **off**) opens Sensor.
 - **The wheel** or the trackpad: begun over a slider's knob (no click needed), it moves the
   value in fine steps, `Shift` coarse; the knob lights while it holds the wheel, and one
   gesture is one change. A scroll begun anywhere else scrolls the sidebar, even when a knob
-  passes under the pointer, until it pauses. With `Ctrl` held, the wheel moves any slider
+  passes under the pointer, until it pauses. On a touchpad a list goes on when you lift your
+  fingers, and stops when you rest them; over a knob, fingers up always means more. With `Ctrl` held, the wheel moves any slider
   under the pointer.
 - **The keyboard**: `↑` `↓` move the focus between controls, `←` `→` change the value,
   `Tab` goes to the next field while typing, `Esc` leaves.

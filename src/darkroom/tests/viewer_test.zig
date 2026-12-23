@@ -239,3 +239,15 @@ test "the quick look's panels and keys' line read on every theme: text 4.5:1" {
     // The panels stand off the backdrop.
     try testing.expect(contrast(t.panel, Viewer.veil_color) > 1.2);
 }
+
+test "movedCentre: at the photo's edge it stays there, the way back begins at once" {
+    // 1000 pixels, 200 seen: the centre goes from 0.1 to 0.9.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.55), Viewer.movedCentre(0.5, 50, 1000, 200), 1e-6);
+    const edge = Viewer.movedCentre(0.5, 5000, 1000, 200);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.9), edge, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.89), Viewer.movedCentre(edge, -10, 1000, 200), 1e-6);
+    // Opened at the very corner, it moves at once too.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.11), Viewer.movedCentre(0, 10, 1000, 200), 1e-6);
+    // All of it seen: nothing to move.
+    try std.testing.expectEqual(@as(f32, 0.3), Viewer.movedCentre(0.3, 10, 100, 200));
+}

@@ -1583,8 +1583,17 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         c.quiet_from = now + settle_ns;
         ui.wakeAt(c.quiet_from);
     } else if (in.scroll.x != 0 or in.scroll.y != 0) {
-        // Fingers on a touchpad pan.
-        c.view.pan(sz[0], sz[1], -in.scroll.x * f, -in.scroll.y * f);
+        if (in.mods.ctrl) {
+            // Fingers up with Ctrl: larger, as the wheel.
+            const p = ui.pointerPos() orelse Ui.Point{ .x = rect.x + rect.w / 2, .y = rect.y + rect.h / 2 };
+            const s = c.view.scale(sz[0], sz[1]) * std.math.pow(f64, wheel_factor, -in.pushed.y / widgets.pixels_per_step);
+            c.view.zoomTo(sz[0], sz[1], s, local(pane(c, rect, p), f, p.x, p.y));
+        } else {
+            // Fingers on a touchpad pan, the photo going on a little when they lift.
+            const was = [2]f64{ c.view.cx, c.view.cy };
+            c.view.pan(sz[0], sz[1], -in.scroll.x * f, -in.scroll.y * f);
+            if (was[0] == c.view.cx and was[1] == c.view.cy) ui.endCoast(id);
+        }
         c.quiet_from = now + settle_ns;
         ui.wakeAt(c.quiet_from);
     }

@@ -75,7 +75,7 @@ pub fn strip(ui: *Ui, id: Id, th: *Thumbnails, shown: ?usize, camera_only: bool,
     const st = try ui.state(State, id, .{});
     const photos = th.folder.items;
     if (in.mods.ctrl and (in.scroll.y != 0 or in.steps.y != 0)) {
-        size.* = sized(size.*, in.steps.y, in.scroll.y);
+        size.* = sized(size.*, in.pushed_steps.y, in.pushed.y);
         ui.requestFrame();
     }
     try ui.open(.none, .{ .width = .fill, .direction = .column });
@@ -91,7 +91,9 @@ pub fn strip(ui: *Ui, id: Id, th: *Thumbnails, shown: ?usize, camera_only: bool,
     content += margin - gap;
     const view = if (in.rect) |r| r.w else 0;
     const most = @max(content - view, 0);
-    var offset = st.offset + if (in.mods.ctrl) 0 else in.scroll.y + in.scroll.x;
+    const by = if (in.mods.ctrl) 0 else in.travel().y + in.travel().x;
+    var offset = st.offset + by;
+    if (by != 0 and (offset <= 0 or offset >= most)) ui.endCoast(id);
     if (shown != st.kept and view > 0) {
         if (span) |s| offset = keepInView(offset, view, s);
         st.kept = shown;

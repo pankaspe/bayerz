@@ -59,4 +59,5 @@ test {
     _ = @import("tests/scopes_test.zig");
     _ = @import("tests/ranges_test.zig");
     _ = @import("tests/motion_test.zig");
+    _ = @import("tests/coast_test.zig");
 }

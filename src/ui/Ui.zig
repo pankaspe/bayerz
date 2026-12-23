@@ -25,6 +25,7 @@ const layout = @import("layout.zig");
 const draw = @import("draw.zig");
 const strings = @import("strings.zig");
 const motion = @import("motion.zig");
+const coasting = @import("coast.zig");
 pub const Id = @import("id.zig").Id;
 
 pub const Size = layout.Size;
@@ -171,10 +172,24 @@ pub const Interaction = struct {
     /// Scrolled over it in this frame (logical pixels; wheel notches in `steps`).
     scroll: Point = .{},
     steps: Point = .{},
+    /// The same the way the fingers went, natural scrolling or not: what sets a value.
+    pushed: Point = .{},
+    pushed_steps: Point = .{},
+    /// It came from a touchpad (or goes on after it).
+    fingers: bool = false,
     mods: Modifiers = .{},
     /// Its box in the last frame, if it had one.
     rect: ?Rect = null,
+
+    /// How far a list goes for `scroll`: fingers have a short way on a touchpad.
+    pub fn travel(in: *const Interaction) Point {
+        const k: f32 = if (in.fingers) finger_travel else 1;
+        return .{ .x = in.scroll.x * k, .y = in.scroll.y * k };
+    }
 };
+
+/// A list goes this much further than the fingers.
+pub const finger_travel = 1.75;
 
 pub const Outcome = struct {
     /// The packet differs from the last frame's: draw and present it.
@@ -245,7 +260,7 @@ clips: std.ArrayList(Rect) = .empty,
 /// Where the clips, and the elements kept for their motion, end.
 ends: std.ArrayList(End) = .empty,
 /// Floating elements met while painting, painted after.
-floats: std.ArrayList(u32) = .empty,
+floats: std.ArrayList(Floating) = .empty,
 focus_order: std.ArrayList(Id) = .empty,
 edit_order: std.ArrayList(Id) = .empty,
 /// Elements built for a width (words wrapped): another frame when their box has another.
@@ -309,12 +324,22 @@ pops: std.ArrayList(Pop) = .empty,
 gesture: Id = .none,
 gesture_at: u64 = 0,
 gesture_ctrl: bool = false,
+/// The fingers' last movements on the touchpad, and the scrolling that goes on by itself once
+/// they lifted.
+track: coasting.Track = .{},
+coast: ?coasting.Coast = null,
 
 states: std.AutoHashMapUnmanaged(Id, State) = .empty,
 requested: bool = true,
 wake_at: ?u64 = null,
 settle: u32 = 0,
 stats: Stats = .{},
+
+const Floating = struct {
+    node: u32,
+    /// What cuts it, for one kept `within`.
+    clip: ?Rect = null,
+};
 
 const End = struct {
     node: u32,
@@ -342,6 +367,10 @@ const FrameInput = struct {
     scroll_target: Id = .none,
     scroll: Point = .{},
     steps: Point = .{},
+    /// `scroll` and `steps` the way the fingers went.
+    pushed: Point = .{},
+    pushed_steps: Point = .{},
+    fingers: bool = false,
     zoom: ?platform.event.Zoom = null,
     key: ?platform.event.KeyEvent = null,
     key_used: bool = false,
@@ -475,6 +504,7 @@ pub fn begin(ui: *Ui, now: u64) Allocator.Error!void {
     ui.widths.clearRetainingCapacity();
     ui.typing_id = .none;
     ui.takeEvents();
+    ui.stepCoast();
     // The window: a column filling it.
     try ui.nodes.append(ui.gpa, .{ .direction = .column });
     try ui.elems.append(ui.gpa, .{ .id = .none, .el = .{} });
@@ -506,12 +536,20 @@ fn takeEvents(ui: *Ui) void {
                 };
                 ui.pointer = pos;
                 ui.mods = b.mods;
+                ui.stopCoast();
                 ui.head += 1;
                 if (b.pressed) ui.press(pos, b.button) else ui.release(e.time, pos, b.button);
                 if (ui.input.pressed != .none or ui.input.released != .none) break;
                 continue;
             },
             .scroll => |s| {
+                const ms = s.device_ms orelse @as(u32, @truncate(e.time / std.time.ns_per_ms));
+                // The fingers lifted, nothing moved.
+                if (s.stop and s.delta.x == 0 and s.delta.y == 0 and s.steps.x == 0 and s.steps.y == 0) {
+                    ui.lifted(ms, e.time);
+                    ui.head += 1;
+                    continue;
+                }
                 const live = ui.gesture_at != 0 and e.time -| ui.gesture_at <= ui.options.gesture_pause_ns and s.mods.ctrl == ui.gesture_ctrl;
                 const target = if (live) ui.gesture else ui.wheelTarget(toPoint(s.pos), s.mods.ctrl);
                 ui.gesture = target;
@@ -523,9 +561,20 @@ fn takeEvents(ui: *Ui) void {
                 ui.input.scroll.y += s.delta.y;
                 ui.input.steps.x += s.steps.x;
                 ui.input.steps.y += s.steps.y;
+                const way: f32 = if (s.inverted) -1 else 1;
+                ui.input.pushed.x += s.delta.x * way;
+                ui.input.pushed.y += s.delta.y * way;
+                ui.input.pushed_steps.x += s.steps.x * way;
+                ui.input.pushed_steps.y += s.steps.y * way;
+                ui.input.fingers = s.source == .finger;
                 ui.mods = s.mods;
+                ui.coast = null;
+                if (s.source == .finger) ui.track.add(ms, toPoint(s.delta)) else ui.track.len = 0;
+                if (s.stop) ui.lifted(ms, e.time);
             },
+            .hold => ui.stopCoast(),
             .zoom => |z| {
+                ui.stopCoast();
                 if (ui.input.zoom) |*have| {
                     have.factor *= z.factor;
                     have.pos = z.pos;
@@ -533,6 +582,7 @@ fn takeEvents(ui: *Ui) void {
             },
             .key => |k| {
                 if (ui.input.key != null or ui.input.text != null) break;
+                ui.stopCoast();
                 ui.input.key = k;
                 ui.mods = k.mods;
                 ui.head += 1;
@@ -546,6 +596,7 @@ fn takeEvents(ui: *Ui) void {
             },
             .focus => |f| {
                 ui.window_focused = f;
+                ui.stopCoast();
                 if (!f) ui.mods = .{};
                 ui.head += 1;
                 break;
@@ -565,6 +616,47 @@ fn takeEvents(ui: *Ui) void {
         ui.input.drag = .{ .x = b.x - a.x, .y = b.y - a.y };
     };
     ui.hot = if (ui.pointer) |p| ui.topmost(p, .hit) else .none;
+}
+
+/// The fingers left the touchpad: a view they were scrolling goes on, unless nothing may move.
+fn lifted(ui: *Ui, device_ms: u32, time: u64) void {
+    defer ui.track.len = 0;
+    if (!ui.animate or ui.gesture == .none or ui.gesture_ctrl) return;
+    const flags = ui.flagsOf(ui.gesture);
+    if (!flags.scrollable or flags.wheel) return;
+    const speed = ui.track.speed(device_ms) orelse return;
+    ui.coast = .{ .speed = speed, .since = time };
+}
+
+fn stopCoast(ui: *Ui) void {
+    ui.coast = null;
+    ui.track.len = 0;
+}
+
+/// `element_id` cannot go further: it no longer scrolls by itself.
+pub fn endCoast(ui: *Ui, element_id: Id) void {
+    if (ui.gesture == element_id) ui.coast = null;
+}
+
+/// This frame's part of the scrolling that goes on by itself: one step a turn of the window.
+fn stepCoast(ui: *Ui) void {
+    const c = if (ui.coast) |*c| c else return;
+    if (!ui.animate or !ui.flagsOf(ui.gesture).scrollable) {
+        ui.coast = null;
+        return;
+    }
+    if (ui.stepped and (ui.input.scroll_target == .none or ui.input.scroll_target == ui.gesture)) {
+        const d = c.step(ui.clock);
+        ui.input.scroll_target = ui.gesture;
+        ui.input.scroll.x += d.x;
+        ui.input.scroll.y += d.y;
+        ui.input.fingers = true;
+        if (c.still(ui.clock)) {
+            ui.coast = null;
+            return;
+        }
+    }
+    ui.keepMoving();
 }
 
 fn press(ui: *Ui, pos: Point, button: platform.event.Button) void {
@@ -919,6 +1011,9 @@ pub fn interaction(ui: *const Ui, element_id: Id) Interaction {
         .press = ui.press_pos,
         .scroll = if (in.scroll_target == element_id) in.scroll else .{},
         .steps = if (in.scroll_target == element_id) in.steps else .{},
+        .pushed = if (in.scroll_target == element_id) in.pushed else .{},
+        .pushed_steps = if (in.scroll_target == element_id) in.pushed_steps else .{},
+        .fingers = in.scroll_target == element_id and in.fingers,
         .mods = ui.mods,
         .rect = ui.rects.get(element_id),
     };
@@ -1317,23 +1412,30 @@ fn box(r: Rect, s: f32) draw.Box {
 
 /// Walks the laid-out elements in order: their fills, borders, text and own drawing, clips
 /// around their children; and keeps their boxes for the next frame's pointer. Floating
-/// elements wait for the tree they are in, then come in the order they were met.
+/// elements wait for the tree they are in, then come in the order they were met, those kept
+/// `within` it first.
 fn paint(ui: *Ui) Error!void {
     ui.hits.clearRetainingCapacity();
     ui.rects.clearRetainingCapacity();
     ui.floats.clearRetainingCapacity();
-    try ui.paintTree(0);
+    try ui.paintTree(.{ .node = 0 });
     var k: usize = 0;
     while (k < ui.floats.items.len) : (k += 1) try ui.paintTree(ui.floats.items[k]);
 }
 
-/// Paints the subtree of node `root`, leaving out the floating ones within it.
-fn paintTree(ui: *Ui, root: u32) Error!void {
+/// Paints the subtree of node `f.node`, leaving out the floating ones within it.
+fn paintTree(ui: *Ui, f: Floating) Error!void {
+    const root = f.node;
     const s = ui.geometry.scale.factor();
     const nodes = ui.nodes.items;
     ui.clips.clearRetainingCapacity();
     ui.ends.clearRetainingCapacity();
-    try ui.clips.append(ui.gpa, nodes[0].rect);
+    try ui.clips.append(ui.gpa, f.clip orelse nodes[0].rect);
+    if (f.clip) |c| {
+        if (c.isEmpty()) return;
+        try ui.draws.append(ui.gpa, .{ .push_clip = box(c, s) });
+    }
+    var kept_within = ui.floats.items.len;
     var painter: Painter = .{ .ui = ui };
     var i = root;
     const stop = nodes[root].end;
@@ -1341,7 +1443,10 @@ fn paintTree(ui: *Ui, root: u32) Error!void {
         while (ui.ends.items.len > 0 and ui.ends.items[ui.ends.items.len - 1].node <= i) try ui.finish(ui.ends.pop().?);
         const n = &nodes[i];
         if (i != root and n.float != null) {
-            try ui.floats.append(ui.gpa, i);
+            if (n.float.?.within) {
+                try ui.floats.insert(ui.gpa, kept_within, .{ .node = i, .clip = ui.clips.items[ui.clips.items.len - 1] });
+                kept_within += 1;
+            } else try ui.floats.append(ui.gpa, .{ .node = i });
             i = n.end - 1;
             continue;
         }
@@ -1387,6 +1492,7 @@ fn paintTree(ui: *Ui, root: u32) Error!void {
         if (el.paint) |p| try p.func(p.ctx, &painter, r);
     }
     while (ui.ends.pop()) |e| try ui.finish(e);
+    if (f.clip != null) try ui.draws.append(ui.gpa, .pop_clip);
 }
 
 /// A clip, or an element kept for its motion, ends here.
