@@ -1558,6 +1558,8 @@ const App = struct {
     place_remove: ?u16 = null,
     /// The Library's file operations (copy, move, trash, delete), one request at a time.
     filing: Lane(filing.Task),
+    /// The request that waits for the ratings asked before it.
+    filing_next: ?filing.Task = null,
     /// The photos' ratings written into their sidecars.
     rating: Lane(rating.Task),
     /// Ratings asked and not yet given to the lane, oldest first (owned).
@@ -1833,6 +1835,8 @@ const App = struct {
                 app.quit_ask = .waiting;
                 xq.held = false;
                 app.say_notice(.quit_waiting);
+                // The last one finished while the sheet was open.
+                if (xq.idle()) app.quit = true;
             }
             ui.requestFrame();
         }
@@ -2040,6 +2044,8 @@ const App = struct {
         const n = tabs.count();
         try app.open(th.folder.items[i].path);
         if (old == bz_ui.shell.library or tabs.count() == n) return;
+        // An export asked of it is still to do: its tab stays.
+        if (exportWaits(app.exports.items, old)) return;
         // Its thumbnail made again with the edit it was left with.
         if (app.photos.get(old)) |p| th.changed(p.path);
         _ = tabs.close(old);
@@ -2114,6 +2120,8 @@ const App = struct {
         // A path that cannot be resolved is still tried: its tab says why it failed.
         const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, path, app.gpa) catch null;
         defer if (real) |r| app.gpa.free(r);
+        // Moved or thrown away now: an edit of it would stay behind.
+        if (app.leaving(path) or (real != null and app.leaving(real.?))) return app.say_notice(.filing_busy);
         if (real) |r| {
             for (app.photos.keys(), app.photos.values()) |k, p| if (std.mem.eql(u8, p.path, r)) return tabs.activate(k);
             for (app.pending.items) |p| if (std.mem.eql(u8, p.path, r)) return tabs.activate(p.key);
@@ -2266,6 +2274,8 @@ const App = struct {
     /// Ends the dialog and the lanes, which wake the window: before the window goes. Again
     /// later, nothing.
     fn stopThreads(app: *App) void {
+        if (app.filing_next) |*t| t.deinit();
+        app.filing_next = null;
         if (app.filing.current()) |t| t.stopSoon();
         if (app.filing.stop()) |t| {
             var left = t;
@@ -2295,6 +2305,7 @@ const App = struct {
             var left = t;
             left.deinit();
         }
+        app.sources.storeLast(app.io);
     }
 
     fn noDialog(app: *App) void {
@@ -2490,6 +2501,10 @@ const App = struct {
             const items = try app.rating_queue.toOwnedSlice(app.gpa);
             app.rating.give(.{ .gpa = app.gpa, .io = app.io, .items = items });
         }
+        if (app.filing_next) |t| if (!app.ratingsPending()) {
+            app.filing_next = null;
+            app.filing.give(t);
+        };
         if (app.file_ask) |ask| {
             app.file_ask = null;
             try app.fileAsked(ask);
@@ -2564,7 +2579,7 @@ const App = struct {
             try app.refreshGallery(g);
             changed = true;
         };
-        app.sources.store(app.io);
+        if (!app.sources.store(app.io)) app.say_notice(.galleries_refused);
         if (try app.tier()) changed = true;
         if (!app.opening.busy()) if (app.nextOpening()) |p| app.opening.give(app.openingTask(p));
         return changed;
@@ -3075,18 +3090,28 @@ const App = struct {
         try paths.ensureTotalCapacity(a, refs.len);
         try photos.ensureTotalCapacity(a, refs.len);
         var missing: usize = 0;
+        var twice: std.ArrayList(usize) = .empty;
         for (refs, 0..) |r, k| {
             if (try app.indexOf(a, r.path)) |n| {
                 paths.appendAssumeCapacity(r.path);
                 photos.appendAssumeCapacity(n);
             } else if (try app.movedPhoto(r)) |n| {
                 const now = try app.photoPath(a, n);
-                try set.repath(app.gpa, g, k, now);
                 app.sources.unsaved = true;
+                if (!try set.repath(app.gpa, g, k, now)) {
+                    // The same photo, already in the gallery where it is now.
+                    try twice.append(a, k);
+                    continue;
+                }
                 paths.appendAssumeCapacity(now);
                 photos.appendAssumeCapacity(n);
             } else missing += 1;
         }
+        // Listed first: the paths listed are the gallery's own.
+        defer while (twice.pop()) |k| {
+            set.drop(app.gpa, g, k);
+            app.gallery_seen = set.generation;
+        };
         // Moved photos changed the galleries: not to be listed again for that.
         app.gallery_seen = set.generation;
         app.gallery_missing = missing;
@@ -3748,7 +3773,7 @@ const App = struct {
     /// What the user asked of the selected photos, between frames.
     fn fileAsked(app: *App, ask: FileAsk) !void {
         if (ask == .rename) return app.renameNow();
-        if (app.filing.busy() or app.file_waiting != null) {
+        if (app.filingBusy() or app.file_waiting != null) {
             if (ask == .delete) app.dropDeleting();
             return app.say_notice(.filing_busy);
         }
@@ -3772,10 +3797,39 @@ const App = struct {
         }
     }
 
-    /// Hands the photos `paths` to the file lane; the tabs showing any of them close first
-    /// (but for a copy).
+    /// The file lane has something to do, or to begin.
+    fn filingBusy(app: *App) bool {
+        return app.filing_next != null or app.filing.busy();
+    }
+
+    /// Ratings not yet in their sidecars.
+    fn ratingsPending(app: *App) bool {
+        return app.rating_queue.items.len > 0 or app.rating.busy();
+    }
+
+    /// Whether the photo `path` is being moved, trashed or deleted.
+    fn leaving(app: *App, path: []const u8) bool {
+        const t: *const filing.Task = if (app.filing_next) |*x| x else app.filing.current() orelse return false;
+        if (t.kind == .copy) return false;
+        for (t.paths) |p| if (std.mem.eql(u8, p, path)) return true;
+        return false;
+    }
+
+    /// Whether a tab shows the photo `path`, or is about to.
+    fn hasTab(app: *App, path: []const u8) bool {
+        if (app.shell.tabs.count() == 0) return false;
+        const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, path, app.gpa) catch return false;
+        defer app.gpa.free(real);
+        for (app.photos.values()) |p| if (std.mem.eql(u8, p.path, real)) return true;
+        for (app.pending.items) |p| if (std.mem.eql(u8, p.path, real)) return true;
+        if (app.opening.current()) |t| if (std.mem.eql(u8, t.path, real)) return true;
+        return false;
+    }
+
+    /// Hands the photos `paths` to the file lane, once the ratings asked are in their sidecars;
+    /// the tabs showing any of them close first (but for a copy).
     fn startFiling(app: *App, kind: filing.Kind, paths: []const []const u8, folder: ?[]const u8) !void {
-        if (app.filing.busy()) return app.say_notice(.filing_busy);
+        if (app.filingBusy()) return app.say_notice(.filing_busy);
         if (kind != .copy) try app.closeTabsOf(paths);
         var home_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
         // Without a data folder, only the disks' own trashes.
@@ -3786,7 +3840,7 @@ const App = struct {
         const now = std.Io.Timestamp.now(app.io, .real).toSeconds();
         var given = try filing.Task.init(app.gpa, app.io, kind, paths, folder, trash, filing.localDate(now));
         given.shared.wake = app.window;
-        app.filing.give(given);
+        if (app.ratingsPending()) app.filing_next = given else app.filing.give(given);
     }
 
     /// The folder dialog's answer for the copy or move waiting.
@@ -3939,6 +3993,7 @@ const App = struct {
         var keys: std.ArrayList(u64) = .empty;
         for (app.photos.keys(), app.photos.values()) |k, p| if (real.contains(p.path)) try keys.append(a, k);
         for (app.pending.items) |p| if (real.contains(p.path)) try keys.append(a, p.key);
+        if (app.opening.current()) |t| if (real.contains(t.path)) try keys.append(a, t.key);
         for (keys.items) |k| {
             _ = app.shell.tabs.close(k);
             try app.letTabGo(k);
@@ -3969,6 +4024,11 @@ const App = struct {
     fn renameNow(app: *App) !void {
         const r = if (app.renaming) |*x| x else return;
         r.problem = null;
+        // Ratings being written, or files moved: the name changes once they are done.
+        if (app.ratingsPending() or app.filingBusy()) {
+            r.problem = .filing_busy;
+            return;
+        }
         var buf: [lib_files.max_name]u8 = undefined;
         const new = lib_files.renamed(&buf, r.old, r.edit.slice()) orelse {
             r.problem = .rename_invalid;
@@ -4047,12 +4107,29 @@ const App = struct {
         try app.rating_queue.ensureUnusedCapacity(app.gpa, paths.len);
         // X over several photos rejects them all unless all were rejected.
         const was: Rating = if (app.allRejected(paths)) .rejected else .none;
+        // One open in a tab is written here, not beside an edit; after those already asked.
+        const pending = app.ratingsPending();
         for (paths) |path| {
+            if (app.leaving(path)) {
+                app.say_notice(.filing_busy);
+                continue;
+            }
             const entry = app.thumbnails.entries.get(path);
             const r = rating.apply(key, was);
             if (entry) |e| e.wanted = r;
             app.markRated(path, r);
-            app.rating_queue.appendAssumeCapacity(.{ .path = try app.gpa.dupe(u8, path), .rating = r });
+            const item: rating.Item = .{ .path = try app.gpa.dupe(u8, path), .rating = r };
+            if (!pending and app.hasTab(path)) {
+                const one = app.gpa.alloc(rating.Item, 1) catch |err| {
+                    app.gpa.free(item.path);
+                    return err;
+                };
+                one[0] = item;
+                var t: rating.Task = .{ .gpa = app.gpa, .io = app.io, .items = one };
+                defer t.deinit();
+                t.run();
+                app.rated(&t);
+            } else app.rating_queue.appendAssumeCapacity(item);
         }
     }
 
@@ -4128,7 +4205,7 @@ const App = struct {
         const lib = &app.library;
         const n = lib.pickedCount();
         const a = ui.arena();
-        const busy = app.filing.busy() or app.file_waiting != null;
+        const busy = app.filingBusy() or app.file_waiting != null;
         if (n.photos == 0) {
             // A folder.
             const i = lib.selected orelse return;
@@ -4545,7 +4622,7 @@ const App = struct {
         // A gallery's photos copied, all of those shown.
         if (lib.gallery != null and lib.entries.items.len > 0) {
             const copy = ui.id(@src());
-            if (try w.button(ui, copy, .{ .str = .file_copy_to }, .{ .enabled = !app.filing.busy() and app.file_waiting == null })) {
+            if (try w.button(ui, copy, .{ .str = .file_copy_to }, .{ .enabled = !app.filingBusy() and app.file_waiting == null })) {
                 const all = try ui.arena().alloc([]const u8, lib.entries.items.len);
                 for (lib.entries.items, all) |e, *p| p.* = e.name;
                 app.file_waiting = .{ .kind = .copy, .paths = try dupePaths(app.gpa, all) };

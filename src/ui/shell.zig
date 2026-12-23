@@ -849,7 +849,7 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
     defer sh.end();
     const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
     switch (kind) {
-        .shortcuts => try shortcuts(ui),
+        .shortcuts => try shortcuts(ui, s, area.h),
         .about => {
             try ui.open(.none, .{ .width = .fill, .direction = .column, .align_x = .center, .gap = 6, .padding = .{ .bottom = 4 } });
             try ui.leaf(.none, .{ .width = .px(72), .height = .px(72), .paint = try ui.paintWith(u32, t.accent, paintLogoFull) });
@@ -880,6 +880,15 @@ fn licencesId(s: *const Shell) Id {
 
 fn licencesScrollId(s: *const Shell) Id {
     return part(s, @src(), 0);
+}
+
+fn shortcutsScrollId(s: *const Shell) Id {
+    return part(s, @src(), 0);
+}
+
+/// The shortcuts' list, what the sheet shows of it.
+pub fn shortcutsRect(ui: *const Ui, s: *const Shell) ?Rect {
+    return ui.interaction(shortcutsScrollId(s)).rect;
 }
 
 /// Bayerz's licence in two lines, then the font's licence as it travels with the font, line
@@ -1039,7 +1048,9 @@ pub const sheet = [_]SheetGroup{
 };
 
 /// Every key, in two columns: the window, its tabs and the Library; the view and the photo.
-fn shortcuts(ui: *Ui) Error!void {
+fn shortcuts(ui: *Ui, s: *const Shell, area_h: f32) Error!void {
+    // Under the sheet's title, 48 below the bars' edge; what does not fit scrolls.
+    const sc = try widgets.scroll(ui, shortcutsScrollId(s), .{ .height = .{ .fit = .{ .max = @max(area_h - 48 - 90, 120) } }, .padding = .{ .right = 8 } });
     try ui.open(.none, .{ .width = .fill, .gap = 28 });
     // The window and the Library; the controls and the photo.
     for ([_][]const SheetGroup{ &.{ sheet[0], sheet[3] }, sheet[1..3] }) |groups| {
@@ -1048,6 +1059,7 @@ fn shortcuts(ui: *Ui) Error!void {
         ui.close();
     }
     ui.close();
+    try sc.end();
 }
 
 fn sheetLabel(ui: *Ui, k: SheetKey) Error!Label {

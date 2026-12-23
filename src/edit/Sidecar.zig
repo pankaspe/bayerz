@@ -324,7 +324,8 @@ pub fn withoutRating(bytes: []const u8) [2][]const u8 {
 }
 
 /// What the edit of a sidecar of these bytes is, without its rating (`withoutRating`); null
-/// when it is the edit of a photo without one: a sidecar kept only for a rating.
+/// when it is the edit of a photo without one: a sidecar kept only for a rating, by this
+/// Bayerz or an earlier one.
 pub fn editPart(bytes: []const u8) ?[2][]const u8 {
     const parts = withoutRating(bytes);
     var one = [1]Named{.{ .name = default_name, .variant = .{} }};
@@ -334,9 +335,37 @@ pub fn editPart(bytes: []const u8) ?[2][]const u8 {
     var w: Writer = .fixed(&buf);
     empty.write(&w) catch return parts;
     const b = w.buffered();
-    const same = parts[0].len + parts[1].len == b.len and std.mem.startsWith(u8, b, parts[0]) and std.mem.endsWith(u8, b, parts[1]);
-    return if (same) null else parts;
+    var ours: ContentLines = .{ .parts = .{ b, "" } };
+    var its: ContentLines = .{ .parts = parts };
+    while (true) {
+        const x = ours.next();
+        const y = its.next();
+        if (x == null and y == null) return null;
+        if (x == null or y == null or !std.mem.eql(u8, x.?, y.?)) return parts;
+    }
 }
+
+/// The lines of a sidecar but for those that say who wrote it.
+const ContentLines = struct {
+    parts: [2][]const u8,
+
+    fn next(l: *ContentLines) ?[]const u8 {
+        while (true) {
+            if (l.parts[0].len == 0) {
+                if (l.parts[1].len == 0) return null;
+                l.parts = .{ l.parts[1], "" };
+            }
+            const p = l.parts[0];
+            const end = std.mem.indexOfScalar(u8, p, '\n') orelse p.len;
+            l.parts[0] = p[@min(end + 1, p.len)..];
+            const line = p[0..end];
+            const said = std.mem.trimStart(u8, line, " ");
+            // Only the top level's: indented by four.
+            if (line.len - said.len == 4 and (std.mem.startsWith(u8, said, ".schema = ") or std.mem.startsWith(u8, said, ".written_by = "))) continue;
+            return line;
+        }
+    }
+};
 
 /// Whether `s` holds nothing but what a photo without a sidecar has: one empty variant
 /// `default` with no history, and no rating.

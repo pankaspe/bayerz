@@ -42,6 +42,11 @@ pub const State = struct {
     /// A name being typed to save the filter under.
     naming: ?Naming = null,
 
+    /// The saved filters' file as last read or written here (owned).
+    base: []u8 = &.{},
+    /// The file is there and cannot be read: never written over.
+    refused: bool = false,
+
     pub const Naming = struct {
         edit: w.Edit = .{ .limit = saved.max_name },
         focus: bool = true,
@@ -53,7 +58,10 @@ pub const State = struct {
         errdefer st.deinit();
         if (dir) |d| {
             st.dir = try gpa.dupe(u8, d);
-            st.saved = try saved.load(gpa, io, d);
+            if (try saved.read(gpa, io, d)) |bytes| {
+                st.base = bytes;
+                st.saved = try saved.parse(gpa, bytes);
+            } else st.refused = true;
         }
         return st;
     }
@@ -61,6 +69,7 @@ pub const State = struct {
     pub fn deinit(st: *State) void {
         st.filter.deinit(st.gpa);
         st.saved.deinit(st.gpa);
+        st.gpa.free(st.base);
         if (st.dir) |d| st.gpa.free(d);
         st.arena.deinit();
         st.* = undefined;
@@ -128,7 +137,24 @@ pub const State = struct {
 
     fn store(st: *State, io: std.Io) void {
         const dir = st.dir orelse return;
-        saved.save(st.gpa, io, dir, &st.saved) catch |err| std.log.warn("library: saved filters not written ({t})", .{err});
+        st.write(io, dir) catch |err| std.log.warn("library: saved filters not written ({t})", .{err});
+    }
+
+    fn write(st: *State, io: std.Io, dir: []const u8) !void {
+        if (st.refused) return error.Unreadable;
+        const there = try saved.read(st.gpa, io, dir) orelse return error.Unreadable;
+        defer st.gpa.free(there);
+        if (there.len > 0 and !std.mem.eql(u8, there, st.base)) {
+            var was = try saved.parse(st.gpa, st.base);
+            defer was.deinit(st.gpa);
+            var now = try saved.parse(st.gpa, there);
+            defer now.deinit(st.gpa);
+            try saved.merge(&st.saved, st.gpa, &was, &now);
+        }
+        try saved.save(st.gpa, io, dir, &st.saved);
+        const kept = try saved.read(st.gpa, io, dir) orelse return;
+        st.gpa.free(st.base);
+        st.base = kept;
     }
 };
 

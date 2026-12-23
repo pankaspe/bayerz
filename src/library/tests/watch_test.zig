@@ -11,7 +11,8 @@ test "a place's folder watched: a file made in it marks the place changed" {
     var w = Watch.init(testing.allocator, io) catch return error.SkipZigTest;
     defer w.deinit();
     try testing.expect(try w.add(root, 3));
-    try testing.expect(!try w.add("/no/such/folder/here", 4));
+    // One that is not there is left out; the others can still be watched.
+    try testing.expect(try w.add("/no/such/folder/here", 4));
     var bits: std.StaticBitSet(256) = .empty;
     try testing.expect(!w.changed(&bits, 0));
     (try tmp.dir.createFile(io, "new.orf", .{})).close(io);

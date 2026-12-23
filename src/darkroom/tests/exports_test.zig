@@ -94,3 +94,46 @@ test "photos exported one after another, failures said, the queue kept on disk u
     try testing.expect(e.idle());
     try testing.expectEqual(0, e.left());
 }
+
+test "two windows: each its own queue, what a closed one left taken once" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const data = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(data);
+    {
+        var a: Exports = try .init(gpa, io, data, null);
+        defer a.deinit();
+        _ = try a.add(.{}, .srgb, &.{ "/a.ORF", "/b.ORF" });
+        a.save();
+        var b: Exports = try .init(gpa, io, data, null);
+        defer b.deinit();
+        try testing.expectEqual(0, b.queue.count());
+        _ = try b.add(.{}, .srgb, &.{"/c.ORF"});
+        b.save();
+        // Emptied in one: the other's stays.
+        b.cancel();
+        b.save();
+        try tmp.dir.access(io, bz_export.queue.file_name, .{});
+        _ = try b.add(.{}, .srgb, &.{"/c.ORF"});
+        b.save();
+    }
+    var c: Exports = try .init(gpa, io, data, null);
+    defer c.deinit();
+    try testing.expectEqual(3, c.queue.count());
+    try testing.expectEqual(3, c.asked);
+    var d: Exports = try .init(gpa, io, data, null);
+    defer d.deinit();
+    try testing.expectEqual(0, d.queue.count());
+}
+
+test "memory gone while the last photo is taken in: freed once" {
+    var e: Exports = try .init(gpa, io, null, null);
+    const none: []const u8 = "/a.ORF";
+    e.lane.task = .{ .gpa = gpa, .io = io, .reader = .in_process, .developer = undefined, .path = try gpa.dupe(u8, none), .recipe = .{}, .space = .srgb, .home = null, .why = .{ .missing = error.FileNotFound } };
+    e.lane.state = .done;
+    var failing: testing.FailingAllocator = .init(gpa, .{ .fail_index = 0 });
+    e.gpa = failing.allocator();
+    e.stop();
+    e.gpa = gpa;
+    e.deinit();
+}

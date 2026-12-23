@@ -65,21 +65,35 @@ pub const State = struct {
     /// The row the keys moved to, to scroll into view.
     reveal_row: ?usize = null,
 
+    /// The galleries' file as last read or written here (owned): what another window did to it
+    /// since is told from it.
+    base: []u8 = &.{},
+    /// The file is there and cannot be read: never written over.
+    refused: bool = false,
+    /// The change that could not be written: not tried again until the next, or the end.
+    not_written: ?u64 = null,
+
     pub fn init(gpa: Allocator, io: std.Io, data_dir: ?[]const u8) Allocator.Error!State {
         var st: State = .{ .gpa = gpa, .set = undefined, .arena = .init(gpa), .marked_arena = .init(gpa), .tree_arena = .init(gpa) };
         errdefer st.arena.deinit();
         errdefer st.marked_arena.deinit();
         errdefer st.tree_arena.deinit();
         if (data_dir) |d| {
-            st.set = try galleries.load(gpa, io, d);
+            const f = try galleries.read(gpa, io, d);
+            errdefer gpa.free(f.bytes);
+            st.set = try galleries.parse(gpa, f.bytes);
             errdefer st.set.deinit(gpa);
             st.dir = try gpa.dupe(u8, d);
+            st.base = f.bytes;
+            st.refused = f.refused;
+            if (f.refused) std.log.warn("library: {s} cannot be read here: left as it is, changes to the galleries are not kept", .{galleries.file_name});
         } else st.set = try .init(gpa);
         return st;
     }
 
     pub fn deinit(st: *State) void {
         st.set.deinit(st.gpa);
+        st.gpa.free(st.base);
         if (st.dir) |d| st.gpa.free(d);
         st.years_toggled.deinit(st.gpa);
         st.arena.deinit();
@@ -92,12 +106,53 @@ pub const State = struct {
         st.* = undefined;
     }
 
-    /// Written when changed.
-    pub fn store(st: *State, io: std.Io) void {
-        if (!st.unsaved) return;
+    /// Written when changed, with what another window changed meanwhile. False when the change
+    /// is not kept: the file cannot be read here.
+    pub fn store(st: *State, io: std.Io) bool {
+        if (!st.unsaved or st.not_written == st.set.generation) return true;
+        const dir = st.dir orelse {
+            st.unsaved = false;
+            return true;
+        };
+        st.write(io, dir) catch |err| {
+            st.not_written = st.set.generation;
+            std.log.warn("library: galleries not written ({t})", .{err});
+            return true;
+        };
         st.unsaved = false;
-        const dir = st.dir orelse return;
-        galleries.save(st.gpa, io, dir, &st.set) catch |err| std.log.warn("library: galleries not written ({t})", .{err});
+        return !st.refused;
+    }
+
+    /// `store`, one that failed tried again: at the end.
+    pub fn storeLast(st: *State, io: std.Io) void {
+        st.not_written = null;
+        _ = st.store(io);
+    }
+
+    fn write(st: *State, io: std.Io, dir: []const u8) !void {
+        if (st.refused) return;
+        const f = try galleries.read(st.gpa, io, dir);
+        defer st.gpa.free(f.bytes);
+        if (f.refused) {
+            st.refused = true;
+            return;
+        }
+        if (f.bytes.len > 0 and !std.mem.eql(u8, f.bytes, st.base)) {
+            var was = try galleries.parse(st.gpa, st.base);
+            defer was.deinit(st.gpa);
+            var now = try galleries.parse(st.gpa, f.bytes);
+            defer now.deinit(st.gpa);
+            try st.set.merge(st.gpa, &was, &now);
+            // Taken in: not again if the writing fails.
+            const taken = try st.gpa.dupe(u8, f.bytes);
+            st.gpa.free(st.base);
+            st.base = taken;
+        }
+        const bytes = try galleries.serialize(st.gpa, &st.set);
+        errdefer st.gpa.free(bytes);
+        try galleries.put(io, dir, bytes);
+        st.gpa.free(st.base);
+        st.base = bytes;
     }
 
     /// The marked photos' paths, as they are now.

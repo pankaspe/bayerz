@@ -437,6 +437,36 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### The close of Phase 12 (0.13.0, long gates 2026-12-23)
+
+`zig build bench` twice on a quiet machine. Four cases a little over 5 % against the baseline of
+0.12.0, while `src/kernels`, `src/modules`, `src/pipe` and the bench are the same bytes as at
+v0.12.0; so v0.12.0 was built in a worktree and measured alone (`--only`) just before today's tree:
+
+| Case | Baseline (0.12.0's day) | Suite today | v0.12.0 today | 0.13.0 today |
+|---|---|---|---|---|
+| `kernel.mask_blur4_20mp_mt` | 725.3 ms | 768.0 · 773.2 ms | 774.9 ms | 755.4 ms |
+| `kernel.unsharp_20mp_mt` | 167.4 ms | 176.1 · 177.0 ms | 177.9 ms | 175.0 ms |
+| `kernel.matrix_srgb_20mp_mt` | 37.5 ms | 39.8 ms, then within 5 % | 39.9 ms | 38.0 ms |
+| `kernel.demosaic_bilinear_20mp_mt` | 117.5 ms | 123.2 · 123.5 ms | 122.9 ms | 122.5 ms |
+
+The machine's day, not the code. Two hours later, after the fuzzing, `kernel.unsharp_20mp_mt` read
+185-188 ms and v0.12.0, alone in turn with it, 186-190 ms; `kernel.highlights_survey_20mp_mt` 6.9-7.2 ms
+against 6.7 (6.6 in the morning's suite, the same code). Saved then (`--save`, twice, the second
+kept): the new baseline carries 187.5 ms and 7.1 ms for these two.
+
+Corpus (the tool of `zig build corpus`, `safe`, run by folder, two or three folders at a time
+beside the fuzzing, so its times are no measure): 1 232 files, 0 failed, 1 204 decoded.
+
+Fuzz (`-Doptimize=safe`): engine, library, export, edit, darkroom, isolation and platform at 1M a
+target, in three runs side by side: about 60 million runs, no crash, no leak. The interface's
+targets, asked 50K each, were stopped by hand after 2 h at 90 674 runs, no crash (6-7 runs a
+second: buglog).
+
+`test-windows -fwine`: 106/106 steps after one fix (`bayerz rate`: Wine does not find a file by
+`access` relative to a folder); one test binary did not answer in the first run and passed alone
+(Wine's start, buglog).
+
 #### The close of Phase 11 (0.12.0, long gates the night of 2026-12-17)
 
 `zig build bench` three times on a quiet machine (Steam idle, nothing else), then once with

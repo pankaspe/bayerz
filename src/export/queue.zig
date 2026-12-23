@@ -178,9 +178,9 @@ pub fn write(q: *const Queue, w: *Writer) Writer.Error!void {
     }
 }
 
-/// The queue kept in `dir` (absolute); empty when the file is missing or unreadable.
-pub fn load(gpa: Allocator, io: std.Io, dir: []const u8) Allocator.Error!Queue {
-    const path = try std.fs.path.join(gpa, &.{ dir, file_name });
+/// The queue kept in `dir` (absolute) as `name` (`file_name`, or another window's); empty when the file is missing or unreadable.
+pub fn load(gpa: Allocator, io: std.Io, dir: []const u8, name: []const u8) Allocator.Error!Queue {
+    const path = try std.fs.path.join(gpa, &.{ dir, name });
     defer gpa.free(path);
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_bytes)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -190,11 +190,11 @@ pub fn load(gpa: Allocator, io: std.Io, dir: []const u8) Allocator.Error!Queue {
     return parse(gpa, bytes);
 }
 
-/// Writes `q` to `dir` (absolute, made when missing) in one step; with nothing left, the file
+/// Writes `q` to `dir` (absolute, made when missing) as `name` in one step; with nothing left, the file
 /// is removed.
-pub fn save(gpa: Allocator, io: std.Io, dir: []const u8, q: *const Queue) !void {
+pub fn save(gpa: Allocator, io: std.Io, dir: []const u8, name: []const u8, q: *const Queue) !void {
     if (q.count() == 0) {
-        const path = try std.fs.path.join(gpa, &.{ dir, file_name });
+        const path = try std.fs.path.join(gpa, &.{ dir, name });
         defer gpa.free(path);
         std.Io.Dir.cwd().deleteFile(io, path) catch |err| switch (err) {
             error.FileNotFound => {},
@@ -207,7 +207,7 @@ pub fn save(gpa: Allocator, io: std.Io, dir: []const u8, q: *const Queue) !void 
     write(q, &out.writer) catch return error.OutOfMemory;
     var folder = try std.Io.Dir.cwd().createDirPathOpen(io, dir, .{});
     defer folder.close(io);
-    var atomic = try folder.createFileAtomic(io, file_name, .{ .replace = true });
+    var atomic = try folder.createFileAtomic(io, name, .{ .replace = true });
     defer atomic.deinit(io);
     var fw = atomic.file.writer(io, &.{});
     fw.interface.writeAll(out.written()) catch return fw.err orelse error.WriteFailed;

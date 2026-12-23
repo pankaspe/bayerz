@@ -228,3 +228,106 @@ test "home trash from the environment" {
     try testing.expectEqualStrings("/home/u/.local/share/Trash", (try files.Trash.homeOf(a, "rel", "/home/u")).?);
     try testing.expect(try files.Trash.homeOf(a, null, null) == null);
 }
+
+/// Two folders on two disks (`/dev/shm` is one of its own), or null where there are not.
+const TwoDisks = struct {
+    tmp: testing.TmpDir,
+    from: []u8,
+    to: []u8,
+
+    fn init() !?TwoDisks {
+        if (@import("builtin").os.tag != .linux) return null;
+        var tmp = testing.tmpDir(.{});
+        errdefer tmp.cleanup();
+        const from = try std.fmt.allocPrint(gpa, "/dev/shm/bayerz-test-{s}", .{tmp.sub_path});
+        errdefer gpa.free(from);
+        std.Io.Dir.cwd().createDirPath(io, from) catch {
+            gpa.free(from);
+            tmp.cleanup();
+            return null;
+        };
+        const real = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+        defer gpa.free(real);
+        return .{ .tmp = tmp, .from = from, .to = try gpa.dupe(u8, real) };
+    }
+
+    fn deinit(t: *TwoDisks) void {
+        std.Io.Dir.cwd().deleteTree(io, t.from) catch {};
+        gpa.free(t.from);
+        gpa.free(t.to);
+        t.tmp.cleanup();
+    }
+};
+
+test "moved between disks: photo and sidecar there, nothing left here" {
+    var t = try TwoDisks.init() orelse return error.SkipZigTest;
+    defer t.deinit();
+    var from = try std.Io.Dir.openDirAbsolute(io, t.from, .{});
+    defer from.close(io);
+    try write(from, "a.ORF", "raw a");
+    try write(from, "a.ORF.bz", "edit a");
+    const a = try std.fs.path.join(gpa, &.{ t.from, "a.ORF" });
+    defer gpa.free(a);
+    try testing.expectEqual(files.Outcome.done, try files.transfer(io, a, t.to, .move));
+    try expectFile(t.tmp.dir, "a.ORF", "raw a");
+    try expectFile(t.tmp.dir, "a.ORF.bz", "edit a");
+    try gone(from, "a.ORF");
+    try gone(from, "a.ORF.bz");
+}
+
+test "an original that cannot be deleted leaves no second photo" {
+    var t = try TwoDisks.init() orelse return error.SkipZigTest;
+    defer t.deinit();
+    if (std.os.linux.getuid() == 0) return error.SkipZigTest;
+    var from = try std.Io.Dir.openDirAbsolute(io, t.from, .{});
+    defer from.close(io);
+    try write(from, "a.ORF", "raw a");
+    try write(from, "a.ORF.bz", "edit a");
+    const a = try std.fs.path.join(gpa, &.{ t.from, "a.ORF" });
+    defer gpa.free(a);
+    try std.Io.Dir.cwd().setFilePermissions(io, t.from, .fromMode(0o500), .{});
+    defer std.Io.Dir.cwd().setFilePermissions(io, t.from, .fromMode(0o700), .{}) catch {};
+    try testing.expectError(error.AccessDenied, files.transfer(io, a, t.to, .move));
+    try expectFile(from, "a.ORF.bz", "edit a");
+    try gone(t.tmp.dir, "a.ORF");
+    try gone(t.tmp.dir, "a.ORF.bz");
+}
+
+test "a sidecar left in the folder by another photo is never taken over" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    try d.createDirPath(io, "from");
+    try d.createDirPath(io, "to");
+    try write(d, "from/a.ORF", "raw a");
+    try write(d, "to/a.ORF.bz", "someone's edit");
+    const from = try d.realPathFileAlloc(io, "from/a.ORF", gpa);
+    defer gpa.free(from);
+    const to = try d.realPathFileAlloc(io, "to", gpa);
+    defer gpa.free(to);
+    for ([_]files.Mode{ .copy, .move }) |m| try testing.expectEqual(files.Outcome.exists, try files.transfer(io, from, to, m));
+    try gone(d, "to/a.ORF");
+    try expectFile(d, "from/a.ORF", "raw a");
+}
+
+test "trashed through a linked folder: the trash is at the top of the photo's own disk" {
+    var t = try TwoDisks.init() orelse return error.SkipZigTest;
+    defer t.deinit();
+    // The folder is on the other disk, reached by a link in this one.
+    var other = try std.Io.Dir.openDirAbsolute(io, t.from, .{});
+    defer other.close(io);
+    try other.createDirPath(io, "foto");
+    try write(other, "foto/a.ORF", "raw a");
+    const target = try std.fs.path.join(gpa, &.{ t.from, "foto" });
+    defer gpa.free(target);
+    try t.tmp.dir.symLink(io, target, "foto", .{ .is_directory = true });
+    const a = try std.fs.path.join(gpa, &.{ t.to, "foto", "a.ORF" });
+    defer gpa.free(a);
+    // The other disk taken as the home trash's: found from the real folder.
+    const home = try std.fs.path.join(gpa, &.{ t.from, "share", "Trash" });
+    defer gpa.free(home);
+    try files.toTrash(gpa, io, .{ .home = home, .uid = std.os.linux.getuid() }, a, .{ .year = 2026, .month = 12, .day = 23, .hour = 1, .minute = 2, .second = 3 });
+    const info = try std.fmt.allocPrint(gpa, "[Trash Info]\nPath={s}/a.ORF\nDeletionDate=2026-12-23T01:02:03\n", .{target});
+    defer gpa.free(info);
+    try expectFile(other, "share/Trash/info/a.ORF.trashinfo", info);
+}

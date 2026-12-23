@@ -213,13 +213,80 @@ pub const Set = struct {
         s.generation +%= 1;
     }
 
-    /// Photo `k` of gallery `i` found at `path` (copied) now.
-    pub fn repath(s: *Set, gpa: Allocator, i: usize, k: usize, path: []const u8) Allocator.Error!void {
+    /// Photo `k` of gallery `i` found at `path` (copied) now. False, and nothing changed, when
+    /// the gallery has a photo there already: a photo is in a gallery once.
+    pub fn repath(s: *Set, gpa: Allocator, i: usize, k: usize, path: []const u8) Allocator.Error!bool {
+        if (s.list.items[i].find(path) != null) return false;
         const r = &s.list.items[i].refs.items[k];
         const owned = try gpa.dupe(u8, path);
         gpa.free(r.path);
         r.path = owned;
         s.generation +%= 1;
+        return true;
+    }
+
+    /// Photo `k` of gallery `i` taken out.
+    pub fn drop(s: *Set, gpa: Allocator, i: usize, k: usize) void {
+        s.list.items[i].refs.orderedRemove(k).free(gpa);
+        s.generation +%= 1;
+    }
+
+    /// What another window did to the galleries kept on disk, from `was` (what this one last
+    /// read or wrote there) to `now`, done to `s` too: photos put in and taken out, galleries
+    /// made. A gallery let go of elsewhere loses its photos here and keeps its place.
+    pub fn merge(s: *Set, gpa: Allocator, was: *const Set, now: *const Set) Allocator.Error!void {
+        for (now.list.items, 0..) |*g, k| {
+            const old = was.same(k, g.name);
+            var before: std.StringHashMapUnmanaged(void) = .empty;
+            defer before.deinit(gpa);
+            if (old) |o| {
+                try before.ensureTotalCapacity(gpa, @intCast(o.refs.items.len));
+                for (o.refs.items) |r| before.putAssumeCapacity(r.path, {});
+            }
+            var new: std.ArrayList(Ref) = .empty;
+            defer new.deinit(gpa);
+            for (g.refs.items) |r| if (!before.contains(r.path)) try new.append(gpa, r);
+            const at = if (k == 0) 0 else s.named(g.name) orelse made: {
+                // Let go of here, unchanged there.
+                if (old != null and new.items.len == 0) continue;
+                break :made s.create(gpa, g.name) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => continue,
+                };
+            };
+            if (new.items.len > 0) _ = try s.add(gpa, at, new.items);
+        }
+        for (was.list.items, 0..) |*g, k| {
+            const at = if (k == 0) 0 else s.named(g.name) orelse continue;
+            var after: std.StringHashMapUnmanaged(void) = .empty;
+            defer after.deinit(gpa);
+            if (now.same(k, g.name)) |n| {
+                try after.ensureTotalCapacity(gpa, @intCast(n.refs.items.len));
+                for (n.refs.items) |r| after.putAssumeCapacity(r.path, {});
+            }
+            var out: std.StringHashMapUnmanaged(void) = .empty;
+            defer out.deinit(gpa);
+            for (g.refs.items) |r| if (!after.contains(r.path)) try out.put(gpa, r.path, {});
+            if (out.count() == 0) continue;
+            const refs = &s.list.items[at].refs;
+            var kept: usize = 0;
+            for (refs.items) |r| {
+                if (out.contains(r.path)) {
+                    r.free(gpa);
+                } else {
+                    refs.items[kept] = r;
+                    kept += 1;
+                }
+            }
+            if (kept != refs.items.len) s.generation +%= 1;
+            refs.shrinkRetainingCapacity(kept);
+        }
+    }
+
+    /// The marked photos (`k` 0), else the gallery named `name`.
+    fn same(s: *const Set, k: usize, name: []const u8) ?*const Gallery {
+        if (k == 0) return &s.list.items[0];
+        return &s.list.items[s.named(name) orelse return null];
     }
 
     /// The galleries other than `but` holding `path`, by number (the marked photos left out),
@@ -257,23 +324,35 @@ pub fn parse(gpa: Allocator, bytes: []const u8) Allocator.Error!Set {
     if (!std.mem.eql(u8, std.mem.trimEnd(u8, head, "\r"), first_line)) return s;
     // Lines of a gallery whose name is refused go nowhere.
     var into: ?usize = 0;
+    // One gallery's photos, put in together.
+    var refs: std.ArrayList(Ref) = .empty;
+    defer refs.deinit(gpa);
     while (lines.next()) |raw| {
         const line = std.mem.trimEnd(u8, raw, "\r");
         if (std.mem.eql(u8, line, "marked")) {
+            try flush(&s, gpa, into, &refs);
             into = 0;
         } else if (std.mem.startsWith(u8, line, "gallery\t")) {
+            try flush(&s, gpa, into, &refs);
             into = s.create(gpa, line["gallery\t".len..]) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => null,
             };
         } else if (std.mem.startsWith(u8, line, "photo\t")) {
-            const i = into orelse continue;
-            const r = readRef(line["photo\t".len..]) orelse continue;
-            _ = try s.add(gpa, i, &.{r});
+            if (into == null) continue;
+            try refs.append(gpa, readRef(line["photo\t".len..]) orelse continue);
         }
     }
+    try flush(&s, gpa, into, &refs);
     s.generation = 1;
     return s;
+}
+
+fn flush(s: *Set, gpa: Allocator, into: ?usize, refs: *std.ArrayList(Ref)) Allocator.Error!void {
+    if (into) |i| if (refs.items.len > 0) {
+        _ = try s.add(gpa, i, refs.items);
+    };
+    refs.clearRetainingCapacity();
 }
 
 fn readRef(line: []const u8) ?Ref {
@@ -302,30 +381,60 @@ pub fn write(s: *const Set, w: *Writer) Writer.Error!void {
     }
 }
 
-/// The galleries kept in `dir` (absolute); only the marked photos, none of them, when the file
-/// is missing or unreadable.
-pub fn load(gpa: Allocator, io: std.Io, dir: []const u8) Allocator.Error!Set {
+/// The galleries' file as it is on disk.
+pub const File = struct {
+    /// Its bytes (owned); empty when there is none.
+    bytes: []u8,
+    /// It is there and this Bayerz cannot read it (a newer one's, a disk that fails): never to
+    /// be written over.
+    refused: bool = false,
+};
+
+/// The file in `dir` (absolute).
+pub fn read(gpa: Allocator, io: std.Io, dir: []const u8) Allocator.Error!File {
     const path = try std.fs.path.join(gpa, &.{ dir, file_name });
     defer gpa.free(path);
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_bytes)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return .init(gpa),
+        error.FileNotFound => return .{ .bytes = &.{} },
+        else => return .{ .bytes = &.{}, .refused = true },
     };
-    defer gpa.free(bytes);
-    return parse(gpa, bytes);
+    if (bytes.len == 0 or std.mem.eql(u8, std.mem.trimEnd(u8, bytes[0 .. std.mem.indexOfScalar(u8, bytes, '\n') orelse bytes.len], "\r"), first_line)) return .{ .bytes = bytes };
+    gpa.free(bytes);
+    return .{ .bytes = &.{}, .refused = true };
+}
+
+/// The galleries kept in `dir` (absolute); only the marked photos, none of them, when the file
+/// is missing or unreadable.
+pub fn load(gpa: Allocator, io: std.Io, dir: []const u8) Allocator.Error!Set {
+    const f = try read(gpa, io, dir);
+    defer gpa.free(f.bytes);
+    return parse(gpa, f.bytes);
+}
+
+/// The bytes of `s`'s file (owned).
+pub fn serialize(gpa: Allocator, s: *const Set) Allocator.Error![]u8 {
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    write(s, &out.writer) catch return error.OutOfMemory;
+    return out.toOwnedSlice();
 }
 
 /// Writes `s` to `dir` (absolute, made when missing) in one step.
 pub fn save(gpa: Allocator, io: std.Io, dir: []const u8, s: *const Set) !void {
-    var out: std.Io.Writer.Allocating = .init(gpa);
-    defer out.deinit();
-    write(s, &out.writer) catch return error.OutOfMemory;
+    const bytes = try serialize(gpa, s);
+    defer gpa.free(bytes);
+    try put(io, dir, bytes);
+}
+
+/// Writes the file `bytes` to `dir` (absolute, made when missing) in one step.
+pub fn put(io: std.Io, dir: []const u8, bytes: []const u8) !void {
     var folder = try std.Io.Dir.cwd().createDirPathOpen(io, dir, .{});
     defer folder.close(io);
     var atomic = try folder.createFileAtomic(io, file_name, .{ .replace = true });
     defer atomic.deinit(io);
     var fw = atomic.file.writer(io, &.{});
-    fw.interface.writeAll(out.written()) catch return fw.err orelse error.WriteFailed;
+    fw.interface.writeAll(bytes) catch return fw.err orelse error.WriteFailed;
     try atomic.replace(io);
 }
 

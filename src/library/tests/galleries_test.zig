@@ -45,7 +45,10 @@ test "a gallery made, photos put in once each, taken out, moved, renamed, let go
     try expectOrder(&s.list.items[i], "d.ORF a.ORF c.ORF b.ORF ");
 
     try testing.expectEqual(@as(usize, 1), s.take(gpa, i, &.{ "/p/c.ORF", "/p/none.ORF" }));
-    try s.repath(gpa, i, 0, "/q/d.ORF");
+    try testing.expect(try s.repath(gpa, i, 0, "/q/d.ORF"));
+    // Where the gallery has a photo already: refused, never the same photo twice.
+    try testing.expect(!try s.repath(gpa, i, 0, "/p/b.ORF"));
+    try testing.expect(!try s.repath(gpa, i, 0, "/q/d.ORF"));
     try testing.expectEqual(@as(?usize, 0), s.list.items[i].find("/q/d.ORF"));
 
     _ = try s.create(gpa, "Altro");
@@ -136,4 +139,37 @@ test "reading galleries survives every allocation failing" {
 
 test "fuzz: galleries file" {
     try core.testing.fuzzParser(parseOne, &.{ "bayerz-galleries 1\nmarked\nphoto\t1\t2\t3\tS\t/a.ORF\ngallery\tG\nphoto\t1\t2\t-\t\t/b.ORF\n", "bayerz-galleries 1\ngallery\t\n" });
+}
+
+test "what another window changed is taken in: photos put in and out, a gallery made" {
+    const head = "bayerz-galleries 1\nmarked\n";
+    const p = "photo\t1\t1\t-\t\t/p/";
+    var was = try galleries.parse(gpa, head ++ p ++ "a.ORF\n" ++ p ++ "b.ORF\ngallery\tAlpi\n" ++ p ++ "a.ORF\ngallery\tVia\n" ++ p ++ "v.ORF\ngallery\tMare\n");
+    defer was.deinit(gpa);
+    // There: b unmarked, c marked, Alpi with d, Mare let go of, Nuova made.
+    var now = try galleries.parse(gpa, head ++ p ++ "a.ORF\n" ++ p ++ "c.ORF\ngallery\tAlpi\n" ++ p ++ "a.ORF\n" ++ p ++ "d.ORF\ngallery\tVia\n" ++ p ++ "v.ORF\ngallery\tNuova\n" ++ p ++ "n.ORF\n");
+    defer now.deinit(gpa);
+    // Here: a unmarked, e marked, Via let go of, m put in Mare.
+    var s = try galleries.parse(gpa, head ++ p ++ "b.ORF\n" ++ p ++ "e.ORF\ngallery\tAlpi\n" ++ p ++ "a.ORF\ngallery\tMare\n" ++ p ++ "m.ORF\n");
+    defer s.deinit(gpa);
+    try s.merge(gpa, &was, &now);
+    try expectOrder(&s.list.items[0], "e.ORF c.ORF ");
+    try expectOrder(&s.list.items[s.named("Alpi").?], "a.ORF d.ORF ");
+    try expectOrder(&s.list.items[s.named("Mare").?], "m.ORF ");
+    try expectOrder(&s.list.items[s.named("Nuova").?], "n.ORF ");
+    try testing.expect(s.named("Via") == null);
+}
+
+test "a large gallery read in one go" {
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try out.writer.writeAll("bayerz-galleries 1\nmarked\n");
+    const n = 50_000;
+    for (0..n) |i| try out.writer.print("photo\t1\t1\t-\t\t/p/{d}.ORF\n", .{i});
+    const start = std.Io.Timestamp.now(io, .awake);
+    var s = try galleries.parse(gpa, out.written());
+    defer s.deinit(gpa);
+    try testing.expectEqual(@as(usize, n), s.list.items[0].refs.items.len);
+    // One line at a time it took minutes.
+    try testing.expect(start.durationTo(.now(io, .awake)).toSeconds() < 20);
 }

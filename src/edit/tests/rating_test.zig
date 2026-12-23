@@ -58,6 +58,12 @@ test "the edit's part leaves the rating out" {
     const rated = try s.serialize(gpa);
     defer gpa.free(rated);
     try testing.expect(Sidecar.editPart(rated) == null);
+    // Nor one an earlier Bayerz wrote.
+    const by = std.mem.indexOf(u8, rated, "    .written_by").?;
+    const older = try std.mem.concat(gpa, u8, &.{ rated[0..by], "    .written_by = \"Bayerz 0.12.12\"", rated[std.mem.indexOfPos(u8, rated, by, ",\n").?..] });
+    defer gpa.free(older);
+    try testing.expect(!std.mem.eql(u8, older, rated));
+    try testing.expect(Sidecar.editPart(older) == null);
     try testing.expect(!try s.bare(gpa));
     s.rating = .none;
     try testing.expect(try s.bare(gpa));

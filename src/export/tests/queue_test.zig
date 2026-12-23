@@ -107,18 +107,18 @@ test "save and load; nothing left removes the file" {
     defer gpa.free(dir);
     const sub = try std.fs.path.join(gpa, &.{ dir, "bayerz" });
     defer gpa.free(sub);
-    var empty = try queue.load(gpa, testing.io, sub);
+    var empty = try queue.load(gpa, testing.io, sub, queue.file_name);
     defer empty.deinit(gpa);
     try testing.expectEqual(0, empty.count());
     var q: queue.Queue = .{};
     defer q.deinit(gpa);
     _ = try q.add(gpa, .{}, .srgb, &.{"/a.ORF"});
-    try queue.save(gpa, testing.io, sub, &q);
-    var l = try queue.load(gpa, testing.io, sub);
+    try queue.save(gpa, testing.io, sub, queue.file_name, &q);
+    var l = try queue.load(gpa, testing.io, sub, queue.file_name);
     defer l.deinit(gpa);
     try testing.expectEqual(1, l.count());
     q.pop(gpa);
-    try queue.save(gpa, testing.io, sub, &q);
+    try queue.save(gpa, testing.io, sub, queue.file_name, &q);
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "bayerz/" ++ queue.file_name, .{}));
 }
 

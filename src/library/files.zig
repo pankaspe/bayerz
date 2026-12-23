@@ -64,7 +64,9 @@ fn exists(dir: Dir, io: std.Io, name: []const u8) bool {
 /// at first.
 fn renameKeeping(from_dir: Dir, from: []const u8, to_dir: Dir, to: []const u8, io: std.Io) !void {
     from_dir.renamePreserve(from, to_dir, to, io) catch |err| switch (err) {
-        error.OperationUnsupported => {
+        // Neither a rename that refuses nor a hard link: some network and FUSE file systems
+        // say it is not permitted. A folder that cannot be written refuses the rename too.
+        error.OperationUnsupported, error.PermissionDenied => {
             if (exists(to_dir, io, to)) return error.PathAlreadyExists;
             try from_dir.rename(from, to_dir, to, io);
         },
@@ -110,7 +112,8 @@ pub const Outcome = enum {
 
 /// Copies or moves the photo `path` (absolute) into `folder` (absolute), its sidecar with it.
 /// A copy is read back and compared (`error.NotVerified` and nothing left when it differs);
-/// a move on one disk renames, between disks copies then deletes the original.
+/// a move on one disk renames, between disks copies then deletes the original. A sidecar left
+/// in `folder` by another photo of that name would become this one's edit: `.exists`.
 pub fn transfer(io: std.Io, path: []const u8, folder: []const u8, mode: Mode) !Outcome {
     const from_folder = std.fs.path.dirname(path) orelse return error.InvalidName;
     const name = std.fs.path.basename(path);
@@ -122,8 +125,7 @@ pub fn transfer(io: std.Io, path: []const u8, folder: []const u8, mode: Mode) !O
     defer dst.close(io);
     var side_buf: [max_name + sidecar_extension.len]u8 = undefined;
     const side = sidecarName(&side_buf, name);
-    const has_side = exists(src, io, side);
-    if (exists(dst, io, name) or (has_side and exists(dst, io, side))) return .exists;
+    if (exists(dst, io, name) or exists(dst, io, side)) return .exists;
 
     if (mode == .move) moved: {
         renameKeeping(src, name, dst, name, io) catch |err| switch (err) {
@@ -131,8 +133,8 @@ pub fn transfer(io: std.Io, path: []const u8, folder: []const u8, mode: Mode) !O
             error.PathAlreadyExists => return .exists,
             else => return err,
         };
-        if (!has_side) return .done;
         renameKeeping(src, side, dst, side, io) catch |err| {
+            if (err == error.FileNotFound) return .done;
             dst.rename(name, src, name, io) catch {};
             return if (err == error.PathAlreadyExists) .exists else err;
         };
@@ -140,15 +142,43 @@ pub fn transfer(io: std.Io, path: []const u8, folder: []const u8, mode: Mode) !O
     }
 
     copyVerified(io, src, name, dst) catch |err| return if (err == error.PathAlreadyExists) .exists else err;
-    if (has_side) copyVerified(io, src, side, dst) catch |err| {
+    var copied = copySidecar(io, src, side, dst) catch |err| {
         dst.deleteFile(io, name) catch {};
         return if (err == error.PathAlreadyExists) .exists else err;
     };
-    if (mode == .move) {
-        try src.deleteFile(io, name);
-        if (has_side) src.deleteFile(io, side) catch {};
+    if (mode == .copy) return .done;
+    // Written since it was copied (a rating, an edit): copied again before the original goes.
+    var tries: u8 = 0;
+    while (!std.meta.eql(copied, sidecarStamp(src, io, side)) and tries < 3) : (tries += 1) {
+        if (copied != null) try dst.deleteFile(io, side);
+        copied = copySidecar(io, src, side, dst) catch |err| {
+            dst.deleteFile(io, name) catch {};
+            return err;
+        };
     }
+    src.deleteFile(io, name) catch |err| {
+        // The original cannot go: no second photo left behind.
+        dst.deleteFile(io, name) catch {};
+        if (copied != null) dst.deleteFile(io, side) catch {};
+        return err;
+    };
+    if (copied != null) src.deleteFile(io, side) catch |err| std.log.info("{s}: the sidecar moved stays there too ({t})", .{ side, err });
     return .done;
+}
+
+/// What tells one writing of a sidecar from the next.
+const Stamp = struct { inode: std.Io.File.INode, size: u64, mtime: i96 };
+
+fn sidecarStamp(dir: Dir, io: std.Io, side: []const u8) ?Stamp {
+    const st = dir.statFile(io, side, .{}) catch return null;
+    return .{ .inode = st.inode, .size = st.size, .mtime = st.mtime.toNanoseconds() };
+}
+
+/// Copies the sidecar `side`, if there is one: what it was when copied.
+fn copySidecar(io: std.Io, src: Dir, side: []const u8, dst: Dir) !?Stamp {
+    const was = sidecarStamp(src, io, side) orelse return null;
+    try copyVerified(io, src, side, dst);
+    return was;
 }
 
 /// Copies `name` from `src` to `dst` under the same name, made new (never over a file),
@@ -209,9 +239,10 @@ pub fn deleteForever(io: std.Io, path: []const u8) !void {
     defer dir.close(io);
     try dir.deleteFile(io, name);
     var side_buf: [max_name + sidecar_extension.len]u8 = undefined;
+    // The photo is gone: a sidecar that stays is no failure of it.
     dir.deleteFile(io, sidecarName(&side_buf, name)) catch |err| switch (err) {
         error.FileNotFound => {},
-        else => return err,
+        else => std.log.info("{s}: its sidecar stays ({t})", .{ path, err }),
     };
 }
 
@@ -279,19 +310,22 @@ pub fn toTrash(gpa: Allocator, io: std.Io, t: Trash, path: []const u8, date: Dat
     if (builtin.os.tag != .linux) return error.Unsupported else return toTrashOn(gpa, io, t, path, date);
 }
 
-fn toTrashOn(gpa: Allocator, io: std.Io, t: Trash, path: []const u8, date: Date) !void {
-    const folder = std.fs.path.dirname(path) orelse return error.InvalidName;
-    const name = std.fs.path.basename(path);
+fn toTrashOn(gpa: Allocator, io: std.Io, t: Trash, given: []const u8, date: Date) !void {
+    const given_folder = std.fs.path.dirname(given) orelse return error.InvalidName;
+    const name = std.fs.path.basename(given);
     if (name.len > max_name) return error.InvalidName;
     var side_buf: [max_name + sidecar_extension.len]u8 = undefined;
     const side = sidecarName(&side_buf, name);
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // The folder itself, not a link to it: the disk's top is above the real one.
+    const folder = try Dir.cwd().realPathFileAlloc(io, given_folder, arena);
+    const path = try std.fs.path.join(arena, &.{ folder, name });
     var dir = try Dir.openDirAbsolute(io, folder, .{});
     defer dir.close(io);
     const has_side = exists(dir, io, side);
 
-    var arena_state: std.heap.ArenaAllocator = .init(gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
     const at = try trashFor(arena, io, t, path);
     var trash = try Dir.cwd().createDirPathOpen(io, at.dir, .{});
     defer trash.close(io);
@@ -300,7 +334,9 @@ fn toTrashOn(gpa: Allocator, io: std.Io, t: Trash, path: []const u8, date: Date)
     try trashOne(arena, io, trash, dir, name, try arena.dupe(u8, at.shown(path)), date);
     if (has_side) {
         const side_path = try std.fs.path.join(arena, &.{ folder, side });
-        try trashOne(arena, io, trash, dir, side, try arena.dupe(u8, at.shown(side_path)), date);
+        // The photo is in the trash: put back, it finds its sidecar where it was.
+        trashOne(arena, io, trash, dir, side, try arena.dupe(u8, at.shown(side_path)), date) catch |err|
+            std.log.info("{s}: its sidecar stays ({t})", .{ path, err });
     }
 }
 

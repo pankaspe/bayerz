@@ -70,3 +70,16 @@ test "reading saved filters survives every allocation failing" {
 test "fuzz: saved filters file" {
     try core.testing.fuzzParser(parseOne, &.{ "Migliori\tstars>=4 -rejected\nAlta ISO\tiso=3200..\n", "x\t\n" });
 }
+
+test "what another window did to the saved filters is taken in" {
+    var was = try saved.parse(gpa, "a\tedited\nb\tedited\nc\tedited\n");
+    defer was.deinit(gpa);
+    var now = try saved.parse(gpa, "a\tedited\nc\tstars=5\nnew\tedited\n");
+    defer now.deinit(gpa);
+    var l = try saved.parse(gpa, "b\tedited\nc\tedited\nmine\tedited\n");
+    defer l.deinit(gpa);
+    try saved.merge(&l, gpa, &was, &now);
+    try testing.expect(l.find("a") == null and l.find("b") == null);
+    try testing.expect(l.find("mine") != null and l.find("new") != null);
+    try testing.expectEqualStrings("stars=5", l.items.items[l.find("c").?].line);
+}

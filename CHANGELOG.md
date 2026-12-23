@@ -4,6 +4,71 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-23
+
+Phase 12 closed: the Library (0.12.1-0.12.31), with the settings' tab, the motion, the touchpad
+and the log that came with it, reviewed and put through the long gates.
+
+### Fixed
+- **Folders on a disk mounted at several points** (btrfs subvolumes, bind mounts): a folder of
+  the Library was looked for under the last of them, so `/home/me/Foto` could become
+  `/var/log/me/Foto` and show nothing. It is where it was added while its disk is there, else
+  under the whole file system's mount.
+- **Edits and ratings made while photos are moved, trashed or deleted** could stay behind
+  without their photo. A photo in such a request can no longer be opened or rated until it is
+  done; a request waits for the ratings asked before it; between two disks, a sidecar written
+  after it was copied is copied again before the original goes; a tab whose photo is still being
+  read closes too.
+- **Two windows**: each kept its own idea of the galleries, the marks and the saved filters and
+  wrote it over the other's. What the other window changed is now taken in. Each window has its
+  own export queue (they exported the same photos twice), and takes over what a closed one left.
+- A galleries' file this Bayerz cannot read (a newer version's, a failing disk) was taken for an
+  empty one and written over at the first mark. It is left as it is, and Bayerz says so; a
+  change that could not be written (disk full) is tried again.
+- One folder that cannot be read (`lost+found`) kept deleted photos in the Library for its whole
+  place and left the folders after it unwatched. Only what is inside it is kept as it was.
+- Photos with only a rating showed as edited after an update of Bayerz.
+- A photo copied or moved into a folder holding a `.bz` of its name left by another one took
+  that edit: it is now refused, as a name already there.
+- A gallery could list one photo twice when a moved photo was found where the gallery already
+  had one; in rows, two sizes of its thumbnail could read freed memory.
+- The filmstrip's arrows dropped an export still to begin with the tab they closed: the tab now
+  stays.
+- "Wait, then quit" with the last export finished while the question was open never quit.
+- A move whose original cannot be deleted left two photos; the copy is taken away again. A
+  sidecar that cannot follow a photo to the trash is no longer told as the photo's failure.
+- Moving, renaming and the trash on file systems with neither a rename that refuses to replace
+  nor hard links; the trash of a photo reached through a linked folder is at the top of its own
+  disk.
+- Reading a gallery of tens of thousands of photos at the start took minutes (quadratic).
+- The keyboard shortcuts were taller than a 1080p window, their last rows out of reach: they
+  scroll.
+- The anonymous copy of the log could keep the name of a photo with a space before its
+  extension (`Anna .ORF`); a line cut inside a three-byte character kept a part of it; two
+  windows finding the log full at once could throw away the old one.
+- Out of memory while quitting could free the last exported photo twice.
+- `bayerz rate` on Windows (under Wine) did not find the photo.
+
+### Checked
+- Independent review of everything since 0.12.0 (three subagents: files, untrusted bytes and
+  the log; the Library and the darkroom; the interface, the platform and the command line):
+  the findings above. Those in the libraries have a test, but for three that need a file system
+  this machine has not, or a sidecar written at the right instant (the rename without hard links,
+  folders of no stated kind, the second copy of a sidecar). The five in the window's own code (a
+  photo leaving, the waiting request, the filmstrip's tab, the quit, the tab being read) have
+  none: the window's program cannot be built in a test yet (buglog).
+
+### Measured (the close's gates; `docs/benchmarks.md`)
+- Bench: no case slower than 0.12.0 measured the same day (four read 5-7 % over the baseline,
+  0.12.0 too). Baseline saved.
+- Corpus (1 232 files, `safe`): 0 failed, 1 204 decoded.
+- Fuzz (`safe`): everything but the interface at 1M a target, about 60 million runs, clean.
+  The interface's stopped by hand at 90 674 runs of about 100 000, no crash.
+- Windows (`zig build test-windows -fwine`): every step passes after the `bayerz rate` fix.
+- Left for the laptop's round 4 (`docs/fedora_laptop/round4.md`): High Res on the UHD 620, the
+  retouch's batch weights, the Library's thumbnails and exports, the touchpad, a disk that comes
+  and goes. Not measured again: rawspeed and rawler on the DJI and GX20 DNGs.
+
 ## [0.12.31] - 2026-12-23
 
 ### Removed

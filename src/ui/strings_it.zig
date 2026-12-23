@@ -887,6 +887,7 @@ pub const words: std.enums.EnumFieldStruct(Str, []const u8, null) = .{
     .filing_failed = "Non riuscito ({1}): {0}",
     .filing_left = "Non fatto (fermato): {0}",
     .filing_busy = "Aspetta che le foto in corso siano finite",
+    .galleries_refused = "Questa versione di Bayerz non riesce a leggere il file delle gallerie: resta com'è e questa modifica non viene conservata",
     .filing_none = "Nessuna foto selezionata",
     .file_shown_none = "Nessun gestore file ha risposto",
     .file_path_copied = "Percorso copiato",

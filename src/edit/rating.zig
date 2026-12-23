@@ -21,7 +21,7 @@ pub const Error = error{
 /// when it has it already.
 pub fn write(gpa: Allocator, io: std.Io, dir: std.Io.Dir, photo: []const u8, rating: Rating) !void {
     // A typo must not leave a sidecar of nothing behind.
-    try dir.access(io, photo, .{});
+    _ = try dir.statFile(io, photo, .{});
     const path = try std.mem.concat(gpa, u8, &.{ photo, extension });
     defer gpa.free(path);
     var s = blk: {

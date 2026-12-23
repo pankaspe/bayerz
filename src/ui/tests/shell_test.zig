@@ -805,3 +805,21 @@ test "the sample photo follows the choices: backdrop, margin, frame, marks; over
     if (before) |r0| try testing.expect(after.y < r0.y);
     try testing.expect(after.y < 480);
 }
+
+test "the shortcuts scroll in a window they do not fit" {
+    var s: Scene = undefined;
+    try s.init(900);
+    defer s.deinit();
+    try s.send(&.{.{ .text = piece("?") }});
+    try s.run();
+    const r = shell.shortcutsRect(&s.ui, &s.sh).?;
+    try testing.expect(r.y + r.h <= s.ui.geometry.logical().h);
+    // The last row is under the edge, then in sight once scrolled to the end.
+    const last = "Delete the selection permanently";
+    const before = s.textRect(last) orelse Ui.Rect{ .y = 1e6 };
+    try testing.expect(before.y > r.y + r.h);
+    try s.send(&.{.{ .scroll = .{ .pos = .{ .x = r.x + 20, .y = r.y + 20 }, .delta = .{ .x = 0, .y = 100_000 }, .source = .wheel } }});
+    try s.run();
+    const after = s.textRect(last).?;
+    try testing.expect(after.y >= r.y and after.y + after.h <= r.y + r.h + 2);
+}

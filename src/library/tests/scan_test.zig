@@ -161,3 +161,31 @@ test "a scan reads only new and changed files, takes out those gone, counts the 
     defer q.deinit(gpa);
     for (q.gone) |g| try testing.expect(!g);
 }
+
+test "a folder that cannot be read keeps its own photos, the others gone are taken out" {
+    if (@import("builtin").os.tag != .linux or std.os.linux.getuid() == 0) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    try d.createDirPath(io, "lost+found");
+    try d.createDirPath(io, "z");
+    try write(d, "z/here.ORF", "one");
+    try d.setFilePermissions(io, "lost+found", .fromMode(0), .{});
+    defer d.setFilePermissions(io, "lost+found", .fromMode(0o700), .{}) catch {};
+    const root = try d.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    var l = try scan.list(gpa, io, root);
+    defer l.deinit();
+    try testing.expect(!l.incomplete);
+    try testing.expectEqual(@as(usize, 1), l.unread.items.len);
+
+    var x: Index = try .init(gpa);
+    defer x.deinit();
+    const place = try x.addPlace("/p", null);
+    _ = try x.put(.{ .place = place, .path = "z/gone.ORF", .size = 1, .mtime = 1, .head = 1 });
+    _ = try x.put(.{ .place = place, .path = "lost+found/kept.ORF", .size = 1, .mtime = 1, .head = 2 });
+    _ = try x.put(.{ .place = place, .path = "z/here.ORF", .size = 3, .mtime = 1, .head = 3 });
+    var p = try scan.plan(gpa, &x, place, &l);
+    defer p.deinit(gpa);
+    for (x.photos.items, p.gone) |q, g| try testing.expectEqual(std.mem.eql(u8, q.path, "z/gone.ORF"), g);
+}

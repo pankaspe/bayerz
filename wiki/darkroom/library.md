@@ -395,7 +395,9 @@ photo the filter lets through, always up to date (a *smart* gallery). Right clic
 forget it.
 
 Galleries and marks are kept in `galleries.txt` in Bayerz's data folder
-(`~/.local/share/bayerz/`).
+(`~/.local/share/bayerz/`). Two windows can be open at once: each takes in what the other
+changed when it next saves. A file written by a newer Bayerz is never written over: the window
+says that your change is not kept.
 
 ## Info
 

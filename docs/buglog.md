@@ -10,6 +10,14 @@ what to do if it shows again.
 
 ## Open
 
+### The window's own program has no tests (2026-12-23, 0.13.0 close, darkroom)
+`App` in `darkroom/app.zig` is made only by its `run`, with its lanes, pool, developer and
+platform: what it decides between frames (which tab closes, when a file request starts, what a
+quit does) is tested only through the parts it calls. Five of the 0.13.0 review's findings were
+there. To do: an `App` made headless in a test (the `--png` paths already run it without a
+window), then tests for `leaving`, `filing_next`, `quitSheet`, `showLibraryPhoto`, `closeTabsOf`.
+
+
 ### The Library viewer's backdrop is plain, not the blurred grid (2026-12-20, 0.12.18, library)
 The quick look's design (mockup B) had the grid blurred behind the photo. The renderer paints
 tile by tile, each pixel on its own, so a blur of what is under a float needs a pass of its
@@ -69,6 +77,9 @@ At the 0.12.0 close `test-windows -fwine` reported "test runner failed to respon
 fuzz. The rerun passed every step. Wine's start-up of a fresh prefix, or a GPU test meeting
 winevulkan, are the suspects. If it shows again: run each test binary under `wine` by hand to
 name it.
+Again at the 0.13.0 close (2026-12-23), beside memcheck and a build: `bz_analysis`'s binary, 8
+tests with no GPU in them, 1m59 without an answer; alone it passed in 23 s, almost all of it
+Wine's start. The rerun of the gate passed. It is Wine starting under load.
 
 ### Retouch workgroup weights are guessed (2026-12-18, 0.12.0 close, gpu)
 The phase review found that a retouch spot's fill pass loops over up to 8192 path segments
@@ -833,6 +844,8 @@ driver allows.
 - **Done**: `zig build test-module -Dmodule=ui` fuzzes it alone; at the close a 200K run went
   1 h 47 min (other fuzzing beside it) and was stopped too, clean: about 5 h of the interface's
   targets in all, none to its amount.
+- **2026-12-23, the 0.13.0 close**: slower again: 6 to 7 runs a second (other work beside it),
+  90 674 runs in 2 h, stopped by hand, no crash. The widgets' target builds more each version; a cheaper one is due.
 - **To decide**: the amount for the interface at each close (50K ≈ 30 min at that rate), or a
   cheaper target (fewer frames a run).
 

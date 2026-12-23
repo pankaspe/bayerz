@@ -35,18 +35,22 @@ pub fn deinit(w: *Watch) void {
     w.* = undefined;
 }
 
-/// Watches the folder `path` (absolute) for `place`. False when it cannot be (gone, or the
-/// limit reached).
+/// Watches the folder `path` (absolute) for `place`; one gone or not to be read is left out.
+/// False when no more folders can be watched.
 pub fn add(w: *Watch, path: []const u8, place: u16) Allocator.Error!bool {
     w.mutex.lockUncancelable(w.io);
     defer w.mutex.unlock(w.io);
     if (w.places.count() >= max_watches) return false;
     var buf: [std.Io.Dir.max_path_bytes + 1]u8 = undefined;
-    if (path.len >= buf.len) return false;
+    if (path.len >= buf.len) return true;
     @memcpy(buf[0..path.len], path);
     buf[path.len] = 0;
     const rc = linux.inotify_add_watch(w.fd, buf[0..path.len :0], events);
-    if (linux.errno(rc) != .SUCCESS) return false;
+    switch (linux.errno(rc)) {
+        .SUCCESS => {},
+        .NOSPC, .NOMEM => return false,
+        else => return true,
+    }
     try w.places.put(w.gpa, @intCast(rc), place);
     return true;
 }

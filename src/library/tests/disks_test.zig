@@ -76,3 +76,23 @@ test "reading mountinfo survives every allocation failing" {
 test "fuzz: mountinfo" {
     try core.testing.fuzzParser(parse, &.{mountinfo});
 }
+
+test "a disk mounted at several points: the folder stays where it is" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const subvolumes = try disks.parseMounts(a,
+        \\22 1 0:30 /@ / rw - btrfs /dev/nvme0n1p2 rw
+        \\23 22 0:30 /@home /home rw - btrfs /dev/nvme0n1p2 rw
+        \\24 22 0:30 /@snapshots /.snapshots rw - btrfs /dev/nvme0n1p2 rw
+        \\25 22 0:30 /@log /var/log rw - btrfs /dev/nvme0n1p2 rw
+    );
+    const d = disks.diskOf(subvolumes, &links, "/home/me/Foto").?;
+    try testing.expectEqualStrings("/home/me/Foto", (try disks.whereNow(a, subvolumes, &links, .{ .root = "/home/me/Foto", .disk = d })).?);
+    // Moved elsewhere: under the whole file system's mount, not a folder of it bound after.
+    const bound = try disks.parseMounts(a,
+        \\30 1 8:33 / /mnt/usb rw - exfat /dev/sdc1 rw
+        \\31 1 8:33 /musica /srv/musica rw - exfat /dev/sdc1 rw
+    );
+    try testing.expectEqualStrings("/mnt/usb/foto", (try disks.whereNow(a, bound, &links, .{ .root = "/run/media/me/X/foto", .disk = .{ .uuid = "CCCC-3333", .inside = "foto" } })).?);
+}

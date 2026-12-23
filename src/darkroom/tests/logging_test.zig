@@ -126,7 +126,7 @@ test "a full log becomes the old one; two windows on the same file lose nothing"
 }
 
 test "what is a name" {
-    for ([_][]const u8{ "/a", "~/x", "./a", "a.ORF", "two words.rw2", "x.icc", "../a", "file:///a", "a.b.tiff" }) |s| try testing.expect(logging.isName(s));
+    for ([_][]const u8{ "/a", "~/x", "./a", "a.ORF", "two words.rw2", "x.icc", "../a", "file:///a", "a.b.tiff", "Anna .ORF" }) |s| try testing.expect(logging.isName(s));
     for ([_][]const u8{ "", "not a sidecar", "v1.4", "AMD Radeon RX 6650 XT (RADV NAVI23)", "agx.white=2.5", "end.", "e. g", "and/or" }) |s| try testing.expect(!logging.isName(s));
 }
 
@@ -211,4 +211,52 @@ test "a copy saved: both files, the old one first, never over another" {
     try testing.expect(std.mem.startsWith(u8, bytes, "Bayerz log, saved by Bayerz " ++ core.version ++ ".\n"));
     try testing.expect(std.mem.endsWith(u8, bytes, "\n\ninfo: older\ninfo: photo-1.ORF\n"));
     try testing.expectError(error.FileNotFound, log_copy.save(gpa, io, tmp.dir, "/nowhere/at/all", null, null, 0, &buf));
+}
+
+test "a cut in the middle of a character of three bytes" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const folder = try scratch(&tmp);
+    defer gpa.free(folder);
+    var l = try logging.Log.open(io, folder);
+    defer l.close();
+    const arrows: []const u8 = try gpa.alloc(u8, 9000);
+    defer gpa.free(arrows);
+    for (0..3000) |i| @memcpy(@constCast(arrows)[3 * i ..][0..3], "→");
+    inline for (.{ "", "x", "xx" }) |pad| l.line(.err, pad ++ "{s}", .{arrows});
+    const bytes = try read(tmp.dir, logging.file_name);
+    defer gpa.free(bytes);
+    try testing.expect(std.unicode.utf8ValidateSlice(bytes));
+}
+
+test "two windows finding the log full at once: it is turned once" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const folder = try scratch(&tmp);
+    defer gpa.free(folder);
+    const Window = struct {
+        fn write(l: *logging.Log, go: *std.atomic.Value(bool)) void {
+            while (!go.load(.acquire)) std.atomic.spinLoopHint();
+            for (0..8) |i| l.line(.info, "line {d}", .{i});
+        }
+    };
+    for (0..50) |_| {
+        tmp.dir.deleteFile(io, logging.file_name) catch {};
+        tmp.dir.deleteFile(io, logging.old_name) catch {};
+        var a = try logging.Log.open(io, folder);
+        defer a.close();
+        var b = try logging.Log.open(io, folder);
+        defer b.close();
+        a.max = 500;
+        b.max = 500;
+        var go: std.atomic.Value(bool) = .init(false);
+        var t = try std.Thread.spawn(.{}, Window.write, .{ &a, &go });
+        go.store(true, .release);
+        Window.write(&b, &go);
+        t.join();
+        const old = try read(tmp.dir, logging.old_name);
+        defer gpa.free(old);
+        // The full one kept, not a new one turned over it.
+        try testing.expect(old.len >= 500);
+    }
 }

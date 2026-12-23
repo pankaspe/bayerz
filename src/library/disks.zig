@@ -17,6 +17,8 @@ pub const Mount = struct {
     point: []const u8,
     /// What is mounted: a device path such as `/dev/sdb1`, or a name (`tmpfs`).
     source: []const u8,
+    /// The folder of its file system mounted there: "/" but for a subvolume or a bind mount.
+    root: []const u8 = "/",
 };
 
 /// The mounts listed in `bytes` (a `/proc/self/mountinfo`), texts in `arena`. A line not of
@@ -37,7 +39,7 @@ pub fn parseMounts(arena: Allocator, bytes: []const u8) Allocator.Error![]Mount 
         const source = f.next() orelse continue;
         const point = try unescape(arena, fields[4]);
         if (point.len == 0 or point[0] != '/') continue;
-        try out.append(arena, .{ .point = point, .source = try unescape(arena, source) });
+        try out.append(arena, .{ .point = point, .source = try unescape(arena, source), .root = try unescape(arena, fields[3]) });
     }
     return out.toOwnedSlice(arena);
 }
@@ -94,18 +96,24 @@ pub fn diskOf(mounts: []const Mount, links: []const Link, path: []const u8) ?Ind
 }
 
 /// Where the place's folder is now: under the mount of its disk's UUID when the disk is known
-/// (null while that disk is not mounted), else its recorded folder. In `arena`.
+/// (null while that disk is not mounted), else its recorded folder. A disk mounted at several
+/// points (subvolumes, bind mounts): where the folder was recorded when it is still there, else
+/// under the whole file system's mount. In `arena`.
 pub fn whereNow(arena: Allocator, mounts: []const Mount, links: []const Link, place: Index.Place) Allocator.Error!?[]const u8 {
     const d = place.disk orelse return place.root;
     const device = for (links) |l| {
         if (std.mem.eql(u8, l.uuid, d.uuid)) break l.device;
     } else return null;
-    // The last mount of the device: the one in force.
-    var point: ?[]const u8 = null;
+    if (diskOf(mounts, links, place.root)) |now| {
+        if (std.mem.eql(u8, now.uuid, d.uuid) and std.mem.eql(u8, now.inside, d.inside)) return place.root;
+    }
+    // The last mount of the device, the one in force; one of its whole file system first.
+    var found: ?Mount = null;
     for (mounts) |m| if (std.mem.startsWith(u8, m.source, "/dev/") and std.mem.eql(u8, std.fs.path.basename(m.source), device)) {
-        point = m.point;
+        const whole = std.mem.eql(u8, m.root, "/");
+        if (found == null or whole or !std.mem.eql(u8, found.?.root, "/")) found = m;
     };
-    const p = point orelse return null;
+    const p = (found orelse return null).point;
     if (d.inside.len == 0) return try arena.dupe(u8, p);
     if (std.mem.eql(u8, p, "/")) return try std.fmt.allocPrint(arena, "/{s}", .{d.inside});
     return try std.fmt.allocPrint(arena, "{s}/{s}", .{ p, d.inside });

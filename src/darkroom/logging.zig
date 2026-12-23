@@ -88,8 +88,13 @@ pub const Log = struct {
         if (try l.file.length(l.io) < l.max) return;
         var next = try openFile(l.io, l.dir);
         if (try next.length(l.io) >= l.max) {
-            next.close(l.io);
-            try l.dir.rename(file_name, l.dir, old_name, l.io);
+            const full = next;
+            // Held until the new file is there; closing lets it go.
+            defer full.close(l.io);
+            full.lock(l.io, .exclusive) catch {};
+            // Another window may have done it while this one waited.
+            if ((try l.dir.statFile(l.io, file_name, .{})).inode == (try full.stat(l.io)).inode)
+                try l.dir.rename(file_name, l.dir, old_name, l.io);
             next = try openFile(l.io, l.dir);
         }
         l.file.close(l.io);
@@ -107,7 +112,8 @@ fn compose(buf: *[max_text + 64]u8, ms: i64, comptime level: std.log.Level, comp
     var fixed: std.heap.FixedBufferAllocator = .init(&names);
     w.print(format, quoted(fixed.allocator(), args)) catch {};
     // A cut never leaves half a character.
-    while (w.end > 0 and w.end == w.buffer.len and !std.unicode.utf8ValidateSlice(tail(w.buffered()))) w.end -= 1;
+    const full = w.end == w.buffer.len;
+    while (full and w.end > 0 and !std.unicode.utf8ValidateSlice(tail(w.buffered()))) w.end -= 1;
     for (buf[0..w.end]) |*c| if (std.ascii.isControl(c.*)) {
         c.* = ' ';
     };
@@ -175,7 +181,14 @@ pub fn isName(s: []const u8) bool {
 pub fn extension(s: []const u8) []const u8 {
     const dot = std.mem.lastIndexOfScalar(u8, s, '.') orelse return "";
     const ext = s[dot + 1 ..];
-    if (dot == 0 or s[dot - 1] == ' ' or ext.len == 0 or ext.len > 8) return "";
+    if (dot == 0 or ext.len == 0 or ext.len > 8) return "";
+    // Words before a dot are no file, unless what follows is one Bayerz reads or writes.
+    if (s[dot - 1] == ' ') {
+        for ([_][]const u8{ "orf", "ori", "rw2", "raw", "dng", "jpg", "jpeg", "tif", "tiff", "png", "icc", "icm", "cube", "bz" }) |known| {
+            if (std.ascii.eqlIgnoreCase(ext, known)) return s[dot..];
+        }
+        return "";
+    }
     var letter = false;
     for (ext) |c| {
         if (!std.ascii.isAlphanumeric(c)) return "";

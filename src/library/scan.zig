@@ -42,13 +42,22 @@ pub const Listing = struct {
     files: std.ArrayList(Found) = .empty,
     /// Relative folders, the place's own ("") first.
     folders: std.ArrayList([]const u8) = .empty,
-    /// Something was left out: too deep, too many, or a folder that could not be read.
+    /// Folders that could not be read to their end (relative): what the index has in them stays.
+    unread: std.ArrayList([]const u8) = .empty,
+    /// Something was left out: too deep, too many, or the place itself could not be read.
     incomplete: bool = false,
+
+    /// Whether `path` (relative) lies in a folder that could not be read.
+    fn hidden(l: *const Listing, path: []const u8) bool {
+        for (l.unread.items) |f| if (Index.within(f, path) != null) return true;
+        return false;
+    }
 
     pub fn deinit(l: *Listing) void {
         const gpa = l.arena.child_allocator;
         l.files.deinit(gpa);
         l.folders.deinit(gpa);
+        l.unread.deinit(gpa);
         l.arena.deinit();
         l.* = undefined;
     }
@@ -70,19 +79,24 @@ pub fn list(gpa: Allocator, io: std.Io, root: []const u8) Allocator.Error!Listin
         const depth = depths.items[next];
         const abs = if (rel.len == 0) root else try std.fs.path.join(a, &.{ root, rel });
         var dir = std.Io.Dir.openDirAbsolute(io, abs, .{ .iterate = true }) catch {
-            l.incomplete = true;
+            if (rel.len == 0) l.incomplete = true else try l.unread.append(gpa, rel);
             continue;
         };
         defer dir.close(io);
         var it = dir.iterate();
         while (true) {
             const e = (it.next(io) catch {
-                l.incomplete = true;
+                if (rel.len == 0) l.incomplete = true else try l.unread.append(gpa, rel);
                 break;
             }) orelse break;
             if (e.name.len == 0 or e.name[0] == '.') continue;
             const sub = if (rel.len == 0) try a.dupe(u8, e.name) else try std.fmt.allocPrint(a, "{s}/{s}", .{ rel, e.name });
-            switch (e.kind) {
+            // A file system that does not say what an entry is: looked at.
+            const kind = if (e.kind != .unknown) e.kind else (dir.statFile(io, e.name, .{ .follow_symlinks = false }) catch {
+                try l.unread.append(gpa, sub);
+                continue;
+            }).kind;
+            switch (kind) {
                 .directory => {
                     if (depth + 1 > max_depth or l.folders.items.len >= max_folders) {
                         l.incomplete = true;
@@ -91,13 +105,17 @@ pub fn list(gpa: Allocator, io: std.Io, root: []const u8) Allocator.Error!Listin
                     try l.folders.append(gpa, sub);
                     try depths.append(gpa, depth + 1);
                 },
-                .file, .sym_link, .unknown => {
+                .file, .sym_link => {
                     if (!isRaw(e.name)) continue;
                     if (l.files.items.len >= Index.max_photos) {
                         l.incomplete = true;
                         continue;
                     }
-                    const st = dir.statFile(io, e.name, .{}) catch continue;
+                    const st = dir.statFile(io, e.name, .{}) catch |err| {
+                        // There, but not to be looked at now (a disk going away).
+                        if (err != error.FileNotFound) try l.unread.append(gpa, sub);
+                        continue;
+                    };
                     if (st.kind != .file) continue;
                     try l.files.append(gpa, .{ .path = sub, .size = st.size, .mtime = nanoseconds(st.mtime), .sidecar = sidecarTime(io, dir, e.name) });
                 },
@@ -144,11 +162,11 @@ pub const Plan = struct {
 };
 
 /// Compares `listing` with what the index holds of `place`. An incomplete listing removes
-/// nothing (a folder that could not be read is not a folder emptied).
+/// nothing, and nothing goes from a folder that could not be read (it is not a folder emptied).
 pub fn plan(gpa: Allocator, x: *const Index, place: u16, listing: *const Listing) Allocator.Error!Plan {
     const gone = try gpa.alloc(bool, x.photos.items.len);
     errdefer gpa.free(gone);
-    for (gone, x.photos.items) |*g, p| g.* = p.place == place and !listing.incomplete;
+    for (gone, x.photos.items) |*g, p| g.* = p.place == place and !listing.incomplete and !listing.hidden(p.path);
     var read: std.ArrayList(Found) = .empty;
     errdefer read.deinit(gpa);
     var marks: std.ArrayList(Found) = .empty;

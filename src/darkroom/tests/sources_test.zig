@@ -178,3 +178,62 @@ test "tree: out of memory leaks nothing" {
     };
     try testing.checkAllAllocationFailures(gpa, Run.run, .{&x});
 }
+
+test "two windows' marks are both kept; a file of a newer Bayerz is never written over" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(dir);
+    {
+        var a = try sources.State.init(gpa, io, dir);
+        defer a.deinit();
+        var b = try sources.State.init(gpa, io, dir);
+        defer b.deinit();
+        _ = try a.set.add(gpa, 0, &.{.{ .path = "/a.ORF" }});
+        a.unsaved = true;
+        try testing.expect(a.store(io));
+        _ = try b.set.add(gpa, 0, &.{.{ .path = "/b.ORF" }});
+        b.unsaved = true;
+        try testing.expect(b.store(io));
+        try testing.expect(b.set.isMarked("/a.ORF") and !b.unsaved);
+        // Unmarked in the first window: gone from both.
+        _ = a.set.take(gpa, 0, &.{"/a.ORF"});
+        a.unsaved = true;
+        try testing.expect(a.store(io));
+    }
+    {
+        var c = try sources.State.init(gpa, io, dir);
+        defer c.deinit();
+        try testing.expect(c.set.isMarked("/b.ORF") and !c.set.isMarked("/a.ORF"));
+    }
+    const newer = "bayerz-galleries 2\nmarked\nsomething new\n";
+    try tmp.dir.writeFile(io, .{ .sub_path = "galleries.txt", .data = newer });
+    var d = try sources.State.init(gpa, io, dir);
+    defer d.deinit();
+    _ = try d.set.add(gpa, 0, &.{.{ .path = "/a.ORF" }});
+    d.unsaved = true;
+    try testing.expect(!d.store(io));
+    d.storeLast(io);
+    const still = try tmp.dir.readFileAlloc(io, "galleries.txt", gpa, .limited(1 << 10));
+    defer gpa.free(still);
+    try testing.expectEqualStrings(newer, still);
+}
+
+test "a change that cannot be written is tried again at the end" {
+    if (@import("builtin").os.tag != .linux or std.os.linux.getuid() == 0) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(dir);
+    var st = try sources.State.init(gpa, io, dir);
+    defer st.deinit();
+    try std.Io.Dir.cwd().setFilePermissions(io, dir, .fromMode(0o500), .{});
+    _ = try st.set.add(gpa, 0, &.{.{ .path = "/a.ORF" }});
+    st.unsaved = true;
+    _ = st.store(io);
+    try testing.expect(st.unsaved);
+    try std.Io.Dir.cwd().setFilePermissions(io, dir, .fromMode(0o700), .{});
+    st.storeLast(io);
+    try testing.expect(!st.unsaved);
+    try tmp.dir.access(io, "galleries.txt", .{});
+}

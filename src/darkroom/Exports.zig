@@ -27,6 +27,10 @@ gpa: Allocator,
 io: std.Io,
 /// Bayerz's data folder (owned), where the queue is kept; null: kept only while running.
 dir: ?[]const u8,
+/// Which of the data folder's queues is this window's, and its lock, held while the window
+/// lives: two windows never export the same photos nor write over each other's queue.
+slot: u8 = 0,
+lock: ?std.Io.File = null,
 /// The person's home, for a recipe's `~/` (owned).
 home: ?[]const u8,
 reader: Reader = .in_process,
@@ -261,11 +265,63 @@ pub fn init(gpa: Allocator, io: std.Io, dir: ?[]const u8, home: ?[]const u8) All
     errdefer if (h) |x| gpa.free(x);
     var e: Exports = .{ .gpa = gpa, .io = io, .dir = d, .home = h, .lane = .{ .io = io } };
     if (d) |x| {
-        e.queue = try bz_export.queue.load(gpa, io, x);
+        errdefer e.unlock();
+        errdefer e.queue.deinit(gpa);
+        try e.takeQueues(x);
         e.asked = @intCast(e.queue.count());
         if (e.asked > 0) std.log.info("export: {d} photos left from the last run", .{e.asked});
     }
     return e;
+}
+
+/// Windows that keep a queue of their own at most; one more keeps its own only while running.
+const max_slots = 16;
+
+fn slotName(buf: *[32]u8, slot: u8, comptime extension: []const u8) []const u8 {
+    const stem = comptime std.fs.path.stem(bz_export.queue.file_name);
+    if (slot == 0) return stem ++ extension;
+    return std.fmt.bufPrint(buf, stem ++ "-{d}" ++ extension, .{slot + 1}) catch unreachable;
+}
+
+/// Takes the first queue in `dir` no other window holds, and what windows no longer there
+/// left in theirs.
+fn takeQueues(e: *Exports, dir: []const u8) Allocator.Error!void {
+    var folder = std.Io.Dir.cwd().createDirPathOpen(e.io, dir, .{}) catch return;
+    defer folder.close(e.io);
+    var own = false;
+    var slot: u8 = 0;
+    while (slot < max_slots) : (slot += 1) {
+        var buf: [32]u8 = undefined;
+        var lock_buf: [32]u8 = undefined;
+        const name = slotName(&buf, slot, ".txt");
+        // Another's looked at only when it left something.
+        if (own) folder.access(e.io, name, .{}) catch continue;
+        const f = folder.createFile(e.io, slotName(&lock_buf, slot, ".lock"), .{ .truncate = false }) catch continue;
+        if (!(f.tryLock(e.io, .exclusive) catch true)) {
+            f.close(e.io);
+            continue;
+        }
+        if (!own) {
+            own = true;
+            e.slot = slot;
+            e.lock = f;
+            e.queue = try bz_export.queue.load(e.gpa, e.io, dir, name);
+            continue;
+        }
+        defer f.close(e.io);
+        var left_there = try bz_export.queue.load(e.gpa, e.io, dir, name);
+        defer left_there.deinit(e.gpa);
+        for (left_there.batches.items) |*b| _ = try e.queue.add(e.gpa, b.recipe, b.space, b.left());
+        // Kept as this window's before it goes from there.
+        var own_buf: [32]u8 = undefined;
+        bz_export.queue.save(e.gpa, e.io, dir, slotName(&own_buf, e.slot, ".txt"), &e.queue) catch continue;
+        folder.deleteFile(e.io, name) catch {};
+    }
+}
+
+fn unlock(e: *Exports) void {
+    if (e.lock) |f| f.close(e.io);
+    e.lock = null;
 }
 
 /// Starts the lane: files read by `reader`, photos developed on `context`'s device (the CPU
@@ -283,10 +339,8 @@ pub fn start(e: *Exports, reader: Reader, context: ?*gpu.Context) !void {
 
 /// Waits for the photo being exported, if any, and ends the lane; what is left is kept.
 pub fn stop(e: *Exports) void {
-    if (e.lane.stop()) |t| e.apply(t) catch {
-        var x = t;
-        x.deinit();
-    };
+    // `apply` keeps the task, also when memory runs out.
+    if (e.lane.stop()) |t| e.apply(t) catch {};
     e.save();
 }
 
@@ -300,6 +354,7 @@ pub fn deinit(e: *Exports) void {
         e.gpa.destroy(d);
     }
     if (e.last) |*l| l.deinit();
+    e.unlock();
     if (e.dir) |d| e.gpa.free(d);
     if (e.home) |h| e.gpa.free(h);
     e.* = undefined;
@@ -435,7 +490,9 @@ fn toCpu(e: *Exports) void {
 pub fn save(e: *Exports) void {
     e.unsaved = false;
     const dir = e.dir orelse return;
-    bz_export.queue.save(e.gpa, e.io, dir, &e.queue) catch |err|
+    if (e.lock == null) return;
+    var buf: [32]u8 = undefined;
+    bz_export.queue.save(e.gpa, e.io, dir, slotName(&buf, e.slot, ".txt"), &e.queue) catch |err|
         std.log.warn("{s}: the export queue cannot be kept ({t})", .{ dir, err });
 }
 

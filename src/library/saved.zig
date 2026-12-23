@@ -96,16 +96,32 @@ pub fn write(l: *const List, w: *Writer) Writer.Error!void {
     for (l.items.items) |s| try w.print("{s}\t{s}\n", .{ s.name, s.line });
 }
 
-/// The filters kept in `dir` (absolute); none when the file is missing or unreadable.
-pub fn load(gpa: Allocator, io: std.Io, dir: []const u8) Allocator.Error!List {
+/// The filters' file in `dir` (absolute), its bytes (owned): empty when there is none, null
+/// when it is there and cannot be read (never to be written over).
+pub fn read(gpa: Allocator, io: std.Io, dir: []const u8) Allocator.Error!?[]u8 {
     const path = try std.fs.path.join(gpa, &.{ dir, file_name });
     defer gpa.free(path);
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_bytes)) catch |err| switch (err) {
+    return std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_bytes)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return .{},
+        error.FileNotFound => return &.{},
+        else => return null,
     };
+}
+
+/// The filters kept in `dir` (absolute); none when the file is missing or unreadable.
+pub fn load(gpa: Allocator, io: std.Io, dir: []const u8) Allocator.Error!List {
+    const bytes = try read(gpa, io, dir) orelse return .{};
     defer gpa.free(bytes);
     return parse(gpa, bytes);
+}
+
+/// Does to `l` what another window did to the file: from `was` to `now`.
+pub fn merge(l: *List, gpa: Allocator, was: *const List, now: *const List) Allocator.Error!void {
+    for (now.items.items) |s| {
+        if (was.find(s.name)) |i| if (std.mem.eql(u8, was.items.items[i].line, s.line)) continue;
+        _ = try l.put(gpa, s.name, s.line);
+    }
+    for (was.items.items) |s| if (now.find(s.name) == null) if (l.find(s.name)) |i| l.remove(gpa, i);
 }
 
 /// Writes `l` to `dir` (absolute, made when missing) in one step.
