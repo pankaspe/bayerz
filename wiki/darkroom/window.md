@@ -17,8 +17,6 @@ that nothing around the photo tints your judgement of its colour.
 - **The logo**, on the left: a click slides out the version and where photos are developed
   (GPU or CPU); another click hides them.
 - **The photo's name**, in the middle.
-- **The theme button** (a sun, a half disc or a moon) goes to the next of the three themes:
-  light, medium and dark grey. `Ctrl+Shift+L` does the same.
 - **The gear**: Open photos…, Export… (the photo shown, see [Exporting a photo](export.md)),
   Settings…, Keyboard shortcuts, Documentation, Check for updates, About Bayerz, Quit.
 - **The window's buttons**: minimise, maximise, close.

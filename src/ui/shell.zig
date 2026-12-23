@@ -4,7 +4,7 @@
 //! holds nothing the window moves from it (`chrome` tells the platform where). The tab bar
 //! under it: back and forward through the tabs seen, the Library (always first), then one
 //! tab per photo and one for the settings (`settings.page`). The shortcuts and About are sheets over the workspace. The
-//! shell keeps the theme (Ctrl+Shift+L goes to the next of the three), the bars and panels hidden by Tab,
+//! shell keeps the theme, the bars and panels hidden by Tab,
 //! the sidebar shown (Ctrl+B) and its width.
 
 const std = @import("std");
@@ -286,15 +286,6 @@ pub const Shell = struct {
     pub fn setTheme(s: *Shell, kind: Theme.Kind) void {
         s.theme = kind;
     }
-
-    /// The next of the three greys, light → medium → dark → light (the button, Ctrl+Shift+L).
-    pub fn nextTheme(s: *Shell) void {
-        s.theme = switch (s.theme) {
-            .light => .medium,
-            .medium => .dark,
-            .dark => .light,
-        };
-    }
 };
 
 fn part(s: *const Shell, src: std.builtin.SourceLocation, index: u64) Id {
@@ -310,10 +301,6 @@ fn identityId(s: *const Shell) Id {
 }
 
 fn gearId(s: *const Shell) Id {
-    return part(s, @src(), 0);
-}
-
-fn themeButtonId(s: *const Shell) Id {
     return part(s, @src(), 0);
 }
 
@@ -374,7 +361,7 @@ const Strip = struct { offset: f32 = 0, kept: u64 = library };
 
 /// Both bars, at the top of a column filling the window (none while hidden). Returns what
 /// the program must do. Sets `ui.theme` from the shell's. Also takes the shell's keys (Ctrl+Q,
-/// Ctrl+, `?`, the tabs' keys, Ctrl+B, Ctrl+Shift+L) unless something is being typed.
+/// Ctrl+, `?`, the tabs' keys, Ctrl+B) unless something is being typed.
 pub fn bar(ui: *Ui, s: *Shell) Error!?Command {
     std.debug.assert(s.id != .none);
     ui.theme = .of(s.theme);
@@ -423,19 +410,6 @@ fn titleBar(ui: *Ui, s: *Shell) Error!?Command {
     if (s.exporting) |e| if (try exportMark(ui, s, e)) {
         command = .export_queue;
     };
-
-    // The theme: the sun, a half disc or the moon, for the one shown; a click goes to the next.
-    const ti = ui.interaction(themeButtonId(s));
-    if (ti.clicks > 0 and ti.button == .left) s.nextTheme();
-    try ui.leaf(themeButtonId(s), .{
-        .width = .px(title_height),
-        .height = .fill,
-        .hit = true,
-        .fill = if (ti.held) t.control_press else if (ti.hovered) t.control_hover else 0,
-        .paint = try ui.paintWith(ThemePaint, .{ .kind = s.theme, .color = if (ti.hovered) t.text else t.text_dim }, paintTheme),
-    });
-    const theme_name = try ui.format(.tip_theme, &.{ui.say(themeName(s.theme))});
-    try widgets.tooltip(ui, themeButtonId(s), try widgets.withKey(ui, theme_name, try ui.format(.shortcut_ctrl_shift, &.{"L"})));
 
     // The gear (its menu comes after the tab bar).
     const gi = ui.interaction(gearId(s));
@@ -787,8 +761,7 @@ fn fade(ui: *Ui, side: Ui.Align) Error!void {
 
 /// The shell's keys, when no one took the key or the text and nothing is being typed: Ctrl+Q,
 /// Ctrl+O, Ctrl+E, Ctrl+Shift+E, Ctrl+, and `?`; Ctrl+T, Ctrl+W, Ctrl+Tab and Ctrl+Shift+Tab, Ctrl+1…9 (1 the Library, 9
-/// the last), Alt+← and Alt+→ through the tabs seen; Ctrl+B the sidebar, Ctrl+Shift+L the
-/// theme.
+/// the last), Alt+← and Alt+→ through the tabs seen; Ctrl+B the sidebar.
 fn keys(ui: *Ui, s: *Shell) Error!?Command {
     const tabs = &s.tabs;
     if (ui.typing()) return null;
@@ -819,9 +792,6 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
             },
             .@"9" => tabs.activate(tabs.keyAt(tabs.count() - 1).?),
             .b => s.sidebar = !s.sidebar,
-            .l => if (m.shift) s.nextTheme() else {
-                used = false;
-            },
             else => used = false,
         } else if (m.alt and !m.ctrl and !m.shift) switch (k.key) {
             .left => _ = tabs.goBack(),
@@ -999,7 +969,6 @@ pub const sheet = [_]SheetGroup{
         .{ .key = ctrl("B"), .str = .shortcut_sidebar },
         .{ .key = ctrl("G"), .str = .shortcut_group },
         .{ .key = alone("F2"), .str = .shortcut_rename },
-        .{ .key = ctrlShift("L"), .str = .shortcut_theme },
         .{ .key = named(.key_up_down), .str = .shortcut_focus },
         .{ .key = named(.key_left_right), .str = .shortcut_change },
         .{ .key = named(.key_enter), .str = .shortcut_type },
@@ -1116,7 +1085,7 @@ pub fn chrome(ui: *const Ui, s: *const Shell) platform.Chrome {
     var c: platform.Chrome = .{};
     const r = ui.interaction(titleId(s)).rect orelse return c;
     c.bar = toPlatform(r);
-    for ([_]Id{ logoId(s), exportId(s), themeButtonId(s), gearId(s), buttonId(s, .minimize), buttonId(s, .close) }) |id| {
+    for ([_]Id{ logoId(s), exportId(s), gearId(s), buttonId(s, .minimize), buttonId(s, .close) }) |id| {
         if (ui.interaction(id).rect) |h| c.addHole(toPlatform(h));
     }
     if (ui.interaction(buttonId(s, .maximize)).rect) |m| c.maximize = toPlatform(m);
@@ -1133,10 +1102,6 @@ pub fn gearRect(ui: *const Ui, s: *const Shell) ?Rect {
 /// The exports' mark in the title bar, while shown.
 pub fn exportRect(ui: *const Ui, s: *const Shell) ?Rect {
     return ui.interaction(exportId(s)).rect;
-}
-
-pub fn themeButtonRect(ui: *const Ui, s: *const Shell) ?Rect {
-    return ui.interaction(themeButtonId(s)).rect;
 }
 
 /// The About sheet's button that opens the licences.
@@ -1183,19 +1148,6 @@ fn paintLogo(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
 
 fn paintLogoFull(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
     try p.shape(&logo.shape, a.x, a.y, @min(a.w, a.h), color.*);
-}
-
-const ThemePaint = struct { kind: Theme.Kind, color: u32 };
-
-/// The theme's icon at its own size, on whole pixels.
-fn paintTheme(v: *const ThemePaint, p: *Painter, a: Rect) Allocator.Error!void {
-    const side: f32 = icons.icon_px;
-    const shape = switch (v.kind) {
-        .light => &icons.sun,
-        .medium => &icons.half_disc,
-        .dark => &icons.moon,
-    };
-    try p.shape(shape, @round(a.x + (a.w - side) / 2), @round(a.y + (a.h - side) / 2), side, v.color);
 }
 
 /// The gear at its own size, on whole pixels.

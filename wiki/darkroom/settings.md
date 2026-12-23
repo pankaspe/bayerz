@@ -23,7 +23,7 @@ shadows marked in colour or stripes. **Assessment frame** under it puts it in th
 | Setting | Choices |
 | --- | --- |
 | Language | Automatic (the default: the system's language, from `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE`; English when the system's is not one Bayerz speaks), English or Italiano. The change is immediate. Italian writes decimals with a comma (`+0,37 EV`) and names keys as an Italian keyboard does (Maiusc, Invio, Canc). File names, sidecars, presets' files, the command line and its messages stay in English |
-| Theme | Light, medium or dark grey (dark by default); `Ctrl+Shift+L` or the button beside the gear goes to the next |
+| Theme | Light, medium or dark grey (dark by default) |
 | Clipping marks | Colour (the default) or stripes |
 | Behind the photo | 18 % grey (the default), the theme's grey, black or white; the Library keeps the theme |
 | Space around the photo | 12, 24 (the default) or 40 pixels |

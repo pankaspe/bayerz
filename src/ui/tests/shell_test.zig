@@ -156,8 +156,8 @@ test "the title bar tells the platform where it is: its box, the UI's parts as h
     defer s.deinit();
     const c = shell.chrome(&s.ui, &s.sh);
     try testing.expectEqual(platform.Platform.Rect{ .w = 900, .h = shell.title_height }, c.bar.?);
-    // Logo, theme, gear, minimise and close.
-    try testing.expectEqual(5, c.hole_count);
+    // Logo, gear, minimise and close.
+    try testing.expectEqual(4, c.hole_count);
     const max = c.maximize.?;
     try testing.expectEqual(shell.button_width, max.w);
     try testing.expectEqual(900 - 2 * shell.button_width, max.x);
@@ -181,11 +181,10 @@ test "with the system's own title bar the shell draws no window buttons" {
     try s.send(&.{.{ .window_state = .{ .system_bar = true, .activated = true } }});
     const c = shell.chrome(&s.ui, &s.sh);
     try testing.expectEqual(null, c.maximize);
-    try testing.expectEqual(3, c.hole_count);
-    // The gear moves to the right edge, the theme's button beside it; the context reaches them.
+    try testing.expectEqual(2, c.hole_count);
+    // The gear moves to the right edge; the context reaches it.
     try testing.expect(!c.isCaption(.{ .x = 890, .y = 16 }));
-    try testing.expect(!c.isCaption(.{ .x = 850, .y = 16 }));
-    try testing.expect(c.isCaption(.{ .x = 820, .y = 16 }));
+    try testing.expect(c.isCaption(.{ .x = 850, .y = 16 }));
 }
 
 test "the window buttons ask to minimise, maximise and quit" {
@@ -248,8 +247,8 @@ test "the logo shows our name, version and engine beside it, sliding; a second c
     try s.init(900);
     defer s.deinit();
     try testing.expect(!s.shows("Bayerz"));
-    // The logo, the theme's button and the gear.
-    try testing.expectEqual(3, s.shapes());
+    // The logo and the gear.
+    try testing.expectEqual(2, s.shapes());
     const logo_box = shell.logoRect(&s.ui, &s.sh).?;
     try s.click(centre(logo_box));
     try testing.expectEqual(null, s.sh.sheet);
@@ -273,7 +272,7 @@ test "the logo shows our name, version and engine beside it, sliding; a second c
     try s.run();
     try testing.expect(s.shows("Version 1.2.3"));
     try testing.expect(s.shows("Developing on Test GPU"));
-    try testing.expectEqual(4, s.shapes());
+    try testing.expectEqual(3, s.shapes());
 }
 
 test "About opens the licences: ours in words, the font's as it travels with it, scrolled to its end" {
@@ -570,7 +569,7 @@ test "while a number is typed the shell's keys wait: Ctrl+W, Ctrl+Q and ? do not
     try testing.expectEqual(7, s.value);
 }
 
-test "Ctrl+B hides and shows the sidebar; Ctrl+Shift+L and the theme's button go round the three" {
+test "Ctrl+B hides and shows the sidebar; no key changes the theme" {
     var s: Scene = undefined;
     try s.init(900);
     defer s.deinit();
@@ -581,34 +580,9 @@ test "Ctrl+B hides and shows the sidebar; Ctrl+Shift+L and the theme's button go
     try testing.expect(s.sh.showsSidebar());
 
     try testing.expectEqual(Theme.dark.panel, s.ui.theme.panel);
-    try s.key(.l, .{ .ctrl = true, .shift = true });
-    try testing.expectEqual(.light, s.sh.theme);
-    try testing.expectEqual(Theme.light.bar, s.ui.theme.bar);
-    try s.key(.l, .{ .ctrl = true, .shift = true });
-    try testing.expectEqual(.medium, s.sh.theme);
+    // The theme is changed in Settings alone: no key goes to another by mistake.
     try s.key(.l, .{ .ctrl = true, .shift = true });
     try testing.expectEqual(.dark, s.sh.theme);
-    // Ctrl+L alone is no one's.
-    try s.key(.l, .{ .ctrl = true });
-    try testing.expectEqual(.dark, s.sh.theme);
-
-    // The button left of the gear shows the moon for the dark theme; a click goes on.
-    const gear = shell.gearRect(&s.ui, &s.sh).?;
-    const button = shell.themeButtonRect(&s.ui, &s.sh).?;
-    try testing.expect(button.x + button.w <= gear.x);
-    try testing.expect(s.drawsShape(icons.moon.id));
-    try s.click(centre(button));
-    try testing.expectEqual(.light, s.sh.theme);
-    try testing.expect(s.drawsShape(icons.sun.id));
-    try s.click(centre(button));
-    try testing.expectEqual(.medium, s.sh.theme);
-    try testing.expect(s.drawsShape(icons.half_disc.id));
-    // The window is not dragged from it.
-    const c = shell.chrome(&s.ui, &s.sh);
-    var hole = false;
-    const mid = centre(button);
-    for (c.holes[0..c.hole_count]) |h| hole = hole or (h.x <= mid.x and mid.x <= h.x + h.w);
-    try testing.expect(hole);
 }
 
 test "a tab made active while the bars are hidden is in view when they come back" {
@@ -693,7 +667,7 @@ test "the settings change what they name at once, section by section, with the p
     try s.initSized(1280, 820);
     defer s.deinit();
     try s.key(.comma, .{ .ctrl = true });
-    try testing.expect(s.shows("Ctrl+Shift+L, or the button beside the gear, goes to the next one.") or s.shows("Animations"));
+    try testing.expect(s.shows("Animations"));
     try s.click(centre(s.textRect("Medium grey").?));
     try testing.expectEqual(.medium, s.sh.theme);
     try testing.expectEqual(Theme.medium.panel, s.ui.theme.panel);

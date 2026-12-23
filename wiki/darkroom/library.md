@@ -160,8 +160,7 @@ At the left: the layouts, the names, how many photos and folders there are and h
 selected. In the middle: the photo under the pointer (or the chosen one) with its shooting
 data, as the index has them: `_7230018.ORF · OM-1 · M.12-100mm F4.0 · 35 mm · f/8 · 1/800 s ·
 ISO 200`. At the right: a copy or move going on, how far the thumbnails are (a bar; its tooltip
-says "Making previews, 120 of 500"), the **thumbnail size** and the **light** (sun) and
-**dark** (moon) themes.
+says "Making previews, 120 of 500") and the **thumbnail size**.
 
 On the timeline, the outing at the top keeps its **header** in view while you scroll through
 it, until the next one pushes it away.

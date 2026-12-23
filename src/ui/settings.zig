@@ -246,8 +246,7 @@ fn look(r: *Rows) Error!void {
     const s = r.s;
     var theme: usize = @backingInt(s.theme);
     const themes = [_]Label{ .{ .str = shell.themeName(.light) }, .{ .str = shell.themeName(.medium) }, .{ .str = shell.themeName(.dark) } };
-    const key = try ui.resolve(try ui.format(.shortcut_ctrl_shift, &.{"L"}));
-    if (try r.choice(.settings_theme, try ui.format(.settings_theme_hint, &.{key}), &themes, &theme)) s.setTheme(@fromBackingInt(@intCast(theme)));
+    if (try r.choice(.settings_theme, null, &themes, &theme)) s.setTheme(@fromBackingInt(@intCast(theme)));
 
     var language: usize = @backingInt(s.language);
     var languages: [std.enums.values(shell.LanguageChoice).len]Label = undefined;
