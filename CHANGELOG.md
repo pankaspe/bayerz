@@ -4,6 +4,26 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.7] - 2026-12-24
+
+### Added
+- **Navigator**: while the photo is zoomed in, the whole of it, small, in its bottom right corner,
+  the part in view framed and the rest dimmed. A press or a drag moves the view there, the wheel
+  over it zooms around the middle of the view. `N`, `Ctrl+K` or Settings → Darkroom hide it.
+  `settings.zon` schema 18: `navigator` (`.shown`, `.hidden`).
+- **History, looked at before going there**: the pointer resting on a change, a snapshot or another
+  variant (or the focus moved there with the keys) shows the photo as it was there, its name over
+  it, until the pointer leaves; nothing is changed or saved. With before and after shown, that point
+  takes the place of "before". A click then goes there without the photo blinking. With the RAW
+  already on the graphics card such a view took 2 ms (OM-1, 907 × 680, RX 6650 XT).
+- `darkroom --png-history OUT`: the photo as it was two changes ago, the pointer on that change.
+
+### Known limits
+- A point looked at keeps the crop of the edit shown, and the histogram stays the edit's.
+
+### To cover at the close of 0.14.0
+- The fuzz of the settings file, with its new field.
+
 ## [0.13.6] - 2026-12-24
 
 ### Added

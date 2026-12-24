@@ -544,3 +544,44 @@ test "named masks: held then let go is one entry; renamed, detached, deleted eac
     defer fresh.cleanup();
     try testing.checkAllAllocationFailures(testing.allocator, maskOps, .{fresh.dir});
 }
+
+fn peekAround(gpa: std.mem.Allocator, dir: std.Io.Dir) !void {
+    var d = try Document.open(gpa, testing.io, dir, "shot.orf");
+    defer d.deinit();
+    try d.setPeek(.{ .step = 0 });
+    try d.setPeek(.{ .step = 1 });
+    try d.setPeek(.{ .variant = .of("default") });
+    try d.setPeek(null);
+}
+
+test "a point looked at is what before is developed with, nothing changed; gone with a change; allocation failures leak nothing" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    try d.change("exposure.ev", "0.5");
+    try d.change("exposure.ev", "1");
+    const generation = d.generation;
+    try d.setPeek(.{ .step = 1 });
+    try testing.expectEqual(@as(?f32, 0.5), ev(d.beforeEdit().?));
+    try testing.expect(d.before_key != 0);
+    try d.setPeek(.{ .step = 0 });
+    try testing.expectEqual(0, d.beforeEdit().?.instances.items.len);
+    try testing.expect(d.before_key != 0);
+    // The edit shown, a point that is not there: "before" as it was.
+    try d.setPeek(.{ .step = 2 });
+    try testing.expectEqual(null, d.peek_edit);
+    try d.setPeek(.{ .step = 9 });
+    try d.setPeek(.{ .snapshot = 0 });
+    try d.setPeek(.{ .variant = .of("nobody") });
+    try testing.expectEqual(null, d.peek);
+    try testing.expectEqual(0, d.before_key);
+    try testing.expectEqual(generation, d.generation);
+    try testing.expectEqual(2, d.sidecar.active().inEffect());
+    // An undo moves what the steps are: asked again.
+    try d.setPeek(.{ .step = 1 });
+    try d.undo();
+    try testing.expectEqual(null, d.peek);
+    try testing.expectEqual(0, d.before_key);
+    try testing.checkAllAllocationFailures(testing.allocator, peekAround, .{tmp.dir});
+}

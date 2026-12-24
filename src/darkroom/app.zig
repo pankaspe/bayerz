@@ -19,7 +19,7 @@
 //! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
 //! `--png-plain OUT` fitted
 //! and nothing more, `--png-100 OUT` one at
-//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large (with `--info` its Info beside it), `--png-compare OUT` its first four photos compared, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-commands OUT` the commands' search (`--find TEXT` typed in it), `--png-filmstrip OUT` the first photo over the filmstrip, `--png-opening OUT` the last file's tab while it is
+//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large (with `--info` its Info beside it), `--png-compare OUT` its first four photos compared, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-commands OUT` the commands' search (`--find TEXT` typed in it), `--png-history OUT` the photo as it was two changes ago, the pointer on that row, `--png-filmstrip OUT` the first photo over the filmstrip, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab, `--info` on the Info tab (the Library's too); `--tour MS` shows each photo's tab in
@@ -107,7 +107,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands] OUT] [--find TEXT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands|-history] OUT] [--find TEXT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -175,6 +175,9 @@ const Photo = struct {
     facts: ?Facts = null,
     /// `facts`' short line, for the bar under the photo (in `facts`' memory).
     caption: []const u8 = "",
+    /// The point of the history on the canvas (`lookAt`): the words over it, its key.
+    peek_words: std.ArrayList(u8) = .empty,
+    peek_key: ?u64 = null,
     /// When it was last shown, as the program counts (0: never).
     seen: u64 = 0,
     /// When it was last shown, and whether its RAW had to be read again (`--timings`).
@@ -285,6 +288,7 @@ const Photo = struct {
         p.doc.deinit();
         p.letGo();
         p.sidebar.looks.deinit(gpa);
+        p.peek_words.deinit(gpa);
         if (p.thumb) |*t| t.deinit(gpa);
         if (p.scopes) |sc| gpa.destroy(sc);
         if (p.facts) |*f| f.deinit();
@@ -929,6 +933,36 @@ const Photo = struct {
     }
 
     /// What "before" is called on the photo: plain for the photo unedited.
+    /// The point the History tab asked in the last frame, looked at on the canvas: what is
+    /// shown stays until its picture is there, so nothing blinks from row to row.
+    fn lookAt(photo: *Photo, ui: *Ui) !void {
+        const st = &photo.sidebar.history;
+        const doc = &photo.doc;
+        const c = &photo.canvas;
+        // Said again by the tab while it is there.
+        const asked = st.peek;
+        st.peek = null;
+        try doc.setPeek(asked);
+        c.peeking = doc.peek_edit != null;
+        if (!c.peeking) {
+            // Gone to the point that was looked at: its picture stays until the edit's own.
+            if (photo.peek_key) |k| if (k == doc.edit.hash() | 1 and c.before.preview != null) {
+                c.after = c.before;
+            };
+            photo.peek_key = null;
+            c.peek = null;
+            return;
+        }
+        const layer = if (c.sharpWant() != null) c.before.sharp else c.before.preview;
+        if (layer) |l| if (l.edit == doc.before_key and photo.peek_key != l.edit) {
+            photo.peek_key = l.edit;
+            photo.peek_words.clearRetainingCapacity();
+            const name = try history.peekName(ui, doc, doc.peek.?);
+            try photo.peek_words.appendSlice(photo.gpa, try ui.resolve(try ui.format(.canvas_peek, &.{name})));
+        };
+        c.peek = if (photo.peek_key != null) photo.peek_words.items else null;
+    }
+
     fn beforeLabel(photo: *Photo, ui: *Ui) !?[]const u8 {
         const doc = &photo.doc;
         const name: []const u8 = switch (doc.compare) {
@@ -2069,7 +2103,7 @@ const App = struct {
         try app.showLibraryPhoto(to);
     }
 
-    /// A photo's tab: F shows or hides the filmstrip, ← → the Library's photo before or after,
+    /// A photo's tab: N shows or hides the navigator, F the filmstrip, ← → the Library's photo before or after,
     /// unless something took them (a control in focus moves its value).
     fn photoKeys(app: *App, ui: *Ui) !void {
         if (app.shell.tabs.active == bz_ui.shell.library or app.shell.showsSettings() or app.shell.sheet != null or app.export_window.open or ui.typing()) return;
@@ -2088,6 +2122,9 @@ const App = struct {
         switch (k.key) {
             .f => if (k.action == .press) {
                 app.shell.filmstrip = !app.shell.filmstrip;
+            },
+            .n => if (k.action == .press) {
+                app.shell.navigator = !app.shell.navigator;
             },
             .left, .right => try app.stepPhoto(if (k.key == .left) -1 else 1),
             else => return,
@@ -2872,6 +2909,9 @@ const App = struct {
         photo.canvas.assess = app.shell.assess;
         photo.canvas.frame = app.shell.frame;
         photo.canvas.before_label = try photo.beforeLabel(ui);
+        try photo.lookAt(ui);
+        // The tab gone (another chosen, the sidebar hidden): a frame without the point.
+        defer if (photo.canvas.peeking and photo.sidebar.history.peek == null) ui.requestFrame();
         if (photo.canvas.cpu_pressed) {
             // Where the card is chosen.
             photo.canvas.cpu_pressed = false;
@@ -2923,6 +2963,8 @@ const App = struct {
             .oval => |o| photo.sidebar.moveGuide(&photo.doc, .{ .oval = if (shaping) photo.ovalBetween(o, false) else o }, photo.canvas.guide_drag != null),
             .path => |pg| photo.sidebar.moveGuide(&photo.doc, .{ .path = photo.pathBetween(pg, false) }, photo.canvas.guide_drag != null),
         };
+        if (app.shell.navigator) if (photo.thumb) |th| if (ui.interaction(canvas_id).rect) |r|
+            try bz_ui.navigator.navigator(ui, ui.id(@src()), &photo.canvas, .{ .words = th.words, .width = th.width, .height = th.height }, photo.canvas.inner(r));
         if (ui.interaction(canvas_id).rect) |r| try sidebar_mod.toolStrip(ui, ui.id(@src()), &photo.sidebar, &photo.doc, r);
         const panel_id = ui.id(@src());
         if (panel_over and app.shell.showsSidebar()) {
@@ -5135,7 +5177,7 @@ fn next(app: *App, ui: *const Ui, now: u64) !?Job {
         }
     };
     const before = c.needsBefore();
-    if (c.show_before) {
+    if (c.show_before or c.peeking) {
         if (sharp) |s| if (Need.current(c.before.sharp, s, before_key)) return .{ .photo = photo, .key = key, .kind = .before_sharp, .want = s };
         if (Need.current(c.before.preview, preview, before_key)) return .{ .photo = photo, .key = key, .kind = .before_preview, .want = preview };
     }
@@ -5388,7 +5430,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch, commands };
+const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch, commands, history };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -5669,7 +5711,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-commands")) .commands else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-commands")) .commands else if (std.mem.eql(u8, arg, "--png-history")) .history else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
@@ -6254,6 +6296,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
     try settle(&ui, app, now);
     if (app.active()) |photo| {
         const c = &photo.canvas;
+        if (kind == .history) photo.sidebar.tab = 1;
         switch (kind) {
             .at_100 => c.toggleZoom(.{ @as(f64, @floatFromInt(c.viewport[0])) / 2, @as(f64, @floatFromInt(c.viewport[1])) / 2 }),
             .fitted => {
@@ -6262,7 +6305,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch, .commands => {},
+            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch, .commands, .history => {},
         }
     }
     ui.requestFrame();
@@ -6362,6 +6405,20 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
         ui.requestFrame();
         try settle(&ui, app, now);
     } else developed += try developAll(&ui, app, &now);
+    if (kind == .history) {
+        // The pointer rests on the third row under the changes' heading.
+        const heading = ui.say(.history_changes);
+        for (ui.packet()) |d| if (d == .text and std.mem.eql(u8, d.text.s, heading)) {
+            const f = ui.geometry.scale.factor();
+            const x = d.text.x / f + 40;
+            const y = d.text.y / f + 78;
+            try ui.feed(&.{.{ .time = now, .kind = .{ .pointer_motion = .{ .pos = .{ .x = x, .y = y } } } }});
+            break;
+        };
+        try settle(&ui, app, now);
+        now += std.time.ns_per_s;
+        developed += try developAll(&ui, app, &now);
+    }
     var rr = try Renderer.init(gpa, io, .{});
     defer rr.deinit();
     // Drawn on the CPU: the GPU's photos are copied back first.

@@ -25,6 +25,13 @@ on the way. Zoomed in, a drag pans until the photo's edge reaches the middle of 
 point beyond the edge can be brought to the centre. Shapes and their guides are drawn over
 the whole canvas, the grey margin included.
 
+### The navigator
+
+While part of the photo is out of view, the whole of it shows small in its bottom right corner,
+the part in view in a white frame. Press anywhere on it, or drag the frame, to move there; the
+wheel over it zooms around the middle of the view. `N` hides it and shows it again, and so does
+[Settings](settings.md); Bayerz remembers.
+
 The photo is developed at the size it takes on screen: a quick preview of the whole picture
 first, then the sharp view of the part you see once you stop moving.
 

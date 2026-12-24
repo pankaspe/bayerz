@@ -291,6 +291,9 @@ fn darkroom(r: *Rows) Error!void {
         s.sample_frame = true;
     }
 
+    var nav: usize = @intFromBool(!s.navigator);
+    if (try r.choice(.settings_navigator, try ui.format(.settings_navigator_hint, &.{"N"}), &.{ .{ .str = .navigator_shown }, .{ .str = .navigator_hidden } }, &nav)) s.navigator = nav == 0;
+
     var marks: usize = @intFromBool(s.stripes);
     if (try r.choice(.settings_marks, .{ .str = .settings_marks_hint }, &.{ .{ .str = .marks_colour }, .{ .str = .marks_stripes } }, &marks)) s.stripes = marks == 1;
 

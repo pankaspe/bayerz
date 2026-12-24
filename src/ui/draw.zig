@@ -82,6 +82,29 @@ pub fn replay(draws: []const Draw, r: anytype, faces: anytype) !void {
     };
 }
 
+/// `src` (words, `width` × `height`) into `out` (`out_w` × `out_h`): each pixel the mean of
+/// those it covers, or the nearest when made larger.
+pub fn resample(src: []const u32, width: u32, height: u32, out: []u32, out_w: u32, out_h: u32) void {
+    for (0..out_h) |y| {
+        const y0: usize = y * height / out_h;
+        const y1: usize = @max(y0 + 1, (y + 1) * height / out_h);
+        for (0..out_w) |x| {
+            const x0: usize = x * width / out_w;
+            const x1: usize = @max(x0 + 1, (x + 1) * width / out_w);
+            var r: u32 = 0;
+            var g: u32 = 0;
+            var b: u32 = 0;
+            for (y0..y1) |sy| for (src[sy * width + x0 .. sy * width + x1]) |w| {
+                r += w >> 16 & 0xff;
+                g += w >> 8 & 0xff;
+                b += w & 0xff;
+            };
+            const n: u32 = @intCast((y1 - y0) * (x1 - x0));
+            out[y * out_w + x] = 0xff000000 | (r + n / 2) / n << 16 | (g + n / 2) / n << 8 | (b + n / 2) / n;
+        }
+    }
+}
+
 /// A digest of a packet, to tell whether a frame shows anything new.
 pub fn hash(draws: []const Draw, width: u32, height: u32) u64 {
     var h: std.hash.Wyhash = .init(0);

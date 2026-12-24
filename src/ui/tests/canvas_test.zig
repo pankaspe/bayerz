@@ -1204,3 +1204,38 @@ test "retouching: a click places a disc, a drag draws around something; a spot o
     for (d.ui.packet()) |p| lines += @intFromBool(p == .line);
     try testing.expect(lines >= 2 * (4 + 1));
 }
+
+test "a point looked at: whole over the edit once named, in the place of before where the two are compared" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(500, 430, .integer(2)), .{}) };
+    defer d.ui.deinit();
+    const c = &d.scene.c;
+    c.reset(6000, 4000);
+    try d.run();
+    const want = c.previewWant().?;
+    c.after.preview = .{ .offset = 0, .want = want, .stamp = 1 };
+    c.before.preview = .{ .offset = 7, .want = want, .stamp = 2 };
+    const Shown = struct {
+        fn of(dr: *Driver) ![2]u32 {
+            dr.ui.requestFrame();
+            try dr.run();
+            var n: [2]u32 = .{ 0, 0 };
+            for (dr.ui.packet()) |x| if (x == .photo) {
+                n[@intFromBool(x.photo.offset == 7)] += 1;
+            };
+            return n;
+        }
+    };
+    // Asked, not there yet: the edit stays, "before" is developed.
+    c.peeking = true;
+    try testing.expect(c.needsBefore());
+    try testing.expectEqual([2]u32{ 1, 0 }, try Shown.of(&d));
+    c.peek = "Looking at: Exposure";
+    try testing.expectEqual([2]u32{ 0, 1 }, try Shown.of(&d));
+    c.compare = .vertical;
+    try testing.expectEqual([2]u32{ 1, 1 }, try Shown.of(&d));
+    c.compare = .off;
+    c.peeking = false;
+    c.peek = null;
+    try testing.expectEqual([2]u32{ 1, 0 }, try Shown.of(&d));
+}

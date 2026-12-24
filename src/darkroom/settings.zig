@@ -27,6 +27,7 @@
 //!     .interface_size = 100,
 //!     .density = .normal,
 //!     .sidebar_side = .right,
+//!     .navigator = .shown,
 //!     .graphics_card = .automatic,
 //! }
 //! ```
@@ -55,7 +56,7 @@ const Graphics = bz_ui.shell.Graphics;
 /// The file's name in Bayerz's folder.
 pub const file_name = "settings.zon";
 /// The version of the format this code writes.
-pub const schema = 17;
+pub const schema = 18;
 /// The largest file read.
 pub const max_bytes = 64 << 10;
 /// The space round the photo, logical pixels, a file may ask for.
@@ -121,9 +122,11 @@ pub const Settings = struct {
     /// How close the sidebar's rows are, and the side it is on (since schema 17).
     density: bz_ui.Theme.Density = .normal,
     sidebar_side: bz_ui.shell.Side = .right,
+    /// The navigator over a photo zoomed in (since schema 18).
+    navigator: bool = true,
 
     pub fn of(s: *const Shell) Settings {
-        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size, .language = s.language, .library_view = s.library_view, .library_names = s.library_names, .library_filters = s.library_filters, .filmstrip = s.filmstrip, .strip_size = s.strip_size, .reduce_motion = s.reduce_motion, .pinned_only = s.pinned_only, .detailed_log = s.detailed_log, .interface_size = s.interface_size, .graphics = s.graphics, .density = s.density, .sidebar_side = s.sidebar_side };
+        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size, .language = s.language, .library_view = s.library_view, .library_names = s.library_names, .library_filters = s.library_filters, .filmstrip = s.filmstrip, .strip_size = s.strip_size, .reduce_motion = s.reduce_motion, .pinned_only = s.pinned_only, .detailed_log = s.detailed_log, .interface_size = s.interface_size, .graphics = s.graphics, .density = s.density, .sidebar_side = s.sidebar_side, .navigator = s.navigator };
     }
 
     pub fn apply(v: Settings, s: *Shell) void {
@@ -151,6 +154,7 @@ pub const Settings = struct {
         s.graphics = v.graphics;
         s.density = v.density;
         s.sidebar_side = v.sidebar_side;
+        s.navigator = v.navigator;
     }
 
     /// As the file holds it: whole pixels, whole percents, within the bounds.
@@ -199,9 +203,10 @@ pub fn write(v: Settings, w: *Writer) Writer.Error!void {
         \\    .graphics_card = {f},
         \\    .density = .{t},
         \\    .sidebar_side = .{t},
+        \\    .navigator = .{t},
         \\}}
         \\
-    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size, n.language, n.library_view, if (n.library_names) Names.shown else Names.hidden, if (n.library_filters) Names.shown else Names.hidden, if (n.filmstrip) Names.shown else Names.hidden, n.strip_size, if (n.reduce_motion) Motion.reduced else Motion.shown, if (n.pinned_only) Folders.pinned else Folders.tree, if (n.detailed_log) LogLevel.detailed else LogLevel.errors, n.interface_size, @as(std.fmt.Alt(Graphics, writeCard), .{ .data = n.graphics }), n.density, n.sidebar_side });
+    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size, n.language, n.library_view, if (n.library_names) Names.shown else Names.hidden, if (n.library_filters) Names.shown else Names.hidden, if (n.filmstrip) Names.shown else Names.hidden, n.strip_size, if (n.reduce_motion) Motion.reduced else Motion.shown, if (n.pinned_only) Folders.pinned else Folders.tree, if (n.detailed_log) LogLevel.detailed else LogLevel.errors, n.interface_size, @as(std.fmt.Alt(Graphics, writeCard), .{ .data = n.graphics }), n.density, n.sidebar_side, if (n.navigator) Names.shown else Names.hidden });
 }
 
 fn writeCard(g: Graphics, w: *Writer) Writer.Error!void {
@@ -279,7 +284,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
     const s = &out.settings;
     // Each known field once, the first kept (a set, so a file of thousands of fields reads in
     // time linear in its length).
-    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size", "language", "library_view", "library_names", "library_filters", "filmstrip", "filmstrip_size", "animations", "folders", "log", "interface_size", "graphics_card", "density", "sidebar_side" };
+    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size", "language", "library_view", "library_names", "library_filters", "filmstrip", "filmstrip_size", "animations", "folders", "log", "interface_size", "graphics_card", "density", "sidebar_side", "navigator" };
     var seen: [known.len]bool = @splat(false);
     for (fields) |f| {
         const refused: ?[]const u8 = blk: {
@@ -339,6 +344,8 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
                 s.density = literal(bz_ui.Theme.Density, f.node) orelse break :blk "density not normal or compact";
             } else if (std.mem.eql(u8, f.name, "sidebar_side")) {
                 s.sidebar_side = literal(bz_ui.shell.Side, f.node) orelse break :blk "sidebar side not right or left";
+            } else if (std.mem.eql(u8, f.name, "navigator")) {
+                s.navigator = (literal(Names, f.node) orelse break :blk "navigator not shown or hidden") == .shown;
             } else if (!out.newer) break :blk "unknown field";
             break :blk null;
         };

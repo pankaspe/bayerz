@@ -2740,3 +2740,36 @@ test "commands by name: a module of DEVELOP opened, a new layer added on the who
     try testing.expect(doc.edit.find(.vignette, "layer") != null);
     try testing.expectEqual(modules.Id.vignette, side.toolModule(&doc).?);
 }
+
+test "history: the pointer resting on a change looks at it, from row to row sooner, no more once it leaves" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    try doc.change("exposure.ev", "0.5");
+    try doc.change("exposure.ev", "1");
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1000, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    try d.click("History", 0);
+    const st = &d.scene.side.history;
+    const half = d.at("+0.50 EV", 0).?;
+    const start = d.at("Unedited", 0).?;
+    try d.send(&.{motion(half[0], half[1] - 4)});
+    try testing.expectEqual(null, st.peek);
+    d.now += 200 * ms;
+    try d.run();
+    try testing.expectEqual(Document.Peek{ .step = 1 }, st.peek.?);
+    try testing.expectEqual(2, doc.sidecar.active().inEffect());
+    // The next row: the one before it stays till then.
+    try d.send(&.{motion(start[0], start[1] - 4)});
+    try testing.expectEqual(Document.Peek{ .step = 1 }, st.peek.?);
+    d.now += 60 * ms;
+    try d.run();
+    try testing.expectEqual(Document.Peek{ .step = 0 }, st.peek.?);
+    // Off the rows: at once.
+    try d.send(&.{motion(600, 900)});
+    try testing.expectEqual(null, st.peek);
+}

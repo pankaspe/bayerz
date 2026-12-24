@@ -57,6 +57,7 @@ on the processor:
 | `--png-viewer OUT` | The Library's first photo shown large (Space), once it is made at the view's size; with `--info`, its Info beside it |
 | `--png-compare OUT` | The Library's first four photos compared (Space with them selected) |
 | `--png-filmstrip OUT` | The first photo with the [filmstrip](../darkroom/window.md#the-filmstrip) under it, once every thumbnail of the Library's folder is made |
+| `--png-history OUT` | The photo as it was two changes ago, the pointer on that change in the [History](../editing/history.md) tab |
 | `--png-menu OUT` | The Library's first three photos selected, the menu of a right click open |
 | `--png-rename OUT` | The Library's rename sheet (F2) on its first photo |
 | `--png-settings OUT` | The Settings tab, at its first section or at `--section look\|darkroom\|library\|exports\|log` (in the language `--language` names, English by default) |

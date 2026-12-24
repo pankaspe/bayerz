@@ -13,14 +13,14 @@ fn text(v: Settings, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false, .strip_size = 120, .reduce_motion = true, .pinned_only = true, .detailed_log = true, .interface_size = 125, .graphics = .{ .card = .{ .vendor = 0x1002, .device = 0x73ef } }, .density = .compact, .sidebar_side = .left };
+const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false, .strip_size = 120, .reduce_motion = true, .pinned_only = true, .detailed_log = true, .interface_size = 125, .graphics = .{ .card = .{ .vendor = 0x1002, .device = 0x73ef } }, .density = .compact, .sidebar_side = .left, .navigator = false };
 
 test "settings written read back the same, in one canonical form" {
     var buf: [2048]u8 = undefined;
     const bytes = text(chosen, &buf);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 17,
+        \\    .schema = 18,
         \\    .theme = .light,
         \\    .clipping_marks = .stripes,
         \\    .backdrop = .black,
@@ -45,6 +45,7 @@ test "settings written read back the same, in one canonical form" {
         \\    .graphics_card = "1002:73ef",
         \\    .density = .compact,
         \\    .sidebar_side = .left,
+        \\    .navigator = .hidden,
         \\}
         \\
     , bytes);
@@ -94,6 +95,7 @@ test "a value refused leaves that setting at its default and the rest read" {
         .{ .text = ".{ .schema = 16, .theme = .light, .graphics_card = \":\" }", .reason = "graphics card" },
         .{ .text = ".{ .schema = 17, .theme = .light, .density = .tight }", .reason = "density" },
         .{ .text = ".{ .schema = 17, .theme = .light, .sidebar_side = true }", .reason = "sidebar side" },
+        .{ .text = ".{ .schema = 18, .theme = .light, .navigator = .off }", .reason = "navigator" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = -4 }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = \"24\" }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .colour = .red }", .reason = "unknown field" },

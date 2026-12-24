@@ -51,6 +51,7 @@ Every key of the darkroom, as `?` shows them in the window.
 | `A` | Colour assessment |
 | `F` | The filmstrip shown or hidden |
 | `Ctrl+↑ ↓` | The filmstrip's pictures taller or shorter (or drag its top edge, Ctrl and the wheel over it) |
+| `N` | Navigator shown or hidden (photo zoomed in) |
 | `← →` | The Library's photo before or after, in this tab |
 | `M` | The mask last touched, shown over the photo |
 | `C` | Crop on the photo (again: put it away) |

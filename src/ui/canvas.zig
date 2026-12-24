@@ -547,6 +547,13 @@ pub const Canvas = struct {
     /// What "before" is called on the photo, when not just "Before" (a snapshot, a variant):
     /// set each frame, kept by the frame's arena.
     before_label: ?[]const u8 = null,
+    /// Another point of the edit is looked at (the history's row under the pointer): "before"
+    /// is developed for it. Once it is there `peek` names it, and it is shown: whole, or in
+    /// "before"'s place where the two are compared.
+    peeking: bool = false,
+    peek: ?[]const u8 = null,
+    /// The navigator dragged: from the pointer to the middle of the view, fractions.
+    nav_grab: [2]f64 = .{ 0, 0 },
     /// The picture before the edit with it: split by a line, or a second photo.
     compare: Compare = .off,
     /// Where the split line is, from the left (or the top), a share of the viewport.
@@ -741,7 +748,12 @@ pub const Canvas = struct {
 
     /// Whether the picture before the edit is shown.
     pub fn needsBefore(c: *const Canvas) bool {
-        return c.show_before or c.compare != .off;
+        return c.show_before or c.peeking or c.compare != .off;
+    }
+
+    /// Whether the picture before the edit (or a point looked at) is shown whole.
+    pub fn beforeWhole(c: *const Canvas) bool {
+        return c.show_before or (c.peek != null and c.compare == .off);
     }
 
     pub fn zoomPercent(c: *const Canvas) f64 {
@@ -1623,7 +1635,7 @@ pub fn canvas(ui: *Ui, id: Id, c: *Canvas) Ui.Error!void {
         // The split line, or a guide whose parts set the pointer's shape on hover.
         .track = c.compare.splits() or c.guide != null or c.pin_count > 0 or c.retouching,
         .cursor = cursor,
-        .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = c.before_label orelse ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
+        .paint = try ui.paintWith(Paint, .{ .c = c, .theme = ui.theme, .before = c.peek orelse c.before_label orelse ui.say(.canvas_before), .after = ui.say(.canvas_after), .pick = c.pickArea() }, paint),
     });
     ui.close();
 }
@@ -1745,7 +1757,7 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
     const y0 = first[1];
     if (c.assess) try assessFrame(p, c, x0, y0, c.insets(whole).frame);
     try p.pushClip(area);
-    if (c.show_before) {
+    if (c.beforeWhole()) {
         try pair(p, c, c.before, x0, y0, waiting);
         try tag(p, area.x + 10, area.y + 10, v.before, label);
     } else if (c.compare.splits()) {
@@ -1787,7 +1799,7 @@ fn paint(v: *const Paint, p: *Painter, whole: Rect) Allocator.Error!void {
     try p.popClip();
     // Guides and pins over the whole canvas, its margin included: a shape may reach past the
     // photo.
-    if (!c.show_before) {
+    if (!c.beforeWhole()) {
         try pinMarks(p, c, area, whole);
         try spotMarks(p, c, area, whole);
         if (c.guide) |g| try guideLines(p, c, area, whole, g);

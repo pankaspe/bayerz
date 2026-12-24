@@ -9,7 +9,7 @@ the command line are never saved.
 
 ```zig
 .{
-    .schema = 17,
+    .schema = 18,
     .theme = .dark,
     .clipping_marks = .colour,
     .backdrop = .grey,
@@ -34,6 +34,7 @@ the command line are never saved.
     .graphics_card = .automatic,
     .density = .normal,
     .sidebar_side = .right,
+    .navigator = .shown,
 }
 ```
 
@@ -63,6 +64,7 @@ the command line are never saved.
 | `graphics_card` | `.automatic`, `.off` (the CPU), or a card's numbers as `lspci -n` shows them, `"1002:73ef"` | `.automatic` |
 | `density` | How close the sidebar's rows are: `.normal`, `.compact` | `.normal` |
 | `sidebar_side` | Which side of the photo the sidebar is on: `.right`, `.left` | `.right` |
+| `navigator` | The [navigator](../darkroom/viewing.md#the-navigator) over a photo zoomed in: `.shown`, `.hidden` | `.shown` |
 
 The file may be edited by hand. A value Bayerz refuses leaves that setting at its default,
 with one warning naming the line; the other settings are still read. A file that cannot be
@@ -78,4 +80,4 @@ schema 11 (before 0.12.21) shows the filmstrip at 54 pixels; one of schema 12 (b
 folders as a tree; one of schema 13 (before 0.12.28) logs errors only;
 one of schema 14 (before 0.13.3) draws the interface at 100 %; one of schema 15 (before 0.13.5)
 uses the best graphics card; one of schema 16 (before 0.13.6) has the sidebar at the right, its
-rows at normal density.
+rows at normal density; one of schema 17 (before 0.13.7) shows the navigator.

@@ -13,6 +13,11 @@ lists them in words, the latest on top, down to the photo unedited.
 - `Ctrl+Z` undoes the last change; `Ctrl+Shift+Z` or `Ctrl+Y` redoes it.
 - A click on a change goes back to it, or forward again. The next change you make drops what
   came after.
+- The pointer resting on a change shows the photo as it was there, with its name over it, before
+  you go: move from row to row to compare, and away to have your edit back. Nothing is changed.
+  The same goes for a snapshot, for another variant, and for the row the keys (`↑` `↓`) are on.
+  With before and after shown, that point takes the place of "before". The crop stays the one of
+  your edit now, and so does the histogram.
 
 On the command line:
 

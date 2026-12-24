@@ -55,6 +55,27 @@ pending_params: ?PendingParams = null,
 compare: Compare = .original,
 /// Changes with what "before" shows: 0 for the photo unedited, else a hash of the edit.
 before_key: u64 = 0,
+/// The point looked at (`setPeek`), and its edit (owned; null where it is the edit shown).
+peek: ?Peek = null,
+peek_edit: ?Edit = null,
+
+/// A point of the edit looked at in passing: after this many entries of the history, a
+/// snapshot, a variant.
+pub const Peek = union(enum) {
+    step: usize,
+    snapshot: usize,
+    variant: Name,
+
+    pub fn eql(a: ?Peek, b: ?Peek) bool {
+        const x = a orelse return b == null;
+        const y = b orelse return false;
+        return switch (x) {
+            .step => |n| y == .step and y.step == n,
+            .snapshot => |n| y == .snapshot and y.snapshot == n,
+            .variant => |*n| y == .variant and std.mem.eql(u8, n.slice(), y.variant.slice()),
+        };
+    }
+};
 
 /// What the edit is compared with.
 pub const Compare = union(enum) {
@@ -186,6 +207,7 @@ pub fn deinit(d: *Document) void {
     d.gpa.free(d.path);
     if (d.pending_mask) |m| Edit.freeComponents(d.gpa, m.components);
     if (d.pending_params) |*pp| pp.edit.deinit(d.gpa);
+    if (d.peek_edit) |*e| e.deinit(d.gpa);
     d.sidecar.deinit(d.gpa);
     d.edit.deinit(d.gpa);
     if (d.known) |k| d.gpa.free(k);
@@ -689,8 +711,32 @@ pub fn compareWith(d: *Document, c: Compare) void {
     d.updateBefore();
 }
 
-/// The edit "before" is developed with; null for the photo unedited.
+/// Looks at `p` in place of "before" (null: no longer), nothing changed nor saved. A point
+/// that is not there, or that is the edit shown, leaves "before" as it is.
+pub fn setPeek(d: *Document, p: ?Peek) Allocator.Error!void {
+    if (Peek.eql(d.peek, p)) return;
+    d.dropPeek();
+    defer d.updateBefore();
+    const at = p orelse return;
+    const v = d.sidecar.active();
+    var e: Edit = switch (at) {
+        .step => |n| if (n <= v.history.items.len) try v.replay(d.gpa, n) else return,
+        .snapshot => |i| if (i < v.snapshots.items.len) try v.snapshots.items[i].edit.clone(d.gpa) else return,
+        .variant => |*n| if (d.sidecar.find(n.slice())) |i| try d.sidecar.variants.items[i].variant.edit.clone(d.gpa) else return,
+    };
+    d.peek = at;
+    if (e.hash() == d.edit.hash()) e.deinit(d.gpa) else d.peek_edit = e;
+}
+
+fn dropPeek(d: *Document) void {
+    if (d.peek_edit) |*e| e.deinit(d.gpa);
+    d.peek_edit = null;
+    d.peek = null;
+}
+
+/// The edit "before" is developed with, a point looked at first; null for the photo unedited.
 pub fn beforeEdit(d: *const Document) ?*const Edit {
+    if (d.peek_edit) |*e| return e;
     switch (d.compare) {
         .original => return null,
         .snapshot => |i| {
@@ -775,6 +821,8 @@ fn reload(d: *Document) Allocator.Error!void {
     d.edit.deinit(d.gpa);
     d.edit = next;
     d.outside = !try v.recorded(d.gpa);
+    // The points may have moved: asked again if still looked at.
+    d.dropPeek();
     d.updateBefore();
 }
 

@@ -3,6 +3,8 @@
 //! next change made drops what came after. A snapshot is a point of the history pinned: it can
 //! be what "before" shows, or start a variant. Before/after, snapshots and variants are one
 //! idea: a point of the edit to compare against. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes.
+//! The pointer resting on a change, a snapshot or a variant (or the focus moved there with the
+//! keys) shows the photo as it was there, until it leaves.
 //! Ctrl+Shift+C copies the photo's edit (or the tab's button), Ctrl+Shift+V pastes it on the
 //! photo shown, one change.
 
@@ -62,6 +64,30 @@ pub const State = struct {
     /// What the last action could not do, with the name it is about.
     note: ?Str = null,
     note_name: Name = .{},
+    /// The row under the pointer (or focused by the keys), since when, and what is looked at:
+    /// the program takes `peek` each frame, the tab says it again while it is shown.
+    over: ?Document.Peek = null,
+    over_since: u64 = 0,
+    peek: ?Document.Peek = null,
+    peek_last: ?Document.Peek = null,
+
+    /// The point to look at now, `over` the row pointed at in this frame: once the pointer has
+    /// rested, then from row to row almost at once; none as soon as it leaves the rows.
+    fn look(st: *State, ui: *Ui, over: ?Document.Peek) void {
+        const was = st.peek_last;
+        if (!Document.Peek.eql(st.over, over)) {
+            st.over = over;
+            st.over_since = ui.now;
+        }
+        st.peek = if (over == null) null else blk: {
+            const wait: u64 = if (was == null) peek_ns else peek_next_ns;
+            if (ui.now -| st.over_since >= wait) break :blk over;
+            ui.wakeAt(st.over_since + wait);
+            break :blk was;
+        };
+        st.peek_last = st.peek;
+        if (!Document.Peek.eql(was, st.peek)) ui.requestFrame();
+    }
 
     /// Starts typing a new name for variant `name`.
     pub fn rename(st: *State, name: []const u8) void {
@@ -150,6 +176,33 @@ pub fn keys(ui: *Ui, action: *?Action) void {
 }
 
 const row_height = 26;
+/// The pointer rests this long on a row before the photo shows it; on the next one, this long.
+const peek_ns = 200 * std.time.ns_per_ms;
+const peek_next_ns = 60 * std.time.ns_per_ms;
+
+/// Whether row `rid` is pointed at (first) or focused by the keys, nothing being held.
+fn looked(ui: *const Ui, rid: Id, peek: Document.Peek, over: *?Document.Peek) void {
+    if (ui.active != .none and ui.active != rid) return;
+    if (ui.pointerOver(rid)) {
+        over.* = peek;
+    } else if (over.* == null and ui.interaction(rid).focus_visible) over.* = peek;
+}
+
+/// What a point looked at is called: the change that led there, the snapshot, the variant.
+pub fn peekName(ui: *Ui, doc: *const Document, p: Document.Peek) Ui.Error![]const u8 {
+    const v = doc.sidecar.active();
+    return switch (p) {
+        .step => |n| blk: {
+            if (n == 0 or n > v.history.items.len) break :blk ui.say(startWord(v));
+            const d = try describe(ui, v.history.items[n - 1].op);
+            const title = try ui.resolve(d.title);
+            const detail = try ui.resolve(d.detail orelse break :blk title);
+            break :blk try ui.print("{s} {s}", .{ title, detail });
+        },
+        .snapshot => |k| if (k < v.snapshots.items.len) snapshotName(ui, v, k) else "",
+        .variant => |*n| ui.arena().dupe(u8, n.slice()),
+    };
+}
 
 /// The tab's content, in the panel under the sidebar's tabs, `clip` what is copied. What a
 /// click asks is put in `action`.
@@ -160,12 +213,14 @@ pub fn tab(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document, 
     if (doc.locked) |why| try note(ui, try ui.format(.sidebar_read_only, &.{why}), t.text);
     if (doc.unsaved) |why| try note(ui, try ui.format(.sidebar_save_failed, &.{why}), t.text);
     try copyPaste(ui, id, action, doc, clip);
-    try variants(ui, id, st, action, doc);
+    var over: ?Document.Peek = null;
+    try variants(ui, id, st, action, doc, &over);
     if (st.note) |n| try note(ui, try ui.format(n, &.{st.note_name.slice()}), t.text_dim);
     try before(ui, id, action, doc);
-    try snapshots(ui, id, st, action, doc);
-    try changes(ui, id, scroll_id, action, doc);
+    try snapshots(ui, id, st, action, doc, &over);
+    try changes(ui, id, scroll_id, action, doc, &over);
     try sc.end();
+    st.look(ui, over);
     // What it asks changes what is shown.
     if (action.* != null or st.focus_name) ui.requestFrame();
 }
@@ -202,7 +257,7 @@ fn heading(ui: *Ui, label: Str, button: ?struct { id: Id, paint: w.IconPaintFn, 
     return clicked;
 }
 
-fn variants(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document) Ui.Error!void {
+fn variants(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document, over: *?Document.Peek) Ui.Error!void {
     const t = &ui.theme;
     const s = &doc.sidecar;
     const editable = doc.locked == null;
@@ -212,6 +267,7 @@ fn variants(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document)
         const rid = Id.from(id, @src(), std.hash.Wyhash.hash(0, v.name));
         const current = i == s.current;
         const r = try w.listRow(ui, rid, .{ .selected = current });
+        if (!current) looked(ui, rid, .{ .variant = .of(v.name) }, over);
         const renaming = if (st.renaming) |n| n == .variant and std.mem.eql(u8, n.variant.slice(), v.name) else false;
         if (renaming) {
             const fid = Id.from(rid, @src(), 0);
@@ -291,7 +347,7 @@ pub fn snapshotName(ui: *Ui, v: *const Variant, k: usize) Ui.Error![]const u8 {
     return ui.resolve(try ui.format(.history_snapshot, &.{try ui.print("{d}", .{k + 1})}));
 }
 
-fn snapshots(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document) Ui.Error!void {
+fn snapshots(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document, over: *?Document.Peek) Ui.Error!void {
     const t = &ui.theme;
     const v = doc.sidecar.active();
     if (v.snapshots.items.len == 0) return;
@@ -301,6 +357,7 @@ fn snapshots(ui: *Ui, id: Id, st: *State, action: *?Action, doc: *const Document
         const rid = Id.from(id, @src(), k);
         const compared = doc.compare == .snapshot and doc.compare.snapshot == k;
         const r = try w.listRow(ui, rid, .{});
+        looked(ui, rid, .{ .snapshot = k }, over);
         const renaming = if (st.renaming) |n| n == .snapshot and n.snapshot == k else false;
         if (renaming) {
             const fid = Id.from(rid, @src(), 0);
@@ -355,7 +412,7 @@ fn startWord(v: *const Variant) Str {
 
 /// The changes, the latest on top, down to the start; only the rows in view (and a few more)
 /// are written.
-fn changes(ui: *Ui, id: Id, scroll_id: Id, action: *?Action, doc: *const Document) Ui.Error!void {
+fn changes(ui: *Ui, id: Id, scroll_id: Id, action: *?Action, doc: *const Document, over: *?Document.Peek) Ui.Error!void {
     const t = &ui.theme;
     const v = doc.sidecar.active();
     const editable = doc.locked == null;
@@ -387,6 +444,7 @@ fn changes(ui: *Ui, id: Id, scroll_id: Id, action: *?Action, doc: *const Documen
         const undone = step > at;
         const pinned = v.pinnedAt(step);
         const r = try w.listRow(ui, rid, .{ .selected = step == at and !doc.outside });
+        looked(ui, rid, .{ .step = step }, over);
         const color = if (undone) t.text_off else t.text;
         if (step == 0) {
             try ui.textIn(.none, .{ .str = startWord(v) }, .{ .size = t.text_size, .color = color }, .{ .width = .fill, .clip = true });

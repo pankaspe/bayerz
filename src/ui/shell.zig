@@ -258,6 +258,8 @@ pub const Shell = struct {
     library_filters: bool = true,
     /// The darkroom's filmstrip shown (`F`, the arrow in the bar under the photo).
     filmstrip: bool = true,
+    /// The navigator shown over a photo zoomed in (`N`, Settings).
+    navigator: bool = true,
     /// How tall the filmstrip's pictures are, logical pixels (its top edge dragged).
     strip_size: f32 = strip_default,
     /// Things that move kept still: the Library's viewer opens without growing (Settings).
@@ -1077,6 +1079,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("A"), .str = .shortcut_assess, .press = .{ .key = .a }, .in = in_photo },
         .{ .key = alone("F"), .str = .shortcut_filmstrip, .press = .{ .key = .f }, .in = in_photo, .name = .command_filmstrip },
         .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_up_down } }, .str = .shortcut_strip_size },
+        .{ .key = alone("N"), .str = .shortcut_navigator, .press = .{ .key = .n }, .in = in_photo, .name = .command_navigator },
         .{ .key = named(.key_left_right), .str = .shortcut_photo_step },
         .{ .key = alone("M"), .str = .shortcut_mask, .press = .{ .key = .m }, .in = in_photo, .need = .mask, .name = .command_mask },
         .{ .key = alone("C"), .str = .shortcut_crop, .press = .{ .key = .c }, .in = in_photo },
