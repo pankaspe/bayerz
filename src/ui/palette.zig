@@ -32,6 +32,8 @@ pub const Need = enum {
     connected,
     trashable,
     exportable,
+    /// The Library's photos can be searched.
+    searchable,
     /// Photos picked: any, one alone, two or more.
     picked,
     one,
@@ -309,6 +311,7 @@ fn can(need: Need, s: *const Shell, c: Context) Answer {
         .chosen => photo,
         .connected => connected,
         .trashable => if (c.gallery) .hidden else connected,
+        .searchable => if (s.library_search) .yes else .{ .no = .command_why_search },
         .exportable => if (s.library_export) .yes else if (c.chosen and !c.connected) connected else .{ .no = .command_why_photo },
         .picked => if (c.picked > 0) .yes else .hidden,
         .one => if (c.picked > 1) .hidden else photo,

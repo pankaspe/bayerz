@@ -225,6 +225,48 @@ pub fn iconSwitch(ui: *Ui, id: Id, on: *bool, paint: IconPaintFn, o: IconSwitchO
     return changed;
 }
 
+pub const SwitchButtonOptions = struct {
+    /// Its words beside the icon; false: the icon alone (no room), a plain icon switch.
+    words: bool = true,
+    tip: ?Label = null,
+};
+
+/// A switch with an icon and its words, outlined; on, a tick after them, the words in
+/// semibold and the icon in the accent. True when it flipped `on`.
+pub fn switchButton(ui: *Ui, id: Id, on: *bool, paint: IconPaintFn, label: Label, o: SwitchButtonOptions) Error!bool {
+    if (!o.words) return iconSwitch(ui, id, on, paint, .{ .tip = o.tip });
+    const t = &ui.theme;
+    const in = ui.interaction(id);
+    const changed = in.clicks > 0 or activates(ui, id);
+    if (changed) on.* = !on.*;
+    try ui.open(id, .{
+        .height = .px(t.control_height),
+        .padding = .xy(8, 0),
+        .gap = 5,
+        .align_y = .center,
+        .radius = t.radius,
+        .fill = if (in.held) t.control_press else if (in.hovered) t.control_hover else if (on.*) t.control else 0,
+        .border = @max(ring(in), 1),
+        .border_color = if (in.focus_visible) t.focus else t.edge,
+        .hit = true,
+        .focusable = true,
+    });
+    try iconMark(ui, paint, if (on.*) t.accent else t.text_dim, .{ .width = 18, .height = 18 });
+    try ui.text(.none, label, .{ .size = t.text_size, .color = t.text, .weight = if (on.*) .semibold else .regular });
+    if (on.*) try iconMark(ui, paintTick, t.accent, .{ .width = 12, .height = 12 });
+    ui.close();
+    if (o.tip) |tip| try tooltip(ui, id, tip);
+    return changed;
+}
+
+/// A tick: on, chosen.
+fn paintTick(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const cx = a.x + a.w / 2;
+    const cy = a.y + a.h / 2;
+    try p.line(.{ .x = cx - 5, .y = cy }, .{ .x = cx - 2, .y = cy + 3 }, 1.6, color);
+    try p.line(.{ .x = cx - 2, .y = cy + 3 }, .{ .x = cx + 4, .y = cy - 4 }, 1.6, color);
+}
+
 pub const IconButtonOptions = struct {
     width: f32 = 24,
     height: f32 = 24,
@@ -615,6 +657,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
             .style = .{ .size = t.text_size, .color = t.text },
             .select = t.control_press,
             .caret = t.text,
+            .left = 8,
         }, paintEdit) });
         ui.close();
     } else {
@@ -740,6 +783,12 @@ pub const FieldOptions = struct {
     width: Size = .fill,
     /// Always in sight (a form's field): ringed in the focus colour only while it has the focus.
     quiet: bool = false,
+    /// Before the words.
+    icon: ?IconPaintFn = null,
+    /// What to type, faint, while there is nothing.
+    hint: ?Label = null,
+    /// A × that empties the field while there is something, with this tooltip.
+    clear_tip: ?Label = null,
 };
 
 /// A line typed in `e` (keep it from frame to frame; `Edit.set` gives what it starts with,
@@ -759,12 +808,23 @@ pub fn textField(ui: *Ui, id: Id, e: *Edit, o: FieldOptions) Error!?bool {
         shown.all = false;
         shown.caret = std.math.maxInt(u8);
     }
-    try ui.open(id, .{ .width = o.width, .height = .px(o.height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = if (caret) t.focus else t.popup_border, .hit = true, .focusable = true, .editable = true, .typing = in.focused or !o.quiet, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
+    try ui.open(id, .{ .width = o.width, .height = .px(o.height), .padding = .xy(8, 0), .align_y = .center, .fill = t.field, .radius = t.radius_sm, .border = if (in.focused) 2 else 1, .border_color = if (in.focused) t.focus else t.edge, .hit = true, .focusable = true, .editable = true, .typing = in.focused or !o.quiet, .cursor = .text });
+    if (o.icon) |paint| try ui.leaf(.none, .{ .width = .px(20), .height = .px(18), .paint = try ui.paintWith(SwitchPaint, .{ .paint = paint, .color = t.text_dim }, paintSwitch) });
+    try ui.leaf(.none, .{ .width = .fill, .height = .fill, .clip = true, .paint = try ui.paintWith(EditPaint, .{
         .edit = shown,
+        .hint = if (o.hint) |h| try ui.resolve(h) else "",
         .style = .{ .size = t.text_size, .color = t.text },
+        .faint = t.text_dim,
         .select = t.control_press,
         .caret = t.text,
     }, paintEdit) });
+    if (o.clear_tip) |tip| if (e.len > 0) {
+        if (try iconButton(ui, part(id, @src(), 0), paintDelete, .{ .width = 20, .height = 20, .tip = tip })) {
+            e.set("");
+            ui.setFocus(id);
+            ui.requestFrame();
+        }
+    };
     ui.close();
     return done;
 }
@@ -848,17 +908,26 @@ fn mix(a: u32, b: u32, f: f32) u32 {
 
 const EditPaint = struct {
     edit: Edit,
+    hint: []const u8 = "",
     style: Ui.TextStyle,
+    faint: u32 = 0,
     select: u32,
     caret: u32,
+    /// Where the words start, from the area's left.
+    left: f32 = 2,
 };
 
 fn paintEdit(v: *const EditPaint, p: *Painter, a: Rect) Allocator.Error!void {
     const s = v.edit.slice();
-    const x = a.x + 8;
+    const x = a.x + v.left;
     const size = p.measure(s, v.style);
     const top = a.y + (a.h - size.y) / 2;
     if (v.edit.all and s.len > 0) try p.rect(.{ .x = x - 2, .y = top - 1, .w = size.x + 4, .h = size.y + 2 }, v.select, 2, 0);
+    if (s.len == 0 and v.hint.len > 0) {
+        var faint = v.style;
+        faint.color = v.faint;
+        try p.text(x + 3, p.baseline(top, v.style), v.hint, faint);
+    }
     try p.text(x, p.baseline(top, v.style), s, v.style);
     if (!v.edit.all and v.edit.caret <= s.len) {
         const cx = x + p.measure(s[0..v.edit.caret], v.style).x;

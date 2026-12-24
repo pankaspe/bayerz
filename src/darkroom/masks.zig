@@ -87,7 +87,7 @@ fn named(ui: *Ui, rid: Id, s: *Sidebar, doc: *const Document, name: []const u8) 
         try w.tooltip(ui, fid, .{ .str = .tip_masks_rename_field });
     } else try ui.textIn(.none, .{ .data = try sidebar.displayName(ui, name) }, .{ .size = t.text_size, .weight = .semibold, .color = t.text }, .{ .width = .fill, .clip = true });
     const used: Ui.Label = if (users.len == 0) .{ .str = .masks_not_used } else try ui.format(if (users.len == 1) .masks_layer else .masks_layers, &.{try ui.print("{d}", .{users.len})});
-    try ui.textIn(.none, used, .{ .size = t.small_size, .color = if (users.len == 0) t.text_off else t.text_dim }, .{ .width = .fit_content });
+    try ui.textIn(.none, used, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fit_content });
     ui.close();
     try w.tooltip(ui, rid, .{ .str = if (open) .tip_masks_fold else .tip_masks_unfold });
     if (in.clicks > 0 and !renaming) {
@@ -107,7 +107,7 @@ fn named(ui: *Ui, rid: Id, s: *Sidebar, doc: *const Document, name: []const u8) 
     });
     defer ui.close();
     try ui.textIn(.none, .{ .str = .masks_used_by }, .{ .size = t.small_size - 1, .weight = .semibold, .color = t.text_dim }, .{});
-    if (users.len == 0) try w.paragraph(ui, Id.from(rid, @src(), 0), .{ .str = .masks_used_by_none }, .{ .size = t.small_size, .color = t.text_off }, .{});
+    if (users.len == 0) try w.paragraph(ui, Id.from(rid, @src(), 0), .{ .str = .masks_used_by_none }, .{ .size = t.small_size, .color = t.text_dim }, .{});
     for (users, 0..) |u, k| {
         const inst = e.instances.items[u];
         const lid = Id.from(rid, @src(), k);

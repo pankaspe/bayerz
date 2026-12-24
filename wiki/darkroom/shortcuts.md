@@ -79,6 +79,7 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Home End` | The first or the last |
 | `Shift+← → ↑ ↓` | Select a range (Ctrl+Shift adds it); Ctrl+arrows move alone |
 | `Ctrl+Space` | Select or let go the chosen one (Ctrl+click too) |
+| `Ctrl+F` | Search the photos |
 | `Ctrl+A` | Select all |
 | `Esc` | Select none |
 | `Space` | View the photo large over the Library; Space or Esc back |

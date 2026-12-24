@@ -4,6 +4,23 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.11] - 2026-12-24
+
+### Added
+- `Ctrl+F` in the Library goes to the search field (in `Ctrl+K` too). `Enter` goes back to the
+  photos; `Esc` or the new × empties the field, `Esc` again leaves it.
+
+### Changed
+- The Library's buttons say what they do: **Up**, **Filters** and **Sidebar** have their word beside
+  the icon, and a tick while on, so that being on is not told by colour alone. In a narrow window
+  they keep the icon alone.
+- Small grey words are darker in the light theme and lighter in the medium one: at least 4.5:1 on
+  every panel. Some words shown as if switched off (a mask no one uses, notes) are now read as text.
+
+### Fixed
+- The Library's search field could not be seen in the light theme (1.02:1). Every field to type in
+  now has an outline of at least 3:1 in the three themes; the search says "Search photos" when empty.
+
 ## [0.13.10] - 2026-12-24
 
 ### Added

@@ -309,6 +309,8 @@ pub const Shell = struct {
     exporting: ?Exporting = null,
     /// The Library has photos picked that Export would take.
     library_export: bool = false,
+    /// What the Library shows can be searched (Ctrl+F).
+    library_search: bool = true,
 
     pub fn init(gpa: Allocator) Shell {
         return .{ .tabs = .init(gpa) };
@@ -1118,6 +1120,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = named(.key_home_end), .str = .shortcut_first_last },
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_arrows } }, .str = .shortcut_pick_range },
         .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_space } }, .str = .shortcut_pick_one },
+        .{ .key = ctrl("F"), .str = .shortcut_search, .press = .{ .key = .f, .mods = .{ .ctrl = true } }, .in = in_library, .need = .searchable },
         .{ .key = ctrl("A"), .str = .shortcut_pick_all, .press = .{ .key = .a, .mods = .{ .ctrl = true } }, .in = in_library },
         .{ .key = alone("Esc"), .str = .shortcut_pick_none, .press = .{ .key = .escape }, .in = in_library, .need = .picked },
         .{ .key = named(.key_space), .str = .shortcut_view, .press = .{ .key = .space }, .in = in_library, .need = .one, .name = .command_view },

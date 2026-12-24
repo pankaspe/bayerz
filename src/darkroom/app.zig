@@ -2835,6 +2835,7 @@ const App = struct {
         sh.context = if (sh.showsSettings()) .{ .str = .sheet_settings } else if (app.activeName()) |n| .{ .data = n } else if (sh.tabs.active == bz_ui.shell.library) (if (app.library.timeline) .{ .str = .timeline_all } else .{ .data = app.library.folder }) else null;
         sh.exporting = app.exportStatus(ui.now);
         if (sh.exporting != null and app.export_shown_until > ui.now) ui.wakeAt(app.export_shown_until);
+        sh.library_search = app.filters.available;
         sh.library_export = sh.tabs.active == bz_ui.shell.library and !app.library.offline and app.library.pickedCount().photos > 0;
         if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
             .quit => app.askQuit(),
@@ -4759,6 +4760,9 @@ const App = struct {
             ui.setFocus(grid_view.cellId(app.grid_id, lib.entries.items[to].name));
         } else if (k.mods.ctrl) switch (k.key) {
             .a => if (press and !k.mods.shift) lib.pickAll(),
+            .f => if (press and !k.mods.shift and app.filters.available) {
+                app.filters.focus_search = true;
+            },
             .space => if (press and !k.mods.shift) if (lib.selected) |i| lib.toggle(i),
             else => return,
         } else if (k.mods.shift) switch (k.key) {
@@ -4924,9 +4928,16 @@ const App = struct {
     fn libraryHeader(app: *App, ui: *Ui) !void {
         const t = &ui.theme;
         const lib = &app.library;
-        try ui.open(.none, .{ .width = .fill, .height = .px(44), .direction = .row, .gap = 10, .align_y = .center, .padding = .{ .left = 16, .right = 16 }, .clip = true });
+        const header = ui.id(@src());
+        const width = if (ui.interaction(header).rect) |r| r.w else 0;
+        try ui.builtFor(header, width);
+        try ui.open(header, .{ .width = .fill, .height = .px(44), .direction = .row, .gap = 10, .align_y = .center, .padding = .{ .left = 16, .right = 16 }, .clip = true });
         defer ui.close();
         const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
+        const add_shown = !lib.byPath() and app.placeOfFolder(lib.folder) == null and lib.folder.len > 0 and !lib.offline;
+        const narrowing = app.filters.filter.active();
+        const note: ?Ui.Label = if (narrowing == 0 or !app.filters.available) null else if (narrowing == 1) .{ .str = .filters_one_active } else try ui.format(.filters_active, &.{try ui.print("{d}", .{narrowing})});
+        const words = width == 0 or app.headerWords(ui, width, add_shown, if (note) |n| try ui.resolve(n) else null) >= path_least;
         // What is shown has the room the buttons leave.
         const place_id = ui.id(@src());
         const free = if (ui.interaction(place_id).rect) |r| r.w else 0;
@@ -4945,16 +4956,16 @@ const App = struct {
             try ui.text(.none, .{ .str = .timeline_all }, .{ .size = t.text_size + 1, .weight = .semibold, .color = t.text });
             const n = lib.sections.items.len;
             if (n > 0) try ui.text(.none, if (n == 1) .{ .str = .timeline_one_outing } else try ui.format(.timeline_outings, &.{try ui.print("{d}", .{n})}), dim);
-        } else try app.folderCrumbs(ui, free);
+        } else try app.folderCrumbs(ui, free, words);
         const help = ui.id(@src());
         _ = try w.iconButton(ui, help, grid_view.paintInfo, .{ .tip = .{ .str = if (lib.gallery) |g| (if (g == 0) .sources_marked_tip else .sources_gallery_tip) else if (lib.timeline) .timeline_hint else .library_hint } });
         ui.close();
         const open_folder = ui.id(@src());
-        if (try w.button(ui, open_folder, .{ .str = .library_open_folder }, .{ .icon = grid_view.paintFolderOpen })) app.startBrowseDialog();
+        if (if (words) try w.button(ui, open_folder, .{ .str = .library_open_folder }, .{ .icon = grid_view.paintFolderOpen }) else try w.iconButton(ui, open_folder, grid_view.paintFolderOpen, .{})) app.startBrowseDialog();
         try w.tooltip(ui, open_folder, .{ .str = .library_open_folder_tip });
-        if (!lib.byPath() and app.placeOfFolder(lib.folder) == null and lib.folder.len > 0 and !lib.offline) {
+        if (add_shown) {
             const add = ui.id(@src());
-            if (try w.button(ui, add, .{ .str = .places_add_this }, .{ .icon = w.paintPin })) {
+            if (if (words) try w.button(ui, add, .{ .str = .places_add_this }, .{ .icon = w.paintPin }) else try w.iconButton(ui, add, w.paintPin, .{})) {
                 if (app.place_add) |x| app.gpa.free(x);
                 app.place_add = try app.gpa.dupe(u8, lib.folder);
             }
@@ -4962,10 +4973,9 @@ const App = struct {
         }
         // The filters: the words typed, how many narrow, the bar shown or hidden, all let go
         // when hidden.
-        if (app.filters.available) try filterbar.search(ui, &app.filters, 220);
-        const narrowing = app.filters.filter.active();
-        if (narrowing > 0 and app.filters.available) {
-            try ui.text(.none, if (narrowing == 1) .{ .str = .filters_one_active } else try ui.format(.filters_active, &.{try ui.print("{d}", .{narrowing})}), dim);
+        if (app.filters.available) try filterbar.search(ui, &app.filters, search_width);
+        if (note) |n| {
+            try ui.text(.none, n, dim);
             if (!app.shell.library_filters) {
                 const clear = ui.id(@src());
                 if (try w.button(ui, clear, .{ .str = .filters_clear }, .{ .kind = .ghost })) app.filters.clear();
@@ -4982,18 +4992,41 @@ const App = struct {
                 app.startFolderDialog(true);
             }
         }
-        _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.library_filters, filterbar.paintFunnel, .{ .tip = .{ .str = .filters_toggle_tip } });
-        _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.sidebar, if (app.shell.sidebar_side == .left) grid_view.paintSidebarLeft else grid_view.paintSidebar, .{ .tip = try w.withKey(ui, .{ .str = .shortcut_sidebar }, try ui.format(.shortcut_ctrl, &.{"B"})) });
+        _ = try w.switchButton(ui, ui.id(@src()), &app.shell.library_filters, filterbar.paintFunnel, .{ .str = .library_filters }, .{ .words = words, .tip = .{ .str = .filters_toggle_tip } });
+        _ = try w.switchButton(ui, ui.id(@src()), &app.shell.sidebar, if (app.shell.sidebar_side == .left) grid_view.paintSidebarLeft else grid_view.paintSidebar, .{ .str = .library_sidebar }, .{ .words = words, .tip = try w.withKey(ui, .{ .str = .shortcut_sidebar }, try ui.format(.shortcut_ctrl, &.{"B"})) });
     }
+
+    /// What the header's buttons, with their words, leave of its `width` to the path: under
+    /// `path_least` the buttons are their icons alone.
+    fn headerWords(app: *App, ui: *Ui, width: f32, add: bool, note: ?[]const u8) f32 {
+        const t = &ui.theme;
+        var need: f32 = 32 + 10 * 4;
+        // Each button's words, its icon and margins.
+        const says = [_]Str{ .library_up, .library_open_folder, .library_filters, .library_sidebar, .places_add_this, .file_copy_to };
+        const shown = [_]bool{ !app.library.byPath(), true, true, true, add, app.library.gallery != null };
+        for (says, shown) |x, on| if (on) {
+            need += ui.measure(ui.say(x), .{ .size = t.text_size, .weight = .semibold }).x + 50;
+        };
+        if (app.filters.available) need += search_width + 10;
+        if (note) |n| need += ui.measure(n, .{ .size = t.text_size }).x + 10;
+        return width - need;
+    }
+
+    const search_width = 200;
+    const path_least = 170;
 
     /// The folder shown as links: ↑ to the folder above, then each folder of its path (from
     /// the folder of Folders holding it, a disk before it), the last one in bold. In less than
     /// their width of the header's `free` room the first folders give way.
-    fn folderCrumbs(app: *App, ui: *Ui, free: f32) !void {
+    fn folderCrumbs(app: *App, ui: *Ui, free: f32, words: bool) !void {
         const t = &ui.theme;
         const lib = &app.library;
         const up = ui.id(@src());
-        if (try w.iconButton(ui, up, grid_view.paintUp, .{ .enabled = lib.parent() != null, .tip = try w.withKey(ui, .{ .str = .library_up_tip }, .{ .str = .key_backspace }) })) app.library_go = .up;
+        const tip = try w.withKey(ui, .{ .str = .library_up_tip }, .{ .str = .key_backspace });
+        if (words) {
+            if (try w.button(ui, up, .{ .str = .library_up }, .{ .icon = grid_view.paintUp, .enabled = lib.parent() != null })) app.library_go = .up;
+            try w.tooltip(ui, up, tip);
+        } else if (try w.iconButton(ui, up, grid_view.paintUp, .{ .enabled = lib.parent() != null, .tip = tip })) app.library_go = .up;
         const pl = app.placeOfFolder(lib.folder);
         const root: ?[]const u8 = if (pl) |x| app.placeRoot(x.place) else null;
         var parts = try crumbs.of(ui.arena(), lib.folder, root);
@@ -5006,7 +5039,7 @@ const App = struct {
                 ui.measure(if (c.name.len == 0) "…" else c.name, .{ .size = t.text_size }).x + link;
             // Beside them: ↑, the (i) and the gaps to them, a disk.
             const button = if (ui.interaction(up).rect) |r| r.w else 0;
-            const beside = 2 * (button + 10) + (if (pl != null) @as(f32, 20) else 0);
+            const beside = button + 24 + 20 + (if (pl != null) @as(f32, 20) else 0);
             parts = crumbs.fit(parts, widths, ui.measure("…", .{ .size = t.text_size }).x + link, 14, free - beside);
         }
         try ui.open(.none, .{ .direction = .row, .gap = 2, .align_y = .center, .clip = true });

@@ -29,6 +29,8 @@ pub const State = struct {
     filter: filter.Filter = .{},
     /// What is typed, as the field holds it.
     search: w.Edit = .{ .limit = 255 },
+    /// The search line takes the keys at the next frame (Ctrl+F).
+    focus_search: bool = false,
     saved: saved.List = .{},
     /// Bayerz's data folder, where saved filters are kept (owned); null: not kept.
     dir: ?[]const u8 = null,
@@ -464,13 +466,20 @@ fn savedChips(ui: *Ui, st: *State, io: std.Io) !void {
 
 /// The line to type words in (the header's): what is typed narrows at once.
 pub fn search(ui: *Ui, st: *State, width: f32) !void {
-    const t = &ui.theme;
     const id = ui.id(@src());
-    try ui.open(.none, .{ .width = .px(width), .direction = .row, .align_y = .center, .gap = 4 });
-    try w.iconMark(ui, paintSearch, t.text_dim, .{ .width = 18, .height = 24 });
-    _ = try w.textField(ui, id, &st.search, .{ .accept = anyChar, .quiet = true, .height = 26 });
-    ui.close();
-    try w.tooltip(ui, id, .{ .str = .filters_search_tip });
+    if (st.focus_search) {
+        st.focus_search = false;
+        st.search.all = true;
+        ui.setFocus(id);
+    }
+    const typing = ui.focus == id;
+    const done = try w.textField(ui, id, &st.search, .{ .accept = anyChar, .quiet = true, .height = ui.theme.control_height, .width = .px(width), .icon = paintSearch, .hint = .{ .str = .filters_search_hint }, .clear_tip = .{ .str = .filters_search_clear } });
+    // Enter goes on to the photos; Escape empties the line, then leaves it.
+    if (typing) if (done) |entered| {
+        if (entered or st.search.len == 0) ui.setFocus(.none) else st.search.set("");
+        ui.requestFrame();
+    };
+    try w.tooltip(ui, id, try w.withKey(ui, .{ .str = .filters_search_tip }, try ui.format(.shortcut_ctrl, &.{"F"})));
     if (!std.mem.eql(u8, st.search.slice(), st.filter.text.items)) {
         try st.filter.setText(st.gpa, st.search.slice());
         ui.requestFrame();

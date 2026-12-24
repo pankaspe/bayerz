@@ -1032,6 +1032,11 @@ test "the three themes: neutral greys but the accent and the stars, words readab
             try std.testing.expect(contrast(t.text, bg) >= 4.5);
             try std.testing.expect(contrast(t.text_dim, bg) >= 3);
         }
+        // Small words are read on all of these; a field is seen by its outline.
+        for ([_]u32{ t.panel, t.workspace, t.bar, t.module_body, t.popup, t.field }) |bg| {
+            try std.testing.expect(contrast(t.text_dim, bg) >= 4.5);
+            try std.testing.expect(contrast(t.edge, bg) >= 3);
+        }
         try std.testing.expect(contrast(t.on_accent, t.accent) >= 4.5);
         try std.testing.expect(contrast(t.focus, t.control) >= 3);
         try std.testing.expect(luminance(t.module_body) < luminance(t.panel));
@@ -1329,6 +1334,56 @@ const FieldScene = struct {
         ui.close();
     }
 };
+
+const SearchScene = struct {
+    edit: w.Edit = .{ .limit = 32 },
+    id: Id = .none,
+    switch_id: Id = .none,
+    on: bool = false,
+    words: bool = true,
+    fn build(s: *SearchScene, ui: *Ui) !void {
+        try column(ui);
+        s.id = ui.id(@src());
+        _ = try w.textField(ui, s.id, &s.edit, .{ .quiet = true, .width = .px(200), .hint = .{ .data = "Search here" }, .clear_tip = .{ .data = "Empty it" } });
+        s.switch_id = ui.id(@src());
+        _ = try w.switchButton(ui, s.switch_id, &s.on, w.paintPlus, .{ .data = "Filters" }, .{ .words = s.words });
+        ui.close();
+    }
+};
+
+test "a field's hint goes with the first letter; its × empties it and leaves the keys there" {
+    const fonts = try Fonts.init();
+    var d = try driver(SearchScene, &fonts, .{});
+    defer d.deinit();
+    try d.run();
+    try std.testing.expect(d.shows("Search here"));
+    const r = d.ui.interaction(d.scene.id).rect.?;
+    const y = r.y + r.h / 2;
+    try d.send(&.{ press(r.x + 40, y, .left, .{}), release(r.x + 40, y, .left), typed("om") });
+    try std.testing.expectEqualStrings("om", d.scene.edit.slice());
+    try std.testing.expect(!d.shows("Search here"));
+    const x = r.x + r.w - 18;
+    try d.send(&.{ motion(x, y), press(x, y, .left, .{}), release(x, y, .left) });
+    try std.testing.expectEqual(0, d.scene.edit.len);
+    try std.testing.expect(d.shows("Search here"));
+    try d.send(&.{typed("a")});
+    try std.testing.expectEqualStrings("a", d.scene.edit.slice());
+}
+
+test "a switch with words flips from the keyboard; without room its words go" {
+    const fonts = try Fonts.init();
+    var d = try driver(SearchScene, &fonts, .{});
+    defer d.deinit();
+    try d.run();
+    try std.testing.expect(d.shows("Filters"));
+    d.ui.setFocus(d.scene.switch_id);
+    try d.send(&.{key(.enter, .{})});
+    try std.testing.expect(d.scene.on);
+    d.scene.words = false;
+    d.ui.requestFrame();
+    try d.run();
+    try std.testing.expect(!d.shows("Filters"));
+}
 
 test "a label field takes accented letters: whole characters typed, erased and stepped over" {
     const fonts = try Fonts.init();

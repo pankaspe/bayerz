@@ -25,11 +25,6 @@ own over the finished frame. Since 0.12.19 the grid is not even built under the 
 (it slowed it); it only shows while the photo grows or shrinks. To do if the author wants it:
 a backdrop pass in the renderer.
 
-### The Library's search field is hard to see in the light theme (2026-12-20, 0.12.17, library)
-In the light theme's `--png-library` render only the magnifier shows in the header; the
-field's box has almost the header's shade. Seen while checking the galleries' PNGs; not from
-0.12.17's change. To do: give the field the control fill of the other themes.
-
 ### `Thumbnails.busy` misses a re-look of a photo whose camera preview failed (2026-12-19, 0.12.10, library)
 Writing the rating test: after `changed(path)` on a photo whose camera preview had failed
 (the synthetic ORF has none), `busy()` returned false while the photo still waited to be looked
@@ -849,6 +844,13 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### The Library's search field is hard to see in the light theme (2026-12-20, 0.12.17, library)
+In the light theme's `--png-library` render only the magnifier shows in the header; the
+field's box has almost the header's shade. Seen while checking the galleries' PNGs; not from
+0.12.17's change.
+**Solved (0.13.11)**: the outline had 1.02:1 on the header. `Theme.field` and `Theme.edge` for every field
+to type in, the outline at least 3:1 in each theme (tested).
 
 ### The darkroom did not start without Vulkan (found reading the code 2026-12-24, solved 0.13.5)
 `session` made its GPU context with a bare `try`: no loader, no driver or no suitable device ended

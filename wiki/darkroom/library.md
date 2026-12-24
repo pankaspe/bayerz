@@ -124,12 +124,13 @@ photo. Later versions build on this, so that collections still find a photo you 
 The Library looks like the darkroom: the photos lie on the same **18 % grey** (or the backdrop
 chosen in [Settings](settings.md)), their names light and centred under them, and the bar
 under them is the darkroom's bar. Above the grid, one line says what is shown: **All photos**
-and how many outings, or the folder as a path of links: **↑** goes to the folder above
+and how many outings, or the folder as a path of links: **↑ Up** goes to the folder above
 (`Backspace`), then each folder of the path, from the one in Folders that holds it, a click away;
 the last, the folder shown, in bold. Then an **(i)** whose tooltip explains the clicks and keys,
 **Open folder…** to show any folder, **Add to Folders** for a folder not in them, the
-[search line](#filtering), the **funnel** that shows or hides the filter bar and the
-**sidebar** button. Single photos open with `Ctrl+O` or **Open photos…** in the gear menu.
+[search field](#filtering) (`Ctrl+F`), **Filters**, which shows or hides the filter bar, and
+**Sidebar**: both have a tick while they are on. In a narrow window these buttons keep their icons
+alone. Single photos open with `Ctrl+O` or **Open photos…** in the gear menu.
 
 The folder shown holds its folders first, then its photos. Double click a photo (or `Enter`)
 to open it in a tab, or to show its tab when it is open already; double click a folder to go
@@ -490,7 +491,7 @@ The groups add up: three stars with **and more** and **Live ND** shows the Live 
 three stars or more.
 Photos whose ISO or focal length is not known are left out once ISO or focal length is chosen.
 
-**Search.** The line in the header, beside the magnifying glass, looks for the words typed in
+**Search.** The field in the header (`Ctrl+F`) looks for the words typed in
 the photo's name, camera and lens. It also takes the bar's choices as words, and more:
 
 | Typed | Shows |
@@ -505,12 +506,14 @@ the photo's name, camera and lens. It also takes the bar's choices as words, and
 | `mode=high_res` | That mode (`single`, `high_res`, `live_nd`, `hdr`, `focus_stack`, `bracket`, `burst`, `other`). |
 | `edited` `rejected` | Edited, rejected; `-edited`, `-rejected` the others (a `-` before any word turns it round). |
 
+`Enter` goes back to the photos; `Esc`, or the **×**, empties the field, and `Esc` again leaves it.
+
 **Saved filters.** **Save…**, at the right of the **Saved** row, keeps the filter under a name
 you type; it then sits in that row, one click away (bold while it is the filter in use). A right click removes it.
 They are kept in `~/.local/share/bayerz/filters.txt`, one a line: the name, a tab, the filter
 in the words above. **Clear** lets every choice go.
 
-The bar under the grid says how many photos the filter lets through ("12 of 118 photos"). The
-**funnel** in the header hides the bar (remembered); the filter goes on working, and the header
+The bar under the grid says how many photos the filter lets through ("12 of 118 photos"). **Filters**
+in the header hides the bar (remembered); the filter goes on working, and the header
 says how many choices narrow, with **Clear** beside them. A folder outside your Folders has no
 index to filter by: add it to Folders first. The filter is not kept when Bayerz closes.

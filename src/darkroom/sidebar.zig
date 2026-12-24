@@ -2271,7 +2271,7 @@ pub fn caption(ui: *Ui, cid: Id, name: Ui.Label, o: CaptionOptions) Ui.Error!voi
         try w.tooltip(ui, lid, tip);
     }
     try ui.leaf(.none, .{ .width = .fill });
-    if (o.note) |n| try ui.textIn(.none, n, .{ .size = t.small_size - 1, .color = t.text_off }, .{ .width = .fit_content, .clip = true });
+    if (o.note) |n| try ui.textIn(.none, n, .{ .size = t.small_size - 1, .color = t.text_dim }, .{ .width = .fit_content, .clip = true });
     ui.close();
     if (o.tip) |tip| try w.tooltip(ui, cid, tip);
 }
@@ -4312,7 +4312,7 @@ fn equalizerBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst
             const line = try ui.format(.ceq_readout, &.{ ui.say(hueName(n.at)), try ui.print("{d:.0}", .{n.at}), try ui.print("{d:.0}", .{n.width}) });
             try ui.textIn(.none, line, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
             try ui.textIn(.none, .{ .data = try ceqValue(ui, curve, n.value) }, .{ .size = t.small_size, .color = t.text, .weight = .semibold }, .{});
-        } else try ui.textIn(.none, .{ .str = .ceq_no_node }, .{ .size = t.small_size, .color = t.text_off }, .{ .width = .fill, .clip = true });
+        } else try ui.textIn(.none, .{ .str = .ceq_no_node }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
         ui.close();
     }
     // Adjust on the photo.
