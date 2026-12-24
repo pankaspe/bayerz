@@ -101,8 +101,10 @@ pub fn count(m: *const ModulePresets, id: modules.Id) usize {
 
 /// A change of the list.
 pub const Change = union(enum) {
-    /// Added, or put in place of the module's preset of that name.
+    /// Added under a name the module has not.
     put: Preset,
+    /// Put in place of the module's preset of that name; added when it is gone.
+    replace: Preset,
     rename: struct { module: modules.Id, title: Title, to: Title },
     delete: struct { module: modules.Id, title: Title },
 };
@@ -111,9 +113,10 @@ pub const ChangeError = error{ OutOfMemory, NoSuchPreset, NameTaken, TooMany, No
 
 pub fn apply(m: *ModulePresets, gpa: Allocator, change: Change) ChangeError!void {
     switch (change) {
-        .put => |p| {
+        .put, .replace => |p| {
             if (!holds(p.module())) return error.NotHeld;
             if (m.find(p.module(), p.title.slice())) |i| {
+                if (change == .put) return error.NameTaken;
                 m.items.items[i] = p;
                 return;
             }
@@ -239,6 +242,7 @@ pub fn update(gpa: Allocator, io: std.Io, dir: std.Io.Dir, path: []const u8, cha
     defer atomic.deinit(io);
     var fw = atomic.file.writer(io, &.{});
     fw.interface.writeAll(w.written()) catch return fw.err orelse error.WriteFailed;
+    try atomic.file.sync(io);
     try atomic.replace(io);
     return m;
 }

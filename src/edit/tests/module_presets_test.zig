@@ -9,7 +9,8 @@ const Sidecar = @import("../Sidecar.zig");
 const Title = ModulePresets.Title;
 
 fn put(m: *ModulePresets, title: []const u8, params: modules.Params) !void {
-    try m.apply(testing.allocator, .{ .put = .{ .title = Title.of(title).?, .params = params } });
+    const p: ModulePresets.Preset = .{ .title = Title.of(title).?, .params = params };
+    try m.apply(testing.allocator, if (m.find(p.module(), title) != null) .{ .replace = p } else .{ .put = p });
 }
 
 test "a preset of every module that takes them is written, and read back the same" {
@@ -134,4 +135,22 @@ test "fuzz module presets" {
         good ++ one ++ " } }",
         good ++ ".{ .title = \"K\", .edit = .{ .instances = .{ .{ .module = .white_balance, .params = .{ .preset = .custom, .temperature = 5000 } } }, .masks = .{} } } } }",
     });
+}
+
+test "a name another window took meanwhile is not written over unless it was said" {
+    const gpa = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const theirs: ModulePresets.Preset = .{ .title = Title.of("Sun").?, .params = .{ .exposure = .{ .ev = 1 } } };
+    const ours: ModulePresets.Preset = .{ .title = theirs.title, .params = .{ .exposure = .{ .ev = 2 } } };
+    var first = try ModulePresets.update(gpa, testing.io, tmp.dir, "p.zon", .{ .put = theirs }, null);
+    first.deinit(gpa);
+    try testing.expectError(error.NameTaken, ModulePresets.update(gpa, testing.io, tmp.dir, "p.zon", .{ .put = ours }, null));
+    var kept = try ModulePresets.load(gpa, testing.io, tmp.dir, "p.zon", null);
+    defer kept.deinit(gpa);
+    try testing.expectEqual(1, kept.items.items[0].params.exposure.ev);
+    var now = try ModulePresets.update(gpa, testing.io, tmp.dir, "p.zon", .{ .replace = ours }, null);
+    defer now.deinit(gpa);
+    try testing.expectEqual(1, now.items.items.len);
+    try testing.expectEqual(2, now.items.items[0].params.exposure.ev);
 }

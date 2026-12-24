@@ -206,3 +206,43 @@ test "looked for in the log's folder, the old file too" {
     try s.open(io, tmp.dir, null, null, 4300);
     try testing.expectEqual(5, s.report.?.crash.len);
 }
+
+test "lines of other threads and windows among the crash's: it is whole, they came before" {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const other = "2026-12-24 20:34:11.518Z info: thumbnails: 12 made\n";
+    // Before the line naming the process, and after it.
+    for ([_][]const u8{ "2026-12-24 20:34:11.518Z error: crash: Bayerz", "2026-12-24 20:34:11.519Z error: crash:   bayerz 0x2f41c3" }) |where| {
+        const at = std.mem.indexOf(u8, sample, where).?;
+        const log = try std.mem.concat(a, u8, &.{ sample[0..at], other, next_start, sample[at..] });
+        const r = (try Report.read(a, log, .crash)).?;
+        try testing.expectEqual(5, r.crash.len);
+        try testing.expect(std.mem.endsWith(u8, r.crash[0], "Segmentation fault at 0x10"));
+        try testing.expect(std.mem.endsWith(u8, r.head[0], "process 4242"));
+        try testing.expect(std.mem.endsWith(u8, r.before[r.before.len - 1], "12 made"));
+    }
+    // Two crashes one after the other: the last alone.
+    const twice = (try Report.read(a, sample ++ sample, .crash)).?;
+    try testing.expectEqual(5, twice.crash.len);
+}
+
+test "a crash dealt with: the next report is on this run" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = logging.file_name, .data = sample ++ next_start });
+    var s: crash_report.State = .{ .gpa = gpa };
+    defer s.deinit();
+    s.look(io, tmp.dir);
+    try s.open(io, tmp.dir, null, null, 4300);
+    try testing.expectEqual(5, s.report.?.crash.len);
+    s.settled();
+    try s.open(io, tmp.dir, null, null, 4300);
+    try testing.expectEqual(0, s.report.?.crash.len);
+    try testing.expect(std.mem.endsWith(u8, s.report.?.head[0], "process 4300"));
+    // The crash gone from the log meanwhile: this run's, not nothing.
+    s.crashed = true;
+    try tmp.dir.writeFile(io, .{ .sub_path = logging.file_name, .data = next_start });
+    try s.open(io, tmp.dir, null, null, 4300);
+    try testing.expectEqual(0, s.report.?.crash.len);
+}

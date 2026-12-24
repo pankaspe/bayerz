@@ -91,6 +91,8 @@ fn versionOf(heading: []const u8) ?Version {
 /// control characters.
 fn plain(arena: Allocator, words: *std.ArrayList(u8), line: []const u8) Allocator.Error!void {
     if (words.items.len > 0) try words.append(arena, ' ');
+    // The last `)`: looked for once, or a line of `](` would be read again at each.
+    const last = std.mem.lastIndexOfScalar(u8, line, ')') orelse 0;
     var i: usize = 0;
     while (i < line.len) {
         const c = line[i];
@@ -100,7 +102,7 @@ fn plain(arena: Allocator, words: *std.ArrayList(u8), line: []const u8) Allocato
             i += 1;
         } else if (c == ']') {
             i += 1;
-            if (i < line.len and line[i] == '(') if (std.mem.indexOfScalarPos(u8, line, i, ')')) |end| {
+            if (i < last and line[i] == '(') if (std.mem.indexOfScalarPos(u8, line, i, ')')) |end| {
                 i = end + 1;
             };
         } else {

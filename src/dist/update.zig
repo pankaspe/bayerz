@@ -158,6 +158,10 @@ pub const Installed = struct {
         return out;
     }
 
+    pub fn eql(a: *const Installed, b: *const Installed) bool {
+        return std.mem.eql(u8, a.current(), b.current()) and std.mem.eql(u8, a.previous() orelse "", b.previous() orelse "");
+    }
+
     /// What starts next.
     pub fn current(i: *const Installed) []const u8 {
         return i.current_buf[0..i.current_len];
@@ -181,17 +185,26 @@ pub const ApplyError = error{
     /// The new program does not run here, or is not the version it was published as.
     DoesNotRun,
     CannotSwitch,
+    /// Another version was installed, or gone back to, since the links were read.
+    Changed,
 };
 
 /// Installs `programs` as `version` and makes it what starts next. On an error nothing has
-/// changed; `why` gets the system's reason, when there is one.
-pub fn apply(gpa: Allocator, io: Io, loc: install.Location, version: release.Version, programs: *release.Programs, why: *?anyerror) ApplyError!install.Activated {
+/// changed; `why` gets the system's reason, when there is one. `was`: the install as it stood when
+/// the version was offered; any other current version by now, or a later one, is left alone.
+pub fn apply(gpa: Allocator, io: Io, loc: install.Location, was: *const Installed, version: release.Version, programs: *release.Programs, why: *?anyerror) ApplyError!install.Activated {
     var dir = try openRoot(io, loc, why);
     defer dir.close(io);
     const held = try hold(io, dir, why);
     defer install.unlock(io, held);
     var name_buf: [32]u8 = undefined;
     const name = std.fmt.bufPrint(&name_buf, "{f}", .{version}) catch unreachable;
+    const now = Installed.read(io, loc) orelse return error.NotManaged;
+    if (std.mem.eql(u8, now.current(), name)) return error.AlreadyCurrent;
+    if (!std.mem.eql(u8, now.current(), was.current())) return error.Changed;
+    if (release.Version.parse(now.current())) |v| {
+        if (v.order(version) == .gt) return error.Changed;
+    } else |_| {}
     install.stage(io, dir, name, programs) catch |e| switch (e) {
         error.AlreadyCurrent => return error.AlreadyCurrent,
         error.NotManaged => return error.NotManaged,
@@ -209,14 +222,19 @@ pub fn apply(gpa: Allocator, io: Io, loc: install.Location, version: release.Ver
     };
 }
 
-pub const BackError = error{ NotManaged, Busy, CannotOpen, CannotLock, NoPrevious, CannotSwitch };
+pub const BackError = error{ NotManaged, Busy, CannotOpen, CannotLock, NoPrevious, CannotSwitch, Changed };
 
-/// Swaps the version in use and the one before.
-pub fn back(io: Io, loc: install.Location, why: *?anyerror) BackError!install.Switch {
+/// Swaps the version in use and the one before; `was`: both as the person was shown them, null
+/// when they were not.
+pub fn back(io: Io, loc: install.Location, was: ?*const Installed, why: *?anyerror) BackError!install.Switch {
     var dir = try openRoot(io, loc, why);
     defer dir.close(io);
     const held = try hold(io, dir, why);
     defer install.unlock(io, held);
+    if (was) |x| {
+        const now = Installed.read(io, loc) orelse return error.NotManaged;
+        if (!now.eql(x)) return error.Changed;
+    }
     return install.rollback(io, dir) catch |e| switch (e) {
         error.NoPrevious => error.NoPrevious,
         error.NotManaged => error.NotManaged,

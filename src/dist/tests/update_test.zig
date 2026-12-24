@@ -31,15 +31,15 @@ test "an update step by step: looked at, its changes, installed, gone back from"
     var programs = try s.programs(&l);
     defer programs.deinit(gpa);
     var why: ?anyerror = null;
-    _ = try update.apply(gpa, io, loc, l.archive.version, &programs, &why);
+    _ = try update.apply(gpa, io, loc, &before, l.archive.version, &programs, &why);
     const after = update.Installed.read(io, loc).?;
     try testing.expectEqualStrings(next, after.current());
     try testing.expectEqualStrings(core.version, after.previous().?);
     // Again, as a window still running the old version might ask.
-    try testing.expectError(error.AlreadyCurrent, update.apply(gpa, io, loc, l.archive.version, &programs, &why));
+    try testing.expectError(error.AlreadyCurrent, update.apply(gpa, io, loc, &before, l.archive.version, &programs, &why));
     try testing.expectEqualStrings(next, update.Installed.read(io, loc).?.current());
 
-    _ = try update.back(io, loc, &why);
+    _ = try update.back(io, loc, &after, &why);
     try testing.expectEqualStrings(core.version, update.Installed.read(io, loc).?.current());
 }
 
@@ -60,4 +60,32 @@ test "a list of changes other than the one signed for is refused; none published
     const at = std.mem.indexOf(u8, l.sums_text, update.changes_file).?;
     l.sums_text[at] = 'X';
     try testing.expectEqual(null, try s.changes(&l));
+}
+
+test "another version installed or gone back to meanwhile is left alone" {
+    if (release.platform == null) return error.SkipZigTest;
+    var buf: [32]u8 = undefined;
+    const next = try t.nextVersion(&buf);
+    var w: t.World = undefined;
+    try w.init(next, next);
+    defer w.deinit();
+    var s: update.Session = .init(gpa, io, w.source());
+    defer s.deinit();
+    var l = try s.latest();
+    defer l.deinit(gpa);
+    const loc = w.source().location().?;
+    const shown = update.Installed.read(io, loc).?;
+    var programs = try s.programs(&l);
+    defer programs.deinit(gpa);
+    var why: ?anyerror = null;
+    // A terminal installed a later one.
+    try w.tmp.dir.createDirPath(io, "versions/9999.0.0");
+    try w.tmp.dir.symLinkAtomic(io, "versions/9999.0.0", "current", .{ .is_directory = true });
+    try w.tmp.dir.symLinkAtomic(io, "versions/" ++ core.version, "previous", .{ .is_directory = true });
+    try testing.expectError(error.Changed, update.apply(gpa, io, loc, &shown, l.archive.version, &programs, &why));
+    // Known, but later than the one offered.
+    const now = update.Installed.read(io, loc).?;
+    try testing.expectError(error.Changed, update.apply(gpa, io, loc, &now, l.archive.version, &programs, &why));
+    try testing.expectError(error.Changed, update.back(io, loc, &shown, &why));
+    try testing.expect(now.eql(&update.Installed.read(io, loc).?));
 }

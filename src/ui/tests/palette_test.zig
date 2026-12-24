@@ -44,6 +44,7 @@ const Scene = struct {
                 s.left = k;
             };
             try shell.sheets(ui, &s.sh);
+            palette.toggle(ui, &s.sh);
             if (try palette.show(ui, &s.sh, s.ctx)) |i| s.extra = i;
             ui.close();
             _ = try ui.end();
@@ -237,5 +238,39 @@ test "the pointer moved down or up the list leaves one row lit" {
         };
         try testing.expectEqual(1, lit);
         try testing.expectEqual(n, s.sh.palette.highlight);
+    }
+}
+
+test "hiding the panels is not offered while photos are compared, where its key goes to the next one" {
+    var s: Scene = undefined;
+    try s.init();
+    defer s.deinit();
+    s.ctx = .{ .place = .viewer, .chosen = true };
+    try s.find("every panel");
+    const name = strings.get(.english, .command_hide_panels);
+    try testing.expect(s.shows(name));
+    s.ctx.comparing = true;
+    s.ui.requestFrame();
+    try s.run();
+    try testing.expect(!s.shows(name));
+}
+
+test "the lit row's small words are read at 4.5:1 in every theme" {
+    const Theme = @import("../theme.zig").Theme;
+    for (std.enums.values(Theme.Kind)) |k| {
+        var s: Scene = undefined;
+        try s.init();
+        defer s.deinit();
+        s.ui.theme = .of(k);
+        s.ctx.place = .library;
+        // One that cannot be done: its reason too.
+        try s.find("rename");
+        var seen = false;
+        for (s.ui.packet()) |c| if (c == .text and std.mem.eql(u8, c.text.s, "Choose a photo first")) {
+            seen = true;
+            try testing.expectEqual(s.ui.theme.text, c.text.color);
+            break;
+        };
+        try testing.expect(seen);
     }
 }

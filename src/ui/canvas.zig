@@ -584,6 +584,10 @@ pub const Canvas = struct {
     /// Dragging the picture, or the split line.
     dragging: bool = false,
     splitting: bool = false,
+    /// `dragging` is the navigator's.
+    nav_held: bool = false,
+    /// A sheet of the program's lies over it: its keys wait (the program sets it each frame).
+    covered: bool = false,
     /// When the "before" key went down.
     before_since: u64 = 0,
     /// Marking a part of the photo (the white balance's picker): a click marks a point, a
@@ -1664,7 +1668,7 @@ fn nearLine(c: *const Canvas, area: Rect, p: Ui.Point) bool {
 /// Ctrl+- the zoom steps, J the clipped highlights, Shift+J the shadows, \ before (held: a peek), Y the next way
 /// of showing before and after (Shift+Y the one before), A the colour assessment.
 fn keys(ui: *Ui, c: *Canvas) Allocator.Error!void {
-    if (ui.typing()) return;
+    if (c.covered or ui.typing()) return;
     const k = ui.peekKey() orelse return;
     const m = k.mods;
     const sz = c.size();

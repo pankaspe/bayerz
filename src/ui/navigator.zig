@@ -54,17 +54,22 @@ pub fn moveTo(c: *cv.Canvas, x: f64, y: f64) void {
     c.view.cy = along(y, c.view.height, c.viewport[1], s);
 }
 
+/// Ends a drag of the navigator's: let go, or no longer shown (its release would never come).
+pub fn letGo(ui: *Ui, c: *cv.Canvas) void {
+    if (!c.nav_held) return;
+    c.nav_held = false;
+    c.dragging = false;
+    ui.requestFrame();
+}
+
 /// The navigator of `c` in the corner of `over` (where the photo is shown), `picture` its photo; nothing unless part of the
 /// photo is out of view.
 pub fn navigator(ui: *Ui, id: Ui.Id, c: *cv.Canvas, picture: Picture, over: Rect) Ui.Error!void {
     const vw: f64 = @floatFromInt(c.viewport[0]);
     const vh: f64 = @floatFromInt(c.viewport[1]);
     const in = ui.interaction(id);
-    if (in.released) {
-        c.dragging = false;
-        ui.requestFrame();
-    }
-    if (over.w < room[0] or over.h < room[1] or !c.view.pannable(vw, vh)) return;
+    if (!in.held) letGo(ui, c);
+    if (over.w < room[0] or over.h < room[1] or !c.view.pannable(vw, vh)) return letGo(ui, c);
     const t = &ui.theme;
     if (in.rect) |r| if (r.w > 0 and r.h > 0) {
         if ((in.pressed or in.held) and in.button == .left) if (ui.pointerPos()) |now| {
@@ -79,6 +84,7 @@ pub fn navigator(ui: *Ui, id: Ui.Id, c: *cv.Canvas, picture: Picture, over: Rect
             const was = [2]f64{ c.view.cx, c.view.cy };
             moveTo(c, at[0] + c.nav_grab[0], at[1] + c.nav_grab[1]);
             c.dragging = in.held;
+            c.nav_held = in.held;
             // The canvas is written already: it follows in the next frame.
             if (was[0] != c.view.cx or was[1] != c.view.cy) ui.requestFrame();
         };

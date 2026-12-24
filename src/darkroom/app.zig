@@ -1900,8 +1900,9 @@ const App = struct {
         }
     }
 
-    /// A quit asked: asked again first while photos wait to be exported.
-    fn askQuit(app: *App) void {
+    /// A quit asked, to start again or not: asked again first while photos wait to be exported.
+    fn askQuit(app: *App, again: bool) void {
+        app.restart = again;
         // Asked again (the sheet open, or waiting): quit now.
         if (app.export_queue.idle() or app.quit_ask != null) {
             app.quit = true;
@@ -1948,6 +1949,7 @@ const App = struct {
         if (asked != .none) {
             sh.log_said = null;
             app.report.said = null;
+            app.report.settled();
             ui.requestFrame();
         }
         switch (asked) {
@@ -1991,8 +1993,7 @@ const App = struct {
         const asked = try updating.sheet(ui, &app.updates, ui.id(@src()), &open_now, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
         if (asked == .restart) {
             open_now = false;
-            app.restart = true;
-            app.askQuit();
+            app.askQuit(true);
         }
         if (!open_now) {
             sh.sheet = null;
@@ -2145,26 +2146,14 @@ const App = struct {
     /// The change a sheet asked of the modules' presets in the last frame, written: before this
     /// one is built, as the last one's words are the list's.
     fn writeOwnPresets(app: *App, ui: *Ui) Allocator.Error!void {
-        const change = app.own_presets.ask orelse return;
+        if (app.own_presets.ask == null) return;
         ui.requestFrame();
         const path = try app.ownPresetsPath() orelse {
             std.log.warn("no folder for the modules' presets (set HOME or XDG_CONFIG_HOME)", .{});
             return app.own_presets.done(.own_presets_failed);
         };
         defer app.gpa.free(path);
-        var why: core.Diagnostic = .{ .reason = "" };
-        const now = ModulePresets.update(app.gpa, app.io, std.Io.Dir.cwd(), path, change, &why) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.NameTaken => return app.own_presets.done(.own_presets_taken),
-            error.TooMany => return app.own_presets.done(.own_presets_full),
-            else => {
-                std.log.warn("{s}: the modules' presets cannot be saved: {s} ({t})", .{ path, why.reason, err });
-                return app.own_presets.done(.own_presets_failed);
-            },
-        };
-        app.own_presets.list.deinit(app.gpa);
-        app.own_presets.list = now;
-        app.own_presets.done(null);
+        try app.own_presets.save(app.gpa, app.io, std.Io.Dir.cwd(), path);
     }
 
     /// The line the bar shows of the exports, `s` filled with `args`, until `until` (0: until
@@ -2267,10 +2256,17 @@ const App = struct {
         try app.showLibraryPhoto(to);
     }
 
+    /// A sheet lies over what is shown: the keys of what is under it wait.
+    fn covered(app: *const App) bool {
+        if (app.shell.sheet != null or app.export_window.open or app.quit_ask == .asking) return true;
+        if (app.shell.tabs.active != bz_ui.shell.library) return app.own_presets.open();
+        return app.renaming != null or app.deleting != null or app.filters.naming != null or app.sources.naming != null;
+    }
+
     /// A photo's tab: N shows or hides the navigator, F the filmstrip, ← → the Library's photo before or after,
     /// unless something took them (a control in focus moves its value).
     fn photoKeys(app: *App, ui: *Ui) !void {
-        if (app.shell.tabs.active == bz_ui.shell.library or app.shell.showsSettings() or app.shell.sheet != null or app.export_window.open or ui.typing()) return;
+        if (app.shell.tabs.active == bz_ui.shell.library or app.shell.showsSettings() or app.covered() or ui.typing()) return;
         const k = ui.peekKey() orelse return;
         if (k.action == .release or k.mods.alt or k.mods.shift or k.mods.super) return;
         if (k.mods.ctrl) {
@@ -2838,7 +2834,7 @@ const App = struct {
         sh.library_search = app.filters.available;
         sh.library_export = sh.tabs.active == bz_ui.shell.library and !app.library.offline and app.library.pickedCount().photos > 0;
         if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
-            .quit => app.askQuit(),
+            .quit => app.askQuit(false),
             .open => app.wants_dialog = true,
             .new_tab => _ = try sh.tabs.add(null),
             .closed => |key| try app.closed.append(app.gpa, key),
@@ -2861,7 +2857,7 @@ const App = struct {
                 .none => {},
                 .see => try app.openReport(ui),
                 .dismiss => {
-                    app.report.offering = false;
+                    app.report.settled();
                     ui.requestFrame();
                 },
             }
@@ -2899,6 +2895,7 @@ const App = struct {
             try app.failedView(ui, sh.tabs.nameOf(sh.tabs.active) orelse "", why);
         } else try app.emptyTab(ui);
         ui.close();
+        sh.covered = app.covered();
         try bz_ui.shell.sheets(ui, sh);
         try app.updatesSheet(ui);
         try app.reportSheet(ui);
@@ -2940,7 +2937,7 @@ const App = struct {
         // Last, so that it floats over everything.
         if (sh.exporting != null) try app.exportPanel(ui);
         try app.commands(ui);
-        if (ui.takeClose()) app.askQuit();
+        if (ui.takeClose()) app.askQuit(false);
         const p = app.active() orelse return app.photoKeys(ui);
         if (p.canvas.picked) |shown| {
             p.canvas.picked = null;
@@ -2955,7 +2952,7 @@ const App = struct {
         }
         // The edit's keys, the sidebar shown or not, unless a sheet is over it; then what the
         // sidebar and they asked.
-        if (sh.sheet == null and !app.export_window.open) p.sidebar.keys(ui);
+        if (!app.covered()) p.sidebar.keys(ui);
         try app.photoKeys(ui);
         try p.sidebar.apply(ui, &p.doc, &app.clip);
         p.canvas.masking = p.doc.maskShown() != null;
@@ -2968,6 +2965,7 @@ const App = struct {
 
     /// The commands' search (Ctrl+K) over whatever is shown, and its own commands done.
     fn commands(app: *App, ui: *Ui) !void {
+        palette.toggle(ui, &app.shell);
         const a = ui.arena();
         var ctx: palette.Context = .{};
         var own: std.ArrayList(Own) = .empty;
@@ -2978,6 +2976,7 @@ const App = struct {
         } else if (app.shell.tabs.active == bz_ui.shell.library) {
             const lib = &app.library;
             ctx.place = if (app.viewing) .viewer else .library;
+            ctx.comparing = app.viewing and app.compared.items.len >= 2;
             ctx.connected = !lib.offline;
             ctx.picked = lib.pickedCount().photos;
             ctx.chosen = ctx.picked > 0 or app.viewing;
@@ -3155,6 +3154,7 @@ const App = struct {
         photo.canvas.retouching = photo.sidebar.retouching and photo.sidebar.cropping == null and photo.sidebar.maskBar() == null;
         photo.canvas.spots = if (photo.canvas.retouching) try photo.spotMarks(ui.arena()) else &.{};
         const canvas_id = ui.id(@src());
+        photo.canvas.covered = app.covered();
         try cv.canvas(ui, canvas_id, &photo.canvas);
         if (photo.canvas.spot_event) |ev| {
             photo.canvas.spot_event = null;
@@ -3170,8 +3170,10 @@ const App = struct {
             .oval => |o| photo.sidebar.moveGuide(&photo.doc, .{ .oval = if (shaping) photo.ovalBetween(o, false) else o }, photo.canvas.guide_drag != null),
             .path => |pg| photo.sidebar.moveGuide(&photo.doc, .{ .path = photo.pathBetween(pg, false) }, photo.canvas.guide_drag != null),
         };
-        if (app.shell.navigator) if (photo.thumb) |th| if (ui.interaction(canvas_id).rect) |r|
-            try bz_ui.navigator.navigator(ui, ui.id(@src()), &photo.canvas, .{ .words = th.words, .width = th.width, .height = th.height }, photo.canvas.inner(r));
+        if (app.shell.navigator) {
+            if (photo.thumb) |th| if (ui.interaction(canvas_id).rect) |r|
+                try bz_ui.navigator.navigator(ui, ui.id(@src()), &photo.canvas, .{ .words = th.words, .width = th.width, .height = th.height }, photo.canvas.inner(r));
+        } else bz_ui.navigator.letGo(ui, &photo.canvas);
         if (ui.interaction(canvas_id).rect) |r| try sidebar_mod.toolStrip(ui, ui.id(@src()), &photo.sidebar, &photo.doc, r);
         const panel_id = ui.id(@src());
         if (panel_over and app.shell.showsSidebar()) {
@@ -4699,8 +4701,7 @@ const App = struct {
     /// (comparing, Tab too: the next one compared), Home and End the first and last, Esc back,
     /// I its Info, Z 1:1, Delete out of the compare, the rating keys and M on the photo shown.
     fn libraryKeys(app: *App, ui: *Ui) !void {
-        if (app.shell.sheet != null or ui.popups > 0 or ui.typing()) return;
-        if (app.export_window.open or app.quit_ask != null or app.renaming != null or app.deleting != null or app.filters.naming != null or app.sources.naming != null) return;
+        if (app.covered() or app.quit_ask != null or ui.popups > 0 or ui.typing()) return;
         const k = ui.peekKey() orelse return;
         if (k.action == .release or k.mods.alt or k.mods.super) return;
         const lib = &app.library;
@@ -5768,9 +5769,10 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
     };
     if (restart) |argv| {
         // Everything of this one is closed and saved: the version installed takes its place.
-        logging.end("closed to start again", .{});
+        logging.say("session ended: closed to start again", .{});
         const err = std.process.replace(io, .{ .argv = argv });
         std.log.err("{s}: cannot start ({t}); start Bayerz by hand", .{ argv[0], err });
+        logging.end("not started again ({t})", .{err});
         return 1;
     }
     logging.end("closed ({d})", .{code});
@@ -5807,6 +5809,9 @@ fn openCard(gpa: Allocator, graphics: bz_ui.shell.Graphics) gpu.Context.Error!gp
 /// The darkroom with `args`; on the CPU when `fell_back` (after the GPU was lost), saying so.
 /// `restart`: the command to run next (in `restart_arena`), when it ends to start again.
 fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []const []const u8, fell_back: bool, restart_arena: Allocator, restart: *?[]const []const u8) !u8 {
+    // An update made meanwhile leaves this version's folder: its decoder is started from there.
+    const occupied = bz_dist.install.occupy(io, env.update.exe);
+    defer if (occupied) |x| x.close(io);
     var files: std.ArrayList([]const u8) = .empty;
     defer files.deinit(gpa);
     var png: ?[]const u8 = null;

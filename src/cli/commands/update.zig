@@ -40,7 +40,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 
     if (ctx.update.key == null) return checkFailed(ctx, error.NoKey, null);
     if (release.platform == null) return checkFailed(ctx, error.NoPlatform, null);
-    const is_managed = dist.update.Installed.read(ctx.io, location) != null;
+    const installed = dist.update.Installed.read(ctx.io, location);
+    const is_managed = installed != null;
     if (mode == .install and !is_managed) return notManaged(ctx);
 
     var session: dist.update.Session = .init(ctx.gpa, ctx.io, ctx.update);
@@ -92,10 +93,11 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     var name_buf: [32]u8 = undefined;
     const name = std.fmt.bufPrint(&name_buf, "{f}", .{archive.version}) catch unreachable;
     var why: ?anyerror = null;
-    const activated = dist.update.apply(ctx.gpa, ctx.io, loc, archive.version, &programs, &why) catch |e| return switch (e) {
+    const activated = dist.update.apply(ctx.gpa, ctx.io, loc, &installed.?, archive.version, &programs, &why) catch |e| return switch (e) {
         error.OutOfMemory => error.OutOfMemory,
         error.NotManaged => notManaged(ctx),
         error.Busy, error.CannotLock, error.CannotOpen => |x| holdFailed(ctx, loc.root, x, why),
+        error.Changed => ctx.fail(.failure, "another version was installed in {s} meanwhile: nothing was changed", .{loc.root}),
         error.AlreadyCurrent => ctx.fail(.failure, "{s} is already the current version in {s}", .{ name, loc.root }),
         error.CannotWrite => ctx.fail(.failure, "cannot write {s}/versions/{s}: {s}: nothing was changed", .{ loc.root, name, reason(why) }),
         error.DoesNotRun => ctx.fail(.failure, "the new version does not run on this machine: nothing was changed", .{}),
@@ -114,7 +116,8 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
 fn rollback(ctx: *const cli.Context, location: ?install.Location) cli.Error!cli.ExitCode {
     const loc = location orelse return notManaged(ctx);
     var why: ?anyerror = null;
-    const s = dist.update.back(ctx.io, loc, &why) catch |e| return switch (e) {
+    const s = dist.update.back(ctx.io, loc, null, &why) catch |e| return switch (e) {
+        error.Changed => unreachable, // only of versions shown before
         error.NoPrevious => ctx.fail(.failure, "no earlier version is kept in {s}: nothing to go back to", .{loc.root}),
         error.NotManaged => notManaged(ctx),
         error.Busy, error.CannotLock, error.CannotOpen => |x| holdFailed(ctx, loc.root, x, why),

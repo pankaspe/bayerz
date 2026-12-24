@@ -22,6 +22,8 @@ const issues = "https://github.com/pankaspe/bayerz/issues/new";
 pub const max_url = 7000;
 /// The lines shown of what came before.
 const max_before = 24;
+/// The most lines a crash and what was written among them take.
+const max_split = 200;
 /// The most of one line.
 const max_line = 300;
 /// The most characters of what the person was doing: what the field shows.
@@ -81,10 +83,33 @@ pub const Report = struct {
         if (about == .crash) {
             while (end > 0 and !ofCrash(all[end - 1])) end -= 1;
             if (end == 0) return null;
-            var first = end - 1;
-            while (first > 0 and ofCrash(all[first - 1])) first -= 1;
-            crash = all[first..end];
-            end = first;
+            // Another thread's or window's line may stand between its lines: that came before.
+            var own: std.ArrayList([]const u8) = .empty;
+            var others: std.ArrayList([]const u8) = .empty;
+            var first = end;
+            // Its second line, which names the process, was met: the next is its first.
+            var named = false;
+            while (first > 0) {
+                const l = all[first - 1];
+                if (!ofCrash(l)) {
+                    if (own.items.len + others.items.len >= max_split) break;
+                    try others.append(arena, l);
+                    first -= 1;
+                    continue;
+                }
+                const names = says(l, "crash: Bayerz ") and processOf(l) != null;
+                // An older crash's: this one's first line is not in the log.
+                if (named and (names or says(l, "crash:  "))) break;
+                try own.append(arena, l);
+                first -= 1;
+                if (named) break;
+                named = names;
+            }
+            std.mem.reverse([]const u8, own.items);
+            std.mem.reverse([]const u8, others.items);
+            crash = own.items;
+            @memcpy(all[first..][0..others.items.len], others.items);
+            end = first + others.items.len;
         }
         const process: ?[]const u8 = switch (about) {
             .process => |p| try std.fmt.allocPrint(arena, "{d}", .{p}),
@@ -208,7 +233,8 @@ pub const State = struct {
     offering: bool = false,
     /// Written down that it was offered.
     noted: bool = false,
-    /// This run was started after a crash: the report is on that one.
+    /// This run was started after a crash: the report is on that one, until it is dismissed or
+    /// given (saved, copied, opened).
     crashed: bool = false,
     arena: std.heap.ArenaAllocator.State = .{},
     report: ?Report = null,
@@ -240,7 +266,17 @@ pub const State = struct {
     pub fn open(s: *State, io: Io, logs: Io.Dir, home: ?[]const u8, user: ?[]const u8, process: i64) !void {
         const bytes = try log_copy.both(s.gpa, io, logs);
         defer s.gpa.free(bytes);
-        try s.take(bytes, home, user, if (s.crashed) .crash else .{ .process = process });
+        if (s.crashed) {
+            try s.take(bytes, home, user, .crash);
+            if (s.report != null) return;
+        }
+        try s.take(bytes, home, user, .{ .process = process });
+    }
+
+    /// The crash was dealt with: the next report is on this run.
+    pub fn settled(s: *State) void {
+        s.offering = false;
+        s.crashed = false;
     }
 
     pub fn take(s: *State, bytes: []const u8, home: ?[]const u8, user: ?[]const u8, about: About) Allocator.Error!void {

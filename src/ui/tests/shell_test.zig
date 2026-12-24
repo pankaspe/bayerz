@@ -536,7 +536,11 @@ test "Tab hides every bar, again shows them; not while a number is typed, nor wi
     try s.key(.escape, .{});
     try testing.expect(!s.ui.typing());
 
-    // A sheet open: Tab leaves the bars alone.
+    // A sheet of the program's, then one of the shell's: Tab leaves the bars alone.
+    s.sh.covered = true;
+    try s.key(.tab, .{});
+    try testing.expect(!s.sh.hidden);
+    s.sh.covered = false;
     try s.send(&.{.{ .text = piece("?") }});
     try testing.expect(s.sh.sheet == .shortcuts);
     try s.key(.tab, .{});

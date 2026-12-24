@@ -1239,3 +1239,18 @@ test "a point looked at: whole over the edit once named, in the place of before 
     c.peek = null;
     try testing.expectEqual([2]u32{ 1, 0 }, try Shown.of(&d));
 }
+
+test "under a sheet of the program's the canvas's keys wait" {
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(1000, 800, .one), .{}) };
+    defer d.ui.deinit();
+    d.scene.c.reset(6000, 4000);
+    try d.run();
+    d.scene.c.covered = true;
+    try d.send(&.{key(.z, .press, .{})});
+    try testing.expectEqual(null, d.scene.c.view.zoom);
+    d.scene.c.covered = false;
+    try d.send(&.{key(.z, .press, .{})});
+    try testing.expect(d.scene.c.view.zoom != null);
+}

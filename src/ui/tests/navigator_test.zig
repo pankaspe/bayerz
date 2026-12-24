@@ -14,6 +14,7 @@ const Driver = struct {
     c: cv.Canvas = .{},
     id: Ui.Id = .none,
     now: u64 = 0,
+    shown: bool = true,
 
     fn run(d: *Driver) !void {
         var n: u32 = 0;
@@ -25,7 +26,7 @@ const Driver = struct {
             const canvas_id = ui.id(@src());
             try cv.canvas(ui, canvas_id, &d.c);
             d.id = ui.id(@src());
-            if (ui.interaction(canvas_id).rect) |r| try nav.navigator(ui, d.id, &d.c, .{ .words = &words, .width = 3, .height = 2 }, d.c.inner(r));
+            if (!d.shown) nav.letGo(ui, &d.c) else if (ui.interaction(canvas_id).rect) |r| try nav.navigator(ui, d.id, &d.c, .{ .words = &words, .width = 3, .height = 2 }, d.c.inner(r));
             ui.close();
             _ = try d.ui.end();
         }
@@ -103,4 +104,28 @@ test "the navigator's size keeps the photo's shape, never a sliver; the view mov
     try testing.expectEqual([2]f64{ 5500, 300 }, [2]f64{ c.view.cx, c.view.cy });
     nav.moveTo(&c, std.math.nan(f64), 0);
     try testing.expectEqual(@as(f64, 5500), c.view.cx);
+}
+
+test "the navigator gone while its frame is held: the photo is not left as if still dragged" {
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    // Fitted by a key, or hidden by one.
+    for ([_]bool{ true, false }) |fitted| {
+        var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(1000, 800, .one), .{}) };
+        defer d.ui.deinit();
+        d.c.reset(6000, 4000);
+        try d.run();
+        d.c.toggleZoom(.{ 500, 400 });
+        d.ui.requestFrame();
+        try d.run();
+        const r = d.ui.interaction(d.id).rect.?;
+        try d.send(&.{ motion(r.x + 20, r.y + 15), button(r.x + 20, r.y + 15, true) });
+        try testing.expect(d.c.dragging);
+        if (fitted) d.c.view.zoom = null else d.shown = false;
+        d.ui.requestFrame();
+        try d.run();
+        try testing.expect(!d.c.dragging);
+        try d.send(&.{button(r.x + 20, r.y + 15, false)});
+        try testing.expect(!d.c.dragging and d.c.settled(d.now));
+    }
 }

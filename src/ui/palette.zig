@@ -50,6 +50,8 @@ pub const Need = enum {
     no_panel,
     /// An edit copied.
     copied,
+    /// No photos compared: there the key goes to the next one.
+    not_comparing,
 };
 
 /// The place shown and what is there to act on, as the program knows it.
@@ -66,6 +68,7 @@ pub const Context = struct {
     mask: bool = false,
     panel: bool = false,
     copied: bool = false,
+    comparing: bool = false,
     /// What the program can do besides (its modules, its panels).
     extras: []const Extra = &.{},
 };
@@ -169,9 +172,9 @@ pub fn rowRect(ui: *const Ui, s: *const Shell, i: usize) ?Ui.Rect {
     return ui.interaction(rowId(s, i)).rect;
 }
 
-/// The search over the workspace, and the key that opens and closes it. Call it after every
-/// other sheet: while one is open, the key waits. Returns the program's own command chosen.
-pub fn show(ui: *Ui, s: *Shell, ctx: Context) Error!?usize {
+/// The key that opens and closes the search. Call it before the context is made, after every
+/// other sheet: while one is open, the key waits.
+pub fn toggle(ui: *Ui, s: *Shell) void {
     const st = &s.palette;
     if (ui.peekKey()) |k| if (k.key == .k and k.mods.ctrl and !k.mods.shift and !k.mods.alt and !k.mods.super and (st.open or ui.popups == 0)) {
         ui.consumeKey();
@@ -180,6 +183,11 @@ pub fn show(ui: *Ui, s: *Shell, ctx: Context) Error!?usize {
             ui.requestFrame();
         }
     };
+}
+
+/// The search over the workspace, while open. Returns the program's own command chosen.
+pub fn show(ui: *Ui, s: *Shell, ctx: Context) Error!?usize {
+    const st = &s.palette;
     if (!st.open) return null;
     const t = &ui.theme;
     const l = ui.geometry.logical();
@@ -284,13 +292,14 @@ fn close(ui: *Ui, st: *State) void {
 
 fn row(ui: *Ui, id: Id, item: Item, on: bool) Error!void {
     const t = &ui.theme;
-    const dim = item.why != null;
+    // The lit row's fill leaves the grey under 4.5:1.
+    const grey = if (on) t.text else t.text_dim;
     try ui.open(id, .{ .width = .fill, .height = .px(row_height), .padding = .{ .left = 8, .right = 12 }, .gap = 12, .align_y = .center, .radius = t.radius_sm, .fill = if (on) t.highlight else 0, .hit = true });
-    try ui.textIn(.none, .{ .data = item.name }, .{ .size = t.text_size, .color = if (dim) t.text_dim else t.text }, .{ .width = .fill, .clip = true });
+    try ui.textIn(.none, .{ .data = item.name }, .{ .size = t.text_size, .color = if (item.why != null) grey else t.text }, .{ .width = .fill, .clip = true });
     if (item.why) |why| {
-        try ui.text(.none, .{ .str = why }, .{ .size = t.small_size, .color = t.text_dim });
+        try ui.text(.none, .{ .str = why }, .{ .size = t.small_size, .color = grey });
     } else {
-        try ui.text(.none, .{ .data = item.group }, .{ .size = t.small_size, .color = t.text_dim });
+        try ui.text(.none, .{ .data = item.group }, .{ .size = t.small_size, .color = grey });
         if (item.key) |k| try ui.textIn(.none, k, .{ .size = t.small_size, .color = t.text }, .{ .padding = .xy(8, 3), .fill = t.control, .radius = t.radius_sm });
     }
     ui.close();
@@ -324,6 +333,7 @@ fn can(need: Need, s: *const Shell, c: Context) Answer {
         .panel => if (c.panel) .yes else .{ .no = .command_why_panel },
         .no_panel => if (c.panel) .{ .no = .command_why_no_panel } else .yes,
         .copied => if (c.copied) .yes else .{ .no = .command_why_copied },
+        .not_comparing => if (c.comparing) .hidden else .yes,
     };
 }
 

@@ -7,6 +7,7 @@ const Allocator = std.mem.Allocator;
 const bz_ui = @import("bz_ui");
 const modules = @import("bz_modules");
 const pipe = @import("bz_pipe");
+const core = @import("bz_core");
 const words = @import("words.zig");
 const ModulePresets = @import("bz_edit").ModulePresets;
 const Title = ModulePresets.Title;
@@ -40,8 +41,49 @@ pub const State = struct {
         problem: ?Str = null,
     };
 
+    /// One of its sheets is open.
+    pub fn open(s: *const State) bool {
+        return s.naming != null or s.managing != null;
+    }
+
     pub fn deinit(s: *State, gpa: Allocator) void {
         s.list.deinit(gpa);
+    }
+
+    /// Writes the change asked to the file at `path`; the list is what the file holds then, also
+    /// when another window's changes kept this one out.
+    pub fn save(s: *State, gpa: Allocator, io: std.Io, dir: std.Io.Dir, path: []const u8) Allocator.Error!void {
+        const change = s.ask orelse return;
+        var diag: core.Diagnostic = .{ .reason = "" };
+        const now = ModulePresets.update(gpa, io, dir, path, change, &diag) catch |err| {
+            const why: ?Str = switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.NameTaken => .own_presets_taken,
+                error.TooMany => .own_presets_full,
+                // Gone already is deleted.
+                error.NoSuchPreset => if (change == .delete) null else .own_presets_gone,
+                else => {
+                    if (!@import("builtin").is_test) std.log.warn("{s}: the modules' presets cannot be saved: {s} ({t})", .{ path, diag.reason, err });
+                    return s.done(.own_presets_failed);
+                },
+            };
+            const held = ModulePresets.load(gpa, io, dir, path, null) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return s.done(why),
+            };
+            s.list.deinit(gpa);
+            s.list = held;
+            s.done(why);
+            // Its row went with it: the sheet stays, with why.
+            if (err == error.NoSuchPreset) if (s.managing) |*m| {
+                m.at = null;
+                m.focus = false;
+            };
+            return;
+        };
+        s.list.deinit(gpa);
+        s.list = now;
+        s.done(null);
     }
 
     /// The change asked was made (`why` null), or was not.
@@ -142,7 +184,10 @@ fn nameSheet(ui: *Ui, s: *State, area: Ui.Rect) Ui.Error!void {
         ui.close();
         sh.end();
         if (go or (done orelse false)) {
-            if (title) |x| s.ask = .{ .put = .{ .title = x, .params = n.params } } else {
+            if (title) |x| {
+                const p: ModulePresets.Preset = .{ .title = x, .params = n.params };
+                s.ask = if (replaces) .{ .replace = p } else .{ .put = p };
+            } else {
                 n.problem = .own_presets_invalid;
                 n.focus = true;
             }

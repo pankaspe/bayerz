@@ -5,7 +5,7 @@
 //!   ROOT/previous -> versions/A.B.C   what `--rollback` goes back to
 //!
 //! Switching `current` is one rename, so both programs change together, and a program that
-//! is running keeps its own folder. A package manager never lays files out this way, so
+//! is running keeps its own folder (`occupy`). A package manager never lays files out this way, so
 //! anything else is left alone.
 
 const std = @import("std");
@@ -77,6 +77,27 @@ pub fn unlock(io: Io, file: Io.File) void {
     file.close(io);
 }
 
+/// Marks the version `exe` (the real path of a running `bayerz`) as running, until the file is
+/// closed: an update made meanwhile leaves its folder. Null when it is no install's, or its
+/// file system has no locks.
+pub fn occupy(io: Io, exe: ?[]const u8) ?Io.File {
+    const real = exe orelse return null;
+    if (locate(real) == null) return null;
+    const file = Dir.cwd().openFile(io, real, .{}) catch return null;
+    if (file.tryLock(io, .shared) catch false) return file;
+    file.close(io);
+    return null;
+}
+
+/// Whether a `bayerz` runs from `versions/NAME`.
+fn occupied(io: Io, versions: Dir, name: []const u8) bool {
+    var buf: [256 + 8]u8 = undefined;
+    const exe = std.fmt.bufPrint(&buf, "{s}/bayerz", .{name}) catch return false;
+    const file = versions.openFile(io, exe, .{}) catch return false;
+    defer file.close(io);
+    return !(file.tryLock(io, .exclusive) catch return false);
+}
+
 /// Writes `programs` into `versions/NAME`, ready for `activate`. Files go first into a hidden
 /// folder, synced, which is then renamed: `versions/NAME` is whole or absent. An older
 /// `versions/NAME` that is not current is set aside (`previous` may point to it), to come back
@@ -112,7 +133,10 @@ pub fn stage(io: Io, root: Dir, name: []const u8, programs: *release.Programs) !
         error.FileNotFound => {},
         else => return e,
     };
-    try versions.rename(staging, versions, name, io);
+    versions.rename(staging, versions, name, io) catch |e| {
+        versions.rename(aside, versions, name, io) catch {};
+        return e;
+    };
     try syncDir(io, versions);
 }
 
@@ -141,8 +165,13 @@ pub fn activate(io: Io, root: Dir, name: []const u8) !Activated {
     std.debug.assert(isName(name));
     var buf: NameBuffer = undefined;
     const current = try read(io, root, .current, &buf) orelse return error.NotManaged;
+    var prev_buf: NameBuffer = undefined;
+    const previous = read(io, root, .previous, &prev_buf) catch null;
     try point(io, root, .previous, current);
-    try point(io, root, .current, name);
+    point(io, root, .current, name) catch |e| {
+        if (previous) |p| point(io, root, .previous, p) catch {} else root.deleteFile(io, "previous") catch {};
+        return e;
+    };
     syncDir(io, root) catch |e| return .{ .tidy = e };
     prune(io, root) catch |e| return .{ .tidy = e };
     return .{};
@@ -180,7 +209,10 @@ pub fn rollback(io: Io, root: Dir) !Switch {
     @memcpy(s.to[0..previous.len], previous);
     s.to_len = previous.len;
     try point(io, root, .current, s.toName());
-    try point(io, root, .previous, s.fromName());
+    point(io, root, .previous, s.fromName()) catch |e| {
+        point(io, root, .current, s.fromName()) catch {};
+        return e;
+    };
     try syncDir(io, root);
     return s;
 }
@@ -192,7 +224,7 @@ fn point(io: Io, root: Dir, link: Link, name: []const u8) !void {
     try root.symLinkAtomic(io, target, @tagName(link), .{ .is_directory = true });
 }
 
-/// Removes every entry of `versions` that neither link points to.
+/// Removes every entry of `versions` that neither link points to and that does not run.
 fn prune(io: Io, root: Dir) !void {
     var cur_buf: NameBuffer = undefined;
     var prev_buf: NameBuffer = undefined;
@@ -210,6 +242,7 @@ fn prune(io: Io, root: Dir) !void {
                 if (std.mem.eql(u8, e.name, current)) continue;
                 if (previous) |p| if (std.mem.eql(u8, e.name, p)) continue;
                 if (e.name.len > name_buf.len) continue;
+                if (occupied(io, versions, e.name)) continue;
                 @memcpy(name_buf[0..e.name.len], e.name);
                 break :blk name_buf[0..e.name.len];
             }

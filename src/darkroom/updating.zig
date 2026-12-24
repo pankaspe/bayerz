@@ -52,6 +52,8 @@ pub const Task = struct {
     shared: *Shared,
     /// What to install (the window's, unchanged meanwhile).
     latest: ?update.Latest = null,
+    /// The versions as the person was shown them.
+    installed: ?update.Installed = null,
     /// What was found by a look.
     found: ?update.Latest = null,
     news: ?News = null,
@@ -68,7 +70,7 @@ pub const Task = struct {
         var cause: ?anyerror = null;
         errdefer if (cause) |e| if (!@import("builtin").is_test) std.log.warn("update: {t}", .{e});
         if (t.kind == .back) {
-            _ = try update.back(t.io, t.source.location() orelse return error.NotManaged, &cause);
+            _ = try update.back(t.io, t.source.location() orelse return error.NotManaged, if (t.installed) |*i| i else return error.NotManaged, &cause);
             return;
         }
         var session: update.Session = .init(t.gpa, t.io, t.source);
@@ -94,7 +96,7 @@ pub const Task = struct {
                 t.shared.installing.store(true, .release);
                 // Stopped while the last bytes were checked.
                 if (t.shared.meter.stop.load(.acquire)) return error.Stopped;
-                const done = try update.apply(t.gpa, t.io, t.source.location() orelse return error.NotManaged, l.archive.version, &programs, &cause);
+                const done = try update.apply(t.gpa, t.io, t.source.location() orelse return error.NotManaged, if (t.installed) |*i| i else return error.NotManaged, l.archive.version, &programs, &cause);
                 if (done.tidy) |e| if (!@import("builtin").is_test) std.log.warn("update: older versions could not be removed ({t})", .{e});
             },
         }
@@ -175,7 +177,7 @@ pub const State = struct {
         s.shared.installing.store(false, .release);
         s.failed = null;
         s.doing = kind;
-        s.lane.give(.{ .gpa = s.gpa, .io = s.io, .source = s.source, .version = s.version, .kind = kind, .shared = &s.shared, .latest = s.latest });
+        s.lane.give(.{ .gpa = s.gpa, .io = s.io, .source = s.source, .version = s.version, .kind = kind, .shared = &s.shared, .latest = s.latest, .installed = s.installed });
     }
 
     /// Takes what the lane finished; null: nothing.
@@ -229,6 +231,7 @@ pub fn why(err: anyerror) Str {
         error.DoesNotRun => .update_why_does_not_run,
         error.NoPrevious => .update_why_no_previous,
         error.OutOfMemory => .update_why_memory,
+        error.Changed, error.AlreadyCurrent => .update_why_changed,
         // A signature, a checksum or a layout that does not hold.
         else => .update_why_untrusted,
     };
@@ -288,7 +291,7 @@ pub fn sheet(ui: *Ui, s: *State, id: Id, open: *bool, area: Ui.Rect) !Asked {
         if (f.kind == .install) try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .update_unchanged }, dim, .{});
         try buttons(ui);
         if (try w.button(ui, main, .{ .str = .update_again }, .{})) {
-            if (f.kind == .look) s.look() else s.give(f.kind);
+            if (f.kind == .look or f.err == error.Changed) s.look() else s.give(f.kind);
             ui.requestFrame();
         }
         ui.close();

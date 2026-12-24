@@ -236,6 +236,8 @@ pub const Shell = struct {
     cards: ?[]const Card = null,
     cards_ask: bool = false,
     sheet: ?SheetKind = null,
+    /// A sheet of the program's own is open: Tab waits (the program sets it each frame).
+    covered: bool = false,
     /// The commands' search (Ctrl+K).
     palette: palette.State = .{},
     /// The section the settings' tab shows.
@@ -887,7 +889,7 @@ fn keys(ui: *Ui, s: *Shell) Error!?Command {
 /// The open sheet, over the workspace under the bars. Call it after the workspace: Tab left
 /// by the controls (nothing typed, no menu or sheet open) hides or shows every bar and panel.
 pub fn sheets(ui: *Ui, s: *Shell) Error!void {
-    if (s.sheet == null and ui.popups == 0 and !ui.typing()) if (ui.peekKey()) |k| {
+    if (s.sheet == null and !s.covered and ui.popups == 0 and !ui.typing()) if (ui.peekKey()) |k| {
         const m = k.mods;
         if (k.key == .tab and !m.ctrl and !m.alt and !m.shift and !m.super) {
             ui.consumeKey();
@@ -1072,7 +1074,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = ctrl("Q"), .str = .shortcut_quit, .press = .{ .key = .q, .mods = .{ .ctrl = true } } },
     } },
     .{ .heading = .group_controls, .rows = &.{
-        .{ .key = named(.key_tab), .str = .shortcut_hide_panels, .press = .{ .key = .tab }, .name = .command_hide_panels },
+        .{ .key = named(.key_tab), .str = .shortcut_hide_panels, .press = .{ .key = .tab }, .need = .not_comparing, .name = .command_hide_panels },
         .{ .key = ctrl("B"), .str = .shortcut_sidebar, .press = .{ .key = .b, .mods = .{ .ctrl = true } }, .in = in_photo },
         .{ .key = ctrl("G"), .str = .shortcut_group, .press = .{ .key = .g, .mods = .{ .ctrl = true } }, .in = in_photo, .need = .layer, .name = .command_group },
         .{ .key = alone("F2"), .str = .shortcut_rename, .press = .{ .key = .f2 }, .in = in_photo, .need = .named_layer },

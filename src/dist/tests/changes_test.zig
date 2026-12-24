@@ -80,3 +80,16 @@ test "any list of changes is read safely" {
     try core.testing.expectAllocationFailureSafe(parse, sample);
     try core.testing.fuzzParser(parse, &.{ sample, "## [1.1.0]\n- [a](b", "## [1.1.0]\n**\n]" });
 }
+
+test "a line of links never closed is read once" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const n = 1 << 19;
+    const pairs = try a.alloc([2]u8, n);
+    @memset(pairs, "](".*);
+    const text = try std.mem.concat(a, u8, &.{ "## [2.0.0]\n- ", @ptrCast(pairs), "\n" });
+    const c = try changes.between(a, text, .{ .major = 1, .minor = 0, .patch = 0 }, .{ .major = 2, .minor = 0, .patch = 0 });
+    // Each `(` kept as it is; read again at each, this would take minutes.
+    try testing.expectEqual(n, c.blocks[1].text.len);
+}

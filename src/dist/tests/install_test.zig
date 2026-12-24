@@ -200,3 +200,27 @@ test "one update at a time" {
     install.unlock(io, first);
     install.unlock(io, try install.lock(io, tmp.dir));
 }
+
+test "a version that runs keeps its folder through later updates" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = tmp.dir;
+    try makeInstall(root, &.{ "0.6.1", "0.5.0" });
+    const exe = try root.realPathFileAlloc(io, "versions/0.5.0/bayerz", gpa);
+    defer gpa.free(exe);
+    const running = install.occupy(io, exe).?;
+    var p = try programs("seven");
+    defer p.deinit(gpa);
+    try install.stage(io, root, "0.7.0", &p);
+    try testing.expectEqual(null, (try install.activate(io, root, "0.7.0")).tidy);
+    try root.access(io, "versions/0.5.0/bayerz", .{});
+    // Closed: the next update takes it away.
+    running.close(io);
+    var q = try programs("eight");
+    defer q.deinit(gpa);
+    try install.stage(io, root, "0.8.0", &q);
+    _ = try install.activate(io, root, "0.8.0");
+    try testing.expectError(error.FileNotFound, root.access(io, "versions/0.5.0/bayerz", .{}));
+    try testing.expectEqual(null, install.occupy(io, "/usr/bin/bayerz"));
+}
