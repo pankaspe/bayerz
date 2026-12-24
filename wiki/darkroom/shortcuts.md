@@ -17,6 +17,7 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Alt+←` | Back to the tab seen before |
 | `Alt+→` | Forward again |
 | `Ctrl+,` | Open the settings |
+| `Ctrl+K` | Find a command by name |
 | `?` | Show the keyboard shortcuts |
 | `Ctrl+Q` | Quit Bayerz |
 

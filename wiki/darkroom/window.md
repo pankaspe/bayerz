@@ -18,7 +18,7 @@ that nothing around the photo tints your judgement of its colour.
   (GPU or CPU); another click hides them.
 - **The photo's name**, in the middle.
 - **The gear**: Open photos…, Export… (the photo shown, see [Exporting a photo](export.md)),
-  Settings…, Keyboard shortcuts, Documentation, Check for updates, About Bayerz, Quit.
+  Settings…, Commands…, Keyboard shortcuts, Documentation, Check for updates, About Bayerz, Quit.
 - **The window's buttons**: minimise, maximise, close.
 
 Drag the empty bar to move the window, double click it to maximise, right click it for the
@@ -61,6 +61,22 @@ remembers which. `Tab` hides it with the other bars.
 - `Tab` hides every bar and panel, leaving the photo alone; `Tab` again brings them back.
 - `Ctrl+B` hides the sidebar only. Drag its edge to make it wider or narrower (240 to 560
   pixels); a double click on the edge puts it back to 320.
+
+## Commands by name
+
+`Ctrl+K` (or the gear, **Commands…**) opens a search over everything you can do where you are.
+Type a few letters of what you want: `crop`, `undo`, `white`. `↑` `↓` choose, `Enter` does it,
+`Esc` closes with nothing done. Each command shows its key, so the ones you use often teach you
+their shortcut.
+
+- On a photo it also finds the modules: one of DEVELOP is brought in sight and opened, any
+  adjustment can be added as a **new layer** on the whole photo.
+- It also goes to the sidebar's tabs, to a section of the settings, to another theme, and to an
+  open tab by the photo's name.
+- A command that cannot be done yet is dimmed and says why ("Choose a photo first").
+- Capitals and accents do not matter. In Italian, the English names are found too.
+
+While you type in a field, or a window such as Export is open, `Ctrl+K` waits.
 
 ## Sheets
 

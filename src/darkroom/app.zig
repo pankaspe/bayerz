@@ -19,7 +19,7 @@
 //! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
 //! `--png-plain OUT` fitted
 //! and nothing more, `--png-100 OUT` one at
-//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large (with `--info` its Info beside it), `--png-compare OUT` its first four photos compared, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-filmstrip OUT` the first photo over the filmstrip, `--png-opening OUT` the last file's tab while it is
+//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large (with `--info` its Info beside it), `--png-compare OUT` its first four photos compared, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-commands OUT` the commands' search (`--find TEXT` typed in it), `--png-filmstrip OUT` the first photo over the filmstrip, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab, `--info` on the Info tab (the Library's too); `--tour MS` shows each photo's tab in
@@ -53,6 +53,8 @@ const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
 const edit = @import("bz_edit");
 const bz_ui = @import("bz_ui");
+const palette = bz_ui.palette;
+const module_words = @import("words.zig");
 const Developer = @import("Developer.zig");
 const Document = @import("Document.zig");
 const sidebar_mod = @import("sidebar.zig");
@@ -105,7 +107,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch] OUT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands] OUT] [--find TEXT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1542,6 +1544,8 @@ const App = struct {
     png_zoom: bool = false,
     /// `--section`: the settings' section their PNG shows.
     png_section: ?bz_ui.settings.Section = null,
+    /// What `--png-commands` looks for.
+    png_find: []const u8 = "",
     /// Whose views the developer's slots hold.
     developed: ?u64 = null,
     /// Asked this frame, done between frames: the file dialog, paths to open, tabs closed, a
@@ -2665,6 +2669,7 @@ const App = struct {
         };
         // Last, so that it floats over everything.
         if (sh.exporting != null) try app.exportPanel(ui);
+        try app.commands(ui);
         if (ui.takeClose()) app.askQuit();
         const p = app.active() orelse return app.photoKeys(ui);
         if (p.canvas.picked) |shown| {
@@ -2686,6 +2691,64 @@ const App = struct {
         p.canvas.masking = p.doc.maskShown() != null;
         // A change made by a control let go goes to the history and the sidecar.
         if (!p.sidebar.held) try p.doc.commit();
+    }
+
+    /// What the commands' search offers besides the keys, on a photo.
+    const Own = union(enum) { go: modules.Id, layer: modules.Id, tab: usize };
+
+    /// The commands' search (Ctrl+K) over whatever is shown, and its own commands done.
+    fn commands(app: *App, ui: *Ui) !void {
+        const a = ui.arena();
+        var ctx: palette.Context = .{};
+        var own: std.ArrayList(Own) = .empty;
+        var extras: std.ArrayList(palette.Extra) = .empty;
+        const photo = app.active();
+        if (!app.shell.palette.open) {
+            // Only its key is looked at.
+        } else if (app.shell.tabs.active == bz_ui.shell.library) {
+            const lib = &app.library;
+            ctx.place = if (app.viewing) .viewer else .library;
+            ctx.connected = !lib.offline;
+            ctx.picked = lib.pickedCount().photos;
+            ctx.chosen = ctx.picked > 0 or app.viewing;
+            if (lib.selected) |i| if (i < lib.entries.items.len) {
+                ctx.series = lib.entries.items[i].stack.count >= 2;
+            };
+            ctx.gallery = lib.gallery != null;
+            ctx.parent = lib.parent() != null;
+        } else if (photo) |p| {
+            const s = &p.sidebar;
+            const layer = s.keyLayer();
+            ctx.place = .photo;
+            ctx.layer = layer.groups;
+            ctx.named_layer = layer.renames;
+            ctx.mask = s.mask_key != null;
+            ctx.panel = s.maskBar() != null;
+            ctx.copied = app.clip != null;
+            const why: ?Str = if (p.doc.locked != null) .command_why_locked else null;
+            for (std.enums.values(modules.Id)) |id| if (sidebar_mod.inDevelop(id) or sidebar_mod.inSensor(id)) {
+                try own.append(a, .{ .go = id });
+                try extras.append(a, .{ .name = module_words.module(id), .group = .command_develop });
+            };
+            for (std.enums.values(modules.Id)) |id| if (sidebar_mod.groupable(id)) {
+                try own.append(a, .{ .layer = id });
+                try extras.append(a, .{ .name = module_words.module(id), .group = .command_new_layer, .why = why });
+            };
+            for ([_]Str{ .sidebar_modules, .sidebar_history, .sidebar_info, .sidebar_masks }, 0..) |name, i| {
+                try own.append(a, .{ .tab = i });
+                try extras.append(a, .{ .name = name, .group = .command_sidebar });
+            }
+        }
+        ctx.extras = extras.items;
+        const i = try palette.show(ui, &app.shell, ctx) orelse return;
+        const p = photo orelse return;
+        app.shell.hidden = false;
+        app.shell.sidebar = true;
+        switch (own.items[i]) {
+            .go => |id| p.sidebar.goTo(id),
+            .layer => |id| p.sidebar.addLayer(&p.doc, id),
+            .tab => |n| p.sidebar.tab = n,
+        }
     }
 
     /// The developer's slots for `photo`: views left from when it was last shown lie in slots
@@ -5264,7 +5327,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch };
+const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch, commands };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -5378,6 +5441,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     defer files.deinit(gpa);
     var png: ?[]const u8 = null;
     var png_kind: Png = .fitted;
+    var find: []const u8 = "";
     var cpu = fell_back;
     var timings = false;
     var stripes = false;
@@ -5506,6 +5570,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--section")) {
             a += 1;
             section = std.meta.stringToEnum(bz_ui.settings.Section, args[a]) orelse return fail();
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--find")) {
+            a += 1;
+            find = args[a];
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--folders")) {
             a += 1;
             pinned_only = (std.meta.stringToEnum(settings.Folders, args[a]) orelse return fail()) == .pinned;
@@ -5513,7 +5580,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-commands")) .commands else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
@@ -5655,6 +5722,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     if (no_names) app.shell.library_names = false;
     app.png_zoom = zoom;
     app.png_section = section;
+    app.png_find = find;
     if (pinned_only) |on| app.shell.pinned_only = on;
     if (filter_line) |line| {
         const f = try bz_library.filter.read(gpa, line);
@@ -5703,7 +5771,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings or png_kind == .exports or png_kind == .export_batch) {
+        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings or png_kind == .exports or png_kind == .export_batch or (png_kind == .commands and app.photos.count() == 0)) {
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
@@ -5722,7 +5790,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
                 if (!app.viewing) return 1;
             }
             // The first photo chosen, its shooting data in the bar.
-            if (png_kind == .library) if (Viewer.end(&app.library, false)) |i| app.library.choose(i);
+            if (png_kind == .library or png_kind == .commands) if (Viewer.end(&app.library, false)) |i| app.library.choose(i);
             while (thumbnails.busy()) {
                 if (!try thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
             }
@@ -6080,7 +6148,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch => {},
+            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch, .commands => {},
         }
     }
     ui.requestFrame();
@@ -6124,6 +6192,15 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
             xq.last_file = try gpa.dupe(u8, "/home/me/Pictures/export/P1220012.jpg");
             app.export_panel = true;
         } else app.openLibraryExport();
+        ui.requestFrame();
+        try settle(&ui, app, now);
+        ui.requestFrame();
+        try settle(&ui, app, now);
+    }
+    if (kind == .commands) {
+        app.shell.palette.show();
+        app.shell.palette.edit.set(app.png_find);
+        app.shell.palette.edit.all = false;
         ui.requestFrame();
         try settle(&ui, app, now);
         ui.requestFrame();

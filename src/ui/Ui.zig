@@ -1074,6 +1074,17 @@ pub fn consumeText(ui: *Ui) void {
     ui.input.text_used = true;
 }
 
+/// `k` pressed, as if by hand with nothing in focus: a command chosen by its name does what
+/// its key does. False when this frame has a key or text of its own: ask again in the next.
+pub fn pressKey(ui: *Ui, k: platform.event.KeyEvent) bool {
+    if (ui.input.key != null or ui.input.text != null) return false;
+    ui.input.key = k;
+    ui.input.key_used = false;
+    ui.focus = .none;
+    ui.focus_visible = false;
+    return true;
+}
+
 /// Something is being typed in (a number field with the focus): the shortcuts wait. True
 /// from the frame that started typing; asked before the field is written, the last frame's.
 pub fn typing(ui: *const Ui) bool {

@@ -23,6 +23,7 @@ const Rect = Ui.Rect;
 const Point = Ui.Point;
 const Painter = Ui.Painter;
 const settings = @import("settings.zig");
+const palette = @import("palette.zig");
 const Sample = @import("sample.zig").Sample;
 const strings = @import("strings.zig");
 const Str = strings.Str;
@@ -180,6 +181,8 @@ pub const Shell = struct {
     /// The graphics card's name, in About.
     device: []const u8 = "",
     sheet: ?SheetKind = null,
+    /// The commands' search (Ctrl+K).
+    palette: palette.State = .{},
     /// The section the settings' tab shows.
     section: settings.Section = .look,
     /// The sample photo is shown in the assessment's frame.
@@ -364,6 +367,8 @@ const Strip = struct { offset: f32 = 0, kept: u64 = library };
 /// Ctrl+, `?`, the tabs' keys, Ctrl+B) unless something is being typed.
 pub fn bar(ui: *Ui, s: *Shell) Error!?Command {
     std.debug.assert(s.id != .none);
+    // What the commands' search chose in the last frame, before anything reads a key.
+    const asked = try palette.run(ui, s);
     ui.theme = .of(s.theme);
     var command: ?Command = null;
     if (!s.hidden) {
@@ -373,6 +378,7 @@ pub fn bar(ui: *Ui, s: *Shell) Error!?Command {
         if (try gearMenu(ui, s)) |c| command = c;
     }
     if (try keys(ui, s)) |c| command = c;
+    if (asked) |c| command = c;
     return command;
 }
 
@@ -553,6 +559,7 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
         if (try m.item(.{ .str = .menu_export }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = can_export })) command = .export_photo;
         try m.separator();
         if (try m.item(.{ .str = .menu_settings }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{","}) })) try s.openSettings();
+        if (try m.item(.{ .str = .menu_commands }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"K"}) })) s.palette.show();
         if (try m.item(.{ .str = .menu_shortcuts }, .{ .shortcut = .{ .str = .key_question } })) s.sheet = .shortcuts;
         if (try m.item(.{ .str = .menu_documentation }, .{})) command = .documentation;
         if (try m.item(.{ .str = .menu_check_updates }, .{})) command = .check_updates;
@@ -941,7 +948,28 @@ pub const SheetKey = struct {
     with: ?Str = null,
     key: union(enum) { str: Str, data: []const u8 },
 };
-pub const SheetRow = struct { key: SheetKey, str: Str };
+/// Where a key does what its row says.
+pub const Place = enum { library, viewer, photo, other };
+pub const Places = std.enums.EnumSet(Place);
+const in_library: Places = .initOne(.library);
+const in_viewer: Places = .initOne(.viewer);
+const in_photo: Places = .initOne(.photo);
+const in_photos: Places = .initMany(&.{ .library, .viewer });
+
+/// A key pressed with its modifiers.
+pub const Chord = struct { key: platform.Key, mods: platform.Modifiers = .{} };
+
+pub const SheetRow = struct {
+    key: SheetKey,
+    str: Str,
+    /// The press the row stands for; null for what is not one press (a range of keys, a move
+    /// among the controls): the commands' search leaves it out.
+    press: ?Chord = null,
+    in: Places = .full,
+    need: palette.Need = .nothing,
+    /// Its name in the commands' search, where `str` explains more than it names.
+    name: ?Str = null,
+};
 pub const SheetGroup = struct { heading: Str, rows: []const SheetRow };
 
 fn alone(k: []const u8) SheetKey {
@@ -961,23 +989,24 @@ fn ctrlShift(k: []const u8) SheetKey {
 /// controls and the photo in the second. The wiki's shortcuts page is checked against it.
 pub const sheet = [_]SheetGroup{
     .{ .heading = .group_window, .rows = &.{
-        .{ .key = ctrl("O"), .str = .shortcut_open },
-        .{ .key = ctrl("T"), .str = .shortcut_new_tab },
-        .{ .key = ctrl("W"), .str = .shortcut_close_tab },
-        .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_tab } }, .str = .shortcut_next_tab },
-        .{ .key = .{ .with = .shortcut_ctrl_shift, .key = .{ .str = .key_tab } }, .str = .shortcut_previous_tab },
+        .{ .key = ctrl("O"), .str = .shortcut_open, .press = .{ .key = .o, .mods = .{ .ctrl = true } } },
+        .{ .key = ctrl("T"), .str = .shortcut_new_tab, .press = .{ .key = .t, .mods = .{ .ctrl = true } } },
+        .{ .key = ctrl("W"), .str = .shortcut_close_tab, .press = .{ .key = .w, .mods = .{ .ctrl = true } }, .need = .closable },
+        .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_tab } }, .str = .shortcut_next_tab, .press = .{ .key = .tab, .mods = .{ .ctrl = true } }, .need = .tabs },
+        .{ .key = .{ .with = .shortcut_ctrl_shift, .key = .{ .str = .key_tab } }, .str = .shortcut_previous_tab, .press = .{ .key = .tab, .mods = .{ .ctrl = true, .shift = true } }, .need = .tabs },
         .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_digits } }, .str = .shortcut_tab_n },
-        .{ .key = .{ .with = .shortcut_alt, .key = .{ .str = .key_left } }, .str = .shortcut_back },
-        .{ .key = .{ .with = .shortcut_alt, .key = .{ .str = .key_right } }, .str = .shortcut_forward },
-        .{ .key = ctrl(","), .str = .shortcut_settings },
+        .{ .key = .{ .with = .shortcut_alt, .key = .{ .str = .key_left } }, .str = .shortcut_back, .press = .{ .key = .left, .mods = .{ .alt = true } }, .need = .back },
+        .{ .key = .{ .with = .shortcut_alt, .key = .{ .str = .key_right } }, .str = .shortcut_forward, .press = .{ .key = .right, .mods = .{ .alt = true } }, .need = .forward },
+        .{ .key = ctrl(","), .str = .shortcut_settings, .press = .{ .key = .comma, .mods = .{ .ctrl = true } } },
+        .{ .key = ctrl("K"), .str = .shortcut_commands },
         .{ .key = named(.key_question), .str = .shortcut_shortcuts },
-        .{ .key = ctrl("Q"), .str = .shortcut_quit },
+        .{ .key = ctrl("Q"), .str = .shortcut_quit, .press = .{ .key = .q, .mods = .{ .ctrl = true } } },
     } },
     .{ .heading = .group_controls, .rows = &.{
-        .{ .key = named(.key_tab), .str = .shortcut_hide_panels },
-        .{ .key = ctrl("B"), .str = .shortcut_sidebar },
-        .{ .key = ctrl("G"), .str = .shortcut_group },
-        .{ .key = alone("F2"), .str = .shortcut_rename },
+        .{ .key = named(.key_tab), .str = .shortcut_hide_panels, .press = .{ .key = .tab }, .name = .command_hide_panels },
+        .{ .key = ctrl("B"), .str = .shortcut_sidebar, .press = .{ .key = .b, .mods = .{ .ctrl = true } }, .in = in_photo },
+        .{ .key = ctrl("G"), .str = .shortcut_group, .press = .{ .key = .g, .mods = .{ .ctrl = true } }, .in = in_photo, .need = .layer, .name = .command_group },
+        .{ .key = alone("F2"), .str = .shortcut_rename, .press = .{ .key = .f2 }, .in = in_photo, .need = .named_layer },
         .{ .key = named(.key_up_down), .str = .shortcut_focus },
         .{ .key = named(.key_left_right), .str = .shortcut_change },
         .{ .key = named(.key_enter), .str = .shortcut_type },
@@ -985,64 +1014,64 @@ pub const sheet = [_]SheetGroup{
         .{ .key = named(.key_escape), .str = .shortcut_close },
     } },
     .{ .heading = .group_photo, .rows = &.{
-        .{ .key = alone("Z"), .str = .shortcut_fit_or_100 },
-        .{ .key = ctrl("0"), .str = .shortcut_fit },
-        .{ .key = ctrl("="), .str = .shortcut_zoom_in },
-        .{ .key = ctrl("-"), .str = .shortcut_zoom_out },
-        .{ .key = alone("J"), .str = .shortcut_highlights },
-        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "J" } }, .str = .shortcut_shadows },
-        .{ .key = named(.key_backslash), .str = .shortcut_before },
-        .{ .key = alone("Y"), .str = .shortcut_compare },
-        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "Y" } }, .str = .shortcut_compare_back },
-        .{ .key = alone("A"), .str = .shortcut_assess },
-        .{ .key = alone("F"), .str = .shortcut_filmstrip },
+        .{ .key = alone("Z"), .str = .shortcut_fit_or_100, .press = .{ .key = .z }, .in = in_photo },
+        .{ .key = ctrl("0"), .str = .shortcut_fit, .press = .{ .key = .@"0", .mods = .{ .ctrl = true } }, .in = in_photo },
+        .{ .key = ctrl("="), .str = .shortcut_zoom_in, .press = .{ .key = .equal, .mods = .{ .ctrl = true } }, .in = in_photo },
+        .{ .key = ctrl("-"), .str = .shortcut_zoom_out, .press = .{ .key = .minus, .mods = .{ .ctrl = true } }, .in = in_photo },
+        .{ .key = alone("J"), .str = .shortcut_highlights, .press = .{ .key = .j }, .in = in_photo },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "J" } }, .str = .shortcut_shadows, .press = .{ .key = .j, .mods = .{ .shift = true } }, .in = in_photo },
+        .{ .key = named(.key_backslash), .str = .shortcut_before, .press = .{ .key = .backslash }, .in = in_photo },
+        .{ .key = alone("Y"), .str = .shortcut_compare, .press = .{ .key = .y }, .in = in_photo, .name = .command_compare },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "Y" } }, .str = .shortcut_compare_back, .press = .{ .key = .y, .mods = .{ .shift = true } }, .in = in_photo, .name = .command_compare_back },
+        .{ .key = alone("A"), .str = .shortcut_assess, .press = .{ .key = .a }, .in = in_photo },
+        .{ .key = alone("F"), .str = .shortcut_filmstrip, .press = .{ .key = .f }, .in = in_photo, .name = .command_filmstrip },
         .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_up_down } }, .str = .shortcut_strip_size },
         .{ .key = named(.key_left_right), .str = .shortcut_photo_step },
-        .{ .key = alone("M"), .str = .shortcut_mask },
-        .{ .key = alone("C"), .str = .shortcut_crop },
-        .{ .key = alone("R"), .str = .shortcut_straighten },
-        .{ .key = alone("G"), .str = .shortcut_graduated },
-        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "G" } }, .str = .shortcut_graduated_new },
-        .{ .key = alone("V"), .str = .shortcut_vignette },
-        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "V" } }, .str = .shortcut_vignette_new },
-        .{ .key = alone("Q"), .str = .shortcut_retouch },
-        .{ .key = alone("E"), .str = .shortcut_shape_ellipse },
-        .{ .key = alone("P"), .str = .shortcut_shape_path },
+        .{ .key = alone("M"), .str = .shortcut_mask, .press = .{ .key = .m }, .in = in_photo, .need = .mask, .name = .command_mask },
+        .{ .key = alone("C"), .str = .shortcut_crop, .press = .{ .key = .c }, .in = in_photo },
+        .{ .key = alone("R"), .str = .shortcut_straighten, .press = .{ .key = .r }, .in = in_photo, .name = .command_straighten },
+        .{ .key = alone("G"), .str = .shortcut_graduated, .press = .{ .key = .g }, .in = in_photo, .need = .no_panel, .name = .command_graduated },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "G" } }, .str = .shortcut_graduated_new, .press = .{ .key = .g, .mods = .{ .shift = true } }, .in = in_photo },
+        .{ .key = alone("V"), .str = .shortcut_vignette, .press = .{ .key = .v }, .in = in_photo },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .data = "V" } }, .str = .shortcut_vignette_new, .press = .{ .key = .v, .mods = .{ .shift = true } }, .in = in_photo },
+        .{ .key = alone("Q"), .str = .shortcut_retouch, .press = .{ .key = .q }, .in = in_photo, .name = .command_retouch },
+        .{ .key = alone("E"), .str = .shortcut_shape_ellipse, .press = .{ .key = .e }, .in = in_photo, .need = .panel, .name = .tip_tool_shape_ellipse },
+        .{ .key = alone("P"), .str = .shortcut_shape_path, .press = .{ .key = .p }, .in = in_photo, .need = .panel, .name = .command_shape_path },
         .{ .key = named(.key_delete), .str = .shortcut_shape_remove },
         .{ .key = alone("Esc"), .str = .shortcut_panel_close },
-        .{ .key = ctrl("Z"), .str = .shortcut_undo },
-        .{ .key = ctrlShift("Z"), .str = .shortcut_redo },
-        .{ .key = ctrlShift("C"), .str = .shortcut_copy_edit },
-        .{ .key = ctrlShift("V"), .str = .shortcut_paste_edit },
-        .{ .key = ctrl("E"), .str = .shortcut_export },
+        .{ .key = ctrl("Z"), .str = .shortcut_undo, .press = .{ .key = .z, .mods = .{ .ctrl = true } }, .in = in_photo },
+        .{ .key = ctrlShift("Z"), .str = .shortcut_redo, .press = .{ .key = .z, .mods = .{ .ctrl = true, .shift = true } }, .in = in_photo },
+        .{ .key = ctrlShift("C"), .str = .shortcut_copy_edit, .press = .{ .key = .c, .mods = .{ .ctrl = true, .shift = true } }, .in = in_photo },
+        .{ .key = ctrlShift("V"), .str = .shortcut_paste_edit, .press = .{ .key = .v, .mods = .{ .ctrl = true, .shift = true } }, .in = in_photo, .need = .copied },
+        .{ .key = ctrl("E"), .str = .shortcut_export, .press = .{ .key = .e, .mods = .{ .ctrl = true } }, .in = in_photo },
     } },
     .{ .heading = .group_library, .rows = &.{
         .{ .key = named(.key_arrows), .str = .shortcut_choose },
         .{ .key = named(.key_home_end), .str = .shortcut_first_last },
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_arrows } }, .str = .shortcut_pick_range },
         .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_space } }, .str = .shortcut_pick_one },
-        .{ .key = ctrl("A"), .str = .shortcut_pick_all },
-        .{ .key = alone("Esc"), .str = .shortcut_pick_none },
-        .{ .key = named(.key_space), .str = .shortcut_view },
-        .{ .key = named(.key_space), .str = .shortcut_compare_picked },
-        .{ .key = alone("I"), .str = .shortcut_viewer_info },
-        .{ .key = alone("Z"), .str = .shortcut_viewer_zoom },
-        .{ .key = named(.key_enter), .str = .shortcut_open_chosen },
-        .{ .key = named(.key_backspace), .str = .shortcut_up_folder },
+        .{ .key = ctrl("A"), .str = .shortcut_pick_all, .press = .{ .key = .a, .mods = .{ .ctrl = true } }, .in = in_library },
+        .{ .key = alone("Esc"), .str = .shortcut_pick_none, .press = .{ .key = .escape }, .in = in_library, .need = .picked },
+        .{ .key = named(.key_space), .str = .shortcut_view, .press = .{ .key = .space }, .in = in_library, .need = .one, .name = .command_view },
+        .{ .key = named(.key_space), .str = .shortcut_compare_picked, .press = .{ .key = .space }, .in = in_library, .need = .several, .name = .command_compare_picked },
+        .{ .key = alone("I"), .str = .shortcut_viewer_info, .press = .{ .key = .i }, .in = in_viewer, .name = .command_viewer_info },
+        .{ .key = alone("Z"), .str = .shortcut_viewer_zoom, .press = .{ .key = .z }, .in = in_viewer },
+        .{ .key = named(.key_enter), .str = .shortcut_open_chosen, .press = .{ .key = .enter }, .in = in_photos, .need = .chosen, .name = .command_open_chosen },
+        .{ .key = named(.key_backspace), .str = .shortcut_up_folder, .press = .{ .key = .backspace }, .in = in_library, .need = .parent },
         .{ .key = alone("Ctrl+=  Ctrl+-"), .str = .shortcut_thumb_size },
         .{ .key = .{ .with = .shortcut_ctrl, .key = .{ .str = .key_wheel } }, .str = .shortcut_thumb_wheel },
         .{ .key = named(.key_left_right), .str = .shortcut_view_next },
         .{ .key = alone("1 … 5"), .str = .shortcut_rate },
-        .{ .key = alone("0"), .str = .shortcut_rate_none },
-        .{ .key = alone("X"), .str = .shortcut_reject },
-        .{ .key = alone("S"), .str = .shortcut_series },
-        .{ .key = alone("M"), .str = .shortcut_mark },
-        .{ .key = alone("B"), .str = .shortcut_gallery_last },
-        .{ .key = ctrl("E"), .str = .shortcut_export_picked },
-        .{ .key = ctrlShift("E"), .str = .shortcut_export_panel },
-        .{ .key = alone("F2"), .str = .shortcut_rename_photo },
-        .{ .key = named(.key_delete), .str = .shortcut_trash },
-        .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_delete } }, .str = .shortcut_delete },
+        .{ .key = alone("0"), .str = .shortcut_rate_none, .press = .{ .key = .@"0" }, .in = in_photos, .need = .connected },
+        .{ .key = alone("X"), .str = .shortcut_reject, .press = .{ .key = .x }, .in = in_photos, .need = .connected },
+        .{ .key = alone("S"), .str = .shortcut_series, .press = .{ .key = .s }, .in = in_library, .need = .series },
+        .{ .key = alone("M"), .str = .shortcut_mark, .press = .{ .key = .m }, .in = in_photos, .need = .chosen },
+        .{ .key = alone("B"), .str = .shortcut_gallery_last, .press = .{ .key = .b }, .in = in_library, .need = .chosen },
+        .{ .key = ctrl("E"), .str = .shortcut_export_picked, .press = .{ .key = .e, .mods = .{ .ctrl = true } }, .in = in_library, .need = .exportable },
+        .{ .key = ctrlShift("E"), .str = .shortcut_export_panel, .press = .{ .key = .e, .mods = .{ .ctrl = true, .shift = true } }, .need = .exporting, .name = .command_export_panel },
+        .{ .key = alone("F2"), .str = .shortcut_rename_photo, .press = .{ .key = .f2 }, .in = in_library, .need = .connected },
+        .{ .key = named(.key_delete), .str = .shortcut_trash, .press = .{ .key = .delete }, .in = in_library, .need = .trashable, .name = .command_trash },
+        .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_delete } }, .str = .shortcut_delete, .press = .{ .key = .delete, .mods = .{ .shift = true } }, .in = in_library, .need = .connected },
         .{ .key = alone("Menu"), .str = .shortcut_menu },
     } },
 };
@@ -1062,7 +1091,7 @@ fn shortcuts(ui: *Ui, s: *const Shell, area_h: f32) Error!void {
     try sc.end();
 }
 
-fn sheetLabel(ui: *Ui, k: SheetKey) Error!Label {
+pub fn sheetLabel(ui: *Ui, k: SheetKey) Error!Label {
     const with = k.with orelse return switch (k.key) {
         .str => |s| .{ .str = s },
         .data => |d| .{ .data = d },

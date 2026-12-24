@@ -2698,3 +2698,45 @@ test "with animations: a module opened slides open and is brought to the top, en
     }
     try testing.expectEqual(ends[0], ends[1]);
 }
+
+test "commands by name: a module of DEVELOP opened, a new layer added on the whole photo, a tool's with the tool on" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    const side = &d.scene.side;
+    side.tab = 2;
+    try d.run();
+    try testing.expect(!side.keyLayer().groups and !side.keyLayer().renames);
+
+    side.goTo(.white_balance);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqual(0, side.tab);
+    try testing.expect(d.shows("Temperature"));
+    try testing.expectEqual(null, side.goto);
+    // A part of the Sensor row opens the row.
+    side.goTo(.highlights);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(side.opened(sb.sensorKey()));
+
+    const before = doc.edit.instances.items.len;
+    side.addLayer(&doc, .colour_grading);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqual(before + 1, doc.edit.instances.items.len);
+    try testing.expect(doc.edit.find(.colour_grading, "layer") != null);
+    try testing.expectEqual(null, side.tool);
+    try testing.expect(side.keyLayer().groups and side.keyLayer().renames);
+
+    side.addLayer(&doc, .vignette);
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(doc.edit.find(.vignette, "layer") != null);
+    try testing.expectEqual(modules.Id.vignette, side.toolModule(&doc).?);
+}

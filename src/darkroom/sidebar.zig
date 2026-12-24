@@ -1103,6 +1103,32 @@ pub const Sidebar = struct {
         s.params = .{ .key = .fromSlice("crop"), .name = crop_entry, .params = .{ .crop = p }, .record = false };
     }
 
+    /// Module `id`'s own row brought in sight and opened (DEVELOP's, the Sensor row's).
+    pub fn goTo(s: *Sidebar, id: modules.Id) void {
+        s.tab = 0;
+        s.goto = id;
+    }
+
+    /// A new layer of module `id` on the whole photo, opened; a tool's with the tool on it.
+    pub fn addLayer(s: *Sidebar, doc: *const Document, id: modules.Id) void {
+        s.tab = 0;
+        if (isTool(id)) {
+            s.tool_ask = .{ .new = id };
+            return;
+        }
+        s.newTool(doc, id);
+        s.tool = null;
+        s.mask_key = s.mask.?.key;
+        s.show_mask = false;
+    }
+
+    /// The layer the layers' keys act on, and whether it has a name of its own to change.
+    pub fn keyLayer(s: *const Sidebar) struct { groups: bool = false, renames: bool = false } {
+        const key = s.target() orelse return .{};
+        const k = modules.Edit.parseKey(key.slice(), null) catch return .{};
+        return .{ .groups = groupable(k.module), .renames = k.instance.len != 0 };
+    }
+
     /// A new layer of tool `id` on the whole photo, opened, the tool on it.
     fn newTool(s: *Sidebar, doc: *const Document, id: modules.Id) void {
         const key = newKey(&doc.edit, id, Start.empty.name());

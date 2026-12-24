@@ -4,6 +4,24 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.1] - 2026-12-24
+
+### Added
+- **Commands by name** (`Ctrl+K`, or the gear's Commands…): everything that can be done where you
+  are, found by a few letters, each with its key. A command with a key is run by pressing it, so
+  it does what the key does. Also without a key: a module of DEVELOP brought in sight, a new layer
+  of any adjustment on the whole photo, the sidebar's tabs, a section of the settings, a theme,
+  the tabs open by the photo's name. What cannot be done yet stays in the list, dimmed, saying
+  why. Capitals and accents do not count, and the English names are found in Italian too.
+- `darkroom --png-commands OUT` with `--find TEXT`.
+
+### Changed
+- The shortcuts' sheet and the commands are one table: each row carries the press it stands for,
+  where it works and what it needs. A test keeps the words and the press the same.
+
+### To cover at the close of 0.14.0
+- The commands' search in the user's round, and in the Windows build.
+
 ## [0.13.0] - 2026-12-23
 
 Phase 12 closed: the Library (0.12.1-0.12.31), with the settings' tab, the motion, the touchpad
