@@ -164,7 +164,7 @@ pub fn modeLine(f: *const Facts, w: *Writer) Writer.Error!void {
 }
 
 /// The focal length without its 35 mm equivalent.
-fn focalShort(f: *const Facts) ?[]const u8 {
+pub fn focalShort(f: *const Facts) ?[]const u8 {
     const v = f.get(.focal) orelse return null;
     return v[0 .. std.mem.indexOf(u8, v, " (") orelse v.len];
 }

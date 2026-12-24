@@ -585,3 +585,25 @@ test "a point looked at is what before is developed with, nothing changed; gone 
     try testing.expectEqual(0, d.before_key);
     try testing.checkAllAllocationFailures(testing.allocator, peekAround, .{tmp.dir});
 }
+
+test "values given under a name switch the instance on, keep its mask, and are one entry" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var d = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    const range: []const @import("bz_pipe").mask.Component = &.{.{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 40, 55, 100, 100 } } } }};
+    try d.changeMask("exposure:a", range, .{}, 0.5);
+    try d.change("exposure:a.enabled", "false");
+    const n = d.sidecar.active().history.items.len;
+    try d.applyValues("exposure:a", "own-brighter", .{ .exposure = .{ .ev = 1.5 } });
+    const i = d.edit.find(.exposure, "a").?;
+    try testing.expectEqual(1.5, i.params.exposure.ev);
+    try testing.expect(i.enabled and i.mask.len == 1 and i.opacity == 0.5);
+    try testing.expectEqual(n + 1, d.sidecar.active().history.items.len);
+    // Another module's values, a value out of range, a name the history cannot hold.
+    try testing.expectError(error.InvalidValue, d.applyValues("exposure:a", "own", .{ .sharpen = .{} }));
+    try testing.expect(std.meta.isError(d.applyValues("exposure:a", "own", .{ .exposure = .{ .ev = 99 } })));
+    try testing.expectError(error.InvalidValue, d.applyValues("exposure:a", "No name", .{ .exposure = .{} }));
+    try d.undo();
+    try testing.expect(!d.edit.find(.exposure, "a").?.enabled);
+}

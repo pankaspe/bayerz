@@ -21,8 +21,11 @@ const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
 const raw = @import("bz_raw");
 const core = @import("bz_core");
+const ModulePresets = @import("bz_edit").ModulePresets;
+const Facts = @import("bz_describe").Facts;
 const kernels = @import("bz_kernels");
 const Document = @import("Document.zig");
+const own_presets = @import("own_presets.zig");
 const words = @import("words.zig");
 const history = @import("history.zig");
 const info_tab = @import("info.zig");
@@ -147,6 +150,10 @@ pub const Sidebar = struct {
     save_named: ?SaveNamed = null,
     /// A module's preset chosen this frame (`apply` sets its values, as one change).
     preset: ?QueuedPreset = null,
+    /// The person's own presets, the program's (null: none offered), and the one chosen this
+    /// frame, `apply`'s as `preset`.
+    own: ?*own_presets.State = null,
+    own_preset: ?QueuedOwn = null,
     /// The layer being renamed, and the name typed.
     renaming: ?Key = null,
     label_typed: w.Edit = .{},
@@ -587,6 +594,11 @@ pub const Sidebar = struct {
         level: modules.Level,
     };
 
+    pub const QueuedOwn = struct {
+        key: Key,
+        preset: ModulePresets.Preset,
+    };
+
     pub const QueuedParams = struct {
         key: Key,
         /// The history entry's name: a look's, or `curves_entry`.
@@ -739,6 +751,14 @@ pub const Sidebar = struct {
         if (s.preset) |q| {
             s.preset = null;
             doc.applyPreset(q.key.slice(), q.level) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {},
+            };
+        }
+        if (s.own_preset) |*q| {
+            defer s.own_preset = null;
+            var buf: [pipe.max_name]u8 = undefined;
+            doc.applyValues(q.key.slice(), own_presets.entryName(q.preset.title.slice(), &buf), q.preset.params) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {},
             };
@@ -1928,6 +1948,7 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     defer ui.close();
     try ui.open(.none, .{ .width = .fill, .direction = .column, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 10, .bottom = 8 }, .gap = 8 });
     _ = try bz_ui.scopes.scope(ui, Id.from(id, @src(), 0), scope.kind, scope.data, .{ .height = scope_height });
+    if (file.facts) |f| try shooting(ui, f);
     // Shown Modules, Masks, History, Info; kept as 0, 3, 1, 2.
     const labels = [_]Ui.Label{ .{ .str = .sidebar_modules }, .{ .str = .sidebar_masks }, .{ .str = .sidebar_history }, .{ .str = .sidebar_info } };
     const to_shown = [_]usize{ 0, 2, 3, 1 };
@@ -1967,6 +1988,36 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
     if (s.tab == 2) return info_tab.tab(ui, Id.from(id, @src(), 0), file);
     if (s.tab == 3) return masks_tab.tab(ui, Id.from(id, @src(), 0), s, doc);
     return stack(ui, Id.from(id, @src(), 0), s, doc, c);
+}
+
+/// How the photo was taken, under its scope on every tab: focal length, aperture, shutter and
+/// ISO side by side, then the camera and the lens; those known, nothing when none is.
+fn shooting(ui: *Ui, f: *const Facts) Ui.Error!void {
+    const t = &ui.theme;
+    var parts: [4][]const u8 = undefined;
+    var n: usize = 0;
+    for ([_]?[]const u8{ f.focalShort(), f.get(.aperture), f.get(.shutter) }) |p| if (p) |v| {
+        parts[n] = try ui.number("{s}", .{v});
+        n += 1;
+    };
+    if (f.get(.iso)) |v| {
+        parts[n] = try ui.print("ISO {s}", .{v});
+        n += 1;
+    }
+    var gear: []const u8 = f.model orelse "";
+    if (f.get(.lens)) |lens| gear = if (gear.len == 0) lens else try ui.print("{s} · {s}", .{ gear, lens });
+    if (n == 0 and gear.len == 0) return;
+    try ui.open(.none, .{ .width = .fill, .direction = .column, .gap = 3 });
+    if (n > 0) {
+        try ui.open(.none, .{ .width = .fill, .clip = true });
+        for (parts[0..n], 0..) |p, i| {
+            if (i > 0) try ui.leaf(.none, .{ .width = .fill });
+            try ui.text(.none, .{ .data = p }, .{ .size = t.text_size, .color = t.text });
+        }
+        ui.close();
+    }
+    if (gear.len > 0) try ui.textIn(.none, .{ .data = gear }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true });
+    ui.close();
 }
 
 /// The room the adjustments keep while a DEVELOP module is open: their caption and three rows.
@@ -2347,6 +2398,8 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     var naming: w.Naming = .{ .edit = &s.label_typed, .focus = renaming and s.label_focus };
     if (renaming) s.label_focus = false;
     var reset = false;
+    var presets_pressed = false;
+    const mine: ?*own_presets.State = if (ModulePresets.holds(id)) s.own else null;
     var on = inst.enabled;
     const was = on;
     const defaults = s.defaultsOf(id, inst.name);
@@ -2368,7 +2421,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         .icon = moduleIcon(id),
         .kind = if (named) .{ .str = words.module(id) } else null,
         .tag = if (s.tags) .{ .str = cat.label() } else null,
-        .value = try summary(ui, inst, exists),
+        .value = if (try ownTitle(ui, mine, inst, exists)) |title_| title_ else try summary(ui, inst, exists),
         .thumb = thumb,
         .thumb_clicked = if (sub) &thumb_clicked else null,
         .thumb_tip = if (!sub) null else if (inst.mask.len == 0) .{ .str = .tip_thumb_whole } else if (thumb == .part) .{ .str = .tip_thumb_reading } else .{ .str = .tip_thumb_mask },
@@ -2378,11 +2431,21 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         .reset = &reset,
         .can_reset = exists and !std.meta.eql(inst.params, defaults),
         .reset_tip = .{ .str = .tip_reset_module },
+        .presets = if (mine != null) &presets_pressed else null,
+        .presets_tip = .{ .str = .own_presets_tip },
         .remove = if (exists and isAdjustment(inst)) &removed else null,
         .remove_tip = .{ .str = .tip_remove_instance },
         .dimmed = s.accordion and extras.focus_shown and s.focus != null and !held,
         .naming = if (renaming) &naming else null,
     });
+    if (mine) |o| if (try own_presets.menu(ui, o, mod_id, presets_pressed, inst.params, defaults)) |picked| {
+        s.last_layer = key;
+        switch (picked) {
+            .defaults => if (exists) s.queueReset(key.slice()),
+            .preset => |p| s.own_preset = .{ .key = key, .preset = p },
+        }
+        ui.requestFrame();
+    };
     if (s.panel) |p| if (p.eql(key)) {
         s.panel_row_now = m != null;
     };
@@ -2816,6 +2879,19 @@ pub fn displayName(ui: *Ui, name: []const u8) Ui.Error![]const u8 {
     };
     if (out.len != 0) out[0] = std.ascii.toUpper(out[0]);
     return out;
+}
+
+/// The name of the person's preset a layer's values are, for a row that has no number or choice
+/// of its own to say.
+fn ownTitle(ui: *Ui, own: ?*const own_presets.State, inst: modules.Edit.Instance, exists: bool) Ui.Error!?Ui.Label {
+    const o = own orelse return null;
+    if (!exists or !inst.enabled) return null;
+    switch (inst.id()) {
+        .agx, .denoise, .sharpen, .local_contrast, .colour_equalizer, .colour_grading, .black_white => {},
+        else => return null,
+    }
+    const p = o.list.matching(inst.params) orelse return null;
+    return .{ .data = try ui.arena().dupe(u8, p.title.slice()) };
 }
 
 /// What a layer's row says it is set to, at its right: a number, a preset, a choice.

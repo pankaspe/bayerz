@@ -4,6 +4,31 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.8] - 2026-12-24
+
+### Added
+- **Your presets of a module**: the list button in an open module's row (beside ↺) opens a menu:
+  Defaults, the presets you saved for that module, Save these values…, Rename or delete…. A preset
+  holds the module's values, not its mask; applying one is a single change of the history and
+  switches the module on. A closed row says the preset's name where it said Custom or nothing (AgX,
+  Denoise, Sharpen, Local contrast, Colour equalizer, Colour grading, Black and white). At most 20
+  a module, names of up to 32 characters in any script. Low, Medium, High and the looks stay.
+- They are kept in `module-presets.zon` in Bayerz's folder, checked as a sidecar is; two windows
+  open together keep each other's; a file that cannot be read whole is never written over.
+
+### Changed
+- **The shooting data stand under the histogram**, on every tab of the darkroom's sidebar: focal
+  length, aperture, shutter and ISO, then the camera and the lens. The bar under the photo, where
+  they were cut short in a narrow window, no longer has them.
+
+### Known limits
+- Crop, Retouch and the parts of the Sensor row take no presets of their own.
+- The history writes a preset's name without accents; one in another script reads "Your preset".
+- With the sidebar hidden the shooting data are not in sight.
+
+### To cover at the close of 0.14.0
+- The fuzz of the module presets file at full length.
+
 ## [0.13.7] - 2026-12-24
 
 ### Added

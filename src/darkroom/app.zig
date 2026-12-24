@@ -52,6 +52,7 @@ const raw = @import("bz_raw");
 const pipe = @import("bz_pipe");
 const modules = @import("bz_modules");
 const edit = @import("bz_edit");
+const ModulePresets = edit.ModulePresets;
 const bz_ui = @import("bz_ui");
 const palette = bz_ui.palette;
 const module_words = @import("words.zig");
@@ -65,6 +66,7 @@ const Places = @import("Places.zig");
 const Thumbnails = @import("Thumbnails.zig");
 const grid_view = @import("grid.zig");
 const shot = @import("shot.zig");
+const own_presets_ui = @import("own_presets.zig");
 const chosen_panel = @import("chosen.zig");
 const photo_info = @import("photo_info.zig");
 const Viewer = @import("viewer.zig");
@@ -173,8 +175,6 @@ const Photo = struct {
     thumb_base: ?kernels.develop.ThumbBase = null,
     /// What the file says about the shot; null when it could not be read. Kept while cold.
     facts: ?Facts = null,
-    /// `facts`' short line, for the bar under the photo (in `facts`' memory).
-    caption: []const u8 = "",
     /// The point of the history on the canvas (`lookAt`): the words over it, its key.
     peek_words: std.ArrayList(u8) = .empty,
     peek_key: ?u64 = null,
@@ -258,13 +258,6 @@ const Photo = struct {
         if (doc.locked) |why| std.log.warn("{s}{s}: cannot be read ({s}); the edit is shown as it can be and not changed", .{ owned, edit.extension, why });
         const image = decoded.image;
         const size = image.orientation.size(image.crop.width, image.crop.height);
-        // Written in the facts' arena before the photo takes a copy of it.
-        var caption: []const u8 = "";
-        if (facts) |*f| {
-            var line: std.Io.Writer.Allocating = .init(f.arena.allocator());
-            f.line(&line.writer) catch return error.OutOfMemory;
-            caption = line.written();
-        }
         p.* = .{
             .gpa = gpa,
             .path = owned,
@@ -275,7 +268,6 @@ const Photo = struct {
             .height = size[1],
             .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image), .lens = image.lens, .shaded = image.shading.any(), .photo = size },
             .facts = facts,
-            .caption = caption,
             .camera = camera,
             .sensor_shape = .of(image),
         };
@@ -1654,6 +1646,8 @@ const App = struct {
     drag: ?Drag = null,
     /// The export window (Ctrl+E), its recipe and the presets saved.
     export_window: exporting_ui.Window = .{},
+    /// The person's own presets of the modules.
+    own_presets: own_presets_ui.State = .{},
     /// Exports asked, waiting for the developing lane (owned), first asked first.
     exports: std.ArrayList(*ExportJob) = .empty,
     /// What the bar under the photo says of the exports: the one running, or the last done
@@ -1710,6 +1704,7 @@ const App = struct {
         app.exports.deinit(app.gpa);
         if (app.export_line) |l| app.gpa.free(l.text);
         app.export_window.deinit(app.gpa);
+        app.own_presets.deinit(app.gpa);
         app.shell.deinit();
     }
 
@@ -2001,6 +1996,50 @@ const App = struct {
                 win.match();
             },
         }
+    }
+
+    /// Where the modules' presets are kept (owned); null with no folder for them.
+    fn ownPresetsPath(app: *App) Allocator.Error!?[]u8 {
+        const dir = app.env.config_dir orelse return null;
+        if (dir.len == 0 or dir[0] != '/') return null;
+        return try std.fs.path.join(app.gpa, &.{ dir, ModulePresets.file_name });
+    }
+
+    /// The modules' presets read from Bayerz's folder; none when they cannot be.
+    fn loadOwnPresets(app: *App) Allocator.Error!void {
+        const path = try app.ownPresetsPath() orelse return;
+        defer app.gpa.free(path);
+        var why: core.Diagnostic = .{ .reason = "" };
+        app.own_presets.list = ModulePresets.load(app.gpa, app.io, std.Io.Dir.cwd(), path, &why) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return std.log.warn("{s}: {s} ({t}); the modules' presets are not shown", .{ path, why.reason, err }),
+        };
+        if (app.own_presets.list.refused) |r| std.log.warn("{s}: a preset left out ({s}); mend or delete the file to save others", .{ path, r.reason });
+    }
+
+    /// The change a sheet asked of the modules' presets in the last frame, written: before this
+    /// one is built, as the last one's words are the list's.
+    fn writeOwnPresets(app: *App, ui: *Ui) Allocator.Error!void {
+        const change = app.own_presets.ask orelse return;
+        ui.requestFrame();
+        const path = try app.ownPresetsPath() orelse {
+            std.log.warn("no folder for the modules' presets (set HOME or XDG_CONFIG_HOME)", .{});
+            return app.own_presets.done(.own_presets_failed);
+        };
+        defer app.gpa.free(path);
+        var why: core.Diagnostic = .{ .reason = "" };
+        const now = ModulePresets.update(app.gpa, app.io, std.Io.Dir.cwd(), path, change, &why) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NameTaken => return app.own_presets.done(.own_presets_taken),
+            error.TooMany => return app.own_presets.done(.own_presets_full),
+            else => {
+                std.log.warn("{s}: the modules' presets cannot be saved: {s} ({t})", .{ path, why.reason, err });
+                return app.own_presets.done(.own_presets_failed);
+            },
+        };
+        app.own_presets.list.deinit(app.gpa);
+        app.own_presets.list = now;
+        app.own_presets.done(null);
     }
 
     /// The line the bar shows of the exports, `s` filled with `args`, until `until` (0: until
@@ -2648,6 +2687,7 @@ const App = struct {
     }
 
     fn build(app: *App, ui: *Ui) !void {
+        try app.writeOwnPresets(ui);
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         defer ui.close();
         const sh = &app.shell;
@@ -2730,6 +2770,10 @@ const App = struct {
                 .save_presets => app.savePresets(),
             }
         };
+        if (sh.sheet == null and app.active() != null) {
+            const l = ui.geometry.logical();
+            try own_presets_ui.sheets(ui, &app.own_presets, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
+        }
         // Last, so that it floats over everything.
         if (sh.exporting != null) try app.exportPanel(ui);
         try app.commands(ui);
@@ -3006,7 +3050,7 @@ const App = struct {
                 .{ .paint = cv.paintVignette, .tip = try w.withKey(ui, .{ .str = .tip_tool_vignette }, .{ .data = "V" }), .on = on == .vignette },
                 .{ .paint = cv.paintRetouch, .tip = try w.withKey(ui, .{ .str = .tip_tool_retouch }, .{ .data = "Q" }), .on = photo.sidebar.retouching },
             };
-            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, app.exportCaption(ui) orelse photo.caption, &tools, null)) |i| switch (i) {
+            if (try cv.bar(ui, ui.id(@src()), &photo.canvas, app.exportCaption(ui) orelse "", &tools, null)) |i| switch (i) {
                 0 => photo.sidebar.tool_ask = .{ .toggle = .crop },
                 1 => photo.sidebar.tool_ask = .level,
                 4 => photo.sidebar.tool_ask = .retouch,
@@ -3046,6 +3090,7 @@ const App = struct {
             .over = panel_h,
         });
         photo.sidebar.accordion = app.shell.one_module;
+        photo.sidebar.own = &app.own_presets;
         app.matchSources(photo);
         try sidebar_mod.sidebar(ui, ui.id(@src()), &photo.sidebar, &photo.doc, &app.clip, &photo.canvas, .{ .kind = &app.shell.scope, .data = photo.scopes }, .{
             .facts = if (photo.facts) |*f| f else null,
@@ -5888,8 +5933,11 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     // The Library opens on its sidebar's Info tab.
     app.library_info = start_tab == 2;
     if (keeper) |*k| k.keeper.start = .of(&app.shell);
-    // The export presets too (not for a PNG).
-    if (png == null) try app.loadPresets();
+    // The presets too, the exports' and the modules' (not for a PNG).
+    if (png == null) {
+        try app.loadPresets();
+        try app.loadOwnPresets();
+    }
     app.export_window.open = start_export and files.items.len > 0;
     if (fell_back) app.say_notice(.gpu_lost);
     // Each file has its tab at once; the photos are read after, one at a time.

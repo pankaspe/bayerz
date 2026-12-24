@@ -16,7 +16,13 @@ colour), and the choice is kept for the next time:
   from the centre the way skin tones lie.
 
 The histogram counts every pixel of the preview; the others one pixel in four, enough for
-their detail. Under the scope, four tabs: **Modules**, **Masks** (the edit's masks, named
+their detail.
+
+Under the scope stands how the photo was taken, as the file says: focal length, aperture,
+shutter and ISO, then the camera and the lens. It stays there on every tab; the rest of what the
+file says is in [Info](#info).
+
+Then four tabs: **Modules**, **Masks** (the edit's masks, named
 first: see [Masks](../editing/masks.md#the-masks-tab)), **History** (see
 [History and snapshots](../editing/history.md)) and **Info**.
 
@@ -66,6 +72,24 @@ Each module is one row:
   cannot be off (AgX, the photo's own White balance and Exposure) show a faint eye that does
   nothing; its tooltip says why. Capture sharpening is on until closed; Raw denoise is off
   until you choose a preset.
+
+### Your presets
+
+An open module has a **list button** in its row, beside ↺. Its menu holds:
+
+- **Defaults**: the module's own values again;
+- **the presets you saved** for this module, a check beside the one in use;
+- **Save these values…**: the module's values kept under a name, up to 32 characters. The name of
+  a preset you already have replaces it;
+- **Rename or delete…**: the list of them.
+
+A preset holds the values and not the mask, so one saved from an adjustment on the sky can go to
+another on a face. Applying it is one change: `Ctrl+Z` takes it back. Photos keep the values they
+were given: deleting a preset changes none of them. The closed row says the preset's name.
+
+Crop, Retouch and Sensor have none. Up to 20 for each module, in `module-presets.zon` in Bayerz's
+folder (`~/.config/bayerz`): copy the file to take them to another computer. To give a photo's
+whole edit to others, masks included, see [Presets](../editing/presets.md).
 
 ### Sensor
 

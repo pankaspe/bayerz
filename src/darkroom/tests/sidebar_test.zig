@@ -7,6 +7,7 @@ const edit = @import("bz_edit");
 const modules = @import("bz_modules");
 const Document = @import("../Document.zig");
 const sb = @import("../sidebar.zig");
+const own_presets = @import("../own_presets.zig");
 const Ui = bz_ui.Ui;
 const ranges = bz_ui.ranges;
 const Facts = @import("bz_describe").Facts;
@@ -22,8 +23,20 @@ const Scene = struct {
     info: sb.Info = .{ .facts = null, .name = "shot.orf", .folder = "/photos/2026", .width = 5184, .height = 3888 },
     /// The tool's strip drawn right of the sidebar, as the window draws it over the photo.
     strip: bool = false,
+    /// The person's presets, their sheets over the sidebar; what those ask made in memory.
+    own: ?*own_presets.State = null,
 
     fn build(s: *Scene, ui: *Ui) !void {
+        s.side.own = s.own;
+        if (s.own) |o| if (o.ask) |change| {
+            const r = o.list.apply(testing.allocator, change);
+            o.done(if (r) |_| null else |err| switch (err) {
+                error.NameTaken => .own_presets_taken,
+                error.TooMany => .own_presets_full,
+                else => return err,
+            });
+            ui.requestFrame();
+        };
         s.side.held = false;
         s.side.beginFrame();
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .row });
@@ -37,6 +50,7 @@ const Scene = struct {
         ui.close();
         ui.close();
         if (s.side.closeMasks()) ui.requestFrame();
+        if (s.own) |o| try own_presets.sheets(ui, o, .{ .w = 620, .h = 1400 });
         s.side.keys(ui);
         try s.side.apply(ui, s.doc, &s.clip);
         if (!s.side.held) try s.doc.commit();
@@ -2772,4 +2786,105 @@ test "history: the pointer resting on a change looks at it, from row to row soon
     // Off the rows: at once.
     try d.send(&.{motion(600, 900)});
     try testing.expectEqual(null, st.peek);
+}
+
+/// The presets' button in the open row titled `title`: three lines, left of the ↺.
+fn presetsAt(d: *const Driver, title: []const u8) ?[2]f32 {
+    const r = d.resetOf(title) orelse return null;
+    return .{ r.x - 28, r.y };
+}
+
+test "a person's presets: saved from a module's menu, applied, shown, renamed, deleted" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular = try font.Font.init(font.plex.regular);
+    const semibold = try font.Font.init(font.plex.semibold);
+    var own: own_presets.State = .{};
+    defer own.deinit(testing.allocator);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc, .own = &own } };
+    defer d.ui.deinit();
+    try doc.change("agx.contrast", "20");
+    try d.run();
+    try d.click("AgX", 0);
+    const at = presetsAt(&d, "AgX") orelse return error.NoButton;
+    try d.clickAt(at[0], at[1]);
+    try testing.expect(d.shows("Defaults") and d.shows("Save these values…"));
+
+    // Saved under a name, nothing of the edit changed.
+    const before = doc.sidecar.active().history.items.len;
+    try d.click("Save these values…", 0);
+    try testing.expect(d.shows("Save a preset: AgX"));
+    try d.click("Save", 0);
+    try testing.expect(d.showsPart("A name of 1 to 32 characters"));
+    try d.send(&.{ typed("Città al sole"), key(.enter, .{}) });
+    try testing.expectEqual(null, own.naming);
+    try testing.expectEqual(1, own.list.items.items.len);
+    try testing.expectEqual(before, doc.sidecar.active().history.items.len);
+
+    // Back to the defaults, then the preset: one entry each; the closed row says its name.
+    try d.clickAt(at[0], at[1]);
+    try d.click("Defaults", 0);
+    try testing.expect(std.meta.eql(doc.edit.find(.agx, "").?.params, modules.defaults(.agx)));
+    try d.clickAt(at[0], at[1]);
+    try d.click("Città al sole", 0);
+    try testing.expectEqual(20, doc.edit.find(.agx, "").?.params.agx.contrast);
+    try testing.expectEqual(before + 2, doc.sidecar.active().history.items.len);
+    try testing.expect(!d.shows("Città al sole"));
+    try d.click("AgX", 0);
+    try testing.expect(d.shows("Città al sole"));
+    try d.click("History", 0);
+    try testing.expect(d.showsPart("Preset: Citta al sole"));
+    try d.click("Modules", 0);
+
+    // The same name again: said, and replaced.
+    try d.click("AgX", 0);
+    try d.clickAt(at[0], at[1]);
+    try d.click("Save these values…", 0);
+    try testing.expect(d.shows("Replace"));
+    try d.send(&.{key(.escape, .{})});
+    try testing.expectEqual(null, own.naming);
+
+    // A second one; a name taken is refused; deleted once asked.
+    try own.list.apply(testing.allocator, .{ .put = .{ .title = edit.ModulePresets.Title.of("Other").?, .params = modules.defaults(.agx) } });
+    try d.clickAt(at[0], at[1]);
+    try d.click("Rename or delete…", 0);
+    try d.click("Rename", 1);
+    try d.send(&.{ typed("Città al sole"), key(.enter, .{}) });
+    try testing.expect(d.showsPart("a preset of this name already"));
+    try d.send(&.{ typed("Shade"), key(.enter, .{}) });
+    try testing.expect(own.list.find(.agx, "Other") == null and own.list.find(.agx, "Shade") != null);
+    const row = d.at("Rename", 0).?;
+    try d.clickAt(row[0] + 74, row[1] - 4);
+    try testing.expect(d.shows("Delete “Città al sole”?"));
+    try d.click("Delete", 0);
+    try testing.expectEqual(1, own.list.items.items.len);
+    // The photo keeps its values.
+    try testing.expectEqual(20, doc.edit.find(.agx, "").?.params.agx.contrast);
+}
+
+test "how the photo was taken stands under the scope on every tab" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular = try font.Font.init(font.plex.regular);
+    const semibold = try font.Font.init(font.plex.semibold);
+    var facts = try Facts.read(testing.allocator,
+        \\{"camera":{"make":"OM Digital Solutions","model":"OM-1"},"lens":{"model":"OLYMPUS M.12-100mm F4.0"},
+        \\"capture":{"exposure_time_s":{"numerator":1,"denominator":640},"iso":200}}
+    );
+    defer facts.deinit();
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    try testing.expect(!d.shows("ISO 200"));
+    d.scene.info.facts = &facts;
+    d.ui.requestFrame();
+    try d.run();
+    for ([_][]const u8{ "Masks", "History", "Modules" }) |tab| {
+        try d.click(tab, 0);
+        try testing.expect(d.shows("ISO 200") and d.shows("1/640 s") and d.shows("OM-1 · OLYMPUS M.12-100mm F4.0"));
+    }
 }

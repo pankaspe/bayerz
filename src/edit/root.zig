@@ -7,6 +7,8 @@ const std = @import("std");
 pub const Sidecar = @import("Sidecar.zig");
 pub const Variant = Sidecar.Variant;
 pub const Preset = @import("Preset.zig");
+/// The presets saved for single modules, in one file.
+pub const ModulePresets = @import("ModulePresets.zig");
 /// A photo's rating written into its sidecar.
 pub const rating = @import("rating.zig");
 /// The part of ZON sidecars are written in.

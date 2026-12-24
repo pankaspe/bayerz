@@ -387,23 +387,34 @@ pub fn reset(d: *Document, key: []const u8) Error!void {
 /// pending is recorded first.
 pub fn applyPreset(d: *Document, key: []const u8, level: modules.Level) Error!void {
     if (d.locked != null) return error.Locked;
-    const k = try Edit.parseKey(key, null);
-    const all = modules.presets(k.module);
+    const all = modules.presets((try Edit.parseKey(key, null)).module);
     if (all.len == 0) return error.InvalidValue;
+    try d.applyValues(key, @tagName(level), all[@backingInt(level)]);
+}
+
+/// Sets instance `key`'s values to `params` and switches it on, as `applyPreset`; `name` is the
+/// entry's.
+pub fn applyValues(d: *Document, key: []const u8, name: []const u8, params: modules.Params) Error!void {
+    if (d.locked != null) return error.Locked;
+    const k = try Edit.parseKey(key, null);
+    if (std.meta.activeTag(params) != k.module or !pipe.validName(name)) return error.InvalidValue;
+    switch (params) {
+        inline else => |p| try pipe.param.check(@TypeOf(p), p),
+    }
     try d.commit();
     var preset: Edit = .{};
     defer preset.deinit(d.gpa);
-    const was: Edit.Instance = if (d.sidecar.active().edit.find(k.module, k.instance)) |i| i.* else .{ .name = k.instance, .params = all[0] };
+    const was: Edit.Instance = if (d.sidecar.active().edit.find(k.module, k.instance)) |i| i.* else .{ .name = k.instance, .params = params };
     {
-        const name = try d.gpa.dupe(u8, k.instance);
-        errdefer d.gpa.free(name);
+        const own = try d.gpa.dupe(u8, k.instance);
+        errdefer d.gpa.free(own);
         const mask = try Edit.dupeComponents(d.gpa, was.mask);
         errdefer Edit.freeComponents(d.gpa, mask);
-        try preset.instances.append(d.gpa, .{ .name = name, .params = all[@backingInt(level)], .mask = mask, .opacity = was.opacity, .refine = was.refine, .enabled = true });
+        try preset.instances.append(d.gpa, .{ .name = own, .params = params, .mask = mask, .opacity = was.opacity, .refine = was.refine, .enabled = true });
     }
     try d.refresh();
     try preset.carryMasks(d.gpa, &d.sidecar.active().edit);
-    if (d.locked == null) try d.record(.{ .preset = .{ .name = @tagName(level), .edit = preset } });
+    if (d.locked == null) try d.record(.{ .preset = .{ .name = name, .edit = preset } });
     try d.reload();
 }
 

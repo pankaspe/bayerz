@@ -42,9 +42,8 @@ At its left, the zoom (a click fits or shows 100 %), then the tools: today the
 and the [vignette](../modules/vignette.md) (`V`), which lays its oval; each shows a strip of its
 main controls over the photo's bottom. While an adjustment's mask panel is open, the bar
 draws that mask's shapes instead: its name, the gradient (`G`), the ellipse (`E`), the path (`P`), and the
-choice to add or subtract (see [Masks](../editing/masks.md#drawing-shapes-on-the-photo)). In the middle, what the photo is: the
-camera, the lens, the focal length, the aperture, the shutter and the ISO, as the file says
-(all of it is in the sidebar's [Info](sidebar.md#info) tab). At its right, the clipping
+choice to add or subtract (see [Masks](../editing/masks.md#drawing-shapes-on-the-photo)). In the middle, an export under way.
+How the photo was taken is in the sidebar, [under the scope](sidebar.md). At its right, the clipping
 shares, the buttons below, and the one that shows or hides the
 [filmstrip](window.md#the-filmstrip) (`F`).
 

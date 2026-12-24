@@ -15,6 +15,7 @@ const modules = @import("bz_modules");
 const pipe = @import("bz_pipe");
 const bz_edit = @import("bz_edit");
 const Document = @import("Document.zig");
+const own_presets = @import("own_presets.zig");
 const words = @import("words.zig");
 const sidebar = @import("sidebar.zig");
 const Ui = bz_ui.Ui;
@@ -536,6 +537,11 @@ pub fn describe(ui: *Ui, op: Variant.Op) Ui.Error!Description {
             if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0) if (std.meta.stringToEnum(modules.Level, p.name)) |level| {
                 const i = p.edit.instances.items[0];
                 return .{ .title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" }), .detail = try ui.format(.change_preset_level, &.{ui.say(words.preset(level))}) };
+            };
+            // One of the person's own presets.
+            if (p.edit.instances.items.len == 1) if (try own_presets.entryWords(ui, p.name)) |how| {
+                const i = p.edit.instances.items[0];
+                return .{ .title = try instanceTitle(ui, .{ .module = i.id(), .instance = i.name, .field = "" }), .detail = how };
             };
             // An equalizer's nodes or look: the instance, and which.
             if (p.edit.instances.items.len == 1 and p.edit.masks.items.len == 0 and p.edit.instances.items[0].id() == .colour_equalizer) {

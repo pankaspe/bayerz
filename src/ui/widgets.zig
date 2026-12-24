@@ -1695,6 +1695,9 @@ pub const LayerOptions = struct {
     reset: ?*bool = null,
     can_reset: bool = true,
     reset_tip: ?Label = null,
+    /// Set when the presets' button (shown while open) is pressed.
+    presets: ?*bool = null,
+    presets_tip: ?Label = null,
     remove: ?*bool = null,
     remove_tip: ?Label = null,
     /// Another layer is open: this one steps back.
@@ -1781,6 +1784,9 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
         try ui.leaf(.none, .{ .width = .{ .grow = .{ .weight = 0.001 } } });
     }
     if (open.*) {
+        if (o.presets) |p| {
+            if (try iconButton(ui, presetsId(id), paintPresets, .{ .tip = o.presets_tip })) p.* = true;
+        }
         if (o.remove) |r| {
             if (try iconButton(ui, part(id, @src(), 0), paintDelete, .{ .tip = o.remove_tip })) r.* = true;
         }
@@ -1855,6 +1861,21 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
         .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade, .edge = o.strong }, paintDrawer),
     });
     return .{ .ui = ui, .folds = true };
+}
+
+/// The presets' button of the layer `layer_id` (its menu opens under it).
+pub fn presetsId(layer_id: Id) Id {
+    return part(layer_id, @src(), 0);
+}
+
+/// Values kept under names: a list, a dot before each line.
+pub fn paintPresets(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
+    const x = @round(a.x + (a.w - 14) / 2);
+    const y = @round(a.y + (a.h - 12) / 2);
+    for ([_]f32{ 0, 5, 10 }) |dy| {
+        try p.rect(.{ .x = x, .y = y + dy, .w = 2, .h = 2 }, color, 1, 0);
+        try p.rect(.{ .x = x + 5, .y = y + dy + 0.25, .w = 9, .h = 1.5 }, color, 0, 0);
+    }
 }
 
 /// A text as wide as it is, giving back room by `weight` when its row lacks it (cut short).

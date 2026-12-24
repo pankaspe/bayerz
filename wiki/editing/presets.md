@@ -2,6 +2,9 @@
 
 Save the adjustments of one photo under a name and give them to a whole shoot.
 
+> [!TIP]
+> For the values of a single module, saved and applied in the darkroom, see [Your presets](../darkroom/sidebar.md#your-presets).
+
 A preset keeps the adjustments of a photo (all of them, or those of some modules) with their masks, so other photos can have them. Applying it to a photo is one change of its history: undo takes it back like any other.
 
 ```console
