@@ -58,7 +58,7 @@ fn named(ui: *Ui, rid: Id, s: *Sidebar, doc: *const Document, name: []const u8) 
     const in = ui.interaction(rid);
     try ui.open(rid, .{
         .width = .fill,
-        .height = .px(w.layer_height + 10),
+        .height = .px(t.layer_height + 10),
         .padding = .{ .left = w.focus_edge + 4, .right = w.module_pad },
         .gap = 8,
         .align_y = .center,
@@ -66,7 +66,7 @@ fn named(ui: *Ui, rid: Id, s: *Sidebar, doc: *const Document, name: []const u8) 
         .fill = if (open) t.control else if (in.hovered) t.control_hover else 0,
         .paint = try ui.paintWith(Row, .{ .divider = t.divider, .stripe = if (open) t.accent else 0 }, paintRow),
     });
-    try w.iconMark(ui, if (open) w.paintChevronDown else w.paintChevronRight, t.text_dim, .{ .width = 14, .height = w.layer_height });
+    try w.iconMark(ui, if (open) w.paintChevronDown else w.paintChevronRight, t.text_dim, .{ .width = 14, .height = t.layer_height });
     try thumbnail(ui, if (sidebar.namedThumb(&s.thumbs, e, name)) |m| .{ .mask = m } else .part, thumb_w, false);
     const renaming = if (s.mask_renaming) |r| std.mem.eql(u8, r.slice(), name) else false;
     if (renaming) {
@@ -171,7 +171,7 @@ fn own(ui: *Ui, rid: Id, s: *Sidebar, doc: *const Document, index: usize) Ui.Err
     const in = ui.interaction(rid);
     try ui.open(rid, .{
         .width = .fill,
-        .height = .px(w.layer_height + 6),
+        .height = .px(t.layer_height + 6),
         .padding = .{ .left = w.focus_edge + 26, .right = w.module_pad },
         .gap = 8,
         .align_y = .center,

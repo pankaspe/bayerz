@@ -5,7 +5,7 @@ What the Settings tab changes, and where it is kept.
 `Ctrl+,`, or **Settings…** in the gear menu, opens a tab of its own, or goes back to it when it is
 open. Its × or `Ctrl+W` closes it and shows the tab you came from; `Esc` does not leave it.
 
-The sections are at the left: **Appearance** (theme, language, interface size, animations), **Darkroom** (behind
+The sections are at the left: **Appearance** (theme, language, interface size, density, sidebar, animations), **Darkroom** (behind
 the photo, space around it, assessment frame, clipping marks, modules open), **Library**
 (thumbnails), **Export** (colour profile) and **Log**. Every change takes effect at once; there is
 nothing to save. From the keyboard, `↑` and `↓` go through sections and settings, `Enter` opens a
@@ -25,6 +25,8 @@ shadows marked in colour or stripes. **Assessment frame** under it puts it in th
 | Language | Automatic (the default: the system's language, from `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE`; English when the system's is not one Bayerz speaks), English or Italiano. The change is immediate. Italian writes decimals with a comma (`+0,37 EV`) and names keys as an Italian keyboard does (Maiusc, Invio, Canc). File names, sidecars, presets' files, the command line and its messages stay in English |
 | Theme | Light, medium or dark grey (dark by default) |
 | Interface size | 90, 100 (the default), 110, 125 or 150 % of the size your screen asks for: text, buttons and panels. The photo keeps its pixels, in the room that is left. A screen set to a fraction (125 %, 150 %) in your desktop is followed as it is, this comes on top |
+| Density | Normal (the default) or compact: in the sidebar the sliders, the layers' rows and the buttons stand closer together, so that more fits without scrolling. The text keeps its size and nothing to press is under 24 pixels |
+| Sidebar | At the right (the default) or at the left of the photo, and of the Library's photos. The mask panel goes with it, always between the sidebar and the photo |
 | Clipping marks | Colour (the default) or stripes |
 | Behind the photo | 18 % grey (the default), the theme's grey, black or white; the Library keeps the theme |
 | Space around the photo | 12, 24 (the default) or 40 pixels |

@@ -7,7 +7,7 @@ const cli = @import("../root.zig");
 pub const command: cli.commands.Command = .{
     .name = "darkroom",
     .summary = "open photos in the darkroom, a window to develop them by eye",
-    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands] OUT] [--find TEXT]",
+    .usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands] OUT] [--find TEXT]",
     .description =
     \\Opens each FILE in a tab (none: the Library, the current folder's RAW photos);
     \\the photos are read one after another while the window answers. Ctrl+O shows
@@ -26,6 +26,7 @@ pub const command: cli.commands.Command = .{
     \\frame on 18 % grey (--frame its width, 1 to 20 % of the shorter side); --margin
     \\sets the space round the photo (in px); --backdrop the colour behind it;
     \\--interface-size how large text and buttons are (90, 100, 110, 125 or 150 %);
+    \\--density compact sets the sidebar's rows closer; --sidebar-side is its side;
     \\--history opens the sidebar's History tab, --info its Info tab (the camera, the
     \\lens, the shot), --masks its Masks tab; --compare shows before and after: split
     \\down the photo (vertical), split across it (horizontal) or as two photos

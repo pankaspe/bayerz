@@ -7,7 +7,7 @@ can rename, copy, move and delete photos from it, as in a file manager
 
 ## The sidebar
 
-The sidebar on the right is where you choose what the Library shows. At its top, always in
+The sidebar, on the right unless [Settings](settings.md#the-settings) say left, is where you choose what the Library shows. At its top, always in
 sight, **All photos** (the [timeline](#the-timeline)) and **Marked**, the photos you
 [marked](#marked-photos) to come back to. Under them, three tabs:
 

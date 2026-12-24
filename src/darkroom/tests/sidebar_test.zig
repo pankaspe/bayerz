@@ -33,7 +33,7 @@ const Scene = struct {
         ui.close();
         // The mask panel right of the sidebar here (left of it in the window), x 320 to 620.
         try ui.open(.none, .{ .width = .px(sb.panel_width), .height = .fill, .direction = .column });
-        try sb.maskPanel(ui, ui.id(@src()), &s.side, s.doc, &s.canvas, false, 0);
+        try sb.maskPanel(ui, ui.id(@src()), &s.side, s.doc, &s.canvas, false, false, 0);
         ui.close();
         ui.close();
         if (s.side.closeMasks()) ui.requestFrame();

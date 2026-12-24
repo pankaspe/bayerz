@@ -57,8 +57,38 @@ pub const Theme = struct {
     small_size: f32 = 12,
     control_height: f32 = 26,
     row_height: f32 = 26,
+    /// A slider under its words, and the words' line.
+    slider_height: f32 = 38,
+    slider_words: f32 = 18,
+    slider_top: f32 = 2,
+    /// A layer's row in a stack.
+    layer_height: f32 = 30,
+    /// An open module's rows apart, and the room above the first and under the last.
+    module_gap: f32 = 4,
+    module_top: f32 = 10,
+    module_bottom: f32 = 12,
 
     pub const Kind = enum(u2) { light, medium, dark };
+
+    /// How close the sidebar's rows and controls are; the text is the same size.
+    pub const Density = enum(u1) { normal, compact };
+
+    /// The theme with `d`'s measures. Compact, nothing the pointer takes is under 24 pixels.
+    pub fn spaced(t: Theme, d: Density) Theme {
+        var out = t;
+        if (d == .compact) {
+            out.control_height = 24;
+            out.row_height = 24;
+            out.slider_height = 30;
+            out.slider_words = 16;
+            out.slider_top = 0;
+            out.layer_height = 26;
+            out.module_gap = 2;
+            out.module_top = 6;
+            out.module_bottom = 8;
+        }
+        return out;
+    }
 
     /// An icon that switches something on and off (a bar's switches): what is behind it and
     /// the icon's colour. On, it sits on the accent, so it reads as on by its brightness as

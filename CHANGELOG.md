@@ -4,6 +4,22 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.6] - 2026-12-24
+
+### Added
+- **Density** (Settings → Appearance): normal or compact. Compact sets the sidebar's sliders, layer
+  rows, buttons and an open module's rows closer: at 1280 × 820 five of AgX's sliders are whole in
+  sight where three were. The text keeps its size and nothing to press is under 24 pixels.
+  `darkroom --density normal|compact`.
+- **Sidebar** (Settings → Appearance): at the right or the left, of the photo and of the Library's
+  photos alike; the mask panel goes with it, between the sidebar and the photo.
+  `darkroom --sidebar-side right|left`.
+- `settings.zon` schema 17: `density` (`.normal`, `.compact`) and `sidebar_side` (`.right`,
+  `.left`).
+
+### To cover at the close of 0.14.0
+- The fuzz of the settings file, with its two new fields.
+
 ## [0.13.5] - 2026-12-24
 
 ### Added

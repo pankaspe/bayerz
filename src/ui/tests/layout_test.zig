@@ -65,6 +65,23 @@ test "fit bounds hold the content" {
     try expectRect(nodes[1], 0, 0, 60, 30);
 }
 
+test "a reversed row runs from right to left, its padding, gap and scroll kept" {
+    var nodes = [_]Node{
+        .{ .direction = .row, .reversed = true, .gap = 10, .padding = .{ .left = 5, .right = 7 } },
+        .{ .size = .{ .fill, .fill } },
+        .{ .size = .{ .px(50), .fill } },
+        .{ .size = .{ .px(30), .fill } },
+    };
+    link(&nodes, &.{ 0, 0, 0, 0 });
+    layout.solve(&nodes, .{ 212, 10 });
+    try expectRect(nodes[3], 5, 0, 30, 10);
+    try expectRect(nodes[2], 45, 0, 50, 10);
+    try expectRect(nodes[1], 105, 0, 100, 10);
+    nodes[0].offset = .{ .x = 3 };
+    layout.solve(&nodes, .{ 212, 10 });
+    try expectRect(nodes[3], 2, 0, 30, 10);
+}
+
 test "a growing box held at its maximum leaves the rest to the others" {
     var nodes = [_]Node{
         .{ .direction = .row },

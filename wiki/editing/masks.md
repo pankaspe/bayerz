@@ -24,7 +24,7 @@ in the panel.
 ### The mask panel
 
 The panel stands between the photo and the sidebar and pushes the photo aside; on a narrow
-window (when the photo would keep less than 520 px) it lies over the photo's right side
+window (when the photo would keep less than 520 px) it lies over the photo's side
 instead. Its head says whose mask it is ("Mask of Exposure · Sky"), with the ↺ that puts back
 the start the layer was born with and × (or **Esc**) to close it. A layer's body keeps its
 sliders and one line about its mask, **Mask · Sky · 2 layers** (or *this layer's own*, *the

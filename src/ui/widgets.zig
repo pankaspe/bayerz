@@ -412,9 +412,6 @@ pub const SliderOptions = struct {
 /// A compact slider's height.
 pub const compact_height = 24;
 
-/// A slider's height: its words over a thin track.
-pub const slider_height = 38;
-
 /// A line being typed: a number in place of a slider, a name.
 pub const Edit = struct {
     /// UTF-8; `caret` is always between characters.
@@ -613,7 +610,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
         }
     };
     if (st.editing) {
-        try ui.open(id, .{ .width = .fill, .height = .px(slider_height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = t.focus, .hit = true, .focusable = true, .editable = true, .typing = true, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
+        try ui.open(id, .{ .width = .fill, .height = .px(t.slider_height), .padding = .xy(8, 0), .align_y = .center, .fill = t.workspace, .radius = t.radius_sm, .border = 1, .border_color = t.focus, .hit = true, .focusable = true, .editable = true, .typing = true, .cursor = .text, .paint = try ui.paintWith(EditPaint, .{
             .edit = st.edit,
             .style = .{ .size = t.text_size, .color = t.text },
             .select = t.control_press,
@@ -624,9 +621,9 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
         const origin = std.math.clamp(o.from orelse o.origin orelse lo, lo, hi);
         try ui.open(id, .{
             .width = .fill,
-            .height = .px(if (o.compact) compact_height else slider_height),
+            .height = .px(if (o.compact) compact_height else t.slider_height),
             .direction = .column,
-            .padding = .{ .top = 2 },
+            .padding = .{ .top = if (o.compact) 2 else t.slider_top },
             .radius = t.radius_sm,
             .hit = true,
             .focusable = true,
@@ -639,7 +636,7 @@ pub fn slider(ui: *Ui, id: Id, value: *f32, o: SliderOptions) Error!bool {
         });
         if (!o.compact) {
             const small: Ui.TextStyle = .{ .size = t.text_size, .color = t.text };
-            try ui.open(.none, .{ .width = .fill, .height = .px(18), .align_y = .center, .gap = 8 });
+            try ui.open(.none, .{ .width = .fill, .height = .px(t.slider_words), .align_y = .center, .gap = 8 });
             if (o.label) |l| try ui.textIn(.none, l, small, .{ .width = .fill }) else try ui.leaf(.none, .{ .width = .fill });
             try ui.text(.none, .{ .data = try formatValue(ui, v, o) }, .{ .size = t.text_size, .color = if (in.hovered or in.held) t.text else t.text_dim });
             ui.close();
@@ -1565,8 +1562,8 @@ pub fn module(ui: *Ui, id: Id, label: Label, o: ModuleOptions) Error!?Module {
     try ui.open(.none, .{
         .width = .fill,
         .direction = .column,
-        .padding = .{ .left = module_pad, .right = module_pad, .top = 10, .bottom = 12 },
-        .gap = 4,
+        .padding = .{ .left = module_pad, .right = module_pad, .top = t.module_top, .bottom = t.module_bottom },
+        .gap = t.module_gap,
         .fill = t.module_body,
         .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade, .edge = if (boxed) t.accent else 0 }, paintDrawer),
     });
@@ -1608,8 +1605,8 @@ pub fn nested(ui: *Ui, id: Id) Error!Module {
         .motion = .fold,
         .width = .fill,
         .direction = .column,
-        .padding = .{ .left = 8, .right = 8, .top = 8, .bottom = 10 },
-        .gap = 4,
+        .padding = .{ .left = 8, .right = 8, .top = t.module_top - 2, .bottom = t.module_bottom - 2 },
+        .gap = t.module_gap,
         .fill = t.module_nested,
         .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade }, paintDrawer),
     });
@@ -1651,9 +1648,6 @@ fn paintMiddleLine(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void
 
 // ---------------------------------------------------------------------------------------------
 // A layer in a stack.
-
-/// A layer row's height.
-pub const layer_height = 30;
 
 /// What a layer's mask looks like in its row.
 pub const Thumb = union(enum) {
@@ -1757,7 +1751,7 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
     const tint = (o.tint & 0x00ffffff) | fade;
     try ui.open(id, .{
         .width = .fill,
-        .height = .px(layer_height),
+        .height = .px(t.layer_height),
         .padding = .{ .left = focus_edge + 4, .right = 4 },
         .gap = 4,
         .align_y = .center,
@@ -1855,8 +1849,8 @@ pub fn layer(ui: *Ui, id: Id, label: Label, o: LayerOptions) Error!?Module {
         .motion = .fold,
         .width = .fill,
         .direction = .column,
-        .padding = .{ .left = module_pad + focus_edge, .right = module_pad, .top = 10, .bottom = 12 },
-        .gap = 4,
+        .padding = .{ .left = module_pad + focus_edge, .right = module_pad, .top = t.module_top, .bottom = t.module_bottom },
+        .gap = t.module_gap,
         .fill = t.module_body,
         .paint = try ui.paintWith(DrawerPaint, .{ .divider = t.divider, .shade = t.drawer_shade, .edge = o.strong }, paintDrawer),
     });
@@ -1995,7 +1989,8 @@ pub const SplitterOptions = struct {
     /// Behind the handle: the panel's colour (null), so it reads as the panel's edge.
     fill: ?u32 = null,
     /// Laid over the panel's edge (written first inside it, this tall) instead of beside it:
-    /// the panel's content starts at the line.
+    /// the panel's content starts at the line. A panel at the left has it just past its right
+    /// edge, clear of the scroll thumb there.
     over: ?f32 = null,
     /// A handle across the top or bottom edge that sizes a panel's height (dragged up or
     /// down); `panel_after`: the panel is below it.
@@ -2034,13 +2029,13 @@ pub fn splitter(ui: *Ui, id: Id, size: *f32, o: SplitterOptions) Error!bool {
     try ui.leaf(id, .{
         .width = if (o.vertical) across else .px(splitter_width),
         .height = if (o.vertical) .px(splitter_width) else across,
-        .float = if (o.over != null) .{ .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start } } else null,
+        .float = if (o.over != null) .{ .anchor = .parent, .at = .{ if (o.panel_after) .start else .end, .start }, .offset = .{ .x = if (o.panel_after) 0 else -1 } } else null,
         .hit = true,
         .cursor = if (o.vertical) .resize_ns else .resize_ew,
         .fill = if (o.over != null) 0 else o.fill orelse t.panel,
         .paint = try ui.paintWith(EdgePaint, .{
             .color = if (in.held) t.fill_hover else if (in.hovered) t.fill else t.divider,
-            .left = o.panel_after,
+            .left = o.panel_after or o.over != null,
             .vertical = o.vertical,
         }, paintEdge),
     });

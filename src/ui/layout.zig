@@ -165,6 +165,8 @@ pub const Node = struct {
     end: u32 = 0,
     size: [2]Size = .{ .fit_content, .fit_content },
     direction: Direction = .row,
+    /// The children from the far end back (a row from right to left).
+    reversed: bool = false,
     padding: Insets = .{},
     gap: f32 = 0,
     /// Where children sit when they leave space: across (x) and down (y).
@@ -334,7 +336,7 @@ fn place(nodes: []Node) void {
         it = children(n, nodes);
         while (it.next()) |c| {
             var pos: [2]f32 = undefined;
-            pos[main] = pen;
+            pos[main] = if (n.reversed) 2 * origin[main] + inner[main] - pen - c.extent[main] else pen;
             pos[cross] = origin[cross] + lead(n.alignment[cross], inner[cross] - c.extent[cross]);
             c.rect.x = pos[0];
             c.rect.y = pos[1];

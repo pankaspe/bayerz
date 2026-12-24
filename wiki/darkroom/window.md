@@ -6,8 +6,8 @@ The darkroom's bars, tabs and menus, and what each part of the window is for.
 bayerz darkroom photo.ORF other.ORF
 ```
 
-The darkroom is Bayerz's window: the photo in the middle, the module sidebar on the right,
-two low bars on top. It draws everything itself, the title bar included, in neutral greys so
+The darkroom is Bayerz's window: the photo in the middle, the module sidebar on the right
+(or the left: [Settings](settings.md#the-settings)), two low bars on top. It draws everything itself, the title bar included, in neutral greys so
 that nothing around the photo tints your judgement of its colour.
 
 ![The darkroom window. On top the title bar with the logo, the file name and the window buttons, then the tab bar with one tab, ruscello_live_nd.ORF, marked ND64. In the middle a photo of a snowy mountain stream on a grey backdrop. On the right the sidebar: the histogram, the Modules, Masks, History and Info tabs, the ADJUSTMENTS layers on top and the DEVELOP modules below. At the bottom the bar with the zoom, the tools, the shooting data and the view buttons](../images/screens/window.webp "The darkroom with a Live ND shot open.")

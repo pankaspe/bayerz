@@ -107,7 +107,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands] OUT] [--find TEXT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands] OUT] [--find TEXT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -2629,7 +2629,7 @@ const App = struct {
             .export_queue => app.export_panel = true,
             else => app.command = c,
         };
-        try ui.open(.none, .{ .width = .fill, .height = .fill });
+        try ui.open(.none, .{ .width = .fill, .height = .fill, .reversed = sh.sidebar_side == .left });
         // The bar may have switched tabs. Another photo is shown as it stands: its modules do not
         // unfold from the last one's.
         if (app.built_tab != sh.tabs.active) ui.cut();
@@ -2927,7 +2927,7 @@ const App = struct {
         const panel_id = ui.id(@src());
         if (panel_over and app.shell.showsSidebar()) {
             const room_h = if (ui.interaction(canvas_id).rect) |r| r.h else 0;
-            try sidebar_mod.maskPanel(ui, panel_id, &photo.sidebar, &photo.doc, &photo.canvas, true, room_h);
+            try sidebar_mod.maskPanel(ui, panel_id, &photo.sidebar, &photo.doc, &photo.canvas, true, app.shell.sidebar_side == .left, room_h);
         }
         if (!app.shell.hidden) if (photo.sidebar.maskBar()) |mk| {
             // A mask panel open: the bar draws its shapes.
@@ -2982,7 +2982,7 @@ const App = struct {
             if (try filmstrip.strip(ui, ui.id(@src()), app.thumbnails, at, app.shell.camera_previews, &app.shell.strip_size)) |i| try app.showLibraryPhoto(i);
         }
         ui.close();
-        if (!panel_over and app.shell.showsSidebar()) try sidebar_mod.maskPanel(ui, panel_id, &photo.sidebar, &photo.doc, &photo.canvas, false, 0);
+        if (!panel_over and app.shell.showsSidebar()) try sidebar_mod.maskPanel(ui, panel_id, &photo.sidebar, &photo.doc, &photo.canvas, false, app.shell.sidebar_side == .left, 0);
         if (!app.shell.showsSidebar()) {
             // No mask panel in sight: no shapes on the photo.
             photo.sidebar.mask_open_next = null;
@@ -3000,6 +3000,7 @@ const App = struct {
             .min = bz_ui.shell.sidebar_min,
             .max = bz_ui.shell.sidebar_max,
             .default = bz_ui.shell.sidebar_default,
+            .panel_after = app.shell.sidebar_side == .right,
             .over = panel_h,
         });
         photo.sidebar.accordion = app.shell.one_module;
@@ -3435,6 +3436,7 @@ const App = struct {
             .min = bz_ui.shell.sidebar_min,
             .max = bz_ui.shell.sidebar_max,
             .default = bz_ui.shell.sidebar_default,
+            .panel_after = app.shell.sidebar_side == .right,
             .over = panel_h,
         });
         if (app.library_info) {
@@ -3673,7 +3675,7 @@ const App = struct {
     /// The folder's list, and the places beside it; the viewer over them.
     fn libraryView(app: *App, ui: *Ui) !void {
         const area_id = ui.id(@src());
-        try ui.open(area_id, .{ .width = .fill, .height = .fill, .direction = .row, .fill = if (app.viewing) ui.theme.workspace else 0 });
+        try ui.open(area_id, .{ .width = .fill, .height = .fill, .direction = .row, .reversed = app.shell.sidebar_side == .left, .fill = if (app.viewing) ui.theme.workspace else 0 });
         // Under the viewer only while it moves (it grows out of a cell): once open, nothing of
         // the Library is made under it, the grid's thumbnails asking nothing of the lane the
         // viewer's pictures are made on.
@@ -4732,7 +4734,7 @@ const App = struct {
             }
         }
         _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.library_filters, filterbar.paintFunnel, .{ .tip = .{ .str = .filters_toggle_tip } });
-        _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.sidebar, grid_view.paintSidebar, .{ .tip = try w.withKey(ui, .{ .str = .shortcut_sidebar }, try ui.format(.shortcut_ctrl, &.{"B"})) });
+        _ = try w.iconSwitch(ui, ui.id(@src()), &app.shell.sidebar, if (app.shell.sidebar_side == .left) grid_view.paintSidebarLeft else grid_view.paintSidebar, .{ .tip = try w.withKey(ui, .{ .str = .shortcut_sidebar }, try ui.format(.shortcut_ctrl, &.{"B"})) });
     }
 
     /// The folder shown as links: ↑ to the folder above, then each folder of its path (from
@@ -5521,6 +5523,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var margin: ?f32 = null;
     var strip_size: ?f32 = null;
     var interface_size: ?u32 = null;
+    var density: ?bz_ui.Theme.Density = null;
+    var side: ?bz_ui.shell.Side = null;
     var frame: ?f32 = null;
     var assess = false;
     var backdrop: ?cv.Backdrop = null;
@@ -5566,6 +5570,12 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             const v = std.fmt.parseInt(u32, args[a], 10) catch return fail();
             if (std.mem.indexOfScalar(u32, &bz_ui.shell.interface_sizes, v) == null) return fail();
             interface_size = v;
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--density")) {
+            a += 1;
+            density = std.meta.stringToEnum(bz_ui.Theme.Density, args[a]) orelse return fail();
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--sidebar-side")) {
+            a += 1;
+            side = std.meta.stringToEnum(bz_ui.shell.Side, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--filmstrip-size")) {
             a += 1;
             const v = std.fmt.parseInt(u16, args[a], 10) catch return fail();
@@ -5825,6 +5835,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     if (margin) |m| app.shell.margin = m;
     if (strip_size) |v| app.shell.strip_size = v;
     if (interface_size) |v| app.shell.interface_size = v;
+    if (density) |v| app.shell.density = v;
+    if (side) |v| app.shell.sidebar_side = v;
     if (frame) |fr| app.shell.frame = fr;
     if (backdrop) |b| app.shell.backdrop = b;
     app.shell.assess = assess;

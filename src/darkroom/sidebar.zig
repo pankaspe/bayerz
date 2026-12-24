@@ -1970,7 +1970,6 @@ pub fn sidebar(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, clip: *const 
 }
 
 /// The room the adjustments keep while a DEVELOP module is open: their caption and three rows.
-const adjustments_min = 3 * w.layer_height;
 const caption_height = 26;
 const add_height = 42;
 
@@ -2027,7 +2026,7 @@ fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.E
     try caption(ui, Id.from(id, @src(), 0), .{ .str = .stack_adjustments }, .{ .note = .{ .str = .stack_order }, .tip = .{ .str = .tip_stack_adjustments } });
     s.grouped = doc.groups();
     {
-        const sc = try w.scroll(ui, adj_id, .{ .height = .{ .grow = .{ .min = adjustments_min } } });
+        const sc = try w.scroll(ui, adj_id, .{ .height = .{ .grow = .{ .min = 3 * t.layer_height } } });
         var any = false;
         const items = doc.edit.instances.items;
         var i = items.len;
@@ -2062,9 +2061,9 @@ fn stack(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas) Ui.E
         defer ui.endFold();
         try ui.open(dev_body, .{ .width = .fill, .direction = .column, .motion = .fold });
         defer ui.close();
-        const most = @max(room - adjustments_min - 2 * caption_height - add_height, w.layer_height);
+        const most = @max(room - 3 * t.layer_height - 2 * caption_height - add_height, t.layer_height);
         const want_id = Id.from(dev_id, @src(), 0);
-        const want = (try ui.state(f32, want_id, 7 * w.layer_height)).*;
+        const want = (try ui.state(f32, want_id, 7 * t.layer_height)).*;
         const sc = try w.scroll(ui, dev_id, .{ .height = .px(@min(want, most)) });
         // Top to bottom, the order they apply reversed: AgX, which forms the picture, on top.
         comptime var k = modules.list.len;
@@ -3329,8 +3328,9 @@ pub const panel_photo_min = 520;
 
 /// The mask panel beside the sidebar, on `Sidebar.panel`'s layer: what it is the mask of, and
 /// for a named mask how many layers use it (and Detach), then its shapes, ranges and
-/// refinements. `over`: laid over the photo, `room` high (the photo's room).
-pub fn maskPanel(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas, over: bool, room: f32) Ui.Error!void {
+/// refinements. `over`: laid over the photo, `room` high (the photo's room). `left`: the sidebar
+/// is at the left of the photo.
+pub fn maskPanel(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canvas, over: bool, left: bool, room: f32) Ui.Error!void {
     const shown = s.panelLayer(doc);
     // Beside the photo it slides in and out, the photo making room; over it, it fades.
     if (!over and !try ui.beginFold(id, shown != null, .row)) return;
@@ -3338,7 +3338,10 @@ pub fn maskPanel(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canv
     const key = shown orelse return;
     const inst = layerOf(doc, key).?.*;
     const t = &ui.theme;
-    const fl: ?Ui.Float = if (over) .{ .anchor = .parent, .at = .{ .end, .start }, .pivot = .{ .end, .start }, .offset = .{ .x = -10, .y = 10 } } else null;
+    const fl: ?Ui.Float = if (over) if (left)
+        .{ .anchor = .parent, .at = .{ .start, .start }, .offset = .{ .x = 10, .y = 10 } }
+    else
+        .{ .anchor = .parent, .at = .{ .end, .start }, .pivot = .{ .end, .start }, .offset = .{ .x = -10, .y = 10 } } else null;
     try ui.open(id, .{
         .width = .px(panel_width),
         .height = if (over) .px(@max(room - 20, 120)) else .fill,
@@ -3348,7 +3351,7 @@ pub fn maskPanel(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canv
         .radius = if (over) 6 else 0,
         .motion = if (over) .pop else .fold,
         .hit = true,
-        .paint = try ui.paintWith(PanelEdge, .{ .divider = t.divider, .over = over }, paintPanelEdge),
+        .paint = try ui.paintWith(PanelEdge, .{ .divider = t.divider, .over = over, .left = left }, paintPanelEdge),
     });
     defer ui.close();
     const named = namedOnly(inst);
@@ -3392,11 +3395,12 @@ pub fn maskPanel(ui: *Ui, id: Id, s: *Sidebar, doc: *const Document, c: *cv.Canv
     try sc.end();
 }
 
-const PanelEdge = struct { divider: u32, over: bool };
+const PanelEdge = struct { divider: u32, over: bool, left: bool };
 
 fn paintPanelEdge(v: *const PanelEdge, p: *Ui.Painter, a: Ui.Rect) Allocator.Error!void {
     if (v.over) return p.rect(a, v.divider, 6, 1);
-    try p.rect(.{ .x = a.x, .y = a.y, .w = 1, .h = a.h }, v.divider, 0, 0);
+    // Towards the photo.
+    try p.rect(.{ .x = if (v.left) a.x + a.w - 1 else a.x, .y = a.y, .w = 1, .h = a.h }, v.divider, 0, 0);
 }
 
 fn paintBottomLine(color: *const u32, p: *Ui.Painter, a: Ui.Rect) Allocator.Error!void {

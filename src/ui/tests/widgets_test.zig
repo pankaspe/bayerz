@@ -1192,6 +1192,46 @@ test "a splitter over a panel's edge and a scroll's thin thumb take none of the 
     try std.testing.expectEqual(260, d.scene.width);
 }
 
+test "the splitter of a panel at the left lies past its right edge, clear of the scroll's thumb" {
+    const S = struct {
+        width: f32 = 240,
+        panel: Id = .none,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try ui.open(.none, .{ .width = .fill, .height = .fill, .reversed = true });
+            try ui.leaf(.none, .{ .width = .fill });
+            s.panel = ui.id(@src());
+            const h = if (ui.interaction(s.panel).rect) |r| r.h else 0;
+            try ui.open(s.panel, .{ .width = .px(s.width), .height = .fill, .direction = .column });
+            _ = try w.splitter(ui, ui.id(@src()), &s.width, .{ .over = h, .panel_after = false });
+            ui.close();
+            ui.close();
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    const panel = d.ui.interaction(d.scene.panel).rect.?;
+    try std.testing.expectEqual(0, panel.x);
+    // Inside the panel nothing is taken; past its edge, dragged right, it widens.
+    try d.send(&.{ motion(panel.w - 4, 50), press(panel.w - 4, 50, .left, .{}), motion(panel.w + 16, 50), release(panel.w + 16, 50, .left) });
+    try std.testing.expectEqual(240, d.scene.width);
+    try d.send(&.{ motion(panel.w + 2, 50), press(panel.w + 2, 50, .left, .{}), motion(panel.w + 22, 50), release(panel.w + 22, 50, .left) });
+    try std.testing.expectEqual(260, d.scene.width);
+}
+
+test "compact: rows and sliders closer, text as large, nothing to press under 24 pixels" {
+    for (std.enums.values(Ui.Theme.Kind)) |kind| {
+        const n = Ui.Theme.of(kind);
+        const c = n.spaced(.compact);
+        try std.testing.expectEqual(n, n.spaced(.normal));
+        try std.testing.expectEqual(n.text_size, c.text_size);
+        try std.testing.expectEqual(n.small_size, c.small_size);
+        for ([_][2]f32{ .{ n.control_height, c.control_height }, .{ n.row_height, c.row_height }, .{ n.slider_height, c.slider_height }, .{ n.layer_height, c.layer_height } }) |p| {
+            try std.testing.expect(p[1] < p[0] and p[1] >= 24);
+        }
+    }
+}
+
 test "a slider's track: the accent from where it starts to the value, none at it; a gradient instead when given" {
     const S = struct {
         value: f32 = 100,

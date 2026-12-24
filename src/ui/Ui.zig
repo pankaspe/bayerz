@@ -71,6 +71,8 @@ pub const Element = struct {
     height: Size = .fit_content,
     /// How the children follow one another.
     direction: Direction = .row,
+    /// The first at the far end (a row from right to left); the keys still go in the order written.
+    reversed: bool = false,
     padding: Insets = .{},
     gap: f32 = 0,
     /// Where the children sit in the space they leave.
@@ -899,6 +901,7 @@ pub fn open(ui: *Ui, element_id: Id, el: Element) Allocator.Error!void {
         .parent = parent,
         .size = .{ el.width, el.height },
         .direction = el.direction,
+        .reversed = el.reversed,
         .padding = el.padding,
         .gap = el.gap,
         .alignment = .{ el.align_x, el.align_y },

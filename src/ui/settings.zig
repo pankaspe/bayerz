@@ -261,6 +261,12 @@ fn look(r: *Rows) Error!void {
     for (shell.interface_sizes, &sizes) |v, *n| n.* = try ui.format(.value_percent, &.{try ui.print("{d}", .{v})});
     if (try r.choice(.settings_size, .{ .str = .settings_size_hint }, &sizes, &size)) s.interface_size = shell.interface_sizes[size];
 
+    var density: usize = @backingInt(s.density);
+    if (try r.choice(.settings_density, .{ .str = .settings_density_hint }, &.{ .{ .str = .density_normal }, .{ .str = .density_compact } }, &density)) s.density = @fromBackingInt(@intCast(density));
+
+    var side: usize = @intFromBool(s.sidebar_side == .left);
+    if (try r.choice(.settings_side, .{ .str = .settings_side_hint }, &.{ .{ .str = .side_right }, .{ .str = .side_left } }, &side)) s.sidebar_side = if (side == 1) .left else .right;
+
     var motion: usize = @intFromBool(s.reduce_motion);
     if (try r.choice(.settings_motion, .{ .str = .settings_motion_hint }, &.{ .{ .str = .motion_shown }, .{ .str = .motion_reduced } }, &motion)) s.reduce_motion = motion == 1;
 }

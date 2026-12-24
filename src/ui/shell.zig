@@ -153,6 +153,9 @@ pub const frames = [_]f32{ 0.03, 0.06, 0.10 };
 /// How large the interface is drawn, in percent of the screen's own scale.
 pub const interface_sizes = [_]u32{ 90, 100, 110, 125, 150 };
 
+/// Which side of the photo, and of the Library's grid, the sidebar is.
+pub const Side = enum { right, left };
+
 /// The Library's thumbnail widths, logical pixels.
 pub const thumb_min = 96;
 pub const thumb_max = 320;
@@ -261,6 +264,9 @@ pub const Shell = struct {
     reduce_motion: bool = false,
     /// One of `interface_sizes`.
     interface_size: u32 = 100,
+    /// How close the sidebar's rows are, and the side it is on (Settings).
+    density: Theme.Density = .normal,
+    sidebar_side: Side = .right,
     /// The Library's Folders tab shows the pinned folders alone (its switch).
     pinned_only: bool = false,
     /// The log on this computer takes what the program does too, not errors alone (Settings).
@@ -414,7 +420,7 @@ pub fn bar(ui: *Ui, s: *Shell) Error!?Command {
     std.debug.assert(s.id != .none);
     // What the commands' search chose in the last frame, before anything reads a key.
     const asked = try palette.run(ui, s);
-    ui.theme = .of(s.theme);
+    ui.theme = Theme.of(s.theme).spaced(s.density);
     var command: ?Command = null;
     if (!s.hidden) {
         if (try titleBar(ui, s)) |c| command = c;

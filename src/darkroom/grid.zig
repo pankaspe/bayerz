@@ -1485,10 +1485,19 @@ pub fn paintFolderOpen(p: *Painter, area: Rect, color: u32) Allocator.Error!void
 
 /// A window with a panel at its right: the sidebar.
 pub fn paintSidebar(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    return paintSidebarAt(p, area, color, 8.5);
+}
+
+/// The same, the panel at its left.
+pub fn paintSidebarLeft(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    return paintSidebarAt(p, area, color, 4.3);
+}
+
+fn paintSidebarAt(p: *Painter, area: Rect, color: u32, line: f32) Allocator.Error!void {
     const x = @round(area.x + (area.w - 14) / 2);
     const y = @round(area.y + (area.h - 12) / 2);
     try p.rect(.{ .x = x, .y = y, .w = 14, .h = 12 }, color, 1.5, 1.2);
-    try p.rect(.{ .x = x + 8.5, .y = y, .w = 1.2, .h = 12 }, color, 0, 0);
+    try p.rect(.{ .x = x + line, .y = y, .w = 1.2, .h = 12 }, color, 0, 0);
 }
 
 test {
