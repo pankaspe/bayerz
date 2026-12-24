@@ -25,6 +25,7 @@
 //!     .folders = .tree,
 //!     .log = .errors,
 //!     .interface_size = 100,
+//!     .graphics_card = .automatic,
 //! }
 //! ```
 //!
@@ -47,11 +48,12 @@ const Scope = bz_ui.scopes.Kind;
 const ExportProfile = bz_ui.shell.ExportProfile;
 const LanguageChoice = bz_ui.shell.LanguageChoice;
 const LibraryView = bz_ui.shell.LibraryView;
+const Graphics = bz_ui.shell.Graphics;
 
 /// The file's name in Bayerz's folder.
 pub const file_name = "settings.zon";
 /// The version of the format this code writes.
-pub const schema = 15;
+pub const schema = 16;
 /// The largest file read.
 pub const max_bytes = 64 << 10;
 /// The space round the photo, logical pixels, a file may ask for.
@@ -111,9 +113,12 @@ pub const Settings = struct {
     detailed_log: bool = false,
     /// Percent, one of `shell.interface_sizes` (since schema 15).
     interface_size: u32 = 100,
+    /// `.automatic`, `.off`, or a card's numbers as `lspci -n` writes them, "1002:73ef" (since
+    /// schema 16).
+    graphics: Graphics = .automatic,
 
     pub fn of(s: *const Shell) Settings {
-        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size, .language = s.language, .library_view = s.library_view, .library_names = s.library_names, .library_filters = s.library_filters, .filmstrip = s.filmstrip, .strip_size = s.strip_size, .reduce_motion = s.reduce_motion, .pinned_only = s.pinned_only, .detailed_log = s.detailed_log, .interface_size = s.interface_size };
+        return .{ .theme = s.theme, .stripes = s.stripes, .backdrop = s.backdrop, .margin = s.margin, .frame = s.frame, .sidebar_width = s.sidebar_width, .scope = s.scope, .one_module = s.one_module, .export_profile = s.export_profile, .camera_previews = s.camera_previews, .thumb_size = s.thumb_size, .language = s.language, .library_view = s.library_view, .library_names = s.library_names, .library_filters = s.library_filters, .filmstrip = s.filmstrip, .strip_size = s.strip_size, .reduce_motion = s.reduce_motion, .pinned_only = s.pinned_only, .detailed_log = s.detailed_log, .interface_size = s.interface_size, .graphics = s.graphics };
     }
 
     pub fn apply(v: Settings, s: *Shell) void {
@@ -138,6 +143,7 @@ pub const Settings = struct {
         s.pinned_only = v.pinned_only;
         s.detailed_log = v.detailed_log;
         s.interface_size = v.interface_size;
+        s.graphics = v.graphics;
     }
 
     /// As the file holds it: whole pixels, whole percents, within the bounds.
@@ -183,9 +189,38 @@ pub fn write(v: Settings, w: *Writer) Writer.Error!void {
         \\    .folders = .{t},
         \\    .log = .{t},
         \\    .interface_size = {d},
+        \\    .graphics_card = {f},
         \\}}
         \\
-    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size, n.language, n.library_view, if (n.library_names) Names.shown else Names.hidden, if (n.library_filters) Names.shown else Names.hidden, if (n.filmstrip) Names.shown else Names.hidden, n.strip_size, if (n.reduce_motion) Motion.reduced else Motion.shown, if (n.pinned_only) Folders.pinned else Folders.tree, if (n.detailed_log) LogLevel.detailed else LogLevel.errors, n.interface_size });
+    , .{ schema, n.theme, if (n.stripes) Marks.stripes else Marks.colour, n.backdrop, n.margin, n.frame * 100, n.sidebar_width, n.scope, if (n.one_module) Opening.one else Opening.many, n.export_profile, if (n.camera_previews) Thumbs.camera else Thumbs.bayerz, n.thumb_size, n.language, n.library_view, if (n.library_names) Names.shown else Names.hidden, if (n.library_filters) Names.shown else Names.hidden, if (n.filmstrip) Names.shown else Names.hidden, n.strip_size, if (n.reduce_motion) Motion.reduced else Motion.shown, if (n.pinned_only) Folders.pinned else Folders.tree, if (n.detailed_log) LogLevel.detailed else LogLevel.errors, n.interface_size, @as(std.fmt.Alt(Graphics, writeCard), .{ .data = n.graphics }) });
+}
+
+fn writeCard(g: Graphics, w: *Writer) Writer.Error!void {
+    switch (g) {
+        .automatic, .off => try w.print(".{t}", .{g}),
+        .card => |c| try w.print("\"{x:0>4}:{x:0>4}\"", .{ c.vendor, c.device }),
+    }
+}
+
+/// `writeCard` read back.
+fn readCard(node: zon.Node) ?Graphics {
+    switch (node.value) {
+        .literal => |l| {
+            if (std.mem.eql(u8, l, "automatic")) return .automatic;
+            return if (std.mem.eql(u8, l, "off")) .off else null;
+        },
+        .string => |s| {
+            const colon = std.mem.indexOfScalar(u8, s, ':') orelse return null;
+            return .{ .card = .{ .vendor = hex(s[0..colon]) orelse return null, .device = hex(s[colon + 1 ..]) orelse return null } };
+        },
+        else => return null,
+    }
+}
+
+fn hex(s: []const u8) ?u32 {
+    if (s.len < 1 or s.len > 8) return null;
+    for (s) |c| if (!std.ascii.isHex(c)) return null;
+    return std.fmt.parseInt(u32, s, 16) catch null;
 }
 
 pub const Read = struct {
@@ -235,7 +270,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
     const s = &out.settings;
     // Each known field once, the first kept (a set, so a file of thousands of fields reads in
     // time linear in its length).
-    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size", "language", "library_view", "library_names", "library_filters", "filmstrip", "filmstrip_size", "animations", "folders", "log", "interface_size" };
+    const known = [_][]const u8{ "schema", "theme", "clipping_marks", "backdrop", "margin", "frame", "sidebar_width", "scope", "modules_open", "export_profile", "thumbnails", "thumbnail_size", "language", "library_view", "library_names", "library_filters", "filmstrip", "filmstrip_size", "animations", "folders", "log", "interface_size", "graphics_card" };
     var seen: [known.len]bool = @splat(false);
     for (fields) |f| {
         const refused: ?[]const u8 = blk: {
@@ -289,6 +324,8 @@ pub fn parse(gpa: Allocator, bytes: []const u8, diag: ?*Diagnostic) Error!Read {
                 const v = integer(f.node, 0, 1000) orelse 0;
                 if (std.mem.indexOfScalar(u32, &bz_ui.shell.interface_sizes, v) == null) break :blk "interface size not 90, 100, 110, 125 or 150";
                 s.interface_size = v;
+            } else if (std.mem.eql(u8, f.name, "graphics_card")) {
+                s.graphics = readCard(f.node) orelse break :blk "graphics card not automatic, off or numbers like \"1002:73ef\"";
             } else if (!out.newer) break :blk "unknown field";
             break :blk null;
         };

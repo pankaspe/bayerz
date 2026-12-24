@@ -5,8 +5,11 @@ What to do when something does not work, and how to report a bug.
 ## The photo is developed on the processor, not the graphics card
 
 The end of `render`’s line, and the title bar’s logo in the darkroom, say where a photo was
-developed. If it says `cpu` and you have a graphics card:
+developed. In the darkroom a small processor in the bar under the photo marks a photo developed
+there; hold the pointer over it for the reason, click it for the setting. If you have a graphics
+card:
 
+- Check that **Graphics card** in the [settings](darkroom/settings.md) is not Off.
 - Check that a Vulkan driver is installed: `vulkaninfo --summary` should list your card
   (Mesa’s RADV for AMD, ANV for Intel, the proprietary driver for NVIDIA).
 - `bayerz render photo.ORF -o test.jpg --backend gpu` fails with a message instead of falling

@@ -42,6 +42,27 @@ pub const Options = struct {
     validation: bool = builtin.mode == .debug,
     /// Use the n-th device the loader lists instead of the best one.
     device_index: ?usize = null,
+    /// Use this card when the machine has it and it can run the kernels, else the best one.
+    card: ?CardId = null,
+};
+
+/// A model of graphics card, whatever driver runs it (the numbers `lspci -n` shows).
+pub const CardId = struct { vendor: u32, device: u32 };
+
+/// A device that can run the kernels.
+pub const Card = struct {
+    id: CardId,
+    name_buf: [256]u8,
+    /// The processor posing as a card (a software driver).
+    software: bool,
+
+    pub fn name(c: *const Card) []const u8 {
+        return std.mem.sliceTo(&c.name_buf, 0);
+    }
+
+    fn of(p: *const vk.PhysicalDeviceProperties) Card {
+        return .{ .id = idOf(p), .name_buf = p.device_name, .software = p.device_type == .cpu };
+    }
 };
 
 /// Workgroups in one dimension a device must allow: one invocation per pixel of a 2^26-pixel
@@ -219,7 +240,7 @@ pub fn init(gpa: Allocator, options: Options) Error!Context {
     }
     errdefer if (messenger != .null_handle) instance.commands.destroyDebugUtilsMessengerEXT.?(instance.handle, messenger, null);
 
-    const choice = try pickDevice(gpa, instance, options.device_index);
+    const choice = try pickDevice(gpa, instance, options.device_index, options.card);
 
     // The kernels are compiled with 64-bit integers and buffer addresses in their capabilities:
     // the device must be asked for both.
@@ -306,6 +327,46 @@ pub fn deinit(c: *Context) void {
 /// The device's name.
 pub fn deviceName(c: *const Context) []const u8 {
     return std.mem.sliceTo(&c.properties.device_name, 0);
+}
+
+/// The card in use.
+pub fn card(c: *const Context) Card {
+    return .of(&c.properties);
+}
+
+/// The cards of this machine that can run the kernels, each model once, in the loader's order
+/// (owned).
+pub fn cards(c: *const Context, gpa: Allocator) Error![]Card {
+    return cardsOf(gpa, c.instance);
+}
+
+/// `cards` with no context at hand: asks the loader, and lets it go.
+pub fn listCards(gpa: Allocator) Error![]Card {
+    var l = try loading.Loader.open();
+    defer l.close();
+    const app: vk.ApplicationInfo = .{ .p_application_name = "bayerz", .api_version = loading.api_version_1_2 };
+    var instance = try l.createInstance(&.{ .p_application_info = &app });
+    defer instance.destroy();
+    return cardsOf(gpa, instance);
+}
+
+fn cardsOf(gpa: Allocator, instance: loading.Instance) Error![]Card {
+    const devices = try instance.physicalDevices(gpa);
+    defer gpa.free(devices);
+    var out: std.ArrayList(Card) = .empty;
+    errdefer out.deinit(gpa);
+    next: for (devices) |d| {
+        const choice = (try suitable(gpa, instance, d)) orelse continue;
+        const found: Card = .of(&choice.properties);
+        // Two drivers of one card, or two cards of one model.
+        for (out.items) |x| if (std.meta.eql(x.id, found.id)) continue :next;
+        try out.append(gpa, found);
+    }
+    return out.toOwnedSlice(gpa);
+}
+
+fn idOf(p: *const vk.PhysicalDeviceProperties) CardId {
+    return .{ .vendor = p.vendor_id, .device = p.device_id };
 }
 
 /// Errors the validation layer reported since the context was made (always 0 without it).
@@ -408,7 +469,7 @@ const Choice = struct {
     max_allocation: u64,
 };
 
-fn pickDevice(gpa: Allocator, instance: loading.Instance, index: ?usize) Error!Choice {
+fn pickDevice(gpa: Allocator, instance: loading.Instance, index: ?usize, wanted: ?CardId) Error!Choice {
     const devices = try instance.physicalDevices(gpa);
     defer gpa.free(devices);
     var best: ?Choice = null;
@@ -416,7 +477,7 @@ fn pickDevice(gpa: Allocator, instance: loading.Instance, index: ?usize) Error!C
     for (devices, 0..) |d, i| {
         if (index) |only| if (only != i) continue;
         const choice = (try suitable(gpa, instance, d)) orelse continue;
-        const score: u32 = switch (choice.properties.device_type) {
+        const score: u32 = if (wanted != null and std.meta.eql(wanted.?, idOf(&choice.properties))) 5 else switch (choice.properties.device_type) {
             .discrete_gpu => 4,
             .integrated_gpu => 3,
             .virtual_gpu => 2,

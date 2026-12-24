@@ -1124,6 +1124,21 @@ test "the bar's tools: shown after the zoom, lit when in use, the one clicked re
     try ui.feed(&.{.{ .time = 30 * ms, .kind = button(x, 15, false) }});
     try Frame.run(&ui, &c, &tools, &clicked, &bar_id, 30 * ms);
     try testing.expectEqual(@as(?usize, 0), clicked);
+
+    // The CPU's mark: only with a reason, and a press on it is told to the program.
+    try testing.expectEqual(null, cv.cpuRect(&ui, bar_id));
+    c.cpu_tip = .{ .data = "Developed on the CPU" };
+    ui.requestFrame();
+    try Frame.run(&ui, &c, &tools, &clicked, &bar_id, 40 * ms);
+    const mark = cv.cpuRect(&ui, bar_id).?;
+    const mx = mark.x + mark.w / 2;
+    try testing.expect(mark.w >= 24 and mx > x and mx < 600);
+    try ui.feed(&.{ .{ .time = 50 * ms, .kind = motion(mx, 15) }, .{ .time = 60 * ms, .kind = button(mx, 15, true) } });
+    try Frame.run(&ui, &c, &tools, &clicked, &bar_id, 60 * ms);
+    try testing.expect(!c.cpu_pressed);
+    try ui.feed(&.{.{ .time = 70 * ms, .kind = button(mx, 15, false) }});
+    try Frame.run(&ui, &c, &tools, &clicked, &bar_id, 70 * ms);
+    try testing.expect(c.cpu_pressed);
 }
 
 test "retouching: a click places a disc, a drag draws around something; a spot or its source is picked and moved, the wheel sizes it" {

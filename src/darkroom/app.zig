@@ -1629,6 +1629,9 @@ const App = struct {
     start_export: bool = false,
     /// The Library's exports, in the background.
     export_queue: *Exports,
+    /// The machine's graphics cards (owned) and how the settings show them, once looked for.
+    cards: []gpu.Context.Card = &.{},
+    cards_shown: []bz_ui.shell.Card = &.{},
     /// The export window was opened for the Library's photos picked.
     export_library: bool = false,
     /// The exports' mark stays in the title bar until then, once they are all done.
@@ -1640,6 +1643,8 @@ const App = struct {
 
     fn deinit(app: *App) void {
         app.stopThreads();
+        app.gpa.free(app.cards_shown);
+        app.gpa.free(app.cards);
         for (app.retired.items) |p| p.destroy();
         app.retired.deinit(app.gpa);
         for (app.pending.items) |p| app.gpa.free(p.path);
@@ -2589,6 +2594,22 @@ const App = struct {
         return changed;
     }
 
+    /// The machine's graphics cards, for the settings to offer. None found: an empty list.
+    fn findCards(app: *App) Allocator.Error!void {
+        if (app.shell.cards != null) return;
+        const all = (if (app.developer.device) |d| d.context.cards(app.gpa) else gpu.Context.listCards(app.gpa)) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            app.shell.cards = &.{};
+            return;
+        };
+        app.cards = all;
+        var shown: std.ArrayList(bz_ui.shell.Card) = .empty;
+        errdefer shown.deinit(app.gpa);
+        for (app.cards) |*c| if (!c.software) try shown.append(app.gpa, .{ .id = .{ .vendor = c.id.vendor, .device = c.id.device }, .name = c.name() });
+        app.cards_shown = try shown.toOwnedSlice(app.gpa);
+        app.shell.cards = app.cards_shown;
+    }
+
     fn build(app: *App, ui: *Ui) !void {
         try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
         defer ui.close();
@@ -2617,6 +2638,11 @@ const App = struct {
             try app.libraryView(ui);
         } else if (sh.showsSettings()) {
             try bz_ui.settings.page(ui, sh);
+            if (sh.cards_ask) {
+                sh.cards_ask = false;
+                try app.findCards();
+                ui.requestFrame();
+            }
             if (sh.log_ask) |ask| {
                 sh.log_ask = null;
                 sh.log_said = null;
@@ -2846,6 +2872,14 @@ const App = struct {
         photo.canvas.assess = app.shell.assess;
         photo.canvas.frame = app.shell.frame;
         photo.canvas.before_label = try photo.beforeLabel(ui);
+        if (photo.canvas.cpu_pressed) {
+            // Where the card is chosen.
+            photo.canvas.cpu_pressed = false;
+            app.shell.section = .darkroom;
+            try app.shell.openSettings();
+            ui.requestFrame();
+        }
+        photo.canvas.cpu_tip = if (cpuWhy(&app.shell, &photo.canvas)) |why| .{ .str = why.tip() } else null;
         photo.canvas.filmstrip = if (app.thumbnails.folder.items.len > 0) app.shell.filmstrip else null;
         photo.sidebar.beginFrame();
         // The mask panel pushes the photo, unless that leaves it too little room: then it lies
@@ -5224,6 +5258,13 @@ pub fn readsPicture(kind: Kind, options: kernels.develop.Options) bool {
     return kind == .preview and !options.show_mask;
 }
 
+/// Why the CPU develops the photo on `c`; null when the graphics card does.
+pub fn cpuWhy(sh: *const bz_ui.shell.Shell, c: *const cv.Canvas) ?bz_ui.shell.CpuWhy {
+    if (sh.backend == .cpu) return sh.cpu_why;
+    const shown = c.after.sharp orelse c.after.preview orelse return null;
+    return if (shown.cpu) .too_large else null;
+}
+
 /// Whether a develop of `kind` is first made plain to be read: a preview with a mask shown when
 /// the photo has nothing read yet (a view that starts in the mask).
 pub fn readsPlainFirst(kind: Kind, options: kernels.develop.Options, read_before: bool) bool {
@@ -5453,6 +5494,20 @@ pub fn fallBack(ctx: anytype, comptime run: anytype) @typeInfo(@TypeOf(run)).@"f
     };
 }
 
+/// The graphics card the settings ask for, or the best one when it is not there. A processor
+/// posing as a card is none: the CPU's own path does the same work without the detour.
+fn openCard(gpa: Allocator, graphics: bz_ui.shell.Graphics) gpu.Context.Error!gpu.Context {
+    const wanted: ?gpu.Context.CardId = switch (graphics) {
+        .automatic, .off => null,
+        .card => |c| .{ .vendor = c.vendor, .device = c.device },
+    };
+    var ctx = try gpu.Context.init(gpa, .{ .validation = false, .card = wanted });
+    errdefer ctx.deinit();
+    if (ctx.card().software) return error.NoDevice;
+    if (wanted) |id| if (!std.meta.eql(id, ctx.card().id)) std.log.warn("the graphics card chosen in the settings ({x:0>4}:{x:0>4}) is not here; using {s}", .{ id.vendor, id.device, ctx.deviceName() });
+    return ctx;
+}
+
 /// The darkroom with `args`; on the CPU when `fell_back` (after the GPU was lost), saying so.
 fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []const []const u8, fell_back: bool) !u8 {
     var files: std.ArrayList([]const u8) = .empty;
@@ -5648,7 +5703,23 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         }
     }
 
-    var context: ?gpu.Context = if (cpu) null else try gpu.Context.init(gpa, .{ .validation = false });
+    // The settings kept between runs (not for a PNG: those show the defaults): read before the
+    // graphics card they choose.
+    var keeper: ?Keeper = null;
+    defer if (keeper) |*k| k.deinit(gpa);
+    if (png == null) if (env.config_dir) |dir| if (dir.len > 0 and dir[0] == '/') {
+        keeper = try Keeper.open(gpa, io, dir);
+    };
+    const graphics: bz_ui.shell.Graphics = if (keeper) |k| k.keeper.file.graphics else .automatic;
+    var cpu_why: ?bz_ui.shell.CpuWhy = if (fell_back) .stopped else if (cpu) .asked else if (graphics == .off) .off else null;
+    var context: ?gpu.Context = if (cpu_why != null) null else openCard(gpa, graphics) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => none: {
+            std.log.warn("no graphics card to use ({t}); developing on the CPU", .{err});
+            cpu_why = .none;
+            break :none null;
+        },
+    };
     defer if (context) |*ctx| ctx.deinit();
     var developer = try Developer.init(gpa, io, if (context) |*ctx| ctx else null);
     defer developer.deinit();
@@ -5727,17 +5798,13 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     if (start_timeline) try app.refreshTimeline();
     app.shell.version = core.version;
     app.shell.log_folder = env.state_dir orelse "";
-    app.shell.backend = if (cpu) .cpu else .gpu;
+    app.shell.backend = if (context == null) .cpu else .gpu;
+    if (cpu_why) |why| app.shell.cpu_why = why;
     if (context) |*ctx| app.shell.device = ctx.deviceName();
     if (context == null) logging.say("developing on the processor", .{}) else logging.say("graphics card: {s}", .{app.shell.device});
-    // The settings kept between runs (not for a PNG: those show the defaults), then the
-    // command's options over them, for this run.
-    var keeper: ?Keeper = null;
-    if (png == null) if (env.config_dir) |dir| if (dir.len > 0 and dir[0] == '/') {
-        keeper = try Keeper.open(gpa, io, dir);
-        keeper.?.keeper.file.apply(&app.shell);
-    };
-    defer if (keeper) |*k| k.deinit(gpa);
+    // The settings kept, then the command's options over them, for this run.
+    if (keeper) |*k| k.keeper.file.apply(&app.shell);
+    app.shell.graphics_started = graphics;
     // A PNG speaks English unless asked otherwise, whatever the locale.
     if (png == null) app.shell.system_language = env.language;
     if (language) |l| app.shell.language = l;

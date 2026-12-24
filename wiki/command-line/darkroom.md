@@ -13,7 +13,7 @@ its memory holds) is developed on the processor instead. The window itself is de
 
 | Option | What it does |
 | --- | --- |
-| `--cpu` | Develops and draws on the processor instead of the graphics card. |
+| `--cpu` | Develops and draws on the processor instead of the graphics card, for this run. |
 | `--language auto\|en\|it` | The interface's language, for this run (auto: the system's). |
 | `--theme light\|medium\|dark` | The grey of the interface, for this run. |
 | `--stripes` | Clipping shown as stripes instead of colour. |

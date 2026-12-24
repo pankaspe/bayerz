@@ -1,6 +1,7 @@
 const std = @import("std");
 const testing = std.testing;
 const app = @import("../app.zig");
+const bz_ui = @import("bz_ui");
 
 const Calls = struct {
     gpu: u32 = 0,
@@ -49,6 +50,25 @@ test "the scopes read the picture: a preview, not a mask shown over it, not a sh
     try testing.expect(!app.readsPlainFirst(.preview, .{ .show_mask = true }, true));
     try testing.expect(!app.readsPlainFirst(.preview, .{}, false));
     try testing.expect(!app.readsPlainFirst(.sharp, .{ .show_mask = true }, false));
+}
+
+test "the mark of the CPU: the window's reason when no card is in use, else the photo's own" {
+    var sh: bz_ui.shell.Shell = .init(testing.allocator);
+    defer sh.deinit();
+    var c: bz_ui.canvas.Canvas = .{};
+    sh.backend = .cpu;
+    sh.cpu_why = .off;
+    try testing.expectEqual(.off, app.cpuWhy(&sh, &c).?);
+    sh.backend = .gpu;
+    try testing.expectEqual(null, app.cpuWhy(&sh, &c));
+    const layer: bz_ui.canvas.Layer = .{ .offset = 0, .want = .{ .region = .{ .width = 1, .height = 1 }, .width = 1, .height = 1 }, .stamp = 1 };
+    c.after.preview = layer;
+    try testing.expectEqual(null, app.cpuWhy(&sh, &c));
+    c.after.preview.?.cpu = true;
+    try testing.expectEqual(.too_large, app.cpuWhy(&sh, &c).?);
+    // The sharp view in front of the preview is the one in sight.
+    c.after.sharp = layer;
+    try testing.expectEqual(null, app.cpuWhy(&sh, &c));
 }
 
 test "a folder given opens in the Library: told apart from a photo" {

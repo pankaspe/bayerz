@@ -91,6 +91,39 @@ pub const SheetKind = enum { shortcuts, about, licences };
 
 pub const Backend = enum { gpu, cpu };
 
+/// A model of graphics card: its maker's number and its own (as `lspci -n` shows them).
+pub const CardId = struct { vendor: u32, device: u32 };
+
+/// A card of this machine that can develop.
+pub const Card = struct { id: CardId, name: []const u8 };
+
+/// What develops (Settings): the best card there is, none, or a card by name.
+pub const Graphics = union(enum) { automatic, off, card: CardId };
+
+/// Why the CPU develops.
+pub const CpuWhy = enum {
+    /// The settings turn the card off.
+    off,
+    /// The command line asked.
+    asked,
+    /// No card, or none that can.
+    none,
+    /// The card stopped while Bayerz ran.
+    stopped,
+    /// The card is in use, but not for this photo.
+    too_large,
+
+    pub fn tip(w: CpuWhy) Str {
+        return switch (w) {
+            .off => .tip_cpu_off,
+            .asked => .tip_cpu_asked,
+            .none => .tip_cpu_none,
+            .stopped => .tip_cpu_stopped,
+            .too_large => .tip_cpu_too_large,
+        };
+    }
+};
+
 /// The colour spaces a photo may be written in by default (Settings): `render --profile`'s
 /// built-in words.
 pub const ExportProfile = enum {
@@ -182,6 +215,14 @@ pub const Shell = struct {
     backend: Backend = .gpu,
     /// The graphics card's name, in About.
     device: []const u8 = "",
+    /// Why, while `backend` is the CPU.
+    cpu_why: CpuWhy = .none,
+    /// What develops from the next start (Settings), and what this start was asked.
+    graphics: Graphics = .automatic,
+    graphics_started: Graphics = .automatic,
+    /// The cards to choose from (the program's); null: not looked for yet, `cards_ask` asks.
+    cards: ?[]const Card = null,
+    cards_ask: bool = false,
     sheet: ?SheetKind = null,
     /// The commands' search (Ctrl+K).
     palette: palette.State = .{},

@@ -25,6 +25,31 @@ test "a context names its device and finds host memory" {
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "the cards of the machine, each once; one asked for is used, one not there leaves the best" {
+    var c = try openOrSkip();
+    defer c.deinit();
+    const used = c.card();
+    try testing.expectEqualStrings(c.deviceName(), used.name());
+    const cards = try c.cards(testing.allocator);
+    defer testing.allocator.free(cards);
+    var found = false;
+    for (cards, 0..) |x, i| {
+        if (std.meta.eql(x.id, used.id)) found = true;
+        for (cards[0..i]) |y| try testing.expect(!std.meta.eql(x.id, y.id));
+    }
+    try testing.expect(found);
+    const alone = try Context.listCards(testing.allocator);
+    defer testing.allocator.free(alone);
+    try testing.expectEqual(cards.len, alone.len);
+
+    const last = cards[cards.len - 1].id;
+    for ([_]Context.CardId{ last, .{ .vendor = 0xffff_ffff, .device = 1 } }, [_]Context.CardId{ last, used.id }) |ask, get| {
+        var other = try Context.init(testing.allocator, .{ .card = ask });
+        defer other.deinit();
+        try testing.expectEqual(get, other.card().id);
+    }
+}
+
 test "a buffer is mapped and zero-sized views are empty" {
     var c = try openOrSkip();
     defer c.deinit();

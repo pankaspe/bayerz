@@ -290,6 +290,52 @@ fn darkroom(r: *Rows) Error!void {
 
     var opening: usize = @intFromBool(!s.one_module);
     if (try r.choice(.settings_modules, .{ .str = .settings_modules_hint }, &.{ .{ .str = .modules_one }, .{ .str = .modules_many } }, &opening)) s.one_module = opening == 0;
+
+    try graphics(r);
+}
+
+/// The card that develops: automatic, off, or one of the machine's; what is in use now under it.
+fn graphics(r: *Rows) Error!void {
+    const ui = r.ui;
+    const s = r.s;
+    const t = &ui.theme;
+    if (s.cards == null) s.cards_ask = true;
+    const cards = s.cards orelse &.{};
+    var labels: std.ArrayList(Label) = .empty;
+    const arena = ui.arena();
+    try labels.appendSlice(arena, &.{ .{ .str = .card_automatic }, .{ .str = .card_off } });
+    var chosen: usize = switch (s.graphics) {
+        .automatic => 0,
+        .off => 1,
+        .card => labels.items.len + cards.len,
+    };
+    for (cards) |c| {
+        if (std.meta.eql(s.graphics, .{ .card = c.id })) chosen = labels.items.len;
+        try labels.append(arena, .{ .data = c.name });
+    }
+    // The card chosen, taken out of the machine since: still said.
+    if (chosen == labels.items.len) {
+        const id = s.graphics.card;
+        try labels.append(arena, if (s.cards == null) .{ .data = "" } else try ui.format(.card_missing, &.{try ui.print("{x:0>4}:{x:0>4}", .{ id.vendor, id.device })}));
+    }
+    try r.begin(.settings_card, .{ .str = .settings_card_hint });
+    defer r.end();
+    try ui.open(.none, .{ .width = r.width(), .direction = .column, .gap = 6 });
+    defer ui.close();
+    if (try widgets.dropdown(ui, controlId(s, .settings_card), labels.items, &chosen, .{ .width = .fill })) {
+        if (chosen == 0) {
+            s.graphics = .automatic;
+        } else if (chosen == 1) {
+            s.graphics = .off;
+        } else if (chosen - 2 < cards.len) s.graphics = .{ .card = cards[chosen - 2].id };
+        ui.requestFrame();
+    }
+    const small: Ui.TextStyle = .{ .size = t.small_size, .color = t.text_dim };
+    try widgets.paragraph(ui, part(s, @src(), 0), switch (s.backend) {
+        .gpu => try ui.format(.card_in_use, &.{s.device}),
+        .cpu => .{ .str = .card_cpu_in_use },
+    }, small, .{});
+    if (!std.meta.eql(s.graphics, s.graphics_started)) try widgets.paragraph(ui, part(s, @src(), 0), .{ .str = .card_next_start }, .{ .size = t.small_size, .color = t.text }, .{});
 }
 
 fn library(r: *Rows) Error!void {

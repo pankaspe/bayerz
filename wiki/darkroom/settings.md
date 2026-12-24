@@ -30,6 +30,7 @@ shadows marked in colour or stripes. **Assessment frame** under it puts it in th
 | Space around the photo | 12, 24 (the default) or 40 pixels |
 | Assessment frame | The white frame's width: 3, 6 or 10 % (the default) of the shorter side |
 | Modules open | One at a time (the default: the open module in focus, see [the sidebar](sidebar.md#one-module-at-a-time)) or any number |
+| Graphics card | Automatic (the default: the best card there is), Off (the CPU develops the photos and draws the window: slower, the same photo) or one of your cards by name. Under it, what is in use now. The choice takes effect when Bayerz is started again |
 | Export colour profile | sRGB (the default), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 or CMYK (coated press): what photos are written in unless an export says otherwise. The darkroom always shows sRGB. `bayerz render` follows `--profile` only |
 | Animations | Shown (the default) or reduced. Shown: modules slide open and closed, the mask panel slides in beside the photo, menus and sheets fade, a photo shown large grows out of its thumbnail, all in about 0.15 s; what you scroll on a touchpad goes on a little when you lift your fingers. Reduced: everything appears and leaves at once, and scrolling stops with your fingers |
 | Library thumbnails | Bayerz's own (the default: each photo developed small with its edit) or the camera's previews (quicker, the camera's look, no edit); see [the Library](library.md#the-grid) |

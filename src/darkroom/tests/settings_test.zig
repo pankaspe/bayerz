@@ -13,14 +13,14 @@ fn text(v: Settings, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false, .strip_size = 120, .reduce_motion = true, .pinned_only = true, .detailed_log = true, .interface_size = 125 };
+const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false, .strip_size = 120, .reduce_motion = true, .pinned_only = true, .detailed_log = true, .interface_size = 125, .graphics = .{ .card = .{ .vendor = 0x1002, .device = 0x73ef } } };
 
 test "settings written read back the same, in one canonical form" {
     var buf: [2048]u8 = undefined;
     const bytes = text(chosen, &buf);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 15,
+        \\    .schema = 16,
         \\    .theme = .light,
         \\    .clipping_marks = .stripes,
         \\    .backdrop = .black,
@@ -42,6 +42,7 @@ test "settings written read back the same, in one canonical form" {
         \\    .folders = .pinned,
         \\    .log = .detailed,
         \\    .interface_size = 125,
+        \\    .graphics_card = "1002:73ef",
         \\}
         \\
     , bytes);
@@ -84,6 +85,11 @@ test "a value refused leaves that setting at its default and the rest read" {
         .{ .text = ".{ .schema = 13, .theme = .light, .folders = .flat }", .reason = "folders" },
         .{ .text = ".{ .schema = 14, .theme = .light, .log = .all }", .reason = "log" },
         .{ .text = ".{ .schema = 15, .theme = .light, .interface_size = 130 }", .reason = "interface size" },
+        .{ .text = ".{ .schema = 16, .theme = .light, .graphics_card = .fast }", .reason = "graphics card" },
+        .{ .text = ".{ .schema = 16, .theme = .light, .graphics_card = \"1002\" }", .reason = "graphics card" },
+        .{ .text = ".{ .schema = 16, .theme = .light, .graphics_card = \"+1:2\" }", .reason = "graphics card" },
+        .{ .text = ".{ .schema = 16, .theme = .light, .graphics_card = \"123456789:2\" }", .reason = "graphics card" },
+        .{ .text = ".{ .schema = 16, .theme = .light, .graphics_card = \":\" }", .reason = "graphics card" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = -4 }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = \"24\" }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .colour = .red }", .reason = "unknown field" },
@@ -272,4 +278,13 @@ test "keeper: a setting goes to the file once changed in the window, options alo
     k.frozen = true;
     now.theme = .dark;
     try testing.expect(k.due(now) == null);
+}
+
+test "the graphics card: automatic, off, or a card whose number may be longer than four digits" {
+    var buf: [2048]u8 = undefined;
+    for ([_]bz_ui.shell.Graphics{ .automatic, .off, .{ .card = .{ .vendor = 0x10005, .device = 0 } } }) |g| {
+        const r = try settings.parse(testing.allocator, text(.{ .graphics = g }, &buf), null);
+        try testing.expectEqual(g, r.settings.graphics);
+        try testing.expect(r.refused == null);
+    }
 }

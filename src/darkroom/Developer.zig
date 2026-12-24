@@ -122,6 +122,7 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
     const r = want.region;
     const view = try kernels.develop.framedView(image, options.crop, .{ .x = r.x, .y = r.y, .width = r.width, .height = r.height }, want.width, want.height);
     const offset = @as(u32, slot) * d.slot_words;
+    var cpu = d.device == null;
     if (d.device) |*v| {
         v.pipeline.phases = d.phases;
         if (v.pipeline.display(d.gpa, image, view, options, v.store.?, offset)) |shown| {
@@ -132,6 +133,7 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
             error.TooLarge, error.OutOfDeviceMemory => {
                 const words = try d.gpa.alloc(u32, @as(usize, want.width) * want.height);
                 defer d.gpa.free(words);
+                cpu = true;
                 try d.onCpu(image, view, options, 0, words);
                 try v.context.upload(v.store.?, @as(u64, offset) * 4, std.mem.sliceAsBytes(words));
             },
@@ -139,7 +141,7 @@ pub fn develop(d: *Developer, slot: Slot, image: raw.SensorImage, want: canvas.W
         }
     } else try d.onCpu(image, view, options, offset, d.host);
     defer d.next_stamp += 1;
-    return .{ .offset = offset, .want = want, .stamp = d.next_stamp };
+    return .{ .offset = offset, .want = want, .stamp = d.next_stamp, .cpu = cpu };
 }
 
 /// `view` of `image` developed with `options` on the CPU, its screen words into `out` at

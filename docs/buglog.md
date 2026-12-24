@@ -850,6 +850,12 @@ driver allows.
 
 ## Solved
 
+### The darkroom did not start without Vulkan (found reading the code 2026-12-24, solved 0.13.5)
+`session` made its GPU context with a bare `try`: no loader, no driver or no suitable device ended
+the program, though `render` fell back to the CPU. Never seen here (every machine used has a card).
+**Solved in 0.13.5**: any failure but memory leaves the CPU, with a warning and the mark under the
+photo. Tried with `VK_DRIVER_FILES=/nonexistent.json` in a headless weston.
+
 ### The bar under the photo runs out of room at 1280 px with the clipping shares shown (2026-12-20, 0.12.16, darkroom, solved 0.13.3)
 In the `--png` render (1280 × 820, sidebar 320, the photo's caption, "Highlights 0.00 %" and
 "Shadows 0.00 %" shown), the bar's last buttons are cut at the right edge: the colour

@@ -176,6 +176,12 @@ test "a photo larger than the device takes is developed on the CPU into the devi
     try testing.expectEqualSlices(u32, want.words, got.words);
     try testing.expectEqual(want.shares, got.shares);
     try testing.expectEqual(want_range, try d.autoRange(image, .{}));
+    // The bar's mark says so, for this photo alone.
+    const whole: canvas.Want = .{ .region = .{ .width = 120, .height = 200 }, .width = 30, .height = 50 };
+    try testing.expect((try d.develop(0, image, whole, .{})).cpu);
+    ctx.max_pixels = kernels.gpu_max_pixels;
+    try testing.expect(!(try d.develop(0, image, whole, .{})).cpu);
+    try testing.expect((try cpu.develop(0, image, whole, .{})).cpu);
     try testing.expectEqual(@as(u32, 0), ctx.validationErrors());
 }
 

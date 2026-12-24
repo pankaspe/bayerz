@@ -694,6 +694,25 @@ test "the settings change what they name at once, section by section, with the p
     try s.click(centre(s.textRect("Any number").?));
     try testing.expect(!s.sh.one_module);
 
+    // The graphics card: the program is asked for the cards, then offers them.
+    try testing.expect(s.sh.cards == null and s.sh.cards_ask);
+    s.sh.device = "Card A";
+    s.sh.cards = &.{ .{ .id = .{ .vendor = 1, .device = 2 }, .name = "Card A" }, .{ .id = .{ .vendor = 1, .device = 3 }, .name = "Card B" } };
+    try testing.expect(s.showsPart("In use") and !s.showsPart("started again"));
+    try s.click(centre(s.textRect("Automatic").?));
+    try s.click(centre(s.textRect("Card B").?));
+    try testing.expectEqual(shell.Graphics{ .card = .{ .vendor = 1, .device = 3 } }, s.sh.graphics);
+    try testing.expect(s.showsPart("started again"));
+    try s.click(centre(s.textRect("Card B").?));
+    try s.click(centre(s.textRect("Off: the CPU").?));
+    try testing.expectEqual(shell.Graphics.off, s.sh.graphics);
+    // One taken out of the machine is still said, and stays chosen until another is.
+    s.sh.graphics = .{ .card = .{ .vendor = 0x10, .device = 0x20 } };
+    s.sh.graphics_started = s.sh.graphics;
+    s.ui.requestFrame();
+    try s.run();
+    try testing.expect(s.shows("Not found (0010:0020)") and !s.showsPart("started again"));
+
     try s.click(centre(settings.sectionRect(&s.ui, &s.sh, .library).?));
     try s.click(centre(s.textRect("Camera's previews").?));
     try testing.expect(s.sh.camera_previews);

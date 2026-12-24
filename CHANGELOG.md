@@ -4,6 +4,30 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.5] - 2026-12-24
+
+### Added
+- **Graphics card** (Settings → Darkroom): automatic, off (all on the CPU), or one of the
+  machine's cards by name; under it, what is in use now. It takes effect at the next start.
+  `settings.zon` schema 16 (`graphics_card`: `.automatic`, `.off` or the card's numbers, as
+  "1002:73ef"). A card chosen and no longer in the machine leaves the best one in use, and the
+  settings say it was not found.
+- **A mark in the bar under the photo** when the CPU develops it, saying why: the card is off,
+  `--cpu`, no card to use, the card stopped, or this one photo is too large for it. A click opens
+  the setting.
+
+### Fixed
+- `bayerz darkroom` did not start on a computer with no Vulkan driver, or none good enough,
+  unless given `--cpu`. It now develops on the CPU.
+
+### Changed
+- A software Vulkan driver (the CPU posing as a card) is no longer used by the darkroom, which
+  takes its own CPU path. `render --backend` is as it was.
+
+### To cover at the close of 0.14.0
+- The choice on a computer with two graphics cards: only one here, so tried with one card and
+  with a card not there.
+
 ## [0.13.4] - 2026-12-24
 
 ### Fixed

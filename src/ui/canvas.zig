@@ -127,6 +127,8 @@ pub const Layer = struct {
     stamp: u64,
     /// Which edit it shows, as the program counts them: one of another is redeveloped.
     edit: u64 = 0,
+    /// The CPU developed it.
+    cpu: bool = false,
 };
 
 /// The preview and the sharp view of one edit.
@@ -556,6 +558,10 @@ pub const Canvas = struct {
     assess: bool = false,
     /// The filmstrip under the bar shown; null: the bar has no switch for it.
     filmstrip: ?bool = null,
+    /// Why the CPU develops the photo, a mark in the bar; null: the graphics card does. The mark
+    /// pressed sets `cpu_pressed` (the program clears it).
+    cpu_tip: ?Ui.Label = null,
+    cpu_pressed: bool = false,
     /// The white frame's width, a share of the canvas's shorter side (a setting).
     frame: f32 = 0.06,
     /// The viewport in physical pixels, as the last frame drew it: the canvas less the margin
@@ -2310,6 +2316,10 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool
         }
     }
     ui.close();
+    if (c.cpu_tip) |tip| {
+        if (try widgets.iconButton(ui, cpuId(id), paintCpu, .{ .tip = tip })) c.cpu_pressed = true;
+        try ui.leaf(.none, .{ .width = .px(6) });
+    }
     const shift_j = try ui.format(.shortcut_shift, &.{"J"});
     _ = try widgets.iconSwitch(ui, part(id, @src(), 1), &c.highlights, paintSun, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_highlights }, .{ .data = "J" }) });
     _ = try widgets.iconSwitch(ui, part(id, @src(), 4), &c.shadows, paintMoon, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_shadows }, shift_j) });
@@ -2336,6 +2346,29 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool
     }
     ui.close();
     return clicked;
+}
+
+fn cpuId(bar_id: Id) Id {
+    return part(bar_id, @src(), 0);
+}
+
+/// The mark of a photo developed on the CPU, in the bar `bar_id` (for tests).
+pub fn cpuRect(ui: *const Ui, bar_id: Id) ?Rect {
+    return ui.interaction(cpuId(bar_id)).rect;
+}
+
+/// A processor: a square with its legs, a smaller one inside.
+fn paintCpu(p: *Painter, area: Rect, color: u32) Allocator.Error!void {
+    const x = @round(area.x + (area.w - 14) / 2);
+    const y = @round(area.y + (area.h - 14) / 2);
+    try p.rect(.{ .x = x + 2, .y = y + 2, .w = 10, .h = 10 }, color, 1, 1.3);
+    try p.rect(.{ .x = x + 5, .y = y + 5, .w = 4, .h = 4 }, color, 0.5, 0);
+    for ([_]f32{ 4, 8.7 }) |o| {
+        try p.rect(.{ .x = x + o, .y = y, .w = 1.3, .h = 2 }, color, 0, 0);
+        try p.rect(.{ .x = x + o, .y = y + 12, .w = 1.3, .h = 2 }, color, 0, 0);
+        try p.rect(.{ .x = x, .y = y + o, .w = 2, .h = 1.3 }, color, 0, 0);
+        try p.rect(.{ .x = x + 12, .y = y + o, .w = 2, .h = 1.3 }, color, 0, 0);
+    }
 }
 
 /// The graduated filter's tool: a frame whose top is filled, fading in lines towards the middle.
