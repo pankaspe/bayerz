@@ -921,7 +921,7 @@ fn popupBegin(ui: *Ui, owner: Id, place: Placement) Error!bool {
     ui.popups += 1;
     const scrim = part(owner, @src(), 0);
     const pressed = ui.interaction(scrim).pressed;
-    try ui.leaf(scrim, .{ .width = .fill, .height = .fill, .hit = true, .scrollable = true, .float = .{ .anchor = .window, .at = .{ .start, .start } } });
+    try ui.leaf(scrim, .{ .width = .fill, .height = .fill, .hit = true, .scrollable = true, .cover = true, .float = .{ .anchor = .window, .at = .{ .start, .start } } });
     // A margin for the shadow, kept out of the placement.
     var off = place.offset;
     off.x += switch (place.pivot[0]) {
@@ -2157,7 +2157,7 @@ pub const ListRow = struct {
 pub fn listRow(ui: *Ui, id: Id, o: RowOptions) Error!ListRow {
     const t = &ui.theme;
     const in = ui.interaction(id);
-    const over = if (in.rect) |r| (if (ui.pointerPos()) |p| r.contains(p) else false) else false;
+    const over = ui.pointerOver(id);
     const clicked = (in.clicks == 1 and in.button == .left) or activates(ui, id);
     try ui.open(id, .{
         .width = .fill,
@@ -2497,6 +2497,7 @@ pub fn sheet(ui: *Ui, id: Id, open: *bool, title: Label, o: SheetOptions) Error!
         .fill = 0x80000000,
         .hit = true,
         .scrollable = true,
+        .cover = true,
         .float = .{ .anchor = anchor, .at = .{ .start, .start } },
     });
     try ui.open(part(id, @src(), 0), .{

@@ -4,6 +4,12 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.4] - 2026-12-24
+
+### Fixed
+- With a menu open, the row of the sidebar or the thumbnail beneath the pointer lit up too, as if
+  it were being chosen. Nothing under a menu or a sheet is lit any more.
+
 ## [0.13.3] - 2026-12-24
 
 ### Added

@@ -860,6 +860,12 @@ the caption give way first, or move the shares into the caption's room.
 the Library's header too. Caption, then shares, are cut inside the room the buttons leave; the path
 drops its first folders (`crumbs.fit`). Test: every box within the window at 900, 500, 330 px.
 
+### Rows lit under an open menu (seen by the author 2026-12-24 in 0.13.3, solved 0.13.4)
+The gear's menu over the Library's sidebar: the folder beneath the pointer lit with the menu's row.
+`listRow` and the grid's cells asked only whether the pointer was in their box (to stay lit over their
+own buttons), not what lay over it. `Ui.pointerOver`: from the top of the last frame's hits, a
+scrim (`Element.cover`) met first means no. Only the look: a click never reached them.
+
 ### Two commands lit at once (0.13.1, solved 0.13.2)
 - **Seen**: 2026-12-24, the author, scrolling down over the commands' list with the touchpad; never
   going up.

@@ -1022,7 +1022,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     const e = lib.entries.items[i];
     const name = lib.shownName(e);
     const in = ui.interaction(id);
-    const over = if (in.rect) |r| (if (ui.pointerPos()) |p| r.contains(p) else false) else false;
+    const over = ui.pointerOver(id);
     // Enter and Space are the Library's keys (open, view), not the focused cell's.
     const clicked = in.clicks == 1 and in.button == .left;
     const opened = in.clicks == 2 and in.button == .left;

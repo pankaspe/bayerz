@@ -641,6 +641,53 @@ test "a right click opens a menu at the pointer; a row clicked is chosen once an
     try std.testing.expect(d.shows("Copy"));
 }
 
+test "a row under a menu or a sheet is not lit by the pointer over them; a control of its own keeps it lit" {
+    const S = struct {
+        row: Id = .none,
+        sheet: bool = false,
+        fn build(s: *@This(), ui: *Ui) !void {
+            try column(ui);
+            s.row = ui.id(@src());
+            const r = try w.listRow(ui, s.row, .{ .height = 100 });
+            _ = try w.button(ui, ui.id(@src()), .{ .data = "Pin" }, .{});
+            r.end();
+            ui.close();
+            if (try w.contextMenu(ui, s.row)) |opened| {
+                var m = opened;
+                defer m.end();
+                _ = try m.item(.{ .data = "Copy" }, .{});
+            }
+            if (try w.sheet(ui, ui.id(@src()), &s.sheet, .{ .data = "Sheet" }, .{ .width = 300 })) |sh| sh.end();
+        }
+        fn lit(d: anytype) bool {
+            for (d.ui.packet()) |c| if (c == .rect and c.rect.color == d.ui.theme.control_hover) return true;
+            return false;
+        }
+    };
+    const fonts = try Fonts.init();
+    var d = try driver(S, &fonts, .{});
+    defer d.deinit();
+    try d.send(&.{motion(150, 80)});
+    try std.testing.expect(d.ui.pointerOver(d.scene.row) and S.lit(&d));
+    // On its button it stays the row's.
+    const pin = d.ui.rects.get(d.scene.row).?;
+    try d.send(&.{motion(pin.x + 20, pin.y + pin.h / 2)});
+    try std.testing.expect(d.ui.pointerOver(d.scene.row));
+    try d.send(&.{ motion(150, 50), press(150, 50, .right, .{}), release(150, 50, .right), motion(180, 70) });
+    try std.testing.expect(d.shows("Copy"));
+    try std.testing.expect(!d.ui.pointerOver(d.scene.row) and !S.lit(&d));
+    // Beside the menu too: a press there only closes it.
+    try d.send(&.{motion(20, 80)});
+    try std.testing.expect(!S.lit(&d));
+    try d.send(&.{key(.escape, .{})});
+    try std.testing.expect(S.lit(&d));
+    d.scene.sheet = true;
+    d.ui.requestFrame();
+    try d.run();
+    try d.send(&.{motion(21, 80)});
+    try std.testing.expect(!S.lit(&d));
+}
+
 test "a menu from the keyboard skips disabled rows; Escape and a press outside close it" {
     const fonts = try Fonts.init();
     var d = try driver(MenuScene, &fonts, .{});

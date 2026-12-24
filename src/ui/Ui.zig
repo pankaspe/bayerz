@@ -94,6 +94,8 @@ pub const Element = struct {
     typing: bool = false,
     /// It takes the wheel and the touchpad's scrolling when the pointer is over it.
     scrollable: bool = false,
+    /// It lies over the window under a menu or a sheet: nothing beneath is under the pointer.
+    cover: bool = false,
     /// It takes them over a `scrollable` around it when a gesture begins over its `wheel_zone`,
     /// or anywhere over it with Ctrl held (a slider: its knob takes the wheel, the rest of it
     /// lets the panel scroll).
@@ -222,7 +224,7 @@ const Hit = struct {
     id: Id,
     /// Its box, cut by the clips around it.
     rect: Rect,
-    flags: packed struct { hit: bool, focusable: bool, scrollable: bool, track: bool, wheel: bool },
+    flags: packed struct { hit: bool, focusable: bool, scrollable: bool, track: bool, wheel: bool, cover: bool },
     cursor: ?Cursor,
     /// Of a `wheel` element: the part of its width that takes the wheel (none: Ctrl only).
     zone: ?[2]f32 = null,
@@ -706,6 +708,20 @@ fn topmost(ui: *const Ui, p: Point, kind: HitKind) Id {
     return .none;
 }
 
+/// The pointer is over `element_id`'s box, on it or on a control within it, and no menu or
+/// sheet lies between.
+pub fn pointerOver(ui: *const Ui, element_id: Id) bool {
+    const p = ui.pointer orelse return false;
+    var i = ui.hits.items.len;
+    while (i > 0) {
+        i -= 1;
+        const h = ui.hits.items[i];
+        if (h.id == element_id) return h.rect.contains(p);
+        if (h.flags.cover and h.rect.contains(p)) return false;
+    }
+    return false;
+}
+
 /// What takes scrolling at `p`: the topmost `wheel` element there with `p` in its zone (any,
 /// with `ctrl`), else the topmost `scrollable`.
 fn wheelTarget(ui: *const Ui, p: Point, ctrl: bool) Id {
@@ -737,7 +753,7 @@ pub fn gestureEnds(ui: *const Ui) u64 {
 
 fn flagsOf(ui: *const Ui, which: Id) @FieldType(Hit, "flags") {
     for (ui.hits.items) |h| if (h.id == which) return h.flags;
-    return .{ .hit = false, .focusable = false, .scrollable = false, .track = false, .wheel = false };
+    return .{ .hit = false, .focusable = false, .scrollable = false, .track = false, .wheel = false, .cover = false };
 }
 
 fn cursorOf(ui: *const Ui, which: Id) ?Cursor {
@@ -1470,7 +1486,7 @@ fn paintTree(ui: *Ui, f: Floating) Error!void {
             if (el.hit or el.focusable or el.scrollable) try ui.hits.append(ui.gpa, .{
                 .id = e.id,
                 .rect = r.intersect(clip),
-                .flags = .{ .hit = el.hit or el.focusable, .focusable = el.focusable, .scrollable = el.scrollable, .track = el.track, .wheel = el.wheel },
+                .flags = .{ .hit = el.hit or el.focusable, .focusable = el.focusable, .scrollable = el.scrollable, .track = el.track, .wheel = el.wheel, .cover = el.cover },
                 .cursor = el.cursor,
                 .zone = if (el.wheel) if (el.wheel_zone) |z| z.of(r) else null else null,
             });
