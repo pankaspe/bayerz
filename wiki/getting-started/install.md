@@ -45,6 +45,8 @@ Files go in `~/.local/share/bayerz`, one folder per version, and `~/.local/bin/b
 
 ## Updates and going back
 
+In the window: gear menu → **Check for updates** ([how it goes](../darkroom/window.md#updates)). Or in a terminal:
+
 ```console
 bayerz update --check     # only look
 bayerz update             # install the newer version
@@ -59,11 +61,11 @@ Bayerz never looks for updates on its own. An update is checked exactly like an 
 Bayerz can always be built from source. It needs one thing: the Zig compiler, version 0.17.1 exactly, from `ziglang.org/download`. No other libraries, no other compilers.
 
 ```console
-git clone --branch v0.13.8 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.13.9 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast       # about 3 minutes the first time
 ./zig-out/bin/bayerz version
-bayerz 0.13.8
+bayerz 0.13.9
 ```
 
 > [!NOTE]

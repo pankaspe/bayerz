@@ -87,7 +87,13 @@ pub const Exporting = struct {
     waiting: bool = false,
 };
 
-pub const SheetKind = enum { shortcuts, about, licences };
+pub const SheetKind = enum {
+    shortcuts,
+    about,
+    licences,
+    /// The program's own: it draws it.
+    updates,
+};
 
 pub const Backend = enum { gpu, cpu };
 
@@ -886,6 +892,7 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
         }
     };
     const kind = s.sheet orelse return;
+    if (kind == .updates) return;
     const l = ui.geometry.logical();
     const area: Rect = .{ .y = s.top(), .w = l.w, .h = @max(l.h - s.top(), 0) };
     const t = &ui.theme;
@@ -894,11 +901,13 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
         .shortcuts => .sheet_shortcuts,
         .about => .sheet_about,
         .licences => .sheet_licences,
+        .updates => unreachable,
     } };
     const opened = try widgets.sheet(ui, sheetId(s), &open, title, .{ .area = area, .width = switch (kind) {
         .about => 400,
         .licences => 560,
         .shortcuts => 760,
+        .updates => unreachable,
     } });
     if (!open) s.sheet = null;
     const sh = opened orelse return;
@@ -931,6 +940,7 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
             ui.close();
         },
         .licences => try licences(ui, s, area.h),
+        .updates => unreachable,
     }
 }
 

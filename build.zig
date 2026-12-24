@@ -347,6 +347,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "bz_codec", .module = codec },
             .{ .name = "bz_describe", .module = describe },
             .{ .name = "bz_export", .module = exporter },
+            .{ .name = "bz_dist", .module = dist },
             .{ .name = "bz_library", .module = library },
         },
     });
@@ -1092,6 +1093,9 @@ pub fn build(b: *std.Build) void {
         const pack = b.addRunArtifact(release_tool);
         const dist = pack.addOutputDirectoryArg("release");
         pack.addArgs(&.{ "--mtime", b.fmt("{d}", .{time}) });
+        // What is new, for the window to show before an update: signed with the archives.
+        pack.addArg("--file");
+        pack.addPrefixedFileArg("CHANGELOG.md=", b.path("CHANGELOG.md"));
         for (release_targets) |rt| {
             const rt_target = b.resolveTargetQuery(std.Target.Query.parse(rt.query) catch @panic("bad release target"));
             const rt_mods = engineModules(b, rt_target, .fast, true);

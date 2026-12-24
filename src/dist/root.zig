@@ -9,6 +9,8 @@ pub const sums = @import("sums.zig");
 pub const release = @import("release.zig");
 pub const install = @import("install.zig");
 pub const fetch = @import("fetch.zig");
+pub const update = @import("update.zig");
+pub const changes = @import("changes.zig");
 /// Only for tests.
 pub const testing = @import("testing.zig");
 
@@ -27,4 +29,6 @@ test {
     _ = @import("tests/release_test.zig");
     _ = @import("tests/install_test.zig");
     _ = @import("tests/fetch_test.zig");
+    _ = @import("tests/changes_test.zig");
+    _ = @import("tests/update_test.zig");
 }

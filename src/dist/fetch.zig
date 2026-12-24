@@ -22,6 +22,16 @@ pub const Error = Allocator.Error || error{
     TooLarge,
     /// The server sent nothing for longer than the idle limit.
     TimedOut,
+    /// `Meter.stop` was set.
+    Stopped,
+};
+
+/// How far a download is, for another thread to look at, and to stop it.
+pub const Meter = struct {
+    received: std.atomic.Value(u64) = .init(0),
+    /// The size the server gave; 0: none.
+    expected: std.atomic.Value(u64) = .init(0),
+    stop: std.atomic.Value(bool) = .init(false),
 };
 
 /// Something that gets the bytes at a URL.
@@ -45,6 +55,7 @@ pub const Https = struct {
     detail: []const u8 = "",
     /// The HTTP status of the last answer that was not the file.
     status: u16 = 0,
+    meter: ?*Meter = null,
 
     pub const max_redirects = 5;
 
@@ -85,6 +96,10 @@ pub const Https = struct {
         var quiet: i96 = 0;
         while (!progress.done.load(.acquire)) {
             h.io.sleep(step, .awake) catch break;
+            if (h.meter) |m| if (m.stop.load(.acquire)) {
+                if (future.cancel(h.io)) |bytes| gpa.free(bytes) else |_| {}
+                return error.Stopped;
+            };
             const now = progress.count.load(.monotonic);
             if (now != seen) {
                 seen = now;
@@ -157,6 +172,10 @@ pub const Https = struct {
                 return error.BadResponse;
             }
             if (response.head.content_length) |n| if (n > limit) return error.TooLarge;
+            if (h.meter) |m| {
+                m.received.store(0, .monotonic);
+                m.expected.store(response.head.content_length orelse 0, .monotonic);
+            }
             var transfer: [64]u8 = undefined;
             const body = response.reader(&transfer);
             var data: std.ArrayList(u8) = .empty;
@@ -173,6 +192,7 @@ pub const Https = struct {
                 if (n == 0) break;
                 data.items.len += n;
                 progress.tick(n);
+                if (h.meter) |m| m.received.store(data.items.len, .monotonic);
             }
             return data.toOwnedSlice(gpa);
         }

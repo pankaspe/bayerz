@@ -82,3 +82,16 @@ While you type in a field, or a window such as Export is open, `Ctrl+K` waits.
 
 The keyboard shortcuts (`?`) and About open over the window. `Esc` closes them. About has a **Licences** button with the licence of Bayerz (GNU AGPL 3.0 or later) and
 of its font, IBM Plex Sans (SIL Open Font License 1.1).
+
+## Updates
+
+Gear menu → **Check for updates** (or `Ctrl+K`) looks for a newer version on GitHub. Bayerz never looks by itself. When there is one, the sheet lists what is new since yours; **Install** downloads it, checks that it is signed with Bayerz's key, tries it, and only then switches to it. If any check fails nothing changes, and the sheet says why.
+
+The version installed starts the next time Bayerz does. **Restart now** does it at once and opens the photos in your tabs again; with exports still to do it asks first, as quitting does. You can close the sheet and work on while it downloads.
+
+The version before is kept: **Back to …** at the foot of the sheet returns to it, from the next start. An older version may not open edits made with a newer one.
+
+> [!NOTE]
+> A copy not installed with the installer is told of a new version but not changed: update it the way it was installed. The list of changes is in English.
+
+**Documentation**, in the same menu, opens this wiki in your browser, at the pages of the version you use. With no browser to open, its address goes to the clipboard.

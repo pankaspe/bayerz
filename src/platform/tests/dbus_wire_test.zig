@@ -409,3 +409,15 @@ test "the file manager asked to show files" {
     try testing.expectEqualStrings("file:///p/b%20c.ORF", back.body[0].array[1].string);
     try testing.expectEqualStrings("", back.body[1].string);
 }
+
+test "the desktop asked to open an address" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var m = try dbus.open_uri.openMessage(a, "https://example.org/wiki");
+    m.serial = 7;
+    const back = try wire.decode(a, try wire.encode(a, m));
+    try testing.expectEqualStrings("org.freedesktop.portal.OpenURI", back.interface.?);
+    try testing.expectEqualStrings("ssa{sv}", back.signature);
+    try testing.expectEqualStrings("https://example.org/wiki", back.body[1].string);
+}

@@ -153,16 +153,7 @@ pub const Darkroom = struct {
 };
 
 /// What `bayerz update` needs from outside.
-pub const Update = struct {
-    /// The real path of the running `bayerz`; null: not known.
-    exe: ?[]const u8 = null,
-    /// The key releases must be signed with; null: none built in.
-    key: ?dist.minisign.PublicKey = dist.release_key,
-    /// Downloads; null: the network, over HTTPS.
-    fetcher: ?dist.fetch.Fetcher = null,
-    /// Where releases are published (`/latest/download/FILE`, `/download/vX.Y.Z/FILE`).
-    releases_url: []const u8 = dist.releases_url,
-};
+pub const Update = dist.update.Source;
 
 /// What a command receives.
 pub const Context = struct {

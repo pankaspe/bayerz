@@ -2,8 +2,9 @@
 //! archive, and `SHA256SUMS` over them in `sha256sum` format. The same inputs give the same
 //! bytes: fixed time, owner and modes, files in the order given.
 //!
-//! Usage: release OUTDIR --mtime SECONDS (--archive NAME ([-x] FILE=PATH)...)...
-//! `-x` marks the next file executable (mode 755, else 644).
+//! Usage: release OUTDIR --mtime SECONDS (--file NAME=PATH)... (--archive NAME ([-x] FILE=PATH)...)...
+//! `--file` publishes a file as it is, listed in `SHA256SUMS` too; `-x` marks the next file
+//! executable (mode 755, else 644).
 //! Or: release --strip PROGRAM OUT, the program without its symbols: what is loaded is the same
 //! byte for byte, so that a crash of the one shipped is read with the symbols of the one kept.
 
@@ -117,6 +118,13 @@ pub fn main(init: std.process.Init) !u8 {
     var sums: std.Io.Writer.Allocating = .init(gpa);
     defer sums.deinit();
     var i: usize = 4;
+    while (i + 1 < args.len and std.mem.eql(u8, args[i], "--file")) : (i += 2) {
+        const eq = std.mem.indexOfScalar(u8, args[i + 1], '=') orelse return usage();
+        const name = args[i + 1][0..eq];
+        const data = try cwd.readFileAlloc(io, args[i + 1][eq + 1 ..], arena, .limited64(256 << 20));
+        try out_dir.writeFile(io, .{ .sub_path = name, .data = data });
+        try sumLine(&sums.writer, name, data);
+    }
     while (i < args.len) {
         if (!std.mem.eql(u8, args[i], "--archive") or i + 1 >= args.len) return usage();
         const name = args[i + 1];
@@ -144,7 +152,7 @@ pub fn main(init: std.process.Init) !u8 {
 }
 
 fn usage() u8 {
-    std.log.err("usage: release OUTDIR --mtime SECONDS (--archive NAME ([-x] FILE=PATH)...)...", .{});
+    std.log.err("usage: release OUTDIR --mtime SECONDS (--file NAME=PATH)... (--archive NAME ([-x] FILE=PATH)...)...", .{});
     return 2;
 }
 

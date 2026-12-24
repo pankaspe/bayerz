@@ -4,6 +4,32 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.9] - 2026-12-24
+
+### Added
+- **Updates from the window**: gear menu → Check for updates (or `Ctrl+K`) looks for a newer
+  version, only when asked, and lists what is new since the one in use. Install does what
+  `bayerz update` does, step by step the same code: signature, checksum, the new program tried,
+  then the switch. The download shows how far it is and can be stopped; the sheet can be closed
+  meanwhile. Restart now starts the version installed and opens the photos in the tabs again,
+  asking first when exports are left. Back to the version before is one click in the same sheet.
+- A release now publishes `CHANGELOG.md` beside its archives, listed in the signed `SHA256SUMS`:
+  what the window shows as new is checked as the programs are.
+- `darkroom --png-updates OUT`: the sheet, offering a version made up.
+
+### Fixed
+- **Documentation**, in the same menu, did nothing: it opens the wiki of the version in use in the
+  browser, through the desktop's portal; without one its address goes to the clipboard.
+- **Check for updates** did nothing.
+
+### Known limits
+- The list of changes is in English. A release published without it can be installed all the same.
+- The wiki opens only while the repository is public.
+
+### To cover at the close of 0.14.0
+- The fuzz of the list of changes at full length; an update from the window between two published
+  releases, and back.
+
 ## [0.13.8] - 2026-12-24
 
 ### Added

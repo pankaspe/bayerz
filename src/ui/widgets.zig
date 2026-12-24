@@ -2200,6 +2200,8 @@ pub const ScrollOptions = struct {
     gap: f32 = 0,
     /// The wheel with Ctrl held is left to the caller (it sizes what is shown).
     ctrl_passes: bool = false,
+    /// As tall as its content, up to this; instead of `height`.
+    up_to: ?f32 = null,
 };
 
 const ScrollState = struct {
@@ -2289,7 +2291,8 @@ pub fn scroll(ui: *Ui, id: Id, o: ScrollOptions) Error!Scroll {
     offset = std.math.clamp(offset, 0, most);
     if (!std.math.isFinite(offset)) offset = 0;
     st.offset = offset;
-    try ui.open(id, .{ .width = o.width, .height = o.height, .scrollable = true });
+    const height: Size = if (o.up_to) |most_high| .px(if (content > 0) @min(content, most_high) else most_high) else o.height;
+    try ui.open(id, .{ .width = o.width, .height = height, .scrollable = true });
     try ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column, .clip = true, .scroll = .{ .y = offset } });
     try ui.open(content_id, .{ .width = .fill, .direction = .column, .padding = o.padding, .gap = o.gap });
     return .{ .ui = ui, .id = id, .offset = offset, .view = view, .content = content, .popups = ui.popups };

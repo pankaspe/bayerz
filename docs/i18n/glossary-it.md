@@ -128,4 +128,6 @@ changed here is changed in the whole table, never in one string alone.
 | long edge | lato lungo | |
 | theme | tema | |
 | not connected | non collegato | a disk |
+| update (noun), up to date | aggiornamento, aggiornato | "versione" for a release |
+| what is new (list of changes) | novità | |
 | GPU lost | la GPU si è fermata | |

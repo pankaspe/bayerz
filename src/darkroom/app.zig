@@ -67,6 +67,7 @@ const Thumbnails = @import("Thumbnails.zig");
 const grid_view = @import("grid.zig");
 const shot = @import("shot.zig");
 const own_presets_ui = @import("own_presets.zig");
+const updating = @import("updating.zig");
 const chosen_panel = @import("chosen.zig");
 const photo_info = @import("photo_info.zig");
 const Viewer = @import("viewer.zig");
@@ -89,6 +90,7 @@ const logging = @import("logging.zig");
 const log_copy = @import("log_copy.zig");
 const detail = logging.detail;
 const bz_export = @import("bz_export");
+const bz_dist = @import("bz_dist");
 const Allocator = std.mem.Allocator;
 const Renderer = render.Renderer;
 const Ui = bz_ui.Ui;
@@ -109,7 +111,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands|-history] OUT] [--find TEXT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands|-history|-updates] OUT] [--find TEXT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -133,6 +135,8 @@ pub const Env = struct {
     user: ?[]const u8 = null,
     /// The language the locale asks for (`LC_ALL`, `LC_MESSAGES`, `LANG`, `LANGUAGE`).
     language: Language = .english,
+    /// What an update needs.
+    update: bz_dist.update.Source = .{},
 };
 
 /// A photo open in a tab, and what is made of it.
@@ -1668,9 +1672,14 @@ const App = struct {
     export_panel: bool = false,
     /// A quit asked while photos wait to be exported: its sheet, or quitting once they are done.
     quit_ask: ?enum { asking, waiting } = null,
+    /// The updates' sheet and its lane.
+    updates: updating.State,
+    /// The version installed is to start once this one has quit.
+    restart: bool = false,
 
     fn deinit(app: *App) void {
         app.stopThreads();
+        app.updates.deinit();
         app.gpa.free(app.cards_shown);
         app.gpa.free(app.cards);
         for (app.retired.items) |p| p.destroy();
@@ -1864,7 +1873,10 @@ const App = struct {
             const wait = try w.button(ui, wait_id, .{ .str = .quit_wait }, .{ .kind = .primary });
             ui.close();
             sh.end();
-            if (stay) app.quit_ask = null;
+            if (stay) {
+                app.quit_ask = null;
+                app.restart = false;
+            }
             if (now) {
                 app.quit_ask = null;
                 app.quit = true;
@@ -1878,7 +1890,10 @@ const App = struct {
             }
             ui.requestFrame();
         }
-        if (!shown and app.quit_ask == .asking) app.quit_ask = null;
+        if (!shown and app.quit_ask == .asking) {
+            app.quit_ask = null;
+            app.restart = false;
+        }
     }
 
     /// A quit asked: asked again first while photos wait to be exported.
@@ -1889,6 +1904,57 @@ const App = struct {
             return;
         }
         app.quit_ask = .asking;
+    }
+
+    /// Bayerz's documentation, of this version, in the browser; else its address in the
+    /// clipboard.
+    fn openDocumentation(app: *App) void {
+        const url = "https://github.com/pankaspe/bayerz/blob/v" ++ core.version ++ "/wiki/README.md";
+        const opened = if (dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir)) |socket|
+            dbus.open_uri.open(app.gpa, socket, url) catch |err| blk: {
+                std.log.warn("documentation: {t}", .{err});
+                break :blk .none;
+            }
+        else |_|
+            .none;
+        if (opened != .none) return;
+        const p = app.window orelse return;
+        p.setClipboard(url) catch return app.say_notice(.file_no_clipboard);
+        app.say_notice(.docs_not_opened);
+    }
+
+    /// The updates' sheet, while it is open.
+    fn updatesSheet(app: *App, ui: *Ui) !void {
+        const sh = &app.shell;
+        if (sh.sheet != .updates) return;
+        const l = ui.geometry.logical();
+        var open_now = true;
+        const asked = try updating.sheet(ui, &app.updates, ui.id(@src()), &open_now, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
+        if (asked == .restart) {
+            open_now = false;
+            app.restart = true;
+            app.askQuit();
+        }
+        if (!open_now) {
+            sh.sheet = null;
+            ui.requestFrame();
+        }
+    }
+
+    /// The command that starts the version installed, with the photos in the tabs (`arena`).
+    fn restartCommand(app: *const App, arena: Allocator) ![]const []const u8 {
+        const loc = app.env.update.location() orelse return error.NotManaged;
+        var argv: std.ArrayList([]const u8) = .empty;
+        try argv.appendSlice(arena, &.{ try std.fs.path.join(arena, &.{ loc.root, "current", "bayerz" }), "darkroom" });
+        for (1..app.shell.tabs.count()) |at| {
+            const key = app.shell.tabs.keyAt(at) orelse break;
+            const path = if (app.photos.get(key)) |p| p.path else for (app.pending.items) |p| {
+                if (p.key == key) break p.path;
+            } else continue;
+            // As the new program will find it, whatever this one was given.
+            try argv.append(arena, std.Io.Dir.cwd().realPathFileAlloc(app.io, path, arena) catch continue);
+        }
+        return argv.items;
     }
 
     /// The export window opened on the photo shown.
@@ -2359,6 +2425,7 @@ const App = struct {
     /// Ends the dialog and the lanes, which wake the window: before the window goes. Again
     /// later, nothing.
     fn stopThreads(app: *App) void {
+        app.updates.stop();
         if (app.filing_next) |*t| t.deinit();
         app.filing_next = null;
         if (app.filing.current()) |t| t.stopSoon();
@@ -2570,6 +2637,19 @@ const App = struct {
                 } else app.noDialog();
             }
         };
+        if (app.updates.step()) |done| {
+            // Said in the sheet; with it closed, in the bar.
+            if (done != .nothing and app.shell.sheet != .updates) if (app.updates.waiting()) |next_one| {
+                var arena: std.heap.ArenaAllocator = .init(app.gpa);
+                defer arena.deinit();
+                const words = bz_ui.strings.format(arena.allocator(), app.language(), .update_installed_notice, &.{next_one}) catch |e| switch (e) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.BadTemplate => unreachable,
+                };
+                app.setNotice("{s}", .{words});
+            };
+            changed = true;
+        }
         if (app.filing.take()) |t| {
             var done = t;
             defer done.deinit();
@@ -2704,6 +2784,11 @@ const App = struct {
             .closed => |key| try app.closed.append(app.gpa, key),
             .export_photo => if (sh.tabs.active == bz_ui.shell.library) app.openLibraryExport() else app.openExport(),
             .export_queue => app.export_panel = true,
+            .check_updates => {
+                sh.sheet = .updates;
+                app.updates.look();
+                ui.requestFrame();
+            },
             else => app.command = c,
         };
         try ui.open(.none, .{ .width = .fill, .height = .fill, .reversed = sh.sidebar_side == .left });
@@ -2739,6 +2824,7 @@ const App = struct {
         } else try app.emptyTab(ui);
         ui.close();
         try bz_ui.shell.sheets(ui, sh);
+        try app.updatesSheet(ui);
         if (sh.sheet == null and sh.tabs.active == bz_ui.shell.library) {
             const l = ui.geometry.logical();
             try app.fileSheets(ui, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
@@ -5475,7 +5561,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch, commands, history };
+const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch, commands, history, updates };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -5558,14 +5644,26 @@ pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []c
         env: Env,
         decoder: []const u8,
         args: []const []const u8,
+        arena: Allocator,
+        restart: *?[]const []const u8,
         fn go(r: @This(), cpu: bool) !u8 {
-            return session(r.gpa, r.io, r.env, r.decoder, r.args, cpu);
+            return session(r.gpa, r.io, r.env, r.decoder, r.args, cpu, r.arena, r.restart);
         }
     };
-    const code = fallBack(Run{ .gpa = gpa, .io = io, .env = env, .decoder = decoder, .args = args }, Run.go) catch |err| {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var restart: ?[]const []const u8 = null;
+    const code = fallBack(Run{ .gpa = gpa, .io = io, .env = env, .decoder = decoder, .args = args, .arena = arena.allocator(), .restart = &restart }, Run.go) catch |err| {
         logging.end("{t}", .{err});
         return err;
     };
+    if (restart) |argv| {
+        // Everything of this one is closed and saved: the version installed takes its place.
+        logging.end("closed to start again", .{});
+        const err = std.process.replace(io, .{ .argv = argv });
+        std.log.err("{s}: cannot start ({t}); start Bayerz by hand", .{ argv[0], err });
+        return 1;
+    }
     logging.end("closed ({d})", .{code});
     return code;
 }
@@ -5598,7 +5696,8 @@ fn openCard(gpa: Allocator, graphics: bz_ui.shell.Graphics) gpu.Context.Error!gp
 }
 
 /// The darkroom with `args`; on the CPU when `fell_back` (after the GPU was lost), saying so.
-fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []const []const u8, fell_back: bool) !u8 {
+/// `restart`: the command to run next (in `restart_arena`), when it ends to start again.
+fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []const []const u8, fell_back: bool, restart_arena: Allocator, restart: *?[]const []const u8) !u8 {
     var files: std.ArrayList([]const u8) = .empty;
     defer files.deinit(gpa);
     var png: ?[]const u8 = null;
@@ -5756,14 +5855,14 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-commands")) .commands else if (std.mem.eql(u8, arg, "--png-history")) .history else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-commands")) .commands else if (std.mem.eql(u8, arg, "--png-history")) .history else if (std.mem.eql(u8, arg, "--png-updates")) .updates else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
             try files.append(gpa, arg);
         } else return fail();
     }
-    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .compare and png_kind != .settings and png_kind != .exports and png_kind != .export_batch and files.items.len == 0) return fail();
+    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .compare and png_kind != .settings and png_kind != .exports and png_kind != .export_batch and png_kind != .updates and files.items.len == 0) return fail();
 
     logging.showDetail(timings);
     // A window's session, not a picture written for a test.
@@ -5860,6 +5959,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .developing = .{ .io = io },
         .filing = .{ .io = io },
         .rating = .{ .io = io },
+        .updates = .init(gpa, io, env.update, core.version),
         .drag = if (drag) |every| .{ .every = every } else null,
     };
     defer app.deinit();
@@ -5965,7 +6065,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings or png_kind == .exports or png_kind == .export_batch or (png_kind == .commands and app.photos.count() == 0)) {
+        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings or png_kind == .exports or png_kind == .export_batch or png_kind == .updates or (png_kind == .commands and app.photos.count() == 0)) {
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
@@ -6005,6 +6105,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     try app.developing.start();
     try app.filing.start();
     try app.rating.start();
+    try app.updates.lane.start();
     if (png == null) try places.start(.{ .pool = &library_pool });
     try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
     try exports.start(.{ .pool = &export_pool }, if (context) |*ctx| ctx else null);
@@ -6023,6 +6124,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     app.developing.setWake(p);
     app.filing.setWake(p);
     app.rating.setWake(p);
+    app.updates.lane.setWake(p);
     places.lane.setWake(p);
     places.watching.setWake(p);
     thumbnails.lane.setWake(p);
@@ -6095,7 +6197,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
                     .minimize => p.windowAction(.minimize),
                     .toggle_maximize => p.windowAction(.toggle_maximize),
                     .quit => app.quit = true,
-                    else => std.log.info("{t}: not here yet", .{c}),
+                    .documentation => app.openDocumentation(),
+                    // Done as they are asked, in `build`.
+                    .open, .check_updates, .new_tab, .closed, .export_photo, .export_queue => {},
                 }
             }
             if (out.changed) unshown = true;
@@ -6169,6 +6273,10 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         lap(app.timings, p, &turn, "feed");
     }
     if (keeper) |*k| k.keep(io, &app.shell);
+    if (app.restart) restart.* = app.restartCommand(restart_arena) catch |err| blk: {
+        std.log.warn("cannot start again ({t})", .{err});
+        break :blk null;
+    };
     return 0;
 }
 
@@ -6353,7 +6461,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch, .commands, .history => {},
+            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch, .commands, .history, .updates => {},
         }
     }
     ui.requestFrame();
@@ -6406,6 +6514,24 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
         app.shell.palette.show();
         app.shell.palette.edit.set(app.png_find);
         app.shell.palette.edit.all = false;
+        ui.requestFrame();
+        try settle(&ui, app, now);
+        ui.requestFrame();
+        try settle(&ui, app, now);
+    }
+    if (kind == .updates) {
+        // A version after this one, what is new in it.
+        const next_one: bz_dist.release.Version = .{ .major = 9, .minor = 0, .patch = 0 };
+        const u = &app.updates;
+        u.latest = .{ .sums_text = try gpa.dupe(u8, ""), .archive = .{ .version = next_one, .name = "", .digest = @splat(0) }, .order = .gt };
+        u.news = try updating.News.read(gpa, updating.sample, u.version, next_one);
+        u.installed = .{};
+        for ([_][]const u8{ u.version, "0.13.0" }, [_][]u8{ &u.installed.?.current_buf, &u.installed.?.previous_buf }, [_]*usize{ &u.installed.?.current_len, &u.installed.?.previous_len }) |v, b, n| {
+            @memcpy(b[0..v.len], v);
+            n.* = v.len;
+        }
+        u.source.exe = "/bayerz/versions/" ++ core.version ++ "/bayerz";
+        app.shell.sheet = .updates;
         ui.requestFrame();
         try settle(&ui, app, now);
         ui.requestFrame();

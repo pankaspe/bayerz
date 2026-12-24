@@ -22,4 +22,6 @@ Updated to 0.10.12: signature and checksum verified. 0.10.11 stays for 'bayerz u
 > [!NOTE]
 > It works on a copy installed by the installer. A copy from a package manager, or one built by hand, is left alone (exit code 4): update it the way it was installed. `--check` works on any copy.
 
+The window does the same, step by step, from the gear menu: [Check for updates](../darkroom/window.md#updates).
+
 If GitHub stops answering for 30 seconds the download gives up, and nothing changes. If the latest release on GitHub is older than yours, Bayerz says so instead of calling itself up to date. Two updates never run at once: the second stops and says why.

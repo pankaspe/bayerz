@@ -10,7 +10,8 @@ For version `X.Y.Z`, on the GitHub release `vX.Y.Z`:
 |---|---|
 | `bayerz-X.Y.Z-linux-x86_64-v3.tar.gz` | Linux, x86-64 with AVX2 (processors from 2013 on: Haswell, Zen). The one to use. |
 | `bayerz-X.Y.Z-linux-x86_64-v2.tar.gz` | Linux, x86-64 without AVX2 (older or low-power processors): same pictures, about half the speed on the CPU. |
-| `SHA256SUMS` | The SHA-256 of each archive, in `sha256sum` format. |
+| `CHANGELOG.md` | What changed in every version: the window shows the part that is new before an update. |
+| `SHA256SUMS` | The SHA-256 of each archive and of `CHANGELOG.md`, in `sha256sum` format. |
 | `SHA256SUMS.minisig` | The minisign signature of `SHA256SUMS`. |
 
 Each archive holds one folder, `bayerz-X.Y.Z-PLATFORM/`, with `bayerz`, `bayerz-decode` and
@@ -18,7 +19,7 @@ Each archive holds one folder, `bayerz-X.Y.Z-PLATFORM/`, with `bayerz`, `bayerz-
 the GPU needs a Vulkan 1.2 driver, else the CPU is used.
 
 One signature covers everything: it proves `SHA256SUMS` is ours, and `SHA256SUMS` proves each
-archive.
+file.
 
 ## Checking a download
 
@@ -63,7 +64,7 @@ Key ID `238D0F9875368EC6`, made 2026-11-27. The same as `src/dist/bayerz.pub` an
    zig build release -Drelease-time=$(git log -1 --format=%ct)
    ```
 
-   This writes `zig-out/release/X.Y.Z/`, one folder per version: the archives and `SHA256SUMS`.
+   This writes `zig-out/release/X.Y.Z/`, one folder per version: the archives, `CHANGELOG.md` and `SHA256SUMS`.
    The same commit gives the same bytes on any machine, in any folder (fixed file time, owner
    and modes; Zig 0.17.1, no build paths in the stripped programs).
    It also keeps the same programs with their symbols in `zig-out/release-symbols/X.Y.Z/`: do
@@ -81,7 +82,7 @@ Key ID `238D0F9875368EC6`, made 2026-11-27. The same as `src/dist/bayerz.pub` an
    ```
 
    The signature is checked against the key before it is written, and once more here.
-5. Unplug the key. Publish the four files on the GitHub release `vX.Y.Z`
+5. Unplug the key. Publish the five files on the GitHub release `vX.Y.Z`
    (`gh release create vX.Y.Z zig-out/release/X.Y.Z/*`), with the changelog's entry as its notes.
 6. Download them back from GitHub into an empty folder and check them as a user would
    (`minisign -Vm`, `sha256sum -c`), then unpack one and run `bayerz version`.
@@ -146,6 +147,9 @@ folder. An update, run only when asked:
 5. Points `previous` at the current version, then `current` at the new one, each in one
    rename; versions neither link points to are then removed as well as they can be (one that
    cannot be is a warning: the update is done). Downloads give up after 30 s without a byte.
+
+The window (gear menu → Check for updates) takes the same steps, after showing what
+`CHANGELOG.md` says is new, checked against the signed `SHA256SUMS`.
 
 `--check` stops after step 2; `--rollback` swaps the two links. A program whose real path is
 not `ROOT/versions/NAME/bayerz` with `ROOT/current` a link to `versions/NAME` (a package
