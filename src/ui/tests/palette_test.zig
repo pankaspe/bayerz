@@ -221,3 +221,21 @@ test "every row that can be run is labelled with the key it presses" {
         try testing.expect(std.ascii.eqlIgnoreCase(want, label));
     };
 }
+
+test "the pointer moved down or up the list leaves one row lit" {
+    var s: Scene = undefined;
+    try s.init();
+    defer s.deinit();
+    s.ctx.place = .photo;
+    try s.find("");
+    for ([_]usize{ 0, 3, 5, 2, 4, 0 }) |n| {
+        const r = palette.rowRect(&s.ui, &s.sh, n).?;
+        try s.send(.{ .pointer_motion = .{ .pos = .{ .x = r.x + 20, .y = r.y + r.h / 2 } } });
+        var lit: usize = 0;
+        for (s.ui.packet()) |c| if (c == .rect and c.rect.color == s.ui.theme.highlight and c.rect.area.x1 - c.rect.area.x0 == r.w) {
+            lit += 1;
+        };
+        try testing.expectEqual(1, lit);
+        try testing.expectEqual(n, s.sh.palette.highlight);
+    }
+}

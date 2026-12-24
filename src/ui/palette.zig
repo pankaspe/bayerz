@@ -241,11 +241,14 @@ pub fn show(ui: *Ui, s: *Shell, ctx: Context) Error!?usize {
         try ui.textIn(.none, try ui.format(.commands_none, &.{typed}), .{ .size = t.text_size, .color = t.text_dim }, .{ .height = .px(row_height), .padding = .xy(8, 0), .align_y = .center });
     }
     const r = sc.rows(found.len, row_height);
+    // Before any row is drawn: one above it would still be lit.
+    if (moved) for (r.first..r.end) |n| if (ui.interaction(rowId(s, n)).hovered) {
+        st.highlight = n;
+    };
     if (r.before > 0) try ui.leaf(.none, .{ .height = .px(r.before) });
     for (found[r.first..r.end], r.first..) |i, n| {
         const id = rowId(s, n);
         const in = ui.interaction(id);
-        if (in.hovered and moved) st.highlight = n;
         if (in.clicks > 0 and in.button == .left) picked = n;
         try row(ui, id, all[i], n == st.highlight);
     }

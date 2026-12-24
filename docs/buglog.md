@@ -857,6 +857,13 @@ driver allows.
 
 ## Solved
 
+### Two commands lit at once (0.13.1, solved 0.13.2)
+- **Seen**: 2026-12-24, the author, scrolling down over the commands' list with the touchpad; never
+  going up.
+- **Cause**: the row under the pointer became the chosen one while the rows were being drawn, top to
+  bottom: the one above was already drawn lit, and nothing asked another frame.
+- **Fix**: chosen before the first row is drawn, as the menus do; a test counts the rows lit.
+
 ### The Settings sheet is taller than a small window and does not scroll (2026-12-22, 0.12.26, interface)
 In `--png-settings` (1280 × 820) the sheet runs past the bottom edge: "Animations" is the last
 row in sight and what follows it (the Library's thumbnails) cannot be reached. It grew a row

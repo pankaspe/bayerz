@@ -4,6 +4,12 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.2] - 2026-12-24
+
+### Fixed
+- Commands by name: moving down the list with the pointer, or scrolling under it, left the row
+  before lit beside the new one. The row is now chosen before any is drawn.
+
 ## [0.13.1] - 2026-12-24
 
 ### Added
