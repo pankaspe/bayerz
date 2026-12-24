@@ -53,6 +53,10 @@ const Behaviour = struct {
     /// The screens' scales, each a `wl_output` (registry names from 20).
     outputs: []const i32 = &.{1},
     output_version: u32 = 4,
+    /// The scale fractional-scale-v1 asks for as the window opens, in 120ths; null: not spoken.
+    fractional: ?u32 = null,
+    /// wp_viewporter, which a fraction needs.
+    viewporter: bool = true,
     /// linux-dmabuf; null: none.
     dmabuf: ?FakeDmabuf = null,
 };
@@ -111,6 +115,7 @@ const Fake = struct {
         hold: u32 = 0,
         data_device: u32 = 0,
         source: u32 = 0,
+        fractional: u32 = 0,
     } = .{},
     shape: ?u32 = null,
     shape_serial: u32 = 0,
@@ -123,6 +128,7 @@ const Fake = struct {
     answered: bool = false,
     outputs: [4]u32 = @splat(0),
     buffer_scale: i32 = 1,
+    destination: ?[2]i32 = null,
     feedback: u32 = 0,
     /// The plane of the params being made: its descriptor and layout.
     plane: ?struct { fd: linux.fd_t, offset: u32, stride: u32 } = null,
@@ -259,6 +265,10 @@ const Fake = struct {
                         try f.event(protocol.wl_registry, reg, .global, .{ .name = 8, .interface = "zwp_pointer_gestures_v1", .version = 3 });
                     }
                     for (f.b.outputs, 0..) |_, i| try f.event(protocol.wl_registry, reg, .global, .{ .name = @intCast(20 + i), .interface = "wl_output", .version = f.b.output_version });
+                    if (f.b.fractional != null) {
+                        try f.event(protocol.wl_registry, reg, .global, .{ .name = 10, .interface = "wp_fractional_scale_manager_v1", .version = 1 });
+                        if (f.b.viewporter) try f.event(protocol.wl_registry, reg, .global, .{ .name = 11, .interface = "wp_viewporter", .version = 1 });
+                    }
                     if (f.b.dmabuf) |d| try f.event(protocol.wl_registry, reg, .global, .{ .name = 9, .interface = "zwp_linux_dmabuf_v1", .version = d.version });
                 },
                 .sync => |a| {
@@ -319,6 +329,17 @@ const Fake = struct {
                         if (!f.b.silent) try f.configure(f.b.width, f.b.height, &.{.activated});
                     } else f.shown = f.attached;
                 },
+                else => {},
+            },
+            .wp_fractional_scale_manager_v1 => |r| switch (r) {
+                .get_fractional_scale => |a| {
+                    f.ids.fractional = a.id.id.raw();
+                    try f.event(protocol.wp_fractional_scale_v1, f.ids.fractional, .preferred_scale, .{ .scale = f.b.fractional.? });
+                },
+                else => {},
+            },
+            .wp_viewport => |r| switch (r) {
+                .set_destination => |a| f.destination = .{ a.width, a.height },
                 else => {},
             },
             .xdg_wm_base => |r| switch (r) {
@@ -995,6 +1016,75 @@ test "at scale two the margin and the corners are twice the pixels, the pointer 
     try button(&s, btn_left, false);
 }
 
+test "a fraction of a scale: the buffer holds the surface to the pixel, shown through the viewport" {
+    // 125 %, a third over one, under one; sizes that do not divide.
+    for ([_]u32{ 150, 160, 180, 132, 90 }) |per120| for ([_][2]i32{ .{ 800, 600 }, .{ 803, 607 } }) |size| {
+        var s = try open(.{ .decoration = null, .compositor_version = 6, .outputs = &.{2}, .fractional = per120, .width = size[0], .height = size[1] });
+        defer s.deinit();
+        const scale: @import("../geometry.zig").Scale = .{ .per120 = per120 };
+        const g = s.p().windowGeometry();
+        try testing.expectEqual(per120, g.scale.per120);
+        try testing.expectEqual(scale.toPhysical(@intCast(size[0])), g.physical.w);
+
+        // The integer scales, a compositor says them too, do not count.
+        var buf: [8]event.Event = undefined;
+        try s.f.onOutput(0, true);
+        try s.f.event(protocol.wl_surface, s.f.ids.surface, .preferred_buffer_scale, .{ .factor = 2 });
+        try testing.expectEqual(0, (try poll(&s, &buf)).len);
+
+        const px = try solid(testing.allocator, g.physical.w, g.physical.h, 0xff336699);
+        defer testing.allocator.free(px);
+        try s.p().present(frameOf(px, g.physical.w, g.physical.h));
+        try s.f.drain();
+        const m = Window.resize_margin;
+        const w: u32 = @intCast(size[0] + 2 * m);
+        const h: u32 = @intCast(size[1] + 2 * m);
+        try testing.expectEqual([2]i32{ @intCast(w), @intCast(h) }, s.f.destination.?);
+        const shown = s.f.shownSize();
+        try testing.expectEqual(scale.toPhysical(w), shown[0]);
+        try testing.expectEqual(scale.toPhysical(h), shown[1]);
+        try testing.expectEqual([4]i32{ m, m, size[0], size[1] }, s.f.window_geometry);
+        try testing.expectEqual(1, s.f.buffer_scale);
+        // The content whole, the shadow past its last pixel.
+        const l = s.w.layout();
+        try testing.expectEqual(0xff336699, s.f.shownPixel(l.x, l.y + 100));
+        try testing.expectEqual(0xff336699, s.f.shownPixel(l.x + g.physical.w - 1, l.y + 100));
+        try testing.expectEqual(l.shadowAt(l.x + g.physical.w, l.y + 100), s.f.shownPixel(l.x + g.physical.w, l.y + 100));
+    };
+}
+
+test "a fraction that changes is a new scale; the viewport is told only of a new size" {
+    var s = try open(.{ .decoration = null, .fractional = 150 });
+    defer s.deinit();
+    var buf: [8]event.Event = undefined;
+    for ([_]u32{ 150, 180 }) |per120| {
+        const g = s.p().windowGeometry();
+        try testing.expectEqual(per120, g.scale.per120);
+        const px = try solid(testing.allocator, g.physical.w, g.physical.h, 0xff000000);
+        defer testing.allocator.free(px);
+        try s.p().present(frameOf(px, g.physical.w, g.physical.h));
+        try s.f.drain();
+        try s.f.frameDone();
+        _ = try poll(&s, &buf);
+        try s.f.event(protocol.wp_fractional_scale_v1, s.f.ids.fractional, .preferred_scale, .{ .scale = 180 });
+        _ = try poll(&s, &buf);
+    }
+    try testing.expectEqual(1, s.f.count(protocol.wp_viewport, .set_destination));
+    // None is no scale; one past eight is eight.
+    try s.f.event(protocol.wp_fractional_scale_v1, s.f.ids.fractional, .preferred_scale, .{ .scale = 0 });
+    try testing.expectEqual(0, (try poll(&s, &buf)).len);
+    try s.f.event(protocol.wp_fractional_scale_v1, s.f.ids.fractional, .preferred_scale, .{ .scale = std.math.maxInt(u32) });
+    try testing.expectEqual(960, (try poll(&s, &buf))[0].kind.scale.scale.per120);
+}
+
+test "a fraction without a viewport to show it through is not asked for" {
+    var s = try open(.{ .fractional = 150, .viewporter = false });
+    defer s.deinit();
+    try s.f.drain();
+    try testing.expectEqual(120, s.p().windowGeometry().scale.per120);
+    try testing.expectEqual(0, s.f.count(protocol.wp_fractional_scale_manager_v1, .get_fractional_scale));
+}
+
 test "outputs of the first version have no scale: one" {
     var s = try open(.{ .output_version = 1 });
     defer s.deinit();
@@ -1668,7 +1758,7 @@ fn openDescriptors() usize {
 
 /// Opens a window, then hands it `bytes` as the compositor's: it must work on or end cleanly.
 fn hostileEvents(gpa: Allocator, bytes: []const u8) !void {
-    var s = try openWith(gpa, .{ .decoration = null, .dmabuf = .{} }, .{});
+    var s = try openWith(gpa, .{ .decoration = null, .dmabuf = .{}, .fractional = 150 }, .{});
     defer s.deinit();
     try s.f.raw(bytes);
     _ = linux.shutdown(s.f.peer, linux.SHUT.WR);
@@ -1768,7 +1858,7 @@ test "dma-buf: a buffer lent is shown as the caller drew it, the shadow included
     try s.f.drain();
     const l = s.w.layout();
     const m = Window.resize_margin;
-    try testing.expectEqual(Window.Layout{ .width = 800 + 2 * m, .height = 600 + 2 * m, .x = m, .y = m, .radius = Window.corner_radius, .active = true, .scale = 1 }, l);
+    try testing.expectEqual(Window.Layout{ .width = 800 + 2 * m, .height = 600 + 2 * m, .x = m, .y = m, .radius = Window.corner_radius, .active = true, .content = .{ .w = 800, .h = 600 } }, l);
     var plane = try FakePlane.init(l.width, l.height);
     defer plane.deinit();
     const px = plane.words();
@@ -1852,14 +1942,14 @@ test "any bytes from the compositor after the window opened are handled safely" 
     for (corpus) |c| try hostileEvents(testing.allocator, c);
 
     // Input events, to the ids a window really has.
-    var s = try open(.{ .decoration = null, .dmabuf = .{} });
+    var s = try open(.{ .decoration = null, .dmabuf = .{}, .fractional = 150 });
     const ids, const outputs, const feedback = blk: {
         defer s.deinit();
         try s.f.drain();
         break :blk .{ s.f.ids, s.f.outputs, s.f.feedback };
     };
     const gpa = testing.allocator;
-    var seeds: [10]std.ArrayList(u8) = @splat(.empty);
+    var seeds: [11]std.ArrayList(u8) = @splat(.empty);
     defer for (&seeds) |*x| x.deinit(gpa);
     const surface: wire.Id(protocol.wl_surface) = @fromBackingInt(ids.surface);
     try addEvent(gpa, &seeds[0], protocol.wl_pointer, ids.pointer, .enter, .{ .serial = 1, .surface = surface, .x = fx(20), .y = fx(20) });
@@ -1892,6 +1982,9 @@ test "any bytes from the compositor after the window opened are handled safely" 
     try addEvent(gpa, &seeds[8], protocol.wl_surface, ids.surface, .preferred_buffer_scale, .{ .factor = std.math.maxInt(i32) });
     try addEvent(gpa, &seeds[8], protocol.wl_registry, ids.registry, .global_remove, .{ .name = 20 });
     try addEvent(gpa, &seeds[8], protocol.wl_surface, ids.surface, .leave, .{ .output = output });
+    for ([_]u32{ 0, 1, 133, std.math.maxInt(u32), 90 }) |scale| try addEvent(gpa, &seeds[10], protocol.wp_fractional_scale_v1, ids.fractional, .preferred_scale, .{ .scale = scale });
+    try addEvent(gpa, &seeds[10], protocol.xdg_toplevel, ids.toplevel, .configure, .{ .width = 1, .height = 1, .states = &.{} });
+    try addEvent(gpa, &seeds[10], protocol.xdg_surface, ids.xdg_surface, .configure, .{ .serial = 9 });
     const dev = std.mem.toBytes(fake_device);
     try addEvent(gpa, &seeds[9], protocol.zwp_linux_dmabuf_feedback_v1, feedback, .main_device, .{ .device = dev[0..7] });
     try addEvent(gpa, &seeds[9], protocol.zwp_linux_dmabuf_feedback_v1, feedback, .tranche_target_device, .{ .device = &dev });

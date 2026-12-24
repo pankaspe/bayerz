@@ -256,6 +256,11 @@ fn look(r: *Rows) Error!void {
         ui.options.language = s.languageNow();
     }
 
+    var size: usize = std.mem.indexOfScalar(u32, &shell.interface_sizes, s.interface_size) orelse 1;
+    var sizes: [shell.interface_sizes.len]Label = undefined;
+    for (shell.interface_sizes, &sizes) |v, *n| n.* = try ui.format(.value_percent, &.{try ui.print("{d}", .{v})});
+    if (try r.choice(.settings_size, .{ .str = .settings_size_hint }, &sizes, &size)) s.interface_size = shell.interface_sizes[size];
+
     var motion: usize = @intFromBool(s.reduce_motion);
     if (try r.choice(.settings_motion, .{ .str = .settings_motion_hint }, &.{ .{ .str = .motion_shown }, .{ .str = .motion_reduced } }, &motion)) s.reduce_motion = motion == 1;
 }

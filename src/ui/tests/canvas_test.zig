@@ -357,6 +357,21 @@ test "the bar's caption: in the middle of the room the zoom and the switches lea
     try testing.expect(!shows(&d.ui, "OM-1 · 80 mm · f/5.6 · 1/640 s · ISO 200"));
 }
 
+test "a narrow bar: the caption and the shares give way, every switch stays in the window" {
+    const fonts: Fonts = .{ .regular = try .init(font.plex.regular), .semibold = try .init(font.plex.semibold) };
+    for ([_]u32{ 900, 500, 330 }) |width| {
+        var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(width, 600, .one), .{}) };
+        defer d.ui.deinit();
+        d.scene.caption = "OM-1 · OLYMPUS M.12-100mm F4.0 · 100 mm · f/6.3 · 1/30 s · ISO 200";
+        d.scene.c.highlights = true;
+        d.scene.c.shadows = true;
+        d.scene.c.shares = .{ .highlights = 0.1, .shadows = 0.2 };
+        try d.run();
+        var it = d.ui.rects.iterator();
+        while (it.next()) |r| try testing.expect(r.value_ptr.x + r.value_ptr.w <= @as(f32, @floatFromInt(width)) + 0.01);
+    }
+}
+
 fn shows(ui: *const Ui, s: []const u8) bool {
     for (ui.packet()) |c| switch (c) {
         .text => |t| if (std.mem.eql(u8, t.s, s)) return true,

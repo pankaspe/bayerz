@@ -4,6 +4,27 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.3] - 2026-12-24
+
+### Added
+- **Interface size** (Settings → Appearance): 90, 100, 110, 125 or 150 % of the size the screen
+  asks for, at once. Text, buttons and panels change; the photo keeps its pixels.
+  `darkroom --interface-size PCT`; `settings.zon` schema 15.
+- **Fractional scales** on Wayland (`wp_fractional_scale_v1` with `wp_viewporter`): on a screen at
+  125 or 150 % the window is drawn at that very scale, where it was drawn larger and shrunk by the
+  compositor.
+
+### Fixed
+- The bar under the photo pushed its last buttons out of a narrow window. The shooting data give
+  way first, then the clipped shares, never the switches.
+- The Library's header did the same with its buttons. In less room the path leaves out its first
+  folders, and keeps the one shown.
+
+### To cover at the close of 0.14.0
+- A fractional scale on a real screen (only a test's compositor so far), and the interface size
+  on the laptop.
+- The fuzz of the platform's events, which now include the fractional scale's.
+
 ## [0.13.2] - 2026-12-24
 
 ### Fixed

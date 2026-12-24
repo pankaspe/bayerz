@@ -117,6 +117,8 @@ pub const ExportProfile = enum {
 pub const margins = [_]f32{ 12, 24, 40 };
 /// The assessment frame's widths Settings offers.
 pub const frames = [_]f32{ 0.03, 0.06, 0.10 };
+/// How large the interface is drawn, in percent of the screen's own scale.
+pub const interface_sizes = [_]u32{ 90, 100, 110, 125, 150 };
 
 /// The Library's thumbnail widths, logical pixels.
 pub const thumb_min = 96;
@@ -216,6 +218,8 @@ pub const Shell = struct {
     strip_size: f32 = strip_default,
     /// Things that move kept still: the Library's viewer opens without growing (Settings).
     reduce_motion: bool = false,
+    /// One of `interface_sizes`.
+    interface_size: u32 = 100,
     /// The Library's Folders tab shows the pinned folders alone (its switch).
     pinned_only: bool = false,
     /// The log on this computer takes what the program does too, not errors alone (Settings).

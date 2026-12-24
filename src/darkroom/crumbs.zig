@@ -33,6 +33,21 @@ pub fn of(a: Allocator, folder: []const u8, root: ?[]const u8) Allocator.Error![
     return items;
 }
 
+/// The parts of `all` that fit `room`, the first ones giving way to an ellipsis (a link to the
+/// last of them); the last always stays. `widths`: each part's as drawn, `ellipsis` the
+/// ellipsis', `between` what lies between two. Changes `all`.
+pub fn fit(all: []Crumb, widths: []const f32, ellipsis: f32, between: f32, room: f32) []Crumb {
+    var total: f32 = 0;
+    for (widths, 0..) |v, i| total += v + if (i > 0) between else 0;
+    var from: usize = 0;
+    while (from + 1 < all.len and total + (if (from > 0) ellipsis + between else 0) > room) : (from += 1) {
+        total -= widths[from] + between;
+    }
+    if (from == 0) return all;
+    all[from - 1].name = "";
+    return all[from - 1 ..];
+}
+
 test {
     _ = @import("tests/crumbs_test.zig");
 }

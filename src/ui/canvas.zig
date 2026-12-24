@@ -2292,13 +2292,14 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool
         _ = try widgets.segmented(ui, sid, md.choices, sel, .{ .width = .px(150) });
         if (md.choices_tip) |tip| try widgets.tooltip(ui, sid, tip);
     };
-    // The caption in the middle of the room left, clipped when the bar is narrow.
-    try ui.leaf(.none, .{ .width = .fill });
-    if (caption.len > 0) {
-        try ui.textIn(.none, .{ .data = caption }, .{ .size = t.small_size, .color = t.text }, .{ .clip = true });
-        try ui.leaf(.none, .{ .width = .fill });
-    }
+    // The caption in the middle of the room left, then the shares: in a narrow bar the caption
+    // gives way first, then the shares, never the switches.
+    try ui.open(.none, .{ .width = .fill, .height = .fill, .align_y = .center, .clip = true });
+    try ui.open(.none, .{ .width = .fill, .height = .fill, .align_x = .center, .align_y = .center, .clip = true, .padding = .xy(8, 0) });
+    if (caption.len > 0) try ui.text(.none, .{ .data = caption }, .{ .size = t.small_size, .color = t.text });
+    ui.close();
     if (c.shares) |s| {
+        if (c.highlights or c.shadows) try ui.leaf(.none, .{ .width = .px(8) });
         if (c.highlights) {
             try ui.text(.none, try ui.format(.canvas_highlights, &.{try share(ui, s.highlights)}), dim);
             try ui.leaf(.none, .{ .width = .px(10) });
@@ -2308,6 +2309,7 @@ pub fn bar(ui: *Ui, id: Id, c: *Canvas, caption: []const u8, tools: []const Tool
             try ui.leaf(.none, .{ .width = .px(10) });
         }
     }
+    ui.close();
     const shift_j = try ui.format(.shortcut_shift, &.{"J"});
     _ = try widgets.iconSwitch(ui, part(id, @src(), 1), &c.highlights, paintSun, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_highlights }, .{ .data = "J" }) });
     _ = try widgets.iconSwitch(ui, part(id, @src(), 4), &c.shadows, paintMoon, .{ .tip = try widgets.withKey(ui, .{ .str = .tip_shadows }, shift_j) });

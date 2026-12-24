@@ -13,14 +13,14 @@ fn text(v: Settings, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false, .strip_size = 120, .reduce_motion = true, .pinned_only = true, .detailed_log = true };
+const chosen: Settings = .{ .theme = .light, .stripes = true, .backdrop = .black, .margin = 40, .frame = 0.03, .sidebar_width = 401, .scope = .vectorscope, .one_module = false, .export_profile = .adobe_rgb, .camera_previews = true, .thumb_size = 240, .language = .italian, .library_view = .columns, .library_names = false, .library_filters = false, .filmstrip = false, .strip_size = 120, .reduce_motion = true, .pinned_only = true, .detailed_log = true, .interface_size = 125 };
 
 test "settings written read back the same, in one canonical form" {
     var buf: [2048]u8 = undefined;
     const bytes = text(chosen, &buf);
     try testing.expectEqualStrings(
         \\.{
-        \\    .schema = 14,
+        \\    .schema = 15,
         \\    .theme = .light,
         \\    .clipping_marks = .stripes,
         \\    .backdrop = .black,
@@ -41,6 +41,7 @@ test "settings written read back the same, in one canonical form" {
         \\    .animations = .reduced,
         \\    .folders = .pinned,
         \\    .log = .detailed,
+        \\    .interface_size = 125,
         \\}
         \\
     , bytes);
@@ -82,6 +83,7 @@ test "a value refused leaves that setting at its default and the rest read" {
         .{ .text = ".{ .schema = 11, .theme = .light, .animations = .off }", .reason = "animations" },
         .{ .text = ".{ .schema = 13, .theme = .light, .folders = .flat }", .reason = "folders" },
         .{ .text = ".{ .schema = 14, .theme = .light, .log = .all }", .reason = "log" },
+        .{ .text = ".{ .schema = 15, .theme = .light, .interface_size = 130 }", .reason = "interface size" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = -4 }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .margin = \"24\" }", .reason = "margin" },
         .{ .text = ".{ .schema = 1, .theme = .light, .colour = .red }", .reason = "unknown field" },

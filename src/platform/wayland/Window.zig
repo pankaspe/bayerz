@@ -4,8 +4,8 @@
 //! when maximised, tiled or fullscreen, or when the compositor insists on decorating). Input comes
 //! from the first seat: pointer, scroll and pinch, keyboard through its XKB keymap (repeat
 //! made here), cursor shapes (cursor-shape-v1) and the clipboard (wl_data_device). Buffers
-//! are drawn at the integer scale of the outputs the window is on, or the one the compositor
-//! prefers. Frames made on the GPU may come as dma-buf buffers instead (linux-dmabuf), when
+//! are drawn at the scale the compositor prefers, a fraction too (fractional-scale-v1, shown
+//! through a viewport), else at the integer scale of the outputs the window is on. Frames made on the GPU may come as dma-buf buffers instead (linux-dmabuf), when
 //! the compositor takes them from that GPU.
 
 const std = @import("std");
@@ -22,6 +22,7 @@ const event = @import("../event.zig");
 const text = @import("../text.zig");
 const Event = event.Event;
 const Geometry = geometry.Geometry;
+const Scale = geometry.Scale;
 const C = connection.Core;
 const Id = wire.Id;
 const Mode = protocol.zxdg_toplevel_decoration_v1.Mode;
@@ -50,6 +51,8 @@ cursor_manager: ?Id(protocol.wp_cursor_shape_manager_v1) = null,
 gestures: ?Id(protocol.zwp_pointer_gestures_v1) = null,
 dmabuf_manager: ?Id(protocol.zwp_linux_dmabuf_v1) = null,
 dmabuf_feedback: ?Id(protocol.zwp_linux_dmabuf_feedback_v1) = null,
+fractional_manager: ?Id(protocol.wp_fractional_scale_manager_v1) = null,
+viewporter: ?Id(protocol.wp_viewporter) = null,
 /// Where the compositor takes dma-buf buffers from.
 feedback: dmabuf.Feedback = .{},
 
@@ -57,17 +60,23 @@ surface: ?Id(protocol.wl_surface) = null,
 xdg_surface: ?Id(protocol.xdg_surface) = null,
 toplevel: ?Id(protocol.xdg_toplevel) = null,
 decoration: ?Id(protocol.zxdg_toplevel_decoration_v1) = null,
+/// Both or neither: a fraction is shown only through the viewport.
+fractional: ?Id(protocol.wp_fractional_scale_v1) = null,
+viewport: ?Id(protocol.wp_viewport) = null,
 
 /// The content's geometry: what the UI draws.
 geo: Geometry,
 /// The content's size in logical pixels, as configured (`geo` may clamp it).
 size: [2]u32 = .{ 0, 0 },
-/// Physical pixels per logical one, a whole number.
-scale: u32 = 1,
+scale: Scale = .one,
 /// The scale the surface was last told its buffers have.
 buffer_scale: u32 = 1,
 /// The compositor's preferred buffer scale (`wl_surface` 6): when it sends one, it decides.
 preferred_scale: ?u32 = null,
+/// The scale fractional-scale-v1 asks for: over every other.
+fractional_scale: ?Scale = null,
+/// The surface's size the viewport was last told (none: the buffer's own).
+destination: ?[2]u32 = null,
 outputs: [max_outputs]?Output = @splat(null),
 decorations: Decorations,
 state: States = .{},
@@ -228,6 +237,8 @@ fn close(w: *Window) void {
     if (!c.broken) {
         // Children before parents, as the protocol requires; errors only mean it is gone.
         w.releaseInput();
+        if (w.fractional) |f| c.request(f, .destroy, .{}) catch {};
+        if (w.viewport) |v| c.request(v, .destroy, .{}) catch {};
         if (w.decoration) |d| c.request(d, .destroy, .{}) catch {};
         if (w.toplevel) |t| c.request(t, .destroy, .{}) catch {};
         if (w.xdg_surface) |s| c.request(s, .destroy, .{}) catch {};
@@ -238,6 +249,8 @@ fn close(w: *Window) void {
         if (w.import) |i| c.request(i.params, .destroy, .{}) catch {};
         if (w.dmabuf_feedback) |f| c.request(f, .destroy, .{}) catch {};
         if (w.dmabuf_manager) |m| c.request(m, .destroy, .{}) catch {};
+        if (w.fractional_manager) |m| c.request(m, .destroy, .{}) catch {};
+        if (w.viewporter) |m| c.request(m, .destroy, .{}) catch {};
         if (w.decoration_manager) |m| c.request(m, .destroy, .{}) catch {};
         if (w.wm_base) |m| c.request(m, .destroy, .{}) catch {};
         if (w.shm) |s| if (c.versionOf(s) >= 2) c.request(s, .release, .{}) catch {};
@@ -293,6 +306,14 @@ fn start(w: *Window) OpenError!void {
     const surface = try c.create(protocol.wl_surface, c.versionOf(w.compositor.?));
     try c.request(w.compositor.?, .create_surface, .{ .id = surface });
     w.surface = surface.id;
+    if (w.fractional_manager) |m| if (w.viewporter) |vp| {
+        const v = try c.create(protocol.wp_viewport, 1);
+        try c.request(vp, .get_viewport, .{ .id = v, .surface = surface.id });
+        w.viewport = v.id;
+        const f = try c.create(protocol.wp_fractional_scale_v1, 1);
+        try c.request(m, .get_fractional_scale, .{ .id = f, .surface = surface.id });
+        w.fractional = f.id;
+    };
     const xs = try c.create(protocol.xdg_surface, c.versionOf(w.wm_base.?));
     try c.request(w.wm_base.?, .get_xdg_surface, .{ .id = xs, .surface = surface.id });
     w.xdg_surface = xs.id;
@@ -475,6 +496,10 @@ fn handle(w: *Window, m: C.Message) OpenError!void {
             .preferred_buffer_transform => {},
         },
         .wl_output => |e| w.onOutput(m.object, e),
+        .wp_fractional_scale_v1 => |e| if (e.preferred_scale.scale > 0) {
+            w.fractional_scale = .{ .per120 = std.math.clamp(e.preferred_scale.scale, Scale.min, Scale.max) };
+            w.updateScale();
+        },
         // `wl_display` is handled by the connection; the rest have no events.
         else => {},
     }
@@ -507,6 +532,10 @@ fn onGlobal(w: *Window, name: u32, interface: []const u8, version: u32) OpenErro
     } else if (w.dmabuf_manager == null and eql(u8, interface, protocol.zwp_linux_dmabuf_v1.name)) {
         // Version 4 tells which devices it takes buffers from; earlier ones do not.
         if (version >= 4 and w.toplevel == null) w.dmabuf_manager = try c.bind(w.registry, protocol.zwp_linux_dmabuf_v1, name, version);
+    } else if (w.fractional_manager == null and eql(u8, interface, protocol.wp_fractional_scale_manager_v1.name)) {
+        if (w.surface == null) w.fractional_manager = try c.bind(w.registry, protocol.wp_fractional_scale_manager_v1, name, version);
+    } else if (w.viewporter == null and eql(u8, interface, protocol.wp_viewporter.name)) {
+        if (w.surface == null) w.viewporter = try c.bind(w.registry, protocol.wp_viewporter, name, version);
     } else if (eql(u8, interface, protocol.wl_output.name)) {
         for (&w.outputs) |*slot| if (slot.* == null) {
             // Bound first: the slot stays empty if that fails.
@@ -554,19 +583,20 @@ fn removeOutput(w: *Window, name: u32) void {
 
 /// The compositor's preferred scale, else the largest of the outputs the window is on (sharp
 /// on each), else the one it had.
-fn wantedScale(w: *const Window) u32 {
-    if (w.preferred_scale) |s| return s;
+fn wantedScale(w: *const Window) Scale {
+    if (w.fractional_scale) |s| return s;
+    if (w.preferred_scale) |s| return .integer(s);
     var best: u32 = 0;
     for (w.outputs) |slot| if (slot) |o| if (o.entered) {
         best = @max(best, o.scale);
     };
-    return if (best == 0) w.scale else best;
+    return if (best == 0) w.scale else .integer(best);
 }
 
 /// A new scale changes the content's physical size: the UI hears it once the window is up.
 fn updateScale(w: *Window) void {
     const s = w.wantedScale();
-    if (s == w.scale) return;
+    if (s.per120 == w.scale.per120) return;
     w.scale = s;
     if (!w.configured) return;
     w.geo = w.sized();
@@ -692,15 +722,16 @@ fn contentSize(w: *const Window, p: Pending) [2]u32 {
 
 /// The content's geometry at the current scale, its buffer within the largest side.
 fn sized(w: *const Window) Geometry {
-    const side = geometry.max_side / w.scale;
-    const cw = std.math.clamp(w.size[0], 1, side);
-    const ch = std.math.clamp(w.size[1], 1, side);
-    return Geometry.fromLogical(cw, ch, .integer(w.scale)) catch unreachable;
+    const size = w.logicalSize();
+    return Geometry.fromLogical(size[0], size[1], w.scale) catch unreachable;
 }
 
 /// The content's size in logical pixels.
 fn logicalSize(w: *const Window) [2]u32 {
-    return .{ w.geo.physical.w / w.scale, w.geo.physical.h / w.scale };
+    const side = geometry.max_side * 120 / w.scale.per120;
+    // At a scale under one a side of one pixel would round to none.
+    const least = std.math.divCeil(u32, 120, w.scale.per120) catch unreachable;
+    return .{ std.math.clamp(w.size[0], least, side), std.math.clamp(w.size[1], least, side) };
 }
 
 fn windowState(w: *const Window) Platform.WindowState {
@@ -1310,16 +1341,25 @@ fn show(w: *Window, id: Id(protocol.wl_buffer), l: Layout) (connection.SendError
     const cb = try c.create(protocol.wl_callback, 1);
     if (w.decorations == .client) {
         // The window is the buffer less the margin, in logical pixels.
-        const m = l.x / l.scale;
+        const m = w.margin();
+        const size = w.logicalSize();
         try c.request(w.xdg_surface.?, .set_window_geometry, .{
             .x = @intCast(m),
             .y = @intCast(m),
-            .width = @intCast((l.width - 2 * l.x) / l.scale),
-            .height = @intCast((l.height - 2 * l.x) / l.scale),
+            .width = @intCast(size[0]),
+            .height = @intCast(size[1]),
         });
     }
-    if (w.buffer_scale != w.scale) try c.request(s, .set_buffer_scale, .{ .scale = @intCast(w.scale) });
-    w.buffer_scale = w.scale;
+    // Through the viewport the buffer's own scale stays one.
+    const through: ?Id(protocol.wp_viewport) = if (w.fractional_scale != null) w.viewport else null;
+    const scale: u32 = if (through != null) 1 else w.scale.per120 / 120;
+    if (w.buffer_scale != scale) try c.request(s, .set_buffer_scale, .{ .scale = @intCast(scale) });
+    w.buffer_scale = scale;
+    if (through) |v| {
+        const size = w.surfaceSize();
+        if (!std.meta.eql(w.destination, size)) try c.request(v, .set_destination, .{ .width = @intCast(size[0]), .height = @intCast(size[1]) });
+        w.destination = size;
+    }
     try c.request(s, .attach, .{ .buffer = id, .x = 0, .y = 0 });
     try c.request(s, .damage_buffer, .{ .x = 0, .y = 0, .width = @intCast(l.width), .height = @intCast(l.height) });
     try c.request(s, .frame, .{ .callback = cb });
@@ -1343,14 +1383,16 @@ pub const Layout = struct {
     radius: u32,
     /// The shadow is darker around the active window.
     active: bool,
-    scale: u32,
+    /// The content's size. At a fraction of a scale the margin past it may be a pixel wider or
+    /// narrower than `x`: the whole buffer is what must match the surface.
+    content: geometry.PhysicalSize,
 
     pub fn contentWidth(l: Layout) u32 {
-        return l.width - 2 * l.x;
+        return l.content.w;
     }
 
     pub fn contentHeight(l: Layout) u32 {
-        return l.height - 2 * l.y;
+        return l.content.h;
     }
 
     /// The pixels outside the content and those of its corner squares, in rows of `stride`:
@@ -1424,17 +1466,25 @@ pub const shadow_inactive: f32 = 0.08;
 
 pub fn layout(w: *const Window) Layout {
     const s = w.scale;
-    const m = w.margin() * s;
+    const m: u32 = @intCast(s.toPhysical(w.margin()));
     const p = w.geo.physical;
+    const size = w.surfaceSize();
     return .{
-        .width = p.w + 2 * m,
-        .height = p.h + 2 * m,
+        .width = @intCast(s.toPhysical(size[0])),
+        .height = @intCast(s.toPhysical(size[1])),
         .x = m,
         .y = m,
-        .radius = if (m > 0) corner_radius * s else 0,
+        .radius = if (m > 0) @intCast(s.toPhysical(corner_radius)) else 0,
         .active = w.state.activated,
-        .scale = s,
+        .content = p,
     };
+}
+
+/// The whole surface in logical pixels: the content and the margin around it.
+fn surfaceSize(w: *const Window) [2]u32 {
+    const size = w.logicalSize();
+    const m = 2 * w.margin();
+    return .{ size[0] + m, size[1] + m };
 }
 
 /// A buffer of another device's memory, shown as it is.

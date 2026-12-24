@@ -31,6 +31,9 @@ pub const WindowState = Platform.WindowState;
 pub const xkb = @import("xkb.zig");
 pub const keysym = @import("keysym.zig");
 
+/// Any platform with the interface drawn larger or smaller.
+pub const Zoom = @import("Zoom.zig");
+
 pub const Headless = @import("Headless.zig");
 pub const conformance = @import("conformance.zig");
 
@@ -51,6 +54,7 @@ test {
     _ = @import("tests/geometry_test.zig");
     _ = @import("tests/text_test.zig");
     _ = @import("tests/headless_test.zig");
+    _ = @import("tests/zoom_test.zig");
     _ = @import("tests/xkb_test.zig");
     _ = @import("tests/win32_input_test.zig");
     _ = @import("tests/dbus_wire_test.zig");

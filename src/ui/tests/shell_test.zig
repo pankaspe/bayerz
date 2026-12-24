@@ -673,6 +673,9 @@ test "the settings change what they name at once, section by section, with the p
     try testing.expectEqual(Theme.medium.panel, s.ui.theme.panel);
     try s.click(centre(s.textRect("Reduced").?));
     try testing.expect(s.sh.reduce_motion);
+    try testing.expectEqual(100, s.sh.interface_size);
+    try s.click(centre(s.textRect("125 %").?));
+    try testing.expectEqual(125, s.sh.interface_size);
     try s.click(centre(s.textRect("Italiano").?));
     try testing.expectEqual(.italian, s.sh.language);
     try testing.expect(s.shows("Aspetto"));

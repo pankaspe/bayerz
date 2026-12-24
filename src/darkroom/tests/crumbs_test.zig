@@ -42,3 +42,18 @@ test "outside Folders the start is left out past a few parts" {
     try testing.expectEqualStrings("a|b", names(other, &buf));
     try testing.expectEqual(@as(usize, 0), (try crumbs.of(arena.allocator(), "/", null)).len);
 }
+
+test "in less room the first folders give way, never the one shown" {
+    var buf: [256]u8 = undefined;
+    const widths = [_]f32{ 50, 50, 50, 50 };
+    // Four of 50 and three of 10 between: 230. One left out: 170, and the ellipsis 20 + 10.
+    for ([_]f32{ 230, 229, 200, 199, 140, 139, 0 }, [_][]const u8{ "a|b|c|d", "…|b|c|d", "…|b|c|d", "…|c|d", "…|c|d", "…|d", "…|d" }) |room, want| {
+        var all = [_]crumbs.Crumb{ .{ .name = "a", .path = "/a" }, .{ .name = "b", .path = "/a/b" }, .{ .name = "c", .path = "/a/b/c" }, .{ .name = "d", .path = "/a/b/c/d" } };
+        const cs = crumbs.fit(&all, &widths, 20, 10, room);
+        try testing.expectEqualStrings(want, names(cs, &buf));
+        if (room == 199) try testing.expectEqualStrings("/a/b", cs[0].path);
+    }
+    var one = [_]crumbs.Crumb{.{ .name = "a", .path = "/a" }};
+    try testing.expectEqualStrings("a", names(crumbs.fit(&one, widths[0..1], 20, 10, 5), &buf));
+    try testing.expectEqual(0, crumbs.fit(one[0..0], &.{}, 20, 10, 5).len);
+}

@@ -553,6 +553,7 @@ pub fn Protocol(comptime list: anytype) type {
 
         pub const Kind = blk: {
             var names: [list.len][:0]const u8 = undefined;
+            @setEvalBranchQuota(100 * list.len * list.len);
             for (list, 0..) |I, i| {
                 names[i] = I.name;
                 for (names[0..i]) |n| if (std.mem.eql(u8, n, I.name)) @compileError("two interfaces named " ++ I.name);
@@ -654,11 +655,60 @@ pub const zwp_linux_dmabuf_feedback_v1 = struct {
     pub const destructors = .{.destroy};
 };
 
+/// Tells a surface the scale to draw at, in 120ths; the buffer is then shown through a viewport.
+pub const wp_fractional_scale_manager_v1 = struct {
+    pub const name = "wp_fractional_scale_manager_v1";
+    pub const version = 1;
+    pub const Request = union(enum) {
+        destroy: struct {},
+        get_fractional_scale: struct { id: NewId(wp_fractional_scale_v1), surface: Id(wl_surface) },
+    };
+    pub const Event = union(enum) {};
+    pub const destructors = .{.destroy};
+};
+
+pub const wp_fractional_scale_v1 = struct {
+    pub const name = "wp_fractional_scale_v1";
+    pub const version = 1;
+    pub const Request = union(enum) {
+        destroy: struct {},
+    };
+    pub const Event = union(enum) {
+        preferred_scale: struct { scale: u32 },
+    };
+    pub const destructors = .{.destroy};
+};
+
+pub const wp_viewporter = struct {
+    pub const name = "wp_viewporter";
+    pub const version = 1;
+    pub const Request = union(enum) {
+        destroy: struct {},
+        get_viewport: struct { id: NewId(wp_viewport), surface: Id(wl_surface) },
+    };
+    pub const Event = union(enum) {};
+    pub const destructors = .{.destroy};
+};
+
+pub const wp_viewport = struct {
+    pub const name = "wp_viewport";
+    pub const version = 1;
+    pub const Request = union(enum) {
+        destroy: struct {},
+        set_source: struct { x: wire.Fixed, y: wire.Fixed, width: wire.Fixed, height: wire.Fixed },
+        /// The surface's size in logical pixels, whatever the buffer's.
+        set_destination: struct { width: i32, height: i32 },
+    };
+    pub const Event = union(enum) {};
+    pub const destructors = .{.destroy};
+};
+
 /// What Bayerz speaks.
 pub const core = Protocol(.{
-    wl_display,              wl_registry,                  wl_callback,                 wl_shm,              wl_shm_pool,                wl_buffer,
-    wl_compositor,           wl_surface,                   wl_region,                   wl_output,           xdg_wm_base,                xdg_surface,
-    xdg_toplevel,            zxdg_decoration_manager_v1,   zxdg_toplevel_decoration_v1, wl_seat,             wl_pointer,                 wl_keyboard,
-    wl_data_device_manager,  wl_data_source,               wl_data_device,              wl_data_offer,       wp_cursor_shape_manager_v1, wp_cursor_shape_device_v1,
-    zwp_pointer_gestures_v1, zwp_pointer_gesture_pinch_v1, zwp_pointer_gesture_hold_v1, zwp_linux_dmabuf_v1, zwp_linux_buffer_params_v1, zwp_linux_dmabuf_feedback_v1,
+    wl_display,                     wl_registry,                  wl_callback,                 wl_shm,              wl_shm_pool,                wl_buffer,
+    wl_compositor,                  wl_surface,                   wl_region,                   wl_output,           xdg_wm_base,                xdg_surface,
+    xdg_toplevel,                   zxdg_decoration_manager_v1,   zxdg_toplevel_decoration_v1, wl_seat,             wl_pointer,                 wl_keyboard,
+    wl_data_device_manager,         wl_data_source,               wl_data_device,              wl_data_offer,       wp_cursor_shape_manager_v1, wp_cursor_shape_device_v1,
+    zwp_pointer_gestures_v1,        zwp_pointer_gesture_pinch_v1, zwp_pointer_gesture_hold_v1, zwp_linux_dmabuf_v1, zwp_linux_buffer_params_v1, zwp_linux_dmabuf_feedback_v1,
+    wp_fractional_scale_manager_v1, wp_fractional_scale_v1,       wp_viewporter,               wp_viewport,
 });

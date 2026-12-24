@@ -107,7 +107,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands] OUT] [--find TEXT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands] OUT] [--find TEXT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -4642,6 +4642,11 @@ const App = struct {
         try ui.open(.none, .{ .width = .fill, .height = .px(44), .direction = .row, .gap = 10, .align_y = .center, .padding = .{ .left = 16, .right = 16 }, .clip = true });
         defer ui.close();
         const dim: Ui.TextStyle = .{ .size = t.text_size, .color = t.text_dim };
+        // What is shown has the room the buttons leave.
+        const place_id = ui.id(@src());
+        const free = if (ui.interaction(place_id).rect) |r| r.w else 0;
+        try ui.builtFor(place_id, free);
+        try ui.open(place_id, .{ .width = .fill, .height = .fill, .gap = 10, .align_y = .center, .clip = true });
         if (lib.gallery) |g| {
             const set = &app.sources.set;
             const name = if (g == 0) ui.say(.sources_marked) else if (g < set.list.items.len) set.list.items[g].name else "";
@@ -4655,10 +4660,10 @@ const App = struct {
             try ui.text(.none, .{ .str = .timeline_all }, .{ .size = t.text_size + 1, .weight = .semibold, .color = t.text });
             const n = lib.sections.items.len;
             if (n > 0) try ui.text(.none, if (n == 1) .{ .str = .timeline_one_outing } else try ui.format(.timeline_outings, &.{try ui.print("{d}", .{n})}), dim);
-        } else try app.folderCrumbs(ui);
+        } else try app.folderCrumbs(ui, free);
         const help = ui.id(@src());
         _ = try w.iconButton(ui, help, grid_view.paintInfo, .{ .tip = .{ .str = if (lib.gallery) |g| (if (g == 0) .sources_marked_tip else .sources_gallery_tip) else if (lib.timeline) .timeline_hint else .library_hint } });
-        try ui.leaf(.none, .{ .width = .fill });
+        ui.close();
         const open_folder = ui.id(@src());
         if (try w.button(ui, open_folder, .{ .str = .library_open_folder }, .{ .icon = grid_view.paintFolderOpen })) app.startBrowseDialog();
         try w.tooltip(ui, open_folder, .{ .str = .library_open_folder_tip });
@@ -4697,15 +4702,28 @@ const App = struct {
     }
 
     /// The folder shown as links: ↑ to the folder above, then each folder of its path (from
-    /// the folder of Folders holding it, a disk before it), the last one in bold.
-    fn folderCrumbs(app: *App, ui: *Ui) !void {
+    /// the folder of Folders holding it, a disk before it), the last one in bold. In less than
+    /// their width of the header's `free` room the first folders give way.
+    fn folderCrumbs(app: *App, ui: *Ui, free: f32) !void {
         const t = &ui.theme;
         const lib = &app.library;
         const up = ui.id(@src());
         if (try w.iconButton(ui, up, grid_view.paintUp, .{ .enabled = lib.parent() != null, .tip = try w.withKey(ui, .{ .str = .library_up_tip }, .{ .str = .key_backspace }) })) app.library_go = .up;
         const pl = app.placeOfFolder(lib.folder);
         const root: ?[]const u8 = if (pl) |x| app.placeRoot(x.place) else null;
-        const parts = try crumbs.of(ui.arena(), lib.folder, root);
+        var parts = try crumbs.of(ui.arena(), lib.folder, root);
+        if (parts.len > 0) {
+            const link = 22;
+            const widths = try ui.arena().alloc(f32, parts.len);
+            for (parts, widths, 0..) |c, *x, i| x.* = if (i + 1 == parts.len)
+                ui.measure(c.name, .{ .size = t.text_size + 1, .weight = .semibold }).x + 8
+            else
+                ui.measure(if (c.name.len == 0) "…" else c.name, .{ .size = t.text_size }).x + link;
+            // Beside them: ↑, the (i) and the gaps to them, a disk.
+            const button = if (ui.interaction(up).rect) |r| r.w else 0;
+            const beside = 2 * (button + 10) + (if (pl != null) @as(f32, 20) else 0);
+            parts = crumbs.fit(parts, widths, ui.measure("…", .{ .size = t.text_size }).x + link, 14, free - beside);
+        }
         try ui.open(.none, .{ .direction = .row, .gap = 2, .align_y = .center, .clip = true });
         defer ui.close();
         if (pl) |x| try ui.leaf(.none, .{ .width = .px(18), .height = .px(18), .paint = try ui.paintWith(GalleryIcon, .{ .disk = true, .off = !x.connected, .color = t.text_dim }, paintGalleryIcon) });
@@ -5447,6 +5465,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var stripes = false;
     var margin: ?f32 = null;
     var strip_size: ?f32 = null;
+    var interface_size: ?u32 = null;
     var frame: ?f32 = null;
     var assess = false;
     var backdrop: ?cv.Backdrop = null;
@@ -5487,6 +5506,11 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--margin")) {
             a += 1;
             margin = @floatFromInt(std.fmt.parseInt(u8, args[a], 10) catch return fail());
+        } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--interface-size")) {
+            a += 1;
+            const v = std.fmt.parseInt(u32, args[a], 10) catch return fail();
+            if (std.mem.indexOfScalar(u32, &bz_ui.shell.interface_sizes, v) == null) return fail();
+            interface_size = v;
         } else if (a + 1 < args.len and std.mem.eql(u8, arg, "--filmstrip-size")) {
             a += 1;
             const v = std.fmt.parseInt(u16, args[a], 10) catch return fail();
@@ -5733,6 +5757,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     if (stripes) app.shell.stripes = true;
     if (margin) |m| app.shell.margin = m;
     if (strip_size) |v| app.shell.strip_size = v;
+    if (interface_size) |v| app.shell.interface_size = v;
     if (frame) |fr| app.shell.frame = fr;
     if (backdrop) |b| app.shell.backdrop = b;
     app.shell.assess = assess;
@@ -5822,7 +5847,8 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     defer window.deinit();
     // The threads that wake the window end before it does.
     defer app.stopThreads();
-    const p = window.platform();
+    var zoom_layer: platform.Zoom = .{ .under = window.platform(), .percent = app.shell.interface_size };
+    const p = zoom_layer.platform();
     app.window = p;
     app.opening.setWake(p);
     app.developing.setWake(p);
@@ -5861,6 +5887,15 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         if (app.drag) |*d| {
             if (try dragStep(&app, d, p.now())) ui.requestFrame();
             if (d.done) break;
+        }
+        if (zoom_layer.percent != app.shell.interface_size) {
+            // The pointer stays where it is on the screen.
+            const before = ui.geometry.scale.factor();
+            zoom_layer.percent = app.shell.interface_size;
+            ui.geometry = p.windowGeometry();
+            const moved = before / ui.geometry.scale.factor();
+            if (ui.pointer) |*at| at.* = .{ .x = at.x * moved, .y = at.y * moved };
+            ui.requestFrame();
         }
         logging.setDetailed(app.shell.detailed_log);
         app.timings = timings or app.shell.detailed_log and logging.current() != null;
@@ -6134,7 +6169,7 @@ pub fn isFolder(io: std.Io, path: []const u8) bool {
 fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face, app: *App, path: []const u8, kind: Png) !u8 {
     const width = 1280;
     const height = 820;
-    var ui: Ui = .init(gpa, fonts, try .fromLogical(width, height, .one), .{});
+    var ui: Ui = .init(gpa, fonts, platform.Zoom.zoomed(try .fromLogical(width, height, .one), app.shell.interface_size), .{});
     defer ui.deinit();
     var now: u64 = 0;
     try settle(&ui, app, now);

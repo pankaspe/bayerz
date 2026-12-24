@@ -30,13 +30,6 @@ In the light theme's `--png-library` render only the magnifier shows in the head
 field's box has almost the header's shade. Seen while checking the galleries' PNGs; not from
 0.12.17's change. To do: give the field the control fill of the other themes.
 
-### The bar under the photo runs out of room at 1280 px with the clipping shares shown (2026-12-20, 0.12.16, darkroom)
-In the `--png` render (1280 × 820, sidebar 320, the photo's caption, "Highlights 0.00 %" and
-"Shadows 0.00 %" shown), the bar's last buttons are cut at the right edge: the colour
-assessment and, since 0.12.16, the filmstrip's switch. The caption is clipped but the shares and
-buttons are not; nothing shrinks. Without the shares (the normal case) all fits. To do: let
-the caption give way first, or move the shares into the caption's room.
-
 ### `Thumbnails.busy` misses a re-look of a photo whose camera preview failed (2026-12-19, 0.12.10, library)
 Writing the rating test: after `changed(path)` on a photo whose camera preview had failed
 (the synthetic ORF has none), `busy()` returned false while the photo still waited to be looked
@@ -856,6 +849,16 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### The bar under the photo runs out of room at 1280 px with the clipping shares shown (2026-12-20, 0.12.16, darkroom, solved 0.13.3)
+In the `--png` render (1280 × 820, sidebar 320, the photo's caption, "Highlights 0.00 %" and
+"Shadows 0.00 %" shown), the bar's last buttons are cut at the right edge: the colour
+assessment and, since 0.12.16, the filmstrip's switch. The caption is clipped but the shares and
+buttons are not; nothing shrinks. Without the shares (the normal case) all fits. To do: let
+the caption give way first, or move the shares into the caption's room.
+**Solved in 0.13.3**: worse with the interface at 125-150 %, where the caption alone did it, and in
+the Library's header too. Caption, then shares, are cut inside the room the buttons leave; the path
+drops its first folders (`crumbs.fit`). Test: every box within the window at 900, 500, 330 px.
 
 ### Two commands lit at once (0.13.1, solved 0.13.2)
 - **Seen**: 2026-12-24, the author, scrolling down over the commands' list with the touchpad; never

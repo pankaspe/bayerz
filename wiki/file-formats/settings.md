@@ -9,7 +9,7 @@ the command line are never saved.
 
 ```zig
 .{
-    .schema = 14,
+    .schema = 15,
     .theme = .dark,
     .clipping_marks = .colour,
     .backdrop = .grey,
@@ -30,6 +30,7 @@ the command line are never saved.
     .animations = .shown,
     .folders = .tree,
     .log = .errors,
+    .interface_size = 100,
 }
 ```
 
@@ -55,6 +56,7 @@ the command line are never saved.
 | `filmstrip_size` | The filmstrip's pictures' height, 40 to 200 pixels | 54 |
 | `folders` | The Library's Folders tab: `.tree`, `.pinned` | `.tree` |
 | `log` | What [the log](../darkroom/settings.md#the-log) takes: `.errors`, `.detailed` | `.errors` |
+| `interface_size` | How large the interface is, in percent: 90, 100, 110, 125 or 150 | 100 |
 
 The file may be edited by hand. A value Bayerz refuses leaves that setting at its default,
 with one warning naming the line; the other settings are still read. A file that cannot be
@@ -67,4 +69,5 @@ schema 6 (before 0.12.8) in the system's language; one of schema 7 (before 0.12.
 Library out in rows, with names; one of schema 8 (before 0.12.12) shows the filter bar; one of schema 9 (before 0.12.16)
 shows the darkroom's filmstrip; one of schema 10 (before 0.12.18) shows animations; one of
 schema 11 (before 0.12.21) shows the filmstrip at 54 pixels; one of schema 12 (before 0.12.22) the
-folders as a tree; one of schema 13 (before 0.12.28) logs errors only.
+folders as a tree; one of schema 13 (before 0.12.28) logs errors only;
+one of schema 14 (before 0.13.3) draws the interface at 100 %.

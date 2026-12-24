@@ -19,6 +19,7 @@ its memory holds) is developed on the processor instead. The window itself is de
 | `--stripes` | Clipping shown as stripes instead of colour. |
 | `--backdrop grey\|theme\|black\|white` | What lies behind the photo. |
 | `--margin PX` | The space round the photo, in pixels. |
+| `--interface-size PCT` | How large text, buttons and panels are: 90, 100, 110, 125 or 150. |
 | `--filmstrip-size PX` | The [filmstrip](../darkroom/window.md#the-filmstrip)'s pictures this tall (40 to 200 pixels). |
 | `--assess` | Starts in the colour assessment view. |
 | `--frame PCT` | The assessment frame’s width, 1 to 20 % of the shorter side. |
