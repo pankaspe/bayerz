@@ -65,10 +65,19 @@ the darkroom says so once in its [log](darkroom/settings.md#the-log) and keeps w
 
 ## Reporting a bug
 
-From the darkroom: Settings → Log → **Save the log…**, read the file, and attach it. It holds the
-version, your system and graphics card, the errors and any crash, without your photos' names (see
-[The log](darkroom/settings.md#the-log)). If the problem can be repeated, set the log to *Detailed*
-first and do it once more.
+From the darkroom: gear menu → **Report a problem…** (or `Ctrl+K`, or Settings → Log). After a crash
+the next start offers the same report by itself. It is shown whole: the version, your system and
+graphics card, the crash if there was one and the last lines of [the log](darkroom/settings.md#the-log),
+without your photos' names. Add a line on what you were doing, if you like, then:
+
+- **Open GitHub** opens your browser on a new issue already filled in: read it, then send it. It
+  needs a GitHub account, and anyone can read what is written there.
+- **Copy** puts the report in the clipboard.
+- **Save with the whole log…** writes a text file with everything the log holds, to attach to the
+  issue: it helps when the report alone does not say enough.
+
+Bayerz never sends anything by itself. If the problem can be repeated, set the log to *Detailed*
+first (Settings → Log) and do it once more.
 
 Open an issue on GitHub with the command you ran, what it printed, `bayerz version`, your
 graphics card and, if you can share it, the RAW file. Exit code 70 means Bayerz itself leaked

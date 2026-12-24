@@ -204,13 +204,13 @@ test "a copy saved: both files, the old one first, never over another" {
     try tmp.dir.writeFile(io, .{ .sub_path = logging.old_name, .data = "info: older\n" });
     try tmp.dir.writeFile(io, .{ .sub_path = logging.file_name, .data = "info: \"/home/ada/a.ORF\"\n" });
     var buf: [64]u8 = undefined;
-    try testing.expectEqualStrings("bayerz-log-2026-12-23.txt", try log_copy.save(gpa, io, tmp.dir, folder, "/home/ada", "ada", 1798059909120, &buf));
-    try testing.expectEqualStrings("bayerz-log-2026-12-23-2.txt", try log_copy.save(gpa, io, tmp.dir, folder, null, null, 1798059909120, &buf));
+    try testing.expectEqualStrings("bayerz-log-2026-12-23.txt", try log_copy.save(gpa, io, tmp.dir, folder, "/home/ada", "ada", "opening a photo", 1798059909120, &buf));
+    try testing.expectEqualStrings("bayerz-log-2026-12-23-2.txt", try log_copy.save(gpa, io, tmp.dir, folder, null, null, "", 1798059909120, &buf));
     const bytes = try read(tmp.dir, "bayerz-log-2026-12-23.txt");
     defer gpa.free(bytes);
     try testing.expect(std.mem.startsWith(u8, bytes, "Bayerz log, saved by Bayerz " ++ core.version ++ ".\n"));
-    try testing.expect(std.mem.endsWith(u8, bytes, "\n\ninfo: older\ninfo: photo-1.ORF\n"));
-    try testing.expectError(error.FileNotFound, log_copy.save(gpa, io, tmp.dir, "/nowhere/at/all", null, null, 0, &buf));
+    try testing.expect(std.mem.endsWith(u8, bytes, "\n\nWhat was being done: opening a photo\n\ninfo: older\ninfo: photo-1.ORF\n"));
+    try testing.expectError(error.FileNotFound, log_copy.save(gpa, io, tmp.dir, "/nowhere/at/all", null, null, "", 0, &buf));
 }
 
 test "a cut in the middle of a character of three bytes" {

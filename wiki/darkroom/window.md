@@ -18,7 +18,8 @@ that nothing around the photo tints your judgement of its colour.
   (GPU or CPU); another click hides them.
 - **The photo's name**, in the middle.
 - **The gear**: Open photos…, Export… (the photo shown, see [Exporting a photo](export.md)),
-  Settings…, Commands…, Keyboard shortcuts, Documentation, Check for updates, About Bayerz, Quit.
+  Settings…, Commands…, Keyboard shortcuts, Documentation, Check for updates,
+  Report a problem…, About Bayerz, Quit.
 - **The window's buttons**: minimise, maximise, close.
 
 Drag the empty bar to move the window, double click it to maximise, right click it for the
@@ -82,6 +83,10 @@ While you type in a field, or a window such as Export is open, `Ctrl+K` waits.
 
 The keyboard shortcuts (`?`) and About open over the window. `Esc` closes them. About has a **Licences** button with the licence of Bayerz (GNU AGPL 3.0 or later) and
 of its font, IBM Plex Sans (SIL Open Font License 1.1).
+
+## After a crash
+
+If Bayerz stopped because of an error, the next start says so in a line under the tabs, once. **See the report** shows what it wrote down when it stopped; **Dismiss** puts the line away. Nothing is sent unless you send it: see [Reporting a bug](../troubleshooting.md#reporting-a-bug).
 
 ## Updates
 

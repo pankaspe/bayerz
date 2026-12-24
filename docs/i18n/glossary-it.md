@@ -28,6 +28,7 @@ changed here is changed in the whole table, never in one string alone.
 | Settings | Impostazioni | |
 | log | registro | "Cronologia" is the history |
 | crash | arresto anomalo | |
+| report (of a problem) | rapporto; "Segnala un problema" for the action | |
 | Folders (Library; was "places") | Cartelle; "Aggiungi a Cartelle", "Togli da Cartelle" | a folder the user added (author 2026-12-21: they are pinned folders, "Cartelle" reads more naturally); "Posizione" is the GPS |
 | folder | cartella | |
 | thumbnail | miniatura | |

@@ -58,6 +58,7 @@ on the processor:
 | `--png-compare OUT` | The Library's first four photos compared (Space with them selected) |
 | `--png-filmstrip OUT` | The first photo with the [filmstrip](../darkroom/window.md#the-filmstrip) under it, once every thumbnail of the Library's folder is made |
 | `--png-history OUT` | The photo as it was two changes ago, the pointer on that change in the [History](../editing/history.md) tab |
+| `--png-report OUT` | The [report](../troubleshooting.md#reporting-a-bug) on a crash, one made up |
 | `--png-updates OUT` | The [updates](../darkroom/window.md#updates) sheet, offering a version made up |
 | `--png-menu OUT` | The Library's first three photos selected, the menu of a right click open |
 | `--png-rename OUT` | The Library's rename sheet (F2) on its first photo |

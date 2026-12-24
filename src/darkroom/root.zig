@@ -48,6 +48,8 @@ pub const settings = @import("settings.zig");
 pub const logging = @import("logging.zig");
 /// The log saved for someone else to read.
 pub const log_copy = @import("log_copy.zig");
+/// What a crash left in the log, offered at the next start.
+pub const crash_report = @import("crash_report.zig");
 /// The export window.
 pub const exporting = @import("exporting.zig");
 /// The Library's exports, in the background.

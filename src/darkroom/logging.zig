@@ -255,7 +255,7 @@ pub fn logFn(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
     if (always or l.detailed.load(.acquire)) l.line(level, if (scope == .default or detailed) format else "(" ++ @tagName(scope) ++ ") " ++ format, args);
 }
 
-fn processId() i64 {
+pub fn processId() i64 {
     return if (builtin.os.tag == .linux) std.os.linux.getpid() else 0;
 }
 

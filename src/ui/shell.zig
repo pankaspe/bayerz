@@ -61,6 +61,8 @@ pub const Command = union(enum) {
     open,
     documentation,
     check_updates,
+    /// The program reads the report on the last crash, or on this session, and shows it.
+    report,
     minimize,
     toggle_maximize,
     /// Ctrl+T or a double click on the tab bar's empty end: the program adds a tab.
@@ -91,8 +93,9 @@ pub const SheetKind = enum {
     shortcuts,
     about,
     licences,
-    /// The program's own: it draws it.
+    /// The program's own: it draws them.
     updates,
+    report,
 };
 
 pub const Backend = enum { gpu, cpu };
@@ -192,7 +195,7 @@ pub const LanguageChoice = enum {
 };
 
 /// A copy of the log saved where the person chooses, or its folder shown.
-pub const LogAsk = enum { save, folder };
+pub const LogAsk = enum { save, folder, report };
 
 pub const LogSaid = enum {
     saved,
@@ -622,6 +625,7 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
         if (try m.item(.{ .str = .menu_shortcuts }, .{ .shortcut = .{ .str = .key_question } })) s.sheet = .shortcuts;
         if (try m.item(.{ .str = .menu_documentation }, .{})) command = .documentation;
         if (try m.item(.{ .str = .menu_check_updates }, .{})) command = .check_updates;
+        if (try m.item(.{ .str = .menu_report }, .{})) command = .report;
         if (try m.item(.{ .str = .menu_about }, .{})) s.sheet = .about;
         try m.separator();
         if (try m.item(.{ .str = .menu_quit }, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"Q"}) })) command = .quit;
@@ -892,7 +896,7 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
         }
     };
     const kind = s.sheet orelse return;
-    if (kind == .updates) return;
+    if (kind == .updates or kind == .report) return;
     const l = ui.geometry.logical();
     const area: Rect = .{ .y = s.top(), .w = l.w, .h = @max(l.h - s.top(), 0) };
     const t = &ui.theme;
@@ -901,13 +905,13 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
         .shortcuts => .sheet_shortcuts,
         .about => .sheet_about,
         .licences => .sheet_licences,
-        .updates => unreachable,
+        .updates, .report => unreachable,
     } };
     const opened = try widgets.sheet(ui, sheetId(s), &open, title, .{ .area = area, .width = switch (kind) {
         .about => 400,
         .licences => 560,
         .shortcuts => 760,
-        .updates => unreachable,
+        .updates, .report => unreachable,
     } });
     if (!open) s.sheet = null;
     const sh = opened orelse return;
@@ -940,7 +944,7 @@ pub fn sheets(ui: *Ui, s: *Shell) Error!void {
             ui.close();
         },
         .licences => try licences(ui, s, area.h),
-        .updates => unreachable,
+        .updates, .report => unreachable,
     }
 }
 

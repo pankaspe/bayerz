@@ -380,6 +380,7 @@ fn log(r: *Rows) Error!void {
     defer ui.close();
     if (try widgets.button(ui, controlId(s, .settings_log_save), .{ .str = .settings_log_save }, .{ .width = .fill })) s.log_ask = .save;
     if (try widgets.button(ui, controlId(s, .settings_log_folder), .{ .str = .settings_log_folder }, .{ .width = .fill })) s.log_ask = .folder;
+    if (try widgets.button(ui, controlId(s, .menu_report), .{ .str = .menu_report }, .{ .width = .fill })) s.log_ask = .report;
     if (s.log_said) |said| {
         const words: Label = switch (said) {
             .saved => try ui.format(said.text(), &.{s.log_copy[0..s.log_copy_len]}),

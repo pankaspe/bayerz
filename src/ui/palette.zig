@@ -383,6 +383,7 @@ pub fn items(ui: *Ui, s: *const Shell, ctx: Context) Error![]const Item {
     try plain(ui, &out, .menu_shortcuts, .{ .sheet = .shortcuts }, .{ .str = .key_question });
     try plain(ui, &out, .menu_documentation, .{ .command = .documentation }, null);
     try plain(ui, &out, .menu_check_updates, .{ .command = .check_updates }, null);
+    try plain(ui, &out, .menu_report, .{ .command = .report }, null);
     try plain(ui, &out, .menu_about, .{ .sheet = .about }, null);
     for (std.enums.values(settings.Section)) |x| try pair(ui, &out, .sheet_settings, x.name(), .{ .section = x });
     for (std.enums.values(Theme.Kind)) |k| if (k != s.theme) try pair(ui, &out, .settings_theme, shell.themeName(k), .{ .theme = k });

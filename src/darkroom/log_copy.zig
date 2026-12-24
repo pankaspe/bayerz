@@ -117,22 +117,31 @@ const intro =
     \\
 ;
 
-/// Saves a copy of the log in `logs` to `folder`, never over a file; its name in `buf`.
-pub fn save(gpa: Allocator, io: Io, logs: Io.Dir, folder: []const u8, home: ?[]const u8, user: ?[]const u8, ms: i64, buf: *[64]u8) ![]const u8 {
-    var both: Writer.Allocating = .init(gpa);
-    defer both.deinit();
+/// The log in `logs`: both files, the old one first (the caller's).
+pub fn both(gpa: Allocator, io: Io, logs: Io.Dir) ![]u8 {
+    var all: Writer.Allocating = .init(gpa);
+    defer all.deinit();
     for ([_][]const u8{ logging.old_name, logging.file_name }) |f| {
         const bytes = logs.readFileAlloc(io, f, gpa, .limited(4 * logging.max_bytes)) catch |err| switch (err) {
             error.FileNotFound => continue,
             else => return err,
         };
         defer gpa.free(bytes);
-        both.writer.writeAll(bytes) catch return error.OutOfMemory;
+        all.writer.writeAll(bytes) catch return error.OutOfMemory;
     }
+    return all.toOwnedSlice();
+}
+
+/// Saves a copy of the log in `logs` to `folder`, never over a file, `note` (what the person
+/// was doing) before it; its name in `buf`.
+pub fn save(gpa: Allocator, io: Io, logs: Io.Dir, folder: []const u8, home: ?[]const u8, user: ?[]const u8, note: []const u8, ms: i64, buf: *[64]u8) ![]const u8 {
+    const bytes = try both(gpa, io, logs);
+    defer gpa.free(bytes);
     var out: Writer.Allocating = .init(gpa);
     defer out.deinit();
     out.writer.writeAll(intro) catch return error.OutOfMemory;
-    anonymous(gpa, both.written(), home, user, &out.writer) catch return error.OutOfMemory;
+    if (note.len > 0) out.writer.print("What was being done: {s}\n\n", .{note}) catch return error.OutOfMemory;
+    anonymous(gpa, bytes, home, user, &out.writer) catch return error.OutOfMemory;
 
     var time: [32]u8 = undefined;
     var tw: Writer = .fixed(&time);

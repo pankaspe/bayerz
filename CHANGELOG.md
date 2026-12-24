@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.10] - 2026-12-24
+
+### Added
+- **A crash is offered as a report at the next start**: a line under the bars says that Bayerz
+  stopped because of an error, with See the report and Dismiss; each crash is offered once, and a
+  session killed or cut off by the power is not one. The report is shown whole: version, system,
+  graphics card, where in the program it stopped and the last lines before, without the names of
+  photos and folders or the user's. A line can be added on what one was doing.
+- From there: **Save with the whole log…**, **Copy**, or **Open GitHub**, which opens the browser on
+  a new issue already filled in, to be read and sent by the person. Bayerz sends nothing by itself.
+  A report too long for an address loses its oldest lines first.
+- **Report a problem…** in the gear menu, in `Ctrl+K` and in Settings → Log: the same sheet on the
+  session under way, for what goes wrong without a crash.
+- `darkroom --png-report OUT`: the sheet, on a crash made up.
+
+### Known limits
+- GitHub needs an account, and the issues can be reached only while the repository is public.
+- A crash of the driver that takes the whole program with it (killed by the system) leaves no
+  trace to offer.
+
+### To cover at the close of 0.14.0
+- The fuzz of the report at full length.
+
 ## [0.13.9] - 2026-12-24
 
 ### Added

@@ -68,6 +68,7 @@ const grid_view = @import("grid.zig");
 const shot = @import("shot.zig");
 const own_presets_ui = @import("own_presets.zig");
 const updating = @import("updating.zig");
+const crash_report = @import("crash_report.zig");
 const chosen_panel = @import("chosen.zig");
 const photo_info = @import("photo_info.zig");
 const Viewer = @import("viewer.zig");
@@ -111,7 +112,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands|-history|-updates] OUT] [--find TEXT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands|-history|-updates|-report] OUT] [--find TEXT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1674,12 +1675,15 @@ const App = struct {
     quit_ask: ?enum { asking, waiting } = null,
     /// The updates' sheet and its lane.
     updates: updating.State,
+    /// What the last crash left, and its sheet.
+    report: crash_report.State,
     /// The version installed is to start once this one has quit.
     restart: bool = false,
 
     fn deinit(app: *App) void {
         app.stopThreads();
         app.updates.deinit();
+        app.report.deinit();
         app.gpa.free(app.cards_shown);
         app.gpa.free(app.cards);
         for (app.retired.items) |p| p.destroy();
@@ -1906,18 +1910,73 @@ const App = struct {
         app.quit_ask = .asking;
     }
 
+    /// `url` opened in the browser; false when the desktop cannot.
+    fn browse(app: *App, url: []const u8) bool {
+        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return false;
+        const opened = dbus.open_uri.open(app.gpa, socket, url) catch |err| {
+            std.log.warn("browser: {t}", .{err});
+            return false;
+        };
+        return opened != .none;
+    }
+
+    /// The report read from the log and shown.
+    fn openReport(app: *App, ui: *Ui) !void {
+        app.report.offering = false;
+        app.shell.log_said = null;
+        app.shell.sheet = .report;
+        ui.requestFrame();
+        const l = logging.current() orelse return;
+        app.report.open(app.io, l.dir, app.env.home, app.env.user, logging.processId()) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            std.log.warn("the log cannot be read ({t})", .{err});
+        };
+    }
+
+    /// The report's sheet, while it is open.
+    fn reportSheet(app: *App, ui: *Ui) !void {
+        const sh = &app.shell;
+        if (sh.sheet != .report) return;
+        const l = ui.geometry.logical();
+        var open_now = true;
+        const saved: ?Ui.Label = if (sh.log_said) |said| switch (said) {
+            .saved => try ui.format(said.text(), &.{sh.log_copy[0..sh.log_copy_len]}),
+            .no_dialog, .no_file_manager => try ui.format(said.text(), &.{sh.log_folder}),
+            .failed, .none => .{ .str = said.text() },
+        } else null;
+        const asked = try crash_report.sheet(ui, &app.report, ui.id(@src()), &open_now, saved, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
+        if (asked != .none) {
+            sh.log_said = null;
+            app.report.said = null;
+            ui.requestFrame();
+        }
+        switch (asked) {
+            .none => {},
+            .save => app.startLogDialog(),
+            .copy => app.report.said = if (app.toClipboard(try app.report.text(ui.arena()))) .copied else .no_clipboard,
+            .github => if (app.report.report) |*r| {
+                const url = try r.url(ui.arena(), app.report.typed());
+                app.report.said = if (app.browse(url)) .opened else if (app.toClipboard(url)) .not_opened else .no_clipboard;
+            },
+        }
+        if (!open_now) {
+            sh.sheet = null;
+            sh.log_said = null;
+            ui.requestFrame();
+        }
+    }
+
+    fn toClipboard(app: *App, text: []const u8) bool {
+        const p = app.window orelse return false;
+        p.setClipboard(text) catch return false;
+        return true;
+    }
+
     /// Bayerz's documentation, of this version, in the browser; else its address in the
     /// clipboard.
     fn openDocumentation(app: *App) void {
         const url = "https://github.com/pankaspe/bayerz/blob/v" ++ core.version ++ "/wiki/README.md";
-        const opened = if (dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir)) |socket|
-            dbus.open_uri.open(app.gpa, socket, url) catch |err| blk: {
-                std.log.warn("documentation: {t}", .{err});
-                break :blk .none;
-            }
-        else |_|
-            .none;
-        if (opened != .none) return;
+        if (app.browse(url)) return;
         const p = app.window orelse return;
         p.setClipboard(url) catch return app.say_notice(.file_no_clipboard);
         app.say_notice(.docs_not_opened);
@@ -2789,8 +2848,23 @@ const App = struct {
                 app.updates.look();
                 ui.requestFrame();
             },
+            .report => try app.openReport(ui),
             else => app.command = c,
         };
+        if (app.report.offering and !sh.hidden) {
+            if (!app.report.noted) {
+                app.report.noted = true;
+                logging.say(crash_report.offered, .{});
+            }
+            switch (try crash_report.strip(ui, ui.id(@src()))) {
+                .none => {},
+                .see => try app.openReport(ui),
+                .dismiss => {
+                    app.report.offering = false;
+                    ui.requestFrame();
+                },
+            }
+        }
         try ui.open(.none, .{ .width = .fill, .height = .fill, .reversed = sh.sidebar_side == .left });
         // The bar may have switched tabs. Another photo is shown as it stands: its modules do not
         // unfold from the last one's.
@@ -2811,6 +2885,7 @@ const App = struct {
                 switch (ask) {
                     .save => app.startLogDialog(),
                     .folder => try app.showLog(ui),
+                    .report => try app.openReport(ui),
                 }
                 ui.requestFrame();
             }
@@ -2825,6 +2900,7 @@ const App = struct {
         ui.close();
         try bz_ui.shell.sheets(ui, sh);
         try app.updatesSheet(ui);
+        try app.reportSheet(ui);
         if (sh.sheet == null and sh.tabs.active == bz_ui.shell.library) {
             const l = ui.geometry.logical();
             try app.fileSheets(ui, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
@@ -4182,7 +4258,7 @@ const App = struct {
             sh.log_said = .none;
             return;
         };
-        const name = log_copy.save(app.gpa, app.io, l.dir, folder, app.env.home, app.env.user, std.Io.Clock.real.now(app.io).toMilliseconds(), &sh.log_copy) catch |err| {
+        const name = log_copy.save(app.gpa, app.io, l.dir, folder, app.env.home, app.env.user, if (sh.sheet == .report) app.report.typed() else "", std.Io.Clock.real.now(app.io).toMilliseconds(), &sh.log_copy) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             std.log.warn("{s}: the log's copy not saved ({t})", .{ folder, err });
             sh.log_said = .failed;
@@ -5561,7 +5637,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch, commands, history, updates };
+const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch, commands, history, updates, report };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -5855,14 +5931,14 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-commands")) .commands else if (std.mem.eql(u8, arg, "--png-history")) .history else if (std.mem.eql(u8, arg, "--png-updates")) .updates else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-commands")) .commands else if (std.mem.eql(u8, arg, "--png-history")) .history else if (std.mem.eql(u8, arg, "--png-updates")) .updates else if (std.mem.eql(u8, arg, "--png-report")) .report else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
             try files.append(gpa, arg);
         } else return fail();
     }
-    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .compare and png_kind != .settings and png_kind != .exports and png_kind != .export_batch and png_kind != .updates and files.items.len == 0) return fail();
+    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .compare and png_kind != .settings and png_kind != .exports and png_kind != .export_batch and png_kind != .updates and png_kind != .report and files.items.len == 0) return fail();
 
     logging.showDetail(timings);
     // A window's session, not a picture written for a test.
@@ -5960,6 +6036,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .filing = .{ .io = io },
         .rating = .{ .io = io },
         .updates = .init(gpa, io, env.update, core.version),
+        .report = .{ .gpa = gpa },
         .drag = if (drag) |every| .{ .every = every } else null,
     };
     defer app.deinit();
@@ -6040,6 +6117,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     }
     app.export_window.open = start_export and files.items.len > 0;
     if (fell_back) app.say_notice(.gpu_lost);
+    if (logging.current()) |l| app.report.look(io, l.dir);
     // Each file has its tab at once; the photos are read after, one at a time.
     for (files.items) |f| try app.open(f);
     // The first photo's tab shown, else the Library.
@@ -6065,7 +6143,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings or png_kind == .exports or png_kind == .export_batch or png_kind == .updates or (png_kind == .commands and app.photos.count() == 0)) {
+        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings or png_kind == .exports or png_kind == .export_batch or png_kind == .updates or png_kind == .report or (png_kind == .commands and app.photos.count() == 0)) {
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
@@ -6199,7 +6277,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
                     .quit => app.quit = true,
                     .documentation => app.openDocumentation(),
                     // Done as they are asked, in `build`.
-                    .open, .check_updates, .new_tab, .closed, .export_photo, .export_queue => {},
+                    .open, .check_updates, .report, .new_tab, .closed, .export_photo, .export_queue => {},
                 }
             }
             if (out.changed) unshown = true;
@@ -6461,7 +6539,7 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch, .commands, .history, .updates => {},
+            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch, .commands, .history, .updates, .report => {},
         }
     }
     ui.requestFrame();
@@ -6532,6 +6610,17 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
         }
         u.source.exe = "/bayerz/versions/" ++ core.version ++ "/bayerz";
         app.shell.sheet = .updates;
+        ui.requestFrame();
+        try settle(&ui, app, now);
+        ui.requestFrame();
+        try settle(&ui, app, now);
+    }
+    if (kind == .report) {
+        // Offered under the bars, then the report itself over it.
+        app.report.offering = true;
+        app.report.noted = true;
+        try app.report.take(crash_report.sample, "/home/ada", "ada", .crash);
+        app.shell.sheet = .report;
         ui.requestFrame();
         try settle(&ui, app, now);
         ui.requestFrame();
