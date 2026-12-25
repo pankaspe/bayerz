@@ -712,3 +712,56 @@ test "photos dragged onto a folder's cell go in it; Esc gives the drag up; the e
     try d.send(&.{.{ .pointer_button = .{ .pos = .{ .x = 400, .y = 590 }, .button = .right, .pressed = true, .mods = .{} } }});
     try std.testing.expect(d.last == .space_menu);
 }
+
+test "a drag goes on with its photo scrolled out of view, and ends where the button is let go of" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "Alpi");
+    for (0..80) |i| {
+        var name: [16]u8 = undefined;
+        (try tmp.dir.createFile(io, try std.fmt.bufPrint(&name, "p{d:0>2}.orf", .{i}), .{})).close(io);
+    }
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{
+        .ui = .init(gpa, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(800, 600, .one), .{}),
+        .lib = .init(gpa, io),
+        .th = try .init(gpa, io, null),
+        .bar = 100,
+    };
+    defer d.ui.deinit();
+    defer d.lib.deinit();
+    defer d.th.deinit();
+    try d.lib.open(root);
+    var drag: grid.Drag = .{};
+    d.options = .{ .drag = &drag };
+    try d.run();
+    const folder = d.cellAt(0);
+    const a = d.cellAt(1);
+
+    // The folder's cell goes on under the bar: only what shows of it takes the photos.
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = a[0], .y = a[1] + 100 } } }});
+    try d.press(a[0], a[1] + 100, true, .{});
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = a[0] - 20, .y = a[1] + 100 } } }});
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = folder[0], .y = folder[1] + 100 } } }});
+    try std.testing.expectEqual(@as(?usize, 0), drag.into);
+    try d.send(&.{.{ .scroll = .{ .pos = .{ .x = folder[0], .y = folder[1] + 100 }, .delta = .{ .x = 0, .y = 40 }, .source = .wheel } }});
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = folder[0], .y = 90 } } }});
+    try std.testing.expect(drag.on() and drag.into == null and drag.over == null);
+
+    // Far down, the photo it began on is not drawn: still held.
+    for (0..6) |_| try d.send(&.{.{ .scroll = .{ .pos = .{ .x = 300, .y = 300 }, .delta = .{ .x = 0, .y = 300 }, .source = .wheel } }});
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = folder[0], .y = 330 } } }});
+    try std.testing.expect(drag.on());
+    try std.testing.expect(drag.over == null or drag.over.? > 8);
+    // Given up there, the next drag can begin.
+    drag.off = true;
+    try d.press(folder[0], 330, false, .{});
+    d.ui.requestFrame();
+    try d.run();
+    try std.testing.expect(!drag.off and drag.from == null and !drag.dropped);
+}

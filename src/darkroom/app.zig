@@ -4417,11 +4417,19 @@ const App = struct {
     }
 
     /// Whether a photo in `folder` is being exported, or waits to be.
-    fn exportsIn(app: *App, folder: []const u8) bool {
+    fn exportsIn(app: *App, folder: []const u8) !bool {
         const xq = app.export_queue;
         const within = bz_library.Index.within;
-        if (xq.running()) |r| if (within(folder, r) != null) return true;
-        for (xq.queue.batches.items) |*b| for (b.left()) |p| if (within(folder, p) != null) return true;
+        // The darkroom's exports are by the real path, the Library's by the one it is reached by.
+        const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, folder, app.gpa) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        };
+        defer if (real) |r| app.gpa.free(r);
+        for ([_][]const u8{ folder, real orelse folder }) |f| {
+            if (xq.running()) |r| if (within(f, r) != null) return true;
+            for (xq.queue.batches.items) |*b| for (b.left()) |p| if (within(f, p) != null) return true;
+        }
         return false;
     }
 
@@ -4465,7 +4473,7 @@ const App = struct {
         app.trashing = null;
         defer app.gpa.free(x.path);
         if (app.ratingsPending() or app.filingBusy()) return app.say_notice(.filing_busy);
-        if (app.exportsIn(x.path)) return app.say_notice(.folder_exporting);
+        if (try app.exportsIn(x.path)) return app.say_notice(.folder_exporting);
         try app.closeTabsIn(x.path);
         var home_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const now = std.Io.Timestamp.now(app.io, .real).toSeconds();
@@ -4589,7 +4597,7 @@ const App = struct {
             };
         } else if (!std.mem.eql(u8, name, r.old)) {
             const from = try std.fs.path.join(a, &.{ r.folder, r.old });
-            if (app.exportsIn(from)) {
+            if (try app.exportsIn(from)) {
                 r.problem = .folder_exporting;
                 return;
             }

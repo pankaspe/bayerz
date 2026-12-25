@@ -26,7 +26,7 @@ the request with its caller. To try on a desktop with no default browser.
 platform: what it decides between frames (which tab closes, when a file request starts, what a
 quit does) is tested only through the parts it calls. Five of the 0.13.0 review's findings were
 there; two more in 0.13.12's (the keys behind the presets' sheets, a restart after the window was
-closed). To do: an `App` made headless in a test (the `--png` paths already run it without a
+closed), and one in 0.14.0's (a linked folder's exports). To do: an `App` made headless in a test (the `--png` paths already run it without a
 window), then tests for `leaving`, `filing_next`, `quitSheet`, `showLibraryPhoto`, `closeTabsOf`.
 
 

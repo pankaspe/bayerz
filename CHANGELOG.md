@@ -4,6 +4,28 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-25
+
+Phase 13 closed: a solid base for people to try Bayerz (0.13.1-0.13.13).
+
+### Fixed
+- **Photos dragged in the Library**: with the wheel turned until the photo the drag began on was out of
+  view, letting go did nothing and the photos stayed on the pointer. The drag goes on, wherever it began.
+- A folder partly hidden under the Library's header or bottom bar no longer takes photos let go of over
+  the header or the bar, where it could not be seen.
+- A folder reached through a link is no longer renamed, or put in the trash, while the darkroom exports a
+  photo in it.
+
+### Checked
+- What changed since 0.13.12's review (folders and dragging) was read again: the three above. The first two have a
+  test; the third is in the window's own code, which has none yet (buglog).
+- Corpus and fuzz are those of 0.13.12: nothing that reads files or develops has changed since. Windows tests run again.
+
+### Known limits
+- The bench was not run: 0.13.12 was measured with the CPU's boost off, no slower than 0.13.0 the same
+  night. The saved baseline is still 0.13.0's.
+- Not tried yet: a fourth round on the laptop, and an update from the window with a published release.
+
 ## [0.13.13] - 2026-12-25
 
 ### Added

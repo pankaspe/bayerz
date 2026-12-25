@@ -575,6 +575,8 @@ pub const Options = struct {
 pub const Drag = struct {
     /// The cell the drag began on, while held.
     from: ?usize = null,
+    /// That cell's element: held all along, drawn or scrolled out of view.
+    cell: Id = .none,
     /// The cell under the pointer, and whether the pointer is past its middle.
     over: ?usize = null,
     after: bool = false,
@@ -656,6 +658,10 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
         if (dg.dropped) dg.* = .{};
         dg.over = null;
         dg.into = null;
+        if (dg.from != null) {
+            const held = ui.interaction(dg.cell);
+            if (held.released and !dg.off) dg.dropped = true else if (!held.held) dg.* = .{};
+        }
     }
     var c: Cell = .{ .box = std.math.clamp(box.*, min_box, max_box), .names = o.names };
     const across = (if (view.rect) |r| r.w else c.width()) - 4;
@@ -775,6 +781,8 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
             try seriesLines(ui, lib, l, b);
         }
     }
+    // What is dragged is held by its cell: out of view, something stands for it.
+    if (o.drag) |dg| if (dg.from != null and !draw.source_drawn) try ui.leaf(dg.cell, .{ .hit = true });
     const total = l.total();
     if (total > written) try ui.leaf(.none, .{ .width = .fill, .height = .px(total - written) });
     try sc.end();
@@ -820,6 +828,8 @@ const Draw = struct {
     folders: usize,
     o: Options,
     action: *Action,
+    /// The cell a drag began on was written this frame.
+    source_drawn: bool = false,
 
     /// The cell `i`, and what was done to it.
     fn one(d: *Draw, i: usize) Ui.Error!void {
@@ -865,18 +875,18 @@ const Draw = struct {
     fn dragging(d: *Draw, dg: *Drag, cid: Id, i: usize) Ui.Error!void {
         const ui = d.ui;
         const in = ui.interaction(cid);
+        if (dg.from != null and dg.cell == cid) d.source_drawn = true;
         const p = ui.pointerPos() orelse return;
-        if (dg.off and dg.from == i and !in.held) dg.* = .{};
         if (dg.off) return;
         if (in.held and in.button == .left and !d.lib.entries.items[i].folder and dg.from == null) {
             if (@abs(p.x - in.press.x) + @abs(p.y - in.press.y) >= drag_start) {
                 dg.from = i;
+                dg.cell = cid;
+                d.source_drawn = true;
                 if (!d.lib.isPicked(i)) d.lib.choose(i);
             }
         }
-        if (dg.from == i and in.released) dg.dropped = true;
-        if (dg.from == i and !in.held and !in.released) dg.* = .{};
-        if (dg.from == null) return;
+        if (dg.from == null or !d.inView(p)) return;
         const r = in.rect orelse return;
         if (!r.contains(p)) return;
         if (d.lib.entries.items[i].folder) {
@@ -898,7 +908,14 @@ const Draw = struct {
         const dg = d.o.drag orelse return false;
         if (!dg.on()) return false;
         const r = d.ui.interaction(cid).rect orelse return false;
-        return r.contains(d.ui.pointerPos() orelse return false);
+        const p = d.ui.pointerPos() orelse return false;
+        return r.contains(p) and d.inView(p);
+    }
+
+    /// `p` is on the grid: a cell cut by its edge goes on under what is above or below it.
+    fn inView(d: *Draw, p: Ui.Point) bool {
+        const r = d.ui.interaction(d.id).rect orelse return false;
+        return r.contains(p);
     }
 
     /// The span `k`'s cells in columns, those in view.
