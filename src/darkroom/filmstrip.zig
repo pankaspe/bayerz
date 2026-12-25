@@ -36,7 +36,7 @@ const max_aspect: f32 = 2.4;
 
 /// Where the absolute `path` is among the photos, if it is.
 pub fn indexOf(th: *const Thumbnails, path: []const u8) ?usize {
-    for (th.folder.items, 0..) |e, i| if (std.mem.eql(u8, e.path, path)) return i;
+    for (th.strip.items, 0..) |e, i| if (std.mem.eql(u8, e.path, path)) return i;
     return null;
 }
 
@@ -73,7 +73,7 @@ pub fn strip(ui: *Ui, id: Id, th: *Thumbnails, shown: ?usize, camera_only: bool,
     const t = &ui.theme;
     const in = ui.interaction(id);
     const st = try ui.state(State, id, .{});
-    const photos = th.folder.items;
+    const photos = th.strip.items;
     if (in.mods.ctrl and (in.scroll.y != 0 or in.steps.y != 0)) {
         size.* = sized(size.*, in.pushed_steps.y, in.pushed.y);
         ui.requestFrame();
@@ -142,7 +142,7 @@ pub fn strip(ui: *Ui, id: Id, th: *Thumbnails, shown: ?usize, camera_only: bool,
 
 fn cell(ui: *Ui, id: Id, th: *Thumbnails, i: usize, cw: f32, pic_height: f32, chosen: bool, camera_only: bool, scale: f32) Ui.Error!bool {
     const t = &ui.theme;
-    const e = th.drawn(i).?;
+    const e = th.drawnInStrip(i);
     const in = ui.interaction(id);
     try ui.open(id, .{
         .width = .px(cw),

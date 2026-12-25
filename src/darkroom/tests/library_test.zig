@@ -511,7 +511,7 @@ test "series: a photo in none is never stacked, nor is one alone" {
     try testing.expect(!try lib.toggleSeries(1));
 }
 
-test "RAW files of formats not read yet are counted, not listed" {
+test "RAW files of formats not read yet are listed and counted, never shown, rated or exported" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     for ([_][]const u8{ "a.ARW", "b.arw", "c.Cr3", "d.ORF", "e.jpg", "f.arw.bz" }) |n| (try tmp.dir.createFile(io, n, .{})).close(io);
@@ -523,8 +523,21 @@ test "RAW files of formats not read yet are counted, not listed" {
     var lib: Library = .init(testing.allocator, io);
     defer lib.deinit();
     try lib.open(root);
-    try testing.expectEqual(@as(usize, 2), lib.entries.items.len);
+    // The folder, a.ARW, b.arw, c.Cr3, d.ORF.
+    try testing.expectEqual(@as(usize, 5), lib.entries.items.len);
+    try testing.expectEqual(@as(usize, 4), lib.photosShown());
     try testing.expectEqual(@as(u32, 3), lib.unread.total());
+    for (lib.entries.items, [_]bool{ false, false, false, false, true }) |e, shows| try testing.expectEqual(shows, e.shows());
+    // Every one is opened or moved; only the photo read is rated or exported.
+    lib.pickAll();
+    const n = lib.pickedCount();
+    try testing.expectEqual(@as(usize, 4), n.photos);
+    try testing.expectEqual(@as(usize, 1), n.readable());
+    const paths = try lib.pickedFrames(arena.allocator());
+    try testing.expectEqual(@as(usize, 4), paths.len);
+    const readable = try Library.readable(arena.allocator(), paths);
+    try testing.expectEqual(@as(usize, 1), readable.len);
+    try testing.expect(std.mem.endsWith(u8, readable[0], "/d.ORF"));
     try testing.expectEqualStrings("1 CR3, 2 ARW", try lib.unread.words(arena.allocator()));
     // Another folder: its own.
     try lib.go(.{ .into = 0 });

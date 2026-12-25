@@ -313,3 +313,19 @@ test "reading and applying a line survives every allocation failing" {
 test "fuzz: filter line" {
     try core.testing.fuzzParser(readOne, &.{ "stars>=3 edited camera=\"OM-1\" iso=200..6400 focal=12..100", "mode=live_nd,bracket -rejected day=2025-04-23 \"a b\"", "iso=200,400,800 iso=1,2" });
 }
+
+test "a file only its name is known of passes by its name alone" {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "", "dsf", "-orf", "name=_dsf2161.raf" }) |line| {
+        var f = try filter.read(gpa, line);
+        defer f.deinit(gpa);
+        try testing.expect(try filter.passesByName(a, &f, "_DSF2161.RAF"));
+    }
+    for ([_][]const u8{ "orf", "-rejected", "stars=0", "iso=200", "dsf edited", "-dsf" }) |line| {
+        var f = try filter.read(gpa, line);
+        defer f.deinit(gpa);
+        try testing.expect(!try filter.passesByName(a, &f, "_DSF2161.RAF"));
+    }
+}

@@ -116,3 +116,15 @@ test "a photo that is simply not there: no report" {
     try testing.expect(s.says("no such file") and !s.says("GitHub"));
     try testing.expectError(error.NotShown, s.click(&f, unsupported.reportId(s.id)));
 }
+
+test "a develop that failed for what the file is can be reported" {
+    try testing.expectEqual(.colours, unsupported.missingOf(error.NoCalibration).?);
+    try testing.expectEqual(.linear, unsupported.missingOf(error.NotMosaic).?);
+    try testing.expectEqual(.pattern, unsupported.missingOf(error.NotBayer).?);
+    try testing.expectEqual(null, unsupported.missingOf(error.OutOfMemory));
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const url = try (unsupported.Missing{ .kind = .linear, .format = "dng", .camera = "samsung SM-S908U1" }).url(arena.allocator(), "tradotto");
+    try testing.expect(std.mem.indexOf(u8, url, "Reason%3A%20linear%20raw%3A%20already%20demosaiced") != null);
+    try testing.expectEqual(null, std.mem.indexOf(u8, url, "tradotto"));
+}

@@ -555,6 +555,17 @@ pub const Counts = struct {
     focals: []NumberCount = &.{},
 };
 
+/// Whether `f` lets through a file only its name is known of: nothing but words typed, all in
+/// its name.
+pub fn passesByName(a: Allocator, f: *const Filter, name: []const u8) Allocator.Error!bool {
+    for (std.enums.values(Group)) |g| if (g != .text and f.narrows(g)) return false;
+    for (try terms(a, f.text.items)) |t| {
+        if (t.field != .any and t.field != .name) return false;
+        if (!matches(t, .{ .name = name })) return false;
+    }
+    return true;
+}
+
 /// Which photos of `facts` `f` lets through (`keep`, one each) and what each choice would
 /// show; `Counts`' lists in `a`.
 pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool) Allocator.Error!Counts {

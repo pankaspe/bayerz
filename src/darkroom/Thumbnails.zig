@@ -19,6 +19,7 @@ const bz_edit = @import("bz_edit");
 const modules = @import("bz_modules");
 const Developer = @import("Developer.zig");
 const Lane = @import("Lane.zig").Lane;
+const Library = @import("Library.zig");
 const thumbs = library.thumbs;
 const Index = library.Index;
 const Rating = bz_edit.Sidecar.Rating;
@@ -41,6 +42,8 @@ paused: bool = false,
 entries: std.StringHashMapUnmanaged(*Entry) = .empty,
 /// The folder's photos, in the grid's order.
 folder: std.ArrayList(*Entry) = .empty,
+/// Those of `folder` Bayerz reads: the filmstrip's.
+strip: std.ArrayList(*Entry) = .empty,
 /// Grows at each frame of the grid: an entry drawn in the last one is on screen.
 round: u64 = 1,
 /// When the folder was shown, until all its thumbnails are there (for the log).
@@ -92,6 +95,8 @@ pub const Entry = struct {
     /// Changed while busy: looked at again once back.
     stale: bool = false,
     in_folder: bool = false,
+    /// Of a format Bayerz does not read yet: nothing is ever made of it.
+    unread: bool = false,
     /// The round it was last drawn in.
     seen: u64 = 0,
     /// What its thumbnail is, in memory or only in the cache.
@@ -135,7 +140,7 @@ pub const Entry = struct {
 
     /// Nothing more to make of it.
     fn done(e: *const Entry, camera_only: bool) bool {
-        return e.looked and !e.needsRender(camera_only) and !e.needsCamera();
+        return e.unread or e.looked and !e.needsRender(camera_only) and !e.needsCamera();
     }
 
     /// Its thumbnail as `width` × `height` words (made now when the size changed); null when
@@ -528,6 +533,7 @@ pub fn deinit(th: *Thumbnails) void {
     while (it.next()) |e| th.free(e.*);
     th.entries.deinit(th.gpa);
     th.folder.deinit(th.gpa);
+    th.strip.deinit(th.gpa);
     for (th.larges.items) |l| th.freeLarge(l);
     th.larges.deinit(th.gpa);
     if (th.developer) |d| {
@@ -629,12 +635,15 @@ pub const Shown = struct { path: []const u8, hint: ?Hint = null };
 pub fn show(th: *Thumbnails, photos: []const Shown) Allocator.Error!void {
     for (th.folder.items) |e| e.in_folder = false;
     th.folder.clearRetainingCapacity();
+    th.strip.clearRetainingCapacity();
     try th.folder.ensureTotalCapacity(th.gpa, photos.len);
+    try th.strip.ensureTotalCapacity(th.gpa, photos.len);
     for (photos) |p| {
         const e = try th.entryOf(p.path);
         e.hint = p.hint;
         e.in_folder = true;
         th.folder.appendAssumeCapacity(e);
+        if (!e.unread) th.strip.appendAssumeCapacity(e);
     }
     th.since = .now(th.io, .awake);
     th.developed = 0;
@@ -646,7 +655,7 @@ fn entryOf(th: *Thumbnails, path: []const u8) Allocator.Error!*Entry {
     errdefer _ = th.entries.remove(path);
     const e = try th.gpa.create(Entry);
     errdefer th.gpa.destroy(e);
-    e.* = .{ .path = try th.gpa.dupe(u8, path) };
+    e.* = .{ .path = try th.gpa.dupe(u8, path), .unread = Library.isUnread(path) };
     gop.key_ptr.* = e.path;
     gop.value_ptr.* = e;
     return e;
@@ -656,6 +665,13 @@ fn entryOf(th: *Thumbnails, path: []const u8) Allocator.Error!*Entry {
 pub fn drawn(th: *Thumbnails, i: usize) ?*Entry {
     if (i >= th.folder.items.len) return null;
     const e = th.folder.items[i];
+    e.seen = th.round;
+    return e;
+}
+
+/// The filmstrip's photo `i`, marked as drawn in this round.
+pub fn drawnInStrip(th: *Thumbnails, i: usize) *Entry {
+    const e = th.strip.items[i];
     e.seen = th.round;
     return e;
 }
@@ -810,7 +826,7 @@ fn nextTask(th: *Thumbnails) Allocator.Error!?Task {
                 if (e.busy or (e.seen == th.round) != on_screen) continue;
                 const wanted = switch (work) {
                     // A thumbnail let go of comes back from the cache once on screen again.
-                    .look => !e.looked or on_screen and e.words == null and e.have != null,
+                    .look => !e.unread and !e.looked or on_screen and e.words == null and e.have != null,
                     .camera => e.needsCamera(),
                     .render => e.needsRender(th.camera_only),
                     .large => unreachable,

@@ -710,7 +710,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("tools/cameras.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "bz_raw", .module = raw }},
+        .imports = &.{ .{ .name = "bz_raw", .module = raw }, .{ .name = "bz_kernels", .module = mods.kernels } },
     });
     cameras_module.addAnonymousImport("cameras_md", .{ .root_source_file = b.path("wiki/file-formats/supported-cameras.md") });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cameras_module })).step);

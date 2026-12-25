@@ -4,6 +4,24 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.3] - 2026-12-25
+
+### Added
+- **RAW files not read yet are in the Library's grid** (ARW, RAF, CR2, NEF…), as a grey card with their kind and
+  "not read yet" in words. Opening one shows the tab that names the camera and offers the report. They can be
+  renamed, copied, moved and put in the trash; they are not rated, marked, exported, compared or shown in the
+  filmstrip. With a filter on, only words typed that are in their name keep them.
+- **Open photo…** lists every kind of RAW, those not read yet too.
+- A DNG that holds a picture already made (a linear DNG, as some phones write) says so in its tab, with the report
+  offered; so does a photo of a sensor that is not Bayer.
+
+### Fixed
+- The **Supported cameras** page called the Samsung SM-S908U1 verified: its DNG is read but cannot be developed. The
+  tool now develops every sample file, and a camera whose photos do not develop is not called verified.
+
+### Known limits
+- **All photos**, By date and the counts beside the folders hold only the files Bayerz reads.
+
 ## [0.14.2] - 2026-12-25
 
 ### Added

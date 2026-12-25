@@ -40,7 +40,7 @@ band_base: std.bit_set.Dynamic = .{},
 failure: ?anyerror = null,
 /// Listed from the index: the folder's disk is not connected.
 offline: bool = false,
-/// RAW files of the folder shown that are left out: Bayerz does not read them yet.
+/// RAW files among the folder's entries that Bayerz does not read yet.
 unread: Unread = .{},
 /// Grows at each listing: what follows the list knows it changed.
 listing: u64 = 0,
@@ -83,6 +83,11 @@ pub const Entry = struct {
     stars: u8 = 0,
     /// How it is shown in its series (`narrow`).
     stack: Stack = .{},
+
+    /// A photo Bayerz can show: not a folder, nor a RAW it does not read yet.
+    pub fn shows(e: Entry) bool {
+        return !e.folder and !isUnread(e.name);
+    }
 };
 
 /// An entry's place in the series shown.
@@ -142,12 +147,16 @@ pub const Go = union(enum) {
 
 pub const isRaw = library.scan.isRaw;
 
+/// A RAW file of a format Bayerz does not read yet: listed, and opened to say what is missing.
+pub fn isUnread(name: []const u8) bool {
+    return raw.hasRawExtension(name) and !isRaw(name);
+}
+
 /// The RAW files of a folder in formats not read yet, by extension.
 pub const Unread = struct {
     counts: [raw.file_extensions.len]u32 = @splat(0),
 
     fn note(u: *Unread, name: []const u8) void {
-        if (!raw.hasRawExtension(name)) return;
         const ext = std.fs.path.extension(name)[1..];
         for (raw.file_extensions, &u.counts) |known, *n| if (std.ascii.eqlIgnoreCase(ext, known)) {
             n.* += 1;
@@ -482,6 +491,14 @@ pub fn pickedFrames(lib: *const Library, arena: Allocator) Allocator.Error![]con
     return out.toOwnedSlice(arena);
 }
 
+/// `paths` without those of files Bayerz does not read yet (in `arena`): what is rated, marked,
+/// put in galleries and exported.
+pub fn readable(arena: Allocator, paths: []const []const u8) Allocator.Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    for (paths) |p| if (!isUnread(p)) try out.append(arena, p);
+    return out.toOwnedSlice(arena);
+}
+
 /// The entry `i`'s photos' paths added to `out`: a closed series' frames, else its own (none
 /// for a folder).
 pub fn framesOf(lib: *const Library, arena: Allocator, i: usize, out: *std.ArrayList([]const u8)) Allocator.Error!void {
@@ -684,8 +701,8 @@ fn list(lib: *Library) !void {
             .skip => continue,
         };
         if (!folder and !isRaw(e.name)) {
+            if (!isUnread(e.name)) continue;
             lib.unread.note(e.name);
-            continue;
         }
         try lib.entries.append(lib.gpa, .{ .name = try a.dupe(u8, e.name), .folder = folder });
     }
@@ -877,7 +894,17 @@ pub fn isPicked(lib: *const Library, i: usize) bool {
     return i < lib.picked.bit_length and lib.picked.isSet(i);
 }
 
-pub const Picked = struct { photos: usize = 0, folders: usize = 0 };
+pub const Picked = struct {
+    photos: usize = 0,
+    folders: usize = 0,
+    /// Those of `photos` Bayerz does not read yet.
+    unread: usize = 0,
+
+    /// Photos picked that Bayerz reads.
+    pub fn readable(p: Picked) usize {
+        return p.photos - p.unread;
+    }
+};
 
 /// How many photos and folders are picked.
 pub fn pickedCount(lib: *const Library) Picked {
@@ -885,7 +912,9 @@ pub fn pickedCount(lib: *const Library) Picked {
     var it = lib.picked.iterator(.{});
     while (it.next()) |i| {
         if (i >= lib.entries.items.len) break;
-        if (lib.entries.items[i].folder) out.folders += 1 else out.photos += 1;
+        const e = lib.entries.items[i];
+        if (e.folder) out.folders += 1 else out.photos += 1;
+        if (!e.folder and !e.shows()) out.unread += 1;
     }
     return out;
 }

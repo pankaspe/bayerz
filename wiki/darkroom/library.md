@@ -27,8 +27,12 @@ name in bold. Under the list, the **chosen photo**: its name and an **(i)** for
 galleries it is in. The sidebar hides
 and shows with the button at the right of the line above the grid, or `Ctrl+B`.
 
-RAW files of a format Bayerz does not read yet (ARW, CR3, NEF…) are not shown among the photos. The bar under the
-grid says how many the folder has; rest the pointer there to see which kinds.
+RAW files of a format Bayerz does not read yet (ARW, CR3, NEF…) are in the grid as a grey card with their kind and
+**not read yet**. Open one to see [what is missing](opening-photos.md#a-camera-not-supported-yet) and report it.
+They can be renamed, copied, moved and put in the trash like the others, but not rated, marked, exported or
+compared, and the filmstrip leaves them out. The bar under the grid says how many the folder has; rest the
+pointer there to see which kinds. **All photos**, **By date** and the numbers beside the folders count only the
+files Bayerz reads.
 
 ## Folders
 

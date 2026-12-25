@@ -257,7 +257,7 @@ pub fn neighbours(lib: *const Library, at: usize) struct { next: ?usize, previou
     const entries = lib.entries.items;
     var next: ?usize = null;
     var i = at + 1;
-    while (i < entries.len) : (i += 1) if (!entries[i].folder) {
+    while (i < entries.len) : (i += 1) if (entries[i].shows()) {
         next = i;
         break;
     };
@@ -265,7 +265,7 @@ pub fn neighbours(lib: *const Library, at: usize) struct { next: ?usize, previou
     i = at;
     while (i > 0) {
         i -= 1;
-        if (!entries[i].folder) {
+        if (entries[i].shows()) {
             previous = i;
             break;
         }
@@ -280,11 +280,11 @@ pub fn end(lib: *const Library, last: bool) ?usize {
         var i = entries.len;
         while (i > 0) {
             i -= 1;
-            if (!entries[i].folder) return i;
+            if (entries[i].shows()) return i;
         }
         return null;
     }
-    for (entries, 0..) |e, i| if (!e.folder) return i;
+    for (entries, 0..) |e, i| if (e.shows()) return i;
     return null;
 }
 

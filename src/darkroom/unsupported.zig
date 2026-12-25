@@ -27,6 +27,10 @@ pub const Missing = struct {
         format,
         /// It is read; the camera's colours are not known.
         colours,
+        /// It is read; it holds a picture already demosaiced (a linear DNG).
+        linear,
+        /// It is read; its sensor's colours are not laid out as Bayer's.
+        pattern,
     };
 
     kind: Kind,
@@ -53,9 +57,12 @@ pub const Missing = struct {
         , .{ camera, format, switch (m.kind) {
             .format => "reading the file",
             .colours => "the camera's colours",
+            .linear, .pattern => "developing the file",
         }, switch (m.kind) {
             .format => why,
             .colours => "no colour matrix for this camera",
+            .linear => "linear raw: already demosaiced",
+            .pattern => "not a Bayer sensor",
         }, core.version, samples });
         var out: Writer.Allocating = .init(arena);
         address(&out.writer, title, body) catch return error.OutOfMemory;
@@ -69,6 +76,16 @@ pub const Missing = struct {
         try crash_report.encode(out, body);
     }
 };
+
+/// What a develop that failed with `err` lacks; null: nothing to report.
+pub fn missingOf(err: anyerror) ?Missing.Kind {
+    return switch (err) {
+        error.NoCalibration => .colours,
+        error.NotMosaic => .linear,
+        error.NotBayer => .pattern,
+        else => null,
+    };
+}
 
 /// Why a tab has no photo; everything owned.
 pub const Failure = struct {

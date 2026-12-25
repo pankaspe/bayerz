@@ -1115,12 +1115,13 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     // Under the pointer: five stars to click over the picture, in place of its rating's tag.
     const stars_shown = over and !e.folder and !dim and entry != null and thumb.words != null and !thumb.unreadable;
     thumb.hide_rating = stars_shown;
-    try ui.leaf(.none, .{ .width = .fill, .height = .px(z.pic[1]), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
+    const unread = !e.folder and !e.shows();
+    if (unread) try unreadCard(ui, name, ink.dim, z) else try ui.leaf(.none, .{ .width = .fill, .height = .px(z.pic[1]), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
     var rated: ?Rating = null;
     if (stars_shown) rated = try hoverStars(ui, id, thumb, entry.?.shownRating());
     const series = if (e.stack.count > 1) try seriesMark(ui, id, e, thumb, z) else false;
     if (z.names) {
-        const color = if (dim) ink.dim else ink.text;
+        const color = if (dim or unread) ink.dim else ink.text;
         try ui.open(.none, .{ .width = .fill, .height = .px(name_height), .direction = .row, .gap = 2, .align_x = .center, .align_y = .center, .clip = true });
         try ui.text(.none, .{ .data = name }, .{ .size = t.small_size, .weight = if (e.folder or picked) .semibold else .regular, .color = color });
         // A folder's photos as a small superscript count.
@@ -1128,7 +1129,7 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         ui.close();
     }
     ui.close();
-    const tip: Ui.Label = if (entry) |x| blk: {
+    const tip: Ui.Label = if (unread) try ui.format(.thumb_tip_unread, &.{ name, try extensionOf(ui, name) }) else if (entry) |x| blk: {
         if (x.unreadable(camera_only)) break :blk try ui.format(.thumb_tip_unreadable, &.{name});
         const prov = x.provisional(camera_only);
         // The rating after the name, in words.
@@ -1150,6 +1151,30 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
 }
 
 const hover_gap = 2;
+
+/// A file name's extension in capitals: "RAF".
+fn extensionOf(ui: *Ui, name: []const u8) Ui.Error![]const u8 {
+    return std.ascii.allocUpperString(ui.arena(), std.mem.trimStart(u8, std.fs.path.extension(name), "."));
+}
+
+/// In place of the picture of a RAW Bayerz does not read yet: its kind, and that in words.
+fn unreadCard(ui: *Ui, name: []const u8, color: u32, z: Size) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .height = .px(z.pic[1]), .align_x = .center, .align_y = .center });
+    defer ui.close();
+    try ui.open(.none, .{ .width = .px(@round(z.pic[0] * 0.84)), .height = .px(@round(z.pic[1] * 0.84)), .direction = .column, .gap = 4, .align_x = .center, .align_y = .center, .clip = true, .radius = 3, .fill = 0x33000000 });
+    defer ui.close();
+    try ui.leaf(.none, .{ .width = .px(48), .height = .px(18), .paint = try ui.paintWith(u32, color, paintNotRead) });
+    try ui.text(.none, .{ .data = try extensionOf(ui, name) }, .{ .size = t.text_size, .weight = .semibold, .color = color });
+    if (z.pic[0] >= 120 and z.pic[1] >= 80) try ui.text(.none, .{ .str = .thumb_unread }, .{ .size = t.small_size, .color = color });
+}
+
+fn paintNotRead(color: *const u32, p: *Painter, a: Rect) Allocator.Error!void {
+    const s = a.h - 2;
+    const r: Rect = .{ .x = @round(a.x + (a.w - s) / 2), .y = a.y + 1, .w = s, .h = s };
+    try p.rect(r, color.*, 3, 1.5);
+    try p.line(.{ .x = r.x, .y = r.y + r.h }, .{ .x = r.x + r.w, .y = r.y }, 1.5, color.*);
+}
 
 /// A series' mark on its picture: on a closed one's cover, at the upper right, its kind and
 /// frames counted; on an open one's frames, at the upper left, the frame's place, the first

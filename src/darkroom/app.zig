@@ -1479,6 +1479,8 @@ fn plainWhy(l: Language, name: []const u8) []const u8 {
         .{ "NoSpaceLeft", .why_full },
         .{ "ReadOnlyFileSystem", .why_read_only },
         .{ "NoCalibration", .why_no_colours },
+        .{ "NotMosaic", .why_not_mosaic },
+        .{ "NotBayer", .why_not_bayer },
     };
     for (plain) |p| if (std.mem.eql(u8, p[0], name)) return bz_ui.strings.get(l, p[1]);
     return name;
@@ -1486,7 +1488,17 @@ fn plainWhy(l: Language, name: []const u8) []const u8 {
 
 const Language = bz_ui.strings.Language;
 
-const raw_globs = [_][]const u8{ "*.orf", "*.ORF", "*.ori", "*.ORI", "*.rw2", "*.RW2", "*.dng", "*.DNG" };
+/// Every RAW extension, those not read yet too: opened, they say what is missing.
+const raw_globs = globs: {
+    var out: [2 * raw.file_extensions.len][]const u8 = undefined;
+    for (raw.file_extensions, 0..) |ext, i| {
+        var upper: [ext.len]u8 = undefined;
+        _ = std.ascii.upperString(&upper, ext);
+        out[2 * i] = "*." ++ ext;
+        out[2 * i + 1] = "*." ++ upper;
+    }
+    break :globs out;
+};
 
 /// A photo asked for, and the tab waiting for it; or only the RAW of a cold photo shown.
 const Pending = struct { key: u64, path: []u8, reread: bool = false };
@@ -1754,7 +1766,9 @@ const App = struct {
 
     /// The export window opened on the Library's photos picked.
     fn openLibraryExport(app: *App) void {
-        if (app.library.offline or app.library.pickedCount().photos == 0) return;
+        const picked = app.library.pickedCount();
+        if (app.library.offline or picked.photos == 0) return;
+        if (picked.readable() == 0) return app.say_notice(.unread_not_done);
         app.export_library = true;
         app.export_window.open = true;
     }
@@ -2265,11 +2279,11 @@ const App = struct {
     /// the tab shown, in place of the photo there (whose edit and history are in its sidecar).
     fn showLibraryPhoto(app: *App, i: usize) !void {
         const th = app.thumbnails;
-        if (i >= th.folder.items.len) return;
+        if (i >= th.strip.items.len) return;
         const tabs = &app.shell.tabs;
         const old = tabs.active;
         const n = tabs.count();
-        try app.open(th.folder.items[i].path);
+        try app.open(th.strip.items[i].path);
         if (old == bz_ui.shell.library or tabs.count() == n) return;
         // An export asked of it is still to do: its tab stays.
         if (exportWaits(app.exports.items, old)) return;
@@ -2283,7 +2297,7 @@ const App = struct {
     fn stepPhoto(app: *App, step: i2) !void {
         const path = app.activePath() orelse return;
         const at = filmstrip.indexOf(app.thumbnails, path) orelse return;
-        const to = filmstrip.neighbour(app.thumbnails.folder.items.len, at, step) orelse return;
+        const to = filmstrip.neighbour(app.thumbnails.strip.items.len, at, step) orelse return;
         try app.showLibraryPhoto(to);
     }
 
@@ -2571,11 +2585,11 @@ const App = struct {
             error.OutOfMemory => return error.OutOfMemory,
             error.BadTemplate => unreachable,
         };
-        var why: unsupported.Failure = try .init(app.gpa, words, if (err != error.NoCalibration) null else .{
-            .kind = .colours,
+        var why: unsupported.Failure = try .init(app.gpa, words, if (unsupported.missingOf(err)) |kind| .{
+            .kind = kind,
             .format = std.mem.trimStart(u8, std.fs.path.extension(photo.path), "."),
             .camera = if (photo.facts) |*f| f.get(.camera) orelse "" else "",
-        });
+        } else null);
         errdefer why.deinit(app.gpa);
         try app.failures.ensureUnusedCapacity(app.gpa, 1);
         const kv = app.photos.fetchSwapRemove(key) orelse return why.deinit(app.gpa);
@@ -2880,7 +2894,7 @@ const App = struct {
         sh.exporting = app.exportStatus(ui.now);
         if (sh.exporting != null and app.export_shown_until > ui.now) ui.wakeAt(app.export_shown_until);
         sh.library_search = app.filters.available;
-        sh.library_export = sh.tabs.active == bz_ui.shell.library and !app.library.offline and app.library.pickedCount().photos > 0;
+        sh.library_export = sh.tabs.active == bz_ui.shell.library and !app.library.offline and app.library.pickedCount().readable() > 0;
         if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
             .quit => app.askQuit(false),
             .open => app.wants_dialog = true,
@@ -2956,7 +2970,7 @@ const App = struct {
         if (sh.sheet == null and sh.tabs.active == bz_ui.shell.library and app.export_library and app.export_window.open) {
             const l = ui.geometry.logical();
             const area: bz_ui.Ui.Rect = .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) };
-            const paths = try app.library.pickedFrames(ui.arena());
+            const paths = try Library.readable(ui.arena(), try app.library.pickedFrames(ui.arena()));
             const facts = app.libraryExportPhoto(ui.arena(), paths);
             switch (try exporting_ui.window(ui, ui.id(@src()), &app.export_window, facts, area)) {
                 .none => {},
@@ -3174,7 +3188,7 @@ const App = struct {
             ui.requestFrame();
         }
         photo.canvas.cpu_tip = if (cpuWhy(&app.shell, &photo.canvas)) |why| .{ .str = why.tip() } else null;
-        photo.canvas.filmstrip = if (app.thumbnails.folder.items.len > 0) app.shell.filmstrip else null;
+        photo.canvas.filmstrip = if (app.thumbnails.strip.items.len > 0) app.shell.filmstrip else null;
         photo.sidebar.beginFrame();
         // The mask panel pushes the photo, unless that leaves it too little room: then it lies
         // over it.
@@ -3276,7 +3290,7 @@ const App = struct {
         // Assessment is for every photo: switched on one, it stays on the next.
         app.shell.assess = photo.canvas.assess;
         if (photo.canvas.filmstrip) |on| app.shell.filmstrip = on;
-        if (app.shell.filmstrip and !app.shell.hidden and app.thumbnails.folder.items.len > 0) {
+        if (app.shell.filmstrip and !app.shell.hidden and app.thumbnails.strip.items.len > 0) {
             const at = filmstrip.indexOf(app.thumbnails, photo.path);
             if (try filmstrip.strip(ui, ui.id(@src()), app.thumbnails, at, app.shell.camera_previews, &app.shell.strip_size)) |i| try app.showLibraryPhoto(i);
         }
@@ -3574,11 +3588,13 @@ const App = struct {
     }
 
     /// The photos at `paths` put in gallery `g` (0: marked), told in the notice line.
-    fn addToGallery(app: *App, g: usize, paths: []const []const u8) !void {
-        if (paths.len == 0) return;
+    fn addToGallery(app: *App, g: usize, asked: []const []const u8) !void {
+        if (asked.len == 0) return;
         var arena: std.heap.ArenaAllocator = .init(app.gpa);
         defer arena.deinit();
         const a = arena.allocator();
+        const paths = try Library.readable(a, asked);
+        if (paths.len == 0) return app.say_notice(.unread_not_done);
         var left_out: usize = 0;
         const refs = try app.refsOf(a, paths, &left_out);
         const st = &app.sources;
@@ -3591,8 +3607,12 @@ const App = struct {
     }
 
     /// M: the photos picked marked, or the mark taken away when all of them have it.
-    fn toggleMarks(app: *App, paths: []const []const u8) !void {
+    fn toggleMarks(app: *App, asked: []const []const u8) !void {
         const st = &app.sources;
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const paths = try Library.readable(arena.allocator(), asked);
+        if (paths.len == 0 and asked.len > 0) return app.say_notice(.unread_not_done);
         var all = paths.len > 0;
         for (paths) |p| if (!st.set.isMarked(p)) {
             all = false;
@@ -3605,6 +3625,9 @@ const App = struct {
     /// B: the photos picked put in the last gallery used, else in a new one named first.
     fn addToLast(app: *App, paths: []const []const u8) !void {
         if (paths.len == 0) return;
+        for (paths) |p| {
+            if (!Library.isUnread(p)) break;
+        } else return app.say_notice(.unread_not_done);
         const st = &app.sources;
         if (st.last) |g| if (g > 0 and g < st.set.list.items.len) return app.addToGallery(g, paths);
         st.naming = .{ .add_picked = true };
@@ -3641,11 +3664,19 @@ const App = struct {
         // Each photo's series, from the index (a folder in none).
         const shots = try a.alloc(raw.modes.Shot, lib.full.items.len);
         const stars = try a.alloc(u8, lib.full.items.len);
+        // The files not read yet that the filter hides.
+        const unread = try a.alloc(bool, lib.full.items.len);
+        @memset(unread, false);
         @memset(shots, .{ .series = null });
         @memset(stars, 0);
         for (lib.full.items, 0..) |e, i| {
             if (e.folder) continue;
             const name = lib.shownName(e);
+            // Nothing is known of it but its name.
+            if (!e.shows()) {
+                unread[i] = !try bz_library.filter.passesByName(a, &fb.filter, name);
+                continue;
+            }
             var f: bz_library.filter.Facts = .{ .name = name };
             const k: ?u32 = if (lib.byPath()) e.photo else blk: {
                 const pl = at.?;
@@ -3673,7 +3704,7 @@ const App = struct {
         fb.counts = try bz_library.filter.apply(fb.arena.allocator(), &fb.filter, facts.items, kept);
         if (fb.filter.empty()) return lib.narrow(null);
         const keep = try a.alloc(bool, lib.full.items.len);
-        @memset(keep, true);
+        for (keep, unread) |*k, hidden| k.* = !hidden;
         for (which.items, kept) |i, k| keep[i] = k;
         try lib.narrow(keep);
     }
@@ -4099,7 +4130,7 @@ const App = struct {
     fn viewed(app: *App) ?usize {
         const lib = &app.library;
         const at = lib.selected orelse return null;
-        if (at >= lib.entries.items.len or lib.entries.items[at].folder) return null;
+        if (at >= lib.entries.items.len or !lib.entries.items[at].shows()) return null;
         return at;
     }
 
@@ -4125,7 +4156,7 @@ const App = struct {
         var it = lib.picked.iterator(.{});
         while (it.next()) |i| {
             if (i >= lib.entries.items.len) break;
-            if (!lib.entries.items[i].folder) try app.compared.append(app.gpa, i);
+            if (lib.entries.items[i].shows()) try app.compared.append(app.gpa, i);
         }
         if (app.compared.items.len >= 2) {
             const chosen = lib.selected orelse app.compared.items[0];
@@ -4719,8 +4750,12 @@ const App = struct {
 
     /// A rating key over photos `paths` (absolute): each shown rated at once, its sidecar
     /// written on the rating lane.
-    fn rate(app: *App, paths: []const []const u8, key: rating.Key) !void {
-        if (paths.len == 0) return;
+    fn rate(app: *App, asked: []const []const u8, key: rating.Key) !void {
+        if (asked.len == 0) return;
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const paths = try Library.readable(arena.allocator(), asked);
+        if (paths.len == 0) return app.say_notice(.unread_not_done);
         try app.rating_queue.ensureUnusedCapacity(app.gpa, paths.len);
         // X over several photos rejects them all unless all were rejected.
         const was: Rating = if (app.allRejected(paths)) .rejected else .none;
@@ -4844,6 +4879,7 @@ const App = struct {
             return;
         }
         const paths = try lib.pickedFrames(a);
+        const readable = n.readable() > 0;
         const open_label: Ui.Label = if (paths.len > 1) try ui.format(.file_open_n, &.{try ui.print("{d}", .{paths.len})}) else .{ .str = .file_open };
         if (try m.item(open_label, .{ .shortcut = .{ .str = .key_enter } })) {
             for (paths) |p| try app.queueOpen(p);
@@ -4857,7 +4893,7 @@ const App = struct {
         if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, paths);
         try m.separator();
         const export_label: Ui.Label = if (paths.len > 1) try ui.format(.export_n, &.{try ui.print("{d}", .{paths.len})}) else .{ .str = .menu_export };
-        if (try m.item(export_label, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = !lib.offline })) app.openLibraryExport();
+        if (try m.item(export_label, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = !lib.offline and readable })) app.openLibraryExport();
         try m.separator();
         // Marks and galleries.
         const st = &app.sources;
@@ -4865,10 +4901,10 @@ const App = struct {
         for (paths) |p| if (!st.set.isMarked(p)) {
             all_marked = false;
         };
-        if (try m.item(.{ .str = if (all_marked) .gallery_unmark else .gallery_mark }, .{ .shortcut = .{ .data = "M" } })) try app.toggleMarks(paths);
+        if (try m.item(.{ .str = if (all_marked) .gallery_unmark else .gallery_mark }, .{ .shortcut = .{ .data = "M" }, .enabled = readable })) try app.toggleMarks(paths);
         const last: ?usize = if (st.last) |g| (if (g > 0 and g < st.set.list.items.len) g else null) else null;
-        if (last) |g| if (try m.item(try ui.format(.gallery_add_to, &.{st.set.list.items[g].name}), .{ .shortcut = .{ .data = "B" } })) try app.addToGallery(g, paths);
-        if (try m.item(.{ .str = .gallery_add_new }, .{ .shortcut = if (last == null) .{ .data = "B" } else null })) st.naming = .{ .add_picked = true };
+        if (last) |g| if (try m.item(try ui.format(.gallery_add_to, &.{st.set.list.items[g].name}), .{ .shortcut = .{ .data = "B" }, .enabled = readable })) try app.addToGallery(g, paths);
+        if (try m.item(.{ .str = .gallery_add_new }, .{ .shortcut = if (last == null) .{ .data = "B" } else null, .enabled = readable })) st.naming = .{ .add_picked = true };
         if (lib.gallery) |g| if (try m.item(.{ .str = if (g == 0) .gallery_unmark else .gallery_take_out }, .{ .shortcut = .{ .str = .key_delete } })) {
             if (st.set.take(app.gpa, g, paths) > 0) st.unsaved = true;
         };
@@ -5176,8 +5212,7 @@ const App = struct {
                 try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), line);
             } else if (lib.entries.items.len == 0 or filtered_out) {
                 const why: Str = if (lib.narrowed) .library_filtered_empty else if (lib.gallery) |g| (if (g == 0) .marked_empty else .gallery_empty) else if (lib.timeline) .timeline_empty else .library_empty;
-                const label: Ui.Label = if (why == .library_empty and lib.unread.total() > 0) try ui.format(.library_unread_here, &.{try lib.unread.words(ui.arena())}) else .{ .str = why };
-                try w.paragraph(ui, ui.id(@src()), label, line, .{});
+                try w.paragraph(ui, ui.id(@src()), .{ .str = why }, line, .{});
             }
             ui.close();
         }
