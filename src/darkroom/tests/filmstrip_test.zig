@@ -48,11 +48,11 @@ test "a photo found among the Library's by its absolute path" {
 test "a file not read yet keeps its place in the grid, none in the strip, and asks for no work" {
     var th: Thumbnails = try .init(testing.allocator, testing.io, null);
     defer th.deinit();
-    try th.show(&.{ .{ .path = "/p/a.ORF" }, .{ .path = "/p/b.RAF" }, .{ .path = "/p/c.RW2" } });
+    try th.show(&.{ .{ .path = "/p/a.ORF" }, .{ .path = "/p/b.3FR" }, .{ .path = "/p/c.RW2" } });
     try testing.expect(th.peek(1).?.unread);
     try testing.expectEqual(@as(usize, 2), th.strip.items.len);
     try testing.expectEqual(@as(?usize, 1), filmstrip.indexOf(&th, "/p/c.RW2"));
-    try th.show(&.{.{ .path = "/p/b.RAF" }});
+    try th.show(&.{.{ .path = "/p/b.3FR" }});
     try testing.expectEqual(@as(usize, 0), th.strip.items.len);
     try testing.expect(!th.busy());
     const pr = th.progress();

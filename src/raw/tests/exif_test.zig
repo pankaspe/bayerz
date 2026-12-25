@@ -105,7 +105,7 @@ test "a broken EXIF pointer loses only the EXIF fields; odd value types" {
 
 test "not a container, or a damaged first IFD" {
     var d: core.Diagnostic = .{ .reason = "" };
-    try testing.expectError(error.NotTiff, Metadata.read(.init("FUJIFILMCCD-RAW 0201"), &d));
+    try testing.expectError(error.NotTiff, Metadata.read(.init("FOVb\x00\x00\x02\x00"), &d));
     try testing.expectError(error.InvalidIfd, Metadata.read(.init("IIRO\x08\x00\x00\x00\x00\x00"), &d));
     try testing.expectEqualStrings("ifd has no entries", d.reason);
 }

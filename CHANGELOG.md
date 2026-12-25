@@ -4,6 +4,33 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.9] - 2026-12-25
+
+### Added
+- **Fujifilm RAF, the bodies with a Bayer sensor**: the GFX from the 50S to the 100RF, X-A1 to X-A10, X-T100, X-T200, XF10, the first X100,
+  X10, X-S1, XF1 and the FinePix F, HS, S and SL that write RAF. Uncompressed, lossless and lossy compressed, 12, 14 and 16 bits.
+- The samples of the X-Trans bodies are read too, not developed yet. Samples identical to LibRaw's on all 131 files read, Bayer and X-Trans,
+  from raw.pixls.us.
+- 30 models in the camera database (Adobe DNG Converter's matrices and default exposure).
+- From the file: borders, black per photosite, white balance as shot, the stops saved by a dynamic range of 200 or 400 %, and the lens's
+  distortion and light falloff, both corrected.
+- `info --structure` shows the EXIF of a RAF and the directory of its sensor data.
+
+### Changed
+- RAF files are photos in the Library like the others, no longer grey cards.
+
+### Not read yet
+- **X-Trans** sensors: the photo does not develop, and its tab says why. They come next.
+- Super CCD sensors, with photosites at 45 degrees (FinePix S2 Pro to S5 Pro, S5000 to S9600, S100FS): refused with the reason.
+- The FinePix EXR bodies, X10, X-S1 and XF1 hold two frames of the same shot: Bayerz develops the first.
+
+### Notes
+- Adobe's converter leaves the lens uncorrected on the GFX 100S, 100 II, 100RF and 50S II. Bayerz corrects it from the file's tables: laid on
+  the camera's own JPEG at 1000 pixels wide, it agrees to the pixel on the 100S, 50S II and 50R, and to 3 pixels at the corners on the 100RF.
+- White is measured where Adobe's is above the value at which the sensor clips (FinePix S1, X-A, X-T100, X-T200, XF10, the GFX): burnt skies would open pink.
+- Graphics card and processor, one file per model (30): the same within one 8-bit step but for a few dozen samples; the farthest, one on the X-T100, is 6 steps away.
+- To cover at the close of 0.15.0: the RAF container and decoder at one million fuzz runs, the corpus on these files, the bench.
+
 ## [0.14.8] - 2026-12-25
 
 ### Added

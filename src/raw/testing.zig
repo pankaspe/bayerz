@@ -4,6 +4,7 @@
 //! Only reference these from tests and test tools.
 
 const std = @import("std");
+const SensorImage = @import("SensorImage.zig");
 const Endian = std.builtin.Endian;
 const Allocator = std.mem.Allocator;
 
@@ -2524,3 +2525,355 @@ pub fn cr3File(gpa: Allocator, pixels: []const u16, width: u32, o: Cr3Options) A
     }
     return std.mem.concat(gpa, u8, &.{ start, moov, preview, try boxOf(arena, "mdat", &samples) });
 }
+
+// --- Fujifilm ------------------------------------------------------------------------------
+
+pub const FujiOptions = struct {
+    bits: u5 = 14,
+    /// Null: lossless. Otherwise the half step of each group of six rows, in every strip.
+    steps: ?[]const u8 = null,
+    cfa: SensorImage.Cfa = .bayer("RGGB"),
+};
+
+/// The X-Trans pattern of most bodies, from the sensor's corner.
+pub const xtrans: SensorImage.Cfa = cfa: {
+    var c: SensorImage.Cfa = .{ .width = 6, .height = 6, .colors = @splat(0) };
+    for ("GGRGGBGGBGGRBRGRBGGGBGGRGGRGGBRBGBRG", 0..) |l, k| c.colors[k] = switch (l) {
+        'R' => 0,
+        'G' => 1,
+        else => 2,
+    };
+    break :cfa c;
+};
+
+/// Fujifilm's compression of `pixels` (rows of `width`), header included. What a decoder must give
+/// back, with loss, is put in `pixels`.
+pub fn fujiCompress(arena: Allocator, pixels: []u16, width: usize, o: FujiOptions) Allocator.Error![]u8 {
+    const height = pixels.len / width;
+    const strips = (width + 767) / 768;
+    const groups = height / 6;
+    const x_trans = o.cfa.width == 6;
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(arena, "IS");
+    try beInts(arena, &out, .{
+        @as(u8, @intFromBool(o.steps == null)), @as(u8, if (x_trans) 16 else 0),  @as(u8, o.bits),
+        @as(u16, @intCast(height)),             @as(u16, @intCast(strips * 768)), @as(u16, @intCast(width)),
+        @as(u16, 768),                          @as(u8, @intCast(strips)),        @as(u16, @intCast(groups)),
+    });
+    const parts = try arena.alloc([]const u8, strips);
+    for (parts, 0..) |*p, i| p.* = try fujiStrip(arena, pixels, width, i * 768, o);
+    for (parts) |p| try beInts(arena, &out, .{@as(u32, @intCast(p.len))});
+    while (out.items.len % 16 != 0) try out.append(arena, 0);
+    if (o.steps) |steps| for (parts) |_| {
+        try out.appendSlice(arena, steps[0..groups]);
+        while (out.items.len % 16 != 0) try out.append(arena, 0);
+    };
+    for (parts) |p| try out.appendSlice(arena, p);
+    return out.items;
+}
+
+const FujiContext = struct { sum: i32, count: i32 };
+
+/// The coder of a strip, written from the description of the format and not from the decoder: lines
+/// are numbered by colour, `lines[colour][n + 2]` the nth of the group.
+const FujiCoder = struct {
+    arena: Allocator,
+    top: i32,
+    max_bits: u32,
+    half: i32 = 0,
+    width: usize,
+    lines: [3][8][514]i32 = @splat(@splat(@splat(0))),
+    main: [3][2][41]FujiContext = undefined,
+    fine: [3][3][2][5]FujiContext = undefined,
+    out: std.ArrayList(u8) = .empty,
+    bits: u64 = 0,
+    count: u6 = 0,
+
+    fn put(c: *FujiCoder, value: u32, n: u32) Allocator.Error!void {
+        var left = n;
+        while (left > 0) {
+            left -= 1;
+            c.bits = c.bits << 1 | (@as(u64, value) >> @intCast(left) & 1);
+            c.count += 1;
+            if (c.count == 8) {
+                try c.out.append(c.arena, @truncate(c.bits));
+                c.count = 0;
+            }
+        }
+    }
+
+    fn values(top: i32, half: i32) i32 {
+        return @divTrunc(top + 2 * half, 2 * half + 1) + 1;
+    }
+
+    fn start(top: i32, half: i32) FujiContext {
+        return .{ .sum = @max(2, (values(top, half) + 32) >> 6), .count = 1 };
+    }
+
+    fn level(c: *const FujiCoder, v: i32, half: i32) i32 {
+        const bounds = [4]i32{ half + 1, 3 * half + 0x12, 5 * half + 0x43, 7 * half + 0x114 };
+        var n: i32 = 0;
+        for (bounds) |b| if (@abs(v) >= b and b <= c.top) {
+            n += 1;
+        };
+        return if (v < 0) -n else n;
+    }
+
+    /// Codes `v`, gives what the decoder will have.
+    fn sample(c: *FujiCoder, k: usize, odd: usize, guess: i32, p: i32, q: i32, v: i32) Allocator.Error!i32 {
+        const spread: i32 = @intCast(@abs(p) + @abs(q));
+        var half = c.half;
+        var place: i32 = undefined;
+        const context = for (0..3) |i| {
+            const h: i32 = @intCast(i);
+            if (c.half > h and spread <= 5 + h) {
+                half = h;
+                place = 3 * c.level(p, h) + c.level(q, h);
+                break &c.fine[i][k][odd][@abs(place)];
+            }
+        } else blk: {
+            place = 9 * c.level(p, half) + c.level(q, half);
+            break :blk &c.main[k][odd][@abs(place)];
+        };
+        const step = 2 * half + 1;
+        const total = values(c.top, half);
+        const off = v - guess;
+        var d: i32 = @intCast((@abs(off) + @as(u32, @intCast(half))) / @as(u32, @intCast(step)));
+        if ((off < 0) != (place < 0)) d = -d;
+        if (d < -@divTrunc(total, 2)) d += total;
+        if (d > @divTrunc(total - 1, 2)) d -= total;
+        const code: u32 = @intCast(if (d < 0) -2 * d - 1 else 2 * d);
+
+        var length: u32 = 0;
+        while (length < 15 and context.count << @intCast(length) < context.sum) length += 1;
+        const plain: u32 = std.math.log2_int_ceil(u32, @intCast(total));
+        const limit = c.max_bits - plain - 1;
+        if (code >> @intCast(length) < limit) {
+            try c.put(0, code >> @intCast(length));
+            try c.put(1, 1);
+            try c.put(code, length);
+        } else {
+            try c.put(0, limit);
+            try c.put(1, 1);
+            try c.put(code - 1, plain);
+        }
+        context.sum += @intCast(@abs(d));
+        if (context.count == 64) {
+            context.sum >>= 1;
+            context.count >>= 1;
+        }
+        context.count += 1;
+
+        var made = guess + (if (place < 0) -d else d) * step;
+        if (made < -half) made += total * step else if (made > c.top + half) made -= total * step;
+        return std.math.clamp(made, 0, c.top);
+    }
+
+    /// Codes place `x` of line `n` of `colour`, whose value is `v`; null: no photosite there.
+    fn place_(c: *FujiCoder, k: usize, colour: usize, n: usize, x: usize, v: ?i32) Allocator.Error!void {
+        const now = &c.lines[colour][n + 2];
+        const up = &c.lines[colour][n + 1];
+        const i = x + 1;
+        if (x % 2 == 0) {
+            const b = up[i];
+            const f = c.lines[colour][n][i];
+            var three = [3]i32{ up[i - 1], f, up[i + 1] };
+            const dist = [3]u32{ @abs(three[0] - b), @abs(f - b), @abs(three[2] - b) };
+            const out_: usize = if (dist[0] > dist[1] and dist[0] > dist[2]) 0 else if (dist[2] > dist[0] and dist[2] > dist[1]) 2 else 1;
+            three[out_] = 0;
+            const guess = (three[0] + three[1] + three[2] + 2 * b) >> 2;
+            now[i] = if (v) |s| try c.sample(k, 0, guess, b - f, up[i - 1] - b, s) else guess;
+        } else {
+            const b = up[i];
+            const a = now[i - 1];
+            const peak = (b > up[i - 1] and b > up[i + 1]) or (b < up[i - 1] and b < up[i + 1]);
+            const guess = if (peak) (a + now[i + 1] + 2 * b) >> 2 else (a + now[i + 1]) >> 1;
+            now[i] = try c.sample(k, 1, guess, b - up[i - 1], up[i - 1] - a, v.?);
+        }
+    }
+};
+
+fn fujiStrip(arena: Allocator, pixels: []u16, width: usize, left: usize, o: FujiOptions) Allocator.Error![]const u8 {
+    const x_trans = o.cfa.width == 6;
+    const across: usize = if (x_trans) 512 else 384;
+    const c = try arena.create(FujiCoder);
+    c.* = .{ .arena = arena, .top = (@as(i32, 1) << o.bits) - 1, .max_bits = 4 * @as(u32, o.bits), .width = across };
+    for (&c.fine, 0..) |*f, h| for (f) |*pair| for (pair) |*s| {
+        s.* = @splat(FujiCoder.start(c.top, @intCast(h)));
+    };
+    c.main = @splat(@splat(@splat(FujiCoder.start(c.top, 0))));
+    const used = @min(768, width - left);
+    for (0..pixels.len / width / 6) |g| {
+        if (o.steps) |s| if (g == 0 or s[g] != s[g - 1]) {
+            c.half = s[g];
+            c.main = @splat(@splat(@splat(FujiCoder.start(c.top, c.half))));
+        };
+        // Each photosite to its colour's line; places with none stay null.
+        var lines: [3][6][512]?i32 = @splat(@splat(@splat(null)));
+        var from: [3][6][512]?*u16 = @splat(@splat(@splat(null)));
+        for (0..6) |y| for (0..768) |x| {
+            const colour = o.cfa.at(@intCast(x), @intCast(y));
+            const n = if (colour == 1) y else y / 2;
+            const at = if (x_trans) x / 6 * 4 + ([6]usize{ 0, 1, 1, 2, 3, 3 })[x % 6] else x / 2;
+            // Past the last column: any value does.
+            if (x < used) from[colour][n][at] = &pixels[(g * 6 + y) * width + left + x];
+            lines[colour][n][at] = if (from[colour][n][at]) |p| p.* else 7;
+        };
+        const order = [6][2][2]usize{ .{ .{ 0, 0 }, .{ 1, 0 } }, .{ .{ 1, 1 }, .{ 2, 0 } }, .{ .{ 0, 1 }, .{ 1, 2 } }, .{ .{ 1, 3 }, .{ 2, 1 } }, .{ .{ 0, 2 }, .{ 1, 4 } }, .{ .{ 1, 5 }, .{ 2, 2 } } };
+        for (order, 0..) |pair, k| {
+            for (pair) |l| {
+                const now = &c.lines[l[0]][l[1] + 2];
+                now[0] = c.lines[l[0]][l[1] + 1][1];
+                now[across + 1] = c.lines[l[0]][l[1] + 1][across];
+            }
+            for (0..across / 2 + 4) |i| {
+                if (i < across / 2) for (pair) |l| try c.place_(k % 3, l[0], l[1], 2 * i, lines[l[0]][l[1]][2 * i]);
+                if (i >= 4) for (pair) |l| try c.place_(k % 3, l[0], l[1], 2 * (i - 4) + 1, lines[l[0]][l[1]][2 * (i - 4) + 1]);
+            }
+        }
+        for (from, 0..) |colour, l| for (colour, 0..) |row, n| for (row, 0..) |maybe, x| if (maybe) |p| {
+            p.* = @intCast(c.lines[l][n + 2][x + 1]);
+        };
+        for (&c.lines, [3]usize{ 3, 6, 3 }) |*l, n| {
+            l[0] = l[n];
+            l[1] = l[n + 1];
+        }
+    }
+    if (c.count != 0) try c.put(0, 8 - @as(u32, c.count));
+    return c.out.items;
+}
+
+pub const RafOptions = struct {
+    model: []const u8 = "X-A2\x00",
+    iso: u16 = 200,
+    /// How the samples are packed; null: in 16-bit words with no directory.
+    packing: ?enum { words, low12, high12, high14, compressed } = .words,
+    fuji: FujiOptions = .{},
+    /// Top, left, height and width of the picture.
+    crop: ?[4]u16 = null,
+    black: []const u32 = &.{ 0, 0, 0, 0 },
+    /// Green, red, blue.
+    wb: [3]u32 = .{ 302, 604, 453 },
+    /// Stops, a fraction.
+    bias: [2]i16 = .{ 0, 100 },
+    distortion: []const [2]i32 = &.{},
+    vignetting: []const [2]i32 = &.{},
+    /// Bytes of the record of the pattern (Bayer).
+    layout: [4]u8 = .{ 0x0A, 0x0B, 0x09, 0x08 },
+    note: []const TiffBuilder.Field = &.{},
+};
+
+/// A small RAF: its JPEG with the EXIF, the records, the sensor data. The caller frees it.
+pub fn rafFile(gpa: Allocator, pixels: []u16, width: u32, o: RafOptions) Allocator.Error![]u8 {
+    var state: std.heap.ArenaAllocator = .init(gpa);
+    defer state.deinit();
+    const arena = state.allocator();
+    const height: u32 = @intCast(pixels.len / width);
+
+    var b: TiffBuilder = try .init(arena, .little, false);
+    const exif = try b.ifd(&.{.{ .tag = 0x8827, .value = .{ .shorts = &.{o.iso} } }});
+    b.setFirstIfd(try b.ifd(&.{
+        .{ .tag = 271, .value = .{ .ascii = "FUJIFILM\x00" } },
+        .{ .tag = 272, .value = .{ .ascii = o.model } },
+        .{ .tag = 274, .value = .{ .shorts = &.{6} } },
+        .{ .tag = 34665, .value = .{ .longs = &.{@intCast(exif)} } },
+    }));
+    const tiff = try b.finish();
+    var jpeg: std.ArrayList(u8) = .empty;
+    try jpeg.appendSlice(arena, "\xff\xd8\xff\xe1");
+    try beInts(arena, &jpeg, .{@as(u16, @intCast(tiff.len + 8))});
+    try jpeg.appendSlice(arena, "Exif\x00\x00");
+    try jpeg.appendSlice(arena, tiff);
+    try jpeg.appendSlice(arena, "\xff\xc0\x00\x11\x08\x00\x40\x00\x60\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01\xff\xd9");
+
+    var list: std.ArrayList(u8) = .empty;
+    const crop: [4]u16 = o.crop orelse .{ 0, 0, @intCast(height), @intCast(width) };
+    try beInts(arena, &list, .{ @as(u32, if (o.fuji.cfa.width == 6) 6 else 5), @as(u16, 0x100), @as(u16, 4), @as(u16, @intCast(height)), @as(u16, @intCast(width)) });
+    try beInts(arena, &list, .{ @as(u16, 0x110), @as(u16, 4), crop[0], crop[1], @as(u16, 0x111), @as(u16, 4), crop[2], crop[3], @as(u16, 0x130), @as(u16, 4) });
+    try list.appendSlice(arena, &o.layout);
+    if (o.fuji.cfa.width == 6) {
+        try beInts(arena, &list, .{ @as(u16, 0x131), @as(u16, 36) });
+        for (0..36) |k| try list.append(arena, o.fuji.cfa.colors[35 - k]);
+    }
+    try beInts(arena, &list, .{ @as(u16, 0x9650), @as(u16, 4), @as(u16, @bitCast(o.bias[0])), @as(u16, @bitCast(o.bias[1])) });
+
+    var samples: std.ArrayList(u8) = .empty;
+    if (o.packing) |p| switch (p) {
+        .words => for (pixels) |v| try samples.appendSlice(arena, &std.mem.toBytes(std.mem.nativeToLittle(u16, v))),
+        .low12, .high12 => {
+            var i: usize = 0;
+            while (i < pixels.len) : (i += 8) {
+                var v: u96 = 0;
+                for (pixels[i..][0..8], 0..) |s, k| v |= @as(u96, s) << @intCast(if (p == .low12) 12 * k else 84 - 12 * k);
+                for (0..3) |k| {
+                    const word: u32 = @truncate(v >> @intCast(if (p == .low12) 32 * k else 64 - 32 * k));
+                    try samples.appendSlice(arena, &std.mem.toBytes(std.mem.nativeToLittle(u32, word)));
+                }
+            }
+        },
+        .high14 => {
+            var i: usize = 0;
+            while (i < pixels.len) : (i += 16) {
+                var v: u224 = 0;
+                for (pixels[i..][0..16]) |s| v = v << 14 | s;
+                for (0..7) |k| try samples.appendSlice(arena, &std.mem.toBytes(std.mem.nativeToLittle(u32, @as(u32, @truncate(v >> @intCast(192 - 32 * k))))));
+            }
+        },
+        .compressed => try samples.appendSlice(arena, try fujiCompress(arena, pixels, width, o.fuji)),
+    } else for (pixels) |v| try samples.appendSlice(arena, &std.mem.toBytes(std.mem.nativeToLittle(u16, v)));
+
+    var data: []const u8 = samples.items;
+    if (o.packing != null) {
+        // The offset is as long whatever it is: made twice.
+        var at: u32 = 0;
+        for (0..2) |_| {
+            var d: TiffBuilder = try .init(arena, .little, false);
+            var fields: std.ArrayList(TiffBuilder.Field) = .empty;
+            try fields.appendSlice(arena, &.{
+                .{ .tag = 0xF001, .value = .{ .longs = &.{width} } },
+                .{ .tag = 0xF002, .value = .{ .longs = &.{height} } },
+                .{ .tag = 0xF003, .value = .{ .longs = &.{@as(u32, o.fuji.bits)} } },
+                .{ .tag = 0xF006, .value = .{ .longs = &.{@as(u32, @intFromBool(o.packing.? == .high12))} } },
+                .{ .tag = 0xF007, .value = .{ .longs = &.{at} } },
+                .{ .tag = 0xF008, .value = .{ .longs = &.{@as(u32, @intCast(samples.items.len))} } },
+                .{ .tag = 0xF00A, .value = .{ .longs = o.black } },
+            });
+            if (o.distortion.len != 0) try fields.append(arena, .{ .tag = 0xF00B, .value = .{ .srationals = o.distortion } });
+            try fields.append(arena, .{ .tag = 0xF00E, .value = .{ .longs = &o.wb } });
+            if (o.vignetting.len != 0) try fields.append(arena, .{ .tag = 0xF010, .value = .{ .srationals = o.vignetting } });
+            const inner = try d.ifd(fields.items);
+            d.setFirstIfd(try d.ifd(&.{.{ .tag = 0xF000, .value = .{ .ifds = &.{inner} } }}));
+            const head = try d.finish();
+            at = @intCast(head.len);
+            data = try std.mem.concat(arena, u8, &.{ head, samples.items });
+        }
+    }
+
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(arena, "FUJIFILMCCD-RAW 0201FF109502");
+    try out.appendNTimes(arena, 0, 84 - out.items.len);
+    const first: u32 = 148;
+    const second: u32 = first + @as(u32, @intCast(jpeg.items.len));
+    const third: u32 = second + @as(u32, @intCast(list.items.len));
+    try beInts(arena, &out, .{ first, second - first, second, third - second, third, @as(u32, @intCast(data.len)) });
+    try out.appendNTimes(arena, 0, first - out.items.len);
+    return std.mem.concat(gpa, u8, &.{ out.items, jpeg.items, list.items, data });
+}
+
+/// A lens table for `RafOptions` on 600 × 400: a value of -10·r² at eleven radii.
+pub const fuji_curve = curve: {
+    var c: [23][2]i32 = undefined;
+    c[0] = .{ 32778, 1000 }; // 360.56 / 11
+    for (0..11) |k| {
+        c[1 + k] = .{ k, 10 };
+        c[12 + k] = .{ -@as(i32, k * k), 10 };
+    }
+    break :curve c;
+};
+
+/// The same, of light: 100 at the centre, 50 at the corner.
+pub const fuji_light = curve: {
+    var c = fuji_curve;
+    for (0..11) |k| c[12 + k] = .{ 100 - 5 * @as(i32, k), 1 };
+    break :curve c;
+};

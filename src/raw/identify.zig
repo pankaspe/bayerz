@@ -1,5 +1,4 @@
-//! Which camera wrote a RAW file whose container is not a TIFF (Fujifilm's RAF, Minolta's MRW,
-//! Sigma's X3F): what can be said of a file Bayerz does not read yet. The others
+//! Which camera wrote a RAW file whose container is not a TIFF (Minolta's MRW, Sigma's X3F): what can be said of a file Bayerz does not read yet. The others
 //! say it in their EXIF (`Metadata`).
 
 const std = @import("std");
@@ -8,14 +7,12 @@ const Tiff = @import("Tiff.zig");
 const Exif = @import("Exif.zig");
 
 pub const Format = enum {
-    raf,
     mrw,
     x3f,
 
     /// As its files end, in capitals.
     pub fn name(f: Format) []const u8 {
         return switch (f) {
-            .raf => "RAF",
             .mrw => "MRW",
             .x3f => "X3F",
         };
@@ -35,20 +32,9 @@ const max_blocks = 64;
 /// What `src` is; null when it is none of these formats. A camera that cannot be read is left
 /// out, never an error.
 pub fn identify(src: ByteSource) ?Identity {
-    if (src.startsWith("FUJIFILMCCD-RAW ")) {
-        const field = src.slice(28, 32) catch return .{ .format = .raf };
-        return .{ .format = .raf, .make = "FUJIFILM", .model = textOf(field) };
-    }
     if (src.startsWith("FOVb")) return .{ .format = .x3f };
     if (src.startsWith("\x00MRM")) return minolta(src);
     return null;
-}
-
-/// A fixed field's text up to its first NUL; null when there is none.
-fn textOf(field: []const u8) ?[]const u8 {
-    const end = std.mem.indexOfScalar(u8, field, 0) orelse field.len;
-    const t = std.mem.trim(u8, field[0..end], " ");
-    return if (t.len > 0) t else null;
 }
 
 /// The camera named by the TIFF in `src`.

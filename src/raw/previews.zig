@@ -1,6 +1,6 @@
 //! The JPEG images a RAW file carries besides its sensor data: thumbnails and previews, as the
 //! camera rendered them. Found in any IFD (a JPEGInterchangeFormat pair, or a single JPEG
-//! strip), in an RW2's JpgFromRaw field, in the Olympus maker note and in a CR3's own boxes. Each
+//! strip), in an RW2's JpgFromRaw field, in the Olympus maker note, in a CR3's own boxes and in a RAF's header. Each
 //! is checked to be a baseline or progressive JPEG (lossless JPEG is sensor data, as in CR2) and
 //! measured from its frame header; only a few bytes of each are read.
 
@@ -64,10 +64,19 @@ pub const List = struct {
 /// The previews of the file whose metadata is `m`.
 pub fn find(m: Metadata) List {
     var finder: Finder = .{ .src = m.tiff.src };
-    _ = m.tiff.walk(&finder, .{}, null);
+    if (m.raf == null) _ = m.tiff.walk(&finder, .{}, null);
     if (m.cr3) |c| {
         finder.src = c.file;
         for (c.jpegs) |j| if (j) |r| finder.consider(r.offset, r.length);
+        return finder.list;
+    }
+    if (m.raf) |r| {
+        finder.src = r.file;
+        finder.consider(r.jpeg.offset, r.jpeg.length);
+        // The thumbnail in the EXIF.
+        var inner: Finder = .{ .src = m.tiff.src };
+        _ = m.tiff.walk(&inner, .{}, null);
+        for (inner.list.slice()) |p| finder.consider(r.offsetOf(m.tiff.src) + p.offset, p.length);
         return finder.list;
     }
     if (m.tiff.kind == .rw2) {

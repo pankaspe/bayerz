@@ -27,18 +27,10 @@ fn mrw(a: Allocator, tiff: []const u8) ![]u8 {
     return std.mem.concat(a, u8, &.{ "\x00MRM\x00\x00\x00\x00", "\x00PRD\x00\x00\x00\x02ab", "\x00TTW", &size, tiff });
 }
 
-const zeros: [28]u8 = @splat(0);
-const raf = "FUJIFILMCCD-RAW 0201FF383501X-T5" ++ zeros;
-
 test "the camera of each container" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const f = identify.identify(.init(raf)).?;
-    try testing.expectEqual(.raf, f.format);
-    try testing.expectEqualStrings("FUJIFILM", f.make.?);
-    try testing.expectEqualStrings("X-T5", f.model.?);
-
     const tiff = try cameraTiff(a, "Minolta Co., Ltd.", "DiMAGE 7");
     const m = identify.identify(.init(try mrw(a, tiff))).?;
     try testing.expectEqual(.mrw, m.format);
@@ -50,7 +42,6 @@ test "a broken file keeps its format; another is none" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    try testing.expectEqual(null, identify.identify(.init(raf[0..28])).?.model);
     // Every cut: never a crash, always an MRW once its mark is there.
     const whole = try mrw(a, try cameraTiff(a, "Minolta Co., Ltd.", "DiMAGE 7"));
     for (8..whole.len) |n| try testing.expectEqual(.mrw, identify.identify(.init(whole[0..n])).?.format);
@@ -88,5 +79,5 @@ test "fuzz: any bytes" {
     defer arena.deinit();
     const a = arena.allocator();
     const tiff = try cameraTiff(a, "Minolta Co., Ltd.", "DiMAGE 7");
-    try core.testing.fuzzParser(exercise, &.{ raf, try mrw(a, tiff) });
+    try core.testing.fuzzParser(exercise, &.{ "FOVb\x00\x00\x02\x00", try mrw(a, tiff) });
 }

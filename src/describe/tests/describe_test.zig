@@ -47,6 +47,23 @@ test "a CR3: its own format, and the structure of each of its parts" {
     }
 }
 
+test "a RAF: its own format, the structure of its EXIF and of its sensor data" {
+    const gpa = testing.allocator;
+    var px: [16 * 16]u16 = @splat(300);
+    const file = try raw.testing.rafFile(gpa, &px, 16, .{});
+    defer gpa.free(file);
+    for ([_]describe.Options{ .{}, .{ .json = true }, .{ .structure = true }, .{ .structure = true, .json = true } }) |o| {
+        const doc = try written(gpa, o, file);
+        defer gpa.free(doc);
+        try describe.check(gpa, doc, o.json);
+        try testing.expect(std.mem.indexOf(u8, doc, "RAF") != null);
+        if (o.structure) for ([_][]const u8{ "model", "sensor_data", "black" }) |part| {
+            try testing.expect(std.mem.indexOf(u8, doc, part) != null);
+        };
+        if (o.structure and !o.json) try testing.expect(std.mem.indexOf(u8, doc, "no anomalies") != null);
+    }
+}
+
 test "a summary with its file name is one valid JSON document, the name first" {
     const gpa = testing.allocator;
     const file = try raw.testing.omSystemOrf(gpa);

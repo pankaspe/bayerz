@@ -273,7 +273,7 @@ fn row(w: *Writer, name: []const u8, comptime fmt: []const u8, args: anytype) Wr
 
 /// The RAW format, or the container's name when it is not one with its own.
 fn formatName(m: raw.Metadata) []const u8 {
-    return if (raw.sony.isArw(m)) "ARW" else if (raw.canon.isCr2(m)) "CR2" else if (m.cr3 != null) "CR3" else if (raw.nikon.isNef(m)) (if (raw.nikon.isCoolpix(m)) "NRW" else "NEF") else if (raw.samsung.isSrw(m)) "SRW" else if (m.ifd0.find(Tiff.tag.dng_version) == null and raw.pentax.isPef(m)) "PEF" else containerName(m.tiff.kind);
+    return if (raw.sony.isArw(m)) "ARW" else if (raw.canon.isCr2(m)) "CR2" else if (m.cr3 != null) "CR3" else if (m.raf != null) "RAF" else if (raw.nikon.isNef(m)) (if (raw.nikon.isCoolpix(m)) "NRW" else "NEF") else if (raw.samsung.isSrw(m)) "SRW" else if (m.ifd0.find(Tiff.tag.dng_version) == null and raw.pentax.isPef(m)) "PEF" else containerName(m.tiff.kind);
 }
 
 fn containerName(kind: Tiff.Kind) []const u8 {
@@ -619,6 +619,11 @@ fn mainNames(via: u16) Names {
     };
 }
 
+/// Those of a RAF's sensor data.
+fn sensorNames(_: u16) Names {
+    return namesOf(raw.Raf.tag);
+}
+
 fn makerNames(via: u16) Names {
     const T = olympus.tag;
     return switch (via) {
@@ -646,17 +651,27 @@ const Tree = struct {
 };
 
 fn fileTree(m: raw.Metadata) Tree {
-    return .{ .tiff = m.tiff, .base = if (m.cr3) |c| c.offsetOf(m.tiff.src) else 0, .prefix = "", .names = mainNames, .pointer_names = namesOf(Tiff.tag), .options = .{} };
+    return .{ .tiff = m.tiff, .base = if (m.cr3) |c| c.offsetOf(m.tiff.src) else if (m.raf) |r| r.offsetOf(m.tiff.src) else 0, .prefix = "", .names = mainNames, .pointer_names = namesOf(Tiff.tag), .options = .{} };
 }
 
 fn noteTree(note: olympus.MakerNote) Tree {
     return .{ .tiff = note.tiff, .base = note.base, .prefix = "maker_note/", .names = makerNames, .pointer_names = namesOf(olympus.tag.main), .options = .{ .child_tags = &olympus.child_tags } };
 }
 
-/// A part of a CR3 that is a TIFF of its own, besides the main one.
+/// The container's name in the structure.
+fn ownContainer(m: raw.Metadata) []const u8 {
+    return if (m.cr3 != null) "CR3" else if (m.raf != null) "RAF" else containerName(m.tiff.kind);
+}
+
+/// A part of a CR3 or of a RAF that is a TIFF of its own, besides the main one.
 const Part = struct { name: []const u8, tree: Tree };
 
-fn cr3Parts(m: raw.Metadata, buf: *[4]Part) []const Part {
+fn partsOf(m: raw.Metadata, buf: *[4]Part) []const Part {
+    if (m.raf) |r| {
+        const f = r.frame orelse return &.{};
+        buf[0] = .{ .name = "sensor_data", .tree = .{ .tiff = f.tiff, .base = r.offsetOf(f.tiff.src), .prefix = "", .names = sensorNames, .pointer_names = namesOf(raw.Raf.tag), .options = .{ .child_tags = &.{raw.Raf.tag.directory}, .follow_next = false } } };
+        return buf[0..1];
+    }
     const c = m.cr3 orelse return &.{};
     const of = struct {
         fn exif(_: u16) Names {
@@ -713,7 +728,7 @@ const Path = struct {
 
 /// Every IFD and entry, with offsets and the anomalies found, as text.
 pub fn structureText(w: *Writer, m: raw.Metadata) Writer.Error!void {
-    try w.print("{s}, {s}-endian, first IFD at 0x{x}\n", .{ if (m.cr3 != null) "CR3" else containerName(m.tiff.kind), @tagName(m.tiff.endian), fileTree(m).base + m.tiff.first_ifd });
+    try w.print("{s}, {s}-endian, first IFD at 0x{x}\n", .{ ownContainer(m), @tagName(m.tiff.endian), fileTree(m).base + m.tiff.first_ifd });
     var first: core.Diagnostic = .{ .reason = "" };
     var total: Tiff.WalkResult = try textTree(w, fileTree(m), &first);
     if (m.olympus_note) |note| {
@@ -722,7 +737,7 @@ pub fn structureText(w: *Writer, m: raw.Metadata) Writer.Error!void {
         add(&total, r);
     }
     var parts: [4]Part = undefined;
-    for (cr3Parts(m, &parts)) |p| {
+    for (partsOf(m, &parts)) |p| {
         try w.print("\n{s}: at 0x{x}, {s}-endian\n", .{ p.name, p.tree.base, @tagName(p.tree.tiff.endian) });
         add(&total, try textTree(w, p.tree, if (total.clean()) &first else null));
     }
@@ -823,7 +838,7 @@ pub fn structureJson(out: *Writer, m: raw.Metadata) Writer.Error!void {
     var j: std.json.Stringify = .{ .writer = out, .options = .{ .emit_nonportable_numbers_as_strings = true, .emit_null_optional_fields = false } };
     try j.beginObject();
     try j.objectField("container");
-    try j.write(.{ .kind = if (m.cr3 != null) "CR3" else containerName(m.tiff.kind), .byte_order = @tagName(m.tiff.endian), .first_ifd = fileTree(m).base + m.tiff.first_ifd });
+    try j.write(.{ .kind = ownContainer(m), .byte_order = @tagName(m.tiff.endian), .first_ifd = fileTree(m).base + m.tiff.first_ifd });
     var first: core.Diagnostic = .{ .reason = "" };
     try j.objectField("ifds");
     var total = try jsonTree(&j, fileTree(m), &first);
@@ -839,7 +854,7 @@ pub fn structureJson(out: *Writer, m: raw.Metadata) Writer.Error!void {
         add(&total, r);
     }
     var parts: [4]Part = undefined;
-    for (cr3Parts(m, &parts)) |p| {
+    for (partsOf(m, &parts)) |p| {
         try j.objectField(p.name);
         try j.beginObject();
         try field(&j, "offset", p.tree.base);

@@ -11,7 +11,7 @@ const raw = @import("bz_raw");
 const Index = @import("Index.zig");
 
 /// The extensions read today, any case.
-const raw_extensions = [_][]const u8{ ".orf", ".ori", ".rw2", ".arw", ".sr2", ".cr2", ".cr3", ".nef", ".nrw", ".pef", ".srw", ".rwl", ".raw", ".dng" };
+const raw_extensions = [_][]const u8{ ".orf", ".ori", ".rw2", ".arw", ".sr2", ".cr2", ".cr3", ".nef", ".nrw", ".pef", ".srw", ".rwl", ".raf", ".raw", ".dng" };
 
 pub fn isRaw(name: []const u8) bool {
     const ext = std.fs.path.extension(name);

@@ -15,13 +15,14 @@ The RAW files Bayerz reads and the pictures it writes.
 | PEF | Pentax | The *ist D, DL and DS, the K series from the K100D to the K-1 Mark II, K-3 Mark III and KF, the 645D and 645Z, and Samsung's GX-1L: compressed, packed and plain, at 12 and 14 bits; every sample identical to LibRaw's. Highlight Correction is followed. Of a Pixel Shift file the first frame is developed. The lens is not named, and its distortion is not corrected. Not read yet: the K-3 Mark III Monochrome |
 | SRW | Samsung | The NX bodies from the NX10 to the NX1 and NX500, the Galaxy NX, NX mini, EX1, EX2F and WB2000, at 12 and 14 bits, with and without loss; every sample identical to LibRaw's, or to Adobe's converter on the EX2F. Smart Range is followed. The distortion of the lens is not corrected |
 | RWL, RAW | Leica, Panasonic | Panasonic's formats under another name: the Digilux 3, the D-Lux from the 3 to the 7, the V-Lux 4, 5 and Typ 114, the C and C-Lux, and Panasonic's own LX1 and FZ8; every sample identical to LibRaw's |
+| RAF | Fujifilm | The bodies with a Bayer sensor: the GFX from the 50S to the 100RF, the X-A series, X-T100 and X-T200, XF10, X100 (the first), X10, X-S1, XF1, and the FinePix F, HS, S and SL that write RAF: uncompressed, lossless and lossy compressed, at 12, 14 and 16 bits; every sample identical to LibRaw's, on the files of each model in [Supported cameras](supported-cameras.md). The camera's dynamic range at 200 or 400 % is followed: the photo opens as bright as its JPEG, with more in the highlights. The lens distortion and the darker corners the camera records are undone. The EXR bodies, X10, X-S1 and XF1 hold two frames: the first is developed. Not developed yet: **X-Trans** sensors (the other X bodies). Not read: the Super CCD sensors (S2 Pro to S5 Pro, S5000 to S9600, S100FS) |
 | DNG | Any camera or converter writing Bayer DNG | The file's opcodes are made: bad pixels, gain maps, tables and curves when it is read; its distortion, vignetting and lens shading by the [Lens](../modules/lens.md) row (DJI's drones, phones). Files without a colour matrix, linear DNGs and sensors that are not Bayer (X-Trans, Foveon) are not read yet |
 
 Bayerz also reads what the camera made a file from: High Res, Live ND/GND, HDR, focus
 stacking, and the bracket or burst a frame belongs to (see [info](../command-line/info.md));
 the darkroom shows it on the photo's tab and in its Info tab.
 
-Other RAW formats (Fujifilm RAF, Hasselblad 3FR…) are not
+Other RAW formats (Hasselblad 3FR, Sigma X3F…) are not
 read yet. A file Bayerz cannot read is refused with a message saying why (exit code 4), never
 half developed. In the darkroom its tab names the camera and offers to
 [report it](../darkroom/opening-photos.md#a-camera-not-supported-yet). The cameras tried one by one

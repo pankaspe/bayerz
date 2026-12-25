@@ -8,7 +8,7 @@ const gpa = testing.allocator;
 
 test "RAW photos by their extension, any case" {
     for ([_][]const u8{ "a.ORF", "b.orf", "c.Dng", "x.y.dng", "P1000077.RW2", "_C090009.ORI" }) |n| try testing.expect(scan.isRaw(n));
-    for ([_][]const u8{ "a.jpg", "orf", "a.orf.xmp", "a.rw2.bz", "a.raf", "" }) |n| try testing.expect(!scan.isRaw(n));
+    for ([_][]const u8{ "a.jpg", "orf", "a.orf.xmp", "a.rw2.bz", "a.3fr", "" }) |n| try testing.expect(!scan.isRaw(n));
 }
 
 fn write(d: std.Io.Dir, name: []const u8, bytes: []const u8) !void {

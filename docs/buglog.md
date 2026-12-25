@@ -10,6 +10,18 @@ what to do if it shows again.
 
 ## Open
 
+### Fujifilm EXR files: only the first of two frames (2026-12-25, 0.14.9, raw)
+The EXR bodies (FinePix F550EXR to HS50EXR, S200EXR), the X10, X-S1 and XF1 write two frames of half the photosites. Bayerz develops the first,
+as LibRaw does by default; Adobe's DNGs keep both. The photo has half the pixels the camera's JPEG can have, and the second frame's lower noise or
+saved highlights are lost. Bayerz does not say so.
+
+### Fujifilm X-A5: more of the picture than the camera's JPEG (2026-12-25, 0.14.9, raw)
+With its zoom at the wide end Bayerz shows about 4 % more than the JPEG on each side (0.4 % on the X-A3): the camera enlarges more once the
+distortion is undone. The shape was only checked against Adobe's (13 pixels apart at the corner of 7200, the scale put aside). Kept: nothing recorded is lost.
+
+### Super CCD files are refused (2026-12-25, 0.14.9, raw)
+Their photosites lie at 45 degrees: a demosaic of their own. 12 samples kept in the test folders (S2 Pro, S3 Pro, S5 Pro, S5000 to S9600, S100FS, DBP).
+
 ### Pentax and Samsung: lens distortion not corrected, lens not named (2026-12-25, 0.14.7, raw)
 Pentax writes the lens as two numbers, most Samsung NX as one: naming them takes a table of ids, left out. What the files say of the
 distortion was not looked for.

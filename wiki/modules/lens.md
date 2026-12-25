@@ -73,6 +73,10 @@ distance r from the centre of the corrected picture (1 at the corner) lies at rÂ
 one. The result agrees with what Adobe's DNG converter writes within a pixel on 25 photos with four lenses. The
 reflex bodies, the 1 series and the Coolpix record nothing Bayerz can use: their photos open uncorrected.
 
+**Fujifilm** RAF files carry two tables of values at nine or more distances from the centre: by how many hundredths a point is
+recorded farther out than it should be, at the place where it is recorded, and how much light is left there. Bayerz fits the curves
+above to them. On the GFX bodies the result was checked against the cameras' own JPEGs.
+
 **Pentax** and **Samsung** files: Bayerz does not read what they say of the lens. Their photos open uncorrected.
 
 **DNG files** (drones, phones, files from a converter) carry the same corrections as
@@ -119,6 +123,6 @@ bayerz edit photo.orf set lens.distortion=false
 bayerz render photo.orf -o photo.jpg --set lens.enabled=false   # both off
 ```
 
-Supported today: Olympus and OM System (ORF), Panasonic (RW2) and Sony (ARW, distortion) RAW files, and DNG files that carry the opcodes
+Supported today: Olympus and OM System (ORF), Panasonic (RW2), Sony (ARW, distortion), Nikon Z (NEF, distortion) and Fujifilm (RAF) RAW files, and DNG files that carry the opcodes
 above (DJI's drones among them). Other cameras' files record their corrections differently;
 they will come.

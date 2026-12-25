@@ -20,6 +20,8 @@ const sony = @import("sony.zig");
 const canon = @import("canon.zig");
 const Cr3 = @import("Cr3.zig");
 const crx = @import("crx.zig");
+const Raf = @import("Raf.zig");
+const fuji = @import("fuji.zig");
 const nikon = @import("nikon.zig");
 const pentax = @import("pentax.zig");
 const samsung = @import("samsung.zig");
@@ -31,7 +33,7 @@ const Color = SensorImage.Color;
 const Matrix = SensorImage.Matrix;
 
 /// The reason given for a RAW format Bayerz has no decoder for.
-pub const not_read_yet = "format not read yet (ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW and DNG are)";
+pub const not_read_yet = "format not read yet (ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW, RAF and DNG are)";
 
 /// Why a file could not be read.
 pub const Error = error{
@@ -70,6 +72,8 @@ pub fn fromMetadata(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic)
 pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     var image = if (m.cr3) |c|
         try fromCr3(gpa, pixels, io, m, c, diag)
+    else if (m.raf) |r|
+        try fromFuji(gpa, pixels, io, m, r, diag)
     else if (m.ifd0.find(T.dng_version) != null)
         try fromDng(gpa, pixels, io, m, diag)
     else if (m.tiff.kind == .orf)
@@ -333,6 +337,42 @@ fn canonFinished(gpa: Allocator, pixels: Allocator, decoded: SensorImage, m: Met
         image.color.baseline_exposure = e;
     };
     image.orientation = orientationOf(m.exif);
+    return image;
+}
+
+fn fromFuji(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, raf: Raf, diag: ?*Diagnostic) Error!SensorImage {
+    const r = try fuji.open(raf, diag);
+    const s = fuji.levels(raf, r);
+    const areas = fuji.areas(raf, r);
+    const camera = cameraOf(m.exif);
+    const top: f32 = @floatFromInt((@as(u32, 1) << r.bits) - 1);
+    // The database counts in the most bits the body writes.
+    const scale: f32 = if (camera) |cam| (if (r.bits < 16 and (cam.white orelse 0) > 16383) 0.25 else 1) else 1;
+    var white = top;
+    if (camera) |cam| if (cam.white) |w| if (scale * w > top / 2) {
+        white = @min(top, scale * w);
+    };
+    var image = try fuji.decode(gpa, pixels, io, r, diag);
+    errdefer discard(&image, gpa, pixels);
+    image.active_area = areas.active;
+    image.crop = areas.crop;
+    // By pattern position from the active area's corner.
+    const levels = try gpa.alloc(f32, @as(usize, r.cfa.width) * r.cfa.height);
+    image.black = .{ .rows = r.cfa.height, .columns = r.cfa.width, .levels = levels };
+    for (levels, 0..) |*l, k| {
+        const x = (k % r.cfa.width + areas.active.x) % r.cfa.width;
+        const y = (k / r.cfa.width + areas.active.y) % r.cfa.height;
+        l.* = @floatFromInt(s.black[y * r.cfa.width + x]);
+    }
+    if (std.mem.max(f32, levels) >= white) return fail(error.InvalidData, diag, "raf black level not below white");
+    image.white = @splat(white);
+    if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
+    fromDatabase(&image.color, m.exif);
+    if (camera) |cam| if (cam.baseline_exposure) |b| {
+        image.color.baseline_exposure = b + fuji.savedStops(raf);
+    };
+    image.orientation = orientationOf(m.exif);
+    image.lens = fuji.lens(raf, areas.crop);
     return image;
 }
 

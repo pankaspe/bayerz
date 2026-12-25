@@ -6406,4 +6406,533 @@
             },
         },
     },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix F550EXR",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3900,
+        .baseline_exposure = 0,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4143, -0.6562, -0.059, -0.2896, 1.0673, 0.2569, 0.0255, 0.0893, 0.5002 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.369, -0.5358, -0.1474, -0.3369, 1.16, 0.1998, -0.0132, 0.1554, 0.4395 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix F770EXR",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3900,
+        .baseline_exposure = 0,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4143, -0.6562, -0.059, -0.2896, 1.0673, 0.2569, 0.0255, 0.0893, 0.5002 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.369, -0.5358, -0.1474, -0.3369, 1.16, 0.1998, -0.0132, 0.1554, 0.4395 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix HS30EXR",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3900,
+        .baseline_exposure = 0,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4143, -0.6562, -0.059, -0.2896, 1.0673, 0.2569, 0.0255, 0.0893, 0.5002 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.369, -0.5358, -0.1474, -0.3369, 1.16, 0.1998, -0.0132, 0.1554, 0.4395 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix HS33EXR",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3900,
+        .baseline_exposure = 0,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4143, -0.6562, -0.059, -0.2896, 1.0673, 0.2569, 0.0255, 0.0893, 0.5002 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.369, -0.5358, -0.1474, -0.3369, 1.16, 0.1998, -0.0132, 0.1554, 0.4395 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix HS50EXR",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3900,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4011, -0.711, 0.1221, -0.2726, 1.0617, 0.2439, 0.0329, 0.1008, 0.5535 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.2085, -0.4727, -0.0953, -0.3257, 1.1489, 0.2002, -0.0511, 0.2046, 0.4592 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix S1",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped sites read 4048 to 4095, by colour.
+        .white = 4040,
+        .baseline_exposure = -0.66,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.3564, -0.6721, 0.0263, -0.2155, 1.0316, 0.2135, 0.0164, 0.0821, 0.5853 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.2297, -0.4882, -0.1202, -0.2106, 1.0691, 0.1623, -0.0088, 0.1312, 0.479 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix S200EXR",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 16250,
+        .baseline_exposure = 0,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.2079, -0.5911, -0.0534, -0.3912, 1.0806, 0.3595, -0.0286, 0.07, 0.6474 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1401, -0.4498, -0.1312, -0.5088, 1.2751, 0.2613, -0.0838, 0.1568, 0.5941 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix S5500",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 15880,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4498, -0.7039, -0.0003, -0.5606, 1.2976, 0.2945, -0.0629, 0.09, 0.7207 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.194, -0.4431, -0.1255, -0.6766, 1.4428, 0.2542, -0.0994, 0.1165, 0.7421 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix SL1000",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Its sensor's twin, the S1's.
+        .white = 4040,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.3562, -0.6728, 0.0798, -0.1328, 0.9244, 0.2468, 0.024, 0.0784, 0.5548 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1705, -0.4262, -0.1107, -0.2282, 1.0791, 0.1709, -0.0555, 0.1713, 0.4945 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "FinePix X100",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4000,
+        .baseline_exposure = 0,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.3589, -0.6494, -0.0148, -0.4182, 1.1567, 0.2988, -0.0277, 0.0888, 0.7616 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.2161, -0.4457, -0.1069, -0.5034, 1.2874, 0.24, -0.0795, 0.1724, 0.6904 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "GFX 100",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // As the GFX100RF's, measured.
+        .white = 65200,
+        .baseline_exposure = -0.01,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.7191, -1.1, 0.1278, -0.3574, 1.1733, 0.2076, -0.0003, 0.0497, 0.654 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.6212, -0.8423, -0.1583, -0.4336, 1.2583, 0.1937, -0.0195, 0.0726, 0.6199 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "GFX 50R",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // As the GFX50S II's, measured.
+        .white = 16250,
+        .baseline_exposure = -0.01,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4263, -0.7628, 0.0628, -0.3694, 1.1552, 0.2436, -0.0287, 0.1086, 0.7339 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1756, -0.4754, -0.0874, -0.3056, 1.1045, 0.2305, -0.0381, 0.1457, 0.6006 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "GFX 50S",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // As the GFX50S II's, measured.
+        .white = 16250,
+        .baseline_exposure = -0.01,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4263, -0.7628, 0.0628, -0.3694, 1.1552, 0.2436, -0.0287, 0.1086, 0.7339 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1756, -0.4754, -0.0874, -0.3056, 1.1045, 0.2305, -0.0381, 0.1457, 0.6006 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "GFX100 II",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // As the GFX100RF's, measured.
+        .white = 65200,
+        .baseline_exposure = 0.22,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.5656, -1.0088, 0.1263, -0.2871, 1.0498, 0.2752, 0.0065, 0.0436, 0.6714 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.2806, -0.5779, -0.111, -0.3546, 1.1507, 0.2318, -0.0177, 0.0996, 0.5715 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "GFX100RF",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped greens read from 65212 at 16 bits, 16303 at 14.
+        .white = 65200,
+        .baseline_exposure = -0.01,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.5656, -1.0088, 0.1263, -0.2871, 1.0498, 0.2752, 0.0065, 0.0436, 0.6714 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.2806, -0.5779, -0.111, -0.3546, 1.1507, 0.2318, -0.0177, 0.0996, 0.5715 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "GFX100S",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // As the GFX100RF's, measured.
+        .white = 65200,
+        .baseline_exposure = -0.01,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.7191, -1.1, 0.1278, -0.3574, 1.1733, 0.2076, -0.0003, 0.0497, 0.654 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.6212, -0.8423, -0.1583, -0.4336, 1.2583, 0.1937, -0.0195, 0.0726, 0.6199 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "GFX100S II",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // As the GFX100RF's, measured.
+        .white = 65200,
+        .baseline_exposure = -0.01,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.5656, -1.0088, 0.1263, -0.2871, 1.0498, 0.2752, 0.0065, 0.0436, 0.6714 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.2806, -0.5779, -0.111, -0.3546, 1.1507, 0.2318, -0.0177, 0.0996, 0.5715 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "GFX50S II",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped blues read 16254.
+        .white = 16250,
+        .baseline_exposure = -0.01,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4263, -0.7628, 0.0628, -0.3694, 1.1552, 0.2436, -0.0287, 0.1086, 0.7339 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1756, -0.4754, -0.0874, -0.3056, 1.1045, 0.2305, -0.0381, 0.1457, 0.6006 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X-A1",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped blues read from 4081.
+        .white = 4080,
+        .baseline_exposure = 0.15,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.3008, -0.6975, 0.105, -0.2611, 0.9857, 0.3225, -0.0214, 0.0644, 0.664 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1086, -0.4555, -0.0839, -0.3512, 1.131, 0.2517, -0.0815, 0.1341, 0.594 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X-A10",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // As the X-A1's, measured.
+        .white = 4080,
+        .baseline_exposure = -0.1,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4157, -0.7885, 0.044, -0.3477, 1.1409, 0.2355, -0.0315, 0.0784, 0.6655 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.154, -0.4999, -0.0991, -0.2949, 1.0963, 0.2278, -0.0382, 0.1049, 0.5605 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X-A2",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // As the X-A1's, measured.
+        .white = 4080,
+        .baseline_exposure = 0.15,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.2721, -0.69, 0.032, -0.3619, 1.1376, 0.2562, -0.0342, 0.0808, 0.6972 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.0763, -0.456, -0.0917, -0.3346, 1.1311, 0.2322, -0.0475, 0.1135, 0.5843 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X-A3",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped sites read 16381 or 16382.
+        .white = 16380,
+        .baseline_exposure = -0.1,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4906, -0.8074, 0.0423, -0.3589, 1.165, 0.2195, -0.0217, 0.074, 0.637 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.2407, -0.5222, -0.1086, -0.2971, 1.1116, 0.212, -0.0294, 0.1029, 0.5284 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X-A5",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped sites read 16381 or 16382.
+        .white = 16380,
+        .baseline_exposure = -0.25,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4259, -0.8049, 0.1087, -0.2249, 0.9662, 0.3037, 0.0053, 0.0427, 0.6328 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1673, -0.476, -0.1041, -0.3988, 1.2058, 0.2166, -0.0771, 0.1417, 0.5569 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X-A7",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped sites read 16381 or 16382.
+        .white = 16380,
+        .baseline_exposure = -0.15,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 2.2235, -1.5902, 0.0516, -0.3091, 1.1246, 0.2102, 0.0018, 0.047, 0.6638 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.5055, -0.7391, -0.1274, -0.4062, 1.2071, 0.2238, -0.061, 0.1217, 0.6147 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X-S1",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4000,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.5085, -0.8567, 0.0639, -0.3644, 1.1226, 0.2773, 0.0352, 0.0518, 0.5791 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.3509, -0.6199, -0.1254, -0.443, 1.2733, 0.1865, -0.0331, 0.1441, 0.5022 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X-T100",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped sites read 16381 or 16382.
+        .white = 16380,
+        .baseline_exposure = -0.25,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4259, -0.8049, 0.1087, -0.2249, 0.9662, 0.3037, 0.0053, 0.0427, 0.6328 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1673, -0.476, -0.1041, -0.3988, 1.2058, 0.2166, -0.0771, 0.1417, 0.5569 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X-T200",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped sites read 16381 or 16382.
+        .white = 16380,
+        .baseline_exposure = -0.15,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 2.2235, -1.5902, 0.0516, -0.3091, 1.1246, 0.2102, 0.0018, 0.047, 0.6638 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.5055, -0.7391, -0.1274, -0.4062, 1.2071, 0.2238, -0.061, 0.1217, 0.6147 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "X10",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4000,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.5085, -0.8567, 0.0639, -0.3644, 1.1226, 0.2773, 0.0352, 0.0518, 0.5791 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.3509, -0.6199, -0.1254, -0.443, 1.2733, 0.1865, -0.0331, 0.1441, 0.5022 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "XF1",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4000,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.5085, -0.8567, 0.0639, -0.3644, 1.1226, 0.2773, 0.0352, 0.0518, 0.5791 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.3509, -0.6199, -0.1254, -0.443, 1.2733, 0.1865, -0.0331, 0.1441, 0.5022 },
+            },
+        },
+    },
+    .{
+        .make = "FUJIFILM",
+        .model = "XF10",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: clipped greens read 16320.
+        .white = 16310,
+        .baseline_exposure = -0.25,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.4259, -0.8049, 0.1087, -0.2249, 0.9662, 0.3037, 0.0053, 0.0427, 0.6328 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1673, -0.476, -0.1041, -0.3988, 1.2058, 0.2166, -0.0771, 0.1417, 0.5569 },
+            },
+        },
+    },
 }

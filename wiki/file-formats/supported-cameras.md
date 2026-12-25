@@ -13,7 +13,10 @@ The cameras whose photos Bayerz was tried on, and how each one went.
   another program's.
 - **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
 
-A camera that is not here was not tried. An ORF, RW2, ARW, CR2, CR3, NEF, PEF or SRW of another model may be read, but
+Fujifilm's bodies with an X-Trans sensor are not supported yet: their files are read, and what makes a picture
+of that sensor's pattern is still to come.
+
+A camera that is not here was not tried. An ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW or RAF of another model may be read, but
 does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
 Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
@@ -158,9 +161,85 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
 | Camera | File | Status |
 | --- | --- | --- |
-| X-A2 | RAF | Not supported |
-| X-Pro1 | RAF | Not supported |
-| X-T2 | RAF | Not supported |
+| DBP for GX680 | RAF | Not supported |
+| FinePix F550EXR | RAF | Verified |
+| FinePix F770EXR | RAF | Verified |
+| FinePix HS30EXR | RAF | Verified |
+| FinePix HS33EXR | RAF | Verified |
+| FinePix HS50EXR | RAF | Verified |
+| FinePix S1 | RAF | Verified |
+| FinePix S100FS | RAF | Not supported |
+| FinePix S200EXR | RAF | Verified |
+| FinePix S3Pro | RAF | Not supported |
+| FinePix S5000 | RAF | Not supported |
+| FinePix S5200 | RAF | Not supported |
+| FinePix S5500 | RAF | Verified |
+| FinePix S5Pro | RAF | Not supported |
+| FinePix S6000fd | RAF | Not supported |
+| FinePix S6500fd | RAF | Not supported |
+| FinePix S7000 | RAF | Not supported |
+| FinePix S9500 | RAF | Not supported |
+| FinePix S9600 | RAF | Not supported |
+| FinePix SL1000 | RAF | Verified |
+| FinePix X100 | RAF | Verified |
+| FinePixS2Pro | RAF | Not supported |
+| GFX 100 | RAF | Verified |
+| GFX 50R | RAF | Verified |
+| GFX 50S | RAF | Verified |
+| GFX100 II | RAF | Verified |
+| GFX100RF | RAF | Verified |
+| GFX100S | RAF | Verified |
+| GFX100S II | RAF | Verified |
+| GFX50S II | RAF | Verified |
+| X-A1 | RAF | Verified |
+| X-A10 | RAF | Verified |
+| X-A2 | RAF | Verified |
+| X-A3 | RAF | Verified |
+| X-A5 | RAF | Verified |
+| X-A7 | RAF | Verified |
+| X-E1 | RAF | Not supported: colours not known |
+| X-E2 | RAF | Not supported: colours not known |
+| X-E2S | RAF | Not supported: colours not known |
+| X-E3 | RAF | Not supported: colours not known |
+| X-E4 | RAF | Not supported: colours not known |
+| X-E5 | RAF | Not supported: colours not known |
+| X-H1 | RAF | Not supported: colours not known |
+| X-H2 | RAF | Not supported: colours not known |
+| X-H2S | RAF | Not supported: colours not known |
+| X-M1 | RAF | Not supported: colours not known |
+| X-M5 | RAF | Not supported: colours not known |
+| X-Pro1 | RAF | Not supported: colours not known |
+| X-Pro2 | RAF | Not supported: colours not known |
+| X-Pro3 | RAF | Not supported: colours not known |
+| X-S1 | RAF | Verified |
+| X-S10 | RAF | Not supported: colours not known |
+| X-S20 | RAF | Not supported: colours not known |
+| X-T1 | RAF | Not supported: colours not known |
+| X-T10 | RAF | Not supported: colours not known |
+| X-T100 | RAF | Verified |
+| X-T2 | RAF | Not supported: colours not known |
+| X-T20 | RAF | Not supported: colours not known |
+| X-T200 | RAF | Verified |
+| X-T3 | RAF | Not supported: colours not known |
+| X-T30 | RAF | Not supported: colours not known |
+| X-T30 II | RAF | Not supported: colours not known |
+| X-T30 III | RAF | Not supported: colours not known |
+| X-T4 | RAF | Not supported: colours not known |
+| X-T5 | RAF | Not supported: colours not known |
+| X-T50 | RAF | Not supported: colours not known |
+| X10 | RAF | Verified |
+| X100F | RAF | Not supported: colours not known |
+| X100S | RAF | Not supported: colours not known |
+| X100T | RAF | Not supported: colours not known |
+| X100V | RAF | Not supported: colours not known |
+| X100VI | RAF | Not supported: colours not known |
+| X20 | RAF | Not supported: colours not known |
+| X30 | RAF | Not supported: colours not known |
+| X70 | RAF | Not supported: colours not known |
+| XF1 | RAF | Verified |
+| XF10 | RAF | Verified |
+| XQ1 | RAF | Not supported: colours not known |
+| XQ2 | RAF | Not supported: colours not known |
 
 ## Hasselblad
 

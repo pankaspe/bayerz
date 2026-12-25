@@ -41,6 +41,15 @@ with where it comes from and under what terms.
 | Pentax *ist, K, 645 writing PEF (30 models) | Adobe DNG Converter 19.0 (Windows); borders by sensor size from its DNGs; *ist DL2 and K-m without a sample of their own |
 | Samsung NX, EX and WB writing SRW, GX-1L and GX-1S (24 models) | Adobe DNG Converter 19.0 (Windows); borders, and the colour pattern of six models, by sensor size from its DNGs; GX-1S, NX100 and NX300M without a sample of their own |
 | Leica D-LUX, V-LUX, C, C-Lux and Digilux 3 (12 models), Panasonic DMC-LX1 and DMC-FZ8 | Adobe DNG Converter 19.0 (Windows) |
+| Fujifilm GFX, X-A, X-T100, X-T200, XF, X-S1, X10, X100 and FinePix writing RAF from a Bayer sensor (30 models) | Adobe DNG Converter 19.0 (Windows); default exposure without the stops its DNGs add for the camera's dynamic range; white measured on the S1, X-A, X-T, XF10 and GFX files, or by a body with the same sensor |
+
+## Fujifilm's RAF and its compression — `src/raw/Raf.zig`, `src/raw/fuji.zig`, `src/raw/fuji_codec.zig`
+
+- **What:** where the parts of the file are and what its records and tags mean, how the samples are packed, and how the
+  compressed data is laid out and predicted, with its constants.
+- **From:** ExifTool by Phil Harvey (`FujiFilm.pm`) for the records and tags, and the decoder of LibRaw, by Alexey
+  Danilchenko, read to learn the format. The meaning of the lens tables was worked out against Adobe's DNGs and the
+  cameras' JPEGs. Facts about a file format, no code was copied.
 
 ## Canon's CR3 and its compression — `src/raw/Cr3.zig`, `src/raw/crx.zig`
 

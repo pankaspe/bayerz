@@ -172,16 +172,25 @@ test "info: anomalies in the structure are counted and described" {
 
 test "info: errors and their exit codes" {
     var f: Fixture = .{ .tmp = undefined };
-    const zeros: [28]u8 = @splat(0);
-    try f.init("photo.raf", "FUJIFILMCCD-RAW 0201FF383501X-T5" ++ zeros);
+    var tiff: raw.testing.TiffBuilder = try .init(testing.allocator, .big, false);
+    defer tiff.deinit();
+    tiff.setFirstIfd(try tiff.ifd(&.{
+        .{ .tag = Tiff.tag.make, .value = .{ .ascii = "Minolta Co., Ltd.\x00" } },
+        .{ .tag = Tiff.tag.model, .value = .{ .ascii = "DiMAGE 7\x00" } },
+    }));
+    const inner = try tiff.finish();
+    defer testing.allocator.free(inner);
+    const mrw = try std.mem.concat(testing.allocator, u8, &.{ "\x00MRM\x00\x00\x00\x00\x00TTW\x00\x00\x00", &.{@intCast(inner.len)}, inner });
+    defer testing.allocator.free(mrw);
+    try f.init("photo.mrw", mrw);
     defer f.deinit();
     // What it is, though not read yet; its tree cannot be shown.
     var r = try runCli(&.{ "info", f.path });
     try testing.expectEqual(.ok, r.code);
-    try expectContains(r.out.written(), "Format         RAF, 60 bytes\nCamera         FUJIFILM X-T5\nWarning        format not read yet (ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW and DNG are)\n");
+    try expectContains(r.out.written(), "\nCamera         Minolta Co., Ltd. DiMAGE 7\nWarning        format not read yet (ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW, RAF and DNG are)\n");
     r.deinit();
     r = try runCli(&.{ "--json", "info", f.path });
-    try expectContains(r.out.written(), "\"camera\":{\"make\":\"FUJIFILM\",\"model\":\"X-T5\"}");
+    try expectContains(r.out.written(), "\"camera\":{\"make\":\"Minolta Co., Ltd.\",\"model\":\"DiMAGE 7\"}");
     r.deinit();
     r = try runCli(&.{ "info", "--structure", f.path });
     try testing.expectEqual(.unsupported, r.code);

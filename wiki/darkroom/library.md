@@ -27,7 +27,7 @@ name in bold. Under the list, the **chosen photo**: its name and an **(i)** for
 galleries it is in. The sidebar hides
 and shows with the button at the right of the line above the grid, or `Ctrl+B`.
 
-RAW files of a format Bayerz does not read yet (RAF, 3FR…) are in the grid as a grey card with their kind and
+RAW files of a format Bayerz does not read yet (3FR, X3F…) are in the grid as a grey card with their kind and
 **not read yet**. Open one to see [what is missing](opening-photos.md#a-camera-not-supported-yet) and report it.
 They can be renamed, copied, moved and put in the trash like the others, but not rated, marked, exported or
 compared, and the filmstrip leaves them out. The bar under the grid says how many the folder has; rest the
