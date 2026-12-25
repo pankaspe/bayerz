@@ -929,16 +929,17 @@ pub fn flatJpeg(gpa: Allocator, planes: []const []const u8, o: FlatJpegOptions) 
 }
 
 /// The layouts `rw2Data` writes, by Panasonic's raw format.
-pub const Rw2Layout = enum { format4, format5_12, format5_14, format6_12, format6_14, format7_12, format7_14, format8 };
+pub const Rw2Layout = enum { format4, format5_12, format5_14, format6_12, format6_14, format7_12, format7_14, format8, old_words, old_chunks };
 
 /// Panasonic's samples per 16-byte chunk.
 fn rw2PerChunk(layout: Rw2Layout) u32 {
     return switch (layout) {
         .format4, .format6_12 => 14,
         .format6_14 => 11,
-        .format5_12, .format7_12 => 10,
+        .format5_12, .format7_12, .old_chunks => 10,
         .format5_14, .format7_14 => 9,
         .format8 => 2,
+        .old_words => 8, // sixteen bytes too
     };
 }
 
@@ -962,8 +963,9 @@ pub fn rw2Data(gpa: Allocator, layout: Rw2Layout, pixels: []const u16, width: u3
     @memset(out, 0);
     switch (layout) {
         .format8 => unreachable,
-        .format5_12, .format5_14, .format7_12, .format7_14 => {
-            const bits: u7 = if (layout == .format5_12 or layout == .format7_12) 12 else 14;
+        .old_words => for (pixels, 0..) |v, k| std.mem.writeInt(u16, out[k * 2 ..][0..2], v << 4, .little),
+        .format5_12, .format5_14, .format7_12, .format7_14, .old_chunks => {
+            const bits: u7 = if (layout == .format5_14 or layout == .format7_14) 14 else 12;
             for (0..chunks) |c| {
                 var v: u128 = 0;
                 for (0..per) |k| v |= @as(u128, pixels[c * per + k]) << @intCast(k * bits);
@@ -1214,6 +1216,7 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
         .format7_12 => .{ 7, 12 },
         .format7_14 => .{ 7, 14 },
         .format8 => .{ 8, 16 },
+        .old_words, .old_chunks => .{ 0, 12 },
     };
     const make = try std.mem.concat(gpa, u8, &.{ o.make, "\x00" });
     defer gpa.free(make);
@@ -1242,7 +1245,7 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
         .{ .tag = 0x25, .value = .{ .shorts = wb[1..2] } },
         .{ .tag = 0x26, .value = .{ .shorts = wb[2..3] } },
     });
-    try fields.append(gpa, .{ .tag = 0x2D, .value = .{ .shorts = &.{format} } });
+    if (format != 0) try fields.append(gpa, .{ .tag = 0x2D, .value = .{ .shorts = &.{format} } });
     const jpeg: ?[]u8 = if (o.maker_note) |f| try panasonicJpeg(gpa, f) else null;
     defer if (jpeg) |j| gpa.free(j);
     if (jpeg) |j| try fields.append(gpa, .{ .tag = 0x2E, .value = .{ .undef = j } });
@@ -1312,7 +1315,8 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
         .{ .tag = 0x010F, .value = .{ .ascii = make } },
         .{ .tag = 0x0110, .value = .{ .ascii = model } },
         .{ .tag = 0x0112, .value = .{ .shorts = &.{1} } },
-        .{ .tag = 0x0118, .value = .{ .longs = &.{offset} } },
+        .{ .tag = if (format != 0) 0x0118 else 0x0111, .value = .{ .longs = &.{offset} } },
+        .{ .tag = if (format != 0) 0xFFFE else 0x0117, .value = .{ .longs = &.{@intCast(data.len)} } },
     });
     var words: [32]u8 = undefined;
     if (o.distortion) |d| {
@@ -1780,6 +1784,333 @@ pub fn nefFile(gpa: Allocator, pixels: []const u16, width: u32, o: NefOptions) (
     if (o.style != .tiff) b.setField(exif_at, 1, after);
     b.setFirstIfd(try b.ifd(&.{
         .{ .tag = 271, .value = .{ .ascii = if (std.mem.startsWith(u8, o.model, "COOLPIX")) "NIKON\x00" else "NIKON CORPORATION\x00" } },
+        .{ .tag = 272, .value = .{ .ascii = o.model } },
+        .{ .tag = 330, .value = .{ .longs = &.{ @intCast(small), @intCast(raw) } } },
+        .{ .tag = 34665, .value = .{ .longs = &.{exif_at} } },
+    }));
+    return b.finish();
+}
+
+/// A Huffman code: its bits, and those of the difference after it.
+pub const PairCode = [2]u5;
+
+/// `values` as differences from two columns before (the first two of a row: from two rows above, 0
+/// at first), coded with `codes` in the order of their values.
+pub fn pairCompress(gpa: Allocator, values: []const u16, width: usize, codes: []const PairCode) (Allocator.Error || error{Unencodable})![]u8 {
+    var w: BitWriter = .{ .gpa = gpa };
+    errdefer w.out.deinit(gpa);
+    for (values, 0..) |v, k| {
+        const x = k % width;
+        const before: i32 = if (x >= 2) values[k - 2] else if (k >= 2 * width) values[k - 2 * width] else 0;
+        const d = @as(i32, v) - before;
+        const size: u5 = if (d == 0) 0 else @intCast(32 - @clz(@abs(d)));
+        var code: u32 = 0; // left-aligned in 16 bits
+        const length = for (codes) |c| {
+            if (c[1] == size) break c[0];
+            code += @as(u32, 1) << @intCast(16 - c[0]);
+        } else return error.Unencodable;
+        try w.put(code >> @intCast(16 - length), length);
+        if (size != 0) try w.put(@intCast(if (d < 0) d + (@as(i32, 1) << size) - 1 else d), size);
+    }
+    try w.flush();
+    return w.out.toOwnedSlice(gpa);
+}
+
+/// A complete code of fifteen sizes, in the order of the codes.
+pub const pef_codes = [15]PairCode{
+    .{ 2, 5 }, .{ 3, 4 }, .{ 3, 6 },  .{ 3, 3 },  .{ 3, 7 },  .{ 4, 2 },   .{ 4, 8 },   .{ 5, 1 },
+    .{ 5, 0 }, .{ 6, 9 }, .{ 7, 10 }, .{ 8, 11 }, .{ 9, 12 }, .{ 10, 13 }, .{ 10, 14 },
+};
+
+/// The maker note's table of the first `count` sizes of `pef_codes`.
+pub fn pefTable(gpa: Allocator, endian: Endian, count: usize) Allocator.Error![]u8 {
+    const out = try gpa.alloc(u8, 14 + count * 3);
+    @memset(out, 0);
+    std.mem.writeInt(u16, out[0..2], @intCast((count + 4) % 16), endian);
+    var at: u16 = 0; // of 4096
+    for (pef_codes) |c| {
+        if (c[1] < count) {
+            std.mem.writeInt(u16, out[14 + @as(usize, c[1]) * 2 ..][0..2], at, endian);
+            out[14 + count * 2 + c[1]] = c[0];
+        }
+        at += @as(u16, 1) << @intCast(12 - c[0]);
+    }
+    return out;
+}
+
+/// What `pefFile` writes besides the samples.
+pub const PefOptions = struct {
+    make: []const u8 = "PENTAX\x00",
+    model: []const u8 = "PENTAX K9\x00",
+    endian: Endian = .big,
+    bits: u16 = 12,
+    layout: enum { words, packed12, compressed } = .compressed,
+    /// TIFF's code; null is the layout's usual one.
+    code: ?u16 = null,
+    /// Samples ready made, in place of the pixels'.
+    data: ?[]const u8 = null,
+    /// The pattern as the Exif has it; null leaves it out.
+    cfa: ?[4]u8 = .{ 0, 1, 1, 2 },
+    /// Fields of the maker note, besides the code table.
+    note: []const TiffBuilder.Field = &.{},
+    table: ?[]const u8 = null,
+    /// How the note starts: offsets from the file's start, or from its own.
+    style: enum { aoc, pentax } = .pentax,
+};
+
+/// A small PEF. Owned by the caller.
+pub fn pefFile(gpa: Allocator, pixels: []const u16, width: u32, o: PefOptions) (Allocator.Error || error{Unencodable})![]u8 {
+    const height: u32 = @intCast(pixels.len / width);
+    const data = if (o.data) |d| try gpa.dupe(u8, d) else switch (o.layout) {
+        .compressed => try pairCompress(gpa, pixels, width, &pef_codes),
+        .words => try nefPack(gpa, .words, o.endian, pixels, width),
+        .packed12 => try nefPack(gpa, .packed12, o.endian, pixels, width),
+    };
+    defer gpa.free(data);
+    const table = try pefTable(gpa, o.endian, if (o.bits == 14) 15 else 13);
+    defer gpa.free(table);
+    var note: std.ArrayList(TiffBuilder.Field) = .empty;
+    defer note.deinit(gpa);
+    try note.append(gpa, .{ .tag = 0x05, .value = .{ .longs = &.{0x12345} } }); // the model's number
+    try note.appendSlice(gpa, o.note);
+    if (o.layout == .compressed) try note.append(gpa, .{ .tag = 0x220, .value = .{ .undef = o.table orelse table } });
+    const mark = if (o.endian == .big) "MM" else "II";
+
+    var b: TiffBuilder = try .init(gpa, o.endian, false);
+    defer b.deinit();
+    const start: u32 = @intCast(try b.blob(data));
+    var exif: [2]TiffBuilder.Field = undefined;
+    var cfa: [8]u8 = .{ 0, 2, 0, 2, 0, 0, 0, 0 };
+    if (o.endian == .little) cfa[0..4].* = .{ 2, 0, 2, 0 };
+    if (o.cfa) |c| cfa[4..8].* = c;
+    exif[1] = .{ .tag = if (o.cfa != null) 0xA302 else 0xA3FF, .value = .{ .undef = &cfa } };
+    var exif_at: u32 = undefined;
+    if (o.style == .pentax) {
+        const head = try std.mem.concat(gpa, u8, &.{ "PENTAX \x00", mark });
+        defer gpa.free(head);
+        var n: TiffBuilder = .{ .gpa = gpa, .endian = o.endian, .big = false };
+        defer n.deinit();
+        try n.out.appendSlice(gpa, head);
+        _ = try n.ifd(note.items);
+        exif[0] = .{ .tag = 0x927C, .value = .{ .undef = n.out.items } };
+        exif_at = @intCast(try b.ifd(&exif));
+    } else {
+        // The note's IFD in place, its values after it: the tag's length covers the head only.
+        const head = try std.mem.concat(gpa, u8, &.{ "AOC\x00", mark });
+        defer gpa.free(head);
+        const at: u32 = @intCast(try b.blob(head));
+        _ = try b.ifd(note.items);
+        exif[0] = .{ .tag = 0x927C, .value = .{ .undef = "a maker note" } };
+        exif_at = @intCast(try b.ifd(&exif));
+        b.setField(exif_at, 0, at);
+    }
+    b.setFirstIfd(try b.ifd(&.{
+        .{ .tag = 256, .value = .{ .longs = &.{width} } },
+        .{ .tag = 257, .value = .{ .longs = &.{height} } },
+        .{ .tag = 258, .value = .{ .shorts = &.{o.bits} } },
+        .{ .tag = 259, .value = .{ .shorts = &.{o.code orelse switch (o.layout) {
+            .words => @as(u16, 1),
+            .packed12 => 32773,
+            .compressed => 65535,
+        }} } },
+        .{ .tag = 262, .value = .{ .shorts = &.{if (o.cfa != null) 32803 else 34892} } },
+        .{ .tag = 271, .value = .{ .ascii = o.make } },
+        .{ .tag = 272, .value = .{ .ascii = o.model } },
+        .{ .tag = 273, .value = .{ .longs = &.{start} } },
+        .{ .tag = 279, .value = .{ .longs = &.{@intCast(data.len)} } },
+        .{ .tag = 34665, .value = .{ .longs = &.{exif_at} } },
+    }));
+    return b.finish();
+}
+
+/// Bits from the high end of little-endian 32-bit words, as Samsung packs them.
+fn swapWords(gpa: Allocator, w: *BitWriter) Allocator.Error!void {
+    try w.flush();
+    while (w.out.items.len % 4 != 0) try w.out.append(gpa, 0);
+    for (0..w.out.items.len / 4) |k| std.mem.reverse(u8, w.out.items[k * 4 ..][0..4]);
+}
+
+/// Bits a signed number needs; 0 for 0.
+fn signedBits(v: i32) u6 {
+    return if (v == 0) 0 else 33 - @as(u6, @intCast(@clz(if (v < 0) ~v else v)));
+}
+
+fn putSigned(w: *BitWriter, v: i32, n: u6) Allocator.Error!void {
+    if (n != 0) try w.put(@as(u32, @bitCast(v)) & ((@as(u32, 1) << @intCast(n)) - 1), n);
+}
+
+/// The samples in Samsung's first compression, and each row's place: every other block told from
+/// above, sizes written whole or, when they are one off the last, by a step.
+fn srwRows(gpa: Allocator, pixels: []const u16, width: usize) Allocator.Error!struct { []u8, []u32 } {
+    const height = pixels.len / width;
+    const whole = std.mem.alignForward(usize, width, 16);
+    // The greens of each pair of rows side by side, then whole blocks.
+    const px = try gpa.alloc(i32, whole * height);
+    defer gpa.free(px);
+    @memset(px, 128);
+    for (pixels, 0..) |v, k| {
+        const y = k / width;
+        const x = k % width;
+        const swap = y ^ 1 < height and x ^ 1 < width and (y ^ x) & 1 != 0;
+        px[(if (swap) y ^ 1 else y) * whole + (if (swap) x ^ 1 else x)] = v;
+    }
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    const places = try gpa.alloc(u32, height);
+    errdefer gpa.free(places);
+    for (places, 0..) |*place, y| {
+        place.* = @intCast(out.items.len);
+        var w: BitWriter = .{ .gpa = gpa };
+        defer w.out.deinit(gpa);
+        var len: [4]u6 = @splat(if (y < 2) 7 else 4);
+        var x: usize = 0;
+        while (x < whole) : (x += 16) {
+            const up = y >= 2 and x / 16 % 2 == 1;
+            var d: [16]i32 = undefined;
+            var need: [4]u6 = @splat(0);
+            for (&d, 0..) |*o, k| {
+                const c = k % 8 * 2 + k / 8; // even columns, then odd ones
+                const before = if (up) px[(y - 1 - k / 8) * whole + x + c] else if (x != 0) px[y * whole + x + k / 8 - 2] else 128;
+                o.* = px[y * whole + x + c] - before;
+                need[k / 4] = @max(need[k / 4], signedBits(o.*));
+            }
+            try w.put(@intFromBool(up), 1);
+            for (need, len) |n, l| try w.put(if (n == l) 0 else if (n == l + 1) 1 else if (n + 1 == l) 2 else 3, 2);
+            for (need, &len) |n, *l| {
+                if (n != l.* and n != l.* + 1 and n + 1 != l.*) try w.put(n, 4);
+                l.* = n;
+            }
+            for (d, 0..) |v, k| try putSigned(&w, v, len[k / 4]);
+        }
+        try swapWords(gpa, &w);
+        try out.appendSlice(gpa, w.out.items);
+    }
+    return .{ try out.toOwnedSlice(gpa), places };
+}
+
+/// The samples in the NX1's compression without loss; `options` as in the file (bit 0: sizes for
+/// every block, 1: one of two directions, 2: no scale). Directions change from block to block.
+pub fn srwBlocks(gpa: Allocator, pixels: []const u16, width: usize, options: u8) (Allocator.Error || error{Unencodable})![]u8 {
+    if (width % 16 != 0) return error.Unencodable;
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, &.{ 0, 0, 0, 0, 0, 0, 0, 0, 0, options, 0, 0, 50, 0 });
+    const from = [_][2]i32{ .{ -4, -4 }, .{ -2, -2 }, .{ -2, 0 }, .{ 0, 0 }, .{ 0, 2 }, .{ 2, 2 }, .{ 4, 4 } };
+    for (0..pixels.len / width) |y| {
+        while (out.items.len % 16 != 0) try out.append(gpa, 0);
+        var w: BitWriter = .{ .gpa = gpa };
+        defer w.out.deinit(gpa);
+        const row = pixels[y * width ..][0..width];
+        var mode: usize = 7;
+        var x: usize = 0;
+        while (x < width) : (x += 16) {
+            if (options & 4 == 0 and x % 64 == 0) try w.put(0, 2);
+            const inside = x != 0 and x + 16 < width;
+            const want: usize = if (y < 2) 7 else if (inside and options & 2 == 0) (x / 16 + y) % 7 else if (x / 16 % 2 == 0) 3 else 7;
+            if (options & 2 != 0) {
+                try w.put(@intFromBool(want == 3), 1);
+            } else {
+                try w.put(@intFromBool(want == mode), 1);
+                if (want != mode) try w.put(want, 3);
+            }
+            mode = want;
+            var d: [16]i32 = undefined;
+            var need: [4]u6 = @splat(0);
+            for (&d, 0..) |*o, k| {
+                // Even columns first on even rows, odd ones first on odd rows.
+                const c = x + k % 8 * 2 + (k / 8 + y) % 2;
+                const before: i32 = if (want == 7) (if (x != 0) row[x - 2 + c % 2] else 50) else blk: {
+                    const green = c % 2 == y % 2;
+                    const above = pixels[(y - @as(usize, if (green) 1 else 2)) * width ..][0..width];
+                    const at = @as(i32, @intCast(c)) + (if (!green) @as(i32, 0) else if (y % 2 == 1) @as(i32, -1) else 1);
+                    break :blk (@as(i32, above[@intCast(at + from[want][0])]) + above[@intCast(at + from[want][1])] + 1) >> 1;
+                };
+                o.* = row[c] - before;
+                need[k / 4] = @max(need[k / 4], signedBits(o.*));
+            }
+            if (options & 1 == 0) try w.put(0, 1);
+            try w.put(0xFF, 8);
+            for (need) |n| try w.put(n, 4);
+            for (d, 0..) |v, k| try putSigned(&w, v, need[k / 4]);
+        }
+        try swapWords(gpa, &w);
+        try out.appendSlice(gpa, w.out.items);
+    }
+    return out.toOwnedSlice(gpa);
+}
+
+/// The codes of Samsung's Huffman-coded files.
+pub const srw_codes = [_]PairCode{
+    .{ 3, 4 }, .{ 3, 7 }, .{ 2, 6 }, .{ 2, 5 }, .{ 4, 3 }, .{ 6, 0 }, .{ 7, 9 }, .{ 8, 10 }, .{ 9, 11 }, .{ 10, 12 }, .{ 10, 13 }, .{ 5, 1 }, .{ 4, 8 }, .{ 4, 2 },
+};
+
+/// What `srwFile` writes besides the samples.
+pub const SrwOptions = struct {
+    model: []const u8 = "NX9\x00",
+    endian: Endian = .big,
+    bits: u16 = 12,
+    layout: enum { words, packed12, rows, huffman, blocks } = .rows,
+    code: ?u32 = null,
+    data: ?[]const u8 = null,
+    options: u8 = 0,
+    cfa: []const u8 = &.{ 1, 0, 2, 1 },
+    /// Fields of the maker note.
+    note: []const TiffBuilder.Field = &.{},
+};
+
+/// A small SRW: the samples in the second SubIFD. Owned by the caller.
+pub fn srwFile(gpa: Allocator, pixels: []const u16, width: u32, o: SrwOptions) (Allocator.Error || error{Unencodable})![]u8 {
+    const height: u32 = @intCast(pixels.len / width);
+    var places: []u32 = &.{};
+    defer gpa.free(places);
+    const data = if (o.data) |d| try gpa.dupe(u8, d) else switch (o.layout) {
+        .words => try nefPack(gpa, .words, .little, pixels, width),
+        .packed12 => blk: {
+            const out = try gpa.alloc(u8, pixels.len / 2 * 3);
+            for (0..pixels.len / 2) |k| std.mem.writeInt(u24, out[k * 3 ..][0..3], pixels[k * 2] | @as(u24, pixels[k * 2 + 1]) << 12, .little);
+            break :blk out;
+        },
+        .rows => blk: {
+            const made = try srwRows(gpa, pixels, width);
+            places = made[1];
+            break :blk made[0];
+        },
+        .huffman => try pairCompress(gpa, pixels, width, &srw_codes),
+        .blocks => try srwBlocks(gpa, pixels, width, o.options),
+    };
+    defer gpa.free(data);
+    var b: TiffBuilder = try .init(gpa, o.endian, false);
+    defer b.deinit();
+    const start: u32 = @intCast(try b.blob(data));
+    var list: u32 = 0;
+    if (places.len != 0) {
+        const bytes = try gpa.alloc(u8, places.len * 4);
+        defer gpa.free(bytes);
+        for (places, 0..) |p, k| std.mem.writeInt(u32, bytes[k * 4 ..][0..4], p, .little);
+        list = @intCast(try b.blob(bytes));
+    }
+    var n: TiffBuilder = .{ .gpa = gpa, .endian = o.endian, .big = false };
+    defer n.deinit();
+    _ = try n.ifd(o.note);
+    const exif_at: u32 = @intCast(try b.ifd(&.{.{ .tag = 0x927C, .value = .{ .undef = n.out.items } }}));
+    const small = try b.ifd(&.{.{ .tag = 259, .value = .{ .shorts = &.{6} } }});
+    const raw = try b.ifd(&.{
+        .{ .tag = 256, .value = .{ .longs = &.{width} } },
+        .{ .tag = 257, .value = .{ .longs = &.{height} } },
+        .{ .tag = 258, .value = .{ .shorts = &.{o.bits} } },
+        .{ .tag = 259, .value = .{ .longs = &.{o.code orelse switch (o.layout) {
+            .words => @as(u32, 32769),
+            .packed12, .rows => 32770,
+            .huffman => 32772,
+            .blocks => 32773,
+        }} } },
+        .{ .tag = 273, .value = .{ .longs = &.{start} } },
+        .{ .tag = 279, .value = .{ .longs = &.{@intCast(data.len)} } },
+        .{ .tag = 33422, .value = .{ .bytes = o.cfa } },
+        .{ .tag = if (list != 0) 0xA010 else 0xA0FF, .value = .{ .longs = &.{list} } },
+    });
+    b.setFirstIfd(try b.ifd(&.{
+        .{ .tag = 271, .value = .{ .ascii = "SAMSUNG\x00" } },
         .{ .tag = 272, .value = .{ .ascii = o.model } },
         .{ .tag = 330, .value = .{ .longs = &.{ @intCast(small), @intCast(raw) } } },
         .{ .tag = 34665, .value = .{ .longs = &.{exif_at} } },

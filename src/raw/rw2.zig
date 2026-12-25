@@ -7,6 +7,8 @@
 //!   low bits of each little-endian 16-byte chunk;
 //! - format 6 (GH5 II at 12 bits, S1/S1R/S1H at 14): 14 or 11 samples a chunk, no blocks;
 //! - format 7 (S5): format 5's chunks, no blocks;
+//! - before the formats had a number (LX1, FZ8, Leica D-LUX 3…): 12 bits at the top of 16-bit
+//!   words, or format 7's chunks, told by how long the data is;
 //! - format 8 (GH6, GH7, G9 II): vertical stripes, each its own bit stream of Huffman-coded
 //!   differences, a 2×2 quad at a time.
 
@@ -97,6 +99,8 @@ pub const Layout = enum {
     /// Format 7: format 5's chunks of 10 12-bit or 9 14-bit samples, no blocks.
     rows12,
     rows14,
+    /// The first bodies: 12 bits at the top of little-endian 16-bit words.
+    high12,
     /// Format 8: Huffman-coded stripes of 16-bit samples.
     huffman16,
 
@@ -106,6 +110,7 @@ pub const Layout = enum {
             .coded12, .stepped12 => v4_group,
             .stepped14 => 11,
             .huffman16 => 2, // a quad's width
+            .high12 => 8,
             .plain12, .rows12 => 10,
             .plain14, .rows14 => 9,
         };
@@ -137,9 +142,17 @@ pub const Summary = struct {
     /// The as-shot multipliers of red, green and blue.
     wb: ?[3]f64 = null,
     data_offset: ?u64 = null,
+    /// Of the first bodies' one strip.
+    data_size: ?u64 = null,
 
     /// The layout of format `raw_format` at `bits` per sample, if read here.
     pub fn layout(s: Summary) ?Layout {
+        if (s.data_size) |n| {
+            const width = s.width orelse return null;
+            const height = s.height orelse return null;
+            if (n == width *| height *| 2) return .high12;
+            return if (width % 10 == 0 and n == width / 10 * chunk *| height) .rows12 else null;
+        }
         return switch (s.raw_format orelse return null) {
             4 => if ((s.bits orelse 12) == 12) .coded12 else null,
             5 => switch (s.bits orelse return null) {
@@ -171,6 +184,10 @@ pub fn summary(ifd0: Tiff.Ifd) Summary {
         .width = ifd0.int(tag.sensor_width),
         .height = ifd0.int(tag.sensor_height),
         .data_offset = ifd0.int(tag.raw_data_offset),
+    };
+    if (s.data_offset == null) if (ifd0.int(Tiff.tag.strip_offsets)) |at| {
+        s.data_offset = at;
+        s.data_size = ifd0.int(Tiff.tag.strip_byte_counts);
     };
     s.borders = rect(ifd0, .{ tag.sensor_left_border, tag.sensor_top_border, tag.sensor_right_border, tag.sensor_bottom_border });
     s.crop = rect(ifd0, .{ tag.crop_left, tag.crop_top, tag.crop_right, tag.crop_bottom });
@@ -208,6 +225,7 @@ fn rect(ifd: Tiff.Ifd, tags: [4]u16) ?Rect {
 pub fn dataSize(layout: Layout, width: u64, height: u64) u64 {
     switch (layout) {
         .stepped12, .stepped14, .rows12, .rows14 => return width / layout.perChunk() * chunk * height,
+        .high12 => return width * height * 2,
         else => {},
     }
     const chunks = std.math.divCeil(u64, width * height, layout.perChunk()) catch unreachable;
@@ -235,7 +253,7 @@ pub fn decode(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error
         try decodeHuffman(io, h, m.tiff.src, image.pixels, image.width, diag);
         return image;
     }
-    if (layout != .coded12 and width % layout.perChunk() != 0) {
+    if (layout != .coded12 and layout != .high12 and width % layout.perChunk() != 0) {
         Diagnostic.set(diag, .{ .reason = "rw2 width not whole chunks", .value = width, .expected = layout.perChunk() });
         return error.Unsupported;
     }
@@ -248,6 +266,9 @@ pub fn decode(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error
     switch (layout) {
         .coded12 => decodeCoded(data, image.width, image.pixels),
         .plain12, .plain14, .rows12, .rows14, .stepped12, .stepped14 => unpackConcurrent(io, layout, data, image.pixels) catch return invalid(diag, "rw2 decode canceled", null),
+        .high12 => for (image.pixels, 0..) |*o, k| {
+            o.* = std.mem.readInt(u16, data[k * 2 ..][0..2], .little) >> 4;
+        },
         .huffman16 => unreachable,
     }
     return image;

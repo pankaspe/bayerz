@@ -273,7 +273,7 @@ fn row(w: *Writer, name: []const u8, comptime fmt: []const u8, args: anytype) Wr
 
 /// The RAW format, or the container's name when it is not one with its own.
 fn formatName(m: raw.Metadata) []const u8 {
-    return if (raw.sony.isArw(m)) "ARW" else if (raw.canon.isCr2(m)) "CR2" else if (raw.nikon.isNef(m)) (if (raw.nikon.isCoolpix(m)) "NRW" else "NEF") else containerName(m.tiff.kind);
+    return if (raw.sony.isArw(m)) "ARW" else if (raw.canon.isCr2(m)) "CR2" else if (raw.nikon.isNef(m)) (if (raw.nikon.isCoolpix(m)) "NRW" else "NEF") else if (raw.samsung.isSrw(m)) "SRW" else if (m.ifd0.find(Tiff.tag.dng_version) == null and raw.pentax.isPef(m)) "PEF" else containerName(m.tiff.kind);
 }
 
 fn containerName(kind: Tiff.Kind) []const u8 {

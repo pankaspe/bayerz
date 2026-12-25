@@ -178,7 +178,7 @@ test "ORF: no maker note, not a RAW file" {
     const plain = try p.finish();
     defer gpa.free(plain);
     try testing.expectError(error.Unsupported, load(gpa, plain, &d));
-    try testing.expectEqualStrings("format not read yet (ORF, RW2, ARW, CR2, NEF and DNG are)", d.reason);
+    try testing.expectEqualStrings("format not read yet (ORF, RW2, ARW, CR2, NEF, PEF, SRW and DNG are)", d.reason);
     try testing.expectError(error.Unsupported, load(gpa, "not a raw file", null));
 }
 
@@ -224,7 +224,8 @@ test "DNG: levels, areas and colour from the file" {
     var image = try load(gpa, file, null);
     defer image.deinit(gpa);
 
-    try testing.expectEqualSlices(u8, &.{ 0, 1, 1, 2 }, image.cfa.?.colors[0..4]);
+    // RGGB from the active area's corner, one row down.
+    try testing.expectEqualSlices(u8, &.{ 1, 2, 0, 1 }, image.cfa.?.colors[0..4]);
     try testing.expectEqual(2, image.black.rows);
     try testing.expectEqualSlices(f32, &.{ 510, 512, 511, 513 }, image.black.levels);
     try testing.expectEqual(8, image.black.delta_h.len);
@@ -369,7 +370,7 @@ test "fuzz: load" {
     try core.testing.fuzzParser(loadAny, &.{ files[0], files[1] });
 }
 
-test "DNG: the CFA pattern starts at the raw area's corner, black levels at the active area's" {
+test "DNG: the CFA pattern and the black levels start at the active area's corner" {
     const gpa = testing.allocator;
     const v = try values(gpa, 6, 6);
     defer gpa.free(v);
@@ -382,9 +383,10 @@ test "DNG: the CFA pattern starts at the raw area's corner, black levels at the 
     defer gpa.free(file);
     var image = try load(gpa, file, null);
     defer image.deinit(gpa);
-    // Stored RGGB, applied from the sensor's (0, 0): the active area's corner is blue.
-    try testing.expectEqual(@as(u8, 0), image.cfa.?.at(0, 0));
-    try testing.expectEqual(@as(u8, 2), image.cfa.?.at(image.active_area.x, image.active_area.y));
+    // Stored RGGB, as Adobe's converter does for the Pentax 645D (active area from row 29): red at
+    // the active area's corner, so blue at the sensor's.
+    try testing.expectEqual(@as(u8, 2), image.cfa.?.at(0, 0));
+    try testing.expectEqual(@as(u8, 0), image.cfa.?.at(image.active_area.x, image.active_area.y));
     // Black levels count from the active area's corner.
     try testing.expectEqual(@as(f32, 10), image.black.at(0, 0, 0, 1));
 }

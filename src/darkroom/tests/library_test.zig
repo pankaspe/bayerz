@@ -6,7 +6,7 @@ const io = testing.io;
 
 test "RAW photos by their extension, any case" {
     for ([_][]const u8{ "a.ORF", "b.orf", "c.Dng", "x.y.dng", "P1000077.RW2", "p.rw2", "_C090009.ORI" }) |n| try testing.expect(Library.isRaw(n));
-    for ([_][]const u8{ "a.jpg", "orf", "a.orf.xmp", "a.orf.bayerz", "a.rw2.bz", "a.pef", "" }) |n| try testing.expect(!Library.isRaw(n));
+    for ([_][]const u8{ "a.jpg", "orf", "a.orf.xmp", "a.orf.bayerz", "a.rw2.bz", "a.raf", "" }) |n| try testing.expect(!Library.isRaw(n));
 }
 
 test "a folder listed: folders first, then RAW photos, by name; in and out" {
@@ -514,7 +514,7 @@ test "series: a photo in none is never stacked, nor is one alone" {
 test "RAW files of formats not read yet are listed and counted, never shown, rated or exported" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    for ([_][]const u8{ "a.PEF", "b.pef", "c.Cr3", "d.ORF", "e.jpg", "f.pef.bz" }) |n| (try tmp.dir.createFile(io, n, .{})).close(io);
+    for ([_][]const u8{ "a.RAF", "b.raf", "c.Cr3", "d.ORF", "e.jpg", "f.raf.bz" }) |n| (try tmp.dir.createFile(io, n, .{})).close(io);
     try tmp.dir.createDirPath(io, "sub");
     const root = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
     defer testing.allocator.free(root);
@@ -523,7 +523,7 @@ test "RAW files of formats not read yet are listed and counted, never shown, rat
     var lib: Library = .init(testing.allocator, io);
     defer lib.deinit();
     try lib.open(root);
-    // The folder, a.PEF, b.pef, c.Cr3, d.ORF.
+    // The folder, a.RAF, b.raf, c.Cr3, d.ORF.
     try testing.expectEqual(@as(usize, 5), lib.entries.items.len);
     try testing.expectEqual(@as(usize, 4), lib.photosShown());
     try testing.expectEqual(@as(u32, 3), lib.unread.total());
@@ -538,7 +538,7 @@ test "RAW files of formats not read yet are listed and counted, never shown, rat
     const readable = try Library.readable(arena.allocator(), paths);
     try testing.expectEqual(@as(usize, 1), readable.len);
     try testing.expect(std.mem.endsWith(u8, readable[0], "/d.ORF"));
-    try testing.expectEqualStrings("1 CR3, 2 PEF", try lib.unread.words(arena.allocator()));
+    try testing.expectEqualStrings("1 CR3, 2 RAF", try lib.unread.words(arena.allocator()));
     // Another folder: its own.
     try lib.go(.{ .into = 0 });
     try testing.expectEqual(@as(u32, 0), lib.unread.total());

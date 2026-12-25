@@ -46,6 +46,12 @@ pub const sony = @import("sony.zig");
 pub const canon = @import("canon.zig");
 /// Nikon NEF and NRW sensor data.
 pub const nikon = @import("nikon.zig");
+/// Pentax PEF sensor data.
+pub const pentax = @import("pentax.zig");
+/// Samsung SRW sensor data.
+pub const samsung = @import("samsung.zig");
+/// Huffman-coded differences from two columns before, shared by the two.
+pub const pairs = @import("pairs.zig");
 /// Lens distortion tables to polynomials.
 pub const radial = @import("radial.zig");
 /// Baseline JPEG read at an eighth of its size: each block's mean (a camera's own JPEG).

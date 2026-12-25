@@ -4,6 +4,34 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.7] - 2026-12-25
+
+### Added
+- **Pentax PEF**: the *ist D, DL, DS and DL2, the K series from the K100D to the K-1 Mark II, K-3 Mark III and KF, and the 645D and
+  645Z: compressed, packed and plain, 12 and 14 bits. Samples identical to LibRaw's on all 35 colour files read.
+- **Samsung SRW**: the NX bodies from the NX10 to the NX1 and NX500, the Galaxy NX, NX mini, EX1, EX2F and WB2000, in five layouts, and the
+  GX-1L and GX-1S, which write Pentax's PEF. Samples identical to LibRaw's on 24 of the 25 SRW read; on the EX2F LibRaw halves the
+  values, and there they are identical to Adobe's DNG.
+- **Leica RWL** and the first RW2 without a raw format number (Leica D-LUX 3, Panasonic LX1 and FZ8): Panasonic's formats under other
+  names. Samples identical to LibRaw's on all 24 files.
+- 68 models in the camera database (Adobe DNG Converter's matrices and default exposure): 30 Pentax, 24 Samsung, 12 Leica, 2 Panasonic;
+  K-m, *ist DL2, GX-1S, NX100 and NX300M without a sample of their own.
+- From the file: black level, white balance as shot, borders, and the setting that saves the highlights by exposing a stop less (Pentax's
+  Highlight Correction, Samsung's Smart Range), given back when the photo opens.
+
+### Fixed
+- DNG: the colour pattern is counted from the corner of the active area, as Adobe's converter writes it. Files whose active area starts on
+  an odd row or column (the Pentax 645D's) had their colours exchanged.
+
+### Not read yet
+- The K-3 Mark III Monochrome, whose sensor has no colours: the tab says so. Of a Pixel Shift file the first of the four frames is
+  developed.
+
+### Notes
+- The lens of a Pentax, and of a Samsung that records only a number for it, is not named, and its distortion is not corrected.
+- Graphics card and processor, one file per model (63, at 1600 px): within one 8-bit step on all.
+- To cover at the close of 0.15.0: the PEF and SRW decoders at one million fuzz runs, the corpus on these files, the bench.
+
 ## [0.14.6] - 2026-12-25
 
 ### Added

@@ -37,6 +37,9 @@ with where it comes from and under what terms.
 | Sony DSLR, SLT, NEX, ILCE, ILCA, ILME, ZV, DSC-RX, DSC-HX, DSC-R1, UMC-R10C (98 models) | Adobe DNG Converter 19.0 (Windows); white by the file's layout, in code |
 | Canon EOS, EOS M and PowerShot writing CR2 (71 models) | Adobe DNG Converter 19.0 (Windows); white per class of ISO read from its DNGs; EOS 40D white measured; 1D Mark II and S90 without a sample of their own |
 | Nikon D, 1, Z and Coolpix writing NEF or NRW (89 models) | Adobe DNG Converter 19.0 (Windows); borders by sensor size from its DNGs; D700, D1H, D2X, D2Xs, A1000, P950, P1000 and P1100 white by the files; 1 S1, V1 and V2 white as the J1's; D1, 1 S2 and P340 without a sample of their own |
+| Pentax *ist, K, 645 writing PEF (30 models) | Adobe DNG Converter 19.0 (Windows); borders by sensor size from its DNGs; *ist DL2 and K-m without a sample of their own |
+| Samsung NX, EX and WB writing SRW, GX-1L and GX-1S (24 models) | Adobe DNG Converter 19.0 (Windows); borders, and the colour pattern of six models, by sensor size from its DNGs; GX-1S, NX100 and NX300M without a sample of their own |
+| Leica D-LUX, V-LUX, C, C-Lux and Digilux 3 (12 models), Panasonic DMC-LX1 and DMC-FZ8 | Adobe DNG Converter 19.0 (Windows) |
 
 ## Nikon's cipher table — `src/raw/nikon.zig`
 

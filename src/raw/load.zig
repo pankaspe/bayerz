@@ -19,6 +19,8 @@ const rw2 = @import("rw2.zig");
 const sony = @import("sony.zig");
 const canon = @import("canon.zig");
 const nikon = @import("nikon.zig");
+const pentax = @import("pentax.zig");
+const samsung = @import("samsung.zig");
 const dng = @import("dng.zig");
 const dng_opcodes = @import("dng_opcodes.zig");
 
@@ -27,7 +29,7 @@ const Color = SensorImage.Color;
 const Matrix = SensorImage.Matrix;
 
 /// The reason given for a RAW format Bayerz has no decoder for.
-pub const not_read_yet = "format not read yet (ORF, RW2, ARW, CR2, NEF and DNG are)";
+pub const not_read_yet = "format not read yet (ORF, RW2, ARW, CR2, NEF, PEF, SRW and DNG are)";
 
 /// Why a file could not be read.
 pub const Error = error{
@@ -76,6 +78,10 @@ pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metada
         try fromCanon(gpa, pixels, m, diag)
     else if (nikon.isNef(m))
         try fromNikon(gpa, pixels, io, m, diag)
+    else if (pentax.isPef(m))
+        try fromPentax(gpa, pixels, io, m, diag)
+    else if (samsung.isSrw(m))
+        try fromSamsung(gpa, pixels, io, m, diag)
     else
         return fail(error.Unsupported, diag, not_read_yet);
     errdefer discard(&image, gpa, pixels);
@@ -158,7 +164,7 @@ fn fromRw2(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
         return error.Unsupported;
     };
     // Format 4 and older write the levels 15 below the sensor's own.
-    const extra: u64 = if (s.raw_format.? <= 4) 15 else 0;
+    const extra: u64 = if (s.data_size == null and s.raw_format.? <= 4) 15 else 0;
     const white: f32 = @floatFromInt((@as(u32, 1) << layout.bits()) - 1);
     var black: [3]f32 = undefined;
     for (&black, written) |*o, v| {
@@ -338,6 +344,84 @@ fn fromNikon(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?
     }
     image.orientation = orientationOf(m.exif);
     image.lens = nikon.lens(r, areas.crop);
+    return image;
+}
+
+fn fromPentax(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    const note = pentax.note(m);
+    const r = try pentax.open(m, note, diag);
+    const s = pentax.levels(note, r.cfa);
+    const areas = pentax.areas(note, r);
+    const image = try pentax.decode(gpa, pixels, io, r, diag);
+    return finished(gpa, pixels, image, m, .{ .bits = r.bits, .black = s.black, .white = s.white, .wb = s.wb, .saved_highlights = s.saved_highlights, .active = areas.active, .crop = areas.crop }, diag);
+}
+
+fn fromSamsung(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    const note = samsung.makerNote(m);
+    const r = try samsung.open(m, diag);
+    const s = samsung.levels(note);
+    const areas = samsung.areas(note, r);
+    const image = try samsung.decode(gpa, pixels, io, r, diag);
+    // Written as signed numbers, black taken off: noise below it would be the brightest of whites.
+    if (r.layout == .words) for (image.pixels) |*v| {
+        if (v.* >> 15 != 0) v.* = 0;
+    };
+    return finished(gpa, pixels, image, m, .{ .bits = r.bits, .black = s.black, .wb = s.wb, .saved_highlights = s.saved_highlights, .active = areas.active, .crop = areas.crop }, diag);
+}
+
+/// What a file says of its samples, for `finished`; null where it says nothing.
+const Stated = struct {
+    bits: u4,
+    /// Red, green on red rows, green on blue rows, blue.
+    black: ?[4]u32,
+    white: ?u32 = null,
+    /// The multipliers of red, green and blue.
+    wb: ?[3]f64,
+    /// Taken a stop darker than asked, to save the highlights.
+    saved_highlights: bool,
+    active: Rect,
+    crop: Rect,
+};
+
+/// `decoded`, whose samples come from `pixels`, with the levels, areas and colours `s` says, and
+/// what only the database knows. Frees them on an error.
+fn finished(gpa: Allocator, pixels: Allocator, decoded: SensorImage, m: Metadata, s: Stated, diag: ?*Diagnostic) Error!SensorImage {
+    var image = decoded;
+    errdefer discard(&image, gpa, pixels);
+    image.active_area = s.active;
+    image.crop = s.crop;
+    const camera = cameraOf(m.exif);
+    var black: [4]f32 = @splat(if (camera) |cam| cam.black orelse 0 else 0);
+    if (s.black) |b| for (&black, b) |*o, v| {
+        o.* = @floatFromInt(v);
+    };
+    const highest = std.mem.max(f32, &black);
+    const top: f32 = @floatFromInt((@as(u32, 1) << s.bits) - 1);
+    if (highest >= top) return fail(error.InvalidData, diag, "black level not below white");
+    // The lowest of what is known.
+    var white = top;
+    if (s.white) |w| {
+        const v: f32 = @floatFromInt(w);
+        if (v > highest and v > top / 2) white = @min(white, v);
+    }
+    if (camera) |cam| if (cam.white) |w| {
+        // Written for 14 bits, where a body has both.
+        const v = if (w > top) @floor(w / 4) else w;
+        if (v > highest) white = @min(white, v);
+    };
+    image.white = @splat(white);
+    // By pattern position from the active area's corner.
+    const c = image.cfa.?.shifted(s.active.x, s.active.y);
+    const levels = try gpa.alloc(f32, 4);
+    for (levels, 0..) |*l, k| l.* = black[quadSite(c, k)];
+    image.black = .{ .rows = 2, .columns = 2, .levels = levels };
+    if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
+    fromDatabase(&image.color, m.exif);
+    if (camera) |cam| if (cam.baseline_exposure) |b| {
+        image.color.baseline_exposure = b;
+    };
+    if (s.saved_highlights) image.color.baseline_exposure += 1;
+    image.orientation = orientationOf(m.exif);
     return image;
 }
 

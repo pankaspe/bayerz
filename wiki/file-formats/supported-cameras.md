@@ -13,7 +13,7 @@ The cameras whose photos Bayerz was tried on, and how each one went.
   another program's.
 - **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
 
-A camera that is not here was not tried. An ORF, RW2, ARW, CR2 or NEF of another model may be read, but
+A camera that is not here was not tried. An ORF, RW2, ARW, CR2, NEF, PEF or SRW of another model may be read, but
 does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
 Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
@@ -144,9 +144,31 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
 | Camera | File | Status |
 | --- | --- | --- |
-| D-LUX 3 | RAW | Not supported |
+| C (Typ 112) | RWL | Verified |
+| C-Lux | RWL | Verified |
+| D-LUX (Typ 109) | RWL | Verified |
+| D-LUX 3 | RAW | Verified |
+| D-LUX 4 | RWL | Verified |
+| D-LUX 5 | RWL | Verified |
+| D-LUX 6 | RWL | Verified |
+| D-Lux 7 | RWL | Verified |
+| DIGILUX 3 | RAW | Verified |
+| LEICA CL | DNG | Verified |
 | LEICA M (Typ 240) | DNG | Verified |
+| LEICA M MONOCHROM (Typ 246) | DNG | Not supported: colours not known |
+| LEICA M10 | DNG | Verified |
+| LEICA M10-R | DNG | Verified |
+| LEICA Q (Typ 116) | DNG | Verified |
+| LEICA Q2 | DNG | Verified |
+| LEICA SL (Typ 601) | DNG | Verified |
+| LEICA SL2 | DNG | Verified |
+| LEICA X2 | DNG | Verified |
+| M Monochrom | DNG | Not supported: colours not known |
 | M8 Digital Camera | DNG | Verified |
+| M9 Digital Camera | DNG | Verified |
+| V-LUX (Typ 114) | RWL | Verified |
+| V-LUX 4 | RWL | Verified |
+| V-Lux 5 | RWL | Verified |
 
 ## Nikon
 
@@ -272,23 +294,118 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 | DC-S1 | RW2 | Verified |
 | DC-S1R | RW2 | Verified |
 | DC-S5 | RW2 | Verified |
-| DMC-FZ8 | RAW | Not supported |
+| DMC-FZ8 | RAW | Verified |
 | DMC-GF1 | RW2 | Verified |
 | DMC-GH1 | RW2 | Verified |
 | DMC-GH2 | RW2 | Verified |
 | DMC-GH3 | RW2 | Verified |
 | DMC-GH4 | RW2 | Verified |
 | DMC-GX7 | RW2 | Verified |
-| DMC-LX1 | RAW | Not supported |
+| DMC-LX1 | RAW | Verified |
 | DMC-LX7 | RW2 | Verified |
+
+## Pentax
+
+| Camera | File | Status |
+| --- | --- | --- |
+| PENTAX \*ist D | PEF | Verified |
+| PENTAX \*ist DL | PEF | Verified |
+| PENTAX \*ist DS | PEF | Verified |
+| PENTAX 645D | DNG | Verified |
+| PENTAX 645D | PEF | Verified |
+| PENTAX 645Z | DNG | Verified |
+| PENTAX 645Z | PEF | Verified |
+| PENTAX K-01 | DNG | Verified |
+| PENTAX K-1 | DNG | Verified |
+| PENTAX K-1 | PEF | Verified |
+| PENTAX K-1 Mark II | DNG | Verified |
+| PENTAX K-1 Mark II | PEF | Verified |
+| PENTAX K-3 | DNG | Verified |
+| PENTAX K-3 | PEF | Verified |
+| PENTAX K-3 II | DNG | Verified |
+| PENTAX K-3 II | PEF | Verified |
+| PENTAX K-3 Mark III | DNG | Verified |
+| PENTAX K-3 Mark III | PEF | Verified |
+| PENTAX K-3 Mark III Monochrome | DNG | Not supported: colours not known |
+| PENTAX K-3 Mark III Monochrome | PEF | Not supported |
+| PENTAX K-30 | DNG | Verified |
+| PENTAX K-5 | DNG | Verified |
+| PENTAX K-5 | PEF | Verified |
+| PENTAX K-5 II | DNG | Verified |
+| PENTAX K-5 II | PEF | Verified |
+| PENTAX K-5 II s | DNG | Verified |
+| PENTAX K-5 II s | PEF | Verified |
+| PENTAX K-50 | DNG | Verified |
+| PENTAX K-500 | DNG | Verified |
+| PENTAX K-7 | DNG | Verified |
+| PENTAX K-7 | PEF | Verified |
+| PENTAX K-70 | DNG | Verified |
+| PENTAX K-70 | PEF | Verified |
+| PENTAX K-r | DNG | Verified |
+| PENTAX K-r | PEF | Verified |
+| PENTAX K-S1 | DNG | Verified |
+| PENTAX K-S1 | PEF | Verified |
+| PENTAX K-S2 | DNG | Verified |
+| PENTAX K-S2 | PEF | Verified |
+| PENTAX K-x | DNG | Verified |
+| PENTAX K-x | PEF | Verified |
+| PENTAX K100D | PEF | Verified |
+| PENTAX K100D Super | PEF | Verified |
+| PENTAX K10D | DNG | Verified |
+| PENTAX K10D | PEF | Verified |
+| PENTAX K110D | PEF | Verified |
+| PENTAX K2000 | PEF | Verified |
+| PENTAX K200D | DNG | Verified |
+| PENTAX K200D | PEF | Verified |
+| PENTAX K20D | DNG | Verified |
+| PENTAX K20D | PEF | Verified |
+| PENTAX KF | PEF | Verified |
+| PENTAX KP | DNG | Verified |
+| PENTAX KP | PEF | Verified |
+| PENTAX MX-1 | DNG | Verified |
+| PENTAX Q | DNG | Verified |
+| PENTAX Q7 | DNG | Verified |
+
+## Ricoh
+
+| Camera | File | Status |
+| --- | --- | --- |
+| GR | DNG | Verified |
+| GR II | DNG | Verified |
+| GXR | DNG | Verified |
+| RICOH GR III | DNG | Verified |
+| RICOH GR IIIx | DNG | Verified |
+| RICOH GX200 | DNG | Verified |
 
 ## Samsung
 
 | Camera | File | Status |
 | --- | --- | --- |
-| EX2F | SRW | Not supported |
+| EK-GN120 | SRW | Verified |
+| EX1 | SRW | Verified |
+| EX2F | SRW | Verified |
+| GX-1L | PEF | Verified |
+| NX mini | SRW | Verified |
+| NX1 | SRW | Verified |
+| NX10 | SRW | Verified |
+| NX1000 | SRW | Verified |
+| NX11 | SRW | Verified |
+| NX1100 | SRW | Verified |
+| NX20 | SRW | Verified |
+| NX200 | SRW | Verified |
+| NX2000 | SRW | Verified |
+| NX210 | SRW | Verified |
+| NX30 | SRW | Verified |
+| NX300 | SRW | Verified |
+| NX3000 | SRW | Verified |
+| NX3300 | SRW | Verified |
+| NX5 | SRW | Verified |
+| NX500 | SRW | Verified |
+| SAMSUNG GX10 | DNG | Verified |
+| SAMSUNG GX20 | DNG | Verified |
 | SAMSUNG GX20 | DNG | Verified |
 | SM-S908U1 | DNG | Not supported: read, but not developed |
+| WB2000 | SRW | Verified |
 
 ## SEIKO EPSON CORP.
 
@@ -402,7 +519,7 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
 ## Colours known, no file tried
 
-E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1.
+E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1, PENTAX K-m, PENTAX \*ist DL2, NX100, NX300M, GX-1S.
 
 ## A camera is missing
 

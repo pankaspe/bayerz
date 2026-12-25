@@ -189,7 +189,7 @@ const Survey = struct {
     }
 
     /// The fingerprint of the samples as the decoder alone gives them: an RW2's dead sites are
-    /// filled afterwards, and LibRaw leaves at zero the last rows of some Sony and Nikon bodies.
+    /// filled afterwards, a DNG's corrections made, and LibRaw leaves at zero the last rows of some Sony and Nikon bodies.
     fn plain(s: *Survey, src: raw.ByteSource, image: raw.SensorImage) !u64 {
         const m = try raw.Metadata.read(src, null);
         if (raw.sony.isArw(m)) {
@@ -217,6 +217,25 @@ const Survey = struct {
                 for (image.pixels, 0..) |*v, k| v.* = std.mem.readInt(u16, bytes[k * 2 ..][0..2], .big);
             }
         }
+        if (raw.samsung.isSrw(m)) {
+            // As stored: `image` has its negative samples at zero.
+            const bare = try raw.samsung.decode(s.gpa, s.gpa, s.io, try raw.samsung.open(m, null), null);
+            defer s.gpa.free(bare.pixels);
+            // LibRaw halves this one's; Adobe's converter does not.
+            if (std.mem.eql(u8, m.exif.model orelse "", "EX2F")) for (bare.pixels) |*v| {
+                v.* >>= 1;
+            };
+            return bare.fingerprint();
+        }
+        // LibRaw does not make the corrections a DNG asks for (bad pixels, gains).
+        if (m.ifd0.find(raw.Tiff.tag.dng_version) != null) if (raw.dng.open(m.tiff, null)) |r| {
+            if (r.opcodes[0] == null and r.opcodes[1] == null) return image.fingerprint();
+            var bare = r;
+            bare.opcodes = .{ null, null, null };
+            const stored = try raw.dng.decode(s.gpa, s.io, bare, null);
+            defer s.gpa.free(stored.pixels);
+            return stored.fingerprint();
+        } else |_| {};
         if (m.tiff.kind != .rw2) return image.fingerprint();
         const bare = try raw.rw2.decode(s.gpa, s.io, m, null);
         defer s.gpa.free(bare.pixels);
@@ -250,7 +269,7 @@ fn trimmed(s: ?[]const u8) ?[]const u8 {
 
 /// By maker as shown, then model, then format.
 fn before(_: void, x: Tested, y: Tested) bool {
-    const a = std.ascii.orderIgnoreCase(brandOf(x.make), brandOf(y.make));
+    const a = std.ascii.orderIgnoreCase(brandOf(x), brandOf(y));
     if (a != .eq) return a == .lt;
     const b = std.ascii.orderIgnoreCase(x.model, y.model);
     if (b != .eq) return b == .lt;
@@ -258,12 +277,15 @@ fn before(_: void, x: Tested, y: Tested) bool {
 }
 
 /// The maker as people call it, for the page's headings.
-fn brandOf(make: []const u8) []const u8 {
+fn brandOf(t: Tested) []const u8 {
+    if (std.ascii.startsWithIgnoreCase(t.model, "PENTAX")) return "Pentax"; // Ricoh's since 2011
+    const make = t.make;
     const known = [_][2][]const u8{
         .{ "OM Digital", "OM System and Olympus" }, .{ "OLYMPUS", "OM System and Olympus" },
         .{ "FUJI", "Fujifilm" },                    .{ "NIKON", "Nikon" },
         .{ "SONY", "Sony" },                        .{ "LEICA", "Leica" },
         .{ "SAMSUNG", "Samsung" },                  .{ "PENTAX", "Pentax" },
+        .{ "RICOH", "Ricoh" },
     };
     for (known) |k| if (std.ascii.startsWithIgnoreCase(make, k[0])) return k[1];
     return if (make.len > 0) make else "Other";
@@ -287,7 +309,7 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\  another program's.
         \\- **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
         \\
-        \\A camera that is not here was not tried. An ORF, RW2, ARW, CR2 or NEF of another model may be read, but
+        \\A camera that is not here was not tried. An ORF, RW2, ARW, CR2, NEF, PEF or SRW of another model may be read, but
         \\does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
         \\Bayer sensor open. The formats are in [Supported files](supported-files.md).
         \\
@@ -296,12 +318,12 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
     std.mem.sort(Tested, sorted, {}, before);
     var brand: []const u8 = "";
     for (sorted) |t| {
-        if (!std.mem.eql(u8, brandOf(t.make), brand)) {
-            brand = brandOf(t.make);
-            try w.print("\n## {s}\n\n| Camera | File | Status |\n| --- | --- | --- |\n", .{try plainText(brand)});
+        if (!std.mem.eql(u8, brandOf(t), brand)) {
+            brand = brandOf(t);
+            try w.print("\n## {s}\n\n| Camera | File | Status |\n| --- | --- | --- |\n", .{try plainText(arena, brand)});
         }
         const s = Status.of(t);
-        try w.print("| {s} | {s} | {s}", .{ try plainText(t.model), try plainText(t.format), s.words() });
+        try w.print("| {s} | {s} | {s}", .{ try plainText(arena, t.model), try plainText(arena, t.format), s.words() });
         if (s == .no and t.read == t.files) try w.writeAll(if (t.colour == .none) ": colours not known" else ": read, but not developed");
         try w.writeAll(" |\n");
     }
@@ -313,7 +335,7 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         } else false;
         if (seen) continue;
         try w.writeAll(if (any) ", " else "\n## Colours known, no file tried\n\n");
-        try w.writeAll(try plainText(c.model));
+        try w.writeAll(try plainText(arena, c.model));
         any = true;
     }
     if (any) try w.writeAll(".\n");
@@ -330,9 +352,10 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
     );
 }
 
-fn plainText(s: []const u8) ![]const u8 {
-    for (s) |c| if (c < 0x20 or c >= 0x7f or std.mem.indexOfScalar(u8, "|<>[]`*\\#", c) != null) return error.OddCameraName;
-    return s;
+fn plainText(arena: Allocator, s: []const u8) ![]const u8 {
+    for (s) |c| if (c < 0x20 or c >= 0x7f or std.mem.indexOfScalar(u8, "|<>[]`\\#", c) != null) return error.OddCameraName;
+    // Pentax's *ist.
+    return if (std.mem.startsWith(u8, s, "PENTAX *")) try std.fmt.allocPrint(arena, "PENTAX \\*{s}", .{s[8..]}) else s;
 }
 
 test "a camera's status" {

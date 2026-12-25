@@ -47,7 +47,7 @@ fn roundTrip(layout: raw_testing.Rw2Layout, width: u32, height: u32, seed: u64) 
         .format6_14 => rw2.decodeStepped(.stepped14, data, out),
         .format7_12 => rw2.unpackPlain(.rows12, data, out),
         .format7_14 => rw2.unpackPlain(.rows14, data, out),
-        .format8 => unreachable,
+        .format8, .old_words, .old_chunks => unreachable, // tested in whole files
     }
     try testing.expectEqualSlices(u16, px, out);
 }
@@ -748,4 +748,20 @@ test "distortion: off, all zero, or a model folding back: none" {
     const folding: rw2.Distortion = .{ .a = 0, .b = 0, .c = -0.9, .scale = 1, .unit = 100 };
     try testing.expectEqual(null, folding.inverse(1));
     try testing.expect(!rw2.lensOf(folding, .{ .x = 0, .y = 0, .width = 160, .height = 120 }, .{ .x = 0, .y = 0, .width = 160, .height = 120 }).any());
+}
+
+test "the first bodies: words and chunks without a format's number, no black" {
+    const gpa = testing.allocator;
+    for ([_]raw_testing.Rw2Layout{ .old_words, .old_chunks }) |l| {
+        const px = try gpa.alloc(u16, 40 * 8);
+        defer gpa.free(px);
+        for (px, 0..) |*v, k| v.* = @intCast(1 + k * 37 % 4095);
+        const file = try raw_testing.rw2File(gpa, px, 40, .{ .layout = l, .make = "LEICA", .model = "D-LUX 9", .black = .{ 0, 0, 0 } });
+        defer gpa.free(file);
+        var image = try loader.load(gpa, testing.io, .init(file), null);
+        defer image.deinit(gpa);
+        try testing.expectEqualSlices(u16, px, image.pixels);
+        try testing.expectEqual(0, image.black.levels[0]);
+        try testing.expectEqual(4095, image.white[0]);
+    }
 }

@@ -46,7 +46,7 @@ pub const Raw = struct {
     samples: u8,
     bits: u5,
     compression: Compression,
-    /// The colour filter pattern; null for linear raw.
+    /// The colour filter pattern, from the raw area's corner; null for linear raw.
     cfa: ?SensorImage.Cfa,
     /// Stored value → linear value; null for none.
     linearization: ?Tiff.Ints,
@@ -165,6 +165,8 @@ pub fn open(t: Tiff, diag: ?*Diagnostic) Error!Raw {
         .chunks = try readChunks(ifd, @intCast(width), @intCast(height), diag),
     };
     readAreas(ifd, &raw);
+    // The file counts the pattern from the active area's corner, `SensorImage` from the raw area's.
+    if (raw.cfa) |*c| c.* = c.shifted(c.width - raw.active.left % c.width, c.height - raw.active.top % c.height);
     readLevels(ifd, &raw);
     for (&raw.opcodes, [_]u16{ T.opcode_list1, T.opcode_list2, T.opcode_list3 }) |*o, list_tag| {
         // Lists belong to the raw IFD; some writers put them in IFD0.

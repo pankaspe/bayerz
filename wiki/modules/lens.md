@@ -72,6 +72,8 @@ distance r from the centre of the corrected picture (1 at the corner) lies at rÂ
 one. The result agrees with what Adobe's DNG converter writes within a pixel on 25 photos with four lenses. The
 reflex bodies, the 1 series and the Coolpix record nothing Bayerz can use: their photos open uncorrected.
 
+**Pentax** and **Samsung** files: Bayerz does not read what they say of the lens. Their photos open uncorrected.
+
 **DNG files** (drones, phones, files from a converter) carry the same corrections as
 **opcodes**, small instructions the file asks a reader to carry out. Bayerz makes these:
 

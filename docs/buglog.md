@@ -10,6 +10,19 @@ what to do if it shows again.
 
 ## Open
 
+### Pentax and Samsung: lens distortion not corrected, lens not named (2026-12-25, 0.14.7, raw)
+Pentax writes the lens as two numbers, most Samsung NX as one: naming them takes a table of ids, left out. What the files say of the
+distortion was not looked for.
+
+### DNG: burnt highlights pink on some cameras (2026-12-25, 0.14.7, raw)
+Seen on camera-made DNGs of the PENTAX K-70 (a lamp) and the Leica M8 and M9 at 8 bits (a lit ceiling, the sky): the file states a white
+of 16319 or 16383, the samples clip at 16315 and 16256, so the clipped sites are not known as clipped. Not new: DNGs are taken at their
+word. To weigh: the highest value found in the file when many sites have it.
+
+### Pixel Shift files: only the first frame (2026-12-25, 0.14.7, raw)
+A Pixel Shift PEF (K-1, K-1 Mark II, K-3 Mark III) holds four frames moved by a photosite: Bayerz develops the first, as an ordinary
+photo, and does not say so. Adobe's converter merges them.
+
 ### Nikon Z 6II lossy files: not identical to LibRaw (2026-12-25, 0.14.6, raw)
 Two lossy files have coded values past the end of the camera's curve, on clipped highlights. Bayerz gives the curve's last
 value (4095 or 16383), LibRaw the coded value itself (1025, 4097: a dark dot in the highlight). Kept as it is; the page of

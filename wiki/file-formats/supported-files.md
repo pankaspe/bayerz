@@ -11,13 +11,16 @@ The RAW files Bayerz reads and the pictures it writes.
 | ARW | Sony | 98 models tried, from the A100 (2006) to the A1 II, FX2 and A9 III, the RX and ZV cameras and the R1's SR2: compressed (lossy), uncompressed and lossless; every sample identical to LibRaw's on 171 files. The aspect ratio set in the camera is kept and the lens distortion the camera records is undone. Not read yet: the reduced-size lossless files (M and S), the A7 V's new compressed files, the F828's SRF |
 | CR2 | Canon | EOS bodies from the 20D and 350D to the 5D Mark IV and 1D X Mark II, the EOS M to M6, and the PowerShot G, S and SX that write CR2: every sample identical to LibRaw's, on the files of each model in [Supported cameras](supported-cameras.md). The aspect ratio set in the camera and Highlight Tone Priority are followed. The distortion of the compact cameras' lenses is **not** corrected yet. Not read yet: the reduced-size files (sRAW and mRAW), and the raw dumps the CHDK firmware calls CR2 |
 | NEF, NRW | Nikon | 86 models tried: the D series from the D1H to the D6, the 1 series, the Z bodies, and the Coolpix that write RAW: packed, lossless and lossy, at 12 and 14 bits; the values read are the ones LibRaw reads, on the files of each model in [Supported cameras](supported-cameras.md). The lens distortion a Z body records is undone. Not read yet: **High Efficiency** (the usual choice on the Z 8, Z 9, Z f, Z6III, Z5II and Z50II: set the camera to *Lossless compression*), the small raw of the D4S and D810, the D1X, and the E5700, whose sensor has other colours than red, green and blue |
+| PEF | Pentax | The *ist D, DL and DS, the K series from the K100D to the K-1 Mark II, K-3 Mark III and KF, the 645D and 645Z, and Samsung's GX-1L: compressed, packed and plain, at 12 and 14 bits; every sample identical to LibRaw's. Highlight Correction is followed. Of a Pixel Shift file the first frame is developed. The lens is not named, and its distortion is not corrected. Not read yet: the K-3 Mark III Monochrome |
+| SRW | Samsung | The NX bodies from the NX10 to the NX1 and NX500, the Galaxy NX, NX mini, EX1, EX2F and WB2000, at 12 and 14 bits, with and without loss; every sample identical to LibRaw's, or to Adobe's converter on the EX2F. Smart Range is followed. The distortion of the lens is not corrected |
+| RWL, RAW | Leica, Panasonic | Panasonic's formats under another name: the Digilux 3, the D-Lux from the 3 to the 7, the V-Lux 4, 5 and Typ 114, the C and C-Lux, and Panasonic's own LX1 and FZ8; every sample identical to LibRaw's |
 | DNG | Any camera or converter writing Bayer DNG | The file's opcodes are made: bad pixels, gain maps, tables and curves when it is read; its distortion, vignetting and lens shading by the [Lens](../modules/lens.md) row (DJI's drones, phones). Files without a colour matrix, linear DNGs and sensors that are not Bayer (X-Trans, Foveon) are not read yet |
 
 Bayerz also reads what the camera made a file from: High Res, Live ND/GND, HDR, focus
 stacking, and the bracket or burst a frame belongs to (see [info](../command-line/info.md));
 the darkroom shows it on the photo's tab and in its Info tab.
 
-Other RAW formats (Canon CR3, Pentax PEF, Fujifilm RAF…) are not
+Other RAW formats (Canon CR3, Fujifilm RAF, Hasselblad 3FR…) are not
 read yet. A file Bayerz cannot read is refused with a message saying why (exit code 4), never
 half developed. In the darkroom its tab names the camera and offers to
 [report it](../darkroom/opening-photos.md#a-camera-not-supported-yet). The cameras tried one by one
