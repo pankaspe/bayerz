@@ -1,5 +1,5 @@
-//! Which camera wrote a RAW file whose container is not a TIFF (Fujifilm's RAF, Canon's CR3,
-//! Minolta's MRW, Sigma's X3F): what can be said of a file Bayerz does not read yet. The others
+//! Which camera wrote a RAW file whose container is not a TIFF (Fujifilm's RAF, Minolta's MRW,
+//! Sigma's X3F): what can be said of a file Bayerz does not read yet. The others
 //! say it in their EXIF (`Metadata`).
 
 const std = @import("std");
@@ -9,7 +9,6 @@ const Exif = @import("Exif.zig");
 
 pub const Format = enum {
     raf,
-    cr3,
     mrw,
     x3f,
 
@@ -17,7 +16,6 @@ pub const Format = enum {
     pub fn name(f: Format) []const u8 {
         return switch (f) {
             .raf => "RAF",
-            .cr3 => "CR3",
             .mrw => "MRW",
             .x3f => "X3F",
         };
@@ -31,10 +29,8 @@ pub const Identity = struct {
     model: ?[]const u8 = null,
 };
 
-/// Boxes (or blocks) looked at in one container, at most.
-const max_boxes = 64;
-/// The box of a CR3's `moov` that holds the camera's own ones.
-const canon_uuid = "\x85\xc0\xb6\x87\x82\x0f\x11\xe0\x81\x11\xf4\xce\x46\x2b\x6a\x48";
+/// Blocks looked at in one file, at most.
+const max_blocks = 64;
 
 /// What `src` is; null when it is none of these formats. A camera that cannot be read is left
 /// out, never an error.
@@ -45,8 +41,6 @@ pub fn identify(src: ByteSource) ?Identity {
     }
     if (src.startsWith("FOVb")) return .{ .format = .x3f };
     if (src.startsWith("\x00MRM")) return minolta(src);
-    const brand = src.slice(4, 8) catch return null;
-    if (std.mem.eql(u8, brand, "ftypcrx ")) return canon(src);
     return null;
 }
 
@@ -65,39 +59,9 @@ fn fromTiff(format: Format, src: ByteSource) Identity {
     return .{ .format = format, .make = e.make, .model = e.model };
 }
 
-fn canon(src: ByteSource) Identity {
-    const none: Identity = .{ .format = .cr3 };
-    const moov = box(src, "moov") orelse return none;
-    const own = box(moov, "uuid" ++ canon_uuid) orelse return none;
-    return fromTiff(.cr3, box(own, "CMT1") orelse return none);
-}
-
-/// What the first box in `src` starting with `kind` (its type, a `uuid`'s own id after it) holds.
-fn box(src: ByteSource, kind: []const u8) ?ByteSource {
-    var at: u64 = 0;
-    for (0..max_boxes) |_| {
-        var head: u64 = 8;
-        var size: u64 = src.int(u32, at, .big) catch return null;
-        // 1: a 64-bit size follows the type; 0: up to the end.
-        if (size == 1) {
-            size = src.int(u64, at + 8, .big) catch return null;
-            head = 16;
-        } else if (size == 0) size = src.len() - at;
-        if (size < head or !src.contains(at, size)) return null;
-        const name = src.slice(at + 4, 4) catch return null;
-        if (std.mem.eql(u8, name, kind[0..4])) {
-            const id = kind[4..];
-            const inner = src.sub(at + head, size - head) catch return null;
-            if (inner.startsWith(id)) return inner.sub(id.len, inner.len() - id.len) catch null;
-        }
-        at += size;
-    }
-    return null;
-}
-
 fn minolta(src: ByteSource) Identity {
     var at: u64 = 8;
-    for (0..max_boxes) |_| {
+    for (0..max_blocks) |_| {
         const name = src.slice(at, 4) catch break;
         const size = src.int(u32, at + 4, .big) catch break;
         if (std.mem.eql(u8, name, "\x00TTW")) return fromTiff(.mrw, src.sub(at + 8, size) catch break);

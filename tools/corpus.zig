@@ -94,7 +94,8 @@ const Check = struct {
 fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file: bool) !Check {
     if (bytes.len == 0) return error.EmptyFile;
     var check: Check = .{};
-    const t = raw.Tiff.open(.init(bytes), .{ .raw_magics = true }, null) catch return check;
+    // A CR3 holds its TIFFs in boxes: its first one, with the camera's fields, is walked.
+    const t = if (raw.Cr3.isCr3(.init(bytes))) (try raw.Metadata.read(.init(bytes), null)).tiff else raw.Tiff.open(.init(bytes), .{ .raw_magics = true }, null) catch return check;
     check.kind = t.kind;
     var reader: ReadEverything = .{};
     check.walk = t.walk(&reader, .{}, &check.diag);
@@ -121,7 +122,7 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     const t0 = std.Io.Timestamp.now(io, .awake);
     const is_dng = m.ifd0.find(raw.Tiff.tag.dng_version) != null;
     const is_rw2 = m.tiff.kind == .rw2;
-    const is_other = raw.sony.isArw(m) or raw.canon.isCr2(m) or raw.nikon.isNef(m) or raw.pentax.isPef(m) or raw.samsung.isSrw(m);
+    const is_other = raw.sony.isArw(m) or raw.canon.isCr2(m) or m.cr3 != null or raw.nikon.isNef(m) or raw.pentax.isPef(m) or raw.samsung.isSrw(m);
     if (!olympus_file and !is_dng and !is_rw2 and !is_other) return check;
     var image = raw.loader.fromMetadata(gpa, io, m, &check.diag) catch |err| switch (err) {
         // Formats not read yet: counted, not failed.

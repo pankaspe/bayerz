@@ -28,6 +28,25 @@ test "every kind of document passes its own check" {
     }
 }
 
+test "a CR3: its own format, and the structure of each of its parts" {
+    const gpa = testing.allocator;
+    const file = try raw.testing.cr3File(gpa, &@as([48 * 48]u16, @splat(0x2000)), 48, .{
+        .note = &.{.{ .tag = 0x95, .value = .{ .ascii = "RF24-70mm\x00" } }},
+        .colors = &.{.{ .tag = 0x4001, .value = .{ .shorts = &.{ 1, 2, 3 } } }},
+    });
+    defer gpa.free(file);
+    for ([_]describe.Options{ .{}, .{ .json = true }, .{ .structure = true }, .{ .structure = true, .json = true } }) |o| {
+        const doc = try written(gpa, o, file);
+        defer gpa.free(doc);
+        try describe.check(gpa, doc, o.json);
+        try testing.expect(std.mem.indexOf(u8, doc, "CR3") != null);
+        if (o.structure) for ([_][]const u8{ "exif", "maker_note", "color_table", "0x4001" }) |part| {
+            try testing.expect(std.mem.indexOf(u8, doc, if (o.json and part[0] == '0') "16385" else part) != null);
+        };
+        if (o.structure and !o.json) try testing.expect(std.mem.indexOf(u8, doc, "no anomalies") != null);
+    }
+}
+
 test "a summary with its file name is one valid JSON document, the name first" {
     const gpa = testing.allocator;
     const file = try raw.testing.omSystemOrf(gpa);

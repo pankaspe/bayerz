@@ -232,6 +232,9 @@ pub const Place = struct {
 pub const WalkOptions = struct {
     /// Tags whose values are IFD offsets.
     child_tags: []const u16 = &child_tags,
+    /// Whether to go on to the IFD each one says comes next: some tables on their own have other
+    /// bytes in that place.
+    follow_next: bool = true,
 };
 
 /// What `walk` found.
@@ -327,7 +330,7 @@ fn Walker(comptime Visitor: type) type {
                         w.chainFrom(offsets.get(k), .{ .depth = depth + 1, .via = child, .pointer = @intCast(k), .index = 0 });
                     }
                 }
-                at = found.next;
+                at = if (w.options.follow_next) found.next else 0;
             }
         }
     };

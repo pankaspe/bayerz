@@ -88,6 +88,16 @@ pub const MakerNote = struct {
 /// are left null; a broken EXIF pointer only loses the EXIF IFD's fields.
 pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
     const T = Tiff.tag;
+    return fromIfds(ifd0, pointed(t, ifd0, T.exif_ifd), pointed(t, ifd0, T.gps_ifd));
+}
+
+fn pointed(t: Tiff, ifd0: Tiff.Ifd, at: u16) ?Tiff.Ifd {
+    return t.ifd(ifd0.int(at) orelse return null, null) catch null;
+}
+
+/// `read`, with the EXIF and the GPS IFDs already found.
+pub fn fromIfds(ifd0: Tiff.Ifd, exif: ?Tiff.Ifd, gps_ifd: ?Tiff.Ifd) Exif {
+    const T = Tiff.tag;
     var e: Exif = .{
         .make = ifd0.text(T.make, max_text),
         .model = ifd0.text(T.model, max_text),
@@ -96,13 +106,11 @@ pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
         .copyright = ifd0.text(T.copyright, max_text),
         .orientation = int(u16, ifd0, T.orientation),
         // Panasonic writes the ISO in an RW2's IFD0 only.
-        .iso = if (t.kind == .rw2) int(u32, ifd0, tag.panasonic_iso) else null,
+        .iso = if (ifd0.tiff.kind == .rw2) int(u32, ifd0, tag.panasonic_iso) else null,
     };
-    if (ifd0.int(T.gps_ifd)) |g| if (t.ifd(g, null)) |gi| {
-        e.gps = readGps(t, gi);
-    } else |_| {};
-    const at = ifd0.int(T.exif_ifd) orelse return e;
-    const x = t.ifd(at, null) catch return e;
+    if (gps_ifd) |g| e.gps = readGps(g.tiff, g);
+    const x = exif orelse return e;
+    const t = x.tiff;
     e.exif_ifd = x;
     e.date_time_original = x.text(tag.date_time_original, max_text);
     e.offset_time_original = x.text(tag.offset_time_original, max_text);

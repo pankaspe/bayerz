@@ -20,7 +20,7 @@ pub const olympus = @import("olympus.zig");
 pub const panasonic = @import("panasonic.zig");
 /// Computational modes (High Res, Live ND, HDR, …) and series (brackets, bursts).
 pub const modes = @import("modes.zig");
-/// The camera named by a RAW file that is not a TIFF (RAF, CR3, MRW, X3F).
+/// The camera named by a RAW file that is not a TIFF (RAF, MRW, X3F).
 pub const identify = @import("identify.zig");
 /// Everything a file says about itself, without decoding pixels.
 pub const Metadata = @import("Metadata.zig");
@@ -44,6 +44,10 @@ pub const rw2 = @import("rw2.zig");
 pub const sony = @import("sony.zig");
 /// Canon CR2 sensor data.
 pub const canon = @import("canon.zig");
+/// Canon's CR3 container.
+pub const Cr3 = @import("Cr3.zig");
+/// The compression of its sensor data.
+pub const crx = @import("crx.zig");
 /// Nikon NEF and NRW sensor data.
 pub const nikon = @import("nikon.zig");
 /// Pentax PEF sensor data.

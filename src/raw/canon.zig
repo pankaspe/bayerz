@@ -54,6 +54,7 @@ pub fn isCr2(m: Metadata) bool {
 /// The maker note of a file whose maker is Canon: an IFD without a header, its offsets the
 /// file's.
 pub fn note(m: Metadata) ?Tiff.Ifd {
+    if (m.cr3) |c| return c.note;
     const make = m.exif.make orelse return null;
     if (!std.ascii.startsWithIgnoreCase(make, "canon")) return null;
     const at = m.exif.maker_note orelse return null;
@@ -70,6 +71,12 @@ pub const Raw = struct {
     slice: u32,
     jpeg: ljpeg.Decoder,
 };
+
+/// Where the note that has the colour table is.
+pub fn colorNote(m: Metadata) ?Tiff.Ifd {
+    if (m.cr3) |c| if (c.colors) |ifd| return ifd;
+    return note(m);
+}
 
 /// Finds and checks the sensor data of the CR2 whose metadata is `m`.
 pub fn open(m: Metadata, diag: ?*Diagnostic) Error!Raw {
@@ -186,28 +193,37 @@ const Slices = struct {
 /// The picture and the photosites it may borrow from, from the maker note's borders.
 pub const Areas = struct { active: Rect, crop: Rect };
 
-pub fn areas(m: Metadata, n: ?Tiff.Ifd, r: Raw) Areas {
-    const sensor: Rect = .sized(r.width, r.height);
+pub fn areas(m: Metadata, n: ?Tiff.Ifd, width: u32, height: u32) Areas {
+    const sensor: Rect = .sized(width, height);
     const none: Areas = .{ .active = sensor, .crop = sensor };
-    const v = shorts(n orelse return none, tag.sensor) orelse return none;
-    // The size in bytes, the sensor's, two unknown, then the first and the last column and row.
-    const left = v.get(5) orelse return none;
-    const top = v.get(6) orelse return none;
-    const right = v.get(7) orelse return none;
-    const bottom = v.get(8) orelse return none;
-    if (right <= left or bottom <= top or right >= r.width or bottom >= r.height) return none;
+    const left, const top, const right, const bottom = borders(m, n) orelse return none;
+    if (right <= left or bottom <= top or right >= width or bottom >= height) return none;
     const active: Rect = .{ .x = left, .y = top, .width = @as(u32, right) - left + 1, .height = @as(u32, bottom) - top + 1 };
     // Another aspect ratio set in the camera: a part of the picture, when the camera's own is that
     // part too (an S120 at 3:2 keeps its whole picture).
     var crop = active;
     const size: [2]?u64 = if (m.exif.exif_ifd) |x| .{ x.int(Exif.tag.pixel_x_dimension), x.int(Exif.tag.pixel_y_dimension) } else .{ null, null };
-    if (n.?.ints(tag.aspect, 16)) |a| if (a.len() >= 5 and a.get(1) == size[0] and a.get(2) == size[1]) {
+    if (if (n) |ifd| ifd.ints(tag.aspect, 16) else null) |a| if (a.len() >= 5 and a.get(1) == size[0] and a.get(2) == size[1]) {
         const c = [4]u64{ a.get(3), a.get(4), a.get(1), a.get(2) };
         if (c[2] != 0 and c[3] != 0 and c[0] + c[2] <= active.width and c[1] + c[3] <= active.height) {
             crop = .{ .x = left + @as(u32, @intCast(c[0])), .y = top + @as(u32, @intCast(c[1])), .width = @intCast(c[2]), .height = @intCast(c[3]) };
         }
     };
     return .{ .active = active, .crop = crop };
+}
+
+/// The first and the last column and row of the picture.
+fn borders(m: Metadata, n: ?Tiff.Ifd) ?[4]u16 {
+    var out: [4]u16 = undefined;
+    // A CR3 says them beside the samples: right also for a part of the sensor.
+    if (m.cr3) |c| if (c.raw) |r| if (r.areas) |b| if (b.len >= 24) {
+        for (&out, 0..) |*o, k| o.* = std.mem.readInt(u16, b[16 + 2 * k ..][0..2], .big);
+        return out;
+    };
+    // The size in bytes, the sensor's, two unknown, then these.
+    const v = shorts(n orelse return null, tag.sensor) orelse return null;
+    for (&out, 5..) |*o, k| o.* = v.get(k) orelse return null;
+    return out;
 }
 
 /// What developing the samples needs; null where the file does not say.
@@ -276,6 +292,12 @@ fn tableOf(length: u64, version: i16) ?Table {
             .black = if (version == 14) 0x22C else 0x30A,
             .white = if (version == 14) 0x231 else 0x30F,
         },
+        1816, 1820, 1824 => .{ .as_shot = 0x47, .daylight = 0x88, .flash = 0xA6, .black = 0x149, .white = 0x31D },
+        2024, 3656 => .{ .as_shot = 0x55, .daylight = 0x96, .flash = 0xB4, .black = 0x157, .white = 0x32B },
+        3973, 3778, 3447, 4528 => if (length == 3973 or (length == 3778 and version & 0xFF <= 0x40))
+            .{ .as_shot = 0x69, .daylight = 0xCD, .flash = 0xEB, .black = 0x16B, .white = 0x281 }
+        else
+            .{ .as_shot = 0x69, .daylight = 0x6E, .flash = 0x87, .black = 0x17F, .white = 0x295 },
         else => null,
     };
 }

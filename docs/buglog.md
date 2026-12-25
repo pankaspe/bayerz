@@ -35,6 +35,22 @@ more. The database has the native sensitivities' value: those photos open a stop
 ### Nikon Coolpix: lens distortion not corrected (2026-12-25, 0.14.6, raw)
 Adobe's DNGs of the A1000, P950 and P1000 carry corrections of the lens; where the NRW states them was not looked for.
 
+### Canon CR3: lens distortion not corrected (2026-12-25, 0.14.8, raw)
+As for the compacts below: Adobe's DNGs of the EOS R samples carry no correction, and the maker note only says that the camera's is on.
+The RF lenses made to be corrected by the camera (16 mm f/2.8, 24-105 mm STM...) open bent, with dark corners.
+
+### Canon R50, ISO 32000: the graphics card and the processor differ by up to 8 steps (2026-12-25, 0.14.8, gpu)
+On a few 8-bit samples of one C-RAW file; 3 on the R100's, 2 on the 200D II's; 26 other files stay within one. Probably the same as the M3 below.
+
+### One test failed once under load, not named (2026-12-25, before 0.14.8, tests)
+Debug tests, safe tests and memcheck run together (load 20, 12 of 15 GB of memory used), the safe run stopped half way: the debug
+run ended with 1 of 1501 tests failed and no name in its log. Run again alone, debug and safe: all passed. Cause not known. Run the
+gates one at a time (`-j2`), and keep the whole log.
+
+### CR3: the middle preview read four bytes late (2026-12-25, found and fixed before 0.14.8)
+The size of the PRVW box's JPEG is one word before it, not two as in THMB. Found by the test on a made file; on real ones the preview was
+only missing.
+
 ### Canon compacts: lens distortion not corrected (2026-12-25, 0.14.5, raw)
 Adobe's DNGs of the PowerShot G15, G1 X, G3 X, G5 X, G7 X, G9 X, S95, S100, S110, SX50 and SX60 carry a WarpRectilinear,
 but its numbers are Adobe's own table: nothing in the maker note was found to give them. The photos open with the wide

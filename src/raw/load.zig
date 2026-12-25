@@ -18,6 +18,8 @@ const orf = @import("orf.zig");
 const rw2 = @import("rw2.zig");
 const sony = @import("sony.zig");
 const canon = @import("canon.zig");
+const Cr3 = @import("Cr3.zig");
+const crx = @import("crx.zig");
 const nikon = @import("nikon.zig");
 const pentax = @import("pentax.zig");
 const samsung = @import("samsung.zig");
@@ -29,7 +31,7 @@ const Color = SensorImage.Color;
 const Matrix = SensorImage.Matrix;
 
 /// The reason given for a RAW format Bayerz has no decoder for.
-pub const not_read_yet = "format not read yet (ORF, RW2, ARW, CR2, NEF, PEF, SRW and DNG are)";
+pub const not_read_yet = "format not read yet (ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW and DNG are)";
 
 /// Why a file could not be read.
 pub const Error = error{
@@ -66,7 +68,9 @@ pub fn fromMetadata(gpa: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic)
 
 /// `loadInto`, for a file whose metadata is already read.
 pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
-    var image = if (m.ifd0.find(T.dng_version) != null)
+    var image = if (m.cr3) |c|
+        try fromCr3(gpa, pixels, io, m, c, diag)
+    else if (m.ifd0.find(T.dng_version) != null)
         try fromDng(gpa, pixels, io, m, diag)
     else if (m.tiff.kind == .orf)
         try fromOrf(gpa, pixels, m, diag)
@@ -254,25 +258,49 @@ fn fromSony(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*
 
 fn fromCanon(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     const r = try canon.open(m, diag);
-    const note = canon.note(m);
-    const s = canon.levels(note);
-    const areas = canon.areas(m, note, r);
-    const top: f32 = @floatFromInt((@as(u32, 1) << @intCast(r.jpeg.frame.precision)) - 1);
-    var image = try canon.decode(gpa, pixels, r, diag);
+    const image = try canon.decode(gpa, pixels, r, diag);
+    return canonFinished(gpa, pixels, image, m, r.jpeg.frame.precision, diag);
+}
+
+fn fromCr3(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, cr3: Cr3, diag: ?*Diagnostic) Error!SensorImage {
+    const r = cr3.raw orelse return fail(error.Unsupported, diag, "cr3 without sensor data");
+    const layout = try crx.Layout.parse(r.layout, diag);
+    const data = cr3.file.slice(r.data.offset, r.data.length) catch return fail(error.InvalidData, diag, "sensor data outside the file");
+    const image: SensorImage = .{
+        .width = layout.width,
+        .height = layout.height,
+        .cfa = layout.cfa,
+        .pixels = try pixels.alloc(u16, @as(usize, layout.width) * layout.height),
+    };
+    {
+        errdefer pixels.free(image.pixels);
+        try crx.decode(gpa, io, layout, data, image.pixels, diag);
+    }
+    return canonFinished(gpa, pixels, image, m, layout.bits, diag);
+}
+
+/// `decoded`, whose samples of `bits` bits come from `pixels`, with what Canon's note and the
+/// database say of them. Frees them on an error.
+fn canonFinished(gpa: Allocator, pixels: Allocator, decoded: SensorImage, m: Metadata, bits: u8, diag: ?*Diagnostic) Error!SensorImage {
+    var image = decoded;
     errdefer discard(&image, gpa, pixels);
+    const note = canon.note(m);
+    const s = canon.levels(canon.colorNote(m));
+    const areas = canon.areas(m, note, image.width, image.height);
+    const top: f32 = @floatFromInt((@as(u32, 1) << @intCast(bits)) - 1);
     image.active_area = areas.active;
     image.crop = areas.crop;
 
     // By pattern position from the active area's corner. The note counts in 14 bits, also for the
     // body that writes 12 (1000D).
-    const scale: f32 = if (s.fourteen_bits and r.jpeg.frame.precision == 12) 0.25 else 1;
-    const c = r.cfa.shifted(areas.active.x, areas.active.y);
+    const scale: f32 = if (s.fourteen_bits and bits == 12) 0.25 else 1;
+    const c = image.cfa.?.shifted(areas.active.x, areas.active.y);
     var black: [4]f32 = @splat(0);
     if (s.black) |b| {
         for (&black, 0..) |*o, k| o.* = scale * @as(f32, @floatFromInt(b[quadSite(c, k)]));
     } else if (canon.maskedBlack(image, areas.active)) |b| black = b;
     const highest = std.mem.max(f32, &black);
-    if (highest >= top) return fail(error.InvalidData, diag, "cr2 black level not below white");
+    if (highest >= top) return fail(error.InvalidData, diag, "canon black level not below white");
     const levels = try gpa.alloc(f32, 4);
     @memcpy(levels, &black);
     image.black = .{ .rows = 2, .columns = 2, .levels = levels };

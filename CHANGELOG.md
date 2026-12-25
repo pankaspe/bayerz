@@ -4,6 +4,33 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.8] - 2026-12-25
+
+### Added
+- **Canon CR3**: the EOS R bodies from the R and RP to the R5 Mark II and R6 Mark III, 1D X Mark III, 90D, 250D, 850D, M50, M50 Mark II,
+  M200, M6 Mark II, PowerShot G5 X Mark II, G7 X Mark III, SX70 HS and V1. RAW and C-RAW, whole sensor and 1.6 crop. Samples identical to
+  LibRaw's on all 110 files tried, from raw.pixls.us.
+- 26 models in the camera database (Adobe DNG Converter's matrices and default exposure), and their names in America and Japan.
+- From the file: borders, black and white levels, white balance as shot and the camera's presets, Highlight Tone Priority, lens name, and the
+  three JPEGs inside. Picture area, black, white balance and default exposure agree with Adobe's converter on all 110.
+- `info --structure` shows each of a CR3's parts.
+
+### Changed
+- Canon's CR3 files are photos in the Library like the others, no longer grey cards.
+
+### Not read yet
+- The distortion of the lenses is not corrected: it shows on the RF lenses made to be corrected by the camera, and on the compacts.
+- A CR3 whose data is laid out in a way no sample has: refused with the reason. The file of a whole RAW burst was not
+  tried. The R1, R5 C and other bodies
+  without a sample are read, but have no colours yet.
+
+### Notes
+- Where Adobe gives 16384 as the white and the file less (R5, R5 Mark II, R6, R7, R8, R10, R50, R50 V, 1D X Mark III), the file's is
+  used: the R8 and R6 Mark II share a sensor, and Adobe gives the R6 Mark II the file's.
+- Graphics card and processor, one file per name (29): within one 8-bit step on 26, within 8 on a few samples of the R50 at ISO 32000, 3 on the
+  R100, 2 on the 200D II.
+- To cover at the close of 0.15.0: the CR3 container and decoder at one million fuzz runs, the corpus on these files, the bench.
+
 ## [0.14.7] - 2026-12-25
 
 ### Added

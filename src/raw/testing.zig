@@ -2117,3 +2117,410 @@ pub fn srwFile(gpa: Allocator, pixels: []const u16, width: u32, o: SrwOptions) (
     }));
     return b.finish();
 }
+
+/// How `crxCompress` lays the samples.
+pub const CrxOptions = struct {
+    /// Times the wavelet is applied.
+    levels: u2 = 0,
+    /// Two tiles side by side, the first this wide; null is one tile.
+    tile_width: ?u32 = null,
+    bits: u4 = 14,
+    /// Steps by the place in the picture (later cameras'), all standing for `step`.
+    by_place: bool = false,
+    /// What the coefficients, all multiples of it, are divided by.
+    step: u8 = 1,
+    /// The first subband as it is, not as differences.
+    plain: bool = false,
+};
+
+/// The data of a CR3's track: the sensor's `pixels`, RGGB, compressed, after their directory. Allocated
+/// from `arena`, like all it takes.
+pub fn crxCompress(arena: Allocator, pixels: []const u16, width: usize, o: CrxOptions) Allocator.Error!struct { data: []u8, directory: u32 } {
+    const height = pixels.len / width;
+    const w = width / 2;
+    const h = height / 2;
+    var planes: [4][]i32 = undefined;
+    for (&planes, 0..) |*p, k| {
+        p.* = try arena.alloc(i32, w * h);
+        for (p.*, 0..) |*v, i| v.* = @as(i32, pixels[(i / w * 2 + k / 2) * width + i % w * 2 + k % 2]) - (@as(i32, 1) << (o.bits - 1));
+    }
+    const mark: u16 = if (o.by_place) 0xFF10 else 0xFF00;
+    var directory: std.ArrayList(u8) = .empty;
+    var body: std.ArrayList(u8) = .empty;
+    const cut = (o.tile_width orelse width) / 2;
+    const tiles: usize = if (cut == w) 1 else 2;
+    // Each plane's subbands over the whole picture, from the largest: across, down, both; then the
+    // smallest picture.
+    var whole: [4][10]Grid = undefined;
+    for (&whole, planes) |*bands, p| {
+        var g: Grid = .{ .width = w, .values = p };
+        for (0..o.levels) |l| {
+            // Down first: it is undone last.
+            const down = try forward53(arena, try g.turned(arena));
+            const low = try forward53(arena, try down[0].turned(arena));
+            const high = try forward53(arena, try down[1].turned(arena));
+            bands[3 * l] = low[1];
+            bands[3 * l + 1] = high[0];
+            bands[3 * l + 2] = high[1];
+            g = low[0];
+        }
+        bands[3 * @as(usize, o.levels)] = g;
+    }
+    for (0..tiles) |t| {
+        var tile: std.ArrayList(u8) = .empty;
+        var under: std.ArrayList(u8) = .empty;
+        const left = t * cut;
+        const wide = if (t + 1 == tiles) w - left else cut;
+        var steps_size: usize = 0;
+        if (o.by_place) {
+            const steps = try crxSteps(arena, wide, h);
+            steps_size = steps.len;
+            try tile.appendSlice(arena, steps);
+            // Two bytes that say nothing.
+            try tile.appendSlice(arena, "\xAA\xAA");
+        }
+        for (whole, 0..) |bands, p| {
+            var plane: std.ArrayList(u8) = .empty;
+            var heads: std.ArrayList(u8) = .empty;
+            const count = 3 * @as(usize, o.levels) + 1;
+            for (0..count) |k| {
+                // The file has them from the smallest picture up.
+                const level: usize = if (k == 0) o.levels -| 1 else o.levels - 1 - (k - 1) / 3;
+                const g = bands[if (k == 0) count - 1 else 3 * level + (k - 1) % 3];
+                const high = k != 0 and (k - 1) % 3 != 1;
+                const range = crxColumns(left, wide, if (o.levels == 0) 0 else level + 1, high, t != 0, t + 1 != tiles, o.levels);
+                const coded = try crxBand(arena, g, range, k == 0 and !o.plain, if (o.levels == 0 or o.by_place) .none else .moves, o.step);
+                const unused: usize = 3;
+                try plane.appendSlice(arena, coded);
+                try plane.appendSlice(arena, "\xFF\xFF\xFF");
+                try beInts(arena, &heads, .{ mark + 3, @as(u16, if (o.by_place) 16 else 8), @as(u32, @intCast(coded.len + unused)) });
+                if (o.by_place) {
+                    try beInts(arena, &heads, .{ @as(u16, @intCast(k << 12)), @as(u16, 0), @as(u32, o.step), @as(u16, unused), @as(u16, 0) });
+                } else {
+                    // From a step of 1, moved at every line where there is a wavelet.
+                    const moves: u32 = @intFromBool(o.levels != 0);
+                    try beInts(arena, &heads, .{@as(u32, @intCast(k << 28)) | moves << 27 | 4 << 19 | @as(u32, unused)});
+                }
+            }
+            try tile.appendSlice(arena, plane.items);
+            try beInts(arena, &under, .{ mark + 2, @as(u16, 8), @as(u32, @intCast(plane.items.len)), @as(u32, @intCast(p << 28 | @as(usize, @intFromBool(!o.plain)) << 27)) });
+            try under.appendSlice(arena, heads.items);
+        }
+        try beInts(arena, &directory, .{ mark + 1, @as(u16, if (o.by_place) 16 else 8), @as(u32, @intCast(tile.items.len)), @as(u16, @intCast(t)) });
+        if (o.by_place) {
+            try beInts(arena, &directory, .{ @as(u16, 0x4000), @as(u32, @intCast(steps_size)), @as(u16, 2), @as(u16, 0) });
+        } else try beInts(arena, &directory, .{@as(u16, 0)});
+        try directory.appendSlice(arena, under.items);
+        try body.appendSlice(arena, tile.items);
+    }
+    const size: u32 = @intCast(directory.items.len);
+    try directory.appendSlice(arena, body.items);
+    return .{ .data = directory.items, .directory = size };
+}
+
+fn beInts(arena: Allocator, out: *std.ArrayList(u8), values: anytype) Allocator.Error!void {
+    inline for (values) |v| {
+        var b: [@sizeOf(@TypeOf(v))]u8 = undefined;
+        std.mem.writeInt(@TypeOf(v), &b, v, .big);
+        try out.appendSlice(arena, &b);
+    }
+}
+
+const Grid = struct {
+    width: usize,
+    values: []i32,
+
+    fn turned(g: Grid, arena: Allocator) Allocator.Error!Grid {
+        const height = g.values.len / g.width;
+        const out = try arena.alloc(i32, g.values.len);
+        for (g.values, 0..) |v, i| out[i % g.width * height + i / g.width] = v;
+        return .{ .width = height, .values = out };
+    }
+};
+
+/// The 5/3 wavelet along the lines, mirrored at both ends: the low halves and the high ones.
+fn forward53(arena: Allocator, g: Grid) Allocator.Error![2]Grid {
+    const n = g.width;
+    const height = g.values.len / n;
+    const low: Grid = .{ .width = (n + 1) / 2, .values = try arena.alloc(i32, (n + 1) / 2 * height) };
+    const high: Grid = .{ .width = n / 2, .values = try arena.alloc(i32, n / 2 * height) };
+    for (0..height) |y| {
+        const in = g.values[y * n ..][0..n];
+        const l = low.values[y * low.width ..][0..low.width];
+        const h = high.values[y * high.width ..][0..high.width];
+        for (h, 0..) |*o, k| o.* = in[2 * k + 1] - ((in[2 * k] + in[if (2 * k + 2 < n) 2 * k + 2 else 2 * k]) >> 1);
+        for (l, 0..) |*o, k| o.* = in[2 * k] + ((h[if (k == 0) 0 else k - 1] + h[@min(k, h.len - 1)] + 2) >> 2);
+    }
+    return .{ low, high };
+}
+
+/// The columns of a subband that a tile holds: those its samples come from, and one more low one
+/// where it is had for nothing (not in the last level).
+fn crxColumns(left: usize, wide: usize, level: usize, high: bool, has_left: bool, has_right: bool, levels: usize) [2]usize {
+    var n = wide;
+    var from = left;
+    for (0..level) |l| {
+        const is_last = l + 1 == level;
+        from /= 2;
+        if (is_last and high) {
+            const before = @intFromBool(has_left);
+            return .{ from - before, n / 2 + before + @intFromBool(has_right) };
+        }
+        n = if (has_right) n / 2 + 1 else (n + 1) / 2;
+        if (has_right and l + 1 != levels) n |= 1;
+    }
+    return .{ from, n };
+}
+
+const crx_run_bits = [32]u6{ 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+
+const CrxCoder = struct {
+    w: BitWriter,
+    k: u5 = 0,
+    state: u5 = 0,
+
+    fn put(c: *CrxCoder, v: u32, k: u5, escape: u32, wide: u6) Allocator.Error!void {
+        const q = v >> k;
+        const zeros = @min(q, escape);
+        for (0..zeros) |_| try c.w.put(0, 1);
+        try c.w.put(1, 1);
+        if (q >= escape) try c.w.put(v, wide) else try c.w.put(v & (@as(u32, 1) << k) - 1, k);
+    }
+
+    fn next(k: u5, v: u32) u5 {
+        var out = k;
+        if (v < @as(u32, 1) << k >> 1) out -= 1;
+        if (v >> k > 2) out += 1;
+        if (v >> k > 5) out += 1;
+        return out;
+    }
+
+    fn run(c: *CrxCoder, n: usize, most: usize) Allocator.Error!void {
+        if (n == 0) return c.w.put(0, 1);
+        try c.w.put(1, 1);
+        var done: usize = 1;
+        while (true) {
+            const bits = crx_run_bits[c.state];
+            const more = @as(usize, 1) << @intCast(bits);
+            if (done + more <= n) {
+                try c.w.put(1, 1);
+                done += more;
+                if (c.state < 31) c.state += 1;
+                if (done == most) return;
+            } else if (n == most) {
+                return c.w.put(1, 1);
+            } else {
+                try c.w.put(0, 1);
+                try c.w.put(n - done, bits);
+                if (c.state > 0) c.state -= 1;
+                return;
+            }
+        }
+    }
+};
+
+fn zigzag(v: i32) u32 {
+    return @bitCast((v << 1) ^ (v >> 31));
+}
+
+fn middle(a: i32, b: i32, c: i32) i32 {
+    return @max(@min(a, b), @min(@max(a, b), a + b - c));
+}
+
+fn crxBand(arena: Allocator, g: Grid, columns: [2]usize, predicted: bool, steps: enum { none, moves }, step: u8) Allocator.Error![]u8 {
+    const height = g.values.len / g.width;
+    const n = columns[1];
+    var c: CrxCoder = .{ .w = .{ .gpa = arena } };
+    var up = try arena.alloc(i32, n + 1);
+    var now = try arena.alloc(i32, n + 1);
+    @memset(up, 0);
+    @memset(now, 0);
+    const ks = try arena.alloc(u5, n);
+    @memset(ks, 0);
+    var step_k: u5 = 0;
+    for (0..height) |y| {
+        if (steps == .moves) {
+            // Between two steps that are both 1.
+            const v = zigzag(if (y % 2 == 0) 1 else -1);
+            try c.put(v, step_k, 23, 8);
+            step_k = CrxCoder.next(step_k, v);
+        }
+        for (now[1..], g.values[y * g.width + columns[0] ..][0..n]) |*o, v| {
+            std.debug.assert(@rem(v, step) == 0);
+            o.* = @divExact(v, step);
+        }
+        now[0] = if (predicted) up[1] else 0;
+        var x: usize = 0;
+        while (x < n) {
+            const last = x + 1 == n;
+            const a = now[x];
+            var guess: i32 = if (!predicted) 0 else if (y == 0) a else middle(a, up[x + 1], up[x]);
+            const flat = !last and (if (predicted and y != 0) a == up[x + 1] and a == up[x + 2] else if (predicted) a == 0 else a == 0 and up[x + 1] == 0 and up[x + 2] == 0);
+            if (flat) {
+                var len: usize = 0;
+                while (x + len < n and now[x + len + 1] == a) len += 1;
+                try c.run(len, n - x);
+                if (!predicted) @memset(ks[x..][0..len], 0);
+                x += len;
+                if (x == n) break;
+                guess = if (predicted and y != 0) up[x + 1] else 0;
+            }
+            const v = zigzag(now[x + 1] - guess) - @intFromBool(flat and !predicted);
+            try c.put(v, c.k, 41, 21);
+            const ends = x + 1 == n;
+            if (predicted) {
+                c.k = @min(15, CrxCoder.next(c.k, if (y == 0 or ends) v else (v + 2 * @abs(up[x + 2] - up[x + 1])) >> 1));
+            } else {
+                c.k = CrxCoder.next(c.k, v);
+                c.k = if (!ends and @as(i32, ks[x + 1]) - c.k > 1) c.k + 1 else @min(15, c.k);
+                ks[x] = c.k;
+            }
+            x += 1;
+        }
+        std.mem.swap([]i32, &up, &now);
+    }
+    try c.w.flush();
+    return c.w.out.items;
+}
+
+/// A grid of steps, 4 or 5 at random: both stand for 1.
+fn crxSteps(arena: Allocator, width: usize, height: usize) Allocator.Error![]u8 {
+    const n = (width + 7) / 8;
+    var c: CrxCoder = .{ .w = .{ .gpa = arena } };
+    var prng: std.Random.DefaultPrng = .init(5);
+    var up = try arena.alloc(i32, n + 1);
+    var now = try arena.alloc(i32, n + 1);
+    @memset(up, 0);
+    @memset(now, 0);
+    for (0..(height + 1) / 2) |y| {
+        now[0] = if (y == 0) 0 else up[1];
+        for (0..n) |x| {
+            now[x + 1] = prng.random().uintAtMost(u1, 1);
+            const v = zigzag(now[x + 1] - if (y == 0) now[x] else middle(now[x], up[x + 1], up[x]));
+            try c.put(v, c.k, 23, 8);
+            c.k = @min(7, CrxCoder.next(c.k, if (y == 0 or x + 1 == n) v else (v + 2 * @abs(up[x + 2] - up[x + 1])) >> 1));
+        }
+        std.mem.swap([]i32, &up, &now);
+    }
+    try c.w.flush();
+    return c.w.out.items;
+}
+
+/// What `cr3File` writes besides the samples.
+pub const Cr3Options = struct {
+    model: []const u8 = "Canon EOS R5\x00",
+    crx: CrxOptions = .{},
+    iso: u16 = 200,
+    /// The size of the camera's own picture.
+    size: [2]u32 = .{ 0, 0 },
+    /// First and last column and row of the picture.
+    borders: ?[4]u16 = null,
+    /// Fields of Canon's maker note, and of the one with the colour table.
+    note: []const TiffBuilder.Field = &.{},
+    colors: []const TiffBuilder.Field = &.{},
+    thumbnail: []const u8 = "",
+    middle: []const u8 = "",
+    full: []const u8 = "",
+};
+
+/// `content` in a box of `kind` (a `uuid` with its id).
+pub fn boxOf(arena: Allocator, kind: []const u8, content: []const []const u8) Allocator.Error![]u8 {
+    const inner = try std.mem.concat(arena, u8, content);
+    const out = try std.mem.concat(arena, u8, &.{ "\x00\x00\x00\x00", kind, inner });
+    std.mem.writeInt(u32, out[0..4], @intCast(out.len), .big);
+    return out;
+}
+
+/// Big-endian integers, one after the other.
+fn beBytes(arena: Allocator, values: anytype) Allocator.Error![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    try beInts(arena, &out, values);
+    return out.items;
+}
+
+fn oneIfd(arena: Allocator, fields: []const TiffBuilder.Field) Allocator.Error![]u8 {
+    var b: TiffBuilder = try .init(arena, .little, false);
+    b.setFirstIfd(try b.ifd(fields));
+    return b.finish();
+}
+
+/// A small CR3: Canon's boxes, a track for the camera's JPEG, one for a small raw, the raw's, a
+/// second one as large, and the records with the colour table. The caller frees it.
+pub fn cr3File(gpa: Allocator, pixels: []const u16, width: u32, o: Cr3Options) Allocator.Error![]u8 {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const height: u32 = @intCast(pixels.len / width);
+    const crx = try crxCompress(arena, pixels, width, o.crx);
+    const layout = try beBytes(arena, .{
+        @as(u32, 0xFFFF0030),  @as(u16, if (o.crx.by_place) 0x200 else 0x100), @as(u16, 0),
+        width,                 height,                                         o.crx.tile_width orelse width,
+        height,                @as(u8, o.crx.bits),                            @as(u8, 0x40),
+        @as(u8, o.crx.levels), @as(u8, 0),                                     crx.directory,
+        @as(u32, 0),
+    });
+    const b: [4]u16 = o.borders orelse .{ 0, 0, @as(u16, @intCast(width - 1)), @as(u16, @intCast(height - 1)) };
+    const areas = try beBytes(arena, .{ @as(u32, 0), @as(u16, @intCast(width)), @as(u16, @intCast(height)), @as(u32, 0x10002), @as(u32, 0x10000), b[0], b[1], b[2], b[3] });
+
+    const table = try oneIfd(arena, o.colors);
+    var records: std.ArrayList(u8) = .empty;
+    try records.appendSlice(arena, "\x10\x00\x00\x00\x03\x00\x00\x00\x01\x00\xff\xff\xff\xff\xff\xff");
+    var head: [20]u8 = @splat(0);
+    std.mem.writeInt(u32, head[0..4], @intCast(20 + table.len), .little);
+    head[4] = 8;
+    std.mem.writeInt(u32, head[12..16], @intCast(8 + table.len), .little);
+    std.mem.writeInt(u32, head[16..20], 0x927C, .little);
+    try records.appendSlice(arena, &head);
+    try records.appendSlice(arena, table);
+
+    const own = try boxOf(arena, "uuid\x85\xc0\xb6\x87\x82\x0f\x11\xe0\x81\x11\xf4\xce\x46\x2b\x6a\x48", &.{
+        try boxOf(arena, "CNCV", &.{"CanonCR3"}),
+        try boxOf(arena, "CMT1", &.{try oneIfd(arena, &.{
+            .{ .tag = 271, .value = .{ .ascii = "Canon\x00" } },
+            .{ .tag = 272, .value = .{ .ascii = o.model } },
+            .{ .tag = 274, .value = .{ .shorts = &.{6} } },
+        })}),
+        try boxOf(arena, "CMT2", &.{try oneIfd(arena, &.{
+            .{ .tag = 0x8827, .value = .{ .shorts = &.{o.iso} } },
+            .{ .tag = 0xA002, .value = .{ .longs = o.size[0..1] } },
+            .{ .tag = 0xA003, .value = .{ .longs = o.size[1..2] } },
+        })}),
+        try boxOf(arena, "CMT3", &.{try oneIfd(arena, o.note)}),
+        try boxOf(arena, "THMB", &.{ try beBytes(arena, .{ @as(u32, 0), @as(u32, 0), @as(u32, @intCast(o.thumbnail.len)), @as(u32, 0) }), o.thumbnail }),
+    });
+    const start = try boxOf(arena, "ftyp", &.{"crx \x00\x00\x00\x01"});
+    const preview = try boxOf(arena, "uuid\xea\xf4\x2b\x5e\x1c\x98\x4b\x88\xb9\xfb\xb7\xdc\x40\x6e\x4d\x16", &.{
+        "\x00\x00\x00\x00\x00\x00\x00\x01",
+        try boxOf(arena, "PRVW", &.{ try beBytes(arena, .{ @as(u32, 0), @as(u32, 0), @as(u32, 0), @as(u32, @intCast(o.middle.len)) }), o.middle }),
+    });
+    const samples = [_][]const u8{ o.full, "small", crx.data, "other", records.items };
+    // The offsets are the same length whatever they are: made once to know the size, then again.
+    var moov: []u8 = &.{};
+    for (0..2) |_| {
+        var at: u64 = start.len + moov.len + preview.len + 8;
+        var tracks: [samples.len][]u8 = undefined;
+        for (&tracks, samples, 0..) |*t, s, k| {
+            const entry = switch (k) {
+                0 => try boxOf(arena, "CRAW", &.{ &@as([82]u8, @splat(0)), try boxOf(arena, "JPEG", &.{"\x00\x00\x00\x00"}) }),
+                4 => try boxOf(arena, "CTMD", &.{"\x00\x00\x00\x00"}),
+                else => blk: {
+                    const l = try arena.dupe(u8, layout);
+                    if (k == 1) std.mem.writeInt(u32, l[8..12], 2, .big);
+                    break :blk try boxOf(arena, "CRAW", &.{ &@as([82]u8, @splat(0)), try boxOf(arena, "CMP1", &.{l}), try boxOf(arena, "CDI1", &.{ "\x00\x00\x00\x00", try boxOf(arena, "IAD1", &.{areas}) }) });
+                },
+            };
+            const one: u32 = 1;
+            // The first track lists its sizes, the others state the one of all.
+            const sizes = if (k == 0) try beBytes(arena, .{ @as(u32, 0), @as(u32, 0), one, @as(u32, @intCast(s.len)) }) else try beBytes(arena, .{ @as(u32, 0), @as(u32, @intCast(s.len)), one });
+            const table_box = try boxOf(arena, "stbl", &.{
+                try boxOf(arena, "stsd", &.{ "\x00\x00\x00\x00\x00\x00\x00\x01", entry }),
+                try boxOf(arena, "stsz", &.{sizes}),
+                try boxOf(arena, "co64", &.{try beBytes(arena, .{ @as(u32, 0), one, at })}),
+            });
+            t.* = try boxOf(arena, "trak", &.{try boxOf(arena, "mdia", &.{try boxOf(arena, "minf", &.{table_box})})});
+            at += s.len;
+        }
+        moov = try boxOf(arena, "moov", &.{ own, tracks[0], tracks[1], tracks[2], tracks[3], tracks[4] });
+    }
+    return std.mem.concat(gpa, u8, &.{ start, moov, preview, try boxOf(arena, "mdat", &samples) });
+}

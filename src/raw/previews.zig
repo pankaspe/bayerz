@@ -1,8 +1,8 @@
 //! The JPEG images a RAW file carries besides its sensor data: thumbnails and previews, as the
 //! camera rendered them. Found in any IFD (a JPEGInterchangeFormat pair, or a single JPEG
-//! strip), in an RW2's JpgFromRaw field and in the Olympus maker note. Each is checked to be a baseline or progressive
-//! JPEG (lossless JPEG is sensor data, as in CR2) and measured from its frame header; only a
-//! few bytes of each are read.
+//! strip), in an RW2's JpgFromRaw field, in the Olympus maker note and in a CR3's own boxes. Each
+//! is checked to be a baseline or progressive JPEG (lossless JPEG is sensor data, as in CR2) and
+//! measured from its frame header; only a few bytes of each are read.
 
 const std = @import("std");
 const ByteSource = @import("ByteSource.zig");
@@ -15,7 +15,7 @@ pub const jpg_from_raw: u16 = 0x2E;
 
 /// One embedded JPEG.
 pub const Preview = struct {
-    /// Where its bytes are in the file's container.
+    /// Where its bytes are in the file.
     offset: u64,
     length: u64,
     width: u16,
@@ -65,6 +65,11 @@ pub const List = struct {
 pub fn find(m: Metadata) List {
     var finder: Finder = .{ .src = m.tiff.src };
     _ = m.tiff.walk(&finder, .{}, null);
+    if (m.cr3) |c| {
+        finder.src = c.file;
+        for (c.jpegs) |j| if (j) |r| finder.consider(r.offset, r.length);
+        return finder.list;
+    }
     if (m.tiff.kind == .rw2) {
         if (m.ifd0.find(jpg_from_raw)) |e| if (!e.isInline()) {
             finder.consider(e.offset, e.byteLen() orelse 0);

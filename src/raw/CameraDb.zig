@@ -105,6 +105,13 @@ const other_names = [_][2][]const u8{
     .{ "Canon EOS 60Da", "Canon EOS 60D" },
     .{ "Canon EOS 20Da", "Canon EOS 20D" },
     .{ "Canon PowerShot S100V", "Canon PowerShot S100" },
+    .{ "Canon EOS REBEL SL3", "Canon EOS 250D" },
+    .{ "Canon EOS Kiss X10", "Canon EOS 250D" },
+    .{ "Canon EOS 200D II", "Canon EOS 250D" },
+    .{ "Canon EOS REBEL T8i", "Canon EOS 850D" },
+    .{ "Canon EOS Kiss X10i", "Canon EOS 850D" },
+    .{ "Canon EOS KISS M", "Canon EOS M50" },
+    .{ "Canon EOS KISS M2", "Canon EOS M50m2" },
 };
 
 /// Case-insensitive, trailing spaces ignored.

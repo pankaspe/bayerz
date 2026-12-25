@@ -309,7 +309,7 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\  another program's.
         \\- **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
         \\
-        \\A camera that is not here was not tried. An ORF, RW2, ARW, CR2, NEF, PEF or SRW of another model may be read, but
+        \\A camera that is not here was not tried. An ORF, RW2, ARW, CR2, CR3, NEF, PEF or SRW of another model may be read, but
         \\does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
         \\Bayer sensor open. The formats are in [Supported files](supported-files.md).
         \\

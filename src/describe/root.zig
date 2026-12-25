@@ -273,7 +273,7 @@ fn row(w: *Writer, name: []const u8, comptime fmt: []const u8, args: anytype) Wr
 
 /// The RAW format, or the container's name when it is not one with its own.
 fn formatName(m: raw.Metadata) []const u8 {
-    return if (raw.sony.isArw(m)) "ARW" else if (raw.canon.isCr2(m)) "CR2" else if (raw.nikon.isNef(m)) (if (raw.nikon.isCoolpix(m)) "NRW" else "NEF") else if (raw.samsung.isSrw(m)) "SRW" else if (m.ifd0.find(Tiff.tag.dng_version) == null and raw.pentax.isPef(m)) "PEF" else containerName(m.tiff.kind);
+    return if (raw.sony.isArw(m)) "ARW" else if (raw.canon.isCr2(m)) "CR2" else if (m.cr3 != null) "CR3" else if (raw.nikon.isNef(m)) (if (raw.nikon.isCoolpix(m)) "NRW" else "NEF") else if (raw.samsung.isSrw(m)) "SRW" else if (m.ifd0.find(Tiff.tag.dng_version) == null and raw.pentax.isPef(m)) "PEF" else containerName(m.tiff.kind);
 }
 
 fn containerName(kind: Tiff.Kind) []const u8 {
@@ -646,11 +646,42 @@ const Tree = struct {
 };
 
 fn fileTree(m: raw.Metadata) Tree {
-    return .{ .tiff = m.tiff, .base = 0, .prefix = "", .names = mainNames, .pointer_names = namesOf(Tiff.tag), .options = .{} };
+    return .{ .tiff = m.tiff, .base = if (m.cr3) |c| c.offsetOf(m.tiff.src) else 0, .prefix = "", .names = mainNames, .pointer_names = namesOf(Tiff.tag), .options = .{} };
 }
 
 fn noteTree(note: olympus.MakerNote) Tree {
     return .{ .tiff = note.tiff, .base = note.base, .prefix = "maker_note/", .names = makerNames, .pointer_names = namesOf(olympus.tag.main), .options = .{ .child_tags = &olympus.child_tags } };
+}
+
+/// A part of a CR3 that is a TIFF of its own, besides the main one.
+const Part = struct { name: []const u8, tree: Tree };
+
+fn cr3Parts(m: raw.Metadata, buf: *[4]Part) []const Part {
+    const c = m.cr3 orelse return &.{};
+    const of = struct {
+        fn exif(_: u16) Names {
+            return mainNames(Tiff.tag.exif_ifd);
+        }
+        fn gps(_: u16) Names {
+            return mainNames(Tiff.tag.gps_ifd);
+        }
+        fn none(_: u16) Names {
+            return noNames;
+        }
+    };
+    var n: usize = 0;
+    for ([4]?Tiff.Ifd{ c.exif, c.note, c.gps, c.colors }, [4][]const u8{ "exif", "maker_note", "gps", "color_table" }, [4]*const fn (u16) Names{ &of.exif, &of.none, &of.gps, &of.none }) |maybe, name, names| if (maybe) |ifd| {
+        buf[n] = .{ .name = name, .tree = .{ .tiff = ifd.tiff, .base = c.offsetOf(ifd.tiff.src), .prefix = "", .names = names, .pointer_names = namesOf(Tiff.tag), .options = .{ .follow_next = false } } };
+        n += 1;
+    };
+    return buf[0..n];
+}
+
+fn add(total: *Tiff.WalkResult, r: Tiff.WalkResult) void {
+    total.visited +|= r.visited;
+    total.revisits +|= r.revisits;
+    total.invalid +|= r.invalid;
+    total.cut +|= r.cut;
 }
 
 /// The path of an IFD ("IFD0/exif_ifd", "IFD0/sub_ifds[1]", "IFD1"), built as the walk goes
@@ -682,16 +713,18 @@ const Path = struct {
 
 /// Every IFD and entry, with offsets and the anomalies found, as text.
 pub fn structureText(w: *Writer, m: raw.Metadata) Writer.Error!void {
-    try w.print("{s}, {s}-endian, first IFD at 0x{x}\n", .{ containerName(m.tiff.kind), @tagName(m.tiff.endian), m.tiff.first_ifd });
+    try w.print("{s}, {s}-endian, first IFD at 0x{x}\n", .{ if (m.cr3 != null) "CR3" else containerName(m.tiff.kind), @tagName(m.tiff.endian), fileTree(m).base + m.tiff.first_ifd });
     var first: core.Diagnostic = .{ .reason = "" };
     var total: Tiff.WalkResult = try textTree(w, fileTree(m), &first);
     if (m.olympus_note) |note| {
         try w.print("\nmaker_note: {s}, at 0x{x}, {s}-endian\n", .{ @tagName(note.style), note.base, @tagName(note.tiff.endian) });
         const r = try textTree(w, noteTree(note), if (total.clean()) &first else null);
-        total.visited +|= r.visited;
-        total.revisits +|= r.revisits;
-        total.invalid +|= r.invalid;
-        total.cut +|= r.cut;
+        add(&total, r);
+    }
+    var parts: [4]Part = undefined;
+    for (cr3Parts(m, &parts)) |p| {
+        try w.print("\n{s}: at 0x{x}, {s}-endian\n", .{ p.name, p.tree.base, @tagName(p.tree.tiff.endian) });
+        add(&total, try textTree(w, p.tree, if (total.clean()) &first else null));
     }
     if (m.maker_note_problem) |d| try w.print("\nmaker note unreadable: {f}\n", .{d});
     if (total.clean()) {
@@ -790,7 +823,7 @@ pub fn structureJson(out: *Writer, m: raw.Metadata) Writer.Error!void {
     var j: std.json.Stringify = .{ .writer = out, .options = .{ .emit_nonportable_numbers_as_strings = true, .emit_null_optional_fields = false } };
     try j.beginObject();
     try j.objectField("container");
-    try j.write(.{ .kind = containerName(m.tiff.kind), .byte_order = @tagName(m.tiff.endian), .first_ifd = m.tiff.first_ifd });
+    try j.write(.{ .kind = if (m.cr3 != null) "CR3" else containerName(m.tiff.kind), .byte_order = @tagName(m.tiff.endian), .first_ifd = fileTree(m).base + m.tiff.first_ifd });
     var first: core.Diagnostic = .{ .reason = "" };
     try j.objectField("ifds");
     var total = try jsonTree(&j, fileTree(m), &first);
@@ -803,10 +836,17 @@ pub fn structureJson(out: *Writer, m: raw.Metadata) Writer.Error!void {
         try j.objectField("ifds");
         const r = try jsonTree(&j, noteTree(note), if (total.clean()) &first else null);
         try j.endObject();
-        total.visited +|= r.visited;
-        total.revisits +|= r.revisits;
-        total.invalid +|= r.invalid;
-        total.cut +|= r.cut;
+        add(&total, r);
+    }
+    var parts: [4]Part = undefined;
+    for (cr3Parts(m, &parts)) |p| {
+        try j.objectField(p.name);
+        try j.beginObject();
+        try field(&j, "offset", p.tree.base);
+        try field(&j, "byte_order", @tagName(p.tree.tiff.endian));
+        try j.objectField("ifds");
+        add(&total, try jsonTree(&j, p.tree, if (total.clean()) &first else null));
+        try j.endObject();
     }
     if (m.maker_note_problem) |d| try field(&j, "maker_note_problem", d);
     try j.objectField("anomalies");

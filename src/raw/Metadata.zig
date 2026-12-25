@@ -11,6 +11,7 @@ const olympus = @import("olympus.zig");
 const panasonic = @import("panasonic.zig");
 const canon = @import("canon.zig");
 const nikon = @import("nikon.zig");
+const Cr3 = @import("Cr3.zig");
 const Metadata = @This();
 
 tiff: Tiff,
@@ -22,6 +23,8 @@ panasonic_note: ?Tiff.Ifd = null,
 /// The lens told by its shortest and longest focal length and the widest aperture at each: from the
 /// Nikon bodies that do not name it.
 lens_range: ?[4]f64 = null,
+/// The parts of a CR3; `tiff` is then the one of its main fields, not the file.
+cr3: ?Cr3 = null,
 /// Why an Olympus maker note could not be read, when one is there but broken.
 maker_note_problem: ?Diagnostic = null,
 
@@ -30,9 +33,10 @@ pub const Error = Tiff.Error;
 
 /// Reads the metadata of the file in `src`.
 pub fn read(src: ByteSource, diag: ?*Diagnostic) Error!Metadata {
-    const t = try Tiff.open(src, .{ .raw_magics = true }, diag);
+    const cr3: ?Cr3 = if (Cr3.isCr3(src)) try .open(src, diag) else null;
+    const t = if (cr3) |c| c.main else try Tiff.open(src, .{ .raw_magics = true }, diag);
     const ifd0 = try t.ifd(t.first_ifd, diag);
-    var m: Metadata = .{ .tiff = t, .ifd0 = ifd0, .exif = .read(t, ifd0) };
+    var m: Metadata = .{ .tiff = t, .ifd0 = ifd0, .cr3 = cr3, .exif = if (cr3) |c| .fromIfds(ifd0, c.exif, c.gps) else .read(t, ifd0) };
     if (m.exif.maker_note) |note| {
         var d: Diagnostic = .{ .reason = "" };
         if (olympus.open(t, note, &d)) |mn| {
