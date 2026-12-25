@@ -64,6 +64,9 @@ files record no vignetting.
 picture is then enlarged until no empty edge shows, as the camera does for its JPEG. Sony also writes a table for the
 vignetting, but its RAW already has that light evened, so only the distortion is undone.
 
+**Canon** CR2 files do not say how to correct the lens in a form Bayerz reads. It matters most on the compact cameras
+(PowerShot G, S and SX), whose wide end bends straight lines: their photos open uncorrected.
+
 **DNG files** (drones, phones, files from a converter) carry the same corrections as
 **opcodes**, small instructions the file asks a reader to carry out. Bayerz makes these:
 

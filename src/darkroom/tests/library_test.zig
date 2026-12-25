@@ -6,7 +6,7 @@ const io = testing.io;
 
 test "RAW photos by their extension, any case" {
     for ([_][]const u8{ "a.ORF", "b.orf", "c.Dng", "x.y.dng", "P1000077.RW2", "p.rw2", "_C090009.ORI" }) |n| try testing.expect(Library.isRaw(n));
-    for ([_][]const u8{ "a.jpg", "orf", "a.orf.xmp", "a.orf.bayerz", "a.rw2.bz", "a.cr2", "" }) |n| try testing.expect(!Library.isRaw(n));
+    for ([_][]const u8{ "a.jpg", "orf", "a.orf.xmp", "a.orf.bayerz", "a.rw2.bz", "a.nef", "" }) |n| try testing.expect(!Library.isRaw(n));
 }
 
 test "a folder listed: folders first, then RAW photos, by name; in and out" {

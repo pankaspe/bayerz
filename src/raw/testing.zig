@@ -1511,3 +1511,84 @@ fn arwCipher(data: []u8) void {
         for (data[i * 4 ..][0..4], 0..) |*c, j| c.* ^= @truncate(w >> @intCast(24 - 8 * j));
     }
 }
+
+/// What `cr2File` writes besides the samples.
+pub const Cr2Options = struct {
+    model: []const u8 = "Canon EOS 70D\x00",
+    /// Slices before the last, their width, the last one's; null leaves the field out.
+    slices: ?[3]u16 = null,
+    components: u8 = 2,
+    precision: u8 = 14,
+    /// Fields of the raw IFD, in place of the usual pattern (RGGB) and kind (whole size).
+    raw: []const TiffBuilder.Field = &.{
+        .{ .tag = 0xC5E0, .value = .{ .longs = &.{1} } },
+        .{ .tag = 0xC6C5, .value = .{ .longs = &.{1} } },
+    },
+    iso: u16 = 200,
+    /// The size of the camera's own picture.
+    size: [2]u32 = .{ 0, 0 },
+    /// Fields of Canon's maker note.
+    note: []const TiffBuilder.Field = &.{},
+};
+
+/// A small CR2: four IFDs in a chain, the last with the samples in slices as a lossless JPEG, and
+/// Canon's maker note.
+pub fn cr2File(gpa: Allocator, pixels: []const u16, width: u32, o: Cr2Options) Allocator.Error![]u8 {
+    const height = pixels.len / width;
+    // The samples in the order of the stream.
+    const stream = try gpa.alloc(u16, pixels.len);
+    defer gpa.free(stream);
+    const s: [3]u16 = o.slices orelse .{ 0, 0, @intCast(width) };
+    var n: usize = 0;
+    for (0..s[0] + 1) |k| {
+        const left = k * s[1];
+        const wide: usize = if (k < s[0]) s[1] else s[2];
+        for (0..height) |y| {
+            @memcpy(stream[n..][0..wide], pixels[y * width + left ..][0..wide]);
+            n += wide;
+        }
+    }
+    std.debug.assert(n == stream.len);
+    const jpeg = try losslessJpeg(gpa, stream, .{
+        .width = @intCast(width / o.components),
+        .height = @intCast(height),
+        .components = o.components,
+        .precision = o.precision,
+    });
+    defer gpa.free(jpeg);
+
+    var b: TiffBuilder = try .initHeader(gpa, .little, "II*\x00\x00\x00\x00\x00CR\x02\x00\x00\x00\x00\x00");
+    defer b.deinit();
+    const at: u32 = @intCast(try b.blob(jpeg));
+    const note_at = if (o.note.len == 0) 0 else try b.ifd(o.note);
+    const exif_at: u32 = @intCast(try b.ifd(&.{
+        .{ .tag = 0x8827, .value = .{ .shorts = &.{o.iso} } },
+        .{ .tag = 0x927C, .value = .{ .undef = "a maker note" } },
+        .{ .tag = 0xA002, .value = .{ .longs = o.size[0..1] } },
+        .{ .tag = 0xA003, .value = .{ .longs = o.size[1..2] } },
+    }));
+    if (o.note.len != 0) b.setField(exif_at, 1, note_at);
+    const first = try b.ifd(&.{
+        .{ .tag = 271, .value = .{ .ascii = "Canon\x00" } },
+        .{ .tag = 272, .value = .{ .ascii = o.model } },
+        .{ .tag = 34665, .value = .{ .longs = &.{exif_at} } },
+    });
+    b.setFirstIfd(first);
+    var last = first;
+    for (0..2) |_| {
+        const small = try b.ifd(&.{.{ .tag = 259, .value = .{ .shorts = &.{6} } }});
+        b.setNext(last, small);
+        last = small;
+    }
+    var fields: std.ArrayList(TiffBuilder.Field) = .empty;
+    defer fields.deinit(gpa);
+    try fields.appendSlice(gpa, &.{
+        .{ .tag = 259, .value = .{ .shorts = &.{6} } },
+        .{ .tag = 273, .value = .{ .longs = &.{at} } },
+        .{ .tag = 279, .value = .{ .longs = &.{@intCast(jpeg.len)} } },
+    });
+    if (o.slices) |*v| try fields.append(gpa, .{ .tag = 0xC640, .value = .{ .shorts = v } });
+    try fields.appendSlice(gpa, o.raw);
+    b.setNext(last, try b.ifd(fields.items));
+    return b.finish();
+}

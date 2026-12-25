@@ -9,6 +9,7 @@ const Tiff = @import("Tiff.zig");
 const Exif = @import("Exif.zig");
 const olympus = @import("olympus.zig");
 const panasonic = @import("panasonic.zig");
+const canon = @import("canon.zig");
 const Metadata = @This();
 
 tiff: Tiff,
@@ -38,5 +39,9 @@ pub fn read(src: ByteSource, diag: ?*Diagnostic) Error!Metadata {
         }
     }
     if (t.kind == .rw2) m.panasonic_note = panasonic.note(t, ifd0);
+    // Canon's older bodies name the lens only in their note.
+    if (m.exif.lens_model == null) if (canon.note(m)) |note| {
+        m.exif.lens_model = note.text(canon.tag.lens_model, Exif.max_text);
+    };
     return m;
 }

@@ -198,6 +198,11 @@ const Survey = struct {
             @memset(image.pixels[(image.height - left) * image.width ..], 0);
             return image.fingerprint();
         }
+        // LibRaw starts this one two samples late; Adobe's converter does not.
+        if (raw.canon.isCr2(m) and std.mem.eql(u8, m.exif.model orelse "", "Canon EOS-1D Mark III")) {
+            std.mem.copyForwards(u16, image.pixels[0 .. image.pixels.len - 2], image.pixels[2..]);
+            @memset(image.pixels[image.pixels.len - 2 ..], 0);
+        }
         if (m.tiff.kind != .rw2) return image.fingerprint();
         const bare = try raw.rw2.decode(s.gpa, s.io, m, null);
         defer s.gpa.free(bare.pixels);
@@ -262,13 +267,13 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\- **Verified**: every sample file was read and developed, and each value read is identical to the
         \\  one LibRaw reads.
         \\- **Verified, but not every kind of its files opens**: as above, but the camera can also write a
-        \\  kind of RAW Bayerz does not read yet (Sony's reduced-size lossless M and S).
+        \\  kind of RAW Bayerz does not read yet (Sony's lossless M and S, Canon's sRAW and mRAW).
         \\- **Opens, not verified**: photos open and develop, but the values read were not found identical to
         \\  another program's.
         \\- **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
         \\
-        \\A camera that is not here was not tried. An ORF, RW2 or ARW of another model may be read, but does
-        \\not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
+        \\A camera that is not here was not tried. An ORF, RW2, ARW or CR2 of another model may be read, but
+        \\does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
         \\Bayer sensor open. The formats are in [Supported files](supported-files.md).
         \\
     );

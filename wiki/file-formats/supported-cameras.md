@@ -7,27 +7,116 @@ The cameras whose photos Bayerz was tried on, and how each one went.
 - **Verified**: every sample file was read and developed, and each value read is identical to the
   one LibRaw reads.
 - **Verified, but not every kind of its files opens**: as above, but the camera can also write a
-  kind of RAW Bayerz does not read yet (Sony's reduced-size lossless M and S).
+  kind of RAW Bayerz does not read yet (Sony's lossless M and S, Canon's sRAW and mRAW).
 - **Opens, not verified**: photos open and develop, but the values read were not found identical to
   another program's.
 - **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
 
-A camera that is not here was not tried. An ORF, RW2 or ARW of another model may be read, but does
-not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
+A camera that is not here was not tried. An ORF, RW2, ARW or CR2 of another model may be read, but
+does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
 Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
 ## Canon
 
 | Camera | File | Status |
 | --- | --- | --- |
+| Canon EOS 1000D | CR2 | Verified |
+| Canon EOS 100D | CR2 | Verified |
+| Canon EOS 1100D | CR2 | Verified |
+| Canon EOS 1200D | CR2 | Verified |
+| Canon EOS 1300D | CR2 | Verified |
+| Canon EOS 2000D | CR2 | Verified |
+| Canon EOS 200D | CR2 | Verified |
+| Canon EOS 20D | CR2 | Verified |
+| Canon EOS 30D | CR2 | Verified |
+| Canon EOS 350D DIGITAL | CR2 | Verified |
 | Canon EOS 350D DIGITAL | DNG | Verified |
-| Canon EOS 40D | CR2 | Not supported |
-| Canon EOS 5D Mark III | CR2 | Not supported |
-| Canon EOS 5DS | CR2 | Not supported |
-| Canon EOS 600D | CR2 | Not supported |
-| Canon EOS 70D | CR2 | Not supported |
-| Canon EOS M3 | CR2 | Not supported |
-| Canon EOS-1D X | CR2 | Not supported |
+| Canon EOS 4000D | CR2 | Verified |
+| Canon EOS 400D DIGITAL | CR2 | Verified |
+| Canon EOS 40D | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 450D | CR2 | Verified |
+| Canon EOS 500D | CR2 | Verified |
+| Canon EOS 50D | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 550D | CR2 | Verified |
+| Canon EOS 5D | CR2 | Verified |
+| Canon EOS 5D Mark II | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 5D Mark III | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 5D Mark IV | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 5DS | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 5DS R | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 600D | CR2 | Verified |
+| Canon EOS 60D | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 650D | CR2 | Verified |
+| Canon EOS 6D | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 6D Mark II | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 700D | CR2 | Verified |
+| Canon EOS 70D | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 750D | CR2 | Verified |
+| Canon EOS 760D | CR2 | Verified |
+| Canon EOS 77D | CR2 | Verified |
+| Canon EOS 7D | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 7D Mark II | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS 800D | CR2 | Verified |
+| Canon EOS 80D | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS DIGITAL REBEL XSi | CR2 | Verified |
+| Canon EOS DIGITAL REBEL XT | CR2 | Verified |
+| Canon EOS DIGITAL REBEL XTi | CR2 | Verified |
+| Canon EOS Kiss Digital N | CR2 | Verified |
+| Canon EOS Kiss F | CR2 | Verified |
+| Canon EOS Kiss X3 | CR2 | Verified |
+| Canon EOS Kiss X4 | CR2 | Verified |
+| Canon EOS Kiss X80 | CR2 | Verified |
+| Canon EOS Kiss X9 | CR2 | Verified |
+| Canon EOS M | CR2 | Verified |
+| Canon EOS M10 | CR2 | Verified |
+| Canon EOS M100 | CR2 | Verified |
+| Canon EOS M2 | CR2 | Verified |
+| Canon EOS M3 | CR2 | Verified |
+| Canon EOS M5 | CR2 | Verified |
+| Canon EOS M6 | CR2 | Verified |
+| Canon EOS REBEL SL1 | CR2 | Verified |
+| Canon EOS Rebel SL2 | CR2 | Verified |
+| Canon EOS Rebel T100 | CR2 | Verified |
+| Canon EOS REBEL T1i | CR2 | Verified |
+| Canon EOS REBEL T2i | CR2 | Verified |
+| Canon EOS REBEL T3 | CR2 | Verified |
+| Canon EOS REBEL T3i | CR2 | Verified |
+| Canon EOS REBEL T4i | CR2 | Verified |
+| Canon EOS REBEL T5 | CR2 | Verified |
+| Canon EOS REBEL T5i | CR2 | Verified |
+| Canon EOS Rebel T6 | CR2 | Verified |
+| Canon EOS Rebel T6i | CR2 | Verified |
+| Canon EOS Rebel T6s | CR2 | Verified |
+| Canon EOS Rebel T7 | CR2 | Verified |
+| Canon EOS REBEL T7i | CR2 | Verified |
+| Canon EOS Rebel T7i | CR2 | Verified |
+| Canon EOS-1D Mark II N | CR2 | Verified |
+| Canon EOS-1D Mark III | CR2 | Verified |
+| Canon EOS-1D Mark IV | CR2 | Verified, but not every kind of its files opens |
+| Canon EOS-1D X | CR2 | Verified |
+| Canon EOS-1D X Mark II | CR2 | Verified, but not every kind of its files opens |
+| Canon PowerShot G1 X | CR2 | Verified |
+| Canon PowerShot G1 X Mark II | CR2 | Verified |
+| Canon PowerShot G1 X Mark III | CR2 | Verified |
+| Canon PowerShot G11 | CR2 | Verified |
+| Canon PowerShot G12 | CR2 | Verified |
+| Canon PowerShot G15 | CR2 | Verified |
+| Canon PowerShot G16 | CR2 | Verified |
+| Canon PowerShot G3 X | CR2 | Verified |
+| Canon PowerShot G5 X | CR2 | Verified |
+| Canon PowerShot G7 X | CR2 | Verified |
+| Canon PowerShot G7 X Mark II | CR2 | Verified |
+| Canon PowerShot G9 | CR2 | Verified |
+| Canon PowerShot G9 X | CR2 | Verified |
+| Canon PowerShot G9 X Mark II | CR2 | Verified |
+| Canon PowerShot S100 | CR2 | Verified |
+| Canon PowerShot S100V | CR2 | Verified |
+| Canon PowerShot S110 | CR2 | Verified |
+| Canon PowerShot S120 | CR2 | Verified |
+| Canon PowerShot S2 IS | CR2 | Verified |
+| Canon PowerShot S95 | CR2 | Verified |
+| Canon PowerShot SX50 HS | CR2 | Verified |
+| Canon PowerShot SX60 HS | CR2 | Verified |
 
 ## DJI
 
@@ -227,7 +316,7 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
 ## Colours known, no file tried
 
-E-M5MarkII.
+E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90.
 
 ## A camera is missing
 

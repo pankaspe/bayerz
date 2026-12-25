@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.5] - 2026-12-25
+
+### Added
+- **Canon CR2**: the EOS bodies from the 20D to the 5D Mark IV and 1D X Mark II, the EOS M to M6 and the PowerShot G, S
+  and SX that write it. 71 models are in the camera database (Adobe DNG Converter's matrices and default exposure),
+  with their other names (Rebel, Kiss). Samples identical to LibRaw's on all 107 full-size files read, from
+  raw.pixls.us and the author's. On the EOS-1D Mark III LibRaw starts two samples late: there they are identical to
+  Adobe's DNG.
+- From the file: borders, black level (measured under the covered columns on the 20D, 350D and G9, which do not say it),
+  white balance as shot and the camera's presets, the aspect ratio set in the camera, Highlight Tone Priority, and the
+  lens name from Canon's own note on the bodies that leave it out of the Exif.
+- The white level follows the sensitivity: Canon's sensors clip lower at the base ISO and at 160, 320, 640…
+
+### Not read yet
+- sRAW and mRAW (already demosaiced by the camera), and the raw dumps the CHDK firmware names CR2: the tab says why.
+
+### Notes
+- The lens distortion of Canon's compacts (PowerShot G, S, SX) is not corrected: the file does not say it in a form
+  Bayerz knows.
+- Graphics card and processor, one file per model (95): within one 8-bit step on 83, and 1 to 15 isolated samples beyond
+  it on the other 12, out of tens of millions.
+- To cover at the close of 0.15.0: the CR2 decoder at one million fuzz runs, the corpus on Canon files, the bench.
+
 ## [0.14.4] - 2026-12-25
 
 ### Added

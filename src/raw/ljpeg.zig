@@ -140,64 +140,93 @@ pub const Decoder = struct {
     /// Decodes the whole image into `out` (`frame.samples()` values), line by line, the
     /// components of each pixel side by side.
     pub fn decode(d: *const Decoder, out: []u16, diag: ?*Diagnostic) Error!void {
-        const f = d.frame;
-        std.debug.assert(out.len == f.samples());
-        const comps: usize = f.components;
-        const line = @as(usize, f.width) * comps;
-        const initial: i32 = @as(i32, 1) << @intCast(f.precision - d.point_transform - 1);
-        var tables: [max_components]*const Huffman = undefined;
-        for (0..comps) |c| tables[c] = &d.tables[d.table_of[c]].?;
-
-        var scan = d.scan;
-        var r: Jpeg = .init(scan);
-        var first_line = true;
-        for (0..f.height) |y| {
-            if (d.restart_lines != 0 and y != 0 and y % d.restart_lines == 0) {
-                if (r.overrun()) return invalid(diag, "lossless jpeg data ends early", null);
-                scan = afterRestart(scan, r.marker_pos orelse r.pos) orelse return invalid(diag, "restart marker missing", null);
-                r = .init(scan);
-                first_line = true;
-            }
-            const row = out[y * line ..][0..line];
-            // The first pixel: from the initial value on a first line, else from above.
-            for (0..comps) |c| {
-                const diff = tables[c].decodeDiff(&r) catch return invalid(diag, "broken huffman code", null);
-                const base: i32 = if (first_line) initial else out[(y - 1) * line + c];
-                row[c] = @truncate(@as(u32, @bitCast(base +% diff)));
-            }
-            if (first_line or d.predictor == 1) {
-                // From the left: DNG's predictor, and every first line. The hot loop, with the
-                // component count known at compile time.
-                switch (comps) {
-                    inline 1...max_components => |n| leftRow(n, &r, &tables, row) catch return invalid(diag, "broken huffman code", null),
-                    else => unreachable,
-                }
-            } else {
-                const up = out[(y - 1) * line ..][0..line];
-                var c: usize = 0;
-                for (comps..line) |i| {
-                    const diff = tables[c].decodeDiff(&r) catch return invalid(diag, "broken huffman code", null);
-                    c = if (c + 1 == comps) 0 else c + 1;
-                    const a: i32 = row[i - comps];
-                    const b: i32 = up[i];
-                    const cc: i32 = up[i - comps];
-                    const p: i32 = switch (d.predictor) {
-                        2 => b,
-                        3 => cc,
-                        4 => a + b - cc,
-                        5 => a + ((b - cc) >> 1),
-                        6 => b + ((a - cc) >> 1),
-                        else => (a + b) >> 1,
-                    };
-                    row[i] = @truncate(@as(u32, @bitCast(p +% diff)));
-                }
-            }
-            first_line = false;
-            if (r.overrun()) return invalid(diag, "lossless jpeg data ends early", null);
+        std.debug.assert(out.len == d.frame.samples());
+        const line = d.lineLen();
+        var it = d.lines();
+        for (0..d.frame.height) |y| {
+            try it.next(out[y * line ..][0..line], if (y == 0) &.{} else out[(y - 1) * line ..][0..line], diag);
         }
         if (d.point_transform != 0) {
             for (out) |*v| v.* <<= d.point_transform;
         }
+    }
+
+    /// Samples in a line, all components.
+    pub fn lineLen(d: *const Decoder) usize {
+        return @as(usize, d.frame.width) * d.frame.components;
+    }
+
+    /// The image a line at a time, for a caller that keeps only the last one.
+    pub fn lines(d: *const Decoder) Lines {
+        var l: Lines = .{ .d = d, .scan = d.scan, .r = .init(d.scan), .tables = undefined };
+        for (0..d.frame.components) |c| l.tables[c] = &d.tables[d.table_of[c]].?;
+        return l;
+    }
+};
+
+/// Where the decoding of an image has got to.
+pub const Lines = struct {
+    d: *const Decoder,
+    scan: []const u8,
+    r: Jpeg,
+    tables: [max_components]*const Huffman,
+    y: u32 = 0,
+    /// The next line predicts from the initial value: the first, or after a restart.
+    first: bool = true,
+
+    /// Decodes the next line into `row` (`lineLen()` values, the point transform not undone);
+    /// `up` is the line before, as decoded (anything for the first). At most `frame.height`
+    /// calls.
+    pub fn next(l: *Lines, row: []u16, up: []const u16, diag: ?*Diagnostic) Error!void {
+        const d = l.d;
+        const comps: usize = d.frame.components;
+        std.debug.assert(row.len == d.lineLen() and (l.y == 0 or up.len == row.len));
+        if (d.restart_lines != 0 and l.y != 0 and l.y % d.restart_lines == 0) {
+            if (l.r.overrun()) return invalid(diag, "lossless jpeg data ends early", null);
+            l.scan = afterRestart(l.scan, l.r.marker_pos orelse l.r.pos) orelse return invalid(diag, "restart marker missing", null);
+            l.r = .init(l.scan);
+            l.first = true;
+        }
+        // The reader in registers for the line.
+        var r = l.r;
+        const tables = &l.tables;
+        const initial: i32 = @as(i32, 1) << @intCast(d.frame.precision - d.point_transform - 1);
+        // The first pixel: from the initial value on a first line, else from above.
+        for (0..comps) |c| {
+            const diff = tables[c].decodeDiff(&r) catch return invalid(diag, "broken huffman code", null);
+            const base: i32 = if (l.first) initial else up[c];
+            row[c] = @truncate(@as(u32, @bitCast(base +% diff)));
+        }
+        if (l.first or d.predictor == 1) {
+            // From the left: DNG's predictor, and every first line. The hot loop, with the
+            // component count known at compile time.
+            switch (comps) {
+                inline 1...max_components => |n| leftRow(n, &r, tables, row) catch return invalid(diag, "broken huffman code", null),
+                else => unreachable,
+            }
+        } else {
+            var c: usize = 0;
+            for (comps..row.len) |i| {
+                const diff = tables[c].decodeDiff(&r) catch return invalid(diag, "broken huffman code", null);
+                c = if (c + 1 == comps) 0 else c + 1;
+                const a: i32 = row[i - comps];
+                const b: i32 = up[i];
+                const cc: i32 = up[i - comps];
+                const p: i32 = switch (d.predictor) {
+                    2 => b,
+                    3 => cc,
+                    4 => a + b - cc,
+                    5 => a + ((b - cc) >> 1),
+                    6 => b + ((a - cc) >> 1),
+                    else => (a + b) >> 1,
+                };
+                row[i] = @truncate(@as(u32, @bitCast(p +% diff)));
+            }
+        }
+        l.first = false;
+        l.y += 1;
+        if (r.overrun()) return invalid(diag, "lossless jpeg data ends early", null);
+        l.r = r;
     }
 };
 

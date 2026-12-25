@@ -35,6 +35,7 @@ with where it comes from and under what terms.
 | Panasonic DC-GH5, GH5S, GH5M2, G9, G9M2, GH6, GH7 | Adobe DNG Converter 19.0 (Windows); GH5M2 white measured, GH5S's left out |
 | Panasonic DC-S1, S1R, S5 | Adobe DNG Converter 19.0 (Windows); S1 white measured |
 | Sony DSLR, SLT, NEX, ILCE, ILCA, ILME, ZV, DSC-RX, DSC-HX, DSC-R1, UMC-R10C (98 models) | Adobe DNG Converter 19.0 (Windows); white by the file's layout, in code |
+| Canon EOS, EOS M and PowerShot writing CR2 (71 models) | Adobe DNG Converter 19.0 (Windows); white per class of ISO read from its DNGs; EOS 40D white measured; 1D Mark II and S90 without a sample of their own |
 
 ## Vulkan registry — `src/gpu/vk.zig`, `src/gpu/tests/layout.zon`
 

@@ -42,6 +42,8 @@ pub const orf = @import("orf.zig");
 pub const rw2 = @import("rw2.zig");
 /// Sony ARW sensor data.
 pub const sony = @import("sony.zig");
+/// Canon CR2 sensor data.
+pub const canon = @import("canon.zig");
 /// Baseline JPEG read at an eighth of its size: each block's mean (a camera's own JPEG).
 pub const jpeg_small = @import("jpeg_small.zig");
 /// Lossless JPEG.

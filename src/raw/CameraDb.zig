@@ -21,15 +21,22 @@ pub const Camera = struct {
     /// How many stops to brighten the model's pictures by default (Adobe's BaselineExposure),
     /// for files that do not say.
     baseline_exposure: ?f64 = null,
+    /// Canon: `white` at the lowest sensitivities (to ISO 125), and at those the camera makes by
+    /// scaling the next one down (ISO 160, 320, 640...).
+    white_base: ?f32 = null,
+    white_pulled: ?f32 = null,
+    /// Canon: added to the exposure of a file with a black of 512 from a model that also writes 2048.
+    low_black_exposure: f64 = 0,
 };
 
 /// Every known camera.
 pub const cameras: []const Camera = @import("cameras.zon");
 
 comptime {
-    @setEvalBranchQuota(4_000_000);
+    @setEvalBranchQuota(20_000_000);
     for (cameras, 0..) |c, i| {
         check(c);
+        for (other_names) |o| if (same(o[0], c.model)) @compileError("cameras.zon: " ++ c.model ++ " is another body's other name");
         for (cameras[0..i]) |prev| {
             if (same(prev.make, c.make) and same(prev.model, c.model)) {
                 @compileError("cameras.zon: " ++ c.make ++ " " ++ c.model ++ " listed twice");
@@ -40,11 +47,63 @@ comptime {
 
 /// The entry of the camera `make` `model` (as in EXIF), or null.
 pub fn find(make: []const u8, model: []const u8) ?*const Camera {
+    const name = for (other_names) |o| {
+        if (same(o[0], model)) break o[1];
+    } else model;
     for (cameras) |*c| {
-        if (same(c.make, make) and same(c.model, model)) return c;
+        if (same(c.make, make) and same(c.model, name)) return c;
     }
     return null;
 }
+
+/// Bodies sold under more than one name: what the file says, then the entry's model. Canon's, in
+/// America and in Japan (and China).
+const other_names = [_][2][]const u8{
+    .{ "Canon EOS DIGITAL REBEL XT", "Canon EOS 350D DIGITAL" },
+    .{ "Canon EOS Kiss Digital N", "Canon EOS 350D DIGITAL" },
+    .{ "Canon EOS DIGITAL REBEL XTi", "Canon EOS 400D DIGITAL" },
+    .{ "Canon EOS Kiss Digital X", "Canon EOS 400D DIGITAL" },
+    .{ "Canon EOS DIGITAL REBEL XSi", "Canon EOS 450D" },
+    .{ "Canon EOS Kiss X2", "Canon EOS 450D" },
+    .{ "Canon EOS DIGITAL REBEL XS", "Canon EOS 1000D" },
+    .{ "Canon EOS Kiss F", "Canon EOS 1000D" },
+    .{ "Canon EOS REBEL T1i", "Canon EOS 500D" },
+    .{ "Canon EOS Kiss X3", "Canon EOS 500D" },
+    .{ "Canon EOS REBEL T2i", "Canon EOS 550D" },
+    .{ "Canon EOS Kiss X4", "Canon EOS 550D" },
+    .{ "Canon EOS REBEL T3i", "Canon EOS 600D" },
+    .{ "Canon EOS Kiss X5", "Canon EOS 600D" },
+    .{ "Canon EOS REBEL T3", "Canon EOS 1100D" },
+    .{ "Canon EOS Kiss X50", "Canon EOS 1100D" },
+    .{ "Canon EOS REBEL T4i", "Canon EOS 650D" },
+    .{ "Canon EOS Kiss X6i", "Canon EOS 650D" },
+    .{ "Canon EOS REBEL T5i", "Canon EOS 700D" },
+    .{ "Canon EOS Kiss X7i", "Canon EOS 700D" },
+    .{ "Canon EOS REBEL T5", "Canon EOS 1200D" },
+    .{ "Canon EOS Kiss X70", "Canon EOS 1200D" },
+    .{ "Canon EOS Hi", "Canon EOS 1200D" },
+    .{ "Canon EOS REBEL SL1", "Canon EOS 100D" },
+    .{ "Canon EOS Kiss X7", "Canon EOS 100D" },
+    .{ "Canon EOS REBEL T6i", "Canon EOS 750D" },
+    .{ "Canon EOS Kiss X8i", "Canon EOS 750D" },
+    .{ "Canon EOS REBEL T6s", "Canon EOS 760D" },
+    .{ "Canon EOS 8000D", "Canon EOS 760D" },
+    .{ "Canon EOS REBEL T6", "Canon EOS 1300D" },
+    .{ "Canon EOS Kiss X80", "Canon EOS 1300D" },
+    .{ "Canon EOS REBEL T7i", "Canon EOS 800D" },
+    .{ "Canon EOS Kiss X9i", "Canon EOS 800D" },
+    .{ "Canon EOS 9000D", "Canon EOS 77D" },
+    .{ "Canon EOS REBEL SL2", "Canon EOS 200D" },
+    .{ "Canon EOS Kiss X9", "Canon EOS 200D" },
+    .{ "Canon EOS REBEL T7", "Canon EOS 2000D" },
+    .{ "Canon EOS 1500D", "Canon EOS 2000D" },
+    .{ "Canon EOS Kiss X90", "Canon EOS 2000D" },
+    .{ "Canon EOS REBEL T100", "Canon EOS 4000D" },
+    .{ "Canon EOS 3000D", "Canon EOS 4000D" },
+    .{ "Canon EOS 60Da", "Canon EOS 60D" },
+    .{ "Canon EOS 20Da", "Canon EOS 20D" },
+    .{ "Canon PowerShot S100V", "Canon PowerShot S100" },
+};
 
 /// Case-insensitive, trailing spaces ignored.
 fn same(a: []const u8, b: []const u8) bool {
@@ -56,7 +115,7 @@ fn check(comptime c: Camera) void {
     if (c.make.len == 0 or c.model.len == 0) @compileError("cameras.zon: an entry without make or model");
     if (c.source.len == 0) @compileError("cameras.zon: " ++ name ++ " without a source");
     if (c.calibrations.len > 2) @compileError("cameras.zon: " ++ name ++ " has more than two calibrations");
-    if (c.white) |w| if (!(w >= 1 and w <= 65535)) @compileError("cameras.zon: " ++ name ++ ": white level out of range");
+    for ([_]?f32{ c.white, c.white_base, c.white_pulled }) |white| if (white) |w| if (!(w >= 1 and w <= 65535)) @compileError("cameras.zon: " ++ name ++ ": white level out of range");
     if (c.baseline_exposure) |b| if (!(@abs(b) <= SensorImage.Color.max_baseline_exposure)) @compileError("cameras.zon: " ++ name ++ ": baseline exposure out of range");
     for (c.calibrations) |cal| {
         if (!plausible(cal.color_matrix)) @compileError("cameras.zon: " ++ name ++ ": colour matrix not plausible");
@@ -87,6 +146,11 @@ test find {
     // Older makes and models as their files write them.
     try std.testing.expectEqual(4000, find("OLYMPUS IMAGING CORP.  ", "E-M10").?.white.?);
     try std.testing.expect(find("OLYMPUS OPTICAL CO.,LTD", "E-20,E-20N,E-20P") != null);
+    // Every other name leads to a body, and only once.
+    for (other_names, 0..) |o, i| {
+        try std.testing.expect(find("Canon", o[0]) != null);
+        for (other_names[0..i]) |prev| try std.testing.expect(!same(prev[0], o[0]));
+    }
 }
 
 test plausible {

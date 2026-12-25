@@ -10,6 +10,20 @@ what to do if it shows again.
 
 ## Open
 
+### Canon compacts: lens distortion not corrected (2026-12-25, 0.14.5, raw)
+Adobe's DNGs of the PowerShot G15, G1 X, G3 X, G5 X, G7 X, G9 X, S95, S100, S110, SX50 and SX60 carry a WarpRectilinear,
+but its numbers are Adobe's own table: nothing in the maker note was found to give them. The photos open with the wide
+end bent. To do: measure it on the camera's JPEG, or find the field.
+
+### Canon M3: the graphics card and the processor differ on 15 samples (2026-12-25, 0.14.5, gpu)
+One EOS M3 file: 15 of 72 million 8-bit samples differ by more than one step, 22 at most; 11 other models have 1 to 3 such
+samples. Probably a choice of the demosaic falling on the other side of a threshold, as on the OM-1. Not looked into
+sample by sample.
+
+### Canon white levels: the 40D is lowered by hand (2026-12-25, 0.14.5, raw)
+Adobe's white is 16100 from ISO 200, but a file at ISO 200 clips at 13825. The database has 13600 (12600 at 160, 320…).
+The 7D, 450D and others follow the file's own white when it is lower. To check with more clipped files.
+
 ### Sony: the default exposure of the A7R IV are inferred (2026-12-25, 0.14.4, raw)
 Every A7R IV sample is at ISO 50, where Adobe's default exposure is a stop lower. The database keeps +0.35, that value
 plus the stop, as the A7R IVA has. To check with a file at ISO 100 or more.

@@ -169,7 +169,7 @@ pub const Unread = struct {
         return n;
     }
 
-    /// "12 ARW, 3 CR2".
+    /// "12 NEF, 3 CR3".
     pub fn words(u: *const Unread, arena: Allocator) Allocator.Error![]const u8 {
         var out: std.ArrayList(u8) = .empty;
         for (raw.file_extensions, u.counts) |ext, n| if (n > 0) {

@@ -17,6 +17,7 @@ const CameraDb = @import("CameraDb.zig");
 const orf = @import("orf.zig");
 const rw2 = @import("rw2.zig");
 const sony = @import("sony.zig");
+const canon = @import("canon.zig");
 const dng = @import("dng.zig");
 const dng_opcodes = @import("dng_opcodes.zig");
 
@@ -25,7 +26,7 @@ const Color = SensorImage.Color;
 const Matrix = SensorImage.Matrix;
 
 /// The reason given for a RAW format Bayerz has no decoder for.
-pub const not_read_yet = "format not read yet (ORF, RW2, ARW and DNG are)";
+pub const not_read_yet = "format not read yet (ORF, RW2, ARW, CR2 and DNG are)";
 
 /// Why a file could not be read.
 pub const Error = error{
@@ -70,6 +71,8 @@ pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metada
         try fromRw2(gpa, pixels, io, m, diag)
     else if (sony.isArw(m))
         try fromSony(gpa, pixels, io, m, diag)
+    else if (canon.isCr2(m))
+        try fromCanon(gpa, pixels, m, diag)
     else
         return fail(error.Unsupported, diag, not_read_yet);
     errdefer discard(&image, gpa, pixels);
@@ -216,17 +219,8 @@ fn fromSony(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*
     // Red, green on red rows, green on blue rows, blue: to pattern position from the active
     // area's corner.
     const levels = try gpa.alloc(f32, 4);
-    for (0..2) |y| for (0..2) |x| {
-        const c = r.cfa.shifted(areas.active.x, areas.active.y);
-        const red_row = c.at(0, @intCast(y)) == 0 or c.at(1, @intCast(y)) == 0;
-        levels[y * 2 + x] = @floatFromInt(s.black[
-            switch (c.at(@intCast(x), @intCast(y))) {
-                0 => 0,
-                1 => if (red_row) 1 else 2,
-                else => 3,
-            }
-        ]);
-    };
+    const c = r.cfa.shifted(areas.active.x, areas.active.y);
+    for (levels, 0..) |*l, k| l.* = @floatFromInt(s.black[quadSite(c, k)]);
     image.black = .{ .rows = 2, .columns = 2, .levels = levels };
     image.white = @splat(@floatFromInt(s.white));
     if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
@@ -247,6 +241,73 @@ fn fromSony(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*
     image.orientation = orientationOf(m.exif);
     if (r.ifd) |ifd| image.lens = sony.lens(ifd, areas.full, areas.crop);
     return image;
+}
+
+fn fromCanon(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    const r = try canon.open(m, diag);
+    const note = canon.note(m);
+    const s = canon.levels(note);
+    const areas = canon.areas(m, note, r);
+    const top: f32 = @floatFromInt((@as(u32, 1) << @intCast(r.jpeg.frame.precision)) - 1);
+    var image = try canon.decode(gpa, pixels, r, diag);
+    errdefer discard(&image, gpa, pixels);
+    image.active_area = areas.active;
+    image.crop = areas.crop;
+
+    // By pattern position from the active area's corner. The note counts in 14 bits, also for the
+    // body that writes 12 (1000D).
+    const scale: f32 = if (s.fourteen_bits and r.jpeg.frame.precision == 12) 0.25 else 1;
+    const c = r.cfa.shifted(areas.active.x, areas.active.y);
+    var black: [4]f32 = @splat(0);
+    if (s.black) |b| {
+        for (&black, 0..) |*o, k| o.* = scale * @as(f32, @floatFromInt(b[quadSite(c, k)]));
+    } else if (canon.maskedBlack(image, areas.active)) |b| black = b;
+    const highest = std.mem.max(f32, &black);
+    if (highest >= top) return fail(error.InvalidData, diag, "cr2 black level not below white");
+    const levels = try gpa.alloc(f32, 4);
+    @memcpy(levels, &black);
+    image.black = .{ .rows = 2, .columns = 2, .levels = levels };
+
+    // The lowest of what is known: the note's is wrong for a few bodies, at some sensitivities.
+    var white = top;
+    const camera = cameraOf(m.exif);
+    for ([_]?f32{
+        if (s.white) |w| scale * @as(f32, @floatFromInt(w)) else null,
+        if (camera) |cam| canon.whiteOf(cam, m.exif.iso) else null,
+    }) |maybe| if (maybe) |w| {
+        if (w > highest and w > top / 2) white = @min(white, w);
+    };
+    image.white = @splat(white);
+
+    if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
+    for (&image.color.white_presets, s.presets) |*o, preset| if (preset) |wb| {
+        o.* = .{ @floatCast(wb[1] / wb[0]), @floatCast(wb[1] / wb[2]) };
+    };
+    fromDatabase(&image.color, m.exif);
+    if (camera) |cam| if (cam.baseline_exposure) |b| {
+        // The same grey is as bright whatever this shot's white.
+        const mean = (black[0] + black[1] + black[2] + black[3]) / 4;
+        var e = b;
+        if (cam.white) |w| if (w > mean) {
+            e += @log2(@as(f64, white - mean) / (w - mean));
+        };
+        if (mean < 1024) e += cam.low_black_exposure;
+        if (canon.savedHighlights(note)) e += 1;
+        image.color.baseline_exposure = e;
+    };
+    image.orientation = orientationOf(m.exif);
+    return image;
+}
+
+/// The place, in a list of red, green on red rows, green on blue rows, blue, of position `k` (row
+/// by row) of the pattern `c`.
+fn quadSite(c: SensorImage.Cfa, k: usize) usize {
+    const y: u32 = @intCast(k / 2);
+    return switch (c.at(@intCast(k % 2), y)) {
+        0 => 0,
+        1 => if (c.at(0, y) == 0 or c.at(1, y) == 0) 1 else 2,
+        else => 3,
+    };
 }
 
 /// 12-bit levels at 14-bit scale.
