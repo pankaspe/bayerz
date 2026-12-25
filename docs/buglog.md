@@ -13,8 +13,8 @@ what to do if it shows again.
 ### The reference PC's CPU boost is off (2026-12-24, 0.13.11, bench)
 `zig build bench` failed 40 of 55 cases, +20-23 % on nearly every single-thread one. v0.13.0 measured the
 same night reads the same (no case of 0.13.11 more than 2.5 % slower): `/sys/devices/system/cpu/cpufreq/boost` is 0 and the
-CPU stops at 3.8 GHz (`amd-pstate-epp`, `powersave`). The author turned it off on purpose and will turn it
-on again (2026-12-25). The baseline was not saved. To do: the bench once more, with it on.
+CPU stops at 3.8 GHz (`amd-pstate-epp`, `powersave`). The author had turned it off on purpose and
+turned it on again on 2026-12-25. The baseline was not saved. To do: the bench once more, on a free machine.
 
 ### `open_uri` lets the portal go at its first reply (2026-12-24, 0.13.9, platform)
 From the review, not seen: `platform/dbus/open_uri.zig` closes its connection right after the portal's
