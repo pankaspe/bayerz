@@ -110,7 +110,7 @@ pub fn tab(ui: *Ui, id: Id, s: ?Shown, kind: *scopes.Kind, data: ?*const scopes.
         try info.row(ui, nw, Id.from(id, @src(), 0), .info_shutter, .{ .data = out.written() });
     }
     if (x.iso > 0) try info.row(ui, nw, Id.from(id, @src(), 0), .info_iso, .{ .data = try ui.print("{d}", .{x.iso}) });
-    if (p.mode.stack) |st| try info.row(ui, nw, Id.from(id, @src(), 0), .info_mode, .{ .data = try ui.print("{f}", .{describe.StackText{ .s = st }}) });
+    if (p.mode.stack) |st| try info.tagRow(ui, nw, Id.from(id, @src(), 0), .info_mode, try ui.print("{f}", .{describe.Badge{ .m = .{ .stack = st } }}), .{ .data = try ui.print("{f}", .{describe.StackText{ .s = st }}) });
     if (p.mode.series) |se| try info.row(ui, nw, Id.from(id, @src(), 0), .info_series, .{ .data = try ui.print("{f}", .{describe.SeriesText{ .s = se }}) });
 
     // The file.

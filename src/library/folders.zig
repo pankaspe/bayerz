@@ -1,24 +1,25 @@
-//! A place's folders as the index has them: the folders right inside one, each with its
-//! photos (in it and below) and whether folders with photos are inside it in turn. Only
-//! folders holding photos somewhere below are known; the disk is not read, so a place whose
-//! disk is not connected has its folders too.
+//! A place's folders: the folders right inside one, each with its photos (in it and below)
+//! and whether folders are inside it in turn. Those holding photos are known from the index,
+//! so a place whose disk is not connected has its folders too; the others from the last
+//! listing of the disk (`dirs`).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Index = @import("Index.zig");
 
 pub const Child = struct {
-    /// A slice of an index photo's path: valid while the index is not changed.
+    /// A slice of an index photo's path, or of a listed folder's: valid while neither changes.
     name: []const u8,
     /// Its photos, in it and in the folders below.
     photos: u32,
-    /// Folders with photos are inside it.
+    /// Folders are inside it.
     nested: bool,
 };
 
 /// The folders right inside `inside` ("" for the place's own folder; no slash at either end)
-/// of the place `place`, by name, case aside (in `gpa`).
-pub fn children(gpa: Allocator, x: *const Index, place: u16, inside: []const u8) Allocator.Error![]Child {
+/// of the place `place`, by name, case aside (in `gpa`); `dirs` the place's folders as listed
+/// (relative to it, as `inside`).
+pub fn children(gpa: Allocator, x: *const Index, place: u16, inside: []const u8, dirs: []const []const u8) Allocator.Error![]Child {
     var found: std.StringArrayHashMapUnmanaged(Child) = .empty;
     defer found.deinit(gpa);
     for (x.photos.items) |p| {
@@ -32,13 +33,23 @@ pub fn children(gpa: Allocator, x: *const Index, place: u16, inside: []const u8)
         gop.value_ptr.photos +|= 1;
         if (std.mem.indexOfScalarPos(u8, rest, slash + 1, '/') != null) gop.value_ptr.nested = true;
     }
+    for (dirs) |d| {
+        const rest = below(inside, d) orelse continue;
+        if (rest.len == 0) continue;
+        const slash = std.mem.indexOfScalar(u8, rest, '/');
+        const name = rest[0 .. slash orelse rest.len];
+        const gop = try found.getOrPut(gpa, name);
+        if (!gop.found_existing) gop.value_ptr.* = .{ .name = name, .photos = 0, .nested = false };
+        if (slash != null) gop.value_ptr.nested = true;
+    }
     const out = try gpa.dupe(Child, found.values());
     std.mem.sort(Child, out, {}, byName);
     return out;
 }
 
-/// Folders with photos are inside the place `place`'s own folder.
-pub fn nested(x: *const Index, place: u16) bool {
+/// Folders are inside the place `place`'s own folder.
+pub fn nested(x: *const Index, place: u16, dirs: []const []const u8) bool {
+    for (dirs) |d| if (d.len > 0) return true;
     for (x.photos.items) |p| {
         if (p.place != place) continue;
         if (std.mem.indexOfScalar(u8, p.path, '/')) |s| if (s > 0) return true;

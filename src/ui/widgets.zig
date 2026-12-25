@@ -1155,6 +1155,24 @@ pub fn dropdown(ui: *Ui, id: Id, options: []const Label, selected: *usize, o: Dr
 // ---------------------------------------------------------------------------------------------
 // Segmented control.
 
+pub const TagOptions = struct {
+    /// In the colour of what the camera made of several exposures.
+    computed: bool = false,
+    /// Its words dimmer (a tab not shown); never a computed one's.
+    dim: bool = false,
+};
+
+/// Beside a tag's words.
+pub const tag_pad = 5;
+
+/// How a photo was made, in a few characters on a plate ("HR", "Bkt 6/7").
+pub fn tag(ui: *Ui, label: Label, o: TagOptions) Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .padding = .xy(tag_pad, 1), .radius = t.radius_sm, .fill = if (o.computed) t.computed else t.control });
+    try ui.text(.none, label, .{ .size = t.small_size, .weight = if (o.computed) .semibold else .regular, .color = if (o.computed) t.on_computed else if (o.dim) t.text_dim else t.text });
+    ui.close();
+}
+
 pub const SegmentedOptions = struct {
     width: Size = .fill,
 };
@@ -1219,7 +1237,8 @@ pub fn segmented(ui: *Ui, id: Id, labels: []const Label, selected: *usize, o: Se
     return sel != before;
 }
 
-fn segmentId(owner: Id, i: usize) Id {
+/// The part of `segmented`'s `owner` that chooses `i`.
+pub fn segmentId(owner: Id, i: usize) Id {
     return part(owner, @src(), i);
 }
 

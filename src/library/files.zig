@@ -8,6 +8,9 @@
 //! file on the home's disk, else the disk's own (`.Trash/UID` when the disk has a usable
 //! `.Trash`, else `.Trash-UID`), with a `.trashinfo` written for each file so the file manager
 //! can put it back.
+//!
+//! Folders too: made, renamed, and put in the trash with all that is in them; never deleted for
+//! good.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -15,6 +18,7 @@ const Allocator = std.mem.Allocator;
 const Dir = std.Io.Dir;
 const File = std.Io.File;
 const linux = std.os.linux;
+const scan = @import("scan.zig");
 
 /// Added to a photo's name for its sidecar (as the edits write it).
 pub const sidecar_extension = ".bz";
@@ -95,6 +99,81 @@ pub fn rename(io: std.Io, folder: []const u8, old: []const u8, new: []const u8) 
         dir.rename(new, dir, old, io) catch {};
         return err;
     };
+}
+
+/// Makes the folder `name` in `parent` (absolute); `error.PathAlreadyExists` when the name is
+/// taken.
+pub fn makeFolder(io: std.Io, parent: []const u8, name: []const u8) !void {
+    if (!validName(name)) return error.InvalidName;
+    var dir = try Dir.openDirAbsolute(io, parent, .{});
+    defer dir.close(io);
+    try dir.createDir(io, name, .default_dir);
+}
+
+/// Renames the folder `old` in `parent` (absolute) to `new`, never over anything there
+/// (`error.PathAlreadyExists`).
+pub fn renameFolder(io: std.Io, parent: []const u8, old: []const u8, new: []const u8) !void {
+    if (!validName(new)) return error.InvalidName;
+    if (std.mem.eql(u8, old, new)) return;
+    var dir = try Dir.openDirAbsolute(io, parent, .{});
+    defer dir.close(io);
+    try renameKeeping(dir, old, dir, new, io);
+}
+
+/// What a folder holds, in it and below.
+pub const Inside = struct {
+    photos: u32 = 0,
+    /// Every other file but the photos' sidecars, hidden ones too.
+    others: u32 = 0,
+    folders: u32 = 0,
+    /// There is more: the count stopped, or a folder could not be read.
+    more: bool = false,
+
+    pub fn empty(n: Inside) bool {
+        return n.photos == 0 and n.others == 0 and n.folders == 0 and !n.more;
+    }
+};
+
+/// Counts what is in the folder `path` (absolute), looking at `most` entries at most; links are
+/// counted, not followed.
+pub fn countInside(gpa: Allocator, io: std.Io, path: []const u8, most: u32) Allocator.Error!Inside {
+    var n: Inside = .{};
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var left: std.ArrayList([]const u8) = .empty;
+    try left.append(a, path);
+    var seen: u32 = 0;
+    while (left.pop()) |at| {
+        var dir = Dir.openDirAbsolute(io, at, .{ .iterate = true }) catch {
+            n.more = true;
+            continue;
+        };
+        defer dir.close(io);
+        var it = dir.iterate();
+        while (it.next(io) catch blk: {
+            n.more = true;
+            break :blk null;
+        }) |e| {
+            if (seen == most) {
+                n.more = true;
+                return n;
+            }
+            seen += 1;
+            const kind = if (e.kind != .unknown) e.kind else if (dir.statFile(io, e.name, .{ .follow_symlinks = false })) |st| st.kind else |_| .unknown;
+            if (kind == .directory) {
+                n.folders += 1;
+                try left.append(a, try std.fs.path.join(a, &.{ at, e.name }));
+            } else if (scan.isRaw(e.name)) {
+                n.photos += 1;
+            } else if (!sidecarOfPhoto(e.name)) n.others += 1;
+        }
+    }
+    return n;
+}
+
+fn sidecarOfPhoto(name: []const u8) bool {
+    return std.mem.endsWith(u8, name, sidecar_extension) and scan.isRaw(name[0 .. name.len - sidecar_extension.len]);
 }
 
 /// Names that differ in case only: on a file system that ignores case, the same file.
@@ -307,10 +386,15 @@ pub const TrashError = error{
 
 /// Moves the photo `path` (absolute) and its sidecar to the trash, trashed at `date`.
 pub fn toTrash(gpa: Allocator, io: std.Io, t: Trash, path: []const u8, date: Date) !void {
-    if (builtin.os.tag != .linux) return error.Unsupported else return toTrashOn(gpa, io, t, path, date);
+    if (builtin.os.tag != .linux) return error.Unsupported else return toTrashOn(gpa, io, t, path, date, true);
 }
 
-fn toTrashOn(gpa: Allocator, io: std.Io, t: Trash, given: []const u8, date: Date) !void {
+/// Moves the folder `path` (absolute) and all that is in it to the trash, trashed at `date`.
+pub fn folderToTrash(gpa: Allocator, io: std.Io, t: Trash, path: []const u8, date: Date) !void {
+    if (builtin.os.tag != .linux) return error.Unsupported else return toTrashOn(gpa, io, t, path, date, false);
+}
+
+fn toTrashOn(gpa: Allocator, io: std.Io, t: Trash, given: []const u8, date: Date, sidecar: bool) !void {
     const given_folder = std.fs.path.dirname(given) orelse return error.InvalidName;
     const name = std.fs.path.basename(given);
     if (name.len > max_name) return error.InvalidName;
@@ -324,7 +408,7 @@ fn toTrashOn(gpa: Allocator, io: std.Io, t: Trash, given: []const u8, date: Date
     const path = try std.fs.path.join(arena, &.{ folder, name });
     var dir = try Dir.openDirAbsolute(io, folder, .{});
     defer dir.close(io);
-    const has_side = exists(dir, io, side);
+    const has_side = sidecar and exists(dir, io, side);
 
     const at = try trashFor(arena, io, t, path);
     var trash = try Dir.cwd().createDirPathOpen(io, at.dir, .{});

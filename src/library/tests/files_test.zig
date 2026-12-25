@@ -331,3 +331,57 @@ test "trashed through a linked folder: the trash is at the top of the photo's ow
     defer gpa.free(info);
     try expectFile(other, "share/Trash/info/a.ORF.trashinfo", info);
 }
+
+test "folders: made, renamed, never over what is there" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    const root = try d.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    try files.makeFolder(io, root, "Città 2026");
+    try write(d, "Città 2026/a.ORF", "raw");
+    try testing.expectError(error.PathAlreadyExists, files.makeFolder(io, root, "Città 2026"));
+    for ([_][]const u8{ "", ".x", "a/b", "../x" }) |n| try testing.expectError(error.InvalidName, files.makeFolder(io, root, n));
+    try files.makeFolder(io, root, "Alpi");
+    try testing.expectError(error.PathAlreadyExists, files.renameFolder(io, root, "Città 2026", "Alpi"));
+    try write(d, "file", "in the way");
+    try testing.expectError(error.PathAlreadyExists, files.renameFolder(io, root, "Città 2026", "file"));
+    try files.renameFolder(io, root, "Città 2026", "Milano");
+    try expectFile(d, "Milano/a.ORF", "raw");
+    try gone(d, "Città 2026");
+    try testing.expectError(error.FileNotFound, files.renameFolder(io, root, "none", "some"));
+}
+
+test "a folder counted, then to the trash whole; a file beside it of its sidecar's name stays" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    try d.createDirPath(io, "Foto/uscita/jpg");
+    try write(d, "Foto/uscita/a.ORF", "raw");
+    try write(d, "Foto/uscita/a.ORF.bz", "edit");
+    try write(d, "Foto/uscita/jpg/a.jpg", "jpeg");
+    try write(d, "Foto/uscita/.hidden", "x");
+    try write(d, "Foto/uscita.bz", "not its sidecar");
+    const root = try d.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const path = try std.fs.path.join(gpa, &.{ root, "Foto", "uscita" });
+    defer gpa.free(path);
+    const n = try files.countInside(gpa, io, path, 100);
+    try testing.expectEqual(files.Inside{ .photos = 1, .others = 2, .folders = 1 }, n);
+    try testing.expect((try files.countInside(gpa, io, path, 2)).more);
+    const jpg = try std.fs.path.join(gpa, &.{ path, "none" });
+    defer gpa.free(jpg);
+    // One that cannot be read is not said empty.
+    try testing.expect(!(try files.countInside(gpa, io, jpg, 100)).empty());
+
+    const home = try std.fs.path.join(gpa, &.{ root, "Trash" });
+    defer gpa.free(home);
+    try files.folderToTrash(gpa, io, .{ .home = home, .uid = std.os.linux.getuid() }, path, .{ .year = 2026, .month = 12, .day = 25, .hour = 9, .minute = 0, .second = 0 });
+    try gone(d, "Foto/uscita");
+    try expectFile(d, "Trash/files/uscita/a.ORF", "raw");
+    try expectFile(d, "Trash/files/uscita/a.ORF.bz", "edit");
+    try expectFile(d, "Trash/files/uscita/jpg/a.jpg", "jpeg");
+    try d.access(io, "Trash/info/uscita.trashinfo", .{});
+    try expectFile(d, "Foto/uscita.bz", "not its sidecar");
+}

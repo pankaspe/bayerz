@@ -58,12 +58,21 @@ pub const State = struct {
     tree_arena: std.heap.ArenaAllocator,
     rows: []TreeRow = &.{},
     tree_of: u64 = 0,
+    /// The folders listed the rows were made with (`Listed.generation`).
+    tree_dirs: u32 = 0,
     /// A folder opened or closed since the rows were made.
     tree_dirty: bool = true,
     /// Only the pinned folders, none inside them.
     pinned_only: bool = false,
     /// The row the keys moved to, to scroll into view.
     reveal_row: ?usize = null,
+    /// The tab shown while photos are dragged, once the pointer rested on another's word.
+    drag_tab: ?Tab = null,
+    /// What the pointer rests on with photos dragged, and since when: a tab or a closed folder
+    /// opens after `spring_ns`.
+    spring: ?struct { id: Id, since: u64 } = null,
+    /// When the tree last moved under photos dragged to its edge.
+    edge_moved: u64 = 0,
 
     /// The galleries' file as last read or written here (owned): what another window did to it
     /// since is told from it.
@@ -220,9 +229,10 @@ pub const State = struct {
 
     /// The tree's rows made again when the index or what is opened changed: each place, the
     /// folders opened below it.
-    pub fn tree(st: *State, x: *const Index) Allocator.Error!void {
-        if (!st.tree_dirty and st.tree_of == x.generation +% 1) return;
+    pub fn tree(st: *State, x: *const Index, listed: Listed) Allocator.Error!void {
+        if (!st.tree_dirty and st.tree_of == x.generation +% 1 and st.tree_dirs == listed.generation) return;
         st.tree_of = x.generation +% 1;
+        st.tree_dirs = listed.generation;
         st.tree_dirty = false;
         _ = st.tree_arena.reset(.retain_capacity);
         const a = st.tree_arena.allocator();
@@ -230,22 +240,22 @@ pub const State = struct {
         for (x.places.items, 0..) |p, i| {
             const k: u16 = @intCast(i);
             const key = try treeKey(a, p.root, "");
-            const nested = !st.pinned_only and folders.nested(x, k);
+            const nested = !st.pinned_only and folders.nested(x, k, listed.of(k));
             const open = nested and st.opened.contains(key);
             try rows.append(a, .{ .place = k, .inside = "", .key = key, .depth = 0, .photos = 0, .nested = nested, .open = open });
-            if (open) try st.branch(a, x, &rows, k, p.root, "", 1);
+            if (open) try st.branch(a, x, listed.of(k), &rows, k, p.root, "", 1);
         }
         st.rows = rows.items;
     }
 
-    fn branch(st: *State, a: Allocator, x: *const Index, rows: *std.ArrayList(TreeRow), k: u16, root: []const u8, inside: []const u8, depth: u16) Allocator.Error!void {
-        const kids = try folders.children(a, x, k, inside);
+    fn branch(st: *State, a: Allocator, x: *const Index, dirs: []const []const u8, rows: *std.ArrayList(TreeRow), k: u16, root: []const u8, inside: []const u8, depth: u16) Allocator.Error!void {
+        const kids = try folders.children(a, x, k, inside, dirs);
         for (kids) |c| {
             const path = if (inside.len == 0) try a.dupe(u8, c.name) else try std.fs.path.join(a, &.{ inside, c.name });
             const key = try treeKey(a, root, path);
             const open = c.nested and depth < max_depth and st.opened.contains(key);
             try rows.append(a, .{ .place = k, .inside = path, .key = key, .depth = depth, .photos = c.photos, .nested = c.nested and depth < max_depth, .open = open });
-            if (open) try st.branch(a, x, rows, k, root, path, depth + 1);
+            if (open) try st.branch(a, x, dirs, rows, k, root, path, depth + 1);
         }
     }
 
@@ -276,12 +286,70 @@ pub const State = struct {
         }
     }
 
+    /// The folder `inside` of the place at `root` is now `to_inside` of the one at `to_root`:
+    /// what was open in it stays open.
+    pub fn folderRenamed(st: *State, root: []const u8, inside: []const u8, to_root: []const u8, to_inside: []const u8) Allocator.Error!void {
+        var arena: std.heap.ArenaAllocator = .init(st.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const was = try treeKey(a, root, inside);
+        const now = try treeKey(a, to_root, to_inside);
+        var moved: std.ArrayList([]const u8) = .empty;
+        var it = st.opened.keyIterator();
+        while (it.next()) |k| if (std.mem.startsWith(u8, k.*, was)) {
+            const rest = k.*[was.len..];
+            // The folder itself, one inside it; not one whose name only begins the same.
+            if (rest.len == 0 or inside.len == 0 or rest[0] == '/') try moved.append(a, try a.dupe(u8, rest));
+        };
+        for (moved.items) |rest| {
+            try st.fold(try std.mem.concat(a, u8, &.{ was, rest }), false);
+            try st.fold(try std.mem.concat(a, u8, &.{ now, rest }), true);
+        }
+    }
+
+    /// Whether the pointer, photos dragged with it, has rested on `id` long enough to open it.
+    fn sprung(st: *State, ui: *Ui, id: Id) bool {
+        if (st.spring == null or st.spring.?.id != id) st.spring = .{ .id = id, .since = ui.now };
+        const since = st.spring.?.since;
+        if (ui.now -| since >= spring_ns) {
+            st.spring = null;
+            return true;
+        }
+        ui.wakeAt(since + spring_ns);
+        return false;
+    }
+
     /// The pinned folders alone, or the tree.
     pub fn setPinnedOnly(st: *State, on: bool) void {
         if (st.pinned_only == on) return;
         st.pinned_only = on;
         st.tree_dirty = true;
     }
+};
+
+/// Photos dragged and held this long on a closed folder or a tab open it.
+const spring_ns = 500 * std.time.ns_per_ms;
+
+/// Each place's folders as the disk was last listed, those with no photo too.
+pub const Listed = struct {
+    dirs: []const []const []const u8 = &.{},
+    /// Another when they change.
+    generation: u32 = 0,
+
+    fn of(l: Listed, place: u16) []const []const u8 {
+        return if (place < l.dirs.len) l.dirs[place] else &.{};
+    }
+};
+
+/// A folder of the tree: `inside` the place, relative to it ("" for the place's own).
+pub const At = struct { place: u16, inside: []const u8 };
+
+/// Where photos dragged would go.
+pub const Drop = union(enum) {
+    /// A gallery, 0 the marked photos.
+    gallery: usize,
+    /// `inside` in the tree's rows: used at once.
+    folder: At,
 };
 
 /// Folders deeper than this in a place are shown without the ones inside them.
@@ -297,7 +365,7 @@ pub const TreeRow = struct {
     depth: u16,
     /// A folder's photos, in it and below (a place's: `Place.count`).
     photos: usize,
-    /// Folders with photos are inside it: a chevron opens it.
+    /// Folders are inside it: a chevron opens it.
     nested: bool,
     open: bool,
 
@@ -417,7 +485,11 @@ pub const Action = union(enum) {
     undated,
     place: u16,
     /// A folder inside a place (`inside` in the tree's rows: used at once).
-    folder: struct { place: u16, inside: []const u8 },
+    folder: At,
+    /// A folder to make inside this one; one to rename; one to put in the trash.
+    folder_new: At,
+    folder_rename: At,
+    folder_trash: At,
     pinned_only: bool,
     place_add,
     place_remove: u16,
@@ -429,17 +501,22 @@ pub const Action = union(enum) {
     smart_remove: usize,
 };
 
-/// The tab shown: the one chosen, the galleries while photos are dragged (they drop there).
+/// The tab shown: the one chosen; while photos are dragged the one they were taken over, the
+/// galleries in place of the dates (nothing drops there).
 pub fn shownTab(st: *const State, dragging: bool) Tab {
-    return if (dragging) .galleries else st.tab;
+    if (!dragging) return st.tab;
+    return st.drag_tab orelse if (st.tab == .dates) .galleries else st.tab;
 }
 
-/// The list; `drop` set to the gallery (0: the marked photos) under the pointer while photos
-/// are dragged.
-pub fn list(ui: *Ui, id: Id, st: *State, m: Model, drop: *?usize) Ui.Error!Action {
+/// The list; `drop` set to the gallery or folder under the pointer while photos are dragged.
+pub fn list(ui: *Ui, id: Id, st: *State, m: Model, drop: *?Drop) Ui.Error!Action {
     const t = &ui.theme;
     var action: Action = .none;
     drop.* = null;
+    if (!m.dragging) {
+        st.drag_tab = null;
+        st.spring = null;
+    }
     const set = &st.set;
 
     // All photos and the marked ones, always in sight.
@@ -447,17 +524,27 @@ pub fn list(ui: *Ui, id: Id, st: *State, m: Model, drop: *?usize) Ui.Error!Actio
     if (try row(ui, Id.from(id, @src(), 0), .{ .icon = paintPhotos, .label = .{ .str = .timeline_all }, .count = m.all, .on = m.on == .all, .tip = .{ .str = .sources_all_tip } })) action = .all;
     const mid = Id.from(id, @src(), 0);
     if (try row(ui, mid, .{ .icon = paintBookmark, .label = .{ .str = .sources_marked }, .count = set.list.items[0].refs.items.len, .on = m.on == .marked, .target = m.dragging, .tip = .{ .str = .sources_marked_tip } })) action = .marked;
-    if (m.dragging and over(ui, mid)) drop.* = 0;
+    if (m.dragging and over(ui, mid)) drop.* = .{ .gallery = 0 };
     ui.close();
 
     const shown = shownTab(st, m.dragging);
     try ui.open(.none, .{ .width = .fill, .padding = .{ .left = 10, .right = 10, .top = 6, .bottom = 4 } });
     var sel: usize = @backingInt(shown);
     const labels = [_]Ui.Label{ .{ .str = .places_title }, .{ .str = .timeline_title }, .{ .str = .sources_galleries } };
-    if (try w.segmented(ui, Id.from(id, @src(), 0), &labels, &sel, .{})) st.tab = @fromBackingInt(@intCast(sel));
+    const tabs_id = Id.from(id, @src(), 0);
+    if (try w.segmented(ui, tabs_id, &labels, &sel, .{})) st.tab = @fromBackingInt(@intCast(sel));
+    if (m.dragging) for ([_]Tab{ .folders, .galleries }) |x| {
+        const sid = w.segmentId(tabs_id, @backingInt(x));
+        if (x != shown and over(ui, sid) and st.sprung(ui, sid)) {
+            st.drag_tab = x;
+            ui.requestFrame();
+        }
+    };
     ui.close();
 
     const sc = try w.scroll(ui, id, .{ .padding = .{ .top = 4, .bottom = 12 } });
+    // A row cut by the list's edge is under the pointer only where it shows.
+    const in_list = m.dragging and over(ui, id);
     switch (shown) {
         .folders => {
             if (m.places.len == 0) try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .places_none }, .{ .size = t.text_size - 1, .color = t.text_dim }, .{ .left = 14, .right = 12, .bottom = 6 });
@@ -474,6 +561,20 @@ pub fn list(ui: *Ui, id: Id, st: *State, m: Model, drop: *?usize) Ui.Error!Actio
                         if (step.to) |to| moved = to;
                     }
                 };
+                const target = m.dragging and p.connected and in_list and over(ui, rid);
+                if (target) {
+                    drop.* = .{ .folder = .{ .place = r.place, .inside = r.inside } };
+                    if (r.nested and !r.open and st.sprung(ui, rid)) {
+                        try st.fold(r.key, true);
+                        ui.requestFrame();
+                    }
+                    // At the list's edge, the rows past it come into view one by one.
+                    if (ui.now -| st.edge_moved >= edge_step_ns) {
+                        st.edge_moved = ui.now;
+                        const top = 4 + @as(f32, @floatFromInt(i)) * tree_row_height;
+                        try w.scrollReveal(ui, id, @max(top - tree_row_height, 0), top + 2 * tree_row_height);
+                    }
+                }
                 const tree_row: TreeOptions = .{
                     .row = r,
                     .name = if (r.depth == 0) p.name else r.name(),
@@ -481,16 +582,23 @@ pub fn list(ui: *Ui, id: Id, st: *State, m: Model, drop: *?usize) Ui.Error!Actio
                     .connected = p.connected,
                     .reading = if (r.depth == 0) p.reading else null,
                     .on = lit == i,
+                    .target = target,
                     .tip = if (r.depth == 0) .{ .data = p.root } else .{ .str = .folders_row_tip },
                 };
                 const got = try treeRow(ui, rid, tree_row);
                 if (got.fold) try st.fold(r.key, !r.open);
                 if (got.clicked) action = if (r.depth == 0) .{ .place = r.place } else .{ .folder = .{ .place = r.place, .inside = r.inside } };
-                if (r.depth == 0) if (try w.contextMenu(ui, rid)) |cm| {
+                if (try w.contextMenu(ui, rid)) |cm| {
                     var menu = cm;
-                    if (try menu.item(.{ .str = .places_remove }, .{})) action = .{ .place_remove = r.place };
+                    const it: At = .{ .place = r.place, .inside = r.inside };
+                    if (try menu.item(.{ .str = .folder_new }, .{ .enabled = p.connected })) action = .{ .folder_new = it };
+                    if (try menu.item(.{ .str = .file_rename }, .{ .enabled = p.connected })) action = .{ .folder_rename = it };
+                    try menu.separator();
+                    if (r.depth == 0) {
+                        if (try menu.item(.{ .str = .places_remove }, .{ .tip = .{ .str = .places_remove_tip } })) action = .{ .place_remove = r.place };
+                    } else if (try menu.item(.{ .str = .file_trash }, .{ .enabled = p.connected })) action = .{ .folder_trash = it };
                     menu.end();
-                };
+                }
             }
             if (moved) |to| if (to < st.rows.len) {
                 ui.setFocus(treeRowId(id, st.rows[to].key));
@@ -537,7 +645,7 @@ pub fn list(ui: *Ui, id: Id, st: *State, m: Model, drop: *?usize) Ui.Error!Actio
             for (set.list.items[1..], 1..) |g, i| {
                 const gid = Id.from(id, @src(), std.hash.Wyhash.hash(i, g.name));
                 if (try row(ui, gid, .{ .icon = paintGallery, .label = .{ .data = g.name }, .count = g.refs.items.len, .on = m.on == .gallery and m.on.gallery == i, .target = m.dragging, .tip = .{ .str = .sources_gallery_tip } })) action = .{ .gallery = i };
-                if (m.dragging and over(ui, gid)) drop.* = i;
+                if (in_list and over(ui, gid)) drop.* = .{ .gallery = i };
                 if (try w.contextMenu(ui, gid)) |cm| {
                     var menu = cm;
                     if (try menu.item(.{ .str = .sources_gallery_rename }, .{})) action = .{ .gallery_rename = i };
@@ -568,6 +676,7 @@ pub fn list(ui: *Ui, id: Id, st: *State, m: Model, drop: *?usize) Ui.Error!Actio
 }
 
 const tree_row_height = 28;
+const edge_step_ns = 120 * std.time.ns_per_ms;
 
 fn treeRowId(id: Id, key: []const u8) Id {
     return Id.from(id, @src(), std.hash.Wyhash.hash(0, key));
@@ -580,6 +689,8 @@ const TreeOptions = struct {
     connected: bool,
     reading: ?[2]usize,
     on: bool,
+    /// Photos dragged would go in it.
+    target: bool = false,
     tip: Ui.Label,
 };
 
@@ -592,8 +703,8 @@ fn treeRow(ui: *Ui, id: Id, o: TreeOptions) Ui.Error!struct { clicked: bool, fol
     const cid = Id.from(id, @src(), 0);
     const fold = r.nested and ui.interaction(cid).clicks > 0;
     const indent = 6 + @as(f32, @floatFromInt(r.depth)) * 16;
-    const lr = try w.listRow(ui, id, .{ .selected = o.on, .height = tree_row_height, .padding = .{ .left = indent, .right = 12 } });
-    if (o.on) try ui.leaf(.none, .{ .width = .px(3), .height = .px(tree_row_height), .fill = t.accent, .float = .{ .within = true, .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
+    const lr = try w.listRow(ui, id, .{ .selected = o.on or o.target, .height = tree_row_height, .padding = .{ .left = indent, .right = 12 } });
+    if (o.on or o.target) try ui.leaf(.none, .{ .width = .px(3), .height = .px(tree_row_height), .fill = t.accent, .float = .{ .within = true, .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
     const ink = if (o.connected) t.text else t.text_dim;
     if (r.nested) {
         const live = ui.interaction(cid).hovered;
@@ -611,7 +722,7 @@ fn treeRow(ui: *Ui, id: Id, o: TreeOptions) Ui.Error!struct { clicked: bool, fol
         }
     }
     try ui.leaf(.none, .{ .width = .fill });
-    try ui.text(.none, .{ .data = try number(ui, o.count) }, .{ .size = t.text_size - 1, .color = t.text_dim });
+    if (o.count > 0) try ui.text(.none, .{ .data = try number(ui, o.count) }, .{ .size = t.text_size - 1, .color = t.text_dim });
     lr.end();
     if (r.nested) try w.tooltip(ui, cid, .{ .str = if (r.open) .folders_close_tip else .folders_open_tip });
     try w.tooltip(ui, id, o.tip);

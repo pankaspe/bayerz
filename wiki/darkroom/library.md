@@ -16,8 +16,9 @@ sight, **All photos** (the [timeline](#the-timeline)) and **Marked**, the photos
 - **By date**: the years, each with how many photos it holds; click a year to open it on its
   months, and a month to bring it to the top of the timeline.
 - **Galleries**: your [galleries](#galleries), and the filters you saved; **New gallery**
-  makes one. While photos are dragged from the grid, this tab shows by itself, so they can be
-  dropped on a gallery's name.
+  makes one.
+
+Photos can be [dragged](#dragging-photos) from the grid onto a folder or a gallery.
 
 Each row has an icon, a name and a count; the one shown has an orange bar at its left and its
 name in bold. Under the list, the **chosen photo**: its name and an **(i)** for
@@ -33,9 +34,9 @@ them: your photo folder on the internal disk, the external disk you keep your ar
 **Folders** tab shows each one, with a pin after its name, and how many RAW photos it holds.
 
 The tab is a **tree**: a chevron before a folder opens it on the folders inside it, each
-with its photos counted (those in the folders below included). Only folders that hold photos
-somewhere below are listed; they come from the index, so a folder on a disk that is not
-connected can be opened too, greyed. When the grid shows a folder, the folders holding it
+with its photos counted (those in the folders below included; no number when there is none).
+The folders with photos come from the index, so on a disk that is not
+connected they can be opened too, greyed. When the grid shows a folder, the folders holding it
 open by themselves and its row is lit; with one of them closed, the row in sight that holds it
 is lit instead. **Only pinned folders**, under the tree, lists the folders you added alone, as
 a short list; it is kept in the settings.
@@ -51,6 +52,17 @@ grid.
 - **Removing a folder.** Right click it in the tab, **Remove from Folders**. Its photos leave
   the index; the files themselves are not touched.
 - **Showing a folder.** Click it (not its chevron): the grid shows its photos.
+- **Making a folder.** Right click the one it goes in, **New folder…**; or, for one inside the
+  folder shown, right click the empty space of the grid or press `Ctrl+Shift+N`.
+- **Renaming a folder.** Right click it, **Rename…** (`F2` on one chosen in the grid). The photos
+  in it that are open in tabs are closed first. One added to Folders stays there, by its new name.
+- **Putting a folder in the trash.** Right click it, **Move to the trash** (`Delete` on one chosen
+  in the grid). When something is in it, Bayerz says what (photos, other files, folders) and asks
+  first; all of it goes, and can be put back from your desktop's trash. A folder is never deleted
+  permanently from here, and one added to Folders has to be removed from Folders first.
+
+A folder with photos waiting to be exported is neither renamed nor put in the trash until they
+are done.
 
 From the command line, `bayerz darkroom --place FOLDER` adds a folder to Folders and opens
 the Library on it.
@@ -235,6 +247,19 @@ The grid selects as a file manager does:
 The bar under the grid says how many are selected. **`Enter` opens every selected photo**, each
 in its own tab (folders among them are left out).
 
+## Dragging photos
+
+Press on a photo and drag it: it goes with every other one selected, and a label by the pointer
+says how many they are and what letting go would do.
+
+- **Onto a folder**, a row of the **Folders** tab or a folder in the grid: they are **moved**
+  there, or **copied** with `Ctrl` held. It is the same as [Move to folder…](#working-with-files): their
+  edits go with them, and nothing is written over.
+- **Onto a gallery**, or **Marked**: they are put in it; the files stay where they are.
+- Rest on a closed folder and it opens; rest on the **Folders** or **Galleries** tab and it shows. At the
+  top or bottom edge the list goes on.
+- `Esc` gives it up, and so does letting go anywhere else.
+
 ## The keyboard
 
 The Library can be used without the mouse:
@@ -257,8 +282,9 @@ The Library can be used without the mouse:
 | `S` | Open or close the chosen photo's [series](#series). |
 | `M` | [Mark](#marked-photos) the selected photos, or take the mark away. |
 | `B` | Put the selected photos in the last [gallery](#galleries) used (the first time, name a new one). |
-| `F2` | Rename the chosen photo. |
-| `Delete` | Move the selected photos to the trash; in a gallery, take them out of it (the files stay). |
+| `F2` | Rename the chosen photo or folder. |
+| `Ctrl+Shift+N` | Make a folder in the one shown. |
+| `Delete` | Move the selected photos, or the chosen folder, to the trash; in a gallery, take them out of it (the files stay). |
 | `Shift+Delete` | Delete the selected photos permanently (asks first). |
 | `Menu` or `Shift+F10` | The menu of the selection, as a right click. |
 
@@ -279,7 +305,8 @@ a selection, it acts on all of it):
 | **Move to the trash** (`Delete`) | Puts the selection in the trash. |
 | **Delete permanently…** (`Shift+Delete`) | Deletes the selection for good, after asking. |
 
-A folder's menu has **Open folder**, **Show in the file manager** and **Copy path**.
+A folder's menu has **Open folder**, **Show in the file manager**, **Copy path**, **Rename…** and
+**Move to the trash** (see [Folders](#folders)). The empty space has **New folder…**.
 
 Whatever you do to a photo, its **edit goes with it**: the sidecar (`NAME.ORF.bz`) is renamed,
 copied, moved or deleted together with the photo, so an edit never loses its photo. Nothing
@@ -374,8 +401,8 @@ a gallery only points at its photos, so nothing is copied and the files stay whe
 
 - **Making one.** The **+** at the right of GALLERIES, or **Add to a new gallery…** in the
   menu of the selected photos (they go in it).
-- **Putting photos in.** Drag them from the grid onto a gallery's name in the sidebar (the
-  row lights up under the pointer), press **`B`** (the last gallery you used), or **Add to …**
+- **Putting photos in.** Drag them from the grid onto a gallery's name in the sidebar (see
+  [Dragging photos](#dragging-photos)), press **`B`** (the last gallery you used), or **Add to …**
   in the menu. Photos already in it are not added twice.
 - **The order.** In a gallery, drag photos to where you want them: an orange line shows where
   they will go. Without a filter on, the order is yours and kept.
@@ -413,7 +440,7 @@ about it in the sidebar; the grid stays as it was. **Back to the list**, at the 
   the line under them says so. They read the thumbnail, so they are a guide, not the
   darkroom's scopes of the full photo.
 - **Shot**: when it was taken (by the camera's clock), camera, lens, focal length, aperture,
-  shutter, ISO, and the camera's mode and series when it has one ("Tripod High Res",
+  shutter, ISO, and the camera's mode, with its violet mark, and series when it has one ("Tripod High Res",
   "Exposure bracket, frame 2 of 5"), as the [index](#the-index) has them. A photo in a folder
   not in Folders has none of these: the tab says to add its folder to Folders.
 - **File**: its name, its folder (the whole path), its size on disk, whether it is edited,

@@ -29,6 +29,8 @@ pub const Mark = struct {
     short_len: u8 = 0,
     long_buf: [128]u8 = undefined,
     long_len: u8 = 0,
+    /// Made by the camera of several exposures: in its own colour.
+    computed: bool = false,
 
     pub fn init(short_text: []const u8, long_text: []const u8) Mark {
         var m: Mark = .{};

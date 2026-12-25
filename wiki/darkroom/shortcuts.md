@@ -100,6 +100,7 @@ Every key of the darkroom, as `?` shows them in the window.
 | `Ctrl+E` | Export the photos selected |
 | `Ctrl+Shift+E` | The exports' panel: pause, cancel, the folder |
 | `F2` | Rename the photo |
+| `Ctrl+Shift+N` | Make a folder in the one shown |
 | `Delete` | Move the selection to the trash; in a gallery, take it out of the gallery |
 | `Shift+Delete` | Delete the selection permanently |
 | `Menu` | The photo's menu (right click too) |

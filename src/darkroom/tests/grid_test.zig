@@ -646,3 +646,69 @@ test "the outing at the top pushed up by the next stays within the grid, never o
     }
     try std.testing.expect(pushed);
 }
+
+test "photos dragged onto a folder's cell go in it; Esc gives the drag up; the empty space has a menu" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "Alpi");
+    for ([_][]const u8{ "a.orf", "b.orf" }) |n| (try tmp.dir.createFile(io, n, .{})).close(io);
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{
+        .ui = .init(gpa, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(800, 600, .one), .{}),
+        .lib = .init(gpa, io),
+        .th = try .init(gpa, io, null),
+    };
+    defer d.ui.deinit();
+    defer d.lib.deinit();
+    defer d.th.deinit();
+    try d.lib.open(root);
+    var drag: grid.Drag = .{};
+    d.options = .{ .drag = &drag };
+    try d.run();
+    const folder = d.cellAt(0);
+    const a = d.cellAt(1);
+    const b = d.cellAt(2);
+
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = a[0], .y = a[1] } } }});
+    try d.press(a[0], a[1], true, .{});
+    try std.testing.expect(!drag.on());
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = b[0], .y = b[1] } } }});
+    try std.testing.expect(drag.on() and drag.into == null);
+    try std.testing.expectEqual(@as(?usize, 2), drag.over);
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = folder[0], .y = folder[1] } } }});
+    try std.testing.expectEqual(@as(?usize, 0), drag.into);
+    try std.testing.expect(drag.over == null);
+    // Let go of: told once, with where.
+    try d.ui.feed(&.{.{ .time = d.now, .kind = .{ .pointer_button = .{ .pos = .{ .x = folder[0], .y = folder[1] }, .button = .left, .pressed = false, .mods = .{} } } }});
+    try d.ui.begin(d.now);
+    try d.ui.open(.none, .{ .width = .fill, .height = .fill, .direction = .column });
+    _ = try grid.grid(&d.ui, bz_ui.Id.from(.none, @src(), 0), &d.lib, &d.th, &d.box, &d.reveal, d.options);
+    d.ui.close();
+    _ = try d.ui.end();
+    drag = .{};
+    d.ui.requestFrame();
+    try d.run();
+    try d.picked(&.{1});
+
+    // Given up while held: no drag again until the button is let go of.
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = a[0], .y = a[1] } } }});
+    try d.press(a[0], a[1], true, .{});
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = b[0], .y = b[1] } } }});
+    try std.testing.expect(drag.on());
+    drag.off = true;
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = folder[0], .y = folder[1] } } }});
+    try std.testing.expect(!drag.on() and drag.into == null);
+    try d.press(folder[0], folder[1], false, .{});
+    d.ui.requestFrame();
+    try d.run();
+    try std.testing.expect(!drag.off and drag.from == null and !drag.dropped);
+
+    try d.send(&.{.{ .pointer_motion = .{ .pos = .{ .x = 400, .y = 590 } } }});
+    try d.send(&.{.{ .pointer_button = .{ .pos = .{ .x = 400, .y = 590 }, .button = .right, .pressed = true, .mods = .{} } }});
+    try std.testing.expect(d.last == .space_menu);
+}

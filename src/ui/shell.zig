@@ -641,15 +641,13 @@ fn gearMenu(ui: *Ui, s: *Shell) Error!?Command {
 /// is read, and the close button.
 fn tabWidth(ui: *const Ui, tab: tabs_mod.Tab) f32 {
     const busy: f32 = if (tab.busy) busy_px + 6 else if (tab.kind == .settings) icons.gear_px + 6 else 0;
-    const mark: f32 = if (tab.mark.short_len > 0) ui.measure(tab.mark.short(), .{ .size = ui.theme.small_size }).x + 2 * mark_pad + 6 else 0;
+    const mark: f32 = if (tab.mark.short_len > 0) ui.measure(tab.mark.short(), .{ .size = ui.theme.small_size, .weight = if (tab.mark.computed) .semibold else .regular }).x + 2 * widgets.tag_pad + 6 else 0;
     const w = ui.measure(tabName(ui, tab), .{ .size = ui.theme.text_size }).x + 12 + busy + mark + 6 + 18 + 6;
     return std.math.clamp(@ceil(w), tab_min, tab_max);
 }
 
 /// The busy mark's side in a tab.
 const busy_px = 12;
-/// Space each side of a tab's mark.
-const mark_pad = 4;
 
 fn tabName(ui: *const Ui, tab: tabs_mod.Tab) []const u8 {
     if (tab.kind == .settings) return ui.say(.sheet_settings);
@@ -800,9 +798,7 @@ fn photoTab(ui: *Ui, s: *const Shell, tab: tabs_mod.Tab) Error!void {
     if (tab.busy) try widgets.busy(ui, busy_px);
     if (tab.kind == .settings) try ui.leaf(.none, .{ .width = .px(icons.gear_px), .height = .px(icons.gear_px), .paint = try ui.paintWith(u32, if (chosen or in.hovered or x.hovered) t.text else t.text_dim, paintGear) });
     if (tab.mark.short_len > 0) {
-        try ui.open(.none, .{ .padding = .xy(mark_pad, 1), .radius = t.radius_sm, .fill = t.control });
-        try ui.text(.none, .{ .data = tab.mark.short() }, .{ .size = t.small_size, .color = if (chosen) t.text else t.text_dim });
-        ui.close();
+        try widgets.tag(ui, .{ .data = tab.mark.short() }, .{ .computed = tab.mark.computed, .dim = !chosen });
     }
     try ui.textIn(.none, .{ .data = name }, .{
         .size = t.text_size,
@@ -1143,6 +1139,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = ctrl("E"), .str = .shortcut_export_picked, .press = .{ .key = .e, .mods = .{ .ctrl = true } }, .in = in_library, .need = .exportable },
         .{ .key = ctrlShift("E"), .str = .shortcut_export_panel, .press = .{ .key = .e, .mods = .{ .ctrl = true, .shift = true } }, .need = .exporting, .name = .command_export_panel },
         .{ .key = alone("F2"), .str = .shortcut_rename_photo, .press = .{ .key = .f2 }, .in = in_library, .need = .connected },
+        .{ .key = ctrlShift("N"), .str = .shortcut_new_folder, .press = .{ .key = .n, .mods = .{ .ctrl = true, .shift = true } }, .in = in_library },
         .{ .key = named(.key_delete), .str = .shortcut_trash, .press = .{ .key = .delete }, .in = in_library, .need = .trashable, .name = .command_trash },
         .{ .key = .{ .with = .shortcut_shift, .key = .{ .str = .key_delete } }, .str = .shortcut_delete, .press = .{ .key = .delete, .mods = .{ .shift = true } }, .in = in_library, .need = .connected },
         .{ .key = alone("Menu"), .str = .shortcut_menu },

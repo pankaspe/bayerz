@@ -33,8 +33,9 @@ the pointer on the tab says "Opening NAME…". If a photo cannot be opened, its 
 A photo the camera made from several exposures, or one frame of a bracket or burst, carries a
 small mark on its tab: **HR** (High Res), **ND64** or **GND8** (Live ND / GND), **HDR**,
 **Stack** (focus stacked in the camera), **Comp** (Live Composite), **Bkt 6/7** (frame 6 of a
-7-frame bracket), **Burst 4**, **ProCap 5**. Resting the pointer on the tab says it in full,
-as the Info tab does.
+7-frame bracket), **Burst 4**, **ProCap 5**. The mark of a photo made of several
+exposures is violet, the colour OM System gives those modes. Resting the pointer on the tab says it
+in full, as the Info tab does.
 
 ## Many photos, little memory
 

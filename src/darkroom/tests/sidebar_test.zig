@@ -801,13 +801,31 @@ test "info: the camera, the shot and the file in rows; a group the file says not
     try d.run();
     try d.click("Info", 0);
     try testing.expectEqual(2, d.scene.side.tab);
-    for ([_][]const u8{ "Camera", "OM Digital Solutions OM-1", "Lens", "OLYMPUS M.12-100mm F4.0", "Shot", "Shutter", "1/640 s", "ISO", "200", "File", "shot.orf", "/photos/2026", "5184 × 3888 px, 20.2 MP" }) |s| {
+    for ([_][]const u8{ "Camera", "OM Digital Solutions OM-1", "Lens", "OLYMPUS M.12-100mm F4.0", "Shot", "Shutter", "1/640 s", "ISO", "200", "File", "shot.orf", "/photos/2026", "5184 × 3888 px", "Megapixels", "20.2 MP" }) |s| {
         if (!d.shows(s)) {
             std.debug.print("not shown: {s}\n", .{s});
             return error.NotShown;
         }
     }
     try testing.expect(!d.shows("Aperture") and !d.shows("Firmware"));
+
+    // Made by the camera of several exposures: its tag, in its colour, before the words.
+    var high = try Facts.read(testing.allocator,
+        \\{"camera":{"make":"OM Digital Solutions","model":"OM-1"},"capture":{"iso":200},"mode":{"stack":{"kind":"high_res_tripod"}}}
+    );
+    defer high.deinit();
+    d.scene.info.facts = &high;
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.shows("HR") and d.shows("Tripod High Res") and d.shows("20.2 MP"));
+    var plate = false;
+    for (d.ui.packet()) |c| switch (c) {
+        .rect => |r| if (r.color == d.ui.theme.computed) {
+            plate = true;
+        },
+        else => {},
+    };
+    try testing.expect(plate);
 
     // Facts that could not be read: said so; the file's rows stay.
     d.scene.info.facts = null;

@@ -52,6 +52,10 @@ pub const Theme = struct {
     category: [5]u32,
     /// The same, stronger: the bar down an open module.
     category_strong: [5]u32,
+    /// Behind the tag of a photo the camera made of several exposures ("HR", "ND64"): the
+    /// violet its makers give those modes; and the tag's words.
+    computed: u32 = 0xff7d4fc9,
+    on_computed: u32 = 0xffffffff,
     /// Behind a group's caption in a sidebar: a band a step darker than the panel.
     band: u32,
     radius: f32 = 4,

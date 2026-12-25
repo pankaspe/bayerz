@@ -255,3 +255,16 @@ test "fuzz: index file" {
     const w = out.written();
     try core.testing.fuzzParser(decodeSealed, &.{ w[0 .. w.len - 4], "BZIX" });
 }
+
+test "a place given another root keeps its photos; one that is no path is refused" {
+    var x: Index = try .init(testing.allocator);
+    defer x.deinit();
+    const a = try x.addPlace("/data/foto", null);
+    _ = try x.put(.{ .place = a, .path = "x/1.ORF", .size = 1, .mtime = 0, .head = 0 });
+    try x.setRoot(a, "/data/archivio", .{ .uuid = "ab-cd", .inside = "archivio" });
+    try testing.expectEqualStrings("x/1.ORF", x.placeOf("/data/archivio/x/1.ORF").?.inside);
+    try testing.expect(x.placeOf("/data/foto/x") == null);
+    try testing.expect(x.find(a, "x/1.ORF") != null);
+    try testing.expectError(error.InvalidPath, x.setRoot(a, "relative", null));
+    try testing.expectError(error.InvalidPath, x.setRoot(9, "/x", null));
+}

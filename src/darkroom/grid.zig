@@ -69,6 +69,8 @@ pub const Action = union(enum) {
     /// The entry at this index pressed with the right button (picked first if it was not):
     /// its menu.
     menu: usize,
+    /// The empty space pressed with the right button: the folder's own menu.
+    space_menu,
     /// The folder of the timeline's outing at this index asked for.
     folder: usize,
     /// The photo at this index given this rating, by its stars under the pointer.
@@ -576,11 +578,15 @@ pub const Drag = struct {
     /// The cell under the pointer, and whether the pointer is past its middle.
     over: ?usize = null,
     after: bool = false,
+    /// The folder's cell under the pointer: they would go in it.
+    into: ?usize = null,
+    /// Given up (Esc) with the button still held: nothing until it is let go of.
+    off: bool = false,
     /// Let go of in this frame (at `over`, if any).
     dropped: bool = false,
 
     pub fn on(d: Drag) bool {
-        return d.from != null;
+        return d.from != null and !d.off;
     }
 };
 
@@ -649,6 +655,7 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
     if (o.drag) |dg| {
         if (dg.dropped) dg.* = .{};
         dg.over = null;
+        dg.into = null;
     }
     var c: Cell = .{ .box = std.math.clamp(box.*, min_box, max_box), .names = o.names };
     const across = (if (view.rect) |r| r.w else c.width()) - 4;
@@ -692,6 +699,7 @@ pub fn grid(ui: *Ui, id: Id, lib: *Library, th: *Thumbnails, box: *f32, reveal: 
     const band_id = Id.from(id, @src(), 0);
     const bin = ui.interaction(band_id);
     const band = try ui.state(Band, band_id, .{});
+    if (bin.pressed and bin.button == .right) action = .space_menu;
     if (view.rect) |r| {
         var off = try w.scrollOffset(ui, id);
         if (bin.pressed and bin.button == .left) {
@@ -825,7 +833,7 @@ const Draw = struct {
         const scale = ui.geometry.scale.factor();
         const marked = if (d.o.marked) |m| (!e.folder and m.contains(try lib.pathOf(ui.arena(), i))) else false;
         const waiting = if (d.o.waiting) |m| (!e.folder and m.count() > 0 and m.contains(try lib.pathOf(ui.arena(), i))) else false;
-        switch (try cell(ui, cid, d.th.gpa, lib, i, entry, d.th.camera_only, scale, .{ .w = r.w, .h = r.h, .pic = pic, .names = d.o.names, .backdrop = d.o.backdrop, .marked = marked, .waiting = waiting })) {
+        switch (try cell(ui, cid, d.th.gpa, lib, i, entry, d.th.camera_only, scale, .{ .w = r.w, .h = r.h, .pic = pic, .names = d.o.names, .backdrop = d.o.backdrop, .marked = marked, .waiting = waiting, .target = e.folder and d.dropsIn(cid) })) {
             .none => {},
             .clicked => {
                 const m = ui.interaction(cid).mods;
@@ -858,6 +866,8 @@ const Draw = struct {
         const ui = d.ui;
         const in = ui.interaction(cid);
         const p = ui.pointerPos() orelse return;
+        if (dg.off and dg.from == i and !in.held) dg.* = .{};
+        if (dg.off) return;
         if (in.held and in.button == .left and !d.lib.entries.items[i].folder and dg.from == null) {
             if (@abs(p.x - in.press.x) + @abs(p.y - in.press.y) >= drag_start) {
                 dg.from = i;
@@ -869,6 +879,11 @@ const Draw = struct {
         if (dg.from == null) return;
         const r = in.rect orelse return;
         if (!r.contains(p)) return;
+        if (d.lib.entries.items[i].folder) {
+            // They would go in it.
+            dg.into = i;
+            return;
+        }
         dg.over = i;
         dg.after = p.x > r.x + r.w / 2;
         if (!d.o.reorder) return;
@@ -876,6 +891,14 @@ const Draw = struct {
         const t = &ui.theme;
         const x = if (dg.after) r.x + r.w + gap / 2 - 1.5 else r.x - gap / 2 - 1.5;
         try ui.leaf(.none, .{ .width = .px(3), .height = .px(r.h), .fill = t.accent, .radius = 1.5, .float = .{ .within = true, .anchor = .{ .rect = .{ .x = x, .y = r.y, .w = 3, .h = r.h } }, .at = .{ .start, .start }, .pivot = .{ .start, .start } } });
+    }
+
+    /// Photos dragged are over the folder's cell `cid`.
+    fn dropsIn(d: *Draw, cid: Id) bool {
+        const dg = d.o.drag orelse return false;
+        if (!dg.on()) return false;
+        const r = d.ui.interaction(cid).rect orelse return false;
+        return r.contains(d.ui.pointerPos() orelse return false);
     }
 
     /// The span `k`'s cells in columns, those in view.
@@ -1015,7 +1038,7 @@ fn seriesName(kind: @import("bz_raw").modes.Series.Kind) bz_ui.Str {
 }
 
 /// A cell's size: all of it, and its picture's box.
-const Size = struct { w: f32, h: f32, pic: [2]f32, names: bool, backdrop: u32, marked: bool = false, waiting: bool = false };
+const Size = struct { w: f32, h: f32, pic: [2]f32, names: bool, backdrop: u32, marked: bool = false, waiting: bool = false, target: bool = false };
 
 fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?*Thumbnails.Entry, camera_only: bool, scale: f32, z: Size) Ui.Error!Pressed {
     const t = &ui.theme;
@@ -1042,9 +1065,9 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         .focusable = true,
         .clip = true,
         .radius = 4,
-        .fill = if (picked) lift | 0x30000000 else if (in.held) lift | 0x24000000 else if (over) lift | 0x18000000 else 0,
-        .border = if (focus > 0) focus else if (picked) 2 else 0,
-        .border_color = if (focus > 0) t.focus else t.accent,
+        .fill = if (picked or z.target) lift | 0x30000000 else if (in.held) lift | 0x24000000 else if (over) lift | 0x18000000 else 0,
+        .border = if (z.target) 2 else if (focus > 0) focus else if (picked) 2 else 0,
+        .border_color = if (focus > 0 and !z.target) t.focus else t.accent,
     });
     const dim = lib.offline or (if (entry) |x| x.offline else false);
     var thumb: ThumbPaint = .{ .back = 0x33000000, .mark_back = 0xc0101010, .mark = 0xffeeeeee, .stars = t.accent, .dim = dim, .folder = e.folder, .folder_color = ink.dim, .stacked = e.stack.closed() };

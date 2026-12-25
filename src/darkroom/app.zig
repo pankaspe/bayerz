@@ -1507,7 +1507,13 @@ const App = struct {
     /// Photos dragged from the Library's grid.
     photo_drag: grid_view.Drag = .{},
     /// The gallery (0: the marked photos) under the pointer while photos are dragged.
-    drop_on: ?usize = null,
+    drop_on: ?sources_list.Drop = null,
+    /// The folder of `drop_on`, absolute.
+    drop_path: std.ArrayList(u8) = .empty,
+    /// Photos let go of on a folder, to move or copy between frames.
+    dropped_files: ?struct { kind: filing.Kind, paths: []const []const u8, folder: []const u8 } = null,
+    /// The menu open is the folder's own, not a cell's.
+    menu_space: bool = false,
     /// A month the sidebar asked for, brought to the top once the timeline is listed.
     timeline_month: ?i64 = null,
     /// Photos of the gallery shown that the index does not find.
@@ -1609,6 +1615,8 @@ const App = struct {
     renaming: ?Renaming = null,
     /// The photos a permanent delete asks to confirm (owned), its sheet open meanwhile.
     deleting: ?[]const []const u8 = null,
+    /// The folder the trash is asked for.
+    trashing: ?Trashing = null,
     /// The delete sheet's Cancel to be given the focus.
     deleting_focus: bool = false,
     /// The photos' menu: where it opens.
@@ -1711,6 +1719,9 @@ const App = struct {
         if (app.file_waiting) |x| freePaths(app.gpa, x.paths);
         if (app.renaming) |*r| r.deinit(app.gpa);
         if (app.deleting) |x| freePaths(app.gpa, x);
+        app.dropTrashing();
+        app.dropDropped();
+        app.drop_path.deinit(app.gpa);
         if (app.notice) |n| app.gpa.free(n);
         if (app.clip) |*c| c.deinit(app.gpa);
         for (app.exports.items) |j| j.destroy();
@@ -2260,7 +2271,7 @@ const App = struct {
     fn covered(app: *const App) bool {
         if (app.shell.sheet != null or app.export_window.open or app.quit_ask == .asking) return true;
         if (app.shell.tabs.active != bz_ui.shell.library) return app.own_presets.open();
-        return app.renaming != null or app.deleting != null or app.filters.naming != null or app.sources.naming != null;
+        return app.renaming != null or app.deleting != null or app.trashing != null or app.filters.naming != null or app.sources.naming != null;
     }
 
     /// A photo's tab: N shows or hides the navigator, F the filmstrip, ← → the Library's photo before or after,
@@ -2388,7 +2399,9 @@ const App = struct {
                     var buf: [128]u8 = undefined;
                     var line: std.Io.Writer = .fixed(&buf);
                     f.modeLine(&line) catch {};
-                    tabs.setMark(t.key, .init(b, line.buffered()));
+                    var mark: bz_ui.tabs.Mark = .init(b, line.buffered());
+                    mark.computed = f.shooting.stack != null;
+                    tabs.setMark(t.key, mark);
                 };
                 app.photos.putAssumeCapacity(t.key, p);
                 p.sidebar.tab = app.start_tab;
@@ -2625,7 +2638,7 @@ const App = struct {
     /// dialog, a folder to go in, another tab shown.
     fn queued(app: *const App) bool {
         return app.closed.items.len > 0 or app.to_open.items.len > 0 or app.wants_dialog or app.library_go != null or
-            app.place_add != null or app.place_remove != null or app.file_ask != null or
+            app.place_add != null or app.place_remove != null or app.file_ask != null or app.dropped_files != null or
             app.counted != app.shell.tabs.active;
     }
 
@@ -2728,6 +2741,11 @@ const App = struct {
         if (app.file_ask) |ask| {
             app.file_ask = null;
             try app.fileAsked(ask);
+            changed = true;
+        }
+        if (app.dropped_files) |x| {
+            if (app.filingBusy() or app.file_waiting != null) app.say_notice(.filing_busy) else try app.startFiling(x.kind, x.paths, x.folder);
+            app.dropDropped();
             changed = true;
         }
         {
@@ -3702,7 +3720,13 @@ const App = struct {
             return app.infoTab(ui);
         }
         const model = try app.sourcesModel(ui);
-        try app.sourceAction(try sources_list.list(ui, ui.id(@src()), &app.sources, model, &app.drop_on));
+        const asked = try sources_list.list(ui, ui.id(@src()), &app.sources, model, &app.drop_on);
+        // Kept as a path: the tree's rows may change before the photos are let go of.
+        if (app.drop_on) |on| if (on == .folder) {
+            app.drop_path.clearRetainingCapacity();
+            try app.drop_path.appendSlice(app.gpa, try app.treePath(ui.arena(), on.folder));
+        };
+        try app.sourceAction(asked);
         try app.chosenPanel(ui);
     }
 
@@ -3754,8 +3778,16 @@ const App = struct {
             }
         }
         st.setPinnedOnly(app.shell.pinned_only);
-        try st.tree(&ps.index);
+        const dirs = try a.alloc([]const []const u8, ps.dirs.items.len);
+        for (ps.dirs.items, dirs) |d, *out| out.* = d.list;
+        try st.tree(&ps.index, .{ .dirs = dirs, .generation = ps.dirs_generation });
         return m;
+    }
+
+    /// The folder `at` of the tree, absolute.
+    fn treePath(app: *const App, a: Allocator, at: sources_list.At) ![]const u8 {
+        const root = app.placeRoot(at.place);
+        return if (at.inside.len == 0) a.dupe(u8, root) else std.fs.path.join(a, &.{ root, at.inside });
     }
 
     /// What the sidebar's list was asked.
@@ -3794,6 +3826,15 @@ const App = struct {
                 const folder = try std.fs.path.join(app.gpa, &.{ root, f.inside });
                 defer app.gpa.free(folder);
                 try app.libraryTo(folder);
+            },
+            .folder_new, .folder_rename, .folder_trash => |f| if (f.place < app.places.index.places.items.len) {
+                const folder = try app.treePath(app.gpa, f);
+                defer app.gpa.free(folder);
+                switch (act) {
+                    .folder_new => try app.startNewFolder(folder),
+                    .folder_rename => try app.startFolderRename(folder),
+                    else => try app.askTrashFolder(folder),
+                }
             },
             .pinned_only => |on| app.shell.pinned_only = on,
             .place_add => app.startPlaceDialog(),
@@ -4124,6 +4165,7 @@ const App = struct {
     /// What the user asked of the selected photos, between frames.
     fn fileAsked(app: *App, ask: FileAsk) !void {
         if (ask == .rename) return app.renameNow();
+        if (ask == .folder_trash) return app.trashFolderNow();
         if (app.filingBusy() or app.file_waiting != null) {
             if (ask == .delete) app.dropDeleting();
             return app.say_notice(.filing_busy);
@@ -4144,7 +4186,7 @@ const App = struct {
                 app.file_waiting = .{ .kind = if (ask == .copy) .copy else .move, .paths = try dupePaths(app.gpa, paths) };
                 app.startFolderDialog(ask == .copy);
             },
-            .delete, .rename => unreachable,
+            .delete, .rename, .folder_trash => unreachable,
         }
     }
 
@@ -4183,11 +4225,7 @@ const App = struct {
         if (app.filingBusy()) return app.say_notice(.filing_busy);
         if (kind != .copy) try app.closeTabsOf(paths);
         var home_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-        // Without a data folder, only the disks' own trashes.
-        const trash: lib_files.Trash = .{
-            .home = if (app.env.data_dir) |d| (if (std.fs.path.dirname(d)) |share| std.fmt.bufPrint(&home_buf, "{s}/Trash", .{share}) catch "" else "") else "",
-            .uid = std.os.linux.getuid(),
-        };
+        const trash = app.trashes(&home_buf);
         const now = std.Io.Timestamp.now(app.io, .real).toSeconds();
         var given = try filing.Task.init(app.gpa, app.io, kind, paths, folder, trash, filing.localDate(now));
         given.shared.wake = app.window;
@@ -4222,6 +4260,19 @@ const App = struct {
         app.place_dialog = false;
         app.browse_dialog = false;
         app.log_dialog = false;
+    }
+
+    fn dropDropped(app: *App) void {
+        if (app.dropped_files) |x| {
+            freePaths(app.gpa, x.paths);
+            app.gpa.free(x.folder);
+        }
+        app.dropped_files = null;
+    }
+
+    fn dropTrashing(app: *App) void {
+        if (app.trashing) |x| app.gpa.free(x.path);
+        app.trashing = null;
     }
 
     fn dropDeleting(app: *App) void {
@@ -4351,11 +4402,119 @@ const App = struct {
         }
     }
 
-    /// F2: the rename sheet, for the one photo picked.
+    /// Closes the tabs of every photo in the folder `folder` (absolute) and below.
+    fn closeTabsIn(app: *App, folder: []const u8) !void {
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, folder, a) catch folder;
+        const within = bz_library.Index.within;
+        var paths: std.ArrayList([]const u8) = .empty;
+        for (app.photos.values()) |p| if (within(real, p.path) != null) try paths.append(a, try a.dupe(u8, p.path));
+        for (app.pending.items) |p| if (within(real, p.path) != null) try paths.append(a, try a.dupe(u8, p.path));
+        if (app.opening.current()) |t| if (within(real, t.path) != null) try paths.append(a, try a.dupe(u8, t.path));
+        try app.closeTabsOf(paths.items);
+    }
+
+    /// Whether a photo in `folder` is being exported, or waits to be.
+    fn exportsIn(app: *App, folder: []const u8) bool {
+        const xq = app.export_queue;
+        const within = bz_library.Index.within;
+        if (xq.running()) |r| if (within(folder, r) != null) return true;
+        for (xq.queue.batches.items) |*b| for (b.left()) |p| if (within(folder, p) != null) return true;
+        return false;
+    }
+
+    /// The sheet naming a folder to make in `parent`.
+    fn startNewFolder(app: *App, parent: []const u8) !void {
+        const folder = try app.gpa.dupe(u8, parent);
+        errdefer app.gpa.free(folder);
+        const old = try app.gpa.dupe(u8, "");
+        if (app.renaming) |*r| r.deinit(app.gpa);
+        app.renaming = .{ .folder = folder, .old = old, .what = .new_folder };
+    }
+
+    /// Ctrl+Shift+N: a folder made in the one the grid shows.
+    fn newFolderHere(app: *App) !void {
+        const lib = &app.library;
+        if (lib.byPath() or lib.offline or lib.folder.len == 0) return app.say_notice(.folder_where);
+        try app.startNewFolder(lib.folder);
+    }
+
+    /// The rename sheet for the folder `path`.
+    fn startFolderRename(app: *App, path: []const u8) !void {
+        const folder = try app.gpa.dupe(u8, std.fs.path.dirname(path) orelse return);
+        errdefer app.gpa.free(folder);
+        const old = try app.gpa.dupe(u8, std.fs.path.basename(path));
+        if (app.renaming) |*r| r.deinit(app.gpa);
+        app.renaming = .{ .folder = folder, .old = old, .what = .folder };
+        app.renaming.?.edit.set(old);
+    }
+
+    /// The folder `path` to the trash: at once when nothing is in it, else a sheet says what is.
+    fn askTrashFolder(app: *App, path: []const u8) !void {
+        for (0..app.places.index.places.items.len) |i| if (bz_library.Index.within(path, app.placeRoot(@intCast(i))) != null) return app.say_notice(.folder_pinned);
+        const inside = try lib_files.countInside(app.gpa, app.io, path, 20_000);
+        app.dropTrashing();
+        app.trashing = .{ .path = try app.gpa.dupe(u8, path), .inside = inside };
+        if (inside.empty()) app.file_ask = .folder_trash;
+    }
+
+    fn trashFolderNow(app: *App) !void {
+        const x = app.trashing orelse return;
+        app.trashing = null;
+        defer app.gpa.free(x.path);
+        if (app.ratingsPending() or app.filingBusy()) return app.say_notice(.filing_busy);
+        if (app.exportsIn(x.path)) return app.say_notice(.folder_exporting);
+        try app.closeTabsIn(x.path);
+        var home_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const now = std.Io.Timestamp.now(app.io, .real).toSeconds();
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const name = std.fs.path.basename(x.path);
+        const l = app.language();
+        const said = if (lib_files.folderToTrash(app.gpa, app.io, app.trashes(&home_buf), x.path, filing.localDate(now)))
+            bz_ui.strings.format(arena.allocator(), l, .folder_trashed, &.{name})
+        else |err| failed: {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            std.log.warn("{s}: folder not trashed ({t})", .{ x.path, err });
+            break :failed bz_ui.strings.format(arena.allocator(), l, .folder_trash_failed, &.{ name, filing.why(l, err) });
+        };
+        app.setNotice("{s}", .{said catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadTemplate => unreachable,
+        }});
+        const parent = std.fs.path.dirname(x.path) orelse "/";
+        try app.folderChanged(parent);
+        // Shown, or one inside it: the folder it was in.
+        if (!app.library.byPath() and bz_library.Index.within(x.path, app.library.folder) != null and !isFolder(app.io, app.library.folder)) return app.libraryTo(parent);
+        try app.library.relist(null);
+        try app.refreshListing();
+    }
+
+    /// Something in the folder `folder` was made, renamed or taken away: its place read again.
+    fn folderChanged(app: *App, folder: []const u8) !void {
+        if (app.placeOfFolder(folder)) |pl| try app.places.rescan(pl.place);
+    }
+
+    /// The trashes to use: the home's, else each disk's own. `buf` holds the home's path.
+    fn trashes(app: *const App, buf: []u8) lib_files.Trash {
+        // Without a data folder, only the disks' own trashes.
+        return .{
+            .home = if (app.env.data_dir) |d| (if (std.fs.path.dirname(d)) |share| std.fmt.bufPrint(buf, "{s}/Trash", .{share}) catch "" else "") else "",
+            .uid = std.os.linux.getuid(),
+        };
+    }
+
+    /// F2: the rename sheet, for the one photo picked, or the folder chosen.
     fn startRename(app: *App) !void {
         const lib = &app.library;
         const n = lib.pickedCount();
         const i = lib.selected orelse return;
+        if (try app.chosenFolder(app.gpa)) |path| {
+            defer app.gpa.free(path);
+            return app.startFolderRename(path);
+        }
         if (n.photos != 1 or n.folders != 0 or !lib.isPicked(i) or lib.entries.items[i].folder or lib.offline) return app.say_notice(.file_only_one);
         const path = try lib.pathOf(app.gpa, i);
         defer if (!lib.byPath()) app.gpa.free(path);
@@ -4380,6 +4539,7 @@ const App = struct {
             r.problem = .filing_busy;
             return;
         }
+        if (r.what != .photo) return app.nameFolderNow(r);
         var buf: [lib_files.max_name]u8 = undefined;
         const new = lib_files.renamed(&buf, r.old, r.edit.slice()) orelse {
             r.problem = .rename_invalid;
@@ -4407,6 +4567,71 @@ const App = struct {
         }
         r.deinit(app.gpa);
         app.renaming = null;
+    }
+
+    /// The sheet's name taken for a folder: made, or renamed with all that is in it.
+    fn nameFolderNow(app: *App, r: *Renaming) !void {
+        const new = std.mem.trim(u8, r.edit.slice(), " ");
+        if (!lib_files.validName(new)) {
+            r.problem = .folder_invalid;
+            return;
+        }
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const name = try a.dupe(u8, new);
+        const to = try std.fs.path.join(a, &.{ r.folder, name });
+        if (r.what == .new_folder) {
+            lib_files.makeFolder(app.io, r.folder, name) catch |err| {
+                r.problem = if (err == error.PathAlreadyExists) .folder_taken else .folder_make_failed;
+                r.failure = err;
+                return;
+            };
+        } else if (!std.mem.eql(u8, name, r.old)) {
+            const from = try std.fs.path.join(a, &.{ r.folder, r.old });
+            if (app.exportsIn(from)) {
+                r.problem = .folder_exporting;
+                return;
+            }
+            try app.closeTabsIn(from);
+            // What the tree had open of it, by where its place was.
+            const was = app.placeOfFolder(from);
+            const was_root = if (was) |x| try a.dupe(u8, app.places.index.places.items[x.place].root) else "";
+            const was_inside = if (was) |x| try a.dupe(u8, x.inside) else "";
+            lib_files.renameFolder(app.io, r.folder, r.old, name) catch |err| {
+                r.problem = if (err == error.PathAlreadyExists) .folder_taken else .rename_failed;
+                r.failure = err;
+                return;
+            };
+            try app.places.folderRenamed(from, to);
+            if (was) |x| if (app.placeOfFolder(to)) |now| {
+                try app.sources.folderRenamed(was_root, was_inside, app.places.index.places.items[x.place].root, now.inside);
+            };
+            // Shown, or one inside it: the same folder by its new name.
+            if (!app.library.byPath()) if (bz_library.Index.within(from, app.library.folder)) |rest| {
+                try app.libraryTo(if (rest.len == 0) to else try std.fs.path.join(a, &.{ to, rest }));
+            };
+        }
+        try app.folderChanged(r.folder);
+        if (app.placeOfFolder(to)) |pl| try app.sources.reveal(&app.places.index, pl.place, pl.inside);
+        if (!app.library.byPath() and std.mem.eql(u8, app.library.folder, r.folder)) {
+            try app.library.relist(name);
+            try app.refreshListing();
+            app.grid_reveal = true;
+        }
+        r.deinit(app.gpa);
+        app.renaming = null;
+    }
+
+    /// The folder chosen in the grid, alone (absolute, in `a`); null when it is a photo, or
+    /// more are picked.
+    fn chosenFolder(app: *const App, a: Allocator) !?[]const u8 {
+        const lib = &app.library;
+        const n = lib.pickedCount();
+        const i = lib.selected orelse return null;
+        if (lib.byPath() or lib.offline or i >= lib.entries.items.len or !lib.entries.items[i].folder) return null;
+        if (n.photos != 0 or n.folders > 1) return null;
+        return try std.fs.path.join(a, &.{ lib.folder, lib.entries.items[i].name });
     }
 
     /// Shift+Delete: the sheet that asks before the photos picked are deleted for good.
@@ -4529,6 +4754,7 @@ const App = struct {
         const r = ui.interaction(grid_view.cellId(app.grid_id, lib.entries.items[i].name)).rect orelse return;
         if (!lib.isPicked(i)) lib.choose(i);
         app.menu_at = .{ .x = r.x + r.w / 2, .y = r.y + r.h / 2 };
+        app.menu_space = false;
         try w.openMenu(ui, app.menuId());
     }
 
@@ -4557,6 +4783,11 @@ const App = struct {
         const n = lib.pickedCount();
         const a = ui.arena();
         const busy = app.filingBusy() or app.file_waiting != null;
+        if (app.menu_space) {
+            const can = !lib.byPath() and !lib.offline and lib.folder.len > 0;
+            if (try m.item(.{ .str = .folder_new }, .{ .shortcut = try ui.format(.shortcut_ctrl_shift, &.{"N"}), .enabled = can, .tip = if (can) null else .{ .str = .folder_where } })) try app.newFolderHere();
+            return;
+        }
         if (n.photos == 0) {
             // A folder.
             const i = lib.selected orelse return;
@@ -4565,6 +4796,10 @@ const App = struct {
             if (try m.item(.{ .str = .file_open_folder }, .{ .shortcut = .{ .str = .key_enter } })) app.library_go = .{ .into = i };
             if (try m.item(.{ .str = .file_show }, .{})) try app.showInFileManager(ui, &.{path});
             if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, &.{path});
+            try m.separator();
+            const here = !lib.offline and n.folders <= 1;
+            if (try m.item(.{ .str = .file_rename }, .{ .shortcut = .{ .data = "F2" }, .enabled = here })) try app.startFolderRename(path);
+            if (try m.item(.{ .str = .file_trash }, .{ .shortcut = .{ .str = .key_delete }, .enabled = here })) try app.askTrashFolder(path);
             return;
         }
         const paths = try lib.pickedFrames(a);
@@ -4614,7 +4849,17 @@ const App = struct {
         if (app.renaming) |*r| {
             var shown = true;
             const id = ui.id(@src());
-            if (try w.sheet(ui, id, &shown, .{ .str = .rename_title }, .{ .area = area, .width = 480, .note = .{ .str = .rename_note } })) |sh| {
+            const title: Str = switch (r.what) {
+                .photo => .rename_title,
+                .folder => .folder_rename_title,
+                .new_folder => .folder_new_title,
+            };
+            const note: ?Ui.Label = switch (r.what) {
+                .photo => .{ .str = .rename_note },
+                .folder => null,
+                .new_folder => try ui.format(.folder_new_in, &.{std.fs.path.basename(r.folder)}),
+            };
+            if (try w.sheet(ui, id, &shown, .{ .str = title }, .{ .area = area, .width = 480, .note = note })) |sh| {
                 // Escape gives up; the field left for anything else takes the focus back.
                 const escape = if (ui.peekKey()) |k| k.key == .escape and k.action == .press else false;
                 try ui.open(.none, .{ .width = .fill, .gap = 6, .align_y = .center });
@@ -4624,16 +4869,16 @@ const App = struct {
                     r.focus = false;
                 }
                 const done = try w.textField(ui, fid, &r.edit, .{ .accept = fileChar });
-                try ui.text(.none, .{ .data = std.fs.path.extension(r.old) }, .{ .size = t.text_size, .color = t.text_dim });
+                if (r.what == .photo) try ui.text(.none, .{ .data = std.fs.path.extension(r.old) }, .{ .size = t.text_size, .color = t.text_dim });
                 ui.close();
                 if (r.problem) |pr| {
-                    const label: Ui.Label = if (pr == .rename_failed) try ui.format(pr, &.{filing.why(app.language(), r.failure)}) else .{ .str = pr };
+                    const label: Ui.Label = if (pr == .rename_failed or pr == .folder_make_failed) try ui.format(pr, &.{filing.why(app.language(), r.failure)}) else .{ .str = pr };
                     try ui.text(.none, label, .{ .size = t.text_size, .color = t.text });
                 }
                 try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
                 try ui.leaf(.none, .{ .width = .fill });
                 const cancel = try w.button(ui, Id.from(id, @src(), 0), .{ .str = .rename_cancel }, .{});
-                const go = try w.button(ui, Id.from(id, @src(), 0), .{ .str = .rename_do }, .{ .kind = .primary });
+                const go = try w.button(ui, Id.from(id, @src(), 0), .{ .str = if (r.what == .new_folder) .folder_new_do else .rename_do }, .{ .kind = .primary });
                 ui.close();
                 sh.end();
                 if (go or (done orelse false)) {
@@ -4648,6 +4893,28 @@ const App = struct {
                 app.renaming = null;
             }
         }
+        if (app.trashing) |*x| if (app.file_ask != .folder_trash) {
+            var shown = true;
+            const id = ui.id(@src());
+            if (try w.sheet(ui, id, &shown, .{ .str = .folder_trash_title }, .{ .area = area, .width = 480 })) |sh| {
+                const what = try app.insideText(ui, x.inside);
+                try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(.folder_trash_ask, &.{ std.fs.path.basename(x.path), what }), .{ .size = t.text_size, .color = t.text }, .{});
+                try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
+                try ui.leaf(.none, .{ .width = .fill });
+                const cid = Id.from(id, @src(), 0);
+                // Enter keeps the folder: Cancel has the focus first.
+                if (x.focus) {
+                    ui.setFocus(cid);
+                    x.focus = false;
+                }
+                const cancel = try w.button(ui, cid, .{ .str = .delete_cancel }, .{});
+                const go = try w.button(ui, Id.from(id, @src(), 0), .{ .str = .file_trash }, .{ .kind = .primary });
+                ui.close();
+                sh.end();
+                if (go) app.file_ask = .folder_trash else if (cancel) shown = false;
+            }
+            if (!shown) app.dropTrashing();
+        };
         if (app.deleting) |paths| if (app.file_ask != .delete) {
             var shown = true;
             const id = ui.id(@src());
@@ -4670,6 +4937,17 @@ const App = struct {
             }
             if (!shown) app.dropDeleting();
         };
+    }
+
+    /// What a folder holds, in words: "12 photos, 3 other files, 2 folders".
+    fn insideText(app: *App, ui: *Ui, n: lib_files.Inside) ![]const u8 {
+        const a = ui.arena();
+        var parts: std.ArrayList([]const u8) = .empty;
+        if (n.photos > 0) try parts.append(a, try filing.photos(a, app.language(), n.photos));
+        if (n.others == 1) try parts.append(a, ui.say(.folder_other_file)) else if (n.others > 1) try parts.append(a, try ui.resolve(try ui.format(.folder_other_files, &.{try ui.print("{d}", .{n.others})})));
+        if (n.folders == 1) try parts.append(a, ui.say(.library_one_folder)) else if (n.folders > 1) try parts.append(a, try ui.resolve(try ui.format(.library_folders, &.{try ui.print("{d}", .{n.folders})})));
+        if (n.more) try parts.append(a, ui.say(.folder_more));
+        return std.mem.join(a, ", ", parts.items);
     }
 
     /// Under the grid while the file lane works: how far, and a button to stop.
@@ -4761,13 +5039,17 @@ const App = struct {
             ui.setFocus(grid_view.cellId(app.grid_id, lib.entries.items[to].name));
         } else if (k.mods.ctrl) switch (k.key) {
             .a => if (press and !k.mods.shift) lib.pickAll(),
+            .n => if (press and k.mods.shift) try app.newFolderHere(),
             .f => if (press and !k.mods.shift and app.filters.available) {
                 app.filters.focus_search = true;
             },
             .space => if (press and !k.mods.shift) if (lib.selected) |i| lib.toggle(i),
             else => return,
         } else if (k.mods.shift) switch (k.key) {
-            .delete => if (press and !lib.offline) try app.askDelete(),
+            .delete => if (press and !lib.offline) {
+                // A folder only ever goes to the trash.
+                if (try app.chosenFolder(ui.arena())) |path| try app.askTrashFolder(path) else try app.askDelete();
+            },
             .f10 => if (press) try app.menuAtChosen(ui),
             else => return,
         } else switch (k.key) {
@@ -4776,13 +5058,17 @@ const App = struct {
             .delete => if (press) {
                 if (lib.gallery) |g| {
                     if (app.sources.set.take(app.gpa, g, try lib.pickedFrames(ui.arena())) > 0) app.sources.unsaved = true;
+                } else if (try app.chosenFolder(ui.arena())) |path| {
+                    try app.askTrashFolder(path);
                 } else if (!lib.offline) app.file_ask = .trash;
             },
             .m => if (press) try app.toggleMarks(try lib.pickedFrames(ui.arena())),
             .b => if (press) try app.addToLast(try lib.pickedFrames(ui.arena())),
             .menu => if (press) try app.menuAtChosen(ui),
             .space => if (press) try app.startViewing(),
-            .escape => if (press and lib.picked.count() > 0) lib.clearPicks() else return,
+            .escape => if (press and app.photo_drag.on()) {
+                app.photo_drag.off = true;
+            } else if (press and lib.picked.count() > 0) lib.clearPicks() else return,
             .s => if (press) if (lib.selected) |i| {
                 if (!try lib.toggleSeries(i)) return;
             },
@@ -4882,6 +5168,12 @@ const App = struct {
             },
             .menu => {
                 app.menu_at = ui.pointerPos() orelse app.menu_at;
+                app.menu_space = false;
+                try w.openMenu(ui, app.menuId());
+            },
+            .space_menu => {
+                app.menu_at = ui.pointerPos() orelse app.menu_at;
+                app.menu_space = true;
                 try w.openMenu(ui, app.menuId());
             },
         }
@@ -4891,14 +5183,20 @@ const App = struct {
         try app.libraryBar(ui);
     }
 
-    /// Photos dragged from the grid: how many, by the pointer; let go of on a gallery's row
-    /// they go in it, on the gallery shown's photos they move there.
+    /// Photos dragged from the grid: how many and what would be done, by the pointer; let go of
+    /// on a gallery's row they go in it, on a folder (the tree's, or a cell) they are moved
+    /// there, copied with Ctrl; on the gallery shown's photos they move there.
     fn dropped(app: *App, ui: *Ui) !void {
         const lib = &app.library;
         const dg = &app.photo_drag;
         if (!dg.on()) return;
         const a = ui.arena();
         const paths = try lib.pickedFrames(a);
+        const copy = ui.mods.ctrl;
+        const folder: ?[]const u8 = if (lib.offline) null else if (app.drop_on) |on| (if (on == .folder) app.drop_path.items else null) else if (dg.into) |i| (if (!lib.byPath() and i < lib.entries.items.len) try std.fs.path.join(a, &.{ lib.folder, lib.entries.items[i].name }) else null) else null;
+        // Those already there stay.
+        var going: std.ArrayList([]const u8) = .empty;
+        if (folder) |f| for (paths) |p| if (!std.mem.eql(u8, std.fs.path.dirname(p) orelse "", f)) try going.append(a, p);
         if (!dg.dropped) {
             const t = &ui.theme;
             const p = ui.pointerPos() orelse return;
@@ -4908,14 +5206,27 @@ const App = struct {
                 .fill = t.accent,
                 .float = .{ .anchor = .{ .point = .{ .x = p.x + 14, .y = p.y + 10 } }, .at = .{ .start, .start }, .pivot = .{ .start, .start } },
             });
-            try ui.text(.none, try ui.format(.drag_photos, &.{try ui.print("{d}", .{paths.len})}), .{ .size = t.text_size, .weight = .semibold, .color = t.on_accent });
+            const says: Ui.Label = if (folder) |f| blk: {
+                const name = std.fs.path.basename(f);
+                if (going.items.len == 0) break :blk try ui.format(.drag_there, &.{name});
+                break :blk try ui.format(if (copy) .drag_copy else .drag_move, &.{ try filing.photos(a, app.language(), @intCast(going.items.len)), name });
+            } else .{ .data = try filing.photos(a, app.language(), @intCast(paths.len)) };
+            try ui.text(.none, says, .{ .size = t.text_size, .weight = .semibold, .color = t.on_accent });
             ui.close();
             ui.requestFrame();
             return;
         }
-        if (app.drop_on) |g| {
+        if (folder) |f| {
             app.drop_on = null;
-            try app.addToGallery(g, paths);
+            if (going.items.len > 0) {
+                app.dropDropped();
+                const to = try app.gpa.dupe(u8, f);
+                errdefer app.gpa.free(to);
+                app.dropped_files = .{ .kind = if (copy) .copy else .move, .paths = try dupePaths(app.gpa, going.items), .folder = to };
+            }
+        } else if (app.drop_on) |on| {
+            app.drop_on = null;
+            if (on == .gallery) try app.addToGallery(on.gallery, paths);
         } else if (lib.gallery) |g| if (!lib.narrowed) if (dg.over) |i| if (i < lib.entries.items.len) {
             const before: ?[]const u8 = if (!dg.after) lib.entries.items[i].name else if (i + 1 < lib.entries.items.len) lib.entries.items[i + 1].name else null;
             try app.sources.set.move(app.gpa, g, paths, before);
@@ -5249,7 +5560,16 @@ fn whyNotNamed(err: (std.mem.Allocator.Error || bz_library.galleries.Set.NameErr
 }
 
 /// What the user asks of the Library's selected photos.
-const FileAsk = enum { copy, move, trash, delete, rename };
+const FileAsk = enum { copy, move, trash, delete, rename, folder_trash };
+
+/// A folder the trash is asked for, and what is in it.
+const Trashing = struct {
+    /// Owned.
+    path: []const u8,
+    inside: lib_files.Inside,
+    /// Cancel to be given the focus.
+    focus: bool = true,
+};
 
 /// A copy or move waiting for its folder.
 const Waiting = struct {
@@ -5258,8 +5578,10 @@ const Waiting = struct {
     paths: []const []const u8,
 };
 
-/// The rename sheet: the photo, and the name typed (without its extension, kept).
+/// The rename sheet: the photo, and the name typed (without its extension, kept); or a folder,
+/// one to make included (`old` empty).
 const Renaming = struct {
+    what: enum { photo, folder, new_folder } = .photo,
     /// Owned.
     folder: []const u8,
     old: []const u8,

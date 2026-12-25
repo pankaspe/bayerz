@@ -28,7 +28,7 @@ test "children: the folders right inside one, counted below, by name with case a
     defer x.deinit();
     const a, const b = try sample(&x);
 
-    const top = try folders.children(gpa, &x, a, "");
+    const top = try folders.children(gpa, &x, a, "", &.{});
     defer gpa.free(top);
     try testing.expectEqual(@as(usize, 4), top.len);
     const want = [_]struct { []const u8, u32, bool }{ .{ "Alpi", 1, false }, .{ "alpi", 1, false }, .{ "liguria", 4, true }, .{ "varie", 1, false } };
@@ -38,7 +38,7 @@ test "children: the folders right inside one, counted below, by name with case a
         try testing.expectEqual(wnt[2], got.nested);
     }
 
-    const lig = try folders.children(gpa, &x, a, "liguria");
+    const lig = try folders.children(gpa, &x, a, "liguria", &.{});
     defer gpa.free(lig);
     try testing.expectEqual(@as(usize, 2), lig.len);
     try testing.expectEqualStrings("cinque terre", lig[0].name);
@@ -47,20 +47,20 @@ test "children: the folders right inside one, counted below, by name with case a
     try testing.expect(!lig[1].nested);
 
     // A folder with photos only: none inside; one not known: none; another place apart.
-    const leaf = try folders.children(gpa, &x, a, "liguria/portofino");
+    const leaf = try folders.children(gpa, &x, a, "liguria/portofino", &.{});
     defer gpa.free(leaf);
     try testing.expectEqual(@as(usize, 0), leaf.len);
-    const none = try folders.children(gpa, &x, a, "ligur");
+    const none = try folders.children(gpa, &x, a, "ligur", &.{});
     defer gpa.free(none);
     try testing.expectEqual(@as(usize, 0), none.len);
-    const card = try folders.children(gpa, &x, b, "");
+    const card = try folders.children(gpa, &x, b, "", &.{});
     defer gpa.free(card);
     try testing.expectEqual(@as(usize, 1), card.len);
     try testing.expectEqualStrings("DCIM", card[0].name);
     try testing.expect(card[0].nested);
 
-    try testing.expect(folders.nested(&x, a));
-    try testing.expect(folders.nested(&x, b));
+    try testing.expect(folders.nested(&x, a, &.{}));
+    try testing.expect(folders.nested(&x, b, &.{}));
 }
 
 test "nested: a place with photos only in its own folder has none" {
@@ -69,13 +69,13 @@ test "nested: a place with photos only in its own folder has none" {
     const a = try x.addPlace("/flat", null);
     try put(&x, a, "1.ORF");
     try put(&x, a, "2.ORF");
-    try testing.expect(!folders.nested(&x, a));
-    const c = try folders.children(gpa, &x, a, "");
+    try testing.expect(!folders.nested(&x, a, &.{}));
+    const c = try folders.children(gpa, &x, a, "", &.{});
     defer gpa.free(c);
     try testing.expectEqual(@as(usize, 0), c.len);
     // A place with no photos at all.
     const e = try x.addPlace("/empty", null);
-    try testing.expect(!folders.nested(&x, e));
+    try testing.expect(!folders.nested(&x, e, &.{}));
 }
 
 test "below: inside a folder, not a name that only starts the same" {
@@ -106,9 +106,31 @@ test "children: out of memory leaks nothing" {
     const a, _ = try sample(&x);
     const Run = struct {
         fn run(al: std.mem.Allocator, ix: *const Index, place: u16) !void {
-            const c = try folders.children(al, ix, place, "liguria");
+            const c = try folders.children(al, ix, place, "liguria", &.{});
             al.free(c);
         }
     };
     try testing.checkAllAllocationFailures(gpa, Run.run, .{ &x, a });
+}
+
+test "children: folders with no photo, from the listing, beside those of the index" {
+    var x: Index = try .init(gpa);
+    defer x.deinit();
+    const a, _ = try sample(&x);
+    const dirs = [_][]const u8{ "", "liguria", "liguria/portofino", "nuova", "nuova/dentro", "liguria/vuota" };
+    const top = try folders.children(gpa, &x, a, "", &dirs);
+    defer gpa.free(top);
+    try testing.expectEqual(@as(usize, 5), top.len);
+    try testing.expectEqualStrings("liguria", top[2].name);
+    try testing.expectEqual(@as(u32, 4), top[2].photos);
+    try testing.expectEqualStrings("nuova", top[3].name);
+    try testing.expectEqual(@as(u32, 0), top[3].photos);
+    try testing.expect(top[3].nested);
+    const lig = try folders.children(gpa, &x, a, "liguria", &dirs);
+    defer gpa.free(lig);
+    try testing.expectEqual(@as(usize, 3), lig.len);
+    try testing.expectEqualStrings("vuota", lig[2].name);
+    const e = try x.addPlace("/empty", null);
+    try testing.expect(!folders.nested(&x, e, &.{""}));
+    try testing.expect(folders.nested(&x, e, &.{ "", "a" }));
 }

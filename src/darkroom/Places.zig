@@ -28,6 +28,10 @@ system: disks.System = .{},
 system_arena: std.heap.ArenaAllocator,
 /// Where each place's folder is now (in `system_arena`); null: its disk is not connected.
 where: std.ArrayList(?[]const u8) = .empty,
+/// Each place's folders as last listed, with photos or none; empty until then.
+dirs: std.ArrayList(Dirs) = .empty,
+/// Grows when `dirs` changes.
+dirs_generation: u32 = 0,
 /// Places waiting for a scan, in order.
 queue: std.ArrayList(u16) = .empty,
 current: ?Current = null,
@@ -42,6 +46,36 @@ unsaved: bool = false,
 reader: ?Reader = null,
 /// What the last finished scan did, for the log.
 last: ?struct { place: u16, outcome: scan.Outcome } = null,
+
+/// A place's folders, relative to it, its own ("") among them.
+pub const Dirs = struct {
+    list: []const []const u8 = &.{},
+    /// What `list`'s names are in.
+    block: []const u8 = &.{},
+
+    fn of(gpa: Allocator, names: []const []const u8) Allocator.Error!Dirs {
+        const block = try std.mem.concat(gpa, u8, names);
+        errdefer gpa.free(block);
+        const list = try gpa.alloc([]const u8, names.len);
+        var at: usize = 0;
+        for (names, list) |n, *out| {
+            out.* = block[at..][0..n.len];
+            at += n.len;
+        }
+        return .{ .list = list, .block = block };
+    }
+
+    fn deinit(d: Dirs, gpa: Allocator) void {
+        gpa.free(d.list);
+        gpa.free(d.block);
+    }
+
+    fn same(d: Dirs, names: []const []const u8) bool {
+        if (d.list.len != names.len) return false;
+        for (d.list, names) |x, y| if (!std.mem.eql(u8, x, y)) return false;
+        return true;
+    }
+};
 
 /// Who reads the files: the helpers, or (tests) this process.
 pub const Reader = union(enum) {
@@ -221,6 +255,8 @@ pub fn stop(ps: *Places) void {
 pub fn deinit(ps: *Places) void {
     if (ps.current) |*c| c.deinit(ps.gpa);
     ps.queue.deinit(ps.gpa);
+    for (ps.dirs.items) |d| d.deinit(ps.gpa);
+    ps.dirs.deinit(ps.gpa);
     ps.where.deinit(ps.gpa);
     ps.system_arena.deinit();
     ps.index.deinit();
@@ -279,10 +315,63 @@ pub fn remove(ps: *Places, place: u16) Allocator.Error!void {
     ps.queue.clearRetainingCapacity();
     if (ps.watch) |*wt| wt.drop(null);
     ps.index.removePlace(place);
+    if (place < ps.dirs.items.len) ps.dirs.orderedRemove(place).deinit(ps.gpa);
+    ps.dirs_generation +%= 1;
     ps.unsaved = true;
     ps.save();
     try ps.refreshSystem();
     for (0..ps.index.places.items.len) |i| try ps.enqueue(@intCast(i));
+}
+
+/// The place `place` scanned again: something in it was made, renamed or taken away here.
+pub fn rescan(ps: *Places, place: u16) Allocator.Error!void {
+    if (place < ps.index.places.items.len) try ps.enqueue(place);
+}
+
+/// The folder `old` (absolute) is now `new`: the places that are it, or in it, follow; the one
+/// holding it is scanned again.
+pub fn folderRenamed(ps: *Places, old: []const u8, new: []const u8) Allocator.Error!void {
+    var any = false;
+    for (0..ps.index.places.items.len) |i| {
+        const k: u16 = @intCast(i);
+        const root = (if (i < ps.where.items.len) ps.where.items[i] else null) orelse ps.index.places.items[i].root;
+        if (Index.within(root, old)) |inside| if (inside.len > 0) {
+            try ps.enqueue(k);
+            continue;
+        };
+        const rest = Index.within(old, root) orelse continue;
+        const to = if (rest.len == 0) try ps.gpa.dupe(u8, new) else try std.fs.path.join(ps.gpa, &.{ new, rest });
+        defer ps.gpa.free(to);
+        ps.index.setRoot(k, to, disks.diskOf(ps.system.mounts, ps.system.links, to)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                std.log.warn("library: {s}: not followed to its new name ({t})", .{ root, err });
+                continue;
+            },
+        };
+        any = true;
+    }
+    if (!any) return;
+    // The scan under way reads where the place no longer is.
+    ps.epoch +%= 1;
+    if (ps.current) |*c| c.deinit(ps.gpa);
+    ps.current = null;
+    ps.unsaved = true;
+    ps.save();
+    try ps.refreshSystem();
+    for (0..ps.index.places.items.len) |i| try ps.enqueue(@intCast(i));
+}
+
+/// Keeps the folders listed of `place`; true when they are not those kept.
+fn keepDirs(ps: *Places, place: u16, names: []const []const u8) Allocator.Error!bool {
+    while (ps.dirs.items.len <= place) try ps.dirs.append(ps.gpa, .{});
+    const d = &ps.dirs.items[place];
+    if (d.same(names)) return false;
+    const now: Dirs = try .of(ps.gpa, names);
+    d.deinit(ps.gpa);
+    d.* = now;
+    ps.dirs_generation +%= 1;
+    return true;
 }
 
 /// Writes the index when it changed; a failure is said in the log and tried again later.
@@ -322,6 +411,9 @@ fn landed(ps: *Places, t: *Task) !bool {
             errdefer keep.deinit();
             var plan = try scan.plan(ps.gpa, &ps.index, t.place, &keep);
             errdefer plan.deinit(ps.gpa);
+            // A disk gone away while it was listed: the folders known stay.
+            const listed = !keep.incomplete or keep.folders.items.len > 1;
+            const folders_changed = listed and try ps.keepDirs(t.place, keep.folders.items);
             if (ps.watch) |*wt| {
                 wt.drop(t.place);
                 for (keep.folders.items) |f| {
@@ -330,7 +422,7 @@ fn landed(ps: *Places, t: *Task) !bool {
                 }
             }
             ps.current = .{ .place = t.place, .root = try ps.gpa.dupe(u8, t.root), .listing = keep, .plan = plan };
-            return false;
+            return folders_changed;
         },
         .read => |r| {
             const c = &(ps.current orelse return false);

@@ -53,9 +53,9 @@ const shot = [_]Row{
 
 /// Every row's name, for the widest.
 const names = blk: {
-    var out: [camera.len + shot.len + 7]Str = undefined;
+    var out: [camera.len + shot.len + 8]Str = undefined;
     for (camera ++ shot, 0..) |r, i| out[i] = r[1];
-    const rest = [_]Str{ .info_camera_space, .info_working, .info_screen, .info_export, .info_name, .info_folder, .info_size };
+    const rest = [_]Str{ .info_camera_space, .info_working, .info_screen, .info_export, .info_name, .info_folder, .info_size, .info_megapixels };
     for (rest, camera.len + shot.len..) |n, i| out[i] = n;
     break :blk out;
 };
@@ -71,13 +71,22 @@ pub fn tab(ui: *Ui, id: Id, info: Info) Ui.Error!void {
     const t = &ui.theme;
     const sc = try w.scroll(ui, Id.from(id, @src(), 0), .{ .padding = .{ .bottom = 12 } });
     const nw = nameWidth(ui);
+    const mp = @as(f64, @floatFromInt(@as(u64, info.width) * info.height)) / 1e6;
+    const megapixels = try ui.format(.export_megapixels, &.{try ui.number("{d:.1}", .{mp})});
+    // With the shot, after how it was made; with the file when nothing is known of the shot.
+    const with_shot = if (info.facts) |f| has(f, &shot) else false;
     if (info.facts) |f| {
         var any = false;
         inline for (.{ .{ Str.info_section_camera, &camera }, .{ Str.info_section_shot, &shot } }) |group| {
             if (has(f, group[1])) {
                 any = true;
                 try heading(ui, group[0]);
-                for (group[1]) |r| if (f.get(r[0])) |v| try row(ui, nw, Id.from(id, @src(), @backingInt(r[0])), r[1], .{ .data = v });
+                for (group[1]) |r| {
+                    if (r[0] == .shutter) try row(ui, nw, Id.from(id, @src(), 0), .info_megapixels, megapixels);
+                    const v = f.get(r[0]) orelse continue;
+                    const rid = Id.from(id, @src(), @backingInt(r[0]));
+                    if (r[0] == .mode and f.badge != null) try tagRow(ui, nw, rid, r[1], f.badge.?, .{ .data = v }) else try row(ui, nw, rid, r[1], .{ .data = v });
+                }
             }
         }
         if (!any) try note(ui, Id.from(id, @src(), 0), .{ .str = .info_nothing }, t.text_dim);
@@ -91,10 +100,10 @@ pub fn tab(ui: *Ui, id: Id, info: Info) Ui.Error!void {
     try heading(ui, .info_section_file);
     try row(ui, nw, Id.from(id, @src(), 0), .info_name, .{ .data = info.name });
     try rowIn(ui, nw, Id.from(id, @src(), 0), .info_folder, .{ .data = info.folder }, true);
-    const mp = @as(f64, @floatFromInt(@as(u64, info.width) * info.height)) / 1e6;
     try row(ui, nw, Id.from(id, @src(), 0), .info_size, try ui.format(.info_size_value, &.{
-        try ui.print("{d}", .{info.width}), try ui.print("{d}", .{info.height}), try ui.number("{d:.1}", .{mp}),
+        try ui.print("{d}", .{info.width}), try ui.print("{d}", .{info.height}),
     }));
+    if (!with_shot) try row(ui, nw, Id.from(id, @src(), 0), .info_megapixels, megapixels);
     try sc.end();
 }
 
@@ -113,6 +122,17 @@ pub fn heading(ui: *Ui, label: Str) Ui.Error!void {
 /// A name and its value, the value wrapped under itself when long.
 pub fn row(ui: *Ui, nw: f32, id: Id, name: Str, value: Ui.Label) Ui.Error!void {
     return rowIn(ui, nw, id, name, value, false);
+}
+
+/// `row`, the tag of how the camera made the photo before the value.
+pub fn tagRow(ui: *Ui, nw: f32, id: Id, name: Str, badge: []const u8, value: Ui.Label) Ui.Error!void {
+    const t = &ui.theme;
+    try ui.open(.none, .{ .width = .fill, .gap = 6, .align_y = .center, .padding = .{ .left = w.module_pad, .right = w.module_pad, .top = 2, .bottom = 2 } });
+    // The gap to the tag is the names' own.
+    try ui.textIn(.none, .{ .str = name }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .px(nw - 6), .clip = true });
+    try w.tag(ui, .{ .data = badge }, .{ .computed = true });
+    try w.paragraph(ui, id, value, .{ .size = t.small_size, .color = t.text }, .{});
+    ui.close();
 }
 
 /// `row`; a `path` wraps after its slashes too.

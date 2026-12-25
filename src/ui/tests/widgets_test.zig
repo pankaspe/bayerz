@@ -1015,13 +1015,13 @@ test "modules: an open one's body is a drawer across, sunk under its header and 
 const luminance = theme.luminance;
 const contrast = theme.contrast;
 
-test "the three themes: neutral greys but the accent and the stars, words readable, an open module a step darker" {
+test "the three themes: neutral greys but the accent, the stars and the computed tag, words readable, an open module a step darker" {
     for ([_]Ui.Theme.Kind{ .light, .medium, .dark }) |kind| {
         const t: Ui.Theme = .of(kind);
         const info = @typeInfo(Ui.Theme).@"struct";
         inline for (info.field_names, info.field_types) |name, T| if (T == u32) {
             const c = @field(t, name);
-            const coloured = comptime std.mem.startsWith(u8, name, "accent") or std.mem.eql(u8, name, "star");
+            const coloured = comptime std.mem.startsWith(u8, name, "accent") or std.mem.eql(u8, name, "star") or std.mem.eql(u8, name, "computed");
             if (!coloured) {
                 const r = (c >> 16) & 0xff;
                 try std.testing.expect(r == (c >> 8) & 0xff and r == c & 0xff);
@@ -1038,6 +1038,7 @@ test "the three themes: neutral greys but the accent and the stars, words readab
             try std.testing.expect(contrast(t.edge, bg) >= 3);
         }
         try std.testing.expect(contrast(t.on_accent, t.accent) >= 4.5);
+        try std.testing.expect(contrast(t.on_computed, t.computed) >= 4.5);
         try std.testing.expect(contrast(t.focus, t.control) >= 3);
         try std.testing.expect(luminance(t.module_body) < luminance(t.panel));
         try std.testing.expect(contrast(t.module_body, t.panel) < 1.25);

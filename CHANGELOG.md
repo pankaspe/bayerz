@@ -4,6 +4,32 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.13] - 2026-12-25
+
+### Added
+- **Photos dragged onto a folder move there**: onto a row of the Folders tab, or a folder in the
+  grid; with `Ctrl` they are copied. A label by the pointer says what would be done and where. A closed
+  folder rested on opens, the list goes on at its edges, and `Esc` gives the drag up. As with Move to
+  folder…, the edit goes with the photo and nothing is written over.
+- **Folders made, renamed and put in the trash** from the Library: a right click on a folder (in the
+  tab or in the grid) or on the empty space of the grid, `Ctrl+Shift+N` for a new one, `F2`, `Delete`. A folder with
+  something in it asks first, saying what; a folder is never deleted for good. A folder of Folders that is
+  renamed stays in Folders.
+- The mark of a photo the camera made of several exposures (HR, ND64, HDR…) is **violet**, as those modes
+  are on the camera: on the photo's tab and, new there, beside the Mode in both Infos.
+- **Megapixels** have a row of their own in the darkroom's Info, right after how the photo was made.
+
+### Changed
+- The Folders tab lists folders with no photo too (a new one is empty), without a count.
+- While photos are dragged the sidebar stays on Folders; it went to Galleries by itself, so that no folder
+  could be reached. Rest on **Galleries** to go there. From By date it still shows the galleries.
+
+### Known limits
+- Folders cannot be dragged, only photos. A move has no undo: drag them back, or press `Esc` before letting go.
+- The Library's Info has no megapixels: the index does not hold the photo's size.
+- Dragging, making, renaming and the trash were tried in a real window driven by a script, on test folders;
+  that part of the application has no automatic test.
+
 ## [0.13.12] - 2026-12-25
 
 An independent review of everything since 0.13.0, and the long gates run ahead of 0.14.0.

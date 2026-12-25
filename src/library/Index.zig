@@ -201,6 +201,18 @@ pub fn addPlace(x: *Index, root: []const u8, disk: ?Disk) AddError!u16 {
     return @intCast(x.places.items.len - 1);
 }
 
+/// The place `place` is now the folder `root`, on `disk`: renamed, or in a folder that was.
+pub fn setRoot(x: *Index, place: u16, root: []const u8, disk: ?Disk) AddError!void {
+    if (place >= x.places.items.len or !validAbsolute(root)) return error.InvalidPath;
+    if (disk) |d| if (!validUuid(d.uuid) or !validInside(d.inside)) return error.InvalidPath;
+    const a = x.arena.allocator();
+    x.places.items[place] = .{
+        .root = try a.dupe(u8, root),
+        .disk = if (disk) |d| .{ .uuid = try a.dupe(u8, d.uuid), .inside = try a.dupe(u8, d.inside) } else null,
+    };
+    x.generation +%= 1;
+}
+
 /// The place holding the absolute `path` (by its recorded folder) and the path inside it.
 pub fn placeOf(x: *const Index, path: []const u8) ?struct { place: u16, inside: []const u8 } {
     for (x.places.items, 0..) |p, i| if (within(p.root, path)) |rest| return .{ .place = @intCast(i), .inside = rest };

@@ -32,8 +32,8 @@ What the file says about the photo, a row each, in four groups:
 
 - **Camera**: the camera, its serial number, the lens, its serial number, the firmware.
 - **Shot**: when it was taken (with the time zone the camera was set to), the camera's
-  **Mode** (High Res, Live ND, HDR…) and the **Series** the photo belongs to (a bracket or a
-  burst, and which frame it is), shutter, aperture,
+  **Mode** (High Res, Live ND, HDR…), with the violet mark of its tab, the **Series** the photo
+  belongs to (a bracket or a burst, and which frame it is), its **Megapixels**, shutter, aperture,
   ISO, exposure compensation, focal length (and its 35 mm equivalent when the file gives
   it), program, metering, flash and white balance.
 - **Colour**: the space the camera makes its JPEG in (sRGB or Adobe RGB, as set in the
