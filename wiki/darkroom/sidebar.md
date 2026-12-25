@@ -107,7 +107,7 @@ its name over a short hint, its control at the right:
   [Chromatic aberration](../modules/chromatic-aberration.md).
 - **False colours** (dots on fine detail): Off, Low or High. See
   [Demosaic](../modules/demosaic.md).
-- **Demosaic** (how colour is filled in): RCD, shown only.
+- **Demosaic** (how colour is filled in): RCD, or X-Trans on Fujifilm's X-Trans sensors; shown only.
 
 **Advanced** holds the hot pixels' threshold. **↺** puts all of them back to their defaults.
 Each part is still its own module: the history, the sidecar and the command line name them

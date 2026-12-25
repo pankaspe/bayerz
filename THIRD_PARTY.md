@@ -41,6 +41,7 @@ with where it comes from and under what terms.
 | Pentax *ist, K, 645 writing PEF (30 models) | Adobe DNG Converter 19.0 (Windows); borders by sensor size from its DNGs; *ist DL2 and K-m without a sample of their own |
 | Samsung NX, EX and WB writing SRW, GX-1L and GX-1S (24 models) | Adobe DNG Converter 19.0 (Windows); borders, and the colour pattern of six models, by sensor size from its DNGs; GX-1S, NX100 and NX300M without a sample of their own |
 | Leica D-LUX, V-LUX, C, C-Lux and Digilux 3 (12 models), Panasonic DMC-LX1 and DMC-FZ8 | Adobe DNG Converter 19.0 (Windows) |
+| Fujifilm bodies with an X-Trans sensor (37 models) | Adobe DNG Converter 19.0 (Windows); default exposure at the sensor's own sensitivity; white measured on the files |
 | Fujifilm GFX, X-A, X-T100, X-T200, XF, X-S1, X10, X100 and FinePix writing RAF from a Bayer sensor (30 models) | Adobe DNG Converter 19.0 (Windows); default exposure without the stops its DNGs add for the camera's dynamic range; white measured on the S1, X-A, X-T, XF10 and GFX files, or by a body with the same sensor |
 
 ## Fujifilm's RAF and its compression — `src/raw/Raf.zig`, `src/raw/fuji.zig`, `src/raw/fuji_codec.zig`
@@ -50,6 +51,36 @@ with where it comes from and under what terms.
 - **From:** ExifTool by Phil Harvey (`FujiFilm.pm`) for the records and tags, and the decoder of LibRaw, by Alexey
   Danilchenko, read to learn the format. The meaning of the lens tables was worked out against Adobe's DNGs and the
   cameras' JPEGs. Facts about a file format, no code was copied.
+
+## The photographs the X-Trans demosaic was fitted on — `src/kernels/xtrans.bin`
+
+- **What:** a table of weights, made by `zig build xtrans-fit` from 24 photographs of high-resolution cameras, made smaller.
+  No picture is in it.
+- **From:** raw.pixls.us, whose files are CC0 1.0 (public domain):
+  - `EOS R50 - RAW (3_2) cbc0.CR3`
+  - `EOS R50 V - RAW (3_2) 955f.CR3`
+  - `EOS R5 - 3_2 d52f.CR3`
+  - `EOS R5 Mark II - RAW (3_2) d6e6.CR3`
+  - `7177 Fujifilm - GFX100 II - 16bit 16bit compressed (4:3).RAF`
+  - `Fujifilm - GFX100RF - 14bit compressed (4:3).RAF`
+  - `Fujifilm - GFX100RF - 16bit compressed (4:3).RAF`
+  - `Fujifilm - GFX100S - 16bit 16bit compressed (4:3).RAF`
+  - `7776 Fujifilm - GFX100S II - 14bit compressed (4:3).RAF`
+  - `Fujifilm - GFX 50R - 14bit 14bit compressed (3:2).raf`
+  - `Fujifilm - GFX 50S - 14bit 14bit compressed (3:2).RAF`
+  - `Fujifilm - GFX50S II - 14bit 14bit compressed (4:3).RAF`
+  - `M10-R 16bit compressed _3_2_ 7853.DNG`
+  - `Q2 14bit 14bit uncompressed _3_2_ 3204.DNG`
+  - `SL2 14bit uncompressed _3_2_ 7872.DNG`
+  - `Z 7_2 14bit 14bit compressed _Lossless_ _3_2 4213.NEF`
+  - `Z 7 12bit 12bit compressed _3_2 2788.NEF`
+  - `Z 8 8bit 8bit compressed _3_2 6617.NEF`
+  - `ILCE-7CR 14bit 14bit uncompressed _3_2 7031.ARW`
+  - `ILCE-7RM3A 14bit 14bit uncompressed _3_2 5075.ARW`
+  - `ILCE-7RM3 14bit 14bit uncompressed _3_2 3251.ARW`
+  - `ILCE-7RM4A 14bit 14bit uncompressed _3_2 4825.ARW`
+  - `ILCE-7RM4 14bit 14bit uncompressed _3_2 3481.ARW`
+  - `ILCE-7RM5 14bit 14bit compressed _3_2 6239.ARW`
 
 ## Canon's CR3 and its compression — `src/raw/Cr3.zig`, `src/raw/crx.zig`
 

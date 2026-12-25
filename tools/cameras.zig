@@ -309,12 +309,9 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\  another program's.
         \\- **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
         \\
-        \\Fujifilm's bodies with an X-Trans sensor are not supported yet: their files are read, and what makes a picture
-        \\of that sensor's pattern is still to come.
-        \\
         \\A camera that is not here was not tried. An ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW or RAF of another model may be read, but
         \\does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
-        \\Bayer sensor open. The formats are in [Supported files](supported-files.md).
+        \\Bayer or an X-Trans sensor open. The formats are in [Supported files](supported-files.md).
         \\
     );
     const sorted = try arena.dupe(Tested, list);

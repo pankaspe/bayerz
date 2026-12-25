@@ -13,12 +13,9 @@ The cameras whose photos Bayerz was tried on, and how each one went.
   another program's.
 - **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
 
-Fujifilm's bodies with an X-Trans sensor are not supported yet: their files are read, and what makes a picture
-of that sensor's pattern is still to come.
-
 A camera that is not here was not tried. An ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW or RAF of another model may be read, but
 does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
-Bayer sensor open. The formats are in [Supported files](supported-files.md).
+Bayer or an X-Trans sensor open. The formats are in [Supported files](supported-files.md).
 
 ## Canon
 
@@ -197,49 +194,50 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 | X-A3 | RAF | Verified |
 | X-A5 | RAF | Verified |
 | X-A7 | RAF | Verified |
-| X-E1 | RAF | Not supported: colours not known |
-| X-E2 | RAF | Not supported: colours not known |
-| X-E2S | RAF | Not supported: colours not known |
-| X-E3 | RAF | Not supported: colours not known |
-| X-E4 | RAF | Not supported: colours not known |
-| X-E5 | RAF | Not supported: colours not known |
-| X-H1 | RAF | Not supported: colours not known |
-| X-H2 | RAF | Not supported: colours not known |
-| X-H2S | RAF | Not supported: colours not known |
-| X-M1 | RAF | Not supported: colours not known |
-| X-M5 | RAF | Not supported: colours not known |
-| X-Pro1 | RAF | Not supported: colours not known |
-| X-Pro2 | RAF | Not supported: colours not known |
-| X-Pro3 | RAF | Not supported: colours not known |
+| X-E1 | RAF | Verified |
+| X-E2 | RAF | Verified |
+| X-E2S | RAF | Verified |
+| X-E3 | RAF | Verified |
+| X-E4 | RAF | Verified |
+| X-E5 | RAF | Verified |
+| X-H1 | RAF | Verified |
+| X-H2 | RAF | Verified |
+| X-H2S | RAF | Verified |
+| X-M1 | RAF | Verified |
+| X-M5 | RAF | Verified |
+| X-Pro1 | RAF | Verified |
+| X-Pro2 | RAF | Verified |
+| X-Pro3 | RAF | Verified |
 | X-S1 | RAF | Verified |
-| X-S10 | RAF | Not supported: colours not known |
-| X-S20 | RAF | Not supported: colours not known |
-| X-T1 | RAF | Not supported: colours not known |
-| X-T10 | RAF | Not supported: colours not known |
+| X-S10 | RAF | Verified |
+| X-S20 | RAF | Verified |
+| X-T1 | RAF | Verified |
+| X-T10 | RAF | Verified |
 | X-T100 | RAF | Verified |
-| X-T2 | RAF | Not supported: colours not known |
-| X-T20 | RAF | Not supported: colours not known |
+| X-T2 | RAF | Verified |
+| X-T20 | RAF | Verified |
 | X-T200 | RAF | Verified |
-| X-T3 | RAF | Not supported: colours not known |
-| X-T30 | RAF | Not supported: colours not known |
-| X-T30 II | RAF | Not supported: colours not known |
-| X-T30 III | RAF | Not supported: colours not known |
-| X-T4 | RAF | Not supported: colours not known |
-| X-T5 | RAF | Not supported: colours not known |
-| X-T50 | RAF | Not supported: colours not known |
+| X-T3 | RAF | Verified |
+| X-T30 | RAF | Verified |
+| X-T30 II | RAF | Verified |
+| X-T30 III | RAF | Verified |
+| X-T4 | RAF | Verified |
+| X-T5 | RAF | Verified |
+| X-T50 | RAF | Verified |
 | X10 | RAF | Verified |
-| X100F | RAF | Not supported: colours not known |
-| X100S | RAF | Not supported: colours not known |
-| X100T | RAF | Not supported: colours not known |
-| X100V | RAF | Not supported: colours not known |
-| X100VI | RAF | Not supported: colours not known |
-| X20 | RAF | Not supported: colours not known |
-| X30 | RAF | Not supported: colours not known |
-| X70 | RAF | Not supported: colours not known |
+| X100F | RAF | Verified |
+| X100S | DNG | Verified |
+| X100S | RAF | Verified |
+| X100T | RAF | Verified |
+| X100V | RAF | Verified |
+| X100VI | RAF | Verified |
+| X20 | RAF | Verified |
+| X30 | RAF | Verified |
+| X70 | RAF | Verified |
 | XF1 | RAF | Verified |
 | XF10 | RAF | Verified |
-| XQ1 | RAF | Not supported: colours not known |
-| XQ2 | RAF | Not supported: colours not known |
+| XQ1 | RAF | Verified |
+| XQ2 | RAF | Verified |
 
 ## Hasselblad
 

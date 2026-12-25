@@ -14,10 +14,17 @@ const k = @import("kernels_test.zig");
 /// test as 12-bit samples above a black level, with a calibration (an identity colour matrix
 /// under D65 and a neutral), a crop that starts on an odd site, and an orientation.
 fn photoSensor(gpa: std.mem.Allocator, width: u32, height: u32, order: *const [4]u8, orientation: core.Orientation) !raw.SensorImage {
-    var image = try k.testSensor(gpa, width, height, 77);
-    errdefer image.deinit(gpa);
     var mosaic = try k.testMosaic(gpa, width, height, order, 99);
     defer mosaic.deinit(gpa);
+    return photoOf(gpa, mosaic, orientation);
+}
+
+/// `mosaic` as `photoSensor`'s sensor records it.
+fn photoOf(gpa: std.mem.Allocator, mosaic: kernels.Mosaic, orientation: core.Orientation) !raw.SensorImage {
+    const width = mosaic.width;
+    const height = mosaic.height;
+    var image = try k.testSensor(gpa, width, height, 77);
+    errdefer image.deinit(gpa);
     image.cfa = mosaic.cfa;
     for (image.pixels, mosaic.samples) |*p, v| {
         p.* = @intFromFloat(std.math.clamp(250 + v * 3800, 0, 4095));
@@ -48,6 +55,39 @@ test "the whole chain: the device's picture and the CPU's agree" {
         const worst = k.maxDifference(want.pixels, got.pixels);
         // Measured: 1.2e-6, a few ulps of f32 through the whole chain.
         try testing.expect(worst <= 1e-5);
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
+test "X-Trans: the device's picture and the CPU's agree, whole, a part, at half size and smaller" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    for ([_]raw.SensorImage.Cfa{ .xtrans, raw.SensorImage.Cfa.xtrans.shifted(5, 4) }) |cfa| {
+        var mosaic = try k.testMosaicOf(testing.allocator, 263, 181, cfa, 99);
+        defer mosaic.deinit(testing.allocator);
+        // Clipped lights and hot sites too.
+        for (0..30) |n| mosaic.samples[(n * 7919) % mosaic.samples.len] = 1.2;
+        for (60..80) |y| @memset(mosaic.samples[y * 263 + 90 ..][0..30], 1.1);
+        var image = try photoOf(testing.allocator, mosaic, .normal);
+        defer image.deinit(testing.allocator);
+        const crop = image.crop;
+        // What reads a Bayer mosaic only is left out alike.
+        const options: kernels.develop.Options = .{ .denoise = .{} };
+        for ([_]Pipeline.View{
+            .{},
+            .{ .area = .{ .x = 37, .y = 41, .width = 101, .height = 90 } },
+            .{ .width = crop.width / 2, .height = crop.height / 2 },
+            .{ .width = crop.width / 3, .height = crop.height / 3 },
+        }) |view| {
+            var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+            defer want.deinit(testing.allocator);
+            var got = try pipeline.developView(testing.allocator, image, view, options);
+            defer got.deinit(testing.allocator);
+            try testing.expectEqual(want.width, got.width);
+            try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-4);
+        }
     }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }

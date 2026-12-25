@@ -54,7 +54,7 @@ the command line are never saved.
 | `language` | `.automatic` (the system's), `.english`, `.italian` | `.automatic` |
 | `library_view` | The Library's layout: `.grid`, `.rows`, `.columns` | `.rows` |
 | `library_names` | Names under the Library's photos: `.shown`, `.hidden` | `.shown` |
-| `library_filters` | The Library's [filter bar](../darkroom/library.md#filtering): `.shown`, `.hidden` | `.shown` |
+| `library_filters` | The Library's [filter bar](../library/filters.md): `.shown`, `.hidden` | `.shown` |
 | `filmstrip` | The darkroom's [filmstrip](../darkroom/window.md#the-filmstrip): `.shown`, `.hidden` | `.shown` |
 | `animations` | Whether the photo shown large in the Library grows out of its thumbnail: `.shown`, `.reduced` | `.shown` |
 | `filmstrip_size` | The filmstrip's pictures' height, 40 to 200 pixels | 54 |

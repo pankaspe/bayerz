@@ -2,7 +2,7 @@
 //! preset is the camera's own when the file records it, a standard light otherwise; auto finds
 //! the neutral parts of the picture; a picked area is taken as neutral.
 //!
-//! Auto and the picker read the raw samples directly (2 × 2 cells, black and white levels
+//! Auto and the picker read the raw samples directly (cells of the pattern, black and white levels
 //! applied), never a developed view: the same answer for any part or size developed.
 
 const std = @import("std");
@@ -78,25 +78,28 @@ const max_cells = 1 << 16;
 const Cells = struct {
     image: *const SensorImage,
     cfa: SensorImage.Cfa,
-    /// In sensor coordinates, even-aligned to the crop.
+    /// In sensor coordinates.
     area: core.Rect,
     step: u32,
+    /// The side of a cell, in sites.
+    side: u32,
 
     fn init(image: *const SensorImage, area: core.Rect) ?Cells {
         const cfa = image.cfa orelse return null;
-        if (image.channels != 1 or !cfa.isBayer()) return null;
-        if (area.width < 2 or area.height < 2 or !image.active_area.contains(area)) return null;
-        const n = @as(u64, area.width / 2) * (area.height / 2);
+        if (image.channels != 1) return null;
+        const side = cfa.cell() orelse return null;
+        if (area.width < side or area.height < side or !image.active_area.contains(area)) return null;
+        const n = @as(u64, area.width / side) * (area.height / side);
         const step: u32 = @intCast(std.math.sqrt(n / max_cells) + 1);
-        return .{ .image = image, .cfa = cfa, .area = area, .step = step };
+        return .{ .image = image, .cfa = cfa, .area = area, .step = step, .side = side };
     }
 
     fn columns(c: Cells) u32 {
-        return (c.area.width / 2 + c.step - 1) / c.step;
+        return (c.area.width / c.side + c.step - 1) / c.step;
     }
 
     fn rows(c: Cells) u32 {
-        return (c.area.height / 2 + c.step - 1) / c.step;
+        return (c.area.height / c.side + c.step - 1) / c.step;
     }
 
     /// The usable cells (not clipped, not dark), read once: what auto's passes go over.
@@ -114,11 +117,11 @@ const Cells = struct {
     /// Cell (i, j) of the grid read; null when a site clipped.
     fn at(c: Cells, i: u32, j: u32) ?[3]f32 {
         const img = c.image;
-        const x0 = c.area.x + 2 * i * c.step;
-        const y0 = c.area.y + 2 * j * c.step;
+        const x0 = c.area.x + c.side * i * c.step;
+        const y0 = c.area.y + c.side * j * c.step;
         var sum: [3]f32 = @splat(0);
         var count: [3]f32 = @splat(0);
-        for (0..2) |dy| for (0..2) |dx| {
+        for (0..c.side) |dy| for (0..c.side) |dx| {
             const x: u32 = x0 + @as(u32, @intCast(dx));
             const y: u32 = y0 + @as(u32, @intCast(dy));
             const black = img.black.at(x - img.active_area.x, y - img.active_area.y, 0, 1);
@@ -134,8 +137,8 @@ const Cells = struct {
 };
 
 /// The camera values of a neutral grey that the cells of `area` (sensor coordinates) average
-/// to, clipped and dark cells left out; null when none is left or the image is not a Bayer
-/// mosaic.
+/// to, clipped and dark cells left out; null when none is left or the image is not a mosaic of a
+/// pattern known.
 pub fn picked(image: SensorImage, area: core.Rect) ?[3]f64 {
     const cells = Cells.init(&image, area) orelse return null;
     var sum: [3]f64 = @splat(0);

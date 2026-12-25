@@ -6,6 +6,8 @@
 pub const prepare = @import("prepare.zig");
 /// The sensor's colour filter pattern made neutral: per-colour multipliers.
 pub const white_balance = @import("white_balance.zig");
+/// The colours of a mosaic's sites, as the kernels read them.
+pub const colors = @import("colors.zig");
 /// Clipped highlights given back a likely colour, on the balanced mosaic.
 pub const highlights = @import("highlights.zig");
 
@@ -25,6 +27,8 @@ pub const exposure = @import("exposure.zig");
 pub const mask = @import("mask.zig");
 /// From the mosaic to RGB.
 pub const demosaic = @import("demosaic.zig");
+/// The same from an X-Trans mosaic.
+pub const xtrans = @import("xtrans.zig");
 /// The capture blur undone: a deconvolution of the luminance.
 pub const sharpen = @import("sharpen.zig");
 /// The capture blur read from the photo, for capture sharpening's radius.

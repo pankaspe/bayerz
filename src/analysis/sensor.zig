@@ -6,7 +6,7 @@ const raw = @import("bz_raw");
 const core = @import("bz_core");
 
 pub const Error = error{
-    /// Linear raw, or a pattern that is not Bayer.
+    /// Linear raw, or a pattern that is neither Bayer nor X-Trans.
     NotMosaic,
     /// A crop outside the sensor (`SensorImage.validate` refuses it).
     OutOfBounds,
@@ -37,7 +37,7 @@ pub const Clipping = struct {
 /// The photosites of `image`'s crop at or above its white level, by colour.
 pub fn clipping(image: raw.SensorImage) Error!Clipping {
     const cfa = image.cfa orelse return error.NotMosaic;
-    if (image.channels != 1 or !cfa.isBayer()) return error.NotMosaic;
+    if (image.channels != 1 or cfa.cell() == null) return error.NotMosaic;
     const crop = image.crop;
     if (crop.isEmpty() or crop.right() > image.width or crop.bottom() > image.height) return error.OutOfBounds;
     // Samples are whole numbers: a white level of 4094.5 clips at 4095.

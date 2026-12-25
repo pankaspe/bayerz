@@ -15,7 +15,7 @@ A lens bends each colour of light a little differently. Two kinds of fringe come
   edge gets a coloured rim on one side (red, cyan) and its opposite on the other (blue,
   yellow). Bayerz reads how far red and blue are shifted **from the photo itself** and moves
   them back over the green, before the colours are filled in. Nothing to set: it is on, and a
-  photo with no shift is left as it is.
+  photo with no shift is left as it is. Not on Fujifilm's X-Trans sensors yet.
 - **Purple fringe** (longitudinal chromatic aberration): blue and red come into focus a little
   before or behind green, so dark edges against bright light (branches against the sky, a
   window frame) get a violet or magenta rim, at the centre of the frame too and mostly at wide

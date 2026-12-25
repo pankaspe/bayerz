@@ -9,34 +9,34 @@ the last applied on top.
 
 ## The modules today
 
-These pages come in the order the modules were made, newest last. New modules are added at
-the end as they arrive. The order in which they **run** is the pipeline's, shown in the last
-column; the category is the colour of its row in the sidebar. Hot pixels, highlights,
+These pages are grouped as the sidebar colours them: base, raw, detail, colour and effects.
+Inside a group they come in the order they run. The last column has the place of each in the whole
+pipeline; the category is the colour of its row in the sidebar. Hot pixels, highlights,
 chromatic aberration and the demosaic share one row, **Sensor**.
 
 | Module | Category | What it does | Runs |
 | --- | --- | --- | --- |
-| [Exposure](exposure.md) | Base | Brightens or darkens the light, in stops | 11th |
-| [Highlights](highlights.md) | Raw | Gives clipped highlights a likely colour, not a pink cast | 2nd |
+| [Crop](crop.md) | Base | Straightens the photo and cuts it to a rectangle | 8th |
 | [White balance](white-balance.md) | Base | Makes neutral what was neutral under the light of the scene | 9th |
+| [Exposure](exposure.md) | Base | Brightens or darkens the light, in stops | 11th |
 | [AgX](agx.md) | Base | Forms the picture from the light and fits it to the screen | 18th |
-| [Capture sharpening](capture-sharpening.md) | Detail | Takes back the softness of lens and sensor | 10th |
-| [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels, false colours out | 5th |
-| [Raw denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 4th |
 | [Hot pixels](hot-pixels.md) | Raw | Fixes the sensor's hot pixels, lone coloured dots | 1st |
+| [Highlights](highlights.md) | Raw | Gives clipped highlights a likely colour, not a pink cast | 2nd |
+| [Chromatic aberration](chromatic-aberration.md) | Raw | Takes out the lens's colour fringes: lateral, read from the photo, and purple | 3rd |
+| [Raw denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 4th |
+| [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels, false colours out | 5th |
+| [Retouch](retouch.md) | Raw | Covers dust and small things with the picture from nearby | 6th |
+| [Lens](lens.md) | Raw | Undoes the lens's distortion and darker corners, as the camera recorded them | 7th |
+| [Capture sharpening](capture-sharpening.md) | Detail | Takes back the softness of lens and sensor | 10th |
+| [Local contrast](local-contrast.md) | Detail | Brings out texture and depth without changing the overall contrast | 14th |
 | [Sharpen](sharpen.md) | Detail | Adds bite to the formed picture's detail, on its brightness only | 19th, last |
 | [Colour equalizer](colour-equalizer.md) | Colour | Changes the hue, saturation and brightness of each colour on its own | 15th |
+| [Black and white](black-white.md) | Colour | Makes the photo grey, its colours deciding each part's light, finished as a print | 16th, finish after AgX |
 | [Colour grading](colour-grading.md) | Colour | Gives shadows, midtones and highlights their own colour and intensity | 17th |
-| [Local contrast](local-contrast.md) | Detail | Brings out texture and depth without changing the overall contrast | 14th |
 | [Graduated density](graduated-density.md) | Effects | Darkens one side of the photo, eased across a line, like a graduated ND filter | 12th |
 | [Vignette](vignette.md) | Effects | Darkens or lightens the edges, eased from an oval around the subject | 13th |
-| [Chromatic aberration](chromatic-aberration.md) | Raw | Takes out the lens's colour fringes: lateral, read from the photo, and purple | 3rd |
-| [Lens](lens.md) | Raw | Undoes the lens's distortion and darker corners, as the camera recorded them | 7th |
-| [Crop](crop.md) | Base | Straightens the photo and cuts it to a rectangle | 8th |
-| [Retouch](retouch.md) | Raw | Covers dust and small things with the picture from nearby | 6th |
-| [Black and white](black-white.md) | Colour | Makes the photo grey, its colours deciding each part's light, finished as a print | 16th, finish after AgX |
 
-Next to come: output colour profiles, then the export window. See the
+See the
 [Introduction](../getting-started/introduction.md) for what works today.
 
 ## Every module page has the same parts

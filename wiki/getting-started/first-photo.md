@@ -22,7 +22,8 @@ sidebar, from top to bottom in the order the picture goes through the modules.
 Every change is saved in `photo.ORF.bz` as you make it: close the window whenever you like.
 `Ctrl+Z` undoes, and the History tab lists every change in words.
 
-To export, use the command line (the darkroom does not export yet):
+To export, press `Ctrl+E` and choose a preset, a size and a folder: see
+[Exporting a photo](../darkroom/export.md). The command line does the same:
 
 ```console
 bayerz render photo.ORF -o photo.jpg

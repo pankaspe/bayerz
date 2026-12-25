@@ -36,6 +36,17 @@ test "sensor clipping counts the crop's sites at the white level, by colour" {
     try testing.expectEqual(@as(f64, 0.5), c.share(1));
     try testing.expectEqual(@as(f64, 0.5), c.total());
 
+    // 6 × 6 sites: as many of each colour as the pattern has.
+    var six = image;
+    var wide: [36]u16 = @splat(4095);
+    six.pixels = &wide;
+    six.width = 6;
+    six.height = 6;
+    six.cfa = .xtrans;
+    six.active_area = .sized(6, 6);
+    six.crop = .sized(6, 6);
+    try testing.expectEqual([3]u64{ 8, 20, 8 }, (try analysis.sensor.clipping(six)).clipped);
+
     var linear = image;
     linear.cfa = null;
     try testing.expectError(error.NotMosaic, analysis.sensor.clipping(linear));

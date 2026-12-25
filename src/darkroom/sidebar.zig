@@ -125,6 +125,8 @@ pub const Sidebar = struct {
     lens: raw.SensorImage.Lens = .{},
     /// Whether the file maps its falloff point by point too (a DNG's gain maps).
     shaded: bool = false,
+    /// The sensor is an X-Trans one: what reads a Bayer mosaic only is not offered.
+    xtrans: bool = false,
     /// The changes made by this frame's controls, for `apply` once the sidebar is drawn: the
     /// document is only read while it is (a change replaces the edit being listed).
     changes: [max_changes]Queued = undefined,
@@ -2399,13 +2401,14 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     if (renaming) s.label_focus = false;
     var reset = false;
     var presets_pressed = false;
-    const mine: ?*own_presets.State = if (ModulePresets.holds(id)) s.own else null;
+    const mine: ?*own_presets.State = if (ModulePresets.holds(id) and !(s.xtrans and id == .denoise)) s.own else null;
     var on = inst.enabled;
     const was = on;
     const defaults = s.defaultsOf(id, inst.name);
     // Masks live in adjustments (named instances), never in a module's own.
     const sub = exists and named and info.masks;
-    const fixed = info.fixed(inst.name);
+    const lacking = s.xtrans and id == .denoise;
+    const fixed = info.fixed(inst.name) or lacking;
     var removed = false;
     const was_open = if (s.accordion) held else (try ui.state(bool, mod_id, exists)).*;
     var thumb_clicked = false;
@@ -2421,13 +2424,13 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         .icon = moduleIcon(id),
         .kind = if (named) .{ .str = words.module(id) } else null,
         .tag = if (s.tags) .{ .str = cat.label() } else null,
-        .value = if (try ownTitle(ui, mine, inst, exists)) |title_| title_ else try summary(ui, inst, exists),
+        .value = if (lacking) .{ .str = .value_not_yet } else if (try ownTitle(ui, mine, inst, exists)) |title_| title_ else try summary(ui, asPhotoGets(s, inst), exists),
         .thumb = thumb,
         .thumb_clicked = if (sub) &thumb_clicked else null,
         .thumb_tip = if (!sub) null else if (inst.mask.len == 0) .{ .str = .tip_thumb_whole } else if (thumb == .part) .{ .str = .tip_thumb_reading } else .{ .str = .tip_thumb_mask },
         .visible = if (fixed) null else &on,
         .eye_tip = .{ .str = .tip_eye },
-        .locked_tip = .{ .str = .tip_eye_locked },
+        .locked_tip = .{ .str = if (lacking) .xtrans_no_denoise else .tip_eye_locked },
         .reset = &reset,
         .can_reset = exists and !std.meta.eql(inst.params, defaults),
         .reset_tip = .{ .str = .tip_reset_module },
@@ -2491,10 +2494,12 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
     }
     const body = m orelse return;
     defer body.end();
+    if (lacking) return w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .xtrans_no_denoise }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     // A masked raw denoise from an older edit: still read, no longer offered.
     if (id == .denoise and named) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .denoise_masked_old }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = words.about(id) }, .{ .size = t.small_size, .color = t.text_dim }, .{ .bottom = 4 });
     if (id == .lens) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = lensRecorded(s.lens, s.shaded) }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
+    if (s.xtrans and id == .capture_sharpening) try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = .xtrans_no_auto_radius }, .{ .size = t.small_size, .color = t.text }, .{ .bottom = 4 });
     if (modules.presets(id).len != 0) try presetRow(ui, Id.from(mod_id, @src(), 0), s, key, inst);
     if (id == .local_contrast) try contrastLook(ui, mod_id, s, key, inst.params.local_contrast);
     if (id == .colour_grading) {
@@ -2525,6 +2530,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
         if (id == .agx and k == range_group) try highlightsRow(ui, Id.from(mod_id, @src(), 0), s, extras.highlights);
         var advanced = false;
         for (k..end) |j| {
+            if (s.xtrans and id == .capture_sharpening and j == auto_radius_field) continue;
             if (fields[j].advanced) {
                 advanced = true;
                 continue;
@@ -2551,6 +2557,7 @@ fn instance(ui: *Ui, list: Id, s: *Sidebar, c: *cv.Canvas, doc: *const Document,
 
 /// The crop's shape: its place among the fields.
 const aspect_field = fieldIndex(.crop, "aspect");
+const auto_radius_field = fieldIndex(.capture_sharpening, "auto_radius");
 
 /// The Crop row's body: the kept size, the shape and its flip, the angle, the tools; its
 /// place and size under Advanced.
@@ -2738,9 +2745,11 @@ fn sensor(ui: *Ui, list: Id, s: *Sidebar, doc: *const Document, extras: Extras) 
     // the other off.
     {
         const rid = Id.from(mod_id, @src(), 0);
-        try sensorLine(ui, rid, .param_chromatic_aberration_lateral, .sensor_lateral_hint, .tip_sensor_lateral);
+        try sensorLine(ui, rid, .param_chromatic_aberration_lateral, .sensor_lateral_hint, if (s.xtrans) .xtrans_no_lateral else .tip_sensor_lateral);
         var on = ca.inst.enabled and ca.inst.params.chromatic_aberration.lateral;
-        if (try w.toggle(ui, Id.from(mod_id, @src(), 0), &on, null)) {
+        if (s.xtrans) {
+            try ui.text(.none, .{ .str = .value_not_yet }, .{ .size = t.small_size, .color = t.text_dim });
+        } else if (try w.toggle(ui, Id.from(mod_id, @src(), 0), &on, null)) {
             const k = ca.key();
             if (on and !ca.inst.enabled) {
                 s.queue(k.slice(), pipe.enabled_field, "true", true);
@@ -2783,8 +2792,8 @@ fn sensor(ui: *Ui, list: Id, s: *Sidebar, doc: *const Document, extras: Extras) 
     // The demosaic's method: one for now.
     {
         const rid = Id.from(mod_id, @src(), 0);
-        try sensorLine(ui, rid, .module_demosaic, .sensor_demosaic_hint, .tip_sensor_demosaic);
-        try ui.text(.none, .{ .str = .sensor_rcd }, .{ .size = t.small_size, .color = t.text_dim });
+        try sensorLine(ui, rid, .module_demosaic, .sensor_demosaic_hint, if (s.xtrans) .tip_sensor_xtrans else .tip_sensor_demosaic);
+        try ui.text(.none, .{ .str = if (s.xtrans) .sensor_xtrans else .sensor_rcd }, .{ .size = t.small_size, .color = t.text_dim });
         ui.close();
     }
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
@@ -2892,6 +2901,16 @@ fn ownTitle(ui: *Ui, own: ?*const own_presets.State, inst: modules.Edit.Instance
     }
     const p = o.list.matching(inst.params) orelse return null;
     return .{ .data = try ui.arena().dupe(u8, p.title.slice()) };
+}
+
+/// `inst` as the photo gets it: no radius read from an X-Trans sensor.
+fn asPhotoGets(s: *const Sidebar, inst: modules.Edit.Instance) modules.Edit.Instance {
+    var out = inst;
+    if (s.xtrans) switch (out.params) {
+        .capture_sharpening => |*p| p.auto_radius = false,
+        else => {},
+    };
+    return out;
 }
 
 /// What a layer's row says it is set to, at its right: a number, a preset, a choice.

@@ -2536,15 +2536,7 @@ pub const FujiOptions = struct {
 };
 
 /// The X-Trans pattern of most bodies, from the sensor's corner.
-pub const xtrans: SensorImage.Cfa = cfa: {
-    var c: SensorImage.Cfa = .{ .width = 6, .height = 6, .colors = @splat(0) };
-    for ("GGRGGBGGBGGRBRGRBGGGBGGRGGRGGBRBGBRG", 0..) |l, k| c.colors[k] = switch (l) {
-        'R' => 0,
-        'G' => 1,
-        else => 2,
-    };
-    break :cfa c;
-};
+pub const xtrans: SensorImage.Cfa = .xtrans;
 
 /// Fujifilm's compression of `pixels` (rows of `width`), header included. What a decoder must give
 /// back, with loss, is put in `pixels`.

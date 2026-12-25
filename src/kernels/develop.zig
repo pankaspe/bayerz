@@ -1,4 +1,4 @@
-//! The whole chain on one decoded Bayer image, on the CPU: normalise, white balance, hot
+//! The whole chain on one decoded Bayer or X-Trans image, on the CPU: normalise, white balance, hot
 //! pixels, highlight reconstruction, denoise, demosaic,
 //! camera colour to linear Rec.2020 (with the exposure change folded into the matrix), the named
 //! masks, the stages an edit adds (masked white balance, capture sharpening, exposures), AgX
@@ -11,6 +11,7 @@ const core = @import("bz_core");
 const raw = @import("bz_raw");
 const prepare = @import("prepare.zig");
 const demosaic = @import("demosaic.zig");
+const xtrans = @import("xtrans.zig");
 const input_color = @import("input_color.zig");
 const agx = @import("agx.zig");
 const output_space = @import("output.zig");
@@ -608,7 +609,7 @@ pub const Resolved = struct {
     }
 };
 
-pub const Error = prepare.Error || demosaic.Error || input_color.Error || error{Canceled};
+pub const Error = prepare.Error || demosaic.Error || xtrans.Error || input_color.Error || error{Canceled};
 
 /// What tells one image from another for a cache of its bases: its sizes, areas and levels, where
 /// its samples are, and a few thousand of them spread over the picture. Cheap (no pass over every
@@ -626,7 +627,7 @@ pub fn identity(image: raw.SensorImage) u64 {
 }
 
 /// `image` (the camera's picture: its `crop`) developed to sRGB-encoded values in [0, 1], in a
-/// new image the caller frees. Fails on linear raw and on patterns that are not Bayer
+/// new image the caller frees. Fails on linear raw and on patterns neither Bayer nor X-Trans
 /// (`NotMosaic`, `NotBayer`), and on a file with no colour matrix (`NoCalibration`).
 pub fn develop(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, options: Options) Error!core.Image {
     return developView(gpa, io, image, try wholeView(image, options.crop), options);
@@ -704,7 +705,8 @@ pub fn findSource(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, ma
 /// before the lens's resample.
 fn demosaiced(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, r: Resolved, made: Making) Error!core.Image {
     const cfa = image.cfa orelse return error.NotMosaic;
-    if (!cfa.isBayer()) return error.NotBayer;
+    if (cfa.cell() == null) return error.NotBayer;
+    const six = !cfa.isBayer();
     // The colour first: it is cheap, and a file that cannot be developed says so before the
     // heavy stages run.
     const input = try input_color.derive(image.color, .rec2020, .cat16);
@@ -730,10 +732,10 @@ fn demosaiced(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, r: Res
     var rgb = if (r.half) blk: {
         var half = try core.Image.init(gpa, mosaic.width / 2, mosaic.height / 2);
         errdefer half.deinit(gpa);
-        try demosaic.superpixel(io, mosaic, half);
+        if (six) try xtrans.halved(gpa, io, mosaic, half) else try demosaic.superpixel(io, mosaic, half);
         break :blk half;
     } else blk: {
-        var full = try demosaic.rcd(gpa, io, mosaic);
+        var full = if (six) try xtrans.demosaic(gpa, io, mosaic) else try demosaic.rcd(gpa, io, mosaic);
         errdefer full.deinit(gpa);
         try false_colour.apply(gpa, io, full, made.false_colour);
         break :blk full;
@@ -1315,6 +1317,30 @@ test "the default exposure: stops added before the edit's, and what masks read" 
     var brighter: usize = 0;
     for (shown.pixels, unshown.pixels) |a, b| brighter += @intFromBool(a[1] > b[1] + 0.01);
     try testing.expect(brighter > shown.pixels.len / 10);
+}
+
+test "an X-Trans sensor: a grey patch comes out grey, a part is the whole's" {
+    const gpa = testing.allocator;
+    var img = try greyPatch(gpa, 1200);
+    defer img.deinit(gpa);
+    img.cfa = .xtrans;
+    for (img.pixels, 0..) |*p, i| p.* = @intFromFloat(@round(img.color.as_shot_neutral.?[img.cfa.?.at(@intCast(i % 32), @intCast(i / 32))] * 1200));
+    var whole = try develop(gpa, testing.io, img, .{});
+    defer whole.deinit(gpa);
+    for (whole.pixels) |p| {
+        try testing.expectApproxEqAbs(p[1], p[0], 2e-3);
+        try testing.expectApproxEqAbs(p[1], p[2], 2e-3);
+        try testing.expectApproxEqAbs(whole.pixels[0][1], p[1], 2e-3);
+    }
+    var prng: std.Random.DefaultPrng = .init(8);
+    for (img.pixels) |*p| p.* = prng.random().intRangeAtMost(u16, 300, 1500);
+    var grainy = try develop(gpa, testing.io, img, .{});
+    defer grainy.deinit(gpa);
+    var part = try developView(gpa, testing.io, img, .{ .area = .{ .x = 5, .y = 3, .width = 11, .height = 12 } }, .{});
+    defer part.deinit(gpa);
+    for (0..12) |y| for (0..11) |x| inline for (0..3) |ch| {
+        try testing.expectApproxEqAbs(grainy.pixels[(y + 3) * grainy.width + x + 5][ch], part.pixels[y * part.width + x][ch], 2e-3);
+    };
 }
 
 test "files that cannot be developed say why" {

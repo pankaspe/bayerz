@@ -4,6 +4,35 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.10] - 2026-12-25
+
+### Added
+- **Fujifilm X-Trans**: the X-Pro1 to X-Pro3, X-E1 to X-E5, X-T1 to X-T5, X-T10 to X-T50, X-H1, X-H2, X-H2S, X-S10, X-S20, X-M1, X-M5,
+  X100S to X100VI, X70, X20, X30, XQ1 and XQ2 develop, on the graphics card and on the processor. Told from the file: nothing to choose.
+- A demosaic made for the 6 × 6 pattern: each photosite's two missing colours come from the 81 around it, weighed by which way the detail
+  runs there. The weights are fitted on 24 public photos of high-resolution cameras (`zig build xtrans-fit`). On 7 other photos of known colours it gives
+  39.8 dB, where Markesteijn's in three passes gives 38.7 and a Bayer sensor with Bayerz's RCD 40.3.
+- 37 models in the camera database (Adobe DNG Converter's matrices and default exposure, white measured).
+- Highlights, hot pixels, false colours, purple fringe, white balance (auto and picker), lens, thumbnails and clipping counts work on X-Trans too.
+- DNG files with an X-Trans pattern develop.
+
+### Not ready on X-Trans
+- **Raw denoise**, **lateral chromatic aberration** and capture sharpening's **auto radius** read Bayer sensors only. On an X-Trans photo they
+  are not offered, and their rows say why; `render` leaves them out.
+
+### Changed
+- The exposure of an X-Trans photo follows the camera's to the hundredth of a stop, at the sensitivities below the sensor's own too.
+- The wiki is ordered by what Bayerz does: the Library (its one page now nine), the image viewer, the darkroom with its modules by category. New **study diary**:
+  the project, the X-Trans demosaic, things learned. The screenshots of the modules are out, to be taken again; README and website show one photo.
+
+### Notes
+- Samples identical to LibRaw's on all 75 files of the 37 bodies. Graphics card and processor, one file per model: the same within a few 8-bit
+  steps (9 at most, on one sample) but for the X-T10 at ISO 4000, 4 pixels of 16 million, in capture sharpening (bug log).
+- On the RX 6650 XT, from the raw samples to full colour: 0.19 s at 26 MP and 0.29 s at 40 (a Bayer sensor of 24 MP: 0.08 s).
+- A photo opened from Adobe's DNG has quieter colours than from its RAF: the DNG carries a second set of matrices, part of Adobe's profile, that
+  Bayerz does not redistribute. It is so for every brand.
+- To cover at the close of 0.15.0: the corpus on these files, the bench.
+
 ## [0.14.9] - 2026-12-25
 
 ### Added

@@ -14,7 +14,7 @@ bayerz rate FILE [1-5 | reject | none]
 | `none` or `0` | Takes the rating away. |
 
 The rating is kept in the photo's [sidecar](../file-formats/sidecar.md), beside its edit and
-whatever its variants, the same one the [Library](../darkroom/library.md#rating-photos) sets
+whatever its variants, the same one the [Library](../library/ratings.md#rating-photos) sets
 with the keys `1` to `5`, `0` and `X`. The photo must exist; a sidecar is made when needed and
 deleted when it would hold nothing. A sidecar Bayerz cannot read, or one saved by a newer
 Bayerz, is left as it is (exit codes 3 and 4).

@@ -32,7 +32,7 @@ with the line `journalctl -k | grep -i hang` prints, the name of your graphics c
 ## “not supported yet” (exit code 4)
 
 The file is valid but Bayerz does not read it yet: another camera brand, a linear DNG, a
-sensor that is not Bayer. See [Supported files](file-formats/supported-files.md).
+sensor that is neither Bayer nor X-Trans. See [Supported files](file-formats/supported-files.md).
 
 ## “malformed or damaged” (exit code 3)
 

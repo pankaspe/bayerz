@@ -5,8 +5,6 @@ Straightens the photo and cuts it to a rectangle, freely or at a fixed shape.
 **In the darkroom:** DEVELOP, row **Crop** (Base) · tools **C** and **R** in the bar under the
 photo · **Key** `crop` · runs once · on · no mask
 
-![The crop tool on a photo of a snowy stream: thirds lines over the photo, and the tool bar under it with the aspect menu on Original, Flip, the Angle slider at 0.0°, the Thirds and Golden guides, Whole photo and Done](../images/screens/crop.webp "The crop tool, with the thirds shown.")
-
 ## What it does
 
 - **Crop**: keeps a rectangle of the photo and drops the rest. A shape (3:2, 1:1…) keeps the

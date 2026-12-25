@@ -369,7 +369,7 @@ fn fromFuji(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, raf: Raf
     if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
     fromDatabase(&image.color, m.exif);
     if (camera) |cam| if (cam.baseline_exposure) |b| {
-        image.color.baseline_exposure = b + fuji.savedStops(raf);
+        image.color.baseline_exposure = b + fuji.savedStops(raf, r);
     };
     image.orientation = orientationOf(m.exif);
     image.lens = fuji.lens(raf, areas.crop);

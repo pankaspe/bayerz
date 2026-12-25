@@ -16,11 +16,11 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.14.9" src="https://img.shields.io/badge/version-0.14.9-8250df?style=flat-square">
+  <img alt="Current version 0.14.10" src="https://img.shields.io/badge/version-0.14.10-8250df?style=flat-square">
 </p>
 
 <p align="center">
-  <img alt="The darkroom in Italian, before and after side by side: a stream running through a snowy valley, firs and larches, a wooden chalet and white peaks under clouds, the after with a deeper sky and warmer slopes. On the right the histogram and the layer stack, a colour grading layer open on its three wheels, other layers with their masks above and below it, and the modules every photo needs under them; below the photo the shooting data and a filmstrip" src="assets/darkroom.jpg" width="100%">
+  <img alt="The darkroom in Italian, before and after side by side: a small mountain shelter clad in grey metal, leaning beside a lake that mirrors it, under a blue sky; the after has a deeper sky and warmer grass. On the right the histogram and the layer stack, a colour grading layer open on its three wheels, other layers with their masks below it, then the modules every photo needs; below the photo the shooting data and a filmstrip with stars" src="assets/darkroom.jpg" width="100%">
 </p>
 
 > [!NOTE]
@@ -37,15 +37,12 @@ and the font renderer are all in this repository, with no outside library. Think
 must-have modules that take a picture from the camera to a finished image, in the spirit of
 darktable without the complexity of its pipeline.
 
+It does three things. **The Library** finds your photos, **the image viewer** shows them large or
+side by side, and **the darkroom** develops them.
+
 Every adjustment can be limited to part of the photo with a mask, drawn on it or read from its
 light and colour, named and shared by several layers. The export window writes a photo for the
 web, Instagram, full size or print, and the command line uses the same presets.
-
-<p align="center">
-  <img alt="A mask being edited: the parts it selects, the snow and rocks along the stream, in yellow over the photo in grey; its panel with a gradient and the lightness, hue and chroma ranges, beside the local contrast layer it belongs to" src="assets/masks.jpg" width="50%">
-  <img alt="The Masks tab: each layer's own mask with a small picture of what it selects" src="assets/mask-list.jpg" width="27%">
-  <img alt="The export window: presets, size, JPEG, TIFF or PNG with quality, colour profile, sharpening for screen or print, which metadata to keep, file name and folder" src="assets/export.jpg" width="20%">
-</p>
 
 The Library keeps an index of the folders you add, on the internal disk or an external one,
 and never copies or moves a file by itself. It shows the photos as Bayerz develops them, by
@@ -55,18 +52,9 @@ by stars, camera mode, camera, lens, day, ISO and focal length. Space shows a ph
 the grid, and with several selected it compares them side by side with the values that differ
 in orange. Exports run in the background while you keep working.
 
-<p align="center">
-  <img alt="The Library in Italian, all photos by date: the filter bar with stars, camera modes, cameras, lenses, days, ISO speeds and the focal lengths as a small histogram; below, a day on a glacier in rows of photos; on the right the galleries and the chosen photo with its histogram and stars" src="assets/library.jpg" width="49%">
-  <img alt="Three photos of the same snowy peak compared side by side on near black, each with its name, stars and shooting values, the shutter speeds and focal lengths that differ in orange" src="assets/compare.jpg" width="49%">
-</p>
-
 The window speaks English and Italian. Settings have a tab of their own, with a
 sample photo that shows what each choice does. On a touchpad lists and photos follow your
 fingers and glide on when you lift them.
-
-<p align="center">
-  <img alt="Settings in a tab, on the darkroom's: what lies behind the photo, the space around it, the assessment frame, the clipping marks, with a sample photo beside them that follows each choice" src="assets/settings.jpg" width="60%">
-</p>
 
 ## Philosophy
 
@@ -75,8 +63,7 @@ OM-1. Noise at high ISO and fine detail from small pixels get the most care. It 
 of every OM System and Olympus body tried so far, back to the E-1, Panasonic's RW2 from the GH1 to
 the GH7 with their recorded lens distortion undone, Sony's ARW from the A100 to the A1 II, Canon's
 CR2 and CR3 from the 20D to the R5 Mark II, Nikon's NEF from the D1H to the Z 7II (the newest bodies' High
-Efficiency files not yet), Fujifilm's RAF from the GFX and the other bodies with a Bayer sensor (X-Trans not
-yet), Pentax's PEF, Samsung's SRW, Leica's RWL, and DNG with the corrections the file asks for. It knows what the camera did, High Res, Live ND, a bracket or a burst. Other formats
+Efficiency files not yet), Fujifilm's RAF, X-Trans and Bayer sensors alike, from the X-Pro1 to the X-T50 and the GFX, Pentax's PEF, Samsung's SRW, Leica's RWL, and DNG with the corrections the file asks for. It knows what the camera did, High Res, Live ND, a bracket or a burst. Other formats
 are not second class, and more are added along the way. Every camera tried, and how it went, is in
 [Supported cameras](wiki/file-formats/supported-cameras.md).
 
@@ -84,6 +71,11 @@ are not second class, and more are added along the way. Every camera tried, and 
 Bayerz never reads a RAW inside the program you use. A small separate program,
 `bayerz-decode`, opens it, locked down by the kernel (seccomp, landlock, resource limits), and
 can only hand back the pixels. Every part that reads outside data is fuzzed.
+
+**A demosaic of our own for X-Trans.** Fujifilm's X-Trans sensors have a method written for them, with
+weights fitted on public photos. On photos of known colours it comes 1.1 dB closer to the truth than
+Markesteijn's in three passes. How it was made is in the
+[study diary](wiki/notes/x-trans.md).
 
 **GPU by default.** Developing runs on the graphics card through Vulkan, and on the processor
 when there is none. The two agree to within one step in 8 bits.
@@ -140,7 +132,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.14.9 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.14.10 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

@@ -10,6 +10,14 @@ what to do if it shows again.
 
 ## Open
 
+### X-Trans: what is not ready (2026-12-25, 0.14.10, kernels)
+Raw denoise, lateral chromatic aberration and the auto radius of capture sharpening read a Bayer mosaic only: not offered on X-Trans, and said so.
+
+### Capture sharpening: a few dark, very blue pixels differ between card and processor (2026-12-25, 0.14.10, kernels)
+X-T10 at ISO 4000: 4 pixels of 16 million, up to 175 steps of 255 apart. Blues outside the working space, whose luminance is next to 0: the
+deconvolution divides by it, and a rounding decides. With capture sharpening off, or the lens off, they agree. Not of X-Trans: any sensor's noisy,
+saturated blue can do it. To look at: hold the change back where the luminance is near the floor.
+
 ### Fujifilm EXR files: only the first of two frames (2026-12-25, 0.14.9, raw)
 The EXR bodies (FinePix F550EXR to HS50EXR, S200EXR), the X10, X-S1 and XF1 write two frames of half the photosites. Bayerz develops the first,
 as LibRaw does by default; Adobe's DNGs keep both. The photo has half the pixels the camera's JPEG can have, and the second frame's lower noise or

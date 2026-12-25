@@ -39,7 +39,7 @@ const EngineModules = struct {
 };
 
 /// Kernels that have a GPU entry point in `src/kernels/gpu/NAME.zig`.
-const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "colour_equalizer", "colour_grading", "bw_mix", "bw_finish", "graduated", "vignette", "lens", "local_contrast", "sharpen", "unsharp", "denoise", "hot_pixels", "false_colour", "chromatic", "fringe", "retouch", "pattern", "ui", "window", "display", "cube" };
+const gpu_kernels = [_][]const u8{ "exposure", "agx", "normalize", "white_balance", "highlights", "input_color", "demosaic", "xtrans", "quantize", "scale", "superpixel", "mask_part", "mask_refine", "box", "exposure_mask", "matrix_mask", "colour_equalizer", "colour_grading", "bw_mix", "bw_finish", "graduated", "vignette", "lens", "local_contrast", "sharpen", "unsharp", "denoise", "hot_pixels", "false_colour", "chromatic", "fringe", "retouch", "pattern", "ui", "window", "display", "cube" };
 
 /// Compiles every GPU entry point to SPIR-V with Zig's own backend (no external compiler) and
 /// wraps the blobs in a module of aligned byte slices. The entry points import the same
@@ -738,6 +738,24 @@ pub fn build(b: *std.Build) void {
     const run_demosaic_eval = b.addRunArtifact(demosaic_eval);
     run_demosaic_eval.addPassthruArgs();
     b.step("demosaic-eval", "Measure demosaicing on real photos (-- FILE...)").dependOn(&run_demosaic_eval.step);
+
+    // xtrans-fit: the filters of the X-Trans demosaic, made and measured.
+    const xtrans_fit = b.addExecutable(.{
+        .name = "xtrans-fit",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/xtrans_fit.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "bz_core", .module = core },
+                .{ .name = "bz_raw", .module = raw },
+                .{ .name = "bz_kernels", .module = mods.kernels },
+            },
+        }),
+    });
+    const run_xtrans_fit = b.addRunArtifact(xtrans_fit);
+    run_xtrans_fit.addPassthruArgs();
+    b.step("xtrans-fit", "The X-Trans demosaic's filters (-- fit OUT FACTOR:FILE... | check FACTOR:FILE...)").dependOn(&run_xtrans_fit.step);
 
     // denoise-eval: denoise on a series of the same frame at several ISOs.
     const denoise_eval = b.addExecutable(.{

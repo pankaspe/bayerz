@@ -66,8 +66,8 @@ test "nothing clipped: nothing to do" {
 
 test "a light clipped in all three comes out far less pink, its ground untouched" {
     const gpa = testing.allocator;
-    inline for (.{ "RGGB", "GRBG", "GBRG", "BGGR" }) |name| {
-        var img = try scene(gpa, .bayer(name), size, size, sun);
+    for ([_]Cfa{ .bayer("RGGB"), .bayer("GRBG"), .bayer("GBRG"), .bayer("BGGR"), .xtrans, Cfa.xtrans.shifted(4, 1) }) |cfa| {
+        var img = try scene(gpa, cfa, size, size, sun);
         defer img.deinit(gpa);
         const r = (try highlights.survey(gpa, testing.io, img, balance, .reconstruct)).?;
         // The ground is neutral: no colour stands apart from the others there.
@@ -146,11 +146,10 @@ test "the clip method holds every site at the lowest clip level" {
 }
 
 test "the pattern reaches the kernel as the mosaic has it" {
-    inline for (.{ "RGGB", "GRBG", "GBRG", "BGGR" }) |name| {
-        const cfa: Cfa = .bayer(name);
+    for ([_]Cfa{ .bayer("RGGB"), .bayer("GRBG"), .bayer("GBRG"), .bayer("BGGR"), .xtrans, Cfa.xtrans.shifted(5, 2) }) |cfa| {
         const p: highlights.Push = .init(.{ .method = .reconstruct }, balance, cfa, 8, 8);
-        for (0..4) |y| for (0..4) |x| {
-            try testing.expectEqual(@as(u32, cfa.at(@intCast(x), @intCast(y))), highlights.colorAt(p.colors, @intCast(x), @intCast(y)));
+        for (0..13) |y| for (0..13) |x| {
+            try testing.expectEqual(@as(u32, cfa.at(@intCast(x), @intCast(y))), @import("../colors.zig").at(&p.colors, @intCast(x), @intCast(y)));
         };
         try testing.expectEqual(@as(f32, 1), p.floor);
         try testing.expectEqual(@as(f32, 2 * highlights.clipped_level), p.clip[0]);

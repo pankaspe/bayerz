@@ -80,6 +80,8 @@ normalize: Kernel,
 white_balance: Kernel,
 highlights: Kernel,
 demosaic: Kernel,
+/// `kernels.xtrans`, once a photo needed it.
+xtrans: ?XTrans = null,
 superpixel: Kernel,
 scale: Kernel,
 /// `kernels.lens`: the developed picture, the result, the shading map (`shading_table`).
@@ -317,6 +319,7 @@ pub fn deinit(p: *Pipeline) void {
     p.white_balance.deinit(c);
     p.highlights.deinit(c);
     p.demosaic.deinit(c);
+    if (p.xtrans) |*x| x.deinit(c);
     p.superpixel.deinit(c);
     p.scale.deinit(c);
     p.lens.deinit(c);
@@ -400,7 +403,8 @@ const Work = struct {
 fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develop.Resolved, made: kernels.develop.Making, last: Stage, work: *Work) Error!void {
     const c = p.context;
     const cfa = image.cfa orelse return error.NotMosaic;
-    if (!cfa.isBayer()) return error.NotBayer;
+    if (cfa.cell() == null) return error.NotBayer;
+    const six = !cfa.isBayer();
     const area = r.developed;
     // Past this the kernels would index beyond their buffers; the caller develops it elsewhere.
     if (area.area() > c.max_pixels) return error.TooLarge;
@@ -411,6 +415,7 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     const n: u64 = area.area();
     const mosaic_cfa = cfa.shifted(area.x, area.y);
 
+    const xtrans_kernel: ?*XTrans = if (six and reaches(last, .demosaic)) try p.xtransKernel(gpa) else null;
     const src = try p.source(image, inputs.params);
     work.mosaic = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
     errdefer work.mosaic.deinit(c);
@@ -460,7 +465,7 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
 
     // The hot sites fixed into the demosaic's first plane (or a plane of their own), then
     // copied back: before anything else reads that plane.
-    const hot: ?kernels.hot_pixels.Push = if (!reaches(last, .highlights)) null else if (made.hot_pixels) |settings| kernels.hot_pixels.Push.init(settings, area.width, area.height) else null;
+    const hot: ?kernels.hot_pixels.Push = if (!reaches(last, .highlights)) null else if (made.hot_pixels) |settings| kernels.hot_pixels.Push.init(settings, mosaic_cfa, area.width, area.height) else null;
     const hot_out: ?Buffer = if (hot == null) null else if (work.made != 0) work.planes[0] else try p.extraBuffer(work, n * 4);
     // The lateral aberration: the green into the demosaic's first plane, the result into its
     // second (or planes of their own), copied back.
@@ -481,11 +486,7 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     errdefer rec.deinit();
     try rec.dispatch(&p.normalize, 0, std.mem.asBytes(&inputs.push), groups);
     if (!reaches(last, .white_balance)) return rec.submit();
-    const balance: kernels.white_balance.Push = .{
-        .factors = kernels.white_balance.bayerFactors(input.multipliers, mosaic_cfa),
-        .width = area.width,
-        .height = area.height,
-    };
+    const balance: kernels.white_balance.Push = .init(input.multipliers, mosaic_cfa, area.width, area.height);
     try rec.dispatch(&p.white_balance, 0, std.mem.asBytes(&balance), groups);
     if (hot) |push| {
         try p.hot_pixels.bind(c, 0, &.{ work.mosaic, hot_out.? });
@@ -530,16 +531,31 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
         kernels.fringe.Push.init(made.fringe, area.width / 2, area.height / 2, true)
     else
         kernels.fringe.Push.init(made.fringe, area.width, area.height, false);
-    if (r.half) {
+    if (r.half and six) {
+        const x = xtrans_kernel.?;
+        const m = work.mosaic;
+        try x.kernel.bind(c, 0, &.{ m, x.table, m, m, m, m, m, work.picture.? });
+        const push = try kernels.xtrans.Push.init(mosaic, kernels.xtrans.Push.half_pass);
+        try rec.dispatch(&x.kernel, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count()), 1, 1 });
+    } else if (r.half) {
         try p.superpixel.bind(c, 0, &.{ work.mosaic, work.picture.? });
         const push = kernels.demosaic.SuperpixelPush.init(mosaic);
         try rec.dispatch(&p.superpixel, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.out_width * push.out_height), 1, 1 });
     } else {
         const pl = work.planes;
-        try p.demosaic.bind(c, 0, &.{ work.mosaic, pl[0], pl[1], pl[2], pl[3], pl[4], pl[5], work.picture.? });
-        for (0..kernels.demosaic.Push.passes) |pass| {
-            const push = kernels.demosaic.Push.init(mosaic, @intCast(pass));
-            try rec.dispatch(&p.demosaic, 0, std.mem.asBytes(&push), groups);
+        if (six) {
+            const x = xtrans_kernel.?;
+            try x.kernel.bind(c, 0, &.{ work.mosaic, x.table, pl[0], pl[1], pl[2], pl[3], pl[4], work.picture.? });
+            for (0..kernels.xtrans.Push.passes) |pass| {
+                const push = try kernels.xtrans.Push.init(mosaic, @intCast(pass));
+                try rec.dispatch(&x.kernel, 0, std.mem.asBytes(&push), groups);
+            }
+        } else {
+            try p.demosaic.bind(c, 0, &.{ work.mosaic, pl[0], pl[1], pl[2], pl[3], pl[4], pl[5], work.picture.? });
+            for (0..kernels.demosaic.Push.passes) |pass| {
+                const push = kernels.demosaic.Push.init(mosaic, @intCast(pass));
+                try rec.dispatch(&p.demosaic, 0, std.mem.asBytes(&push), groups);
+            }
         }
         // The false colours out, the demosaic's first two planes free again.
         if (kernels.false_colour.Push.init(made.false_colour, mosaic.width, mosaic.height)) |fc| {
@@ -573,6 +589,34 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     }
     try rec.submit();
     p.mark("gpu: normalize to demosaic");
+}
+
+/// The X-Trans demosaic and its filters, on the device.
+const XTrans = struct {
+    kernel: Kernel,
+    table: Buffer,
+
+    fn deinit(x: *XTrans, c: *Context) void {
+        x.table.deinit(c);
+        x.kernel.deinit(c);
+    }
+};
+
+/// Made for the first photo that needs it.
+fn xtransKernel(p: *Pipeline, gpa: Allocator) Error!*XTrans {
+    if (p.xtrans) |*x| return x;
+    const c = p.context;
+    const table = try gpa.create(kernels.xtrans.Table);
+    defer gpa.destroy(table);
+    kernels.xtrans.fill(table);
+    var kernel = try Kernel.init(c, kernels.spirv.xtrans, .{ .buffers = 8, .push_bytes = @sizeOf(kernels.xtrans.Push), .group_ns = 200 });
+    errdefer kernel.deinit(c);
+    var buffer = try Buffer.init(c, @sizeOf(kernels.xtrans.Table), .{ .storage_buffer = true }, .device);
+    errdefer buffer.deinit(c);
+    try c.upload(buffer, 0, std.mem.sliceAsBytes(table[0..]));
+    p.xtrans = .{ .kernel = kernel, .table = buffer };
+    p.mark("gpu: x-trans kernel");
+    return &p.xtrans.?;
 }
 
 /// Retouching's spots on the device: their passes, the buffers they read and write.

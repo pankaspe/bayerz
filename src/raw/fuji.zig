@@ -246,13 +246,22 @@ pub fn areas(raf: Raf, r: Raw) Areas {
 }
 
 /// How many stops darker than its sensitivity the photo was taken, to save the highlights (the
-/// camera's dynamic range at 200 or 400 %).
-pub fn savedStops(raf: Raf) f64 {
+/// camera's dynamic range at 200 or 400 %); below 0 for one taken lighter (sensitivities under the
+/// sensor's own).
+pub fn savedStops(raf: Raf, r: Raw) f64 {
     const v = raf.words(Raf.id.exposure_bias, 2) orelse return 0;
     const bias: i16 = @bitCast(v[0]);
-    if (v[1] == 0 or bias >= 0) return 0;
-    // In stops, a fraction; what is left of a whole one is the body's own.
-    return @floatFromInt(@min(3, @divFloor(-@as(i32, bias), v[1])));
+    if (v[1] == 0) return 0;
+    // In stops, a fraction. The X-Trans bodies have one zero each size of sensor, the others their
+    // own: there only whole stops count.
+    if (r.cfa.isBayer()) {
+        if (bias >= 0) return 0;
+        return @floatFromInt(@min(3, @divFloor(-@as(i32, bias), v[1])));
+    }
+    const zero: f64 = if (r.width < 4500) 0.58 else 0.72;
+    const stops = -@as(f64, @floatFromInt(bias)) / @as(f64, @floatFromInt(v[1])) - zero;
+    // The fraction is of a third of a stop at the finest, written with two decimals.
+    return if (@abs(stops) < 0.05) 0 else std.math.clamp(@round(stops * 100) / 100, -2, 3);
 }
 
 const max_knots = 32;

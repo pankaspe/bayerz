@@ -4,14 +4,20 @@ How to use Bayerz, written for photographers. The same pages are on the website;
 are plain Markdown, kept in step with the code in every release.
 
 New to RAW developing? Start with [Getting started](getting-started/introduction.md), then
-read [How Bayerz works](how-it-works/sensor-to-picture.md). The command line comes last: you
-never need it to edit your photos.
+read [How Bayerz works](how-it-works/sensor-to-picture.md).
+
+Bayerz does three things, and each has its part here: [the Library](library/overview.md) finds the
+photos, [the image viewer](viewer/viewing.md) looks at them, [the darkroom](darkroom/window.md)
+develops them. The [study diary](notes/project.md) tells how it is made. The command line comes
+last: you never need it to edit your photos.
 
 ## Getting started
 
 - [Introduction](getting-started/introduction.md)
 - [Install](getting-started/install.md)
 - [Your first photo](getting-started/first-photo.md)
+- [Settings](darkroom/settings.md)
+- [Keyboard shortcuts](darkroom/shortcuts.md)
 
 ## How Bayerz works
 
@@ -20,48 +26,71 @@ never need it to edit your photos.
 - [The pipeline](how-it-works/pipeline.md)
 - [Glossary](how-it-works/glossary.md)
 
+## The Library
+
+- [The Library](library/overview.md)
+- Finding photos
+  - [Folders and disks](library/folders.md)
+  - [By date](library/timeline.md)
+  - [The grid](library/grid.md)
+  - [Filtering and searching](library/filters.md)
+- Sorting photos
+  - [Stars, marks and series](library/ratings.md)
+  - [Galleries](library/galleries.md)
+  - [Info](library/info.md)
+  - [Working with files](library/files.md)
+
+## The image viewer
+
+- [Looking at a photo large](viewer/viewing.md)
+- [Comparing photos](viewer/comparing.md)
+
 ## The darkroom
 
-- [The window](darkroom/window.md)
-- [The Library](darkroom/library.md)
-- [Opening photos](darkroom/opening-photos.md)
-- [Looking at the photo](darkroom/viewing.md)
-- [The module sidebar](darkroom/sidebar.md)
-- [Exporting a photo](darkroom/export.md)
-- [Settings](darkroom/settings.md)
-- [Keyboard shortcuts](darkroom/shortcuts.md)
-
-## Edits
-
-- [Edits and sidecars](editing/edits.md)
-- [History and snapshots](editing/history.md)
-- [Variants](editing/variants.md)
-- [Copy and paste an edit](editing/copy-paste.md)
-- [Masks](editing/masks.md)
-- [Presets](editing/presets.md)
-
-## Modules
-
+- The window
+  - [The window](darkroom/window.md)
+  - [Opening photos](darkroom/opening-photos.md)
+  - [Looking at the photo](darkroom/viewing.md)
+  - [The module sidebar](darkroom/sidebar.md)
+  - [Exporting a photo](darkroom/export.md)
+- Your edits
+  - [Edits and sidecars](editing/edits.md)
+  - [History and snapshots](editing/history.md)
+  - [Variants](editing/variants.md)
+  - [Copy and paste an edit](editing/copy-paste.md)
+  - [Masks](editing/masks.md)
+  - [Presets](editing/presets.md)
 - [How modules work](modules/overview.md)
-- [Exposure](modules/exposure.md)
-- [Highlights](modules/highlights.md)
-- [White balance](modules/white-balance.md)
-- [AgX](modules/agx.md)
-- [Capture sharpening](modules/capture-sharpening.md)
-- [Demosaic](modules/demosaic.md)
-- [Raw denoise](modules/denoise.md)
-- [Hot pixels](modules/hot-pixels.md)
-- [Sharpen](modules/sharpen.md)
-- [Colour equalizer](modules/colour-equalizer.md)
-- [Colour grading](modules/colour-grading.md)
-- [Local contrast](modules/local-contrast.md)
-- [Graduated density](modules/graduated-density.md)
-- [Vignette](modules/vignette.md)
-- [Chromatic aberration](modules/chromatic-aberration.md)
-- [Retouch](modules/retouch.md)
-- [Lens](modules/lens.md)
-- [Crop](modules/crop.md)
-- [Black and white](modules/black-white.md)
+- Base modules
+  - [Crop](modules/crop.md)
+  - [White balance](modules/white-balance.md)
+  - [Exposure](modules/exposure.md)
+  - [AgX](modules/agx.md)
+- Raw modules
+  - [Hot pixels](modules/hot-pixels.md)
+  - [Highlights](modules/highlights.md)
+  - [Chromatic aberration](modules/chromatic-aberration.md)
+  - [Raw denoise](modules/denoise.md)
+  - [Demosaic](modules/demosaic.md)
+  - [Retouch](modules/retouch.md)
+  - [Lens](modules/lens.md)
+- Detail modules
+  - [Capture sharpening](modules/capture-sharpening.md)
+  - [Local contrast](modules/local-contrast.md)
+  - [Sharpen](modules/sharpen.md)
+- Colour modules
+  - [Colour equalizer](modules/colour-equalizer.md)
+  - [Black and white](modules/black-white.md)
+  - [Colour grading](modules/colour-grading.md)
+- Effects modules
+  - [Graduated density](modules/graduated-density.md)
+  - [Vignette](modules/vignette.md)
+
+## Study diary
+
+- [About the project](notes/project.md)
+- [A demosaic for X-Trans](notes/x-trans.md)
+- [Things we learned](notes/learned.md)
 
 ## File formats
 

@@ -6,8 +6,6 @@ is from the photo itself.
 **In the darkroom:** DEVELOP (Raw) · **Key** `denoise` · off until you choose a preset · no
 mask
 
-![Raw denoise open in DEVELOP: Off, Low, Medium and High with Low chosen, Luminance 60 %, Colour 100 %, Strength 75 %, and Advanced folded](../images/screens/denoise-side.webp "Raw denoise at Low, on an ISO 800 shot.")
-
 ## What it does
 
 Every photo carries some noise: the grain and the coloured speckles you see in dark areas,
@@ -23,6 +21,9 @@ Brightness noise and colour noise are handled apart. Colour noise (the coloured 
 looks wrong at any amount, so it is taken out fully. A little brightness noise looks like
 film grain and keeps the photo's texture alive, so by default a fifth of it is left, as a
 fine grey grain.
+
+Photos of Fujifilm's **X-Trans** sensors cannot be denoised yet: the row says so, and nothing is
+done to them.
 
 ## When to use it
 

@@ -272,7 +272,7 @@ const Photo = struct {
             .doc = doc,
             .width = size[0],
             .height = size[1],
-            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image), .lens = image.lens, .shaded = image.shading.any(), .photo = size },
+            .sidebar = .{ .lights = try sidebar_mod.lightsOf(gpa, image), .camera_ev = sidebar_mod.cameraEv(image), .lens = image.lens, .shaded = image.shading.any(), .xtrans = if (image.cfa) |c| c.xtransPhase() != null else false, .photo = size },
             .facts = facts,
             .camera = camera,
             .sensor_shape = .of(image),

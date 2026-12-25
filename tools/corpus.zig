@@ -146,7 +146,7 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
         }
     }
     check.color = image.color.source;
-    if (image.cfa) |cfa| if (cfa.isBayer() and image.channels == 1) try prepare(gpa, io, image, &check);
+    if (image.cfa) |cfa| if (cfa.cell() != null and image.channels == 1) try prepare(gpa, io, image, &check);
     return check;
 }
 

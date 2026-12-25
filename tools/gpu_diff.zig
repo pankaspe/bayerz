@@ -164,7 +164,7 @@ const Error = anyerror;
 
 fn diff(gpa: std.mem.Allocator, io: std.Io, out: *Writer, image: raw.SensorImage, args: Args) Error!u8 {
     const cfa = image.cfa orelse return error.NotMosaic;
-    if (!cfa.isBayer()) return error.NotBayer;
+    if (cfa.cell() == null) return error.NotBayer;
     const input = try kernels.input_color.derive(image.color, .rec2020, .cat16);
 
     var context = gpu.Context.init(gpa, .{ .validation = false, .device_index = args.device }) catch |err| {

@@ -62,7 +62,7 @@ pub const Missing = struct {
             .format => why,
             .colours => "no colour matrix for this camera",
             .linear => "linear raw: already demosaiced",
-            .pattern => "not a Bayer sensor",
+            .pattern => "neither a Bayer nor an X-Trans sensor",
         }, core.version, samples });
         var out: Writer.Allocating = .init(arena);
         address(&out.writer, title, body) catch return error.OutOfMemory;

@@ -6,8 +6,6 @@ greens, warmer skin, without touching the rest.
 **In the darkroom:** an adjustment (Colour) · **Key** `colour_equalizer` · repeatable · added
 with "+ Add an adjustment mask"
 
-![A colour equalizer layer open in ADJUSTMENTS: the Look menu on Deeper sky, the Hue, Saturation and Brightness tabs with Saturation chosen, and its curve across the colours](../images/screens/colour-equalizer-side.webp "A colour equalizer layer with the Deeper sky look.")
-
 ## What it does
 
 Three curves run across the colour wheel, from red through yellow, green, cyan, blue and

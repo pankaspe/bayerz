@@ -76,6 +76,20 @@ test "the exposure of a photo taken darker, a stop or two" {
     }
 }
 
+test "the exposure of an X-Trans body: hundredths of a stop, lighter ones too" {
+    var px: [48 * 24]u16 = @splat(300);
+    var base: f64 = undefined;
+    // This sensor is a small one: its zero is 0.58.
+    for ([_]i16{ -58, -57, -68, -158, -225, 42 }, [_]f64{ 0, 0, 0.1, 1, 1.67, -1 }) |bias, stops| {
+        var image = try load(&px, 48, .{ .model = "X-T4\x00", .packing = .compressed, .fuji = .{ .cfa = raw_testing.xtrans }, .black = &@as([36]u32, @splat(64)), .bias = .{ bias, 100 } });
+        defer image.deinit(testing.allocator);
+        if (bias == -58) base = image.color.baseline_exposure;
+        try testing.expectApproxEqAbs(base + stops, image.color.baseline_exposure, 1e-9);
+        try testing.expect(image.color.source != .none);
+        try testing.expectEqual(16370, image.white[0]);
+    }
+}
+
 test "the lens's tables" {
     var px: [600 * 400]u16 = @splat(300);
     var image = try load(&px, 600, .{ .distortion = &raw_testing.fuji_curve, .vignetting = &raw_testing.fuji_light });

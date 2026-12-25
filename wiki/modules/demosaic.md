@@ -33,7 +33,7 @@ In the darkroom these are lines of the **Sensor** row in DEVELOP.
 | Control | Key | Range | Default | What it does |
 | --- | --- | --- | --- | --- |
 | False colours | `false_colour` | Off, Low, High | Low | Low takes out the red and blue dots in one pass; High in three, for the stubborn ones; Off leaves the demosaic as it is |
-| Demosaic | — | RCD | RCD | The method, shown only: there is one for now |
+| Demosaic | — | RCD, X-Trans | from the photo | The method, shown only: the photo's sensor decides it |
 
 ## How it works
 
@@ -43,6 +43,14 @@ each estimate by how smooth the photo is that way, and blends vertical and horiz
 which way the edges run. Red and blue then follow as differences from green, first along the
 diagonals, then across the green pixels. The weights and the direction test are Bayerz's
 own.
+
+**Fujifilm's X-Trans sensors** arrange their filters in a pattern of 6 × 6 instead of 2 × 2, and
+have a method of their own. Bayerz first estimates how light each photosite's surroundings are,
+and reads from that which way the detail runs, how strong it is and how clearly it has one
+direction. For each of the 96 cases it has a set of weights, and the two missing colours are
+the weighted sum of the 81 photosites around. The weights were not chosen by hand: they are the
+ones that best rebuild a set of photographs whose true colours are known. How it was made and how
+it measures is told in [A demosaic for X-Trans](../notes/x-trans.md).
 
 False colours are then taken out in the same light: for every pixel, the colour differences
 red − green and blue − green are replaced by their **median** over the 3 × 3 pixels around it.
@@ -55,7 +63,8 @@ dot would. On a 20 MP photo it costs about 5 ms (Low) or 16 ms (High) on the gra
 
 When the photo is shown at half its size or smaller (a whole photo on a normal screen), the
 demosaic is skipped: each 2 × 2 group of sensor pixels, which holds red, two greens and blue,
-simply becomes one pixel. That is much faster, has no false colours, and at that size looks
+simply becomes one pixel (on X-Trans, from a few more photosites around, with weights of their
+own). That is much faster, has no false colours, and at that size looks
 the same. False colours act when you zoom in and when you export.
 
 ## Where it sits in the pipeline

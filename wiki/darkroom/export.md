@@ -4,8 +4,6 @@ The export window writes the photo shown as a JPEG, TIFF or PNG: its size, file,
 
 Open it with `Ctrl+E`, or **Export…** in the gear menu. It lies over the darkroom; `Esc`, **Cancel** or a click outside put it away. **Export** closes it and the photo is written in the background: the bar under the photo says "Exporting…", then what was written (size and weight) or why it could not be. You can go on editing meanwhile; the export uses the edit as it was when you pressed the button.
 
-![The export window over the darkroom: the presets Web 2048, Instagram 4:5, Full size and Print TIFF and + Save; the size by long edge, 2048 px; JPEG at quality 90; the sRGB colour profile; sharpening for Screen; the metadata switches; the name {name}_web; and at the bottom the result, 1536 × 2048 JPEG 90 sRGB, with Cancel and Export](../images/screens/export.webp "The export window with the Web 2048 preset.")
-
 ## Presets
 
 Four come with Bayerz:

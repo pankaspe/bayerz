@@ -247,6 +247,32 @@ pub const Cfa = struct {
             (p[1] == 1 and p[2] == 1 and p[0] + p[3] == 2 and p[0] != 1);
     }
 
+    /// The X-Trans pattern: every such sensor's is this one from some site.
+    pub const xtrans: Cfa = c: {
+        var c: Cfa = .{ .width = 6, .height = 6, .colors = @splat(0) };
+        for ("GGRGGBGGBGGRBRGRBGGGBGGRGGRGGBRBGBRG", 0..) |l, k| c.colors[k] = switch (l) {
+            'R' => 0,
+            'G' => 1,
+            else => 2,
+        };
+        break :c c;
+    };
+
+    /// Where this pattern's first site lies in `xtrans`; null when it is not X-Trans.
+    pub fn xtransPhase(c: Cfa) ?[2]u32 {
+        if (c.width != 6 or c.height != 6) return null;
+        for (0..6) |y| for (0..6) |x| {
+            if (std.mem.eql(u8, xtrans.shifted(@intCast(x), @intCast(y)).colors[0..36], c.colors[0..36])) return .{ @intCast(x), @intCast(y) };
+        };
+        return null;
+    }
+
+    /// The side of a square of sites that holds every colour wherever it is laid: 2 on Bayer, 3
+    /// on X-Trans. Null on other patterns, which are not developed.
+    pub fn cell(c: Cfa) ?u32 {
+        return if (c.isBayer()) 2 else if (c.xtransPhase() != null) 3 else null;
+    }
+
     /// The pattern as seen from (`dx`, `dy`): site (x, y) of the result is site (x + dx, y + dy)
     /// of this one. For an image cut out of the sensor at that offset.
     pub fn shifted(c: Cfa, dx: u32, dy: u32) Cfa {
@@ -392,6 +418,27 @@ test "cfa" {
     try std.testing.expect(!Cfa.bayer("RGBG").isBayer());
     try std.testing.expect(!Cfa.bayer("GGRB").isBayer());
     try std.testing.expect(!Cfa.bayer("RRGB").isBayer());
+}
+
+test "x-trans: known from any of its sites, and every cell holds every colour" {
+    for (0..6) |dy| for (0..6) |dx| {
+        const c = Cfa.xtrans.shifted(@intCast(dx), @intCast(dy));
+        const phase = c.xtransPhase().?;
+        // The pattern repeats every (3, 3) sites with red and blue exchanged only.
+        try std.testing.expectEqual(c, Cfa.xtrans.shifted(phase[0], phase[1]));
+        try std.testing.expectEqual(3, c.cell().?);
+        var seen: u8 = 0;
+        for (0..3) |y| for (0..3) |x| {
+            seen |= @as(u8, 1) << @intCast(c.at(@intCast(x), @intCast(y)));
+        };
+        try std.testing.expectEqual(7, seen);
+    };
+    var other = Cfa.xtrans;
+    other.colors[0] = 0;
+    try std.testing.expectEqual(null, other.cell());
+    try std.testing.expectEqual(null, Cfa.bayer("RGGB").xtransPhase());
+    try std.testing.expectEqual(2, Cfa.bayer("GBRG").cell().?);
+    try std.testing.expectEqual(null, Cfa.bayer("RGBG").cell());
 }
 
 test "a cut-out sees the pattern from its corner" {

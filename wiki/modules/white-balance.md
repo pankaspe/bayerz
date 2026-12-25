@@ -5,8 +5,6 @@ Makes neutral what was neutral under the light of the scene.
 **In the darkroom:** DEVELOP (Base) · **Key** `white_balance` · the first always there · more can
 be added as adjustments, each with its own mask (for mixed light)
 
-![White balance open in DEVELOP: Light set to Custom, Temperature 5115 K, Tint +30.3, Advanced folded, and the Pick a neutral area button](../images/screens/white-balance-side.webp "White balance open, set by hand.")
-
 ## What it does
 
 Every light has a colour. Candlelight is orange, shade under a blue sky is blue, an office

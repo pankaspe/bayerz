@@ -1,13 +1,16 @@
 //! Hot pixels: sites of the sensor stuck far brighter than the light they saw (a leaky
 //! photosite, worse with heat, long exposures and high ISO), which the demosaic would turn into
-//! red, green or blue dots. A site is hot when it stands above every one of its eight nearest
-//! sites of its colour by more than they differ among themselves (or a quarter of their light),
+//! red, green or blue dots. A site is hot when it stands above every one of its nearest
+//! sites of its colour (eight on a Bayer pattern, those within two sites on X-Trans) by more than they differ among themselves (or a quarter of their light),
 //! and alone: the lens spreads any real point of light over its nearest sites, of the other
 //! colours, too. It takes the mean of those neighbours but the brightest.
 
 const std = @import("std");
 const core = @import("bz_core");
+const raw = @import("bz_raw");
 const prepare = @import("prepare.zig");
+const colors = @import("colors.zig");
+const Colors = colors.Colors;
 const Allocator = std.mem.Allocator;
 const Mosaic = prepare.Mosaic;
 
@@ -32,11 +35,12 @@ pub const Push = extern struct {
     width: u32,
     height: u32,
     threshold: f32,
+    colors: Colors,
 
-    /// The pass for `s` on a `width × height` mosaic; null when there is nothing to do.
-    pub fn init(s: Settings, width: u32, height: u32) ?Push {
+    /// The pass for `s` on a `width × height` mosaic of pattern `cfa`; null when there is nothing to do.
+    pub fn init(s: Settings, cfa: raw.SensorImage.Cfa, width: u32, height: u32) ?Push {
         if (!(s.threshold > 0) or !std.math.isFinite(s.threshold) or width < 2 * reach + 1 or height < 2 * reach + 1) return null;
-        return .{ .count = width * height, .width = width, .height = height, .threshold = s.threshold };
+        return .{ .count = width * height, .width = width, .height = height, .threshold = s.threshold, .colors = .init(cfa) };
     }
 };
 
@@ -88,17 +92,65 @@ inline fn fixAt(p: anytype, in: anytype, out: anytype, i: u32, x: u32, y: u32, c
     out.v[i] = if (v - hi > margin and !spread) (sum - hi) * (1.0 / 7.0) else v;
 }
 
+/// `fixAt` on an X-Trans pattern: the sites of its colour are those the pattern says, all around.
+/// Past the edge there is none.
+inline fn fixSix(p: anytype, in: anytype, out: anytype, i: u32, x: u32, y: u32) void {
+    const cx: i32 = @bitCast(x);
+    const cy: i32 = @bitCast(y);
+    const w: i32 = @bitCast(p.width);
+    const h: i32 = @bitCast(p.height);
+    const v = in.v[i];
+    const own = colors.at(&p.colors, x, y);
+    var hi: f32 = -std.math.inf(f32);
+    var lo: f32 = std.math.inf(f32);
+    var sum: f32 = 0;
+    var n: f32 = 0;
+    var near: f32 = 0;
+    var beside: f32 = 0;
+    var dy: i32 = -reach;
+    while (dy <= reach) : (dy += 1) {
+        var dx: i32 = -reach;
+        while (dx <= reach) : (dx += 1) {
+            const sx = cx + dx;
+            const sy = cy + dy;
+            const d = dx * dx + dy * dy;
+            if (d == 0 or sx < 0 or sy < 0 or sx >= w or sy >= h) continue;
+            const s = in.v[@as(u32, @bitCast(sy * w + sx))];
+            if (d == 1) {
+                near += s;
+                beside += 1;
+            }
+            if (colors.at(&p.colors, @bitCast(sx), @bitCast(sy)) == own) {
+                hi = @max(hi, s);
+                lo = @min(lo, s);
+                sum += s;
+                n += 1;
+            }
+        }
+    }
+    // Too few to tell (a corner).
+    if (n < 3) {
+        out.v[i] = v;
+        return;
+    }
+    const margin = p.threshold * @max(@max(hi - lo, relative * hi), floor);
+    const ring = sum / n;
+    const spread = near / beside - ring > lit * (v - ring);
+    out.v[i] = if (v - hi > margin and !spread) (sum - hi) / (n - 1) else v;
+}
+
 /// Site `i` (column `x`, row `y`) of the pass (`p` a pointer to a `Push`).
 pub inline fn site(p: anytype, in: anytype, out: anytype, i: u32, x: u32, y: u32) void {
+    if (p.colors.six != 0) return fixSix(p, in, out, i, x, y);
     if (x >= reach and y >= reach and x + reach < p.width and y + reach < p.height) fixAt(p, in, out, i, x, y, false) else fixAt(p, in, out, i, x, y, true);
 }
 
 const Plane = struct { v: []f32 };
 
-/// Fixes the hot sites of `mosaic` (normalised and balanced, a Bayer pattern) in place, as `s`
+/// Fixes the hot sites of `mosaic` (normalised and balanced, a Bayer or X-Trans pattern) in place, as `s`
 /// says; how many there were.
 pub fn apply(gpa: Allocator, io: std.Io, mosaic: *Mosaic, s: Settings) (Allocator.Error || error{Canceled})!usize {
-    const push = Push.init(s, mosaic.width, mosaic.height) orelse return 0;
+    const push = Push.init(s, mosaic.cfa, mosaic.width, mosaic.height) orelse return 0;
     const out = try gpa.alloc(f32, mosaic.samples.len);
     defer gpa.free(out);
     const Ctx = struct {

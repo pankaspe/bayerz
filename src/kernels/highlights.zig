@@ -12,6 +12,8 @@ const raw = @import("bz_raw");
 const prepare = @import("prepare.zig");
 const Mosaic = prepare.Mosaic;
 const Multipliers = @import("white_balance.zig").Multipliers;
+const colors = @import("colors.zig");
+const Colors = colors.Colors;
 
 pub const Method = enum { reconstruct, clip };
 
@@ -20,7 +22,7 @@ pub const Method = enum { reconstruct, clip };
 pub const clipped_level: f32 = 1 - 1e-4;
 
 /// Sites just below clipping that tell a colour's difference from the others: those within
-/// this many 2 × 2 cells of a cell where the colour clipped.
+/// this many cells of a cell where the colour clipped.
 pub const border = 4;
 
 /// Below this share of its clip level, a site near a clipped area is too dark to tell its
@@ -38,8 +40,7 @@ pub const Reconstruction = struct {
 pub const Push = extern struct {
     width: u32,
     height: u32,
-    /// The colour of each site of the 2 × 2 pattern, row by row, two bits each.
-    colors: u32,
+    colors: Colors,
     /// 0 reconstruct, 1 clip.
     method: u32,
     /// The clip level of red, green and blue after white balance.
@@ -49,14 +50,12 @@ pub const Push = extern struct {
     floor: f32,
 
     pub fn init(r: Reconstruction, m: Multipliers, cfa: raw.SensorImage.Cfa, width: u32, height: u32) Push {
-        var colors: u32 = 0;
-        for (cfa.colors[0..4], 0..) |c, i| colors |= @as(u32, @min(c, 2)) << @intCast(2 * i);
         var clip: [3]f32 = undefined;
         for (&clip, m.rgb) |*o, f| o.* = f * clipped_level;
         return .{
             .width = width,
             .height = height,
-            .colors = colors,
+            .colors = .init(cfa),
             .method = @intFromBool(r.method == .clip),
             .clip = clip,
             .chroma = r.chroma,
@@ -64,12 +63,6 @@ pub const Push = extern struct {
         };
     }
 };
-
-/// The colour (0 red, 1 green, 2 blue) of site (x, y).
-pub inline fn colorAt(colors: u32, x: u32, y: u32) u32 {
-    const shift: u5 = @intCast(((y & 1) * 2 + (x & 1)) * 2);
-    return (colors >> shift) & 3;
-}
 
 /// One of three values, chosen without indexing (the device reads a run-time index of the push
 /// constants wrong).
@@ -83,7 +76,7 @@ pub inline fn site(src: anytype, p: anytype, x: u32, y: u32) f32 {
     const w = p.width;
     const v = src.at(y * w + x);
     if (p.method == 1) return @min(v, p.floor);
-    const c = colorAt(p.colors, x, y);
+    const c = colors.at(&p.colors, x, y);
     if (!(v >= pick(c, p.clip[0], p.clip[1], p.clip[2]))) return v;
     var s0: f32 = 0;
     var s1: f32 = 0;
@@ -97,7 +90,7 @@ pub inline fn site(src: anytype, p: anytype, x: u32, y: u32) f32 {
     while (yy <= y1) : (yy += 1) {
         var xx: u32 = if (x == 0) 0 else x - 1;
         while (xx <= x1) : (xx += 1) {
-            const o = colorAt(p.colors, xx, yy);
+            const o = colors.at(&p.colors, xx, yy);
             const s = @max(src.at(yy * w + xx), 0);
             if (o == 0) {
                 s0 += s;
@@ -111,10 +104,12 @@ pub inline fn site(src: anytype, p: anytype, x: u32, y: u32) f32 {
             }
         }
     }
-    // The means of the two other colours (a 3 × 3 neighbourhood of a Bayer mosaic of at least
-    // 2 × 2 holds every colour).
-    const a = if (c == 0) s1 / @max(n1, 1) else s0 / @max(n0, 1);
-    const b = if (c == 2) s1 / @max(n1, 1) else s2 / @max(n2, 1);
+    // The means of the two other colours. A 3 × 3 neighbourhood holds every colour, but for a few
+    // sites of an X-Trans mosaic's edge, cut short: there the colour found stands for both.
+    var a = if (c == 0) s1 / @max(n1, 1) else s0 / @max(n0, 1);
+    var b = if (c == 2) s1 / @max(n1, 1) else s2 / @max(n2, 1);
+    if ((if (c == 0) n1 else n0) == 0) a = b;
+    if ((if (c == 2) n1 else n2) == 0) b = a;
     return @max(v, 0.5 * (a + b) + pick(c, p.chroma[0], p.chroma[1], p.chroma[2]));
 }
 
@@ -122,17 +117,24 @@ pub const Error = prepare.Error;
 
 /// What `apply` needs of `image` for multipliers `m`: null when the method changes nothing (no
 /// site clipped, for reconstruction; no method). Reads the whole camera's picture from its raw samples,
-/// normalised as `prepare` does, in 2 × 2 cells.
+/// normalised as `prepare` does, in cells of the pattern's (`Cfa.cell`).
 pub fn survey(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, m: Multipliers, asked: ?Method) Error!?Reconstruction {
     const method = asked orelse return null;
     if (method == .clip) return .{ .method = .clip };
     try image.validate(null);
     const cfa = image.cfa orelse return error.NotMosaic;
-    if (image.channels != 1 or !cfa.isBayer()) return error.NotMosaic;
+    if (image.channels != 1) return error.NotMosaic;
+    return switch (cfa.cell() orelse return error.NotMosaic) {
+        2 => surveyCells(2, gpa, io, image, m, cfa),
+        else => surveyCells(3, gpa, io, image, m, cfa),
+    };
+}
+
+fn surveyCells(comptime side: u32, gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, m: Multipliers, cfa: raw.SensorImage.Cfa) Error!?Reconstruction {
     const crop = image.crop;
     if (!image.active_area.contains(crop)) return error.OutOfBounds;
-    const cw: usize = crop.width / 2;
-    const ch: usize = crop.height / 2;
+    const cw: usize = crop.width / side;
+    const ch: usize = crop.height / side;
     if (cw == 0 or ch == 0) return null;
 
     const have_levels = image.black.levels.len != 0;
@@ -159,15 +161,18 @@ pub fn survey(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, m: Mul
     const rows = try gpa.alloc(RowSums, ch);
     defer gpa.free(rows);
     const shifted = cfa.shifted(crop.x, crop.y);
-    var colors: [4]u2 = undefined;
-    for (&colors, 0..) |*o, i| o.* = @intCast(shifted.at(@intCast(i % 2), @intCast(i / 2)));
-    const ctx: Survey = .{
+    const S = Survey(side);
+    var of: [2][side * side]u2 = undefined;
+    for (&of, 0..) |*cell, k| for (cell, 0..) |*o, i| {
+        o.* = @intCast(shifted.at(@intCast(k * side + i % side), @intCast(i / side)));
+    };
+    const ctx: S = .{
         .image = &image,
         .levels = levels,
         .scale = scale,
         .rows = if (have_levels) image.black.rows else 1,
         .columns = if (have_levels) image.black.columns else 1,
-        .colors = colors,
+        .colors = of,
         .floor_raw = floor_raw,
         .factors = m.rgb,
         .width = cw,
@@ -178,13 +183,13 @@ pub fn survey(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, m: Mul
         .sums = rows,
     };
     const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), ch, 8);
-    try core.parallel.forRange(io, ch, grain, &ctx, Survey.flagRows);
+    try core.parallel.forRange(io, ch, grain, &ctx, S.flagRows);
     for (rows) |r| {
         if (r.any) break;
     } else return null;
-    try core.parallel.forRange(io, ch, grain, &ctx, Survey.spreadRows);
-    try core.parallel.forRange(io, ch, grain, &ctx, Survey.spreadColumns);
-    try core.parallel.forRange(io, ch, grain, &ctx, Survey.measureRows);
+    try core.parallel.forRange(io, ch, grain, &ctx, S.spreadRows);
+    try core.parallel.forRange(io, ch, grain, &ctx, S.spreadColumns);
+    try core.parallel.forRange(io, ch, grain, &ctx, S.measureRows);
 
     // Row by row in order: the same sums on any number of threads.
     var sum: [3]f64 = @splat(0);
@@ -205,110 +210,117 @@ const RowSums = struct {
 };
 
 /// The survey's work, on the cells of the camera's picture (its crop), row by row.
-const Survey = struct {
-    image: *const raw.SensorImage,
-    levels: []const f32,
-    scale: []const f32,
-    rows: usize,
-    columns: usize,
-    /// The colour of each site of a cell, row by row.
-    colors: [4]u2,
-    /// Raw samples below this are not clipped.
-    floor_raw: u16,
-    factors: [3]f32,
-    width: usize,
-    height: usize,
-    /// Which colours clipped in each cell; those spread along rows; then along columns too.
-    flags: []u8,
-    spread: []u8,
-    near: []u8,
-    sums: []RowSums,
+fn Survey(comptime side: u32) type {
+    return struct {
+        const Self = @This();
 
-    /// The site at (x, y) of the crop, normalised: the same steps as `prepare`.
-    fn site(s: *const Survey, x: usize, y: usize) f32 {
-        const image = s.image;
-        const ix = image.crop.x + x;
-        const iy = image.crop.y + y;
-        const ax = ix - image.active_area.x;
-        const ay = iy - image.active_area.y;
-        const at = (ay % s.rows) * s.columns + ax % s.columns;
-        var black = s.levels[at] + if (image.black.delta_v.len != 0) image.black.delta_v[ay] else 0;
-        if (image.black.delta_h.len != 0) black += image.black.delta_h[ax];
-        return prepare.site(@floatFromInt(image.pixels[iy * @as(usize, image.width) + ix]), black, s.scale[at]);
-    }
+        image: *const raw.SensorImage,
+        levels: []const f32,
+        scale: []const f32,
+        rows: usize,
+        columns: usize,
+        /// The colour of each site of a cell, row by row: of the first cell and of the one next
+        /// to it. An X-Trans's 3 × 3 cells exchange red and blue at every step.
+        colors: [2][side * side]u2,
+        /// Raw samples below this are not clipped.
+        floor_raw: u16,
+        factors: [3]f32,
+        width: usize,
+        height: usize,
+        /// Which colours clipped in each cell; those spread along rows; then along columns too.
+        flags: []u8,
+        spread: []u8,
+        near: []u8,
+        sums: []RowSums,
 
-    fn flagRows(s: *const Survey, begin: usize, end: usize) void {
-        const image = s.image;
-        const stride: usize = image.width;
-        for (begin..end) |y| {
-            var any: u8 = 0;
-            const top = image.pixels[(image.crop.y + 2 * y) * stride + image.crop.x ..];
-            const bottom = top[stride..];
-            for (0..s.width) |x| {
-                var f: u8 = 0;
-                const most = @max(@max(top[2 * x], top[2 * x + 1]), @max(bottom[2 * x], bottom[2 * x + 1]));
-                if (most >= s.floor_raw) for (s.colors, 0..) |c, i| {
-                    if (s.site(2 * x + i % 2, 2 * y + i / 2) >= clipped_level) f |= @as(u8, 1) << c;
-                };
-                s.flags[y * s.width + x] = f;
-                any |= f;
-            }
-            s.sums[y] = .{ .sum = @splat(0), .count = @splat(0), .any = any != 0 };
+        /// The site at (x, y) of the crop, normalised: the same steps as `prepare`.
+        fn site(s: *const Self, x: usize, y: usize) f32 {
+            const image = s.image;
+            const ix = image.crop.x + x;
+            const iy = image.crop.y + y;
+            const ax = ix - image.active_area.x;
+            const ay = iy - image.active_area.y;
+            const at = (ay % s.rows) * s.columns + ax % s.columns;
+            var black = s.levels[at] + if (image.black.delta_v.len != 0) image.black.delta_v[ay] else 0;
+            if (image.black.delta_h.len != 0) black += image.black.delta_h[ax];
+            return prepare.site(@floatFromInt(image.pixels[iy * @as(usize, image.width) + ix]), black, s.scale[at]);
         }
-    }
 
-    fn spreadRows(s: *const Survey, begin: usize, end: usize) void {
-        const w = s.width;
-        for (begin..end) |y| {
-            const from = s.flags[y * w ..][0..w];
-            const to = s.spread[y * w ..][0..w];
-            @memcpy(to, from);
-            for (1..border + 1) |k| {
-                if (k >= w) break;
-                for (to[k..], from[0 .. w - k]) |*o, f| o.* |= f;
-                for (to[0 .. w - k], from[k..]) |*o, f| o.* |= f;
-            }
-        }
-    }
-
-    fn spreadColumns(s: *const Survey, begin: usize, end: usize) void {
-        const w = s.width;
-        for (begin..end) |y| {
-            const to = s.near[y * w ..][0..w];
-            @memset(to, 0);
-            for (y -| border..@min(y + border + 1, s.height)) |k| {
-                for (to, s.spread[k * w ..][0..w]) |*o, f| o.* |= f;
-            }
-        }
-    }
-
-    /// Unclipped cells near a clipped area: how far each colour stands from the other two.
-    fn measureRows(s: *const Survey, begin: usize, end: usize) void {
-        for (begin..end) |y| {
-            var r = s.sums[y];
-            for (0..s.width) |x| {
-                const at = y * s.width + x;
-                const near = s.near[at];
-                if (s.flags[at] != 0 or near == 0) continue;
-                var value: [3]f32 = @splat(0);
-                var n: [3]f32 = @splat(0);
-                for (s.colors, 0..) |c, i| {
-                    value[c] += s.site(2 * x + i % 2, 2 * y + i / 2);
-                    n[c] += 1;
+        fn flagRows(s: *const Self, begin: usize, end: usize) void {
+            const image = s.image;
+            const stride: usize = image.width;
+            for (begin..end) |y| {
+                var any: u8 = 0;
+                const top = image.pixels[(image.crop.y + side * y) * stride + image.crop.x ..];
+                for (0..s.width) |x| {
+                    var f: u8 = 0;
+                    var most: u16 = 0;
+                    inline for (0..side) |j| inline for (0..side) |i| {
+                        most = @max(most, top[j * stride + side * x + i]);
+                    };
+                    if (most >= s.floor_raw) for (s.colors[(x + y) % 2], 0..) |c, i| {
+                        if (s.site(side * x + i % side, side * y + i / side) >= clipped_level) f |= @as(u8, 1) << c;
+                    };
+                    s.flags[y * s.width + x] = f;
+                    any |= f;
                 }
-                for (&value, n, s.factors) |*v, k, f| v.* = v.* / k * f;
-                for (0..3) |c| {
-                    if (near & (@as(u8, 1) << @intCast(c)) == 0) continue;
-                    if (!(value[c] > dark_share * s.factors[c])) continue;
-                    const others = value[0] + value[1] + value[2] - value[c];
-                    r.sum[c] += value[c] - 0.5 * others;
-                    r.count[c] += 1;
+                s.sums[y] = .{ .sum = @splat(0), .count = @splat(0), .any = any != 0 };
+            }
+        }
+
+        fn spreadRows(s: *const Self, begin: usize, end: usize) void {
+            const w = s.width;
+            for (begin..end) |y| {
+                const from = s.flags[y * w ..][0..w];
+                const to = s.spread[y * w ..][0..w];
+                @memcpy(to, from);
+                for (1..border + 1) |k| {
+                    if (k >= w) break;
+                    for (to[k..], from[0 .. w - k]) |*o, f| o.* |= f;
+                    for (to[0 .. w - k], from[k..]) |*o, f| o.* |= f;
                 }
             }
-            s.sums[y] = r;
         }
-    }
-};
+
+        fn spreadColumns(s: *const Self, begin: usize, end: usize) void {
+            const w = s.width;
+            for (begin..end) |y| {
+                const to = s.near[y * w ..][0..w];
+                @memset(to, 0);
+                for (y -| border..@min(y + border + 1, s.height)) |k| {
+                    for (to, s.spread[k * w ..][0..w]) |*o, f| o.* |= f;
+                }
+            }
+        }
+
+        /// Unclipped cells near a clipped area: how far each colour stands from the other two.
+        fn measureRows(s: *const Self, begin: usize, end: usize) void {
+            for (begin..end) |y| {
+                var r = s.sums[y];
+                for (0..s.width) |x| {
+                    const at = y * s.width + x;
+                    const near = s.near[at];
+                    if (s.flags[at] != 0 or near == 0) continue;
+                    var value: [3]f32 = @splat(0);
+                    var n: [3]f32 = @splat(0);
+                    for (s.colors[(x + y) % 2], 0..) |c, i| {
+                        value[c] += s.site(side * x + i % side, side * y + i / side);
+                        n[c] += 1;
+                    }
+                    for (&value, n, s.factors) |*v, k, f| v.* = v.* / k * f;
+                    for (0..3) |c| {
+                        if (near & (@as(u8, 1) << @intCast(c)) == 0) continue;
+                        if (!(value[c] > dark_share * s.factors[c])) continue;
+                        const others = value[0] + value[1] + value[2] - value[c];
+                        r.sum[c] += value[c] - 0.5 * others;
+                        r.count[c] += 1;
+                    }
+                }
+                s.sums[y] = r;
+            }
+        }
+    };
+}
 
 /// Rebuilds the clipped sites of `mosaic` (white-balanced by `m`) as `r` says. Only clipped
 /// sites change, so only their new values are kept aside (by row) until every site has been read.
@@ -349,7 +361,7 @@ const Context = struct {
 
     fn clipped(c: *const Context, x: usize, y: usize) bool {
         const v = c.samples[y * c.push.width + x];
-        const color = colorAt(c.push.colors, @intCast(x), @intCast(y));
+        const color = colors.at(&c.push.colors, @intCast(x), @intCast(y));
         return v >= pick(color, c.push.clip[0], c.push.clip[1], c.push.clip[2]);
     }
 

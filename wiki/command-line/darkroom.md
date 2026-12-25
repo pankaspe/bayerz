@@ -31,12 +31,12 @@ its memory holds) is developed on the processor instead. The window itself is de
 | `--shape N` | With `--open`: shape N (from 0) of the first instance's mask, edited on the photo. |
 | `--tool crop\|straighten` | Takes up the crop or straightening tool on each photo opened. |
 | `--export` | Opens the [export window](../darkroom/export.md) on the first photo. |
-| `--place FOLDER` | Adds FOLDER to the Library's [Folders](../darkroom/library.md#folders) and shows it. |
-| `--timeline` | Opens the Library on the [timeline](../darkroom/library.md#the-timeline): the photos of all your Folders by date, in outings. |
-| `--library-view grid\|rows\|columns` | The Library's [layout](../darkroom/library.md#three-layouts): cells of one size, rows of one height (the default) or columns of one width. |
+| `--place FOLDER` | Adds FOLDER to the Library's [Folders](../library/folders.md#folders) and shows it. |
+| `--timeline` | Opens the Library on the [timeline](../library/timeline.md): the photos of all your Folders by date, in outings. |
+| `--library-view grid\|rows\|columns` | The Library's [layout](../library/grid.md#three-layouts): cells of one size, rows of one height (the default) or columns of one width. |
 | `--no-names` | The Library's photos without their names. |
-| `--folders tree\|pinned` | The Library's [Folders](../darkroom/library.md#folders) tab as a tree (the default) or the pinned folders alone. |
-| `--filter LINE` | Narrows the Library as its [filter bar](../darkroom/library.md#filtering) would; `LINE` as a saved filter, such as `"stars>=3 -rejected mode=high_res iso=..800 alpi"`. |
+| `--folders tree\|pinned` | The Library's [Folders](../library/folders.md#folders) tab as a tree (the default) or the pinned folders alone. |
+| `--filter LINE` | Narrows the Library as its [filter bar](../library/filters.md) would; `LINE` as a saved filter, such as `"stars>=3 -rejected mode=high_res iso=..800 alpi"`. |
 | `--memory MIB` | The most memory the RAWs kept open may take together (1024 by default). |
 | `--timings` | Logs each develop and its phases. |
 

@@ -67,8 +67,6 @@ on colour alone.
 What "before" means is chosen in the [History](../editing/history.md) tab: the photo unedited
 (the default), a snapshot, or another variant.
 
-![Before and after as two photos side by side at the same zoom: the snowy stream unedited on the left, labelled Before, and edited on the right, labelled After. Small blue patches in the dark rocks mark shadows clipped to black, and the bar under the photo reads Highlights 0.00 % and Shadows 0.65 %](../images/screens/before-after.webp "Before and after side by side, with the clipping shown.")
-
 ## Colour assessment
 
 `A`, or the frame button at the right of the bar, shows the photo in a white frame on an

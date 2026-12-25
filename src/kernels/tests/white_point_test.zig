@@ -15,10 +15,13 @@ fn neutralOf(white: color.Xy) [3]f64 {
 /// A camera that records XYZ, shooting patches lit by `light`: greys of several levels, a few
 /// coloured ones, and a clipped light in a corner. The camera set its balance for daylight.
 fn scene(gpa: std.mem.Allocator, light: color.Xy) !raw.SensorImage {
+    return sceneOf(gpa, light, .bayer("RGGB"));
+}
+
+fn sceneOf(gpa: std.mem.Allocator, light: color.Xy, cfa: raw.SensorImage.Cfa) !raw.SensorImage {
     const w = 96;
     const h = 64;
     const pixels = try gpa.alloc(u16, w * h);
-    const cfa: raw.SensorImage.Cfa = .bayer("RGGB");
     const lit = neutralOf(light);
     for (0..h) |y| for (0..w) |x| {
         const patch = (y / 16) * 6 + x / 16;
@@ -64,6 +67,19 @@ test "auto finds the light of the scene from its greys, whatever the camera chos
         try expectNeutral(neutralOf(light), n, 0.02);
         const tt = color.temperatureTint(try input_color.whiteOf(img.color, .{ .neutral = n }));
         try testing.expectApproxEqRel(color.temperatureTint(light).kelvin, tt.kelvin, 0.03);
+    }
+}
+
+test "an X-Trans sensor: auto and the picker read the same light" {
+    const gpa = testing.allocator;
+    for ([_]raw.SensorImage.Cfa{ .xtrans, raw.SensorImage.Cfa.xtrans.shifted(4, 5) }) |cfa| {
+        var img = try sceneOf(gpa, color.illuminant.a, cfa);
+        defer img.deinit(gpa);
+        const want = neutralOf(color.illuminant.a);
+        try expectNeutral(want, (try wp.auto(gpa, img)).?, 0.02);
+        try expectNeutral(want, wp.picked(img, .{ .x = 34, .y = 2, .width = 12, .height = 12 }).?, 5e-3);
+        try expectNeutral(want, wp.picked(img, .{ .x = 2, .y = 2, .width = 14, .height = 14 }).?, 5e-3);
+        try testing.expectEqual(null, wp.picked(img, .{ .x = 2, .y = 2, .width = 6, .height = 6 }));
     }
 }
 

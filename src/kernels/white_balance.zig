@@ -5,6 +5,7 @@ const std = @import("std");
 const core = @import("bz_core");
 const raw = @import("bz_raw");
 const Mosaic = @import("prepare.zig").Mosaic;
+const Colors = @import("colors.zig").Colors;
 
 /// Multipliers for red, green and blue; green is 1.
 pub const Multipliers = struct {
@@ -35,20 +36,18 @@ pub const Multipliers = struct {
     }
 };
 
-/// What the GPU entry point receives as push constants: a 2 × 2 Bayer mosaic's multipliers per
-/// site (row by row), and its width.
+/// What the GPU entry point receives as push constants: the multipliers, the mosaic's size and
+/// the colours of its sites (red, green and blue only).
 pub const Push = extern struct {
-    factors: [4]f32,
+    factors: [3]f32,
     width: u32,
     height: u32,
-};
+    colors: Colors,
 
-/// The factors of the four sites of a Bayer pattern.
-pub fn bayerFactors(m: Multipliers, cfa: raw.SensorImage.Cfa) [4]f32 {
-    var f: [4]f32 = undefined;
-    for (&f, cfa.colors[0..4]) |*o, color| o.* = if (color < 3) m.rgb[color] else 1;
-    return f;
-}
+    pub fn init(m: Multipliers, cfa: raw.SensorImage.Cfa, width: u32, height: u32) Push {
+        return .{ .factors = m.rgb, .width = width, .height = height, .colors = .init(cfa) };
+    }
+};
 
 const Context = struct {
     mosaic: *const Mosaic,

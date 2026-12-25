@@ -266,21 +266,24 @@ test "normalise: a sensor with no black levels, and the whole active area" {
     try testing.expectEqualSlices(f32, want.samples, got);
 }
 
-test "white balance: the device and the CPU give the same bits, for every Bayer order" {
+/// The patterns the kernels on the mosaic take: every Bayer order, X-Trans from two of its sites.
+const patterns = [_]raw.SensorImage.Cfa{ .bayer("RGGB"), .bayer("GRBG"), .bayer("GBRG"), .bayer("BGGR"), .xtrans, raw.SensorImage.Cfa.xtrans.shifted(4, 1) };
+
+test "white balance: the device and the CPU give the same bits, for every pattern" {
     var c = try openOrSkip();
     defer c.deinit();
     const m: kernels.Multipliers = .{ .rgb = .{ 2.1, 1, 1.6 } };
-    inline for (.{ "RGGB", "GRBG", "GBRG", "BGGR" }) |order| {
+    for (patterns) |cfa| {
         const w = 37;
         const h = 22;
-        var mosaic: kernels.Mosaic = .{ .width = w, .height = h, .samples = try testing.allocator.alloc(f32, w * h), .cfa = .bayer(order) };
+        var mosaic: kernels.Mosaic = .{ .width = w, .height = h, .samples = try testing.allocator.alloc(f32, w * h), .cfa = cfa };
         defer mosaic.deinit(testing.allocator);
         var prng: std.Random.DefaultPrng = .init(3);
         for (mosaic.samples) |*v| v.* = prng.random().float(f32) * 1.5 - 0.1;
         var buffer = try deviceBuffer(&c, std.mem.sliceAsBytes(mosaic.samples));
         defer buffer.deinit(&c);
         try m.apply(testing.io, &mosaic);
-        const push: kernels.white_balance.Push = .{ .factors = kernels.white_balance.bayerFactors(m, mosaic.cfa), .width = w, .height = h };
+        const push: kernels.white_balance.Push = .init(m, mosaic.cfa, w, h);
         try run(&c, kernels.spirv.white_balance, &.{buffer}, push, w * h);
         const got = try downloadAs(&c, f32, buffer, w * h);
         defer testing.allocator.free(got);
@@ -289,15 +292,15 @@ test "white balance: the device and the CPU give the same bits, for every Bayer 
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
-test "highlights: the device and the CPU agree, for every Bayer order and both methods" {
+test "highlights: the device and the CPU agree, for every pattern and both methods" {
     var c = try openOrSkip();
     defer c.deinit();
     const m: kernels.Multipliers = .{ .rgb = .{ 2.1, 1, 1.6 } };
-    inline for (.{ "RGGB", "GRBG", "GBRG", "BGGR" }) |order| {
+    for (patterns) |cfa| {
         for ([_]kernels.highlights.Method{ .reconstruct, .clip }) |method| {
             const w = 37;
             const h = 22;
-            var mosaic: kernels.Mosaic = .{ .width = w, .height = h, .samples = try testing.allocator.alloc(f32, w * h), .cfa = .bayer(order) };
+            var mosaic: kernels.Mosaic = .{ .width = w, .height = h, .samples = try testing.allocator.alloc(f32, w * h), .cfa = cfa };
             defer mosaic.deinit(testing.allocator);
             // Light up to twice the clip, held at the clip as the sensor holds it: a third of
             // the sites clipped, some of every colour.
@@ -350,13 +353,15 @@ test "input colour: the device and the CPU agree" {
 /// A mosaic of something like a photograph: smooth shading, a few edges, a fine pattern and
 /// noise, as a camera behind a colour filter array would record it.
 pub fn testMosaic(gpa: std.mem.Allocator, w: u32, h: u32, order: *const [4]u8, seed: u64) !kernels.Mosaic {
-    var m: kernels.Mosaic = .{ .width = w, .height = h, .samples = try gpa.alloc(f32, @as(usize, w) * h), .cfa = undefined };
-    errdefer m.deinit(gpa);
-    m.cfa = switch (order[0]) {
+    return testMosaicOf(gpa, w, h, switch (order[0]) {
         'R' => if (order[1] == 'G') .bayer("RGGB") else unreachable,
         'G' => if (order[1] == 'R') .bayer("GRBG") else .bayer("GBRG"),
         else => .bayer("BGGR"),
-    };
+    }, seed);
+}
+
+pub fn testMosaicOf(gpa: std.mem.Allocator, w: u32, h: u32, cfa: raw.SensorImage.Cfa, seed: u64) !kernels.Mosaic {
+    const m: kernels.Mosaic = .{ .width = w, .height = h, .samples = try gpa.alloc(f32, @as(usize, w) * h), .cfa = cfa };
     var prng: std.Random.DefaultPrng = .init(seed);
     const rng = prng.random();
     for (0..h) |y| for (0..w) |x| {
@@ -767,25 +772,27 @@ test "hot pixels: the device fixes the same sites as the CPU" {
     for (samples, 0..) |*v, i| v.* = 0.05 + 0.002 * @as(f32, @floatFromInt(i % w)) + 0.01 * rng.floatNorm(f32);
     for (0..60) |k| samples[(k * 7919) % n] = 0.9;
     samples[0] = 0.8;
-    var want: kernels.Mosaic = .{ .width = w, .height = h, .samples = try gpa.dupe(f32, samples), .cfa = .bayer("GRBG") };
-    defer want.deinit(gpa);
-    const fixed = try kernels.hot_pixels.apply(gpa, testing.io, &want, .{});
-    try testing.expect(fixed >= 50);
-    const push = kernels.hot_pixels.Push.init(.{}, w, h).?;
-    var in = try deviceBuffer(&c, std.mem.sliceAsBytes(samples));
-    defer in.deinit(&c);
-    var out = try emptyBuffer(&c, n * 4);
-    defer out.deinit(&c);
-    var kernel = try Kernel.init(&c, kernels.spirv.hot_pixels, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.hot_pixels.Push) });
-    defer kernel.deinit(&c);
-    try kernel.bind(&c, 0, &.{ in, out });
-    var rec = try c.record();
-    errdefer rec.deinit();
-    try rec.dispatch(&kernel, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
-    try rec.submit();
-    const got = try downloadAs(&c, f32, out, n);
-    defer gpa.free(got);
-    for (want.samples, got) |x, y| try testing.expectApproxEqAbs(x, y, 1e-6);
+    for ([_]raw.SensorImage.Cfa{ .bayer("GRBG"), .xtrans }) |cfa| {
+        var want: kernels.Mosaic = .{ .width = w, .height = h, .samples = try gpa.dupe(f32, samples), .cfa = cfa };
+        defer want.deinit(gpa);
+        const fixed = try kernels.hot_pixels.apply(gpa, testing.io, &want, .{});
+        try testing.expect(fixed >= 50);
+        const push = kernels.hot_pixels.Push.init(.{}, cfa, w, h).?;
+        var in = try deviceBuffer(&c, std.mem.sliceAsBytes(samples));
+        defer in.deinit(&c);
+        var out = try emptyBuffer(&c, n * 4);
+        defer out.deinit(&c);
+        var kernel = try Kernel.init(&c, kernels.spirv.hot_pixels, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.hot_pixels.Push) });
+        defer kernel.deinit(&c);
+        try kernel.bind(&c, 0, &.{ in, out });
+        var rec = try c.record();
+        errdefer rec.deinit();
+        try rec.dispatch(&kernel, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
+        try rec.submit();
+        const got = try downloadAs(&c, f32, out, n);
+        defer gpa.free(got);
+        for (want.samples, got) |x, y| try testing.expectApproxEqAbs(x, y, 1e-6);
+    }
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
