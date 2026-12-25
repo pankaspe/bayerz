@@ -101,9 +101,9 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 | DMC-GH2 | RW2 | Verified |
 | DMC-GH3 | RW2 | Verified |
 | DMC-GH4 | RW2 | Verified |
-| DMC-GX7 | RW2 | Not supported: colours not known |
+| DMC-GX7 | RW2 | Verified |
 | DMC-LX1 | RAW | Not supported |
-| DMC-LX7 | RW2 | Not supported: colours not known |
+| DMC-LX7 | RW2 | Verified |
 
 ## Samsung
 

@@ -4,6 +4,15 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.2] - 2026-12-25
+
+### Added
+- **Panasonic GX7 and LX7** develop: their colours are in the camera database (Adobe DNG Converter's matrices, white
+  level and default exposure). Samples identical to LibRaw's on four GX7 files and one LX7 file.
+
+### Known limits
+- Their white levels are Adobe's: no sample of the GX7 has clipped sites to measure it on.
+
 ## [0.14.1] - 2026-12-25
 
 First step of the phase on other brands' RAW: what is not supported is said, and easy to report.
