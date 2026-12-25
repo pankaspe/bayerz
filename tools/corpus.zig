@@ -121,10 +121,11 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     const t0 = std.Io.Timestamp.now(io, .awake);
     const is_dng = m.ifd0.find(raw.Tiff.tag.dng_version) != null;
     const is_rw2 = m.tiff.kind == .rw2;
-    if (!olympus_file and !is_dng and !is_rw2) return check;
+    const is_arw = raw.sony.isArw(m);
+    if (!olympus_file and !is_dng and !is_rw2 and !is_arw) return check;
     var image = raw.loader.fromMetadata(gpa, io, m, &check.diag) catch |err| switch (err) {
         // Formats not read yet: counted, not failed.
-        error.Unsupported => if (is_dng or is_rw2) {
+        error.Unsupported => if (is_dng or is_rw2 or is_arw) {
             check.unsupported = true;
             return check;
         } else return err,

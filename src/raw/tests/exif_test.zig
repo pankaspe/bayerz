@@ -206,3 +206,22 @@ test "RW2: the ISO from Panasonic's IFD0 field, the EXIF IFD's first" {
         try testing.expectEqual(if (with_exif) @as(?u32, 800) else null, plain.exif.iso);
     }
 }
+
+test "a sensitivity past 16 bits, a lens of dashes" {
+    const cases = [_]struct { iso: u16, rei: u32, lens: []const u8, want_iso: u32, want_lens: ?[]const u8 }{
+        .{ .iso = 65535, .rei = 102400, .lens = "----\x00", .want_iso = 102400, .want_lens = null },
+        .{ .iso = 400, .rei = 800, .lens = "E 20mm F2.8\x00", .want_iso = 400, .want_lens = "E 20mm F2.8" },
+    };
+    for (cases) |c| {
+        const px: [4]u16 = @splat(0);
+        const file = try raw_testing.arwFile(testing.allocator, &px, 2, .{ .exif = &.{
+            .{ .tag = 0x8827, .value = .{ .shorts = &.{c.iso} } },
+            .{ .tag = 0x8832, .value = .{ .longs = &.{c.rei} } },
+            .{ .tag = 0xA434, .value = .{ .ascii = c.lens } },
+        } });
+        defer testing.allocator.free(file);
+        const e = (try Metadata.read(.init(file), null)).exif;
+        try testing.expectEqual(c.want_iso, e.iso.?);
+        if (c.want_lens) |l| try testing.expectEqualStrings(l, e.lens_model.?) else try testing.expectEqual(null, e.lens_model);
+    }
+}

@@ -1,6 +1,6 @@
 //! The wiki's page of supported cameras, made from what real files gave, never by hand.
 //!
-//! Usage: cameras survey [--per-camera N] [--reference FILE] DIR...
+//! Usage: cameras survey [--per-camera N] [--part I/N] [--reference FILE] DIR...
 //!        cameras page
 //! `survey` reads up to N (3) files of every camera under the folders and prints
 //! `tools/cameras_tested.zon`: per camera, how many were read, how many samples came out
@@ -35,17 +35,21 @@ pub const Tested = struct {
 
 pub const Status = enum {
     verified,
+    /// As verified, for those of its files that are read; it writes others that are not.
+    some,
     opens,
     no,
 
     pub fn of(t: Tested) Status {
-        if (t.read < t.files or t.files == 0 or t.developed < t.files) return .no;
-        return if (t.identical == t.files) .verified else .opens;
+        if (t.read == 0 or t.developed < t.read) return .no;
+        if (t.identical < t.read) return .opens;
+        return if (t.read == t.files) .verified else .some;
     }
 
     fn words(s: Status) []const u8 {
         return switch (s) {
             .verified => "Verified",
+            .some => "Verified, but not every kind of its files opens",
             .opens => "Opens, not verified",
             .no => "Not supported",
         };
@@ -75,6 +79,12 @@ pub fn main(init: std.process.Init) !u8 {
         if (std.mem.eql(u8, args[a], "--per-camera") and a + 1 < args.len) {
             a += 1;
             s.most = std.fmt.parseInt(u32, args[a], 10) catch return usage(out);
+        } else if (std.mem.eql(u8, args[a], "--part") and a + 1 < args.len) {
+            a += 1;
+            const cut = std.mem.cutScalar(u8, args[a], '/') orelse return usage(out);
+            s.part = std.fmt.parseInt(u32, cut[0], 10) catch return usage(out);
+            s.parts = std.fmt.parseInt(u32, cut[1], 10) catch return usage(out);
+            if (s.part >= s.parts) return usage(out);
         } else if (std.mem.eql(u8, args[a], "--reference") and a + 1 < args.len) {
             a += 1;
             s.reference = try std.Io.Dir.cwd().readFileAlloc(io, args[a], s.arena, .limited(16 << 20));
@@ -97,7 +107,7 @@ fn zon(s: []const u8) std.fmt.Alt([]const u8, std.zig.stringEscape) {
 }
 
 fn usage(out: *Writer) !u8 {
-    try out.writeAll("Usage: cameras survey [--per-camera N] [--reference FILE] DIR...\n       cameras page\n");
+    try out.writeAll("Usage: cameras survey [--per-camera N] [--part I/N] [--reference FILE] DIR...\n       cameras page\n");
     return 2;
 }
 
@@ -106,6 +116,9 @@ const Survey = struct {
     arena: Allocator,
     io: std.Io,
     most: u32 = 3,
+    /// Only the models that fall in this part of `parts`: parts run side by side.
+    part: u32 = 0,
+    parts: u32 = 1,
     reference: []const u8 = "",
     found: std.ArrayList(Tested) = .empty,
     failed: bool = false,
@@ -147,7 +160,9 @@ const Survey = struct {
             model = m.exif.model;
         } else |_| {}
         const format = try std.ascii.allocUpperString(s.arena, std.fs.path.extension(path)[1..]);
-        const t = try s.of(trimmed(make) orelse "", trimmed(model) orelse return, format);
+        const name = trimmed(model) orelse return;
+        if (std.hash.Wyhash.hash(0, name) % s.parts != s.part) return;
+        const t = try s.of(trimmed(make) orelse "", name, format);
         if (t.files == s.most) return;
         t.files += 1;
         std.debug.print("{s}/{s}\n", .{ folder, path });
@@ -174,9 +189,15 @@ const Survey = struct {
     }
 
     /// The fingerprint of the samples as the decoder alone gives them: an RW2's dead sites are
-    /// filled afterwards.
+    /// filled afterwards, and LibRaw leaves at zero the last rows of two Sony bodies.
     fn plain(s: *Survey, src: raw.ByteSource, image: raw.SensorImage) !u64 {
         const m = try raw.Metadata.read(src, null);
+        if (raw.sony.isArw(m)) {
+            const model = m.exif.model orelse "";
+            const left: u32 = if (std.mem.startsWith(u8, model, "DSLR-A100")) 1 else if (std.mem.startsWith(u8, model, "DSLR-A350")) 4 else 0;
+            @memset(image.pixels[(image.height - left) * image.width ..], 0);
+            return image.fingerprint();
+        }
         if (m.tiff.kind != .rw2) return image.fingerprint();
         const bare = try raw.rw2.decode(s.gpa, s.io, m, null);
         defer s.gpa.free(bare.pixels);
@@ -240,12 +261,14 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\
         \\- **Verified**: every sample file was read and developed, and each value read is identical to the
         \\  one LibRaw reads.
+        \\- **Verified, but not every kind of its files opens**: as above, but the camera can also write a
+        \\  kind of RAW Bayerz does not read yet (Sony's reduced-size lossless M and S).
         \\- **Opens, not verified**: photos open and develop, but the values read were not found identical to
         \\  another program's.
         \\- **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
         \\
-        \\A camera that is not here was not tried. An ORF or RW2 of another model may be read, but does not
-        \\develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
+        \\A camera that is not here was not tried. An ORF, RW2 or ARW of another model may be read, but does
+        \\not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
         \\Bayer sensor open. The formats are in [Supported files](supported-files.md).
         \\
     );
@@ -300,8 +323,14 @@ test "a camera's status" {
     try std.testing.expectEqual(.opens, Status.of(t));
     t.developed = 1;
     try std.testing.expectEqual(.no, Status.of(t));
+    // One of its two files is of a kind not read.
     t = all;
     t.read = 1;
+    t.developed = 1;
+    try std.testing.expectEqual(.opens, Status.of(.{ .make = "A", .model = "B", .format = "ORF", .files = 2, .read = 1, .developed = 1 }));
+    t.identical = 1;
+    try std.testing.expectEqual(.some, Status.of(t));
+    t.read = 0;
     try std.testing.expectEqual(.no, Status.of(t));
 }
 

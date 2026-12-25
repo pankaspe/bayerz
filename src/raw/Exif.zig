@@ -109,6 +109,8 @@ pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
     e.exposure_time = x.fraction(tag.exposure_time);
     e.f_number = x.fraction(tag.f_number);
     e.iso = int(u32, x, tag.iso) orelse e.iso;
+    // The tag has 16 bits: a higher sensitivity is in a later one.
+    if (e.iso == 65535) e.iso = int(u32, x, tag.recommended_exposure_index) orelse e.iso;
     e.exposure_bias = x.fraction(tag.exposure_bias);
     e.focal_length = x.fraction(tag.focal_length);
     e.focal_length_35mm = int(u16, x, tag.focal_length_35mm);
@@ -120,6 +122,10 @@ pub fn read(t: Tiff, ifd0: Tiff.Ifd) Exif {
     e.body_serial_number = x.text(tag.body_serial_number, max_text);
     e.lens_make = x.text(tag.lens_make, max_text);
     e.lens_model = x.text(tag.lens_model, max_text);
+    // "----": Sony's word for a lens that says nothing.
+    if (e.lens_model) |l| if (std.mem.allEqual(u8, l, '-')) {
+        e.lens_model = null;
+    };
     e.lens_serial_number = x.text(tag.lens_serial_number, max_text);
     if (x.bytes(tag.cfa_pattern, 4 + Cfa.max_sites)) |b| e.cfa_pattern = parseCfa(b, t.endian);
     if (x.find(tag.maker_note)) |note| {
@@ -203,6 +209,7 @@ pub const tag = struct {
     pub const f_number: u16 = 0x829D;
     pub const exposure_program: u16 = 0x8822;
     pub const iso: u16 = 0x8827;
+    pub const recommended_exposure_index: u16 = 0x8832;
     /// In an RW2's IFD0.
     pub const panasonic_iso: u16 = 0x17;
     pub const exif_version: u16 = 0x9000;

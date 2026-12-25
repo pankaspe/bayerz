@@ -34,6 +34,7 @@ with where it comes from and under what terms.
 | Panasonic DMC-GH1, GF1, GH2, GH3, GH4, GX7, LX7 | Adobe DNG Converter 19.0 (Windows); GH1 white measured |
 | Panasonic DC-GH5, GH5S, GH5M2, G9, G9M2, GH6, GH7 | Adobe DNG Converter 19.0 (Windows); GH5M2 white measured, GH5S's left out |
 | Panasonic DC-S1, S1R, S5 | Adobe DNG Converter 19.0 (Windows); S1 white measured |
+| Sony DSLR, SLT, NEX, ILCE, ILCA, ILME, ZV, DSC-RX, DSC-HX, DSC-R1, UMC-R10C (98 models) | Adobe DNG Converter 19.0 (Windows); white by the file's layout, in code |
 
 ## Vulkan registry — `src/gpu/vk.zig`, `src/gpu/tests/layout.zon`
 

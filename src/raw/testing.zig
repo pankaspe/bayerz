@@ -1322,3 +1322,192 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
     b.setFirstIfd(try b.ifd(fields.items));
     return b.finish();
 }
+
+/// The layouts `arwData` writes.
+pub const ArwLayout = enum { plain16, packed12, blocks, tiles, columns };
+
+/// ARW sensor data for `pixels` (rows of `width`), as the file stores it: the inverse of
+/// `sony.decode`'s layouts, written apart from them so that a shared mistake cannot hide.
+/// `blocks` takes 11-bit values; a block whose values need steps wider than one and are not
+/// on them is `Unencodable`. `tiles` gives one tile of the whole picture.
+pub fn arwData(gpa: Allocator, layout: ArwLayout, pixels: []const u16, width: u32) (Allocator.Error || error{Unencodable})![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    const height = pixels.len / width;
+    switch (layout) {
+        .plain16 => for (pixels) |p| try out.appendSlice(gpa, &.{ @truncate(p), @intCast(p >> 8) }),
+        .packed12 => for (0..pixels.len / 2) |k| {
+            const a = pixels[k * 2];
+            const b = pixels[k * 2 + 1];
+            if (a > 0xFFF or b > 0xFFF) return error.Unencodable;
+            try out.appendSlice(gpa, &.{ @truncate(a), @intCast(a >> 8 | (b & 0xF) << 4), @intCast(b >> 4) });
+        },
+        .blocks => for (0..pixels.len / 32) |pair| for (0..2) |parity| {
+            var v: [16]u16 = undefined;
+            for (&v, 0..) |*o, i| o.* = pixels[pair * 32 + i * 2 + parity];
+            const at_max = std.mem.indexOfMax(u16, &v);
+            // Another place than the highest's, even when all are equal.
+            var at_min: usize = if (at_max == 0) 1 else 0;
+            for (v, 0..) |x, i| if (i != at_max and x < v[at_min]) {
+                at_min = i;
+            };
+            const max = v[at_max];
+            const min = v[at_min];
+            if (max > 0x7FF) return error.Unencodable;
+            var step: u16 = 1;
+            while (step < 16 and (max - min) / step >= 128) step *= 2;
+            var word: u128 = max | @as(u128, min) << 11 | @as(u128, at_max) << 22 | @as(u128, at_min) << 26;
+            var at: u7 = 30;
+            for (v, 0..) |x, i| {
+                if (i == at_max or i == at_min) continue;
+                if ((x - min) % step != 0) return error.Unencodable;
+                word |= @as(u128, (x - min) / step) << at;
+                at +|= 7;
+            }
+            var b: [16]u8 = undefined;
+            std.mem.writeInt(u128, &b, word, .little);
+            try out.appendSlice(gpa, &b);
+        },
+        .tiles => {
+            const quads = try gpa.alloc(u16, pixels.len);
+            defer gpa.free(quads);
+            for (pixels, 0..) |p, k| {
+                const x = k % width;
+                const y = k / width;
+                quads[(y / 2 * (width / 2) + x / 2) * 4 + y % 2 * 2 + x % 2] = p;
+            }
+            out.deinit(gpa);
+            out = .empty;
+            return losslessJpeg(gpa, quads, .{ .width = @intCast(width / 2), .height = @intCast(height / 2), .components = 4, .precision = 14 });
+        },
+        .columns => {
+            var w: BitWriter = .{ .gpa = gpa };
+            errdefer w.out.deinit(gpa);
+            var last: i32 = 0;
+            for (0..width) |c| for (0..height) |k| {
+                // Even rows, then odd ones, from the last column.
+                const evens = (height + 1) / 2;
+                const y = if (k < evens) k * 2 else (k - evens) * 2 + 1;
+                const p: i32 = pixels[y * width + (width - 1 - c)];
+                const d = p - last;
+                last = p;
+                const n: u5 = @intCast(32 - @clz(@abs(d)));
+                switch (n) {
+                    0 => try w.put(0b011, 3),
+                    1 => try w.put(0b11, 2),
+                    2 => try w.put(0b10, 2),
+                    3 => try w.put(0b010, 3),
+                    else => try w.put(1, n - 1),
+                }
+                if (n > 0) try w.put(@intCast(if (d > 0) d else d + (@as(i32, 1) << n) - 1), n);
+            };
+            try w.flush();
+            // A last code may be looked for past its bits.
+            try w.out.appendSlice(gpa, &.{ 0, 0 });
+            return w.out.toOwnedSlice(gpa);
+        },
+    }
+    return out.toOwnedSlice(gpa);
+}
+
+/// What `arwFile` writes besides the samples.
+pub const ArwOptions = struct {
+    layout: ArwLayout = .plain16,
+    model: []const u8 = "ILCE-7M4\x00",
+    /// More fields for the raw IFD, and in place of the ciphered part's.
+    extra: []const TiffBuilder.Field = &.{},
+    exif: []const TiffBuilder.Field = &.{},
+    /// Fields of the ciphered IFD, each of more than four bytes; none: no such part.
+    private: []const TiffBuilder.Field = &.{},
+    tone_curve: [4]u16 = .{ 8000, 10400, 12900, 14100 },
+    compression: ?u16 = null,
+    samples: u16 = 1,
+};
+
+pub const arw_key = 0x3e01be63;
+
+/// A small ARW: IFD0 with Sony's name, its SubIFD the raw image, and the ciphered part.
+pub fn arwFile(gpa: Allocator, pixels: []const u16, width: u32, o: ArwOptions) (Allocator.Error || error{Unencodable})![]u8 {
+    const height: u32 = @intCast(pixels.len / width);
+    const data = try arwData(gpa, o.layout, pixels, width);
+    defer gpa.free(data);
+    var b: TiffBuilder = try .init(gpa, .little, false);
+    defer b.deinit();
+    const at: u32 = @intCast(try b.blob(data));
+
+    var fields: std.ArrayList(TiffBuilder.Field) = .empty;
+    defer fields.deinit(gpa);
+    // The first bodies state eight rows fewer than they store.
+    const stated = if (o.layout == .columns) height - 8 else height;
+    const code: u16 = o.compression orelse switch (o.layout) {
+        .plain16 => 1,
+        .tiles => 7,
+        else => 32767,
+    };
+    try fields.appendSlice(gpa, &.{
+        .{ .tag = 256, .value = .{ .longs = &.{width} } },
+        .{ .tag = 257, .value = .{ .longs = &.{stated} } },
+        .{ .tag = 259, .value = .{ .shorts = &.{code} } },
+        .{ .tag = 277, .value = .{ .shorts = &.{o.samples} } },
+        .{ .tag = 33422, .value = .{ .bytes = &.{ 0, 1, 1, 2 } } },
+    });
+    if (o.layout == .blocks) try fields.append(gpa, .{ .tag = 0x7010, .value = .{ .shorts = &o.tone_curve } });
+    if (o.layout == .tiles) try fields.appendSlice(gpa, &.{
+        .{ .tag = 322, .value = .{ .longs = &.{width} } },
+        .{ .tag = 323, .value = .{ .longs = &.{height} } },
+        .{ .tag = 324, .value = .{ .longs = &.{at} } },
+        .{ .tag = 325, .value = .{ .longs = &.{@intCast(data.len)} } },
+    }) else try fields.appendSlice(gpa, &.{
+        .{ .tag = 273, .value = .{ .longs = &.{at} } },
+        .{ .tag = 279, .value = .{ .longs = &.{@intCast(data.len)} } },
+    });
+    try fields.appendSlice(gpa, o.extra);
+    const raw_ifd = try b.ifd(fields.items);
+
+    fields.clearRetainingCapacity();
+    var private_at: [4]u8 = @splat(0);
+    if (o.private.len != 0) {
+        const from = b.len();
+        _ = try b.ifd(o.private);
+        while ((b.len() - from) % 4 != 0) try b.out.append(gpa, 0);
+        const part = b.out.items[@intCast(from)..];
+        arwCipher(part);
+        const pointer = try b.ifd(&.{
+            .{ .tag = 0x7200, .value = .{ .longs = &.{@intCast(from)} } },
+            .{ .tag = 0x7201, .value = .{ .longs = &.{@intCast(b.len() - from)} } },
+            .{ .tag = 0x7221, .value = .{ .longs = &.{arw_key} } },
+        });
+        std.mem.writeInt(u32, &private_at, @intCast(pointer), .little);
+    }
+    var exif_at: [1]u32 = undefined;
+    try fields.appendSlice(gpa, &.{
+        .{ .tag = 271, .value = .{ .ascii = "SONY\x00" } },
+        .{ .tag = 272, .value = .{ .ascii = o.model } },
+        .{ .tag = 330, .value = .{ .longs = &.{@intCast(raw_ifd)} } },
+    });
+    if (o.exif.len != 0) {
+        exif_at[0] = @intCast(try b.ifd(o.exif));
+        try fields.append(gpa, .{ .tag = 34665, .value = .{ .longs = &exif_at } });
+    }
+    try fields.append(gpa, .{ .tag = 0xC634, .value = .{ .bytes = &private_at } });
+    b.setFirstIfd(try b.ifd(fields.items));
+    return b.finish();
+}
+
+/// Sony's cipher with `arw_key`, the whole key stream made first: k[n] = k[n - 127] ^ k[n - 63]
+/// after the first 127 words.
+fn arwCipher(data: []u8) void {
+    var k: [2048]u32 = undefined;
+    var seed: u32 = arw_key;
+    for (k[0..4]) |*w| {
+        seed = seed *% 48828125 +% 1;
+        w.* = seed;
+    }
+    k[3] = k[3] << 1 | (k[0] ^ k[2]) >> 31;
+    for (4..127) |i| k[i] = (k[i - 4] ^ k[i - 2]) << 1 | (k[i - 3] ^ k[i - 1]) >> 31;
+    for (127..k.len) |i| k[i] = k[i - 127] ^ k[i - 63];
+    for (0..data.len / 4) |i| {
+        const w = k[127 + i];
+        for (data[i * 4 ..][0..4], 0..) |*c, j| c.* ^= @truncate(w >> @intCast(24 - 8 * j));
+    }
+}

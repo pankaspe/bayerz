@@ -788,33 +788,9 @@ pub fn lensOf(d: Distortion, active: Rect, crop: Rect) SensorImage.Lens {
             atb[a] += weight * basis[a] * y;
         }
     }
-    const k = solve3(ata, atb) orelse return .{};
+    const k = core.linear.solve(3, ata, atb) orelse return .{};
     const out: SensorImage.Lens = .{ .distortion = .{ @floatCast(k[0]), @floatCast(k[1]), @floatCast(k[2]), @floatCast(s) }, .centre = centre };
     return if (out.valid()) out else .{};
-}
-
-/// `m`·x = `v` by Gaussian elimination with partial pivoting; null when singular.
-fn solve3(m: [3][3]f64, v: [3]f64) ?[3]f64 {
-    var a = m;
-    var b = v;
-    for (0..3) |col| {
-        var pivot = col;
-        for (col + 1..3) |r| if (@abs(a[r][col]) > @abs(a[pivot][col])) {
-            pivot = r;
-        };
-        if (!(@abs(a[pivot][col]) > 1e-300)) return null;
-        std.mem.swap([3]f64, &a[col], &a[pivot]);
-        std.mem.swap(f64, &b[col], &b[pivot]);
-        for (0..3) |r| if (r != col) {
-            const f = a[r][col] / a[col][col];
-            for (col..3) |c| a[r][c] -= f * a[col][c];
-            b[r] -= f * b[col];
-        };
-    }
-    var x: [3]f64 = undefined;
-    for (&x, 0..) |*o, i| o.* = b[i] / a[i][i];
-    for (x) |e| if (!std.math.isFinite(e)) return null;
-    return x;
 }
 
 fn invalid(diag: ?*Diagnostic, reason: []const u8, offset: ?u64) error{InvalidData} {

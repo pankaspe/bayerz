@@ -16,6 +16,7 @@ const SensorImage = @import("SensorImage.zig");
 const CameraDb = @import("CameraDb.zig");
 const orf = @import("orf.zig");
 const rw2 = @import("rw2.zig");
+const sony = @import("sony.zig");
 const dng = @import("dng.zig");
 const dng_opcodes = @import("dng_opcodes.zig");
 
@@ -24,7 +25,7 @@ const Color = SensorImage.Color;
 const Matrix = SensorImage.Matrix;
 
 /// The reason given for a RAW format Bayerz has no decoder for.
-pub const not_read_yet = "format not read yet (ORF, RW2 and DNG are)";
+pub const not_read_yet = "format not read yet (ORF, RW2, ARW and DNG are)";
 
 /// Why a file could not be read.
 pub const Error = error{
@@ -67,6 +68,8 @@ pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metada
         try fromOrf(gpa, pixels, m, diag)
     else if (m.tiff.kind == .rw2)
         try fromRw2(gpa, pixels, io, m, diag)
+    else if (sony.isArw(m))
+        try fromSony(gpa, pixels, io, m, diag)
     else
         return fail(error.Unsupported, diag, not_read_yet);
     errdefer discard(&image, gpa, pixels);
@@ -194,6 +197,55 @@ fn fromRw2(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
     }
     image.orientation = orientationOf(m.exif);
     image.lens = rw2.lens(m.ifd0, image.active_area, image.crop);
+    return image;
+}
+
+fn fromSony(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    const r = try sony.open(m, diag);
+    const private = sony.private(m);
+    const s = sony.levels(r, private);
+    for (s.black) |b| if (b >= s.white) {
+        Diagnostic.set(diag, .{ .reason = "arw black level not below white", .value = b, .expected = s.white });
+        return error.InvalidData;
+    };
+    var image = try sony.decode(gpa, pixels, io, r, diag);
+    errdefer discard(&image, gpa, pixels);
+    const areas = sony.areas(m, r, private);
+    image.active_area = areas.active;
+    image.crop = areas.crop;
+    // Red, green on red rows, green on blue rows, blue: to pattern position from the active
+    // area's corner.
+    const levels = try gpa.alloc(f32, 4);
+    for (0..2) |y| for (0..2) |x| {
+        const c = r.cfa.shifted(areas.active.x, areas.active.y);
+        const red_row = c.at(0, @intCast(y)) == 0 or c.at(1, @intCast(y)) == 0;
+        levels[y * 2 + x] = @floatFromInt(s.black[
+            switch (c.at(@intCast(x), @intCast(y))) {
+                0 => 0,
+                1 => if (red_row) 1 else 2,
+                else => 3,
+            }
+        ]);
+    };
+    image.black = .{ .rows = 2, .columns = 2, .levels = levels };
+    image.white = @splat(@floatFromInt(s.white));
+    if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
+    for (&image.color.white_presets, s.presets) |*o, preset| if (preset) |wb| {
+        o.* = .{ @floatCast(wb[1] / wb[0]), @floatCast(wb[1] / wb[2]) };
+    };
+    fromDatabase(&image.color, m.exif);
+    if (cameraOf(m.exif)) |camera| {
+        if (camera.white) |w| {
+            // At the file's own depth: some models write 12 bits or 14.
+            const white: f32 = @floatFromInt(s.white);
+            var above = true;
+            for (levels) |l| above = above and w > l;
+            if (above and w < white and w > white / 2) image.white = @splat(w);
+        }
+        if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
+    }
+    image.orientation = orientationOf(m.exif);
+    if (r.ifd) |ifd| image.lens = sony.lens(ifd, areas.full, areas.crop);
     return image;
 }
 

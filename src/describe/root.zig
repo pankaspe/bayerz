@@ -185,7 +185,7 @@ pub fn summaryText(w: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) Wr
     const e = m.exif;
     const s: olympus.Summary = if (m.olympus_note) |n| n.summary() else .{};
     if (file) |f| try fileRow(w, f);
-    try row(w, "Format", "{s}, {s}-endian, {d} bytes", .{ containerName(m.tiff.kind), @tagName(m.tiff.endian), size });
+    try row(w, "Format", "{s}, {s}-endian, {d} bytes", .{ formatName(m), @tagName(m.tiff.endian), size });
     if (e.make != null or e.model != null) {
         try w.print("{s:<15}", .{"Camera"});
         if (e.make) |v| try w.print("{f}", .{text(v)});
@@ -270,6 +270,11 @@ fn row(w: *Writer, name: []const u8, comptime fmt: []const u8, args: anytype) Wr
     try w.print("{s:<15}" ++ fmt ++ "\n", .{name} ++ args);
 }
 
+/// The RAW format, or the container's name when it is not one with its own.
+fn formatName(m: raw.Metadata) []const u8 {
+    return if (raw.sony.isArw(m)) "ARW" else containerName(m.tiff.kind);
+}
+
 fn containerName(kind: Tiff.Kind) []const u8 {
     return switch (kind) {
         .tiff => "TIFF",
@@ -327,7 +332,7 @@ pub fn summaryJson(out: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) 
     try j.beginObject();
     if (file) |f| try field(&j, "file", text(f));
     try j.objectField("format");
-    try j.write(.{ .container = containerName(m.tiff.kind), .byte_order = @tagName(m.tiff.endian), .size = size });
+    try j.write(.{ .container = formatName(m), .byte_order = @tagName(m.tiff.endian), .size = size });
 
     try j.objectField("camera");
     try j.beginObject();

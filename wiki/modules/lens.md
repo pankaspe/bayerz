@@ -60,6 +60,10 @@ the same files within 0.1 px, and the photo lines up with the camera's own JPEG 
 and GH7: Adobe's converter leaves the newer bodies uncorrected, Bayerz does not. Panasonic
 files record no vignetting.
 
+**Sony** cameras write a table: how much each ring of the photo, from the centre to the corner, is moved. The
+picture is then enlarged until no empty edge shows, as the camera does for its JPEG. Sony also writes a table for the
+vignetting, but its RAW already has that light evened, so only the distortion is undone.
+
 **DNG files** (drones, phones, files from a converter) carry the same corrections as
 **opcodes**, small instructions the file asks a reader to carry out. Bayerz makes these:
 
@@ -104,6 +108,6 @@ bayerz edit photo.orf set lens.distortion=false
 bayerz render photo.orf -o photo.jpg --set lens.enabled=false   # both off
 ```
 
-Supported today: Olympus and OM System RAW files (ORF), and DNG files that carry the opcodes
+Supported today: Olympus and OM System (ORF), Panasonic (RW2) and Sony (ARW, distortion) RAW files, and DNG files that carry the opcodes
 above (DJI's drones among them). Other cameras' files record their corrections differently;
 they will come.

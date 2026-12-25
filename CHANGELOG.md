@@ -4,6 +4,27 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.4] - 2026-12-25
+
+### Added
+- **Sony ARW**: compressed (lossy, 8 to 14 bits), uncompressed (12 and 14 bits, packed or not), lossless and the
+  first bodies' own compression, with the R1's SR2. 98 models are in the camera database (Adobe DNG Converter's
+  matrices and default exposure), from the A100 to the A1 II. Samples identical to
+  LibRaw's on all 171 files read (raw.pixls.us and the author's), but for the last rows of the A100 and A350, which
+  LibRaw leaves at zero. The graphics card and the processor give the same picture on one file per model.
+- From the file: black level per site, white balance as shot and the camera's presets, the crop, the aspect ratio set
+  in the camera, and the **lens distortion** the camera records, undone as the camera's JPEG has it.
+- ISO above 65535 is read (Exif keeps it in a second field), and a lens that only says `----` is no lens.
+- The **Supported cameras** page has a status for a camera some of whose files are not read.
+
+### Not read yet
+- Sony's reduced-size lossless files (M and S: already demosaiced by the camera), the A7 V's new compressed files and
+  the F828's SRF: the tab says which.
+
+### Notes
+- Sony's recorded vignetting table is not applied: on 38 files the samples already have the light fall-off undone.
+- To cover at the close of 0.15.0: the ARW decoder at one million fuzz runs, the corpus on Sony files, the bench.
+
 ## [0.14.3] - 2026-12-25
 
 ### Added

@@ -37,6 +37,8 @@ pub const lut = @import("lut.zig");
 pub const press = @import("press.zig");
 /// Data parallelism on `std.Io`.
 pub const parallel = @import("parallel.zig");
+/// Small systems of linear equations.
+pub const linear = @import("linear.zig");
 /// What a user's short text may hold: printable UTF-8.
 pub const text = @import("text.zig");
 

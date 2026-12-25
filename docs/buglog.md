@@ -10,6 +10,10 @@ what to do if it shows again.
 
 ## Open
 
+### Sony: the default exposure of the A7R IV are inferred (2026-12-25, 0.14.4, raw)
+Every A7R IV sample is at ISO 50, where Adobe's default exposure is a stop lower. The database keeps +0.35, that value
+plus the stop, as the A7R IVA has. To check with a file at ISO 100 or more.
+
 ### The reference PC's CPU boost is off (2026-12-24, 0.13.11, bench)
 `zig build bench` failed 40 of 55 cases, +20-23 % on nearly every single-thread one. v0.13.0 measured the
 same night reads the same (no case of 0.13.11 more than 2.5 % slower): `/sys/devices/system/cpu/cpufreq/boost` is 0 and the

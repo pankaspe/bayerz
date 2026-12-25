@@ -27,7 +27,7 @@ pub const Camera = struct {
 pub const cameras: []const Camera = @import("cameras.zon");
 
 comptime {
-    @setEvalBranchQuota(100_000);
+    @setEvalBranchQuota(4_000_000);
     for (cameras, 0..) |c, i| {
         check(c);
         for (cameras[0..i]) |prev| {

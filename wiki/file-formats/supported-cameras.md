@@ -6,12 +6,14 @@ The cameras whose photos Bayerz was tried on, and how each one went.
 
 - **Verified**: every sample file was read and developed, and each value read is identical to the
   one LibRaw reads.
+- **Verified, but not every kind of its files opens**: as above, but the camera can also write a
+  kind of RAW Bayerz does not read yet (Sony's reduced-size lossless M and S).
 - **Opens, not verified**: photos open and develop, but the values read were not found identical to
   another program's.
 - **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
 
-A camera that is not here was not tried. An ORF or RW2 of another model may be read, but does not
-develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
+A camera that is not here was not tried. An ORF, RW2 or ARW of another model may be read, but does
+not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
 Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
 ## Canon
@@ -123,9 +125,105 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
 | Camera | File | Status |
 | --- | --- | --- |
-| DSLR-A900 | ARW | Not supported |
-| ILCA-77M2 | ARW | Not supported |
-| ILCE-7CM2 | ARW | Not supported |
+| DSC-F828 | SRF | Not supported |
+| DSC-HX95 | ARW | Verified |
+| DSC-HX99 | ARW | Verified |
+| DSC-R1 | SR2 | Verified |
+| DSC-RX0 | ARW | Verified |
+| DSC-RX0M2 | ARW | Verified |
+| DSC-RX1 | ARW | Verified |
+| DSC-RX10 | ARW | Verified |
+| DSC-RX100 | ARW | Verified |
+| DSC-RX100M2 | ARW | Verified |
+| DSC-RX100M3 | ARW | Verified |
+| DSC-RX100M4 | ARW | Verified |
+| DSC-RX100M5 | ARW | Verified |
+| DSC-RX100M5A | ARW | Verified |
+| DSC-RX100M6 | ARW | Verified |
+| DSC-RX100M7 | ARW | Verified |
+| DSC-RX100M7A | ARW | Verified |
+| DSC-RX10M3 | ARW | Verified |
+| DSC-RX10M4 | ARW | Verified |
+| DSC-RX1R | ARW | Verified |
+| DSC-RX1RM2 | ARW | Verified |
+| DSC-RX1RM3 | ARW | Verified, but not every kind of its files opens |
+| DSLR-A100 | ARW | Verified |
+| DSLR-A200 | ARW | Verified |
+| DSLR-A230 | ARW | Verified |
+| DSLR-A290 | ARW | Verified |
+| DSLR-A350 | ARW | Verified |
+| DSLR-A380 | ARW | Verified |
+| DSLR-A390 | ARW | Verified |
+| DSLR-A450 | ARW | Verified |
+| DSLR-A500 | ARW | Verified |
+| DSLR-A560 | ARW | Verified |
+| DSLR-A700 | ARW | Verified |
+| DSLR-A900 | ARW | Verified |
+| ILCA-68 | ARW | Verified |
+| ILCA-77M2 | ARW | Verified |
+| ILCA-99M2 | ARW | Verified |
+| ILCE-1 | ARW | Verified |
+| ILCE-1M2 | ARW | Verified, but not every kind of its files opens |
+| ILCE-3000 | ARW | Verified |
+| ILCE-3500 | ARW | Verified |
+| ILCE-5000 | ARW | Verified |
+| ILCE-5100 | ARW | Verified |
+| ILCE-6000 | ARW | Verified |
+| ILCE-6001 | ARW | Verified |
+| ILCE-6100 | ARW | Verified |
+| ILCE-6300 | ARW | Verified |
+| ILCE-6400 | ARW | Verified |
+| ILCE-6400A | ARW | Verified |
+| ILCE-6500 | ARW | Verified |
+| ILCE-6600 | ARW | Verified |
+| ILCE-6700 | ARW | Verified |
+| ILCE-7 | ARW | Verified |
+| ILCE-7C | ARW | Verified |
+| ILCE-7CM2 | ARW | Verified |
+| ILCE-7CR | ARW | Verified, but not every kind of its files opens |
+| ILCE-7M2 | ARW | Verified |
+| ILCE-7M3 | ARW | Verified |
+| ILCE-7M4 | ARW | Verified, but not every kind of its files opens |
+| ILCE-7M5 | ARW | Verified, but not every kind of its files opens |
+| ILCE-7R | ARW | Verified |
+| ILCE-7RM2 | ARW | Verified |
+| ILCE-7RM3 | ARW | Verified |
+| ILCE-7RM3A | ARW | Verified |
+| ILCE-7RM4 | ARW | Verified |
+| ILCE-7RM4A | ARW | Verified |
+| ILCE-7RM5 | ARW | Verified, but not every kind of its files opens |
+| ILCE-7S | ARW | Verified |
+| ILCE-7SM2 | ARW | Verified |
+| ILCE-7SM3 | ARW | Verified |
+| ILCE-9 | ARW | Verified |
+| ILCE-9M2 | ARW | Verified |
+| ILCE-9M3 | ARW | Verified, but not every kind of its files opens |
+| ILCE-QX1 | ARW | Verified |
+| ILME-FX2 | ARW | Verified, but not every kind of its files opens |
+| ILME-FX3 | ARW | Verified |
+| ILME-FX30 | ARW | Verified |
+| NEX-3N | ARW | Verified |
+| NEX-5 | ARW | Verified |
+| NEX-5N | ARW | Verified |
+| NEX-5T | ARW | Verified |
+| NEX-6 | ARW | Verified |
+| NEX-C3 | ARW | Verified |
+| NEX-F3 | ARW | Verified |
+| SLT-A33 | ARW | Verified |
+| SLT-A35 | ARW | Verified |
+| SLT-A37 | ARW | Verified |
+| SLT-A55V | ARW | Verified |
+| SLT-A57 | ARW | Verified |
+| SLT-A58 | ARW | Verified |
+| SLT-A65V | ARW | Verified |
+| SLT-A77V | ARW | Verified |
+| SLT-A99V | ARW | Verified |
+| UMC-R10C | ARW | Verified |
+| ZV-1 | ARW | Verified |
+| ZV-1M2 | ARW | Verified |
+| ZV-E1 | ARW | Verified |
+| ZV-E10 | ARW | Verified |
+| ZV-E10M2 | ARW | Verified |
 
 ## Colours known, no file tried
 

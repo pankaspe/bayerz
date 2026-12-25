@@ -20,7 +20,7 @@ the desktop portal, the same dialog every other program uses). Choose one photo 
 ## The Library
 
 When the desktop has no portal, or when the darkroom starts with no file, the Library tab
-lists the current folder's RAW photos (ORF, ORI, RW2 and DNG) and its folders. A double click (or `Enter`) opens a
+lists the current folder's RAW photos (ORF, ORI, RW2, ARW and DNG) and its folders. A double click (or `Enter`) opens a
 photo in a tab, or shows its tab if it is open already; on a folder it goes in. Its Folders,
 the index and disks that come and go: [The Library](library.md).
 
