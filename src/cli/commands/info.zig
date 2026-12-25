@@ -178,7 +178,7 @@ test "info: errors and their exit codes" {
     // What it is, though not read yet; its tree cannot be shown.
     var r = try runCli(&.{ "info", f.path });
     try testing.expectEqual(.ok, r.code);
-    try expectContains(r.out.written(), "Format         RAF, 60 bytes\nCamera         FUJIFILM X-T5\nWarning        format not read yet (ORF, RW2, ARW, CR2 and DNG are)\n");
+    try expectContains(r.out.written(), "Format         RAF, 60 bytes\nCamera         FUJIFILM X-T5\nWarning        format not read yet (ORF, RW2, ARW, CR2, NEF and DNG are)\n");
     r.deinit();
     r = try runCli(&.{ "--json", "info", f.path });
     try expectContains(r.out.written(), "\"camera\":{\"make\":\"FUJIFILM\",\"model\":\"X-T5\"}");

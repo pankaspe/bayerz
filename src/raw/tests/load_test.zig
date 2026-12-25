@@ -178,7 +178,7 @@ test "ORF: no maker note, not a RAW file" {
     const plain = try p.finish();
     defer gpa.free(plain);
     try testing.expectError(error.Unsupported, load(gpa, plain, &d));
-    try testing.expectEqualStrings("format not read yet (ORF, RW2, ARW, CR2 and DNG are)", d.reason);
+    try testing.expectEqualStrings("format not read yet (ORF, RW2, ARW, CR2, NEF and DNG are)", d.reason);
     try testing.expectError(error.Unsupported, load(gpa, "not a raw file", null));
 }
 

@@ -7,12 +7,13 @@ The cameras whose photos Bayerz was tried on, and how each one went.
 - **Verified**: every sample file was read and developed, and each value read is identical to the
   one LibRaw reads.
 - **Verified, but not every kind of its files opens**: as above, but the camera can also write a
-  kind of RAW Bayerz does not read yet (Sony's lossless M and S, Canon's sRAW and mRAW).
+  kind of RAW Bayerz does not read yet (Sony's lossless M and S, Canon's sRAW and mRAW, Nikon's
+  High Efficiency and small raw).
 - **Opens, not verified**: photos open and develop, but the values read were not found identical to
   another program's.
 - **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
 
-A camera that is not here was not tried. An ORF, RW2, ARW or CR2 of another model may be read, but
+A camera that is not here was not tried. An ORF, RW2, ARW, CR2 or NEF of another model may be read, but
 does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
 Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
@@ -151,10 +152,95 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
 | Camera | File | Status |
 | --- | --- | --- |
-| NIKON Z 6_2 | NEF | Not supported |
-| NIKON Z 7_2 | NEF | Not supported |
-| NIKON Z 8 | NEF | Not supported |
-| NIKON Z 9 | NEF | Not supported |
+| COOLPIX A | NEF | Verified |
+| COOLPIX A1000 | NRW | Verified |
+| COOLPIX B700 | NRW | Verified |
+| COOLPIX P1000 | NRW | Verified |
+| COOLPIX P1100 | NRW | Verified |
+| COOLPIX P330 | NRW | Verified |
+| COOLPIX P7700 | NRW | Verified |
+| COOLPIX P7800 | NRW | Verified |
+| COOLPIX P950 | NRW | Verified |
+| E5700 | NEF | Not supported |
+| E8400 | NEF | Verified |
+| E8800 | NEF | Verified |
+| NIKON 1 AW1 | NEF | Verified |
+| NIKON 1 J1 | NEF | Verified |
+| NIKON 1 J2 | NEF | Verified |
+| NIKON 1 J3 | NEF | Verified |
+| NIKON 1 J4 | NEF | Verified |
+| NIKON 1 J5 | NEF | Verified |
+| NIKON 1 S1 | NEF | Verified |
+| NIKON 1 V1 | NEF | Verified |
+| NIKON 1 V2 | NEF | Verified |
+| NIKON 1 V3 | NEF | Verified |
+| NIKON D100 | NEF | Verified |
+| NIKON D1H | NEF | Verified |
+| NIKON D1X | NEF | Not supported |
+| NIKON D200 | NEF | Verified |
+| NIKON D2H | NEF | Verified |
+| NIKON D2Hs | NEF | Verified |
+| NIKON D2X | NEF | Verified |
+| NIKON D2Xs | NEF | Verified |
+| NIKON D3 | NEF | Verified |
+| NIKON D300 | NEF | Verified |
+| NIKON D3000 | NEF | Verified |
+| NIKON D300S | NEF | Verified |
+| NIKON D3100 | NEF | Verified |
+| NIKON D3200 | NEF | Verified |
+| NIKON D3300 | NEF | Verified |
+| NIKON D3400 | NEF | Verified |
+| NIKON D3500 | NEF | Verified |
+| NIKON D3S | NEF | Verified |
+| NIKON D3X | NEF | Verified |
+| NIKON D4 | NEF | Verified |
+| NIKON D40 | NEF | Verified |
+| NIKON D40X | NEF | Verified |
+| NIKON D4S | NEF | Verified, but not every kind of its files opens |
+| NIKON D5 | NEF | Verified |
+| NIKON D50 | NEF | Verified |
+| NIKON D500 | NEF | Verified |
+| NIKON D5000 | NEF | Verified |
+| NIKON D5100 | NEF | Verified |
+| NIKON D5200 | NEF | Verified |
+| NIKON D5300 | NEF | Verified |
+| NIKON D5500 | NEF | Verified |
+| NIKON D5600 | NEF | Verified |
+| NIKON D6 | NEF | Verified |
+| NIKON D60 | NEF | Verified |
+| NIKON D600 | NEF | Verified |
+| NIKON D610 | NEF | Verified |
+| NIKON D70 | NEF | Verified |
+| NIKON D700 | NEF | Verified |
+| NIKON D7000 | NEF | Verified |
+| NIKON D70s | NEF | Verified |
+| NIKON D7100 | NEF | Verified |
+| NIKON D7200 | NEF | Verified |
+| NIKON D750 | NEF | Verified |
+| NIKON D7500 | NEF | Verified |
+| NIKON D780 | NEF | Verified |
+| NIKON D80 | DNG | Opens, not verified |
+| NIKON D80 | NEF | Verified |
+| NIKON D800 | NEF | Verified |
+| NIKON D800E | NEF | Verified |
+| NIKON D810 | NEF | Verified, but not every kind of its files opens |
+| NIKON D850 | NEF | Verified |
+| NIKON D90 | NEF | Verified |
+| NIKON Df | NEF | Verified |
+| NIKON Z 30 | NEF | Verified |
+| NIKON Z 5 | NEF | Verified |
+| NIKON Z 50 | NEF | Verified |
+| NIKON Z 6 | NEF | Verified |
+| NIKON Z 6_2 | NEF | Opens, not verified |
+| NIKON Z 7 | NEF | Verified |
+| NIKON Z 7_2 | NEF | Verified |
+| NIKON Z 8 | NEF | Verified, but not every kind of its files opens |
+| NIKON Z 9 | NEF | Verified, but not every kind of its files opens |
+| NIKON Z f | NEF | Verified, but not every kind of its files opens |
+| NIKON Z fc | NEF | Verified |
+| NIKON Z50_2 | NEF | Verified, but not every kind of its files opens |
+| NIKON Z5_2 | NEF | Verified, but not every kind of its files opens |
+| NIKON Z6_3 | NEF | Verified, but not every kind of its files opens |
 
 ## OM System and Olympus
 
@@ -316,7 +402,7 @@ Bayer sensor open. The formats are in [Supported files](supported-files.md).
 
 ## Colours known, no file tried
 
-E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90.
+E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1.
 
 ## A camera is missing
 

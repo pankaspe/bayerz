@@ -21,6 +21,7 @@ const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const Msb = @import("bit_reader.zig").Msb;
 const ljpeg = @import("ljpeg.zig");
+const radial = @import("radial.zig");
 const Cfa = SensorImage.Cfa;
 
 /// Why the sensor data could not be decoded.
@@ -672,7 +673,7 @@ pub fn lens(ifd: Tiff.Ifd, full: Rect, crop: Rect) SensorImage.Lens {
     // Radius 1 of the table is the whole picture's corner; of `Lens`, the crop's.
     const unit = diagonal(crop) / diagonal(full);
     const short = @as(f64, @floatFromInt(@min(crop.width, crop.height))) / diagonal(crop);
-    const out: SensorImage.Lens = .{ .distortion = fitRadial(.{ .values = d[0..k.len], .unit = unit }, short) };
+    const out: SensorImage.Lens = .{ .distortion = radial.fit(.{ .values = d[0..k.len], .unit = unit }, short) };
     return if (out.valid()) out else .{};
 }
 
@@ -700,66 +701,6 @@ fn knots(ifd: Tiff.Ifd, t: u16) ?Knots {
         o.* = @intFromFloat(x);
     }
     return out;
-}
-
-/// Factors at radii evenly spaced from the centre to 1 / `unit`.
-pub const Radial = struct {
-    values: []const f64,
-    unit: f64 = 1,
-
-    pub fn at(t: Radial, r: f64) f64 {
-        const last = t.values.len - 1;
-        // An enlarged corner may lie a little past the last one: its slope goes on.
-        const x = std.math.clamp(r * t.unit, 0, 1.125) * @as(f64, @floatFromInt(last));
-        const k: usize = @min(@as(usize, @intFromFloat(x)), last - 1);
-        const f = x - @as(f64, @floatFromInt(k));
-        return t.values[k] * (1 - f) + t.values[k + 1] * f;
-    }
-
-    /// How much the camera enlarges the corrected picture: as much as keeps every point of its
-    /// border, from the middle of the long sides (radius `short`) to the corners, on the
-    /// recorded one.
-    pub fn scale(t: Radial, short: f64) f64 {
-        const border = 32;
-        var s: f64 = 1;
-        // s = 1 / the factor at s·r: settles at once, the factor changes slowly with r.
-        for (0..12) |_| {
-            var least: f64 = std.math.inf(f64);
-            for (0..border + 1) |i| {
-                const r = short + (1 - short) * @as(f64, @floatFromInt(i)) / border;
-                least = @min(least, 1 / t.at(s * r));
-            }
-            s = least;
-        }
-        return s;
-    }
-};
-
-/// `Lens.distortion` for the factors `table`, enlarged to fill the picture whose long sides'
-/// middles are at radius `short`: the polynomial in r² of least squares, errors weighed as
-/// pixels.
-pub fn fitRadial(table: Radial, short: f64) ?[4]f32 {
-    for (table.values) |v| if (!(v > 0.25 and v < 4)) return null;
-    const enlarged = table.scale(short);
-    var ata: [4][4]f64 = @splat(@splat(0));
-    var atb: [4]f64 = @splat(0);
-    const samples = 128;
-    for (1..samples + 1) |i| {
-        const r = @as(f64, @floatFromInt(i)) / samples;
-        const y = enlarged * table.at(enlarged * r);
-        const r2 = r * r;
-        const basis = [4]f64{ 1, r2, r2 * r2, r2 * r2 * r2 };
-        for (0..4) |a| {
-            for (0..4) |b| ata[a][b] += r2 * basis[a] * basis[b];
-            atb[a] += r2 * basis[a] * y;
-        }
-    }
-    const c = core.linear.solve(4, ata, atb) orelse return null;
-    // As s·(1 + k1·(s·r)² + k2·(s·r)⁴ + k3·(s·r)⁶).
-    const s = c[0];
-    if (!(s > 0)) return null;
-    const s2 = s * s;
-    return .{ @floatCast(c[1] / (s * s2)), @floatCast(c[2] / (s * s2 * s2)), @floatCast(c[3] / (s * s2 * s2 * s2)), @floatCast(s) };
 }
 
 /// Undoes (or makes: it is its own inverse) Sony's cipher: a stream of words grown from `key`,

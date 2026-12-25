@@ -121,7 +121,7 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     const t0 = std.Io.Timestamp.now(io, .awake);
     const is_dng = m.ifd0.find(raw.Tiff.tag.dng_version) != null;
     const is_rw2 = m.tiff.kind == .rw2;
-    const is_other = raw.sony.isArw(m) or raw.canon.isCr2(m);
+    const is_other = raw.sony.isArw(m) or raw.canon.isCr2(m) or raw.nikon.isNef(m);
     if (!olympus_file and !is_dng and !is_rw2 and !is_other) return check;
     var image = raw.loader.fromMetadata(gpa, io, m, &check.diag) catch |err| switch (err) {
         // Formats not read yet: counted, not failed.

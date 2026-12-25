@@ -7,6 +7,7 @@ const Allocator = std.mem.Allocator;
 const core = @import("bz_core");
 const Diagnostic = core.Diagnostic;
 const sony = @import("../sony.zig");
+const radial = @import("../radial.zig");
 const loader = @import("../load.zig");
 const Metadata = @import("../Metadata.zig");
 const SensorImage = @import("../SensorImage.zig");
@@ -228,7 +229,7 @@ test "the cipher is its own inverse and handles any length" {
 }
 
 /// How far, in parts of a half-diagonal, the fit is from the enlarged table at radius `r`.
-fn fitError(table: sony.Radial, short: f64, r: f64, d: [4]f32) f64 {
+fn fitError(table: radial.Table, short: f64, r: f64, d: [4]f32) f64 {
     const s = table.scale(short);
     const want = s * r * table.at(s * r);
     const t = d[3] * r;
@@ -247,8 +248,8 @@ test "distortion: the fit follows the table, the picture fills its frame" {
     for (tables) |knots| {
         var values: [16]f64 = undefined;
         for (knots, values[0..knots.len]) |k, *v| v.* = 1 + @as(f64, @floatFromInt(k)) / 16384;
-        const table: sony.Radial = .{ .values = values[0..knots.len] };
-        const d = sony.fitRadial(table, short).?;
+        const table: radial.Table = .{ .values = values[0..knots.len] };
+        const d = radial.fit(table, short).?;
         try testing.expect((SensorImage.Lens{ .distortion = d }).valid());
         var i: f64 = 1;
         while (i <= 32) : (i += 1) {

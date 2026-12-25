@@ -196,7 +196,8 @@ pub fn summaryText(w: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) Wr
     if (e.software) |v| try row(w, "Software", "{f}", .{text(v)});
     if (e.artist) |v| try row(w, "Artist", "{f}", .{text(v)});
     if (e.copyright) |v| try row(w, "Copyright", "{f}", .{text(v)});
-    if (s.lens_model orelse e.lens_model) |v| {
+    var lens_buf: [64]u8 = undefined;
+    if (m.lensName(&lens_buf)) |v| {
         try w.print("{s:<15}{f}", .{ "Lens", text(v) });
         if (s.lens_serial_number orelse e.lens_serial_number) |sn| try w.print(", serial {f}", .{text(sn)});
         try w.writeByte('\n');
@@ -272,7 +273,7 @@ fn row(w: *Writer, name: []const u8, comptime fmt: []const u8, args: anytype) Wr
 
 /// The RAW format, or the container's name when it is not one with its own.
 fn formatName(m: raw.Metadata) []const u8 {
-    return if (raw.sony.isArw(m)) "ARW" else if (raw.canon.isCr2(m)) "CR2" else containerName(m.tiff.kind);
+    return if (raw.sony.isArw(m)) "ARW" else if (raw.canon.isCr2(m)) "CR2" else if (raw.nikon.isNef(m)) (if (raw.nikon.isCoolpix(m)) "NRW" else "NEF") else containerName(m.tiff.kind);
 }
 
 fn containerName(kind: Tiff.Kind) []const u8 {
@@ -347,7 +348,8 @@ pub fn summaryJson(out: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) 
     try j.objectField("lens");
     try j.beginObject();
     try optText(&j, "make", e.lens_make);
-    try optText(&j, "model", s.lens_model orelse e.lens_model);
+    var lens_buf: [64]u8 = undefined;
+    try optText(&j, "model", m.lensName(&lens_buf));
     try optText(&j, "serial_number", s.lens_serial_number orelse e.lens_serial_number);
     try j.endObject();
 

@@ -67,6 +67,11 @@ vignetting, but its RAW already has that light evened, so only the distortion is
 **Canon** CR2 files do not say how to correct the lens in a form Bayerz reads. It matters most on the compact cameras
 (PowerShot G, S and SX), whose wide end bends straight lines: their photos open uncorrected.
 
+**Nikon** Z cameras write three coefficients and a switch that says whether the camera corrects the lens: a point at
+distance r from the centre of the corrected picture (1 at the corner) lies at r·(1 + a·r² + b·r³ + c·r⁴) in the recorded
+one. The result agrees with what Adobe's DNG converter writes within a pixel on 25 photos with four lenses. The
+reflex bodies, the 1 series and the Coolpix record nothing Bayerz can use: their photos open uncorrected.
+
 **DNG files** (drones, phones, files from a converter) carry the same corrections as
 **opcodes**, small instructions the file asks a reader to carry out. Bayerz makes these:
 

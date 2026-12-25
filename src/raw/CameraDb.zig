@@ -18,6 +18,8 @@ pub const Camera = struct {
     /// The raw level from which a site counts as clipped, when the file gives only its bit
     /// depth and clipped sites spread below the top of it. Measured on the model's files.
     white: ?f32 = null,
+    /// The level of a site without light, for files that do not state one, at the depth of `white`.
+    black: ?f32 = null,
     /// How many stops to brighten the model's pictures by default (Adobe's BaselineExposure),
     /// for files that do not say.
     baseline_exposure: ?f64 = null,
@@ -116,6 +118,7 @@ fn check(comptime c: Camera) void {
     if (c.source.len == 0) @compileError("cameras.zon: " ++ name ++ " without a source");
     if (c.calibrations.len > 2) @compileError("cameras.zon: " ++ name ++ " has more than two calibrations");
     for ([_]?f32{ c.white, c.white_base, c.white_pulled }) |white| if (white) |w| if (!(w >= 1 and w <= 65535)) @compileError("cameras.zon: " ++ name ++ ": white level out of range");
+    if (c.black) |b| if (!(b >= 0 and b < c.white orelse 0)) @compileError("cameras.zon: " ++ name ++ ": black level without a white above it");
     if (c.baseline_exposure) |b| if (!(@abs(b) <= SensorImage.Color.max_baseline_exposure)) @compileError("cameras.zon: " ++ name ++ ": baseline exposure out of range");
     for (c.calibrations) |cal| {
         if (!plausible(cal.color_matrix)) @compileError("cameras.zon: " ++ name ++ ": colour matrix not plausible");

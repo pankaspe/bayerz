@@ -18,6 +18,7 @@ const orf = @import("orf.zig");
 const rw2 = @import("rw2.zig");
 const sony = @import("sony.zig");
 const canon = @import("canon.zig");
+const nikon = @import("nikon.zig");
 const dng = @import("dng.zig");
 const dng_opcodes = @import("dng_opcodes.zig");
 
@@ -26,7 +27,7 @@ const Color = SensorImage.Color;
 const Matrix = SensorImage.Matrix;
 
 /// The reason given for a RAW format Bayerz has no decoder for.
-pub const not_read_yet = "format not read yet (ORF, RW2, ARW, CR2 and DNG are)";
+pub const not_read_yet = "format not read yet (ORF, RW2, ARW, CR2, NEF and DNG are)";
 
 /// Why a file could not be read.
 pub const Error = error{
@@ -73,6 +74,8 @@ pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metada
         try fromSony(gpa, pixels, io, m, diag)
     else if (canon.isCr2(m))
         try fromCanon(gpa, pixels, m, diag)
+    else if (nikon.isNef(m))
+        try fromNikon(gpa, pixels, io, m, diag)
     else
         return fail(error.Unsupported, diag, not_read_yet);
     errdefer discard(&image, gpa, pixels);
@@ -296,6 +299,45 @@ fn fromCanon(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic)
         image.color.baseline_exposure = e;
     };
     image.orientation = orientationOf(m.exif);
+    return image;
+}
+
+fn fromNikon(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+    const note = nikon.note(m);
+    const r = try nikon.open(m, note, diag);
+    const s = nikon.levels(note, r);
+    const areas = nikon.areas(note, r);
+    const camera = cameraOf(m.exif);
+    // The database counts in the bits of the body's best files: 14, or 12 where it has no others.
+    const scale: f32 = if (camera) |cam| (if (r.bits == 12 and (cam.white orelse 0) > 4095) 0.25 else 1) else 1;
+    var stated: [4]f32 = @splat(if (camera) |cam| scale * (cam.black orelse 0) else 0);
+    if (s.black) |b| for (&stated, b) |*o, v| {
+        o.* = @floatFromInt(v);
+    };
+    const top: f32 = @floatFromInt(s.white);
+    const highest = std.mem.max(f32, &stated);
+    if (highest >= top) return fail(error.InvalidData, diag, "nef black level not below white");
+    var image = try nikon.decode(gpa, pixels, io, r, diag);
+    errdefer discard(&image, gpa, pixels);
+    image.active_area = areas.active;
+    image.crop = areas.crop;
+    // By pattern position from the active area's corner.
+    const c = r.cfa.shifted(areas.active.x, areas.active.y);
+    const levels = try gpa.alloc(f32, 4);
+    for (levels, 0..) |*l, k| l.* = stated[quadSite(c, k)];
+    image.black = .{ .rows = 2, .columns = 2, .levels = levels };
+    image.white = @splat(top);
+    if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
+    fromDatabase(&image.color, m.exif);
+    if (camera) |cam| {
+        // Where the sensor clips, when that is below what the curve or the bits allow.
+        if (cam.white) |w| if (scale * w > highest and scale * w > top / 2) {
+            image.white = @splat(@min(top, scale * w));
+        };
+        if (cam.baseline_exposure) |b| image.color.baseline_exposure = b;
+    }
+    image.orientation = orientationOf(m.exif);
+    image.lens = nikon.lens(r, areas.crop);
     return image;
 }
 

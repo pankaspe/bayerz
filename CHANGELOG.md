@@ -4,6 +4,28 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.6] - 2026-12-25
+
+### Added
+- **Nikon NEF and NRW**: the D series from the D1H to the D6, the 1 series, the Z bodies, and the Coolpix that write RAW
+  (A, A1000, B700, P330 to P7800, P950, P1000, P1100, E8400, E8800): packed in seven ways, lossless and lossy, 12 and 14 bits. 89
+  models are in the camera database (Adobe DNG Converter's matrices and default exposure; D1, 1 S2 and P340 without a
+  sample). Samples identical to LibRaw's on 246 of the 248 NEF and NRW read, from raw.pixls.us and the author's; the other two,
+  lossy files of the Z 6II, differ only on clipped highlights, where LibRaw leaves a dark value.
+- From the file: borders, black level, white balance as shot (the D50's is ciphered), and on the Z bodies the **lens
+  distortion** the camera records, undone within a pixel of Adobe's converter on 25 photos.
+- The ISO of the first bodies (D50, D70, D100…), which only Nikon's own note has.
+- A lens the file does not name is told by its range ("18-55mm f/3.5-5.6"), in Info, `info` and the Library.
+
+### Not read yet
+- **High Efficiency** files (Z 8, Z 9, Z f, Z6III, Z5II, Z50II), the small raw of the D4S and D810, the D1X, and the E5700,
+  whose sensor is not red, green and blue: the tab says which.
+
+### Notes
+- The lenses of the Coolpix are not corrected, and Nikon's recorded vignetting is not applied.
+- Graphics card and processor, one file per model (83, at 1600 px): within one 8-bit step on all.
+- To cover at the close of 0.15.0: the NEF decoder at one million fuzz runs, the corpus on Nikon files, the bench.
+
 ## [0.14.5] - 2026-12-25
 
 ### Added

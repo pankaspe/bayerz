@@ -1592,3 +1592,197 @@ pub fn cr2File(gpa: Allocator, pixels: []const u16, width: u32, o: Cr2Options) A
     b.setNext(last, try b.ifd(fields.items));
     return b.finish();
 }
+
+/// How `nefFile` lays the samples; the names are `nikon.Layout`'s.
+pub const NefLayout = enum { words, high_words, packed12, padded12, swapped12, low12, low14, compressed };
+
+/// Nikon's six Huffman tables as codes, for the encoder: number of codes by length, what each says.
+const nef_tables = [6]struct { []const u8, []const u8 }{
+    .{ &.{ 0, 1, 5, 1, 1, 1, 1, 1, 1, 1 }, &.{ 5, 4, 3, 6, 2, 7, 1, 0, 8, 9, 11, 10, 12 } },
+    .{ &.{ 0, 1, 5, 1, 1, 1, 1, 1, 1, 2 }, &.{ 0x39, 0x5A, 0x38, 0x27, 0x16, 5, 4, 3, 2, 1, 0, 11, 12, 12 } },
+    .{ &.{ 0, 1, 4, 2, 3, 1, 2 }, &.{ 5, 4, 6, 3, 7, 2, 8, 1, 9, 0, 10, 11, 12 } },
+    .{ &.{ 0, 1, 4, 3, 1, 1, 1, 1, 1, 2 }, &.{ 5, 6, 4, 7, 8, 3, 9, 2, 1, 0, 10, 11, 12, 13, 14 } },
+    .{ &.{ 0, 1, 5, 1, 1, 1, 1, 1, 1, 1, 2 }, &.{ 8, 0x5C, 0x4B, 0x3A, 0x29, 7, 6, 5, 4, 3, 2, 1, 0, 13, 14 } },
+    .{ &.{ 0, 1, 4, 2, 2, 3, 1, 2 }, &.{ 7, 6, 8, 5, 9, 4, 10, 3, 11, 12, 2, 0, 1, 13, 14 } },
+};
+
+/// `values` (before the camera's curve) in Nikon's compression: with table `table`, the one after it
+/// from row `split` on (0: never). `first` are the values the first two columns are told from.
+pub fn nefCompress(gpa: Allocator, values: []const u16, width: usize, table: usize, split: usize, first: [4]u16) (Allocator.Error || error{Unencodable})![]u8 {
+    var w: BitWriter = .{ .gpa = gpa };
+    errdefer w.out.deinit(gpa);
+    var up: [4]i32 = undefined;
+    for (&up, first) |*o, v| o.* = v;
+    for (0..values.len / width) |y| {
+        const t = nef_tables[if (split != 0 and y >= split) table + 1 else table];
+        for (0..width) |x| {
+            const v: i32 = values[y * width + x];
+            const before: i32 = if (x < 2) up[y % 2 * 2 + x] else values[y * width + x - 2];
+            if (x < 2) up[y % 2 * 2 + x] = v;
+            const d = v - before;
+            const len: u8 = if (d == 0) 0 else @intCast(32 - @clz(@abs(d)));
+            // The code of the first symbol that says `len` and leaves nothing out.
+            var code: u32 = 0;
+            var k: usize = 0;
+            const put = for (t[0], 1..) |count, length| {
+                const hit = for (0..count) |i| {
+                    if (t[1][k + i] == len) break i;
+                } else null;
+                if (hit) |i| {
+                    try w.put(code + i, @intCast(length));
+                    break true;
+                }
+                k += count;
+                code = (code + count) << 1;
+            } else false;
+            if (!put) return error.Unencodable;
+            if (len != 0) {
+                const low: i32 = if (d < 0) d + (@as(i32, 1) << @intCast(len)) - 1 else d;
+                try w.put(@intCast(low), @intCast(len));
+            }
+        }
+    }
+    try w.flush();
+    return w.out.toOwnedSlice(gpa);
+}
+
+/// `pixels` packed as `layout`, row after row.
+fn nefPack(gpa: Allocator, layout: NefLayout, endian: Endian, pixels: []const u16, width: usize) Allocator.Error![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    var y: usize = 0;
+    while (y < pixels.len) : (y += width) {
+        const row = pixels[y..][0..width];
+        const from = out.items.len;
+        switch (layout) {
+            .words, .high_words => for (row) |v| {
+                var b: [2]u8 = undefined;
+                if (layout == .words) std.mem.writeInt(u16, &b, v, endian) else std.mem.writeInt(u16, &b, v << 4, .big);
+                try out.appendSlice(gpa, &b);
+            },
+            .packed12, .padded12, .swapped12 => {
+                var w: BitWriter = .{ .gpa = gpa };
+                defer w.out.deinit(gpa);
+                for (row, 0..) |v, x| {
+                    try w.put(v, 12);
+                    if (layout == .padded12 and x % 10 == 9) try w.put(0, 8);
+                }
+                try w.flush();
+                if (layout == .padded12) while (w.out.items.len % 16 != 0) try w.out.append(gpa, 0);
+                if (layout == .swapped12) for (0..w.out.items.len / 4) |k| std.mem.reverse(u8, w.out.items[k * 4 ..][0..4]);
+                try out.appendSlice(gpa, w.out.items);
+            },
+            .low12, .low14 => {
+                var held: u64 = 0;
+                var n: u6 = 0;
+                for (row) |v| {
+                    held |= @as(u64, v) << n;
+                    n += if (layout == .low12) 12 else 14;
+                    while (n >= 8) : (n -= 8) {
+                        try out.append(gpa, @truncate(held));
+                        held >>= 8;
+                    }
+                }
+                if (n != 0) try out.append(gpa, @truncate(held));
+                while ((out.items.len - from) % 16 != 0) try out.append(gpa, 0);
+            },
+            .compressed => unreachable,
+        }
+    }
+    return out.toOwnedSlice(gpa);
+}
+
+/// What `nefFile` writes besides the samples.
+pub const NefOptions = struct {
+    model: []const u8 = "NIKON D7\x00",
+    endian: Endian = .big,
+    bits: u16 = 14,
+    layout: NefLayout = .compressed,
+    /// TIFF's code; null is the layout's usual one.
+    code: ?u32 = null,
+    rows_per_strip: u32 = 0,
+    /// Compressed samples ready made, in place of the pixels'.
+    data: ?[]const u8 = null,
+    cfa: []const u8 = &.{ 0, 1, 1, 2 },
+    /// Fields of the maker note.
+    note: []const TiffBuilder.Field = &.{},
+    /// How the note starts: a TIFF of its own, an IFD after eight bytes, a bare IFD.
+    style: enum { tiff, after, bare } = .tiff,
+    /// Whether the Exif says ISO 200.
+    exif_iso: bool = true,
+    /// Fields of the raw IFD's own note (0xC7D5).
+    raw_note: []const TiffBuilder.Field = &.{},
+};
+
+/// A note that is a TIFF of its own after "Nikon", its offsets counted from that TIFF.
+fn nefNote(gpa: Allocator, endian: Endian, fields: []const TiffBuilder.Field) Allocator.Error![]u8 {
+    var b: TiffBuilder = try .init(gpa, endian, false);
+    defer b.deinit();
+    b.setFirstIfd(try b.ifd(fields));
+    return std.mem.concat(gpa, u8, &.{ "Nikon\x00\x02\x10\x00\x00", b.out.items });
+}
+
+/// A small NEF: a picture's IFD first, the samples in its second SubIFD, Nikon's maker note.
+pub fn nefFile(gpa: Allocator, pixels: []const u16, width: u32, o: NefOptions) (Allocator.Error || error{Unencodable})![]u8 {
+    const height: u32 = @intCast(pixels.len / width);
+    const data = if (o.data) |d| try gpa.dupe(u8, d) else if (o.layout == .compressed)
+        try nefCompress(gpa, pixels, width, if (o.bits == 14) 5 else 2, 0, .{ 8, 8, 8, 8 })
+    else
+        try nefPack(gpa, o.layout, o.endian, pixels, width);
+    defer gpa.free(data);
+    const rows = if (o.rows_per_strip == 0) height else o.rows_per_strip;
+    const strips = (height + rows - 1) / rows;
+    const stride: u32 = @intCast(data.len / height);
+
+    var b: TiffBuilder = try .init(gpa, o.endian, false);
+    defer b.deinit();
+    const start: u32 = @intCast(try b.blob(data));
+    const offsets = try gpa.alloc(u32, strips * 2);
+    defer gpa.free(offsets);
+    const counts = offsets[strips..];
+    for (offsets[0..strips], counts, 0..) |*at, *n, k| {
+        at.* = start + @as(u32, @intCast(k)) * rows * stride;
+        n.* = if (strips == 1) @intCast(data.len) else @min(rows, height - @as(u32, @intCast(k)) * rows) * stride;
+    }
+    const inner = try nefNote(gpa, o.endian, o.raw_note);
+    defer gpa.free(inner);
+    const note = try nefNote(gpa, o.endian, o.note);
+    defer gpa.free(note);
+
+    const small = try b.ifd(&.{.{ .tag = 262, .value = .{ .shorts = &.{6} } }});
+    const code: u32 = o.code orelse switch (o.layout) {
+        .words, .packed12, .swapped12 => 1,
+        else => 34713,
+    };
+    const raw = try b.ifd(&.{
+        .{ .tag = 256, .value = .{ .longs = &.{width} } },
+        .{ .tag = 257, .value = .{ .longs = &.{height} } },
+        .{ .tag = 258, .value = .{ .shorts = &.{o.bits} } },
+        .{ .tag = 259, .value = .{ .longs = &.{code} } },
+        .{ .tag = 262, .value = .{ .shorts = &.{32803} } },
+        .{ .tag = 273, .value = .{ .longs = offsets[0..strips] } },
+        .{ .tag = 278, .value = .{ .longs = &.{rows} } },
+        .{ .tag = 279, .value = .{ .longs = counts } },
+        .{ .tag = 33422, .value = .{ .bytes = o.cfa } },
+        .{ .tag = 0xC7D5, .value = .{ .undef = inner } },
+    });
+    // The maker note's field points to an IFD written before it, or carries the whole note.
+    var after: u32 = 0;
+    if (o.style != .tiff) {
+        after = @intCast(try b.blob("Nikon\x00\x01\x00"));
+        _ = try b.ifd(o.note);
+        if (o.style == .bare) after += 8;
+    }
+    const exif_at: u32 = @intCast(try b.ifd(&.{
+        .{ .tag = if (o.exif_iso) 0x8827 else 0x8828, .value = .{ .shorts = &.{200} } },
+        .{ .tag = 0x927C, .value = .{ .undef = if (o.style == .tiff) note else "a maker note" } },
+    }));
+    if (o.style != .tiff) b.setField(exif_at, 1, after);
+    b.setFirstIfd(try b.ifd(&.{
+        .{ .tag = 271, .value = .{ .ascii = if (std.mem.startsWith(u8, o.model, "COOLPIX")) "NIKON\x00" else "NIKON CORPORATION\x00" } },
+        .{ .tag = 272, .value = .{ .ascii = o.model } },
+        .{ .tag = 330, .value = .{ .longs = &.{ @intCast(small), @intCast(raw) } } },
+        .{ .tag = 34665, .value = .{ .longs = &.{exif_at} } },
+    }));
+    return b.finish();
+}

@@ -189,7 +189,7 @@ const Survey = struct {
     }
 
     /// The fingerprint of the samples as the decoder alone gives them: an RW2's dead sites are
-    /// filled afterwards, and LibRaw leaves at zero the last rows of two Sony bodies.
+    /// filled afterwards, and LibRaw leaves at zero the last rows of some Sony and Nikon bodies.
     fn plain(s: *Survey, src: raw.ByteSource, image: raw.SensorImage) !u64 {
         const m = try raw.Metadata.read(src, null);
         if (raw.sony.isArw(m)) {
@@ -202,6 +202,20 @@ const Survey = struct {
         if (raw.canon.isCr2(m) and std.mem.eql(u8, m.exif.model orelse "", "Canon EOS-1D Mark III")) {
             std.mem.copyForwards(u16, image.pixels[0 .. image.pixels.len - 2], image.pixels[2..]);
             @memset(image.pixels[image.pixels.len - 2 ..], 0);
+        }
+        if (raw.nikon.isNef(m)) {
+            const model = m.exif.model orelse "";
+            // LibRaw leaves these at zero.
+            const left: u32 = if (std.mem.startsWith(u8, model, "NIKON 1 ") and !std.mem.startsWith(u8, model, "NIKON 1 V1")) 2 else for ([_][]const u8{ "NIKON D3000", "NIKON D40X", "NIKON D60", "NIKON D80" }) |k| {
+                if (std.mem.eql(u8, std.mem.trimEnd(u8, model, " "), k)) break 3;
+            } else 0;
+            @memset(image.pixels[(image.height - left) * image.width ..], 0);
+            // Twelve bits in the high ones: LibRaw does not bring these two down.
+            if (std.mem.startsWith(u8, model, "COOLPIX P77") or std.mem.startsWith(u8, model, "COOLPIX P78")) {
+                const r = try raw.nikon.open(m, raw.nikon.note(m), null);
+                const bytes = try r.src.slice(r.offsets.get(0), image.pixels.len * 2);
+                for (image.pixels, 0..) |*v, k| v.* = std.mem.readInt(u16, bytes[k * 2 ..][0..2], .big);
+            }
         }
         if (m.tiff.kind != .rw2) return image.fingerprint();
         const bare = try raw.rw2.decode(s.gpa, s.io, m, null);
@@ -267,12 +281,13 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\- **Verified**: every sample file was read and developed, and each value read is identical to the
         \\  one LibRaw reads.
         \\- **Verified, but not every kind of its files opens**: as above, but the camera can also write a
-        \\  kind of RAW Bayerz does not read yet (Sony's lossless M and S, Canon's sRAW and mRAW).
+        \\  kind of RAW Bayerz does not read yet (Sony's lossless M and S, Canon's sRAW and mRAW, Nikon's
+        \\  High Efficiency and small raw).
         \\- **Opens, not verified**: photos open and develop, but the values read were not found identical to
         \\  another program's.
         \\- **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.
         \\
-        \\A camera that is not here was not tried. An ORF, RW2, ARW or CR2 of another model may be read, but
+        \\A camera that is not here was not tried. An ORF, RW2, ARW, CR2 or NEF of another model may be read, but
         \\does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
         \\Bayer sensor open. The formats are in [Supported files](supported-files.md).
         \\

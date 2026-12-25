@@ -10,6 +10,7 @@ const Exif = @import("Exif.zig");
 const olympus = @import("olympus.zig");
 const panasonic = @import("panasonic.zig");
 const canon = @import("canon.zig");
+const nikon = @import("nikon.zig");
 const Metadata = @This();
 
 tiff: Tiff,
@@ -18,6 +19,9 @@ exif: Exif,
 olympus_note: ?olympus.MakerNote = null,
 /// An RW2's maker note, when it can be read.
 panasonic_note: ?Tiff.Ifd = null,
+/// The lens told by its shortest and longest focal length and the widest aperture at each: from the
+/// Nikon bodies that do not name it.
+lens_range: ?[4]f64 = null,
 /// Why an Olympus maker note could not be read, when one is there but broken.
 maker_note_problem: ?Diagnostic = null,
 
@@ -43,5 +47,22 @@ pub fn read(src: ByteSource, diag: ?*Diagnostic) Error!Metadata {
     if (m.exif.lens_model == null) if (canon.note(m)) |note| {
         m.exif.lens_model = note.text(canon.tag.lens_model, Exif.max_text);
     };
+    if (m.exif.lens_model == null or m.exif.iso == null) if (nikon.note(m)) |note| {
+        if (m.exif.lens_model == null) m.lens_range = nikon.lensRange(note);
+        if (m.exif.iso == null) m.exif.iso = nikon.sensitivity(note);
+    };
     return m;
+}
+
+/// The lens's name as the file has it, or made in `buf` from what it says of the lens.
+pub fn lensName(m: *const Metadata, buf: *[64]u8) ?[]const u8 {
+    if (m.olympus_note) |note| if (note.summary().lens_model) |v| return v;
+    if (m.exif.lens_model) |v| return v;
+    const r = m.lens_range orelse return null;
+    var w: std.Io.Writer = .fixed(buf);
+    w.print("{d}", .{r[0]}) catch return null;
+    if (r[1] != r[0]) w.print("-{d}", .{r[1]}) catch return null;
+    w.print("mm f/{d}", .{r[2]}) catch return null;
+    if (r[3] != r[2]) w.print("-{d}", .{r[3]}) catch return null;
+    return w.buffered();
 }

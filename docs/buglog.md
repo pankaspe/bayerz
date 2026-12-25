@@ -10,6 +10,18 @@ what to do if it shows again.
 
 ## Open
 
+### Nikon Z 6II lossy files: not identical to LibRaw (2026-12-25, 0.14.6, raw)
+Two lossy files have coded values past the end of the camera's curve, on clipped highlights. Bayerz gives the curve's last
+value (4095 or 16383), LibRaw the coded value itself (1025, 4097: a dark dot in the highlight). Kept as it is; the page of
+supported cameras says "not verified" for this body because of it.
+
+### Nikon: exposure at the extended low sensitivities (2026-12-25, 0.14.6, raw)
+Adobe's default exposure is a stop lower at Lo 1 (D700 and D300S at ISO 100, D800 at ISO 50), where the camera exposes a stop
+more. The database has the native sensitivities' value: those photos open a stop brighter than Adobe's. The same on Sony.
+
+### Nikon Coolpix: lens distortion not corrected (2026-12-25, 0.14.6, raw)
+Adobe's DNGs of the A1000, P950 and P1000 carry corrections of the lens; where the NRW states them was not looked for.
+
 ### Canon compacts: lens distortion not corrected (2026-12-25, 0.14.5, raw)
 Adobe's DNGs of the PowerShot G15, G1 X, G3 X, G5 X, G7 X, G9 X, S95, S100, S110, SX50 and SX60 carry a WarpRectilinear,
 but its numbers are Adobe's own table: nothing in the maker note was found to give them. The photos open with the wide

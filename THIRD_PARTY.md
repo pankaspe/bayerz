@@ -36,6 +36,13 @@ with where it comes from and under what terms.
 | Panasonic DC-S1, S1R, S5 | Adobe DNG Converter 19.0 (Windows); S1 white measured |
 | Sony DSLR, SLT, NEX, ILCE, ILCA, ILME, ZV, DSC-RX, DSC-HX, DSC-R1, UMC-R10C (98 models) | Adobe DNG Converter 19.0 (Windows); white by the file's layout, in code |
 | Canon EOS, EOS M and PowerShot writing CR2 (71 models) | Adobe DNG Converter 19.0 (Windows); white per class of ISO read from its DNGs; EOS 40D white measured; 1D Mark II and S90 without a sample of their own |
+| Nikon D, 1, Z and Coolpix writing NEF or NRW (89 models) | Adobe DNG Converter 19.0 (Windows); borders by sensor size from its DNGs; D700, D1H, D2X, D2Xs, A1000, P950, P1000 and P1100 white by the files; 1 S1, V1 and V2 white as the J1's; D1, 1 S2 and P340 without a sample of their own |
+
+## Nikon's cipher table — `src/raw/nikon.zig`
+
+- **What:** the 256 bytes that turn the number of shots into the key of the D50's white balance, and how they are used.
+- **From:** ExifTool by Phil Harvey (`Nikon.pm`), which credits those who worked it out; facts about a file format, no
+  code was copied.
 
 ## Vulkan registry — `src/gpu/vk.zig`, `src/gpu/tests/layout.zon`
 
