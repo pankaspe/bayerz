@@ -172,11 +172,19 @@ test "info: anomalies in the structure are counted and described" {
 
 test "info: errors and their exit codes" {
     var f: Fixture = .{ .tmp = undefined };
-    try f.init("photo.raf", "FUJIFILMCCD-RAW 0201FF383501");
+    const zeros: [28]u8 = @splat(0);
+    try f.init("photo.raf", "FUJIFILMCCD-RAW 0201FF383501X-T5" ++ zeros);
     defer f.deinit();
+    // What it is, though not read yet; its tree cannot be shown.
     var r = try runCli(&.{ "info", f.path });
+    try testing.expectEqual(.ok, r.code);
+    try expectContains(r.out.written(), "Format         RAF, 60 bytes\nCamera         FUJIFILM X-T5\nWarning        format not read yet (ORF, RW2 and DNG are)\n");
+    r.deinit();
+    r = try runCli(&.{ "--json", "info", f.path });
+    try expectContains(r.out.written(), "\"camera\":{\"make\":\"FUJIFILM\",\"model\":\"X-T5\"}");
+    r.deinit();
+    r = try runCli(&.{ "info", "--structure", f.path });
     try testing.expectEqual(.unsupported, r.code);
-    try expectContains(r.err.written(), "not supported yet: a Fujifilm RAF (only ORF, RW2 and DNG are read so far) (at offset 0x0)");
     r.deinit();
 
     var damaged: Fixture = .{ .tmp = undefined };

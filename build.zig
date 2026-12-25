@@ -705,6 +705,22 @@ pub fn build(b: *std.Build) void {
         corpus_step.dependOn(&b.addFail("corpus: pass -Dcorpus=PATH").step);
     }
 
+    // cameras: the wiki's page of supported cameras, from what sample files give.
+    const cameras_module = b.createModule(.{
+        .root_source_file = b.path("tools/cameras.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "bz_raw", .module = raw }},
+    });
+    cameras_module.addAnonymousImport("cameras_md", .{ .root_source_file = b.path("wiki/file-formats/supported-cameras.md") });
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cameras_module })).step);
+    const cameras = b.addExecutable(.{ .name = "cameras", .root_module = cameras_module });
+    b.step("cameras-install", "Build the supported cameras' tool in zig-out/tools").dependOn(&b.addInstallArtifact(cameras, .{ .dest_dir = .{ .override = .{ .custom = "tools" } } }).step);
+    const run_cameras = b.addRunArtifact(cameras);
+    run_cameras.addPassthruArgs();
+    run_cameras.stdio = .inherit;
+    b.step("cameras", "Supported cameras (-- survey [--reference FILE] DIR... | -- page)").dependOn(&run_cameras.step);
+
     // demosaic-eval: demosaicing quality on real photographs.
     const demosaic_eval = b.addExecutable(.{
         .name = "demosaic-eval",

@@ -83,11 +83,9 @@ pub fn read(gpa: Allocator, json: []const u8) Error!Facts {
     const make = string(camera, "make");
     f.model = try clean(a, string(camera, "model"));
     if (make != null or f.model != null) {
-        f.texts.set(.camera, try print(a, "{f}{s}{f}", .{
-            describe.text(cut(make orelse "")),
-            if (make != null and f.model != null) " " else "",
-            describe.text(cut(f.model orelse "")),
-        }));
+        var name: Writer.Allocating = .init(scratch.allocator());
+        raw.identify.writeCamera(&name.writer, if (make) |m| cut(m) else null, if (f.model) |m| cut(m) else null) catch return error.OutOfMemory;
+        f.texts.set(.camera, try print(a, "{f}", .{describe.text(name.written())}));
     }
     f.texts.set(.camera_serial, try clean(a, string(camera, "serial_number")));
     f.texts.set(.software, try clean(a, string(camera, "software")));

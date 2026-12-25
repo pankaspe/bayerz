@@ -510,3 +510,23 @@ test "series: a photo in none is never stacked, nor is one alone" {
     for (lib.full.items) |e| try testing.expect(e.series == null);
     try testing.expect(!try lib.toggleSeries(1));
 }
+
+test "RAW files of formats not read yet are counted, not listed" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][]const u8{ "a.ARW", "b.arw", "c.Cr3", "d.ORF", "e.jpg", "f.arw.bz" }) |n| (try tmp.dir.createFile(io, n, .{})).close(io);
+    try tmp.dir.createDirPath(io, "sub");
+    const root = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    var lib: Library = .init(testing.allocator, io);
+    defer lib.deinit();
+    try lib.open(root);
+    try testing.expectEqual(@as(usize, 2), lib.entries.items.len);
+    try testing.expectEqual(@as(u32, 3), lib.unread.total());
+    try testing.expectEqualStrings("1 CR3, 2 ARW", try lib.unread.words(arena.allocator()));
+    // Another folder: its own.
+    try lib.go(.{ .into = 0 });
+    try testing.expectEqual(@as(u32, 0), lib.unread.total());
+}

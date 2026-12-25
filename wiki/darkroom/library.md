@@ -27,6 +27,9 @@ name in bold. Under the list, the **chosen photo**: its name and an **(i)** for
 galleries it is in. The sidebar hides
 and shows with the button at the right of the line above the grid, or `Ctrl+B`.
 
+RAW files of a format Bayerz does not read yet (ARW, CR3, NEF…) are not shown among the photos. The bar under the
+grid says how many the folder has; rest the pointer there to see which kinds.
+
 ## Folders
 
 The folders you add to **Folders** are the ones the Library knows, with every folder inside

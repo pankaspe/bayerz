@@ -50,6 +50,8 @@ pub const logging = @import("logging.zig");
 pub const log_copy = @import("log_copy.zig");
 /// What a crash left in the log, offered at the next start.
 pub const crash_report = @import("crash_report.zig");
+/// A photo Bayerz cannot develop yet: its tab, and the report on its camera.
+pub const unsupported = @import("unsupported.zig");
 /// The export window.
 pub const exporting = @import("exporting.zig");
 /// The Library's exports, in the background.

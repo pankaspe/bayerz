@@ -69,6 +69,7 @@ const shot = @import("shot.zig");
 const own_presets_ui = @import("own_presets.zig");
 const updating = @import("updating.zig");
 const crash_report = @import("crash_report.zig");
+const unsupported = @import("unsupported.zig");
 const chosen_panel = @import("chosen.zig");
 const photo_info = @import("photo_info.zig");
 const Viewer = @import("viewer.zig");
@@ -989,7 +990,7 @@ const Opening = struct {
         photo: *Photo,
         decoded: isolate.Isolation.Decoded,
         /// Why it cannot be opened (owned).
-        failed: []u8,
+        failed: unsupported.Failure,
         out_of_memory,
     } = .out_of_memory,
 
@@ -1013,8 +1014,26 @@ const Opening = struct {
         }
         const reason = report.diagnostic.reason;
         std.log.err("{s}: cannot open ({t}{s}{s})", .{ t.path, err, if (reason.len > 0) ": " else "", reason });
-        const why = if (reason.len > 0) reason else plainWhy(t.language, @errorName(err));
-        t.outcome = if (t.gpa.dupe(u8, why)) |copy| .{ .failed = copy } else |_| .out_of_memory;
+        const missing = err == error.Unsupported and raw.hasRawExtension(t.path);
+        var buf: [256]u8 = undefined;
+        // The values with it too: they go in the report.
+        const said = if (missing) std.fmt.bufPrint(&buf, "{f}", .{report.diagnostic}) catch reason else reason;
+        const why = if (reason.len > 0) said else plainWhy(t.language, @errorName(err));
+        t.outcome = if (t.failure(why, missing)) |f| .{ .failed = f } else |_| .out_of_memory;
+    }
+
+    /// `missing`: a RAW of a kind not read yet, the camera asked of the file.
+    fn failure(t: *Opening, why: []const u8, missing: bool) Allocator.Error!unsupported.Failure {
+        if (!missing) return .init(t.gpa, why, null);
+        const handle = std.Io.Dir.cwd().openFile(t.io, t.path, .{}) catch return .init(t.gpa, why, null);
+        defer handle.close(t.io);
+        var facts = try Photo.factsOf(t.gpa, t.pool, handle, t.path);
+        defer if (facts) |*f| f.deinit();
+        return .init(t.gpa, why, .{
+            .kind = .format,
+            .format = std.fs.path.extension(t.path)[1..],
+            .camera = if (facts) |*f| f.get(.camera) orelse "" else "",
+        });
     }
 
     /// Frees the path, and the outcome unless it was taken (set to `.out_of_memory`).
@@ -1023,7 +1042,7 @@ const Opening = struct {
         switch (t.outcome) {
             .photo => |p| p.destroy(),
             .decoded => |*d| d.deinit(t.gpa),
-            .failed => |why| t.gpa.free(why),
+            .failed => |*f| f.deinit(t.gpa),
             .out_of_memory => {},
         }
     }
@@ -1459,6 +1478,7 @@ fn plainWhy(l: Language, name: []const u8) []const u8 {
         .{ "NotDir", .why_no_folder },
         .{ "NoSpaceLeft", .why_full },
         .{ "ReadOnlyFileSystem", .why_read_only },
+        .{ "NoCalibration", .why_no_colours },
     };
     for (plain) |p| if (std.mem.eql(u8, p[0], name)) return bz_ui.strings.get(l, p[1]);
     return name;
@@ -1487,7 +1507,7 @@ const App = struct {
     pending: std.ArrayList(Pending) = .empty,
     opening: Lane(Opening),
     /// Why a tab's photo could not be opened (owned), by its key.
-    failures: std.AutoArrayHashMapUnmanaged(u64, []u8) = .empty,
+    failures: std.AutoArrayHashMapUnmanaged(u64, unsupported.Failure) = .empty,
     developing: Lane(Developing),
     /// Photos whose tab closed while a develop of theirs ran: freed when it ends.
     retired: std.ArrayList(*Photo) = .empty,
@@ -1698,7 +1718,7 @@ const App = struct {
         app.retired.deinit(app.gpa);
         for (app.pending.items) |p| app.gpa.free(p.path);
         app.pending.deinit(app.gpa);
-        for (app.failures.values()) |why| app.gpa.free(why);
+        for (app.failures.values()) |*f| f.deinit(app.gpa);
         app.failures.deinit(app.gpa);
         for (app.photos.values()) |p| p.destroy();
         app.photos.deinit(app.gpa);
@@ -2551,13 +2571,20 @@ const App = struct {
             error.OutOfMemory => return error.OutOfMemory,
             error.BadTemplate => unreachable,
         };
-        const why = try app.gpa.dupe(u8, words);
-        errdefer app.gpa.free(why);
+        var why: unsupported.Failure = try .init(app.gpa, words, if (err != error.NoCalibration) null else .{
+            .kind = .colours,
+            .format = std.mem.trimStart(u8, std.fs.path.extension(photo.path), "."),
+            .camera = if (photo.facts) |*f| f.get(.camera) orelse "" else "",
+        });
+        errdefer why.deinit(app.gpa);
         try app.failures.ensureUnusedCapacity(app.gpa, 1);
-        const kv = app.photos.fetchSwapRemove(key) orelse return app.gpa.free(why);
+        const kv = app.photos.fetchSwapRemove(key) orelse return why.deinit(app.gpa);
         if (app.developed == key) app.developed = null;
         app.drop(kv.value);
-        if (app.failures.fetchSwapRemove(key)) |old| app.gpa.free(old.value);
+        if (app.failures.fetchSwapRemove(key)) |old| {
+            var f = old.value;
+            f.deinit(app.gpa);
+        }
         app.failures.putAssumeCapacity(key, why);
         app.titled = null;
     }
@@ -2647,7 +2674,10 @@ const App = struct {
     /// What was the tab `key`'s, its tab closed: its photo, its failure, its opening.
     fn letTabGo(app: *App, key: u64) !void {
         if (app.photos.fetchSwapRemove(key)) |kv| try app.retire(kv.value);
-        if (app.failures.fetchSwapRemove(key)) |kv| app.gpa.free(kv.value);
+        if (app.failures.fetchSwapRemove(key)) |kv| {
+            var f = kv.value;
+            f.deinit(app.gpa);
+        }
         var i: usize = 0;
         while (i < app.pending.items.len) {
             if (app.pending.items[i].key == key) {
@@ -2909,7 +2939,7 @@ const App = struct {
             try app.room(ui, p);
         } else if (sh.tabs.isBusy(sh.tabs.active)) {
             try app.openingView(ui, sh.tabs.nameOf(sh.tabs.active) orelse "");
-        } else if (app.failures.get(sh.tabs.active)) |why| {
+        } else if (app.failures.getPtr(sh.tabs.active)) |why| {
             try app.failedView(ui, sh.tabs.nameOf(sh.tabs.active) orelse "", why);
         } else try app.emptyTab(ui);
         ui.close();
@@ -3297,14 +3327,17 @@ const App = struct {
         try ui.text(.none, try ui.format(.opening, &.{name}), .{ .size = t.text_size, .color = t.text_dim });
     }
 
-    /// A tab whose photo could not be opened: why, and how to open another.
-    fn failedView(app: *App, ui: *Ui, name: []const u8, why: []const u8) !void {
-        const t = &ui.theme;
-        try ui.open(.none, .{ .width = .fill, .height = .fill, .fill = t.workspace, .direction = .column, .align_x = .center, .align_y = .center, .gap = 8 });
-        defer ui.close();
-        try ui.text(.none, try ui.format(.open_failed, &.{ name, why }), .{ .size = t.text_size, .color = t.text });
-        try ui.leaf(.none, .{ .height = .px(4) });
-        if (try w.button(ui, ui.id(@src()), .{ .str = .open_button }, .{ .kind = .primary })) app.wants_dialog = true;
+    /// A tab whose photo could not be opened: why, what to do, and how to open another.
+    fn failedView(app: *App, ui: *Ui, name: []const u8, why: *unsupported.Failure) !void {
+        switch (try unsupported.view(ui, ui.id(@src()), name, why)) {
+            .none => {},
+            .open => app.wants_dialog = true,
+            .report, .samples => |asked| {
+                const url = if (asked == .samples) unsupported.samples else try why.missing.?.url(ui.arena(), why.words);
+                why.said = if (app.browse(url)) (if (asked == .samples) null else .opened) else if (app.toClipboard(url)) .not_opened else .no_clipboard;
+                ui.requestFrame();
+            },
+        }
     }
 
     /// A tab with no photo yet: how to open one.
@@ -5143,7 +5176,8 @@ const App = struct {
                 try ui.text(.none, try ui.format(.library_unreadable, &.{@errorName(err)}), line);
             } else if (lib.entries.items.len == 0 or filtered_out) {
                 const why: Str = if (lib.narrowed) .library_filtered_empty else if (lib.gallery) |g| (if (g == 0) .marked_empty else .gallery_empty) else if (lib.timeline) .timeline_empty else .library_empty;
-                try w.paragraph(ui, ui.id(@src()), .{ .str = why }, line, .{});
+                const label: Ui.Label = if (why == .library_empty and lib.unread.total() > 0) try ui.format(.library_unread_here, &.{try lib.unread.words(ui.arena())}) else .{ .str = why };
+                try w.paragraph(ui, ui.id(@src()), label, line, .{});
             }
             ui.close();
         }
@@ -5421,6 +5455,12 @@ const App = struct {
         const n = picked.photos + picked.folders;
         if (n > 0) try said.print(a, " · {s}", .{try ui.resolve(if (n == 1) .{ .str = .library_one_picked } else try ui.format(.library_picked, &.{try ui.print("{d}", .{n})}))});
         try ui.text(.none, .{ .data = said.items }, small);
+        if (lib.unread.total() > 0) {
+            const unread = ui.id(@src());
+            const count = try ui.resolve(try ui.format(.library_unread, &.{try ui.print("{d}", .{lib.unread.total()})}));
+            try ui.textIn(unread, .{ .data = try ui.print(" · {s}", .{count}) }, small, .{ .hit = true });
+            try w.tooltip(ui, unread, try ui.format(.library_unread_tip, &.{try lib.unread.words(ui.arena())}));
+        }
         // The photo in the middle of the room left, clipped when the bar is narrow.
         try ui.open(.none, .{ .width = .fill, .height = .fill, .align_x = .center, .align_y = .center, .clip = true, .padding = .xy(12, 0) });
         if (try app.shotLine(ui, app.grid_hovered orelse lib.selected)) |shown| {
@@ -6534,7 +6574,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             while (thumbnails.busy()) {
                 if (!try thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
             }
-        } else if (app.photos.count() == 0) return 1;
+        } else if (app.photos.count() == 0 and !(png_kind == .plain and app.failures.count() > 0)) return 1;
         if (png_kind == .filmstrip) {
             // The Library's thumbnails made first, for the strip under the photo.
             app.shell.filmstrip = true;

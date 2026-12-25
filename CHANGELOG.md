@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.1] - 2026-12-25
+
+First step of the phase on other brands' RAW: what is not supported is said, and easy to report.
+
+### Added
+- **A camera not supported yet is named in its tab**, with what is missing: the file cannot be read, or its
+  colours are not known. **Report on GitHub** opens the browser on an issue already filled in (camera, kind of
+  file, reason, version; never the photo nor its name), **Open raw.pixls.us** the site that collects samples.
+  With no browser the address goes to the clipboard.
+- The camera is recognised in Fujifilm RAF, Canon CR3 and Minolta MRW files too, which are not TIFFs;
+  Sigma X3F by its format. `bayerz info` shows it, with a warning that the format is not read yet.
+- The Library says how many RAW files of a folder are of formats not read yet, and which; such a folder looked empty.
+- Wiki page **Supported cameras**, written by `zig build cameras` from what sample files gave: 58 entries, 32 of
+  them verified (every sample identical to LibRaw's, colours known). A test keeps the page in step.
+
+### Changed
+- The maker is said once in a camera's name when the model repeats it (Canon EOS R5, not Canon Canon EOS R5).
+- `bayerz info` on a RAF, CR3, MRW or X3F ends well with what is known; it refused them (exit code 4).
+
+### Known limits
+- Only up to three files of each camera and format were compared for the page.
+- The two buttons were not tried on a real browser; they use the same way out as the crash report.
+
 ## [0.14.0] - 2026-12-25
 
 Phase 13 closed: a solid base for people to try Bayerz (0.13.1-0.13.13).

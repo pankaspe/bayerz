@@ -37,6 +37,20 @@ small mark on its tab: **HR** (High Res), **ND64** or **GND8** (Live ND / GND), 
 exposures is violet, the colour OM System gives those modes. Resting the pointer on the tab says it
 in full, as the Info tab does.
 
+## A camera not supported yet
+
+When a RAW is of a kind Bayerz does not read yet, or of a camera whose colours it does not know,
+its tab names the camera, says what is missing and gives two buttons:
+
+- **Report on GitHub** opens your browser on a new issue already filled in with the camera, the
+  kind of file, the reason and Bayerz's version. The photo and its name are not in it. Nothing is sent until you send it there, with
+  a GitHub account; what is written there is public.
+- **Open raw.pixls.us** opens the site that collects sample photos for every free RAW program. A
+  sample is what helps most. What you give there is public, under CC0: choose a photo with
+  nothing private in it.
+
+The cameras tried so far are in [Supported cameras](../file-formats/supported-cameras.md).
+
 ## Many photos, little memory
 
 You can keep many photos open. Only the one shown and the last three you looked at keep their

@@ -1,0 +1,304 @@
+//! The wiki's page of supported cameras, made from what real files gave, never by hand.
+//!
+//! Usage: cameras survey [--per-camera N] [--reference FILE] DIR...
+//!        cameras page
+//! `survey` reads up to N (3) files of every camera under the folders and prints
+//! `tools/cameras_tested.zon`: per camera, how many were read, how many samples came out
+//! identical to the reference decoder's (FILE, lines "path width height fnv1a64 …" as
+//! `tools/references/libraw_fingerprint.c` prints), and where its colours come from. The files
+//! taken are listed on stderr. `page` prints `wiki/file-formats/supported-cameras.md`.
+//! Exit code: 0 done, 1 a file could not be read back, 2 usage error.
+
+const std = @import("std");
+const raw = @import("bz_raw");
+const Allocator = std.mem.Allocator;
+const Writer = std.Io.Writer;
+
+/// What the sample files of one camera, in one format, gave.
+pub const Tested = struct {
+    make: []const u8,
+    model: []const u8,
+    /// The files' extension, in capitals.
+    format: []const u8,
+    /// Files tried.
+    files: u32 = 0,
+    /// Those read.
+    read: u32 = 0,
+    /// Those whose samples are the reference decoder's.
+    identical: u32 = 0,
+    /// Where the colours come from.
+    colour: raw.SensorImage.Color.Source = .none,
+};
+
+pub const Status = enum {
+    verified,
+    opens,
+    no,
+
+    pub fn of(t: Tested) Status {
+        if (t.read < t.files or t.files == 0 or t.colour == .none) return .no;
+        return if (t.identical == t.files) .verified else .opens;
+    }
+
+    fn words(s: Status) []const u8 {
+        return switch (s) {
+            .verified => "Verified",
+            .opens => "Opens, not verified",
+            .no => "Not supported",
+        };
+    }
+};
+
+const tested: []const Tested = @import("cameras_tested.zon");
+
+pub fn main(init: std.process.Init) !u8 {
+    const gpa = init.gpa;
+    const io = init.io;
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    var buf: [4096]u8 = undefined;
+    var stdout: std.Io.File.Writer = .init(.stdout(), io, &buf);
+    const out = &stdout.interface;
+    defer out.flush() catch {};
+    if (args.len == 2 and std.mem.eql(u8, args[1], "page")) {
+        try page(init.arena.allocator(), out, tested);
+        return 0;
+    }
+    if (args.len < 3 or !std.mem.eql(u8, args[1], "survey")) return usage(out);
+    var s: Survey = .{ .gpa = gpa, .arena = init.arena.allocator(), .io = io };
+    defer s.found.deinit(gpa);
+    var folders: std.ArrayList([]const u8) = .empty;
+    var a: usize = 2;
+    while (a < args.len) : (a += 1) {
+        if (std.mem.eql(u8, args[a], "--per-camera") and a + 1 < args.len) {
+            a += 1;
+            s.most = std.fmt.parseInt(u32, args[a], 10) catch return usage(out);
+        } else if (std.mem.eql(u8, args[a], "--reference") and a + 1 < args.len) {
+            a += 1;
+            s.reference = try std.Io.Dir.cwd().readFileAlloc(io, args[a], s.arena, .limited(16 << 20));
+        } else try folders.append(s.arena, args[a]);
+    }
+    for (folders.items) |f| try s.walk(f);
+    std.mem.sort(Tested, s.found.items, {}, before);
+    try out.writeAll("// What sample files gave, by `zig build cameras -- survey`: not written by hand.\n.{\n");
+    for (s.found.items) |t| {
+        try out.print("    .{{ .make = \"{f}\", .model = \"{f}\", .format = \"{f}\", .files = {d}, .read = {d}, .identical = {d}, .colour = .{t} }},\n", .{
+            zon(t.make), zon(t.model), zon(t.format), t.files, t.read, t.identical, t.colour,
+        });
+    }
+    try out.writeAll("}\n");
+    return if (s.failed) 1 else 0;
+}
+
+fn zon(s: []const u8) std.fmt.Alt([]const u8, std.zig.stringEscape) {
+    return .{ .data = s };
+}
+
+fn usage(out: *Writer) !u8 {
+    try out.writeAll("Usage: cameras survey [--per-camera N] [--reference FILE] DIR...\n       cameras page\n");
+    return 2;
+}
+
+const Survey = struct {
+    gpa: Allocator,
+    arena: Allocator,
+    io: std.Io,
+    most: u32 = 3,
+    reference: []const u8 = "",
+    found: std.ArrayList(Tested) = .empty,
+    failed: bool = false,
+
+    fn walk(s: *Survey, folder: []const u8) !void {
+        var dir = try std.Io.Dir.cwd().openDir(s.io, folder, .{ .iterate = true });
+        defer dir.close(s.io);
+        var walker = try dir.walk(s.gpa);
+        defer walker.deinit();
+        var paths: std.ArrayList([]const u8) = .empty;
+        while (try walker.next(s.io)) |e| {
+            if (e.kind == .file and raw.hasRawExtension(e.basename)) try paths.append(s.arena, try s.arena.dupe(u8, e.path));
+        }
+        std.mem.sort([]const u8, paths.items, {}, struct {
+            fn less(_: void, x: []const u8, y: []const u8) bool {
+                return std.mem.order(u8, x, y) == .lt;
+            }
+        }.less);
+        for (paths.items) |p| s.file(dir, folder, p) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            s.failed = true;
+            std.debug.print("{s}/{s}: {t}\n", .{ folder, p, err });
+        };
+    }
+
+    fn file(s: *Survey, dir: std.Io.Dir, folder: []const u8, path: []const u8) !void {
+        const handle = try dir.openFile(s.io, path, .{});
+        defer handle.close(s.io);
+        var paged: raw.PagedFile = try .init(s.gpa, s.io, handle);
+        defer paged.deinit(s.gpa);
+        const src = paged.source();
+        var make: ?[]const u8 = null;
+        var model: ?[]const u8 = null;
+        if (raw.identify.identify(src)) |i| {
+            make = i.make;
+            model = i.model;
+        } else if (raw.Metadata.read(src, null)) |m| {
+            make = m.exif.make;
+            model = m.exif.model;
+        } else |_| {}
+        const format = try std.ascii.allocUpperString(s.arena, std.fs.path.extension(path)[1..]);
+        const t = try s.of(trimmed(make) orelse "", trimmed(model) orelse return, format);
+        if (t.files == s.most) return;
+        t.files += 1;
+        std.debug.print("{s}/{s}\n", .{ folder, path });
+        var image = raw.load(s.gpa, s.io, src, null) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            if (paged.read_failed) return error.ReadFailed;
+            return;
+        };
+        defer image.deinit(s.gpa);
+        t.read += 1;
+        t.colour = image.color.source;
+        const full = try std.fs.path.join(s.arena, &.{ folder, path });
+        if (s.agrees(full, image.width, image.height, try s.plain(src, image))) t.identical += 1;
+    }
+
+    /// The fingerprint of the samples as the decoder alone gives them: an RW2's dead sites are
+    /// filled afterwards.
+    fn plain(s: *Survey, src: raw.ByteSource, image: raw.SensorImage) !u64 {
+        const m = try raw.Metadata.read(src, null);
+        if (m.tiff.kind != .rw2) return image.fingerprint();
+        const bare = try raw.rw2.decode(s.gpa, s.io, m, null);
+        defer s.gpa.free(bare.pixels);
+        return bare.fingerprint();
+    }
+
+    fn of(s: *Survey, make: []const u8, model: []const u8, format: []const u8) !*Tested {
+        for (s.found.items) |*t| {
+            if (std.mem.eql(u8, t.make, make) and std.mem.eql(u8, t.model, model) and std.mem.eql(u8, t.format, format)) return t;
+        }
+        try s.found.append(s.gpa, .{ .make = try s.arena.dupe(u8, make), .model = try s.arena.dupe(u8, model), .format = format });
+        return &s.found.items[s.found.items.len - 1];
+    }
+
+    /// Whether the reference has `path` with these samples.
+    fn agrees(s: *const Survey, path: []const u8, width: u32, height: u32, fingerprint: u64) bool {
+        var buf: [64]u8 = undefined;
+        const want = std.fmt.bufPrint(&buf, " {d} {d} {x:0>16}", .{ width, height, fingerprint }) catch return false;
+        var lines = std.mem.splitScalar(u8, s.reference, '\n');
+        while (lines.next()) |l| {
+            if (std.mem.startsWith(u8, l, path) and std.mem.startsWith(u8, l[path.len..], want)) return true;
+        }
+        return false;
+    }
+};
+
+fn trimmed(s: ?[]const u8) ?[]const u8 {
+    const t = std.mem.trim(u8, s orelse return null, " ");
+    return if (t.len > 0) t else null;
+}
+
+/// By maker as shown, then model, then format.
+fn before(_: void, x: Tested, y: Tested) bool {
+    const a = std.ascii.orderIgnoreCase(brandOf(x.make), brandOf(y.make));
+    if (a != .eq) return a == .lt;
+    const b = std.ascii.orderIgnoreCase(x.model, y.model);
+    if (b != .eq) return b == .lt;
+    return std.mem.order(u8, x.format, y.format) == .lt;
+}
+
+/// The maker as people call it, for the page's headings.
+fn brandOf(make: []const u8) []const u8 {
+    const known = [_][2][]const u8{
+        .{ "OM Digital", "OM System and Olympus" }, .{ "OLYMPUS", "OM System and Olympus" },
+        .{ "FUJI", "Fujifilm" },                    .{ "NIKON", "Nikon" },
+        .{ "SONY", "Sony" },                        .{ "LEICA", "Leica" },
+        .{ "SAMSUNG", "Samsung" },                  .{ "PENTAX", "Pentax" },
+    };
+    for (known) |k| if (std.ascii.startsWithIgnoreCase(make, k[0])) return k[1];
+    return if (make.len > 0) make else "Other";
+}
+
+/// The page. Texts from files are checked to hold nothing Markdown would take for its own.
+pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
+    try w.writeAll(
+        \\# Supported cameras
+        \\
+        \\The cameras whose photos Bayerz was tried on, and how each one went.
+        \\
+        \\<!-- Generated by `zig build cameras -- page` from tools/cameras_tested.zon and src/raw/cameras.zon: a test keeps it in step. -->
+        \\
+        \\- **Verified**: every sample file was read, each value is identical to the one LibRaw reads, and
+        \\  Bayerz has the camera's colours.
+        \\- **Opens, not verified**: photos open and develop, but the values read were not found identical to
+        \\  another program's.
+        \\- **Not supported**: the photo does not open. Its tab says why, and offers to report the camera.
+        \\
+        \\A camera that is not here was not tried. An ORF or RW2 of another model may be read, but does not
+        \\develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
+        \\Bayer sensor open. The formats are in [Supported files](supported-files.md).
+        \\
+    );
+    const sorted = try arena.dupe(Tested, list);
+    std.mem.sort(Tested, sorted, {}, before);
+    var brand: []const u8 = "";
+    for (sorted) |t| {
+        if (!std.mem.eql(u8, brandOf(t.make), brand)) {
+            brand = brandOf(t.make);
+            try w.print("\n## {s}\n\n| Camera | File | Status |\n| --- | --- | --- |\n", .{try plainText(brand)});
+        }
+        const s = Status.of(t);
+        try w.print("| {s} | {s} | {s}", .{ try plainText(t.model), try plainText(t.format), s.words() });
+        if (s == .no and t.read == t.files) try w.writeAll(": colours not known");
+        try w.writeAll(" |\n");
+    }
+    // Known colours, no file tried.
+    var any = false;
+    for (raw.CameraDb.cameras) |c| {
+        const seen = for (list) |t| {
+            if (std.ascii.eqlIgnoreCase(t.model, std.mem.trim(u8, c.model, " "))) break true;
+        } else false;
+        if (seen) continue;
+        try w.writeAll(if (any) ", " else "\n## Colours known, no file tried\n\n");
+        try w.writeAll(try plainText(c.model));
+        any = true;
+    }
+    if (any) try w.writeAll(".\n");
+    try w.writeAll(
+        \\
+        \\## A camera is missing
+        \\
+        \\1. Give a RAW file to [raw.pixls.us](https://raw.pixls.us/), the collection every free RAW program
+        \\   uses. What is given there is public, under CC0: anyone can use it for anything. Give a photo
+        \\   with nothing private in it.
+        \\2. Open the photo in Bayerz and press **Report on GitHub**, or open an
+        \\   [issue](https://github.com/pankaspe/bayerz/issues/new) by hand with the camera's name.
+        \\
+    );
+}
+
+fn plainText(s: []const u8) ![]const u8 {
+    for (s) |c| if (c < 0x20 or c >= 0x7f or std.mem.indexOfScalar(u8, "|<>[]`*\\#", c) != null) return error.OddCameraName;
+    return s;
+}
+
+test "a camera's status" {
+    const all: Tested = .{ .make = "A", .model = "B", .format = "ORF", .files = 2, .read = 2, .identical = 2, .colour = .database };
+    try std.testing.expectEqual(.verified, Status.of(all));
+    var t = all;
+    t.identical = 1;
+    try std.testing.expectEqual(.opens, Status.of(t));
+    t.colour = .none;
+    try std.testing.expectEqual(.no, Status.of(t));
+    t = all;
+    t.read = 1;
+    try std.testing.expectEqual(.no, Status.of(t));
+}
+
+test "the wiki's page is this one" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: Writer.Allocating = .init(arena.allocator());
+    try page(arena.allocator(), &out.writer, tested);
+    if (!std.mem.eql(u8, out.written(), @embedFile("cameras_md"))) {
+        std.debug.print("wiki/file-formats/supported-cameras.md is not what `zig build cameras -- page` writes\n", .{});
+        return error.TestExpectedEqual;
+    }
+}

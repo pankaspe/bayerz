@@ -17,7 +17,7 @@ const w = bz_ui.widgets;
 
 /// Written to the log once a crash has been offered: it is not offered again.
 pub const offered = "crash report offered";
-const issues = "https://github.com/pankaspe/bayerz/issues/new";
+pub const issues = "https://github.com/pankaspe/bayerz/issues/new";
 /// The longest address given to the browser: GitHub refuses those over 8 KB.
 pub const max_url = 7000;
 /// The lines shown of what came before.
@@ -200,7 +200,8 @@ fn processOf(line: []const u8) ?[]const u8 {
     return if (n > 0) rest[0..n] else null;
 }
 
-fn encode(out: *Writer, bytes: []const u8) Writer.Error!void {
+/// `bytes` as part of an address.
+pub fn encode(out: *Writer, bytes: []const u8) Writer.Error!void {
     for (bytes) |c| switch (c) {
         'a'...'z', 'A'...'Z', '0'...'9', '-', '_', '.', '~' => try out.writeByte(c),
         else => try out.print("%{X:0>2}", .{c}),
@@ -217,7 +218,7 @@ pub const Said = enum {
     /// No browser: the address is in the clipboard.
     not_opened,
 
-    fn text(s: Said) Str {
+    pub fn text(s: Said) Str {
         return switch (s) {
             .copied => .report_copied,
             .no_clipboard => .file_no_clipboard,

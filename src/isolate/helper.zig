@@ -122,14 +122,14 @@ fn describe(gpa: Allocator, io: std.Io, id: u32, options: protocol.Describe, fil
         .answer => |a| return a,
     };
     defer paged.deinit(gpa);
-    const m = switch (metadata(M, &paged, id)) {
-        .ok => |v| v,
-        .answer => |a| return a,
-    };
     // Values are read while the document is written: it counts only if every read succeeded.
     var doc: std.Io.Writer.Allocating = .init(gpa);
     defer doc.deinit();
-    describe_.write(&doc.writer, .{ .structure = options.structure, .json = options.json }, paged.region.len, m) catch
+    const other = if (options.structure) null else raw.identify.identify(paged.source());
+    (if (other) |i| describe_.writeIdentity(&doc.writer, options.json, paged.region.len, i) else switch (metadata(M, &paged, id)) {
+        .ok => |m| describe_.write(&doc.writer, .{ .structure = options.structure, .json = options.json }, paged.region.len, m),
+        .answer => |a| return a,
+    }) catch
         return failAs(M, id, .out_of_memory, .{ .reason = "out of memory" });
     if (paged.read_failed) return failAs(M, id, .read_failed, .{ .reason = "read error" });
     const text = doc.written();

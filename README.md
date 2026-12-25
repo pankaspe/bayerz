@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.14.0" src="https://img.shields.io/badge/version-0.14.0-8250df?style=flat-square">
+  <img alt="Current version 0.14.1" src="https://img.shields.io/badge/version-0.14.1-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -75,7 +75,8 @@ System OM-1. Noise at high ISO and fine detail from small pixels get the most ca
 ORF files of every OM System and Olympus body tried so far, back to the E-1, Panasonic's RW2
 from the GH1 to the GH7 with their recorded lens distortion undone, and DNG with the
 corrections the file asks for. It knows what the camera did, High Res, Live ND, a bracket or a
-burst. Other formats are not second class, and more are added along the way.
+burst. Other formats are not second class, and more are added along the way. Every camera tried, and
+how it went, is in [Supported cameras](wiki/file-formats/supported-cameras.md).
 
 **Safety.** Decoders written in C have a long record of memory bugs a crafted file can exploit.
 Bayerz never reads a RAW inside the program you use. A small separate program,
@@ -137,7 +138,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.14.0 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.14.1 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg

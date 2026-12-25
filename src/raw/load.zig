@@ -11,6 +11,7 @@ const ByteSource = @import("ByteSource.zig");
 const Tiff = @import("Tiff.zig");
 const Exif = @import("Exif.zig");
 const Metadata = @import("Metadata.zig");
+const identify = @import("identify.zig");
 const SensorImage = @import("SensorImage.zig");
 const CameraDb = @import("CameraDb.zig");
 const orf = @import("orf.zig");
@@ -21,6 +22,9 @@ const dng_opcodes = @import("dng_opcodes.zig");
 const T = Tiff.tag;
 const Color = SensorImage.Color;
 const Matrix = SensorImage.Matrix;
+
+/// The reason given for a RAW format Bayerz has no decoder for.
+pub const not_read_yet = "format not read yet (ORF, RW2 and DNG are)";
 
 /// Why a file could not be read.
 pub const Error = error{
@@ -41,7 +45,10 @@ pub fn load(gpa: Allocator, io: std.Io, src: ByteSource, diag: ?*Diagnostic) Err
 /// rest from `gpa`). Free with `deinitTables(gpa)` and `pixels.free(image.pixels)`.
 pub fn loadInto(gpa: Allocator, pixels: Allocator, io: std.Io, src: ByteSource, diag: ?*Diagnostic) Error!SensorImage {
     const m = Metadata.read(src, diag) catch |err| switch (err) {
-        error.NotTiff => return error.Unsupported,
+        error.NotTiff => {
+            if (identify.identify(src) != null) return fail(error.Unsupported, diag, not_read_yet);
+            return error.Unsupported;
+        },
         error.InvalidIfd => return error.InvalidData,
     };
     return fromMetadataInto(gpa, pixels, io, m, diag);
@@ -61,7 +68,7 @@ pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metada
     else if (m.tiff.kind == .rw2)
         try fromRw2(gpa, pixels, io, m, diag)
     else
-        return fail(error.Unsupported, diag, "format not read yet (ORF, RW2 and DNG are)");
+        return fail(error.Unsupported, diag, not_read_yet);
     errdefer discard(&image, gpa, pixels);
     try image.validate(diag);
     return image;

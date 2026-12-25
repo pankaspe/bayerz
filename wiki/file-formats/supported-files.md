@@ -16,7 +16,9 @@ the darkroom shows it on the photo's tab and in its Info tab.
 
 Other RAW formats (Canon CR2/CR3, Nikon NEF, Sony ARW, Fujifilm RAF…) are not
 read yet. A file Bayerz cannot read is refused with a message saying why (exit code 4), never
-half developed.
+half developed. In the darkroom its tab names the camera and offers to
+[report it](../darkroom/opening-photos.md#a-camera-not-supported-yet). The cameras tried one by one
+are in [Supported cameras](supported-cameras.md).
 
 Every RAW is read by `bayerz-decode`, a small separate program locked down by the kernel: it
 can read that one file and hand back the pixels, nothing else. So is a camera's own JPEG,

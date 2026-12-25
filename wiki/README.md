@@ -66,6 +66,7 @@ never need it to edit your photos.
 ## File formats
 
 - [Supported files](file-formats/supported-files.md)
+- [Supported cameras](file-formats/supported-cameras.md)
 - [The sidecar](file-formats/sidecar.md)
 - [settings.zon](file-formats/settings.md)
 

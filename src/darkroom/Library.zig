@@ -16,7 +16,8 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const library = @import("bz_library");
 const Index = library.Index;
-const modes = @import("bz_raw").modes;
+const raw = @import("bz_raw");
+const modes = raw.modes;
 
 const Library = @This();
 
@@ -39,6 +40,8 @@ band_base: std.bit_set.Dynamic = .{},
 failure: ?anyerror = null,
 /// Listed from the index: the folder's disk is not connected.
 offline: bool = false,
+/// RAW files of the folder shown that are left out: Bayerz does not read them yet.
+unread: Unread = .{},
 /// Grows at each listing: what follows the list knows it changed.
 listing: u64 = 0,
 /// The timeline is shown, not `folder` (kept to go back to).
@@ -139,6 +142,35 @@ pub const Go = union(enum) {
 
 pub const isRaw = library.scan.isRaw;
 
+/// The RAW files of a folder in formats not read yet, by extension.
+pub const Unread = struct {
+    counts: [raw.file_extensions.len]u32 = @splat(0),
+
+    fn note(u: *Unread, name: []const u8) void {
+        if (!raw.hasRawExtension(name)) return;
+        const ext = std.fs.path.extension(name)[1..];
+        for (raw.file_extensions, &u.counts) |known, *n| if (std.ascii.eqlIgnoreCase(ext, known)) {
+            n.* += 1;
+        };
+    }
+
+    pub fn total(u: *const Unread) u32 {
+        var n: u32 = 0;
+        for (u.counts) |c| n += c;
+        return n;
+    }
+
+    /// "12 ARW, 3 CR2".
+    pub fn words(u: *const Unread, arena: Allocator) Allocator.Error![]const u8 {
+        var out: std.ArrayList(u8) = .empty;
+        for (raw.file_extensions, u.counts) |ext, n| if (n > 0) {
+            try out.print(arena, "{s}{d} ", .{ if (out.items.len > 0) ", " else "", n });
+            for (ext) |c| try out.append(arena, std.ascii.toUpper(c));
+        };
+        return out.items;
+    }
+};
+
 pub fn init(gpa: Allocator, io: std.Io) Library {
     return .{ .gpa = gpa, .io = io, .names = .init(gpa) };
 }
@@ -172,6 +204,7 @@ pub fn open(lib: *Library, folder: []const u8) Allocator.Error!void {
     lib.selected = null;
     lib.failure = null;
     lib.offline = false;
+    lib.unread = .{};
     lib.listing +%= 1;
     lib.list() catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -511,6 +544,7 @@ pub fn showTimeline(lib: *Library, x: *const Index, t: library.timeline.Timeline
     lib.selected = null;
     lib.failure = null;
     lib.offline = false;
+    lib.unread = .{};
     lib.listing +%= 1;
     const names = lib.names.allocator();
     const n = @min(t.order.len, max_timeline);
@@ -596,6 +630,7 @@ pub fn showGallery(lib: *Library, g: usize, paths: []const []const u8, photos: [
     lib.selected = null;
     lib.failure = null;
     lib.offline = false;
+    lib.unread = .{};
     lib.listing +%= 1;
     const names = lib.names.allocator();
     const n = @min(paths.len, max_timeline);
@@ -648,7 +683,10 @@ fn list(lib: *Library) !void {
             } else |_| false,
             .skip => continue,
         };
-        if (!folder and !isRaw(e.name)) continue;
+        if (!folder and !isRaw(e.name)) {
+            lib.unread.note(e.name);
+            continue;
+        }
         try lib.entries.append(lib.gpa, .{ .name = try a.dupe(u8, e.name), .folder = folder });
     }
     std.mem.sort(Entry, lib.entries.items, {}, before);
@@ -689,6 +727,7 @@ pub fn openFromIndex(lib: *Library, folder: []const u8, x: *const Index, place: 
     lib.selected = null;
     lib.failure = null;
     lib.offline = true;
+    lib.unread = .{};
     lib.listing +%= 1;
     const a = lib.names.allocator();
     for (x.photos.items) |p| {

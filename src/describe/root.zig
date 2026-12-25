@@ -33,6 +33,31 @@ pub fn write(w: *Writer, options: Options, size: u64, m: raw.Metadata) Writer.Er
     return if (options.json) summaryJson(w, null, size, m) else summaryText(w, null, size, m);
 }
 
+/// The summary of a RAW file of `size` bytes in a container that is not read yet: its format
+/// and the camera, and that nothing more is known.
+pub fn writeIdentity(w: *Writer, json: bool, size: u64, i: raw.identify.Identity) Writer.Error!void {
+    if (json) {
+        var j: std.json.Stringify = .{ .writer = w };
+        try j.beginObject();
+        try j.objectField("format");
+        try j.write(.{ .container = i.format.name(), .size = size });
+        try j.objectField("camera");
+        try j.beginObject();
+        try optText(&j, "make", i.make);
+        try optText(&j, "model", i.model);
+        try j.endObject();
+        try j.objectField("warnings");
+        try j.write(.{.{ .what = raw.loader.not_read_yet }});
+        try j.endObject();
+        return w.writeByte('\n');
+    }
+    try row(w, "Format", "{s}, {d} bytes", .{ i.format.name(), size });
+    if (i.make != null or i.model != null) try row(w, "Camera", "{f}{s}{f}", .{
+        text(i.make orelse ""), if (i.make != null and i.model != null) " " else "", text(i.model orelse ""),
+    });
+    try row(w, "Warning", "{s}", .{raw.loader.not_read_yet});
+}
+
 pub const CheckError = error{InvalidDocument} || std.mem.Allocator.Error;
 
 /// Checks a document received from the helper before it is shown: at most `max_document`

@@ -20,6 +20,8 @@ pub const olympus = @import("olympus.zig");
 pub const panasonic = @import("panasonic.zig");
 /// Computational modes (High Res, Live ND, HDR, …) and series (brackets, bursts).
 pub const modes = @import("modes.zig");
+/// The camera named by a RAW file that is not a TIFF (RAF, CR3, MRW, X3F).
+pub const identify = @import("identify.zig");
 /// Everything a file says about itself, without decoding pixels.
 pub const Metadata = @import("Metadata.zig");
 /// A decoded RAW file: samples, levels, areas, pattern, colour.
