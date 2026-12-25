@@ -4,6 +4,56 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.12] - 2026-12-25
+
+An independent review of everything since 0.13.0, and the long gates run ahead of 0.14.0.
+
+### Fixed
+- **Updates**: a version offered in the window, or the one to go back to, was the one seen when the
+  sheet was opened. With another one installed from a terminal meanwhile, Install could put an older
+  version back and Back could go to another than the one named. Now nothing is changed, and the
+  sheet says so.
+- An update no longer takes away the folder of an older version still running, which starts its
+  decoder from there. A step that fails half way puts the links back as they were.
+- **Your presets of a module**: a preset saved under a name that another window had taken meanwhile
+  was written over it with no question: it is now asked. One deleted or renamed in another window is
+  taken off the list, where it gave a false error each time.
+- With the sheets of those presets open, the darkroom's keys went on working on the photo behind them
+  (`G` added a layer, `Ctrl+Z` undid, the arrows changed photo). They wait, as `Tab` does.
+- **Crash reports**: a line written by another part of Bayerz, or another window, in the middle of a
+  crash cut the report's first lines off, the reason among them. Once the crash is dismissed, or its
+  report saved, copied or opened, Report a problem… is on the session under way, as it said.
+- The photo stayed soft and did not follow the sliders when the navigator went away while its frame
+  was held (`N`, `Ctrl+0`), until the photo was pressed.
+- Restart now, then Wait, then the window closed: Bayerz started again. It quits.
+- A restart that fails is written in the log.
+- `Ctrl+K`: the small words of the chosen row are easier to read in the dark and medium themes; the
+  list was the wrong one for one frame; hiding the panels is not offered while photos are compared,
+  where it went to the next photo. In Italian, "1 stelle".
+
+### Known limits
+- Two windows saving a preset in the very same instant can still lose one of the two.
+
+### Checked
+- Review by three subagents (updates, reports and files; the darkroom and the Library; the interface
+  and the platform): 17 findings, of which 2 the same and 1 not a defect. Fixed with a test, but for what
+  is in the window's own program (the keys' guard, the restart), which no test can build yet (buglog).
+
+### Measured
+- **Fuzz** (`safe`): every module but the interface asked 1M runs a target, about 64 million in all; the
+  interface asked 50K a target, 106,412 runs, to the end this time. No crash, no leak.
+- **Corpus** (`safe`): 1,232 files, 0 failed, 1,204 decoded, as at 0.13.0. Run just before the fixes
+  above, which touch no decoder and nothing of the picture.
+- **Windows** (`test-windows -fwine`): 106/106 steps on a quiet machine. Twice before, beside the
+  corpus, one test binary did not answer in time, a different one each time, and passed alone (buglog).
+- **Bench**: 40 of 55 cases read slower than the saved baseline, up to about 23 %: the processor's boost
+  was off that night (3.8 GHz at most). 0.13.0 measured the same night reads the same: no case of today's
+  code is more than 2.5 % slower. The baseline is not saved again.
+
+### Left for 0.14.0
+- The round on the laptop, the author's live tests, and the bench with the boost on. What this version
+  changes in the window is tested in code, not yet by hand.
+
 ## [0.13.11] - 2026-12-24
 
 ### Added

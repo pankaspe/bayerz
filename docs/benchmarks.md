@@ -437,6 +437,31 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### Ahead of 0.14.0 (0.13.12, long gates the night of 2026-12-24)
+
+`zig build bench` twice: 40 cases of 55 over the baseline, the single-thread ones by 20-23 %. The
+processor's boost was off (`/sys/devices/system/cpu/cpufreq/boost` = 0, 3.8 GHz at most), so v0.13.0
+was built in a worktree and measured the same night: the best of today's two runs is at most 2.5 %
+slower than it (`kernel.capture_blur_20mp_mt`, 5.88 ms against 5.74). The machine, not the code;
+**not saved**: to be run again with the boost on.
+
+| Case | v0.13.0, that night | v0.13.11, two runs |
+|---|---|---|
+| `kernel.matrix_srgb_20mp` | 275.2 ms | 275.2 · 275.2 ms |
+| `kernel.demosaic_rcd_20mp` | 488.3 ms | 489.9 · 486.5 ms |
+| `kernel.agx_srgb_20mp` | 1199.3 ms | 1200.0 · 1199.5 ms |
+| `kernel.agx_srgb_20mp_mt` | 138.1 ms | 138.5 · 141.4 ms |
+| `kernel.unsharp_20mp_mt` | 181.2 ms | 180.2 · 176.8 ms |
+
+Corpus (`safe`, by folder, beside other work: its times are no measure; the code of v0.13.11):
+1 232 files, 0 failed, 1 204 decoded.
+
+Fuzz (`safe`, four groups side by side, 2 h 19 min): every module but the interface at 1M a target,
+about 64 million runs; the interface at 50K a target, 106,412 runs. No crash, no leak.
+
+`test-windows -fwine`: 106/106 steps on the quiet machine; beside the corpus two runs each lost one
+binary to the 60 s limit, a different one each time (buglog).
+
 #### The close of Phase 12 (0.13.0, long gates 2026-12-23)
 
 `zig build bench` twice on a quiet machine. Four cases a little over 5 % against the baseline of

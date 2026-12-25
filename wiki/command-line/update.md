@@ -24,4 +24,4 @@ Updated to 0.10.12: signature and checksum verified. 0.10.11 stays for 'bayerz u
 
 The window does the same, step by step, from the gear menu: [Check for updates](../darkroom/window.md#updates).
 
-If GitHub stops answering for 30 seconds the download gives up, and nothing changes. If the latest release on GitHub is older than yours, Bayerz says so instead of calling itself up to date. Two updates never run at once: the second stops and says why.
+If GitHub stops answering for 30 seconds the download gives up, and nothing changes. If the latest release on GitHub is older than yours, Bayerz says so instead of calling itself up to date. Two updates never run at once: the second stops and says why. If another version was installed while this one was downloading, nothing changes either.

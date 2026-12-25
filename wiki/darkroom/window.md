@@ -86,7 +86,7 @@ of its font, IBM Plex Sans (SIL Open Font License 1.1).
 
 ## After a crash
 
-If Bayerz stopped because of an error, the next start says so in a line under the tabs, once. **See the report** shows what it wrote down when it stopped; **Dismiss** puts the line away. Nothing is sent unless you send it: see [Reporting a bug](../troubleshooting.md#reporting-a-bug).
+If Bayerz stopped because of an error, the next start says so in a line under the tabs, once. **See the report** shows what it wrote down when it stopped; **Dismiss** puts the line away. Until you dismiss it, or save, copy or open its report, **Report a problem…** in the gear menu shows that crash; after that, the session under way. Nothing is sent unless you send it: see [Reporting a bug](../troubleshooting.md#reporting-a-bug).
 
 ## Updates
 
@@ -95,6 +95,8 @@ Gear menu → **Check for updates** (or `Ctrl+K`) looks for a newer version on G
 The version installed starts the next time Bayerz does. **Restart now** does it at once and opens the photos in your tabs again; with exports still to do it asks first, as quitting does. You can close the sheet and work on while it downloads.
 
 The version before is kept: **Back to …** at the foot of the sheet returns to it, from the next start. An older version may not open edits made with a newer one.
+
+If another version was installed meanwhile, from a terminal or another window, nothing is changed and the sheet says so. A version still running keeps its folder until it is closed.
 
 > [!NOTE]
 > A copy not installed with the installer is told of a new version but not changed: update it the way it was installed. The list of changes is in English.

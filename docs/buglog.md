@@ -10,11 +10,24 @@ what to do if it shows again.
 
 ## Open
 
+### The reference PC's CPU boost is off (2026-12-24, 0.13.11, bench)
+`zig build bench` failed 40 of 55 cases, +20-23 % on nearly every single-thread one. v0.13.0 measured the
+same night reads the same (no case of 0.13.11 more than 2.5 % slower): `/sys/devices/system/cpu/cpufreq/boost` is 0 and the
+CPU stops at 3.8 GHz (`amd-pstate-epp`, `powersave`). Not known who turned it off, nor since when (after
+2026-12-23, whose baseline has the boost). The baseline was not saved. To do: the author turns it on
+again (`echo 1` to that file, as root) or says it is wanted; then the bench once more.
+
+### `open_uri` lets the portal go at its first reply (2026-12-24, 0.13.9, platform)
+From the review, not seen: `platform/dbus/open_uri.zig` closes its connection right after the portal's
+first answer. Where the desktop must first ask which program opens the address, the portal may drop
+the request with its caller. To try on a desktop with no default browser.
+
 ### The window's own program has no tests (2026-12-23, 0.13.0 close, darkroom)
 `App` in `darkroom/app.zig` is made only by its `run`, with its lanes, pool, developer and
 platform: what it decides between frames (which tab closes, when a file request starts, what a
 quit does) is tested only through the parts it calls. Five of the 0.13.0 review's findings were
-there. To do: an `App` made headless in a test (the `--png` paths already run it without a
+there; two more in 0.13.12's (the keys behind the presets' sheets, a restart after the window was
+closed). To do: an `App` made headless in a test (the `--png` paths already run it without a
 window), then tests for `leaving`, `filing_next`, `quitSheet`, `showLibraryPhoto`, `closeTabsOf`.
 
 
@@ -68,6 +81,8 @@ name it.
 Again at the 0.13.0 close (2026-12-23), beside memcheck and a build: `bz_analysis`'s binary, 8
 tests with no GPU in them, 1m59 without an answer; alone it passed in 23 s, almost all of it
 Wine's start. The rerun of the gate passed. It is Wine starting under load.
+Again at 0.13.12 (2026-12-24), twice while the corpus ran, another binary each time (`pipe`, `analysis`), each
+passing alone in 2 s; on the quiet machine the step passed whole. Run it with nothing else going.
 
 ### Retouch workgroup weights are guessed (2026-12-18, 0.12.0 close, gpu)
 The phase review found that a retouch spot's fill pass loops over up to 8192 path segments
