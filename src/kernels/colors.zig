@@ -23,7 +23,12 @@ pub const Colors = extern struct {
 
 /// The colour (0 red, 1 green, 2 blue) of site (x, y); `p` points to a `Colors`.
 pub inline fn at(p: anytype, x: u32, y: u32) u32 {
-    if (p.six == 0) {
+    return atIn(null, p, x, y);
+}
+
+/// `at`, where the pattern may be known when compiling: `six` true for 6 × 6, false for 2 × 2.
+pub inline fn atIn(comptime six: ?bool, p: anytype, x: u32, y: u32) u32 {
+    if (if (six) |s| !s else p.six == 0) {
         const shift: u5 = @intCast(((y & 1) * 2 + (x & 1)) * 2);
         return (p.a >> shift) & 3;
     }

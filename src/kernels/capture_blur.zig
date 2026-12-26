@@ -75,10 +75,13 @@ pub fn estimate(gpa: std.mem.Allocator, io: std.Io, image: SensorImage) Error!Es
         rows: u32,
 
         fn run(c: *const @This(), begin: usize, end: usize) void {
-            for (begin..end) |b| c.band(@intCast(b));
+            // The pattern known when compiling: the loop over the sites has no choice to make.
+            switch (c.cfa.width == 6) {
+                inline else => |six| for (begin..end) |b| c.band(six, @intCast(b)),
+            }
         }
 
-        fn band(c: *const @This(), b: u32) void {
+        fn band(c: *const @This(), comptime six: bool, b: u32) void {
             const h = &c.hist[b];
             h.* = @splat(0);
             const im = c.image;
@@ -91,7 +94,6 @@ pub fn estimate(gpa: std.mem.Allocator, io: std.Io, image: SensorImage) Error!Es
             for (first..last) |yy| {
                 const y: u32 = @intCast(yy);
                 var x: u32 = crop_.x + 2;
-                const six = c.cfa.width == 6;
                 const step: u32 = if (six) 3 else 2;
                 // The first green site of the row; on X-Trans the first lone one, if it has any.
                 for (0..step) |_| {

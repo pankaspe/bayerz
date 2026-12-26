@@ -437,6 +437,21 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### Ahead of 0.15.0 (0.14.12, 2026-12-26; quiet machine, boost on)
+
+`zig build bench` whole, twice, alternating with v0.13.0 built in a worktree; then once more on the final code and **saved**.
+What 0.14.10 and 0.14.11 had slowed on Bayer: the pattern (2 × 2 or 6 × 6) was asked at every site instead of being known when compiling.
+
+| Case | v0.13.0 | before | v0.14.12 | |
+|---|---|---|---|---|
+| `kernel.highlights_apply_20mp_mt` | 16.9 · 17.7 ms | 20.0 ms (0.14.10, the night before) | 16.2 ms | fixed |
+| `kernel.white_auto_20mp` | 3.78 · 3.81 ms | 4.9 ms (0.14.10, the night before) | 3.90 ms | fixed, 3 % left |
+| `kernel.capture_blur_20mp_mt` | 6.4-7.1 ms | 7.9-8.2 ms (0.14.11) | 6.4-7.1 ms | fixed |
+| `raw.om1_metadata_10k` | 12.7 · 12.6 ms | 16.0 ms | 16.0 ms | kept: 0.3 µs a file, instructions + 5 %, nearly all copies of a larger `Metadata`; a path of its own for CR3 and RAF gained nothing |
+
+Over the old baseline in the saved run but the same as v0.13.0 when alternated: `analysis.tones` (94.6-95.2 ms both), `kernel.mask_ranges`
+(216-221 both), `codec.png_rgb8` (160-162 both), `codec.tiff_rgb16` (62.3-62.5 both, alone), `render.ui_cpu` (1.8-1.9 both).
+
 #### Ahead of 0.14.0 (0.13.12, long gates the night of 2026-12-24)
 
 `zig build bench` twice: 40 cases of 55 over the baseline, the single-thread ones by 20-23 %. The

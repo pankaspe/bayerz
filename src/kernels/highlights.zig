@@ -73,10 +73,15 @@ inline fn pick(c: u32, a: f32, b: f32, d: f32) f32 {
 /// The value of site (x, y) of a mosaic read through `src.at(index)`; `p` points to a `Push`.
 /// Both the CPU's path and the GPU entry point use it.
 pub inline fn site(src: anytype, p: anytype, x: u32, y: u32) f32 {
+    return siteIn(null, src, p, x, y);
+}
+
+/// `site`, where the pattern may be known when compiling (`colors.atIn`).
+inline fn siteIn(comptime six: ?bool, src: anytype, p: anytype, x: u32, y: u32) f32 {
     const w = p.width;
     const v = src.at(y * w + x);
     if (p.method == 1) return @min(v, p.floor);
-    const c = colors.at(&p.colors, x, y);
+    const c = colors.atIn(six, &p.colors, x, y);
     if (!(v >= pick(c, p.clip[0], p.clip[1], p.clip[2]))) return v;
     var s0: f32 = 0;
     var s1: f32 = 0;
@@ -90,7 +95,7 @@ pub inline fn site(src: anytype, p: anytype, x: u32, y: u32) f32 {
     while (yy <= y1) : (yy += 1) {
         var xx: u32 = if (x == 0) 0 else x - 1;
         while (xx <= x1) : (xx += 1) {
-            const o = colors.at(&p.colors, xx, yy);
+            const o = colors.atIn(six, &p.colors, xx, yy);
             const s = @max(src.at(yy * w + xx), 0);
             if (o == 0) {
                 s0 += s;
@@ -108,8 +113,10 @@ pub inline fn site(src: anytype, p: anytype, x: u32, y: u32) f32 {
     // sites of an X-Trans mosaic's edge, cut short: there the colour found stands for both.
     var a = if (c == 0) s1 / @max(n1, 1) else s0 / @max(n0, 1);
     var b = if (c == 2) s1 / @max(n1, 1) else s2 / @max(n2, 1);
-    if ((if (c == 0) n1 else n0) == 0) a = b;
-    if ((if (c == 2) n1 else n2) == 0) b = a;
+    if (six != false) {
+        if ((if (c == 0) n1 else n0) == 0) a = b;
+        if ((if (c == 2) n1 else n2) == 0) b = a;
+    }
     return @max(v, 0.5 * (a + b) + pick(c, p.chroma[0], p.chroma[1], p.chroma[2]));
 }
 
@@ -326,13 +333,20 @@ fn Survey(comptime side: u32) type {
 /// sites change, so only their new values are kept aside (by row) until every site has been read.
 pub fn apply(gpa: std.mem.Allocator, io: std.Io, mosaic: *Mosaic, m: Multipliers, r: Reconstruction) Error!void {
     if (mosaic.width < 2 or mosaic.height < 2) return;
+    return switch (mosaic.cfa.width == 6) {
+        inline else => |six| applyTo(six, gpa, io, mosaic, m, r),
+    };
+}
+
+fn applyTo(comptime six: bool, gpa: std.mem.Allocator, io: std.Io, mosaic: *Mosaic, m: Multipliers, r: Reconstruction) Error!void {
+    const Rows = Context(six);
     const h = mosaic.height;
     const offsets = try gpa.alloc(usize, h + 1);
     defer gpa.free(offsets);
-    var ctx: Context = .{ .samples = mosaic.samples, .push = .init(r, m, mosaic.cfa, mosaic.width, h), .offsets = offsets, .values = &.{} };
+    var ctx: Rows = .{ .samples = mosaic.samples, .push = .init(r, m, mosaic.cfa, mosaic.width, h), .offsets = offsets, .values = &.{} };
     const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), h, 16);
-    if (r.method == .clip) return core.parallel.forRange(io, h, grain, &ctx, Context.clipRows);
-    try core.parallel.forRange(io, h, grain, &ctx, Context.countRows);
+    if (r.method == .clip) return core.parallel.forRange(io, h, grain, &ctx, Rows.clipRows);
+    try core.parallel.forRange(io, h, grain, &ctx, Rows.countRows);
     // Row y's sites go at offsets[y]: a count becomes where its row starts.
     var total: usize = 0;
     for (offsets[0..h]) |*o| {
@@ -344,61 +358,65 @@ pub fn apply(gpa: std.mem.Allocator, io: std.Io, mosaic: *Mosaic, m: Multipliers
     if (total == 0) return;
     ctx.values = try gpa.alloc(f32, total);
     defer gpa.free(ctx.values);
-    try core.parallel.forRange(io, h, grain, &ctx, Context.rebuildRows);
-    try core.parallel.forRange(io, h, grain, &ctx, Context.writeRows);
+    try core.parallel.forRange(io, h, grain, &ctx, Rows.rebuildRows);
+    try core.parallel.forRange(io, h, grain, &ctx, Rows.writeRows);
 }
 
-const Context = struct {
-    samples: []f32,
-    push: Push,
-    /// Per row, its first clipped site in `values` (first its count).
-    offsets: []usize,
-    values: []f32,
+fn Context(comptime six: bool) type {
+    return struct {
+        const Self = @This();
 
-    pub inline fn at(c: *const Context, i: u32) f32 {
-        return c.samples[i];
-    }
+        samples: []f32,
+        push: Push,
+        /// Per row, its first clipped site in `values` (first its count).
+        offsets: []usize,
+        values: []f32,
 
-    fn clipped(c: *const Context, x: usize, y: usize) bool {
-        const v = c.samples[y * c.push.width + x];
-        const color = colors.at(&c.push.colors, @intCast(x), @intCast(y));
-        return v >= pick(color, c.push.clip[0], c.push.clip[1], c.push.clip[2]);
-    }
-
-    fn clipRows(c: *const Context, begin: usize, end: usize) void {
-        const w = c.push.width;
-        for (c.samples[begin * w .. end * w]) |*v| v.* = @min(v.*, c.push.floor);
-    }
-
-    fn countRows(c: *const Context, begin: usize, end: usize) void {
-        for (begin..end) |y| {
-            var k: usize = 0;
-            for (0..c.push.width) |x| k += @intFromBool(c.clipped(x, y));
-            c.offsets[y] = k;
+        pub inline fn at(c: *const Self, i: u32) f32 {
+            return c.samples[i];
         }
-    }
 
-    fn rebuildRows(c: *const Context, begin: usize, end: usize) void {
-        for (begin..end) |y| {
-            var at_value = c.offsets[y];
-            for (0..c.push.width) |x| if (c.clipped(x, y)) {
-                c.values[at_value] = site(c, &c.push, @intCast(x), @intCast(y));
-                at_value += 1;
-            };
+        fn clipped(c: *const Self, x: usize, y: usize) bool {
+            const v = c.samples[y * c.push.width + x];
+            const color = colors.atIn(six, &c.push.colors, @intCast(x), @intCast(y));
+            return v >= pick(color, c.push.clip[0], c.push.clip[1], c.push.clip[2]);
         }
-    }
 
-    fn writeRows(c: *const Context, begin: usize, end: usize) void {
-        const w = c.push.width;
-        for (begin..end) |y| {
-            var at_value = c.offsets[y];
-            for (0..w) |x| if (c.clipped(x, y)) {
-                c.samples[y * w + x] = c.values[at_value];
-                at_value += 1;
-            };
+        fn clipRows(c: *const Self, begin: usize, end: usize) void {
+            const w = c.push.width;
+            for (c.samples[begin * w .. end * w]) |*v| v.* = @min(v.*, c.push.floor);
         }
-    }
-};
+
+        fn countRows(c: *const Self, begin: usize, end: usize) void {
+            for (begin..end) |y| {
+                var k: usize = 0;
+                for (0..c.push.width) |x| k += @intFromBool(c.clipped(x, y));
+                c.offsets[y] = k;
+            }
+        }
+
+        fn rebuildRows(c: *const Self, begin: usize, end: usize) void {
+            for (begin..end) |y| {
+                var at_value = c.offsets[y];
+                for (0..c.push.width) |x| if (c.clipped(x, y)) {
+                    c.values[at_value] = siteIn(six, c, &c.push, @intCast(x), @intCast(y));
+                    at_value += 1;
+                };
+            }
+        }
+
+        fn writeRows(c: *const Self, begin: usize, end: usize) void {
+            const w = c.push.width;
+            for (begin..end) |y| {
+                var at_value = c.offsets[y];
+                for (0..w) |x| if (c.clipped(x, y)) {
+                    c.samples[y * w + x] = c.values[at_value];
+                    at_value += 1;
+                };
+            }
+        }
+    };
+}
 
 test {
     _ = @import("tests/highlights_test.zig");

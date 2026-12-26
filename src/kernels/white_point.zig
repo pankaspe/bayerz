@@ -106,29 +106,39 @@ const Cells = struct {
     fn collect(c: Cells, gpa: std.mem.Allocator) std.mem.Allocator.Error![]Reading {
         var out: std.ArrayList(Reading) = try .initCapacity(gpa, @as(usize, c.rows()) * c.columns());
         errdefer out.deinit(gpa);
-        for (0..c.rows()) |j| for (0..c.columns()) |i| {
-            const rgb = c.at(@intCast(i), @intCast(j)) orelse continue;
-            if (!(rgb[1] > dark and rgb[0] > 0 and rgb[2] > 0)) continue;
-            out.appendAssumeCapacity(.{ .lr = @log(rgb[0] / rgb[1]), .lb = @log(rgb[2] / rgb[1]), .rgb = rgb });
-        };
+        switch (c.side) {
+            2 => c.collectSide(2, &out),
+            else => c.collectSide(3, &out),
+        }
         return out.toOwnedSlice(gpa);
     }
 
-    /// Cell (i, j) of the grid read; null when a site clipped.
-    fn at(c: Cells, i: u32, j: u32) ?[3]f32 {
+    fn collectSide(c: Cells, comptime side: u32, out: *std.ArrayList(Reading)) void {
+        for (0..c.rows()) |j| for (0..c.columns()) |i| {
+            const rgb = c.at(side, @intCast(i), @intCast(j)) orelse continue;
+            if (!(rgb[1] > dark and rgb[0] > 0 and rgb[2] > 0)) continue;
+            out.appendAssumeCapacity(.{ .lr = @log(rgb[0] / rgb[1]), .lb = @log(rgb[2] / rgb[1]), .rgb = rgb });
+        };
+    }
+
+    /// Cell (i, j) of the grid read; null when a site clipped. `side` is `c.side`, known when
+    /// compiling: the loops over a cell unroll.
+    fn at(c: Cells, comptime side: u32, i: u32, j: u32) ?[3]f32 {
+        // How often the pattern repeats, known when compiling: no divisions (`Cfa.at` makes two).
+        const period = if (side == 2) 2 else 6;
         const img = c.image;
-        const x0 = c.area.x + c.side * i * c.step;
-        const y0 = c.area.y + c.side * j * c.step;
+        const x0 = c.area.x + side * i * c.step;
+        const y0 = c.area.y + side * j * c.step;
         var sum: [3]f32 = @splat(0);
         var count: [3]f32 = @splat(0);
-        for (0..c.side) |dy| for (0..c.side) |dx| {
+        for (0..side) |dy| for (0..side) |dx| {
             const x: u32 = x0 + @as(u32, @intCast(dx));
             const y: u32 = y0 + @as(u32, @intCast(dy));
             const black = img.black.at(x - img.active_area.x, y - img.active_area.y, 0, 1);
             // One white level for every colour, as `prepare` normalises.
             const v = (@as(f32, @floatFromInt(img.pixels[@as(usize, y) * img.width + x])) - black) / (img.white[0] - black);
             if (!(v < clipped)) return null;
-            const k = c.cfa.at(x, y);
+            const k = c.cfa.colors[(y % period) * period + x % period];
             sum[k] += v;
             count[k] += 1;
         };
@@ -143,7 +153,10 @@ pub fn picked(image: SensorImage, area: core.Rect) ?[3]f64 {
     const cells = Cells.init(&image, area) orelse return null;
     var sum: [3]f64 = @splat(0);
     for (0..cells.rows()) |j| for (0..cells.columns()) |i| {
-        const rgb = cells.at(@intCast(i), @intCast(j)) orelse continue;
+        const rgb = (switch (cells.side) {
+            2 => cells.at(2, @intCast(i), @intCast(j)),
+            else => cells.at(3, @intCast(i), @intCast(j)),
+        }) orelse continue;
         if (!(rgb[1] > dark and rgb[0] > 0 and rgb[2] > 0)) continue;
         for (&sum, rgb) |*s, v| s.* += v;
     };

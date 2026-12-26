@@ -4,6 +4,19 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.12] - 2026-12-26
+
+### Changed
+- **Bayer photos no longer pay for X-Trans on the processor**: clipped highlights rebuilt, auto white balance and capture sharpening's auto
+  radius again have the mosaic's pattern fixed when compiling, one version of each loop per pattern. On 20 MP: highlights 20.0 to 16.2 ms and auto
+  white balance 4.9 to 3.9 ms (0.13.0: 16.9 and 3.8), auto radius 8.0 to 6.9 ms (0.13.0: 6.8). The same operations as before; the graphics card's
+  kernels are not changed.
+
+### Notes
+- Reading a file's metadata stays slower than in 0.13.0, 1.6 µs a file instead of 1.3: its record now has room for the parts of CR3 and RAF files.
+- Bench run whole and its baseline saved; no other case slower than 0.13.0 measured the same evening.
+- To cover at the close of 0.15.0: what 0.14.11 left (the corpus on the X-Trans files, the laptop).
+
 ## [0.14.11] - 2026-12-26
 
 ### Added
