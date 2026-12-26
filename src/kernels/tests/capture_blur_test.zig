@@ -4,11 +4,13 @@ const raw = @import("bz_raw");
 const capture_blur = @import("../capture_blur.zig");
 
 const gpa = testing.allocator;
+const rggb: raw.SensorImage.Cfa = .bayer("RGGB");
 
-/// A dark Bayer mosaic (black 256, white 4095) scattered with Gaussian points of `sigma` at
+/// A dark mosaic of `cfa` (black 256, white 4095) scattered with Gaussian points of `sigma` at
 /// sub-pixel places, light noise, and `hot` single bright sites.
-fn points(sigma: f32, count: u32, hot: u32) !raw.SensorImage {
-    const n = 512;
+fn points(cfa: raw.SensorImage.Cfa, sigma: f32, count: u32, hot: u32) !raw.SensorImage {
+    // As many points as far apart: an X-Trans pattern has fewer greens to centre them on.
+    const n: usize = if (cfa.width == 2) 512 else 1024;
     const black: f32 = 256;
     const white: f32 = 4095;
     const light = try gpa.alloc(f32, n * n);
@@ -17,8 +19,8 @@ fn points(sigma: f32, count: u32, hot: u32) !raw.SensorImage {
     var prng = std.Random.DefaultPrng.init(11);
     const r = prng.random();
     for (0..count) |_| {
-        const cx = 16 + r.float(f32) * (n - 32);
-        const cy = 16 + r.float(f32) * (n - 32);
+        const cx = 16 + r.float(f32) * @as(f32, @floatFromInt(n - 32));
+        const cy = 16 + r.float(f32) * @as(f32, @floatFromInt(n - 32));
         const amp = 0.3 + r.float(f32) * 0.5;
         const x0: usize = @intFromFloat(cx - 6);
         const y0: usize = @intFromFloat(cy - 6);
@@ -34,19 +36,19 @@ fn points(sigma: f32, count: u32, hot: u32) !raw.SensorImage {
         p.* = @intFromFloat(std.math.clamp(@round(black + 4 + l * (white - black) + noise), 0, white));
     }
     for (0..hot) |_| {
-        const x = 8 + r.uintLessThan(u32, n - 16);
-        const y = 8 + r.uintLessThan(u32, n - 16);
+        const x = 8 + r.uintLessThan(usize, n - 16);
+        const y = 8 + r.uintLessThan(usize, n - 16);
         pixels[y * n + x] = 3000;
     }
     return .{
-        .width = n,
-        .height = n,
+        .width = @intCast(n),
+        .height = @intCast(n),
         .pixels = pixels,
-        .cfa = .bayer("RGGB"),
+        .cfa = cfa,
         .black = .{},
         .white = @splat(white),
-        .active_area = .sized(n, n),
-        .crop = .{ .x = 4, .y = 4, .width = n - 8, .height = n - 8 },
+        .active_area = .sized(@intCast(n), @intCast(n)),
+        .crop = .{ .x = 4, .y = 4, .width = @intCast(n - 8), .height = @intCast(n - 8) },
     };
 }
 
@@ -58,18 +60,18 @@ fn blackOf(image: *raw.SensorImage, level: f32) !void {
 }
 
 test "the blur of Gaussian points is read back, hot pixels left out" {
-    for ([_]f32{ 0.5, 0.7, 0.9 }) |sigma| {
-        var image = try points(sigma, 1000, 200);
+    for ([_]raw.SensorImage.Cfa{ rggb, .xtrans, raw.SensorImage.Cfa.xtrans.shifted(4, 1) }) |cfa| for ([_]f32{ 0.5, 0.7, 0.9 }) |sigma| {
+        var image = try points(cfa, sigma, if (cfa.width == 2) 1000 else 4000, 200);
         defer image.deinit(gpa);
         try blackOf(&image, 256);
         const e = try capture_blur.estimate(gpa, testing.io, image);
         try testing.expect(e.points >= capture_blur.min_points);
         try testing.expectApproxEqRel(sigma, e.sigma.?, 0.1);
-    }
+    };
 }
 
 test "the radius stays within what capture sharpening takes" {
-    var image = try points(1.4, 1000, 0);
+    var image = try points(rggb, 1.4, 1000, 0);
     defer image.deinit(gpa);
     try blackOf(&image, 256);
     const e = try capture_blur.estimate(gpa, testing.io, image);
@@ -77,15 +79,17 @@ test "the radius stays within what capture sharpening takes" {
 }
 
 test "a picture with no points says so" {
-    var image = try points(0.7, 0, 50);
-    defer image.deinit(gpa);
-    try blackOf(&image, 256);
-    const e = try capture_blur.estimate(gpa, testing.io, image);
-    try testing.expectEqual(@as(?f32, null), e.sigma);
+    for ([_]raw.SensorImage.Cfa{ rggb, .xtrans }) |cfa| {
+        var image = try points(cfa, 0.7, 0, 50);
+        defer image.deinit(gpa);
+        try blackOf(&image, 256);
+        const e = try capture_blur.estimate(gpa, testing.io, image);
+        try testing.expectEqual(@as(?f32, null), e.sigma);
+    }
 }
 
 test "linear raw and tiny pictures give nothing" {
-    var image = try points(0.7, 10, 0);
+    var image = try points(rggb, 0.7, 10, 0);
     defer image.deinit(gpa);
     try blackOf(&image, 256);
     const keep = image.cfa;

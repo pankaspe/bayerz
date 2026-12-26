@@ -49,7 +49,8 @@ on a stone, a star, a speck of snow) on the green photosites, and reads how fast
 to its neighbours. The sharpest 2 % of those points give the radius, between 0.4 and 1 pixel.
 A photo with fewer than 100 such points (a blurred background, a smooth sky) uses Radius
 instead. Reading it costs about 7 ms for a 20-megapixel photo. `bayerz analyze` shows what
-was read. On Fujifilm's X-Trans sensors the radius is not read yet: Radius is used.
+was read. On Fujifilm's X-Trans sensors only one photosite in nine can be the centre of such a point,
+so photos with too few of them are more common.
 
 Bayerz undoes the blur with a **deconvolution** (Richardson-Lucy, ten steps unless Iterations
 says otherwise) on the brightness only, so colours do not shift and no coloured fringes

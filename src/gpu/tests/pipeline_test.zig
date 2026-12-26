@@ -73,7 +73,6 @@ test "X-Trans: the device's picture and the CPU's agree, whole, a part, at half 
         var image = try photoOf(testing.allocator, mosaic, .normal);
         defer image.deinit(testing.allocator);
         const crop = image.crop;
-        // What reads a Bayer mosaic only is left out alike.
         const options: kernels.develop.Options = .{ .denoise = .{} };
         for ([_]Pipeline.View{
             .{},
@@ -911,12 +910,17 @@ test "capture sharpening's auto radius: the device reads it as the CPU does" {
 }
 
 test "denoise and hot pixels: the device agrees with the CPU, in views and at half size" {
+    for ([_]raw.SensorImage.Cfa{ .bayer("GRBG"), .xtrans }) |cfa| try denoisedAgrees(cfa);
+}
+
+fn denoisedAgrees(cfa: raw.SensorImage.Cfa) !void {
     var c = try k.openOrSkip();
     defer c.deinit();
     var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     var image = try photoSensor(testing.allocator, 420, 300, "GRBG", .normal);
     defer image.deinit(testing.allocator);
+    image.cfa = cfa;
     // Noise that grows with the light, and a few hot sites.
     var prng: std.Random.DefaultPrng = .init(0xD0);
     for (image.pixels) |*p| {
@@ -1188,12 +1192,17 @@ test "lens corrections off, or none recorded: the picture as before; on: changed
 }
 
 test "masked denoise: the device agrees with the CPU, in views and at half size; the mask moved, the base made again" {
+    for ([_]raw.SensorImage.Cfa{ .bayer("GBRG"), .xtrans }) |cfa| try maskedAgrees(cfa);
+}
+
+fn maskedAgrees(cfa: raw.SensorImage.Cfa) !void {
     var c = try k.openOrSkip();
     defer c.deinit();
     var pipeline = try Pipeline.init(&c, testing.io);
     defer pipeline.deinit();
     var image = try photoSensor(testing.allocator, 420, 300, "GBRG", .rotate_90_cw);
     defer image.deinit(testing.allocator);
+    image.cfa = cfa;
     var prng: std.Random.DefaultPrng = .init(0xD2);
     for (image.pixels) |*p| {
         const v: f32 = @floatFromInt(p.*);
@@ -1245,7 +1254,11 @@ test "masked denoise: the device agrees with the CPU, in views and at half size;
     defer cpu.deinit(testing.allocator);
     var gpu = try pipeline.develop(testing.allocator, image, showing);
     defer gpu.deinit(testing.allocator);
-    try testing.expect(k.maxDifference(cpu.pixels, gpu.pixels) <= 1e-3);
+    // Without a denoise, on noise alone, a rounding puts an X-Trans site between two classes in
+    // one or the other: four pixels here.
+    var over: usize = 0;
+    for (cpu.pixels, gpu.pixels) |p, q| over += @intFromBool(k.maxDifference(&.{p}, &.{q}) > 1e-3);
+    try testing.expect(over <= if (cfa.isBayer()) 0 else cpu.pixels.len / 10_000);
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 

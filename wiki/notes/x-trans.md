@@ -73,8 +73,17 @@ also looked at crops from the 37 cameras at 100 %, for mazes and false colours, 
 - **The edges.** Near the border the card and the processor chose different neighbours. Now both
   take the nearest photosite.
 
-## What is missing
+## The rest of the chain
 
-[Raw denoise](../modules/denoise.md), lateral [chromatic aberration](../modules/chromatic-aberration.md)
-and the automatic radius of [capture sharpening](../modules/capture-sharpening.md) still read Bayer
-sensors only. They come next.
+Raw denoise, lateral chromatic aberration and the automatic radius of capture sharpening came one version later
+(0.14.11). They needed one idea. A block of 3 × 3 photosites has five greens, two reds and two blues, and all
+three groups are centred on the middle of the block. So the mean colours of any two blocks can be compared,
+even where red and blue have swapped places.
+
+- **[Raw denoise](../modules/denoise.md)** compares blocks of 3 × 3 where it compares blocks of 2 × 2 on Bayer. On two photos
+  of known colours with strong noise added, it goes from 27.7 to 36.6 dB. The same photos on a Bayer pattern
+  go from 28.3 to 36.8.
+- **[Chromatic aberration](../modules/chromatic-aberration.md)** reads the shift from the photo. Fujifilm's cameras write
+  their own figures in the file, so we could compare: on most of the cameras tried the two curves have the same shape.
+- **[Capture sharpening](../modules/capture-sharpening.md)** reads its radius from points of light centred on the green in the
+  middle of a block. There are fewer of them, so more photos fall back on the fixed radius.

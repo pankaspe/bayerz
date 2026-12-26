@@ -682,13 +682,16 @@ test "sharpening on the formed picture: every pass on the device agrees with the
 }
 
 test "denoise: every pass on the device agrees with the CPU, the half-size level included" {
+    for ([_]raw.SensorImage.Cfa{ .bayer("GRBG"), .xtrans, raw.SensorImage.Cfa.xtrans.shifted(4, 1) }) |cfa| try denoiseAgrees(cfa);
+}
+
+fn denoiseAgrees(cfa: raw.SensorImage.Cfa) !void {
     var c = try openOrSkip();
     defer c.deinit();
     const gpa = testing.allocator;
     const w = 211;
     const h = 173;
     const n = w * h;
-    const cfa: raw.SensorImage.Cfa = .bayer("GRBG");
     const balance: kernels.Multipliers = .{ .rgb = .{ 2.1, 1, 1.6 } };
     const model: kernels.denoise.Model = .{ .a = 1e-3, .b = 1e-5 };
     // Patches of light over a ramp, with the model's noise: edges, flats, a few negative sites.
@@ -729,7 +732,7 @@ test "denoise: every pass on the device agrees with the CPU, the half-size level
     };
     defer for (&small) |*b| b.deinit(&c);
     const Planes = kernels.denoise.Planes;
-    var kernel = try Kernel.init(&c, kernels.spirv.denoise, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = std.enums.values(Planes).len });
+    var kernel = try Kernel.init(&c, if (cfa.isBayer()) kernels.spirv.denoise else kernels.spirv.denoise_xtrans, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = std.enums.values(Planes).len });
     defer kernel.deinit(&c);
     try kernel.bind(&c, @backingInt(Planes.pack_full), &.{ mosaic, full[0], full[0], full[0] });
     try kernel.bind(&c, @backingInt(Planes.full), &.{ full[0], full[1], full[2], full[3] });
@@ -844,6 +847,10 @@ test "false colours: the device takes out the same dots as the CPU, at the edges
 }
 
 test "chromatic aberration: the device shifts red and blue as the CPU does, at the edges too" {
+    for ([_]raw.SensorImage.Cfa{ .bayer("GRBG"), .xtrans, raw.SensorImage.Cfa.xtrans.shifted(5, 2) }) |cfa| try shiftAgrees(cfa);
+}
+
+fn shiftAgrees(cfa: raw.SensorImage.Cfa) !void {
     var c = try openOrSkip();
     defer c.deinit();
     const gpa = testing.allocator;
@@ -862,7 +869,6 @@ test "chromatic aberration: the device shifts red and blue as the CPU does, at t
     var model: kernels.chromatic.Model = .{ .cx = 900, .cy = 600, .inv_norm = 1.0 / 1000.0 };
     model.red = .{ .tx = 0.3, .a = 2.5, .b = -1 };
     model.blue = .{ .ty = -0.2, .a = -1.5, .c = 0.8 };
-    const cfa: raw.SensorImage.Cfa = .bayer("GRBG");
     const samples = try gpa.dupe(f32, original);
     var want: kernels.Mosaic = .{ .width = w, .height = h, .samples = samples, .cfa = cfa };
     defer want.deinit(gpa);

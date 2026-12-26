@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.11] - 2026-12-26
+
+### Added
+- **Raw denoise on X-Trans**: the mosaic is taken as cells of 3 × 3 sites, nine channels each, and goes through the same passes as Bayer's.
+  The noise model is read from the photo, masked denoise and previews work. On two photos of known colours, strong noise added: 27.7 to 36.6 dB
+  (a Bayer pattern of the same photos: 28.3 to 36.8).
+- **Lateral chromatic aberration on X-Trans**: read from the photo and undone on the mosaic. Checked against the correction Fujifilm's cameras write
+  in their files: the same shape on most of the bodies whose sample shows enough detail. On known colours, detail goes from 31.7 to 36.1 dB
+  (Bayer: 32.1 to 37.1).
+- **Auto radius on X-Trans**: capture sharpening reads it from points of light centred on the lone greens, one site in nine. Photos with
+  fewer than 100 such points, more common than on Bayer, use Radius.
+- `zig build xtrans-fit -- denoise | shift FACTOR:FILE...`: both measured on photos of known colours, X-Trans beside Bayer.
+
+### Changed
+- The darkroom's rows no longer say "Not yet" on X-Trans photos. An X-Trans photo edited in an earlier version can look a little different:
+  lateral chromatic aberration and the auto radius are on by default.
+
+### Notes
+- Bayer photos are the same to the bit as in 0.14.10 (four files, card and processor, with and without denoise).
+- Card and processor: at most 1 step of 255 apart on an X70 at ISO 6400, denoised.
+- On the RX 6650 XT denoise adds 0.87 s at 40 MP (OM-1, 20 MP: 0.24 s): about twice Bayer's for as many pixels.
+- To cover at the close of 0.15.0: the corpus on the X-Trans files, the bench, the laptop (the batches of the X-Trans denoise).
+
 ## [0.14.10] - 2026-12-25
 
 ### Added

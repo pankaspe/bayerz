@@ -10,8 +10,13 @@ what to do if it shows again.
 
 ## Open
 
-### X-Trans: what is not ready (2026-12-25, 0.14.10, kernels)
-Raw denoise, lateral chromatic aberration and the auto radius of capture sharpening read a Bayer mosaic only: not offered on X-Trans, and said so.
+### X-Trans: a site between two classes of the demosaic (2026-12-26, 0.14.10, kernels)
+On noise alone (a test's picture) 4 pixels of 118 437 differ between card and processor, by up to 0.006 of white: a rounding puts the site in one class or the
+other. In the plain develop too, so not of the denoise.
+
+### Lateral aberration: a lens past 6 sites is left as it is (2026-12-26, 0.14.11, kernels)
+`chromatic.max_shift` is 6: a model asking for more is taken for a misreading. The X-T3's sample reads 5.997, and its camera says 6.1 at the corner: a
+real lens can pass it. To look at: a higher limit when many tiles agree (it also sets how far the kernel reads).
 
 ### Capture sharpening: a few dark, very blue pixels differ between card and processor (2026-12-25, 0.14.10, kernels)
 X-T10 at ISO 4000: 4 pixels of 16 million, up to 175 steps of 255 apart. Blues outside the working space, whose luminance is next to 0: the

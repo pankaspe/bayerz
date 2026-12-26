@@ -12,7 +12,8 @@
 //! edges, motion, noise) weigh less at each round; with too few tiles left, nothing is done.
 //!
 //! The value at the shifted place is the green there (interpolated along edges) plus the
-//! colour's difference from green, which varies slowly, interpolated between its own sites.
+//! colour's difference from green, which varies slowly, interpolated between its own sites: on
+//! X-Trans, where they lie unevenly, from those within three sites, the nearest counting most.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -20,11 +21,13 @@ const raw = @import("bz_raw");
 const Allocator = std.mem.Allocator;
 const SensorImage = raw.SensorImage;
 const Mosaic = @import("prepare.zig").Mosaic;
+const colors = @import("colors.zig");
 
 /// The largest shift corrected, in sites: a model that asks for more was misread.
 pub const max_shift: f32 = 6;
-/// How far a site's result reads, in sites.
-pub const reach = 10;
+/// How far a site's result reads, in sites: the shift, the sites the colour's difference is read
+/// from (X-Trans's), their green.
+pub const reach = 12;
 
 /// One colour's shift over the frame, in sites: at a point (u, v) from the centre, in units of
 /// half the picture's diagonal (r² = u² + v²), the colour's light comes from
@@ -159,10 +162,10 @@ const Normal = struct {
     ok: bool = false,
 };
 
-/// Reads the lateral chromatic aberration of `image` (a Bayer mosaic) from its picture.
+/// Reads the lateral chromatic aberration of `image` from its picture.
 pub fn estimate(gpa: Allocator, io: std.Io, image: SensorImage) (Allocator.Error || error{Canceled})!Estimate {
     const cfa = image.cfa orelse return .{};
-    if (!cfa.isBayer() or image.channels != 1) return .{};
+    if (cfa.cell() == null or image.channels != 1) return .{};
     const crop = image.crop;
     if (crop.width < across * side or crop.height < down * side) return .{};
     if (!image.active_area.contains(crop)) return .{};
@@ -177,8 +180,7 @@ pub fn estimate(gpa: Allocator, io: std.Io, image: SensorImage) (Allocator.Error
     for (&tiles, 0..) |*t, k| {
         const col: u32 = @intCast(k % across);
         const row: u32 = @intCast(k / across);
-        // Spread from edge to edge (within the pad), on even sites so the pattern is the
-        // picture's.
+        // Spread from edge to edge (within the pad), on even sites.
         const room_x = crop.width - span;
         const room_y = crop.height - span;
         const x = evenWithin(crop.x, crop.x + room_x * col / (across - 1));
@@ -397,16 +399,22 @@ fn prepareTile(image: *const SensorImage, t: *Tile) void {
     t.lively = n > side * side / 2 and energy / @as(f64, @floatFromInt(n)) >= min_energy;
 }
 
-/// Where the red and blue sites are in a 2 × 2 Bayer pattern: their column and row (0 or 1).
+/// Where a mosaic's colours are: on Bayer red's and blue's column and row (0 or 1); on X-Trans
+/// (`six`) where its first site is in the canonical pattern.
 pub const Pattern = struct {
-    red_x: u32,
-    red_y: u32,
-    blue_x: u32,
-    blue_y: u32,
+    red_x: u32 = 0,
+    red_y: u32 = 0,
+    blue_x: u32 = 1,
+    blue_y: u32 = 1,
+    six: u32 = 0,
+    phase_x: u32 = 0,
+    phase_y: u32 = 0,
 };
 
+/// Of a Bayer or an X-Trans pattern.
 pub fn patternOf(cfa: SensorImage.Cfa) Pattern {
-    var p: Pattern = .{ .red_x = 0, .red_y = 0, .blue_x = 1, .blue_y = 1 };
+    if (cfa.xtransPhase()) |at| return .{ .six = 1, .phase_x = at[0], .phase_y = at[1] };
+    var p: Pattern = .{};
     for (0..2) |y| for (0..2) |x| switch (cfa.colors[y * 2 + x]) {
         0 => {
             p.red_x = @intCast(x);
@@ -425,8 +433,10 @@ pub fn patternOf(cfa: SensorImage.Cfa) Pattern {
 /// sites away.
 fn normalOf(t: *const Tile, comptime colour: u8, d: [2]f32) Normal {
     const pattern = patternOf(t.cfa);
-    const px: u32 = if (colour == 0) pattern.red_x else pattern.blue_x;
-    const py: u32 = if (colour == 0) pattern.red_y else pattern.blue_y;
+    const six = pattern.six != 0;
+    const px: u32 = if (six) 0 else if (colour == 0) pattern.red_x else pattern.blue_x;
+    const py: u32 = if (six) 0 else if (colour == 0) pattern.red_y else pattern.blue_y;
+    const step: u32 = if (six) 1 else 2;
     // Sums over the colour's sites p of the tile: its value c, the green g at p − d and its
     // gradient (gx, gy) there.
     var n: f64 = 0;
@@ -445,11 +455,12 @@ fn normalOf(t: *const Tile, comptime colour: u8, d: [2]f32) Normal {
     var sxc: f64 = 0;
     var syc: f64 = 0;
     var yy: u32 = pad + py;
-    while (yy < span - pad) : (yy += 2) {
+    while (yy < span - pad) : (yy += step) {
         var xx: u32 = pad + px;
-        while (xx < span - pad) : (xx += 2) {
+        while (xx < span - pad) : (xx += step) {
             const i = yy * span + xx;
             if (t.clipped[i]) continue;
+            if (six and t.cfa.at(xx, yy) != colour) continue;
             const qx = @as(f32, @floatFromInt(xx)) - d[0];
             const qy = @as(f32, @floatFromInt(yy)) - d[1];
             const s = sample(t.green, qx, qy) orelse continue;
@@ -519,6 +530,7 @@ fn sample(green: []const f32, x: f32, y: f32) ?[3]f32 {
 /// site, else the mean of its two green neighbours along the smoother direction (of all four
 /// when neither is).
 pub inline fn greenAt(pattern: anytype, in: anytype, w: u32, h: u32, x: u32, y: u32) f32 {
+    if (pattern.six != 0) return greenAtSix(pattern, in, w, h, x, y);
     const xp = x & 1;
     const yp = y & 1;
     const own = (xp == pattern.red_x and yp == pattern.red_y) or (xp == pattern.blue_x and yp == pattern.blue_y);
@@ -532,14 +544,57 @@ pub inline fn greenAt(pattern: anytype, in: anytype, w: u32, h: u32, x: u32, y: 
     const gr = in.v[y * w + r];
     const gu = in.v[u * w + x];
     const gd = in.v[d * w + x];
+    return smoother(gl, gr, gu, gd);
+}
+
+/// The mean of two opposite values, across or up and down: by the directions' smoothness, so the
+/// choice never jumps.
+inline fn smoother(gl: f32, gr: f32, gu: f32, gd: f32) f32 {
     const dh = @abs(gl - gr);
     const dv = @abs(gu - gd);
     const mh = 0.5 * (gl + gr);
     const mv = 0.5 * (gu + gd);
-    // Blend by the directions' smoothness, so the choice never jumps.
     const wh = 1 / (dh * dh + 1e-8);
     const wv = 1 / (dv * dv + 1e-8);
     return (mh * wh + mv * wv) / (wh + wv);
+}
+
+/// On X-Trans a red or blue site has a green on three sides: two opposite ones, and the lone one
+/// of its cell. On the fourth, past the cell's edge, the two greens about that place stand for it.
+inline fn greenAtSix(pattern: anytype, in: anytype, w: u32, h: u32, x: u32, y: u32) f32 {
+    const s = colors.spotOf(pattern.phase_x, pattern.phase_y, x, y);
+    if ((s.u == 1) == (s.v == 1)) return in.v[y * w + x];
+    // The lone green is `to` sites on, along the cell's row or column.
+    const level = s.v == 1;
+    const to: i32 = if (level) (if (s.u == 0) 1 else -1) else (if (s.v == 0) 1 else -1);
+    const ax: i32 = if (level) to else 0;
+    const ay: i32 = if (level) 0 else to;
+    const bx: i32 = if (level) 0 else 1;
+    const by: i32 = if (level) 1 else 0;
+    const a = siteNear(in, w, h, x, y, bx, by);
+    const b = siteNear(in, w, h, x, y, -bx, -by);
+    // At the border a missing one is read as the one across from it.
+    const near = if (holds(w, h, x, y, ax, ay)) siteNear(in, w, h, x, y, ax, ay) else 0.5 * (a + b);
+    const far = if (holds(w, h, x, y, -ax, -ay))
+        0.5 * (siteNear(in, w, h, x, y, bx - ax, by - ay) + siteNear(in, w, h, x, y, -bx - ax, -by - ay))
+    else
+        near;
+    return smoother(near, far, a, b);
+}
+
+inline fn holds(w: u32, h: u32, x: u32, y: u32, dx: i32, dy: i32) bool {
+    const sx = @as(i32, @bitCast(x)) + dx;
+    const sy = @as(i32, @bitCast(y)) + dy;
+    return sx >= 0 and sy >= 0 and sx < @as(i32, @bitCast(w)) and sy < @as(i32, @bitCast(h));
+}
+
+/// The site (`dx`, `dy`) from (`x`, `y`), an axis that would leave the mosaic turned back.
+inline fn siteNear(in: anytype, w: u32, h: u32, x: u32, y: u32, dx: i32, dy: i32) f32 {
+    var sx = @as(i32, @bitCast(x)) + dx;
+    var sy = @as(i32, @bitCast(y)) + dy;
+    if (sx < 0 or sx >= @as(i32, @bitCast(w))) sx -= 2 * dx;
+    if (sy < 0 or sy >= @as(i32, @bitCast(h))) sy -= 2 * dy;
+    return in.v[@as(u32, @bitCast(sy)) * w + @as(u32, @bitCast(sx))];
 }
 
 pub const Mode = enum(u32) {
@@ -561,6 +616,9 @@ pub const Push = extern struct {
     red_y: u32,
     blue_x: u32,
     blue_y: u32,
+    six: u32,
+    phase_x: u32,
+    phase_y: u32,
     cx: f32,
     cy: f32,
     inv_norm: f32,
@@ -578,7 +636,7 @@ pub const Push = extern struct {
     /// The passes for `model` on a `width × height` mosaic of `cfa` whose corner is at
     /// (`ox`, `oy`) in the sensor; null when there is nothing to do.
     pub fn init(model: Model, cfa: SensorImage.Cfa, width: u32, height: u32, ox: u32, oy: u32) ?Push {
-        if (width < 4 or height < 4 or !cfa.isBayer()) return null;
+        if (width < 4 or height < 4 or cfa.cell() == null) return null;
         const p = patternOf(cfa);
         return .{
             .count = width * height,
@@ -591,6 +649,9 @@ pub const Push = extern struct {
             .red_y = p.red_y,
             .blue_x = p.blue_x,
             .blue_y = p.blue_y,
+            .six = p.six,
+            .phase_x = p.phase_x,
+            .phase_y = p.phase_y,
             .cx = model.cx,
             .cy = model.cy,
             .inv_norm = model.inv_norm,
@@ -629,10 +690,15 @@ pub inline fn site(p: anytype, in: anytype, g: anytype, out: anytype, i: u32) vo
         g.v[i] = greenAt(p, in, w, h, x, y);
         return;
     }
-    const xp = x & 1;
-    const yp = y & 1;
-    const red = xp == p.red_x and yp == p.red_y;
-    const blue = xp == p.blue_x and yp == p.blue_y;
+    var red = (x & 1) == p.red_x and (y & 1) == p.red_y;
+    var blue = (x & 1) == p.blue_x and (y & 1) == p.blue_y;
+    if (p.six != 0) {
+        const s = colors.spotOf(p.phase_x, p.phase_y, x, y);
+        const other = (s.u == 1) != (s.v == 1);
+        const is_red = (s.v == 1) == s.red_across;
+        red = other and is_red;
+        blue = other and !is_red;
+    }
     if (!red and !blue) {
         out.v[i] = in.v[i];
         return;
@@ -655,6 +721,10 @@ pub inline fn site(p: anytype, in: anytype, g: anytype, out: anytype, i: u32) vo
     }
     const qx = fx + clampShift(dx);
     const qy = fy + clampShift(dy);
+    if (p.six != 0) {
+        out.v[i] = bilinear(g, w, h, qx, qy) + differenceSix(p, in, g, red, qx, qy);
+        return;
+    }
     const sx = if (red) p.red_x else p.blue_x;
     const sy = if (red) p.red_y else p.blue_y;
     out.v[i] = bilinear(g, w, h, qx, qy) + difference(in, g, w, h, sx, sy, qx, qy);
@@ -701,6 +771,41 @@ inline fn difference(in: anytype, g: anytype, w: u32, h: u32, sx: u32, sy: u32, 
     const d01 = in.v[r1 + c0] - g.v[r1 + c0];
     const d11 = in.v[r1 + c1] - g.v[r1 + c1];
     return (d00 * (1 - tx) + d10 * tx) * (1 - ty) + (d01 * (1 - tx) + d11 * tx) * ty;
+}
+
+/// Sites on each side of the nearest that `differenceSix` reads.
+const near_sites = 3;
+
+/// `difference` on X-Trans: the mean of the colour's sites around (x, y), weighed down to nothing
+/// at `near_sites` away and without bound at none, so that a site gives back its own.
+inline fn differenceSix(p: anytype, in: anytype, g: anytype, red: bool, x: f32, y: f32) f32 {
+    const w: i32 = @bitCast(p.width);
+    const h: i32 = @bitCast(p.height);
+    const cx: i32 = @intFromFloat(@floor(@min(@max(x, 0), @as(f32, @floatFromInt(w - 1))) + 0.5));
+    const cy: i32 = @intFromFloat(@floor(@min(@max(y, 0), @as(f32, @floatFromInt(h - 1))) + 0.5));
+    var sum: f32 = 0;
+    var weights: f32 = 0;
+    var v: i32 = -near_sites;
+    while (v <= near_sites) : (v += 1) {
+        var u: i32 = -near_sites;
+        while (u <= near_sites) : (u += 1) {
+            const sx = cx + u;
+            const sy = cy + v;
+            if (sx < 0 or sy < 0 or sx >= w or sy >= h) continue;
+            const s = colors.spotOf(p.phase_x, p.phase_y, @bitCast(sx), @bitCast(sy));
+            if ((s.u == 1) == (s.v == 1) or ((s.v == 1) == s.red_across) != red) continue;
+            const dx = @as(f32, @floatFromInt(sx)) - x;
+            const dy = @as(f32, @floatFromInt(sy)) - y;
+            const d2 = dx * dx + dy * dy;
+            const left = 1 - d2 * (1.0 / @as(f32, near_sites * near_sites));
+            if (!(left > 0)) continue;
+            const weight = left * left / (d2 + 1e-6);
+            const k: u32 = @bitCast(sy * w + sx);
+            sum += weight * (in.v[k] - g.v[k]);
+            weights += weight;
+        }
+    }
+    return if (weights > 0) sum / weights else 0;
 }
 
 const Plane = struct { v: []f32 };

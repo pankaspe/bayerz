@@ -33,6 +33,18 @@ pub inline fn at(p: anytype, x: u32, y: u32) u32 {
     return (word >> shift) & 3;
 }
 
+/// Where a site of an X-Trans mosaic is in its cell of 3 × 3 (greens at the corners and the
+/// centre): `u`, `v` its column and row, `red_across` whether the cell's reds are left and right
+/// (else its blues are). (`px`, `py`) is the mosaic's first site in the canonical pattern.
+pub const Spot = struct { u: u32, v: u32, red_across: bool };
+
+pub inline fn spotOf(px: u32, py: u32, x: u32, y: u32) Spot {
+    // Such a cell starts at (1, 1) of the canonical pattern.
+    const sx = x + px + 5;
+    const sy = y + py + 5;
+    return .{ .u = sx % 3, .v = sy % 3, .red_across = (sx / 3 + sy / 3) % 2 == 0 };
+}
+
 const std = @import("std");
 
 test "every site of both patterns reads as the pattern says" {
@@ -45,5 +57,16 @@ test "every site of both patterns reads as the pattern says" {
         const cfa = Cfa.xtrans.shifted(@intCast(dx), @intCast(dy));
         const c: Colors = .init(cfa);
         for (0..13) |y| for (0..13) |x| try std.testing.expectEqual(cfa.at(@intCast(x), @intCast(y)), at(&c, @intCast(x), @intCast(y)));
+    };
+}
+
+test "a site's place in its X-Trans cell tells its colour" {
+    for (0..6) |py| for (0..6) |px| {
+        const cfa = Cfa.xtrans.shifted(@intCast(px), @intCast(py));
+        for (0..12) |y| for (0..12) |x| {
+            const s = spotOf(@intCast(px), @intCast(py), @intCast(x), @intCast(y));
+            const want: u8 = if ((s.u == 1) == (s.v == 1)) 1 else if ((s.v == 1) == s.red_across) 0 else 2;
+            try std.testing.expectEqual(want, cfa.at(@intCast(x), @intCast(y)));
+        };
     };
 }

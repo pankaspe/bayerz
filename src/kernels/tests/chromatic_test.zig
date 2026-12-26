@@ -17,16 +17,16 @@ const height = 1320;
 const black: f32 = 256;
 const white: f32 = 4095;
 
-/// A Bayer mosaic of `scene` whose red light comes from `red`'s shift away and blue from
+/// A mosaic of `scene`, of pattern `cfa`, whose red light comes from `red`'s shift away and blue from
 /// `blue`'s (no shift for green), in a picture of its own centre; light noise.
-fn shifted(red: chromatic.Shift, blue: chromatic.Shift, seed: u64) !raw.SensorImage {
+fn shifted(cfa: raw.SensorImage.Cfa, red: chromatic.Shift, blue: chromatic.Shift, seed: u64) !raw.SensorImage {
     const pixels = try gpa.alloc(u16, width * height);
     errdefer gpa.free(pixels);
     var image: raw.SensorImage = .{
         .width = width,
         .height = height,
         .pixels = pixels,
-        .cfa = .bayer("RGGB"),
+        .cfa = cfa,
         .black = .{},
         .white = @splat(white),
         .active_area = .sized(width, height),
@@ -66,11 +66,17 @@ fn free(image: *raw.SensorImage) void {
     gpa.free(image.black.levels);
 }
 
+const rggb: raw.SensorImage.Cfa = .bayer("RGGB");
+const patterns = [_]raw.SensorImage.Cfa{ rggb, raw.SensorImage.Cfa.xtrans.shifted(1, 4) };
 const red_shift: chromatic.Shift = .{ .tx = 0.1, .a = 1.2, .b = -0.4 };
 const blue_shift: chromatic.Shift = .{ .ty = -0.1, .a = -0.9, .c = 0.5 };
 
 test "a lens's shift of red and blue is read back from the photo" {
-    var image = try shifted(red_shift, blue_shift, 1);
+    for (patterns) |cfa| try readBack(cfa);
+}
+
+fn readBack(cfa: raw.SensorImage.Cfa) !void {
+    var image = try shifted(cfa, red_shift, blue_shift, 1);
     defer free(&image);
     try blackOf(&image);
     const e = try chromatic.estimate(gpa, testing.io, image);
@@ -94,7 +100,11 @@ test "a lens's shift of red and blue is read back from the photo" {
 }
 
 test "corrected, red and blue follow the green again" {
-    var image = try shifted(red_shift, blue_shift, 2);
+    for (patterns) |cfa| try follow(cfa);
+}
+
+fn follow(cfa: raw.SensorImage.Cfa) !void {
+    var image = try shifted(cfa, red_shift, blue_shift, 2);
     defer free(&image);
     try blackOf(&image);
     const model = (try chromatic.estimate(gpa, testing.io, image)).model.?;
@@ -126,8 +136,8 @@ fn errorOf(m: prepare.Mosaic, area: @import("bz_core").Rect) !f32 {
 }
 
 test "a lens without the shift, a flat picture and a small one give no model" {
-    {
-        var image = try shifted(.{}, .{}, 3);
+    for (patterns) |cfa| {
+        var image = try shifted(cfa, .{}, .{}, 3);
         defer free(&image);
         try blackOf(&image);
         const e = try chromatic.estimate(gpa, testing.io, image);
@@ -136,7 +146,7 @@ test "a lens without the shift, a flat picture and a small one give no model" {
         try testing.expect(e.largest < 0.1);
     }
     {
-        var image = try shifted(.{}, .{}, 4);
+        var image = try shifted(rggb, .{}, .{}, 4);
         defer free(&image);
         try blackOf(&image);
         @memset(image.pixels, 1500);
@@ -145,7 +155,7 @@ test "a lens without the shift, a flat picture and a small one give no model" {
         try testing.expectEqual(@as(?chromatic.Model, null), e.model);
     }
     {
-        var image = try shifted(red_shift, blue_shift, 5);
+        var image = try shifted(rggb, red_shift, blue_shift, 5);
         defer free(&image);
         try blackOf(&image);
         image.crop = .{ .x = 0, .y = 0, .width = 600, .height = 400 };
@@ -156,23 +166,26 @@ test "a lens without the shift, a flat picture and a small one give no model" {
 }
 
 test "no shift leaves the mosaic as it was; green sites are never changed" {
-    var samples: [64 * 48]f32 = undefined;
-    var prng = std.Random.DefaultPrng.init(6);
-    for (&samples) |*v| v.* = prng.random().float(f32);
-    const copy = samples;
-    var m: prepare.Mosaic = .{ .width = 64, .height = 48, .samples = &samples, .cfa = .bayer("GBRG") };
-    const frame: chromatic.Model = .{ .cx = 40, .cy = 30, .inv_norm = 0.02 };
-    try chromatic.apply(gpa, testing.io, &m, frame, 3, 5);
-    for (samples, copy) |a, b| try testing.expectApproxEqAbs(b, a, 1e-5);
-    var model = frame;
-    model.red.a = 2;
-    model.blue.tx = -1.5;
-    try chromatic.apply(gpa, testing.io, &m, model, 3, 5);
-    var changed: usize = 0;
-    for (samples, copy, 0..) |a, b, i| {
-        if (m.cfa.at(@intCast(i % 64), @intCast(i / 64)) == 1) try testing.expectEqual(b, a) else changed += @intFromBool(a != b);
+    for ([_]raw.SensorImage.Cfa{ .bayer("GBRG"), .xtrans, raw.SensorImage.Cfa.xtrans.shifted(2, 3) }) |cfa| {
+        var samples: [64 * 48]f32 = undefined;
+        var prng = std.Random.DefaultPrng.init(6);
+        for (&samples) |*v| v.* = prng.random().float(f32);
+        const copy = samples;
+        var m: prepare.Mosaic = .{ .width = 64, .height = 48, .samples = &samples, .cfa = cfa };
+        const frame: chromatic.Model = .{ .cx = 40, .cy = 30, .inv_norm = 0.02 };
+        try chromatic.apply(gpa, testing.io, &m, frame, 3, 5);
+        for (samples, copy) |a, b| try testing.expectApproxEqAbs(b, a, 1e-5);
+        var model = frame;
+        model.red.a = 2;
+        model.blue.tx = -1.5;
+        try chromatic.apply(gpa, testing.io, &m, model, 3, 5);
+        var changed: usize = 0;
+        for (samples, copy, 0..) |a, b, i| {
+            if (m.cfa.at(@intCast(i % 64), @intCast(i / 64)) == 1) try testing.expectEqual(b, a) else changed += @intFromBool(a != b);
+        }
+        // The red and blue sites, nearly all: a half on Bayer, four of nine on X-Trans.
+        try testing.expect(changed > samples.len / 3);
     }
-    try testing.expect(changed > samples.len / 3);
 }
 
 test "the largest shift is read at the corners" {
@@ -185,7 +198,7 @@ test "the largest shift is read at the corners" {
 }
 
 test "estimating ends cleanly when allocations fail" {
-    var image = try shifted(red_shift, blue_shift, 7);
+    var image = try shifted(rggb, red_shift, blue_shift, 7);
     defer free(&image);
     try blackOf(&image);
     try testing.checkAllAllocationFailures(gpa, struct {
@@ -196,11 +209,13 @@ test "estimating ends cleanly when allocations fail" {
 }
 
 test "an active area and a crop starting on an odd site: tiles stay inside" {
-    var image = try shifted(red_shift, blue_shift, 6);
-    defer free(&image);
-    try blackOf(&image);
-    image.active_area = .{ .x = 1, .y = 1, .width = width - 1, .height = height - 1 };
-    image.crop = .{ .x = 1, .y = 1, .width = width - 2, .height = height - 2 };
-    const e = try chromatic.estimate(gpa, testing.io, image);
-    try testing.expect(e.tiles > 100);
+    for (patterns) |cfa| {
+        var image = try shifted(cfa, red_shift, blue_shift, 6);
+        defer free(&image);
+        try blackOf(&image);
+        image.active_area = .{ .x = 1, .y = 1, .width = width - 1, .height = height - 1 };
+        image.crop = .{ .x = 1, .y = 1, .width = width - 2, .height = height - 2 };
+        const e = try chromatic.estimate(gpa, testing.io, image);
+        try testing.expect(e.tiles > 100);
+    }
 }

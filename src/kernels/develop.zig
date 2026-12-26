@@ -378,12 +378,12 @@ pub const View = struct {
         const half = width * 2 <= spans[0] and height * 2 <= spans[1] and area.width >= 2 and area.height >= 2;
         // Else the demosaic sees a margin of real neighbours around the area (within the
         // camera's picture), so the part is the same as in the whole picture.
-        var developed: core.Rect = if (half) absolute else around(absolute, margin, crop);
+        var developed: core.Rect = if (half) absolute else around(absolute, marginOf(image.cfa), crop);
         // With a lens that bends the picture, also what the area is read from.
         if (distortionOf(image)) |m| {
             const read = m.reach(area);
             const at: core.Rect = .{ .x = crop.x + read.x, .y = crop.y + read.y, .width = read.width, .height = read.height };
-            const pad: u32 = if (half) lens_reach * 2 else margin + lens_reach;
+            const pad: u32 = if (half) lens_reach * 2 else marginOf(image.cfa) + lens_reach;
             developed = cover(developed, around(at, pad, crop));
             // Superpixels stay on the area's own cells.
             if (half) developed = evenWith(developed, absolute, crop);
@@ -392,7 +392,7 @@ pub const View = struct {
         const inside: core.Rect = .{ .x = developed.x - crop.x, .y = developed.y - crop.y, .width = developed.width, .height = developed.height };
         if (retouch.reach(spots, size, inside)) |read| {
             const at: core.Rect = .{ .x = crop.x + read.x, .y = crop.y + read.y, .width = read.width, .height = read.height };
-            developed = cover(developed, if (half) at else around(at, margin, crop));
+            developed = cover(developed, if (half) at else around(at, marginOf(image.cfa), crop));
             if (half) developed = evenWith(developed, absolute, crop);
         }
         return .{ .area = absolute, .developed = developed, .width = width, .height = height, .half = half, .frame = v.frame };
@@ -558,8 +558,11 @@ pub fn uprightView(image: raw.SensorImage, region: core.Rect, width: u32, height
     return .{ .area = area, .width = sensor[0], .height = sensor[1] };
 }
 
-/// Neighbours the demosaic and the denoise read on each side, and more.
-pub const margin = 16 + fringe.reach + hot_pixels.reach + chromatic.reach + denoise.reach;
+/// Neighbours the demosaic and the denoise read on each side of a mosaic of `cfa`, and more.
+pub fn marginOf(cfa: ?raw.SensorImage.Cfa) u32 {
+    const cell = if (cfa) |c| c.cell() orelse 2 else 2;
+    return 16 + fringe.reach + hot_pixels.reach + chromatic.reach + denoise.reach(cell);
+}
 
 /// A view made concrete for one image, in the sensor's coordinates.
 pub const Resolved = struct {
@@ -867,7 +870,8 @@ fn denoiseMasked(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, mos
     if (w < 2 or h < 2) return;
     var half = try core.Image.init(gpa, w / 2, h / 2);
     defer half.deinit(gpa);
-    try demosaic.superpixel(io, .{ .width = w, .height = h, .samples = @constCast(original), .cfa = mosaic.cfa }, half);
+    const before: prepare.Mosaic = .{ .width = w, .height = h, .samples = @constCast(original), .cfa = mosaic.cfa };
+    if (mosaic.cfa.isBayer()) try demosaic.superpixel(io, before, half) else try xtrans.halved(gpa, io, before, half);
     try input_color.apply(io, half, try rawInput(gpa, image, made));
     const place = rawPlace(image, r.developed);
     var named: RawNamed = try .init(gpa, io, half, made, place);
@@ -1940,7 +1944,7 @@ test "masked denoise: everywhere it is the denoise, through an empty mask nothin
     // The demosaic reads a few neighbours: all but the edges between.
     try testing.expect(left_same > (w / 3 - 8) * half.height and right_same > (w / 3 - 8) * half.height);
     // A part developed alone: the whole's.
-    try testing.expect(margin % 2 == 0);
+    try testing.expect(marginOf(null) % 2 == 0 and marginOf(.xtrans) % 2 == 0);
     const area: core.Rect = .{ .x = 100, .y = 80, .width = 70, .height = 50 };
     var part = try developView(gpa, testing.io, img, .{ .area = area }, options);
     defer part.deinit(gpa);

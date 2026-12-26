@@ -47,8 +47,6 @@ both read and write the same sidecar.
 ## What does not work yet
 
 - Other RAW formats (Nikon High Efficiency, Hasselblad…).
-- On Fujifilm's X-Trans sensors: raw denoise, lateral chromatic aberration, and the sharpening radius read from
-  the photo.
 - Selecting the subject or the sky by itself.
 - Windows and macOS (ports have started).
 

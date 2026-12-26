@@ -22,8 +22,8 @@ looks wrong at any amount, so it is taken out fully. A little brightness noise l
 film grain and keeps the photo's texture alive, so by default a fifth of it is left, as a
 fine grey grain.
 
-Photos of Fujifilm's **X-Trans** sensors cannot be denoised yet: the row says so, and nothing is
-done to them.
+It works on Fujifilm's **X-Trans** sensors too, in blocks of 3 × 3 photosites instead of 2 × 2. It
+takes about twice as long there for the same number of megapixels.
 
 ## When to use it
 

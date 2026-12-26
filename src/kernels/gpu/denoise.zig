@@ -15,5 +15,5 @@ export fn main() callconv(.{ .spirv_kernel = .{ .x = k.workgroup, .y = 1, .z = 1
     const i = common.invocation();
     if (i >= push.count) return;
     const at = d.place(push, i);
-    d.site(push, a, b, c, e, i, at[0], at[1]);
+    d.Passes(false).site(push, a, b, c, e, i, at[0], at[1]);
 }

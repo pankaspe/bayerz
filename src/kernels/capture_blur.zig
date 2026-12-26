@@ -4,7 +4,8 @@
 //! from its centre by e^(d²/2σ²) at distance d, so the diagonal neighbours (d = √2) give σ.
 //! A point must also fall twice as fast (in stops) at distance 2 as on the diagonal, as a
 //! Gaussian does: what a single site makes (a hot pixel, a spike of noise) or a point on a lit
-//! background does not, and is left out.
+//! background does not, and is left out. On X-Trans the points are centred on a green alone among
+//! the other colours: its diagonal neighbours are the same, the next greens lie √5 away.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -43,6 +44,9 @@ const max_uneven: f32 = 0.15;
 /// Gaussian, 1 for a single bright site.
 const min_shape: f32 = 1.6;
 const max_shape: f32 = 2.6;
+/// On X-Trans, at √5: 2.5 for a Gaussian, 1 for a single site. A sharp point has sunk into the
+/// noise there (`diag_floor`): how far it fell is then not known, only that it is as much as `min_shape` asks.
+const xtrans_shape = [2]f32{ 2.0, 3.25 };
 
 /// Histogram of ln(centre / diagonal) for the accepted points: 0 to `bins / per_unit`.
 const bins = 1200;
@@ -54,10 +58,10 @@ const band_rows = 64;
 pub const Error = std.mem.Allocator.Error || error{Canceled};
 
 /// The capture blur of `image`'s picture (its crop), from its raw green sites; null `sigma`
-/// for a picture that is not a Bayer mosaic.
+/// for a picture that is not a mosaic.
 pub fn estimate(gpa: std.mem.Allocator, io: std.Io, image: SensorImage) Error!Estimate {
     const cfa = image.cfa orelse return .{ .points = 0, .sigma = null };
-    if (!cfa.isBayer() or image.channels != 1) return .{ .points = 0, .sigma = null };
+    if (cfa.cell() == null or image.channels != 1) return .{ .points = 0, .sigma = null };
     const crop = image.crop;
     if (crop.width < 8 or crop.height < 8) return .{ .points = 0, .sigma = null };
     const rows = crop.height - 4;
@@ -87,16 +91,25 @@ pub fn estimate(gpa: std.mem.Allocator, io: std.Io, image: SensorImage) Error!Es
             for (first..last) |yy| {
                 const y: u32 = @intCast(yy);
                 var x: u32 = crop_.x + 2;
-                // The first green site of the row.
-                if (c.cfa.at(x, y) != 1) x += 1;
-                while (x + 2 < crop_.x + crop_.width) : (x += 2) {
+                const six = c.cfa.width == 6;
+                const step: u32 = if (six) 3 else 2;
+                // The first green site of the row; on X-Trans the first lone one, if it has any.
+                for (0..step) |_| {
+                    if (c.cfa.at(x, y) == 1 and !(six and !lone(c.cfa, x, y))) break;
+                    x += 1;
+                } else continue;
+                while (x + 2 < crop_.x + crop_.width) : (x += step) {
                     const at = y * width + x;
                     const v = px[at];
                     // A peak among its diagonal neighbours, raw: most sites stop here.
                     const d = [4]u16{ px[at - width - 1], px[at - width + 1], px[at + width - 1], px[at + width + 1] };
                     if (!(v > d[0] and v > d[1] and v > d[2] and v > d[3])) continue;
-                    const t = [4]u16{ px[at - 2 * width], px[at + 2 * width], px[at - 2], px[at + 2] };
-                    if (!(v > t[0] and v > t[1] and v > t[2] and v > t[3])) continue;
+                    // The brightest of the next greens out.
+                    const tmax = if (six)
+                        @max(px[at - 2 * width - 1], px[at - 2 * width + 1], px[at + 2 * width - 1], px[at + 2 * width + 1], px[at - width - 2], px[at - width + 2], px[at + width - 2], px[at + width + 2])
+                    else
+                        @max(px[at - 2 * width], px[at + 2 * width], px[at - 2], px[at + 2]);
+                    if (!(v > tmax)) continue;
                     const ax = x - im.active_area.x;
                     const ay = y - im.active_area.y;
                     const black = im.black.at(ax, ay, 0, 1);
@@ -122,14 +135,13 @@ pub fn estimate(gpa: std.mem.Allocator, io: std.Io, image: SensorImage) Error!Es
                     if (!(@as(f32, @floatFromInt(rmax - rmin)) * scale <= max_uneven * peak)) continue;
                     var dmax: u16 = 0;
                     for (d) |s| dmax = @max(dmax, s);
-                    var tmax: u16 = 0;
-                    for (t) |s| tmax = @max(tmax, s);
                     const diag = (@as(f32, @floatFromInt(dmax)) - black) * scale - back;
                     const two = @max((@as(f32, @floatFromInt(tmax)) - black) * scale - back, floor);
                     if (!(diag >= diag_floor)) continue;
                     const ld = @log(peak / diag);
                     const l2 = @log(peak / two);
-                    if (!(ld > 0) or !(l2 >= min_shape * ld and l2 <= max_shape * ld)) continue;
+                    const shape: [2]f32 = if (six) .{ if (two > diag_floor) xtrans_shape[0] else min_shape, xtrans_shape[1] } else .{ min_shape, max_shape };
+                    if (!(ld > 0) or !(l2 >= shape[0] * ld and l2 <= shape[1] * ld)) continue;
                     const k: usize = @intFromFloat(@min(ld * per_unit, bins - 1));
                     h[k] += 1;
                 }
@@ -143,6 +155,11 @@ pub fn estimate(gpa: std.mem.Allocator, io: std.Io, image: SensorImage) Error!Es
         s.* += n;
     };
     return fromHistogram(&total);
+}
+
+/// Whether the green at (`x`, `y`) of an X-Trans mosaic has other colours on all four sides.
+fn lone(cfa: SensorImage.Cfa, x: u32, y: u32) bool {
+    return cfa.at(x + 1, y) != 1 and cfa.at(x - 1, y) != 1 and cfa.at(x, y + 1) != 1 and cfa.at(x, y - 1) != 1;
 }
 
 /// The estimate a histogram of ln(centre / diagonal) gives: the sharpest `top_share` of its

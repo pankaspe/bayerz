@@ -416,6 +416,7 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     const mosaic_cfa = cfa.shifted(area.x, area.y);
 
     const xtrans_kernel: ?*XTrans = if (six and reaches(last, .demosaic)) try p.xtransKernel(gpa) else null;
+    const denoise_kernel: *Kernel = if (xtrans_kernel) |x| &x.denoise else &p.denoise;
     const src = try p.source(image, inputs.params);
     work.mosaic = try Buffer.init(c, n * 4, .{ .storage_buffer = true }, .device);
     errdefer work.mosaic.deinit(c);
@@ -513,15 +514,15 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     const original: ?Buffer = if (masked) try p.extraBuffer(work, n * 4) else null;
     if (original) |o| try rec.copy(work.mosaic, 0, o, 0, n * 4);
     if (quiet) |q| if (depth) |dp| {
-        try p.bindDenoise(work.mosaic, full, small);
-        try p.recordDenoise(&rec, q, dp);
+        try p.bindDenoise(denoise_kernel, work.mosaic, full, small);
+        try recordDenoise(denoise_kernel, &rec, q, dp);
     };
     if (original) |o| {
         // Its passes bind the denoise and the superpixels to other buffers.
         try rec.submit();
         p.mark("gpu: normalize to denoise");
         const own = try p.extraBuffer(work, n * 4);
-        if (depth) |dp| try p.bindDenoise(own, if (dp == .preview) @splat(own) else full, small);
+        if (depth) |dp| try p.bindDenoise(denoise_kernel, own, if (dp == .preview) @splat(own) else full, small);
         try p.denoiseMasked(gpa, image, r, made, mosaic, o, own, work.mosaic, pushes[0..made.masked.len], depth, work);
         rec = try c.record();
     }
@@ -591,13 +592,15 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     p.mark("gpu: normalize to demosaic");
 }
 
-/// The X-Trans demosaic and its filters, on the device.
+/// The X-Trans demosaic and its filters, on the device, and the denoise of such a mosaic.
 const XTrans = struct {
     kernel: Kernel,
+    denoise: Kernel,
     table: Buffer,
 
     fn deinit(x: *XTrans, c: *Context) void {
         x.table.deinit(c);
+        x.denoise.deinit(c);
         x.kernel.deinit(c);
     }
 };
@@ -611,10 +614,12 @@ fn xtransKernel(p: *Pipeline, gpa: Allocator) Error!*XTrans {
     kernels.xtrans.fill(table);
     var kernel = try Kernel.init(c, kernels.spirv.xtrans, .{ .buffers = 8, .push_bytes = @sizeOf(kernels.xtrans.Push), .group_ns = 200 });
     errdefer kernel.deinit(c);
+    var denoise = try Kernel.init(c, kernels.spirv.denoise_xtrans, .{ .buffers = 4, .push_bytes = @sizeOf(kernels.denoise.Push), .sets = denoise_sets, .group_ns = 540 });
+    errdefer denoise.deinit(c);
     var buffer = try Buffer.init(c, @sizeOf(kernels.xtrans.Table), .{ .storage_buffer = true }, .device);
     errdefer buffer.deinit(c);
     try c.upload(buffer, 0, std.mem.sliceAsBytes(table[0..]));
-    p.xtrans = .{ .kernel = kernel, .table = buffer };
+    p.xtrans = .{ .kernel = kernel, .denoise = denoise, .table = buffer };
     p.mark("gpu: x-trans kernel");
     return &p.xtrans.?;
 }
@@ -649,11 +654,10 @@ const Spots = struct {
 /// The most masked denoising one develop runs.
 pub const max_masked = 16;
 
-/// Binds the denoise's sets for mosaic `m`, its full level's planes `full` (the mosaic itself
+/// Binds the sets of denoise `d` for mosaic `m`, its full level's planes `full` (the mosaic itself
 /// for a preview) and its half level's `small`.
-fn bindDenoise(p: *Pipeline, m: Buffer, full: [4]Buffer, small: [5]Buffer) Error!void {
+fn bindDenoise(p: *Pipeline, d: *Kernel, m: Buffer, full: [4]Buffer, small: [5]Buffer) Error!void {
     const c = p.context;
-    const d = &p.denoise;
     const Planes = kernels.denoise.Planes;
     try d.bind(c, @backingInt(Planes.pack_full), &.{ m, full[0], full[0], full[0] });
     try d.bind(c, @backingInt(Planes.full), &.{ full[0], full[1], full[2], full[3] });
@@ -666,11 +670,11 @@ fn bindDenoise(p: *Pipeline, m: Buffer, full: [4]Buffer, small: [5]Buffer) Error
 }
 
 /// The passes of one denoise, as `bindDenoise` bound them.
-fn recordDenoise(p: *Pipeline, rec: *Recording, q: kernels.denoise.Push, depth: kernels.denoise.Depth) Error!void {
+fn recordDenoise(d: *Kernel, rec: *Recording, q: kernels.denoise.Push, depth: kernels.denoise.Depth) Error!void {
     const half = q.half();
     for (kernels.denoise.steps(depth)) |st| {
         const push = (if (st.half) half.? else q).with(st.mode);
-        try rec.dispatch(&p.denoise, @backingInt(st.planes), std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
+        try rec.dispatch(d, @backingInt(st.planes), std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
     }
 }
 
@@ -711,16 +715,25 @@ fn denoiseMasked(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernel
     try masks.uploadPaths(c);
     try p.bindMasks(&masks, picture);
     const scratch = masks.scratch.?;
-    try p.superpixel.bind(c, 0, &.{ original, picture });
+    const six = if (mosaic.cfa.isBayer()) null else try p.xtransKernel(gpa);
+    const denoise_kernel: *Kernel = if (six) |x| &x.denoise else &p.denoise;
+    if (six) |x| {
+        try x.kernel.bind(c, 0, &.{ original, x.table, original, original, original, original, original, picture });
+    } else try p.superpixel.bind(c, 0, &.{ original, picture });
     try p.input_color.bind(c, 0, &.{picture});
     const Planes = kernels.denoise.Planes;
-    try p.denoise.bind(c, @backingInt(Planes.blend), &.{ target, own, scratch, scratch });
+    try denoise_kernel.bind(c, @backingInt(Planes.blend), &.{ target, own, scratch, scratch });
 
     var rec = try c.record();
     errdefer rec.deinit();
     const groups: [3]u32 = .{ kernels.groupsFor(count), 1, 1 };
-    const spx = kernels.demosaic.SuperpixelPush.init(mosaic);
-    try rec.dispatch(&p.superpixel, 0, std.mem.asBytes(&spx), groups);
+    if (six) |x| {
+        const push = try kernels.xtrans.Push.init(mosaic, kernels.xtrans.Push.half_pass);
+        try rec.dispatch(&x.kernel, 0, std.mem.asBytes(&push), groups);
+    } else {
+        const push = kernels.demosaic.SuperpixelPush.init(mosaic);
+        try rec.dispatch(&p.superpixel, 0, std.mem.asBytes(&push), groups);
+    }
     const colour = kernels.input_color.Push.init(try kernels.develop.rawInput(gpa, image, made), count);
     try rec.dispatch(&p.input_color, 0, std.mem.asBytes(&colour), groups);
     for (made.named, 0..) |named, k| {
@@ -731,9 +744,9 @@ fn denoiseMasked(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernel
             try p.recordMask(&rec, &masks, scratch, mk, size, Sets.scratch, Sets.reading, Sets.refine_scratch, 1, place);
         } else try rec.fill(scratch, 0, plane_bytes, @bitCast(@as(f32, 1)));
         try rec.copy(original, 0, own, 0, n * 4);
-        if (push) |qp| try p.recordDenoise(&rec, qp, depth.?);
+        if (push) |qp| try recordDenoise(denoise_kernel, &rec, qp, depth.?);
         const blend: kernels.denoise.Push = .blending(w, h, q.opacity);
-        try rec.dispatch(&p.denoise, @backingInt(Planes.blend), std.mem.asBytes(&blend), .{ kernels.groupsFor(blend.count), 1, 1 });
+        try rec.dispatch(denoise_kernel, @backingInt(Planes.blend), std.mem.asBytes(&blend), .{ kernels.groupsFor(blend.count), 1, 1 });
     }
     try rec.submit();
     p.mark("gpu: masked denoise");

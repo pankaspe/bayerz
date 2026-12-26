@@ -10,6 +10,10 @@
 //!        xtrans-fit check FACTOR:FILE...     PSNR and mean ΔE 2000 of the table built in, on
 //!                                            photographs it was not made from; and of `rcd` on a
 //!                                            Bayer mosaic of the same picture, to compare
+//!        xtrans-fit denoise FACTOR:FILE...   the same with a sensor's noise added, before and
+//!                                            after `denoise`, on both patterns
+//!        xtrans-fit shift FACTOR:FILE...     the same with red and blue drawn larger and smaller, as
+//!                                            a lens does, before and after `chromatic` undoes it
 //! At most the middle 1800 × 1350 pixels of the smaller picture are used.
 
 const std = @import("std");
@@ -34,8 +38,10 @@ pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
     const fitting = args.len > 3 and std.mem.eql(u8, args[1], "fit");
+    if (args.len > 2 and std.mem.eql(u8, args[1], "denoise")) return quieted(gpa, io, args[2..]);
+    if (args.len > 2 and std.mem.eql(u8, args[1], "shift")) return realigned(gpa, io, args[2..]);
     if (!fitting and !(args.len > 2 and std.mem.eql(u8, args[1], "check"))) {
-        std.debug.print("Usage: xtrans-fit fit OUT FACTOR:FILE... | check FACTOR:FILE...\n", .{});
+        std.debug.print("Usage: xtrans-fit fit OUT FACTOR:FILE... | check FACTOR:FILE... | denoise FACTOR:FILE... | shift FACTOR:FILE...\n", .{});
         return 2;
     }
     if (!fitting) return check(gpa, io, args[2..]);
@@ -470,6 +476,113 @@ fn check(gpa: Allocator, io: std.Io, files: []const [:0]const u8) !u8 {
         };
     }
     for (mean, names) |s, n| std.debug.print("{s:<10} all {d:.2} dB ΔE {d:.3}   detail {d:.2} dB ΔE {d:.3}\n", .{ n, s.psnr[0], s.delta[0], s.psnr[1], s.delta[1] });
+    return 0;
+}
+
+/// Red and blue moved by up to 2 sites, on both patterns: PSNR (all, detail) and ΔE of the
+/// demosaiced picture as it is, corrected, and without any shift.
+fn realigned(gpa: Allocator, io: std.Io, files: []const [:0]const u8) !u8 {
+    const patterns = [_]raw.SensorImage.Cfa{ xt.canon, .bayer("RGGB") };
+    var mean: [patterns.len][3]Score = @splat(@splat(.{}));
+    const share = 1 / @as(f64, @floatFromInt(files.len));
+    for (files) |f| {
+        var truth = try truthOf(gpa, io, f);
+        defer truth.deinit(gpa);
+        const w: f32 = @floatFromInt(truth.width);
+        const h: f32 = @floatFromInt(truth.height);
+        const model: kernels.chromatic.Model = .{
+            .red = .{ .a = 2, .b = -0.5 },
+            .blue = .{ .a = -1.5 },
+            .cx = 0.5 * w,
+            .cy = 0.5 * h,
+            .inv_norm = 2 / @sqrt(w * w + h * h),
+        };
+        var bent = try Image.init(gpa, truth.width, truth.height);
+        defer bent.deinit(gpa);
+        for (0..truth.height) |y| for (bent.row(@intCast(y)), 0..) |*o, x| {
+            const u = (@as(f32, @floatFromInt(x)) - model.cx) * model.inv_norm;
+            const v = (@as(f32, @floatFromInt(y)) - model.cy) * model.inv_norm;
+            var p: [4]f32 = truth.row(@intCast(y))[x];
+            inline for (.{ model.red, model.blue }, .{ 0, 2 }) |s, c| {
+                const d = s.at(u, v);
+                p[c] = between(truth, c, @as(f32, @floatFromInt(x)) - d[0], @as(f32, @floatFromInt(y)) - d[1]);
+            }
+            o.* = p;
+        };
+        for (patterns, &mean) |cfa, *of_pattern| for (of_pattern, 0..) |*o, k| {
+            var m = try mosaicOf(gpa, if (k == 2) truth else bent, cfa);
+            defer m.deinit(gpa);
+            if (k == 1) try kernels.chromatic.apply(gpa, io, &m, model, 0, 0);
+            var rgb = if (cfa.isBayer()) try kernels.demosaic.rcd(gpa, io, m) else try xt.demosaic(gpa, io, m);
+            defer rgb.deinit(gpa);
+            const s = try score(gpa, io, truth, rgb);
+            for (0..2) |j| {
+                o.psnr[j] += s.psnr[j] * share;
+                o.delta[j] += s.delta[j] * share;
+            }
+        };
+    }
+    for ([_][]const u8{ "xtrans", "bayer" }, mean) |n, s| for ([_][]const u8{ "shifted", "corrected", "no shift" }, s) |what, q| {
+        std.debug.print("{s:<7} {s:<10} all {d:.2} dB dE {d:.2}   detail {d:.2} dB dE {d:.2}\n", .{ n, what, q.psnr[0], q.delta[0], q.psnr[1], q.delta[1] });
+    };
+    return 0;
+}
+
+/// Channel `c` of `image` at (`x`, `y`), by the cubic through its four neighbours each way.
+fn between(image: Image, c: usize, x: f32, y: f32) f32 {
+    const wx = cubic(x - @floor(x));
+    const wy = cubic(y - @floor(y));
+    var sum: f32 = 0;
+    for (wy, 0..) |b, j| for (wx, 0..) |a, i| {
+        const sx = std.math.clamp(@floor(x) + @as(f32, @floatFromInt(i)) - 1, 0, @as(f32, @floatFromInt(image.width - 1)));
+        const sy = std.math.clamp(@floor(y) + @as(f32, @floatFromInt(j)) - 1, 0, @as(f32, @floatFromInt(image.height - 1)));
+        const p: [4]f32 = image.row(@intFromFloat(sy))[@intFromFloat(sx)];
+        sum += a * b * p[c];
+    };
+    return std.math.clamp(sum, 0, 1);
+}
+
+fn cubic(t: f32) [4]f32 {
+    return .{ 0.5 * t * (t * (2 - t) - 1), 0.5 * (t * t * (3 * t - 5) + 2), 0.5 * t * (t * (4 - 3 * t) + 1), 0.5 * t * t * (t - 1) };
+}
+
+/// Two sensors' noise, about ISO 1600 and 12800 on APS-C, on both patterns: PSNR (all, detail) and
+/// ΔE of the demosaiced picture, noisy and denoised.
+fn quieted(gpa: Allocator, io: std.Io, files: []const [:0]const u8) !u8 {
+    const denoise = kernels.denoise;
+    const models = [_]denoise.Model{ .{ .a = 4e-4, .b = 1e-6 }, .{ .a = 3.2e-3, .b = 3e-5 } };
+    const balance: kernels.Multipliers = .{ .rgb = .{ 1.9, 1, 1.6 } };
+    const patterns = [_]raw.SensorImage.Cfa{ xt.canon, .bayer("RGGB") };
+    var mean: [models.len][patterns.len][2]Score = @splat(@splat(@splat(.{})));
+    const share = 1 / @as(f64, @floatFromInt(files.len));
+    for (files) |f| {
+        var truth = try truthOf(gpa, io, f);
+        defer truth.deinit(gpa);
+        for (models, &mean) |model, *of_model| for (patterns, of_model) |cfa, *of_pattern| {
+            var m = try mosaicOf(gpa, truth, cfa);
+            defer m.deinit(gpa);
+            var prng: std.Random.DefaultPrng = .init(7);
+            const r = prng.random();
+            for (m.samples, 0..) |*v, i| {
+                const k = balance.rgb[cfa.at(@intCast(i % m.width), @intCast(i / m.width))];
+                v.* += k * model.sigma(v.* / k) * r.floatNorm(f32);
+            }
+            for (of_pattern, 0..) |*o, after| {
+                if (after == 1) try denoise.apply(gpa, io, &m, 0, 0, model, balance, .{}, false);
+                var rgb = if (cfa.isBayer()) try kernels.demosaic.rcd(gpa, io, m) else try xt.demosaic(gpa, io, m);
+                defer rgb.deinit(gpa);
+                const s = try score(gpa, io, truth, rgb);
+                for (0..2) |k| {
+                    o.psnr[k] += s.psnr[k] * share;
+                    o.delta[k] += s.delta[k] * share;
+                }
+            }
+        };
+    }
+    for (models, mean) |model, of_model| {
+        std.debug.print("noise a {e:.1} b {e:.1}\n", .{ model.a, model.b });
+        for ([_][]const u8{ "xtrans", "bayer" }, of_model) |n, s| std.debug.print("  {s}  all {d:.2} -> {d:.2} dB, dE {d:.2} -> {d:.2}   detail {d:.2} -> {d:.2} dB, dE {d:.2} -> {d:.2}\n", .{ n, s[0].psnr[0], s[1].psnr[0], s[0].delta[0], s[1].delta[0], s[0].psnr[1], s[1].psnr[1], s[0].delta[1], s[1].delta[1] });
+    }
     return 0;
 }
 

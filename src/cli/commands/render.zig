@@ -24,8 +24,7 @@ pub const command: cli.commands.Command = .{
     .description = "Develops the picture the camera meant (its crop) with the default look: " ++
         "white balance as shot, demosaic, camera colour to linear Rec.2020, AgX tone mapping " ++
         "to sRGB. Files with no colour matrix, linear raw and patterns that are neither " ++
-        "Bayer nor X-Trans are not supported yet. On X-Trans photos raw denoise, lateral chromatic aberration " ++
-        "and capture sharpening's auto radius are left out for now.\n" ++
+        "Bayer nor X-Trans are not supported yet.\n" ++
         "\n" ++
         "Output:\n" ++
         "  The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless --format " ++
