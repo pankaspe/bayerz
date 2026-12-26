@@ -72,7 +72,7 @@ test "without its parts" {
 const curve = [_][2]i32{ .{ 300, 1 }, .{ 0, 1 }, .{ 1, 3 }, .{ 2, 3 }, .{ 1, 1 }, .{ 99, 1 }, .{ 98, 1 }, .{ 96, 1 }, .{ 90, 1 } };
 
 fn loadAny(gpa: Allocator, bytes: []const u8) !void {
-    var image = loader.load(gpa, testing.io, .init(bytes), null) catch |err| switch (err) {
+    var image = loader.load(gpa, core.testing.fuzz_io, .init(bytes), null) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return,
     };

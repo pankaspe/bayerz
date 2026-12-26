@@ -238,7 +238,7 @@ test "what is not read, and damage" {
 fn decodeAny(gpa: Allocator, bytes: []const u8) !void {
     const t = Tiff.open(.init(bytes), .{}, null) catch return;
     const raw = dng.open(t, null) catch return;
-    var image = dng.decode(gpa, testing.io, raw, null) catch |err| switch (err) {
+    var image = dng.decode(gpa, core.testing.fuzz_io, raw, null) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return,
     };

@@ -124,7 +124,7 @@ fn any(gpa: Allocator, bytes: []const u8) !void {
     const o: raw_testing.CrxOptions = .{ .levels = @truncate(bytes[0]), .by_place = bytes[0] & 4 != 0, .tile_width = if (bytes[0] & 8 != 0) 48 else null };
     const l = layoutOf(96, 48, o, std.mem.readInt(u16, bytes[1..3], .little));
     var out: [96 * 48]u16 = undefined;
-    crx.decode(gpa, testing.io, l, bytes[3..], &out, null) catch |err| return err;
+    crx.decode(gpa, core.testing.fuzz_io, l, bytes[3..], &out, null) catch |err| return err;
     for (out) |v| try testing.expect(v < 1 << 14);
 }
 

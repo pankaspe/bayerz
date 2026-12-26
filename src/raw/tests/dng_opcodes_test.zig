@@ -543,8 +543,8 @@ fn applyAny(gpa: Allocator, bytes: []const u8) !void {
     var px: [8 * 6]u16 = undefined;
     for (&px, 0..) |*p, i| p.* = @intCast(i * 1000);
     const dummy: u8 = 0;
-    try ops.applyRaw(gpa, testing.io, bytes, .{ .pixels = &px, .stride = 8, .channels = 1, .width = 8, .height = 6, .cfa = .bayer("GRBG") });
-    try ops.applyRaw(gpa, testing.io, bytes, .{ .pixels = &px, .stride = 8, .channels = 1, .x = 1, .y = 1, .width = 6, .height = 4, .cfa = .bayer("GRBG"), .levels = .{ .context = &dummy, .black = blackOf, .white = @splat(30000) } });
+    try ops.applyRaw(gpa, core.testing.fuzz_io, bytes, .{ .pixels = &px, .stride = 8, .channels = 1, .width = 8, .height = 6, .cfa = .bayer("GRBG") });
+    try ops.applyRaw(gpa, core.testing.fuzz_io, bytes, .{ .pixels = &px, .stride = 8, .channels = 1, .x = 1, .y = 1, .width = 6, .height = 4, .cfa = .bayer("GRBG"), .levels = .{ .context = &dummy, .black = blackOf, .white = @splat(30000) } });
     const o = try ops.optics(gpa, bytes, .sized(8, 6), .{ .x = 1, .y = 1, .width = 6, .height = 4 });
     defer gpa.free(o.shading.gains);
     try testing.expect(o.lens.valid());

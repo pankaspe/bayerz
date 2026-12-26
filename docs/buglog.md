@@ -1590,6 +1590,17 @@ in two steps is counted once, as it should). Fixed by writing the file aside and
   ran; seen while reworking `apply` for undo.
 - **Fix:** the sum is taken in `usize`. Zig: a sum of `@intFromBool`s needs a cast first.
 
+### The fuzzer stopped on a "leak" in the CR3 codec's target (2026-12-26, after 0.14.10, tests, fixed)
+- **Seen**: the long gates, module raw: `SafeAllocator` reports 72 bytes (align 8) and no stack trace, and the target stops. `zig build`
+  still ended with exit code 0: read the log, not the code.
+- **Cause**: the race of `std.Io.Threaded` below ("JPEG fuzz target leaked 64 bytes"), here through `parallel.forRange`: 48 bytes of the task
+  and 24 of its arguments (a pointer, begin, end) are the 72. The input kept, run again 200 000 times under the leak check: nothing leaks.
+- **Fix**: the fuzz targets that decode or encode take `core.testing.fuzz_io`, an `Io` with no threads. The other tests keep the threads.
+
+### The corpus tool failed every X-Trans file (2026-12-26, 0.14.10, tools, fixed)
+- `NotBayer` on 76 files: the tool called the Bayer demosaic itself; `develop` was right. It now takes the demosaic of the pattern.
+- The corpus no longer fits in three hours: `-Dcorpus-part=K/N` runs it in pieces.
+
 ### JPEG fuzz target leaked 64 bytes with more than one thread (seen 0.3.6, explained 0.4.0)
 - **Cause (from the standard library's source, not reproduced):** in `std/Io/Threaded.zig`,
   `Group.Task.start` signals that the group has finished (`fetchSub`, futex wake) and only then

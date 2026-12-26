@@ -376,7 +376,7 @@ test "load: black levels at or above white are refused" {
 }
 
 fn loadAny(gpa: Allocator, bytes: []const u8) !void {
-    var image = loader.load(gpa, testing.io, .init(bytes), null) catch |err| switch (err) {
+    var image = loader.load(gpa, core.testing.fuzz_io, .init(bytes), null) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return,
     };

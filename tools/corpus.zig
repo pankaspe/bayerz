@@ -1,7 +1,8 @@
 //! Corpus runner: walks a directory of real RAW files and runs Bayerz's reading code on each,
 //! under a leak-checking allocator.
 //!
-//! Usage: corpus <dir> --helper PATH [--limit N] [--fingerprints]
+//! Usage: corpus <dir> --helper PATH [--limit N] [--part K/N] [--fingerprints]
+//! `--part 2/4` checks every fourth file, from the second: a long run in pieces.
 //! `--fingerprints` prints, per decoded file, "path width height fnv1a64 time" of its
 //! samples, to compare with a reference decoder.
 //! Exit code: 0 all good, 1 a leak or an unexpected failure, 2 usage error.
@@ -150,7 +151,7 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
     return check;
 }
 
-/// Raw prepare, white balance and demosaic on a decoded Bayer sensor: every value must come out finite.
+/// Raw prepare, white balance and demosaic on a decoded Bayer or X-Trans sensor: every value must come out finite.
 fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *Check) !void {
     const t0 = std.Io.Timestamp.now(io, .awake);
     var mosaic = try kernels.normalize(gpa, io, image, image.active_area);
@@ -168,7 +169,7 @@ fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *C
         check.balanced = true;
     }
     const t1 = std.Io.Timestamp.now(io, .awake);
-    var rgb = try kernels.demosaic.rcd(gpa, io, mosaic);
+    var rgb = if (mosaic.cfa.isBayer()) try kernels.demosaic.rcd(gpa, io, mosaic) else try kernels.xtrans.demosaic(gpa, io, mosaic);
     defer rgb.deinit(gpa);
     check.demosaic_ns = @intCast(t1.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds);
     for (rgb.pixels) |p| {
@@ -322,6 +323,8 @@ pub fn main(init: std.process.Init) !u8 {
 
     if (args.len < 2) return usage(out);
     var limit: u32 = std.math.maxInt(u32);
+    var part: u32 = 0;
+    var parts: u32 = 1;
     var fingerprints = false;
     var helper_path: ?[]const u8 = null;
     var a: usize = 2;
@@ -334,6 +337,12 @@ pub fn main(init: std.process.Init) !u8 {
         } else if (std.mem.eql(u8, args[a], "--limit") and a + 1 < args.len) {
             a += 1;
             limit = std.fmt.parseInt(u32, args[a], 10) catch return usage(out);
+        } else if (std.mem.eql(u8, args[a], "--part") and a + 1 < args.len) {
+            a += 1;
+            const k, const n = std.mem.cutScalar(u8, args[a], '/') orelse return usage(out);
+            part = (std.fmt.parseInt(u32, k, 10) catch return usage(out)) -% 1;
+            parts = std.fmt.parseInt(u32, n, 10) catch return usage(out);
+            if (part >= parts) return usage(out);
         } else return usage(out);
     }
 
@@ -366,6 +375,7 @@ pub fn main(init: std.process.Init) !u8 {
     var pool_open = true;
     defer if (pool_open) pool.deinit();
 
+    var found: u32 = 0;
     var seen: u32 = 0;
     var unreadable_dirs: u32 = 0;
     while (true) {
@@ -378,6 +388,8 @@ pub fn main(init: std.process.Init) !u8 {
         const entry = next orelse break;
         if (seen == limit) break;
         if (entry.kind != .file or !raw.hasRawExtension(entry.basename)) continue;
+        defer found += 1;
+        if (found % parts != part) continue;
         seen += 1;
 
         const ext = std.Io.Dir.path.extension(entry.basename)[1..];
@@ -479,7 +491,7 @@ pub fn main(init: std.process.Init) !u8 {
             ms(decode_times.items[decode_times.items.len / 2]), ms(decode_times.items[0]), decode_times.items.len,
         });
     }
-    try out.print("raw prepare: {d} Bayer files normalised, {d} with white balance multipliers\n", .{ total.prepared, total.balanced });
+    try out.print("raw prepare: {d} files normalised, {d} with white balance multipliers\n", .{ total.prepared, total.balanced });
     try out.print("input colour: {d} files ({d} through forward matrices, {d} from a white point alone)\n", .{ total.input, total.forward, total.from_white });
     if (prepare_times.items.len != 0) {
         std.mem.sort(u64, prepare_times.items, {}, std.sort.asc(u64));
@@ -489,7 +501,7 @@ pub fn main(init: std.process.Init) !u8 {
     }
     if (demosaic_times.items.len != 0) {
         std.mem.sort(u64, demosaic_times.items, {}, std.sort.asc(u64));
-        try out.print("demosaic (rcd, into fresh memory): median {d:.1} ms, fastest {d:.1} ms ({d} files)\n", .{
+        try out.print("demosaic (into fresh memory): median {d:.1} ms, fastest {d:.1} ms ({d} files)\n", .{
             ms(demosaic_times.items[demosaic_times.items.len / 2]), ms(demosaic_times.items[0]), demosaic_times.items.len,
         });
     }
@@ -535,6 +547,6 @@ fn mib(bytes: u64) f64 {
 }
 
 fn usage(out: *std.Io.Writer) !u8 {
-    try out.writeAll("Usage: corpus <dir> --helper PATH [--limit N] [--fingerprints]\n");
+    try out.writeAll("Usage: corpus <dir> --helper PATH [--limit N] [--part K/N] [--fingerprints]\n");
     return 2;
 }

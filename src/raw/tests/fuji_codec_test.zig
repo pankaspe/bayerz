@@ -97,7 +97,7 @@ fn any(gpa: Allocator, bytes: []const u8) !void {
     if (bytes.len < 1) return;
     const l: codec.Layout = .{ .width = small[0], .height = small[1], .bits = if (bytes[0] & 4 != 0) 16 else 12, .lossless = bytes[0] & 1 != 0, .xtrans = bytes[0] & 2 != 0 };
     var out: [small[0] * small[1]]u16 = undefined;
-    try codec.decode(gpa, testing.io, l, if (l.xtrans) raw_testing.xtrans else .bayer("RGGB"), bytes[1..], &out, null);
+    try codec.decode(gpa, core.testing.fuzz_io, l, if (l.xtrans) raw_testing.xtrans else .bayer("RGGB"), bytes[1..], &out, null);
     for (out) |v| try testing.expect(v >> @min(15, l.bits) <= 1);
 }
 

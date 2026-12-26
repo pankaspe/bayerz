@@ -696,6 +696,7 @@ pub fn build(b: *std.Build) void {
         if (corpus_limit) |limit| {
             run_corpus.addArgs(&.{ "--limit", b.fmt("{d}", .{limit}) });
         }
+        if (b.option([]const u8, "corpus-part", "Corpus step: only the Kth of every N files (K/N)")) |part| run_corpus.addArgs(&.{ "--part", part });
         if (b.option(bool, "corpus-fingerprints", "Corpus step: print a fingerprint of each decoded sensor") orelse false) {
             run_corpus.addArg("--fingerprints");
         }

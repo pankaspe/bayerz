@@ -557,7 +557,7 @@ fn fuzzOne(gpa: Allocator, bytes: []const u8) anyerror!void {
     const filters = [_]Filter{ .adaptive, .none, .sub, .up, .average, .paeth };
     var out: Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try encode(gpa, testing.io, &out.writer, pic.raster(), .{ .level = levels[bytes[3] % 4], .filter = filters[bytes[3] / 4 % 6], .threads = 2 });
+    try encode(gpa, core.testing.fuzz_io, &out.writer, pic.raster(), .{ .level = levels[bytes[3] % 4], .filter = filters[bytes[3] / 4 % 6], .threads = 2 });
     expectPng(out.written(), pic.raster()) catch @panic("the PNG written does not read back");
 }
 

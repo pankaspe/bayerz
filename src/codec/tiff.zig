@@ -597,7 +597,7 @@ fn fuzzOne(gpa: Allocator, bytes: []const u8) anyerror!void {
     const compression: Compression = if (bytes[3] & 1 == 0) .none else .deflate;
     var out: Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try encode(gpa, testing.io, &out.writer, pic.raster(), .{ .compression = compression, .threads = 2 });
+    try encode(gpa, core.testing.fuzz_io, &out.writer, pic.raster(), .{ .compression = compression, .threads = 2 });
     expectTiff(out.written(), pic.raster(), compression) catch @panic("the TIFF written does not read back");
 }
 
