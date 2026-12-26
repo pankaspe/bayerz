@@ -89,6 +89,7 @@ last: you never need it to edit your photos.
 ## Study diary
 
 - [About the project](notes/project.md)
+- [What is known, what is ours](notes/known-and-ours.md)
 - [A demosaic for X-Trans](notes/x-trans.md)
 - [Things we learned](notes/learned.md)
 

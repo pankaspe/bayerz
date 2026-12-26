@@ -34,5 +34,6 @@ looks at them, [the darkroom](../darkroom/window.md) develops them. The rest is 
 ## These notes
 
 The pages in this part are our study diary: what we tried, what we got wrong, what we understood.
-They are not needed to use Bayerz. [A demosaic for X-Trans](x-trans.md) tells how one piece was
+They are not needed to use Bayerz. [What is known, what is ours](known-and-ours.md) tells which ideas
+come from others, [A demosaic for X-Trans](x-trans.md) tells how one piece was
 made, and [Things we learned](learned.md) gathers the smaller ones.
