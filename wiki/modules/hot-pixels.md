@@ -26,7 +26,7 @@ million; at ISO 12 800 a few thousand.
 - **Advanced:** lower **Threshold** if some dots are left; raise it if a tiny real detail is
   taken for a hot pixel.
 
-On files without a mosaic (linear DNGs, monochrome sensors) it is not used, and its line says so.
+On files without a mosaic (linear DNGs, small raws, monochrome sensors) it is not used, and its line says so.
 
 ## Controls
 

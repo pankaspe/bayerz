@@ -1,7 +1,8 @@
 //! Lossless JPEG (ITU T.81 process 14, SOF3), as DNG and several raw formats store sensor
 //! data: 2 to 16-bit samples, 1 to 4 components sampled 1×1 in one interleaved scan, Huffman
-//! coding, predictors 1 to 7, point transform, restart intervals of whole lines. Every
-//! length, table and code is checked; no allocation.
+//! coding, predictors 1 to 7, point transform, restart intervals of whole lines; and, for who asks
+//! (`initSubsampled`), brightness and two colours the pixels share. Every length, table and code is
+//! checked; no allocation.
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -19,6 +20,26 @@ pub const Error = error{
 
 const max_components = 4;
 
+/// How many pixels share their two colours.
+pub const Sampling = enum {
+    /// None: every component has a sample a pixel.
+    full,
+    /// Two side by side (4:2:2).
+    half,
+    /// Two by two (4:2:0).
+    quarter,
+
+    /// The rows of pixels a unit spans.
+    pub fn rows(s: Sampling) u2 {
+        return if (s == .quarter) 2 else 1;
+    }
+
+    /// The samples of a unit: the brightness of its pixels, then their two colours.
+    pub fn unit(s: Sampling) u3 {
+        return if (s == .quarter) 6 else 4;
+    }
+};
+
 /// The size of the decoded image.
 pub const Frame = struct {
     /// Samples per line, of each component.
@@ -28,10 +49,16 @@ pub const Frame = struct {
     components: u8,
     /// Bits per sample.
     precision: u8,
+    sampling: Sampling = .full,
 
     /// Samples in the whole image, all components.
     pub fn samples(f: Frame) usize {
-        return @as(usize, f.width) * f.height * f.components;
+        const pixels = @as(usize, f.width) * f.height;
+        return switch (f.sampling) {
+            .full => pixels * f.components,
+            .half => pixels * 2,
+            .quarter => pixels / 2 * 3,
+        };
     }
 };
 
@@ -48,8 +75,16 @@ pub const Decoder = struct {
     /// The entropy-coded data, from the first byte after the scan header.
     scan: []const u8,
 
-    /// Reads the headers of `data`, up to the scan.
+    /// Reads the headers of `data`, up to the scan. Refuses a subsampled image.
     pub fn init(data: []const u8, diag: ?*Diagnostic) Error!Decoder {
+        const d = try initSubsampled(data, diag);
+        if (d.frame.sampling != .full) return unsupported(diag, "subsampled lossless jpeg", null);
+        return d;
+    }
+
+    /// Reads the headers of `data`, up to the scan. An image whose `frame.sampling` is not `full`
+    /// is read with `units` only.
+    pub fn initSubsampled(data: []const u8, diag: ?*Diagnostic) Error!Decoder {
         if (data.len < 4 or data[0] != 0xFF or data[1] != 0xD8) return invalid(diag, "not a jpeg", 0);
         var d: Decoder = .{ .frame = undefined, .predictor = 1, .point_transform = 0, .restart_lines = 0, .scan = &.{} };
         var have_frame = false;
@@ -84,7 +119,7 @@ pub const Decoder = struct {
                 },
                 0xC3 => { // SOF3
                     if (seg.len < 6) return invalid(diag, "broken lossless jpeg frame", seg_at);
-                    const f: Frame = .{
+                    var f: Frame = .{
                         .precision = seg[0],
                         .height = std.mem.readInt(u16, seg[1..3], .big),
                         .width = std.mem.readInt(u16, seg[3..5], .big),
@@ -97,7 +132,15 @@ pub const Decoder = struct {
                     }
                     for (0..f.components) |c| {
                         ids[c] = seg[6 + c * 3];
-                        if (seg[7 + c * 3] != 0x11) return unsupported(diag, "subsampled lossless jpeg", seg_at);
+                        const factors = seg[7 + c * 3];
+                        if (factors == 0x11) continue;
+                        if (c != 0 or f.components != 3) return unsupported(diag, "subsampled lossless jpeg", seg_at);
+                        f.sampling = switch (factors) {
+                            0x21 => .half,
+                            0x22 => .quarter,
+                            else => return unsupported(diag, "subsampled lossless jpeg", seg_at),
+                        };
+                        if (f.width % 2 != 0 or f.height % f.sampling.rows() != 0) return unsupported(diag, "subsampled lossless jpeg not of whole units", seg_at);
                     }
                     d.frame = f;
                     have_frame = true;
@@ -122,6 +165,9 @@ pub const Decoder = struct {
                     const pt = rest[2] & 0x0F;
                     if (pt >= d.frame.precision) return invalid(diag, "point transform over the precision", seg_at);
                     d.point_transform = @intCast(pt);
+                    if (d.frame.sampling != .full and (d.predictor != 1 or pt != 0 or restart_interval != 0)) {
+                        return unsupported(diag, "subsampled lossless jpeg with restarts or another predictor", seg_at);
+                    }
                     if (restart_interval != 0) {
                         if (restart_interval % d.frame.width != 0) return unsupported(diag, "lossless jpeg restarting inside lines", seg_at);
                         d.restart_lines = restart_interval / d.frame.width;
@@ -140,7 +186,7 @@ pub const Decoder = struct {
     /// Decodes the whole image into `out` (`frame.samples()` values), line by line, the
     /// components of each pixel side by side.
     pub fn decode(d: *const Decoder, out: []u16, diag: ?*Diagnostic) Error!void {
-        std.debug.assert(out.len == d.frame.samples());
+        std.debug.assert(out.len == d.frame.samples() and d.frame.sampling == .full);
         const line = d.lineLen();
         var it = d.lines();
         for (0..d.frame.height) |y| {
@@ -161,6 +207,86 @@ pub const Decoder = struct {
         var l: Lines = .{ .d = d, .scan = d.scan, .r = .init(d.scan), .tables = undefined };
         for (0..d.frame.components) |c| l.tables[c] = &d.tables[d.table_of[c]].?;
         return l;
+    }
+
+    /// Samples in a line of units of a subsampled image.
+    pub fn unitLineLen(d: *const Decoder) usize {
+        return @as(usize, d.frame.width) / 2 * d.frame.sampling.unit();
+    }
+
+    /// A subsampled image, a line of units at a time.
+    pub fn units(d: *const Decoder, order: Order) Units {
+        std.debug.assert(d.frame.sampling != .full);
+        var u: Units = .{ .d = d, .r = .init(d.scan), .order = order, .tables = undefined };
+        for (&u.tables, d.table_of[0..3]) |*t, k| t.* = &d.tables[k].?;
+        return u;
+    }
+};
+
+/// Which brightness each one of a unit is predicted from.
+pub const Order = enum {
+    /// The one on its left; a unit's second row, at the start of a line, the one above.
+    place,
+    /// The one before it in the stream (Canon).
+    stream,
+};
+
+/// Where the decoding of a subsampled image has got to.
+pub const Units = struct {
+    d: *const Decoder,
+    r: Jpeg,
+    order: Order,
+    tables: [3]*const Huffman,
+    first: bool = true,
+
+    /// Decodes the next line of units into `row` (`unitLineLen()` values: of each unit the
+    /// brightness of its pixels, row by row, then the two colours); `up` is the line before
+    /// (anything for the first). At most `frame.height / sampling.rows()` calls.
+    pub fn next(u: *Units, row: []u16, up: []const u16, diag: ?*Diagnostic) Error!void {
+        std.debug.assert(row.len == u.d.unitLineLen() and (u.first or up.len == row.len));
+        switch (u.d.frame.sampling) {
+            .full => unreachable,
+            inline else => |s| switch (u.order) {
+                inline else => |o| u.line(s, o, row, up) catch return invalid(diag, "broken huffman code", null),
+            },
+        }
+        u.first = false;
+        if (u.r.overrun()) return invalid(diag, "lossless jpeg data ends early", null);
+    }
+
+    fn line(u: *Units, comptime sampling: Sampling, comptime order: Order, row: []u16, up: []const u16) Huffman.DecodeError!void {
+        const n = comptime sampling.unit();
+        const cb = n - 2;
+        // The reader in registers for the line.
+        var r = u.r;
+        // What the unit before left: its brightness on each row, its colours.
+        const initial = @as(u16, 1) << @intCast(u.d.frame.precision - 1);
+        var top: u16 = if (u.first) initial else up[0];
+        var bottom: u16 = undefined;
+        var colours: [2]u16 = if (u.first) @splat(initial) else up[cb..][0..2].*;
+        var i: usize = 0;
+        while (i < row.len) : (i += n) {
+            const o = row[i..][0..n];
+            o[0] = try after(&r, u.tables[0], top);
+            o[1] = try after(&r, u.tables[0], o[0]);
+            top = o[1];
+            if (sampling == .quarter) {
+                o[2] = try after(&r, u.tables[0], if (order == .stream) o[1] else if (i == 0) o[0] else bottom);
+                o[3] = try after(&r, u.tables[0], o[2]);
+                bottom = o[3];
+                if (order == .stream) top = o[3];
+            }
+            inline for (0..2) |c| {
+                colours[c] = try after(&r, u.tables[1 + c], colours[c]);
+                o[cb + c] = colours[c];
+            }
+        }
+        u.r = r;
+    }
+
+    inline fn after(r: *Jpeg, table: *const Huffman, from: u16) Huffman.DecodeError!u16 {
+        const diff = try table.decodeDiff(r);
+        return @truncate(@as(u32, @bitCast(@as(i32, from) +% diff)));
     }
 };
 

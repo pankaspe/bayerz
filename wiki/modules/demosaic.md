@@ -20,7 +20,8 @@ not in the scene. Sensors without a low-pass filter, such as the OM-1's, make mo
 **False colours** takes them out.
 
 Some files hold no mosaic. A **linear DNG**, as phones and some converters write, has its pixels
-already in full colour: the demosaic was done by whoever made the file, and only False colours still
+already in full colour, and so has a camera's [small raw](../file-formats/supported-files.md#small-raws)
+(sRAW, mRAW, M, S): the demosaic was done by whoever made the file, and only False colours still
 works here. A **monochrome sensor** (Leica's Monochrom, the Pentax K-3 Mark III Monochrome) has no
 filters at all: every photosite is a pixel of grey. The row then says *Already done* or *Monochrome*.
 

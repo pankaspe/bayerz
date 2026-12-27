@@ -329,6 +329,44 @@ test "a lens's distortion, when the camera corrected it" {
     }
 }
 
+/// Two pixels of a small raw.
+fn smallPair(y1: u12, y2: u12, blue: u12, red: u12) [6]u8 {
+    var out: [6]u8 = undefined;
+    std.mem.writeInt(u48, &out, @as(u48, red) << 36 | @as(u48, blue) << 24 | @as(u48, y2) << 12 | y1, .little);
+    return out;
+}
+
+test "small raw: the curve, the colours, the balance" {
+    const gpa = testing.allocator;
+    const rows = [_][2][6]u8{
+        .{ smallPair(0, 64, 2048, 2048), smallPair(1024, 2048, 2048, 2048) },
+        .{ smallPair(801, 801, 2348, 2048), smallPair(801, 801, 2348, 2048) },
+        .{ smallPair(801, 801, 2048, 2348), smallPair(801, 4095, 2048, 2348) },
+        .{ smallPair(0, 0, 0, 0), smallPair(4095, 4095, 4095, 4095) },
+    };
+    const px: [4 * 4]u16 = @splat(0);
+    const file = try raw_testing.nefFile(gpa, &px, 4, .{ .model = "NIKON D810\x00", .bits = 12, .data = std.mem.asBytes(&rows), .note = &.{
+        .{ .tag = 0x0C, .value = .{ .rationals = &.{ .{ 2, 1 }, .{ 5, 4 }, .{ 1, 1 } } } },
+        .{ .tag = 0x3D, .value = .{ .shorts = &.{ 600, 600, 600, 600 } } },
+    } });
+    defer gpa.free(file);
+    var image = try load(file);
+    defer image.deinit(gpa);
+    try testing.expectEqual(3, image.channels);
+    try testing.expectEqual(null, image.cfa);
+    try testing.expectEqual(65535, image.white[0]);
+    try testing.expectEqual(0, image.black.max());
+    try testing.expectEqual([3]f64{ 2, 1, 1.25 }, image.color.analog_balance);
+    try testing.expectEqual([3]f64{ 1, 1, 1 }, image.color.as_shot_neutral.?);
+    for ([4]u16{ 0, 353, 14870, 65535 }, 0..) |v, x| {
+        try testing.expectEqualSlices(u16, &.{ v, v, v }, image.pixels[x * 3 ..][0..3]);
+    }
+    // As measured on a file with these very values.
+    for ([_][3]f32{ .{ 9231, 7121, 25452 }, .{ 21268, 5176, 9110 } }, 1..) |want, y| {
+        for (want, image.pixels[y * 12 ..][0..3]) |a, b| try testing.expectApproxEqRel(a, @as(f32, @floatFromInt(b)), 0.005);
+    }
+}
+
 test "what is refused, and why" {
     const gpa = testing.allocator;
     const px = try noise(gpa, 48 * 10, 4095, 6);
@@ -342,7 +380,7 @@ test "what is refused, and why" {
     const cut: Field = .{ .tag = 0x96, .value = .{ .undef = &([_]u8{ 0x44, 0x20 } ++ @as([20]u8, @splat(1))) } };
     const cases = [_]struct { o: raw_testing.NefOptions, err: anyerror = error.Unsupported, reason: []const u8 }{
         .{ .o = .{ .note = &.{.{ .tag = 0x93, .value = .{ .shorts = &.{13} } }} }, .reason = "nikon high efficiency raw not read yet" },
-        .{ .o = .{ .bits = 12, .data = small }, .reason = "nikon's small raw (sRAW) not read yet (already demosaiced)" },
+        .{ .o = .{ .bits = 12, .data = small, .rows_per_strip = 5 }, .reason = "nikon's small raw in an unknown layout" },
         .{ .o = .{ .code = 7 }, .reason = "nef compression not read yet" },
         .{ .o = .{ .note = &.{odd} }, .reason = "nef compression not read yet" },
         .{ .o = .{ .note = &.{short} }, .err = error.InvalidData, .reason = "nef linearization table too short" },
@@ -381,6 +419,8 @@ test "allocation failure, a file cut anywhere, fuzz" {
     defer gpa.free(table);
     const data = try raw_testing.nefCompress(gpa, px, 16, 0, 0, .{ 8, 8, 8, 8 });
     defer gpa.free(data);
+    var small: [16 * 6 * 3]u8 = undefined;
+    for (&small, 0..) |*b, i| b.* = @truncate(i * 37);
     const files = [_][]const u8{
         try raw_testing.nefFile(gpa, px, 16, .{ .bits = 12, .data = data, .note = &.{ .{ .tag = 0x93, .value = .{ .shorts = &.{4} } }, .{ .tag = 0x96, .value = .{ .undef = table } } } }),
         try raw_testing.nefFile(gpa, px, 16, .{
@@ -390,6 +430,7 @@ test "allocation failure, a file cut anywhere, fuzz" {
         try raw_testing.nefFile(gpa, px, 16, .{ .layout = .padded12, .bits = 12, .rows_per_strip = 2, .style = .bare, .note = &.{.{ .tag = 0x0C, .value = .{ .rationals = &.{ .{ 2, 1 }, .{ 3, 2 }, .{ 1, 1 } } } }} }),
         try raw_testing.nefFile(gpa, px, 16, .{ .layout = .low12, .bits = 12, .style = .after }),
         try raw_testing.nefFile(gpa, px, 16, .{ .layout = .swapped12, .bits = 12, .model = "COOLPIX B7\x00" }),
+        try raw_testing.nefFile(gpa, px, 16, .{ .bits = 12, .data = &small }),
     };
     defer for (files) |f| gpa.free(f);
     for (files) |f| {

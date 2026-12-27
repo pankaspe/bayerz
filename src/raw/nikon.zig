@@ -4,6 +4,8 @@
 //! - Nikon's own compression, lossless or not: differences from the sample two columns before,
 //!   Huffman-coded with one of six fixed tables, then a curve back to the sensor's levels. The
 //!   first values and the curve are in the maker note.
+//! The small raw of two bodies is neither: pixels, brightness and two colours each pair of them
+//! shares, already multiplied for a white and behind a curve.
 //! Black, white balance and the picture's borders are in the maker note too.
 
 const std = @import("std");
@@ -18,6 +20,7 @@ const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const bit_reader = @import("bit_reader.zig");
 const radial = @import("radial.zig");
+const ycc = @import("ycc.zig");
 const Cfa = SensorImage.Cfa;
 
 /// Why the sensor data could not be decoded.
@@ -188,6 +191,8 @@ pub const Layout = enum {
     low14,
     /// Nikon's compression.
     compressed,
+    /// Pixels, not photosites: 12 bits each of two pixels' brightness and the two colours they share.
+    small,
 
     /// Bytes in a row of `width` samples when `total` bytes hold `height` of them; null when they
     /// are not laid so.
@@ -198,7 +203,7 @@ pub const Layout = enum {
             .swapped12 => if (width % 8 == 0) width / 2 * 3 else return null,
             .padded12 => (width + 9) / 10 * 16,
             .low14 => (width * 14 + 7) / 8,
-            .compressed => return null,
+            .compressed, .small => return null,
         };
         if (total == bare * height) return bare;
         if (l != .low12 and l != .low14) return null;
@@ -218,7 +223,8 @@ pub const Raw = struct {
     /// 12 or 14.
     bits: u4,
     layout: Layout,
-    cfa: Cfa,
+    /// Null for the small raw, whose samples are pixels.
+    cfa: ?Cfa,
     src: ByteSource,
     rows_per_strip: u32,
     offsets: Tiff.Ints,
@@ -255,10 +261,11 @@ pub fn open(m: Metadata, n: ?Tiff.Ifd, diag: ?*Diagnostic) Error!Raw {
     }
     const code = ifd.int(T.compression) orelse 0;
     if (code != codes.none and code != codes.nikon) return unsupported(diag, "nef compression not read yet", code);
-    // The camera's small raw: brightness for each site and two colours for every two.
-    if (code == codes.nikon and total == width * height * 3) return unsupported(diag, "nikon's small raw (sRAW) not read yet (already demosaiced)", null);
+    // The camera's small raw: brightness for each pixel and two colours for every two.
+    const small = code == codes.nikon and bits == 12 and total == width * height * 3;
+    if (small and (width % 2 != 0 or offsets.len() != 1)) return unsupported(diag, "nikon's small raw in an unknown layout", width);
     if (bits != 12 and bits != 14) return unsupported(diag, "nef bits per sample not 12 or 14", bits);
-    const cfa = try pattern(ifd, diag);
+    const cfa = if (small) null else try pattern(ifd, diag);
     // Sites half as wide as tall: the picture would come out twice as wide.
     if (std.mem.eql(u8, trimmed(m.exif.model), "NIKON D1X")) return unsupported(diag, "nikon D1X's oblong photosites not developed yet", null);
 
@@ -276,6 +283,11 @@ pub fn open(m: Metadata, n: ?Tiff.Ifd, diag: ?*Diagnostic) Error!Raw {
     };
     if (r.rows_per_strip == 0 or std.math.divCeil(u64, height, r.rows_per_strip) catch unreachable != offsets.len()) {
         return invalid(diag, "nef strips do not add up to its height", offsets.len());
+    }
+    if (small) {
+        r.layout = .small;
+        r.stride = @intCast(width * 3);
+        return r;
     }
     // A compressed picture may happen to be as long as a packed one: the note tells them apart.
     const compressed = code == codes.nikon and if (n) |e| switch (e.int(tag.compression) orelse 0) {
@@ -340,6 +352,7 @@ fn packing(r: Raw, code: u64, total: u64, m: Metadata) ?struct { layout: Layout,
 /// Decodes the samples of `r`, over `io`'s threads where they are not compressed. They come from
 /// `pixels`; the caller owns the result.
 pub fn decode(gpa: Allocator, pixels: Allocator, io: std.Io, r: Raw, diag: ?*Diagnostic) Error!SensorImage {
+    if (r.layout == .small) return decodeSmall(pixels, io, r);
     const image: SensorImage = .{
         .width = r.width,
         .height = r.height,
@@ -358,6 +371,95 @@ pub fn decode(gpa: Allocator, pixels: Allocator, io: std.Io, r: Raw, diag: ?*Dia
     }
     return image;
 }
+
+fn decodeSmall(pixels: Allocator, io: std.Io, r: Raw) Error!SensorImage {
+    const image: SensorImage = .{
+        .width = r.width,
+        .height = r.height,
+        .channels = 3,
+        .cfa = null,
+        .pixels = try pixels.alloc(u16, @as(usize, r.width) * r.height * 3),
+    };
+    errdefer pixels.free(image.pixels);
+    const job: SmallRows = .{ .raw = &r, .out = .{ .width = r.width, .height = r.height, .sampling = .half, .pixels = image.pixels } };
+    try core.parallel.forRange(io, r.height, rows_per_task, &job, SmallRows.run);
+    const curve = Small.levels();
+    try job.out.finish(io, Small{ .curve = &curve });
+    return image;
+}
+
+const SmallRows = struct {
+    raw: *const Raw,
+    out: ycc.Picture,
+
+    /// Two pixels in six bytes: their brightness, then the colours they share, 12 bits each.
+    fn run(job: *const SmallRows, begin: usize, end: usize) void {
+        const r = job.raw;
+        for (begin..end) |y| {
+            const in = r.src.slice(r.offsets.get(0) + y * r.stride, r.stride) catch unreachable; // checked in open
+            for (0..r.width / 2) |k| {
+                const v = std.mem.readInt(u48, in[k * 6 ..][0..6], .little);
+                var unit: [4]u16 = undefined;
+                for (&unit, 0..) |*o, i| o.* = @intCast(v >> @intCast(i * 12) & 0xFFF);
+                job.out.put(&unit, k * 2, y);
+            }
+        }
+    }
+};
+
+/// The small raw's pixels as light. Both the colours' weights and the curve were measured, the same
+/// on the two bodies that write it.
+pub const Small = struct {
+    curve: *const [top * steps + 1]u16,
+
+    /// Where brightness stops, and what the curve gives there.
+    const top = 2048;
+    pub const white = 65535;
+    /// Colours are counted from here.
+    const zero = 2048;
+    /// The curve's entries for each level.
+    const steps = 4;
+    /// The light of every 64th level.
+    const knots = [_]u16{
+        0,     353,   722,   1124,  1573,  2086,  2676,  3356,  4137,  5029,  6040,
+        7177,  8445,  9847,  11385, 13060, 14870, 16814, 18891, 21097, 23432, 25896,
+        28489, 31218, 34090, 37120, 40326, 43736, 47388, 51326, 55612, 60319, 65535,
+    };
+
+    pub fn levels() [top * steps + 1]u16 {
+        const last = knots.len - 1;
+        const span = top * steps / last;
+        var out: [top * steps + 1]u16 = undefined;
+        for (&out, 0..) |*o, i| {
+            const k: usize = @min(i / span, last - 1);
+            const u = @as(f32, @floatFromInt(i - k * span)) / span;
+            const b: f32 = knots[k];
+            const c: f32 = knots[k + 1];
+            // Past the ends the curve goes straight on.
+            const a = if (k == 0) 2 * b - c else @as(f32, knots[k - 1]);
+            const d = if (k + 2 > last) 2 * c - b else @as(f32, knots[k + 2]);
+            const v = b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+            o.* = @intFromFloat(@round(std.math.clamp(v, 0, white)));
+        }
+        return out;
+    }
+
+    pub inline fn rgb(s: Small, y: u16, blue: u16, red: u16) [3]u16 {
+        const b = @as(i32, blue) - zero;
+        const r = @as(i32, red) - zero;
+        return .{
+            s.light(y, 50 * b + 5732 * r),
+            s.light(y, -1365 * b - 2938 * r),
+            s.light(y, 7260 * b - 26 * r),
+        };
+    }
+
+    /// The light of `y` and a colour's part, in 4096ths of a level.
+    inline fn light(s: Small, y: u16, part: i32) u16 {
+        const at = (@as(i32, y) * 4096 + part + 512) >> 10;
+        return s.curve[@intCast(std.math.clamp(at, 0, top * steps))];
+    }
+};
 
 const rows_per_task = 64;
 
@@ -406,7 +508,7 @@ pub fn unpack(layout: Layout, endian: std.builtin.Endian, in: []const u8, out: [
             const n: u6 = if (layout == .low12) 12 else 14;
             for (out) |*o| o.* = @intCast(bits.read(n));
         },
-        .compressed => unreachable,
+        .compressed, .small => unreachable,
     }
 }
 
@@ -620,6 +722,7 @@ pub fn levels(n: ?Tiff.Ifd, r: Raw) Levels {
     if (r.layout == .compressed) if (r.coding.highest()) |h| {
         out.white = @min(out.white, h);
     };
+    if (r.layout == .small) return .{ .black = @splat(0), .white = Small.white, .wb = if (n) |e| whiteBalance(e) else null };
     const ifd = n orelse return out;
     if (four(ifd, tag.black)) |b| {
         // Counted in 14 bits, whatever the samples'.

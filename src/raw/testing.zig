@@ -525,7 +525,18 @@ pub const LjpegOptions = struct {
     point_transform: u4 = 0,
     /// Lines between restart markers; 0 for none.
     restart_lines: u16 = 0,
+    /// Of `subsampledJpeg`: the first component's factors, and whether each brightness is told from
+    /// the one before it in the stream, not from the one on its left.
+    factors: u8 = 0x11,
+    stream: bool = false,
 };
+
+/// Three components whose colours are shared, as a lossless JPEG: `units` holds, for each two
+/// (`factors` 0x21) or four (0x22) pixels, their brightness row by row and the two colours.
+pub fn subsampledJpeg(gpa: Allocator, units: []const u16, o: LjpegOptions) Allocator.Error![]u8 {
+    std.debug.assert(o.components == 3 and o.factors != 0x11);
+    return losslessJpeg(gpa, units, o);
+}
 
 /// Encodes `values` (`width * height * components`, components side by side, each below
 /// 2^(precision - point_transform)) as a lossless JPEG, written apart from `ljpeg` so that a
@@ -571,7 +582,7 @@ pub fn losslessJpeg(gpa: Allocator, values: []const u16, o: LjpegOptions) Alloca
     try seg.be16(&out, gpa, o.height);
     try seg.be16(&out, gpa, o.width);
     try out.append(gpa, o.components);
-    for (0..o.components) |c| try out.appendSlice(gpa, &.{ @intCast(c + 1), 0x11, 0 });
+    for (0..o.components) |c| try out.appendSlice(gpa, &.{ @intCast(c + 1), if (c == 0) o.factors else 0x11, 0 });
     if (o.restart_lines != 0) {
         try out.appendSlice(gpa, &.{ 0xFF, 0xDD, 0, 4 });
         try seg.be16(&out, gpa, @as(usize, o.restart_lines) * o.width);
@@ -583,6 +594,48 @@ pub fn losslessJpeg(gpa: Allocator, values: []const u16, o: LjpegOptions) Alloca
     try out.appendSlice(gpa, &.{ o.predictor, 0, o.point_transform });
 
     var w: StuffedBits = .{ .gpa = gpa, .out = &out };
+    const put = struct {
+        /// `v` as a difference from `pred`, with table `t`.
+        fn put(bits: *StuffedBits, all: *const @TypeOf(codes), t: usize, v: i32, pred: i32) Allocator.Error!void {
+            var d: i32 = @mod(v - pred, 65536);
+            if (d > 32768) d -= 65536;
+            const size: u6 = if (d == 0) 0 else @intCast(32 - @clz(@as(u32, @intCast(@abs(d)))));
+            const code = all[t][@min(size, 16)];
+            try bits.put(code.code, code.len);
+            if (size > 0 and size < 16) {
+                const extra: u32 = @intCast(if (d > 0) d else d + (@as(i32, 1) << @intCast(size)) - 1);
+                try bits.put(extra, size);
+            }
+        }
+    }.put;
+    if (o.factors != 0x11) {
+        const lights: usize = if (o.factors == 0x22) 4 else 2;
+        const n = lights + 2;
+        const across = o.width / 2;
+        const start: u16 = @as(u16, 1) << @intCast(o.precision - 1);
+        for (0..values.len / n) |k| {
+            const u = values[k * n ..][0..n];
+            const left: ?[]const u16 = if (k % across != 0) values[(k - 1) * n ..][0..n] else null;
+            // At the start of a line, the first unit of the line before.
+            const up: ?[]const u16 = if (k >= across) values[(k - across) * n ..][0..n] else null;
+            for (0..lights) |i| {
+                const from: u16 = if (i == 0)
+                    (if (left) |l| l[if (o.stream) lights - 1 else 1] else if (up) |v| v[0] else start)
+                else if (i == 2 and !o.stream)
+                    (if (left) |l| l[3] else u[0])
+                else
+                    u[i - 1];
+                try put(&w, &codes, 0, u[i], from);
+            }
+            for (0..2) |c| {
+                const from = if (left orelse up) |v| v[lights + c] else start;
+                try put(&w, &codes, (c + 1) % 2, u[lights + c], from);
+            }
+        }
+        try w.padWithOnes();
+        try out.appendSlice(gpa, &.{ 0xFF, 0xD9 });
+        return out.toOwnedSlice(gpa);
+    }
     const comps: usize = o.components;
     const line = @as(usize, o.width) * comps;
     const initial: i32 = @as(i32, 1) << @intCast(o.precision - o.point_transform - 1);
@@ -616,15 +669,7 @@ pub fn losslessJpeg(gpa: Allocator, values: []const u16, o: LjpegOptions) Alloca
                     else => @divFloor(a + b, 2),
                 };
             };
-            var d: i32 = @mod(v - pred, 65536);
-            if (d > 32768) d -= 65536;
-            const size: u6 = if (d == 0) 0 else @intCast(32 - @clz(@as(u32, @intCast(@abs(d)))));
-            const code = codes[c % 2][@min(size, 16)];
-            try w.put(code.code, code.len);
-            if (size > 0 and size < 16) {
-                const extra: u32 = @intCast(if (d > 0) d else d + (@as(i32, 1) << @intCast(size)) - 1);
-                try w.put(extra, size);
-            }
+            try put(&w, &codes, c % 2, v, pred);
         }
         first = false;
     }
@@ -1429,6 +1474,9 @@ pub const ArwOptions = struct {
     tone_curve: [4]u16 = .{ 8000, 10400, 12900, 14100 },
     compression: ?u16 = null,
     samples: u16 = 1,
+    /// Tiles ready made, side by side and then down, and their sides; in place of the pixels.
+    tiles: []const []const u8 = &.{},
+    tile: [2]u32 = .{ 0, 0 },
 };
 
 pub const arw_key = 0x3e01be63;
@@ -1436,11 +1484,21 @@ pub const arw_key = 0x3e01be63;
 /// A small ARW: IFD0 with Sony's name, its SubIFD the raw image, and the ciphered part.
 pub fn arwFile(gpa: Allocator, pixels: []const u16, width: u32, o: ArwOptions) (Allocator.Error || error{Unencodable})![]u8 {
     const height: u32 = @intCast(pixels.len / width);
-    const data = try arwData(gpa, o.layout, pixels, width);
+    const data = if (o.tiles.len != 0) try gpa.dupe(u8, o.tiles[0]) else try arwData(gpa, o.layout, pixels, width);
     defer gpa.free(data);
     var b: TiffBuilder = try .init(gpa, .little, false);
     defer b.deinit();
     const at: u32 = @intCast(try b.blob(data));
+    const places = try gpa.alloc(u32, @max(1, o.tiles.len) * 2);
+    defer gpa.free(places);
+    const offsets = places[0 .. places.len / 2];
+    const counts = places[places.len / 2 ..];
+    offsets[0] = at;
+    counts[0] = @intCast(data.len);
+    if (o.tiles.len != 0) for (o.tiles[1..], offsets[1..], counts[1..]) |t, *to, *n| {
+        to.* = @intCast(try b.blob(t));
+        n.* = @intCast(t.len);
+    };
 
     var fields: std.ArrayList(TiffBuilder.Field) = .empty;
     defer fields.deinit(gpa);
@@ -1460,10 +1518,10 @@ pub fn arwFile(gpa: Allocator, pixels: []const u16, width: u32, o: ArwOptions) (
     });
     if (o.layout == .blocks) try fields.append(gpa, .{ .tag = 0x7010, .value = .{ .shorts = &o.tone_curve } });
     if (o.layout == .tiles) try fields.appendSlice(gpa, &.{
-        .{ .tag = 322, .value = .{ .longs = &.{width} } },
-        .{ .tag = 323, .value = .{ .longs = &.{height} } },
-        .{ .tag = 324, .value = .{ .longs = &.{at} } },
-        .{ .tag = 325, .value = .{ .longs = &.{@intCast(data.len)} } },
+        .{ .tag = 322, .value = .{ .longs = &.{if (o.tiles.len != 0) o.tile[0] else width} } },
+        .{ .tag = 323, .value = .{ .longs = &.{if (o.tiles.len != 0) o.tile[1] else height} } },
+        .{ .tag = 324, .value = .{ .longs = offsets } },
+        .{ .tag = 325, .value = .{ .longs = counts } },
     }) else try fields.appendSlice(gpa, &.{
         .{ .tag = 273, .value = .{ .longs = &.{at} } },
         .{ .tag = 279, .value = .{ .longs = &.{@intCast(data.len)} } },
@@ -1536,6 +1594,8 @@ pub const Cr2Options = struct {
     size: [2]u32 = .{ 0, 0 },
     /// Fields of Canon's maker note.
     note: []const TiffBuilder.Field = &.{},
+    /// Samples ready made, in place of the pixels'.
+    jpeg: ?[]const u8 = null,
 };
 
 /// A small CR2: four IFDs in a chain, the last with the samples in slices as a lossless JPEG, and
@@ -1547,16 +1607,16 @@ pub fn cr2File(gpa: Allocator, pixels: []const u16, width: u32, o: Cr2Options) A
     defer gpa.free(stream);
     const s: [3]u16 = o.slices orelse .{ 0, 0, @intCast(width) };
     var n: usize = 0;
-    for (0..s[0] + 1) |k| {
+    if (o.jpeg == null) for (0..s[0] + 1) |k| {
         const left = k * s[1];
         const wide: usize = if (k < s[0]) s[1] else s[2];
         for (0..height) |y| {
             @memcpy(stream[n..][0..wide], pixels[y * width + left ..][0..wide]);
             n += wide;
         }
-    }
-    std.debug.assert(n == stream.len);
-    const jpeg = try losslessJpeg(gpa, stream, .{
+    };
+    std.debug.assert(o.jpeg != null or n == stream.len);
+    const jpeg = if (o.jpeg) |j| try gpa.dupe(u8, j) else try losslessJpeg(gpa, stream, .{
         .width = @intCast(width / o.components),
         .height = @intCast(height),
         .components = o.components,

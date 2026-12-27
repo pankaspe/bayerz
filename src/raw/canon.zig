@@ -3,6 +3,10 @@
 //! order, fill the sensor in vertical slices, each from top to bottom. Black, white, white balance
 //! and the picture's borders are in Canon's maker note, at places that change with the model
 //! (`Tables`).
+//!
+//! The small ones (sRAW, mRAW) hold pixels instead, brightness and two shared colours, in slices of
+//! whole units: black taken off, each colour already multiplied for a white of the camera's
+//! (`Levels.balance`).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -16,6 +20,7 @@ const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const CameraDb = @import("CameraDb.zig");
 const ljpeg = @import("ljpeg.zig");
+const ycc = @import("ycc.zig");
 const Cfa = SensorImage.Cfa;
 
 /// Why the sensor data could not be decoded.
@@ -24,6 +29,7 @@ pub const Error = error{
     Unsupported,
     /// Missing or inconsistent fields, data outside the file, a corrupt stream.
     InvalidData,
+    Canceled,
 } || Allocator.Error;
 
 /// Canon's own tags: in the raw IFD, then in the maker note.
@@ -32,6 +38,8 @@ pub const tag = struct {
     pub const slices: u16 = 0xC640;
     pub const size_kind: u16 = 0xC6C5;
     pub const shot_info: u16 = 0x0004;
+    pub const firmware: u16 = 0x0007;
+    pub const model_id: u16 = 0x0010;
     pub const white_balances: u16 = 0x0029;
     pub const lens_model: u16 = 0x0095;
     pub const aspect: u16 = 0x009A;
@@ -70,6 +78,60 @@ pub const Raw = struct {
     slices: u32,
     slice: u32,
     jpeg: ljpeg.Decoder,
+    /// Of the small ones: how their pixels become red, green and blue. `width` and `height` count
+    /// pixels, the slices units.
+    small: ?Small = null,
+};
+
+/// How the brightness and the colours of a small raw are written.
+pub const Small = struct {
+    /// Added to the brightness of the first bodies' black.
+    offset: i32 = 0,
+    /// The bodies from the 5D Mark II to the 60D: colours four times coarser, their zero this much
+    /// above, and a matrix of their own.
+    coarse: ?i32 = null,
+
+    /// The bodies by Canon's number, `firmware` where the 5D Mark II's changed the zero.
+    pub fn of(id: u64, firmware: []const u8, sampling: ljpeg.Sampling) Small {
+        const s: i32 = if (sampling == .quarter) 3 else 1;
+        const early = (s + 1) * 4;
+        const late = s * 2;
+        return switch (id) {
+            0x8000_0218 => .{ .coarse = if (newer(firmware)) late else early }, // 5D Mark II
+            // 7D, 50D, 1D Mark IV, 60D. The first two's shadows are purple with the early zero, which
+            // other decoders give them.
+            0x8000_0250, 0x8000_0261, 0x8000_0281, 0x8000_0287 => .{ .coarse = late },
+            else => .{ .offset = if (id != 0 and id < 0x8000_0218) -512 else 0 },
+        };
+    }
+
+    /// Whether a "Firmware Version 1.0.7" is after 1.0.6.
+    fn newer(firmware: []const u8) bool {
+        const from = std.mem.findAny(u8, firmware, "0123456789") orelse return false;
+        var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, firmware[from..], "\x00 "), '.');
+        for ([3]u32{ 1, 0, 6 }) |limit| {
+            const v = std.fmt.parseInt(u32, it.next() orelse "0", 10) catch return false;
+            if (v != limit) return v > limit;
+        }
+        return false;
+    }
+
+    pub inline fn rgb(s: Small, brightness: u16, first: u16, second: u16) [3]u16 {
+        const y = @as(i32, brightness) + s.offset;
+        const b = @as(i32, first) - 16384;
+        const r = @as(i32, second) - 16384;
+        if (s.coarse) |zero| {
+            // A corrupt stream says colours past the 15 bits: 64 bits hold any.
+            const cb: i64 = b * 4 + zero;
+            const cr: i64 = r * 4 + zero;
+            return .{
+                ycc.sample(y + @as(i32, @intCast((50 * cb + 22929 * cr) >> 14))),
+                ycc.sample(y + @as(i32, @intCast((-5640 * cb - 11751 * cr) >> 14))),
+                ycc.sample(y + @as(i32, @intCast((29040 * cb - 101 * cr) >> 14))),
+            };
+        }
+        return .{ ycc.sample(y + r), ycc.sample(y + ((-778 * b - (r << 11)) >> 12)), ycc.sample(y + b) };
+    }
 };
 
 /// Where the note that has the colour table is.
@@ -88,10 +150,9 @@ pub fn open(m: Metadata, diag: ?*Diagnostic) Error!Raw {
     const offset = ifd.int(T.strip_offsets) orelse return invalid(diag, "cr2 without sensor data", null);
     const size = ifd.int(T.strip_byte_counts) orelse return invalid(diag, "cr2 without sensor data", null);
     const data = m.tiff.src.slice(offset, size) catch return invalid(diag, "sensor data outside the file", offset);
-    // 1 is the whole sensor; the others are smaller, already demosaiced.
-    if (ifd.int(tag.size_kind)) |kind| if (kind != 1) return unsupported(diag, reduced, kind);
-    const d = ljpeg.Decoder.init(data, diag) catch |err| return err;
-    if (d.frame.components == 3) return unsupported(diag, reduced, null);
+    const d = try ljpeg.Decoder.initSubsampled(data, diag);
+    if (d.frame.sampling != .full) return openSmall(m, ifd, d, diag);
+    if (d.frame.components == 3) return unsupported(diag, "cr2 of three whole colours", null);
     if (d.point_transform != 0) return unsupported(diag, "cr2 with a point transform", d.point_transform);
 
     const samples: u64 = d.frame.samples();
@@ -129,11 +190,49 @@ pub fn open(m: Metadata, diag: ?*Diagnostic) Error!Raw {
     };
 }
 
-const reduced = "canon's reduced-size raw (sRAW, mRAW) not read yet (already demosaiced)";
+/// The small raw `d`. Its JPEG's sides are not the picture's (only their product is): those are in
+/// the maker note.
+fn openSmall(m: Metadata, ifd: Tiff.Ifd, d: ljpeg.Decoder, diag: ?*Diagnostic) Error!Raw {
+    const n = note(m) orelse return unsupported(diag, "canon small raw without a maker note", null);
+    var width: u64 = d.frame.width;
+    var height: u64 = d.frame.height;
+    const pixels = width * height;
+    if (shorts(n, tag.sensor)) |v| if (v.get(1)) |w| if (v.get(2)) |h| if (@as(u64, w) * h == pixels) {
+        width = w;
+        height = h;
+    };
+    const sampling = d.frame.sampling;
+    if (width > limits.max_dimension or height > limits.max_dimension or pixels > limits.max_pixels) return invalid(diag, "sensor size out of limits", pixels);
+    if (width % 2 != 0 or height % sampling.rows() != 0) return invalid(diag, "canon small raw not of whole units", width);
+    // A bit a pixel at least: nothing is allocated for a file that cannot hold its image.
+    if (d.scan.len < pixels / 8) return invalid(diag, "sensor data too short for its size", d.scan.len);
+    const unit = sampling.unit();
+    const line = width / 2 * unit;
+    var slices: u64 = 0;
+    var slice: u64 = 0;
+    if (ifd.ints(tag.slices, 3)) |s| if (s.len() == 3 and s.get(0) != 0) {
+        slices = s.get(0);
+        slice = s.get(1);
+        if (slice == 0 or slice % unit != 0 or slices > width or slices * slice >= line or slices * slice + s.get(2) != line) {
+            return invalid(diag, "cr2 slices do not fit the sensor data", slice);
+        }
+    };
+    if (levels(n).balance == null) return unsupported(diag, "canon small raw without its white balance", null);
+    return .{
+        .width = @intCast(width),
+        .height = @intCast(height),
+        .slices = @intCast(slices),
+        .slice = @intCast(slice / unit),
+        .cfa = undefined,
+        .jpeg = d,
+        .small = .of(n.int(tag.model_id) orelse 0, n.bytes(tag.firmware, 64) orelse "", sampling),
+    };
+}
 
 /// Decodes the samples of `r`. They come from `pixels`, the working memory from `gpa`; the caller
 /// owns the result.
-pub fn decode(gpa: Allocator, pixels: Allocator, r: Raw, diag: ?*Diagnostic) Error!SensorImage {
+pub fn decode(gpa: Allocator, pixels: Allocator, io: std.Io, r: Raw, diag: ?*Diagnostic) Error!SensorImage {
+    if (r.small) |s| return decodeSmall(gpa, pixels, io, r, s, diag);
     const line = r.jpeg.lineLen();
     const buf = try gpa.alloc(u16, line * 2);
     defer gpa.free(buf);
@@ -145,48 +244,83 @@ pub fn decode(gpa: Allocator, pixels: Allocator, r: Raw, diag: ?*Diagnostic) Err
     };
     errdefer pixels.free(image.pixels);
     var it = r.jpeg.lines();
-    var to: Slices = .{ .width = r.width, .height = r.height, .slices = r.slices, .slice = r.slice, .out = image.pixels };
+    var to: Slices = .{ .width = r.width, .height = r.height, .slices = r.slices, .slice = r.slice };
     var row = buf[0..line];
     var up = buf[line..];
     for (0..r.jpeg.frame.height) |_| {
         try it.next(row, up, diag);
-        to.put(row);
+        var rest: []const u16 = row;
+        while (rest.len != 0) {
+            const run = to.take(rest.len);
+            @memcpy(image.pixels[run.y * r.width + run.x ..][0..run.n], rest[0..run.n]);
+            rest = rest[run.n..];
+        }
         std.mem.swap([]u16, &row, &up);
     }
     std.debug.assert(to.left == r.width);
     return image;
 }
 
-/// Lays samples in order over vertical slices.
+fn decodeSmall(gpa: Allocator, pixels: Allocator, io: std.Io, r: Raw, small: Small, diag: ?*Diagnostic) Error!SensorImage {
+    const line = r.jpeg.unitLineLen();
+    const buf = try gpa.alloc(u16, line * 2);
+    defer gpa.free(buf);
+    const image: SensorImage = .{
+        .width = r.width,
+        .height = r.height,
+        .channels = 3,
+        .pixels = try pixels.alloc(u16, @as(usize, r.width) * r.height * 3),
+    };
+    errdefer pixels.free(image.pixels);
+    const sampling = r.jpeg.frame.sampling;
+    const picture: ycc.Picture = .{ .width = r.width, .height = r.height, .sampling = sampling, .pixels = image.pixels };
+    var it = r.jpeg.units(.stream);
+    var to: Slices = .{ .width = r.width / 2, .height = r.height / sampling.rows(), .slices = r.slices, .slice = r.slice };
+    var row = buf[0..line];
+    var up = buf[line..];
+    for (0..r.jpeg.frame.height / sampling.rows()) |_| {
+        try it.next(row, up, diag);
+        var rest: []const u16 = row;
+        while (rest.len != 0) {
+            const run = to.take(rest.len / sampling.unit());
+            picture.put(rest[0 .. run.n * sampling.unit()], run.x * 2, run.y * sampling.rows());
+            rest = rest[run.n * sampling.unit() ..];
+        }
+        std.mem.swap([]u16, &row, &up);
+    }
+    std.debug.assert(to.left == r.width / 2);
+    try picture.finish(io, small);
+    return image;
+}
+
+/// Where samples (or units) in order go, over vertical slices.
 const Slices = struct {
     width: usize,
     height: usize,
     /// Those before the last, and their width.
     slices: usize,
     slice: usize,
-    out: []u16,
     /// Slices filled, and the first column of the one being filled (the width after the last).
     done: usize = 0,
     left: usize = 0,
     x: usize = 0,
     y: usize = 0,
 
-    fn put(s: *Slices, in: []const u16) void {
-        var rest = in;
-        while (rest.len != 0) {
-            const wide = if (s.done < s.slices) s.slice else s.width - s.left;
-            const n = @min(rest.len, wide - s.x);
-            @memcpy(s.out[s.y * s.width + s.left + s.x ..][0..n], rest[0..n]);
-            rest = rest[n..];
-            s.x += n;
-            if (s.x < wide) return;
-            s.x = 0;
-            s.y += 1;
-            if (s.y < s.height) continue;
-            s.y = 0;
-            s.left += wide;
-            s.done += 1;
-        }
+    const Run = struct { x: usize, y: usize, n: usize };
+
+    /// The place of as many of the next `most` as go side by side.
+    fn take(s: *Slices, most: usize) Run {
+        const wide = if (s.done < s.slices) s.slice else s.width - s.left;
+        const run: Run = .{ .x = s.left + s.x, .y = s.y, .n = @min(most, wide - s.x) };
+        s.x += run.n;
+        if (s.x < wide) return run;
+        s.x = 0;
+        s.y += 1;
+        if (s.y < s.height) return run;
+        s.y = 0;
+        s.left += wide;
+        s.done += 1;
+        return run;
     }
 };
 
@@ -236,6 +370,8 @@ pub const Levels = struct {
     /// The multipliers of red, green and blue.
     wb: ?[3]f64 = null,
     presets: [SensorImage.white_preset_count]?[3]f64 = @splat(null),
+    /// What a small raw's samples were multiplied by, red, green and blue.
+    balance: ?[3]f64 = null,
 };
 
 /// Where a version of Canon's colour table has what: positions in 16-bit words.
@@ -247,6 +383,8 @@ const Table = struct {
     step: u16 = 5,
     black: ?u16 = null,
     white: ?u16 = null,
+    /// Of the small raws: the multipliers that undo their white balance.
+    small: ?u16 = null,
 };
 
 /// The table's layout, by its length and the version in its first word.
@@ -271,19 +409,21 @@ fn tableOf(length: u64, version: i16) ?Table {
                 9 => 0x2D4,
                 else => null,
             },
+            .small = 0x4E,
         },
         // The PowerShots and the M bodies: the white they state is not where their sensors clip.
         5120 => if (version == -4)
             .{ .as_shot = 0x47, .daylight = 0x67, .flash = 0x97, .step = 8, .black = 0x14D }
         else
             .{ .as_shot = 0x47, .daylight = 0x5B, .flash = 0x79, .black = 0x108 },
-        1273, 1275 => .{ .as_shot = 0x3F, .daylight = 0x67, .flash = 0x85, .black = 0x1DF, .white = 0x1E4 },
+        1273, 1275 => .{ .as_shot = 0x3F, .daylight = 0x67, .flash = 0x85, .black = 0x1DF, .white = 0x1E4, .small = 0x62 },
         1312, 1313, 1316, 1506 => .{
             .as_shot = 0x3F,
             .daylight = 0x80,
             .flash = 0x9E,
             .black = if (version == 11) 0x2D8 else 0x1F8,
             .white = if (version == 11) 0x2DD else 0x1FD,
+            .small = 0x7B,
         },
         1353, 1560, 1592, 1602 => .{
             .as_shot = 0x3F,
@@ -291,6 +431,7 @@ fn tableOf(length: u64, version: i16) ?Table {
             .flash = 0xA3,
             .black = if (version == 14) 0x22C else 0x30A,
             .white = if (version == 14) 0x231 else 0x30F,
+            .small = 0x80,
         },
         1816, 1820, 1824 => .{ .as_shot = 0x47, .daylight = 0x88, .flash = 0xA6, .black = 0x149, .white = 0x31D },
         2024, 3656 => .{ .as_shot = 0x55, .daylight = 0x96, .flash = 0xB4, .black = 0x157, .white = 0x32B },
@@ -313,6 +454,9 @@ pub fn levels(n: ?Tiff.Ifd) Levels {
     // Daylight, cloudy, shade, tungsten, fluorescent, flash.
     const at = [SensorImage.white_preset_count]u16{ t.daylight, t.daylight + 2 * t.step, t.daylight + t.step, t.daylight + 3 * t.step, t.daylight + 4 * t.step, t.flash };
     for (&out.presets, at) |*o, k| o.* = v.white(k);
+    if (t.small) |k| if (v.white(k)) |b| {
+        out.balance = .{ 1024 / b[0], 1024 / b[1], 1024 / b[2] };
+    };
     if (t.black) |k| if (v.four(k)) |b| {
         if (std.mem.min(u16, &b) != 0) out.black = b;
     };

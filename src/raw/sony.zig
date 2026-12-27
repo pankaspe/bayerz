@@ -1,9 +1,11 @@
-//! Sony ARW sensor data. A classic TIFF whose first SubIFD holds the samples; five layouts:
+//! Sony ARW sensor data. A classic TIFF whose first SubIFD holds the samples; six layouts:
 //! - uncompressed 16-bit words, 14 bits used (every body since the A7 II that offers it);
 //! - 12-bit pairs packed in three bytes (A700, A850, A900 "RAW");
 //! - Sony's lossy compression (most files): 16 samples of one colour in 16 bytes, 11 bits for the
 //!   highest and the lowest and 7 for the others, then a tone curve back to 14 bits;
 //! - lossless JPEG tiles, each JPEG pixel a 2×2 quad (A1 and later);
+//! - the smaller lossless ones (M, S): tiles of pixels, not photosites, brightness and two shared
+//!   colours, red and blue already multiplied by the white balance;
 //! - the first bodies' differences, Huffman-coded column by column from the right (A100 to A390).
 //! Black, white and white balance may be only in a part of the file Sony ciphers with a key it
 //! keeps beside it (`Private`).
@@ -21,6 +23,7 @@ const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const Msb = @import("bit_reader.zig").Msb;
 const ljpeg = @import("ljpeg.zig");
+const ycc = @import("ycc.zig");
 const radial = @import("radial.zig");
 const Cfa = SensorImage.Cfa;
 
@@ -80,6 +83,8 @@ pub const Layout = enum {
     blocks,
     /// Lossless JPEG tiles.
     tiles,
+    /// Lossless JPEG tiles of pixels: brightness and two shared colours.
+    small,
     /// The first bodies' column by column differences.
     columns,
 };
@@ -147,7 +152,14 @@ pub fn open(m: Metadata, diag: ?*Diagnostic) Error!Raw {
     }
     const code = ifd.int(T.compression) orelse 0;
     if (code == compression.sony_new) return unsupported(diag, "sony's newer lossy raw not read yet", code);
-    if ((ifd.int(T.samples_per_pixel) orelse 1) != 1) return unsupported(diag, "sony's reduced-size lossless raw not read yet (already demosaiced)", null);
+    const samples_per_pixel = ifd.int(T.samples_per_pixel) orelse 1;
+    if (samples_per_pixel == 3 and code == compression.lossless_jpeg) {
+        var r: Raw = .{ .ifd = ifd, .width = @intCast(width), .height = @intCast(height), .layout = .small, .cfa = undefined, .src = src };
+        if (width % 2 != 0 or height % 2 != 0) return invalid(diag, "arw small raw not of whole units", width);
+        try openTiles(&r, ifd, diag);
+        return r;
+    }
+    if (samples_per_pixel != 1) return unsupported(diag, "arw with more than one sample a site", samples_per_pixel);
     const pattern = ifd.bytes(T.cfa_pattern, 4) orelse return unsupported(diag, "arw colour filter pattern not bayer", null);
     var cfa: Cfa = .{ .width = 2, .height = 2, .colors = @splat(0) };
     if (pattern.len != 4) return unsupported(diag, "arw colour filter pattern not bayer", null);
@@ -215,11 +227,13 @@ fn openTiles(r: *Raw, ifd: Tiff.Ifd, diag: ?*Diagnostic) Error!void {
 /// `columns`). The samples come from `pixels`, the working memory from `gpa`; the caller owns
 /// the result.
 pub fn decode(gpa: Allocator, pixels: Allocator, io: std.Io, r: Raw, diag: ?*Diagnostic) Error!SensorImage {
+    const channels: u8 = if (r.layout == .small) 3 else 1;
     const image: SensorImage = .{
         .width = r.width,
         .height = r.height,
-        .cfa = r.cfa,
-        .pixels = try pixels.alloc(u16, @as(usize, r.width) * r.height),
+        .channels = channels,
+        .cfa = if (r.layout == .small) null else r.cfa,
+        .pixels = try pixels.alloc(u16, @as(usize, r.width) * r.height * channels),
     };
     errdefer pixels.free(image.pixels);
     switch (r.layout) {
@@ -229,6 +243,12 @@ pub fn decode(gpa: Allocator, pixels: Allocator, io: std.Io, r: Raw, diag: ?*Dia
             try core.parallel.forRange(io, r.height, rows_per_task, &job, Rows.run);
         },
         .tiles => try decodeTiles(gpa, io, r, image.pixels, diag),
+        .small => {
+            const sampling = try smallSampling(r, diag);
+            try decodeTiles(gpa, io, r, image.pixels, diag);
+            const picture: ycc.Picture = .{ .width = r.width, .height = r.height, .sampling = sampling, .pixels = image.pixels };
+            try picture.finish(io, Colours{});
+        },
         .columns => decodeColumns(r.data, r.width, r.height, image.pixels) catch return invalid(diag, "compressed sensor data corrupt", null),
     }
     return image;
@@ -254,7 +274,7 @@ const Rows = struct {
                 },
                 .packed12 => unpackPairs(r.data[y * w / 2 * 3 ..][0 .. w / 2 * 3], out),
                 .blocks => unpackBlocks(r.data[y * w ..][0..w], job.curve, out),
-                .tiles, .columns => unreachable,
+                .tiles, .small, .columns => unreachable,
             }
         }
     }
@@ -389,7 +409,7 @@ fn decodeTiles(gpa: Allocator, io: std.Io, r: Raw, out: []u16, diag: ?*Diagnosti
             while (job.failed.load(.monotonic) == 0) {
                 const k = job.next.fetchAdd(1, .monotonic);
                 if (k >= job.tiles) return;
-                decodeTile(job.raw.*, k, buf, job.out, null) catch job.failed.store(k + 1, .monotonic);
+                oneTile(job.raw.*, k, buf, job.out, null) catch job.failed.store(k + 1, .monotonic);
             }
         }
     };
@@ -398,10 +418,60 @@ fn decodeTiles(gpa: Allocator, io: std.Io, r: Raw, out: []u16, diag: ?*Diagnosti
     const failed = job.failed.load(.monotonic);
     if (failed != 0) {
         // That tile again, alone, for the reason.
-        try decodeTile(r, failed - 1, scratch[0..tile_samples], out, diag);
+        try oneTile(r, failed - 1, scratch[0..tile_samples], out, diag);
         return invalid(diag, "arw tile failed to decode", null);
     }
 }
+
+fn oneTile(r: Raw, k: usize, scratch: []u16, out: []u16, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!void {
+    return if (r.layout == .small) decodeSmallTile(r, k, scratch, out, diag) else decodeTile(r, k, scratch, out, diag);
+}
+
+/// How a small raw shares its colours, as its first tile says.
+fn smallSampling(r: Raw, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!ljpeg.Sampling {
+    const data = r.src.slice(r.offsets.get(0), r.counts.get(0)) catch unreachable; // checked in open
+    const d = try ljpeg.Decoder.initSubsampled(data, diag);
+    if (d.frame.sampling == .full) return unsupported(diag, "arw small raw without shared colours", null);
+    return d.frame.sampling;
+}
+
+/// Decodes tile `k` of a small raw: its units, in their place in `out`.
+fn decodeSmallTile(r: Raw, k: usize, scratch: []u16, out: []u16, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!void {
+    const data = r.src.slice(r.offsets.get(k), r.counts.get(k)) catch unreachable; // checked in open
+    const d = try ljpeg.Decoder.initSubsampled(data, diag);
+    if (d.frame.width != r.tile[0] or d.frame.height != r.tile[1] or d.frame.sampling != try smallSampling(r, diag)) {
+        return unsupported(diag, "arw small raw's tiles differ", r.offsets.get(k));
+    }
+    const picture: ycc.Picture = .{ .width = r.width, .height = r.height, .sampling = d.frame.sampling, .pixels = out };
+    const left = k % r.across() * r.tile[0];
+    const top = k / r.across() * r.tile[1];
+    const line = d.unitLineLen();
+    // Two lines: a tile has as many rows at least.
+    std.debug.assert(scratch.len >= 2 * line);
+    var row = scratch[0..line];
+    var up = scratch[line..][0..line];
+    var it = d.units(.place);
+    const rows = d.frame.sampling.rows();
+    for (0..r.tile[1] / rows) |y| {
+        try it.next(row, up, diag);
+        picture.put(row, left, top + y * rows);
+        std.mem.swap([]u16, &row, &up);
+    }
+}
+
+/// Brightness and colours to red, green and blue: JPEG's own, the colours' zero at half of 15 bits.
+const Colours = struct {
+    pub inline fn rgb(_: Colours, brightness: u16, first: u16, second: u16) [3]u16 {
+        const y: f32 = @floatFromInt(brightness);
+        const cb = @as(f32, @floatFromInt(first)) - 16384;
+        const cr = @as(f32, @floatFromInt(second)) - 16384;
+        return .{ whole(y + 1.402 * cr), whole(y - 0.344136 * cb - 0.714136 * cr), whole(y + 1.772 * cb) };
+    }
+
+    inline fn whole(v: f32) u16 {
+        return @intFromFloat(std.math.clamp(v, 0, 65535) + 0.5);
+    }
+};
 
 /// Decodes tile `k` into its place in `out`: four components, the quad's sites row by row.
 fn decodeTile(r: Raw, k: usize, scratch: []u16, out: []u16, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!void {
@@ -551,7 +621,12 @@ pub const Levels = struct {
     /// The as-shot multipliers of red, green and blue; null when the file does not say.
     wb: ?[3]f64 = null,
     presets: [SensorImage.white_preset_count]?[3]f64 = @splat(null),
+    /// What a small raw's red and blue were multiplied by, green 1.
+    balance: ?[3]f64 = null,
 };
+
+/// Black in the small raws.
+const small_black = 1024;
 
 /// The black of the bodies that do not state one, in 14 bits.
 const usual_black = 512;
@@ -576,9 +651,17 @@ pub fn levels(r: Raw, p: Private) Levels {
             out.white = 0xFFF;
         },
         .plain16, .tiles => {},
+        // A bit more to count with, green one for one, and as many above black.
+        .small => {
+            out.white = out.white - out.black[0] + small_black;
+            out.black = @splat(small_black);
+        },
     }
     const wb = (if (r.ifd) |ifd| four(ifd, tag.wb_rggb) else null) orelse p.wb;
     if (wb) |v| out.wb = multipliers(.{ v[0], v[1], v[3] });
+    if (r.layout == .small) if (out.wb) |v| {
+        out.balance = .{ v[0] / v[1], 1, v[2] / v[1] };
+    };
     for (&out.presets, p.presets) |*o, preset| if (preset) |v| {
         o.* = multipliers(v);
     };

@@ -56,6 +56,45 @@ test "every predictor, 1 to 4 components, precisions 2 to 16, restarts, point tr
     try roundTrip(&one, .{ .width = 1, .height = 1, .precision = 12 });
 }
 
+test "shared colours: both samplings, both orders" {
+    const gpa = testing.allocator;
+    for ([_]u8{ 0x21, 0x22 }) |factors| for ([_]bool{ false, true }) |stream| for ([_]u8{ 12, 15 }) |bits| {
+        const n: u8 = if (factors == 0x22) 6 else 4;
+        // Units of a picture 38 x 24.
+        const lines: u16 = if (factors == 0x22) 12 else 24;
+        const v = try source(gpa, 19, lines, n, bits, bits + factors);
+        defer gpa.free(v);
+        const jpeg = try raw_testing.subsampledJpeg(gpa, v, .{ .width = 38, .height = 24, .components = 3, .precision = bits, .factors = factors, .stream = stream });
+        defer gpa.free(jpeg);
+        const d = try ljpeg.Decoder.initSubsampled(jpeg, null);
+        try testing.expectEqual(v.len, d.frame.samples());
+        try testing.expectEqual(19 * @as(usize, n), d.unitLineLen());
+        const out = try gpa.alloc(u16, v.len);
+        defer gpa.free(out);
+        var it = d.units(if (stream) .stream else .place);
+        for (0..lines) |y| {
+            const row = out[y * d.unitLineLen() ..][0..d.unitLineLen()];
+            try it.next(row, if (y == 0) &.{} else out[(y - 1) * d.unitLineLen() ..][0..d.unitLineLen()], null);
+        }
+        try testing.expectEqualSlices(u16, v, out);
+        // Who does not ask for it is told.
+        var why: Diagnostic = .{ .reason = "" };
+        try testing.expectError(error.Unsupported, ljpeg.Decoder.init(jpeg, &why));
+        try testing.expectEqualStrings("subsampled lossless jpeg", why.reason);
+        // A stream that ends early, one with another predictor.
+        const cut = try ljpeg.Decoder.initSubsampled(jpeg[0 .. jpeg.len / 2], null);
+        it = cut.units(if (stream) .stream else .place);
+        const failed = for (0..lines) |y| {
+            it.next(out[(y % 2) * d.unitLineLen() ..][0..d.unitLineLen()], out[(1 - y % 2) * d.unitLineLen() ..][0..d.unitLineLen()], null) catch break true;
+        } else false;
+        try testing.expect(failed);
+        const scan = std.mem.find(u8, jpeg, &.{ 0xFF, 0xDA }).?;
+        jpeg[scan + 11] = 4;
+        try testing.expectError(error.Unsupported, ljpeg.Decoder.initSubsampled(jpeg, &why));
+        try testing.expectEqualStrings("subsampled lossless jpeg with restarts or another predictor", why.reason);
+    };
+}
+
 test "headers: what is refused, and why" {
     const gpa = testing.allocator;
     var d: Diagnostic = .{ .reason = "" };

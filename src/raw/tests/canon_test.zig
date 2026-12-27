@@ -230,19 +230,155 @@ test "an EOS at ISO 50 opens a stop darker, a PowerShot does not" {
     }
 }
 
+/// A small raw's units, all of one pair of colours, their brightness `level` of its place.
+fn smallUnits(gpa: Allocator, width: usize, height: usize, rows: usize, colours: [2]u16) ![]u16 {
+    const n = 2 * rows + 2;
+    const out = try gpa.alloc(u16, width * height / (2 * rows) * n);
+    for (0..height / rows) |v| for (0..width / 2) |u| {
+        const o = out[(v * width / 2 + u) * n ..][0..n];
+        for (0..2 * rows) |i| o[i] = level(u * 2 + i % 2, v * rows + i / 2);
+        o[n - 2 ..][0..2].* = colours;
+    };
+    return out;
+}
+
+fn level(x: usize, y: usize) u16 {
+    return @intCast(3000 + x * 7 + y * 131);
+}
+
+/// `units` of a picture `width` wide in the order of a stream of vertical slices.
+fn sliced(gpa: Allocator, units: []const u16, width: usize, rows: usize, slices: [3]u16) ![]u16 {
+    const n = 2 * rows + 2;
+    const line = width / 2 * n;
+    const out = try gpa.alloc(u16, units.len);
+    var at: usize = 0;
+    for (0..slices[0] + 1) |k| {
+        const wide: usize = if (k < slices[0]) slices[1] else slices[2];
+        for (0..units.len / line) |v| {
+            @memcpy(out[at..][0..wide], units[v * line + k * slices[1] ..][0..wide]);
+            at += wide;
+        }
+    }
+    return out;
+}
+
+const small_colors = table(1313, 10, &.{
+    .{ 0x3F, &.{ 2048, 1024, 1024, 1536 } },
+    .{ 0x7B, &.{ 512, 1280, 1280, 2048 } },
+    .{ 0x80, &.{ 2000, 1000, 1000, 1500 } },
+    .{ 0x1F8, &.{ 2048, 2048, 2048, 2048 } },
+    .{ 0x1FD, &.{12288} },
+});
+
+test "small raws: slices of units, sides from the maker note, levels and balance" {
+    const gpa = testing.allocator;
+    const Case = struct { rows: usize, factors: u8, slices: ?[3]u16, stated: [2]u16, jpeg: [2]u16 };
+    const cases = [_]Case{
+        .{ .rows = 1, .factors = 0x21, .slices = null, .stated = .{ 64, 12 }, .jpeg = .{ 64, 12 } },
+        .{ .rows = 1, .factors = 0x21, .slices = .{ 2, 40, 48 }, .stated = .{ 64, 12 }, .jpeg = .{ 64, 12 } },
+        .{ .rows = 2, .factors = 0x22, .slices = .{ 1, 60, 132 }, .stated = .{ 64, 12 }, .jpeg = .{ 48, 16 } },
+        .{ .rows = 2, .factors = 0x22, .slices = .{ 3, 48, 48 }, .stated = .{ 64, 12 }, .jpeg = .{ 64, 12 } },
+    };
+    for (cases) |c| {
+        const units = try smallUnits(gpa, 64, 12, c.rows, .{ 16384 + 100, 16384 - 200 });
+        defer gpa.free(units);
+        const stream = try sliced(gpa, units, 64, c.rows, c.slices orelse .{ 0, 0, @intCast(32 * (2 * c.rows + 2)) });
+        defer gpa.free(stream);
+        const jpeg = try raw_testing.subsampledJpeg(gpa, stream, .{ .width = c.jpeg[0], .height = c.jpeg[1], .components = 3, .precision = 15, .factors = c.factors, .stream = true });
+        defer gpa.free(jpeg);
+        const file = try raw_testing.cr2File(gpa, &.{ 0, 0 }, 2, .{ .jpeg = jpeg, .slices = c.slices, .components = 1, .note = &.{
+            .{ .tag = 0x10, .value = .{ .longs = &.{0x8000_0325} } },
+            .{ .tag = 0xE0, .value = .{ .shorts = &.{ 34, c.stated[0], c.stated[1], 1, 1, 4, 2, 59, 9 } } },
+            .{ .tag = 0x4001, .value = .{ .shorts = &small_colors } },
+        } });
+        defer gpa.free(file);
+        var image = try load(file);
+        defer image.deinit(gpa);
+        try testing.expectEqual(64, image.width);
+        try testing.expectEqual(12, image.height);
+        try testing.expectEqual(3, image.channels);
+        try testing.expectEqual(null, image.cfa);
+        try testing.expectEqual(core.Rect{ .x = 4, .y = 2, .width = 56, .height = 8 }, image.crop);
+        for (0..12) |y| for (0..64) |x| {
+            const v = level(x, y);
+            // Green: (-778 * 100 + 2048 * 200) >> 12.
+            try testing.expectEqualSlices(u16, &.{ v - 200, v + 81, v + 100 }, image.pixels[(y * 64 + x) * 3 ..][0..3]);
+        };
+        // Multiplied by 1024 / {512, 1280, 2048}: what green was goes to the white.
+        try testing.expectApproxEqAbs((12288.0 - 2048.0) * 1024.0 / 1280.0, image.white[0], 0.01);
+        try testing.expectEqual(0, image.black.max());
+        for ([3]f64{ 2.5, 1, 0.625 }, image.color.analog_balance) |want, got| try testing.expectApproxEqAbs(want, got, 1e-9);
+        for ([3]f64{ 0.5 * 2.5, 1, 1024.0 / 1536.0 * 0.625 }, image.color.as_shot_neutral.?) |want, got| try testing.expectApproxEqAbs(want, got, 1e-9);
+        const day = image.color.white_presets[0].?;
+        try testing.expectApproxEqAbs(0.5 * 2.5, day[0], 1e-6);
+        try testing.expectApproxEqAbs(1000.0 / 1500.0 * 0.625, day[1], 1e-6);
+    }
+}
+
+test "small raws: the bodies' own colours" {
+    const Small = canon.Small;
+    // The first ones' brightness starts above zero.
+    try testing.expectEqual([3]u16{ 488, 488, 488 }, Small.of(0x8000_0190, "", .half).rgb(1000, 16384, 16384));
+    try testing.expectEqual([3]u16{ 1000, 1000, 1000 }, Small.of(0x8000_0382, "", .half).rgb(1000, 16384, 16384));
+    try testing.expectEqual([3]u16{ 0, 0, 0 }, Small.of(0x8000_0190, "", .half).rgb(100, 16384, 16384));
+    // The zero of the coarse ones, by body, firmware and sampling.
+    const zeros = [_]struct { id: u32, firmware: []const u8 = "", half: i32, quarter: i32 }{
+        .{ .id = 0x8000_0218, .firmware = "Firmware Version 1.0.6\x00", .half = 8, .quarter = 16 },
+        .{ .id = 0x8000_0218, .firmware = "Firmware Version 1.0.7\x00", .half = 2, .quarter = 6 },
+        .{ .id = 0x8000_0218, .firmware = "Firmware Version 2.1.2\x00", .half = 2, .quarter = 6 },
+        .{ .id = 0x8000_0218, .firmware = "Firmware", .half = 8, .quarter = 16 },
+        .{ .id = 0x8000_0250, .half = 2, .quarter = 6 },
+        .{ .id = 0x8000_0261, .half = 2, .quarter = 6 },
+        .{ .id = 0x8000_0281, .half = 2, .quarter = 6 },
+        .{ .id = 0x8000_0287, .half = 2, .quarter = 6 },
+    };
+    for (zeros) |z| {
+        try testing.expectEqual(z.half, Small.of(z.id, z.firmware, .half).coarse.?);
+        try testing.expectEqual(z.quarter, Small.of(z.id, z.firmware, .quarter).coarse.?);
+    }
+    // 22929 / 16384 of four times red's colour, and so on.
+    const s: Small = .{ .coarse = 0 };
+    try testing.expectEqual([3]u16{ 5000 + 559, 5000 - 287, 5000 - 3 }, s.rgb(5000, 16384, 16484));
+    try testing.expectEqual([3]u16{ 5000 + 1, 5000 - 138, 5000 + 708 }, s.rgb(5000, 16484, 16384));
+    // Any value a corrupt stream has.
+    _ = s.rgb(0xFFFF, 0xFFFF, 0xFFFF);
+    _ = s.rgb(0, 0, 0);
+}
+
+test "small raws: what is refused, and why" {
+    const gpa = testing.allocator;
+    const units = try smallUnits(gpa, 64, 12, 2, .{ 16384, 16384 });
+    defer gpa.free(units);
+    const jpeg = try raw_testing.subsampledJpeg(gpa, units, .{ .width = 64, .height = 12, .components = 3, .precision = 15, .factors = 0x22, .stream = true });
+    defer gpa.free(jpeg);
+    const colors: Field = .{ .tag = 0x4001, .value = .{ .shorts = &small_colors } };
+    const cases = [_]struct { note: []const Field = &.{colors}, slices: ?[3]u16 = null, err: anyerror = error.InvalidData, reason: []const u8 }{
+        .{ .note = &.{.{ .tag = 0x10, .value = .{ .longs = &.{0x8000_0325} } }}, .err = error.Unsupported, .reason = "canon small raw without its white balance" },
+        .{ .slices = .{ 1, 50, 142 }, .reason = "cr2 slices do not fit the sensor data" },
+        .{ .slices = .{ 1, 60, 130 }, .reason = "cr2 slices do not fit the sensor data" },
+        .{ .slices = .{ 1, 0, 192 }, .reason = "cr2 slices do not fit the sensor data" },
+        .{ .note = &.{ colors, .{ .tag = 0xE0, .value = .{ .shorts = &.{ 34, 256, 3 } } } }, .reason = "canon small raw not of whole units" },
+    };
+    for (cases) |c| {
+        const file = try raw_testing.cr2File(gpa, &.{ 0, 0 }, 2, .{ .jpeg = jpeg, .slices = c.slices, .components = 1, .note = c.note });
+        defer gpa.free(file);
+        var d: Diagnostic = .{ .reason = "" };
+        try testing.expectError(c.err, loader.load(gpa, testing.io, .init(file), &d));
+        try testing.expectEqualStrings(c.reason, d.reason);
+    }
+}
+
 test "what is refused, and why" {
     const gpa = testing.allocator;
     const px = try noise(gpa, 48 * 10, 0x3FFF, 7);
     defer gpa.free(px);
-    const kind: Field = .{ .tag = 0xC6C5, .value = .{ .longs = &.{4} } };
     const slices = struct {
         fn of(comptime v: [3]u16) Field {
             return .{ .tag = 0xC640, .value = .{ .shorts = &v } };
         }
     }.of;
     const cases = [_]struct { o: raw_testing.Cr2Options, err: anyerror, reason: []const u8 }{
-        .{ .o = .{ .raw = &.{kind} }, .err = error.Unsupported, .reason = "canon's reduced-size raw (sRAW, mRAW) not read yet (already demosaiced)" },
-        .{ .o = .{ .components = 3 }, .err = error.Unsupported, .reason = "canon's reduced-size raw (sRAW, mRAW) not read yet (already demosaiced)" },
+        .{ .o = .{ .components = 3 }, .err = error.Unsupported, .reason = "cr2 of three whole colours" },
         .{ .o = .{ .raw = &.{.{ .tag = 0xC5E0, .value = .{ .longs = &.{9} } }} }, .err = error.Unsupported, .reason = "cr2 colour filter pattern not bayer" },
         .{ .o = .{ .raw = &.{slices(.{ 2, 17, 15 })} }, .err = error.InvalidData, .reason = "cr2 slices do not fit the sensor data" },
         .{ .o = .{ .raw = &.{slices(.{ 48, 1, 0 })} }, .err = error.InvalidData, .reason = "cr2 slices do not fit the sensor data" },
@@ -297,6 +433,42 @@ test "allocation failure, a file cut anywhere, fuzz" {
         for (0..f.len) |cut| try loadAny(gpa, f[0..cut]);
     }
     try core.testing.fuzzParser(loadAny, &files);
+}
+
+test "small raws: allocation failure, a file cut anywhere, bytes changed" {
+    const gpa = testing.allocator;
+    var files: [2][]const u8 = undefined;
+    var made: usize = 0;
+    defer for (files[0..made]) |f| gpa.free(f);
+    // The shortest table with multipliers.
+    var colors: [692]u16 = @splat(0);
+    colors[0x4E..][0..4].* = .{ 512, 1024, 1024, 2048 };
+    for ([_]usize{ 1, 2 }, &files) |rows, *f| {
+        const units = try smallUnits(gpa, 8, 4, rows, .{ 16400, 16300 });
+        defer gpa.free(units);
+        const jpeg = try raw_testing.subsampledJpeg(gpa, units, .{ .width = 8, .height = 4, .components = 3, .precision = 15, .factors = if (rows == 2) 0x22 else 0x21, .stream = true });
+        defer gpa.free(jpeg);
+        f.* = try raw_testing.cr2File(gpa, &.{ 0, 0 }, 2, .{ .jpeg = jpeg, .components = 1, .note = &.{
+            .{ .tag = 0x10, .value = .{ .longs = &.{0x8000_0250} } },
+            .{ .tag = 0x4001, .value = .{ .shorts = &colors } },
+        } });
+        made += 1;
+        var image = try load(f.*);
+        image.deinit(gpa);
+        try core.testing.expectAllocationFailureSafe(loadAny, f.*);
+        for (0..f.len) |cut| try loadAny(gpa, f.*[0..cut]);
+    }
+    // Longer than what the fuzzer makes: any byte of theirs changed, instead.
+    const copy = try gpa.dupe(u8, files[1]);
+    defer gpa.free(copy);
+    var prng: std.Random.DefaultPrng = .init(11);
+    const r = prng.random();
+    for (0..20000) |_| {
+        const at = [_]usize{ r.uintLessThan(usize, copy.len), r.uintLessThan(usize, 400) };
+        for (at) |k| copy[k] = r.int(u8);
+        try loadAny(gpa, copy);
+        @memcpy(copy, files[1]);
+    }
 }
 
 test "colour tables of every version, cut anywhere" {

@@ -310,6 +310,73 @@ test "distortion: only when the camera used it, never from a broken table" {
     }
 }
 
+/// Tiles of 16 x 16 of a small raw 28 x 20, brightness by place, one pair of colours.
+fn smallTiles(gpa: Allocator, factors: u8, colours: [2]u16, out: *[4][]const u8) !void {
+    const rows: usize = if (factors == 0x22) 2 else 1;
+    const n = 2 * rows + 2;
+    const units = try gpa.alloc(u16, 16 * 16 / (2 * rows) * n);
+    defer gpa.free(units);
+    var made: usize = 0;
+    errdefer for (out[0..made]) |t| gpa.free(t);
+    for (out, 0..) |*t, k| {
+        for (0..units.len / n) |i| {
+            const u = units[i * n ..][0..n];
+            for (0..2 * rows) |j| u[j] = smallLevel(k % 2 * 16 + i % 8 * 2 + j % 2, k / 2 * 16 + i / 8 * rows + j / 2);
+            u[n - 2 ..][0..2].* = colours;
+        }
+        t.* = try raw_testing.subsampledJpeg(gpa, units, .{ .width = 16, .height = 16, .components = 3, .precision = 15, .factors = factors });
+        made += 1;
+    }
+}
+
+fn smallLevel(x: usize, y: usize) u16 {
+    return @intCast(4000 + x * 11 + y * 203);
+}
+
+const small_fields = [_]raw_testing.TiffBuilder.Field{
+    .{ .tag = 0x7310, .value = .{ .shorts = &.{ 512, 512, 512, 512 } } },
+    .{ .tag = 0x7313, .value = .{ .sshorts = &.{ 2048, 1024, 1024, 1536 } } },
+};
+
+test "small raws: tiles of units, colours, levels and balance" {
+    const gpa = testing.allocator;
+    const px: [28 * 20]u16 = @splat(0);
+    for ([_]u8{ 0x21, 0x22 }) |factors| {
+        var tiles: [4][]const u8 = undefined;
+        try smallTiles(gpa, factors, .{ 16384 + 1000, 16384 - 1000 }, &tiles);
+        defer for (tiles) |t| gpa.free(t);
+        const file = try raw_testing.arwFile(gpa, &px, 28, .{ .layout = .tiles, .samples = 3, .tiles = &tiles, .tile = .{ 16, 16 }, .extra = &small_fields });
+        defer gpa.free(file);
+        var image = try loader.load(gpa, testing.io, .init(file), null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(3, image.channels);
+        try testing.expectEqual(null, image.cfa);
+        for (0..20) |y| for (0..28) |x| {
+            const v = smallLevel(x, y);
+            try testing.expectEqualSlices(u16, &.{ v - 1402, v + 370, v + 1772 }, image.pixels[(y * 28 + x) * 3 ..][0..3]);
+        };
+        try testing.expectEqual(1024, image.black.max());
+        try testing.expectEqual(16383 - 512 + 1024, image.white[0]);
+        try testing.expectEqual([3]f64{ 2, 1, 1.5 }, image.color.analog_balance);
+        for (image.color.as_shot_neutral.?) |v| try testing.expectApproxEqAbs(1, v, 1e-9);
+    }
+}
+
+test "small raws: tiles that differ" {
+    const gpa = testing.allocator;
+    const px: [28 * 20]u16 = @splat(0);
+    var a: [4][]const u8 = undefined;
+    try smallTiles(gpa, 0x21, .{ 16384, 16384 }, &a);
+    defer for (a) |t| gpa.free(t);
+    var b: [4][]const u8 = undefined;
+    try smallTiles(gpa, 0x22, .{ 16384, 16384 }, &b);
+    defer for (b) |t| gpa.free(t);
+    const mixed = [_][]const u8{ a[0], a[1], b[2], a[3] };
+    const file = try raw_testing.arwFile(gpa, &px, 28, .{ .layout = .tiles, .samples = 3, .tiles = &mixed, .tile = .{ 16, 16 }, .extra = &small_fields });
+    defer gpa.free(file);
+    try expectRefused(file, error.Unsupported, "arw small raw's tiles differ");
+}
+
 fn expectRefused(file: []const u8, err: anyerror, reason: []const u8) !void {
     var d: Diagnostic = .{ .reason = "" };
     try testing.expectError(err, loader.load(testing.allocator, testing.io, .init(file), &d));
@@ -321,7 +388,7 @@ test "what is not read says so" {
     const px: [64]u16 = @splat(100);
     const cases = [_]struct { o: raw_testing.ArwOptions, reason: []const u8 }{
         .{ .o = .{ .compression = 32766 }, .reason = "sony's newer lossy raw not read yet" },
-        .{ .o = .{ .samples = 3 }, .reason = "sony's reduced-size lossless raw not read yet (already demosaiced)" },
+        .{ .o = .{ .samples = 3 }, .reason = "arw with more than one sample a site" },
         .{ .o = .{ .compression = 5 }, .reason = "arw compression not read yet" },
     };
     for (cases) |c| {
@@ -377,6 +444,28 @@ test "allocation failure, a file cut anywhere, fuzz" {
         try testing.expect(f.len <= core.testing.max_fuzz_input);
         try core.testing.expectAllocationFailureSafe(loadAny, f);
         for (0..f.len) |cut| try loadAny(gpa, f[0..cut]);
+    }
+    try core.testing.fuzzParser(loadAny, &files);
+}
+
+test "small raws: allocation failure, a file cut anywhere, fuzz" {
+    const gpa = testing.allocator;
+    var units: [16 / 2 * 16 / 2 * 6]u16 = undefined;
+    for (&units, 0..) |*u, i| u.* = @intCast(if (i % 6 < 4) 4000 + i else 16384 - i % 5);
+    const px: [16 * 16]u16 = @splat(0);
+    var files: [2][]const u8 = undefined;
+    var made: usize = 0;
+    defer for (files[0..made]) |f| gpa.free(f);
+    for ([_]u8{ 0x22, 0x21 }, &files) |factors, *f| {
+        const n: usize = if (factors == 0x22) units.len else 8 * 8 * 4;
+        const height: u16 = if (factors == 0x22) 16 else 8;
+        const jpeg = try raw_testing.subsampledJpeg(gpa, units[0..n], .{ .width = 16, .height = height, .components = 3, .precision = 15, .factors = factors });
+        defer gpa.free(jpeg);
+        f.* = try raw_testing.arwFile(gpa, px[0 .. 16 * @as(usize, height)], 16, .{ .layout = .tiles, .samples = 3, .tiles = &.{jpeg}, .tile = .{ 16, height }, .extra = &small_fields });
+        made += 1;
+        try testing.expect(f.len <= core.testing.max_fuzz_input);
+        try core.testing.expectAllocationFailureSafe(loadAny, f.*);
+        for (0..f.len) |cut| try loadAny(gpa, f.*[0..cut]);
     }
     try core.testing.fuzzParser(loadAny, &files);
 }

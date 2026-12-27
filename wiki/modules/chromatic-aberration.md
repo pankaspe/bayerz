@@ -37,7 +37,7 @@ In the darkroom these are lines of the **Sensor** row in DEVELOP.
 | Chromatic aberration | `lateral` | on, off | on | Red and blue realigned with green, the shift read from the photo |
 | Purple fringe | `fringe` | Off, Low, High | Low | Low greys purple and magenta rims on strong edges; High also takes the weaker edges and a wider range of hues |
 
-On linear DNGs, already demosaiced, **Chromatic aberration** is not used: there are no separate red and
+On linear DNGs and the cameras' small raws, already demosaiced, **Chromatic aberration** is not used: there are no separate red and
 blue photosites left to move. **Purple fringe** works as ever. On a monochrome sensor neither has
 anything to do. The lines say so.
 

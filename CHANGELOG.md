@@ -4,6 +4,22 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.15] - 2026-12-27
+
+### Added
+- **The cameras' small raws develop**: Canon's sRAW and mRAW (CR2, 40D to 5D Mark IV and 1D X Mark II), Sony's lossless M and S (A1 II, A7 IV, A7R V,
+  A7CR, A9 III, FX2, RX1R III) and Nikon's small raw (D4S, D810). They hold pixels, not photosites, already multiplied for the camera's white balance, two or
+  four sharing their colours. That balance is undone, so white balance, presets and camera colours are the full-size photo's, and so is the exposure.
+- As on linear DNGs, what needs the sensor's mosaic is not used on them and says so in its row.
+
+### Notes
+- Canon: 31 files, each value LibRaw's before its own scaling; on the 50D and 7D the colours' zero is the later bodies', as in Adobe's converter: LibRaw's leaves the
+  shadows purple. A 5D Mark II with firmware up to 1.0.6 follows LibRaw's rule: no file to try.
+- Sony: 19 files, within 2 of LibRaw's 15-bit values where a pixel has its own colours; between them Bayerz takes the mean, LibRaw repeats.
+- Nikon: curve and colour weights measured by having Adobe's converter read files of known values; the same on both bodies.
+- Checked beside full-size photos of the same scene: exposure and colours agree within what the light changed between two shots.
+- To cover at the close of 0.15.0: what 0.14.14 left, small raws in the corpus and on the laptop, a long fuzz of their three readers (30K here).
+
 ## [0.14.14] - 2026-12-27
 
 ### Added

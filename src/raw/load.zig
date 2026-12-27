@@ -83,7 +83,7 @@ pub fn fromMetadataInto(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metada
     else if (sony.isArw(m))
         try fromSony(gpa, pixels, io, m, diag)
     else if (canon.isCr2(m))
-        try fromCanon(gpa, pixels, m, diag)
+        try fromCanon(gpa, pixels, io, m, diag)
     else if (nikon.isNef(m))
         try fromNikon(gpa, pixels, io, m, diag)
     else if (pentax.isPef(m))
@@ -233,12 +233,17 @@ fn fromSony(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*
     const areas = sony.areas(m, r, private);
     image.active_area = areas.active;
     image.crop = areas.crop;
-    // Red, green on red rows, green on blue rows, blue: to pattern position from the active
-    // area's corner.
-    const levels = try gpa.alloc(f32, 4);
-    const c = r.cfa.shifted(areas.active.x, areas.active.y);
-    for (levels, 0..) |*l, k| l.* = @floatFromInt(s.black[quadSite(c, k)]);
-    image.black = .{ .rows = 2, .columns = 2, .levels = levels };
+    const small = image.cfa == null;
+    const levels = try gpa.alloc(f32, if (small) 3 else 4);
+    image.black = if (small) .{ .levels = levels } else .{ .rows = 2, .columns = 2, .levels = levels };
+    if (image.cfa) |cfa| {
+        // Red, green on red rows, green on blue rows, blue: to pattern position from the active
+        // area's corner.
+        const c = cfa.shifted(areas.active.x, areas.active.y);
+        for (levels, 0..) |*l, k| l.* = @floatFromInt(s.black[quadSite(c, k)]);
+    } else for (levels, s.black[0..3]) |*l, b| {
+        l.* = @floatFromInt(b);
+    }
     image.white = @splat(@floatFromInt(s.white));
     if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
     for (&image.color.white_presets, s.presets) |*o, preset| if (preset) |wb| {
@@ -246,24 +251,25 @@ fn fromSony(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*
     };
     fromDatabase(&image.color, m.exif);
     if (cameraOf(m.exif)) |camera| {
-        if (camera.white) |w| {
+        if (camera.white) |w| if (!small) {
             // At the file's own depth: some models write 12 bits or 14.
             const white: f32 = @floatFromInt(s.white);
             var above = true;
             for (levels) |l| above = above and w > l;
             if (above and w < white and w > white / 2) image.white = @splat(w);
-        }
+        };
         if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
         image.color.baseline_exposure -= camera.pulledStops(m.exif.iso);
     }
     image.orientation = orientationOf(m.exif);
+    if (s.balance) |b| balanced(&image.color, b);
     if (r.ifd) |ifd| image.lens = sony.lens(ifd, areas.full, areas.crop);
     return image;
 }
 
-fn fromCanon(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
+fn fromCanon(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*Diagnostic) Error!SensorImage {
     const r = try canon.open(m, diag);
-    const image = try canon.decode(gpa, pixels, r, diag);
+    const image = try canon.decode(gpa, pixels, io, r, diag);
     return canonFinished(gpa, pixels, image, m, r.jpeg.frame.precision, diag);
 }
 
@@ -292,17 +298,22 @@ fn canonFinished(gpa: Allocator, pixels: Allocator, decoded: SensorImage, m: Met
     const note = canon.note(m);
     const s = canon.levels(canon.colorNote(m));
     const areas = canon.areas(m, note, image.width, image.height);
-    const top: f32 = @floatFromInt((@as(u32, 1) << @intCast(bits)) - 1);
+    // A small raw counts 15 bits, its levels are said in the sensor's 14.
+    const small = image.cfa == null;
+    const top: f32 = @floatFromInt((@as(u32, 1) << @intCast(if (small) 14 else bits)) - 1);
     image.active_area = areas.active;
     image.crop = areas.crop;
 
     // By pattern position from the active area's corner. The note counts in 14 bits, also for the
     // body that writes 12 (1000D).
     const scale: f32 = if (s.fourteen_bits and bits == 12) 0.25 else 1;
-    const c = image.cfa.?.shifted(areas.active.x, areas.active.y);
+    const c = if (image.cfa) |cfa| cfa.shifted(areas.active.x, areas.active.y) else SensorImage.Cfa.bayer("RGGB");
     var black: [4]f32 = @splat(0);
     if (s.black) |b| {
         for (&black, 0..) |*o, k| o.* = scale * @as(f32, @floatFromInt(b[quadSite(c, k)]));
+    } else if (small) {
+        // The oldest does not say it.
+        black = @splat(1024);
     } else if (canon.maskedBlack(image, areas.active)) |b| black = b;
     const highest = std.mem.max(f32, &black);
     if (highest >= top) return fail(error.InvalidData, diag, "canon black level not below white");
@@ -338,8 +349,27 @@ fn canonFinished(gpa: Allocator, pixels: Allocator, decoded: SensorImage, m: Met
         image.color.baseline_exposure = e;
     };
     image.color.baseline_exposure -= canon.pulledStops(m.exif);
+    if (small) {
+        // Black is taken off already. The camera lifts what its sensor clipped above this white.
+        gpa.free(levels);
+        image.black = .{};
+        const b = s.balance.?; // checked in open
+        image.white = @splat((white - (black[0] + black[1] + black[2] + black[3]) / 4) * @as(f32, @floatCast(b[1])));
+        balanced(&image.color, .{ b[0] / b[1], 1, b[2] / b[1] });
+    }
     image.orientation = orientationOf(m.exif);
     return image;
+}
+
+/// Makes `color`, a sensor's, that of samples whose colours the camera multiplied by `by`.
+fn balanced(color: *Color, by: [3]f64) void {
+    color.analog_balance = by;
+    if (color.as_shot_neutral) |*n| for (n, by) |*v, b| {
+        v.* *= b;
+    };
+    for (&color.white_presets) |*preset| if (preset.*) |*p| {
+        p.* = .{ @floatCast(p[0] * by[0]), @floatCast(p[1] * by[2]) };
+    };
 }
 
 fn fromFuji(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, raf: Raf, diag: ?*Diagnostic) Error!SensorImage {
@@ -397,21 +427,24 @@ fn fromNikon(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?
     errdefer discard(&image, gpa, pixels);
     image.active_area = areas.active;
     image.crop = areas.crop;
-    // By pattern position from the active area's corner.
-    const c = r.cfa.shifted(areas.active.x, areas.active.y);
-    const levels = try gpa.alloc(f32, 4);
-    for (levels, 0..) |*l, k| l.* = stated[quadSite(c, k)];
-    image.black = .{ .rows = 2, .columns = 2, .levels = levels };
+    if (r.cfa) |whole| {
+        // By pattern position from the active area's corner.
+        const c = whole.shifted(areas.active.x, areas.active.y);
+        const levels = try gpa.alloc(f32, 4);
+        for (levels, 0..) |*l, k| l.* = stated[quadSite(c, k)];
+        image.black = .{ .rows = 2, .columns = 2, .levels = levels };
+    }
     image.white = @splat(top);
     if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
     fromDatabase(&image.color, m.exif);
     if (camera) |cam| {
         // Where the sensor clips, when that is below what the curve or the bits allow.
-        if (cam.white) |w| if (scale * w > highest and scale * w > top / 2) {
+        if (cam.white) |w| if (r.cfa != null and scale * w > highest and scale * w > top / 2) {
             image.white = @splat(@min(top, scale * w));
         };
         if (cam.baseline_exposure) |b| image.color.baseline_exposure = b;
     }
+    if (r.cfa == null) if (s.wb) |wb| balanced(&image.color, wb);
     if (note) |n| image.color.baseline_exposure -= nikon.pulledStops(n);
     image.orientation = orientationOf(m.exif);
     image.lens = nikon.lens(r, areas.crop);

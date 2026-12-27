@@ -68,6 +68,7 @@ pub const radial = @import("radial.zig");
 pub const jpeg_small = @import("jpeg_small.zig");
 /// Lossless JPEG.
 pub const ljpeg = @import("ljpeg.zig");
+pub const ycc = @import("ycc.zig");
 /// DNG sensor data.
 pub const dng = @import("dng.zig");
 pub const dng_opcodes = @import("dng_opcodes.zig");
